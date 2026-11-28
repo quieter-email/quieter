@@ -41,7 +41,7 @@ import { toast } from "@quieter/ui/toast";
 import { useHotkeys } from "@tanstack/react-hotkeys";
 import type { UseHotkeyDefinition } from "@tanstack/react-hotkeys";
 import { useQueries } from "@tanstack/react-query";
-import { useRef, useState } from "react";
+import { useCallback, useMemo, useRef, useState } from "react";
 
 import { MailSnoozeDialog } from "../../mailbox/components/mail-snooze-dialog";
 import { getMailSnoozeAction } from "../../mailbox/domain/mail-snooze";
@@ -71,6 +71,8 @@ const buildDraftListEntry = (
   threadLabelIds: message.threadLabelIds ?? message.labelIds ?? [],
   unreadCount: 0,
 });
+
+const NO_LABELS: MailboxLabel[] = [];
 
 const formatConversationCount = (count: number) =>
   `${count} ${count === 1 ? "conversation" : "conversations"}`;
@@ -902,6 +904,9 @@ const useMessageListInteractions = ({
     selectedCount: selection.selectedThreads.length,
     supportsSelection: actionMailboxProvider !== "api",
   });
+  const openThreadSnooze = useCallback((thread: ThreadListEntry) => {
+    setSnoozeThreads([thread]);
+  }, []);
   return {
     bulkActions,
     bulkLabels,
@@ -909,9 +914,7 @@ const useMessageListInteractions = ({
     handleScrollListToTop: selection.scrollListToTop,
     handleToggleAllLoadedThreads: selection.toggleAllLoadedThreads,
     isBulkActionPending,
-    openThreadSnooze: (thread: ThreadListEntry) => {
-      setSnoozeThreads([thread]);
-    },
+    openThreadSnooze,
     snoozeDialog: (
       <MailSnoozeDialog
         initial={
@@ -975,27 +978,34 @@ export const MessageList = (props: MessageListProps) => {
   const labelsByMailboxId = new Map(
     sourceEntries.map(([mailboxId], index) => [
       mailboxId,
-      labelQueries[index]?.data ?? [],
+      labelQueries[index]?.data ?? NO_LABELS,
     ])
   );
-  const gmailLabels = labelsByMailboxId.get(props.mailboxId) ?? [];
-  const flattenedMessages = props.messages.flatMap((page) => page.messages);
-  const threadedMessages =
-    props.activeMailbox === "drafts"
-      ? flattenedMessages.map((message) =>
-          buildDraftListEntry(
-            message,
-            props.mailboxContextsByThreadId !== undefined
+  const gmailLabels = labelsByMailboxId.get(props.mailboxId) ?? NO_LABELS;
+  const flattenedMessages = useMemo(
+    () => props.messages.flatMap((page) => page.messages),
+    [props.messages]
+  );
+  const hasMailboxContexts = props.mailboxContextsByThreadId !== undefined;
+  const threadedMessages = useMemo(
+    () =>
+      props.activeMailbox === "drafts"
+        ? flattenedMessages.map((message) =>
+            buildDraftListEntry(message, hasMailboxContexts)
           )
-        )
-      : buildThreadListEntries(flattenedMessages);
+        : buildThreadListEntries(flattenedMessages),
+    [flattenedMessages, hasMailboxContexts, props.activeMailbox]
+  );
+  // Rows highlight the opened message's thread in every mailbox, while list
+  // actions do not target drafts.
+  const rowActiveThreadId =
+    flattenedMessages.find((message) => message.id === props.activeMessageId)
+      ?.threadId ?? null;
   const activeThreadId =
     props.activeMailbox === "drafts" ||
     (props.activeMessageId?.trim() ?? "") === ""
       ? null
-      : (flattenedMessages.find(
-          (message) => message.id === props.activeMessageId
-        )?.threadId ?? null);
+      : rowActiveThreadId;
   const selection = useMessageListSelection({
     activeMailbox: props.activeMailbox,
     activeThreadId,
@@ -1128,6 +1138,7 @@ export const MessageList = (props: MessageListProps) => {
 
       <div className="flex min-h-0 flex-1 flex-col" key={scrollPaneKey}>
         <MessageListScrollPane
+          activeThreadId={rowActiveThreadId}
           gmailLabels={gmailLabels}
           gmailLabelsByMailboxId={labelsByMailboxId}
           list={props}

@@ -528,6 +528,10 @@ export const useMessageListSelection = ({
     }
   }, []);
   const focusThread = useCallback((threadId: string | null) => {
+    if (focusedThreadIdRef.current === threadId) {
+      return;
+    }
+    focusedThreadIdRef.current = threadId;
     setFocusedThreadId(threadId);
   }, []);
 

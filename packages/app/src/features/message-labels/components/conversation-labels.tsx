@@ -96,7 +96,7 @@ const closedPicker: PickerState = {
   suggestionsHydrated: false,
 };
 
-export const ConversationLabels = ({
+const ConversationLabelsInner = ({
   appliedLabelIds,
   areLabelsError = false,
   areLabelsPaused = false,
@@ -107,12 +107,16 @@ export const ConversationLabels = ({
   messageIds,
   onFilterByLabel,
   onUpdateLabels,
-}: ConversationLabelsProps) => {
+  open,
+  setOpen,
+}: ConversationLabelsProps & {
+  open: boolean;
+  setOpen: (open: boolean) => void;
+}) => {
   const queryClient = useQueryClient();
   const canEdit = onUpdateLabels !== undefined;
   const isRow = layout !== "header";
   const pillSize = layout === "adaptive" ? "adaptive" : "sm";
-  const [open, setOpen] = useState(false);
   const [picker, setPicker] = useState<PickerState>(closedPicker);
   const listId = useId();
   const [addButtonElement, setAddButtonElement] = useState<HTMLElement | null>(
@@ -228,7 +232,7 @@ export const ConversationLabels = ({
     return () => {
       observer.disconnect();
     };
-  }, [isRow, open, rowElement]);
+  }, [isRow, open, rowElement, setOpen]);
 
   const applied = new Set(appliedLabelIds);
   const appliedLabels = resolvedLabels.filter(
@@ -694,4 +698,28 @@ export const ConversationLabels = ({
       ) : null}
     </div>
   );
+};
+
+/**
+ * Mail rows without an applied user label render nothing, so they skip the
+ * picker's queries and state. The open state lives here to keep an open
+ * picker mounted after its last label is removed.
+ */
+export const ConversationLabels = (props: ConversationLabelsProps) => {
+  const [open, setOpen] = useState(false);
+  if (
+    !open &&
+    props.layout !== undefined &&
+    props.layout !== "header" &&
+    (props.appliedLabelIds.length === 0 ||
+      (props.labels.length > 0 &&
+        !props.labels.some(
+          (label) =>
+            label.type === "user" && props.appliedLabelIds.includes(label.id)
+        )))
+  ) {
+    return null;
+  }
+
+  return <ConversationLabelsInner {...props} open={open} setOpen={setOpen} />;
 };

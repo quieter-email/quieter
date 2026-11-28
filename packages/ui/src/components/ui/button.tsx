@@ -182,6 +182,10 @@ export const buttonVariants = cva(
   }
 );
 
+// Merged variant classes keyed by variant tuple, so plain buttons skip
+// tailwind-merge on every render.
+const buttonClassNameCache = new Map<string, string>();
+
 export const buttonFooterClassName =
   "min-w-20 px-3.5 font-medium [&_svg]:size-3.5";
 
@@ -208,6 +212,29 @@ export const Button = ({
   ...props
 }: ButtonProps) => {
   const [isAuxiliaryPress, setIsAuxiliaryPress] = useState(false);
+  const variantKey = `${isAuxiliaryPress}|${chrome}|${focusRing}|${fullWidth}|${size}|${variant}`;
+  const cachedClassName = buttonClassNameCache.get(variantKey);
+  const baseClassName =
+    cachedClassName ??
+    cn(
+      buttonVariants({
+        auxiliaryPress: isAuxiliaryPress,
+        chrome,
+        focusRing,
+        fullWidth,
+        size,
+        variant,
+      })
+    );
+  if (cachedClassName === undefined) {
+    buttonClassNameCache.set(variantKey, baseClassName);
+  }
+  let resolvedClassName: ButtonProps["className"] = baseClassName;
+  if (typeof className === "function") {
+    resolvedClassName = (state) => cn(baseClassName, className(state));
+  } else if (className !== undefined) {
+    resolvedClassName = cn(baseClassName, className);
+  }
   const content = pending ? (
     <span className="inline-grid place-items-center">
       <span
@@ -232,32 +259,7 @@ export const Button = ({
     <ButtonPrimitive
       {...props}
       aria-busy={pending || undefined}
-      className={
-        typeof className === "function"
-          ? (state) =>
-              cn(
-                buttonVariants({
-                  auxiliaryPress: isAuxiliaryPress,
-                  chrome,
-                  focusRing,
-                  fullWidth,
-                  size,
-                  variant,
-                }),
-                className(state)
-              )
-          : cn(
-              buttonVariants({
-                auxiliaryPress: isAuxiliaryPress,
-                chrome,
-                focusRing,
-                fullWidth,
-                size,
-                variant,
-              }),
-              className
-            )
-      }
+      className={resolvedClassName}
       disabled={pending || props.disabled}
       onKeyDown={(event) => {
         if (event.key === "Enter" || event.key === " ") {
