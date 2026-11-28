@@ -176,6 +176,18 @@ const createPersister = (generation: number) => {
         }
       }
     },
+    setItems: async (items: Parameters<typeof mailCache.setItems>[0]) => {
+      if (generation !== persistenceGeneration || items.length === 0) {
+        return;
+      }
+      const write = mailCache.setItems(items);
+      pendingWrites.add(write);
+      try {
+        await write;
+      } finally {
+        pendingWrites.delete(write);
+      }
+    },
   };
   const persister = experimental_createQueryPersister({
     buster: CACHE_BUSTER,
@@ -241,27 +253,37 @@ const createPersister = (generation: number) => {
         (typeof mailboxId === "string" && isSandboxMailboxId(mailboxId)) ||
         (ownerClient &&
           typeof mailboxId === "string" &&
-          pendingMailMutations.get(ownerClient)?.has(mailboxId) === true)
+          (pendingMailMutations.get(ownerClient)?.has(mailboxId) === true ||
+            mailboxCacheRevocations.get(ownerClient)?.has(mailboxId) === true))
       ) {
         return "";
       }
       if (query.queryKey[0] === "message-thread") {
         const detail = threadCacheSchema.parse(query.state.data);
-        for (const message of detail.messages) {
-          if (
-            message.bodyHtml !== undefined ||
-            message.bodyText !== undefined
-          ) {
-            const key = `body-${JSON.stringify([query.queryKey[2], message.id])}`;
-            const body = JSON.stringify({
-              bodyHtml: message.bodyHtml,
-              bodyText: message.bodyText,
-            });
-            if ((await storage.getItem(key)) !== body) {
-              await storage.setItem(key, body);
-            }
-          }
-        }
+        await storage.setItems(
+          detail.messages.flatMap((message) =>
+            message.bodyHtml === undefined && message.bodyText === undefined
+              ? []
+              : [
+                  {
+                    key: `body-${JSON.stringify([query.queryKey[2], message.id])}`,
+                    skipIfUnchanged: true,
+                    value: JSON.stringify({
+                      bodyHtml: message.bodyHtml,
+                      bodyText: message.bodyText,
+                    }),
+                  },
+                ]
+          )
+        );
+      }
+      if (
+        generation !== persistenceGeneration ||
+        (ownerClient &&
+          typeof mailboxId === "string" &&
+          mailboxCacheRevocations.get(ownerClient)?.has(mailboxId) === true)
+      ) {
+        return "";
       }
       return JSON.stringify(query, (key, value: unknown) => {
         if (["bodyHtml", "bodyText", "headers", "raw"].includes(key)) {

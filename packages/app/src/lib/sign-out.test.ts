@@ -141,7 +141,7 @@ describe("authenticated sign-out cache boundary", () => {
     newClient.clear();
   });
 
-  test("revokes serialization already waiting for a body when sign-out completes", async () => {
+  test("revokes serialization already persisting a body batch when sign-out completes", async () => {
     const client = new QueryClient();
     const userId = crypto.randomUUID();
     setQueryPersistenceUser(userId, client);
@@ -152,11 +152,14 @@ describe("authenticated sign-out cache boundary", () => {
     });
     const started = Promise.withResolvers<null>();
     const interrupted = Promise.withResolvers<null>();
-    const read = vi
-      .spyOn(mailCache, "getItem")
-      .mockImplementationOnce(async () => {
+    const save = mailCache.setItems.bind(mailCache);
+    const write = vi
+      .spyOn(mailCache, "setItems")
+      .mockImplementationOnce(async (items) => {
+        const pending = save(items);
         started.resolve(null);
-        return await interrupted.promise;
+        await interrupted.promise;
+        await pending;
       });
     const writing = queryPersister.persistQueryByKey(key, client);
     await started.promise;
@@ -166,7 +169,7 @@ describe("authenticated sign-out cache boundary", () => {
     setQueryPersistenceUser(crypto.randomUUID(), next);
     interrupted.resolve(null);
     await writing;
-    read.mockRestore();
+    write.mockRestore();
     await expect(
       mailCache.getItem('body-["mailbox","message"]')
     ).resolves.toBeNull();

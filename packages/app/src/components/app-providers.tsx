@@ -55,9 +55,13 @@ const SessionQueryProvider = ({
         mutations: { retry: false },
         queries: {
           gcTime: 1000 * 60 * 30,
+          refetchOnWindowFocus: false,
           retry: shouldRetryOrpcError,
         },
       },
+    });
+    client.setQueryDefaults(["auth", "connected-apps"], {
+      refetchOnWindowFocus: true,
     });
     if (userId && !sessionUnresolved) {
       expectQueryPersistence(client);

@@ -271,6 +271,52 @@ describe("bounded mail cache", () => {
     await expect(cache.getItem(holiday)).resolves.toBe("Private schedule");
   });
 
+  test("writes a batch in one transaction and skips eviction scans under budget", async () => {
+    const cache = createMailCache({ budget: 3000, name: crypto.randomUUID() });
+    await cache.setUser("one");
+    await cache.setItem("first", "one");
+    const scan = vi.spyOn(IDBIndex.prototype, "getAll");
+    const transaction = vi.spyOn(IDBDatabase.prototype, "transaction");
+    try {
+      await cache.setItems([
+        { key: "first", skipIfUnchanged: true, value: "one" },
+        { key: "second", value: "two" },
+        { key: "third", value: "three" },
+      ]);
+      expect(transaction).toHaveBeenCalledOnce();
+      await cache.setItem("fourth", "four");
+      expect(scan).not.toHaveBeenCalled();
+      await expect(cache.getItem("first")).resolves.toBe("one");
+      await expect(cache.getItem("third")).resolves.toBe("three");
+      await cache.setUser("two");
+      await expect(cache.getItem("second")).resolves.toBeNull();
+    } finally {
+      scan.mockRestore();
+      transaction.mockRestore();
+    }
+  });
+
+  test("accounts for new bytes committed by a sibling cache before evicting", async () => {
+    let time = Date.now();
+    const options = {
+      budget: 1000,
+      name: crypto.randomUUID(),
+      now: () => time,
+    };
+    const first = createMailCache(options);
+    const second = createMailCache(options);
+    await first.setUser("one", "shared");
+    await second.setUser("one", "shared");
+    await first.setItem("old", "a".repeat(180));
+    time += 1;
+    await second.setItem("middle", "b".repeat(180));
+    time += 1;
+    await first.setItem("new", "c".repeat(180));
+    await expect(second.getItem("old")).resolves.toBeNull();
+    await expect(second.getItem("middle")).resolves.toBe("b".repeat(180));
+    await expect(second.getItem("new")).resolves.toBe("c".repeat(180));
+  });
+
   test("evicts and retries a browser quota failure", async () => {
     const cache = createMailCache({ budget: 3000, name: crypto.randomUUID() });
     void cache.setUser("one");
