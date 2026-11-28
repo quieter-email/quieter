@@ -46,7 +46,7 @@ import { Pill } from "@quieter/ui/pill";
 import { SenderAvatar } from "@quieter/ui/sender-avatar";
 import { Text } from "@quieter/ui/text";
 import type { KeyboardEvent, MouseEvent, ReactNode } from "react";
-import { memo, useRef, useState } from "react";
+import { memo, useState } from "react";
 
 import { MailSnoozeRowStatus } from "../../mailbox/components/mail-snooze-dialog";
 import {
@@ -523,9 +523,6 @@ const MessageRowSurface = ({
   unread,
   verificationCode,
 }: MessageRowSurfaceProps) => {
-  const [isFocusWithin, setIsFocusWithin] = useState(false);
-  const restoreActionFocusRef = useRef(false);
-  const isRowEngaged = isHovered || isFocusWithin;
   const { scheduledSend } = anchorMessage;
   let scheduledLabel: string | undefined;
   if (scheduledSend) {
@@ -593,12 +590,6 @@ const MessageRowSurface = ({
         onClick={() => {
           void placementAction(thread.threadId);
         }}
-        ref={(element: HTMLElement | null) => {
-          if (element !== null && restoreActionFocusRef.current) {
-            restoreActionFocusRef.current = false;
-            element.focus({ focusVisible: true, preventScroll: true });
-          }
-        }}
         size="xs"
         variant="row-action"
       >
@@ -613,19 +604,12 @@ const MessageRowSurface = ({
         )}
       </Button>
     ) : undefined;
-  // Idle rows skip the tooltip tree until the row is hovered or holds focus.
-  // Adding it remounts the button, so focus that lands there first is moved
-  // to the new button by its ref.
-  let rowActions: ReactNode;
-  if (placementButton !== undefined) {
-    rowActions = isRowEngaged ? (
+  const rowActions =
+    placementButton === undefined ? undefined : (
       <IconButtonTooltip label={placementLabel}>
         {placementButton}
       </IconButtonTooltip>
-    ) : (
-      <span className="inline-flex">{placementButton}</span>
     );
-  }
 
   return (
     <div
@@ -633,24 +617,8 @@ const MessageRowSurface = ({
         accent: thread.isImportant ? "yellow" : undefined,
         layout: wideCompactRows === true ? "adaptive" : "stacked",
       })}
-      onBlurCapture={(event) => {
-        const next = event.relatedTarget;
-        if (!(next instanceof Node && event.currentTarget.contains(next))) {
-          setIsFocusWithin(false);
-        }
-        handleRowBlurCapture(event);
-      }}
-      onFocusCapture={(event) => {
-        if (
-          !isRowEngaged &&
-          event.target instanceof HTMLElement &&
-          Object.hasOwn(event.target.dataset, "messageRowAction")
-        ) {
-          restoreActionFocusRef.current = true;
-        }
-        setIsFocusWithin(true);
-        handleRowFocusCapture(event);
-      }}
+      onBlurCapture={handleRowBlurCapture}
+      onFocusCapture={handleRowFocusCapture}
       // oxlint-disable-next-line jsx-a11y/mouse-events-have-key-events -- Keyboard focus is handled by onFocusCapture.
       onMouseOver={(event) => {
         const isCopyButton =

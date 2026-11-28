@@ -292,6 +292,9 @@ const MessageViewContent = (props: MessageViewContentProps) => {
       },
       {
         onError: (error) => {
+          if (composeRevisionRef.current !== composeRevision) {
+            return;
+          }
           toastError(error, {
             boundary: "suggest-reply",
             fallback: "Could not suggest a reply. Please try again.",
@@ -639,7 +642,7 @@ const MessageViewContent = (props: MessageViewContentProps) => {
             {mailboxProvider !== "api" && (
               <div className="-me-2.25 shrink-0">
                 <MessageActionsDropdown
-                  key={hotkeyMessage.id}
+                  key={`${mailboxId}:${message.threadId}:${hotkeyMessage.id}`}
                   actions={threadActions}
                   inlineImportance={canSetThreadImportance}
                   inlineLabels={canEditLabels}
@@ -726,6 +729,7 @@ const MessageViewContent = (props: MessageViewContentProps) => {
           />
           {canSetReminder ? (
             <MessageReminderStatus
+              key={`${mailboxId}:${hotkeyMessage.id}`}
               mailboxId={mailboxId}
               message={hotkeyMessage}
             />

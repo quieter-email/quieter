@@ -1,8 +1,5 @@
 "use client";
 
-import { getAggregateDeliveryStatusFromStatuses } from "@quieter/app/features/message-delivery/domain/delivery-status";
-import { getMessageListDeliveryOptions } from "@quieter/app/features/message-delivery/domain/message-delivery-query";
-import { supportsMessageDelivery } from "@quieter/app/features/message-delivery/domain/message-delivery-support";
 import type { MessageListProps } from "@quieter/app/features/message-list/components/message-list-types";
 import {
   getMessageRowContextMenuTarget,
@@ -24,13 +21,11 @@ import type { MailboxLabel } from "@quieter/mail/mailbox-organization";
 import { Button } from "@quieter/ui/button";
 import { cn } from "@quieter/ui/cn";
 import { mailListRowParts } from "@quieter/ui/mail-list-row";
-import { useQueries, useQueryClient } from "@tanstack/react-query";
-import type { UseQueryResult } from "@tanstack/react-query";
+import { useQueryClient } from "@tanstack/react-query";
 import {
   measureElement as measureVirtualElement,
   useVirtualizer,
 } from "@tanstack/react-virtual";
-import type { VirtualItem, Virtualizer } from "@tanstack/react-virtual";
 import {
   useCallback,
   useEffect,
@@ -40,10 +35,19 @@ import {
   useState,
 } from "react";
 
+import {
+  getEmptyMessageLabel,
+  getMessageListScrollAnchor as getScrollAnchor,
+  loadMoreMessagesIfNeeded as loadMoreIfNeeded,
+  MESSAGE_LIST_PREFETCH_VIEWPORTS,
+  resolveThreadMailboxContext,
+  useMessageListDeliveryStatuses,
+} from "./use-message-list-delivery";
+import type { MessageListScrollAnchor } from "./use-message-list-delivery";
+
 const MESSAGE_ROW_HEIGHT_PX = 60;
 const SELECTION_TRAY_CLEARANCE_PX = 72;
 const MESSAGE_LIST_OVERSCAN = 12;
-const MESSAGE_LIST_PREFETCH_VIEWPORTS = 2;
 const NO_LABELS: MailboxLabel[] = [];
 
 type MessageListScrollPaneProps = {
@@ -58,81 +62,6 @@ type MessageListScrollPaneProps = {
   threadedMessages: ThreadListEntry[];
 };
 
-type MessageListScrollAnchor = Pick<VirtualItem, "index" | "key"> & {
-  offsetWithinRow: number;
-};
-
-const getScrollAnchor = (
-  element: HTMLDivElement,
-  virtualizer: Virtualizer<HTMLDivElement, HTMLLIElement>,
-  paddingTop: number,
-  scrollOffset = element.scrollTop
-): MessageListScrollAnchor | null => {
-  const offset = scrollOffset - paddingTop;
-  const anchor = virtualizer.getVirtualItemForOffset(offset);
-  return anchor && anchor.start <= offset
-    ? {
-        index: anchor.index,
-        key: anchor.key,
-        offsetWithinRow: offset - anchor.start,
-      }
-    : null;
-};
-
-const loadMoreIfNeeded = ({
-  element,
-  hasNextPage,
-  isError,
-  isFetchingNextPage,
-  isPending,
-  onLoadMore,
-}: {
-  element: HTMLDivElement | null;
-  hasNextPage: boolean;
-  isError: boolean;
-  isFetchingNextPage: boolean;
-  isPending: boolean;
-  onLoadMore: () => void;
-}) => {
-  if (
-    !element ||
-    element.clientHeight <= 0 ||
-    !hasNextPage ||
-    isFetchingNextPage ||
-    isPending ||
-    isError
-  ) {
-    return;
-  }
-
-  const distanceToBottom =
-    element.scrollHeight - (element.scrollTop + element.clientHeight);
-  if (
-    distanceToBottom <=
-    Math.max(element.clientHeight * MESSAGE_LIST_PREFETCH_VIEWPORTS, 400)
-  ) {
-    onLoadMore();
-  }
-};
-
-const getEmptyMessageLabel = (
-  activeMailbox: MessageListProps["activeMailbox"],
-  searchQuery: string
-) => {
-  if (activeMailbox === "drafts") {
-    return searchQuery ? "No drafts found." : "No drafts.";
-  }
-  if (searchQuery) {
-    return "No messages found.";
-  }
-  return "No messages.";
-};
-
-const isLoadingEmptyMessageList = (
-  threadedMessages: readonly ThreadListEntry[],
-  isPending: boolean
-) => threadedMessages.length === 0 && isPending;
-
 export const MessageListScrollPane = ({
   activeThreadId,
   gmailLabels,
@@ -145,10 +74,8 @@ export const MessageListScrollPane = ({
   threadedMessages,
 }: MessageListScrollPaneProps) => {
   const queryClient = useQueryClient();
-  const isLoadingEmptyMessages = isLoadingEmptyMessageList(
-    threadedMessages,
-    list.isPending
-  );
+  const isLoadingEmptyMessages =
+    threadedMessages.length === 0 && list.isPending;
   const preloaderRef = useRef<ReturnType<typeof attachThreadPreloader> | null>(
     null
   );
@@ -225,90 +152,11 @@ export const MessageListScrollPane = ({
     latestPropsRef.current.onKeyboardOpenMessage?.();
   }, []);
 
-  const deliveryBuckets = useMemo(() => {
-    const buckets = new Map<
-      string,
-      { messageIds: string[]; uiIdByOriginalId: Map<string, string> }
-    >();
-    for (const thread of threadedMessages) {
-      const context = list.mailboxContextsByThreadId?.get(thread.threadId);
-      if (list.mailboxContextsByThreadId && !context) {
-        continue;
-      }
-      const sourceMailboxId = context?.mailboxId ?? list.mailboxId;
-      if (
-        !supportsMessageDelivery({
-          mailboxId: sourceMailboxId,
-          mailboxProvider: context?.mailboxProvider ?? list.mailboxProvider,
-          message: thread.anchorMessage,
-        })
-      ) {
-        continue;
-      }
-      const originalMessageId =
-        context?.originalMessageIds.get(thread.anchorMessage.id) ??
-        thread.anchorMessage.id;
-      const bucket = buckets.get(sourceMailboxId) ?? {
-        messageIds: [],
-        uiIdByOriginalId: new Map<string, string>(),
-      };
-      bucket.messageIds.push(originalMessageId);
-      bucket.uiIdByOriginalId.set(originalMessageId, thread.anchorMessage.id);
-      buckets.set(sourceMailboxId, bucket);
-    }
-    return [...buckets].map(([mailboxId, bucket]) => ({
-      mailboxId,
-      ...bucket,
-    }));
-  }, [
+  const deliveryStatusByMessageId = useMessageListDeliveryStatuses({
+    mailboxContextsByThreadId,
+    mailboxId: list.mailboxId,
+    mailboxProvider: list.mailboxProvider,
     threadedMessages,
-    list.mailboxContextsByThreadId,
-    list.mailboxId,
-    list.mailboxProvider,
-  ]);
-  const combineDeliveryStatuses = useCallback(
-    (
-      deliveryQueries: UseQueryResult<
-        Record<
-          string,
-          Parameters<typeof getAggregateDeliveryStatusFromStatuses>[0]
-        >
-      >[]
-    ) => {
-      const statuses = new Map<
-        string,
-        ReturnType<typeof getAggregateDeliveryStatusFromStatuses>
-      >();
-      for (const [index, query] of deliveryQueries.entries()) {
-        const bucket = deliveryBuckets[index];
-        if (bucket === undefined) {
-          continue;
-        }
-        for (const [originalId, messageStatuses] of Object.entries(
-          query.data ?? {}
-        )) {
-          const uiMessageId = bucket.uiIdByOriginalId.get(originalId);
-          if (uiMessageId) {
-            statuses.set(
-              uiMessageId,
-              getAggregateDeliveryStatusFromStatuses(messageStatuses)
-            );
-          }
-        }
-      }
-      return statuses;
-    },
-    [deliveryBuckets]
-  );
-  const deliveryStatusByMessageId = useQueries({
-    combine: combineDeliveryStatuses,
-    queries: deliveryBuckets.map((bucket) =>
-      getMessageListDeliveryOptions({
-        enabled: bucket.messageIds.length > 0,
-        mailboxId: bucket.mailboxId,
-        messageIds: bucket.messageIds,
-      })
-    ),
   });
 
   // Track when we first see each thread ID to identify new messages
@@ -944,9 +792,11 @@ export const MessageListScrollPane = ({
             const thread = threadedMessages.find(
               (entry) => entry.threadId === threadId
             );
-            const context = mailboxContextsByThreadId?.get(threadId);
-            return thread === undefined ||
-              (mailboxContextsByThreadId && !context)
+            const { context, visible } = resolveThreadMailboxContext(
+              thread,
+              mailboxContextsByThreadId
+            );
+            return !visible || thread === undefined
               ? undefined
               : getMessageRowContextMenuTarget({
                   activeMailbox: list.activeMailbox,
@@ -974,27 +824,23 @@ export const MessageListScrollPane = ({
           >
             {virtualItems.map((virtualItem) => {
               const thread = threadedMessages[virtualItem.index];
-              const context =
-                thread === undefined
-                  ? undefined
-                  : mailboxContextsByThreadId?.get(thread.threadId);
-              const compositeKey = thread?.threadId
+              const { context, visible } = resolveThreadMailboxContext(
+                thread,
+                mailboxContextsByThreadId
+              );
+              if (!visible || thread === undefined) {
+                return null;
+              }
+              const compositeKey = thread.threadId
                 ? `${animationScopeKey}-${thread.threadId}`
                 : "";
-              const isNew = thread?.threadId
+              const isNew = thread.threadId
                 ? (seenTimestamps.get(compositeKey) ?? 0) > now - 2000
                 : false;
               const staggerIndex =
-                isNew && thread?.threadId
+                isNew && thread.threadId
                   ? newThreads.findIndex((t) => t.threadId === thread.threadId)
                   : 0;
-
-              if (
-                thread === undefined ||
-                (mailboxContextsByThreadId && !context)
-              ) {
-                return null;
-              }
               return (
                 <MessageRow
                   activeMailbox={list.activeMailbox}

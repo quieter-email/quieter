@@ -11,7 +11,7 @@ import {
   ORPC_BATCH_ENDPOINT,
   ORPC_BATCH_MAX_SIZE,
   ORPC_BATCH_PATHS,
-} from "./client";
+} from "./batching";
 import type { OrpcContext } from "./context";
 import { getPersonalActionCutoverError } from "./mail-agent/cutover";
 import { appRouter } from "./routers/index";

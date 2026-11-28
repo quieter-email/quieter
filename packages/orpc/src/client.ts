@@ -4,9 +4,21 @@ import { RPCLink } from "@orpc/client/fetch";
 import { BatchLinkPlugin } from "@orpc/client/plugins";
 import type { RouterClient } from "@orpc/server";
 
+import {
+  ORPC_BATCH_COUNT_HEADER,
+  ORPC_BATCH_ENDPOINT,
+  ORPC_BATCH_MAX_SIZE,
+  ORPC_BATCH_PATHS,
+} from "./batching";
 import type { AppRouter } from "./routers/index";
 
 export { AI_MEMORY_BULK_DELETE_LIMIT } from "./ai-memory-contract";
+export {
+  ORPC_BATCH_COUNT_HEADER,
+  ORPC_BATCH_ENDPOINT,
+  ORPC_BATCH_MAX_SIZE,
+  ORPC_BATCH_PATHS,
+} from "./batching";
 
 type HeaderMap = Record<string, string>;
 type OrpcClientContext = Record<never, never>;
@@ -17,18 +29,69 @@ export type AppRouterClient = RouterClient<AppRouter, OrpcClientContext>;
 export type RouterInputs = InferClientInputs<AppRouterClient>;
 export type RouterOutputs = InferClientOutputs<AppRouterClient>;
 
-// Batch secondary JSON reads so a busy batch cannot delay the message body.
-export const ORPC_BATCH_PATHS: ReadonlySet<string> = new Set([
-  "/mail/getLabelOrganization",
-  "/mail/listLabels",
-  "/mail/listLabelSuggestions",
-  "/mail/listVerificationCodes",
-  "/mailAgent/threadResults",
-  "/reminders/preferences",
-]);
-export const ORPC_BATCH_COUNT_HEADER = "x-quieter-orpc-batch-count";
-export const ORPC_BATCH_ENDPOINT = "/__batch__";
-export const ORPC_BATCH_MAX_SIZE = 10;
+const readRequestHeader = (
+  input: Parameters<typeof fetch>[0],
+  init: Parameters<typeof fetch>[1],
+  name: string
+): string | null => {
+  if (init?.headers !== undefined) {
+    const value = new Headers(init.headers).get(name);
+    if (value !== null) {
+      return value;
+    }
+  }
+  return input instanceof Request ? input.headers.get(name) : null;
+};
+
+const wrapBatchErrorFetch =
+  (baseFetch: typeof globalThis.fetch): typeof globalThis.fetch =>
+  async (input, init) => {
+    const response = await baseFetch(input, init);
+    if (
+      response.ok ||
+      readRequestHeader(input, init, "x-orpc-batch") !== "buffered"
+    ) {
+      return response;
+    }
+    const count = Number(
+      readRequestHeader(input, init, ORPC_BATCH_COUNT_HEADER)
+    );
+    if (
+      !Number.isSafeInteger(count) ||
+      count < 1 ||
+      count > ORPC_BATCH_MAX_SIZE
+    ) {
+      return response;
+    }
+    const contentType = response.headers.get("content-type") ?? "";
+    const text = await response.text();
+    let body: unknown = text;
+    if (contentType.includes("application/json")) {
+      try {
+        const parsed: unknown = JSON.parse(text);
+        if (Array.isArray(parsed)) {
+          return new Response(text, {
+            headers: response.headers,
+            status: response.status,
+            statusText: response.statusText,
+          });
+        }
+        body = parsed;
+      } catch {
+        /* Fall back to the raw response text when JSON parsing fails. */
+      }
+    }
+    const headers = Object.fromEntries(response.headers.entries());
+    // Expand outer HTTP failures (such as 429 rate limits) into per-item batch responses
+    // so RPCLink preserves the HTTP status instead of throwing Invalid batch response.
+    const items = Array.from({ length: count }, (_, index) => ({
+      body,
+      headers,
+      index,
+      status: response.status,
+    }));
+    return Response.json(items, { status: 200 });
+  };
 
 export const createOrpcClient = (options?: {
   fetch?: typeof globalThis.fetch;
@@ -39,8 +102,9 @@ export const createOrpcClient = (options?: {
   // A shared SSR client can resolve a different URL and auth headers for each request.
   const canBatch =
     typeof headers !== "function" && typeof options?.url !== "function";
+  const baseFetch = options?.fetch ?? globalThis.fetch;
   const link = new RPCLink<OrpcClientContext>({
-    fetch: options?.fetch,
+    fetch: canBatch ? wrapBatchErrorFetch(baseFetch) : options?.fetch,
     headers:
       headers === undefined
         ? undefined
@@ -86,7 +150,18 @@ export const createOrpcClient = (options?: {
             mode: "buffered",
             url: ([{ path, request }]) => {
               const suffix = `/${path.join("/")}`;
-              const url = new URL(request.url);
+              const url =
+                request.url instanceof URL
+                  ? new URL(request.url.href)
+                  : new URL(
+                      request.url,
+                      globalThis.location?.href ?? "http://localhost"
+                    );
+              if (!url.pathname.endsWith(suffix)) {
+                throw new Error(
+                  `Unexpected oRPC batch URL pathname: ${url.pathname}`
+                );
+              }
               url.pathname =
                 url.pathname.slice(0, -suffix.length) + ORPC_BATCH_ENDPOINT;
               return url;

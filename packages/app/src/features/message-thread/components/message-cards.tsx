@@ -482,6 +482,7 @@ const ThreadMessageCard = ({
   verificationCode?: string;
 }) => {
   const [detailsDialogOpen, setDetailsDialogOpen] = useState(false);
+  const [detailsDialogMounted, setDetailsDialogMounted] = useState(false);
   const showsDelivery = supportsMessageDelivery({
     mailboxId,
     mailboxProvider,
@@ -520,6 +521,7 @@ const ThreadMessageCard = ({
               message={message}
               onContinueDraft={linkedDraftMessage ? openLinkedDraft : undefined}
               onDetails={() => {
+                setDetailsDialogMounted(true);
                 setDetailsDialogOpen(true);
               }}
               isPending={isActionPending}
@@ -557,13 +559,18 @@ const ThreadMessageCard = ({
           />
         </div>
 
-        {detailsDialogOpen ? (
+        {detailsDialogMounted ? (
           <MessageInspectorPanel
             deliveryEnabled={showsDelivery}
             mailboxId={mailboxId}
             message={message}
             onOpenChange={setDetailsDialogOpen}
-            open
+            onOpenChangeComplete={(nextOpen) => {
+              if (!nextOpen) {
+                setDetailsDialogMounted(false);
+              }
+            }}
+            open={detailsDialogOpen}
           />
         ) : null}
       </section>
@@ -595,6 +602,7 @@ export const SingleMessageCard = ({
   verificationCode?: string;
 }) => {
   const [detailsDialogOpen, setDetailsDialogOpen] = useState(false);
+  const [detailsDialogMounted, setDetailsDialogMounted] = useState(false);
   const showsDelivery = supportsMessageDelivery({
     mailboxId,
     mailboxProvider,
@@ -629,6 +637,7 @@ export const SingleMessageCard = ({
             message={message}
             onContinueDraft={linkedDraftMessage ? openLinkedDraft : undefined}
             onDetails={() => {
+              setDetailsDialogMounted(true);
               setDetailsDialogOpen(true);
             }}
             isPending={isActionPending}
@@ -653,13 +662,18 @@ export const SingleMessageCard = ({
         />
       </div>
 
-      {detailsDialogOpen ? (
+      {detailsDialogMounted ? (
         <MessageInspectorPanel
           deliveryEnabled={showsDelivery}
           mailboxId={mailboxId}
           message={message}
           onOpenChange={setDetailsDialogOpen}
-          open
+          onOpenChangeComplete={(nextOpen) => {
+            if (!nextOpen) {
+              setDetailsDialogMounted(false);
+            }
+          }}
+          open={detailsDialogOpen}
         />
       ) : null}
     </section>
@@ -695,16 +709,30 @@ export const ThreadMessageList = ({
   threadId: string;
   verificationCodes: RouterOutputs["mail"]["listVerificationCodes"]["items"];
 }) => {
+  const lastMessageId = messages.at(-1)?.id;
   const [expansion, setExpansion] = useState<{
     threadId: string;
     overrides: Record<string, boolean>;
-  }>({ overrides: {}, threadId });
+  }>(() => ({
+    overrides: lastMessageId === undefined ? {} : { [lastMessageId]: true },
+    threadId,
+  }));
   if (expansion.threadId !== threadId) {
-    setExpansion({ overrides: {}, threadId });
+    setExpansion({
+      overrides: lastMessageId === undefined ? {} : { [lastMessageId]: true },
+      threadId,
+    });
+  } else if (
+    lastMessageId !== undefined &&
+    Object.keys(expansion.overrides).length === 0
+  ) {
+    setExpansion({
+      overrides: { [lastMessageId]: true },
+      threadId,
+    });
   }
   const messageExpansion =
     expansion.threadId === threadId ? expansion.overrides : {};
-  const lastMessageId = messages.at(-1)?.id;
   const expandedMessageIdSet = new Set(
     messages
       .filter(
@@ -777,6 +805,7 @@ export const ThreadMessageList = ({
           aria-label="Messages in this thread"
           isLayoutPending={bodyLoadState?.kind === "loading"}
           items={navigationItems}
+          key={`${mailboxId}:${threadId}`}
           prepareItem={prepareMessage}
           scope={navigationScope}
         />

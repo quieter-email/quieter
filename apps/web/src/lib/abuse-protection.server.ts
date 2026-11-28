@@ -4,12 +4,12 @@ import {
   MCP_API_PATH,
   SEND_API_PATH,
 } from "@quieter/mail/public-api";
+import { consumeRateLimit } from "@quieter/orpc/abuse-protection";
 import {
   ORPC_BATCH_COUNT_HEADER,
   ORPC_BATCH_ENDPOINT,
   ORPC_BATCH_MAX_SIZE,
-} from "@quieter/orpc";
-import { consumeRateLimit } from "@quieter/orpc/abuse-protection";
+} from "@quieter/orpc/batching";
 
 import { reportServerError } from "./server-error-reporting";
 

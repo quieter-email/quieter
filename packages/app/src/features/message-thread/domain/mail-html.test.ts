@@ -1,8 +1,7 @@
 // @vitest-environment jsdom
 import {
-  applyEmailPreferences,
+  clearMailHtmlCaches,
   getCalendarLink,
-  preprocessEmailHtml,
   renderEmailHtml,
 } from "@quieter/app/features/message-thread/domain/mail-html";
 import { describe, expect, test } from "vite-plus/test";
@@ -43,7 +42,7 @@ describe("email rendering", () => {
     ).toBeInstanceOf(HTMLBRElement);
   });
 
-  test("keeps the existing resource and CSS policy on repeated renders", () => {
+  test("enforces resource, link, and CSS sanitization policies on repeated renders", () => {
     const html = `
       <style>
         :host { display:none }
@@ -54,25 +53,25 @@ describe("email rendering", () => {
       <img src="cid:Photo%40Sender" onerror="alert(1)">
       <img src="cid:%00" data-quieter-cid="forged">
       <img src="https://sender.example/photo" referrerpolicy="unsafe-url">
-      <p style="color:red;behavior:url(https://sender.example/legacy);width:expression(1);background:url(cid:wide)">Hello</p>
+      <p style="color:red;behavior:url(https://sender.example/legacy);width:expression(1);background:url(cid:wide)">Hello http://[</p>
       <a href="https://calendar.google.com/calendar/event?eid=invite">Invite</a>
     `;
     for (const shouldLoadImages of [false, true]) {
-      const expected = applyEmailPreferences(
-        preprocessEmailHtml(html),
-        shouldLoadImages,
-        "light"
-      );
       const options = { html, shouldLoadImages, theme: "light" } as const;
       const result = renderEmailHtml(options);
       if (result.kind !== "html") {
         throw new Error("Expected an HTML message");
       }
-      expect(result.mail.hasBlockedImages).toBe(expected.hasBlockedImages);
-      expect(result.mail.referencedContentIds).toStrictEqual(
-        expected.referencedContentIds
-      );
-      expect(result.mail.calendarLinks).toStrictEqual(expected.calendarLinks);
+      expect(result.mail.hasBlockedImages).toBe(!shouldLoadImages);
+      expect(result.mail.referencedContentIds).toStrictEqual([
+        "photo@sender",
+        "wide",
+      ]);
+      expect(result.mail.calendarLinks).toMatchObject([
+        {
+          href: "https://calendar.google.com/calendar/event?eid=invite",
+        },
+      ]);
       expect(result.mail.requiresInlineImageRender).toBeTruthy();
       const node = result.mail.cloneDocument();
       expect(
@@ -88,6 +87,7 @@ describe("email rendering", () => {
       expect(node.querySelector("img[src^='https:']") !== null).toBe(
         shouldLoadImages
       );
+      expect(node.querySelector("p a")).toBeNull();
       expect(node.querySelector("a")?.getAttribute("rel")).toBe(
         "noopener noreferrer"
       );
@@ -105,9 +105,39 @@ describe("email rendering", () => {
         mail: result.mail,
       });
       expect(result.mail.cloneDocument().querySelector("p")?.textContent).toBe(
-        "Hello"
+        "Hello http://["
       );
     }
+  });
+
+  test("substitutes blob inline image URLs inside CSS when rendering uncached", () => {
+    const resolved = renderEmailHtml({
+      html: `<p style="background:url(cid:wide)">Styled</p>`,
+      inlineImageUrls: new Map([["wide", "blob:https://quieter.example/1"]]),
+      shouldLoadImages: false,
+      theme: "light",
+    });
+    if (resolved.kind !== "html") {
+      throw new Error("Expected an HTML message");
+    }
+    expect(
+      resolved.mail.cloneDocument().querySelector("p")?.getAttribute("style")
+    ).toContain("blob:https://quieter.example/1");
+  });
+
+  test("evicts cached render documents when mail HTML caches are cleared", () => {
+    const options = {
+      html: "<p>Private content</p>",
+      shouldLoadImages: false,
+      theme: "light",
+    } as const;
+    const first = renderEmailHtml(options);
+    clearMailHtmlCaches();
+    const second = renderEmailHtml(options);
+    if (first.kind !== "html" || second.kind !== "html") {
+      throw new Error("Expected HTML messages");
+    }
+    expect(second.mail).not.toBe(first.mail);
   });
 
   test("replays blocked-image and CID checks for a CSS cache hit in another email", () => {

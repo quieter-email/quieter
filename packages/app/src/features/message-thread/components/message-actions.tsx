@@ -52,7 +52,7 @@ import {
 import { Icon } from "@quieter/ui/icon";
 import { IconButtonTooltip } from "@quieter/ui/icon-button-tooltip";
 import { useState } from "react";
-import type { CSSProperties, PropsWithChildren } from "react";
+import type { PropsWithChildren } from "react";
 
 import type { MailSnoozeAction } from "../../mailbox/domain/mail-snooze";
 
@@ -79,20 +79,11 @@ type MessageActionsDropdownProps = Omit<
   reminderMessage: Parameters<typeof useMessageReminderMenu>[1];
 };
 
-type MessageActionsContextMenuProps = PropsWithChildren<
-  MessageActionsSharedProps & {
-    isMessageActionPending?: boolean;
-    isPending?: boolean;
-    isThreadActionPending?: boolean;
-    triggerClassName?: string;
-    triggerStyle?: CSSProperties;
-  }
->;
-
-export type MessageActionsContextMenuTarget = Omit<
-  MessageActionsContextMenuProps,
-  "children" | "triggerClassName" | "triggerStyle"
->;
+export type MessageActionsContextMenuTarget = MessageActionsSharedProps & {
+  isMessageActionPending?: boolean;
+  isPending?: boolean;
+  isThreadActionPending?: boolean;
+};
 
 type MenuPendingActions = {
   message: boolean;
@@ -594,47 +585,15 @@ const getContextMenuEntries = ({
     thread: isThreadActionPending ?? isPending,
   });
 
-export const MessageActionsContextMenu = ({
-  children,
-  triggerClassName,
-  triggerStyle,
-  ...props
-}: MessageActionsContextMenuProps) => {
-  const entries = getContextMenuEntries(props);
-  if (entries.length === 0) {
-    return children;
-  }
-
-  return (
-    <ContextMenu>
-      <ContextMenuTrigger
-        // oxlint-disable-next-line shadcn/require-static-classes -- Trigger classes come from the caller.
-        className={triggerClassName}
-        // oxlint-disable-next-line shadcn/no-inline-styles -- Trigger style comes from the caller.
-        style={triggerStyle}
-      >
-        {children}
-      </ContextMenuTrigger>
-
-      <ContextMenuContent>
-        {entries.map((entry) => renderContextEntry(entry))}
-      </ContextMenuContent>
-    </ContextMenu>
-  );
-};
-
-/**
- * One context menu for a whole list. Each item marks the area that opens its
- * menu with `data-message-actions-target`; `getTarget` resolves that id when
- * the menu opens, so idle items mount no menu of their own. Areas without
- * actions keep the browser menu.
- */
+// Shared list context menu resolved lazily from `[data-message-actions-target]`
+// so idle rows mount no menu primitives and non-action areas keep native menus.
 export const MessageActionsListContextMenu = ({
   children,
   getTarget,
 }: PropsWithChildren<{
   getTarget: (targetId: string) => MessageActionsContextMenuTarget | undefined;
 }>) => {
+  const [isOpen, setIsOpen] = useState(false);
   const [targetId, setTargetId] = useState<string | null>(null);
   const resolveTargetId = (eventTarget: EventTarget | null) => {
     const id =
@@ -656,6 +615,7 @@ export const MessageActionsListContextMenu = ({
     <ContextMenu
       onOpenChange={(open, details) => {
         if (!open) {
+          setIsOpen(false);
           return;
         }
         const nextTargetId = resolveTargetId(details.event.target);
@@ -664,20 +624,27 @@ export const MessageActionsListContextMenu = ({
           return;
         }
         setTargetId(nextTargetId);
+        setIsOpen(true);
       }}
       onOpenChangeComplete={(open) => {
         if (!open) {
+          setIsOpen(false);
           setTargetId(null);
         }
       }}
+      open={isOpen && entries.length > 0}
     >
       <ContextMenuTrigger
         className="contents"
         onContextMenu={(event) => {
-          if (resolveTargetId(event.target) === null) {
+          const nextTargetId = resolveTargetId(event.target);
+          if (nextTargetId === null) {
             event.preventBaseUIHandler();
-            event.stopPropagation();
+            // Stop the native event before Base UI's document listener blocks the browser menu.
+            event.nativeEvent.stopPropagation();
+            return;
           }
+          setTargetId(nextTargetId);
         }}
       >
         {children}

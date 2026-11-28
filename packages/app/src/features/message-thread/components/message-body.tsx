@@ -7,11 +7,9 @@ import {
 } from "@hugeicons/core-free-icons";
 import { ORPCError } from "@orpc/client";
 import {
-  applyEmailPreferences,
   getCalendarLinks,
   linkifyText,
   normalizeMailContentId,
-  preprocessEmailHtml,
   renderEmailHtml,
 } from "@quieter/app/features/message-thread/domain/mail-html";
 import type { CalendarLink } from "@quieter/app/features/message-thread/domain/mail-html";
@@ -113,13 +111,53 @@ const CalendarLinkActions = ({ links }: { links: CalendarLink[] }) => {
 };
 
 const EMPTY_FILES: (File | undefined)[] = [];
-let customProperties:
-  | {
-      className: string;
-      theme: string | undefined;
-      names: string[];
+const customPropertyCache = new Map<string, string[]>();
+
+const getCssScopeKey = (host: HTMLElement): string => {
+  const root = document.documentElement;
+  const parts = [
+    root.className,
+    root.dataset.theme ?? "",
+    root.dataset.colorTheme ?? "",
+    root.getAttribute("style") ?? "",
+  ];
+  for (
+    let ancestor = host.parentElement;
+    ancestor !== null && ancestor !== root;
+    ancestor = ancestor.parentElement
+  ) {
+    const className =
+      typeof ancestor.className === "string" ? ancestor.className : "";
+    const style = ancestor.getAttribute("style") ?? "";
+    const theme =
+      ancestor instanceof HTMLElement
+        ? `${ancestor.dataset.theme ?? ""}:${ancestor.dataset.colorTheme ?? ""}`
+        : "";
+    if (className !== "" || style !== "" || theme !== ":") {
+      parts.push(ancestor.tagName, className, style, theme);
     }
-  | undefined;
+  }
+  return parts.join("\0");
+};
+
+const getInheritedCustomProperties = (host: HTMLElement): string[] => {
+  const scopeKey = getCssScopeKey(host);
+  const cached = customPropertyCache.get(scopeKey);
+  if (cached !== undefined) {
+    return cached;
+  }
+  const names = [...getComputedStyle(host)].filter((property) =>
+    property.startsWith("--")
+  );
+  if (customPropertyCache.size >= 16) {
+    const oldest = customPropertyCache.keys().next().value;
+    if (oldest !== undefined) {
+      customPropertyCache.delete(oldest);
+    }
+  }
+  customPropertyCache.set(scopeKey, names);
+  return names;
+};
 
 const HtmlMessageBodyContent = ({
   html,
@@ -141,11 +179,13 @@ const HtmlMessageBodyContent = ({
   >["mail"];
   shouldLoadImages: boolean;
 }) => {
-  const [cspViolation, setCspViolation] = useState(false);
+  const [cspViolationHtml, setCspViolationHtml] = useState<string | null>(null);
+  const cspViolation = cspViolationHtml === html;
   const hostRef = useRef<HTMLDivElement | null>(null);
   const hostPropertiesRef = useRef<string[]>([]);
   const shadowRootRef = useRef<ShadowRoot | null>(null);
   const mountedHtmlRef = useRef<string | null>(null);
+  const inlineUrlsRef = useRef(new Map<string, { file: File; url: string }>());
   const reportedInlineImageErrorsRef = useRef(new WeakSet<Error>());
   const inlineAttachments = useMemo(() => {
     const referencedContentIds = new Set(processedMail.referencedContentIds);
@@ -222,28 +262,16 @@ const HtmlMessageBodyContent = ({
       return;
     }
 
-    // `all` leaves custom properties inherited from the app intact.
-    const root = document.documentElement;
-    if (
-      customProperties?.className !== root.className ||
-      customProperties.theme !== root.dataset.theme
-    ) {
-      customProperties = {
-        className: root.className,
-        names: [...getComputedStyle(root)].filter((property) =>
-          property.startsWith("--")
-        ),
-        theme: root.dataset.theme,
-      };
-    }
-    if (hostPropertiesRef.current !== customProperties.names) {
+    // `all` leaves custom properties inherited from the app and ancestor layout containers intact.
+    const propertyNames = getInheritedCustomProperties(host);
+    if (hostPropertiesRef.current !== propertyNames) {
       for (const property of hostPropertiesRef.current) {
         host.style.removeProperty(property);
       }
-      for (const property of customProperties.names) {
+      for (const property of propertyNames) {
         host.style.setProperty(property, "initial");
       }
-      hostPropertiesRef.current = customProperties.names;
+      hostPropertiesRef.current = propertyNames;
     }
 
     let shadowRoot = shadowRootRef.current;
@@ -275,17 +303,16 @@ const HtmlMessageBodyContent = ({
 
     let nextDocument: HTMLElement;
     if (inlineImageUrls.size > 0) {
-      const resolvedMail = applyEmailPreferences(
-        preprocessEmailHtml(html),
+      const resolved = renderEmailHtml({
+        html,
+        inlineImageUrls,
         shouldLoadImages,
-        "light",
-        inlineImageUrls
-      );
-      const parsed = new DOMParser().parseFromString(
-        resolvedMail.processedHtml,
-        "text/html"
-      );
-      nextDocument = document.importNode(parsed.documentElement, true);
+        theme: "light",
+      });
+      nextDocument =
+        resolved.kind === "html"
+          ? resolved.mail.cloneDocument()
+          : processedMail.cloneDocument();
     } else {
       nextDocument = processedMail.cloneDocument();
     }
@@ -321,35 +348,57 @@ const HtmlMessageBodyContent = ({
 
   useEffect(() => {
     const root = shadowRootRef.current;
+    const existingUrls = inlineUrlsRef.current;
     if (!root || processedMail.requiresInlineImageRender) {
+      for (const { url } of existingUrls.values()) {
+        URL.revokeObjectURL(url);
+      }
+      existingUrls.clear();
       return;
     }
-    const images = new Map<string, string>();
+
+    const activeFiles = new Map<string, File>();
     for (const [index, { contentId }] of inlineAttachments.entries()) {
       const file = inlineImageQueries.files[index];
       if (file) {
-        images.set(contentId, URL.createObjectURL(file));
+        activeFiles.set(contentId, file);
       }
     }
-    const patched: HTMLImageElement[] = [];
+
+    for (const [contentId, entry] of existingUrls) {
+      if (activeFiles.get(contentId) !== entry.file) {
+        URL.revokeObjectURL(entry.url);
+        existingUrls.delete(contentId);
+      }
+    }
+
+    for (const [contentId, file] of activeFiles) {
+      if (!existingUrls.has(contentId)) {
+        existingUrls.set(contentId, { file, url: URL.createObjectURL(file) });
+      }
+    }
+
     for (const image of root.querySelectorAll<HTMLImageElement>(
       "img[data-quieter-cid]"
     )) {
-      const url = images.get(image.dataset.quieterCid ?? "");
-      if (url !== undefined) {
+      const url = existingUrls.get(image.dataset.quieterCid ?? "")?.url;
+      if (url === undefined) {
+        image.removeAttribute("src");
+      } else if (image.getAttribute("src") !== url) {
         image.setAttribute("src", url);
-        patched.push(image);
       }
     }
-    return () => {
-      for (const image of patched) {
-        image.removeAttribute("src");
-      }
-      for (const url of images.values()) {
+  }, [inlineAttachments, inlineImageQueries.files, processedMail]);
+
+  useEffect(
+    () => () => {
+      for (const { url } of inlineUrlsRef.current.values()) {
         URL.revokeObjectURL(url);
       }
-    };
-  }, [inlineAttachments, inlineImageQueries.files, processedMail]);
+      inlineUrlsRef.current.clear();
+    },
+    []
+  );
 
   const handleImageError = useEffectEvent((event: Event) => {
     const { target } = event;
@@ -361,7 +410,7 @@ const HtmlMessageBodyContent = ({
       !shouldLoadImages &&
       REMOTE_IMAGE_REGEX.test(target.currentSrc || target.src)
     ) {
-      setCspViolation(true);
+      setCspViolationHtml(html);
     }
   });
 

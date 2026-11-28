@@ -98,7 +98,7 @@ export const createMailCache = (
   const open = async () => {
     database ??= openDB<MailCacheDatabase>(
       options.name ?? "quieter-mail-cache-v1",
-      3,
+      4,
       {
         blocking() {
           connection?.close();
@@ -111,21 +111,29 @@ export const createMailCache = (
           if (oldVersion < 2) {
             db.createObjectStore("epochs");
           }
-          const authority = db.createObjectStore("recoveryAuthority", {
-            keyPath: ["sessionId", "epoch"],
-          });
-          // Stale primary keys conflict with the occupied slot and abort committed checkpoints.
-          authority.createIndex("slot", "slot", { unique: true });
-          void tx.objectStore("recoveryAuthority").put({
-            epoch: crypto.randomUUID(),
-            sessionId: "",
-            slot: "current",
-          });
-          const recovery = db.createObjectStore("recovery", {
-            keyPath: ["userId", "mailboxId", "editorId", "localId", "revision"],
-          });
-          recovery.createIndex("userId", "userId");
-          recovery.createIndex("mailbox", ["userId", "mailboxId"]);
+          if (oldVersion < 3) {
+            const authority = db.createObjectStore("recoveryAuthority", {
+              keyPath: ["sessionId", "epoch"],
+            });
+            // Stale primary keys conflict with the occupied slot and abort committed checkpoints.
+            authority.createIndex("slot", "slot", { unique: true });
+            void tx.objectStore("recoveryAuthority").put({
+              epoch: crypto.randomUUID(),
+              sessionId: "",
+              slot: "current",
+            });
+            const recovery = db.createObjectStore("recovery", {
+              keyPath: [
+                "userId",
+                "mailboxId",
+                "editorId",
+                "localId",
+                "revision",
+              ],
+            });
+            recovery.createIndex("userId", "userId");
+            recovery.createIndex("mailbox", ["userId", "mailboxId"]);
+          }
           if (oldVersion !== 0) {
             return;
           }
@@ -431,13 +439,8 @@ export const createMailCache = (
             return;
           }
           let incomingBytes = 0;
-          // Prefer the last writes when the batch itself exceeds the budget.
-          for (const [key, item] of [...pending].toReversed()) {
-            if (incomingBytes + item.bytes > budget) {
-              pending.delete(key);
-            } else {
-              incomingBytes += item.bytes;
-            }
+          for (const item of pending.values()) {
+            incomingBytes += item.bytes;
           }
           let index = byteIndex;
           let replacedBytes = 0;
@@ -446,6 +449,7 @@ export const createMailCache = (
               replacedBytes += index.entryBytes.get(key) ?? 0;
             }
           }
+          let deletedAny = false;
           if (
             quotaRetry ||
             index === null ||
@@ -453,15 +457,53 @@ export const createMailCache = (
             index.revision !== revision ||
             index.writesSinceScan >= 100 ||
             index.nextExpiry <= time ||
+            incomingBytes > budget ||
             index.totalBytes - replacedBytes + incomingBytes > budget
           ) {
             const records = await entries.index("accessedAt").getAll();
-            let otherBytes = records.reduce(
+            const liveRecords: CacheEntry[] = [];
+            const existingProtectedBytes = new Map<string, number>();
+            let fixedProtectedBytes = 0;
+            for (const entry of records) {
+              if (entry.expiresAt <= time) {
+                await entries.delete(entry.key);
+                await values.delete(entry.key);
+                deletedAny = true;
+                continue;
+              }
+              liveRecords.push(entry);
+              if (protectedKeys.has(entry.key.slice(owner.length + 1))) {
+                existingProtectedBytes.set(entry.key, entry.bytes);
+                fixedProtectedBytes += entry.bytes;
+              }
+            }
+
+            // Select the maximal suffix of incoming writes that fits alongside protected entries.
+            incomingBytes = 0;
+            for (const [key, item] of [...pending].toReversed()) {
+              const replacedProtected = existingProtectedBytes.get(key) ?? 0;
+              if (
+                fixedProtectedBytes -
+                  replacedProtected +
+                  incomingBytes +
+                  item.bytes >
+                budget
+              ) {
+                pending.delete(key);
+              } else {
+                fixedProtectedBytes -= replacedProtected;
+                incomingBytes += item.bytes;
+              }
+            }
+
+            let otherBytes = liveRecords.reduce(
               (total, entry) =>
                 total + (pending.has(entry.key) ? 0 : entry.bytes),
               0
             );
-            const target = quotaRetry ? otherBytes * 0.5 : budget * 0.9;
+            const target = quotaRetry
+              ? Math.min(otherBytes * 0.5, budget)
+              : budget * 0.9;
             const evict = quotaRetry || otherBytes + incomingBytes > budget;
             index = {
               entryBytes: new Map(),
@@ -472,18 +514,19 @@ export const createMailCache = (
               writesSinceScan: 0,
             };
             replacedBytes = 0;
-            for (const entry of records) {
+            for (const entry of liveRecords) {
               const replacing = pending.has(entry.key);
               if (
                 !replacing &&
-                (entry.expiresAt <= time ||
-                  (evict &&
-                    otherBytes + incomingBytes > target &&
-                    !protectedKeys.has(entry.key.slice(owner.length + 1))))
+                evict &&
+                (otherBytes + incomingBytes > target ||
+                  otherBytes + incomingBytes > budget) &&
+                !existingProtectedBytes.has(entry.key)
               ) {
                 await entries.delete(entry.key);
                 await values.delete(entry.key);
                 otherBytes -= entry.bytes;
+                deletedAny = true;
                 continue;
               }
               if (replacing) {
@@ -499,9 +542,24 @@ export const createMailCache = (
             await completion;
             return;
           }
-          if (index.totalBytes - replacedBytes + incomingBytes > budget) {
-            tx.abort();
-            await completion;
+          if (
+            pending.size === 0 ||
+            index.totalBytes - replacedBytes + incomingBytes > budget
+          ) {
+            if (deletedAny) {
+              const nextRevision = crypto.randomUUID();
+              await epochs.put(nextRevision, ENTRY_REVISION);
+              await tx.done;
+              if (writeGeneration === generation) {
+                index.revision = nextRevision;
+                byteIndex = index;
+              }
+            } else {
+              await tx.done;
+              if (writeGeneration === generation) {
+                byteIndex = index;
+              }
+            }
             return;
           }
           const expiresAt = time + MAIL_CACHE_MAX_AGE;

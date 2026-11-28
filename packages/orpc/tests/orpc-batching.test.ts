@@ -3,7 +3,8 @@ import { db } from "@quieter/database/client";
 import { describe, expect, test, vi } from "vite-plus/test";
 import { z } from "zod";
 
-import { createOrpcClient, ORPC_BATCH_COUNT_HEADER } from "../src/client";
+import { ORPC_BATCH_COUNT_HEADER } from "../src/batching";
+import { createOrpcClient } from "../src/client";
 import type { OrpcContext } from "../src/context";
 import { createOrpcHandler } from "../src/server";
 
@@ -41,6 +42,17 @@ vi.mock("../src/routers/index", () => {
 });
 
 const base = "https://quieter.example/api/orpc";
+
+const rateLimitedFetch: typeof fetch = async () =>
+  await Promise.resolve(
+    new Response("Too many requests. Please try again later.", {
+      headers: {
+        "content-type": "text/plain; charset=utf-8",
+        "retry-after": "60",
+      },
+      status: 429,
+    })
+  );
 
 const testTransport = (headers?: () => Record<string, string>) => {
   const handler = createOrpcHandler();
@@ -184,5 +196,24 @@ describe("oRPC batching", () => {
       method: "POST",
     });
     expect(response.status).toBe(400);
+  });
+
+  test("preserves outer HTTP 429 status across batched calls", async () => {
+    const client = createOrpcClient({ fetch: rateLimitedFetch, url: base });
+    const [first, second] = await Promise.allSettled([
+      client.mail.getLabelOrganization({ mailboxId: "labels" }),
+      client.mail.listVerificationCodes({
+        mailboxId: "codes",
+        messageIds: ["message"],
+      }),
+    ]);
+    expect(first).toMatchObject({
+      reason: { status: 429 },
+      status: "rejected",
+    });
+    expect(second).toMatchObject({
+      reason: { status: 429 },
+      status: "rejected",
+    });
   });
 });

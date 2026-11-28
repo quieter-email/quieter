@@ -45,7 +45,14 @@ import { IconButtonTooltip } from "@quieter/ui/icon-button-tooltip";
 import { Popover, PopoverContent, PopoverTrigger } from "@quieter/ui/popover";
 import { toast } from "@quieter/ui/toast";
 import { WorkspaceSection } from "@quieter/ui/workspace-section";
-import { lazy, Suspense, useCallback, useEffect, useState } from "react";
+import {
+  lazy,
+  Suspense,
+  useCallback,
+  useEffect,
+  useMemo,
+  useState,
+} from "react";
 
 const ScheduledSentRows = lazy(async () => {
   const { ScheduledSentRows: Component } =
@@ -205,38 +212,57 @@ export const UnifiedInboxPanel = ({
   userId,
 }: UnifiedInboxPanelProps) => {
   const preferences = useUnifiedInboxPreferences(userId);
-  const accessibleMailboxes = mailboxes.filter(
-    (mailbox): mailbox is ConnectedMailbox => mailbox.provider !== "api"
-  );
-  const accessibleIds = accessibleMailboxes.map((mailbox) => mailbox.id);
-  const selectedMailboxes = accessibleMailboxes.filter(
-    (mailbox) => !preferences.excludedIds.includes(mailbox.id)
-  );
-  const connectedMailboxes = selectedMailboxes.filter(
-    (mailbox) => mailbox.connectionStatus === "connected"
-  );
-  const reconnectMailboxes = selectedMailboxes.filter(
-    (mailbox) => mailbox.connectionStatus === "needs_reconnect"
-  );
+  const {
+    accessibleIds,
+    accessibleMailboxes,
+    connectedMailboxes,
+    hasUnsupportedSearch,
+    queryMailboxes,
+    reconnectMailboxes,
+    selectedMailboxes,
+    selectionScopeKey,
+  } = useMemo(() => {
+    const accessible = mailboxes.filter(
+      (mailbox): mailbox is ConnectedMailbox => mailbox.provider !== "api"
+    );
+    const ids = accessible.map((mailbox) => mailbox.id);
+    const selected = accessible.filter(
+      (mailbox) => !preferences.excludedIds.includes(mailbox.id)
+    );
+    const connected = selected.filter(
+      (mailbox) => mailbox.connectionStatus === "connected"
+    );
+    const reconnect = selected.filter(
+      (mailbox) => mailbox.connectionStatus === "needs_reconnect"
+    );
+    const trimmedSearch = searchQuery.trim();
+    const unsupported = parseStructuredSearchQuery(trimmedSearch).filters.some(
+      (filter) =>
+        connected.some(
+          (mailbox) => !isMailSearchFilterSupported(mailbox.provider, filter)
+        )
+    );
+    return {
+      accessibleIds: ids,
+      accessibleMailboxes: accessible,
+      connectedMailboxes: connected,
+      hasUnsupportedSearch: unsupported,
+      queryMailboxes: unsupported ? [] : connected,
+      reconnectMailboxes: reconnect,
+      selectedMailboxes: selected,
+      selectionScopeKey: JSON.stringify([
+        userId,
+        activeMailbox,
+        trimmedSearch,
+        selected.map((mailbox) => mailbox.id),
+      ]),
+    };
+  }, [activeMailbox, mailboxes, preferences.excludedIds, searchQuery, userId]);
   const [sourceStates, setSourceStates] = useState<Record<string, SourceState>>(
     {}
   );
   const [isRefreshing, setIsRefreshing] = useState(false);
   const normalizedSearch = searchQuery.trim();
-  const selectionScopeKey = JSON.stringify([
-    userId,
-    activeMailbox,
-    normalizedSearch,
-    selectedMailboxes.map((mailbox) => mailbox.id),
-  ]);
-  const hasUnsupportedSearch = parseStructuredSearchQuery(
-    normalizedSearch
-  ).filters.some((filter) =>
-    connectedMailboxes.some(
-      (mailbox) => !isMailSearchFilterSupported(mailbox.provider, filter)
-    )
-  );
-  const queryMailboxes = hasUnsupportedSearch ? [] : connectedMailboxes;
   const onSourceChange = useCallback(
     (key: string, state: SourceState | null) => {
       setSourceStates((current) => {
@@ -273,57 +299,182 @@ export const UnifiedInboxPanel = ({
     },
     []
   );
-  const connectedStates = queryMailboxes.map((mailbox) => ({
-    mailbox,
-    state:
-      sourceStates[
-        JSON.stringify([mailbox.id, activeMailbox, normalizedSearch])
-      ],
-  }));
-  const pendingSources = connectedStates.filter(
-    ({ state }) =>
-      state === undefined || (state.isPending && state.messages.length === 0)
-  );
-  const readySources = connectedStates.filter(
-    ({ state }) =>
-      state !== undefined &&
-      (state.messages.length > 0 || (!state.isPending && state.error === null))
-  );
-  const entries = buildUnifiedInboxEntries(
-    readySources.map(({ mailbox, state }) => ({
-      hasNextPage:
+  const {
+    adapter,
+    connectedStates,
+    failedSources,
+    failedUpdateSources,
+    hasNextPage,
+    hasPendingSources,
+    isFetchingMore,
+    originalMessageById,
+    pendingSources,
+    readySources,
+    refreshableSources,
+    sourceMailboxByMessageId,
+    syntheticMessages,
+  } = useMemo(() => {
+    const nextConnectedStates = queryMailboxes.map((mailbox) => ({
+      mailbox,
+      state:
+        sourceStates[
+          JSON.stringify([mailbox.id, activeMailbox, normalizedSearch])
+        ],
+    }));
+    const nextPendingSources = nextConnectedStates.filter(
+      ({ state }) =>
+        state === undefined || (state.isPending && state.messages.length === 0)
+    );
+    const nextReadySources = nextConnectedStates.filter(
+      ({ state }) =>
         state !== undefined &&
-        !state.isPending &&
-        state.error === null &&
-        state.hasNextPage,
-      mailboxId: mailbox.id,
-      messages: state?.messages ?? [],
-      paginationMessages: state?.paginationMessages ?? [],
-      retainedMessageId: state?.retainedMessageId ?? null,
-    }))
-  );
-  const visibleEntries = entries;
-  const failedSources = connectedStates.filter(
-    ({ state }) => state !== undefined && state.error !== null
-  );
-  const failedUpdateSources = connectedStates.filter(
-    ({ state }) =>
-      state !== undefined && state.error === null && state.syncError !== null
-  );
-  const hasNextPage = readySources.some(
-    ({ state }) =>
-      state !== undefined &&
-      !state.isPending &&
-      state.hasNextPage &&
-      state.error === null
-  );
-  const isFetchingMore = connectedStates.some(
-    ({ state }) => state?.isFetchingNextPage
-  );
-  const hasPendingSources = pendingSources.length > 0;
-  const refreshableSources = connectedStates.filter(
-    ({ state }) => state !== undefined && !state.isPending
-  );
+        (state.messages.length > 0 ||
+          (!state.isPending && state.error === null))
+    );
+    const nextVisibleEntries = buildUnifiedInboxEntries(
+      nextReadySources.map(({ mailbox, state }) => ({
+        hasNextPage:
+          state !== undefined &&
+          !state.isPending &&
+          state.error === null &&
+          state.hasNextPage,
+        mailboxId: mailbox.id,
+        messages: state?.messages ?? [],
+        paginationMessages: state?.paginationMessages ?? [],
+        retainedMessageId: state?.retainedMessageId ?? null,
+      }))
+    );
+    const nextRealContexts = new Map<string, MessageListMailboxContext>();
+    const nextOriginalThreadById = new Map<string, ThreadListEntry>();
+    const nextOriginalMessageById = new Map<string, MessageListItem>();
+    const nextSourceMailboxByMessageId = new Map<string, string>();
+    const nextSyntheticMessages: MessageListItem[] = [];
+    for (const { mailbox, state } of nextReadySources) {
+      if (state === undefined) {
+        continue;
+      }
+      const originalThreads =
+        activeMailbox === "drafts"
+          ? state.messages.map((message): ThreadListEntry => ({
+              anchorMessage: message,
+              attachmentCount:
+                message.threadAttachmentCount ??
+                message.attachments?.length ??
+                0,
+              attachmentNames:
+                message.threadAttachmentNames ??
+                message.attachments?.map((attachment) => attachment.fileName) ??
+                [],
+              isImportant: false,
+              messageCount: Math.max(1, message.threadMessageCount ?? 0),
+              messages: [message],
+              participants: [],
+              preview: message.snippet?.trim() ?? "",
+              subject: message.subject?.trim() ?? "(No subject)",
+              threadId: message.draftId ?? message.id,
+              threadLabelIds: message.threadLabelIds ?? message.labelIds ?? [],
+              unreadCount: 0,
+            }))
+          : buildThreadListEntries(state.messages);
+      for (const thread of originalThreads) {
+        const uiThreadId = JSON.stringify([mailbox.id, thread.threadId]);
+        const originalMessageIds = new Map<string, string>();
+        for (const message of thread.messages) {
+          originalMessageIds.set(
+            JSON.stringify([mailbox.id, message.id]),
+            message.id
+          );
+        }
+        const color =
+          preferences.colors[mailbox.id] ?? defaultMailboxColor(mailbox.id);
+        nextRealContexts.set(uiThreadId, {
+          badge: (
+            <ColorSwatch
+              color={color.startsWith("#") ? color : `var(--q-${color})`}
+              shape="square"
+              size="sm"
+            />
+          ),
+          displayName: mailbox.displayName,
+          emailAddress: mailbox.emailAddress,
+          mailboxActions: state.mailboxActions,
+          mailboxId: mailbox.id,
+          mailboxProvider: mailbox.provider,
+          originalMessageIds,
+          originalThreadId: thread.threadId,
+          pendingActions: state.pendingActions,
+        });
+        nextOriginalThreadById.set(uiThreadId, thread);
+      }
+    }
+    for (const { mailboxId, message } of nextVisibleEntries) {
+      const uiMessageId = JSON.stringify([mailboxId, message.id]);
+      const uiThreadId = JSON.stringify([
+        mailboxId,
+        activeMailbox === "drafts"
+          ? (message.draftId ?? message.id)
+          : message.threadId,
+      ]);
+      if (!nextRealContexts.has(uiThreadId)) {
+        continue;
+      }
+      nextOriginalMessageById.set(uiMessageId, message);
+      nextSourceMailboxByMessageId.set(uiMessageId, mailboxId);
+      nextSyntheticMessages.push({
+        ...message,
+        draftId:
+          message.draftId === undefined
+            ? undefined
+            : JSON.stringify([mailboxId, message.draftId]),
+        id: uiMessageId,
+        threadId: uiThreadId,
+      });
+    }
+    const nextAdapter = createUnifiedInboxActions({
+      contextsByThreadId: nextRealContexts,
+      originalMessageById: nextOriginalMessageById,
+      originalThreadById: nextOriginalThreadById,
+    });
+    return {
+      adapter: nextAdapter,
+      connectedStates: nextConnectedStates,
+      failedSources: nextConnectedStates.filter(
+        ({ state }) => state !== undefined && state.error !== null
+      ),
+      failedUpdateSources: nextConnectedStates.filter(
+        ({ state }) =>
+          state !== undefined &&
+          state.error === null &&
+          state.syncError !== null
+      ),
+      hasNextPage: nextReadySources.some(
+        ({ state }) =>
+          state !== undefined &&
+          !state.isPending &&
+          state.hasNextPage &&
+          state.error === null
+      ),
+      hasPendingSources: nextPendingSources.length > 0,
+      isFetchingMore: nextConnectedStates.some(
+        ({ state }) => state?.isFetchingNextPage
+      ),
+      originalMessageById: nextOriginalMessageById,
+      pendingSources: nextPendingSources,
+      readySources: nextReadySources,
+      refreshableSources: nextConnectedStates.filter(
+        ({ state }) => state !== undefined && !state.isPending
+      ),
+      sourceMailboxByMessageId: nextSourceMailboxByMessageId,
+      syntheticMessages: nextSyntheticMessages,
+    };
+  }, [
+    activeMailbox,
+    normalizedSearch,
+    preferences.colors,
+    queryMailboxes,
+    sourceStates,
+  ]);
+  const { mailboxContextsByThreadId } = adapter;
 
   const updatePreferences = (next: UnifiedInboxPreferences) => {
     writeUnifiedInboxPreferences(userId, next, accessibleIds);
@@ -434,97 +585,6 @@ export const UnifiedInboxPanel = ({
       toastError(error, { boundary: "unified-inbox-retry" });
     }
   };
-
-  const realContexts = new Map<string, MessageListMailboxContext>();
-  const originalThreadById = new Map<string, ThreadListEntry>();
-  const originalMessageById = new Map<string, MessageListItem>();
-  const sourceMailboxByMessageId = new Map<string, string>();
-  const syntheticMessages: MessageListItem[] = [];
-  for (const { mailbox, state } of readySources) {
-    if (state === undefined) {
-      continue;
-    }
-    const originalThreads =
-      activeMailbox === "drafts"
-        ? state.messages.map((message): ThreadListEntry => ({
-            anchorMessage: message,
-            attachmentCount:
-              message.threadAttachmentCount ?? message.attachments?.length ?? 0,
-            attachmentNames:
-              message.threadAttachmentNames ??
-              message.attachments?.map((attachment) => attachment.fileName) ??
-              [],
-            isImportant: false,
-            messageCount: Math.max(1, message.threadMessageCount ?? 0),
-            messages: [message],
-            participants: [],
-            preview: message.snippet?.trim() ?? "",
-            subject: message.subject?.trim() ?? "(No subject)",
-            threadId: message.draftId ?? message.id,
-            threadLabelIds: message.threadLabelIds ?? message.labelIds ?? [],
-            unreadCount: 0,
-          }))
-        : buildThreadListEntries(state.messages);
-    for (const thread of originalThreads) {
-      const uiThreadId = JSON.stringify([mailbox.id, thread.threadId]);
-      const originalMessageIds = new Map<string, string>();
-      for (const message of thread.messages) {
-        originalMessageIds.set(
-          JSON.stringify([mailbox.id, message.id]),
-          message.id
-        );
-      }
-      const color =
-        preferences.colors[mailbox.id] ?? defaultMailboxColor(mailbox.id);
-      realContexts.set(uiThreadId, {
-        badge: (
-          <ColorSwatch
-            color={color.startsWith("#") ? color : `var(--q-${color})`}
-            shape="square"
-            size="sm"
-          />
-        ),
-        displayName: mailbox.displayName,
-        emailAddress: mailbox.emailAddress,
-        mailboxActions: state.mailboxActions,
-        mailboxId: mailbox.id,
-        mailboxProvider: mailbox.provider,
-        originalMessageIds,
-        originalThreadId: thread.threadId,
-        pendingActions: state.pendingActions,
-      });
-      originalThreadById.set(uiThreadId, thread);
-    }
-  }
-  for (const { mailboxId, message } of visibleEntries) {
-    const uiMessageId = JSON.stringify([mailboxId, message.id]);
-    const uiThreadId = JSON.stringify([
-      mailboxId,
-      activeMailbox === "drafts"
-        ? (message.draftId ?? message.id)
-        : message.threadId,
-    ]);
-    if (!realContexts.has(uiThreadId)) {
-      continue;
-    }
-    originalMessageById.set(uiMessageId, message);
-    sourceMailboxByMessageId.set(uiMessageId, mailboxId);
-    syntheticMessages.push({
-      ...message,
-      draftId:
-        message.draftId === undefined
-          ? undefined
-          : JSON.stringify([mailboxId, message.draftId]),
-      id: uiMessageId,
-      threadId: uiThreadId,
-    });
-  }
-  const adapter = createUnifiedInboxActions({
-    contextsByThreadId: realContexts,
-    originalMessageById,
-    originalThreadById,
-  });
-  const { mailboxContextsByThreadId } = adapter;
   const searchMailbox =
     connectedMailboxes.find((mailbox) => mailbox.id === activeMailboxId) ??
     connectedMailboxes[0] ??

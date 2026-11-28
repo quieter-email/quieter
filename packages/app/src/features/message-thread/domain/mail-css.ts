@@ -237,6 +237,10 @@ const parseMailCss = (
 
 const cssCache = new Map<string, { css: string; imageSources: Set<string> }>();
 
+export const clearMailCssCache = () => {
+  cssCache.clear();
+};
+
 export const sanitizeMailCss = (
   source: string,
   options: MailCssOptions

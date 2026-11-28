@@ -31,6 +31,7 @@ export const labelSuggestionsQueryOptions = (
       return [...new Set(results)];
     },
     queryKey: ["label-suggestions", mailboxId, ids] as const,
+    refetchOnWindowFocus: false,
     staleTime: 60_000,
   });
 };

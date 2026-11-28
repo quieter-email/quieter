@@ -2,7 +2,11 @@ import { parseImageSourceSet } from "@quieter/mail/source-set";
 import DOMPurify from "dompurify";
 import type { Config } from "dompurify";
 
-import { normalizeMailMedia, sanitizeMailCss } from "./mail-css";
+import {
+  clearMailCssCache,
+  normalizeMailMedia,
+  sanitizeMailCss,
+} from "./mail-css";
 
 const TRACKING_PIXEL_SIZE = new Set(["0", "1"]);
 const TEXT_URL_REGEX = /\bhttps?:\/\/[^\s<>"']+/giu;
@@ -102,29 +106,6 @@ const getPlainText = (root: Element): string | undefined => {
     }
   }
   return body.textContent?.replaceAll(/\s+/gu, " ").trim();
-};
-
-export const isPlainTextEmailHtml = ({
-  html,
-  text,
-}: {
-  html: string;
-  text: string;
-}): boolean => {
-  const root = DOMPurify.sanitize(html, {
-    ...EMAIL_SANITIZE_CONFIG,
-    RETURN_DOM: true,
-  });
-  return (
-    typeof Element !== "undefined" &&
-    root instanceof Element &&
-    getPlainText(root) === text.replaceAll(/\s+/gu, " ").trim()
-  );
-};
-
-const createDocument = (html: string): Document => {
-  const parser = new DOMParser();
-  return parser.parseFromString(html, "text/html");
 };
 
 export const linkifyText = (text: string): LinkifiedTextSegment[] => {
@@ -277,8 +258,20 @@ const linkifyBareUrls = (document: Document) => {
         continue;
       }
 
+      let url: URL;
+      try {
+        url = new URL(segment.href);
+      } catch {
+        fragment.append(segment.value);
+        continue;
+      }
+      if (url.protocol !== "http:" && url.protocol !== "https:") {
+        fragment.append(segment.value);
+        continue;
+      }
+
       const link = document.createElement("a");
-      link.href = segment.href;
+      link.href = url.href;
       link.textContent = segment.value;
       link.target = "_blank";
       link.rel = "noopener noreferrer";
@@ -315,7 +308,7 @@ const removePreheaderContent = (
         prepareImage === undefined
           ? style
           : sanitizeMailCss(style, {
-              cacheMode: "preserve",
+              cacheMode: "preserve:allow",
               context: "declarationList",
               resolveImage: prepareImage,
             })
@@ -459,7 +452,7 @@ const createImagePolicy = ({
   let cacheMode: string | undefined;
   if (inlineImageUrls === undefined) {
     const loadMode = shouldLoadImages ? "allow" : "block";
-    cacheMode = preserveContentIds ? "preserve" : loadMode;
+    cacheMode = preserveContentIds ? `preserve:${loadMode}` : loadMode;
   }
   const policy: MailImagePolicy = {
     cacheMode,
@@ -551,11 +544,15 @@ const applyDocumentPolicy = (
     policy.resolveImage(value, () => {
       requiresInlineImageRender = true;
     });
-  const cssOptions = {
-    cacheMode:
+  let cssCacheMode: string | undefined;
+  if (policy.cacheMode !== undefined) {
+    cssCacheMode =
       prepareImage === undefined
         ? policy.cacheMode
-        : `render:${policy.cacheMode}`,
+        : `render:${policy.cacheMode}`;
+  }
+  const cssOptions = {
+    cacheMode: cssCacheMode,
     prepareImage,
     resolveImage: resolveResource,
   };
@@ -703,33 +700,6 @@ const readMailHtml = <T>(cache: Map<string, T>, key: string) => {
   return cached;
 };
 
-const preprocessedCache = new Map<string, string>();
-const preferencesCache = new Map<string, ProcessedMailHtml>();
-
-export const preprocessEmailHtml = (html: string): string => {
-  const cached = readMailHtml(preprocessedCache, html);
-  if (cached !== undefined) {
-    return cached;
-  }
-
-  const document = createDocument(
-    DOMPurify.sanitize(html, EMAIL_SANITIZE_CONFIG)
-  );
-  applyDocumentPolicy(
-    document,
-    createImagePolicy({ preserveContentIds: true, shouldLoadImages: true })
-  );
-  collapseQuoted(document);
-  removeTrackingPixels(document);
-  removePreheaderContent(document);
-  linkifyBareUrls(document);
-  return rememberMailHtml(
-    preprocessedCache,
-    html,
-    document.documentElement.outerHTML
-  );
-};
-
 const finishMailDocument = (
   document: Document,
   policy: MailImagePolicy
@@ -752,60 +722,87 @@ const finishMailDocument = (
   };
 };
 
-export const applyEmailPreferences = (
-  preprocessedHtml: string,
-  shouldLoadImages: boolean,
-  _theme: MailRenderTheme,
-  inlineImageUrls?: ReadonlyMap<string, string>
-): ProcessedMailHtml => {
-  const key = `${shouldLoadImages ? "1" : "0"}\0${preprocessedHtml}`;
-  if (inlineImageUrls === undefined) {
-    const cached = readMailHtml(preferencesCache, key);
-    if (cached !== undefined) {
-      return cached;
-    }
-  }
-
-  const document = createDocument(preprocessedHtml);
-  const policy = createImagePolicy({
-    inlineImageUrls,
-    preserveContentIds: false,
-    shouldLoadImages,
-  });
-  applyDocumentPolicy(document, policy);
-  const processed = {
-    ...finishMailDocument(document, policy),
-    processedHtml: document.documentElement.outerHTML,
-  };
-  return inlineImageUrls === undefined
-    ? rememberMailHtml(preferencesCache, key, processed)
-    : processed;
-};
-
 type RenderedMailHtml = Omit<ProcessedMailHtml, "processedHtml"> & {
   cloneDocument: () => HTMLElement;
   requiresInlineImageRender: boolean;
 };
 type CachedMailDocument = {
-  document: Document;
   plainText: string | undefined;
   rendered?: RenderedMailHtml;
 };
 const mailDocumentCache = new Map<string, CachedMailDocument>();
 
+export const clearMailHtmlCaches = () => {
+  mailDocumentCache.clear();
+  clearMailCssCache();
+};
+
+const buildRenderedMailHtml = (
+  document: Document,
+  shouldLoadImages: boolean,
+  inlineImageUrls?: ReadonlyMap<string, string>
+): RenderedMailHtml => {
+  const policy = createImagePolicy({
+    inlineImageUrls,
+    preserveContentIds: false,
+    shouldLoadImages,
+  });
+  const { resolveImage: prepareImage } = createImagePolicy({
+    preserveContentIds: true,
+    shouldLoadImages: true,
+  });
+  collapseQuoted(document);
+  removeTrackingPixels(document);
+  removePreheaderContent(document, prepareImage);
+  const requiresInlineImageRender = applyDocumentPolicy(
+    document,
+    policy,
+    inlineImageUrls === undefined ? prepareImage : undefined
+  );
+  linkifyBareUrls(document);
+  return {
+    ...finishMailDocument(document, policy),
+    cloneDocument: () =>
+      window.document.importNode(document.documentElement, true),
+    requiresInlineImageRender,
+  };
+};
+
 export const renderEmailHtml = ({
   html,
+  inlineImageUrls,
   text,
   shouldLoadImages,
   theme: _theme,
 }: {
   html: string;
+  inlineImageUrls?: ReadonlyMap<string, string>;
   text?: string;
   shouldLoadImages: boolean;
   theme: MailRenderTheme;
 }): { kind: "text" } | { kind: "html"; mail: RenderedMailHtml } => {
+  if (inlineImageUrls !== undefined) {
+    const root = DOMPurify.sanitize(html, {
+      ...EMAIL_SANITIZE_CONFIG,
+      RETURN_DOM: true,
+    });
+    if (typeof Element === "undefined" || !(root instanceof Element)) {
+      return { kind: "text" };
+    }
+    return {
+      kind: "html",
+      mail: buildRenderedMailHtml(
+        root.ownerDocument,
+        shouldLoadImages,
+        inlineImageUrls
+      ),
+    };
+  }
+
   const key = `${shouldLoadImages ? "1" : "0"}\0${html}`;
+  const normalizedText = text?.replaceAll(/\s+/gu, " ").trim();
   let cached = readMailHtml(mailDocumentCache, key);
+  let document: Document | undefined;
   if (cached === undefined) {
     const root = DOMPurify.sanitize(html, {
       ...EMAIL_SANITIZE_CONFIG,
@@ -814,39 +811,26 @@ export const renderEmailHtml = ({
     if (typeof Element === "undefined" || !(root instanceof Element)) {
       return { kind: "text" };
     }
+    document = root.ownerDocument;
     cached = rememberMailHtml(mailDocumentCache, key, {
-      document: root.ownerDocument,
       plainText: getPlainText(root),
     });
   }
-  if (text && cached.plainText === text.replaceAll(/\s+/gu, " ").trim()) {
+  if (normalizedText && cached.plainText === normalizedText) {
     return { kind: "text" };
   }
   if (cached.rendered === undefined) {
-    const { document } = cached;
-    const policy = createImagePolicy({
-      preserveContentIds: false,
-      shouldLoadImages,
-    });
-    const { resolveImage: prepareImage } = createImagePolicy({
-      preserveContentIds: true,
-      shouldLoadImages: true,
-    });
-    collapseQuoted(document);
-    removeTrackingPixels(document);
-    removePreheaderContent(document, prepareImage);
-    linkifyBareUrls(document);
-    const requiresInlineImageRender = applyDocumentPolicy(
-      document,
-      policy,
-      prepareImage
-    );
-    cached.rendered = {
-      ...finishMailDocument(document, policy),
-      cloneDocument: () =>
-        window.document.importNode(document.documentElement, true),
-      requiresInlineImageRender,
-    };
+    if (document === undefined) {
+      const root = DOMPurify.sanitize(html, {
+        ...EMAIL_SANITIZE_CONFIG,
+        RETURN_DOM: true,
+      });
+      if (typeof Element === "undefined" || !(root instanceof Element)) {
+        return { kind: "text" };
+      }
+      document = root.ownerDocument;
+    }
+    cached.rendered = buildRenderedMailHtml(document, shouldLoadImages);
   }
   return { kind: "html", mail: cached.rendered };
 };

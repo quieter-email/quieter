@@ -345,4 +345,17 @@ describe("bounded mail cache", () => {
       put.mockRestore();
     }
   });
+
+  test("retains batch items that fit alongside protected entries instead of aborting the batch", async () => {
+    const cache = createMailCache({ budget: 1000, name: crypto.randomUUID() });
+    await cache.setUser("one");
+    await cache.setItem("pinned", "p".repeat(160));
+    cache.protect("pinned", true);
+    await cache.setItems([
+      { key: "body-1", value: "a".repeat(200) },
+      { key: "body-2", value: "b".repeat(200) },
+    ]);
+    await expect(cache.getItem("pinned")).resolves.toBe("p".repeat(160));
+    await expect(cache.getItem("body-2")).resolves.toBe("b".repeat(200));
+  });
 });

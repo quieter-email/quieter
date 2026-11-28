@@ -1,3 +1,4 @@
+import { clearMailHtmlCaches } from "@quieter/app/features/message-thread/domain/mail-html";
 import { mailCache } from "@quieter/app/lib/mail-cache";
 import { disposeMailboxMutations } from "@quieter/app/lib/mail-mutations";
 import {
@@ -157,6 +158,7 @@ export const bindMailCache = (client: QueryClient) => {
               partialMatchKey(queryKey, scheduledSendsKey);
       },
     });
+    clearMailHtmlCaches();
     void mailCache.removeMailbox(mailboxId);
   };
   const pump = async () => {
@@ -382,6 +384,7 @@ export const bindMailCache = (client: QueryClient) => {
               listener({ mailboxId, threadId: key[3] });
             }
           }
+          clearMailHtmlCaches();
           const thread = threadSchema.safeParse(event.query.state.data);
           if (thread.success) {
             for (const message of thread.data.messages) {

@@ -1,4 +1,5 @@
 import { readUnifiedInboxPreferences } from "@quieter/app/features/mailbox/domain/unified-inbox";
+import { clearMailHtmlCaches } from "@quieter/app/features/message-thread/domain/mail-html";
 import {
   readDefaultView,
   resolveDefaultViewSearch,
@@ -37,17 +38,7 @@ const PERSISTABLE_MAIL_CATEGORIES = new Set([
   "trash",
   "unread",
 ]);
-const SIDEBAR_COUNT_CATEGORIES = new Set([
-  "done",
-  "drafts",
-  "important",
-  "inbox",
-  "later",
-  "sent",
-  "spam",
-  "trash",
-  "unread",
-]);
+const SIDEBAR_COUNT_CATEGORIES = PERSISTABLE_MAIL_CATEGORIES;
 
 const restoredMailboxesSchema = z.object({
   defaultMailboxId: z.string().nullable().optional(),
@@ -436,6 +427,7 @@ const updatePersistenceOwner = (
   sessionId?: string
 ) => {
   persistenceInitialized = true;
+  clearMailHtmlCaches();
   if (persistenceClient) {
     invalidateQuerySession(persistenceClient);
     mailMutationCoordinators.get(persistenceClient)?.dispose();
