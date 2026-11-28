@@ -5,7 +5,7 @@ import {
   HelpCircleIcon,
   KeyboardIcon,
   Settings01Icon,
-  Settings02Icon,
+  SlidersHorizontalIcon,
 } from "@hugeicons/core-free-icons";
 import { useKeyboardShortcuts } from "@quieter/app/features/hotkeys/components/keyboard-shortcuts-context";
 import { ShortcutHint } from "@quieter/app/features/hotkeys/components/shortcut-hint";
@@ -179,7 +179,7 @@ export const SidebarFooterLinks = ({
             size="icon-sm"
             variant="ghost"
           >
-            <Icon aria-hidden icon={Settings02Icon} />
+            <Icon aria-hidden icon={SlidersHorizontalIcon} />
           </Button>
         </IconButtonTooltip>
       )}

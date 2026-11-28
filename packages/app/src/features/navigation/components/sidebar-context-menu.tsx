@@ -1,6 +1,6 @@
 "use client";
 
-import { Settings02Icon } from "@hugeicons/core-free-icons";
+import { SlidersHorizontalIcon } from "@hugeicons/core-free-icons";
 import {
   ContextMenu,
   ContextMenuCheckboxItem,
@@ -121,7 +121,7 @@ export const SidebarContextMenu = ({
             customize();
           }}
         >
-          <Icon aria-hidden icon={Settings02Icon} />
+          <Icon aria-hidden icon={SlidersHorizontalIcon} />
           Customize sidebar
         </ContextMenuItem>
       </ContextMenuContent>

@@ -14,7 +14,7 @@ import {
   MoreVerticalIcon,
   Refresh01Icon,
   Search01Icon,
-  Settings02Icon,
+  SlidersHorizontalIcon,
   Tick01Icon,
   UserSwitchIcon,
 } from "@hugeicons/core-free-icons";
@@ -1473,7 +1473,7 @@ export const DesignSystemShowcase = () => {
                 </ContextMenuCheckboxItem>
                 <ContextMenuSeparator />
                 <ContextMenuItem>
-                  <Icon aria-hidden icon={Settings02Icon} />
+                  <Icon aria-hidden icon={SlidersHorizontalIcon} />
                   Customize sidebar
                 </ContextMenuItem>
               </ContextMenuContent>
