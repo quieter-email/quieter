@@ -1,7 +1,6 @@
 "use client";
 
 import { Menu as MenuPrimitive } from "@base-ui/react/menu";
-import { mergeProps } from "@base-ui/react/merge-props";
 import { cva } from "class-variance-authority";
 import type { VariantProps } from "class-variance-authority";
 import { createContext, useContext } from "react";
@@ -21,43 +20,69 @@ import {
   menuPopupClassName,
   menuSeparatorClassName,
 } from "./menu-chrome";
-import { menuFocusProps } from "./menu-focus";
 import { anchoredTriggerClassName } from "./overlay-chrome";
 import { popupSideOffset } from "./popup-surface";
+import {
+  useAnchorTrigger,
+  useAnchorTriggerRef,
+  useStableAnchor,
+} from "./stable-anchor";
+import type { AnchorTrigger } from "./stable-anchor";
+
+const DropdownMenuAnchorContext = createContext<AnchorTrigger | null>(null);
 
 export const DropdownMenu = <Payload = unknown,>({
-  onItemHighlighted,
+  onOpenChange,
   ...props
-}: MenuPrimitive.Root.Props<Payload>) => (
-  <MenuPrimitive.Root
-    onItemHighlighted={(item, details) => {
-      item?.toggleAttribute(
-        "data-pointer-highlighted",
-        details.reason === "pointer"
-      );
-      onItemHighlighted?.(item, details);
-    }}
-    {...props}
-  />
-);
+}: MenuPrimitive.Root.Props<Payload>) => {
+  const [anchorTrigger, rememberTrigger] = useAnchorTrigger(props);
+
+  return (
+    <DropdownMenuAnchorContext.Provider value={anchorTrigger}>
+      <MenuPrimitive.Root
+        onOpenChange={(open, details) => {
+          onOpenChange?.(open, details);
+          rememberTrigger(open, details);
+        }}
+        {...props}
+      />
+    </DropdownMenuAnchorContext.Provider>
+  );
+};
 
 export const DropdownMenuSubmenu = ({
-  onItemHighlighted,
+  onOpenChange,
   ...props
-}: ComponentPropsWithoutRef<typeof MenuPrimitive.SubmenuRoot>) => (
-  <MenuPrimitive.SubmenuRoot
-    onItemHighlighted={(item, details) => {
-      item?.toggleAttribute(
-        "data-pointer-highlighted",
-        details.reason === "pointer"
-      );
-      onItemHighlighted?.(item, details);
-    }}
-    {...props}
-  />
-);
+}: MenuPrimitive.SubmenuRoot.Props) => {
+  const [anchorTrigger, rememberTrigger] = useAnchorTrigger(props);
+
+  return (
+    <DropdownMenuAnchorContext.Provider value={anchorTrigger}>
+      <MenuPrimitive.SubmenuRoot
+        onOpenChange={(open, details) => {
+          onOpenChange?.(open, details);
+          rememberTrigger(open, details);
+        }}
+        {...props}
+      />
+    </DropdownMenuAnchorContext.Provider>
+  );
+};
 
 export const DropdownMenuPortal = MenuPrimitive.Portal;
+
+// Mounts with the popup, so every open measures its anchor afresh.
+const DropdownMenuPositioner = ({
+  anchor,
+  ...props
+}: ComponentPropsWithoutRef<typeof MenuPrimitive.Positioner>) => {
+  const stableAnchor = useStableAnchor(
+    anchor,
+    useContext(DropdownMenuAnchorContext)
+  );
+
+  return <MenuPrimitive.Positioner anchor={stableAnchor} {...props} />;
+};
 
 type DropdownMenuDensity = "default" | "compact";
 
@@ -87,25 +112,32 @@ const dropdownMenuTriggerVariants = cva(anchoredTriggerClassName, {
   },
 });
 
-type DropdownMenuTriggerProps = ComponentPropsWithoutRef<
-  typeof MenuPrimitive.Trigger
-> &
+type DropdownMenuTriggerProps = ComponentProps<typeof MenuPrimitive.Trigger> &
   VariantProps<typeof dropdownMenuTriggerVariants>;
 
 export const DropdownMenuTrigger = ({
   appearance,
   chrome = "default",
   className,
+  ref,
   ...props
-}: DropdownMenuTriggerProps) => (
-  <MenuPrimitive.Trigger
-    className={cn(
-      dropdownMenuTriggerVariants({ appearance, chrome }),
-      className
-    )}
-    {...props}
-  />
-);
+}: DropdownMenuTriggerProps) => {
+  const triggerRef = useAnchorTriggerRef(
+    useContext(DropdownMenuAnchorContext),
+    ref
+  );
+
+  return (
+    <MenuPrimitive.Trigger
+      className={cn(
+        dropdownMenuTriggerVariants({ appearance, chrome }),
+        className
+      )}
+      ref={triggerRef}
+      {...props}
+    />
+  );
+};
 
 export const DropdownMenuContent = ({
   align = "center",
@@ -128,7 +160,7 @@ export const DropdownMenuContent = ({
     size?: DropdownMenuDensity;
   }) => (
   <DropdownMenuPortal>
-    <MenuPrimitive.Positioner
+    <DropdownMenuPositioner
       align={align}
       alignOffset={alignOffset}
       anchor={anchor}
@@ -144,10 +176,10 @@ export const DropdownMenuContent = ({
             { "flex flex-col overflow-hidden p-0": scroll === "viewport" },
             className
           )}
-          {...mergeProps<typeof MenuPrimitive.Popup>(menuFocusProps, props)}
+          {...props}
         />
       </DropdownMenuDensityContext.Provider>
-    </MenuPrimitive.Positioner>
+    </DropdownMenuPositioner>
   </DropdownMenuPortal>
 );
 
@@ -187,7 +219,7 @@ export const DropdownMenuSubmenuContent = ({
 
   return (
     <DropdownMenuPortal>
-      <MenuPrimitive.Positioner
+      <DropdownMenuPositioner
         align={align}
         alignOffset={alignOffset}
         className="z-50"
@@ -201,10 +233,10 @@ export const DropdownMenuSubmenuContent = ({
               { [menuCompactPopupClassName]: resolvedSize === "compact" },
               className
             )}
-            {...mergeProps<typeof MenuPrimitive.Popup>(menuFocusProps, props)}
+            {...props}
           />
         </DropdownMenuDensityContext.Provider>
-      </MenuPrimitive.Positioner>
+      </DropdownMenuPositioner>
     </DropdownMenuPortal>
   );
 };
@@ -298,9 +330,14 @@ export const DropdownMenuCheckboxItem = ({
 export const DropdownMenuSubmenuTrigger = ({
   children,
   className,
+  ref,
   ...props
-}: ComponentPropsWithoutRef<typeof MenuPrimitive.SubmenuTrigger>) => {
+}: ComponentProps<typeof MenuPrimitive.SubmenuTrigger>) => {
   const size = useContext(DropdownMenuDensityContext);
+  const triggerRef = useAnchorTriggerRef(
+    useContext(DropdownMenuAnchorContext),
+    ref
+  );
 
   return (
     <MenuPrimitive.SubmenuTrigger
@@ -310,6 +347,7 @@ export const DropdownMenuSubmenuTrigger = ({
         { [menuCompactItemClassName]: size === "compact" },
         className
       )}
+      ref={triggerRef}
       {...props}
     >
       {children}

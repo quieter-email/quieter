@@ -1,7 +1,6 @@
 "use client";
 
 import { ContextMenu as ContextMenuPrimitive } from "@base-ui/react/context-menu";
-import { mergeProps } from "@base-ui/react/merge-props";
 import type { ComponentPropsWithoutRef, MouseEvent } from "react";
 
 import { cn } from "../../lib/cn";
@@ -11,25 +10,10 @@ import {
   menuPopupClassName,
   menuSeparatorClassName,
 } from "./menu-chrome";
-import { menuFocusProps } from "./menu-focus";
 import { anchoredTriggerClassName } from "./overlay-chrome";
 import { popupSideOffset } from "./popup-surface";
 
-export const ContextMenu = ({
-  onItemHighlighted,
-  ...props
-}: ComponentPropsWithoutRef<typeof ContextMenuPrimitive.Root>) => (
-  <ContextMenuPrimitive.Root
-    onItemHighlighted={(item, details) => {
-      item?.toggleAttribute(
-        "data-pointer-highlighted",
-        details.reason === "pointer"
-      );
-      onItemHighlighted?.(item, details);
-    }}
-    {...props}
-  />
-);
+export const ContextMenu = ContextMenuPrimitive.Root;
 
 export const ContextMenuPortal = ContextMenuPrimitive.Portal;
 
@@ -65,10 +49,7 @@ export const ContextMenuContent = ({
     >
       <ContextMenuPrimitive.Popup
         className={cn(menuPopupClassName, className)}
-        {...mergeProps<typeof ContextMenuPrimitive.Popup>(
-          menuFocusProps,
-          props
-        )}
+        {...props}
       />
     </ContextMenuPrimitive.Positioner>
   </ContextMenuPortal>
