@@ -68,20 +68,7 @@ const EMAIL_SANITIZE_CONFIG: Config = {
   WHOLE_DOCUMENT: true,
 };
 
-export const isPlainTextEmailHtml = ({
-  html,
-  text,
-}: {
-  html: string;
-  text: string;
-}): boolean => {
-  const root = DOMPurify.sanitize(html, {
-    ...EMAIL_SANITIZE_CONFIG,
-    RETURN_DOM: true,
-  });
-  if (!(root instanceof Element)) {
-    return false;
-  }
+const getPlainText = (root: Element): string | undefined => {
   for (const element of [root, ...root.querySelectorAll("*")]) {
     if (
       !["HTML", "HEAD", "BODY", "DIV", "P", "SPAN", "BR", "A"].includes(
@@ -93,17 +80,20 @@ export const isPlainTextEmailHtml = ({
           !["href", "target", "rel"].includes(attribute.name)
       )
     ) {
-      return false;
+      return undefined;
     }
     if (
       element.tagName === "A" &&
       (!/^https?:\/\//iu.test(element.getAttribute("href") ?? "") ||
         element.getAttribute("href") !== element.textContent?.trim())
     ) {
-      return false;
+      return undefined;
     }
   }
-  const body = root.querySelector("body") ?? root;
+  const body = (root.querySelector("body") ?? root).cloneNode(true);
+  if (!(body instanceof Element)) {
+    return undefined;
+  }
   for (const element of body.querySelectorAll("br, p, div")) {
     if (element.tagName === "BR") {
       element.replaceWith("\n");
@@ -111,9 +101,24 @@ export const isPlainTextEmailHtml = ({
       element.append("\n");
     }
   }
+  return body.textContent?.replaceAll(/\s+/gu, " ").trim();
+};
+
+export const isPlainTextEmailHtml = ({
+  html,
+  text,
+}: {
+  html: string;
+  text: string;
+}): boolean => {
+  const root = DOMPurify.sanitize(html, {
+    ...EMAIL_SANITIZE_CONFIG,
+    RETURN_DOM: true,
+  });
   return (
-    body.textContent?.replaceAll(/\s+/gu, " ").trim() ===
-    text.replaceAll(/\s+/gu, " ").trim()
+    typeof Element !== "undefined" &&
+    root instanceof Element &&
+    getPlainText(root) === text.replaceAll(/\s+/gu, " ").trim()
   );
 };
 
@@ -297,12 +302,25 @@ const isHiddenPreheaderStyle = (style: string): boolean =>
   style.includes("opacity:0") ||
   style.includes("opacity: 0");
 
-const removePreheaderContent = (document: Document) => {
+const removePreheaderContent = (
+  document: Document,
+  prepareImage?: MailImagePolicy["resolveImage"]
+) => {
   for (const element of document.querySelectorAll(
     ".preheader, .preheaderText, [class*='preheader']"
   )) {
     const style = element.getAttribute("style") ?? "";
-    if (isHiddenPreheaderStyle(style)) {
+    if (
+      isHiddenPreheaderStyle(
+        prepareImage === undefined
+          ? style
+          : sanitizeMailCss(style, {
+              cacheMode: "preserve",
+              context: "declarationList",
+              resolveImage: prepareImage,
+            })
+      )
+    ) {
       element.remove();
     }
   }
@@ -350,6 +368,7 @@ const BLOCKED_RESOURCE_ATTRIBUTES = new Set([
   "commandfor",
   "data",
   "datasrc",
+  "data-quieter-cid",
   "download",
   "dynsrc",
   "exportparts",
@@ -419,9 +438,13 @@ export const normalizeMailContentId = (value: string): string | undefined => {
 };
 
 type MailImagePolicy = {
+  cacheMode?: string;
   hasBlockedImages: boolean;
   referencedContentIds: Set<string>;
-  resolveImage: (value: string) => string | null;
+  resolveImage: (
+    value: string,
+    onContentId?: (id: string) => void
+  ) => string | null;
 };
 
 const createImagePolicy = ({
@@ -433,10 +456,16 @@ const createImagePolicy = ({
   preserveContentIds: boolean;
   shouldLoadImages: boolean;
 }): MailImagePolicy => {
+  let cacheMode: string | undefined;
+  if (inlineImageUrls === undefined) {
+    const loadMode = shouldLoadImages ? "allow" : "block";
+    cacheMode = preserveContentIds ? "preserve" : loadMode;
+  }
   const policy: MailImagePolicy = {
+    cacheMode,
     hasBlockedImages: false,
     referencedContentIds: new Set(),
-    resolveImage: (value): string | null => {
+    resolveImage: (value, onContentId): string | null => {
       const source = value.trim();
       // oxlint-disable-next-line eslint/no-control-regex -- Reject URL controls before protocol classification.
       if (source === "" || /[\u0000-\u001F\u007F]/u.test(source)) {
@@ -448,6 +477,7 @@ const createImagePolicy = ({
           return null;
         }
         policy.referencedContentIds.add(contentId);
+        onContentId?.(contentId);
         if (preserveContentIds) {
           return `cid:${encodeURIComponent(contentId)}`;
         }
@@ -511,7 +541,24 @@ const sanitizeImageSet = (
     })
     .join(", ");
 
-const applyDocumentPolicy = (document: Document, policy: MailImagePolicy) => {
+const applyDocumentPolicy = (
+  document: Document,
+  policy: MailImagePolicy,
+  prepareImage?: MailImagePolicy["resolveImage"]
+) => {
+  let requiresInlineImageRender = false;
+  const resolveResource = (value: string) =>
+    policy.resolveImage(value, () => {
+      requiresInlineImageRender = true;
+    });
+  const cssOptions = {
+    cacheMode:
+      prepareImage === undefined
+        ? policy.cacheMode
+        : `render:${policy.cacheMode}`,
+    prepareImage,
+    resolveImage: resolveResource,
+  };
   // oxlint-disable-next-line unicorn/no-useless-spread -- Removing children mutates the live collection.
   for (const child of [...document.head.children]) {
     if (child.tagName !== "STYLE") {
@@ -526,6 +573,9 @@ const applyDocumentPolicy = (document: Document, policy: MailImagePolicy) => {
     ) {
       element.remove();
       continue;
+    }
+    if (element instanceof HTMLElement) {
+      delete element.dataset.quieterCid;
     }
     // oxlint-disable-next-line unicorn/no-useless-spread -- Attribute removal mutates the live collection.
     for (const attribute of [...element.attributes]) {
@@ -543,8 +593,8 @@ const applyDocumentPolicy = (document: Document, policy: MailImagePolicy) => {
       }
       if (name === "style") {
         const css = sanitizeMailCss(attribute.value, {
+          ...cssOptions,
           context: "declarationList",
-          resolveImage: policy.resolveImage,
         });
         if (css === "") {
           element.removeAttribute(name);
@@ -554,10 +604,19 @@ const applyDocumentPolicy = (document: Document, policy: MailImagePolicy) => {
         continue;
       }
       if (name === "background" || name === "src") {
-        const resolved =
-          name === "background" || element.tagName === "IMG"
-            ? policy.resolveImage(attribute.value)
-            : null;
+        let resolved: string | null = null;
+        if (name === "background") {
+          resolved = resolveResource(attribute.value);
+        } else if (element instanceof HTMLImageElement) {
+          resolved = policy.resolveImage(
+            attribute.value,
+            prepareImage === undefined
+              ? undefined
+              : (contentId) => {
+                  element.dataset.quieterCid = contentId;
+                }
+          );
+        }
         if (resolved === null) {
           element.removeAttribute(name);
         } else {
@@ -568,7 +627,7 @@ const applyDocumentPolicy = (document: Document, policy: MailImagePolicy) => {
       if (name === "srcset") {
         const resolved =
           element.tagName === "IMG" || element.tagName === "SOURCE"
-            ? sanitizeImageSet(attribute.value, policy.resolveImage)
+            ? sanitizeImageSet(attribute.value, resolveResource)
             : "";
         if (resolved === "") {
           element.removeAttribute(name);
@@ -608,17 +667,51 @@ const applyDocumentPolicy = (document: Document, policy: MailImagePolicy) => {
 
     if (element.tagName === "STYLE") {
       element.textContent = sanitizeMailCss(element.textContent ?? "", {
+        ...cssOptions,
         context: "stylesheet",
-        resolveImage: policy.resolveImage,
       });
     }
     if (element.tagName === "IMG") {
       element.setAttribute("referrerpolicy", "no-referrer");
     }
   }
+  return requiresInlineImageRender;
 };
 
+const MAX_CACHED_HTML_LENGTH = 256_000;
+
+const rememberMailHtml = <T>(cache: Map<string, T>, key: string, value: T) => {
+  if (key.length > MAX_CACHED_HTML_LENGTH) {
+    return value;
+  }
+  if (cache.size === 64) {
+    const oldest = cache.keys().next().value;
+    if (oldest !== undefined) {
+      cache.delete(oldest);
+    }
+  }
+  cache.set(key, value);
+  return value;
+};
+
+const readMailHtml = <T>(cache: Map<string, T>, key: string) => {
+  const cached = cache.get(key);
+  if (cached !== undefined) {
+    cache.delete(key);
+    cache.set(key, cached);
+  }
+  return cached;
+};
+
+const preprocessedCache = new Map<string, string>();
+const preferencesCache = new Map<string, ProcessedMailHtml>();
+
 export const preprocessEmailHtml = (html: string): string => {
+  const cached = readMailHtml(preprocessedCache, html);
+  if (cached !== undefined) {
+    return cached;
+  }
+
   const document = createDocument(
     DOMPurify.sanitize(html, EMAIL_SANITIZE_CONFIG)
   );
@@ -630,22 +723,17 @@ export const preprocessEmailHtml = (html: string): string => {
   removeTrackingPixels(document);
   removePreheaderContent(document);
   linkifyBareUrls(document);
-  return document.documentElement.outerHTML;
+  return rememberMailHtml(
+    preprocessedCache,
+    html,
+    document.documentElement.outerHTML
+  );
 };
 
-export const applyEmailPreferences = (
-  preprocessedHtml: string,
-  shouldLoadImages: boolean,
-  _theme: MailRenderTheme,
-  inlineImageUrls?: ReadonlyMap<string, string>
-): ProcessedMailHtml => {
-  const document = createDocument(preprocessedHtml);
-  const policy = createImagePolicy({
-    inlineImageUrls,
-    preserveContentIds: false,
-    shouldLoadImages,
-  });
-  applyDocumentPolicy(document, policy);
+const finishMailDocument = (
+  document: Document,
+  policy: MailImagePolicy
+): Omit<ProcessedMailHtml, "processedHtml"> => {
   const calendarLinks = getCalendarLinks(
     Array.from(document.querySelectorAll("a"), (link) =>
       link.closest("details.quoted-toggle")
@@ -660,7 +748,105 @@ export const applyEmailPreferences = (
   return {
     calendarLinks,
     hasBlockedImages: policy.hasBlockedImages,
-    processedHtml: document.documentElement.outerHTML,
     referencedContentIds: [...policy.referencedContentIds],
   };
+};
+
+export const applyEmailPreferences = (
+  preprocessedHtml: string,
+  shouldLoadImages: boolean,
+  _theme: MailRenderTheme,
+  inlineImageUrls?: ReadonlyMap<string, string>
+): ProcessedMailHtml => {
+  const key = `${shouldLoadImages ? "1" : "0"}\0${preprocessedHtml}`;
+  if (inlineImageUrls === undefined) {
+    const cached = readMailHtml(preferencesCache, key);
+    if (cached !== undefined) {
+      return cached;
+    }
+  }
+
+  const document = createDocument(preprocessedHtml);
+  const policy = createImagePolicy({
+    inlineImageUrls,
+    preserveContentIds: false,
+    shouldLoadImages,
+  });
+  applyDocumentPolicy(document, policy);
+  const processed = {
+    ...finishMailDocument(document, policy),
+    processedHtml: document.documentElement.outerHTML,
+  };
+  return inlineImageUrls === undefined
+    ? rememberMailHtml(preferencesCache, key, processed)
+    : processed;
+};
+
+type RenderedMailHtml = Omit<ProcessedMailHtml, "processedHtml"> & {
+  cloneDocument: () => HTMLElement;
+  requiresInlineImageRender: boolean;
+};
+type CachedMailDocument = {
+  document: Document;
+  plainText: string | undefined;
+  rendered?: RenderedMailHtml;
+};
+const mailDocumentCache = new Map<string, CachedMailDocument>();
+
+export const renderEmailHtml = ({
+  html,
+  text,
+  shouldLoadImages,
+  theme: _theme,
+}: {
+  html: string;
+  text?: string;
+  shouldLoadImages: boolean;
+  theme: MailRenderTheme;
+}): { kind: "text" } | { kind: "html"; mail: RenderedMailHtml } => {
+  const key = `${shouldLoadImages ? "1" : "0"}\0${html}`;
+  let cached = readMailHtml(mailDocumentCache, key);
+  if (cached === undefined) {
+    const root = DOMPurify.sanitize(html, {
+      ...EMAIL_SANITIZE_CONFIG,
+      RETURN_DOM: true,
+    });
+    if (typeof Element === "undefined" || !(root instanceof Element)) {
+      return { kind: "text" };
+    }
+    cached = rememberMailHtml(mailDocumentCache, key, {
+      document: root.ownerDocument,
+      plainText: getPlainText(root),
+    });
+  }
+  if (text && cached.plainText === text.replaceAll(/\s+/gu, " ").trim()) {
+    return { kind: "text" };
+  }
+  if (cached.rendered === undefined) {
+    const { document } = cached;
+    const policy = createImagePolicy({
+      preserveContentIds: false,
+      shouldLoadImages,
+    });
+    const { resolveImage: prepareImage } = createImagePolicy({
+      preserveContentIds: true,
+      shouldLoadImages: true,
+    });
+    collapseQuoted(document);
+    removeTrackingPixels(document);
+    removePreheaderContent(document, prepareImage);
+    linkifyBareUrls(document);
+    const requiresInlineImageRender = applyDocumentPolicy(
+      document,
+      policy,
+      prepareImage
+    );
+    cached.rendered = {
+      ...finishMailDocument(document, policy),
+      cloneDocument: () =>
+        window.document.importNode(document.documentElement, true),
+      requiresInlineImageRender,
+    };
+  }
+  return { kind: "html", mail: cached.rendered };
 };
