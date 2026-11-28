@@ -1,8 +1,10 @@
 "use client";
 
+import { Slider as SliderPrimitive } from "@base-ui/react/slider";
 import { Add01Icon, ArrowDown01Icon } from "@hugeicons/core-free-icons";
-import { useId, useRef, useState } from "react";
-import { HexColorInput, HexColorPicker } from "react-colorful";
+import { useState } from "react";
+import { HexColorInput, HsvColorPicker } from "react-colorful";
+import type { HsvColor } from "react-colorful";
 
 import { cn } from "../../lib/cn";
 import { ActionFooter } from "./action-footer";
@@ -11,6 +13,7 @@ import { ColorSwatch } from "./color-swatch";
 import { Icon } from "./icon";
 import { IconButtonTooltip } from "./icon-button-tooltip";
 import { inputVariants } from "./input";
+import { InputAddon, InputGroup } from "./input-group";
 import {
   Popover,
   PopoverClose,
@@ -25,15 +28,175 @@ type ColorPickerPreset = {
   value: string;
 };
 
-const readSwatchColor = (swatch: Element | null) => {
-  const context = document.createElement("canvas").getContext("2d");
-  if (!(context && swatch)) {
-    return null;
+type PickerColor = {
+  hex: string;
+  hsv: HsvColor;
+  input: string;
+  value: string;
+};
+
+// Theme colors are CSS values such as `var(--q-blue)` in OKLCH, so resolve
+// them where the popup renders and read back the sRGB pixel the theme shows.
+const resolveHex = (color: string) => {
+  if (/^#[\da-f]{6}$/iu.test(color)) {
+    return color.toLowerCase();
   }
-  context.fillStyle = getComputedStyle(swatch).backgroundColor;
+  const context = document.createElement("canvas").getContext("2d");
+  if (!context) {
+    return "#888888";
+  }
+  const property = /^var\((?<property>--[\w-]+)\)$/u.exec(color)?.groups
+    ?.property;
+  context.fillStyle = property
+    ? getComputedStyle(document.body).getPropertyValue(property)
+    : color;
   context.fillRect(0, 0, 1, 1);
   const [red, green, blue] = context.getImageData(0, 0, 1, 1).data;
   return `#${[red, green, blue].map((channel) => (channel ?? 0).toString(16).padStart(2, "0")).join("")}`;
+};
+
+const hexToHsv = (hex: string, fallbackHue: number): HsvColor => {
+  const [red = 0, green = 0, blue = 0] = [1, 3, 5].map(
+    (start) => Number.parseInt(hex.slice(start, start + 2), 16) / 255
+  );
+  const max = Math.max(red, green, blue);
+  const delta = max - Math.min(red, green, blue);
+  let hue = fallbackHue;
+  if (delta > 0) {
+    if (max === red) {
+      hue = 60 * (((green - blue) / delta + 6) % 6);
+    } else if (max === green) {
+      hue = 60 * ((blue - red) / delta + 2);
+    } else {
+      hue = 60 * ((red - green) / delta + 4);
+    }
+  }
+  return {
+    h: hue,
+    s: max === 0 ? 0 : (delta / max) * 100,
+    v: max * 100,
+  };
+};
+
+const hsvToHex = ({ h, s, v }: HsvColor) => {
+  const saturation = s / 100;
+  const value = v / 100;
+  return `#${[5, 3, 1]
+    .map((offset) => {
+      const position = (offset + h / 60) % 6;
+      const channel =
+        value -
+        value * saturation * Math.max(0, Math.min(position, 4 - position, 1));
+      return Math.round(channel * 255)
+        .toString(16)
+        .padStart(2, "0");
+    })
+    .join("")}`;
+};
+
+const readPickerColor = (value: string, fallbackHue: number) => {
+  const hex = resolveHex(value);
+  return { hex, hsv: hexToHsv(hex, fallbackHue), input: hex, value };
+};
+
+const ColorField = ({
+  onValueChange,
+  swatchShape,
+  value,
+}: {
+  onValueChange: (color: string) => void;
+  swatchShape: "circle" | "square";
+  value: string;
+}) => {
+  const [color, setColor] = useState<PickerColor>(() =>
+    readPickerColor(value, 0)
+  );
+  if (value !== color.value) {
+    setColor(readPickerColor(value, color.hsv.h));
+  }
+
+  const changeColor = (hex: string, hsv: HsvColor, input = hex) => {
+    if (hex === color.hex) {
+      setColor({ ...color, hsv, input });
+      return;
+    }
+    setColor({ hex, hsv, input, value: hex });
+    onValueChange(hex);
+  };
+
+  return (
+    <div className="flex flex-col gap-3">
+      <div className="flex items-center gap-2">
+        <ColorSwatch color={color.hex} shape={swatchShape} size="lg" />
+        <InputGroup className="min-w-0 flex-1">
+          <InputAddon aria-hidden className="ms-2.5 shrink-0">
+            HEX
+          </InputAddon>
+          <HexColorInput
+            aria-label="Hex color"
+            className={inputVariants({ chrome: "attached" })}
+            color={color.input}
+            onBlur={() => {
+              if (color.input !== color.hex) {
+                setColor({ ...color, input: color.hex });
+              }
+            }}
+            onChange={(next) => {
+              const hex =
+                next.length === 4
+                  ? `#${next
+                      .slice(1)
+                      .split("")
+                      .map((digit) => `${digit}${digit}`)
+                      .join("")}`
+                  : next.toLowerCase();
+              changeColor(hex, hexToHsv(hex, color.hsv.h), next);
+            }}
+            prefixed
+            spellCheck={false}
+          />
+        </InputGroup>
+      </div>
+      <div className="flex h-32 gap-3">
+        <HsvColorPicker
+          className="q-color-picker min-w-0 flex-1"
+          color={color.hsv}
+          onChange={(hsv) => {
+            changeColor(hsvToHex(hsv), hsv);
+          }}
+        />
+        {/* react-colorful only draws a horizontal hue bar, so the vertical
+            rail is a slider with red at the top, inverted from its value. */}
+        <SliderPrimitive.Root
+          className="flex h-full touch-none"
+          max={360}
+          min={0}
+          onValueChange={(railValue) => {
+            const hsv = { ...color.hsv, h: 360 - railValue };
+            changeColor(hsvToHex(hsv), hsv);
+          }}
+          orientation="vertical"
+          thumbAlignment="edge"
+          value={360 - Math.round(color.hsv.h)}
+        >
+          <SliderPrimitive.Control className="relative h-full w-2.5">
+            <SliderPrimitive.Track className="q-color-picker-hue relative h-full w-full rounded-full">
+              <SliderPrimitive.Thumb
+                className="q-color-picker-thumb h-2 w-3.5 rounded-full has-[:focus-visible]:outline-1 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-ring"
+                getAriaLabel={() => "Hue"}
+                getAriaValueText={(_formatted, railValue) =>
+                  `${360 - railValue} degrees`
+                }
+              />
+            </SliderPrimitive.Track>
+          </SliderPrimitive.Control>
+        </SliderPrimitive.Root>
+      </div>
+      <ActionFooter>
+        <PopoverClose render={<Button size="compact" />}>Done</PopoverClose>
+      </ActionFooter>
+    </div>
+  );
 };
 
 export const ColorPicker = ({
@@ -57,26 +220,11 @@ export const ColorPicker = ({
   trigger?: "default" | "swatch";
   value: string;
 }) => {
-  const id = useId();
-  const swatchRef = useRef<HTMLSpanElement>(null);
-  const [pickerColor, setPickerColor] = useState("#888888");
   const [showCustom, setShowCustom] = useState(false);
   const hasPresets = (presets?.length ?? 0) > 0;
+  const showField = !hasPresets || showCustom;
   const isCustomValue =
     hasPresets && !(presets ?? []).some((preset) => preset.color === value);
-
-  const changeColor = (color: string) => {
-    const hex =
-      color.length === 4
-        ? `#${color
-            .slice(1)
-            .split("")
-            .map((digit) => `${digit}${digit}`)
-            .join("")}`
-        : color.toLowerCase();
-    setPickerColor(hex);
-    onValueChange(hex);
-  };
 
   const pickerTrigger = (
     <PopoverTrigger
@@ -93,7 +241,7 @@ export const ColorPicker = ({
         ) : undefined
       }
     >
-      <ColorSwatch color={value} ref={swatchRef} shape={swatchShape} />
+      <ColorSwatch color={value} shape={swatchShape} />
       {trigger === "default" ? (
         <Icon aria-hidden icon={ArrowDown01Icon} />
       ) : null}
@@ -104,17 +252,8 @@ export const ColorPicker = ({
     <Popover
       onOpenChange={(isOpen, details) => {
         onOpenChange?.(isOpen, details.reason === "outside-press");
-        if (!isOpen) {
-          return;
-        }
-        setShowCustom(false);
-        if (value.startsWith("#")) {
-          setPickerColor(value);
-          return;
-        }
-        const color = readSwatchColor(swatchRef.current);
-        if (color) {
-          setPickerColor(color);
+        if (isOpen) {
+          setShowCustom(false);
         }
       }}
       open={open}
@@ -126,15 +265,15 @@ export const ColorPicker = ({
       )}
       <PopoverContent
         align="start"
-        className={hasPresets ? undefined : "w-48"}
-        size="compact"
+        className={showField ? "w-64" : undefined}
+        size={showField ? "sm" : "compact"}
       >
         <PopoverTitle className="sr-only">{label}</PopoverTitle>
         <div
           className={cn("flex flex-col gap-2", {
             // Five 28px swatch buttons and their gaps.
-            "w-37": hasPresets,
-            "w-full": !hasPresets,
+            "w-37": !showField,
+            "w-full": showField,
           })}
           inert={disabled}
         >
@@ -146,13 +285,7 @@ export const ColorPicker = ({
                     aria-label={preset.label}
                     aria-pressed={preset.color === value}
                     disabled={disabled}
-                    onClick={(event) => {
-                      const color = readSwatchColor(
-                        event.currentTarget.firstElementChild
-                      );
-                      if (color) {
-                        setPickerColor(color);
-                      }
+                    onClick={() => {
                       onValueChange(preset.value);
                     }}
                     size="icon-sm"
@@ -192,39 +325,13 @@ export const ColorPicker = ({
               </IconButtonTooltip>
             </div>
           ) : null}
-          {(!hasPresets || showCustom) && (
-            <div className="flex flex-col gap-2">
-              <HexColorPicker
-                className="q-color-picker"
-                color={pickerColor}
-                onChange={changeColor}
-              />
-              <div className="flex items-center gap-2">
-                <ColorSwatch
-                  color={pickerColor}
-                  shape={swatchShape}
-                  size="lg"
-                />
-                <label className="sr-only" htmlFor={`${id}-hex`}>
-                  Hex color
-                </label>
-                <HexColorInput
-                  className={inputVariants({ size: "sm" })}
-                  color={pickerColor}
-                  disabled={disabled}
-                  id={`${id}-hex`}
-                  onChange={changeColor}
-                  prefixed
-                  spellCheck={false}
-                />
-              </div>
-              <ActionFooter>
-                <PopoverClose render={<Button size="compact" />}>
-                  Done
-                </PopoverClose>
-              </ActionFooter>
-            </div>
-          )}
+          {showField ? (
+            <ColorField
+              onValueChange={onValueChange}
+              swatchShape={swatchShape}
+              value={value}
+            />
+          ) : null}
         </div>
       </PopoverContent>
     </Popover>

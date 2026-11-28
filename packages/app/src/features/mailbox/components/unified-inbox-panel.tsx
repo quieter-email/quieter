@@ -732,6 +732,7 @@ export const UnifiedInboxPanel = ({
                   onChange={(color) => {
                     setColor(mailbox.id, color);
                   }}
+                  showPresets
                   value={
                     preferences.colors[mailbox.id] ??
                     defaultMailboxColor(mailbox.id)
