@@ -5,8 +5,8 @@ import {
   Calendar03Icon,
   Edit01Icon,
   NoteEditIcon,
+  SlidersHorizontalIcon,
   Sorting05Icon,
-  Settings02Icon,
 } from "@hugeicons/core-free-icons";
 import { ShortcutHint } from "@quieter/app/features/hotkeys/components/shortcut-hint";
 import { loadSnippetWorkspace } from "@quieter/app/features/mailbox/components/mailbox-workspace/workspace-component-loaders";
@@ -578,7 +578,7 @@ const SidebarContent = ({
                   size="icon-sm"
                   variant="ghost"
                 >
-                  <Icon aria-hidden icon={Settings02Icon} />
+                  <Icon aria-hidden icon={SlidersHorizontalIcon} />
                 </Button>
               </IconButtonTooltip>
             )}
