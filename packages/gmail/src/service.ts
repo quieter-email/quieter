@@ -240,7 +240,9 @@ const listLabelsSchema = z.object({
   labels: z.array(gmailLabelSchema).optional(),
 });
 
-const labelMutationSchema = gmailLabelSchema;
+const labelMutationSchema = gmailLabelSchema.extend({
+  type: z.literal("user").default("user"),
+});
 
 const emptyGmailResponseSchema = z.object({}).loose();
 
