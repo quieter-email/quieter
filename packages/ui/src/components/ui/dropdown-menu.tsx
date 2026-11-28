@@ -1,7 +1,6 @@
 "use client";
 
 import { Menu as MenuPrimitive } from "@base-ui/react/menu";
-import { mergeProps } from "@base-ui/react/merge-props";
 import { cva } from "class-variance-authority";
 import type { VariantProps } from "class-variance-authority";
 import { createContext, useContext } from "react";
@@ -21,41 +20,12 @@ import {
   menuPopupClassName,
   menuSeparatorClassName,
 } from "./menu-chrome";
-import { menuFocusProps } from "./menu-focus";
 import { anchoredTriggerClassName } from "./overlay-chrome";
 import { popupSideOffset } from "./popup-surface";
 
-export const DropdownMenu = <Payload = unknown,>({
-  onItemHighlighted,
-  ...props
-}: MenuPrimitive.Root.Props<Payload>) => (
-  <MenuPrimitive.Root
-    onItemHighlighted={(item, details) => {
-      item?.toggleAttribute(
-        "data-pointer-highlighted",
-        details.reason === "pointer"
-      );
-      onItemHighlighted?.(item, details);
-    }}
-    {...props}
-  />
-);
+export const DropdownMenu = MenuPrimitive.Root;
 
-export const DropdownMenuSubmenu = ({
-  onItemHighlighted,
-  ...props
-}: ComponentPropsWithoutRef<typeof MenuPrimitive.SubmenuRoot>) => (
-  <MenuPrimitive.SubmenuRoot
-    onItemHighlighted={(item, details) => {
-      item?.toggleAttribute(
-        "data-pointer-highlighted",
-        details.reason === "pointer"
-      );
-      onItemHighlighted?.(item, details);
-    }}
-    {...props}
-  />
-);
+export const DropdownMenuSubmenu = MenuPrimitive.SubmenuRoot;
 
 export const DropdownMenuPortal = MenuPrimitive.Portal;
 
@@ -144,7 +114,7 @@ export const DropdownMenuContent = ({
             { "flex flex-col overflow-hidden p-0": scroll === "viewport" },
             className
           )}
-          {...mergeProps<typeof MenuPrimitive.Popup>(menuFocusProps, props)}
+          {...props}
         />
       </DropdownMenuDensityContext.Provider>
     </MenuPrimitive.Positioner>
@@ -201,7 +171,7 @@ export const DropdownMenuSubmenuContent = ({
               { [menuCompactPopupClassName]: resolvedSize === "compact" },
               className
             )}
-            {...mergeProps<typeof MenuPrimitive.Popup>(menuFocusProps, props)}
+            {...props}
           />
         </DropdownMenuDensityContext.Provider>
       </MenuPrimitive.Positioner>

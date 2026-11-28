@@ -10,7 +10,7 @@ export const menuPopupClassName = `${anchoredPopupMotionClassName} ${menuSurface
 export const menuCompactPopupClassName = "min-w-40 p-1 text-caption";
 
 export const menuItemClassName =
-  "relative flex min-h-8 cursor-default items-center gap-2 rounded-md px-2.5 py-1.5 text-left text-body-sm text-popover-fg select-none focus-visible:ring-1 focus-visible:ring-ring focus-visible:ring-inset focus-visible:outline-hidden data-pointer-highlighted:focus-visible:ring-0 data-pointer-highlighted:focus-visible:outline-none data-disabled:pointer-events-none data-disabled:opacity-50 data-highlighted:bg-popover-highlight";
+  "relative flex min-h-8 cursor-default items-center gap-2 rounded-md px-2.5 py-1.5 text-left text-body-sm text-popover-fg select-none focus-visible:ring-1 focus-visible:ring-ring focus-visible:ring-inset focus-visible:outline-hidden data-highlighted:focus-visible:ring-0 data-disabled:pointer-events-none data-disabled:opacity-50 data-highlighted:bg-popover-highlight";
 
 export const menuCompactItemClassName =
   "min-h-7 gap-1.5 px-2 py-1 text-caption";
