@@ -1262,84 +1262,88 @@ const MailboxWorkspaceContentInner = ({
               sidebar={
                 selectedMailboxId && selectedMailboxProvider !== "api" ? (
                   <Suspense fallback={null}>
-                    <AssistantSidebar
-                      tab={assistantTab}
-                      onTabChange={setAssistantTab}
-                      reminderRequest={
-                        reminderRequest?.mailboxId === selectedMailboxId
-                          ? reminderRequest
-                          : null
-                      }
-                      demo={isDemoMode || isManagedDemoMode}
-                      mailboxId={selectedMailboxId}
-                      id={assistantPanelId}
-                      focusRequest={assistantFocusRequest}
-                      open={assistantOpen}
-                      activeChatId={chatId}
-                      chats={chats.map((chat) => ({
-                        ...chat,
-                        title: chat.title ?? "New chat",
-                      }))}
-                      onChatSelect={(id) => {
-                        agentWorkspace?.control.cancel();
-                        onSelectChat(id);
-                      }}
-                      onNewChat={() => {
-                        agentWorkspace?.control.cancel();
-                        onCreateChat();
-                      }}
-                      onDeleteChat={(deletedChatId) => {
-                        agentWorkspace?.control.cancel();
-                        onDeleteChat(deletedChatId);
-                      }}
-                      onRenameChat={onRenameChat}
-                      onMinimize={() => {
-                        assistantAutoCollapsedRef.current = false;
-                        setAssistantOpen(false);
-                        try {
-                          localStorage.setItem(
-                            "quieter:assistant-sidebar-closed",
-                            "true"
-                          );
-                        } catch {
-                          // Closing remains available without persistent storage.
+                    {assistantOpened || assistantOpen ? (
+                      <AssistantSidebar
+                        tab={assistantTab}
+                        onTabChange={setAssistantTab}
+                        reminderRequest={
+                          reminderRequest?.mailboxId === selectedMailboxId
+                            ? reminderRequest
+                            : null
                         }
-                        restoreAssistantTriggerFocus();
-                      }}
-                    >
-                      {assistantOpened ? (
-                        <Suspense fallback={<PanelLoading label="chat" />}>
-                          {allInboxesActive && (
-                            <p className="border-b border-border px-4 py-2 text-caption text-muted-fg">
-                              Assistant for{" "}
-                              {mailboxes
-                                .find(
-                                  (mailbox) => mailbox.id === selectedMailboxId
-                                )
-                                ?.displayName?.trim() || currentUserEmail}
-                            </p>
-                          )}
-                          <MailboxChat
-                            docked
-                            visible={assistantOpen && assistantTab === "chat"}
-                            activeMailbox={activeMailbox ?? "inbox"}
-                            query={searchQuery}
-                            chatId={chatId}
-                            draftChatKey={draftChatKey}
-                            mailboxId={selectedMailboxId}
-                            mailboxOrganizationId={
-                              mailboxGroups.find((group) =>
-                                group.mailboxes.some(
-                                  (mailbox) => mailbox.id === selectedMailboxId
-                                )
-                              )?.id ?? ""
-                            }
-                            onChatIdChange={onChatIdChange}
-                            onRevealWorkspace={revealWorkspace}
-                          />
-                        </Suspense>
-                      ) : null}
-                    </AssistantSidebar>
+                        demo={isDemoMode || isManagedDemoMode}
+                        mailboxId={selectedMailboxId}
+                        id={assistantPanelId}
+                        focusRequest={assistantFocusRequest}
+                        open={assistantOpen}
+                        activeChatId={chatId}
+                        chats={chats.map((chat) => ({
+                          ...chat,
+                          title: chat.title ?? "New chat",
+                        }))}
+                        onChatSelect={(id) => {
+                          agentWorkspace?.control.cancel();
+                          onSelectChat(id);
+                        }}
+                        onNewChat={() => {
+                          agentWorkspace?.control.cancel();
+                          onCreateChat();
+                        }}
+                        onDeleteChat={(deletedChatId) => {
+                          agentWorkspace?.control.cancel();
+                          onDeleteChat(deletedChatId);
+                        }}
+                        onRenameChat={onRenameChat}
+                        onMinimize={() => {
+                          assistantAutoCollapsedRef.current = false;
+                          setAssistantOpen(false);
+                          try {
+                            localStorage.setItem(
+                              "quieter:assistant-sidebar-closed",
+                              "true"
+                            );
+                          } catch {
+                            // Closing remains available without persistent storage.
+                          }
+                          restoreAssistantTriggerFocus();
+                        }}
+                      >
+                        {assistantOpened ? (
+                          <Suspense fallback={<PanelLoading label="chat" />}>
+                            {allInboxesActive && (
+                              <p className="border-b border-border px-4 py-2 text-caption text-muted-fg">
+                                Assistant for{" "}
+                                {mailboxes
+                                  .find(
+                                    (mailbox) =>
+                                      mailbox.id === selectedMailboxId
+                                  )
+                                  ?.displayName?.trim() || currentUserEmail}
+                              </p>
+                            )}
+                            <MailboxChat
+                              docked
+                              visible={assistantOpen && assistantTab === "chat"}
+                              activeMailbox={activeMailbox ?? "inbox"}
+                              query={searchQuery}
+                              chatId={chatId}
+                              draftChatKey={draftChatKey}
+                              mailboxId={selectedMailboxId}
+                              mailboxOrganizationId={
+                                mailboxGroups.find((group) =>
+                                  group.mailboxes.some(
+                                    (mailbox) =>
+                                      mailbox.id === selectedMailboxId
+                                  )
+                                )?.id ?? ""
+                              }
+                              onChatIdChange={onChatIdChange}
+                              onRevealWorkspace={revealWorkspace}
+                            />
+                          </Suspense>
+                        ) : null}
+                      </AssistantSidebar>
+                    ) : null}
                   </Suspense>
                 ) : null
               }

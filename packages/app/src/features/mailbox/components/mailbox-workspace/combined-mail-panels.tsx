@@ -1,6 +1,5 @@
 "use client";
 
-import { ChatView } from "@quieter/app/features/chat/components/chat-view";
 import { buildComposeDraftFromSavedDraftMessage } from "@quieter/app/features/compose/domain/compose-actions";
 import type { ComposeDraftState } from "@quieter/app/features/compose/domain/draft";
 import { MailboxMessagesPanel } from "@quieter/app/features/mailbox/components/mailbox-workspace/mailbox-messages-panel";
@@ -15,7 +14,7 @@ import { UnifiedInboxPanel } from "@quieter/app/features/mailbox/components/unif
 import type { useMailLayout } from "@quieter/app/features/settings/domain/mail-layout-setting";
 import type { MailboxCategory } from "@quieter/app/lib/mail";
 import { cn } from "@quieter/ui/cn";
-import { useMemo, useRef, useState } from "react";
+import { useRef, useState } from "react";
 import type { ComponentProps } from "react";
 
 export const CombinedMailPanels = ({
@@ -166,22 +165,4 @@ export const CombinedMailPanels = ({
       ) : null}
     </div>
   );
-};
-
-export const MailboxChat = ({
-  query,
-  ...props
-}: Omit<ComponentProps<typeof ChatView>, "mailContext"> & {
-  query: string;
-}) => {
-  const messageId = useMailboxMessageId();
-  const threadId = useMailboxThreadId();
-  const mailContext = useMemo(
-    () =>
-      messageId || threadId || query
-        ? { messageId, query: query || undefined, threadId }
-        : undefined,
-    [messageId, query, threadId]
-  );
-  return <ChatView {...props} mailContext={mailContext} />;
 };

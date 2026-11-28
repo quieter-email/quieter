@@ -69,7 +69,7 @@ export const loadCombinedMailPanels = createPreloadableWorkspaceLoader(
 );
 
 export const loadMailboxChat = createPreloadableWorkspaceLoader(async () => {
-  const { MailboxChat: Component } = await import("./combined-mail-panels");
+  const { MailboxChat: Component } = await import("./mailbox-chat");
   return { default: Component };
 });
 

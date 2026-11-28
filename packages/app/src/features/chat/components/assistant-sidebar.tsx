@@ -78,7 +78,7 @@ export const AssistantSidebar = ({
     reminders.data?.items.filter((reminder) => reminder.status === "active")
       .length ?? 0;
   const panelRef = useRef<HTMLDialogElement | null>(null);
-  const previousFocusRequestRef = useRef(focusRequest);
+  const previousFocusRequestRef = useRef(0);
   const activeChat = chats.find((chat) => chat.id === activeChatId);
   const [renamingChat, setRenamingChat] = useState<AssistantSidebarChat | null>(
     null
