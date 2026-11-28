@@ -111,7 +111,11 @@ export const ConversationLabels = ({
   const queryClient = useQueryClient();
   const canEdit = onUpdateLabels !== undefined;
   const isRow = layout !== "header";
-  const pillSize = layout === "adaptive" ? "adaptive" : "sm";
+  const pillShape = isRow ? "round" : "square";
+  const pillChrome = isRow ? "outline" : "soft";
+  const pillSize = (
+    { adaptive: "adaptive", header: "sm", stacked: "xs" } as const
+  )[layout];
   const [open, setOpen] = useState(false);
   const [picker, setPicker] = useState<PickerState>(closedPicker);
   const listId = useId();
@@ -238,7 +242,7 @@ export const ConversationLabels = ({
     return null;
   }
   const visibleLabels = isRow
-    ? appliedLabels.slice(0, layout === "adaptive" ? 4 : 2)
+    ? appliedLabels.slice(0, layout === "adaptive" ? 2 : 1)
     : appliedLabels;
   const hiddenLabels = appliedLabels.slice(visibleLabels.length);
   const hiddenCount = hiddenLabels.length;
@@ -480,6 +484,8 @@ export const ConversationLabels = ({
         {...appearance}
         aria-expanded={open && picker.anchorLabelId === label.id}
         aria-haspopup="dialog"
+        chrome={pillChrome}
+        shape={pillShape}
         size={pillSize}
         onClick={(event) => {
           togglePicker(label.id, event.currentTarget);
@@ -488,7 +494,12 @@ export const ConversationLabels = ({
         {name}
       </PillButton>
     ) : (
-      <Pill {...appearance} size={pillSize}>
+      <Pill
+        {...appearance}
+        chrome={pillChrome}
+        shape={pillShape}
+        size={pillSize}
+      >
         {name}
       </Pill>
     );
@@ -579,19 +590,25 @@ export const ConversationLabels = ({
         aria-expanded={addButtonProps["aria-expanded"]}
         aria-haspopup="dialog"
         aria-label={`Show ${hiddenCount} more labels`}
+        chrome={isRow ? "none" : "soft"}
         className="pointer-events-auto"
         onClick={handleOverflowClick}
         ref={setAddButtonElement}
+        shape={pillShape}
         size={pillSize}
         title={hiddenNames}
+        tone={isRow ? "neutral" : "gray"}
       >
         +{hiddenCount}
       </PillButton>
     ) : (
       <Pill
         aria-label={`More labels, ${hiddenNames}`}
+        chrome={isRow ? "none" : "soft"}
+        shape={pillShape}
         size={pillSize}
         title={hiddenNames}
+        tone={isRow ? "neutral" : "gray"}
       >
         +{hiddenCount}
       </Pill>

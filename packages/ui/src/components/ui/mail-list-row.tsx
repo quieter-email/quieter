@@ -10,7 +10,6 @@ import type { ReactNode } from "react";
 
 import { cn } from "../../lib/cn";
 import { Icon } from "./icon";
-import { Pill } from "./pill";
 
 export const mailListRowFrameVariants = cva(
   "group/row relative flex h-15 items-stretch rounded-xl",
@@ -84,13 +83,10 @@ export const MailListRowSelectionMark = ({
 
 export const MailListRowMetadata = ({
   attachmentCount,
-  attachmentNames,
-  layout = "stacked",
   messageCount,
   title,
-}: Pick<VariantProps<typeof mailListRowFrameVariants>, "layout"> & {
+}: {
   attachmentCount: number;
-  attachmentNames: readonly string[];
   messageCount: number;
   title?: string;
 }) => {
@@ -98,55 +94,24 @@ export const MailListRowMetadata = ({
     return null;
   }
 
-  const attachmentNamesText = attachmentNames.join(", ");
-  const showAttachmentNames =
-    layout === "adaptive" && attachmentNames.length > 0;
-
   return (
-    <>
-      <Pill
-        className={cn({ "@3xl:hidden": showAttachmentNames })}
-        size="xs"
-        title={title}
-        tone="neutral"
-      >
-        <span className="inline-flex items-center gap-1 tabular-nums">
-          {attachmentCount > 0 && (
-            <span className="inline-flex items-center gap-1">
-              <Icon aria-hidden icon={FileAttachmentIcon} size={12} />
-              <span>{attachmentCount}</span>
-            </span>
-          )}
-          {messageCount > 1 && (
-            <span className="inline-flex items-center gap-1">
-              <Icon aria-hidden icon={MessageMultiple01Icon} size={12} />
-              <span>{messageCount}</span>
-            </span>
-          )}
-        </span>
-      </Pill>
-      {showAttachmentNames && (
-        <span className="hidden @3xl:contents">
-          <Pill
-            className="max-w-80 min-w-0 shrink gap-1"
-            size="xs"
-            title={attachmentNamesText}
-            tone="neutral"
-          >
-            <Icon aria-hidden icon={FileAttachmentIcon} size={12} />
-            <span className="truncate">{attachmentNamesText}</span>
-          </Pill>
-          {messageCount > 1 && (
-            <Pill size="xs" title={title} tone="neutral">
-              <span className="inline-flex items-center gap-1 tabular-nums">
-                <Icon aria-hidden icon={MessageMultiple01Icon} size={12} />
-                {messageCount}
-              </span>
-            </Pill>
-          )}
+    <span
+      className="inline-flex shrink-0 items-center gap-2.5 text-caption text-muted-fg tabular-nums"
+      title={title}
+    >
+      {attachmentCount > 0 && (
+        <span className="inline-flex items-center gap-1">
+          <Icon aria-hidden icon={FileAttachmentIcon} size={12} />
+          <span>{attachmentCount}</span>
         </span>
       )}
-    </>
+      {messageCount > 1 && (
+        <span className="inline-flex items-center gap-1">
+          <Icon aria-hidden icon={MessageMultiple01Icon} size={12} />
+          <span>{messageCount}</span>
+        </span>
+      )}
+    </span>
   );
 };
 
@@ -236,7 +201,7 @@ export const MailListRowDetails = ({
                 {sender}
               </span>
               {senderEmail && (
-                <span className="ml-2 hidden text-micro text-muted-fg @sm:inline">
+                <span className="ml-2 hidden text-micro text-muted-fg @xl:inline">
                   {senderEmail}
                 </span>
               )}

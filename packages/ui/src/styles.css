@@ -586,6 +586,10 @@
   background-color: color-mix(in srgb, var(--selected-color) 15%, transparent);
 }
 
+.q-custom-color-outline {
+  --tw-ring-color: color-mix(in srgb, var(--selected-color) 45%, transparent);
+}
+
 .q-color-picker .react-colorful__saturation {
   border-radius: var(--radius-md);
   border-bottom: 0;

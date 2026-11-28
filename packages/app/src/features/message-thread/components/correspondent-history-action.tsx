@@ -236,7 +236,6 @@ const MailHistoryRow = ({
           metadata={
             <MailListRowMetadata
               attachmentCount={thread.attachmentCount}
-              attachmentNames={thread.attachmentNames}
               messageCount={thread.messageCount}
               title={thread.attachmentNames.join(", ")}
             />

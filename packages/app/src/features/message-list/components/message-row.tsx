@@ -141,7 +141,10 @@ const getMessageRowCountsTitle = (thread: ThreadListEntry) => {
         : `${thread.messageCount} messages`
     );
   }
-  return `This thread has ${parts.join(" and ")}.`;
+  const summary = `This thread has ${parts.join(" and ")}.`;
+  return thread.attachmentNames.length > 0
+    ? `${summary}\n${thread.attachmentNames.join(", ")}`
+    : summary;
 };
 
 type MessageRowProps = {
@@ -325,6 +328,8 @@ const MessageRowDetails = ({
       <>
         {deliveryStatus !== undefined && deliveryStatus !== null && (
           <Pill
+            shape="round"
+            size="xs"
             tone={DELIVERY_PILL_TONES[getDeliveryStatusTone(deliveryStatus)]}
           >
             {getDeliveryStatusLabel(deliveryStatus)}
@@ -332,8 +337,6 @@ const MessageRowDetails = ({
         )}
         <MailListRowMetadata
           attachmentCount={thread.attachmentCount}
-          attachmentNames={thread.attachmentNames}
-          layout={wideCompactRows === true ? "adaptive" : "stacked"}
           messageCount={thread.messageCount}
           title={getMessageRowCountsTitle(thread)}
         />
