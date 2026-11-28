@@ -30,6 +30,9 @@ export const getSidebarMailCountQueryKey = (
   mailbox: MailboxCategory
 ) => [...getMessagesQueryKey(mailboxId, mailbox), "sidebar-count"] as const;
 
+export const getListMessageUpdatesQueryKey = (mailboxId: string) =>
+  ["mail-list-message-updates", mailboxId] as const;
+
 export const getLiveSyncQueryKey = (
   mailboxId: string,
   mailbox: MailboxCategory,

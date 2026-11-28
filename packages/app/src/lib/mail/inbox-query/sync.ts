@@ -808,9 +808,10 @@ export const messagesQueryOptions = (
           ],
         }
       : undefined;
-  const persister = normalizeSearchQuery(searchQuery)
-    ? undefined
-    : messagesQueryPersister;
+  const isSearch = normalizeSearchQuery(searchQuery) !== undefined;
+  const persister = isSearch ? undefined : messagesQueryPersister;
+  const refreshVolatileMailbox =
+    mailbox === "drafts" || mailbox === "later" ? "always" : false;
 
   return infiniteQueryOptions<
     ListMessagesPageResult,
@@ -837,14 +838,12 @@ export const messagesQueryOptions = (
         signal,
       }),
     queryKey: getMessagesQueryKey(mailboxId, mailbox, searchQuery),
-    refetchOnMount:
-      mailbox === "drafts" || mailbox === "later" ? "always" : false,
-    refetchOnReconnect:
-      mailbox === "drafts" || mailbox === "later" ? "always" : false,
-    refetchOnWindowFocus:
-      mailbox === "drafts" || mailbox === "later" ? "always" : false,
+    refetchOnMount: (query) =>
+      isSearch ? query.getObserversCount() <= 1 : refreshVolatileMailbox,
+    refetchOnReconnect: refreshVolatileMailbox,
+    refetchOnWindowFocus: refreshVolatileMailbox,
     retry: shouldRetryOrpcError,
-    staleTime: GMAIL_QUERY_STALE_TIME_MS,
+    staleTime: isSearch ? 0 : GMAIL_QUERY_STALE_TIME_MS,
   });
 };
 

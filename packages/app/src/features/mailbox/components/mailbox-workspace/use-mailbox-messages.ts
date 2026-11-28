@@ -344,6 +344,7 @@ export const useMailboxMessages = ({
     hasMessagePages:
       messagesData !== undefined && messagesData.pages.length > 0,
     isLoadingEmptyMessages,
+    isPlaceholderData,
     isRefreshing,
     listState,
     loadMoreMessages,

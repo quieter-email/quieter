@@ -12,8 +12,8 @@ import { getManagedDemoThread } from "@quieter/app/lib/managed-mail/demo-managed
 import { rpc } from "@quieter/app/lib/orpc";
 import { queryPersister } from "@quieter/app/lib/query-persister";
 import {
+  isGmailSandboxMailboxId,
   isManagedSandboxMailboxId,
-  isSandboxMailboxId,
 } from "@quieter/app/lib/sandbox-mailbox";
 import { queryOptions } from "@tanstack/react-query";
 
@@ -58,6 +58,16 @@ export const shouldRefreshThreadContent = (
   );
 };
 
+export const getSandboxThread = (mailboxId: string, threadId: string) => {
+  if (isManagedSandboxMailboxId(mailboxId)) {
+    return getManagedDemoThread(threadId);
+  }
+  if (isGmailSandboxMailboxId(mailboxId)) {
+    return getDemoThread(mailboxId, threadId);
+  }
+  return null;
+};
+
 export const getThreadWithDetailsOptions = (
   mailboxId: string,
   threadId: string,
@@ -71,12 +81,9 @@ export const getThreadWithDetailsOptions = (
     networkMode: "offlineFirst",
     persister: queryPersister.persisterFn,
     queryFn: async ({ signal }) => {
-      if (isManagedSandboxMailboxId(mailboxId)) {
-        return getManagedDemoThread(threadId);
-      }
-
-      if (isSandboxMailboxId(mailboxId)) {
-        return getDemoThread(mailboxId, threadId);
+      const sandboxThread = getSandboxThread(mailboxId, threadId);
+      if (sandboxThread) {
+        return sandboxThread;
       }
 
       if (prefetch) {

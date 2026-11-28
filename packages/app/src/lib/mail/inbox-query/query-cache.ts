@@ -18,10 +18,12 @@ import {
   updateMessagesInThreadData,
 } from "@quieter/app/lib/mail/inbox-query/data";
 import type {
+  ListMessageUpdates,
   MessagesQueryData,
   ThreadMetadataMutationResult,
 } from "@quieter/app/lib/mail/inbox-query/data";
 import {
+  getListMessageUpdatesQueryKey,
   getMessagesQueryKey,
   normalizeSearchQuery,
 } from "@quieter/app/lib/mail/inbox-query/keys";
@@ -169,7 +171,9 @@ export const findMessageInCachedMailboxQueries = (
     }
   }
 
-  return undefined;
+  return queryClient
+    .getQueryData<ListMessageUpdates>(getListMessageUpdatesQueryKey(mailboxId))
+    ?.get(messageId);
 };
 
 export const findMessagesInCachedMailboxQueries = (
@@ -178,6 +182,14 @@ export const findMessagesInCachedMailboxQueries = (
   predicate: (message: MessageListItem) => boolean
 ) => {
   const messagesById = new Map<string, MessageListItem>();
+  const updates = queryClient.getQueryData<ListMessageUpdates>(
+    getListMessageUpdatesQueryKey(mailboxId)
+  );
+  for (const message of updates?.values() ?? []) {
+    if (predicate(message)) {
+      messagesById.set(message.id, message);
+    }
+  }
 
   for (const cachedQuery of getCachedMessagesQueries(queryClient, mailboxId)) {
     for (const page of cachedQuery.data?.pages ?? []) {
@@ -245,6 +257,8 @@ export const applyMessageToCachedMailboxQueries = (
   nextMessage: MessageListItem
 ) => {
   const touchedQueryKeys: ReturnType<typeof getMessagesQueryKey>[] = [];
+  const updatesKey = getListMessageUpdatesQueryKey(mailboxId);
+  const updates = queryClient.getQueryData<ListMessageUpdates>(updatesKey);
 
   for (const cachedQuery of getCachedMessagesQueries(queryClient, mailboxId)) {
     const nextData = reconcileMessageInCachedMailboxQuery(
@@ -259,6 +273,12 @@ export const applyMessageToCachedMailboxQueries = (
     touchedQueryKeys.push(cachedQuery.queryKey);
   }
 
+  if (updates && (touchedQueryKeys.length > 0 || updates.has(nextMessage.id))) {
+    queryClient.setQueryData<ListMessageUpdates>(
+      updatesKey,
+      new Map(updates).set(nextMessage.id, nextMessage)
+    );
+  }
   return touchedQueryKeys;
 };
 
@@ -269,6 +289,19 @@ export const updateMessagesInCachedMailboxQueries = (
   updater: (message: MessageListItem) => MessageListItem
 ) => {
   const touchedQueryKeys: ReturnType<typeof getMessagesQueryKey>[] = [];
+  const updatesKey = getListMessageUpdatesQueryKey(mailboxId);
+  const updates = queryClient.getQueryData<ListMessageUpdates>(updatesKey);
+  if (updates && [...updates.values()].some(predicate)) {
+    queryClient.setQueryData<ListMessageUpdates>(
+      updatesKey,
+      new Map(
+        [...updates].map(([id, message]) => [
+          id,
+          predicate(message) ? updater(message) : message,
+        ])
+      )
+    );
+  }
 
   for (const cachedQuery of getCachedMessagesQueries(queryClient, mailboxId)) {
     const nextData = updateMessagesInQueryData(

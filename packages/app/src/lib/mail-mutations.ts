@@ -31,6 +31,9 @@ type CatchUpListener = (
 ) => void;
 
 const getQueryMailboxId = (key: QueryKey) => {
+  if (key.length === 2 && key[0] === "mail-list-message-updates") {
+    return key[1];
+  }
   if (key.length === 4) {
     if (key[0] === "messages") {
       return key[1];

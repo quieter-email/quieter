@@ -87,6 +87,7 @@
     "./features/mailbox/components/mailbox-workspace/mailbox-workspace-content": "./src/features/mailbox/components/mailbox-workspace/mailbox-workspace-content.tsx",
     "./features/mailbox/components/mailbox-workspace/resolve-mailbox-actions": "./src/features/mailbox/components/mailbox-workspace/resolve-mailbox-actions.ts",
     "./features/mailbox/components/mailbox-workspace/retained-list-message": "./src/features/mailbox/components/mailbox-workspace/retained-list-message.ts",
+    "./features/mailbox/components/mailbox-workspace/use-filtered-list-pages": "./src/features/mailbox/components/mailbox-workspace/use-filtered-list-pages.ts",
     "./features/mailbox/components/mailbox-workspace/use-mailbox-list-controller": "./src/features/mailbox/components/mailbox-workspace/use-mailbox-list-controller.ts",
     "./features/mailbox/components/mailbox-workspace/use-mailbox-messages": "./src/features/mailbox/components/mailbox-workspace/use-mailbox-messages.ts",
     "./features/mailbox/components/mailbox-workspace/use-mailbox-pending-actions": "./src/features/mailbox/components/mailbox-workspace/use-mailbox-pending-actions.ts",

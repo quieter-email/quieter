@@ -31,6 +31,7 @@ const mailboxQueryRoots = new Set([
   "gmail-labels",
   "label-organization",
   "label-suggestions",
+  "mail-list-message-updates",
   "managed-label-counts",
   "messages",
   "reminders",
