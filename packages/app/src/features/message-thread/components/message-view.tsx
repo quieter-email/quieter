@@ -639,6 +639,7 @@ const MessageViewContent = (props: MessageViewContentProps) => {
             {mailboxProvider !== "api" && (
               <div className="-me-2.25 shrink-0">
                 <MessageActionsDropdown
+                  key={hotkeyMessage.id}
                   actions={threadActions}
                   inlineImportance={canSetThreadImportance}
                   inlineLabels={canEditLabels}
