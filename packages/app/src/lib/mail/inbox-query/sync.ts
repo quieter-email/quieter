@@ -30,7 +30,10 @@ import {
   normalizeSearchQuery,
   parsePageToken,
 } from "@quieter/app/lib/mail/inbox-query/keys";
-import { getCachedMessagesQueries } from "@quieter/app/lib/mail/inbox-query/query-cache";
+import {
+  getCachedMessagesQueries,
+  reconcileListMessageUpdatesFromServer,
+} from "@quieter/app/lib/mail/inbox-query/query-cache";
 import { getThreadQueryKey } from "@quieter/app/lib/mail/thread-query";
 import { listManagedDemoMessages } from "@quieter/app/lib/managed-mail/demo-managed-mail";
 import { rpc } from "@quieter/app/lib/orpc";
@@ -348,6 +351,11 @@ const refreshMessagesPages = async (
       pageToken = refreshedPage.nextPageToken ?? undefined;
       const complete = !pageToken || pageIndex + 1 === refreshedPageCount;
       publish(complete);
+      reconcileListMessageUpdatesFromServer(
+        queryClient,
+        mailboxId,
+        refreshedPage.messages
+      );
       if (complete) {
         operation.restorePagination = undefined;
         break;
@@ -498,6 +506,12 @@ export const applyMailboxSyncDelta = async (
     string,
     ReturnType<typeof getThreadQueryKey>
   >();
+
+  reconcileListMessageUpdatesFromServer(
+    queryClient,
+    mailboxId,
+    updatedMessages
+  );
 
   // A list anchor carries aggregate metadata. Refresh the full thread from its own read path.
   for (const updatedMessage of replacedThreadIds === undefined
@@ -829,14 +843,21 @@ export const messagesQueryOptions = (
     meta: { ownsMailLiveSync: ownsLiveSync },
     networkMode: persister === undefined ? "online" : "offlineFirst",
     persister,
-    queryFn: async ({ pageParam, signal }) =>
-      await fetchMessagesPage({
+    queryFn: async ({ client, pageParam, signal }) => {
+      const mutationVersion = getMailMutationVersion(client, mailboxId);
+      const page = await fetchMessagesPage({
         mailbox,
         mailboxId,
         pageToken: parsePageToken(pageParam),
         searchQuery,
         signal,
-      }),
+      });
+      signal.throwIfAborted();
+      if (getMailMutationVersion(client, mailboxId) === mutationVersion) {
+        reconcileListMessageUpdatesFromServer(client, mailboxId, page.messages);
+      }
+      return page;
+    },
     queryKey: getMessagesQueryKey(mailboxId, mailbox, searchQuery),
     refetchOnMount: (query) =>
       isSearch ? query.getObserversCount() <= 1 : refreshVolatileMailbox,

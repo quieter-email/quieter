@@ -10,10 +10,7 @@ import {
   getMessageSortTimestamp,
   mergeMessagePreservingLoadedDetails,
 } from "@quieter/app/lib/mail/inbox-query/data";
-import type {
-  ListMessageUpdates,
-  MessagesQueryData,
-} from "@quieter/app/lib/mail/inbox-query/data";
+import type { ListMessageUpdates } from "@quieter/app/lib/mail/inbox-query/data";
 import { getListMessageUpdatesQueryKey } from "@quieter/app/lib/mail/inbox-query/keys";
 import type { getMessagesQueryKey } from "@quieter/app/lib/mail/inbox-query/keys";
 import { findMessagesInCachedMailboxQueries } from "@quieter/app/lib/mail/inbox-query/query-cache";
@@ -21,12 +18,12 @@ import { getSandboxThread } from "@quieter/app/lib/mail/thread-query";
 import { getThreadQueryKey } from "@quieter/app/lib/mail/thread-query-keys";
 import type { QueryClient } from "@tanstack/react-query";
 import { skipToken, useQuery } from "@tanstack/react-query";
-import { useCallback, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
 
 const EMPTY_UPDATES: ListMessageUpdates = new Map();
 
 type FilteredListVisit = {
-  scope: { key: string };
+  scopeKey: string;
   current: ListMessagesPageResult[] | undefined;
   visible: ListMessagesPageResult[] | undefined;
 };
@@ -116,32 +113,32 @@ export const useFilteredListPages = ({
   });
   const [visit, setVisit] = useState<FilteredListVisit>(() => ({
     current: undefined,
-    scope: { key: scopeKey },
+    scopeKey,
     visible: undefined,
   }));
   const current =
     enabled &&
-    ((visit.scope.key === scopeKey && visit.current !== undefined) ||
+    ((visit.scopeKey === scopeKey && visit.visible !== undefined) ||
       !isRefreshing)
       ? pages
       : undefined;
-  if (visit.scope.key !== scopeKey) {
+  if (visit.scopeKey !== scopeKey) {
     setVisit({
       current,
-      scope: { key: scopeKey },
+      scopeKey,
       visible: current,
     });
   } else if (visit.current !== current) {
     setVisit({
       current,
-      scope: visit.scope,
+      scopeKey,
       visible: current
         ? retainMissingThreads(current, visit.visible)
-        : undefined,
+        : visit.visible,
     });
   }
 
-  const { current: matchingPages, scope, visible } = visit;
+  const { current: matchingPages, visible } = visit;
   const filteredPages = useMemo(() => {
     if (!visible || matchingPages === visible) {
       return visible;
@@ -166,36 +163,21 @@ export const useFilteredListPages = ({
     );
     return visible.map((page) => ({
       ...page,
-      messages: page.messages.flatMap((row) => {
+      messages: page.messages.map((row) => {
         if (!retainedIds.has(row.id)) {
-          return [row];
+          return row;
         }
         const thread = queryClient.getQueryData<ThreadMessagesResult>(
           getThreadQueryKey(mailboxId, row.threadId)
         );
-        const update = updates?.get(row.id);
         const sandboxThread = getSandboxThread(mailboxId, row.threadId);
         const latest =
           sandboxThread?.messages.find((message) => message.id === row.id) ??
-          update ??
+          updates?.get(row.id) ??
           selectionRows.get(row.id) ??
           cachedRows.get(row.id) ??
           thread?.messages.find((message) => message.id === row.id);
-        if (!latest) {
-          return [row];
-        }
-        if (
-          isMessageInMailbox(row, "trash") !==
-            isMessageInMailbox(latest, "trash") ||
-          isMessageInMailbox(row, "spam") !==
-            isMessageInMailbox(latest, "spam") ||
-          (update !== undefined &&
-            isMessageInMailbox(row, "later") !==
-              isMessageInMailbox(update, "later"))
-        ) {
-          return [];
-        }
-        return [mergeMessagePreservingLoadedDetails(row, latest)];
+        return latest ? mergeMessagePreservingLoadedDetails(row, latest) : row;
       }),
     }));
   }, [
@@ -207,21 +189,8 @@ export const useFilteredListPages = ({
     visible,
   ]);
 
-  const resetFilteredList = useCallback(() => {
-    if (!enabled) {
-      return;
-    }
-    const refreshed =
-      queryClient.getQueryData<MessagesQueryData>(queryKey)?.pages;
-    setVisit((previous) =>
-      previous.scope === scope
-        ? { current: refreshed, scope, visible: refreshed }
-        : previous
-    );
-  }, [enabled, queryClient, queryKey, scope]);
   return {
     filteredPages,
-    resetFilteredList,
     retainsFilteredRows: enabled,
   };
 };

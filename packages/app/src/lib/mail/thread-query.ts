@@ -7,6 +7,8 @@ import type {
   MessageListItem,
   ThreadMessagesResult,
 } from "@quieter/app/lib/mail";
+import { getMailMutationVersion } from "@quieter/app/lib/mail-mutations";
+import { reconcileListMessageUpdatesFromServer } from "@quieter/app/lib/mail/inbox-query/query-cache";
 import { getThreadQueryKey } from "@quieter/app/lib/mail/thread-query-keys";
 import { getManagedDemoThread } from "@quieter/app/lib/managed-mail/demo-managed-mail";
 import { rpc } from "@quieter/app/lib/orpc";
@@ -80,20 +82,26 @@ export const getThreadWithDetailsOptions = (
     gcTime: 1000 * 60 * 30,
     networkMode: "offlineFirst",
     persister: queryPersister.persisterFn,
-    queryFn: async ({ signal }) => {
+    queryFn: async ({ client, signal }) => {
       const sandboxThread = getSandboxThread(mailboxId, threadId);
       if (sandboxThread) {
         return sandboxThread;
       }
 
-      if (prefetch) {
-        const thread = await rpc.mail.getThread(
-          { mailboxId, prefetch: true, threadId },
-          { signal }
+      const mutationVersion = getMailMutationVersion(client, mailboxId);
+      const thread = await rpc.mail.getThread(
+        { mailboxId, threadId, ...(prefetch ? { prefetch: true } : {}) },
+        { signal }
+      );
+      signal.throwIfAborted();
+      if (getMailMutationVersion(client, mailboxId) === mutationVersion) {
+        reconcileListMessageUpdatesFromServer(
+          client,
+          mailboxId,
+          thread.messages
         );
-        return { ...thread, prefetched: true };
       }
-      return await rpc.mail.getThread({ mailboxId, threadId }, { signal });
+      return prefetch ? { ...thread, prefetched: true } : thread;
     },
     queryKey: getThreadQueryKey(mailboxId, threadId),
     refetchOnMount: (query) =>

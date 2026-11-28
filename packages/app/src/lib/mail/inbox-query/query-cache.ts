@@ -5,6 +5,7 @@ import type {
   MessageListItem,
   ThreadMessagesResult,
 } from "@quieter/app/lib/mail";
+import { updateMailQueryFromServer } from "@quieter/app/lib/mail-mutations";
 import {
   applyMessageMetadata,
   applySyncDeltaToQueryData,
@@ -27,8 +28,10 @@ import {
   getMessagesQueryKey,
   normalizeSearchQuery,
 } from "@quieter/app/lib/mail/inbox-query/keys";
-import { getThreadQueryKey } from "@quieter/app/lib/mail/thread-query";
-import { getMailboxThreadQueriesKey } from "@quieter/app/lib/mail/thread-query-keys";
+import {
+  getMailboxThreadQueriesKey,
+  getThreadQueryKey,
+} from "@quieter/app/lib/mail/thread-query-keys";
 import { persistQueryByKey } from "@quieter/app/lib/query-persister";
 import type { QueryClient } from "@tanstack/react-query";
 
@@ -280,6 +283,33 @@ export const applyMessageToCachedMailboxQueries = (
     );
   }
   return touchedQueryKeys;
+};
+
+export const reconcileListMessageUpdatesFromServer = (
+  queryClient: QueryClient,
+  mailboxId: string,
+  messages: readonly MessageListItem[]
+) => {
+  const key = getListMessageUpdatesQueryKey(mailboxId);
+  const tracked = queryClient.getQueryData<ListMessageUpdates>(key);
+  if (!tracked || !messages.some((message) => tracked.has(message.id))) {
+    return;
+  }
+
+  updateMailQueryFromServer<ListMessageUpdates>(queryClient, key, (updates) => {
+    let next: Map<string, MessageListItem> | undefined;
+    for (const message of messages) {
+      const previous = updates?.get(message.id);
+      if (previous !== undefined) {
+        next ??= new Map(updates);
+        next.set(
+          message.id,
+          mergeMessagePreservingLoadedDetails(previous, message)
+        );
+      }
+    }
+    return next ?? updates;
+  });
 };
 
 export const updateMessagesInCachedMailboxQueries = (
