@@ -194,4 +194,19 @@ describe("mail update delivery", () => {
     expect(mocks.createConnection).toHaveBeenCalledOnce();
     expect(fetchRows).not.toHaveBeenCalled();
   });
+
+  test("backs off 60s recovery polling while the live WebSocket stays healthy and polls when disconnected", async () => {
+    const socket = await start();
+    await vi.advanceTimersByTimeAsync(30_000);
+    socket.dispatchEvent(
+      new MessageEvent("message", { data: '{"action":"pong"}' })
+    );
+    await vi.advanceTimersByTimeAsync(35_000);
+    expect(fetchRows).not.toHaveBeenCalled();
+
+    socket.dispatchEvent(new Event("close"));
+    mocks.createConnection.mockRejectedValue(new Error("offline"));
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(fetchRows).toHaveBeenCalledOnce();
+  });
 });
