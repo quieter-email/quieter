@@ -134,7 +134,7 @@ const ColorField = ({
           </InputAddon>
           <HexColorInput
             aria-label="Hex color"
-            className={inputVariants({ chrome: "attached" })}
+            className={cn(inputVariants({ chrome: "attached" }))}
             color={color.input}
             onBlur={() => {
               if (color.input !== color.hex) {
