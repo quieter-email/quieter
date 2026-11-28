@@ -586,8 +586,10 @@
   background-color: color-mix(in srgb, var(--selected-color) 15%, transparent);
 }
 
+/* Pulled toward the text color so any picked hue stays legible as text; the
+   outline Pill tints its ring from this color too. */
 .q-custom-color-outline {
-  --tw-ring-color: color-mix(in srgb, var(--selected-color) 45%, transparent);
+  color: color-mix(in oklab, var(--selected-color) 70%, var(--fg));
 }
 
 .q-color-picker .react-colorful__saturation {
