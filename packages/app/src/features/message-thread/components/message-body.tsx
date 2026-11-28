@@ -146,7 +146,9 @@ const getInheritedCustomProperties = (host: HTMLElement): string[] => {
   if (cached !== undefined) {
     return cached;
   }
-  const names = [...getComputedStyle(host)].filter((property) =>
+  // Read from host's parent so existing inline `initial` resets on `host` cannot poison the cache.
+  const source = host.parentElement ?? document.documentElement;
+  const names = [...getComputedStyle(source)].filter((property) =>
     property.startsWith("--")
   );
   if (customPropertyCache.size >= 16) {

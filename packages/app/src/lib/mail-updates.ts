@@ -41,7 +41,7 @@ export const connectMailUpdates = (queryClient: QueryClient) => {
   let refreshTimer: ReturnType<typeof setTimeout> | undefined;
   let codeRefreshTimer: ReturnType<typeof setTimeout> | undefined;
   let lastSocketActivityAt = 0;
-  let lastRefreshAt = 0;
+  let lastFullRecoveryAt = 0;
   let reconnectDelay = 1000;
   let refreshing = false;
   let refreshingCodes = false;
@@ -636,7 +636,9 @@ export const connectMailUpdates = (queryClient: QueryClient) => {
       }
       change.types.add(type);
     }
-    lastRefreshAt = Date.now();
+    if (mailboxId === "*" && !localCommand) {
+      lastFullRecoveryAt = Date.now();
+    }
     scheduleRefresh();
   };
   const disconnect = () => {
@@ -837,7 +839,7 @@ export const connectMailUpdates = (queryClient: QueryClient) => {
         currentTime - lastSocketActivityAt < SOCKET_STALE_TIMEOUT_MS;
       if (
         !socketHealthy ||
-        currentTime - lastRefreshAt >= HEALTHY_SOCKET_RECOVERY_INTERVAL_MS
+        currentTime - lastFullRecoveryAt >= HEALTHY_SOCKET_RECOVERY_INTERVAL_MS
       ) {
         requestRefresh();
       }

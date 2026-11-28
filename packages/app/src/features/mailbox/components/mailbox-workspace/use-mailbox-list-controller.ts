@@ -72,7 +72,11 @@ export const useMailboxListController = ({
     () =>
       router.subscribe("onResolved", ({ toLocation }) => {
         const search = mailboxSearchSchema.safeParse(toLocation.search);
-        const selectedId = search.success
+        const matchesMailbox =
+          search.success &&
+          (search.data.mailboxId === undefined ||
+            search.data.mailboxId === mailboxId);
+        const selectedId = matchesMailbox
           ? (search.data.messageId ?? null)
           : null;
         setSelection((current) => {
@@ -87,7 +91,7 @@ export const useMailboxListController = ({
           };
         });
       }),
-    [router]
+    [mailboxId, router]
   );
 
   const data = useMailboxMessages({

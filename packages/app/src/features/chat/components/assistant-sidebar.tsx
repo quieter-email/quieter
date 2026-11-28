@@ -49,6 +49,7 @@ type AssistantSidebarProps = {
   mailboxId: string;
   onChatSelect: (chatId: string) => void;
   onDeleteChat: (chatId: string) => void;
+  onFocusRequestHandled?: () => void;
   onMinimize: () => void;
   onNewChat: () => void;
   onRenameChat: (chatId: string, title: string) => void;
@@ -68,6 +69,7 @@ export const AssistantSidebar = ({
   mailboxId,
   onChatSelect,
   onDeleteChat,
+  onFocusRequestHandled,
   onMinimize,
   onNewChat,
   onRenameChat,
@@ -103,11 +105,13 @@ export const AssistantSidebar = ({
   };
 
   useEffect((): (() => void) | undefined => {
-    const requested = focusRequest !== previousFocusRequestRef.current;
+    const requested =
+      focusRequest > 0 && focusRequest !== previousFocusRequestRef.current;
     previousFocusRequestRef.current = focusRequest;
     if (!open || !requested) {
       return undefined;
     }
+    onFocusRequestHandled?.();
     const panel = panelRef.current;
     if (tab === "reminders") {
       const frame = window.requestAnimationFrame(() => {
@@ -143,7 +147,7 @@ export const AssistantSidebar = ({
       window.cancelAnimationFrame(frame);
       observer.disconnect();
     };
-  }, [focusRequest, open, tab]);
+  }, [focusRequest, onFocusRequestHandled, open, tab]);
 
   return (
     <aside

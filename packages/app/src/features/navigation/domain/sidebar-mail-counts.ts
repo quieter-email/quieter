@@ -126,7 +126,6 @@ export const useSidebarMailCounts = ({
           userId,
         ],
         refetchInterval: SCHEDULED_COUNT_REFETCH_INTERVAL_MS,
-        refetchIntervalInBackground: false,
         staleTime: GMAIL_QUERY_STALE_TIME_MS,
       });
     }),

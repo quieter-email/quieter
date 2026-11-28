@@ -640,8 +640,9 @@ export const MessageActionsListContextMenu = ({
           const nextTargetId = resolveTargetId(event.target);
           if (nextTargetId === null) {
             event.preventBaseUIHandler();
-            // Stop the native event before Base UI's document listener blocks the browser menu.
-            event.nativeEvent.stopPropagation();
+            // React hydrates on `document` in web, so stop sibling document listeners too.
+            event.nativeEvent.stopImmediatePropagation();
+            setIsOpen(false);
             return;
           }
           setTargetId(nextTargetId);

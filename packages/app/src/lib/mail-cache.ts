@@ -15,6 +15,7 @@ type CacheWrite = { key: string; value: string; skipIfUnchanged?: boolean };
 type CacheByteIndex = {
   generation: number;
   revision: string | undefined;
+  entryCount: number;
   entryBytes: Map<string, number>;
   totalBytes: number;
   nextExpiry: number;
@@ -98,7 +99,7 @@ export const createMailCache = (
   const open = async () => {
     database ??= openDB<MailCacheDatabase>(
       options.name ?? "quieter-mail-cache-v1",
-      4,
+      3,
       {
         blocking() {
           connection?.close();
@@ -408,9 +409,10 @@ export const createMailCache = (
         const values = tx.objectStore("values");
         const epochs = tx.objectStore("epochs");
         try {
-          const [sessionEpoch, revision] = await Promise.all([
+          const [sessionEpoch, revision, entryCount] = await Promise.all([
             epochs.get("session"),
             epochs.get(ENTRY_REVISION),
+            entries.count(),
           ]);
           if (
             (sessionEpoch ?? "") !== databaseEpoch ||
@@ -455,6 +457,7 @@ export const createMailCache = (
             index === null ||
             index.generation !== writeGeneration ||
             index.revision !== revision ||
+            index.entryCount !== entryCount ||
             index.writesSinceScan >= 100 ||
             index.nextExpiry <= time ||
             incomingBytes > budget ||
@@ -507,6 +510,7 @@ export const createMailCache = (
             const evict = quotaRetry || otherBytes + incomingBytes > budget;
             index = {
               entryBytes: new Map(),
+              entryCount: 0,
               generation: writeGeneration,
               nextExpiry: Infinity,
               revision,
@@ -535,6 +539,7 @@ export const createMailCache = (
               index.entryBytes.set(entry.key, entry.bytes);
               index.nextExpiry = Math.min(index.nextExpiry, entry.expiresAt);
             }
+            index.entryCount = index.entryBytes.size;
             index.totalBytes = otherBytes + replacedBytes;
           }
           if (writeGeneration !== generation) {
@@ -580,6 +585,7 @@ export const createMailCache = (
             for (const [key, item] of pending) {
               index.entryBytes.set(key, item.bytes);
             }
+            index.entryCount = index.entryBytes.size;
             index.totalBytes += incomingBytes - replacedBytes;
             index.nextExpiry = Math.min(index.nextExpiry, expiresAt);
             index.writesSinceScan += pending.size;

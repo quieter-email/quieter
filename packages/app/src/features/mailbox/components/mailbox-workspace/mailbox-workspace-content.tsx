@@ -186,9 +186,63 @@ const ComposeWorkspaceLoading = ({
   </div>
 );
 
+const preloadAssistantModules = () => {
+  void loadAssistantSidebar();
+  void loadMailboxChat();
+};
+
 const PanelLoading = ({ label }: { label: string }) => (
   <p className="p-6 text-body-sm text-muted-fg">{`Loading ${label}…`}</p>
 );
+
+const AssistantSidebarLoading = ({
+  onMinimize,
+  open,
+}: {
+  onMinimize: () => void;
+  open: boolean;
+}) => {
+  useEffect((): (() => void) | undefined => {
+    if (!open) {
+      return undefined;
+    }
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        onMinimize();
+      }
+    };
+    window.addEventListener("keydown", handleKeyDown);
+    return () => {
+      window.removeEventListener("keydown", handleKeyDown);
+    };
+  }, [onMinimize, open]);
+
+  return (
+    <aside
+      aria-label="Assistant"
+      className="flex h-full min-h-0 flex-col bg-panel"
+    >
+      <WorkspaceHeader>
+        <div className="flex w-full items-center justify-between gap-2">
+          <Text as="h2" size="sm" weight="medium">
+            Assistant
+          </Text>
+          <Button onClick={onMinimize} size="xs" type="button" variant="ghost">
+            Close
+          </Button>
+        </div>
+      </WorkspaceHeader>
+      <output
+        aria-label="Loading assistant"
+        aria-live="polite"
+        className="flex flex-1 items-center justify-center gap-3 p-6 text-body-sm text-muted-fg"
+      >
+        <Icon aria-hidden size={18} animation="spin" icon={Loading03Icon} />
+        Loading assistant…
+      </output>
+    </aside>
+  );
+};
 
 const SubviewLoading = ({
   label,
@@ -654,6 +708,7 @@ const MailboxWorkspaceContentInner = ({
           mailboxId: selectedMailboxId ?? "",
           reminderId: reminderRouteId,
         });
+        preloadAssistantModules();
         setAssistantOpened(true);
         setAssistantFocusRequest((current) => current + 1);
         setAssistantOpen(true);
@@ -708,6 +763,7 @@ const MailboxWorkspaceContentInner = ({
   const showReminders = useCallback(
     (request: ReminderOpenRequest | null) => {
       assistantAutoCollapsedRef.current = false;
+      preloadAssistantModules();
       setAssistantTab("reminders");
       setReminderRequest(request);
       setAssistantOpened(true);
@@ -791,6 +847,9 @@ const MailboxWorkspaceContentInner = ({
       // Use the default sidebar layout when storage is unavailable.
     }
     const wide = window.matchMedia("(min-width: 80rem)").matches;
+    if (wide && !closed) {
+      preloadAssistantModules();
+    }
     // oxlint-disable-next-line react/set-state-in-effect -- Mount the chat when restoring an open sidebar.
     setAssistantOpened(wide && !closed);
     // oxlint-disable-next-line react/set-state-in-effect -- Restore the sidebar's initial visibility for the current viewport.
@@ -810,6 +869,7 @@ const MailboxWorkspaceContentInner = ({
       setAssistantOpen(false);
     } else if (wide && assistantAutoCollapsedRef.current) {
       assistantAutoCollapsedRef.current = false;
+      preloadAssistantModules();
       setAssistantOpened(true);
       setAssistantOpen(true);
     }
@@ -934,7 +994,15 @@ const MailboxWorkspaceContentInner = ({
     );
   } else if (allInboxesActive) {
     mailboxContent = (
-      <Suspense fallback={<PanelLoading label="inboxes" />}>
+      <Suspense
+        fallback={
+          <SubviewLoading
+            label="inboxes"
+            onOpenSidebar={onOpenSidebar}
+            title="All inboxes"
+          />
+        }
+      >
         <CombinedMailPanels
           activeMailbox={activeMailbox}
           composeMailbox={composeMailbox}
@@ -1122,12 +1190,27 @@ const MailboxWorkspaceContentInner = ({
     );
   }
 
+  const assistantMounted = assistantOpened || assistantOpen;
+  const handleAssistantFocusHandled = useCallback(() => {
+    setAssistantFocusRequest(0);
+  }, [setAssistantFocusRequest]);
+  const minimizeAssistant = useCallback(() => {
+    assistantAutoCollapsedRef.current = false;
+    setAssistantOpen(false);
+    try {
+      localStorage.setItem("quieter:assistant-sidebar-closed", "true");
+    } catch {
+      // Closing remains available without persistent storage.
+    }
+    restoreAssistantTriggerFocus();
+  }, [setAssistantOpen]);
   const assistantContext = useMemo<
     ComponentProps<typeof AssistantSidebarContext>["value"]
   >(
     () =>
       selectedMailboxId && selectedMailboxProvider !== "api"
         ? {
+            mounted: assistantMounted,
             onCreateReminder: async (input) => {
               if (input.mailboxId !== selectedMailboxId) {
                 await setMailboxSearch({
@@ -1147,6 +1230,7 @@ const MailboxWorkspaceContentInner = ({
             onOpen: (trigger) => {
               assistantTriggerRef.current = trigger;
               assistantAutoCollapsedRef.current = false;
+              preloadAssistantModules();
               setAssistantFocusRequest((request) => request + 1);
               setAssistantOpened(true);
               setAssistantOpen(true);
@@ -1183,11 +1267,13 @@ const MailboxWorkspaceContentInner = ({
                   : null
               );
             },
+            onPreload: preloadAssistantModules,
             open: assistantOpen,
             panelId: assistantPanelId,
           }
         : null,
     [
+      assistantMounted,
       assistantOpen,
       assistantPanelId,
       selectedMailboxId,
@@ -1261,8 +1347,17 @@ const MailboxWorkspaceContentInner = ({
               open={assistantOpen}
               sidebar={
                 selectedMailboxId && selectedMailboxProvider !== "api" ? (
-                  <Suspense fallback={null}>
-                    {assistantOpened || assistantOpen ? (
+                  <Suspense
+                    fallback={
+                      assistantOpen ? (
+                        <AssistantSidebarLoading
+                          onMinimize={minimizeAssistant}
+                          open={assistantOpen}
+                        />
+                      ) : null
+                    }
+                  >
+                    {assistantMounted ? (
                       <AssistantSidebar
                         tab={assistantTab}
                         onTabChange={setAssistantTab}
@@ -1285,6 +1380,7 @@ const MailboxWorkspaceContentInner = ({
                           agentWorkspace?.control.cancel();
                           onSelectChat(id);
                         }}
+                        onFocusRequestHandled={handleAssistantFocusHandled}
                         onNewChat={() => {
                           agentWorkspace?.control.cancel();
                           onCreateChat();
@@ -1294,19 +1390,7 @@ const MailboxWorkspaceContentInner = ({
                           onDeleteChat(deletedChatId);
                         }}
                         onRenameChat={onRenameChat}
-                        onMinimize={() => {
-                          assistantAutoCollapsedRef.current = false;
-                          setAssistantOpen(false);
-                          try {
-                            localStorage.setItem(
-                              "quieter:assistant-sidebar-closed",
-                              "true"
-                            );
-                          } catch {
-                            // Closing remains available without persistent storage.
-                          }
-                          restoreAssistantTriggerFocus();
-                        }}
+                        onMinimize={minimizeAssistant}
                       >
                         {assistantOpened ? (
                           <Suspense fallback={<PanelLoading label="chat" />}>
