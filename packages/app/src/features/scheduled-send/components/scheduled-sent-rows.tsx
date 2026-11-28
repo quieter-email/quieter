@@ -421,7 +421,7 @@ export const ScheduledSentRows = ({
         );
       })}
       {entries.length > 0 && (
-        <ul aria-label="Scheduled messages">
+        <ul aria-label="Scheduled messages" className="flex flex-col gap-0.5">
           {entries.map((entry) => (
             <ScheduledSentRow
               entry={entry}
