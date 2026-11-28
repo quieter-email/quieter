@@ -10,18 +10,13 @@ import {
   useMailboxSearchActions,
   useMailboxThreadId,
 } from "@quieter/app/features/mailbox/components/mailbox-workspace/use-mailbox-route-search";
+import { messagePanelsClassName } from "@quieter/app/features/mailbox/components/mailbox-workspace/workspace-component-loaders";
 import { UnifiedInboxPanel } from "@quieter/app/features/mailbox/components/unified-inbox-panel";
 import type { useMailLayout } from "@quieter/app/features/settings/domain/mail-layout-setting";
 import type { MailboxCategory } from "@quieter/app/lib/mail";
 import { cn } from "@quieter/ui/cn";
-import { workspaceGutterClassName } from "@quieter/ui/workspace-section";
 import { useMemo, useRef, useState } from "react";
 import type { ComponentProps } from "react";
-
-export const messagePanelsClassName = cn(
-  workspaceGutterClassName,
-  "absolute inset-0 flex min-h-0 min-w-0 flex-col overflow-hidden lg:grid lg:grid-cols-[minmax(20rem,max(34%,405px))_minmax(0,1fr)] lg:grid-rows-[minmax(0,1fr)] lg:pl-(--workspace-gutter)"
-);
 
 export const CombinedMailPanels = ({
   activeMailbox,
