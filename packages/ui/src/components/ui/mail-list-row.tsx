@@ -1,9 +1,6 @@
 "use client";
 
-import {
-  FileAttachmentIcon,
-  MessageMultiple01Icon,
-} from "@hugeicons/core-free-icons";
+import { Attachment01Icon, Message01Icon } from "@hugeicons/core-free-icons";
 import { cva } from "class-variance-authority";
 import type { VariantProps } from "class-variance-authority";
 import type { ReactNode } from "react";
@@ -101,13 +98,13 @@ export const MailListRowMetadata = ({
     >
       {attachmentCount > 0 && (
         <span className="inline-flex items-center gap-1">
-          <Icon aria-hidden icon={FileAttachmentIcon} size={12} />
+          <Icon aria-hidden icon={Attachment01Icon} size={12} />
           <span>{attachmentCount}</span>
         </span>
       )}
       {messageCount > 1 && (
         <span className="inline-flex items-center gap-1">
-          <Icon aria-hidden icon={MessageMultiple01Icon} size={12} />
+          <Icon aria-hidden icon={Message01Icon} size={12} />
           <span>{messageCount}</span>
         </span>
       )}
