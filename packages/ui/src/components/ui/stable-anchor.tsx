@@ -20,6 +20,12 @@ type Measurement = {
   rect: DOMRect;
   scrollX: number;
   scrollY: number;
+  sticky: {
+    ancestors: Element[];
+    element: Element;
+    rect: DOMRect;
+    scroll: readonly [number, number];
+  } | null;
 };
 
 const readScroll = (ancestors: Element[]) => {
@@ -34,13 +40,30 @@ const readScroll = (ancestors: Element[]) => {
 
 const measure = (element: Element, opening: Measurement["opening"]) => {
   const ancestors: Element[] = [];
+  let sticky: Measurement["sticky"] = null;
   for (let node: Element | null = element; node; node = node.parentElement) {
     if (node !== element) {
       ancestors.push(node);
     }
     const position =
       element.ownerDocument.defaultView?.getComputedStyle(node).position;
-    if (position === "fixed" || position === "sticky") {
+    if (position === "sticky") {
+      const outerAncestors: Element[] = [];
+      for (
+        let parent = node.parentElement;
+        parent;
+        parent = parent.parentElement
+      ) {
+        outerAncestors.push(parent);
+      }
+      sticky = {
+        ancestors: outerAncestors,
+        element: node,
+        rect: node.getBoundingClientRect(),
+        scroll: readScroll(outerAncestors),
+      };
+    }
+    if (position === "fixed" || sticky !== null) {
       break;
     }
   }
@@ -52,6 +75,7 @@ const measure = (element: Element, opening: Measurement["opening"]) => {
     rect: element.getBoundingClientRect(),
     scrollX,
     scrollY,
+    sticky,
   };
 };
 
@@ -65,9 +89,7 @@ export const useAnchorTrigger = ({
   open?: boolean | undefined;
   triggerId?: string | null | undefined;
 } = {}) => {
-  const [registeredTrigger, setRegisteredTrigger] = useState<Element | null>(
-    null
-  );
+  const registeredTrigger = useRef<Element | null>(null);
   const [openedFrom, setOpenedFrom] = useState<{
     element: Element | undefined;
   } | null>(null);
@@ -77,7 +99,7 @@ export const useAnchorTrigger = ({
   );
   const registerTrigger = useCallback((element: Element | null) => {
     if (element !== null) {
-      setRegisteredTrigger(element);
+      registeredTrigger.current = element;
     }
   }, []);
   const anchorTrigger = useMemo<AnchorTrigger>(
@@ -85,34 +107,40 @@ export const useAnchorTrigger = ({
       opening,
       registerTrigger,
       resolveTrigger: () => {
-        const owner = registeredTrigger?.ownerDocument ?? document;
+        const registered = registeredTrigger.current;
+        const owner =
+          registered?.ownerDocument ??
+          (typeof document === "undefined" ? null : document);
         const activeTrigger = triggerId
-          ? owner.querySelector(`#${triggerId}`)
+          ? // oxlint-disable-next-line unicorn/prefer-query-selector -- Trigger IDs need not be valid CSS selectors.
+            owner?.getElementById(triggerId)
           : openedFrom?.element;
         if (activeTrigger?.isConnected === true) {
           return activeTrigger;
         }
         return (
           (defaultTriggerId
-            ? owner.querySelector(`#${defaultTriggerId}`)
-            : null) ?? registeredTrigger
+            ? // oxlint-disable-next-line unicorn/prefer-query-selector -- Trigger IDs need not be valid CSS selectors.
+              owner?.getElementById(defaultTriggerId)
+            : null) ?? registered
         );
       },
     }),
-    [
-      defaultTriggerId,
-      openedFrom,
-      opening,
-      registeredTrigger,
-      registerTrigger,
-      triggerId,
-    ]
+    [defaultTriggerId, openedFrom, opening, registerTrigger, triggerId]
   );
   const rememberTrigger = (
     nextOpen: boolean,
     details: { isCanceled: boolean; trigger: Element | undefined }
   ) => {
     if (nextOpen && !details.isCanceled) {
+      if (
+        open === true &&
+        (triggerId !== undefined ||
+          details.trigger === undefined ||
+          details.trigger === anchorTrigger.resolveTrigger())
+      ) {
+        return;
+      }
       setOpenedFrom({ element: details.trigger });
     }
   };
@@ -156,6 +184,9 @@ export const useStableAnchor = (
   const resolveTrigger = anchorTrigger?.resolveTrigger;
 
   return useMemo(() => {
+    if (typeof Element === "undefined") {
+      return anchor;
+    }
     if (anchor === null || anchor === undefined) {
       if (resolveTrigger === undefined) {
         return anchor;
@@ -186,7 +217,9 @@ export const useStableAnchor = (
           resolved instanceof Element ? resolved : resolved?.contextElement;
         return element?.isConnected === true
           ? element
-          : (measurementRef.current?.element ?? element);
+          : measurementRef.current?.ancestors.find(
+              (ancestor) => ancestor.isConnected
+            );
       },
       getBoundingClientRect() {
         const resolved = resolve();
@@ -209,7 +242,28 @@ export const useStableAnchor = (
           return measurementRef.current.rect;
         }
         const [scrollX, scrollY] = readScroll(previous.ancestors);
-        if (scrollX === previous.scrollX && scrollY === previous.scrollY) {
+        let movedX = 0;
+        let movedY = 0;
+        const { sticky } = previous;
+        if (sticky?.element.isConnected === true) {
+          const scroll = readScroll(sticky.ancestors);
+          const stickyRect = sticky.element.getBoundingClientRect();
+          if (
+            scroll[0] !== sticky.scroll[0] ||
+            scroll[1] !== sticky.scroll[1]
+          ) {
+            movedX = stickyRect.x - sticky.rect.x;
+            movedY = stickyRect.y - sticky.rect.y;
+          }
+          sticky.rect = stickyRect;
+          sticky.scroll = scroll;
+        }
+        if (
+          scrollX === previous.scrollX &&
+          scrollY === previous.scrollY &&
+          movedX === 0 &&
+          movedY === 0
+        ) {
           return previous.rect;
         }
         // Keep the opening geometry when scrolling and reflow happen together.
@@ -217,8 +271,8 @@ export const useStableAnchor = (
         measurementRef.current = {
           ...previous,
           rect: new DOMRect(
-            x - scrollX + previous.scrollX,
-            y - scrollY + previous.scrollY,
+            x - scrollX + previous.scrollX + movedX,
+            y - scrollY + previous.scrollY + movedY,
             width,
             height
           ),
