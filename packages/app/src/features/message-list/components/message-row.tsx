@@ -325,6 +325,8 @@ const MessageRowDetails = ({
       <>
         {deliveryStatus !== undefined && deliveryStatus !== null && (
           <Pill
+            shape="round"
+            size="xs"
             tone={DELIVERY_PILL_TONES[getDeliveryStatusTone(deliveryStatus)]}
           >
             {getDeliveryStatusLabel(deliveryStatus)}

@@ -111,7 +111,10 @@ export const ConversationLabels = ({
   const queryClient = useQueryClient();
   const canEdit = onUpdateLabels !== undefined;
   const isRow = layout !== "header";
-  const pillSize = layout === "adaptive" ? "adaptive" : "sm";
+  const pillShape = isRow ? "round" : "square";
+  const pillSize = (
+    { adaptive: "adaptive", header: "sm", stacked: "xs" } as const
+  )[layout];
   const [open, setOpen] = useState(false);
   const [picker, setPicker] = useState<PickerState>(closedPicker);
   const listId = useId();
@@ -480,6 +483,7 @@ export const ConversationLabels = ({
         {...appearance}
         aria-expanded={open && picker.anchorLabelId === label.id}
         aria-haspopup="dialog"
+        shape={pillShape}
         size={pillSize}
         onClick={(event) => {
           togglePicker(label.id, event.currentTarget);
@@ -488,7 +492,7 @@ export const ConversationLabels = ({
         {name}
       </PillButton>
     ) : (
-      <Pill {...appearance} size={pillSize}>
+      <Pill {...appearance} shape={pillShape} size={pillSize}>
         {name}
       </Pill>
     );
@@ -582,6 +586,7 @@ export const ConversationLabels = ({
         className="pointer-events-auto"
         onClick={handleOverflowClick}
         ref={setAddButtonElement}
+        shape={pillShape}
         size={pillSize}
         title={hiddenNames}
       >
@@ -590,6 +595,7 @@ export const ConversationLabels = ({
     ) : (
       <Pill
         aria-label={`More labels, ${hiddenNames}`}
+        shape={pillShape}
         size={pillSize}
         title={hiddenNames}
       >

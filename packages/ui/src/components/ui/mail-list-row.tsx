@@ -106,6 +106,7 @@ export const MailListRowMetadata = ({
     <>
       <Pill
         className={cn({ "@3xl:hidden": showAttachmentNames })}
+        shape="round"
         size="xs"
         title={title}
         tone="neutral"
@@ -129,6 +130,7 @@ export const MailListRowMetadata = ({
         <span className="hidden @3xl:contents">
           <Pill
             className="max-w-80 min-w-0 shrink gap-1"
+            shape="round"
             size="xs"
             title={attachmentNamesText}
             tone="neutral"
@@ -137,7 +139,7 @@ export const MailListRowMetadata = ({
             <span className="truncate">{attachmentNamesText}</span>
           </Pill>
           {messageCount > 1 && (
-            <Pill size="xs" title={title} tone="neutral">
+            <Pill shape="round" size="xs" title={title} tone="neutral">
               <span className="inline-flex items-center gap-1 tabular-nums">
                 <Icon aria-hidden icon={MessageMultiple01Icon} size={12} />
                 {messageCount}

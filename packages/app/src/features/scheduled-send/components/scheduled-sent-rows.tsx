@@ -226,6 +226,7 @@ const ScheduledSentRow = ({
             metadata={
               statusLabel === null ? undefined : (
                 <Pill
+                  shape="round"
                   size="xs"
                   tone={message.status === "failed" ? "destructive" : "neutral"}
                 >
