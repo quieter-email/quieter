@@ -557,13 +557,15 @@ const ThreadMessageCard = ({
           />
         </div>
 
-        <MessageInspectorPanel
-          deliveryEnabled={showsDelivery}
-          mailboxId={mailboxId}
-          message={message}
-          onOpenChange={setDetailsDialogOpen}
-          open={detailsDialogOpen}
-        />
+        {detailsDialogOpen ? (
+          <MessageInspectorPanel
+            deliveryEnabled={showsDelivery}
+            mailboxId={mailboxId}
+            message={message}
+            onOpenChange={setDetailsDialogOpen}
+            open
+          />
+        ) : null}
       </section>
     </LazyMotion>
   );
@@ -651,13 +653,15 @@ export const SingleMessageCard = ({
         />
       </div>
 
-      <MessageInspectorPanel
-        deliveryEnabled={showsDelivery}
-        mailboxId={mailboxId}
-        message={message}
-        onOpenChange={setDetailsDialogOpen}
-        open={detailsDialogOpen}
-      />
+      {detailsDialogOpen ? (
+        <MessageInspectorPanel
+          deliveryEnabled={showsDelivery}
+          mailboxId={mailboxId}
+          message={message}
+          onOpenChange={setDetailsDialogOpen}
+          open
+        />
+      ) : null}
     </section>
   );
 };
@@ -674,6 +678,7 @@ export const ThreadMessageList = ({
   onRetry,
   onUnsubscribe,
   isActionPending,
+  threadId,
   verificationCodes,
 }: {
   allThreadMessages: MessageListItem[];
@@ -687,14 +692,18 @@ export const ThreadMessageList = ({
   onComposeDraftRequested?: (draft: ComposeDraftState) => void;
   onRetry?: () => void;
   onUnsubscribe?: (messageId: string) => Promise<boolean>;
+  threadId: string;
   verificationCodes: RouterOutputs["mail"]["listVerificationCodes"]["items"];
 }) => {
-  const [messageExpansion, setMessageExpansion] = useState<
-    Record<string, boolean>
-  >(() => {
-    const lastMessage = messages.at(-1);
-    return lastMessage ? { [lastMessage.id]: true } : {};
-  });
+  const [expansion, setExpansion] = useState<{
+    threadId: string;
+    overrides: Record<string, boolean>;
+  }>({ overrides: {}, threadId });
+  if (expansion.threadId !== threadId) {
+    setExpansion({ overrides: {}, threadId });
+  }
+  const messageExpansion =
+    expansion.threadId === threadId ? expansion.overrides : {};
   const lastMessageId = messages.at(-1)?.id;
   const expandedMessageIdSet = new Set(
     messages
@@ -725,7 +734,11 @@ export const ThreadMessageList = ({
     if (!expandedMessageIdSet.has(id)) {
       // oxlint-disable-next-line node/no-sync -- Commit the selected card before reading its browser expansion transition.
       flushSync(() => {
-        setMessageExpansion((current) => ({ ...current, [id]: true }));
+        setExpansion((current) =>
+          current.threadId === threadId
+            ? { ...current, overrides: { ...current.overrides, [id]: true } }
+            : current
+        );
       });
     }
     const content = navigationScope?.content;
@@ -793,10 +806,19 @@ export const ThreadMessageList = ({
             onRetry={onRetry}
             onUnsubscribe={onUnsubscribe}
             onToggleExpanded={() => {
-              setMessageExpansion((current) => ({
-                ...current,
-                [threadMessage.id]: !isExpanded,
-              }));
+              setExpansion((current) =>
+                current.threadId === threadId
+                  ? {
+                      ...current,
+                      overrides: {
+                        ...current.overrides,
+                        [threadMessage.id]: !expandedMessageIdSet.has(
+                          threadMessage.id
+                        ),
+                      },
+                    }
+                  : current
+              );
             }}
             verificationCode={
               verificationCodes.find(

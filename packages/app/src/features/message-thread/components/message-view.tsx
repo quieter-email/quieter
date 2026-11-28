@@ -160,28 +160,14 @@ const MessageViewContent = (props: MessageViewContentProps) => {
     viewRef,
     visibleMessages,
   } = props;
+  const [threadScope, setThreadScope] = useState({
+    threadId: message.threadId,
+  });
+  const committedThreadScope = useRef(threadScope);
   const gutterRef = useRef<HTMLDivElement>(null);
   const viewportRef = useRef<HTMLDivElement>(null);
   const [navigationContent, setNavigationContent] =
     useState<HTMLDivElement | null>(null);
-  useLayoutEffect(() => {
-    const gutter = gutterRef.current;
-    if (
-      gutter === null ||
-      isBodyRefreshPending ||
-      Object.hasOwn(gutter.dataset, "animateThreadRail")
-    ) {
-      return;
-    }
-    const frame = requestAnimationFrame(() => {
-      // Commit the opening width before enabling transitions for later changes.
-      gutter.getBoundingClientRect();
-      gutter.dataset.animateThreadRail = "";
-    });
-    return () => {
-      cancelAnimationFrame(frame);
-    };
-  }, [isBodyRefreshPending]);
   const [inlineDraft, setInlineDraft] = useState<ComposeDraftState | null>(
     null
   );
@@ -190,6 +176,12 @@ const MessageViewContent = (props: MessageViewContentProps) => {
   );
   const inlineComposerRef = useRef<HTMLDivElement | null>(null);
   const composeRevisionRef = useRef(0);
+  if (threadScope.threadId !== message.threadId) {
+    setThreadScope({ threadId: message.threadId });
+    setSnoozeDialog({ action: "snooze", open: false });
+    setInlineDraft(null);
+    setActionDraft(null);
+  }
   const queryClient = useQueryClient();
   const agentWorkspace = useAgentWorkspace();
   const openInlineCompose = (draft: ComposeDraftState) => {
@@ -202,7 +194,11 @@ const MessageViewContent = (props: MessageViewContentProps) => {
     } else {
       setInlineDraft(draft);
     }
+    const revision = composeRevisionRef.current;
     requestAnimationFrame(() => {
+      if (composeRevisionRef.current !== revision) {
+        return;
+      }
       inlineComposerRef.current?.scrollIntoView({
         behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches
           ? "auto"
@@ -250,6 +246,42 @@ const MessageViewContent = (props: MessageViewContentProps) => {
     return true;
   };
   const suggestReply = useMutation(orpc.ai.suggestReply.mutationOptions());
+  const resetSuggestedReply = useEffectEvent(() => {
+    suggestReply.reset();
+  });
+  useLayoutEffect(() => {
+    if (committedThreadScope.current === threadScope) {
+      return;
+    }
+    committedThreadScope.current = threadScope;
+    composeRevisionRef.current += 1;
+    resetSuggestedReply();
+    const gutter = gutterRef.current;
+    if (gutter) {
+      delete gutter.dataset.animateThreadRail;
+    }
+    if (viewportRef.current) {
+      viewportRef.current.scrollTop = 0;
+    }
+  }, [threadScope]);
+  useLayoutEffect(() => {
+    const gutter = gutterRef.current;
+    if (
+      gutter === null ||
+      isBodyRefreshPending ||
+      Object.hasOwn(gutter.dataset, "animateThreadRail")
+    ) {
+      return;
+    }
+    const frame = requestAnimationFrame(() => {
+      // Commit the opening width before enabling transitions for later changes.
+      gutter.getBoundingClientRect();
+      gutter.dataset.animateThreadRail = "";
+    });
+    return () => {
+      cancelAnimationFrame(frame);
+    };
+  }, [isBodyRefreshPending, message.threadId]);
   const requestSuggestedReply = () => {
     const composeRevision = composeRevisionRef.current;
     suggestReply.mutate(
@@ -507,9 +539,14 @@ const MessageViewContent = (props: MessageViewContentProps) => {
       className="@container flex min-h-0 w-full flex-1 flex-col"
     >
       <MailSnoozeDialog
+        key={message.threadId}
         initial={snoozeDialog.snooze}
         onApplied={(command) => {
-          if (command.kind === "snooze") {
+          if (
+            command.kind === "snooze" &&
+            committedThreadScope.current === threadScope &&
+            restoreTargetRef.current.mounted
+          ) {
             onBackToList?.();
           }
         }}
@@ -522,7 +559,9 @@ const MessageViewContent = (props: MessageViewContentProps) => {
           );
         }}
         onOpenChange={(open) => {
-          setSnoozeDialog((current) => ({ ...current, open }));
+          if (committedThreadScope.current === threadScope) {
+            setSnoozeDialog((current) => ({ ...current, open }));
+          }
         }}
         open={snoozeDialog.open}
         preview={isSandboxMailboxId(mailboxId)}
@@ -566,6 +605,7 @@ const MessageViewContent = (props: MessageViewContentProps) => {
           <div className="flex shrink-0 items-center gap-1 empty:hidden">
             {toggleThreadPlacement && (
               <ConversationPlacementAction
+                key={message.threadId}
                 disabled={isThreadActionPending}
                 icon={returnThreadToInbox ? InboxIcon : CheckmarkCircle02Icon}
                 label={placementLabel}
@@ -711,6 +751,7 @@ const MessageViewContent = (props: MessageViewContentProps) => {
           />
         )}
         <MessageAttachments
+          key={message.threadId}
           attachments={threadAttachments}
           className="mt-3"
           mailboxId={mailboxId}
@@ -742,6 +783,7 @@ const MessageViewContent = (props: MessageViewContentProps) => {
             composeDemoMode !== true &&
             composeManagedDemoMode !== true ? (
               <ThreadActionResults
+                key={message.threadId}
                 mailboxId={mailboxId}
                 onOpenDraft={
                   canComposeFromMailbox
@@ -816,7 +858,7 @@ const MessageViewContent = (props: MessageViewContentProps) => {
                 allThreadMessages={threadMessages}
                 bodyLoadState={bodyLoadState}
                 isMessageActionPending={pendingActions.isMessageActionPending}
-                key={`${mailboxId}:${message.threadId}`}
+                threadId={message.threadId}
                 mailboxId={mailboxId}
                 mailboxProvider={mailboxProvider}
                 messages={visibleMessages}
@@ -848,7 +890,7 @@ const MessageViewContent = (props: MessageViewContentProps) => {
 
             {showInlineCompose ? (
               <div className="p-4">
-                <LazyMotion features={domMax}>
+                <LazyMotion features={domMax} key={message.threadId}>
                   <AnimatePresence initial={false} mode="popLayout">
                     {inlineDraft ? (
                       <m.div
@@ -1072,6 +1114,7 @@ export const MessageView = (props: MessageViewProps) => {
   });
   const viewRef = useMessageViewFocus({
     focusOnOpen: props.focusOnOpen,
+    messageId: props.message.id,
     onAutoFocusComplete: props.onAutoFocusComplete,
   });
 
@@ -1079,7 +1122,7 @@ export const MessageView = (props: MessageViewProps) => {
     <MessageViewContent
       {...props}
       {...data}
-      key={`${props.mailboxId}:${props.message.threadId}`}
+      key={props.mailboxId}
       viewRef={viewRef}
     />
   );

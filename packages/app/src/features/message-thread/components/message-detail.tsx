@@ -120,10 +120,7 @@ export const MessageDetail = ({
       ref={detailRef}
       tabIndex={focusOnOpen === true ? -1 : undefined}
     >
-      <div
-        className="flex min-h-0 min-w-0 flex-1 flex-col"
-        key={`${mailboxId}:${selectedMessage?.id ?? (isPending === true ? "loading" : "empty")}`}
-      >
+      <div className="flex min-h-0 min-w-0 flex-1 flex-col" key={mailboxId}>
         {messageContent}
       </div>
     </section>

@@ -64,7 +64,10 @@ export const useMailboxListController = ({
       retainedMessage: null,
       scopeKey,
     });
-  } else if (selection.observedMessageId !== messageId) {
+  } else if (
+    !selection.restoreSelection &&
+    selection.observedMessageId !== messageId
+  ) {
     setSelection({
       ...selection,
       observedMessageId: messageId,
@@ -182,7 +185,9 @@ export const useMailboxListController = ({
   const rawPages = data.listState.messages;
   const displayPages = useMemo(() => {
     const snapshot =
-      selection.retainedMessage ??
+      (selection.retainedMessage?.message.id === messageId
+        ? selection.retainedMessage
+        : null) ??
       (selection.restoreSelection && data.selectedMessage && messageId
         ? captureListMessage(
             [{ messages: [data.selectedMessage] }],
@@ -214,6 +219,7 @@ export const useMailboxListController = ({
     (nextMessageId: string) => {
       setSelection((current) => ({
         ...current,
+        observedMessageId: nextMessageId,
         restoreSelection: true,
         retainedMessage: captureListMessage(
           displayPages,
@@ -228,10 +234,11 @@ export const useMailboxListController = ({
   const resetListSelection = useCallback(() => {
     setSelection((current) => ({
       ...current,
+      observedMessageId: messageId,
       restoreSelection: false,
       retainedMessage: null,
     }));
-  }, []);
+  }, [messageId]);
   const refreshMessages = useCallback(async () => {
     resetListSelection();
     await refreshNativeMessages();

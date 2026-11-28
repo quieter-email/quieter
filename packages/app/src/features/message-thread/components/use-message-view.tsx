@@ -258,45 +258,59 @@ export const useMessageViewData = ({
   } else if (isBodyRefreshPending) {
     bodyLoadState = { kind: "loading" };
   }
-  useEffect(() => {
-    if (openedPrefetchedThread) {
+  useEffect((): (() => void) | undefined => {
+    if (!openedPrefetchedThread) {
+      return undefined;
+    }
+    const timer = setTimeout(() => {
       void Promise.allSettled([
         queryClient.query({
           ...getThreadWithDetailsOptions(mailboxId, message.threadId),
           staleTime: 0,
         }),
       ]);
-    }
+    }, 350);
+    return () => {
+      clearTimeout(timer);
+    };
   }, [mailboxId, message.threadId, openedPrefetchedThread, queryClient]);
   const subject = resolveThreadSubject(
     visibleMessages,
     threadData?.subject,
     message.subject
   );
-  const lastRecordedRef = useRef<string | null>(null);
+  const activationRef = useRef<{
+    key: string;
+    recorded: boolean;
+  } | null>(null);
   useEffect(() => {
-    const selected = threadData?.messages.find(
-      (entry) =>
-        entry.id === message.id &&
-        entry.threadId === message.threadId &&
-        !isDraftMessage(entry)
-    );
     const selectionKey = JSON.stringify([
       mailboxId,
       message.threadId,
       message.id,
     ]);
+    if (activationRef.current?.key !== selectionKey) {
+      activationRef.current = { key: selectionKey, recorded: false };
+    }
     if (
+      activationRef.current.recorded ||
       !onConversationOpened ||
       !isThreadSuccess ||
       isThreadPlaceholder ||
-      threadData?.threadId !== message.threadId ||
-      !selected ||
-      lastRecordedRef.current === selectionKey
+      threadData?.threadId !== message.threadId
     ) {
       return;
     }
-    lastRecordedRef.current = selectionKey;
+    const selected = threadData.messages.find(
+      (entry) =>
+        entry.id === message.id &&
+        entry.threadId === message.threadId &&
+        !isDraftMessage(entry)
+    );
+    if (selected === undefined) {
+      return;
+    }
+    activationRef.current.recorded = true;
     onConversationOpened({
       mailboxId,
       message: {
@@ -372,8 +386,11 @@ export const useMessageViewData = ({
 
 export const useMessageViewFocus = ({
   focusOnOpen,
+  messageId,
   onAutoFocusComplete,
-}: Pick<MessageViewProps, "focusOnOpen" | "onAutoFocusComplete">) => {
+}: Pick<MessageViewProps, "focusOnOpen" | "onAutoFocusComplete"> & {
+  messageId: string;
+}) => {
   const viewRef = useRef<HTMLElement>(null);
   const onAutoFocusCompleteRef = useRef(onAutoFocusComplete);
 
@@ -404,7 +421,7 @@ export const useMessageViewFocus = ({
     return () => {
       cancelAnimationFrame(frameId);
     };
-  }, [focusOnOpen]);
+  }, [focusOnOpen, messageId]);
 
   return viewRef;
 };
