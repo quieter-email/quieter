@@ -1,7 +1,8 @@
 "use client";
 
 import { Popover as PopoverPrimitive } from "@base-ui/react/popover";
-import type { ComponentPropsWithoutRef } from "react";
+import { createContext, useContext } from "react";
+import type { ComponentProps, ComponentPropsWithoutRef } from "react";
 
 import { cn } from "../../lib/cn";
 import { menuSurfaceClassName } from "./menu-chrome";
@@ -11,19 +12,68 @@ import {
   overlayBackdropClassName,
 } from "./overlay-chrome";
 import { popupSideOffset } from "./popup-surface";
+import {
+  useAnchorTrigger,
+  useAnchorTriggerRef,
+  useStableAnchor,
+} from "./stable-anchor";
+import type { AnchorTrigger } from "./stable-anchor";
 
-export const Popover = PopoverPrimitive.Root;
+const PopoverAnchorContext = createContext<AnchorTrigger | null>(null);
+
+export const Popover = <Payload = unknown,>({
+  onOpenChange,
+  ...props
+}: PopoverPrimitive.Root.Props<Payload>) => {
+  const [anchorTrigger, rememberTrigger] = useAnchorTrigger(props);
+
+  return (
+    <PopoverAnchorContext.Provider value={anchorTrigger}>
+      <PopoverPrimitive.Root
+        onOpenChange={(open, details) => {
+          onOpenChange?.(open, details);
+          rememberTrigger(open, details);
+        }}
+        {...props}
+      />
+    </PopoverAnchorContext.Provider>
+  );
+};
+
 export const PopoverPortal = PopoverPrimitive.Portal;
 
 export const PopoverTrigger = ({
   className,
+  ref,
   ...props
-}: ComponentPropsWithoutRef<typeof PopoverPrimitive.Trigger>) => (
-  <PopoverPrimitive.Trigger
-    className={cn(className, anchoredTriggerClassName)}
-    {...props}
-  />
-);
+}: ComponentProps<typeof PopoverPrimitive.Trigger>) => {
+  const triggerRef = useAnchorTriggerRef(useContext(PopoverAnchorContext), ref);
+
+  return (
+    <PopoverPrimitive.Trigger
+      className={cn(className, anchoredTriggerClassName)}
+      ref={triggerRef}
+      {...props}
+    />
+  );
+};
+
+// Mounts with the popup, so every open measures its anchor afresh.
+const PopoverPositioner = ({
+  anchor,
+  followAnchorChanges,
+  ...props
+}: ComponentPropsWithoutRef<typeof PopoverPrimitive.Positioner> & {
+  followAnchorChanges?: boolean;
+}) => {
+  const stableAnchor = useStableAnchor(
+    anchor,
+    useContext(PopoverAnchorContext),
+    followAnchorChanges
+  );
+
+  return <PopoverPrimitive.Positioner anchor={stableAnchor} {...props} />;
+};
 
 export const PopoverContent = ({
   align = "center",
@@ -33,6 +83,7 @@ export const PopoverContent = ({
   chrome = "default",
   className,
   collisionPadding,
+  followAnchorChanges = false,
   side = "bottom",
   sideOffset = popupSideOffset,
   size = "default",
@@ -50,17 +101,23 @@ export const PopoverContent = ({
   > & {
     /** `bare` holds a child that owns its popup surface, such as CommandMenu. */
     chrome?: "bare" | "default";
+    /**
+     * Moves the open popup when `anchor` becomes another element, for an
+     * intentional move between anchors. Otherwise it stays where it opened.
+     */
+    followAnchorChanges?: boolean;
     /** `compact` is a one-row action strip, e.g. Snooze beside Done. */
     size?: "compact" | "default" | "sm";
     scrollable?: boolean;
   }) => (
   <PopoverPortal>
-    <PopoverPrimitive.Positioner
+    <PopoverPositioner
       align={align}
       alignOffset={alignOffset}
       anchor={anchor}
       className="isolate z-50"
       collisionPadding={collisionPadding}
+      followAnchorChanges={followAnchorChanges}
       side={side}
       sideOffset={sideOffset}
     >
@@ -84,7 +141,7 @@ export const PopoverContent = ({
       >
         {children}
       </PopoverPrimitive.Popup>
-    </PopoverPrimitive.Positioner>
+    </PopoverPositioner>
   </PopoverPortal>
 );
 

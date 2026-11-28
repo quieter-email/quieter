@@ -22,12 +22,67 @@ import {
 } from "./menu-chrome";
 import { anchoredTriggerClassName } from "./overlay-chrome";
 import { popupSideOffset } from "./popup-surface";
+import {
+  useAnchorTrigger,
+  useAnchorTriggerRef,
+  useStableAnchor,
+} from "./stable-anchor";
+import type { AnchorTrigger } from "./stable-anchor";
 
-export const DropdownMenu = MenuPrimitive.Root;
+const DropdownMenuAnchorContext = createContext<AnchorTrigger | null>(null);
 
-export const DropdownMenuSubmenu = MenuPrimitive.SubmenuRoot;
+export const DropdownMenu = <Payload = unknown,>({
+  onOpenChange,
+  ...props
+}: MenuPrimitive.Root.Props<Payload>) => {
+  const [anchorTrigger, rememberTrigger] = useAnchorTrigger(props);
+
+  return (
+    <DropdownMenuAnchorContext.Provider value={anchorTrigger}>
+      <MenuPrimitive.Root
+        onOpenChange={(open, details) => {
+          onOpenChange?.(open, details);
+          rememberTrigger(open, details);
+        }}
+        {...props}
+      />
+    </DropdownMenuAnchorContext.Provider>
+  );
+};
+
+export const DropdownMenuSubmenu = ({
+  onOpenChange,
+  ...props
+}: MenuPrimitive.SubmenuRoot.Props) => {
+  const [anchorTrigger, rememberTrigger] = useAnchorTrigger(props);
+
+  return (
+    <DropdownMenuAnchorContext.Provider value={anchorTrigger}>
+      <MenuPrimitive.SubmenuRoot
+        onOpenChange={(open, details) => {
+          onOpenChange?.(open, details);
+          rememberTrigger(open, details);
+        }}
+        {...props}
+      />
+    </DropdownMenuAnchorContext.Provider>
+  );
+};
 
 export const DropdownMenuPortal = MenuPrimitive.Portal;
+
+// Mounts with the popup, so every open measures its anchor afresh.
+const DropdownMenuPositioner = ({
+  anchor,
+  ...props
+}: ComponentPropsWithoutRef<typeof MenuPrimitive.Positioner>) => {
+  const stableAnchor = useStableAnchor(
+    anchor,
+    useContext(DropdownMenuAnchorContext)
+  );
+
+  return <MenuPrimitive.Positioner anchor={stableAnchor} {...props} />;
+};
 
 type DropdownMenuDensity = "default" | "compact";
 
@@ -57,25 +112,32 @@ const dropdownMenuTriggerVariants = cva(anchoredTriggerClassName, {
   },
 });
 
-type DropdownMenuTriggerProps = ComponentPropsWithoutRef<
-  typeof MenuPrimitive.Trigger
-> &
+type DropdownMenuTriggerProps = ComponentProps<typeof MenuPrimitive.Trigger> &
   VariantProps<typeof dropdownMenuTriggerVariants>;
 
 export const DropdownMenuTrigger = ({
   appearance,
   chrome = "default",
   className,
+  ref,
   ...props
-}: DropdownMenuTriggerProps) => (
-  <MenuPrimitive.Trigger
-    className={cn(
-      dropdownMenuTriggerVariants({ appearance, chrome }),
-      className
-    )}
-    {...props}
-  />
-);
+}: DropdownMenuTriggerProps) => {
+  const triggerRef = useAnchorTriggerRef(
+    useContext(DropdownMenuAnchorContext),
+    ref
+  );
+
+  return (
+    <MenuPrimitive.Trigger
+      className={cn(
+        dropdownMenuTriggerVariants({ appearance, chrome }),
+        className
+      )}
+      ref={triggerRef}
+      {...props}
+    />
+  );
+};
 
 export const DropdownMenuContent = ({
   align = "center",
@@ -98,7 +160,7 @@ export const DropdownMenuContent = ({
     size?: DropdownMenuDensity;
   }) => (
   <DropdownMenuPortal>
-    <MenuPrimitive.Positioner
+    <DropdownMenuPositioner
       align={align}
       alignOffset={alignOffset}
       anchor={anchor}
@@ -117,7 +179,7 @@ export const DropdownMenuContent = ({
           {...props}
         />
       </DropdownMenuDensityContext.Provider>
-    </MenuPrimitive.Positioner>
+    </DropdownMenuPositioner>
   </DropdownMenuPortal>
 );
 
@@ -157,7 +219,7 @@ export const DropdownMenuSubmenuContent = ({
 
   return (
     <DropdownMenuPortal>
-      <MenuPrimitive.Positioner
+      <DropdownMenuPositioner
         align={align}
         alignOffset={alignOffset}
         className="z-50"
@@ -174,7 +236,7 @@ export const DropdownMenuSubmenuContent = ({
             {...props}
           />
         </DropdownMenuDensityContext.Provider>
-      </MenuPrimitive.Positioner>
+      </DropdownMenuPositioner>
     </DropdownMenuPortal>
   );
 };
@@ -268,9 +330,14 @@ export const DropdownMenuCheckboxItem = ({
 export const DropdownMenuSubmenuTrigger = ({
   children,
   className,
+  ref,
   ...props
-}: ComponentPropsWithoutRef<typeof MenuPrimitive.SubmenuTrigger>) => {
+}: ComponentProps<typeof MenuPrimitive.SubmenuTrigger>) => {
   const size = useContext(DropdownMenuDensityContext);
+  const triggerRef = useAnchorTriggerRef(
+    useContext(DropdownMenuAnchorContext),
+    ref
+  );
 
   return (
     <MenuPrimitive.SubmenuTrigger
@@ -280,6 +347,7 @@ export const DropdownMenuSubmenuTrigger = ({
         { [menuCompactItemClassName]: size === "compact" },
         className
       )}
+      ref={triggerRef}
       {...props}
     >
       {children}

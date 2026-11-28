@@ -21,6 +21,7 @@ import { anchoredPopupMotionClassName } from "./overlay-chrome";
 import { PopupMenuSearch } from "./popup-menu";
 import { popupSideOffset } from "./popup-surface";
 import { selectTriggerVariants } from "./select";
+import { StableComboboxPositioner, useAnchorTrigger } from "./stable-anchor";
 
 export type TimePickerProps = Pick<
   ComponentProps<typeof Input>,
@@ -52,6 +53,8 @@ export const TimePicker = ({
   ...props
 }: TimePickerProps) => {
   const { timeFormat } = useDateTimePreferences();
+  const [anchorTrigger, rememberTrigger] = useAnchorTrigger();
+  const { registerTrigger } = anchorTrigger;
   const [query, setQuery] = useState("");
   const options = useMemo(() => {
     const values = new Set(
@@ -95,7 +98,8 @@ export const TimePicker = ({
       items={items}
       name={name}
       onInputValueChange={setQuery}
-      onOpenChange={() => {
+      onOpenChange={(open, details) => {
+        rememberTrigger(open, details);
         setQuery("");
       }}
       onValueChange={(nextValue) => {
@@ -110,6 +114,7 @@ export const TimePicker = ({
         {...props}
         aria-label={ariaLabel}
         className={cn(selectTriggerVariants({ variant: chrome }), className)}
+        ref={registerTrigger}
       >
         <span className="min-w-0 flex-1 truncate">
           <ComboboxPrimitive.Value placeholder="Choose time" />
@@ -117,8 +122,9 @@ export const TimePicker = ({
         <Icon icon={Clock01Icon} size={14} tone="muted" />
       </ComboboxPrimitive.Trigger>
       <ComboboxPrimitive.Portal>
-        <ComboboxPrimitive.Positioner
+        <StableComboboxPositioner
           align="start"
+          anchorTrigger={anchorTrigger}
           className="isolate z-50"
           collisionPadding={8}
           sideOffset={popupSideOffset}
@@ -164,7 +170,7 @@ export const TimePicker = ({
               )}
             </ComboboxPrimitive.List>
           </ComboboxPrimitive.Popup>
-        </ComboboxPrimitive.Positioner>
+        </StableComboboxPositioner>
       </ComboboxPrimitive.Portal>
     </ComboboxPrimitive.Root>
   );

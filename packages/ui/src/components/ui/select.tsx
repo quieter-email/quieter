@@ -5,7 +5,7 @@ import { Loading03Icon } from "@hugeicons/core-free-icons";
 import { cva } from "class-variance-authority";
 import type { VariantProps } from "class-variance-authority";
 import { createContext, useContext } from "react";
-import type { ComponentPropsWithoutRef } from "react";
+import type { ComponentProps, ComponentPropsWithoutRef } from "react";
 
 import { cn } from "../../lib/cn";
 import { Icon } from "./icon";
@@ -24,6 +24,12 @@ import {
   overlayBackdropClassName,
 } from "./overlay-chrome";
 import { popupSideOffset } from "./popup-surface";
+import {
+  useAnchorTrigger,
+  useAnchorTriggerRef,
+  useStableAnchor,
+} from "./stable-anchor";
+import type { AnchorTrigger } from "./stable-anchor";
 
 type SelectDensity = "default" | "compact";
 
@@ -61,7 +67,27 @@ export const selectTriggerVariants = cva(
   }
 );
 
-export const Select = SelectPrimitive.Root;
+const SelectAnchorContext = createContext<AnchorTrigger | null>(null);
+
+export const Select = <Value, Multiple extends boolean | undefined = false>({
+  onOpenChange,
+  ...props
+}: SelectPrimitive.Root.Props<Value, Multiple>) => {
+  const [anchorTrigger, rememberTrigger] = useAnchorTrigger(props);
+
+  return (
+    <SelectAnchorContext.Provider value={anchorTrigger}>
+      <SelectPrimitive.Root
+        onOpenChange={(open, details) => {
+          onOpenChange?.(open, details);
+          rememberTrigger(open, details);
+        }}
+        {...props}
+      />
+    </SelectAnchorContext.Provider>
+  );
+};
+
 export const SelectPortal = SelectPrimitive.Portal;
 export const SelectGroup = SelectPrimitive.Group;
 export const SelectBackdrop = ({
@@ -87,7 +113,7 @@ export const SelectValue = ({
   />
 );
 
-export type SelectTriggerProps = ComponentPropsWithoutRef<
+export type SelectTriggerProps = ComponentProps<
   typeof SelectPrimitive.Trigger
 > &
   VariantProps<typeof selectTriggerVariants> & {
@@ -101,24 +127,45 @@ export const SelectTrigger = ({
   pending = false,
   size = "default",
   variant = "default",
+  ref,
   ...props
-}: SelectTriggerProps) => (
-  <SelectPrimitive.Trigger
-    {...props}
-    aria-busy={pending || undefined}
-    className={cn(selectTriggerVariants({ chrome, size, variant }), className)}
-    disabled={pending || props.disabled}
-  >
-    {children}
-    <SelectPrimitive.Icon className="shrink-0 text-muted-fg">
-      {pending ? (
-        <Icon aria-hidden size={14} animation="spin" icon={Loading03Icon} />
-      ) : (
-        <ChevronDownIcon className="size-4" />
+}: SelectTriggerProps) => {
+  const triggerRef = useAnchorTriggerRef(useContext(SelectAnchorContext), ref);
+
+  return (
+    <SelectPrimitive.Trigger
+      ref={triggerRef}
+      {...props}
+      aria-busy={pending || undefined}
+      className={cn(
+        selectTriggerVariants({ chrome, size, variant }),
+        className
       )}
-    </SelectPrimitive.Icon>
-  </SelectPrimitive.Trigger>
-);
+      disabled={pending || props.disabled}
+    >
+      {children}
+      <SelectPrimitive.Icon className="shrink-0 text-muted-fg">
+        {pending ? (
+          <Icon aria-hidden size={14} animation="spin" icon={Loading03Icon} />
+        ) : (
+          <ChevronDownIcon className="size-4" />
+        )}
+      </SelectPrimitive.Icon>
+    </SelectPrimitive.Trigger>
+  );
+};
+
+// Mounts with the popup, so every open measures its trigger afresh.
+const SelectPositioner = (
+  props: ComponentPropsWithoutRef<typeof SelectPrimitive.Positioner>
+) => {
+  const stableAnchor = useStableAnchor(
+    undefined,
+    useContext(SelectAnchorContext)
+  );
+
+  return <SelectPrimitive.Positioner anchor={stableAnchor} {...props} />;
+};
 
 export const SelectContent = ({
   align = "center",
@@ -140,7 +187,7 @@ export const SelectContent = ({
     size?: SelectDensity;
   }) => (
   <SelectPortal>
-    <SelectPrimitive.Positioner
+    <SelectPositioner
       align={align}
       alignOffset={alignOffset}
       alignItemWithTrigger={alignItemWithTrigger}
@@ -163,7 +210,7 @@ export const SelectContent = ({
           {children}
         </SelectPrimitive.Popup>
       </SelectDensityContext.Provider>
-    </SelectPrimitive.Positioner>
+    </SelectPositioner>
   </SelectPortal>
 );
 

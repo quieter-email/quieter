@@ -15,6 +15,7 @@ import {
 } from "./menu-chrome";
 import { anchoredPopupMotionClassName } from "./overlay-chrome";
 import { popupSideOffset } from "./popup-surface";
+import { StableComboboxPositioner, useAnchorTrigger } from "./stable-anchor";
 
 const autocompletePopupClassName = `${anchoredPopupMotionClassName} ${menuSurfaceClassName} flex max-h-[min(16rem,var(--available-height))] w-80 max-w-(--available-width) flex-col overflow-hidden`;
 
@@ -48,52 +49,60 @@ export const Autocomplete = ({
   size,
   value,
   ...props
-}: AutocompleteProps) => (
-  <AutocompletePrimitive.Root
-    disabled={disabled}
-    filter={(option, query) =>
-      option.toLocaleLowerCase().includes(query.trim().toLocaleLowerCase())
-    }
-    items={options}
-    onValueChange={onValueChange}
-    openOnInputClick
-    value={value}
-  >
-    <AutocompletePrimitive.Input
-      render={<Input chrome={chrome} size={size} />}
-      {...props}
-    />
-    <AutocompletePrimitive.Portal>
-      <AutocompletePrimitive.Positioner
-        align="start"
-        className="isolate z-50"
-        collisionPadding={8}
-        sideOffset={popupSideOffset}
-      >
-        <AutocompletePrimitive.Popup
-          className={cn(autocompletePopupClassName, "min-w-(--anchor-width)")}
+}: AutocompleteProps) => {
+  const [anchorTrigger, rememberTrigger] = useAnchorTrigger();
+  const { registerTrigger } = anchorTrigger;
+
+  return (
+    <AutocompletePrimitive.Root
+      disabled={disabled}
+      filter={(option, query) =>
+        option.toLocaleLowerCase().includes(query.trim().toLocaleLowerCase())
+      }
+      items={options}
+      onOpenChange={rememberTrigger}
+      onValueChange={onValueChange}
+      openOnInputClick
+      value={value}
+    >
+      <AutocompletePrimitive.Input
+        ref={registerTrigger}
+        render={<Input chrome={chrome} size={size} />}
+        {...props}
+      />
+      <AutocompletePrimitive.Portal>
+        <StableComboboxPositioner
+          align="start"
+          anchorTrigger={anchorTrigger}
+          className="isolate z-50"
+          collisionPadding={8}
+          sideOffset={popupSideOffset}
         >
-          <AutocompletePrimitive.Empty
-            className={cn(menuEmptyClassName, "empty:p-0")}
+          <AutocompletePrimitive.Popup
+            className={cn(autocompletePopupClassName, "min-w-(--anchor-width)")}
           >
-            {emptyMessage}
-          </AutocompletePrimitive.Empty>
-          <AutocompletePrimitive.List className={autocompleteListClassName}>
-            {(option: string) => (
-              <AutocompletePrimitive.Item
-                className={menuItemClassName}
-                key={option}
-                value={option}
-              >
-                <span className="truncate">{option}</span>
-              </AutocompletePrimitive.Item>
-            )}
-          </AutocompletePrimitive.List>
-        </AutocompletePrimitive.Popup>
-      </AutocompletePrimitive.Positioner>
-    </AutocompletePrimitive.Portal>
-  </AutocompletePrimitive.Root>
-);
+            <AutocompletePrimitive.Empty
+              className={cn(menuEmptyClassName, "empty:p-0")}
+            >
+              {emptyMessage}
+            </AutocompletePrimitive.Empty>
+            <AutocompletePrimitive.List className={autocompleteListClassName}>
+              {(option: string) => (
+                <AutocompletePrimitive.Item
+                  className={menuItemClassName}
+                  key={option}
+                  value={option}
+                >
+                  <span className="truncate">{option}</span>
+                </AutocompletePrimitive.Item>
+              )}
+            </AutocompletePrimitive.List>
+          </AutocompletePrimitive.Popup>
+        </StableComboboxPositioner>
+      </AutocompletePrimitive.Portal>
+    </AutocompletePrimitive.Root>
+  );
+};
 
 export type AutocompleteSuggestion = {
   description?: string;
@@ -148,6 +157,7 @@ export const AutocompleteField = ({
     readonly AutocompleteSuggestion[] | null
   >(null);
   const isOpen = open && suggestions.length > 0 && disabled !== true;
+  const [anchorTrigger] = useAnchorTrigger({ open: isOpen });
   if (!isOpen && heldSuggestions) {
     setHeldSuggestions(null);
   }
@@ -277,7 +287,9 @@ export const AutocompleteField = ({
           : null}
       </AutocompletePrimitive.Status>
       <AutocompletePrimitive.Portal>
-        <AutocompletePrimitive.Positioner
+        <StableComboboxPositioner
+          anchor={inputRef}
+          anchorTrigger={anchorTrigger}
           align="start"
           className="isolate z-50"
           collisionPadding={8}
@@ -306,7 +318,7 @@ export const AutocompleteField = ({
               ))}
             </AutocompletePrimitive.List>
           </AutocompletePrimitive.Popup>
-        </AutocompletePrimitive.Positioner>
+        </StableComboboxPositioner>
       </AutocompletePrimitive.Portal>
     </AutocompletePrimitive.Root>
   );

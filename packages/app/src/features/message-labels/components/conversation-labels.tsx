@@ -240,12 +240,6 @@ export const ConversationLabels = ({
   const visibleLabels = isRow
     ? appliedLabels.slice(0, layout === "adaptive" ? 4 : 2)
     : appliedLabels;
-  if (
-    picker.anchorLabelId !== null &&
-    !visibleLabels.some(({ id }) => id === picker.anchorLabelId)
-  ) {
-    setPicker({ ...picker, anchorElement: null, anchorLabelId: null });
-  }
   const hiddenLabels = appliedLabels.slice(visibleLabels.length);
   const hiddenCount = hiddenLabels.length;
   const anchor = picker.anchorElement ?? addButtonElement ?? rowElement;
@@ -652,6 +646,7 @@ export const ConversationLabels = ({
                 ? picker.anchorElement
                 : returnFocus();
             }}
+            followAnchorChanges
             initialFocus={inputRef}
           >
             <PopoverTitle className="sr-only">Labels</PopoverTitle>

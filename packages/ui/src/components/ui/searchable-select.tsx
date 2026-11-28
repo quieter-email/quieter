@@ -17,6 +17,7 @@ import { PopupMenuSearch } from "./popup-menu";
 import { popupSideOffset } from "./popup-surface";
 import { selectTriggerVariants } from "./select";
 import type { SelectTriggerProps } from "./select";
+import { StableComboboxPositioner, useAnchorTrigger } from "./stable-anchor";
 
 export type SearchableSelectOption = {
   description?: string;
@@ -50,6 +51,8 @@ export const SearchableSelect = ({
   value,
   variant = "default",
 }: SearchableSelectProps) => {
+  const [anchorTrigger, rememberTrigger] = useAnchorTrigger();
+  const { registerTrigger } = anchorTrigger;
   const items = useMemo(
     () =>
       ComboboxPrimitive.createItems(options, {
@@ -83,6 +86,7 @@ export const SearchableSelect = ({
           .every((word) => text.includes(word));
       }}
       items={items}
+      onOpenChange={rememberTrigger}
       onValueChange={(nextValue) => {
         if (nextValue !== null) {
           onValueChange(nextValue);
@@ -97,6 +101,7 @@ export const SearchableSelect = ({
           className
         )}
         id={id}
+        ref={registerTrigger}
       >
         <span className="min-w-0 flex-1 truncate">
           <ComboboxPrimitive.Value />
@@ -104,8 +109,9 @@ export const SearchableSelect = ({
         <ChevronDownIcon className="size-4 shrink-0 text-muted-fg" />
       </ComboboxPrimitive.Trigger>
       <ComboboxPrimitive.Portal>
-        <ComboboxPrimitive.Positioner
+        <StableComboboxPositioner
           align="start"
+          anchorTrigger={anchorTrigger}
           className="isolate z-50"
           collisionPadding={8}
           sideOffset={popupSideOffset}
@@ -155,7 +161,7 @@ export const SearchableSelect = ({
               )}
             </ComboboxPrimitive.List>
           </ComboboxPrimitive.Popup>
-        </ComboboxPrimitive.Positioner>
+        </StableComboboxPositioner>
       </ComboboxPrimitive.Portal>
     </ComboboxPrimitive.Root>
   );
