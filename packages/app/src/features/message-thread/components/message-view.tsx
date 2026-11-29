@@ -711,7 +711,7 @@ const MessageViewContent = (props: MessageViewContentProps) => {
             areLabelsError={areLabelsError}
             areLabelsPaused={areLabelsPaused}
             areLabelsPending={areLabelsPending}
-            key={`${mailboxId}:${message.threadId}`}
+            key={`labels:${mailboxId}:${message.threadId}`}
             labels={gmailLabels}
             mailboxId={mailboxId}
             messageIds={labelSuggestionMessageIds}
@@ -729,7 +729,6 @@ const MessageViewContent = (props: MessageViewContentProps) => {
           />
           {canSetReminder ? (
             <MessageReminderStatus
-              key={`${mailboxId}:${hotkeyMessage.id}`}
               mailboxId={mailboxId}
               message={hotkeyMessage}
             />
@@ -750,13 +749,13 @@ const MessageViewContent = (props: MessageViewContentProps) => {
         composeDemoMode === true ||
         composeManagedDemoMode === true ? null : (
           <MessageReminderSuggestion
-            key={`${mailboxId}:${hotkeyMessage.id}`}
+            key={`reminder-suggestion:${mailboxId}:${hotkeyMessage.id}`}
             mailboxId={mailboxId}
             message={hotkeyMessage}
           />
         )}
         <MessageAttachments
-          key={message.threadId}
+          key={`attachments:${mailboxId}:${message.threadId}`}
           attachments={threadAttachments}
           className="mt-3"
           mailboxId={mailboxId}
