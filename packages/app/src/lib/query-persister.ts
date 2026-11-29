@@ -1,10 +1,10 @@
 import { readUnifiedInboxPreferences } from "@quieter/app/features/mailbox/domain/unified-inbox";
-import { clearMailHtmlCaches } from "@quieter/app/features/message-thread/domain/mail-html";
 import {
   readDefaultView,
   resolveDefaultViewSearch,
 } from "@quieter/app/features/settings/domain/default-view-setting";
 import { mailCache, MAIL_CACHE_MAX_AGE } from "@quieter/app/lib/mail-cache";
+import { clearRegisteredMailHtmlCaches } from "@quieter/app/lib/mail-html-cache-reset";
 import {
   deferredMailPersistence,
   mailMutationCoordinators,
@@ -427,7 +427,7 @@ const updatePersistenceOwner = (
   sessionId?: string
 ) => {
   persistenceInitialized = true;
-  clearMailHtmlCaches();
+  clearRegisteredMailHtmlCaches();
   if (persistenceClient) {
     invalidateQuerySession(persistenceClient);
     mailMutationCoordinators.get(persistenceClient)?.dispose();

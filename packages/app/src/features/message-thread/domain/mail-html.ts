@@ -1,3 +1,4 @@
+import { registerMailHtmlCacheReset } from "@quieter/app/lib/mail-html-cache-reset";
 import { parseImageSourceSet } from "@quieter/mail/source-set";
 import DOMPurify from "dompurify";
 import type { Config } from "dompurify";
@@ -731,6 +732,7 @@ type CachedMailDocument = {
   rendered?: RenderedMailHtml;
 };
 const mailDocumentCache = new Map<string, CachedMailDocument>();
+let cacheResetRegistered = false;
 
 export const clearMailHtmlCaches = () => {
   mailDocumentCache.clear();
@@ -781,6 +783,10 @@ export const renderEmailHtml = ({
   shouldLoadImages: boolean;
   theme: MailRenderTheme;
 }): { kind: "text" } | { kind: "html"; mail: RenderedMailHtml } => {
+  if (!cacheResetRegistered) {
+    cacheResetRegistered = true;
+    registerMailHtmlCacheReset(clearMailHtmlCaches);
+  }
   if (inlineImageUrls !== undefined) {
     const root = DOMPurify.sanitize(html, {
       ...EMAIL_SANITIZE_CONFIG,

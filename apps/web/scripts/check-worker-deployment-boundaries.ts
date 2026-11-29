@@ -23,6 +23,10 @@ const boundaries: {
     marker: "src/router.tsx",
   },
   {
+    forbiddenMarkers: ["createRequire(import.meta.url)"],
+    marker: "src/routes/_app.lazy.tsx",
+  },
+  {
     marker: "packages/auth/src/session.ts",
   },
   {

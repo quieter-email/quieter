@@ -284,6 +284,7 @@
     "./lib/mail": "./src/lib/mail.ts",
     "./lib/mail-cache": "./src/lib/mail-cache.ts",
     "./lib/mail-cache-lifecycle": "./src/lib/mail-cache-lifecycle.ts",
+    "./lib/mail-html-cache-reset": "./src/lib/mail-html-cache-reset.ts",
     "./lib/mail-mutation-state": "./src/lib/mail-mutation-state.ts",
     "./lib/mail-mutations": "./src/lib/mail-mutations.ts",
     "./lib/mail-undo": "./src/lib/mail-undo.ts",
