@@ -6,6 +6,7 @@ import {
 } from "@quieter/mail/compose/schema";
 import { mailCategorySchema } from "@quieter/mail/data-plane";
 import { mailboxLabelColorSchema } from "@quieter/mail/mailbox-organization";
+import { MAX_CONVERSATION_ROWS_BATCH_SIZE } from "@quieter/mail/messages";
 import { mailChangeVersionSchema } from "@quieter/mail/updates";
 import { z } from "zod";
 
@@ -182,6 +183,18 @@ export const mailInputSchemas = {
     mailboxId: z.string().trim().min(1),
     prefetch: z.boolean().optional(),
     threadId: z.string(),
+  }),
+  listConversationRows: z.object({
+    conversations: z
+      .array(
+        z.object({
+          anchorMessageId: z.string().trim().min(1).optional(),
+          threadId: z.string().trim().min(1),
+        })
+      )
+      .min(1)
+      .max(MAX_CONVERSATION_ROWS_BATCH_SIZE),
+    mailboxId: z.string().trim().min(1),
   }),
   listLabels: z.object({
     mailboxId: z.string().trim().min(1),

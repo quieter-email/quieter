@@ -1,7 +1,10 @@
 import type { MessagePart } from "@quieter/mail/messages";
 import { afterEach, describe, expect, test, vi } from "vite-plus/test";
 
-import { listMessagesWithDetails } from "../src/service";
+import {
+  getGmailThreadListRows,
+  listMessagesWithDetails,
+} from "../src/service";
 
 type ProviderMessage = {
   historyId?: string;
@@ -62,7 +65,7 @@ const message = (
   threadId: "conversation",
 });
 
-const provideThreads = (messages: ProviderMessage[]) => {
+const provideThreads = (messages: ProviderMessage[], status = 200) => {
   const requests: URL[] = [];
   vi.stubGlobal(
     "fetch",
@@ -83,7 +86,7 @@ const provideThreads = (messages: ProviderMessage[]) => {
             "Content-Type: application/http",
             "Content-ID: <response-thread-0>",
             "",
-            "HTTP/1.1 200 OK",
+            `HTTP/1.1 ${status} Response`,
             "Content-Type: application/json",
             "",
             JSON.stringify({
@@ -191,5 +194,71 @@ describe("canonical correspondent anchors", () => {
     const query = requests[0]?.searchParams.get("q");
     expect(query).toContain('from:"alex@example.test} in:trash"');
     expect(query).toContain("(subject:proposal OR subject:estimate)");
+  });
+});
+
+describe(getGmailThreadListRows, () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  test("keeps the preferred published anchor when present and falls back to the newest published anchor", async () => {
+    provideThreads([
+      message("inbound", { labels: ["TRASH", "UNREAD"], time: 1 }),
+      message("reply", { labels: ["SENT"], time: 2 }),
+      message("draft", { labels: ["DRAFT", "UNREAD"], time: 3 }),
+    ]);
+    const preferred = await getGmailThreadListRows(
+      "fixture-token",
+      ["conversation", "conversation"],
+      { preferredAnchorIds: new Map([["conversation", "inbound"]]) }
+    );
+    expect(preferred).toHaveLength(1);
+    expect(preferred[0]).toMatchObject({
+      id: "inbound",
+      isUnread: true,
+      threadMessageCount: 2,
+    });
+    expect(preferred[0]?.threadLabelIds).toContain("TRASH");
+    expect(preferred[0]?.threadAttachmentNames).toContain("inbound.pdf");
+
+    const fallback = await getGmailThreadListRows(
+      "fixture-token",
+      ["conversation"],
+      { preferredAnchorIds: new Map([["conversation", "deleted"]]) }
+    );
+    expect(fallback[0]).toMatchObject({
+      id: "reply",
+      isUnread: true,
+      threadMessageCount: 2,
+    });
+  });
+
+  test("retains a read spam row and ignores unread drafts", async () => {
+    provideThreads([
+      message("spam", { labels: ["SPAM"] }),
+      message("draft", { labels: ["DRAFT", "UNREAD"], time: 2 }),
+    ]);
+    const rows = await getGmailThreadListRows("fixture-token", [
+      "conversation",
+    ]);
+    expect(rows[0]).toMatchObject({
+      id: "spam",
+      isUnread: false,
+      labelIds: ["SPAM"],
+    });
+  });
+
+  test("distinguishes missing or draft-only conversations from provider errors", async () => {
+    provideThreads([], 404);
+    await expect(
+      getGmailThreadListRows("fixture-token", ["conversation"])
+    ).resolves.toHaveLength(0);
+    provideThreads([message("draft", { labels: ["DRAFT"] })]);
+    await expect(
+      getGmailThreadListRows("fixture-token", ["conversation"])
+    ).resolves.toHaveLength(0);
+    provideThreads([], 500);
+    await expect(
+      getGmailThreadListRows("fixture-token", ["conversation"])
+    ).rejects.toMatchObject({ status: 500 });
   });
 });

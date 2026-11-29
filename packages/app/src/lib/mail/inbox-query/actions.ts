@@ -35,6 +35,7 @@ import {
   persistQueryKeys,
   removeMessagesFromCachedMailboxQueries,
 } from "@quieter/app/lib/mail/inbox-query/query-cache";
+import { seedRetainedConversationIfFiltered } from "@quieter/app/lib/mail/retained-conversations";
 import { getThreadQueryKey } from "@quieter/app/lib/mail/thread-query";
 import { getMailboxThreadQueriesKey } from "@quieter/app/lib/mail/thread-query-keys";
 import { rpc } from "@quieter/app/lib/orpc";
@@ -78,6 +79,16 @@ export const applySnoozeInMailbox = async (
       }
       const nextData = removeMessagesFromQueryData(cachedQuery.data, matches);
       if (nextData !== cachedQuery.data) {
+        for (const page of cachedQuery.data?.pages ?? []) {
+          for (const message of page.messages.filter(matches)) {
+            seedRetainedConversationIfFiltered(
+              queryClient,
+              cachedQuery.queryKey,
+              message,
+              message
+            );
+          }
+        }
         queryClient.setQueryData(cachedQuery.queryKey, nextData);
       }
     }

@@ -229,6 +229,14 @@ export const UnifiedInboxPanel = ({
     normalizedSearch,
     selectedMailboxes.map((mailbox) => mailbox.id),
   ]);
+  const [visibleHistory, setVisibleHistory] = useState(() => ({
+    scopeKey: selectionScopeKey,
+    threads: new Set<string>(),
+  }));
+  const seenThreads =
+    visibleHistory.scopeKey === selectionScopeKey
+      ? visibleHistory.threads
+      : new Set<string>();
   const hasUnsupportedSearch = parseStructuredSearchQuery(
     normalizedSearch
   ).filters.some((filter) =>
@@ -289,7 +297,7 @@ export const UnifiedInboxPanel = ({
       state !== undefined &&
       (state.messages.length > 0 || (!state.isPending && state.error === null))
   );
-  const entries = buildUnifiedInboxEntries(
+  const visibleEntries = buildUnifiedInboxEntries(
     readySources.map(({ mailbox, state }) => ({
       hasNextPage:
         state !== undefined &&
@@ -300,9 +308,21 @@ export const UnifiedInboxPanel = ({
       messages: state?.messages ?? [],
       paginationMessages: state?.paginationMessages ?? [],
       retainedMessageId: state?.retainedMessageId ?? null,
-    }))
+    })),
+    seenThreads
   );
-  const visibleEntries = entries;
+  const visibleThreadKeys = visibleEntries.map(({ mailboxId, message }) =>
+    JSON.stringify([mailboxId, message.threadId])
+  );
+  if (
+    visibleHistory.scopeKey !== selectionScopeKey ||
+    visibleThreadKeys.some((key) => !seenThreads.has(key))
+  ) {
+    setVisibleHistory({
+      scopeKey: selectionScopeKey,
+      threads: new Set([...seenThreads, ...visibleThreadKeys]),
+    });
+  }
   const failedSources = connectedStates.filter(
     ({ state }) => state !== undefined && state.error !== null
   );

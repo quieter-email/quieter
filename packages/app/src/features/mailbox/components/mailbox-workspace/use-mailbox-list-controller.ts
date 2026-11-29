@@ -6,9 +6,11 @@ import {
   retainSelectedMessageInList,
 } from "@quieter/app/features/mailbox/components/mailbox-workspace/retained-list-message";
 import type { RetainedListMessage } from "@quieter/app/features/mailbox/components/mailbox-workspace/retained-list-message";
+import { useFilteredListPages } from "@quieter/app/features/mailbox/components/mailbox-workspace/use-filtered-list-pages";
 import { useMailboxMessages } from "@quieter/app/features/mailbox/components/mailbox-workspace/use-mailbox-messages";
 import { useMailboxPendingActions } from "@quieter/app/features/mailbox/components/mailbox-workspace/use-mailbox-pending-actions";
 import type { MailboxCategory } from "@quieter/app/lib/mail";
+import { getMessagesQueryKey } from "@quieter/app/lib/mail/inbox-query/keys";
 import { rememberRequestedUnsubscribe } from "@quieter/app/lib/mail/inbox-query/query-cache";
 import { getMailboxThreadQueriesKey } from "@quieter/app/lib/mail/thread-query-keys";
 import { orpc } from "@quieter/app/lib/orpc";
@@ -76,7 +78,7 @@ export const useMailboxListController = ({
     });
   }
 
-  const data = useMailboxMessages({
+  const { isPlaceholderData, ...data } = useMailboxMessages({
     activeMailbox,
     isDemoMode,
     isManagedDemoMode,
@@ -180,7 +182,20 @@ export const useMailboxListController = ({
     ]
   );
   const rawPages = data.listState.messages;
+  const queryKey = useMemo(
+    () => getMessagesQueryKey(mailboxId, activeMailbox, normalizedSearchQuery),
+    [activeMailbox, mailboxId, normalizedSearchQuery]
+  );
+  const { filteredPages, retainsFilteredRows } = useFilteredListPages({
+    isRefreshing: data.isRefreshing,
+    pages: data.hasMessagePages && !isPlaceholderData ? rawPages : undefined,
+    queryKey,
+    scopeKey,
+  });
   const displayPages = useMemo(() => {
+    if (retainsFilteredRows) {
+      return filteredPages ?? rawPages;
+    }
     const snapshot =
       selection.retainedMessage ??
       (selection.restoreSelection && data.selectedMessage && messageId
@@ -201,8 +216,10 @@ export const useMailboxListController = ({
   }, [
     data.selectedMessage,
     data.selectedThreadMessages,
+    filteredPages,
     messageId,
     rawPages,
+    retainsFilteredRows,
     scopeKey,
     selection,
   ]);
@@ -212,6 +229,9 @@ export const useMailboxListController = ({
   );
   const activateListMessage = useCallback(
     (nextMessageId: string) => {
+      if (retainsFilteredRows) {
+        return;
+      }
       setSelection((current) => ({
         ...current,
         restoreSelection: true,
@@ -223,7 +243,7 @@ export const useMailboxListController = ({
         scopeKey,
       }));
     },
-    [displayPages, scopeKey]
+    [displayPages, retainsFilteredRows, scopeKey]
   );
   const resetListSelection = useCallback(() => {
     setSelection((current) => ({
@@ -248,6 +268,7 @@ export const useMailboxListController = ({
     rawPages,
     refreshMessages,
     resetListSelection,
-    retainedMessageId: displayPages === rawPages ? null : messageId,
+    retainedMessageId:
+      retainsFilteredRows || displayPages === rawPages ? null : messageId,
   };
 };

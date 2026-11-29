@@ -6,6 +6,8 @@ export {
   isMessageInMailbox,
   isMessageUnread,
   removeUnreadLabel,
+  type ConversationListRow,
+  type ListConversationRowsResult,
   type MailLabelListItem,
   type ListMessagesPageResult,
   type MailboxCategory,

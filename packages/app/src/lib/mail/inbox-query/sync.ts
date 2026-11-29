@@ -27,10 +27,12 @@ import {
   getLiveSyncQueryKey,
   getMessagesQueryKey,
   getSidebarMailCountQueryKey,
+  isRetainedFilter,
   normalizeSearchQuery,
   parsePageToken,
 } from "@quieter/app/lib/mail/inbox-query/keys";
 import { getCachedMessagesQueries } from "@quieter/app/lib/mail/inbox-query/query-cache";
+import { invalidateRetainedConversations } from "@quieter/app/lib/mail/retained-conversations";
 import { getThreadQueryKey } from "@quieter/app/lib/mail/thread-query";
 import { listManagedDemoMessages } from "@quieter/app/lib/managed-mail/demo-managed-mail";
 import { rpc } from "@quieter/app/lib/orpc";
@@ -349,6 +351,23 @@ const refreshMessagesPages = async (
       const complete = !pageToken || pageIndex + 1 === refreshedPageCount;
       publish(complete);
       if (complete) {
+        if (
+          options.maxPageCount !== 1 &&
+          isRetainedFilter(messagesQueryKey) &&
+          queryClient.getQueryCache().findAll({
+            exact: true,
+            queryKey: messagesQueryKey,
+            type: "active",
+          }).length > 0
+        ) {
+          void invalidateRetainedConversations(queryClient, mailboxId, "all", {
+            excludeThreadIds: new Set(
+              refreshedPages.flatMap((page) =>
+                page.messages.map((row) => row.threadId)
+              )
+            ),
+          });
+        }
         operation.restorePagination = undefined;
         break;
       }
@@ -498,6 +517,50 @@ export const applyMailboxSyncDelta = async (
     string,
     ReturnType<typeof getThreadQueryKey>
   >();
+
+  const excludeThreadIds = isRetainedFilter(messagesQueryKey)
+    ? new Set(updatedMessages.map((row) => row.threadId))
+    : undefined;
+  const affectedRetainedThreads = new Set([
+    ...(replacedThreadIds ?? []),
+    ...refreshThreadIds,
+  ]);
+  if (removedMessageIds.length > 0) {
+    const removed = new Set(removedMessageIds);
+    for (const [, row] of queryClient.getQueriesData<MessageListItem | null>({
+      queryKey: ["mail-retained-conversation", mailboxId],
+    })) {
+      if (row && removed.has(row.id)) {
+        affectedRetainedThreads.add(row.threadId);
+      }
+    }
+  }
+  if (replacedThreadIds !== undefined) {
+    if (affectedRetainedThreads.size > 0) {
+      void invalidateRetainedConversations(
+        queryClient,
+        mailboxId,
+        affectedRetainedThreads,
+        { excludeThreadIds }
+      );
+    }
+  } else if (
+    isRetainedFilter(messagesQueryKey) &&
+    (removedMessageIds.length > 0 ||
+      refreshThreadIds.length > 0 ||
+      updatedMessages.length > 0)
+  ) {
+    void invalidateRetainedConversations(queryClient, mailboxId, "all", {
+      excludeThreadIds,
+    });
+  } else if (affectedRetainedThreads.size > 0) {
+    void invalidateRetainedConversations(
+      queryClient,
+      mailboxId,
+      affectedRetainedThreads,
+      { excludeThreadIds }
+    );
+  }
 
   // A list anchor carries aggregate metadata. Refresh the full thread from its own read path.
   for (const updatedMessage of replacedThreadIds === undefined
@@ -808,9 +871,10 @@ export const messagesQueryOptions = (
           ],
         }
       : undefined;
-  const persister = normalizeSearchQuery(searchQuery)
-    ? undefined
-    : messagesQueryPersister;
+  const isSearch = normalizeSearchQuery(searchQuery) !== undefined;
+  const persister = isSearch ? undefined : messagesQueryPersister;
+  const refreshVolatileMailbox =
+    mailbox === "drafts" || mailbox === "later" ? "always" : false;
 
   return infiniteQueryOptions<
     ListMessagesPageResult,
@@ -828,23 +892,39 @@ export const messagesQueryOptions = (
     meta: { ownsMailLiveSync: ownsLiveSync },
     networkMode: persister === undefined ? "online" : "offlineFirst",
     persister,
-    queryFn: async ({ pageParam, signal }) =>
-      await fetchMessagesPage({
+    queryFn: async ({ client, pageParam, queryKey, signal }) => {
+      const mutationVersion = getMailMutationVersion(client, mailboxId);
+      const page = await fetchMessagesPage({
         mailbox,
         mailboxId,
         pageToken: parsePageToken(pageParam),
         searchQuery,
         signal,
-      }),
+      });
+      signal.throwIfAborted();
+      if (
+        pageParam === undefined &&
+        isRetainedFilter(queryKey) &&
+        getMailMutationVersion(client, mailboxId) === mutationVersion &&
+        client.getQueryCache().findAll({
+          exact: true,
+          queryKey,
+          type: "active",
+        }).length > 0
+      ) {
+        void invalidateRetainedConversations(client, mailboxId, "all", {
+          excludeThreadIds: new Set(page.messages.map((row) => row.threadId)),
+        });
+      }
+      return page;
+    },
     queryKey: getMessagesQueryKey(mailboxId, mailbox, searchQuery),
-    refetchOnMount:
-      mailbox === "drafts" || mailbox === "later" ? "always" : false,
-    refetchOnReconnect:
-      mailbox === "drafts" || mailbox === "later" ? "always" : false,
-    refetchOnWindowFocus:
-      mailbox === "drafts" || mailbox === "later" ? "always" : false,
+    refetchOnMount: (query) =>
+      isSearch ? query.getObserversCount() <= 1 : refreshVolatileMailbox,
+    refetchOnReconnect: refreshVolatileMailbox,
+    refetchOnWindowFocus: refreshVolatileMailbox,
     retry: shouldRetryOrpcError,
-    staleTime: GMAIL_QUERY_STALE_TIME_MS,
+    staleTime: isSearch ? 0 : GMAIL_QUERY_STALE_TIME_MS,
   });
 };
 
