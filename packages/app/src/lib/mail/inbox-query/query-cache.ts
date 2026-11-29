@@ -5,7 +5,6 @@ import type {
   MessageListItem,
   ThreadMessagesResult,
 } from "@quieter/app/lib/mail";
-import { updateMailQueryFromServer } from "@quieter/app/lib/mail-mutations";
 import {
   applyMessageMetadata,
   applySyncDeltaToQueryData,
@@ -19,15 +18,18 @@ import {
   updateMessagesInThreadData,
 } from "@quieter/app/lib/mail/inbox-query/data";
 import type {
-  ListMessageUpdates,
   MessagesQueryData,
   ThreadMetadataMutationResult,
 } from "@quieter/app/lib/mail/inbox-query/data";
 import {
-  getListMessageUpdatesQueryKey,
   getMessagesQueryKey,
   normalizeSearchQuery,
 } from "@quieter/app/lib/mail/inbox-query/keys";
+import {
+  mergeRetainedConversationRow,
+  seedRetainedConversationIfFiltered,
+  updateRetainedConversationQuery,
+} from "@quieter/app/lib/mail/retained-conversations";
 import {
   getMailboxThreadQueriesKey,
   getThreadQueryKey,
@@ -167,16 +169,21 @@ export const findMessageInCachedMailboxQueries = (
   mailboxId: string,
   messageId: string
 ) => {
+  const retained = queryClient
+    .getQueriesData<MessageListItem | null>({
+      queryKey: ["mail-retained-conversation", mailboxId],
+    })
+    .find(([, message]) => message?.id === messageId)?.[1];
+  if (retained) {
+    return retained;
+  }
   for (const cachedQuery of getCachedMessagesQueries(queryClient, mailboxId)) {
     const message = findMessageInQueryData(cachedQuery.data, messageId);
     if (message) {
       return message;
     }
   }
-
-  return queryClient
-    .getQueryData<ListMessageUpdates>(getListMessageUpdatesQueryKey(mailboxId))
-    ?.get(messageId);
+  return undefined;
 };
 
 export const findMessagesInCachedMailboxQueries = (
@@ -185,15 +192,6 @@ export const findMessagesInCachedMailboxQueries = (
   predicate: (message: MessageListItem) => boolean
 ) => {
   const messagesById = new Map<string, MessageListItem>();
-  const updates = queryClient.getQueryData<ListMessageUpdates>(
-    getListMessageUpdatesQueryKey(mailboxId)
-  );
-  for (const message of updates?.values() ?? []) {
-    if (predicate(message)) {
-      messagesById.set(message.id, message);
-    }
-  }
-
   for (const cachedQuery of getCachedMessagesQueries(queryClient, mailboxId)) {
     for (const page of cachedQuery.data?.pages ?? []) {
       for (const message of page.messages) {
@@ -201,6 +199,14 @@ export const findMessagesInCachedMailboxQueries = (
           messagesById.set(message.id, message);
         }
       }
+    }
+  }
+
+  for (const [, message] of queryClient.getQueriesData<MessageListItem | null>({
+    queryKey: ["mail-retained-conversation", mailboxId],
+  })) {
+    if (message && predicate(message)) {
+      messagesById.set(message.id, message);
     }
   }
 
@@ -260,8 +266,12 @@ export const applyMessageToCachedMailboxQueries = (
   nextMessage: MessageListItem
 ) => {
   const touchedQueryKeys: ReturnType<typeof getMessagesQueryKey>[] = [];
-  const updatesKey = getListMessageUpdatesQueryKey(mailboxId);
-  const updates = queryClient.getQueryData<ListMessageUpdates>(updatesKey);
+  updateRetainedConversationQuery(
+    queryClient,
+    mailboxId,
+    (row) => row.id === nextMessage.id,
+    (row) => mergeRetainedConversationRow(row, nextMessage)
+  );
 
   for (const cachedQuery of getCachedMessagesQueries(queryClient, mailboxId)) {
     const nextData = reconcileMessageInCachedMailboxQuery(
@@ -272,44 +282,23 @@ export const applyMessageToCachedMailboxQueries = (
       continue;
     }
 
+    const previous = findMessageInQueryData(cachedQuery.data, nextMessage.id);
+    if (
+      previous !== undefined &&
+      !findMessageInQueryData(nextData, nextMessage.id)
+    ) {
+      seedRetainedConversationIfFiltered(
+        queryClient,
+        cachedQuery.queryKey,
+        previous,
+        nextMessage
+      );
+    }
     queryClient.setQueryData(cachedQuery.queryKey, nextData);
     touchedQueryKeys.push(cachedQuery.queryKey);
   }
 
-  if (updates && (touchedQueryKeys.length > 0 || updates.has(nextMessage.id))) {
-    queryClient.setQueryData<ListMessageUpdates>(
-      updatesKey,
-      new Map(updates).set(nextMessage.id, nextMessage)
-    );
-  }
   return touchedQueryKeys;
-};
-
-export const reconcileListMessageUpdatesFromServer = (
-  queryClient: QueryClient,
-  mailboxId: string,
-  messages: readonly MessageListItem[]
-) => {
-  const key = getListMessageUpdatesQueryKey(mailboxId);
-  const tracked = queryClient.getQueryData<ListMessageUpdates>(key);
-  if (!tracked || !messages.some((message) => tracked.has(message.id))) {
-    return;
-  }
-
-  updateMailQueryFromServer<ListMessageUpdates>(queryClient, key, (updates) => {
-    let next: Map<string, MessageListItem> | undefined;
-    for (const message of messages) {
-      const previous = updates?.get(message.id);
-      if (previous !== undefined) {
-        next ??= new Map(updates);
-        next.set(
-          message.id,
-          mergeMessagePreservingLoadedDetails(previous, message)
-        );
-      }
-    }
-    return next ?? updates;
-  });
 };
 
 export const updateMessagesInCachedMailboxQueries = (
@@ -319,19 +308,7 @@ export const updateMessagesInCachedMailboxQueries = (
   updater: (message: MessageListItem) => MessageListItem
 ) => {
   const touchedQueryKeys: ReturnType<typeof getMessagesQueryKey>[] = [];
-  const updatesKey = getListMessageUpdatesQueryKey(mailboxId);
-  const updates = queryClient.getQueryData<ListMessageUpdates>(updatesKey);
-  if (updates && [...updates.values()].some(predicate)) {
-    queryClient.setQueryData<ListMessageUpdates>(
-      updatesKey,
-      new Map(
-        [...updates].map(([id, message]) => [
-          id,
-          predicate(message) ? updater(message) : message,
-        ])
-      )
-    );
-  }
+  updateRetainedConversationQuery(queryClient, mailboxId, predicate, updater);
 
   for (const cachedQuery of getCachedMessagesQueries(queryClient, mailboxId)) {
     const nextData = updateMessagesInQueryData(

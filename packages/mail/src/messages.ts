@@ -114,6 +114,34 @@ export type MessageInspectorResult = {
   rawText?: string;
 };
 
+const API_MAILBOX_ID_PREFIX = "api:";
+
+export const getOrganizationApiMailboxId = (organizationId: string): string =>
+  `${API_MAILBOX_ID_PREFIX}${organizationId}`;
+
+export const parseOrganizationApiMailboxId = (
+  mailboxId: string
+): string | null => {
+  const normalized = mailboxId.trim();
+  return normalized.startsWith(API_MAILBOX_ID_PREFIX)
+    ? normalized.slice(API_MAILBOX_ID_PREFIX.length)
+    : null;
+};
+
+export const isOrganizationApiMailboxId = (mailboxId: string): boolean =>
+  parseOrganizationApiMailboxId(mailboxId) !== null;
+
+export const MAX_CONVERSATION_ROWS_BATCH_SIZE = 25;
+
+export type ConversationListRow = {
+  threadId: string;
+  row: MessageListItem | null;
+};
+
+export type ListConversationRowsResult = {
+  conversations: ConversationListRow[];
+};
+
 export type ListMessagesPageResult = {
   changeVersion?: string;
   messages: MessageListItem[];

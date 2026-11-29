@@ -299,6 +299,7 @@
     "./lib/mail/label-suggestions-query": "./src/lib/mail/label-suggestions-query.ts",
     "./lib/mail/labels-query": "./src/lib/mail/labels-query.ts",
     "./lib/mail/message-inspector-query": "./src/lib/mail/message-inspector-query.ts",
+    "./lib/mail/retained-conversations": "./src/lib/mail/retained-conversations.ts",
     "./lib/mail/thread-query": "./src/lib/mail/thread-query.ts",
     "./lib/mail/thread-query-keys": "./src/lib/mail/thread-query-keys.ts",
     "./lib/mail/verification-codes-query": "./src/lib/mail/verification-codes-query.ts",

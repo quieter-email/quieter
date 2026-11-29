@@ -1913,11 +1913,19 @@ const buildMailboxThreadRows = async (
     correspondentEmail?: string;
     excludeProtected?: boolean;
     mailbox?: MailboxCategory;
+    preferredAnchorIds?: ReadonlyMap<string, string>;
     signal?: AbortSignal;
+    useThreadUnread?: boolean;
   }
 ): Promise<MessageListItem[]> => {
-  const { correspondentEmail, excludeProtected, mailbox, signal } =
-    options ?? {};
+  const {
+    correspondentEmail,
+    excludeProtected,
+    mailbox,
+    preferredAnchorIds,
+    signal,
+    useThreadUnread,
+  } = options ?? {};
   const rows = threads.flatMap((thread) => {
     if (!thread) {
       return [];
@@ -1926,7 +1934,9 @@ const buildMailboxThreadRows = async (
       (message) => !hasDraftLabel(message.labelIds)
     );
     const matchingMessages = getThreadMailboxMessages({ mailbox, messages });
+    const preferredAnchorId = preferredAnchorIds?.get(thread.id);
     let anchor: GmailMessage | undefined;
+    let preferredAnchor: GmailMessage | undefined;
     for (const message of matchingMessages) {
       if (
         (excludeProtected === true &&
@@ -1947,6 +1957,9 @@ const buildMailboxThreadRows = async (
       ) {
         continue;
       }
+      if (preferredAnchorId !== undefined && message.id === preferredAnchorId) {
+        preferredAnchor = message;
+      }
       if (
         anchor === undefined ||
         Number(message.internalDate ?? 0) > Number(anchor.internalDate ?? 0)
@@ -1954,6 +1967,7 @@ const buildMailboxThreadRows = async (
         anchor = message;
       }
     }
+    anchor = preferredAnchor ?? anchor;
     if (anchor === undefined) {
       return [];
     }
@@ -1978,20 +1992,43 @@ const buildMailboxThreadRows = async (
           ],
           messageCount: messages.length,
         },
+        unread:
+          useThreadUnread === true &&
+          messages.some((message) => hasUnreadLabel(message.labelIds)),
       },
     ];
   });
   return await Promise.all(
-    rows.map(
-      async ({ anchor, summary }) =>
-        await toMessageListItem(
-          accessToken,
-          anchor,
-          { threadSummary: summary },
-          signal
-        )
-    )
+    rows.map(async ({ anchor, summary, unread }) => {
+      const row = await toMessageListItem(
+        accessToken,
+        anchor,
+        { threadSummary: summary },
+        signal
+      );
+      return useThreadUnread === true ? { ...row, isUnread: unread } : row;
+    })
   );
+};
+
+export const getGmailThreadListRows = async (
+  accessToken: string,
+  threadIds: readonly string[],
+  options?: {
+    preferredAnchorIds?: ReadonlyMap<string, string>;
+    signal?: AbortSignal;
+  }
+): Promise<MessageListItem[]> => {
+  const threads = await getGmailThreadsListMetadata(
+    accessToken,
+    threadIds,
+    options?.signal
+  );
+  return await buildMailboxThreadRows(accessToken, threads, {
+    preferredAnchorIds: options?.preferredAnchorIds,
+    signal: options?.signal,
+    useThreadUnread: true,
+  });
 };
 
 export const getGmailConversationListRows = async (

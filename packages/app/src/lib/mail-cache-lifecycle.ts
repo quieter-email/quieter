@@ -31,7 +31,7 @@ const mailboxQueryRoots = new Set([
   "gmail-labels",
   "label-organization",
   "label-suggestions",
-  "mail-list-message-updates",
+  "mail-retained-conversation",
   "managed-label-counts",
   "messages",
   "reminders",
@@ -346,6 +346,7 @@ export const bindMailCache = (client: QueryClient) => {
       event.type === "updated" &&
       event.action.type === "error" &&
       (key[0] === "message-thread" ||
+        key[0] === "mail-retained-conversation" ||
         key[0] === "messages" ||
         key[0] === "verification-codes" ||
         key[0] === "gmail-labels" ||

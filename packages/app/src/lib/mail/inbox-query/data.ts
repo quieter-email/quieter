@@ -17,8 +17,6 @@ export type MessagesQueryData = {
   pageParams: (string | undefined)[];
 };
 
-export type ListMessageUpdates = ReadonlyMap<string, MessageListItem>;
-
 export type MessageMetadataMutationResult = {
   isImportant?: boolean;
   id: string;

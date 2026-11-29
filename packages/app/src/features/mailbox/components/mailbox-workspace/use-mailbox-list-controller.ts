@@ -189,10 +189,8 @@ export const useMailboxListController = ({
   const { filteredPages, retainsFilteredRows } = useFilteredListPages({
     isRefreshing: data.isRefreshing,
     pages: data.hasMessagePages && !isPlaceholderData ? rawPages : undefined,
-    queryClient,
     queryKey,
     scopeKey,
-    selectedThreadMessages: data.selectedThreadMessages,
   });
   const displayPages = useMemo(() => {
     if (retainsFilteredRows) {

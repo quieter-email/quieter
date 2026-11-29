@@ -2,6 +2,7 @@ import { ORPCError } from "@orpc/server";
 import type * as DatabaseClientModule from "@quieter/database/client";
 import type { managedMailMessage } from "@quieter/database/schema";
 import type {
+  getGmailThreadListRows,
   getThreadWithDetails,
   listDraftsWithDetails,
   listMessagesWithDetails,
@@ -18,7 +19,10 @@ import type {
 import { queriesMailOperations } from "../src/mail/queries";
 import type { getAuthorizedManagedMailbox } from "../src/mailbox/access";
 import type { assertAccessibleMailbox } from "../src/mailbox/service";
-import { listManagedMessages } from "../src/managed-mail/messages/service";
+import {
+  listManagedConversationRows,
+  listManagedMessages,
+} from "../src/managed-mail/messages/service";
 import type { listOrganizationApiMailMessages } from "../src/organization-api-mail";
 
 const managedRecord = (
@@ -26,7 +30,14 @@ const managedRecord = (
   options: Partial<
     Pick<
       typeof managedMailMessage.$inferSelect,
-      "bcc" | "cc" | "direction" | "from" | "mailboxState" | "threadId" | "to"
+      | "bcc"
+      | "cc"
+      | "direction"
+      | "from"
+      | "isRead"
+      | "mailboxState"
+      | "threadId"
+      | "to"
     >
   > & { time?: number } = {}
 ) => ({
@@ -38,7 +49,7 @@ const managedRecord = (
   headers: [],
   id,
   inReplyTo: null,
-  isRead: false,
+  isRead: options.isRead ?? false,
   mailboxState: options.mailboxState ?? "active",
   messageHeaderId: `<${id}@example.test>`,
   providerMessageId: `provider-${id}`,
@@ -70,6 +81,7 @@ const fixtures = vi.hoisted(() => ({
     vi.fn<
       (query: string, parameters: unknown[]) => Promise<{ rows: unknown[][] }>
     >(),
+  retainedRows: vi.fn<typeof getGmailThreadListRows>(),
   states: [] as ManagedRecord[],
   thread: vi.fn<typeof getThreadWithDetails>(),
 }));
@@ -85,6 +97,7 @@ vi.mock("@quieter/database/client", async (importOriginal) => {
   };
 });
 vi.mock(import("@quieter/gmail"), () => ({
+  getGmailThreadListRows: fixtures.retainedRows,
   getThreadWithDetails: fixtures.thread,
   listDraftsWithDetails: fixtures.drafts,
   listMessagesWithDetails: fixtures.list,
@@ -130,7 +143,6 @@ vi.mock(import("../src/mailbox/service"), () => ({
 vi.mock(import("../src/managed-mail/messages/attachments"), () => ({}));
 vi.mock(import("../src/managed-mail/messages/get-draft"), () => ({}));
 vi.mock(import("../src/organization-api-mail"), () => ({
-  isOrganizationApiMailboxId: (id: string) => id.startsWith("api:"),
   listOrganizationApiMailMessages: fixtures.organizationList,
 }));
 vi.mock(import("../src/reminders/draft-state"), () => ({}));
@@ -321,6 +333,105 @@ describe("canonical mail boundaries", () => {
       });
       expect(fixtures.capture).toHaveBeenCalledOnce();
       expect(fixtures.processImportance).toHaveBeenCalledOnce();
+    });
+  });
+
+  test("returns an enriched retained row and an explicit miss for the same mailbox", async () => {
+    fixtures.retainedRows.mockResolvedValue([
+      { ...canonicalMessage, isUnread: false, labelIds: ["TRASH"] },
+    ]);
+    const result = await queriesMailOperations.listConversationRows({
+      context,
+      input: {
+        conversations: [
+          { threadId: "missing" },
+          {
+            anchorMessageId: canonicalMessage.id,
+            threadId: canonicalMessage.threadId,
+          },
+          { threadId: "missing" },
+        ],
+        mailboxId,
+      },
+    });
+    expect(result.conversations).toMatchObject([
+      { row: null, threadId: "missing" },
+      {
+        row: {
+          id: canonicalMessage.id,
+          isUnread: false,
+          labelIds: ["TRASH"],
+          threadIsImportant: true,
+          unsubscribeStatus: "requested",
+        },
+        threadId: canonicalMessage.threadId,
+      },
+    ]);
+    expect(fixtures.retainedRows).toHaveBeenCalledWith(
+      expect.any(String),
+      ["missing", canonicalMessage.threadId],
+      expect.objectContaining({
+        preferredAnchorIds: new Map([
+          [canonicalMessage.threadId, canonicalMessage.id],
+        ]),
+      })
+    );
+  });
+
+  test("keeps conversation rows inaccessible when mailbox authorization fails", async () => {
+    fixtures.authorize.mockRejectedValue(new ORPCError("FORBIDDEN"));
+    await expect(
+      queriesMailOperations.listConversationRows({
+        context,
+        input: {
+          conversations: [{ threadId: canonicalMessage.threadId }],
+          mailboxId,
+        },
+      })
+    ).rejects.toMatchObject({ code: "FORBIDDEN" });
+    expect(fixtures.provider).not.toHaveBeenCalled();
+  });
+
+  test("projects a read trashed anchor with unread from another published message and honors preferred anchors", async () => {
+    const older = managedRecord("older", { mailboxState: "done", time: 1 });
+    const latest = managedRecord("trash", {
+      isRead: true,
+      mailboxState: "trash",
+      time: 2,
+    });
+    fixtures.candidates = [latest];
+    fixtures.states = [older, latest];
+
+    const rows = await listManagedConversationRows({
+      mailboxId,
+      threadIds: ["conversation", "draft-only"],
+      userId: context.userId,
+    });
+
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({
+      id: "trash",
+      isUnread: true,
+      threadAttachmentCount: 1,
+      threadMessageCount: 2,
+    });
+    expect(rows[0]?.labelIds).toContain("TRASH");
+    const anchorQuery = fixtures.query.mock.calls.find(([query]) =>
+      query.includes("select distinct on")
+    );
+    expect(anchorQuery?.[0]).toMatch(/"mailboxState"\s*<>/u);
+    expect(anchorQuery?.[1]).toContain("draft");
+    expect(anchorQuery?.[1]).not.toContain("active");
+
+    const preferred = await listManagedConversationRows({
+      mailboxId,
+      preferredAnchorIds: new Map([["conversation", older.id]]),
+      threadIds: ["conversation"],
+      userId: context.userId,
+    });
+    expect(preferred[0]).toMatchObject({
+      id: older.id,
+      isUnread: true,
     });
   });
 

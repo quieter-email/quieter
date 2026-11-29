@@ -30,8 +30,30 @@ export const getSidebarMailCountQueryKey = (
   mailbox: MailboxCategory
 ) => [...getMessagesQueryKey(mailboxId, mailbox), "sidebar-count"] as const;
 
-export const getListMessageUpdatesQueryKey = (mailboxId: string) =>
-  ["mail-list-message-updates", mailboxId] as const;
+export const getRetainedConversationQueryKey = (
+  mailboxId: string,
+  threadId: string,
+  sandboxMessageId?: string
+) =>
+  [
+    "mail-retained-conversation",
+    mailboxId,
+    threadId,
+    ...(sandboxMessageId === undefined ? [] : [sandboxMessageId]),
+  ] as const;
+
+export const isRetainedFilter = (
+  queryKey: ReturnType<typeof getMessagesQueryKey>
+) => {
+  const [, _mailboxId, category, search] = queryKey;
+  return (
+    category !== "drafts" &&
+    (search !== "" ||
+      category === "important" ||
+      category === "later" ||
+      category === "unread")
+  );
+};
 
 export const getLiveSyncQueryKey = (
   mailboxId: string,

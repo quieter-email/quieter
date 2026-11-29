@@ -31,7 +31,7 @@ type CatchUpListener = (
 ) => void;
 
 const getQueryMailboxId = (key: QueryKey) => {
-  if (key.length === 2 && key[0] === "mail-list-message-updates") {
+  if (key.length >= 3 && key[0] === "mail-retained-conversation") {
     return key[1];
   }
   if (key.length === 4) {
@@ -205,6 +205,14 @@ const createCoordinator = (client: QueryClient) => {
           }
           return;
         }
+        void client.invalidateQueries({
+          predicate: ({ queryKey }) =>
+            queryKey[0] === "mail-retained-conversation" &&
+            queryKey[1] === mailboxId &&
+            typeof queryKey[2] === "string" &&
+            catchUp.targets.has(queryKey[2]),
+          type: "active",
+        });
         void client.invalidateQueries(
           {
             predicate: ({ queryKey, queryHash }) =>
@@ -280,6 +288,23 @@ const createCoordinator = (client: QueryClient) => {
       }
     }
     unsubscribe ??= cache.subscribe((event) => {
+      if (event.type === "added" && rendering) {
+        const { query } = event;
+        const data: unknown = query.state.data;
+        const key: unknown = query.queryKey;
+        // Seed the rollback before the first optimistic write to this row.
+        if (
+          Array.isArray(key) &&
+          key[0] === "mail-retained-conversation" &&
+          data !== undefined
+        ) {
+          base.set(query.queryHash, {
+            data,
+            key,
+            updatedAt: query.state.dataUpdatedAt,
+          });
+        }
+      }
       if (rendering) {
         return;
       }
