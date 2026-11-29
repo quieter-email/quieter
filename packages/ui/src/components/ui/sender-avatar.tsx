@@ -81,6 +81,13 @@ export const SenderAvatar = ({
           onLoad={() => {
             updateAvatarStatus(activeAvatarUrl, "loaded");
           }}
+          // Server-rendered images can finish loading before hydration, when
+          // React no longer sees their load event.
+          ref={(image) => {
+            if (image?.complete === true && image.naturalWidth > 0) {
+              updateAvatarStatus(activeAvatarUrl, "loaded");
+            }
+          }}
           src={activeAvatarUrl}
         />
       ) : null}
