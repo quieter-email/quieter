@@ -62,7 +62,7 @@ export const pillVariants = cva(
 
 const customColorClassName = {
   none: "text-fg",
-  outline: "q-custom-color-outline text-fg",
+  outline: "q-custom-color-outline",
   soft: "q-custom-color-surface text-fg",
 } as const;
 

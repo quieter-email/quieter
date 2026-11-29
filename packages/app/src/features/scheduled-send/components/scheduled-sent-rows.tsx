@@ -30,6 +30,7 @@ import {
   MailListRowDetails,
   mailListRowFrameVariants,
   mailListRowParts,
+  mailListRowSelectionCellVariants,
 } from "@quieter/ui/mail-list-row";
 import { Pill } from "@quieter/ui/pill";
 import { SenderAvatar } from "@quieter/ui/sender-avatar";
@@ -190,7 +191,7 @@ const ScheduledSentRow = ({
             ease: appEaseOut,
           }}
         />
-        <div aria-hidden className={mailListRowParts.selectionCell}>
+        <div aria-hidden className={mailListRowSelectionCellVariants()}>
           <span className="flex size-9.5 items-center justify-center">
             <SenderAvatar
               fallbackLabel={(

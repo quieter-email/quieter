@@ -1,9 +1,6 @@
 "use client";
 
-import {
-  FileAttachmentIcon,
-  MessageMultiple01Icon,
-} from "@hugeicons/core-free-icons";
+import { Attachment01Icon, Message01Icon } from "@hugeicons/core-free-icons";
 import { cva } from "class-variance-authority";
 import type { VariantProps } from "class-variance-authority";
 import type { ReactNode } from "react";
@@ -21,7 +18,7 @@ export const mailListRowFrameVariants = cva(
     variants: {
       accent: {
         yellow:
-          "after:pointer-events-none after:absolute after:inset-y-0 after:right-2 after:z-0 after:w-1/3 after:rounded-r-lg after:bg-linear-to-l after:from-q-yellow/8 after:via-q-yellow/4 after:to-transparent after:content-['']",
+          "after:pointer-events-none after:absolute after:inset-y-0 after:left-2 after:z-0 after:w-1/3 after:rounded-l-lg after:bg-linear-to-r after:from-q-yellow/8 after:via-q-yellow/4 after:to-transparent after:content-['']",
       },
       layout: {
         adaptive: "@3xl:h-11",
@@ -35,6 +32,18 @@ export const mailListRowFrameVariants = cva(
   }
 );
 
+// Centers the avatar or checkbox so its gap to the row highlight (inset-x-2)
+// matches the gap above and below it: 60px stacked rows, 44px adaptive rows.
+export const mailListRowSelectionCellVariants = cva(
+  "relative z-10 ms-4.75 flex h-full shrink-0 items-center justify-center",
+  {
+    defaultVariants: { layout: "stacked" },
+    variants: {
+      layout: { adaptive: "@3xl:ms-2.75", stacked: "" },
+    },
+  }
+);
+
 const rowOverlayClassName =
   "pointer-events-none absolute inset-x-2 z-0 rounded-lg bg-selection/45 dark:bg-selection";
 
@@ -43,12 +52,10 @@ export const mailListRowParts = {
   overlay: `${rowOverlayClassName} inset-y-1`,
   selectionButton:
     "relative size-9.5 rounded-lg border border-transparent focus-visible:z-20 focus-visible:ring-1 focus-visible:ring-ring focus-visible:outline-hidden disabled:pointer-events-none",
-  selectionCell:
-    "relative z-10 ms-2.75 flex h-full shrink-0 items-center justify-center",
   trigger:
     "absolute inset-0 z-10 rounded-xl border border-transparent text-left focus-visible:ring-1 focus-visible:ring-ring focus-visible:ring-inset focus-visible:outline-hidden",
   unreadIndicator:
-    "pointer-events-none absolute top-1/2 left-0 z-20 h-8 w-0.75 -translate-y-1/2 rounded-r-full bg-primary",
+    "pointer-events-none absolute top-1/2 left-0 z-20 h-6 w-1 -translate-y-1/2 rounded-r-full bg-primary",
   viewport:
     "min-h-0 flex-1 overflow-x-hidden overflow-y-auto pb-[max(1rem,env(safe-area-inset-bottom))] contain-strict",
 } as const;
@@ -101,13 +108,13 @@ export const MailListRowMetadata = ({
     >
       {attachmentCount > 0 && (
         <span className="inline-flex items-center gap-1">
-          <Icon aria-hidden icon={FileAttachmentIcon} size={12} />
+          <Icon aria-hidden icon={Attachment01Icon} size={12} />
           <span>{attachmentCount}</span>
         </span>
       )}
       {messageCount > 1 && (
         <span className="inline-flex items-center gap-1">
-          <Icon aria-hidden icon={MessageMultiple01Icon} size={12} />
+          <Icon aria-hidden icon={Message01Icon} size={12} />
           <span>{messageCount}</span>
         </span>
       )}
