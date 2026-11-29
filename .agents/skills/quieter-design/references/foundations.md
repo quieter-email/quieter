@@ -43,9 +43,9 @@ Do not delete semantic important-mail treatment while removing borders. Gradient
 
 ## Geometry has different jobs
 
-Use the guide's role-based radius ladder and derived inner contours. Do not calculate from a screenshot that assumed a different border or inset. Consistency means the same role has the same contour, not that an input, Pill, and settings group share a number. Within an event editor, sibling Section cards share their shape while small header controls retain their control shape.
+Use the guide's role-based radius ladder. Do not calculate from a screenshot that assumed a different border or inset. Consistency means the same role has the same contour, not that an input, Pill, and settings group share a number. Within an event editor, sibling Section cards share their shape while small header controls retain their control shape.
 
-Keep the established corner shaping on every painted layer. A radio dot or switch thumb remains a circle even inside a shaped control.
+Keep standard circular corner radii on every painted layer. A radio dot or switch thumb remains a circle inside its control.
 
 Inset layers sit 8px inside their parent and take the radius of their own role: header trays use `rounded-section` (11px), and inset Detail surfaces and inset toolbars use `rounded-section` minus 2px (9px). Do not derive them from the outer radius minus the edge distance. Everything else nested in a panel or Section also takes the radius of its own role. Mail rows and menus use `rounded-xl` (10px) inside 14px panels and 11px Sections. Corners are standard circular radii; there is no superellipse corner shaping. Do not use a random `rounded-3xl`, `rounded-full`, or per-corner patch to approximate either relation.
 

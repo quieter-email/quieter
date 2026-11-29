@@ -86,7 +86,7 @@ Calendar is provider-neutral. Preserve connection, reconnect, visibility, color,
 
 ## Calendar schedule layers
 
-The weekday row and all-day row form one nested header group. They use the appropriate Detail layer with a small inset and an inner contour derived from the surrounding Section. A full-width different-colored rectangle with only bottom rounding is not the approved treatment.
+The weekday row and all-day row form one nested header group. They use the appropriate Detail layer with an 8px inset and the inset Detail radius (`rounded-section` minus 2px). A full-width different-colored rectangle with only bottom rounding is not the approved treatment.
 
 The timed body remains visually connected to its header. Preserve column alignment, the time gutter, hour scale, all-day cells, scroll synchronization, sticky behavior, and current-time feedback. Calendar grid lines communicate time/date structure and can remain subtle. Border reduction does not remove all structure.
 

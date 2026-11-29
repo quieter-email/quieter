@@ -34,7 +34,7 @@ Include permission-limited, empty, pending, error, and success states when relev
 
 Table body uses the established Section grouping. Column headers can use one inset Detail tray. Align the header tray and body width, including its right edge. Labels align with the actual content columns and sit vertically centered in the header.
 
-Use the existing compact Surface and inset Detail recipe for the table header. Its contour derives from the actual Section edge distance. Do not introduce a separate table radius scale or infer its geometry from a screenshot.
+Use the existing compact Surface and inset Detail recipe for the table header. It uses the inset Detail radius (`rounded-section` minus 2px) inside the Section's 8px inset. Do not introduce a separate table radius scale or infer its geometry from a screenshot.
 
 Rows generally do not need decorative borders. Maintain readable column rhythm, row padding, status Pill placement, long value behavior, and copy actions. DNS host names, TXT values, TTL, priority, and verified state have different width needs. Keep the table usable at narrow widths through its established scroll or responsive treatment.
 

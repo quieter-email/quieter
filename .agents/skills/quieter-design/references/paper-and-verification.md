@@ -48,7 +48,7 @@ Check these separately:
 
 - Panel edge and the adjacent panel gutter.
 - Section painted edge and its parent inset.
-- Full-width inner layer edge and its derived radius.
+- Full-width inner layer edge and its role radius.
 - Text and control content alignment.
 - First and last item clearance.
 - Header/body/footer width.
