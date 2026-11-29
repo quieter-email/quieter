@@ -18,11 +18,6 @@ export const surfaceVariants = cva("", {
       chrome: "inset",
       className: "rounded-[calc(var(--radius-section)_-_var(--spacing)*0.5)]",
     },
-    {
-      chrome: "inset",
-      className: "inset-ring inset-ring-detail-edge/30",
-      variant: "detail",
-    },
   ],
   defaultVariants: {
     chrome: "default",
@@ -51,9 +46,8 @@ export const surfaceVariants = cva("", {
       // Control tray that floats over scrolling content, e.g. the mail
       // selection actions. It shares the popup fill so it reads above the list.
       floating: `${popupSurfaceClassName} flex min-w-0 items-center gap-1 rounded-section`,
-      panel: "rounded-panel bg-panel inset-ring inset-ring-panel-edge/30",
-      section:
-        "rounded-section bg-section inset-ring inset-ring-section-edge/30",
+      panel: "rounded-panel bg-panel",
+      section: "rounded-section bg-section",
       selection: "rounded-md bg-selection",
     },
   },

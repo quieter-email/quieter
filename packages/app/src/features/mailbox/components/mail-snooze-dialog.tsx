@@ -55,7 +55,12 @@ export const MailSnoozeRowStatus = ({
 }: {
   snooze: MailSnoozeState;
 }) => (
-  <Pill aria-hidden size="xs" tone={rowStatusTones[snooze.status] ?? "neutral"}>
+  <Pill
+    aria-hidden
+    shape="round"
+    size="xs"
+    tone={rowStatusTones[snooze.status] ?? "neutral"}
+  >
     <span className="inline-flex items-center gap-1 tabular-nums">
       <Icon aria-hidden icon={AlarmClockIcon} size={12} />
       {getMailSnoozeRowLabel(snooze)}
