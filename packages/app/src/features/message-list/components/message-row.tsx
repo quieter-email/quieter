@@ -41,6 +41,7 @@ import {
   MailListRowSelectionMark,
   mailListRowFrameVariants,
   mailListRowParts,
+  mailListRowSelectionCellVariants,
 } from "@quieter/ui/mail-list-row";
 import { Pill } from "@quieter/ui/pill";
 import { SenderAvatar } from "@quieter/ui/sender-avatar";
@@ -141,7 +142,10 @@ const getMessageRowCountsTitle = (thread: ThreadListEntry) => {
         : `${thread.messageCount} messages`
     );
   }
-  return `This thread has ${parts.join(" and ")}.`;
+  const summary = `This thread has ${parts.join(" and ")}.`;
+  return thread.attachmentNames.length > 0
+    ? `${summary}\n${thread.attachmentNames.join(", ")}`
+    : summary;
 };
 
 type MessageRowProps = {
@@ -273,6 +277,7 @@ export const getMessageRowContextMenuTarget = ({
 
 const MessageRowSelectionButton = ({
   isSelected,
+  layout,
   onThreadSelectionPress,
   selectionAriaLabel,
   senderInitial,
@@ -281,6 +286,7 @@ const MessageRowSelectionButton = ({
   thread,
 }: {
   isSelected: boolean;
+  layout: "adaptive" | "stacked";
   onThreadSelectionPress: MessageRowProps["onThreadSelectionPress"];
   selectionAriaLabel: string;
   senderInitial: string;
@@ -306,7 +312,7 @@ const MessageRowSelectionButton = ({
   };
 
   return (
-    <div className={mailListRowParts.selectionCell}>
+    <div className={mailListRowSelectionCellVariants({ layout })}>
       <button
         aria-label={selectionAriaLabel}
         aria-pressed={isSelected}
@@ -391,6 +397,8 @@ const MessageRowDetails = ({
       <>
         {deliveryStatus !== undefined && deliveryStatus !== null && (
           <Pill
+            shape="round"
+            size="xs"
             tone={DELIVERY_PILL_TONES[getDeliveryStatusTone(deliveryStatus)]}
           >
             {getDeliveryStatusLabel(deliveryStatus)}
@@ -398,8 +406,6 @@ const MessageRowDetails = ({
         )}
         <MailListRowMetadata
           attachmentCount={thread.attachmentCount}
-          attachmentNames={thread.attachmentNames}
-          layout={wideCompactRows === true ? "adaptive" : "stacked"}
           messageCount={thread.messageCount}
           title={getMessageRowCountsTitle(thread)}
         />
@@ -660,6 +666,7 @@ const MessageRowSurface = ({
       )}
       <MessageRowSelectionButton
         isSelected={isSelected}
+        layout={wideCompactRows === true ? "adaptive" : "stacked"}
         onThreadSelectionPress={onThreadSelectionPress}
         selectionAriaLabel={selectionAriaLabel}
         senderInitial={senderInitial}

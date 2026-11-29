@@ -1097,17 +1097,13 @@ export const DesignSystemShowcase = () => {
                 inset="balanced"
                 layout="stacked"
                 metadata={
-                  <Pill size="xs" tone="neutral">
-                    <span className="inline-flex items-center gap-1 tabular-nums">
-                      <Icon aria-hidden icon={FileAttachmentIcon} size={12} />2
-                    </span>
-                  </Pill>
+                  <MailListRowMetadata attachmentCount={2} messageCount={1} />
                 }
                 sender="Nora Patel"
                 senderEmail="nora@example.test"
                 subject="The updated project files are ready for your review"
                 subjectTrailing={
-                  <Pill size="sm" tone="blue">
+                  <Pill chrome="outline" shape="round" size="xs" tone="blue">
                     Work
                   </Pill>
                 }
@@ -1141,13 +1137,12 @@ export const DesignSystemShowcase = () => {
                 metadata={
                   <MailListRowMetadata
                     attachmentCount={2}
-                    attachmentNames={["Project brief.pdf", "Budget.xlsx"]}
-                    layout="adaptive"
                     messageCount={4}
+                    title="Project brief.pdf, Budget.xlsx"
                   />
                 }
                 badge={
-                  <Pill size="xs" tone="purple">
+                  <Pill shape="round" size="xs" tone="purple">
                     Team
                   </Pill>
                 }
@@ -1158,14 +1153,29 @@ export const DesignSystemShowcase = () => {
                 subject="A longer subject stays on one line and truncates when the list gets narrower"
                 subjectTrailing={
                   <>
-                    <Pill size="adaptive" tone="blue">
+                    <Pill
+                      chrome="outline"
+                      shape="round"
+                      size="adaptive"
+                      tone="blue"
+                    >
                       Work
                     </Pill>
-                    <Pill size="adaptive" tone="purple">
+                    <Pill
+                      chrome="outline"
+                      shape="round"
+                      size="adaptive"
+                      tone="purple"
+                    >
                       Projects
                     </Pill>
-                    <Pill size="adaptive" tone="green">
-                      Follow up
+                    <Pill
+                      chrome="none"
+                      shape="round"
+                      size="adaptive"
+                      tone="neutral"
+                    >
+                      +1
                     </Pill>
                   </>
                 }
@@ -1179,7 +1189,7 @@ export const DesignSystemShowcase = () => {
                 senderEmail="nora@example.test"
                 subject="Optional labels and counts keep the same column positions"
                 subjectTrailing={
-                  <Pill size="xs" tone="blue">
+                  <Pill chrome="outline" shape="round" size="xs" tone="blue">
                     Work
                   </Pill>
                 }
@@ -2357,6 +2367,23 @@ export const DesignSystemShowcase = () => {
             <Pill tone="blue">Default</Pill>
             <Pill size="xs" tone="blue">
               Compact
+            </Pill>
+          </Row>
+          <Row label="Row shape">
+            <Pill shape="round" size="xs" tone="blue">
+              Work
+            </Pill>
+            <Pill shape="round" size="xs" tone="neutral">
+              2
+            </Pill>
+          </Row>
+          <Row label="Chrome">
+            <Pill tone="purple">Soft</Pill>
+            <Pill chrome="outline" shape="round" size="xs" tone="purple">
+              Outline
+            </Pill>
+            <Pill chrome="none" shape="round" size="xs" tone="neutral">
+              +2
             </Pill>
           </Row>
           <Row label="Interactive">

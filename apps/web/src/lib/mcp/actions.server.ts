@@ -187,6 +187,7 @@ export const orpcActions = {
       "read",
       "Read a conversation and its full message bodies. Use the mailboxId and threadId from listThreads.",
     ],
+    listConversationRows: "internal",
     listGmailThreadUsefulDetails: [
       "read",
       "Read extracted details for a Gmail conversation.",

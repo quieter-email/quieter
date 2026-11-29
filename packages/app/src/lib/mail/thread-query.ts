@@ -12,8 +12,8 @@ import { getManagedDemoThread } from "@quieter/app/lib/managed-mail/demo-managed
 import { rpc } from "@quieter/app/lib/orpc";
 import { queryPersister } from "@quieter/app/lib/query-persister";
 import {
+  isGmailSandboxMailboxId,
   isManagedSandboxMailboxId,
-  isSandboxMailboxId,
 } from "@quieter/app/lib/sandbox-mailbox";
 import { queryOptions } from "@tanstack/react-query";
 
@@ -58,6 +58,16 @@ export const shouldRefreshThreadContent = (
   );
 };
 
+export const getSandboxThread = (mailboxId: string, threadId: string) => {
+  if (isManagedSandboxMailboxId(mailboxId)) {
+    return getManagedDemoThread(threadId);
+  }
+  if (isGmailSandboxMailboxId(mailboxId)) {
+    return getDemoThread(mailboxId, threadId);
+  }
+  return null;
+};
+
 export const getThreadWithDetailsOptions = (
   mailboxId: string,
   threadId: string,
@@ -71,22 +81,17 @@ export const getThreadWithDetailsOptions = (
     networkMode: "offlineFirst",
     persister: queryPersister.persisterFn,
     queryFn: async ({ signal }) => {
-      if (isManagedSandboxMailboxId(mailboxId)) {
-        return getManagedDemoThread(threadId);
+      const sandboxThread = getSandboxThread(mailboxId, threadId);
+      if (sandboxThread) {
+        return sandboxThread;
       }
 
-      if (isSandboxMailboxId(mailboxId)) {
-        return getDemoThread(mailboxId, threadId);
-      }
-
-      if (prefetch) {
-        const thread = await rpc.mail.getThread(
-          { mailboxId, prefetch: true, threadId },
-          { signal }
-        );
-        return { ...thread, prefetched: true };
-      }
-      return await rpc.mail.getThread({ mailboxId, threadId }, { signal });
+      const thread = await rpc.mail.getThread(
+        { mailboxId, threadId, ...(prefetch ? { prefetch: true } : {}) },
+        { signal }
+      );
+      signal.throwIfAborted();
+      return prefetch ? { ...thread, prefetched: true } : thread;
     },
     queryKey: getThreadQueryKey(mailboxId, threadId),
     refetchOnMount: (query) =>

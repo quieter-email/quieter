@@ -30,6 +30,7 @@ import {
   MailListRowDetails,
   mailListRowFrameVariants,
   mailListRowParts,
+  mailListRowSelectionCellVariants,
 } from "@quieter/ui/mail-list-row";
 import { Pill } from "@quieter/ui/pill";
 import { SenderAvatar } from "@quieter/ui/sender-avatar";
@@ -190,7 +191,7 @@ const ScheduledSentRow = ({
             ease: appEaseOut,
           }}
         />
-        <div aria-hidden className={mailListRowParts.selectionCell}>
+        <div aria-hidden className={mailListRowSelectionCellVariants()}>
           <span className="flex size-9.5 items-center justify-center">
             <SenderAvatar
               fallbackLabel={(
@@ -226,6 +227,7 @@ const ScheduledSentRow = ({
             metadata={
               statusLabel === null ? undefined : (
                 <Pill
+                  shape="round"
                   size="xs"
                   tone={message.status === "failed" ? "destructive" : "neutral"}
                 >
@@ -420,7 +422,7 @@ export const ScheduledSentRows = ({
         );
       })}
       {entries.length > 0 && (
-        <ul aria-label="Scheduled messages">
+        <ul aria-label="Scheduled messages" className="flex flex-col gap-0.5">
           {entries.map((entry) => (
             <ScheduledSentRow
               entry={entry}

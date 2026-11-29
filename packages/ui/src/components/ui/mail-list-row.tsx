@@ -1,16 +1,12 @@
 "use client";
 
-import {
-  FileAttachmentIcon,
-  MessageMultiple01Icon,
-} from "@hugeicons/core-free-icons";
+import { Attachment01Icon, Message01Icon } from "@hugeicons/core-free-icons";
 import { cva } from "class-variance-authority";
 import type { VariantProps } from "class-variance-authority";
 import type { ReactNode } from "react";
 
 import { cn } from "../../lib/cn";
 import { Icon } from "./icon";
-import { Pill } from "./pill";
 
 export const mailListRowFrameVariants = cva(
   "group/row relative flex h-15 items-stretch rounded-xl",
@@ -22,7 +18,7 @@ export const mailListRowFrameVariants = cva(
     variants: {
       accent: {
         yellow:
-          "after:pointer-events-none after:absolute after:inset-y-0 after:right-2 after:z-0 after:w-1/3 after:rounded-r-lg after:bg-linear-to-l after:from-q-yellow/8 after:via-q-yellow/4 after:to-transparent after:content-['']",
+          "after:pointer-events-none after:absolute after:inset-y-0 after:left-2 after:z-0 after:w-1/3 after:rounded-l-lg after:bg-linear-to-r after:from-q-yellow/8 after:via-q-yellow/4 after:to-transparent after:content-['']",
       },
       layout: {
         adaptive: "@3xl:h-11",
@@ -36,6 +32,18 @@ export const mailListRowFrameVariants = cva(
   }
 );
 
+// Centers the avatar or checkbox so its gap to the row highlight (inset-x-2)
+// matches the gap above and below it: 60px stacked rows, 44px adaptive rows.
+export const mailListRowSelectionCellVariants = cva(
+  "relative z-10 ms-4.75 flex h-full shrink-0 items-center justify-center",
+  {
+    defaultVariants: { layout: "stacked" },
+    variants: {
+      layout: { adaptive: "@3xl:ms-2.75", stacked: "" },
+    },
+  }
+);
+
 const rowOverlayClassName =
   "pointer-events-none absolute inset-x-2 z-0 rounded-lg bg-selection/45 dark:bg-selection";
 
@@ -44,12 +52,10 @@ export const mailListRowParts = {
   overlay: `${rowOverlayClassName} inset-y-1`,
   selectionButton:
     "relative size-9.5 rounded-lg border border-transparent focus-visible:z-20 focus-visible:ring-1 focus-visible:ring-ring focus-visible:outline-hidden disabled:pointer-events-none",
-  selectionCell:
-    "relative z-10 ms-2.75 flex h-full shrink-0 items-center justify-center",
   trigger:
     "absolute inset-0 z-10 rounded-xl border border-transparent text-left focus-visible:ring-1 focus-visible:ring-ring focus-visible:ring-inset focus-visible:outline-hidden",
   unreadIndicator:
-    "pointer-events-none absolute top-1/2 left-0 z-20 h-8 w-0.75 -translate-y-1/2 rounded-r-full bg-primary",
+    "pointer-events-none absolute top-1/2 left-0 z-20 h-6 w-1 -translate-y-1/2 rounded-r-full bg-primary",
   viewport:
     "min-h-0 flex-1 overflow-x-hidden overflow-y-auto pb-[max(1rem,env(safe-area-inset-bottom))] contain-strict",
 } as const;
@@ -84,13 +90,10 @@ export const MailListRowSelectionMark = ({
 
 export const MailListRowMetadata = ({
   attachmentCount,
-  attachmentNames,
-  layout = "stacked",
   messageCount,
   title,
-}: Pick<VariantProps<typeof mailListRowFrameVariants>, "layout"> & {
+}: {
   attachmentCount: number;
-  attachmentNames: readonly string[];
   messageCount: number;
   title?: string;
 }) => {
@@ -98,55 +101,24 @@ export const MailListRowMetadata = ({
     return null;
   }
 
-  const attachmentNamesText = attachmentNames.join(", ");
-  const showAttachmentNames =
-    layout === "adaptive" && attachmentNames.length > 0;
-
   return (
-    <>
-      <Pill
-        className={cn({ "@3xl:hidden": showAttachmentNames })}
-        size="xs"
-        title={title}
-        tone="neutral"
-      >
-        <span className="inline-flex items-center gap-1 tabular-nums">
-          {attachmentCount > 0 && (
-            <span className="inline-flex items-center gap-1">
-              <Icon aria-hidden icon={FileAttachmentIcon} size={12} />
-              <span>{attachmentCount}</span>
-            </span>
-          )}
-          {messageCount > 1 && (
-            <span className="inline-flex items-center gap-1">
-              <Icon aria-hidden icon={MessageMultiple01Icon} size={12} />
-              <span>{messageCount}</span>
-            </span>
-          )}
-        </span>
-      </Pill>
-      {showAttachmentNames && (
-        <span className="hidden @3xl:contents">
-          <Pill
-            className="max-w-80 min-w-0 shrink gap-1"
-            size="xs"
-            title={attachmentNamesText}
-            tone="neutral"
-          >
-            <Icon aria-hidden icon={FileAttachmentIcon} size={12} />
-            <span className="truncate">{attachmentNamesText}</span>
-          </Pill>
-          {messageCount > 1 && (
-            <Pill size="xs" title={title} tone="neutral">
-              <span className="inline-flex items-center gap-1 tabular-nums">
-                <Icon aria-hidden icon={MessageMultiple01Icon} size={12} />
-                {messageCount}
-              </span>
-            </Pill>
-          )}
+    <span
+      className="inline-flex shrink-0 items-center gap-2.5 text-caption text-muted-fg tabular-nums"
+      title={title}
+    >
+      {attachmentCount > 0 && (
+        <span className="inline-flex items-center gap-1">
+          <Icon aria-hidden icon={Attachment01Icon} size={12} />
+          <span>{attachmentCount}</span>
         </span>
       )}
-    </>
+      {messageCount > 1 && (
+        <span className="inline-flex items-center gap-1">
+          <Icon aria-hidden icon={Message01Icon} size={12} />
+          <span>{messageCount}</span>
+        </span>
+      )}
+    </span>
   );
 };
 
@@ -236,7 +208,7 @@ export const MailListRowDetails = ({
                 {sender}
               </span>
               {senderEmail && (
-                <span className="ml-2 hidden text-micro text-muted-fg @sm:inline">
+                <span className="ml-2 hidden text-micro text-muted-fg @xl:inline">
                   {senderEmail}
                 </span>
               )}

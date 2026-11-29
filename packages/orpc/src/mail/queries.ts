@@ -8,6 +8,7 @@ import {
   getMessageInspector,
   getThreadWithDetails,
   getGmailConversationListRows,
+  getGmailThreadListRows,
   isGmailServiceError,
   listDraftsWithDetails,
   listGmailMailboxRowIds,
@@ -16,7 +17,12 @@ import {
 } from "@quieter/gmail";
 import { parseDraftMessage } from "@quieter/gmail/compose";
 import type { CapturedMailSnapshot } from "@quieter/mail/capture";
+import {
+  isOrganizationApiMailboxId,
+  parseOrganizationApiMailboxId,
+} from "@quieter/mail/messages";
 import type {
+  ListConversationRowsResult,
   ListMessagesPageResult,
   MailboxSyncDelta,
   MessageListItem,
@@ -55,15 +61,14 @@ import {
   getManagedThread,
   listManagedMessageDeliveryStatuses,
   listManagedMessages,
+  listManagedConversationRows,
 } from "../managed-mail/messages/service";
 import {
   getOrganizationApiMailInspector,
   getOrganizationApiMailDelivery,
   getOrganizationApiMailThread,
-  isOrganizationApiMailboxId,
   listOrganizationApiMailDeliveryStatuses,
   listOrganizationApiMailMessages,
-  parseOrganizationApiMailboxId,
 } from "../organization-api-mail";
 import { loadDraftReminderIntent } from "../reminders/draft-state";
 import { attachScheduledSendMetadata } from "../scheduled-send/sent-metadata";
@@ -718,6 +723,68 @@ export const queriesMailOperations = {
       userId: context.userId,
     });
     return { ...result, messages, snooze: messages[0]?.snooze };
+  },
+  listConversationRows: async ({
+    context,
+    input,
+  }: {
+    context: MailRequestContext;
+    input: MailInputs["listConversationRows"];
+  }): Promise<ListConversationRowsResult> => {
+    const { mailboxId } = input;
+    const { userId } = context;
+    if (isOrganizationApiMailboxId(mailboxId)) {
+      const organizationId = parseOrganizationApiMailboxId(mailboxId);
+      if (organizationId === null || organizationId.length === 0) {
+        throw new ORPCError("NOT_FOUND", { message: "API mailbox not found." });
+      }
+      await assertUserOrganizationMember({ organizationId, userId });
+      throw new ORPCError("BAD_REQUEST", {
+        message: "Conversation refresh is unavailable for this mailbox.",
+      });
+    }
+    const threadIds: string[] = [];
+    const seen = new Set<string>();
+    const preferredAnchorIds = new Map<string, string>();
+    for (const { anchorMessageId, threadId } of input.conversations) {
+      if (!seen.has(threadId)) {
+        seen.add(threadId);
+        threadIds.push(threadId);
+      }
+      if (anchorMessageId !== undefined && !preferredAnchorIds.has(threadId)) {
+        preferredAnchorIds.set(threadId, anchorMessageId);
+      }
+    }
+    const { provider } = await assertAccessibleMailbox({ mailboxId, userId });
+    const messages =
+      provider === "managed"
+        ? await listManagedConversationRows({
+            mailboxId,
+            preferredAnchorIds,
+            threadIds,
+            userId,
+          })
+        : await hydrateGmailMessageMetadata(
+            mailboxId,
+            await callGmail(
+              context,
+              mailboxId,
+              async (accessToken, signal) =>
+                await getGmailThreadListRows(accessToken, threadIds, {
+                  preferredAnchorIds,
+                  signal,
+                })
+            ),
+            context.resHeaders
+          );
+    const rows = await attachMailSnoozeStates({ mailboxId, messages, userId });
+    const rowsByThreadId = new Map(rows.map((row) => [row.threadId, row]));
+    return {
+      conversations: threadIds.map((threadId) => ({
+        row: rowsByThreadId.get(threadId) ?? null,
+        threadId,
+      })),
+    };
   },
   listMailboxRowIds: async ({
     context,

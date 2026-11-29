@@ -77,6 +77,8 @@ type SourceState = {
   pendingActions: MailboxPendingActions;
 };
 
+const emptySeenThreads = new Set<string>();
+
 type ConnectedMailbox = UnifiedInboxMailbox & { provider: "gmail" | "managed" };
 
 type UnifiedInboxPanelProps = {
@@ -263,6 +265,14 @@ export const UnifiedInboxPanel = ({
   );
   const [isRefreshing, setIsRefreshing] = useState(false);
   const normalizedSearch = searchQuery.trim();
+  const [visibleHistory, setVisibleHistory] = useState(() => ({
+    scopeKey: selectionScopeKey,
+    threads: new Set<string>(),
+  }));
+  const seenThreads =
+    visibleHistory.scopeKey === selectionScopeKey
+      ? visibleHistory.threads
+      : emptySeenThreads;
   const onSourceChange = useCallback(
     (key: string, state: SourceState | null) => {
       setSourceStates((current) => {
@@ -313,6 +323,7 @@ export const UnifiedInboxPanel = ({
     refreshableSources,
     sourceMailboxByMessageId,
     syntheticMessages,
+    visibleThreadKeys,
   } = useMemo(() => {
     const nextConnectedStates = queryMailboxes.map((mailbox) => ({
       mailbox,
@@ -342,7 +353,11 @@ export const UnifiedInboxPanel = ({
         messages: state?.messages ?? [],
         paginationMessages: state?.paginationMessages ?? [],
         retainedMessageId: state?.retainedMessageId ?? null,
-      }))
+      })),
+      seenThreads
+    );
+    const nextVisibleThreadKeys = nextVisibleEntries.map(
+      ({ mailboxId, message }) => JSON.stringify([mailboxId, message.threadId])
     );
     const nextRealContexts = new Map<string, MessageListMailboxContext>();
     const nextOriginalThreadById = new Map<string, ThreadListEntry>();
@@ -466,14 +481,25 @@ export const UnifiedInboxPanel = ({
       ),
       sourceMailboxByMessageId: nextSourceMailboxByMessageId,
       syntheticMessages: nextSyntheticMessages,
+      visibleThreadKeys: nextVisibleThreadKeys,
     };
   }, [
     activeMailbox,
     normalizedSearch,
     preferences.colors,
     queryMailboxes,
+    seenThreads,
     sourceStates,
   ]);
+  if (
+    visibleHistory.scopeKey !== selectionScopeKey ||
+    visibleThreadKeys.some((key) => !seenThreads.has(key))
+  ) {
+    setVisibleHistory({
+      scopeKey: selectionScopeKey,
+      threads: new Set([...seenThreads, ...visibleThreadKeys]),
+    });
+  }
   const { mailboxContextsByThreadId } = adapter;
 
   const updatePreferences = (next: UnifiedInboxPreferences) => {

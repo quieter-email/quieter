@@ -28,6 +28,7 @@ import {
 } from "@quieter/database/schema";
 import { getGmailMessageCount, getGmailProfile } from "@quieter/gmail";
 import { getMailboxCapabilities } from "@quieter/mail/data-plane";
+import { getOrganizationApiMailboxId } from "@quieter/mail/messages";
 import { reportError } from "@quieter/observability";
 import { and, asc, count, eq, gt, inArray, isNull, lt, sql } from "drizzle-orm";
 import { z } from "zod";
@@ -40,7 +41,6 @@ import {
 } from "../gmail-mailbox-access";
 import { callGmail } from "../gmail-request";
 import { pausePersonalAgentConnections } from "../mail-agent/authority";
-import { getOrganizationApiMailboxId } from "../organization-api-mail";
 import {
   assertOwnedGmailMailbox,
   getAuthorizedManagedMailbox,

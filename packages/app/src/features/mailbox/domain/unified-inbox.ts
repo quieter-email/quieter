@@ -175,40 +175,44 @@ export const buildUnifiedInboxEntries = (
     paginationMessages?: readonly MessageListItem[];
     retainedMessageId?: string | null;
     hasNextPage: boolean;
-  }[]
+  }[],
+  seenThreads: ReadonlySet<string>
 ): UnifiedInboxEntry[] => {
   const openSources = sources.filter((source) => source.hasNextPage);
-  const retainedKeys = new Set(
-    sources.flatMap((source) =>
-      source.retainedMessageId
-        ? [JSON.stringify([source.mailboxId, source.retainedMessageId])]
-        : []
-    )
-  );
   let safeOldestTimestamp = 0;
   for (const source of openSources) {
     let oldest = Number.POSITIVE_INFINITY;
-    for (const message of source.paginationMessages ?? source.messages) {
-      oldest = Math.min(oldest, messageTimestamp(message));
+    for (const message of source.messages) {
+      if (message.id !== source.retainedMessageId) {
+        oldest = Math.min(oldest, messageTimestamp(message));
+      }
     }
     if (oldest !== Number.POSITIVE_INFINITY) {
       safeOldestTimestamp = Math.max(safeOldestTimestamp, oldest);
     }
   }
   return sources
-    .flatMap((source) =>
-      source.messages.map((message) => ({
-        mailboxId: source.mailboxId,
-        message,
-        timestamp: messageTimestamp(message),
-      }))
-    )
-    .filter(
-      (entry) =>
-        entry.timestamp === 0 ||
-        entry.timestamp >= safeOldestTimestamp ||
-        retainedKeys.has(JSON.stringify([entry.mailboxId, entry.message.id]))
-    )
+    .flatMap((source) => {
+      const paginationThreadIds = new Set(
+        source.paginationMessages?.map((message) => message.threadId)
+      );
+      return source.messages.flatMap((message) => {
+        const timestamp = messageTimestamp(message);
+        const retained =
+          source.paginationMessages !== undefined &&
+          !paginationThreadIds.has(message.threadId);
+        const visible =
+          message.id === source.retainedMessageId ||
+          (retained
+            ? seenThreads.has(
+                JSON.stringify([source.mailboxId, message.threadId])
+              )
+            : timestamp === 0 || timestamp >= safeOldestTimestamp);
+        return visible
+          ? [{ mailboxId: source.mailboxId, message, timestamp }]
+          : [];
+      });
+    })
     .toSorted(
       (left, right) =>
         right.timestamp - left.timestamp ||

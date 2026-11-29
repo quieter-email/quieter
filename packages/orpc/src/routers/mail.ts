@@ -161,6 +161,9 @@ export const mailRouter = {
     .route({ method: "GET" })
     .input(mailInputSchemas.getThread)
     .handler(queriesMailOperations.getThread),
+  listConversationRows: protectedProcedure
+    .input(mailInputSchemas.listConversationRows)
+    .handler(queriesMailOperations.listConversationRows),
   listLabelSuggestions: protectedProcedure
     .input(
       mailInputSchemas.listLabels.extend({

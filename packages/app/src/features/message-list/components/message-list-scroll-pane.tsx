@@ -237,7 +237,7 @@ export const MessageListScrollPane = ({
   const messageVirtualizer = useVirtualizer<HTMLDivElement, HTMLLIElement>({
     count: threadedMessages.length,
     estimateSize: () => rowHeightEstimateRef.current,
-    gap: 1,
+    gap: 2,
     getItemKey: (index) => threadedMessages[index].threadId ?? index,
     getScrollElement: () => selection.scrollRef.current,
     measureElement: (element, entry, instance) => {
