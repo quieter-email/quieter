@@ -672,6 +672,9 @@ const MailboxWorkspaceContentInner = ({
       : [];
   const assistantAvailable =
     Boolean(selectedMailboxId) && selectedMailboxProvider !== "api";
+  if (!assistantAvailable && assistantFocusRequest > 0) {
+    setAssistantFocusRequest(0);
+  }
   useEffect(() => {
     if (assistantAvailable) {
       void Promise.allSettled([queryClient.query(userBillingQueryOptions())]);
@@ -751,6 +754,7 @@ const MailboxWorkspaceContentInner = ({
   const revealWorkspace = ({ restoreFocus = true } = {}) => {
     if (assistantNarrow && assistantOpen) {
       assistantAutoCollapsedRef.current = false;
+      setAssistantFocusRequest(0);
       if (
         restoreFocus &&
         document.activeElement?.closest("[data-assistant-sidebar]")
@@ -1191,11 +1195,17 @@ const MailboxWorkspaceContentInner = ({
   }
 
   const assistantMounted = assistantOpened || assistantOpen;
-  const handleAssistantFocusHandled = useCallback(() => {
-    setAssistantFocusRequest(0);
-  }, [setAssistantFocusRequest]);
+  const handleAssistantFocusHandled = useCallback(
+    (handledRequest: number) => {
+      setAssistantFocusRequest((current) =>
+        current === handledRequest ? 0 : current
+      );
+    },
+    [setAssistantFocusRequest]
+  );
   const minimizeAssistant = useCallback(() => {
     assistantAutoCollapsedRef.current = false;
+    setAssistantFocusRequest(0);
     setAssistantOpen(false);
     try {
       localStorage.setItem("quieter:assistant-sidebar-closed", "true");

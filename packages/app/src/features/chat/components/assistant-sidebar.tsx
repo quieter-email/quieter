@@ -29,7 +29,7 @@ import {
   workspaceSectionVariants,
   workspaceGutterClassName,
 } from "@quieter/ui/workspace-section";
-import { Activity, useEffect, useRef, useState } from "react";
+import { Activity, useEffect, useEffectEvent, useRef, useState } from "react";
 import type { ReactNode, SubmitEvent } from "react";
 
 import { SemanticHistorySearch } from "./semantic-history-search";
@@ -49,7 +49,7 @@ type AssistantSidebarProps = {
   mailboxId: string;
   onChatSelect: (chatId: string) => void;
   onDeleteChat: (chatId: string) => void;
-  onFocusRequestHandled?: () => void;
+  onFocusRequestHandled?: (request: number) => void;
   onMinimize: () => void;
   onNewChat: () => void;
   onRenameChat: (chatId: string, title: string) => void;
@@ -104,18 +104,28 @@ export const AssistantSidebar = ({
     setRenamingChat(null);
   };
 
+  const notifyFocusRequestHandled = useEffectEvent((request: number) => {
+    onFocusRequestHandled?.(request);
+  });
+
   useEffect((): (() => void) | undefined => {
-    const requested =
-      focusRequest > 0 && focusRequest !== previousFocusRequestRef.current;
-    previousFocusRequestRef.current = focusRequest;
+    if (focusRequest <= 0) {
+      previousFocusRequestRef.current = 0;
+      return undefined;
+    }
+    const requested = focusRequest !== previousFocusRequestRef.current;
     if (!open || !requested) {
       return undefined;
     }
-    onFocusRequestHandled?.();
+    const acknowledgeFocus = () => {
+      previousFocusRequestRef.current = focusRequest;
+      notifyFocusRequestHandled(focusRequest);
+    };
     const panel = panelRef.current;
     if (tab === "reminders") {
       const frame = window.requestAnimationFrame(() => {
         panel?.focus({ preventScroll: true });
+        acknowledgeFocus();
       });
       return () => {
         window.cancelAnimationFrame(frame);
@@ -125,9 +135,12 @@ export const AssistantSidebar = ({
       const composer = panel?.querySelector<HTMLElement>(
         '[data-assistant-composer] [contenteditable="true"]'
       );
-      if (composer && document.activeElement === panel) {
-        composer.focus({ preventScroll: true });
+      if (composer) {
+        if (document.activeElement === panel) {
+          composer.focus({ preventScroll: true });
+        }
         observer.disconnect();
+        acknowledgeFocus();
       }
     });
     const frame = window.requestAnimationFrame(() => {
@@ -135,19 +148,21 @@ export const AssistantSidebar = ({
         '[data-assistant-composer] [contenteditable="true"]'
       );
       (composer ?? panel)?.focus({ preventScroll: true });
-      if (!composer && panel) {
-        observer.observe(panel, {
-          attributeFilter: ["contenteditable"],
-          childList: true,
-          subtree: true,
-        });
+      if (composer || !panel) {
+        acknowledgeFocus();
+        return;
       }
+      observer.observe(panel, {
+        attributeFilter: ["contenteditable"],
+        childList: true,
+        subtree: true,
+      });
     });
     return () => {
       window.cancelAnimationFrame(frame);
       observer.disconnect();
     };
-  }, [focusRequest, onFocusRequestHandled, open, tab]);
+  }, [focusRequest, open, tab]);
 
   return (
     <aside
