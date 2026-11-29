@@ -1,107 +1,640 @@
 "use client";
 
-import { getConnectorIcon } from "@quieter/app/lib/connector-icons";
 import { BILLING_PRODUCTS, GMAIL_MAILBOX_LIMITS } from "@quieter/billing/plans";
 import { getManagedUsageRates } from "@quieter/billing/ses-pricing";
 import { cn } from "@quieter/ui/cn";
+import { Pill } from "@quieter/ui/pill";
+import type { ReactNode } from "react";
 
 import { HomeAtmosphericBackground } from "./lazy-webgl-backgrounds";
-import { ProductScreenshotStage } from "./product-screenshots";
+import {
+  focusConversation,
+  PreviewAssistant,
+} from "./product-preview/assistant-preview";
+import {
+  CalendarPreview,
+  ComposePreview,
+  ReminderPreview,
+  SearchPreview,
+} from "./product-preview/feature-previews";
+import {
+  DeliveryPreview,
+  KeyValueListPreview,
+  SendCodePreview,
+} from "./product-preview/managed-previews";
+import { ScaledPreview } from "./product-preview/scaled-preview";
+import { ResponsiveCopy } from "./responsive-copy";
 import { Reveal, RevealChild } from "./reveal";
 import { WaitlistForm } from "./waitlist-form";
 
 type HomeFact = {
-  title: string;
   description: string;
+  title: string;
 };
 
-const mailFacts = [
-  { description: "Filters, attachments, and conversations.", title: "Search" },
+const rates = getManagedUsageRates();
+const managedPrice = BILLING_PRODUCTS.managed.monthlyPriceCents / 100;
+const sendingRate = `$${rates.messagesPerThousandUsd.toFixed(2)}`;
+
+const paths = [
   {
-    description: "Bulk actions, labels, and unsubscribe.",
-    title: "Mail controls",
+    description: {
+      narrow:
+        "Connect every Gmail account you have. Read, search, write, and plan in one quiet workspace.",
+      wide: "Connect every Gmail account you have. Read, search, write, and plan in one quiet workspace, with an assistant that knows your mail.",
+    },
+    eyebrow: "Gmail",
+    href: "#gmail",
+    link: "Walk through Gmail",
+    meta: "Free to start",
+    rows: [
+      {
+        key: {
+          narrow: "Unified inbox, live updates",
+          wide: "Unified inbox with live updates",
+        },
+        value: {
+          narrow: `Up to ${GMAIL_MAILBOX_LIMITS.pro}`,
+          wide: `Up to ${GMAIL_MAILBOX_LIMITS.pro} accounts`,
+        },
+      },
+      {
+        key: {
+          narrow: "Ask your mailbox anything",
+          wide: "Ask your mailbox anything",
+        },
+        value: { narrow: "With sources", wide: "With sources" },
+      },
+      {
+        key: {
+          narrow: "Snooze, reminders, scheduling",
+          wide: "Snooze, reminders, scheduled send",
+        },
+        value: { narrow: "Built in", wide: "Built in" },
+      },
+      {
+        key: {
+          narrow: "Calendar beside your inbox",
+          wide: "Calendar beside your inbox",
+        },
+        value: { narrow: "Google, Outlook", wide: "Google and Outlook" },
+      },
+    ],
+    title: "Gmail, made calm",
+    tone: "blue",
   },
   {
-    description: "Desktop app, themes, and keyboard shortcuts.",
-    title: "Your workspace",
+    description: {
+      narrow:
+        "Send transactional mail from your product and host shared inboxes on your own domain.",
+      wide: "Send transactional mail from your product and host shared inboxes on your own domain. We run the delivery, you keep the address.",
+    },
+    eyebrow: "Managed mail",
+    href: "#managed-mail",
+    link: "Walk through Managed mail",
+    meta: `From $${managedPrice} / month`,
+    rows: [
+      {
+        key: { narrow: "Transactional sending", wide: "Transactional sending" },
+        value: {
+          narrow: `${sendingRate} / 1,000`,
+          wide: `${sendingRate} / 1,000`,
+        },
+      },
+      {
+        key: {
+          narrow: "Shared inboxes",
+          wide: "Shared inboxes on your domain",
+        },
+        value: { narrow: "Send and receive", wide: "Send and receive" },
+      },
+      {
+        key: { narrow: "One-click DNS setup", wide: "One-click DNS setup" },
+        value: { narrow: "Or register", wide: "Or register a domain" },
+      },
+      {
+        key: { narrow: "Delivery you can see", wide: "Delivery you can see" },
+        value: { narrow: "Per message", wide: "Per message" },
+      },
+    ],
+    title: "Managed mail, your domain",
+    tone: "green",
+  },
+] as const;
+
+const smallGmailTiles = [
+  {
+    description: "Drag, color, nest. Bulk actions on hundreds.",
+    title: "Labels, your way",
+  },
+  { description: "One click, no hunting for links.", title: "Unsubscribe" },
+  { description: "Found in the email, ready to copy.", title: "Sign-in codes" },
+  {
+    description: "Every past thread with this person.",
+    title: "Sender history",
   },
 ] satisfies HomeFact[];
 
-const aiFacts = [
-  { description: "Answers with source emails.", title: "Mailbox chat" },
+const assistantFacts = [
   {
-    description: "Your rules, applied as mail arrives.",
+    description: "Your rules, in plain words, applied as mail arrives.",
     title: "Automatic labels",
   },
-  { description: "A separate view for what matters.", title: "Important mail" },
-  { description: "Preferences and context, carried forward.", title: "Memory" },
   {
-    description: "Routine tasks from incoming mail.",
+    description: "A separate view for what actually needs you.",
+    title: "Important mail",
+  },
+  {
+    description: "Routine tasks done from incoming mail, with review.",
     title: "Mailbox actions",
+  },
+  {
+    description: "Preferences carried forward, always editable.",
+    title: "Memory",
+  },
+  {
+    description:
+      "Linear, Notion, Todoist, ClickUp, Outlook Calendar, OneDrive.",
+    title: "Connected apps",
   },
 ] satisfies HomeFact[];
 
-const platformFacts = [
-  { description: "Your accounts, in one place.", title: "Gmail" },
-  { description: "Send and receive on your domain.", title: "Managed mail" },
-  { description: "REST API, TypeScript SDK, MCP sending.", title: "API & MCP" },
+const managedFacts = [
   {
-    description: "Mailboxes, members, roles, and divisions.",
-    title: "Team access",
+    description: "Members, invitations, roles, and divisions.",
+    title: "Teams and roles",
   },
   {
-    description: "Status, image-load activity, and blocked recipients.",
-    title: "Delivery",
+    description: "Decide which inbox each address lands in.",
+    title: "Mail routing",
   },
   {
-    description: "Credits, usage, and spending limits.",
+    description: "Bounces and complaints stop future sends.",
+    title: "Blocked recipients",
+  },
+  {
+    description: "Credits, live usage, and spending limits.",
     title: "Usage and limits",
   },
 ] satisfies HomeFact[];
 
-const connectedApps = [
-  { name: "Linear", provider: "linear" },
-  { name: "Notion", provider: "notion" },
-  { name: "Todoist", provider: "todoist" },
-  { name: "ClickUp", provider: "clickup" },
-  { name: "Outlook Calendar", provider: "microsoft_calendar" },
-  { name: "OneDrive", provider: "microsoft_onedrive" },
-] satisfies {
-  name: string;
-  provider: Parameters<typeof getConnectorIcon>[0];
-}[];
+const apiCards = [
+  {
+    code: "https://quieter.email/api/mcp",
+    points: [
+      "Sign in with OAuth from any MCP client",
+      "You approve every send before it leaves",
+      "Large deletions always ask first",
+      "Disconnect any client in one click",
+    ],
+    title: "MCP server",
+  },
+  {
+    code: "npm install quieter",
+    points: [
+      "OpenAPI reference for every endpoint",
+      "Typed TypeScript and React SDK",
+      "Team API keys you can rotate anytime",
+      "Message status and blocked recipients on demand",
+    ],
+    title: "REST API and SDK",
+  },
+];
 
-const rates = getManagedUsageRates();
+const smallThings = [
+  { description: "Quieter in its own window.", title: "Desktop app" },
+  {
+    description: "Every action, a few keys away.",
+    title: "Command palette",
+  },
+  {
+    description: "With hints until you know them.",
+    title: "Keyboard shortcuts",
+  },
+  {
+    description: "Light, Dark, Porcelain, Lilac, Sand, Sage.",
+    title: "Six themes",
+  },
+  { description: "One or two panels, your sidebar.", title: "Your layout" },
+  { description: "Know who wrote before you read.", title: "Sender logos" },
+  {
+    description: "Encrypted credentials, mailboxes only you open.",
+    title: "Private by default",
+  },
+  { description: "Load them, or never.", title: "Remote images, your call" },
+  { description: "Draft recovery and undo send.", title: "Nothing gets lost" },
+] satisfies HomeFact[];
+
+const smallThingsNarrow = [
+  {
+    description: "Every action, a few keys away, with shortcut hints.",
+    title: "Desktop app and command palette",
+  },
+  {
+    description:
+      "Light, Dark, Porcelain, Lilac, Sand, Sage. One or two panels.",
+    title: "Six themes, your layout",
+  },
+  {
+    description:
+      "Encrypted credentials. Remote images off until you allow them.",
+    title: "Private by default",
+  },
+  {
+    description: "Undo send and drafts that survive a closed tab.",
+    title: "Nothing gets lost",
+  },
+] satisfies HomeFact[];
+
 const tiers = [
   {
-    credits: null,
     features: [
       `Up to ${GMAIL_MAILBOX_LIMITS.free} Gmail accounts`,
       "Live inbox updates",
+      "Calendar, snooze, reminders",
     ],
     name: "Free",
     price: 0,
+    tagline: "Gmail, made calm.",
   },
   {
-    credits: BILLING_PRODUCTS.managed.creditAmountCents / 100,
     features: [
       `Up to ${GMAIL_MAILBOX_LIMITS.managed} Gmail accounts`,
       "Managed mail and custom domains",
+      "Team API keys",
+      `$${BILLING_PRODUCTS.managed.creditAmountCents / 100} in credits included`,
     ],
     name: BILLING_PRODUCTS.managed.name,
-    price: BILLING_PRODUCTS.managed.monthlyPriceCents / 100,
+    price: managedPrice,
+    tagline: "Mail on your own domain.",
   },
   {
-    credits: BILLING_PRODUCTS.pro.creditAmountCents / 100,
     features: [
       `Up to ${GMAIL_MAILBOX_LIMITS.pro} Gmail accounts`,
       "Everything in Managed",
-      "All AI features",
+      "Chat, auto labels, memory, actions",
+      `$${BILLING_PRODUCTS.pro.creditAmountCents / 100} in credits included`,
     ],
     name: BILLING_PRODUCTS.pro.name,
     price: BILLING_PRODUCTS.pro.monthlyPriceCents / 100,
+    tagline: "Everything, with the assistant.",
   },
 ] as const;
+
+const TileHeading = ({
+  badge,
+  description,
+  title,
+}: {
+  badge?: ReactNode;
+  description: ReactNode;
+  title: string;
+}) => (
+  <div className="home-tile-heading">
+    <h3>
+      {title}
+      {badge}
+    </h3>
+    <p>{description}</p>
+  </div>
+);
+
+const ChapterHeading = ({
+  description,
+  eyebrow,
+  id,
+  title,
+  tone,
+}: {
+  description: ReactNode;
+  eyebrow: string;
+  id: string;
+  title: string;
+  tone: "blue" | "green";
+}) => (
+  <Reveal className="home-chapter-heading">
+    <div className="home-chapter-title">
+      <p
+        className={cn("home-eyebrow", {
+          "text-q-blue": tone === "blue",
+          "text-q-green": tone === "green",
+        })}
+      >
+        {eyebrow}
+      </p>
+      <h2 className="home-heading" id={id}>
+        {title}
+      </h2>
+    </div>
+    <p className="home-chapter-description">{description}</p>
+  </Reveal>
+);
+
+const FactList = ({
+  className,
+  facts,
+}: {
+  className: string;
+  facts: HomeFact[];
+}) => (
+  <Reveal className={className} stagger={0.05}>
+    {facts.map((fact) => (
+      <RevealChild className="home-fact" key={fact.title}>
+        <h3>{fact.title}</h3>
+        <p>{fact.description}</p>
+      </RevealChild>
+    ))}
+  </Reveal>
+);
+
+const TwoWaysIn = () => (
+  <section
+    aria-labelledby="home-paths-title"
+    className="home-feature home-paths-section"
+  >
+    <Reveal className="home-feature-heading">
+      <h2 className="home-heading" id="home-paths-title">
+        Two ways in. One place to work.
+      </h2>
+      <p className="home-description">
+        Start with the mail you already have, or the mail you want to send.
+      </p>
+    </Reveal>
+    <Reveal className="home-paths" stagger={0.08}>
+      {paths.map((path) => (
+        <RevealChild className="home-tile home-path" key={path.title}>
+          <div className="home-path-meta">
+            <p
+              className={cn("home-eyebrow", {
+                "text-q-blue": path.tone === "blue",
+                "text-q-green": path.tone === "green",
+              })}
+            >
+              {path.eyebrow}
+            </p>
+            <p>{path.meta}</p>
+          </div>
+          <div className="home-path-heading">
+            <h3>{path.title}</h3>
+            <p>
+              <ResponsiveCopy {...path.description} />
+            </p>
+          </div>
+          <dl className="home-path-rows">
+            {path.rows.map((row) => (
+              <div key={row.key.wide}>
+                <dt>
+                  <ResponsiveCopy {...row.key} />
+                </dt>
+                <dd>
+                  <ResponsiveCopy {...row.value} />
+                </dd>
+              </div>
+            ))}
+          </dl>
+          <a className="home-path-link" href={path.href}>
+            {path.link} →
+          </a>
+        </RevealChild>
+      ))}
+    </Reveal>
+  </section>
+);
+
+const GmailChapter = () => (
+  <section
+    aria-labelledby="home-gmail-title"
+    className="home-feature home-chapter"
+    id="gmail"
+  >
+    <ChapterHeading
+      description="Your mail stays in Gmail and stays yours. Quieter reads it live and gives it a better place to live."
+      eyebrow="Gmail"
+      id="home-gmail-title"
+      title="Every Gmail account, in one calm inbox."
+      tone="blue"
+    />
+    <div className="home-bento">
+      <Reveal className="home-bento-row home-bento-primary" stagger={0.08}>
+        <RevealChild className="home-tile home-ask-tile">
+          <TileHeading
+            badge={<Pill tone="purple">Pro</Pill>}
+            description="A question in plain words, an answer from every account, and the exact emails it came from."
+            title="Ask your mailbox"
+          />
+          <div aria-hidden className="home-stage home-ask-stage" inert>
+            <PreviewAssistant conversation={focusConversation} />
+          </div>
+        </RevealChild>
+        <div className="home-bento-column">
+          <RevealChild className="home-tile home-find-tile">
+            <TileHeading
+              description={
+                <ResponsiveCopy
+                  narrow="Plain words or precise filters for people, dates, labels, and attachments."
+                  wide="Type plain words or precise filters for people, dates, labels, and attachments."
+                />
+              }
+              title="Find it in seconds"
+            />
+            <ScaledPreview
+              baseWidth={397}
+              className="home-stage home-find-stage"
+              initialScale={1}
+            >
+              <SearchPreview />
+            </ScaledPreview>
+          </RevealChild>
+          <RevealChild className="home-tile home-reminder-tile">
+            <TileHeading
+              description="Snooze mail, or get nudged when nobody replies."
+              title="Back when you need it"
+            />
+            <div aria-hidden className="home-stage home-reminder-stage" inert>
+              <ReminderPreview />
+            </div>
+          </RevealChild>
+        </div>
+      </Reveal>
+      <Reveal className="home-bento-row home-bento-small" stagger={0.05}>
+        {smallGmailTiles.map((tile) => (
+          <RevealChild className="home-tile home-tile-small" key={tile.title}>
+            <h3>{tile.title}</h3>
+            <p>{tile.description}</p>
+          </RevealChild>
+        ))}
+      </Reveal>
+      <Reveal className="home-bento-row home-bento-pair" stagger={0.08}>
+        <RevealChild className="home-tile home-stage-tile">
+          <TileHeading
+            description="Snippets behind a slash, dictation, signatures, and sending at the right time."
+            title="Write it once"
+          />
+          <div aria-hidden className="home-stage home-compose-stage" inert>
+            <ComposePreview />
+          </div>
+        </RevealChild>
+        <RevealChild className="home-tile home-stage-tile">
+          <TileHeading
+            description="Google and Outlook calendars. Answer invitations right from the email."
+            title="Your calendar, beside your mail"
+          />
+          <div aria-hidden className="home-stage home-calendar-stage" inert>
+            <CalendarPreview />
+          </div>
+        </RevealChild>
+      </Reveal>
+      <Reveal className="home-tile home-assistant-strip">
+        <div className="home-assistant-strip-heading">
+          <h3>An assistant that works while you don&apos;t</h3>
+          <p className="text-q-purple">Included in Pro</p>
+        </div>
+        <FactList className="home-assistant-facts" facts={assistantFacts} />
+      </Reveal>
+    </div>
+  </section>
+);
+
+const ManagedChapter = () => (
+  <section
+    aria-labelledby="home-managed-title"
+    className="home-feature home-chapter"
+    id="managed-mail"
+  >
+    <ChapterHeading
+      description={
+        <ResponsiveCopy
+          narrow="Send from your product, and receive in shared inboxes your whole team can work from."
+          wide="Two jobs, one setup. Send from your product, and receive in shared inboxes your whole team can work from."
+        />
+      }
+      eyebrow="Managed mail"
+      id="home-managed-title"
+      title="Mail on your own domain, without running a mail server."
+      tone="green"
+    />
+    <div className="home-bento home-managed-bento">
+      <Reveal
+        className="home-bento-row home-bento-pair home-send-row"
+        stagger={0.08}
+      >
+        <RevealChild className="home-tile home-code-tile">
+          <div aria-hidden inert>
+            <SendCodePreview />
+          </div>
+        </RevealChild>
+        <RevealChild className="home-tile home-delivery-tile">
+          <div aria-hidden inert>
+            <DeliveryPreview />
+          </div>
+        </RevealChild>
+      </Reveal>
+      <Reveal className="home-bento-row home-bento-pair" stagger={0.08}>
+        <RevealChild className="home-tile home-list-tile">
+          <div className="home-list-heading">
+            <h3>Shared inboxes on your domain</h3>
+            <p>
+              <ResponsiveCopy
+                narrow="support@, billing@, hello@. Hosted by us, answered by your team."
+                wide="support@, billing@, hello@. Hosted by us, answered by your team, with access you grant per mailbox."
+              />
+            </p>
+          </div>
+          <div aria-hidden inert>
+            <KeyValueListPreview
+              rows={[
+                { key: "support@acme.com", value: "6 members" },
+                {
+                  key: "billing@acme.com",
+                  value: { narrow: "Finance", wide: "Finance division" },
+                },
+                { key: "hello@acme.com", value: "Everyone" },
+              ]}
+            />
+          </div>
+        </RevealChild>
+        <RevealChild className="home-tile home-list-tile">
+          <div className="home-list-heading">
+            <h3>Your domain, set up in a click</h3>
+            <p>
+              <ResponsiveCopy
+                narrow="Connect your DNS provider and we write the records. Or register a domain here."
+                wide="Connect your DNS provider and we write the records for you. No domain yet? Register one right here."
+              />
+            </p>
+          </div>
+          <div aria-hidden inert>
+            <KeyValueListPreview
+              mono
+              rows={[
+                { key: "MX acme.com", tone: "green", value: "Verified" },
+                { key: "TXT SPF", tone: "green", value: "Verified" },
+                { key: "CNAME DKIM", tone: "green", value: "Verified" },
+              ]}
+            />
+          </div>
+        </RevealChild>
+      </Reveal>
+      <FactList className="home-managed-facts" facts={managedFacts} />
+    </div>
+  </section>
+);
+
+const ApiChapter = () => (
+  <section
+    aria-labelledby="home-api-title"
+    className="home-feature home-api"
+    id="api"
+  >
+    <Reveal className="home-api-heading">
+      <p className="home-eyebrow text-muted-fg">API and MCP</p>
+      <h2 className="home-api-title" id="home-api-title">
+        Everything you can click, your agents can call.
+      </h2>
+      <p className="home-api-description">
+        Gmail and managed mail share one API and one MCP server, with the same
+        permissions you have in the app.
+      </p>
+    </Reveal>
+    <Reveal className="home-bento-row home-bento-pair" stagger={0.08}>
+      {apiCards.map((card) => (
+        <RevealChild className="home-tile home-api-card" key={card.title}>
+          <h3>{card.title}</h3>
+          <code>{card.code}</code>
+          <ul>
+            {card.points.map((point, index) => (
+              <li
+                className={cn({
+                  "home-wide": index === card.points.length - 1,
+                })}
+                key={point}
+              >
+                {point}
+              </li>
+            ))}
+          </ul>
+        </RevealChild>
+      ))}
+    </Reveal>
+  </section>
+);
+
+const SmallThings = () => (
+  <section
+    aria-labelledby="home-details-title"
+    className="home-feature home-details"
+  >
+    <Reveal className="home-details-heading">
+      <h2 id="home-details-title">The small things, done right.</h2>
+      <p>The details you notice on day thirty, not day one.</p>
+    </Reveal>
+    <FactList className="home-details-list home-wide" facts={smallThings} />
+    <FactList
+      className="home-details-list home-narrow"
+      facts={smallThingsNarrow}
+    />
+  </section>
+);
 
 const Pricing = () => (
   <section
@@ -109,60 +642,65 @@ const Pricing = () => (
     className="home-feature home-pricing"
     id="pricing"
   >
-    <Reveal>
+    <Reveal className="home-pricing-heading">
       <h2 className="home-heading" id="home-pricing-title">
-        Pricing.
+        Pricing
       </h2>
+      <p>Start free. Pay for what you send.</p>
     </Reveal>
     <Reveal className="home-pricing-plans" stagger={0.06}>
       {tiers.map((tier) => (
-        <RevealChild className="home-plan" key={tier.name}>
-          <h3>{tier.name}</h3>
+        <RevealChild
+          className={cn("home-tile home-plan", {
+            "home-plan-featured": tier.name === BILLING_PRODUCTS.pro.name,
+          })}
+          key={tier.name}
+        >
+          <div className="home-plan-heading">
+            <div className="home-plan-name">
+              <h3>{tier.name}</h3>
+              {tier.name === BILLING_PRODUCTS.pro.name ? (
+                <p className="text-q-purple">All AI features</p>
+              ) : null}
+            </div>
+            <p className="home-wide">{tier.tagline}</p>
+          </div>
           <p className="home-plan-price">
             <span>${tier.price}</span>
             <span className="home-plan-period">/ month</span>
           </p>
-          <div className="home-plan-description">
+          <ul className="home-plan-features">
             {tier.features.map((feature) => (
-              <p key={feature}>{feature}</p>
+              <li key={feature}>{feature}</li>
             ))}
-            {tier.credits === null ? null : (
-              <p>${tier.credits} in credits included.</p>
-            )}
-          </div>
+          </ul>
         </RevealChild>
       ))}
     </Reveal>
-    <Reveal className="home-pricing-notes">
-      <p>
-        Gmail limits are per team. Usage beyond included credits is billed
-        separately.
-      </p>
-      <p>
-        Outbound managed mail is ${rates.messagesPerThousandUsd.toFixed(2)} per
-        1,000 recipient deliveries, plus $
-        {rates.attachmentDataPerGbUsd.toFixed(2)} per GB of attachments.
-      </p>
-      <p>
-        Inbound managed mail is ${rates.messagesPerThousandUsd.toFixed(2)} per
-        1,000 messages, plus ${rates.inboundProcessingPerThousandUsd.toFixed(2)}{" "}
-        per 1,000 256 KB data units, including attachments.
-      </p>
+    <Reveal as="p" className="home-pricing-notes">
+      <ResponsiveCopy
+        narrow={`Managed mail from ${sendingRate} per 1,000 messages. Usage beyond included credits is billed separately.`}
+        wide={`Managed mail from ${sendingRate} per 1,000 messages. Gmail limits are per team. Usage beyond included credits is billed separately.`}
+      />
     </Reveal>
   </section>
 );
 
 const Closing = () => (
   <section className="home-closing">
-    <HomeAtmosphericBackground fadeBottom fadeTop variant="closing" />
-    <div className="home-closing-content">
-      <Reveal as="h2" className="home-closing-heading" stagger={0.06}>
-        <RevealChild as="span">Email can do more without</RevealChild>{" "}
-        <RevealChild as="span">asking more from you.</RevealChild>
-      </Reveal>
-      <Reveal className="home-waitlist-wrap" delay={0.12}>
-        <WaitlistForm className="home-waitlist" id="closing" />
-      </Reveal>
+    <div className="home-closing-card">
+      <div aria-hidden className="home-shader home-shader-contrast">
+        <HomeAtmosphericBackground />
+      </div>
+      <div className="home-closing-content">
+        <Reveal as="h2" className="home-closing-heading" stagger={0.06}>
+          <RevealChild as="span">Email can do more without</RevealChild>{" "}
+          <RevealChild as="span">asking more from you.</RevealChild>
+        </Reveal>
+        <Reveal className="home-waitlist-wrap" delay={0.12}>
+          <WaitlistForm className="home-waitlist" id="closing" />
+        </Reveal>
+      </div>
     </div>
   </section>
 );
@@ -170,139 +708,11 @@ const Closing = () => (
 export const HomeSections = () => (
   <>
     <div className="home-features">
-      <section
-        aria-labelledby="home-inbox-title"
-        className="home-feature home-inbox"
-        id="features"
-      >
-        <Reveal className="home-feature-heading">
-          <h2 className="home-heading" id="home-inbox-title">
-            All your email, together.
-          </h2>
-          <p className="home-description">
-            Gmail, custom domains, and API &amp; MCP.
-          </p>
-        </Reveal>
-        <Reveal>
-          <ProductScreenshotStage screenshot="inbox" />
-        </Reveal>
-        <Reveal className="home-mail-facts" stagger={0.06}>
-          {mailFacts.map((fact) => (
-            <RevealChild className="home-fact" key={fact.title}>
-              <h3>{fact.title}</h3>
-              <p>{fact.description}</p>
-            </RevealChild>
-          ))}
-        </Reveal>
-      </section>
-      <section aria-labelledby="home-ai-title" className="home-feature home-ai">
-        <div className="home-ai-layout">
-          <Reveal className="home-feature-heading home-ai-heading">
-            <h2 className="home-heading" id="home-ai-title">
-              AI for Gmail.
-            </h2>
-            <p className="home-description">
-              Ask about your mail and see the emails behind every answer.
-            </p>
-          </Reveal>
-          <Reveal className="home-ai-screenshot">
-            <ProductScreenshotStage screenshot="assistant" />
-          </Reveal>
-          <Reveal className="home-ai-facts" stagger={0.06}>
-            {aiFacts.map((fact) => (
-              <RevealChild className="home-fact" key={fact.title}>
-                <h3>{fact.title}</h3>
-                <p>{fact.description}</p>
-              </RevealChild>
-            ))}
-          </Reveal>
-        </div>
-      </section>
-      <div className="home-product-gallery">
-        <section
-          aria-labelledby="home-drafts-title"
-          className="home-product-feature"
-        >
-          <Reveal>
-            <ProductScreenshotStage screenshot="compose" />
-          </Reveal>
-          <Reveal className="home-product-caption">
-            <h2 id="home-drafts-title">Drafts and replies.</h2>
-            <p className="home-description">
-              Snippets, dictation, and attachments.
-            </p>
-            <p className="home-product-note">
-              Replies, forwards, and signatures.
-            </p>
-          </Reveal>
-        </section>
-        <section
-          aria-labelledby="home-calendar-title"
-          className="home-product-feature home-calendar-feature"
-        >
-          <Reveal>
-            <ProductScreenshotStage screenshot="calendar" />
-          </Reveal>
-          <Reveal className="home-product-caption">
-            <h2 id="home-calendar-title">Calendar, right here.</h2>
-            <p className="home-description">
-              Views, recurring events, and reminders.
-            </p>
-            <p className="home-product-note">Google and Outlook calendars.</p>
-          </Reveal>
-        </section>
-      </div>
-      <section
-        aria-labelledby="home-platform-title"
-        className="home-feature home-split"
-      >
-        <Reveal className="home-feature-heading">
-          <h2 className="home-heading" id="home-platform-title">
-            Team and transactional mail.
-          </h2>
-          <p className="home-description">
-            Shared mailboxes for your team, and sending from your own domain or
-            the API.
-          </p>
-        </Reveal>
-        <Reveal className="home-platform-facts" stagger={0.06}>
-          {platformFacts.map((fact) => (
-            <RevealChild className="home-fact" key={fact.title}>
-              <h3>{fact.title}</h3>
-              <p>{fact.description}</p>
-            </RevealChild>
-          ))}
-        </Reveal>
-      </section>
-      <section
-        aria-labelledby="home-apps-title"
-        className="home-feature home-split home-connected-apps"
-      >
-        <Reveal className="home-feature-heading">
-          <h2 className="home-heading" id="home-apps-title">
-            Connected apps.
-          </h2>
-        </Reveal>
-        <Reveal className="home-apps-list" stagger={0.04}>
-          {connectedApps.map((app) => {
-            const icon = getConnectorIcon(app.provider);
-            return (
-              <RevealChild className="home-connected-app" key={app.provider}>
-                <img
-                  alt=""
-                  aria-hidden
-                  className={cn("home-connector-icon", icon.className)}
-                  height={24}
-                  loading="lazy"
-                  src={icon.src}
-                  width={24}
-                />
-                <span>{app.name}</span>
-              </RevealChild>
-            );
-          })}
-        </Reveal>
-      </section>
+      <TwoWaysIn />
+      <GmailChapter />
+      <ManagedChapter />
+      <ApiChapter />
+      <SmallThings />
       <Pricing />
     </div>
     <Closing />
