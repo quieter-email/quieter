@@ -42,6 +42,7 @@ import {
   MailListRowSelectionMark,
   mailListRowFrameVariants,
   mailListRowParts,
+  mailListRowSelectionCellVariants,
 } from "@quieter/ui/mail-list-row";
 import { Pill } from "@quieter/ui/pill";
 import { SenderAvatar } from "@quieter/ui/sender-avatar";
@@ -196,6 +197,7 @@ type MessageRowContentProps = Omit<
 
 const MessageRowSelectionButton = ({
   isSelected,
+  layout,
   onThreadSelectionPress,
   reducedMotion,
   selectionAriaLabel,
@@ -205,6 +207,7 @@ const MessageRowSelectionButton = ({
   thread,
 }: {
   isSelected: boolean;
+  layout: "adaptive" | "stacked";
   onThreadSelectionPress: MessageRowProps["onThreadSelectionPress"];
   reducedMotion: boolean | null;
   selectionAriaLabel: string;
@@ -231,7 +234,7 @@ const MessageRowSelectionButton = ({
   };
 
   return (
-    <div className={mailListRowParts.selectionCell}>
+    <div className={mailListRowSelectionCellVariants({ layout })}>
       <button
         aria-label={selectionAriaLabel}
         aria-pressed={isSelected}
@@ -602,6 +605,7 @@ const MessageRowSurface = ({
       )}
       <MessageRowSelectionButton
         isSelected={isSelected}
+        layout={wideCompactRows === true ? "adaptive" : "stacked"}
         onThreadSelectionPress={onThreadSelectionPress}
         reducedMotion={reducedMotion}
         selectionAriaLabel={selectionAriaLabel}
