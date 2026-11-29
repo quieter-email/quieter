@@ -13,6 +13,7 @@ import {
   TextStrikethroughIcon,
   TextUnderlineIcon,
 } from "@hugeicons/core-free-icons";
+import { EmptyMessageState } from "@quieter/app/components/empty-message-state";
 import { ActionFooter } from "@quieter/ui/action-footer";
 import { Button } from "@quieter/ui/button";
 import {
@@ -28,6 +29,7 @@ import { Kbd } from "@quieter/ui/kbd";
 import { Schedule } from "@quieter/ui/schedule";
 import type { ScheduleItem } from "@quieter/ui/schedule";
 import { SearchableSelect } from "@quieter/ui/searchable-select";
+import { Surface } from "@quieter/ui/surface";
 import { Text } from "@quieter/ui/text";
 import { TimePicker } from "@quieter/ui/time-picker";
 import {
@@ -36,10 +38,7 @@ import {
   ToolbarGroup,
   ToolbarSeparator,
 } from "@quieter/ui/toolbar";
-import {
-  WorkspaceHeader,
-  WorkspaceSection,
-} from "@quieter/ui/workspace-section";
+import { WorkspaceHeader } from "@quieter/ui/workspace-section";
 
 import { PreviewMailList, PreviewSearchTray } from "./inbox-preview";
 import { stripeThread } from "./sample-data";
@@ -50,16 +49,17 @@ const ignorePreviewInput = () => {};
 
 /** The list search with one matching conversation. */
 export const SearchPreview = () => (
-  <WorkspaceSection layout="surface">
+  <Surface
+    className="@container flex min-h-0 min-w-0 flex-col overflow-hidden"
+    padding="none"
+    variant="panel"
+  >
     <PreviewSearchTray query="payout" sidebarTrigger />
-    <PreviewMailList
-      activeId={stripeThread.id}
-      threads={[{ ...stripeThread, date: "5:41 PM" }]}
-    />
+    <PreviewMailList threads={[{ ...stripeThread, date: "5:41 PM" }]} />
     <p className="py-6 text-center text-caption text-muted-fg">
       You&apos;re all caught up.
     </p>
-  </WorkspaceSection>
+  </Surface>
 );
 
 /** Mirrors the reminder editor with its presets and time zone. */
@@ -68,7 +68,12 @@ export const ReminderPreview = () => (
     <div className="space-y-5">
       <Field>
         <FieldLabel size="caption">Remind me to</FieldLabel>
-        <Input placeholder="Review the proposal" readOnly />
+        <Input
+          // oxlint-disable-next-line shadcn/no-restyle -- Shows the shared focus ring on an inert preview field.
+          className="ring-1 ring-ring"
+          placeholder="Review the proposal"
+          readOnly
+        />
       </Field>
       <div className="grid gap-1.5">
         <Text as="p" size="caption" tone="muted">
@@ -140,7 +145,7 @@ export const ComposePreview = () => (
         <FieldControl chrome="composer" placeholder="Add a subject" readOnly />
       </ComposerFieldRow>
     </ComposerFieldGroup>
-    <p className="min-h-0 flex-1 px-4 pt-4 text-body-sm text-muted-fg">
+    <p className="min-h-0 flex-1 px-4 pt-4 text-body text-muted-fg">
       Write your message, or type / for commands…
     </p>
     <Toolbar chrome="inset" className="min-w-0 shrink-0">
@@ -156,26 +161,28 @@ export const ComposePreview = () => (
           <Icon icon={ArrowDown01Icon} />
         </ToolbarButton>
       </div>
-      <ToolbarGroup>
-        {formatIcons.map((icon, index) => (
-          // oxlint-disable-next-line react/no-array-index-key -- The icon list is static.
-          <ToolbarButton key={index} size="icon">
-            <Icon icon={icon} />
+      <div className="flex min-w-0 shrink-0 items-center">
+        <ToolbarGroup>
+          {formatIcons.map((icon, index) => (
+            // oxlint-disable-next-line react/no-array-index-key -- The icon list is static.
+            <ToolbarButton key={index} size="icon">
+              <Icon icon={icon} />
+            </ToolbarButton>
+          ))}
+        </ToolbarGroup>
+        <ToolbarSeparator />
+        <ToolbarGroup>
+          <ToolbarButton size="icon">
+            <Icon icon={ArrowTurnBackwardIcon} />
           </ToolbarButton>
-        ))}
-      </ToolbarGroup>
-      <ToolbarSeparator />
-      <ToolbarGroup>
-        <ToolbarButton size="icon">
-          <Icon icon={ArrowTurnBackwardIcon} />
-        </ToolbarButton>
-        <ToolbarButton size="icon">
-          <Icon icon={ArrowTurnForwardIcon} />
-        </ToolbarButton>
-        <ToolbarButton size="icon">
-          <Icon icon={Attachment01Icon} />
-        </ToolbarButton>
-      </ToolbarGroup>
+          <ToolbarButton size="icon">
+            <Icon icon={ArrowTurnForwardIcon} />
+          </ToolbarButton>
+          <ToolbarButton size="icon">
+            <Icon icon={Attachment01Icon} />
+          </ToolbarButton>
+        </ToolbarGroup>
+      </div>
     </Toolbar>
   </ComposerEditorFrame>
 );
@@ -292,9 +299,13 @@ const calendarItems = [
   },
 ] satisfies ScheduleItem[];
 
-/** Mirrors the calendar workspace in week view. */
+/** Mirrors the calendar workspace in week view with its event details panel. */
 export const CalendarPreview = () => (
-  <WorkspaceSection className="h-full" layout="surface">
+  <Surface
+    className="flex h-full min-h-0 min-w-0 flex-col overflow-hidden"
+    padding="none"
+    variant="panel"
+  >
     <WorkspaceHeader>
       <div className="flex min-w-0 items-center gap-2">
         <Button
@@ -313,7 +324,7 @@ export const CalendarPreview = () => (
         </Text>
       </div>
     </WorkspaceHeader>
-    <div className="flex min-h-0 flex-1 flex-col">
+    <div className="-mt-2 flex min-h-0 flex-1">
       <Schedule
         currentMinute={1124}
         dates={weekDates}
@@ -325,6 +336,21 @@ export const CalendarPreview = () => (
         today="2026-11-19"
         view="week"
       />
+      <aside
+        aria-label="Event details"
+        className="-ml-2 flex w-88 shrink-0 flex-col"
+      >
+        <Surface
+          className="m-2 flex min-h-0 flex-1 flex-col"
+          padding="none"
+          variant="section"
+        >
+          <EmptyMessageState
+            description="Select an event to view its details. Double-click an empty time or drag across the calendar to create one."
+            title="No event selected"
+          />
+        </Surface>
+      </aside>
     </div>
-  </WorkspaceSection>
+  </Surface>
 );

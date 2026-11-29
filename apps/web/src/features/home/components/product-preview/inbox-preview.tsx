@@ -26,7 +26,7 @@ import { previewLabelTones } from "./sample-data";
 import type { PreviewThread } from "./sample-data";
 
 /** Mirrors the stacked `MessageRow` composition with static sample data. */
-export const PreviewMailRow = ({
+const PreviewMailRow = ({
   active = false,
   thread,
 }: {
@@ -158,7 +158,7 @@ export const PreviewMailList = ({
   activeId?: string;
   threads: readonly PreviewThread[];
 }) => (
-  <ul className="@container flex min-h-0 flex-col">
+  <ul className="@container flex min-h-0 flex-col gap-2 pt-1">
     {threads.map((thread) => (
       <PreviewMailRow
         active={thread.id === activeId}

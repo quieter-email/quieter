@@ -114,7 +114,8 @@ export const WaitlistForm = ({
     >
       <Field>
         <FieldLabel htmlFor={fieldId}>Join the waitlist</FieldLabel>
-        <InputGroup size="lg" surface="panel">
+        {/* oxlint-disable-next-line shadcn/no-restyle -- Documented marketing exception: translucent canvas keeps the waitlist field quiet over atmospheric shaders. */}
+        <InputGroup className="bg-canvas/70" size="lg">
           <Input
             autoCapitalize="none"
             autoComplete="email"

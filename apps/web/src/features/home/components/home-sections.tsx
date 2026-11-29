@@ -110,7 +110,7 @@ const paths = [
       },
       {
         key: { narrow: "One-click DNS setup", wide: "One-click DNS setup" },
-        value: { narrow: "Or register", wide: "Or register a domain" },
+        value: { narrow: "Or copy records", wide: "Or copy the records" },
       },
       {
         key: { narrow: "Delivery you can see", wide: "Delivery you can see" },
@@ -201,29 +201,38 @@ const apiCards = [
   },
 ];
 
-const smallThings = [
-  { description: "Quieter in its own window.", title: "Desktop app" },
-  {
-    description: "Every action, a few keys away.",
-    title: "Command palette",
-  },
-  {
-    description: "With hints until you know them.",
-    title: "Keyboard shortcuts",
-  },
-  {
-    description: "Light, Dark, Porcelain, Lilac, Sand, Sage.",
-    title: "Six themes",
-  },
-  { description: "One or two panels, your sidebar.", title: "Your layout" },
-  { description: "Know who wrote before you read.", title: "Sender logos" },
-  {
-    description: "Encrypted credentials, mailboxes only you open.",
-    title: "Private by default",
-  },
-  { description: "Load them, or never.", title: "Remote images, your call" },
-  { description: "Draft recovery and undo send.", title: "Nothing gets lost" },
-] satisfies HomeFact[];
+const smallThingsRows = [
+  [
+    { description: "Quieter in its own window.", title: "Desktop app" },
+    {
+      description: "Every action, a few keys away.",
+      title: "Command palette",
+    },
+    {
+      description: "With hints until you know them.",
+      title: "Keyboard shortcuts",
+    },
+  ],
+  [
+    {
+      description: "Light, Dark, Porcelain, Lilac haze, Sand, Sage, and more.",
+      title: "Ten themes",
+    },
+    { description: "One or two panels, your sidebar.", title: "Your layout" },
+    { description: "Know who wrote before you read.", title: "Sender logos" },
+  ],
+  [
+    {
+      description: "Encrypted credentials, mailboxes only you open.",
+      title: "Private by default",
+    },
+    { description: "Load them, or never.", title: "Remote images, your call" },
+    {
+      description: "Draft recovery and undo send.",
+      title: "Nothing gets lost",
+    },
+  ],
+] satisfies HomeFact[][];
 
 const smallThingsNarrow = [
   {
@@ -232,8 +241,8 @@ const smallThingsNarrow = [
   },
   {
     description:
-      "Light, Dark, Porcelain, Lilac, Sand, Sage. One or two panels.",
-    title: "Six themes, your layout",
+      "Light, Dark, Porcelain, Lilac haze, Sand, Sage, and more. One or two panels.",
+    title: "Ten themes, your layout",
   },
   {
     description:
@@ -316,8 +325,8 @@ const ChapterHeading = ({
     <div className="home-chapter-title">
       <p
         className={cn("home-eyebrow", {
-          "text-q-blue": tone === "blue",
-          "text-q-green": tone === "green",
+          "text-q-blue-fg": tone === "blue",
+          "text-q-green-fg": tone === "green",
         })}
       >
         {eyebrow}
@@ -366,8 +375,8 @@ const TwoWaysIn = () => (
           <div className="home-path-meta">
             <p
               className={cn("home-eyebrow", {
-                "text-q-blue": path.tone === "blue",
-                "text-q-green": path.tone === "green",
+                "text-q-blue-fg": path.tone === "blue",
+                "text-q-green-fg": path.tone === "green",
               })}
             >
               {path.eyebrow}
@@ -423,7 +432,10 @@ const GmailChapter = () => (
             title="Ask your mailbox"
           />
           <div aria-hidden className="home-stage home-ask-stage" inert>
-            <PreviewAssistant conversation={focusConversation} />
+            <PreviewAssistant
+              conversation={focusConversation}
+              showMentionTrigger={false}
+            />
           </div>
         </RevealChild>
         <div className="home-bento-column">
@@ -476,7 +488,7 @@ const GmailChapter = () => (
         </RevealChild>
         <RevealChild className="home-tile home-stage-tile">
           <TileHeading
-            description="Google and Outlook calendars. Answer invitations right from the email."
+            description="Google and Outlook calendars. Add invitations straight from email."
             title="Your calendar, beside your mail"
           />
           <div aria-hidden className="home-stage home-calendar-stage" inert>
@@ -487,7 +499,7 @@ const GmailChapter = () => (
       <Reveal className="home-tile home-assistant-strip">
         <div className="home-assistant-strip-heading">
           <h3>An assistant that works while you don&apos;t</h3>
-          <p className="text-q-purple">Included in Pro</p>
+          <p className="text-q-purple-fg">Included in Pro</p>
         </div>
         <FactList className="home-assistant-facts" facts={assistantFacts} />
       </Reveal>
@@ -519,14 +531,10 @@ const ManagedChapter = () => (
         stagger={0.08}
       >
         <RevealChild className="home-tile home-code-tile">
-          <div aria-hidden inert>
-            <SendCodePreview />
-          </div>
+          <SendCodePreview />
         </RevealChild>
         <RevealChild className="home-tile home-delivery-tile">
-          <div aria-hidden inert>
-            <DeliveryPreview />
-          </div>
+          <DeliveryPreview />
         </RevealChild>
       </Reveal>
       <Reveal className="home-bento-row home-bento-pair" stagger={0.08}>
@@ -558,8 +566,8 @@ const ManagedChapter = () => (
             <h3>Your domain, set up in a click</h3>
             <p>
               <ResponsiveCopy
-                narrow="Connect your DNS provider and we write the records. Or register a domain here."
-                wide="Connect your DNS provider and we write the records for you. No domain yet? Register one right here."
+                narrow="Connect your DNS provider and we write the records, or copy them yourself."
+                wide="Connect your DNS provider and we write the records for you, or copy them into any DNS host."
               />
             </p>
           </div>
@@ -592,8 +600,8 @@ const ApiChapter = () => (
         Everything you can click, your agents can call.
       </h2>
       <p className="home-api-description">
-        Gmail and managed mail share one API and one MCP server, with the same
-        permissions you have in the app.
+        One MCP server spans Gmail, managed mail, and app actions with your
+        permissions. The API and SDK cover managed sending.
       </p>
     </Reveal>
     <Reveal className="home-bento-row home-bento-pair" stagger={0.08}>
@@ -628,7 +636,18 @@ const SmallThings = () => (
       <h2 id="home-details-title">The small things, done right.</h2>
       <p>The details you notice on day thirty, not day one.</p>
     </Reveal>
-    <FactList className="home-details-list home-wide" facts={smallThings} />
+    <Reveal className="home-details-list home-wide" stagger={0.05}>
+      {smallThingsRows.map((row) => (
+        <div className="home-details-row" key={row[0].title}>
+          {row.map((fact) => (
+            <RevealChild className="home-fact" key={fact.title}>
+              <h3>{fact.title}</h3>
+              <p>{fact.description}</p>
+            </RevealChild>
+          ))}
+        </div>
+      ))}
+    </Reveal>
     <FactList
       className="home-details-list home-narrow"
       facts={smallThingsNarrow}
@@ -660,7 +679,7 @@ const Pricing = () => (
             <div className="home-plan-name">
               <h3>{tier.name}</h3>
               {tier.name === BILLING_PRODUCTS.pro.name ? (
-                <p className="text-q-purple">All AI features</p>
+                <p className="text-q-purple-fg">All AI features</p>
               ) : null}
             </div>
             <p className="home-wide">{tier.tagline}</p>

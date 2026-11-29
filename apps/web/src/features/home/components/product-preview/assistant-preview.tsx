@@ -87,7 +87,11 @@ const SourceCard = ({
 }) => {
   const avatarUrls = getDemoSenderAvatarUrls(source.email);
   return (
-    <Button className="max-w-full align-middle" size="auto" variant="outline">
+    <Button
+      className="w-full max-w-full align-middle"
+      size="auto"
+      variant="outline"
+    >
       <SenderAvatar
         avatarUrlDark={avatarUrls?.dark}
         avatarUrlLight={avatarUrls?.light}
@@ -108,8 +112,10 @@ const SourceCard = ({
 /** Mirrors the assistant sidebar: view tabs, chat tray, transcript, composer. */
 export const PreviewAssistant = ({
   conversation,
+  showMentionTrigger = true,
 }: {
   conversation: PreviewConversation;
+  showMentionTrigger?: boolean;
 }) => (
   <div className="flex min-h-0 flex-1 flex-col">
     <WorkspaceHeader>
@@ -143,7 +149,7 @@ export const PreviewAssistant = ({
         </Button>
       </div>
     </WorkspaceHeader>
-    <div className="flex min-h-0 w-full flex-1 flex-col gap-4 overflow-hidden p-4">
+    <div className="flex min-h-0 w-full flex-1 flex-col gap-4 overflow-hidden px-4 pt-2 pb-4">
       <div className="flex items-center justify-end">
         <Surface
           chrome="bubble"
@@ -182,17 +188,19 @@ export const PreviewAssistant = ({
           Ask about your mail…
         </p>
         <div className="flex min-w-0 items-center justify-between gap-2">
-          <div className="flex min-w-0 items-center gap-2">
+          <div className="flex min-w-0 flex-1 items-center gap-2">
             <Button className="-ms-1.25 max-w-full" size="sm" variant="ghost">
               <Icon icon={SparklesIcon} />
               <span className="truncate">Auto</span>
               <Icon icon={ArrowDown01Icon} />
             </Button>
-            <DropdownMenu>
-              <DropdownMenuTrigger appearance="icon-transparent">
-                @
-              </DropdownMenuTrigger>
-            </DropdownMenu>
+            {showMentionTrigger ? (
+              <DropdownMenu>
+                <DropdownMenuTrigger appearance="icon-transparent">
+                  @
+                </DropdownMenuTrigger>
+              </DropdownMenu>
+            ) : null}
           </div>
           <div className="flex shrink-0 items-center gap-1">
             <Button size="icon-sm" variant="ghost">

@@ -31,11 +31,9 @@ import { Icon } from "@quieter/ui/icon";
 import { Kbd } from "@quieter/ui/kbd";
 import { Pill } from "@quieter/ui/pill";
 import { SenderAvatar } from "@quieter/ui/sender-avatar";
+import { Surface } from "@quieter/ui/surface";
 import { Text } from "@quieter/ui/text";
-import {
-  WorkspaceHeader,
-  WorkspaceSection,
-} from "@quieter/ui/workspace-section";
+import { WorkspaceHeader } from "@quieter/ui/workspace-section";
 import type { ReactNode } from "react";
 
 import { PreviewAssistant, payoutConversation } from "./assistant-preview";
@@ -181,7 +179,7 @@ const PreviewMessageView = () => {
             {stripeThread.subject}
           </Text>
           <Pill tone={previewLabelTones.Finance}>Finance</Pill>
-          <div className="-me-2.25 flex shrink-0 items-center gap-1">
+          <div className="-me-1.75 flex shrink-0 items-center gap-1">
             <Button size="icon-sm" variant="ghost">
               <Icon icon={Clock01Icon} />
             </Button>
@@ -215,8 +213,8 @@ const PreviewMessageView = () => {
         </div>
       </WorkspaceHeader>
       <div className="min-h-0 flex-1 overflow-hidden">
-        <section className="p-4">
-          <div className="flex items-start gap-4">
+        <section>
+          <div className="flex items-start gap-4 p-4">
             <div className="mt-0.5 shrink-0">
               <SenderAvatar
                 avatarUrlDark={avatarUrls?.dark}
@@ -232,7 +230,7 @@ const PreviewMessageView = () => {
                     aria-hidden
                     className="size-2 shrink-0 rounded-full bg-primary"
                   />
-                  <span className="truncate text-body font-medium text-fg">
+                  <span className="truncate text-body-lg font-medium text-fg">
                     Stripe
                   </span>
                   <span className="truncate text-caption text-muted-fg @sm:text-body">
@@ -252,13 +250,15 @@ const PreviewMessageView = () => {
               </Button>
             </div>
           </div>
-          <div className="mt-6 space-y-4 text-body text-fg">
-            <p>Your April payout reconciliation is ready.</p>
-            <p>
-              There are two failed transfers that need review before the end of
-              the week. The CSV includes the payout IDs, transfer amounts, and
-              current retry status.
-            </p>
+          <div className="px-4 pb-4">
+            <div className="space-y-5 py-4 text-body text-fg">
+              <p>Your April payout reconciliation is ready.</p>
+              <p>
+                There are two failed transfers that need review before the end
+                of the week. The CSV includes the payout IDs, transfer amounts,
+                and current retry status.
+              </p>
+            </div>
           </div>
         </section>
         <div className="p-4">
@@ -296,10 +296,14 @@ const PreviewMessageView = () => {
 
 /** The list panel on its own, as the mobile hero shows it. */
 export const InboxPanelPreview = () => (
-  <WorkspaceSection className="h-full" layout="surface">
+  <Surface
+    className="@container flex h-full min-h-0 min-w-0 flex-col overflow-hidden"
+    padding="none"
+    variant="panel"
+  >
     <PreviewSearchTray />
-    <PreviewMailList activeId={stripeThread.id} threads={previewThreads} />
-  </WorkspaceSection>
+    <PreviewMailList threads={previewThreads} />
+  </Surface>
 );
 
 /** The mail workspace at the app's 1440 by 900 desktop size. */
@@ -307,16 +311,28 @@ export const AppPreview = () => (
   <div className="flex h-225 w-360 bg-canvas text-fg">
     <PreviewSidebar />
     <div className="grid min-w-0 flex-1 grid-cols-[397fr_389fr_366fr] gap-2 p-2">
-      <WorkspaceSection layout="surface">
+      <Surface
+        className="@container flex min-h-0 min-w-0 flex-col overflow-hidden"
+        padding="none"
+        variant="panel"
+      >
         <PreviewSearchTray />
         <PreviewMailList activeId={stripeThread.id} threads={previewThreads} />
-      </WorkspaceSection>
-      <WorkspaceSection layout="surface">
+      </Surface>
+      <Surface
+        className="flex min-h-0 min-w-0 flex-col overflow-hidden"
+        padding="none"
+        variant="panel"
+      >
         <PreviewMessageView />
-      </WorkspaceSection>
-      <WorkspaceSection layout="surface">
+      </Surface>
+      <Surface
+        className="flex min-h-0 min-w-0 flex-col overflow-hidden"
+        padding="none"
+        variant="panel"
+      >
         <PreviewAssistant conversation={payoutConversation} />
-      </WorkspaceSection>
+      </Surface>
     </div>
   </div>
 );

@@ -7,11 +7,11 @@ import {
   domAnimation,
   LazyMotion,
   m,
-  useReducedMotion,
   useScroll,
   useTransform,
 } from "motion/react";
-import { useRef } from "react";
+import { useSyncExternalStore } from "react";
+import type { ReactNode } from "react";
 
 import { HomeSections } from "./home-sections";
 import { HomeAtmosphericBackground } from "./lazy-webgl-backgrounds";
@@ -29,28 +29,60 @@ const navigationLinks = [
   { href: "#pricing", label: "Pricing" },
 ];
 
+const REDUCED_MOTION_QUERY = "(prefers-reduced-motion: reduce)";
+const DESKTOP_PREVIEW_QUERY = "(min-width: 768px)";
+
+const useMediaQuery = (query: string) =>
+  useSyncExternalStore(
+    (onStoreChange) => {
+      const media = window.matchMedia(query);
+      media.addEventListener("change", onStoreChange);
+      return () => {
+        media.removeEventListener("change", onStoreChange);
+      };
+    },
+    () => window.matchMedia(query).matches,
+    () => false
+  );
+
+const ScrollSettlingDesktopPreview = ({
+  children,
+}: {
+  children: ReactNode;
+}) => {
+  const { scrollY } = useScroll();
+  const scale = useTransform(scrollY, [0, 700], [1, 0.985]);
+  const y = useTransform(scrollY, [0, 700], [0, -14]);
+
+  return (
+    <m.div
+      className="home-hero-preview-desktop"
+      // oxlint-disable-next-line shadcn/no-inline-styles -- The preview settles with a bounded scroll-linked transform after scrollY leaves 0.
+      style={{ scale, y }}
+    >
+      {children}
+    </m.div>
+  );
+};
+
 const HeroPreview = () => {
-  const ref = useRef<HTMLDivElement>(null);
-  const reduced = useReducedMotion();
-  const { scrollYProgress } = useScroll({
-    offset: ["start end", "start 35%"],
-    target: ref,
-  });
-  const scale = useTransform(scrollYProgress, [0, 1], [0.98, 1]);
-  const y = useTransform(scrollYProgress, [0, 1], [16, 0]);
+  const reduced = useMediaQuery(REDUCED_MOTION_QUERY);
+  const desktop = useMediaQuery(DESKTOP_PREVIEW_QUERY);
+  const desktopPreview = (
+    <ScaledPreview baseWidth={1440} initialScale={1184 / 1440}>
+      <AppPreview />
+    </ScaledPreview>
+  );
 
   return (
     <Reveal className="home-hero-preview" delay={0.24} onMount>
-      <m.div
-        className="home-hero-preview-desktop"
-        ref={ref}
-        // oxlint-disable-next-line shadcn/no-inline-styles -- The preview settles with a bounded scroll-linked transform.
-        style={reduced === true ? undefined : { scale, y }}
-      >
-        <ScaledPreview baseWidth={1440} initialScale={1184 / 1440}>
-          <AppPreview />
-        </ScaledPreview>
-      </m.div>
+      {!reduced && desktop ? (
+        <ScrollSettlingDesktopPreview>
+          {desktopPreview}
+        </ScrollSettlingDesktopPreview>
+      ) : (
+        <div className="home-hero-preview-desktop">{desktopPreview}</div>
+      )}
       <ScaledPreview
         baseWidth={397}
         className="home-hero-preview-mobile"
@@ -104,12 +136,12 @@ const Hero = () => (
         </h1>
         <Reveal onMount as="p" className="home-hero-description" delay={0.12}>
           <span className="home-wide">
-            Bring your Gmail, or run mail on your own domain. Everything you do
-            in Quieter, your apps and agents can do through the API and MCP.
+            Bring your Gmail, or run mail on your own domain. Send with the REST
+            API and SDK, and give your agents full access over MCP.
           </span>
           <span className="home-narrow">
-            Bring your Gmail, or run mail on your own domain. Your apps and
-            agents get the same access through the API and MCP.
+            Bring your Gmail, or run mail on your own domain. Send with the API
+            and SDK, or connect agents over MCP.
           </span>
         </Reveal>
         <Reveal

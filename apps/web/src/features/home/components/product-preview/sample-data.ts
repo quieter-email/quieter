@@ -1,6 +1,6 @@
 import type { PillTone } from "@quieter/ui/pill";
 
-export type PreviewLabel = "Clients" | "Finance" | "Product";
+type PreviewLabel = "Clients" | "Finance" | "Product";
 
 export const previewLabelTones = {
   Clients: "cyan",

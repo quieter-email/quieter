@@ -29,7 +29,7 @@ export const ScaledPreview = ({
       return undefined;
     }
     const observer = new ResizeObserver(([entry]) => {
-      if (entry !== undefined) {
+      if (entry !== undefined && entry.contentRect.width > 0) {
         setScale(entry.contentRect.width / baseWidth);
       }
     });

@@ -14,9 +14,9 @@ const StatusText = ({
 }) => (
   <span
     className={cn("shrink-0 text-body-sm", {
-      "text-q-blue": tone === "blue",
-      "text-q-green": tone === "green",
-      "text-q-orange": tone === "orange",
+      "text-q-blue-fg": tone === "blue",
+      "text-q-green-fg": tone === "green",
+      "text-q-orange-fg": tone === "orange",
     })}
   >
     {children}
@@ -34,9 +34,9 @@ const CodeToken = ({
   <span
     className={cn({
       "text-fg": tone === "name",
-      "text-q-blue": tone === "call",
-      "text-q-green": tone === "string",
-      "text-q-purple": tone === "keyword",
+      "text-q-blue-fg": tone === "call",
+      "text-q-green-fg": tone === "string",
+      "text-q-purple-fg": tone === "keyword",
     })}
   >
     {children}
@@ -50,7 +50,7 @@ export const SendCodePreview = () => (
       <span className="text-muted-fg">curl</span>
       <span className="text-muted-fg">MCP</span>
     </div>
-    <pre className="overflow-hidden p-5 font-mono text-body-sm/5.25 text-muted-fg md:p-6 md:text-body/6">
+    <pre className="overflow-hidden p-5 font-mono text-body-sm/5 text-muted-fg md:p-6 md:text-body/6">
       <code>
         <CodeToken tone="keyword">import</CodeToken>
         {" { Quieter } "}
@@ -60,7 +60,7 @@ export const SendCodePreview = () => (
         <CodeToken tone="keyword">const</CodeToken> quieter ={" "}
         <CodeToken tone="keyword">new</CodeToken>{" "}
         <CodeToken tone="name">Quieter</CodeToken>
-        {"({ apiKey });\n\n"}
+        {"({ apiKey });\n"}
         <CodeToken tone="keyword">await</CodeToken> quieter.
         <CodeToken tone="call">send</CodeToken>
         {"({\n  from: "}
@@ -71,6 +71,8 @@ export const SendCodePreview = () => (
         <CodeToken tone="string">&quot;maya@example.com&quot;</CodeToken>
         {",\n  subject: "}
         <CodeToken tone="string">&quot;Your receipt&quot;</CodeToken>
+        {",\n  text: "}
+        <CodeToken tone="string">&quot;Your receipt is ready.&quot;</CodeToken>
         {",\n  html: receipt,\n});"}
       </code>
     </pre>
@@ -156,14 +158,14 @@ export const KeyValueListPreview = ({
       >
         <span
           className={cn("truncate text-fg", {
-            "font-mono text-body-sm": mono,
-            "text-body": !mono,
+            "font-mono text-body-sm/5": mono,
+            "text-body/5": !mono,
           })}
         >
           {row.key}
         </span>
         {row.tone === undefined ? (
-          <span className="shrink-0 text-body-sm text-muted-fg">
+          <span className="shrink-0 text-body-sm/5 text-muted-fg">
             {typeof row.value === "string" ? (
               row.value
             ) : (
