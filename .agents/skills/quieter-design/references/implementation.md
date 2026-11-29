@@ -26,7 +26,7 @@ For static nested information, compose the existing surfaces:
 </Surface>
 ```
 
-The outer 2px layer inset and inner 16px content padding have separate owners. Do not put another padded card around this combination just to get the same effect.
+The outer 8px layer inset and inner 16px content padding have separate owners. Do not put another padded card around this combination just to get the same effect.
 
 For a finishing row, put actions directly in the shared layout:
 
