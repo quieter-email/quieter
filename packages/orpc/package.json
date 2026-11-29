@@ -23,6 +23,7 @@
     "./context": "./src/context.ts",
     "./operations-access": "./src/operations-access.ts",
     "./abuse-protection": "./src/abuse-protection.ts",
+    "./batching": "./src/batching.ts",
     "./errors": "./src/errors.ts",
     "./mailbox": "./src/mailbox/service.ts",
     "./mail-domain": "./src/mail-domain/service.ts",

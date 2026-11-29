@@ -44,13 +44,12 @@ import { mailboxSearchSchema } from "@quieter/app/route-search";
 import type { RouterOutputs } from "@quieter/orpc";
 import { useHotkey } from "@tanstack/react-hotkeys";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useLocation, useRouter } from "@tanstack/react-router";
+import { useRouter } from "@tanstack/react-router";
 import type { ComponentProps } from "react";
 import {
   useContext,
   useEffect,
   useLayoutEffect,
-  useMemo,
   useRef,
   useState,
 } from "react";
@@ -811,7 +810,6 @@ type MailboxWorkspaceContentProps = ComponentProps<
 type MailboxWorkspaceBodyProps = Omit<
   MailboxWorkspaceContentProps,
   | "activeMailbox"
-  | "chatContext"
   | "currentUserEmail"
   | "draftChatKey"
   | "persistComposeDrafts"
@@ -821,14 +819,12 @@ type MailboxWorkspaceBodyProps = Omit<
   activeMailbox: MailboxCategory;
   draftChatKey: string;
   isSnippetMailbox: boolean;
-  messageId: string | undefined;
   query: string;
   selectedMailbox: {
     emailAddress: string;
     signatureHtml: string | null;
     signatureText: string | null;
   } | null;
-  threadId: string | undefined;
 };
 
 const MailboxWorkspaceBody = ({
@@ -837,66 +833,37 @@ const MailboxWorkspaceBody = ({
   isComposeMailbox,
   isManagedDemoMode,
   isSnippetMailbox,
-  messageId,
   query,
   selectedMailbox,
-  threadId,
   ...contentProps
-}: MailboxWorkspaceBodyProps) => {
-  const normalizedChatQuery = query.trim();
-  const hasMessageId =
-    messageId !== undefined && messageId !== null && messageId !== "";
-  const hasThreadId =
-    threadId !== undefined && threadId !== null && threadId !== "";
-  // Stable identity: the chat transport rebuilds itself when this object
-  // changes, so a fresh literal every render would recreate it needlessly.
-  const chatContext = useMemo(
-    () =>
-      hasMessageId || hasThreadId || normalizedChatQuery !== ""
+}: MailboxWorkspaceBodyProps) => (
+  <MailboxWorkspaceContent
+    {...contentProps}
+    activeMailbox={isSnippetMailbox || isComposeMailbox ? null : activeMailbox}
+    draftChatKey={draftChatKey}
+    isComposeMailbox={isComposeMailbox}
+    isSnippetMailbox={isSnippetMailbox}
+    isManagedDemoMode={isManagedDemoMode}
+    persistComposeDrafts={
+      !isManagedDemoMode && contentProps.selectedMailboxProvider !== "api"
+    }
+    searchQuery={query.trim()}
+    signature={
+      selectedMailbox
         ? {
-            messageId,
-            query: normalizedChatQuery === "" ? undefined : normalizedChatQuery,
-            threadId,
+            html: selectedMailbox.signatureHtml,
+            text: selectedMailbox.signatureText,
           }
-        : undefined,
-    [hasMessageId, hasThreadId, messageId, normalizedChatQuery, threadId]
-  );
-
-  return (
-    <MailboxWorkspaceContent
-      {...contentProps}
-      activeMailbox={
-        isSnippetMailbox || isComposeMailbox ? null : activeMailbox
-      }
-      chatContext={chatContext}
-      draftChatKey={draftChatKey}
-      isComposeMailbox={isComposeMailbox}
-      isSnippetMailbox={isSnippetMailbox}
-      isManagedDemoMode={isManagedDemoMode}
-      persistComposeDrafts={
-        !isManagedDemoMode && contentProps.selectedMailboxProvider !== "api"
-      }
-      searchQuery={normalizedChatQuery}
-      signature={
-        selectedMailbox
-          ? {
-              html: selectedMailbox.signatureHtml,
-              text: selectedMailbox.signatureText,
-            }
-          : undefined
-      }
-      currentUserEmail={selectedMailbox?.emailAddress ?? null}
-    />
-  );
-};
+        : undefined
+    }
+    currentUserEmail={selectedMailbox?.emailAddress ?? null}
+  />
+);
 
 export const MailboxWorkspace = ({ user }: MailboxWorkspaceProps) => {
   const queryClient = useQueryClient();
   const router = useRouter();
-  const initialSearch = useLocation({
-    select: (location) => location.searchStr,
-  });
-  const initialSearchRef = useRef(initialSearch);
+  const initialSearchRef = useRef(router.state.location.searchStr);
   const startupViewAppliedRef = useRef(false);
   const defaultView = useDefaultView(user.id ?? "");
   const session = useContext(AuthorizedSessionContext);
@@ -909,11 +876,9 @@ export const MailboxWorkspace = ({ user }: MailboxWorkspaceProps) => {
     isSnippetMailbox,
     mailboxId,
     mailto,
-    messageId,
     opensDefaultMailbox,
     query,
     setMailboxSearch,
-    threadId,
     view: requestedView,
     workspace,
   } = useMailWorkspaceRouteSearch();
@@ -1205,7 +1170,6 @@ export const MailboxWorkspace = ({ user }: MailboxWorkspaceProps) => {
       isSnippetMailbox={isSnippetMailbox}
       layoutState={{ isMobileSidebarOpen }}
       mailboxGroups={mailboxGroups}
-      messageId={messageId}
       onCloseSubview={closeMailSubview}
       onComposeSenderSwitch={async (nextMailboxId) => {
         await composeWorkspace.switchComposeSenderMailbox(nextMailboxId);
@@ -1254,7 +1218,6 @@ export const MailboxWorkspace = ({ user }: MailboxWorkspaceProps) => {
       selectedMailboxProvider={selectedMailboxProvider}
       selectedMailboxNeedsReconnect={selectedMailboxNeedsReconnect}
       selectedView={view}
-      threadId={threadId}
     />
   );
 };

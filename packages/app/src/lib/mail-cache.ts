@@ -9,6 +9,18 @@ import type {
 
 export const MAIL_CACHE_BUDGET = 100_000_000;
 export const MAIL_CACHE_MAX_AGE = 30 * 24 * 60 * 60_000;
+const ENTRY_REVISION = "entry-revision";
+
+type CacheWrite = { key: string; value: string; skipIfUnchanged?: boolean };
+type CacheByteIndex = {
+  generation: number;
+  revision: string | undefined;
+  entryCount: number;
+  entryBytes: Map<string, number>;
+  totalBytes: number;
+  nextExpiry: number;
+  writesSinceScan: number;
+};
 
 type CacheEntry = {
   key: string;
@@ -75,6 +87,8 @@ export const createMailCache = (
   let userId: string | undefined;
   let sessionId: string | undefined;
   let generation = 0;
+  let byteIndex: CacheByteIndex | null = null;
+  const encoder = new TextEncoder();
   let userGeneration = 0;
   let initialized = false;
   const protectedKeys = new Set<string>();
@@ -98,21 +112,29 @@ export const createMailCache = (
           if (oldVersion < 2) {
             db.createObjectStore("epochs");
           }
-          const authority = db.createObjectStore("recoveryAuthority", {
-            keyPath: ["sessionId", "epoch"],
-          });
-          // Stale primary keys conflict with the occupied slot and abort committed checkpoints.
-          authority.createIndex("slot", "slot", { unique: true });
-          void tx.objectStore("recoveryAuthority").put({
-            epoch: crypto.randomUUID(),
-            sessionId: "",
-            slot: "current",
-          });
-          const recovery = db.createObjectStore("recovery", {
-            keyPath: ["userId", "mailboxId", "editorId", "localId", "revision"],
-          });
-          recovery.createIndex("userId", "userId");
-          recovery.createIndex("mailbox", ["userId", "mailboxId"]);
+          if (oldVersion < 3) {
+            const authority = db.createObjectStore("recoveryAuthority", {
+              keyPath: ["sessionId", "epoch"],
+            });
+            // Stale primary keys conflict with the occupied slot and abort committed checkpoints.
+            authority.createIndex("slot", "slot", { unique: true });
+            void tx.objectStore("recoveryAuthority").put({
+              epoch: crypto.randomUUID(),
+              sessionId: "",
+              slot: "current",
+            });
+            const recovery = db.createObjectStore("recovery", {
+              keyPath: [
+                "userId",
+                "mailboxId",
+                "editorId",
+                "localId",
+                "revision",
+              ],
+            });
+            recovery.createIndex("userId", "userId");
+            recovery.createIndex("mailbox", ["userId", "mailboxId"]);
+          }
           if (oldVersion !== 0) {
             return;
           }
@@ -155,6 +177,7 @@ export const createMailCache = (
       userId = next;
       sessionId = identity;
       generation += 1;
+      byteIndex = null;
       userGeneration += 1;
       protectedKeys.clear();
     }
@@ -350,6 +373,248 @@ export const createMailCache = (
     await captureCleanup()?.();
   };
 
+  const setItems = async (items: readonly CacheWrite[]) => {
+    const owner = userId;
+    const writeGeneration = generation;
+    if (!owner || items.length === 0) {
+      return;
+    }
+    const writes = new Map<string, CacheWrite & { bytes: number }>();
+    for (const item of items) {
+      const bytes =
+        encoder.encode(item.value).byteLength + item.key.length * 2 + 256;
+      if (bytes <= budget) {
+        writes.set(`${owner}:${item.key}`, { ...item, bytes });
+      }
+    }
+    if (writes.size === 0) {
+      return;
+    }
+    try {
+      await initialization;
+      const db = await open();
+      for (const quotaRetry of [false, true]) {
+        if (writeGeneration !== generation) {
+          return;
+        }
+        const tx = db.transaction(["entries", "values", "epochs"], "readwrite");
+        const completion = (async () => {
+          try {
+            await tx.done;
+          } catch {
+            /* A failing request may reject the transaction before recovery. */
+          }
+        })();
+        const entries = tx.objectStore("entries");
+        const values = tx.objectStore("values");
+        const epochs = tx.objectStore("epochs");
+        try {
+          const [sessionEpoch, revision, entryCount] = await Promise.all([
+            epochs.get("session"),
+            epochs.get(ENTRY_REVISION),
+            entries.count(),
+          ]);
+          if (
+            (sessionEpoch ?? "") !== databaseEpoch ||
+            writeGeneration !== generation
+          ) {
+            byteIndex = null;
+            await tx.done;
+            return;
+          }
+          const time = now();
+          const pending = new Map(writes);
+          for (const [key, item] of pending) {
+            if (
+              item.skipIfUnchanged === true &&
+              (await values.get(key)) === item.value
+            ) {
+              const entry = await entries.get(key);
+              if (entry?.userId === owner && entry.expiresAt > time) {
+                await entries.put({ ...entry, accessedAt: time });
+                pending.delete(key);
+              }
+            }
+          }
+          if (pending.size === 0) {
+            await tx.done;
+            return;
+          }
+          let incomingBytes = 0;
+          for (const item of pending.values()) {
+            incomingBytes += item.bytes;
+          }
+          let index = byteIndex;
+          let replacedBytes = 0;
+          if (index !== null) {
+            for (const key of pending.keys()) {
+              replacedBytes += index.entryBytes.get(key) ?? 0;
+            }
+          }
+          let deletedAny = false;
+          if (
+            quotaRetry ||
+            index === null ||
+            index.generation !== writeGeneration ||
+            index.revision !== revision ||
+            index.entryCount !== entryCount ||
+            index.writesSinceScan >= 100 ||
+            index.nextExpiry <= time ||
+            incomingBytes > budget ||
+            index.totalBytes - replacedBytes + incomingBytes > budget
+          ) {
+            const records = await entries.index("accessedAt").getAll();
+            const liveRecords: CacheEntry[] = [];
+            const existingProtectedBytes = new Map<string, number>();
+            let fixedProtectedBytes = 0;
+            for (const entry of records) {
+              if (entry.expiresAt <= time) {
+                await entries.delete(entry.key);
+                await values.delete(entry.key);
+                deletedAny = true;
+                continue;
+              }
+              liveRecords.push(entry);
+              if (protectedKeys.has(entry.key.slice(owner.length + 1))) {
+                existingProtectedBytes.set(entry.key, entry.bytes);
+                fixedProtectedBytes += entry.bytes;
+              }
+            }
+
+            // Select the maximal suffix of incoming writes that fits alongside protected entries.
+            incomingBytes = 0;
+            for (const [key, item] of [...pending].toReversed()) {
+              const replacedProtected = existingProtectedBytes.get(key) ?? 0;
+              if (
+                fixedProtectedBytes -
+                  replacedProtected +
+                  incomingBytes +
+                  item.bytes >
+                budget
+              ) {
+                pending.delete(key);
+              } else {
+                fixedProtectedBytes -= replacedProtected;
+                incomingBytes += item.bytes;
+              }
+            }
+
+            let otherBytes = liveRecords.reduce(
+              (total, entry) =>
+                total + (pending.has(entry.key) ? 0 : entry.bytes),
+              0
+            );
+            const target = quotaRetry
+              ? Math.min(otherBytes * 0.5, budget)
+              : budget * 0.9;
+            const evict = quotaRetry || otherBytes + incomingBytes > budget;
+            index = {
+              entryBytes: new Map(),
+              entryCount: 0,
+              generation: writeGeneration,
+              nextExpiry: Infinity,
+              revision,
+              totalBytes: 0,
+              writesSinceScan: 0,
+            };
+            replacedBytes = 0;
+            for (const entry of liveRecords) {
+              const replacing = pending.has(entry.key);
+              if (
+                !replacing &&
+                evict &&
+                (otherBytes + incomingBytes > target ||
+                  otherBytes + incomingBytes > budget) &&
+                !existingProtectedBytes.has(entry.key)
+              ) {
+                await entries.delete(entry.key);
+                await values.delete(entry.key);
+                otherBytes -= entry.bytes;
+                deletedAny = true;
+                continue;
+              }
+              if (replacing) {
+                replacedBytes += entry.bytes;
+              }
+              index.entryBytes.set(entry.key, entry.bytes);
+              index.nextExpiry = Math.min(index.nextExpiry, entry.expiresAt);
+            }
+            index.entryCount = index.entryBytes.size;
+            index.totalBytes = otherBytes + replacedBytes;
+          }
+          if (writeGeneration !== generation) {
+            tx.abort();
+            await completion;
+            return;
+          }
+          if (
+            pending.size === 0 ||
+            index.totalBytes - replacedBytes + incomingBytes > budget
+          ) {
+            if (deletedAny) {
+              const nextRevision = crypto.randomUUID();
+              await epochs.put(nextRevision, ENTRY_REVISION);
+              await tx.done;
+              if (writeGeneration === generation) {
+                index.revision = nextRevision;
+                byteIndex = index;
+              }
+            } else {
+              await tx.done;
+              if (writeGeneration === generation) {
+                byteIndex = index;
+              }
+            }
+            return;
+          }
+          const expiresAt = time + MAIL_CACHE_MAX_AGE;
+          for (const [key, item] of pending) {
+            await entries.put({
+              accessedAt: time,
+              bytes: item.bytes,
+              expiresAt,
+              key,
+              userId: owner,
+            });
+            await values.put(item.value, key);
+          }
+          const nextRevision = crypto.randomUUID();
+          await epochs.put(nextRevision, ENTRY_REVISION);
+          await tx.done;
+          if (writeGeneration === generation) {
+            for (const [key, item] of pending) {
+              index.entryBytes.set(key, item.bytes);
+            }
+            index.entryCount = index.entryBytes.size;
+            index.totalBytes += incomingBytes - replacedBytes;
+            index.nextExpiry = Math.min(index.nextExpiry, expiresAt);
+            index.writesSinceScan += pending.size;
+            index.revision = nextRevision;
+            byteIndex = index;
+          }
+          return;
+        } catch (error) {
+          byteIndex = null;
+          try {
+            tx.abort();
+          } catch {
+            /* A failing IndexedDB request can already have aborted the transaction. */
+          }
+          await completion;
+          if (
+            quotaRetry ||
+            !(error instanceof DOMException) ||
+            error.name !== "QuotaExceededError"
+          ) {
+            return;
+          }
+        }
+      }
+    } catch {
+      /* Persistence is optional when storage is unavailable. */
+    }
+  };
+
   return {
     captureCleanup,
     clearSession,
@@ -358,6 +623,7 @@ export const createMailCache = (
       userId = undefined;
       sessionId = undefined;
       generation += 1;
+      byteIndex = null;
       userGeneration += 1;
       protectedKeys.clear();
       databaseEpoch = undefined;
@@ -424,6 +690,9 @@ export const createMailCache = (
         if (entry.expiresAt <= now()) {
           await tx.objectStore("entries").delete(entry.key);
           await tx.objectStore("values").delete(entry.key);
+          await tx
+            .objectStore("epochs")
+            .put(crypto.randomUUID(), ENTRY_REVISION);
           await tx.done;
           return null;
         }
@@ -925,6 +1194,7 @@ export const createMailCache = (
       const owner = userId;
       const ownerGeneration = userGeneration;
       generation += 1;
+      byteIndex = null;
       if (!owner) {
         return;
       }
@@ -972,6 +1242,7 @@ export const createMailCache = (
             await tx.objectStore("values").delete(entry.key);
           }
         }
+        await tx.objectStore("epochs").put(crypto.randomUUID(), ENTRY_REVISION);
         await completion;
       } catch {
         /* Persistence is optional. */
@@ -979,12 +1250,16 @@ export const createMailCache = (
     },
     async removeItem(key: string) {
       const owner = userId;
+      const epoch = generation;
       if (!owner) {
         return;
       }
       try {
         await initialization;
         const db = await open();
+        if (epoch !== generation) {
+          return;
+        }
         const tx = db.transaction(["entries", "values", "epochs"], "readwrite");
         if (
           ((await tx.objectStore("epochs").get("session")) ?? "") !==
@@ -995,6 +1270,7 @@ export const createMailCache = (
         }
         await tx.objectStore("entries").delete(`${owner}:${key}`);
         await tx.objectStore("values").delete(`${owner}:${key}`);
+        await tx.objectStore("epochs").put(crypto.randomUUID(), ENTRY_REVISION);
         await tx.done;
       } catch {
         /* Optional cache. */
@@ -1002,14 +1278,16 @@ export const createMailCache = (
     },
     async removeMailbox(mailboxId: string) {
       const owner = userId;
-      const epoch = generation;
+      const ownerGeneration = userGeneration;
+      generation += 1;
+      byteIndex = null;
       if (!owner) {
         return;
       }
       try {
         await initialization;
         const db = await open();
-        if (epoch !== generation) {
+        if (ownerGeneration !== userGeneration) {
           return;
         }
         const tx = db.transaction(["entries", "values", "epochs"], "readwrite");
@@ -1058,108 +1336,16 @@ export const createMailCache = (
             await tx.objectStore("values").delete(entry.key);
           }
         }
+        await tx.objectStore("epochs").put(crypto.randomUUID(), ENTRY_REVISION);
         await completion;
       } catch {
         /* Optional cache. */
       }
     },
     async setItem(key: string, value: string) {
-      const owner = userId;
-      const epoch = generation;
-      if (!owner) {
-        return;
-      }
-      const bytes =
-        new TextEncoder().encode(value).byteLength + key.length * 2 + 256;
-      if (bytes > budget) {
-        return;
-      }
-      try {
-        await initialization;
-        const db = await open();
-        for (const quotaRetry of [false, true]) {
-          if (epoch !== generation) {
-            return;
-          }
-          const tx = db.transaction(
-            ["entries", "values", "epochs"],
-            "readwrite"
-          );
-          // Attach immediately: a quota abort rejects both the request and transaction.
-          const completion = (async () => {
-            try {
-              await tx.done;
-            } catch {
-              /* Request handling below determines recovery. */
-            }
-          })();
-          try {
-            if (
-              ((await tx.objectStore("epochs").get("session")) ?? "") !==
-              databaseEpoch
-            ) {
-              await tx.done;
-              return;
-            }
-            const entries = await tx
-              .objectStore("entries")
-              .index("accessedAt")
-              .getAll();
-            let total = entries.reduce(
-              (sum, entry) =>
-                sum + (entry.key === `${owner}:${key}` ? 0 : entry.bytes),
-              0
-            );
-            const target = quotaRetry ? Math.max(0, total * 0.5) : budget * 0.9;
-            const evict = quotaRetry || total + bytes > budget;
-            for (const entry of entries) {
-              if (entry.key === `${owner}:${key}`) {
-                continue;
-              }
-              const expired = entry.expiresAt <= now();
-              const pinned = protectedKeys.has(
-                entry.key.slice(owner.length + 1)
-              );
-              if (expired || (evict && total + bytes > target && !pinned)) {
-                await tx.objectStore("entries").delete(entry.key);
-                await tx.objectStore("values").delete(entry.key);
-                total -= entry.bytes;
-              }
-            }
-            if (total + bytes > budget) {
-              await completion;
-              return;
-            }
-            if (epoch !== generation) {
-              tx.abort();
-              await completion;
-              return;
-            }
-            await tx.objectStore("entries").put({
-              accessedAt: now(),
-              bytes,
-              expiresAt: now() + MAIL_CACHE_MAX_AGE,
-              key: `${owner}:${key}`,
-              userId: owner,
-            });
-            await tx.objectStore("values").put(value, `${owner}:${key}`);
-            await tx.done;
-            return;
-          } catch (error) {
-            await completion;
-            if (
-              quotaRetry ||
-              !(error instanceof DOMException) ||
-              error.name !== "QuotaExceededError"
-            ) {
-              return;
-            }
-          }
-        }
-      } catch {
-        /* Fall back only after eviction/retry or unavailable storage. */
-      }
+      await setItems([{ key, value }]);
     },
+    setItems,
     async setUser(next: string | undefined, identity = next) {
       try {
         if (next === undefined) {

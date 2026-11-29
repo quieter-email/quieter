@@ -1,14 +1,16 @@
 "use client";
 
-import { getAggregateDeliveryStatusFromStatuses } from "@quieter/app/features/message-delivery/domain/delivery-status";
-import { getMessageListDeliveryOptions } from "@quieter/app/features/message-delivery/domain/message-delivery-query";
-import { supportsMessageDelivery } from "@quieter/app/features/message-delivery/domain/message-delivery-support";
 import type { MessageListProps } from "@quieter/app/features/message-list/components/message-list-types";
-import { MessageRow } from "@quieter/app/features/message-list/components/message-row";
+import {
+  getMessageRowContextMenuTarget,
+  MessageRow,
+} from "@quieter/app/features/message-list/components/message-row";
 import type { useMessageListSelection } from "@quieter/app/features/message-list/components/use-message-list-selection";
+import { MessageActionsListContextMenu } from "@quieter/app/features/message-thread/components/message-actions";
 import { useThreadVerificationCodes } from "@quieter/app/features/verification-codes/use-thread-verification-codes";
 import type { ThreadListEntry } from "@quieter/app/lib/gmail/thread-list";
 import { MAILBOX_LABELS } from "@quieter/app/lib/mail";
+import type { MessageListItem } from "@quieter/app/lib/mail";
 import {
   attachThreadPreloader,
   THREAD_PRELOAD_LIMIT,
@@ -19,12 +21,11 @@ import type { MailboxLabel } from "@quieter/mail/mailbox-organization";
 import { Button } from "@quieter/ui/button";
 import { cn } from "@quieter/ui/cn";
 import { mailListRowParts } from "@quieter/ui/mail-list-row";
-import { useQueries, useQueryClient } from "@tanstack/react-query";
+import { useQueryClient } from "@tanstack/react-query";
 import {
   measureElement as measureVirtualElement,
   useVirtualizer,
 } from "@tanstack/react-virtual";
-import type { VirtualItem, Virtualizer } from "@tanstack/react-virtual";
 import {
   useCallback,
   useEffect,
@@ -34,12 +35,23 @@ import {
   useState,
 } from "react";
 
+import {
+  getEmptyMessageLabel,
+  getMessageListScrollAnchor as getScrollAnchor,
+  loadMoreMessagesIfNeeded as loadMoreIfNeeded,
+  MESSAGE_LIST_PREFETCH_VIEWPORTS,
+  resolveThreadMailboxContext,
+  useMessageListDeliveryStatuses,
+} from "./use-message-list-delivery";
+import type { MessageListScrollAnchor } from "./use-message-list-delivery";
+
 const MESSAGE_ROW_HEIGHT_PX = 60;
 const SELECTION_TRAY_CLEARANCE_PX = 72;
 const MESSAGE_LIST_OVERSCAN = 12;
-const MESSAGE_LIST_PREFETCH_VIEWPORTS = 2;
+const NO_LABELS: MailboxLabel[] = [];
 
 type MessageListScrollPaneProps = {
+  activeThreadId: string | null;
   gmailLabels: MailboxLabel[];
   gmailLabelsByMailboxId?: ReadonlyMap<string, MailboxLabel[]>;
   list: MessageListProps;
@@ -50,84 +62,8 @@ type MessageListScrollPaneProps = {
   threadedMessages: ThreadListEntry[];
 };
 
-type MessageListScrollAnchor = Pick<VirtualItem, "index" | "key"> & {
-  offsetWithinRow: number;
-};
-
-const getScrollAnchor = (
-  element: HTMLDivElement,
-  virtualizer: Virtualizer<HTMLDivElement, HTMLLIElement>,
-  scrollOffset = element.scrollTop
-): MessageListScrollAnchor | null => {
-  const paddingTop = Number(
-    getComputedStyle(element).paddingTop.replace("px", "")
-  );
-  const offset = scrollOffset - paddingTop;
-  const anchor = virtualizer.getVirtualItemForOffset(offset);
-  return anchor && anchor.start <= offset
-    ? {
-        index: anchor.index,
-        key: anchor.key,
-        offsetWithinRow: offset - anchor.start,
-      }
-    : null;
-};
-
-const loadMoreIfNeeded = ({
-  element,
-  hasNextPage,
-  isError,
-  isFetchingNextPage,
-  isPending,
-  onLoadMore,
-}: {
-  element: HTMLDivElement | null;
-  hasNextPage: boolean;
-  isError: boolean;
-  isFetchingNextPage: boolean;
-  isPending: boolean;
-  onLoadMore: () => void;
-}) => {
-  if (
-    !element ||
-    element.clientHeight <= 0 ||
-    !hasNextPage ||
-    isFetchingNextPage ||
-    isPending ||
-    isError
-  ) {
-    return;
-  }
-
-  const distanceToBottom =
-    element.scrollHeight - (element.scrollTop + element.clientHeight);
-  if (
-    distanceToBottom <=
-    Math.max(element.clientHeight * MESSAGE_LIST_PREFETCH_VIEWPORTS, 400)
-  ) {
-    onLoadMore();
-  }
-};
-
-const getEmptyMessageLabel = (
-  activeMailbox: MessageListProps["activeMailbox"],
-  searchQuery: string
-) => {
-  if (activeMailbox === "drafts") {
-    return searchQuery ? "No drafts found." : "No drafts.";
-  }
-  if (searchQuery) {
-    return "No messages found.";
-  }
-  return "No messages.";
-};
-
-const isLoadingEmptyMessageList = (
-  threadedMessages: readonly ThreadListEntry[],
-  isPending: boolean
-) => threadedMessages.length === 0 && isPending;
-
 export const MessageListScrollPane = ({
+  activeThreadId,
   gmailLabels,
   gmailLabelsByMailboxId,
   list,
@@ -137,16 +73,9 @@ export const MessageListScrollPane = ({
   showSelectionTray,
   threadedMessages,
 }: MessageListScrollPaneProps) => {
-  const { onFilterByLabel: handleFilterByLabel } = list;
   const queryClient = useQueryClient();
-  const flattenedMessages = list.messages.flatMap((page) => page.messages);
-  const activeThreadId =
-    flattenedMessages.find((message) => message.id === list.activeMessageId)
-      ?.threadId ?? null;
-  const isLoadingEmptyMessages = isLoadingEmptyMessageList(
-    threadedMessages,
-    list.isPending
-  );
+  const isLoadingEmptyMessages =
+    threadedMessages.length === 0 && list.isPending;
   const preloaderRef = useRef<ReturnType<typeof attachThreadPreloader> | null>(
     null
   );
@@ -164,112 +93,71 @@ export const MessageListScrollPane = ({
     list.activeMailbox,
     list.searchQuery,
   ]);
-  const candidateForThread = (
-    thread: ThreadListEntry
-  ): ThreadPreloadCandidate | undefined => {
-    const context = list.mailboxContextsByThreadId?.get(thread.threadId);
-    if (list.mailboxContextsByThreadId && !context) {
-      return undefined;
-    }
-    const mailboxId = context?.mailboxId ?? list.mailboxId;
-    const message = thread.anchorMessage;
-    return {
-      expectedMessage: {
-        id: context?.originalMessageIds.get(message.id) ?? message.id,
-        includeDrafts:
-          ((context?.mailboxProvider ?? list.mailboxProvider) !== "gmail" &&
-            !isSandboxMailboxId(mailboxId)) ||
-          (message.draftId?.trim() ?? "") !== "" ||
-          message.labelIds?.includes(MAILBOX_LABELS.drafts) === true,
-        threadMessageCount: message.threadMessageCount,
-      },
-      mailboxId,
-      threadId: context?.originalThreadId ?? thread.threadId,
-    };
-  };
-  const handleThreadIntent = (threadId: string | null) => {
-    const thread = threadedMessages.find(
-      (entry) => entry.threadId === threadId
-    );
-    preloaderRef.current?.intent(
-      thread ? (candidateForThread(thread) ?? null) : null
-    );
-  };
-
-  const deliveryBuckets = useMemo(() => {
-    const buckets = new Map<
-      string,
-      { messageIds: string[]; uiIdByOriginalId: Map<string, string> }
-    >();
-    for (const thread of threadedMessages) {
-      const context = list.mailboxContextsByThreadId?.get(thread.threadId);
-      if (list.mailboxContextsByThreadId && !context) {
-        continue;
+  const {
+    mailboxContextsByThreadId,
+    mailboxId: listMailboxId,
+    mailboxProvider: listMailboxProvider,
+  } = list;
+  const candidateForThread = useCallback(
+    (thread: ThreadListEntry): ThreadPreloadCandidate | undefined => {
+      const context = mailboxContextsByThreadId?.get(thread.threadId);
+      if (mailboxContextsByThreadId && !context) {
+        return undefined;
       }
-      const sourceMailboxId = context?.mailboxId ?? list.mailboxId;
-      if (
-        !supportsMessageDelivery({
-          mailboxId: sourceMailboxId,
-          mailboxProvider: context?.mailboxProvider ?? list.mailboxProvider,
-          message: thread.anchorMessage,
-        })
-      ) {
-        continue;
-      }
-      const originalMessageId =
-        context?.originalMessageIds.get(thread.anchorMessage.id) ??
-        thread.anchorMessage.id;
-      const bucket = buckets.get(sourceMailboxId) ?? {
-        messageIds: [],
-        uiIdByOriginalId: new Map<string, string>(),
+      const mailboxId = context?.mailboxId ?? listMailboxId;
+      const message = thread.anchorMessage;
+      return {
+        expectedMessage: {
+          id: context?.originalMessageIds.get(message.id) ?? message.id,
+          includeDrafts:
+            ((context?.mailboxProvider ?? listMailboxProvider) !== "gmail" &&
+              !isSandboxMailboxId(mailboxId)) ||
+            (message.draftId?.trim() ?? "") !== "" ||
+            message.labelIds?.includes(MAILBOX_LABELS.drafts) === true,
+          threadMessageCount: message.threadMessageCount,
+        },
+        mailboxId,
+        threadId: context?.originalThreadId ?? thread.threadId,
       };
-      bucket.messageIds.push(originalMessageId);
-      bucket.uiIdByOriginalId.set(originalMessageId, thread.anchorMessage.id);
-      buckets.set(sourceMailboxId, bucket);
-    }
-    return [...buckets].map(([mailboxId, bucket]) => ({
-      mailboxId,
-      ...bucket,
-    }));
-  }, [
+    },
+    [listMailboxId, listMailboxProvider, mailboxContextsByThreadId]
+  );
+  const handleThreadIntent = useCallback(
+    (threadId: string | null) => {
+      const thread = threadedMessages.find(
+        (entry) => entry.threadId === threadId
+      );
+      preloaderRef.current?.intent(
+        thread ? (candidateForThread(thread) ?? null) : null
+      );
+    },
+    [candidateForThread, threadedMessages]
+  );
+  // Rows are memoized, so callbacks that come from the list's owner go
+  // through a ref instead of changing identity on every list render.
+  const latestPropsRef = useRef({ list, onKeyboardOpenMessage });
+  useLayoutEffect(() => {
+    latestPropsRef.current = { list, onKeyboardOpenMessage };
+  }, [list, onKeyboardOpenMessage]);
+  const handleOpenDraft = useCallback((message: MessageListItem) => {
+    latestPropsRef.current.list.onOpenDraft(message);
+  }, []);
+  const handleFilterByLabel = useCallback(
+    (label: MailboxLabel, mailboxId: string) => {
+      latestPropsRef.current.list.onFilterByLabel?.(label, mailboxId);
+    },
+    []
+  );
+  const handleKeyboardOpen = useCallback(() => {
+    latestPropsRef.current.onKeyboardOpenMessage?.();
+  }, []);
+
+  const deliveryStatusByMessageId = useMessageListDeliveryStatuses({
+    mailboxContextsByThreadId,
+    mailboxId: list.mailboxId,
+    mailboxProvider: list.mailboxProvider,
     threadedMessages,
-    list.mailboxContextsByThreadId,
-    list.mailboxId,
-    list.mailboxProvider,
-  ]);
-  const deliveryQueries = useQueries({
-    queries: deliveryBuckets.map((bucket) =>
-      getMessageListDeliveryOptions({
-        enabled: bucket.messageIds.length > 0,
-        mailboxId: bucket.mailboxId,
-        messageIds: bucket.messageIds,
-      })
-    ),
   });
-  const deliveryStatusByMessageId = useMemo(() => {
-    const statuses = new Map<
-      string,
-      ReturnType<typeof getAggregateDeliveryStatusFromStatuses>
-    >();
-    for (const [index, query] of deliveryQueries.entries()) {
-      const bucket = deliveryBuckets[index];
-      if (bucket === undefined) {
-        continue;
-      }
-      for (const [originalId, messageStatuses] of Object.entries(
-        query.data ?? {}
-      )) {
-        const uiMessageId = bucket.uiIdByOriginalId.get(originalId);
-        if (uiMessageId) {
-          statuses.set(
-            uiMessageId,
-            getAggregateDeliveryStatusFromStatuses(messageStatuses)
-          );
-        }
-      }
-    }
-    return statuses;
-  }, [deliveryBuckets, deliveryQueries]);
 
   // Track when we first see each thread ID to identify new messages
   const seenTimestampsRef = useRef<Map<string, number> | null>(null);
@@ -314,6 +202,7 @@ export const MessageListScrollPane = ({
     };
   }, [hasLeadingRows]);
   const rowHeightEstimateRef = useRef(MESSAGE_ROW_HEIGHT_PX);
+  const paddingTopRef = useRef(0);
   const measuredWidthRef = useRef(0);
   const pendingLayoutRef = useRef<{ animation: Animation | null } | null>(null);
   const pendingAnchorRef = useRef<MessageListScrollAnchor | null>(null);
@@ -370,7 +259,11 @@ export const MessageListScrollPane = ({
       ) {
         const width = viewport.clientWidth;
         if (width > 0 && width !== measuredWidthRef.current) {
-          pendingAnchorRef.current = getScrollAnchor(viewport, instance);
+          pendingAnchorRef.current = getScrollAnchor(
+            viewport,
+            instance,
+            paddingTopRef.current
+          );
         }
       }
       return height > 0
@@ -380,6 +273,7 @@ export const MessageListScrollPane = ({
     overscan: MESSAGE_LIST_OVERSCAN,
     scrollMargin: leadingRowsHeight,
     scrollPaddingEnd: showSelectionTray ? SELECTION_TRAY_CLEARANCE_PX : 0,
+    useFlushSync: false,
   });
   useLayoutEffect(() => {
     const element = selection.scrollRef.current;
@@ -411,7 +305,8 @@ export const MessageListScrollPane = ({
     if (nextIndex === -1) {
       lastScrollAnchorRef.current = getScrollAnchor(
         element,
-        messageVirtualizer
+        messageVirtualizer,
+        paddingTopRef.current
       );
       return;
     }
@@ -424,7 +319,7 @@ export const MessageListScrollPane = ({
     }
     const nextTop =
       offset[0] +
-      Number(getComputedStyle(element).paddingTop.replace("px", "")) +
+      paddingTopRef.current +
       Math.min(anchor.offsetWithinRow, rowHeightEstimateRef.current - 1);
     if (Math.abs(element.scrollTop - nextTop) > 1) {
       element.scrollTop = nextTop;
@@ -442,7 +337,8 @@ export const MessageListScrollPane = ({
     if (element && element.scrollTop > 1) {
       lastScrollAnchorRef.current = getScrollAnchor(
         element,
-        messageVirtualizer
+        messageVirtualizer,
+        paddingTopRef.current
       );
     }
   }, [messageVirtualizer, selection.scrollRef]);
@@ -451,6 +347,21 @@ export const MessageListScrollPane = ({
       const element = selection.scrollRef.current;
       if (!element || element.clientWidth <= 0 || element.clientHeight <= 0) {
         return false;
+      }
+      // Width changes reach this through the ResizeObserver, so a render at
+      // the measured width only needs to check the row height.
+      if (
+        !force &&
+        pendingLayoutRef.current === null &&
+        measuredWidthRef.current > 0 &&
+        measuredWidthRef.current === element.clientWidth
+      ) {
+        const rowHeight =
+          element.querySelector<HTMLLIElement>("li[data-index]")
+            ?.offsetHeight ?? 0;
+        if (rowHeight <= 0 || rowHeight === rowHeightEstimateRef.current) {
+          return false;
+        }
       }
       const layout = element.closest("[data-workspace-dock-main]");
       const animation = layout
@@ -465,7 +376,8 @@ export const MessageListScrollPane = ({
       if (animation) {
         pendingAnchorRef.current ??= getScrollAnchor(
           element,
-          messageVirtualizer
+          messageVirtualizer,
+          paddingTopRef.current
         );
         if (pendingLayoutRef.current?.animation !== animation) {
           pendingLayoutRef.current = { animation };
@@ -491,7 +403,11 @@ export const MessageListScrollPane = ({
         measuredWidthRef.current !== width &&
         !pendingAnchorRef.current
       ) {
-        pendingAnchorRef.current = getScrollAnchor(element, messageVirtualizer);
+        pendingAnchorRef.current = getScrollAnchor(
+          element,
+          messageVirtualizer,
+          paddingTopRef.current
+        );
       }
       if (
         height <= 0 ||
@@ -533,7 +449,13 @@ export const MessageListScrollPane = ({
     if (!element) {
       return undefined;
     }
+    paddingTopRef.current = Number(
+      getComputedStyle(element).paddingTop.replace("px", "")
+    );
     const observer = new ResizeObserver(() => {
+      paddingTopRef.current = Number(
+        getComputedStyle(element).paddingTop.replace("px", "")
+      );
       updateRowMeasurements();
     });
     observer.observe(element);
@@ -541,6 +463,7 @@ export const MessageListScrollPane = ({
       pendingAnchorRef.current ??= getScrollAnchor(
         element,
         messageVirtualizer,
+        paddingTopRef.current,
         messageVirtualizer.scrollOffset ?? element.scrollTop
       );
       observer.disconnect();
@@ -551,18 +474,20 @@ export const MessageListScrollPane = ({
   }, [messageVirtualizer, selection.scrollRef, updateRowMeasurements]);
 
   const virtualItems = messageVirtualizer.getVirtualItems();
+  const rangeStart = messageVirtualizer.range?.startIndex;
+  const rangeEnd = messageVirtualizer.range?.endIndex;
   useEffect(() => {
     const element = selection.scrollRef.current;
-    const { range } = messageVirtualizer;
     const candidates: ThreadPreloadCandidate[] = [];
     if (
       element &&
-      range &&
+      rangeStart !== undefined &&
+      rangeEnd !== undefined &&
       element.clientWidth > 0 &&
       element.clientHeight > 0
     ) {
       const top = messageVirtualizer.scrollOffset ?? element.scrollTop;
-      let first = range.startIndex;
+      let first = rangeStart;
       const limit = first + THREAD_PRELOAD_LIMIT;
       for (
         let viewport = 0;
@@ -571,10 +496,10 @@ export const MessageListScrollPane = ({
       ) {
         const end =
           viewport === 0
-            ? range.endIndex
+            ? rangeEnd
             : (messageVirtualizer.getVirtualItemForOffset(
                 top + element.clientHeight * (viewport + 1) - 1
-              )?.index ?? range.endIndex);
+              )?.index ?? rangeEnd);
         const next = Math.min(end + 1, limit);
         const threads = threadedMessages
           .slice(first, next)
@@ -593,7 +518,14 @@ export const MessageListScrollPane = ({
       }
     }
     preloaderRef.current?.update(candidates);
-  });
+  }, [
+    candidateForThread,
+    messageVirtualizer,
+    rangeEnd,
+    rangeStart,
+    selection.scrollRef,
+    threadedMessages,
+  ]);
 
   const latestCodeByThreadId = useThreadVerificationCodes(
     threadedMessages,
@@ -628,12 +560,18 @@ export const MessageListScrollPane = ({
     threadedMessages.length,
   ]);
 
+  const {
+    consumeFocusRingRequest,
+    focusThread: handleThreadFocus,
+    keyboardFocusedThreadId,
+    scrollRef,
+  } = selection;
   useLayoutEffect(() => {
     const previousActiveMessageId = previousActiveMessageIdRef.current;
     previousActiveMessageIdRef.current = list.activeMessageId;
     const isViewingMessage = (list.activeMessageId?.trim() ?? "") !== "";
-    const threadId = selection.keyboardFocusedThreadId;
-    const focusVisible = selection.consumeFocusRingRequest();
+    const threadId = keyboardFocusedThreadId;
+    const focusVisible = consumeFocusRingRequest();
     const isReturningToList = (previousActiveMessageId?.trim() ?? "") !== "";
     if (isViewingMessage) {
       const returnThreadId = activeThreadId ?? threadId;
@@ -669,7 +607,7 @@ export const MessageListScrollPane = ({
       return;
     }
 
-    const element = selection.scrollRef.current;
+    const element = scrollRef.current;
     if (!element || element.clientWidth <= 0 || element.clientHeight <= 0) {
       return;
     }
@@ -684,7 +622,7 @@ export const MessageListScrollPane = ({
         if (offset) {
           messageVirtualizer.scrollToOffset(
             offset[0] +
-              Number(getComputedStyle(element).paddingTop.replace("px", "")) +
+              paddingTopRef.current +
               Math.min(anchor.offsetWithinRow, rowHeightEstimateRef.current - 1)
           );
         }
@@ -719,7 +657,7 @@ export const MessageListScrollPane = ({
             index: Math.min(lastFocusedRow.index, threadedMessages.length - 1),
             threadId: nextThread.threadId,
           };
-          selection.focusThread(nextThread.threadId);
+          handleThreadFocus(nextThread.threadId);
           if (pendingFocusRef.current?.threadId !== nextThread.threadId) {
             pendingFocusRef.current = {
               focusVisible: true,
@@ -769,10 +707,19 @@ export const MessageListScrollPane = ({
       pendingFocusRef.current = null;
       trigger.focus({ focusVisible: focus.focusVisible, preventScroll: true });
     }
-  });
+  }, [
+    activeThreadId,
+    list.activeMessageId,
+    consumeFocusRingRequest,
+    handleThreadFocus,
+    keyboardFocusedThreadId,
+    messageVirtualizer,
+    scrollRef,
+    threadedMessages,
+    updateRowMeasurements,
+    virtualItems,
+  ]);
 
-  const handleThreadFocus = selection.focusThread;
-  const handleOpenDraft = list.onOpenDraft;
   const handleRefresh = list.onRefresh;
 
   const emptyMessageLabel = getEmptyMessageLabel(
@@ -796,7 +743,8 @@ export const MessageListScrollPane = ({
         ) {
           pendingAnchorRef.current = getScrollAnchor(
             event.currentTarget,
-            messageVirtualizer
+            messageVirtualizer,
+            paddingTopRef.current
           );
         }
       }}
@@ -806,7 +754,11 @@ export const MessageListScrollPane = ({
           lastScrollAnchorRef.current =
             element.scrollTop <= 1
               ? null
-              : getScrollAnchor(element, messageVirtualizer);
+              : getScrollAnchor(
+                  element,
+                  messageVirtualizer,
+                  paddingTopRef.current
+                );
         }
         if (selection.isProgrammaticScrollToTopRef.current) {
           return;
@@ -835,86 +787,121 @@ export const MessageListScrollPane = ({
       )}
 
       {threadedMessages.length > 0 && (
-        <ul
-          className="relative"
-          style={{
-            // oxlint-disable-next-line shadcn/no-inline-styles -- Height is measured from the virtualizer.
-            height: `${messageVirtualizer.getTotalSize()}px`,
+        <MessageActionsListContextMenu
+          getTarget={(threadId) => {
+            const thread = threadedMessages.find(
+              (entry) => entry.threadId === threadId
+            );
+            const { context, visible } = resolveThreadMailboxContext(
+              thread,
+              mailboxContextsByThreadId
+            );
+            return !visible || thread === undefined
+              ? undefined
+              : getMessageRowContextMenuTarget({
+                  activeMailbox: list.activeMailbox,
+                  mailboxActions:
+                    context?.mailboxActions ?? list.mailboxActions,
+                  mailboxContext: context,
+                  mailboxContextsByThreadId,
+                  mailboxId: context?.mailboxId ?? list.mailboxId,
+                  mailboxProvider:
+                    context?.mailboxProvider ?? list.mailboxProvider,
+                  onOpenDraft: handleOpenDraft,
+                  onThreadSnooze,
+                  pendingActions:
+                    context?.pendingActions ?? list.pendingActions,
+                  thread,
+                });
           }}
         >
-          {virtualItems.map((virtualItem) => {
-            const thread = threadedMessages[virtualItem.index];
-            const context =
-              thread === undefined
-                ? undefined
-                : list.mailboxContextsByThreadId?.get(thread.threadId);
-            const compositeKey = thread?.threadId
-              ? `${animationScopeKey}-${thread.threadId}`
-              : "";
-            const isNew = thread?.threadId
-              ? (seenTimestamps.get(compositeKey) ?? 0) > now - 2000
-              : false;
-            const staggerIndex =
-              isNew && thread?.threadId
-                ? newThreads.findIndex((t) => t.threadId === thread.threadId)
-                : 0;
-
-            if (
-              thread === undefined ||
-              (list.mailboxContextsByThreadId && !context)
-            ) {
-              return null;
-            }
-            return (
-              <MessageRow
-                activeMailbox={list.activeMailbox}
-                badge={context?.badge}
-                className="absolute top-0 left-0 w-full"
-                dataIndex={virtualItem.index}
-                rowRef={messageVirtualizer.measureElement}
-                wideCompactRows={list.wideCompactRows}
-                deliveryStatus={
-                  thread.anchorMessage.id === undefined
-                    ? undefined
-                    : deliveryStatusByMessageId.get(thread.anchorMessage.id)
-                }
-                gmailLabels={
-                  context
-                    ? (gmailLabelsByMailboxId?.get(context.mailboxId) ?? [])
-                    : gmailLabels
-                }
-                isNew={isNew}
-                key={thread.threadId}
-                mailboxActions={context?.mailboxActions ?? list.mailboxActions}
-                mailboxContextsByThreadId={list.mailboxContextsByThreadId}
-                mailboxEmailAddress={context?.emailAddress}
-                mailboxDisplayName={context?.displayName}
-                mailboxId={context?.mailboxId ?? list.mailboxId}
-                mailboxProvider={
-                  context?.mailboxProvider ?? list.mailboxProvider
-                }
-                offsetY={virtualItem.start - leadingRowsHeight}
-                onThreadFocus={handleThreadFocus}
-                onThreadIntent={handleThreadIntent}
-                onFilterByLabel={handleFilterByLabel}
-                onOpenDraft={handleOpenDraft}
-                onKeyboardOpen={onKeyboardOpenMessage}
-                onThreadPress={selection.handleThreadPress}
-                onThreadSnooze={onThreadSnooze}
-                onThreadSelectionPress={selection.handleThreadSelectionPress}
-                pendingActions={context?.pendingActions ?? list.pendingActions}
-                staggerIndex={staggerIndex}
-                state={{
-                  active: activeThreadId === thread.threadId,
-                  selected: selection.selectedThreadIds.has(thread.threadId),
-                  selectionMode: selection.selectedThreadIds.size > 0,
-                }}
-                thread={thread}
-                verificationCode={latestCodeByThreadId.get(thread.threadId)}
-              />
-            );
-          })}
-        </ul>
+          <ul
+            className="relative"
+            style={{
+              // oxlint-disable-next-line shadcn/no-inline-styles -- Height is measured from the virtualizer.
+              height: `${messageVirtualizer.getTotalSize()}px`,
+            }}
+          >
+            {virtualItems.map((virtualItem) => {
+              const thread = threadedMessages[virtualItem.index];
+              const { context, visible } = resolveThreadMailboxContext(
+                thread,
+                mailboxContextsByThreadId
+              );
+              if (!visible || thread === undefined) {
+                return null;
+              }
+              const compositeKey = thread.threadId
+                ? `${animationScopeKey}-${thread.threadId}`
+                : "";
+              const isNew = thread.threadId
+                ? (seenTimestamps.get(compositeKey) ?? 0) > now - 2000
+                : false;
+              const staggerIndex =
+                isNew && thread.threadId
+                  ? newThreads.findIndex((t) => t.threadId === thread.threadId)
+                  : 0;
+              return (
+                <MessageRow
+                  activeMailbox={list.activeMailbox}
+                  badge={context?.badge}
+                  className="absolute top-0 left-0 w-full"
+                  dataIndex={virtualItem.index}
+                  rowRef={messageVirtualizer.measureElement}
+                  wideCompactRows={list.wideCompactRows}
+                  deliveryStatus={
+                    thread.anchorMessage.id === undefined
+                      ? undefined
+                      : deliveryStatusByMessageId.get(thread.anchorMessage.id)
+                  }
+                  gmailLabels={
+                    context
+                      ? (gmailLabelsByMailboxId?.get(context.mailboxId) ??
+                        NO_LABELS)
+                      : gmailLabels
+                  }
+                  isActive={activeThreadId === thread.threadId}
+                  isNew={isNew}
+                  isSelected={selection.selectedThreadIds.has(thread.threadId)}
+                  isSelectionMode={selection.selectedThreadIds.size > 0}
+                  isThreadActionPending={(
+                    context?.pendingActions ?? list.pendingActions
+                  ).isThreadActionPending(thread.threadId)}
+                  key={thread.threadId}
+                  mailboxActions={
+                    context?.mailboxActions ?? list.mailboxActions
+                  }
+                  mailboxContext={context}
+                  mailboxEmailAddress={context?.emailAddress}
+                  mailboxDisplayName={context?.displayName}
+                  mailboxId={context?.mailboxId ?? list.mailboxId}
+                  mailboxProvider={
+                    context?.mailboxProvider ?? list.mailboxProvider
+                  }
+                  offsetY={virtualItem.start - leadingRowsHeight}
+                  onThreadFocus={handleThreadFocus}
+                  onThreadIntent={handleThreadIntent}
+                  onFilterByLabel={
+                    list.onFilterByLabel === undefined
+                      ? undefined
+                      : handleFilterByLabel
+                  }
+                  onOpenDraft={handleOpenDraft}
+                  onKeyboardOpen={
+                    onKeyboardOpenMessage === undefined
+                      ? undefined
+                      : handleKeyboardOpen
+                  }
+                  onThreadPress={selection.handleThreadPress}
+                  onThreadSelectionPress={selection.handleThreadSelectionPress}
+                  staggerIndex={staggerIndex}
+                  thread={thread}
+                  verificationCode={latestCodeByThreadId.get(thread.threadId)}
+                />
+              );
+            })}
+          </ul>
+        </MessageActionsListContextMenu>
       )}
 
       {list.isError && threadedMessages.length === 0 && (

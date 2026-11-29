@@ -1,3 +1,4 @@
+import { ORPC_BATCH_COUNT_HEADER, ORPC_BATCH_ENDPOINT } from "@quieter/orpc";
 import { consumeRateLimit } from "@quieter/orpc/abuse-protection";
 import type { cleanupRateLimitBuckets } from "@quieter/orpc/abuse-protection";
 import { afterEach, describe, expect, test, vi } from "vite-plus/test";
@@ -95,5 +96,37 @@ describe("request rate limiting", () => {
       })
     );
     expect(recovered?.result.allowed).toBeTruthy();
+  });
+
+  test("charges every operation in one batch write and applies the same fallback cost", async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date("2026-09-07T00:04:00Z"));
+    vi.mocked(consumeRateLimit)
+      .mockResolvedValueOnce({
+        allowed: true,
+        remaining: 597,
+        resetAt: new Date(),
+      })
+      .mockRejectedValueOnce(new Error("database unavailable"));
+    const request = new Request(
+      `https://quieter.email/api/orpc${ORPC_BATCH_ENDPOINT}`,
+      {
+        headers: {
+          [ORPC_BATCH_COUNT_HEADER]: "3",
+          "cf-connecting-ip": "192.0.2.5",
+          "x-orpc-batch": "buffered",
+        },
+        method: "POST",
+      }
+    );
+    await getRequestRateLimit(request);
+    expect(consumeRateLimit).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ cost: 3, key: "default:192.0.2.5" })
+    );
+    const fallback = await getRequestRateLimit(request);
+    if (fallback === null) {
+      throw new Error("Expected fallback rate limiting");
+    }
+    expect(fallback.result.remaining).toBe(fallback.policy.limit - 3);
   });
 });

@@ -43,6 +43,7 @@ export const labelOrganizationQueryOptions = (
         ? readDemoOrganization(mailboxId)
         : await rpc.mail.getLabelOrganization({ mailboxId }, { signal }),
     queryKey: ["label-organization", mailboxId] as const,
+    refetchOnWindowFocus: false,
     staleTime: 60_000,
   });
 

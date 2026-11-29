@@ -177,5 +177,6 @@ export const reminderPreferencesOptions = (mailboxId: string) =>
     queryFn: async ({ signal }) =>
       await rpc.reminders.preferences({ mailboxId }, { signal }),
     queryKey: ["reminders", mailboxId, "preferences"],
+    refetchOnWindowFocus: false,
     staleTime: 5 * 60_000,
   });

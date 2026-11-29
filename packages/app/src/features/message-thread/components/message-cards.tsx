@@ -41,8 +41,7 @@ import { Icon } from "@quieter/ui/icon";
 import { IconButtonTooltip } from "@quieter/ui/icon-button-tooltip";
 import { SenderAvatar } from "@quieter/ui/sender-avatar";
 import { TooltipGroup } from "@quieter/ui/tooltip";
-import { domAnimation, LazyMotion } from "motion/react";
-import { useMemo, useState } from "react";
+import { memo, useCallback, useMemo, useState } from "react";
 import type { ReactNode } from "react";
 import { flushSync } from "react-dom";
 
@@ -454,7 +453,7 @@ const MessageExpandButton = ({
   </IconButtonTooltip>
 );
 
-const ThreadMessageCard = ({
+const ThreadMessageCardItem = ({
   bodyLoadState,
   expanded,
   linkedDraftMessage,
@@ -478,10 +477,11 @@ const ThreadMessageCard = ({
   onComposeDraftRequested?: (draft: ComposeDraftState) => void;
   onRetry?: () => void;
   onUnsubscribe?: (messageId: string) => Promise<boolean>;
-  onToggleExpanded: () => void;
+  onToggleExpanded: (messageId: string) => void;
   verificationCode?: string;
 }) => {
   const [detailsDialogOpen, setDetailsDialogOpen] = useState(false);
+  const [detailsDialogMounted, setDetailsDialogMounted] = useState(false);
   const showsDelivery = supportsMessageDelivery({
     mailboxId,
     mailboxProvider,
@@ -497,77 +497,85 @@ const ThreadMessageCard = ({
       buildComposeDraftFromSavedDraftMessage(linkedDraftMessage)
     );
   };
+  const toggleExpanded = () => {
+    onToggleExpanded(message.id);
+  };
 
   return (
-    <LazyMotion features={domAnimation}>
-      <section
-        className="group/message transition-colors duration-200"
-        data-conversation-item={message.id}
-      >
-        <MessageHeaderContent
-          className="p-4"
-          deliveryStatus={
-            showsDelivery ? (
-              <MessageDeliveryStatus
-                mailboxId={mailboxId}
-                messageId={message.id}
-              />
-            ) : null
-          }
-          headerActions={
-            <MessageHeaderActions
-              key={`${mailboxId}:${message.id}`}
-              message={message}
-              onContinueDraft={linkedDraftMessage ? openLinkedDraft : undefined}
-              onDetails={() => {
-                setDetailsDialogOpen(true);
-              }}
-              isPending={isActionPending}
-              onUnsubscribe={getMessageUnsubscribeAction(
-                message,
-                onUnsubscribe
-              )}
-            />
-          }
-          isExpanded={expanded}
-          message={message}
-          onToggleExpanded={onToggleExpanded}
-          previewMode="collapsed"
-          trailing={
-            <MessageExpandButton
-              expanded={expanded}
+    <section
+      className="group/message transition-colors duration-200"
+      data-conversation-item={message.id}
+    >
+      <MessageHeaderContent
+        className="p-4"
+        deliveryStatus={
+          showsDelivery ? (
+            <MessageDeliveryStatus
+              mailboxId={mailboxId}
               messageId={message.id}
-              onToggleExpanded={onToggleExpanded}
             />
-          }
-        />
-
-        <div id={`message-body-${message.id}`}>
-          {verificationCode && (
-            <div className="px-4 pb-3">
-              <CopyVerificationCode code={verificationCode} size="default" />
-            </div>
-          )}
-          <ThreadMessageBody
-            bodyLoadState={bodyLoadState}
-            expanded={expanded}
-            mailboxId={mailboxId}
+          ) : null
+        }
+        headerActions={
+          <MessageHeaderActions
+            key={`${mailboxId}:${message.id}`}
             message={message}
-            onRetry={onRetry}
+            onContinueDraft={linkedDraftMessage ? openLinkedDraft : undefined}
+            onDetails={() => {
+              setDetailsDialogMounted(true);
+              setDetailsDialogOpen(true);
+            }}
+            isPending={isActionPending}
+            onUnsubscribe={getMessageUnsubscribeAction(message, onUnsubscribe)}
           />
-        </div>
+        }
+        isExpanded={expanded}
+        message={message}
+        onToggleExpanded={toggleExpanded}
+        previewMode="collapsed"
+        trailing={
+          <MessageExpandButton
+            expanded={expanded}
+            messageId={message.id}
+            onToggleExpanded={toggleExpanded}
+          />
+        }
+      />
 
+      <div id={`message-body-${message.id}`}>
+        {verificationCode && (
+          <div className="px-4 pb-3">
+            <CopyVerificationCode code={verificationCode} size="default" />
+          </div>
+        )}
+        <ThreadMessageBody
+          bodyLoadState={bodyLoadState}
+          expanded={expanded}
+          mailboxId={mailboxId}
+          message={message}
+          onRetry={onRetry}
+        />
+      </div>
+
+      {detailsDialogMounted ? (
         <MessageInspectorPanel
           deliveryEnabled={showsDelivery}
           mailboxId={mailboxId}
           message={message}
           onOpenChange={setDetailsDialogOpen}
+          onOpenChangeComplete={(nextOpen) => {
+            if (!nextOpen) {
+              setDetailsDialogMounted(false);
+            }
+          }}
           open={detailsDialogOpen}
         />
-      </section>
-    </LazyMotion>
+      ) : null}
+    </section>
   );
 };
+
+const ThreadMessageCard = memo(ThreadMessageCardItem);
 
 export const SingleMessageCard = ({
   bodyLoadState,
@@ -593,6 +601,7 @@ export const SingleMessageCard = ({
   verificationCode?: string;
 }) => {
   const [detailsDialogOpen, setDetailsDialogOpen] = useState(false);
+  const [detailsDialogMounted, setDetailsDialogMounted] = useState(false);
   const showsDelivery = supportsMessageDelivery({
     mailboxId,
     mailboxProvider,
@@ -627,6 +636,7 @@ export const SingleMessageCard = ({
             message={message}
             onContinueDraft={linkedDraftMessage ? openLinkedDraft : undefined}
             onDetails={() => {
+              setDetailsDialogMounted(true);
               setDetailsDialogOpen(true);
             }}
             isPending={isActionPending}
@@ -651,13 +661,20 @@ export const SingleMessageCard = ({
         />
       </div>
 
-      <MessageInspectorPanel
-        deliveryEnabled={showsDelivery}
-        mailboxId={mailboxId}
-        message={message}
-        onOpenChange={setDetailsDialogOpen}
-        open={detailsDialogOpen}
-      />
+      {detailsDialogMounted ? (
+        <MessageInspectorPanel
+          deliveryEnabled={showsDelivery}
+          mailboxId={mailboxId}
+          message={message}
+          onOpenChange={setDetailsDialogOpen}
+          onOpenChangeComplete={(nextOpen) => {
+            if (!nextOpen) {
+              setDetailsDialogMounted(false);
+            }
+          }}
+          open={detailsDialogOpen}
+        />
+      ) : null}
     </section>
   );
 };
@@ -674,6 +691,7 @@ export const ThreadMessageList = ({
   onRetry,
   onUnsubscribe,
   isActionPending,
+  threadId,
   verificationCodes,
 }: {
   allThreadMessages: MessageListItem[];
@@ -687,15 +705,33 @@ export const ThreadMessageList = ({
   onComposeDraftRequested?: (draft: ComposeDraftState) => void;
   onRetry?: () => void;
   onUnsubscribe?: (messageId: string) => Promise<boolean>;
+  threadId: string;
   verificationCodes: RouterOutputs["mail"]["listVerificationCodes"]["items"];
 }) => {
-  const [messageExpansion, setMessageExpansion] = useState<
-    Record<string, boolean>
-  >(() => {
-    const lastMessage = messages.at(-1);
-    return lastMessage ? { [lastMessage.id]: true } : {};
-  });
   const lastMessageId = messages.at(-1)?.id;
+  const [expansion, setExpansion] = useState<{
+    threadId: string;
+    overrides: Record<string, boolean>;
+  }>(() => ({
+    overrides: lastMessageId === undefined ? {} : { [lastMessageId]: true },
+    threadId,
+  }));
+  if (expansion.threadId !== threadId) {
+    setExpansion({
+      overrides: lastMessageId === undefined ? {} : { [lastMessageId]: true },
+      threadId,
+    });
+  } else if (
+    lastMessageId !== undefined &&
+    Object.keys(expansion.overrides).length === 0
+  ) {
+    setExpansion({
+      overrides: { [lastMessageId]: true },
+      threadId,
+    });
+  }
+  const messageExpansion =
+    expansion.threadId === threadId ? expansion.overrides : {};
   const expandedMessageIdSet = new Set(
     messages
       .filter(
@@ -721,11 +757,43 @@ export const ThreadMessageList = ({
       }),
     [messages]
   );
+  const toggleMessageExpanded = useCallback(
+    (messageId: string) => {
+      setExpansion((current) =>
+        current.threadId === threadId
+          ? {
+              ...current,
+              overrides: {
+                ...current.overrides,
+                [messageId]: !(
+                  current.overrides[messageId] ?? messageId === lastMessageId
+                ),
+              },
+            }
+          : current
+      );
+    },
+    [lastMessageId, threadId]
+  );
+  const verificationCodeByMessageId = useMemo(
+    // Map keeps the last duplicate key; reverse so the first code per message wins.
+    () =>
+      new Map(
+        verificationCodes
+          .toReversed()
+          .map((item) => [item.messageId, item.code] as const)
+      ),
+    [verificationCodes]
+  );
   const prepareMessage = async (id: string) => {
     if (!expandedMessageIdSet.has(id)) {
       // oxlint-disable-next-line node/no-sync -- Commit the selected card before reading its browser expansion transition.
       flushSync(() => {
-        setMessageExpansion((current) => ({ ...current, [id]: true }));
+        setExpansion((current) =>
+          current.threadId === threadId
+            ? { ...current, overrides: { ...current.overrides, [id]: true } }
+            : current
+        );
       });
     }
     const content = navigationScope?.content;
@@ -764,6 +832,7 @@ export const ThreadMessageList = ({
           aria-label="Messages in this thread"
           isLayoutPending={bodyLoadState?.kind === "loading"}
           items={navigationItems}
+          key={`${mailboxId}:${threadId}`}
           prepareItem={prepareMessage}
           scope={navigationScope}
         />
@@ -792,17 +861,8 @@ export const ThreadMessageList = ({
             onComposeDraftRequested={onComposeDraftRequested}
             onRetry={onRetry}
             onUnsubscribe={onUnsubscribe}
-            onToggleExpanded={() => {
-              setMessageExpansion((current) => ({
-                ...current,
-                [threadMessage.id]: !isExpanded,
-              }));
-            }}
-            verificationCode={
-              verificationCodes.find(
-                (item) => item.messageId === threadMessage.id
-              )?.code
-            }
+            onToggleExpanded={toggleMessageExpanded}
+            verificationCode={verificationCodeByMessageId.get(threadMessage.id)}
           />
         );
       })}

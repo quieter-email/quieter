@@ -27,7 +27,9 @@ const IMAGE_STRING_FUNCTIONS = new Set([
 const GROUPING_AT_RULES = new Set(["media", "supports"]);
 
 type MailCssOptions = {
+  cacheMode?: string;
   context: "declarationList" | "stylesheet";
+  prepareImage?: (value: string) => string | null;
   resolveImage: (value: string) => string | null;
 };
 
@@ -186,9 +188,9 @@ const sanitizeChildren = (
   });
 };
 
-export const sanitizeMailCss = (
+const parseMailCss = (
   source: string,
-  { context, resolveImage }: MailCssOptions
+  { context, prepareImage, resolveImage }: MailCssOptions
 ): string => {
   try {
     let unknownRecovery = false;
@@ -208,11 +210,21 @@ export const sanitizeMailCss = (
       return "";
     }
 
+    const declarations = ast.type === "DeclarationList";
+    let hasImages = false;
     sanitizeChildren(
       ast.children,
-      resolveImage,
-      ast.type === "DeclarationList"
+      prepareImage === undefined
+        ? resolveImage
+        : (value) => {
+            hasImages = true;
+            return prepareImage(value);
+          },
+      declarations
     );
+    if (hasImages) {
+      sanitizeChildren(ast.children, resolveImage, declarations);
+    }
     if (find(ast, (node) => node.type === "Raw")) {
       return "";
     }
@@ -221,6 +233,49 @@ export const sanitizeMailCss = (
   } catch {
     return "";
   }
+};
+
+const cssCache = new Map<string, { css: string; imageSources: Set<string> }>();
+
+export const clearMailCssCache = () => {
+  cssCache.clear();
+};
+
+export const sanitizeMailCss = (
+  source: string,
+  options: MailCssOptions
+): string => {
+  if (options.cacheMode === undefined || source.length > 2048) {
+    return parseMailCss(source, options);
+  }
+  const key = `${options.cacheMode}\0${options.context}\0${source}`;
+  const cached = cssCache.get(key);
+  if (cached) {
+    cssCache.delete(key);
+    cssCache.set(key, cached);
+    for (const imageSource of cached.imageSources) {
+      options.resolveImage(imageSource);
+    }
+    return cached.css;
+  }
+
+  // Replay the resolver calls that record blocked images and attachment CIDs.
+  const imageSources = new Set<string>();
+  const css = parseMailCss(source, {
+    ...options,
+    resolveImage: (value) => {
+      imageSources.add(value);
+      return options.resolveImage(value);
+    },
+  });
+  if (cssCache.size === 512) {
+    const oldest = cssCache.keys().next().value;
+    if (oldest !== undefined) {
+      cssCache.delete(oldest);
+    }
+  }
+  cssCache.set(key, { css, imageSources });
+  return css;
 };
 
 export const normalizeMailMedia = (source: string): string => {

@@ -24,6 +24,10 @@ import type { QueryClient } from "@tanstack/react-query";
 import { partialMatchKey } from "@tanstack/react-query";
 import { useEffect } from "react";
 
+const RECOVERY_POLL_INTERVAL_MS = 60_000;
+const HEALTHY_SOCKET_RECOVERY_INTERVAL_MS = 5 * 60_000;
+const SOCKET_STALE_TIMEOUT_MS = 90_000;
+
 export const connectMailUpdates = (queryClient: QueryClient) => {
   let disposed = false;
   let suspended = true;
@@ -36,6 +40,8 @@ export const connectMailUpdates = (queryClient: QueryClient) => {
   let heartbeatTimer: ReturnType<typeof setInterval> | undefined;
   let refreshTimer: ReturnType<typeof setTimeout> | undefined;
   let codeRefreshTimer: ReturnType<typeof setTimeout> | undefined;
+  let lastSocketActivityAt = 0;
+  let lastFullRecoveryAt = 0;
   let reconnectDelay = 1000;
   let refreshing = false;
   let refreshingCodes = false;
@@ -630,6 +636,9 @@ export const connectMailUpdates = (queryClient: QueryClient) => {
       }
       change.types.add(type);
     }
+    if (mailboxId === "*" && !localCommand) {
+      lastFullRecoveryAt = Date.now();
+    }
     scheduleRefresh();
   };
   const disconnect = () => {
@@ -700,10 +709,12 @@ export const connectMailUpdates = (queryClient: QueryClient) => {
         }
         clearTimeout(openTimer);
         reconnectDelay = 1000;
+        lastMessage = Date.now();
+        lastSocketActivityAt = lastMessage;
         requestRefresh();
         void recoverReminderNotifications();
         heartbeatTimer = setInterval(() => {
-          if (Date.now() - lastMessage > 90_000) {
+          if (Date.now() - lastMessage > SOCKET_STALE_TIMEOUT_MS) {
             next.close();
             return;
           }
@@ -717,6 +728,7 @@ export const connectMailUpdates = (queryClient: QueryClient) => {
           return;
         }
         lastMessage = Date.now();
+        lastSocketActivityAt = lastMessage;
         try {
           const event = mailUpdateSchema.safeParse(
             JSON.parse(String(message.data))
@@ -821,9 +833,18 @@ export const connectMailUpdates = (queryClient: QueryClient) => {
       document.hasFocus() &&
       navigator.onLine
     ) {
-      requestRefresh();
+      const currentTime = Date.now();
+      const socketHealthy =
+        socket?.readyState === WebSocket.OPEN &&
+        currentTime - lastSocketActivityAt < SOCKET_STALE_TIMEOUT_MS;
+      if (
+        !socketHealthy ||
+        currentTime - lastFullRecoveryAt >= HEALTHY_SOCKET_RECOVERY_INTERVAL_MS
+      ) {
+        requestRefresh();
+      }
     }
-  }, 60_000);
+  }, RECOVERY_POLL_INTERVAL_MS);
   return () => {
     disposed = true;
     unsubscribeMutations();

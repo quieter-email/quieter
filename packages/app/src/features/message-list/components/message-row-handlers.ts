@@ -67,6 +67,8 @@ export const createMessageRowHandlers = ({
       onKeyboardOpen?.();
     }
 
+    onThreadPress(thread, gesture);
+
     if (
       !isActive &&
       !showSelectionControl &&
@@ -81,8 +83,6 @@ export const createMessageRowHandlers = ({
         }
       })();
     }
-
-    onThreadPress(thread, gesture);
   };
   const handleRowKeyDown = (event: KeyboardEvent<HTMLButtonElement>) => {
     if (

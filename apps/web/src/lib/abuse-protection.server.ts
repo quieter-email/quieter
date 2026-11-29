@@ -5,6 +5,11 @@ import {
   SEND_API_PATH,
 } from "@quieter/mail/public-api";
 import { consumeRateLimit } from "@quieter/orpc/abuse-protection";
+import {
+  ORPC_BATCH_COUNT_HEADER,
+  ORPC_BATCH_ENDPOINT,
+  ORPC_BATCH_MAX_SIZE,
+} from "@quieter/orpc/batching";
 
 import { reportServerError } from "./server-error-reporting";
 
@@ -47,6 +52,7 @@ const getRateLimitPolicy = (pathname: string, headers: Headers) => {
 };
 
 const consumeFallbackRateLimit = (input: {
+  cost: number;
   key: string;
   limit: number;
   windowMs: number;
@@ -72,8 +78,11 @@ const consumeFallbackRateLimit = (input: {
   const existing = fallbackRateLimitBuckets.get(input.key);
   const bucket =
     !existing || existing.expiresAt <= now
-      ? { count: 1, expiresAt: now + input.windowMs }
-      : { count: existing.count + 1, expiresAt: existing.expiresAt };
+      ? { count: input.cost, expiresAt: now + input.windowMs }
+      : {
+          count: Math.min(existing.count + input.cost, input.limit + 1),
+          expiresAt: existing.expiresAt,
+        };
 
   fallbackRateLimitBuckets.set(input.key, bucket);
 
@@ -101,7 +110,26 @@ export const getRequestRateLimit = async (request: Request) => {
       ? request.headers.get("x-forwarded-for")?.split(",")[0]?.trim()
       : undefined) ||
     "unknown";
+  let cost = 1;
+  if (
+    pathname === `/api/orpc${ORPC_BATCH_ENDPOINT}` &&
+    request.method === "POST" &&
+    request.headers.get("x-orpc-batch") === "buffered"
+  ) {
+    // The RPC handler requires an exact body count before dispatching any item.
+    const declaredCount = request.headers.get(ORPC_BATCH_COUNT_HEADER);
+    const count = Number(declaredCount);
+    if (
+      Number.isSafeInteger(count) &&
+      count > 0 &&
+      count <= ORPC_BATCH_MAX_SIZE &&
+      String(count) === declaredCount
+    ) {
+      cost = count;
+    }
+  }
   const input = {
+    cost,
     key: `${policy.group}:${clientAddress}`,
     limit: policy.limit,
     windowMs: policy.windowMs,

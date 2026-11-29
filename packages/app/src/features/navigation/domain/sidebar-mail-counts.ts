@@ -15,6 +15,7 @@ import { queryOptions, useQueries } from "@tanstack/react-query";
 import { getDemoScheduledMessages } from "../../scheduled-send/domain/demo-scheduled-messages";
 
 const COUNT_CAP = 100;
+const SCHEDULED_COUNT_REFETCH_INTERVAL_MS = 5 * 60_000;
 
 const mailboxCountOptions = ({
   entry,
@@ -124,7 +125,7 @@ export const useSidebarMailCounts = ({
           "sidebar-count",
           userId,
         ],
-        refetchInterval: GMAIL_QUERY_STALE_TIME_MS,
+        refetchInterval: SCHEDULED_COUNT_REFETCH_INTERVAL_MS,
         staleTime: GMAIL_QUERY_STALE_TIME_MS,
       });
     }),

@@ -14,8 +14,10 @@ import { getMessagesQueryKey } from "@quieter/app/lib/mail/inbox-query/keys";
 import { rememberRequestedUnsubscribe } from "@quieter/app/lib/mail/inbox-query/query-cache";
 import { getMailboxThreadQueriesKey } from "@quieter/app/lib/mail/thread-query-keys";
 import { orpc } from "@quieter/app/lib/orpc";
+import { mailboxSearchSchema } from "@quieter/app/route-search";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { useCallback, useMemo, useState } from "react";
+import { useRouter } from "@tanstack/react-router";
+import { useCallback, useLayoutEffect, useMemo, useState } from "react";
 
 type ListSelection = {
   scopeKey: string;
@@ -46,6 +48,7 @@ export const useMailboxListController = ({
   threadId: string | null;
 }) => {
   const queryClient = useQueryClient();
+  const router = useRouter();
   const normalizedSearchQuery = searchQuery.trim();
   const scopeKey = JSON.stringify([
     mailboxId,
@@ -66,17 +69,32 @@ export const useMailboxListController = ({
       retainedMessage: null,
       scopeKey,
     });
-  } else if (selection.observedMessageId !== messageId) {
-    setSelection({
-      ...selection,
-      observedMessageId: messageId,
-      restoreSelection: messageId !== null,
-      retainedMessage:
-        selection.retainedMessage?.message.id === messageId
-          ? selection.retainedMessage
-          : null,
-    });
   }
+  useLayoutEffect(
+    () =>
+      router.subscribe("onResolved", ({ toLocation }) => {
+        const search = mailboxSearchSchema.safeParse(toLocation.search);
+        const matchesMailbox =
+          search.success &&
+          (search.data.mailboxId === undefined ||
+            search.data.mailboxId === mailboxId);
+        const selectedId = matchesMailbox
+          ? (search.data.messageId ?? null)
+          : null;
+        setSelection((current) => {
+          if (current.observedMessageId === selectedId) {
+            return current;
+          }
+          return {
+            ...current,
+            observedMessageId: selectedId,
+            restoreSelection: selectedId !== null,
+            retainedMessage: null,
+          };
+        });
+      }),
+    [mailboxId, router]
+  );
 
   const { isPlaceholderData, ...data } = useMailboxMessages({
     activeMailbox,
@@ -196,9 +214,13 @@ export const useMailboxListController = ({
     if (retainsFilteredRows) {
       return filteredPages ?? rawPages;
     }
+    const restoreSelection =
+      selection.restoreSelection || selection.observedMessageId !== messageId;
     const snapshot =
-      selection.retainedMessage ??
-      (selection.restoreSelection && data.selectedMessage && messageId
+      (selection.retainedMessage?.message.id === messageId
+        ? selection.retainedMessage
+        : null) ??
+      (restoreSelection && data.selectedMessage && messageId
         ? captureListMessage(
             [{ messages: [data.selectedMessage] }],
             scopeKey,
@@ -234,6 +256,7 @@ export const useMailboxListController = ({
       }
       setSelection((current) => ({
         ...current,
+        observedMessageId: nextMessageId,
         restoreSelection: true,
         retainedMessage: captureListMessage(
           displayPages,
@@ -248,10 +271,11 @@ export const useMailboxListController = ({
   const resetListSelection = useCallback(() => {
     setSelection((current) => ({
       ...current,
+      observedMessageId: messageId,
       restoreSelection: false,
       retainedMessage: null,
     }));
-  }, []);
+  }, [messageId]);
   const refreshMessages = useCallback(async () => {
     resetListSelection();
     await refreshNativeMessages();

@@ -40,12 +40,14 @@ export const MessageInspectorPanel = ({
   message,
   open,
   onOpenChange,
+  onOpenChangeComplete,
 }: {
   deliveryEnabled: boolean;
   mailboxId: string;
   message: MessageListItem;
   open: boolean;
   onOpenChange: (open: boolean) => void;
+  onOpenChangeComplete?: (open: boolean) => void;
 }) => {
   const {
     data: inspector,
@@ -209,7 +211,11 @@ export const MessageInspectorPanel = ({
   }
 
   return (
-    <Dialog onOpenChange={onOpenChange} open={open}>
+    <Dialog
+      onOpenChange={onOpenChange}
+      onOpenChangeComplete={onOpenChangeComplete}
+      open={open}
+    >
       <DialogContent className="w-[min(92vw,36rem)]">
         <DialogHeader>
           <DialogTitle>Message details</DialogTitle>

@@ -51,7 +51,8 @@ import {
 } from "@quieter/ui/dropdown-menu";
 import { Icon } from "@quieter/ui/icon";
 import { IconButtonTooltip } from "@quieter/ui/icon-button-tooltip";
-import type { CSSProperties, PropsWithChildren } from "react";
+import { useState } from "react";
+import type { PropsWithChildren } from "react";
 
 import type { MailSnoozeAction } from "../../mailbox/domain/mail-snooze";
 
@@ -78,15 +79,11 @@ type MessageActionsDropdownProps = Omit<
   reminderMessage: Parameters<typeof useMessageReminderMenu>[1];
 };
 
-type MessageActionsContextMenuProps = PropsWithChildren<
-  MessageActionsSharedProps & {
-    isMessageActionPending?: boolean;
-    isPending?: boolean;
-    isThreadActionPending?: boolean;
-    triggerClassName?: string;
-    triggerStyle?: CSSProperties;
-  }
->;
+export type MessageActionsContextMenuTarget = MessageActionsSharedProps & {
+  isMessageActionPending?: boolean;
+  isPending?: boolean;
+  isThreadActionPending?: boolean;
+};
 
 type MenuPendingActions = {
   message: boolean;
@@ -576,38 +573,89 @@ export const MessageActionsDropdown = ({
   );
 };
 
-export const MessageActionsContextMenu = ({
-  children,
+const getContextMenuEntries = ({
   isMessageActionPending,
   isPending = false,
   isThreadActionPending,
-  triggerClassName,
-  triggerStyle,
   ...props
-}: MessageActionsContextMenuProps) => {
-  const entries = getMessageActionEntries(props, {
+}: MessageActionsContextMenuTarget) =>
+  getMessageActionEntries(props, {
     message: isMessageActionPending ?? isPending,
     optimistic: false,
     thread: isThreadActionPending ?? isPending,
   });
-  if (entries.length === 0) {
-    return children;
-  }
+
+// Shared list context menu resolved lazily from `[data-message-actions-target]`
+// so idle rows mount no menu primitives and non-action areas keep native menus.
+export const MessageActionsListContextMenu = ({
+  children,
+  getTarget,
+}: PropsWithChildren<{
+  getTarget: (targetId: string) => MessageActionsContextMenuTarget | undefined;
+}>) => {
+  const [isOpen, setIsOpen] = useState(false);
+  const [targetId, setTargetId] = useState<string | null>(null);
+  const resolveTargetId = (eventTarget: EventTarget | null) => {
+    const id =
+      eventTarget instanceof Element
+        ? eventTarget.closest<HTMLElement>("[data-message-actions-target]")
+            ?.dataset.messageActionsTarget
+        : undefined;
+    const target = id === undefined ? undefined : getTarget(id);
+    return id !== undefined &&
+      target !== undefined &&
+      getContextMenuEntries(target).length > 0
+      ? id
+      : null;
+  };
+  const target = targetId === null ? undefined : getTarget(targetId);
+  const entries = target === undefined ? [] : getContextMenuEntries(target);
 
   return (
-    <ContextMenu>
+    <ContextMenu
+      onOpenChange={(open, details) => {
+        if (!open) {
+          setIsOpen(false);
+          return;
+        }
+        const nextTargetId = resolveTargetId(details.event.target);
+        if (nextTargetId === null) {
+          details.cancel();
+          return;
+        }
+        setTargetId(nextTargetId);
+        setIsOpen(true);
+      }}
+      onOpenChangeComplete={(open) => {
+        if (!open) {
+          setIsOpen(false);
+          setTargetId(null);
+        }
+      }}
+      open={isOpen && entries.length > 0}
+    >
       <ContextMenuTrigger
-        // oxlint-disable-next-line shadcn/require-static-classes -- Trigger classes come from the caller.
-        className={triggerClassName}
-        // oxlint-disable-next-line shadcn/no-inline-styles -- Trigger style comes from the caller.
-        style={triggerStyle}
+        className="contents"
+        onContextMenu={(event) => {
+          const nextTargetId = resolveTargetId(event.target);
+          if (nextTargetId === null) {
+            event.preventBaseUIHandler();
+            // React hydrates on `document` in web, so stop sibling document listeners too.
+            event.nativeEvent.stopImmediatePropagation();
+            setIsOpen(false);
+            return;
+          }
+          setTargetId(nextTargetId);
+        }}
       >
         {children}
       </ContextMenuTrigger>
 
-      <ContextMenuContent>
-        {entries.map((entry) => renderContextEntry(entry))}
-      </ContextMenuContent>
+      {entries.length > 0 && (
+        <ContextMenuContent>
+          {entries.map((entry) => renderContextEntry(entry))}
+        </ContextMenuContent>
+      )}
     </ContextMenu>
   );
 };

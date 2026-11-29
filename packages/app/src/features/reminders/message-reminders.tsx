@@ -137,7 +137,11 @@ export const MessageReminderStatus = ({
 }: MessageReminderProps) => {
   const { demo, existing } = useThreadReminder(mailboxId, message.threadId);
   return existing ? (
-    <ExistingMessageReminder demo={demo} reminder={existing} />
+    <ExistingMessageReminder
+      demo={demo}
+      key={existing.id}
+      reminder={existing}
+    />
   ) : null;
 };
 

@@ -16,7 +16,13 @@ import type {
   HistoryState,
   UseBlockerOpts,
 } from "@tanstack/react-router";
-import { useEffect, useEffectEvent, useLayoutEffect, useRef } from "react";
+import {
+  useCallback,
+  useEffect,
+  useEffectEvent,
+  useLayoutEffect,
+  useRef,
+} from "react";
 import { z } from "zod";
 
 const navigationStateSchema = z.object({ quieterNavigationAttempt: z.uuid() });
@@ -347,84 +353,98 @@ export const useMailboxSearchActions = () => {
     };
   }, [router]);
 
-  return async (
-    patch: MailboxSearchPatch,
-    { replace = true, signal }: MailboxSearchOptions = {}
-  ) => {
-    signal?.throwIfAborted();
-    navigationAttempts.get(router)?.stop(
-      new ORPCError("CONFLICT", {
-        message: "The conversation did not open. Try again.",
-      })
-    );
-    const options = {
-      replace,
-      resetScroll: false,
-      search: (previous: unknown) =>
-        applyMailboxSearchPatch(mailboxSearchSchema.parse(previous), patch),
-      to: "." as const,
-    };
-    if (!signal) {
-      await navigate(options);
-      return;
-    }
-    const completion = Promise.withResolvers<null>();
-    const attempt: NavigationAttempt = {
-      controller: new AbortController(),
-      id: crypto.randomUUID(),
-      stop(error) {
-        attempt.controller.abort(error);
-        completion.reject(error);
-      },
-    };
-    const onAbort = () => {
-      attempt.stop(signal.reason);
-    };
-    signal.addEventListener("abort", onAbort, { once: true });
-    navigationAttempts.set(router, attempt);
-    owned.current.add(attempt);
-    try {
-      const state: NavigationHistoryState = {
-        quieterNavigationAttempt: attempt.id,
+  return useCallback(
+    async (
+      patch: MailboxSearchPatch,
+      { replace = true, signal }: MailboxSearchOptions = {}
+    ) => {
+      signal?.throwIfAborted();
+      navigationAttempts.get(router)?.stop(
+        new ORPCError("CONFLICT", {
+          message: "The conversation did not open. Try again.",
+        })
+      );
+      const options = {
+        replace,
+        resetScroll: false,
+        search: (previous: unknown) =>
+          applyMailboxSearchPatch(mailboxSearchSchema.parse(previous), patch),
+        to: "." as const,
       };
-      const navigation = navigate({ ...options, state });
-      void (async () => {
-        try {
-          await navigation;
-          completion.resolve(null);
-        } catch (error) {
-          completion.reject(error);
-        }
-      })();
-      await completion.promise;
-      signal.throwIfAborted();
-      attempt.controller.signal.throwIfAborted();
-    } finally {
-      signal.removeEventListener("abort", onAbort);
-      owned.current.delete(attempt);
-      if (navigationAttempts.get(router) === attempt) {
-        navigationAttempts.delete(router);
+      if (!signal) {
+        await navigate(options);
+        return;
       }
-      attempt.controller.abort();
-    }
-  };
+      const completion = Promise.withResolvers<null>();
+      const attempt: NavigationAttempt = {
+        controller: new AbortController(),
+        id: crypto.randomUUID(),
+        stop(error) {
+          attempt.controller.abort(error);
+          completion.reject(error);
+        },
+      };
+      const onAbort = () => {
+        attempt.stop(signal.reason);
+      };
+      signal.addEventListener("abort", onAbort, { once: true });
+      navigationAttempts.set(router, attempt);
+      owned.current.add(attempt);
+      try {
+        const state: NavigationHistoryState = {
+          quieterNavigationAttempt: attempt.id,
+        };
+        const navigation = navigate({ ...options, state });
+        void (async () => {
+          try {
+            await navigation;
+            completion.resolve(null);
+          } catch (error) {
+            completion.reject(error);
+          }
+        })();
+        await completion.promise;
+        signal.throwIfAborted();
+        attempt.controller.signal.throwIfAborted();
+      } finally {
+        signal.removeEventListener("abort", onAbort);
+        owned.current.delete(attempt);
+        if (navigationAttempts.get(router) === attempt) {
+          navigationAttempts.delete(router);
+        }
+        attempt.controller.abort();
+      }
+    },
+    [navigate, router]
+  );
 };
 
 export const useMailSubviewNavigation = () => {
-  const search = inboxRouteApi.useSearch();
+  const router = useRouter();
   const setMailboxSearch = useMailboxSearchActions();
   const lastDestinationSearchRef = useRef<MailboxRouteState | null>(null);
-  const isDestination =
-    search.workspace === "calendar" ||
-    (search.mailbox !== "compose" && search.view !== "labels");
 
-  useLayoutEffect(() => {
-    if (isDestination) {
-      lastDestinationSearchRef.current = search;
-    }
-  }, [isDestination, search]);
+  useLayoutEffect(
+    () =>
+      router.subscribe("onBeforeNavigate", ({ fromLocation }) => {
+        if (fromLocation === undefined) {
+          return;
+        }
+        const result = mailboxSearchSchema.safeParse(fromLocation.search);
+        if (
+          result.success &&
+          (result.data.workspace === "calendar" ||
+            (result.data.mailbox !== "compose" &&
+              result.data.view !== "labels"))
+        ) {
+          lastDestinationSearchRef.current = result.data;
+        }
+      }),
+    [router]
+  );
 
-  return () => {
+  return useCallback(() => {
+    const search = mailboxSearchSchema.parse(router.state.location.search);
     const previous = lastDestinationSearchRef.current;
     void setMailboxSearch({
       ...previous,
@@ -448,7 +468,7 @@ export const useMailSubviewNavigation = () => {
       view: previous?.view ?? "inbox",
       workspace: previous?.workspace ?? null,
     });
-  };
+  }, [router, setMailboxSearch]);
 };
 
 export const useMailboxMessageId = () =>
@@ -483,12 +503,6 @@ export const useMailWorkspaceRouteSearch = () => {
   const mailboxId = inboxRouteApi.useSearch({
     select: (search) => search.mailboxId,
   });
-  const messageId = inboxRouteApi.useSearch({
-    select: (search) => search.messageId,
-  });
-  const threadId = inboxRouteApi.useSearch({
-    select: (search) => search.threadId,
-  });
   const compose = inboxRouteApi.useSearch({
     select: (search) => search.compose,
   });
@@ -503,6 +517,19 @@ export const useMailWorkspaceRouteSearch = () => {
   });
   const setMailboxSearch = useMailboxSearchActions();
 
+  const opensDefaultMailbox = inboxRouteApi.useSearch({
+    select: (search) =>
+      search.view === undefined &&
+      search.mailboxId === undefined &&
+      search.mailbox === "inbox" &&
+      !search.chatId &&
+      !search.compose &&
+      !search.mailto &&
+      !search.messageId &&
+      !search.threadId &&
+      !search.query,
+  });
+
   return {
     activeMailbox,
     chatId,
@@ -512,20 +539,9 @@ export const useMailWorkspaceRouteSearch = () => {
     isSnippetMailbox,
     mailboxId,
     mailto,
-    messageId,
-    opensDefaultMailbox:
-      view === undefined &&
-      mailboxId === undefined &&
-      routeMailbox === "inbox" &&
-      !chatId &&
-      !compose &&
-      !mailto &&
-      !messageId &&
-      !threadId &&
-      !query,
+    opensDefaultMailbox,
     query,
     setMailboxSearch,
-    threadId,
     view: view ?? "inbox",
     workspace,
   };
@@ -544,5 +560,7 @@ export const useMailboxRouteSearch = () => {
     }),
     structuralSharing: true,
   });
-  return { ...mailSearch, ...calendarSearch };
+  const messageId = useMailboxMessageId();
+  const threadId = useMailboxThreadId();
+  return { ...mailSearch, ...calendarSearch, messageId, threadId };
 };
