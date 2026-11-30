@@ -36,6 +36,7 @@ export type MessageListProps = {
   wideCompactRows?: boolean;
   activeMailbox: MailboxCategory;
   activeMessageId?: string | null;
+  activeThreadId?: string | null;
   mailboxId: string;
   mailboxProvider: "api" | "gmail" | "managed";
   error: unknown;

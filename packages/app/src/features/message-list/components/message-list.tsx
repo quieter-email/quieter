@@ -117,7 +117,8 @@ type MessageListHotkeyContext = {
   openFocusedThread: () => void;
   runActionThreads: (
     action: (threads: ThreadListEntry[]) => void | Promise<void>,
-    successMessage: (threads: ThreadListEntry[]) => string
+    successMessage: (threads: ThreadListEntry[]) => string,
+    options?: { closeActiveIfIncluded?: boolean }
   ) => Promise<void>;
   selection: ReturnType<typeof useMessageListSelection>;
   threadedMessages: ThreadListEntry[];
@@ -226,7 +227,8 @@ const buildMessageListHotkeys = (
       }
       void context.runActionThreads(
         context.mailboxActions.moveThreadsToTrash,
-        threadActionSuccessMessage.moveToTrash
+        threadActionSuccessMessage.moveToTrash,
+        { closeActiveIfIncluded: true }
       );
     },
     hotkey: "Shift+3",
@@ -244,7 +246,8 @@ const buildMessageListHotkeys = (
       }
       void context.runActionThreads(
         context.mailboxActions.markThreadsAsSpam,
-        threadActionSuccessMessage.markSpam
+        threadActionSuccessMessage.markSpam,
+        { closeActiveIfIncluded: true }
       );
     },
     hotkey: "Shift+1",
@@ -252,7 +255,8 @@ const buildMessageListHotkeys = (
       enabled:
         context.actionHotkeysEnabled &&
         context.mailboxProvider === "gmail" &&
-        context.activeMailbox === "inbox",
+        (context.activeMailbox === "inbox" ||
+          context.activeMailbox === "important"),
     },
   },
   {
@@ -384,7 +388,8 @@ const buildMessageListBulkActions = ({
   mailboxProvider: MessageListProps["mailboxProvider"];
   runActionThreads: (
     action: (threads: ThreadListEntry[]) => void | Promise<void>,
-    successMessage: (threads: ThreadListEntry[]) => string
+    successMessage: (threads: ThreadListEntry[]) => string,
+    options?: { closeActiveIfIncluded?: boolean }
   ) => Promise<void>;
 }): MessageListBulkAction[] => {
   if (mailboxProvider === "api") {
@@ -560,7 +565,10 @@ const buildMessageListBulkActions = ({
     );
   }
 
-  if (mailboxProvider === "gmail" && activeMailbox === "inbox") {
+  if (
+    mailboxProvider === "gmail" &&
+    (activeMailbox === "inbox" || activeMailbox === "important")
+  ) {
     actions.push({
       destructive: true,
       icon: Delete02Icon,
@@ -569,7 +577,8 @@ const buildMessageListBulkActions = ({
       onSelect: async () => {
         await runActionThreads(
           mailboxActions.markThreadsAsSpam,
-          threadActionSuccessMessage.markSpam
+          threadActionSuccessMessage.markSpam,
+          { closeActiveIfIncluded: true }
         );
       },
     });
@@ -583,7 +592,8 @@ const buildMessageListBulkActions = ({
       onSelect: async () => {
         await runActionThreads(
           mailboxActions.unmarkThreadsAsSpam,
-          threadActionSuccessMessage.unmarkSpam
+          threadActionSuccessMessage.unmarkSpam,
+          { closeActiveIfIncluded: true }
         );
       },
       promoted: true,
@@ -599,7 +609,8 @@ const buildMessageListBulkActions = ({
       onSelect: async () => {
         await runActionThreads(
           mailboxActions.moveThreadsToTrash,
-          threadActionSuccessMessage.moveToTrash
+          threadActionSuccessMessage.moveToTrash,
+          { closeActiveIfIncluded: true }
         );
       },
       promoted: true,
@@ -669,7 +680,8 @@ const useMessageListInteractions = ({
 
   const runActionThreads = async (
     action: (threads: ThreadListEntry[]) => void | Promise<void>,
-    successMessage: (threads: ThreadListEntry[]) => string
+    successMessage: (threads: ThreadListEntry[]) => string,
+    options?: { closeActiveIfIncluded?: boolean }
   ) => {
     const threads = getActionThreads(
       selection.selectedThreads,
@@ -689,7 +701,15 @@ const useMessageListInteractions = ({
     }
 
     try {
-      await action(threads);
+      const pending = action(threads);
+      if (
+        options?.closeActiveIfIncluded === true &&
+        activeThreadId !== null &&
+        threads.some((thread) => thread.threadId === activeThreadId)
+      ) {
+        props.onDeactivateActiveMessage();
+      }
+      await pending;
       toast.success(successMessage(threads));
     } catch (error) {
       toastError(error, {
@@ -1000,7 +1020,10 @@ export const MessageList = (props: MessageListProps) => {
   // actions do not target drafts.
   const rowActiveThreadId =
     flattenedMessages.find((message) => message.id === props.activeMessageId)
-      ?.threadId ?? null;
+      ?.threadId ??
+    ((props.activeThreadId?.trim() ?? "") === ""
+      ? null
+      : (props.activeThreadId ?? null));
   const activeThreadId =
     props.activeMailbox === "drafts" ||
     (props.activeMessageId?.trim() ?? "") === ""

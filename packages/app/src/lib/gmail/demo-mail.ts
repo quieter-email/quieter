@@ -484,6 +484,10 @@ const invalidateSandboxMail = async (
       queryKey: getMailboxThreadQueriesKey(mailboxId),
       refetchType: "all",
     }),
+    queryClient.invalidateQueries({
+      queryKey: ["mail-retained-conversation", mailboxId],
+      refetchType: "all",
+    }),
     ...(mailboxId === DEMO_MAILBOX_ID
       ? [queryClient.invalidateQueries({ queryKey: getMailboxesQueryKey() })]
       : []),

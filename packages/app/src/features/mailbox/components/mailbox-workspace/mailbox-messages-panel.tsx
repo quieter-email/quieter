@@ -280,6 +280,7 @@ export const MailboxMessagesPanel = ({
   const backToList = () => {
     setShouldFocusMessageView(false);
     onFocusRequestComplete?.();
+    resetListSelection();
     void setMailboxSearch(
       { messageId: null, threadId: null },
       { replace: true }
@@ -330,6 +331,7 @@ export const MailboxMessagesPanel = ({
             wideCompactRows={onePanelDesktop}
             activeMailbox={activeMailbox}
             activeMessageId={messageId}
+            activeThreadId={threadId}
             mailboxId={mailboxId}
             mailboxProvider={mailboxProvider}
             error={listState.error}

@@ -107,18 +107,20 @@ export const createUnifiedInboxActions = ({
       group.threads.push(thread);
       groups.set(context.mailboxId, group);
     }
-    let firstError: unknown;
-    for (const { context, threads: sourceThreads } of groups.values()) {
-      try {
+    const results = await Promise.allSettled(
+      [...groups.values()].map(async ({ context, threads: sourceThreads }) => {
         await context.mailboxActions[action](sourceThreads);
-      } catch (error) {
-        firstError ??= error;
-      }
-    }
-    if (firstError !== undefined) {
-      throw firstError instanceof Error
-        ? firstError
-        : new Error("Could not update some inboxes.", { cause: firstError });
+      })
+    );
+    const failure = results.find(
+      (result): result is PromiseRejectedResult => result.status === "rejected"
+    );
+    if (failure !== undefined) {
+      throw failure.reason instanceof Error
+        ? failure.reason
+        : new Error("Could not update some inboxes.", {
+            cause: failure.reason,
+          });
     }
   };
   const mailboxActions: MailboxActions = {

@@ -288,6 +288,10 @@ const invalidateManagedDemoMail = async (queryClient: QueryClient) => {
       queryKey: getMailboxThreadQueriesKey(DEMO_MANAGED_MAILBOX_ID),
       refetchType: "all",
     }),
+    queryClient.invalidateQueries({
+      queryKey: ["mail-retained-conversation", DEMO_MANAGED_MAILBOX_ID],
+      refetchType: "all",
+    }),
     queryClient.invalidateQueries({ queryKey: getMailboxesQueryKey() }),
     queryClient.invalidateQueries({
       queryKey: ["managed-label-counts", DEMO_MANAGED_MAILBOX_ID],

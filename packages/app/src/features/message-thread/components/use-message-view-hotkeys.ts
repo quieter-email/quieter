@@ -53,6 +53,8 @@ export const useMessageViewHotkeys = ({
   importanceIcon,
   importanceLabel,
   isActionPending,
+  isInSpam,
+  isInTrash,
   mailboxActions,
   mailboxId,
   mailboxProvider,
@@ -71,6 +73,8 @@ export const useMessageViewHotkeys = ({
   importanceIcon?: IconSvgElement;
   importanceLabel?: string;
   isActionPending: boolean;
+  isInSpam: boolean;
+  isInTrash: boolean;
   mailboxActions: MailboxActions;
   mailboxId: string;
   mailboxProvider: MessageViewProps["mailboxProvider"];
@@ -174,13 +178,17 @@ export const useMessageViewHotkeys = ({
     },
     {
       enabled:
-        mailboxProvider !== "api" &&
+        (mailboxProvider === "gmail" ||
+          (mailboxProvider === "managed" && mailboxActions.canSetPlacement)) &&
         activeMailbox !== "drafts" &&
-        activeMailbox !== "trash",
+        !isInTrash,
       execute: async () => {
         await runThreadAction(async () => {
-          await mailboxActions.moveThreadToTrash(hotkeyMessage.threadId);
+          const pending = mailboxActions.moveThreadToTrash(
+            hotkeyMessage.threadId
+          );
           onBackToList?.();
+          await pending;
         }, "Conversation moved to Trash.");
       },
       icon: Delete01Icon,
@@ -189,11 +197,18 @@ export const useMessageViewHotkeys = ({
       tone: "destructive",
     },
     {
-      enabled: mailboxProvider === "gmail" && activeMailbox === "inbox",
+      enabled:
+        mailboxProvider === "gmail" &&
+        (activeMailbox === "inbox" || activeMailbox === "important") &&
+        !isInSpam &&
+        !isInTrash,
       execute: async () => {
         await runThreadAction(async () => {
-          await mailboxActions.markThreadAsSpam(hotkeyMessage.threadId);
+          const pending = mailboxActions.markThreadAsSpam(
+            hotkeyMessage.threadId
+          );
           onBackToList?.();
+          await pending;
         }, "Conversation marked as Spam.");
       },
       icon: Delete02Icon,
