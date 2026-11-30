@@ -57,10 +57,10 @@ Restrict heavy-usage models (such as Astra) to bounded, short, read-only consult
 
 Give the expert one bounded, read-only question. The parent keeps implementation, testing, and follow-up work on their configured roles. A consultation cannot start more agents or a retry loop. Count consultations across the entire user task, including delegated work and resumed context. Honor any purpose-specific reservations within the allowance. Pass the remaining allowance in handoffs. Skip the consultation when its triggers do not apply. Report a missing expert rather than substitute another expensive model. A consultation count limits calls, not currency spend. Do not claim a hard monetary cap without native enforcement.
 
-## Run post-work multi-model reviews
+## Run post-work reviews
 
-When repository preferences configure a multi-model `interrogate reviewers` panel and the active host supports cross-provider delegation, run a parallel, read-only review pass after substantive implementation changes (features, non-trivial bug fixes, refactors, frontend changes, security or isolation logic, or architectural edits).
+Scale review depth to the change. For genuinely complex changes (substantial new behavior, state or data-flow redesigns, migrations, security or isolation logic, infrastructure changes, or broad refactors with uncertain interactions), run the configured multi-model `interrogate reviewers` panel as a parallel, read-only pass when the active host supports cross-provider delegation.
 
 1. Launch each reviewer as a fresh, read-only child task over the diff and stated intent.
 2. Keep heavy-usage reviewers bounded to one single-pass review at their configured effort. Address findings on the configured implementation or frontend role rather than running follow-up loops on a heavy-usage reviewer.
-3. Scale review depth to the change. Skip heavy-usage reviewers on trivial routine edits such as copy, token, or spacing tweaks where repository policy does not require full adversarial review.
+3. For routine and moderate changes, the implementing model decides what review, if any, the change needs. It may use any suitable approved model, such as GPT Sol, DeepSeek V4.1 Flash, GLM 5.3, or Grok 4.7; it may run one reviewer, several, or none. Small, well-verified edits such as copy, token, or spacing tweaks normally need no independent review. Do not run the full Opus, Astra, and Neon panel on non-complex work.
