@@ -1,6 +1,8 @@
 /* oxlint-disable eslint/no-await-in-loop -- Keep retries ordered and bound concurrent production probes. */
 import { setTimeout } from "node:timers/promises";
 
+import { z } from "zod";
+
 const fetchOptions = { cache: "no-store", redirect: "error" } as const;
 type ProbeHeaders = ConstructorParameters<typeof Headers>[0];
 
@@ -154,16 +156,75 @@ export const checkPublicSiteWithRetry = async (origin: string) => {
   });
 };
 
+const checkPublicApiWorkers = async (origin: string) => {
+  const request = async (pathname: string) =>
+    await fetch(new URL(pathname, origin), {
+      ...fetchOptions,
+      signal: AbortSignal.timeout(15_000),
+    });
+  const resource = new URL("/api/mcp", origin).href;
+  const metadataPath = "/.well-known/oauth-protected-resource/api/mcp";
+  const [rest, mcp] = await Promise.all([
+    request("/openapi.json"),
+    request("/api/mcp"),
+  ]);
+  if (
+    !rest.ok ||
+    rest.headers.get("x-quieter-public-api") !== "mail" ||
+    rest.headers.get("content-type")?.includes("application/json") !== true ||
+    !z
+      .object({
+        paths: z.object({ "/api/send": z.object({ post: z.object({}) }) }),
+      })
+      .safeParse(await rest.json()).success
+  ) {
+    throw new Error("The mail API Worker did not serve its OpenAPI document.");
+  }
+  const metadataUrl = /resource_metadata="(?<url>[^"]+)"/u.exec(
+    mcp.headers.get("www-authenticate") ?? ""
+  )?.groups?.url;
+  if (
+    mcp.status !== 401 ||
+    mcp.headers.get("x-quieter-public-api") !== "mcp" ||
+    metadataUrl !== new URL(metadataPath, origin).href
+  ) {
+    throw new Error("The MCP Worker advertised an unexpected OAuth challenge.");
+  }
+  await mcp.arrayBuffer();
+  const discovery = await request(metadataPath);
+  if (
+    !discovery.ok ||
+    discovery.headers.has("x-quieter-public-api") ||
+    !z
+      .object({
+        authorization_servers: z.tuple([
+          z.literal(new URL("/api/auth", origin).href),
+        ]),
+        resource: z.literal(resource),
+      })
+      .safeParse(await discovery.json()).success
+  ) {
+    throw new Error(
+      "The app did not serve the OAuth metadata advertised by MCP."
+    );
+  }
+};
+
 if (import.meta.main) {
   const [origin, buildId, mailUpdatesUrl] = process.argv.slice(2);
   if (!origin || !buildId) {
     throw new Error(
-      "Usage: check-deployment.ts <origin> <expected-build-id> [mail-updates-url] | <origin> --public-site"
+      "Usage: check-deployment.ts <origin> <expected-build-id> [mail-updates-url] | <origin> --public-site|--public-apis"
     );
   }
   if (buildId === "--public-site") {
     await checkPublicSiteWithRetry(origin);
     process.stdout.write("Verified public site HTML and assets.\n");
+  } else if (buildId === "--public-apis") {
+    await retry(async () => {
+      await checkPublicApiWorkers(origin);
+    });
+    process.stdout.write("Verified mail API and MCP Worker routing.\n");
   } else {
     await checkDeploymentWithRetry(origin, buildId, mailUpdatesUrl);
     process.stdout.write(

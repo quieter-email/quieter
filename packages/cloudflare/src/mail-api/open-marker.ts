@@ -4,7 +4,7 @@ import { serverEnv } from "@quieter/env/server";
 import { verifyOpenTrackingToken } from "@quieter/mail/tracking";
 import { consumeRateLimit } from "@quieter/orpc/abuse-protection";
 
-import { reportServerError } from "#/lib/server-error-reporting";
+import { reportServerError } from "../public-http/runtime";
 
 const TRANSPARENT_GIF = Uint8Array.from(
   Buffer.from(

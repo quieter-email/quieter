@@ -89,6 +89,7 @@ describe("deployed Action consumer verification", () => {
             gmailProcessing: "gmail-processing",
             gmailRealtime: "gmail-realtime",
             mailMaintenance: "mail-maintenance",
+            mcp: "mcp",
           },
         },
         stage: "production",

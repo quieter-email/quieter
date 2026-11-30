@@ -1,6 +1,5 @@
+import { readLimitedJsonRequest } from "@quieter/env/http";
 import { describe, expect, test, vi } from "vite-plus/test";
-
-import { readLimitedJsonRequest } from "./limited-json-request.server";
 
 describe("limited JSON requests", () => {
   test("releases the reader when the request stream fails", async () => {

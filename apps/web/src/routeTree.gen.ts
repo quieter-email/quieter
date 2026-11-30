@@ -19,12 +19,8 @@ import { Route as AppOperationsRouteImport } from './routes/_app/operations'
 import { Route as AppSettingsRouteImport } from './routes/_app/settings'
 import { Route as AppSitePasswordRouteImport } from './routes/_app/site-password'
 import { Route as ApiChatRouteImport } from './routes/api/chat'
-import { Route as ApiMcpRouteImport } from './routes/api/mcp'
-import { Route as ApiOpenapiRouteImport } from './routes/api/openapi'
 import { Route as ApiPreviewPersonaRouteImport } from './routes/api/preview-persona'
-import { Route as ApiSendRouteImport } from './routes/api/send'
 import { Route as ApiSitePasswordRouteImport } from './routes/api/site-password'
-import { Route as ApiSuppressionsRouteImport } from './routes/api/suppressions'
 import { Route as ApiWaitlistRouteImport } from './routes/api/waitlist'
 import { Route as AppDesktopAuthRouteImport } from './routes/_app/desktop.auth'
 import { Route as AppOauthConsentRouteImport } from './routes/_app/oauth.consent'
@@ -36,8 +32,6 @@ import { Route as ApiDomainConnectCallbackRouteImport } from './routes/api/domai
 import { Route as ApiGmailCallbackRouteImport } from './routes/api/gmail.callback'
 import { Route as ApiInternalMailSnoozeRouteImport } from './routes/api.internal.mail-snooze'
 import { Route as ApiInternalScheduledSendRouteImport } from './routes/api.internal.scheduled-send'
-import { Route as ApiMessagesMessageIdRouteImport } from './routes/api/messages.$messageId'
-import { Route as ApiOTokenRouteImport } from './routes/api/o.$token'
 import { Route as ApiOrpcSplatRouteImport } from './routes/api/orpc.$'
 import { Route as ApiDomainConnectTemplatesServiceIdRouteImport } from './routes/api/domain-connect.templates.$serviceId'
 import { Route as ApiInternalGmailCredentialsRotateRouteImport } from './routes/api.internal.gmail-credentials.rotate'
@@ -95,34 +89,14 @@ const ApiChatRoute = ApiChatRouteImport.update({
   path: '/api/chat',
   getParentRoute: () => rootRouteImport,
 } as any)
-const ApiMcpRoute = ApiMcpRouteImport.update({
-  id: '/api/mcp',
-  path: '/api/mcp',
-  getParentRoute: () => rootRouteImport,
-} as any)
-const ApiOpenapiRoute = ApiOpenapiRouteImport.update({
-  id: '/api/openapi',
-  path: '/api/openapi',
-  getParentRoute: () => rootRouteImport,
-} as any)
 const ApiPreviewPersonaRoute = ApiPreviewPersonaRouteImport.update({
   id: '/api/preview-persona',
   path: '/api/preview-persona',
   getParentRoute: () => rootRouteImport,
 } as any)
-const ApiSendRoute = ApiSendRouteImport.update({
-  id: '/api/send',
-  path: '/api/send',
-  getParentRoute: () => rootRouteImport,
-} as any)
 const ApiSitePasswordRoute = ApiSitePasswordRouteImport.update({
   id: '/api/site-password',
   path: '/api/site-password',
-  getParentRoute: () => rootRouteImport,
-} as any)
-const ApiSuppressionsRoute = ApiSuppressionsRouteImport.update({
-  id: '/api/suppressions',
-  path: '/api/suppressions',
   getParentRoute: () => rootRouteImport,
 } as any)
 const ApiWaitlistRoute = ApiWaitlistRouteImport.update({
@@ -182,16 +156,6 @@ const ApiInternalScheduledSendRoute =
     path: '/api/internal/scheduled-send',
     getParentRoute: () => rootRouteImport,
   } as any)
-const ApiMessagesMessageIdRoute = ApiMessagesMessageIdRouteImport.update({
-  id: '/api/messages/$messageId',
-  path: '/api/messages/$messageId',
-  getParentRoute: () => rootRouteImport,
-} as any)
-const ApiOTokenRoute = ApiOTokenRouteImport.update({
-  id: '/api/o/$token',
-  path: '/api/o/$token',
-  getParentRoute: () => rootRouteImport,
-} as any)
 const ApiOrpcSplatRoute = ApiOrpcSplatRouteImport.update({
   id: '/api/orpc/$',
   path: '/api/orpc/$',
@@ -220,12 +184,8 @@ export interface FileRoutesByFullPath {
   '/settings': typeof AppSettingsRoute
   '/site-password': typeof AppSitePasswordRoute
   '/api/chat': typeof ApiChatRoute
-  '/api/mcp': typeof ApiMcpRoute
-  '/api/openapi': typeof ApiOpenapiRoute
   '/api/preview-persona': typeof ApiPreviewPersonaRoute
-  '/api/send': typeof ApiSendRoute
   '/api/site-password': typeof ApiSitePasswordRoute
-  '/api/suppressions': typeof ApiSuppressionsRoute
   '/api/waitlist': typeof ApiWaitlistRoute
   '/desktop/auth': typeof AppDesktopAuthRoute
   '/oauth/consent': typeof AppOauthConsentRoute
@@ -237,8 +197,6 @@ export interface FileRoutesByFullPath {
   '/api/gmail/callback': typeof ApiGmailCallbackRoute
   '/api/internal/mail-snooze': typeof ApiInternalMailSnoozeRoute
   '/api/internal/scheduled-send': typeof ApiInternalScheduledSendRoute
-  '/api/messages/$messageId': typeof ApiMessagesMessageIdRoute
-  '/api/o/$token': typeof ApiOTokenRoute
   '/api/orpc/$': typeof ApiOrpcSplatRoute
   '/api/domain-connect/templates/$serviceId': typeof ApiDomainConnectTemplatesServiceIdRoute
   '/api/internal/gmail-credentials/rotate': typeof ApiInternalGmailCredentialsRotateRoute
@@ -252,12 +210,8 @@ export interface FileRoutesByTo {
   '/settings': typeof AppSettingsRoute
   '/site-password': typeof AppSitePasswordRoute
   '/api/chat': typeof ApiChatRoute
-  '/api/mcp': typeof ApiMcpRoute
-  '/api/openapi': typeof ApiOpenapiRoute
   '/api/preview-persona': typeof ApiPreviewPersonaRoute
-  '/api/send': typeof ApiSendRoute
   '/api/site-password': typeof ApiSitePasswordRoute
-  '/api/suppressions': typeof ApiSuppressionsRoute
   '/api/waitlist': typeof ApiWaitlistRoute
   '/': typeof AppIndexRoute
   '/desktop/auth': typeof AppDesktopAuthRoute
@@ -270,8 +224,6 @@ export interface FileRoutesByTo {
   '/api/gmail/callback': typeof ApiGmailCallbackRoute
   '/api/internal/mail-snooze': typeof ApiInternalMailSnoozeRoute
   '/api/internal/scheduled-send': typeof ApiInternalScheduledSendRoute
-  '/api/messages/$messageId': typeof ApiMessagesMessageIdRoute
-  '/api/o/$token': typeof ApiOTokenRoute
   '/api/orpc/$': typeof ApiOrpcSplatRoute
   '/api/domain-connect/templates/$serviceId': typeof ApiDomainConnectTemplatesServiceIdRoute
   '/api/internal/gmail-credentials/rotate': typeof ApiInternalGmailCredentialsRotateRoute
@@ -287,12 +239,8 @@ export interface FileRoutesById {
   '/_app/settings': typeof AppSettingsRoute
   '/_app/site-password': typeof AppSitePasswordRoute
   '/api/chat': typeof ApiChatRoute
-  '/api/mcp': typeof ApiMcpRoute
-  '/api/openapi': typeof ApiOpenapiRoute
   '/api/preview-persona': typeof ApiPreviewPersonaRoute
-  '/api/send': typeof ApiSendRoute
   '/api/site-password': typeof ApiSitePasswordRoute
-  '/api/suppressions': typeof ApiSuppressionsRoute
   '/api/waitlist': typeof ApiWaitlistRoute
   '/_app/': typeof AppIndexRoute
   '/_app/desktop/auth': typeof AppDesktopAuthRoute
@@ -305,8 +253,6 @@ export interface FileRoutesById {
   '/api/gmail/callback': typeof ApiGmailCallbackRoute
   '/api/internal/mail-snooze': typeof ApiInternalMailSnoozeRoute
   '/api/internal/scheduled-send': typeof ApiInternalScheduledSendRoute
-  '/api/messages/$messageId': typeof ApiMessagesMessageIdRoute
-  '/api/o/$token': typeof ApiOTokenRoute
   '/api/orpc/$': typeof ApiOrpcSplatRoute
   '/api/domain-connect/templates/$serviceId': typeof ApiDomainConnectTemplatesServiceIdRoute
   '/api/internal/gmail-credentials/rotate': typeof ApiInternalGmailCredentialsRotateRoute
@@ -323,12 +269,8 @@ export interface FileRouteTypes {
     | '/settings'
     | '/site-password'
     | '/api/chat'
-    | '/api/mcp'
-    | '/api/openapi'
     | '/api/preview-persona'
-    | '/api/send'
     | '/api/site-password'
-    | '/api/suppressions'
     | '/api/waitlist'
     | '/desktop/auth'
     | '/oauth/consent'
@@ -340,8 +282,6 @@ export interface FileRouteTypes {
     | '/api/gmail/callback'
     | '/api/internal/mail-snooze'
     | '/api/internal/scheduled-send'
-    | '/api/messages/$messageId'
-    | '/api/o/$token'
     | '/api/orpc/$'
     | '/api/domain-connect/templates/$serviceId'
     | '/api/internal/gmail-credentials/rotate'
@@ -355,12 +295,8 @@ export interface FileRouteTypes {
     | '/settings'
     | '/site-password'
     | '/api/chat'
-    | '/api/mcp'
-    | '/api/openapi'
     | '/api/preview-persona'
-    | '/api/send'
     | '/api/site-password'
-    | '/api/suppressions'
     | '/api/waitlist'
     | '/'
     | '/desktop/auth'
@@ -373,8 +309,6 @@ export interface FileRouteTypes {
     | '/api/gmail/callback'
     | '/api/internal/mail-snooze'
     | '/api/internal/scheduled-send'
-    | '/api/messages/$messageId'
-    | '/api/o/$token'
     | '/api/orpc/$'
     | '/api/domain-connect/templates/$serviceId'
     | '/api/internal/gmail-credentials/rotate'
@@ -389,12 +323,8 @@ export interface FileRouteTypes {
     | '/_app/settings'
     | '/_app/site-password'
     | '/api/chat'
-    | '/api/mcp'
-    | '/api/openapi'
     | '/api/preview-persona'
-    | '/api/send'
     | '/api/site-password'
-    | '/api/suppressions'
     | '/api/waitlist'
     | '/_app/'
     | '/_app/desktop/auth'
@@ -407,8 +337,6 @@ export interface FileRouteTypes {
     | '/api/gmail/callback'
     | '/api/internal/mail-snooze'
     | '/api/internal/scheduled-send'
-    | '/api/messages/$messageId'
-    | '/api/o/$token'
     | '/api/orpc/$'
     | '/api/domain-connect/templates/$serviceId'
     | '/api/internal/gmail-credentials/rotate'
@@ -418,12 +346,8 @@ export interface RootRouteChildren {
   AppRoute: typeof AppRouteWithChildren
   DotwellKnownSplatRoute: typeof DotwellKnownSplatRoute
   ApiChatRoute: typeof ApiChatRoute
-  ApiMcpRoute: typeof ApiMcpRoute
-  ApiOpenapiRoute: typeof ApiOpenapiRoute
   ApiPreviewPersonaRoute: typeof ApiPreviewPersonaRoute
-  ApiSendRoute: typeof ApiSendRoute
   ApiSitePasswordRoute: typeof ApiSitePasswordRoute
-  ApiSuppressionsRoute: typeof ApiSuppressionsRoute
   ApiWaitlistRoute: typeof ApiWaitlistRoute
   ApiAuthSplatRoute: typeof ApiAuthSplatRoute
   ApiConnectorsCallbackRoute: typeof ApiConnectorsCallbackRoute
@@ -432,8 +356,6 @@ export interface RootRouteChildren {
   ApiGmailCallbackRoute: typeof ApiGmailCallbackRoute
   ApiInternalMailSnoozeRoute: typeof ApiInternalMailSnoozeRoute
   ApiInternalScheduledSendRoute: typeof ApiInternalScheduledSendRoute
-  ApiMessagesMessageIdRoute: typeof ApiMessagesMessageIdRoute
-  ApiOTokenRoute: typeof ApiOTokenRoute
   ApiOrpcSplatRoute: typeof ApiOrpcSplatRoute
   ApiDomainConnectTemplatesServiceIdRoute: typeof ApiDomainConnectTemplatesServiceIdRoute
   ApiInternalGmailCredentialsRotateRoute: typeof ApiInternalGmailCredentialsRotateRoute
@@ -511,20 +433,6 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiChatRouteImport
       parentRoute: typeof rootRouteImport
     }
-    '/api/mcp': {
-      id: '/api/mcp'
-      path: '/api/mcp'
-      fullPath: '/api/mcp'
-      preLoaderRoute: typeof ApiMcpRouteImport
-      parentRoute: typeof rootRouteImport
-    }
-    '/api/openapi': {
-      id: '/api/openapi'
-      path: '/api/openapi'
-      fullPath: '/api/openapi'
-      preLoaderRoute: typeof ApiOpenapiRouteImport
-      parentRoute: typeof rootRouteImport
-    }
     '/api/preview-persona': {
       id: '/api/preview-persona'
       path: '/api/preview-persona'
@@ -532,25 +440,11 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiPreviewPersonaRouteImport
       parentRoute: typeof rootRouteImport
     }
-    '/api/send': {
-      id: '/api/send'
-      path: '/api/send'
-      fullPath: '/api/send'
-      preLoaderRoute: typeof ApiSendRouteImport
-      parentRoute: typeof rootRouteImport
-    }
     '/api/site-password': {
       id: '/api/site-password'
       path: '/api/site-password'
       fullPath: '/api/site-password'
       preLoaderRoute: typeof ApiSitePasswordRouteImport
-      parentRoute: typeof rootRouteImport
-    }
-    '/api/suppressions': {
-      id: '/api/suppressions'
-      path: '/api/suppressions'
-      fullPath: '/api/suppressions'
-      preLoaderRoute: typeof ApiSuppressionsRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/api/waitlist': {
@@ -630,20 +524,6 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiInternalScheduledSendRouteImport
       parentRoute: typeof rootRouteImport
     }
-    '/api/messages/$messageId': {
-      id: '/api/messages/$messageId'
-      path: '/api/messages/$messageId'
-      fullPath: '/api/messages/$messageId'
-      preLoaderRoute: typeof ApiMessagesMessageIdRouteImport
-      parentRoute: typeof rootRouteImport
-    }
-    '/api/o/$token': {
-      id: '/api/o/$token'
-      path: '/api/o/$token'
-      fullPath: '/api/o/$token'
-      preLoaderRoute: typeof ApiOTokenRouteImport
-      parentRoute: typeof rootRouteImport
-    }
     '/api/orpc/$': {
       id: '/api/orpc/$'
       path: '/api/orpc/$'
@@ -700,12 +580,8 @@ const rootRouteChildren: RootRouteChildren = {
   AppRoute: AppRouteWithChildren,
   DotwellKnownSplatRoute: DotwellKnownSplatRoute,
   ApiChatRoute: ApiChatRoute,
-  ApiMcpRoute: ApiMcpRoute,
-  ApiOpenapiRoute: ApiOpenapiRoute,
   ApiPreviewPersonaRoute: ApiPreviewPersonaRoute,
-  ApiSendRoute: ApiSendRoute,
   ApiSitePasswordRoute: ApiSitePasswordRoute,
-  ApiSuppressionsRoute: ApiSuppressionsRoute,
   ApiWaitlistRoute: ApiWaitlistRoute,
   ApiAuthSplatRoute: ApiAuthSplatRoute,
   ApiConnectorsCallbackRoute: ApiConnectorsCallbackRoute,
@@ -714,8 +590,6 @@ const rootRouteChildren: RootRouteChildren = {
   ApiGmailCallbackRoute: ApiGmailCallbackRoute,
   ApiInternalMailSnoozeRoute: ApiInternalMailSnoozeRoute,
   ApiInternalScheduledSendRoute: ApiInternalScheduledSendRoute,
-  ApiMessagesMessageIdRoute: ApiMessagesMessageIdRoute,
-  ApiOTokenRoute: ApiOTokenRoute,
   ApiOrpcSplatRoute: ApiOrpcSplatRoute,
   ApiDomainConnectTemplatesServiceIdRoute:
     ApiDomainConnectTemplatesServiceIdRoute,

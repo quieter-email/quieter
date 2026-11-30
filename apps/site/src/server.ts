@@ -1,5 +1,5 @@
 import { clientEnv } from "@quieter/app/env";
-import { withDocumentSecurityHeaders } from "@quieter/app/lib/document-security-headers";
+import { withDocumentSecurityHeaders } from "@quieter/env/http";
 import { prepareReportedEvent } from "@quieter/observability";
 import * as Sentry from "@sentry/cloudflare";
 import handler from "@tanstack/react-start/server-entry";

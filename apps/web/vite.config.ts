@@ -11,12 +11,22 @@ import { sentryTanstackStart } from "@sentry/tanstackstart-react/vite";
 import tailwindcss from "@tailwindcss/vite";
 import { tanstackStart } from "@tanstack/react-start/plugin/vite";
 import viteReact, { reactCompilerPreset } from "@vitejs/plugin-react";
+import { bindings } from "cf/config";
 import { wgslVitePlugin } from "vgpu/client";
 import type { Plugin, Environment } from "vite-plus";
 import { defineConfig, lazyPlugins, loadEnv } from "vite-plus";
 import { unstable_readConfig } from "wrangler";
 
 const workspaceRoot = fileURLToPath(new URL("../..", import.meta.url));
+
+const localApiWorkers = [
+  {
+    binding: "MailApi",
+    handler: "mail-api-worker.ts",
+    name: "quieter-local-mail-api",
+  },
+  { binding: "Mcp", handler: "mcp-worker.ts", name: "quieter-local-mcp" },
+] as const;
 
 const openLocalPublicSite = (): Plugin => ({
   configureServer(server) {
@@ -179,10 +189,38 @@ export default defineConfig(({ command, mode }) => {
     plugins: lazyPlugins(() => [
       wgslVitePlugin(),
       cloudflare({
+        auxiliaryWorkers: isDev
+          ? localApiWorkers.map(({ handler, name }) => ({
+              config: ({ entryWorkerConfig }) => ({
+                compatibilityDate: entryWorkerConfig.compatibilityDate,
+                compatibilityFlags: entryWorkerConfig.compatibilityFlags,
+                entrypoint: `${workspaceRoot}/packages/cloudflare/src/${handler}`,
+                env: Object.fromEntries(
+                  Object.entries(entryWorkerConfig.env ?? {}).filter(
+                    ([binding]) =>
+                      !localApiWorkers.some(
+                        (worker) => worker.binding === binding
+                      )
+                  )
+                ),
+                name,
+              }),
+              devOnly: true,
+            }))
+          : [],
         // SST checks this file for its generated config; cf loads the adapter separately.
         config: (loadedConfig) => {
           const { worker } = loadedConfig;
           if (isDev) {
+            worker.env = {
+              ...worker.env,
+              ...Object.fromEntries(
+                localApiWorkers.map(({ binding, name }) => [
+                  binding,
+                  bindings.worker({ worker: name }),
+                ])
+              ),
+            };
             const localValues = loadEnv(mode, workspaceRoot, "");
             for (const [name, binding] of Object.entries(worker.env ?? {})) {
               if (binding.type !== "hyperdrive") {

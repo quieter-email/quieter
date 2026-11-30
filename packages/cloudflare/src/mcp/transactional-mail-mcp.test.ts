@@ -13,7 +13,7 @@ import type { SendMessageInput, SendMessageResult } from "@quieter/mail/send";
 import { beforeEach, describe, expect, test, vi } from "vite-plus/test";
 import { z } from "zod";
 
-import type { reportServerError } from "./server-error-reporting";
+import type { reportServerError } from "../public-http/runtime";
 import {
   buildTransactionalMailMcpServer,
   handleTransactionalMailMcpRequest,
@@ -57,10 +57,10 @@ const mocks = vi.hoisted(() => ({
   resolveOrganizationId: vi.fn<(request: Request) => Promise<string | null>>(),
 }));
 
-vi.mock(import("./server-error-reporting"), () => ({
+vi.mock(import("../public-http/runtime"), () => ({
   reportServerError: mocks.reportServerError,
 }));
-vi.mock(import("./organization-api-auth.server"), () => ({
+vi.mock(import("../public-http/organization-api-auth"), () => ({
   getOrganizationApiKeyOrganizationId: mocks.resolveOrganizationId,
 }));
 

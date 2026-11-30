@@ -29,7 +29,6 @@
     "@dnd-kit/react": "^0.5.3",
     "@hugeicons/core-free-icons": "catalog:",
     "@hugeicons/react": "catalog:",
-    "@modelcontextprotocol/server": "^2.4.0",
     "@orpc/client": "catalog:",
     "@orpc/server": "catalog:",
     "@orpc/tanstack-query": "catalog:",

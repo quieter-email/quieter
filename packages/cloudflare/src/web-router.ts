@@ -12,10 +12,12 @@ import {
 } from "@quieter/env/deployment";
 import type { DeploymentManifest } from "@quieter/env/deployment";
 import { fetchPublicSite } from "@quieter/env/public";
+import { fetchPublicApi } from "@quieter/mail/public-api-routing";
+import type { PublicApiBindings } from "@quieter/mail/public-api-routing";
 
 import { timingSafeEqual } from "./crypto-utils";
 
-type WebRouterEnv = {
+type WebRouterEnv = PublicApiBindings & {
   PublicSite?: Fetcher;
   QUIETER_WEB_DEPLOYMENT?: string;
   WebApp?: Fetcher;
@@ -244,6 +246,10 @@ export default {
     const publicSite = await fetchPublicSite(request, env.PublicSite);
     if (publicSite !== null) {
       return publicSite;
+    }
+    const api = await fetchPublicApi(request, env);
+    if (api !== null) {
+      return api;
     }
     let manifest: DeploymentManifest;
     try {

@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, test, vi } from "vite-plus/test";
 
-import { getOrganizationApiKeyOrganizationId } from "./organization-api-auth.server";
+import { getOrganizationApiKeyOrganizationId } from "./organization-api-auth";
 
 const mocks = vi.hoisted(() => ({
   hasBillingAccess: vi.fn<() => Promise<boolean>>(),

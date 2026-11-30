@@ -1,12 +1,11 @@
 import { getSafeAuthReturnTo } from "@quieter/app/lib/return-to";
-import { createFileRoute } from "@tanstack/react-router";
-
 import {
   getSitePasswordToken,
   isCorrectSitePassword,
   sitePasswordCookieName,
   sitePasswordMaxAgeSeconds,
-} from "#/lib/site-password.server";
+} from "@quieter/auth/site-password";
+import { createFileRoute } from "@tanstack/react-router";
 
 export const Route = createFileRoute("/api/site-password")({
   server: {

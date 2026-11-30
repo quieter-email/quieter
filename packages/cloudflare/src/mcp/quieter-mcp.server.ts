@@ -9,12 +9,12 @@ import {
 } from "@quieter/auth/mcp";
 import { MAX_SEND_PAYLOAD_BYTES } from "@quieter/mail/send";
 import { consumeRateLimit } from "@quieter/orpc/abuse-protection";
+import { withApiRateLimitHeaders } from "@quieter/orpc/http-rate-limits";
 import { z } from "zod";
 
-import { registerAccountTools } from "./mcp/account.server";
-import { mcpInstructions } from "./mcp/guide";
-import { withApiRateLimitHeaders } from "./rate-limit-headers.server";
-import { reportServerError } from "./server-error-reporting";
+import { reportServerError } from "../public-http/runtime";
+import { registerAccountTools } from "./account.server";
+import { mcpInstructions } from "./guide";
 import {
   handleTransactionalMailMcpRequest,
   isReportableMcpError,

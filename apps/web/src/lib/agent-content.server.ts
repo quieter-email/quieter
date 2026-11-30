@@ -109,13 +109,3 @@ ${publicPaths
 </urlset>
 `;
 };
-
-export const agentNotFoundMarkdown = `404 Not found
-
-This path does not exist on quieter.
-
-- Machine-readable index: ${siteUrl}/llms.txt
-- Public pages: ${siteUrl}/sitemap.xml
-- API specification: ${siteUrl}/openapi.json
-- Landing page: ${siteUrl}/home
-`;

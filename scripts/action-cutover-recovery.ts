@@ -1,6 +1,8 @@
 import { PERSONAL_ACTION_PROTOCOL } from "@quieter/env/deployment";
 import { z } from "zod";
 
+import { PRODUCTION_MCP_WORKER } from "../infra/public-api-worker-names.ts";
+
 const timestamp = z.iso.datetime({ offset: true });
 const workerSchema = z.object({
   buildId: z.string().min(1),
@@ -10,6 +12,7 @@ const workerSchema = z.object({
     "gmailProcessing",
     "gmailRealtime",
     "mailMaintenance",
+    "mcp",
     "web-a",
     "web-b",
   ]),
@@ -132,12 +135,17 @@ export const validateRecoveryProvenance = (input: {
       "Original production deployment job is incomplete or ambiguous"
     );
   }
+  const publicApiVerification = "Verify mail API and MCP Workers";
+  const legacyMcpInventory = !deployment.steps.some(
+    ({ name }) => name === publicApiVerification
+  );
   const requiredSteps = [
     "Prepare or assert durable personal Action cutover",
     "Apply production database migrations",
     "Deploy prepared build with SST",
     "Verify signed mail updates",
     "Verify production release",
+    ...(legacyMcpInventory ? [] : [publicApiVerification]),
     "Disable direct private release URLs",
     "Verify every deployed Action consumer",
     "Retain nonsecret cutover evidence",
@@ -172,17 +180,22 @@ export const validateRecoveryProvenance = (input: {
     gmailProcessing: "quieter-production-gmailprocessingworkerscript",
     gmailRealtime: "quieter-production-gmailrealtimeworkerscript",
     mailMaintenance: "quieter-production-mailmaintenancehandlerscript",
+    mcp: PRODUCTION_MCP_WORKER,
     "web-a": "quieter-production-web-release-a",
     "web-b": "quieter-production-web-release-b",
   };
+  const workerCount =
+    Object.keys(workerIdentities).length - Number(legacyMcpInventory);
   if (
     evidence.sourceCommit !== run.head_sha ||
     fence.buildId !== run.head_sha ||
     Date.parse(fence.preparedAt) > verifiedAt ||
     evidence.buildId !== buildId ||
-    evidence.workers.length !== Object.keys(workerIdentities).length ||
+    evidence.workers.length !== workerCount ||
+    (legacyMcpInventory &&
+      evidence.workers.some(({ role }) => role === "mcp")) ||
     new Set(evidence.workers.map((worker) => worker.role)).size !==
-      Object.keys(workerIdentities).length ||
+      workerCount ||
     evidence.workers.some(
       (worker) =>
         (worker.buildId !== buildId &&
@@ -213,6 +226,7 @@ export const validateRecoveryProvenance = (input: {
     buildId,
     drainDeadline: new Date(drainDeadline).toISOString(),
     evidence,
+    legacyMcpInventory,
     sourceCommit: run.head_sha,
     workflowIdentity: fence.workflowIdentity,
   };

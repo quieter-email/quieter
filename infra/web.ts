@@ -9,6 +9,7 @@ import { createSstCommandEnv } from "@quieter/env/sst";
 import { z } from "zod";
 
 import type { createAppDatabase } from "./database";
+import { createPublicApiWorkers } from "./public-api-workers";
 import { createPublicSite } from "./public-site";
 import {
   cloudflareWorkerBuild,
@@ -105,6 +106,7 @@ export const createWeb = (
   nativeBindings: {
     secretBindings: SecretBindings;
     signingSecret: SecretResource;
+    sentrySecret: SecretResource;
   }
 ) => {
   const commandEnv = createSstCommandEnv();
@@ -193,7 +195,18 @@ export const createWeb = (
     QUIETER_BUILD_ID: commandEnv.QUIETER_BUILD_ID ?? `local-${stage}`,
   };
   const releaseLinks = [...webSecretBindings, appDatabase, ...links];
-  const publicSite = $dev ? null : createPublicSite();
+  const publicServices = $dev
+    ? null
+    : {
+        publicSite: createPublicSite().nodes.worker.scriptName,
+        ...createPublicApiWorkers({
+          appDatabase,
+          environment,
+          permissions: links,
+          secrets: nativeBindings.secretBindings,
+          sentrySecret: nativeBindings.sentrySecret,
+        }),
+      };
   const reuseWebBuild = deployment !== null && deployment.updateSlot === null;
   let promotionManifest: $util.Input<string> | undefined;
   class RetainedWebTanStackStart extends WebTanStackStart {
@@ -299,16 +312,28 @@ export const createWeb = (
         args.transform = {
           worker(workerArgs) {
             workerArgs.observability = cloudflareWorkerObservability;
-            if (publicSite !== null) {
-              const siteBinding = {
-                name: "PublicSite",
-                service: publicSite.nodes.worker.scriptName,
-                type: "service" as const,
-              };
+            if (publicServices !== null) {
+              const siteBindings = [
+                {
+                  name: "PublicSite",
+                  service: publicServices.publicSite,
+                  type: "service" as const,
+                },
+                {
+                  name: "MailApi",
+                  service: publicServices.mailApi,
+                  type: "service" as const,
+                },
+                {
+                  name: "Mcp",
+                  service: publicServices.mcp,
+                  type: "service" as const,
+                },
+              ];
               if (deployment === null) {
                 workerArgs.bindings = $util
                   .output(workerArgs.bindings ?? [])
-                  .apply((bindings) => [...bindings, siteBinding]);
+                  .apply((bindings) => [...bindings, ...siteBindings]);
                 return;
               }
 
@@ -328,7 +353,7 @@ export const createWeb = (
                       type: "service" as const,
                     })
                   ),
-                  siteBinding,
+                  ...siteBindings,
                   ...(nativeWeb === null || nativeBootstrap
                     ? []
                     : [
@@ -371,8 +396,10 @@ export const createWeb = (
     },
   });
   return {
+    mailApiWorker: publicServices?.mailApi,
+    mcpWorker: publicServices?.mcp,
     nativeWebWorkerId: nativeWeb?.workerId,
-    publicSiteWorker: publicSite?.nodes.worker.scriptName,
+    publicSiteWorker: publicServices?.publicSite,
     url: web.url,
   };
 };

@@ -24,8 +24,16 @@ const targetsSchema = z.object({
       gmailProcessing: z.string().regex(/^[\w-]+$/u),
       gmailRealtime: z.string().regex(/^[\w-]+$/u),
       mailMaintenance: z.string().regex(/^[\w-]+$/u),
+      mcp: z
+        .string()
+        .regex(/^[\w-]+$/u)
+        .optional(),
     }),
   }),
+  mailApiWorker: z
+    .string()
+    .regex(/^[\w-]+$/u)
+    .optional(),
   publicSiteWorker: z
     .string()
     .regex(/^[\w-]+$/u)
@@ -69,6 +77,7 @@ const createWorkersApi =
 
 export const checkActionDeployment = async (input: {
   account: string;
+  legacyMcpInventory?: boolean;
   buildId: string;
   sourceCommit: string;
   token: string;
@@ -78,6 +87,11 @@ export const checkActionDeployment = async (input: {
   const { actionDeploymentTargets: targets } = targetsSchema.parse(
     JSON.parse(await readFile(input.outputsFile, "utf-8"))
   );
+  if (targets.workers.mcp === undefined && input.legacyMcpInventory !== true) {
+    throw new Error(
+      "Missing MCP Worker in the deployed Action consumer inventory."
+    );
+  }
   const api = createWorkersApi(input);
   const activeVersion = async (script: string) => {
     const { deployments } = z
@@ -133,7 +147,7 @@ export const checkActionDeployment = async (input: {
   const workerTargets = [
     ...Object.entries(targets.workers).map(([role, script]) => ({
       buildId: input.buildId,
-      private: role === "gmailProcessing",
+      private: role === "gmailProcessing" || role === "mcp",
       role,
       script,
     })),
@@ -290,14 +304,21 @@ export const securePrivateReleaseWorkers = async (input: {
   outputsFile: string;
   token: string;
 }) => {
-  const { actionDeploymentTargets: targets, publicSiteWorker } =
-    targetsSchema.parse(JSON.parse(await readFile(input.outputsFile, "utf-8")));
+  const {
+    actionDeploymentTargets: targets,
+    mailApiWorker,
+    publicSiteWorker,
+  } = targetsSchema.parse(
+    JSON.parse(await readFile(input.outputsFile, "utf-8"))
+  );
   const api = createWorkersApi(input);
   await Promise.all(
     [
       ...WEB_RELEASE_SLOTS.map(({ serviceName }) => serviceName),
       targets.workers.gmailProcessing,
-      ...(publicSiteWorker === undefined ? [] : [publicSiteWorker]),
+      ...[mailApiWorker, publicSiteWorker, targets.workers.mcp].filter(
+        (worker) => worker !== undefined
+      ),
     ].map(async (serviceName) => {
       const route = `scripts/${serviceName}/subdomain`;
       const subdomain = subdomainSchema.parse(await api(route));

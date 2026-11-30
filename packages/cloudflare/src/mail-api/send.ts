@@ -1,18 +1,38 @@
 import {
+  LimitedJsonRequestError,
+  readLimitedJsonRequest,
+} from "@quieter/env/http";
+import {
   rejectApiCompatibility,
   stampApiCompatibility,
 } from "@quieter/mail/public-api";
-import { createFileRoute } from "@tanstack/react-router";
+import { MAX_SEND_PAYLOAD_BYTES } from "@quieter/mail/send";
 import { z } from "zod";
 
-import {
-  LimitedJsonRequestError,
-  readLimitedJsonRequest,
-} from "#/lib/limited-json-request.server";
-import { getOrganizationApiKeyOrganizationId } from "#/lib/organization-api-auth.server";
-import { reportServerError } from "#/lib/server-error-reporting";
+import { getOrganizationApiKeyOrganizationId } from "../public-http/organization-api-auth";
+import { reportServerError } from "../public-http/runtime";
 
-const MAX_SEND_PAYLOAD_BYTES = 25 * 1024 * 1024;
+const mergeIdempotencyHeader = (json: unknown, headers: Headers) => {
+  const idempotencyKey = headers.get("idempotency-key")?.trim();
+
+  if (
+    idempotencyKey === null ||
+    idempotencyKey === undefined ||
+    idempotencyKey === "" ||
+    json === null ||
+    json === undefined ||
+    typeof json !== "object" ||
+    Array.isArray(json) ||
+    "idempotencyKey" in json
+  ) {
+    return json;
+  }
+
+  return {
+    ...json,
+    idempotencyKey,
+  };
+};
 
 const handleSend = async (request: Request): Promise<Response> => {
   const organizationId = await getOrganizationApiKeyOrganizationId(request);
@@ -76,38 +96,6 @@ const handleSend = async (request: Request): Promise<Response> => {
   }
 };
 
-export const Route = createFileRoute("/api/send")({
-  server: {
-    handlers: {
-      POST: async ({ request }) => {
-        const rejected = rejectApiCompatibility(request.headers);
-        if (rejected !== null) {
-          return rejected;
-        }
-        return stampApiCompatibility(await handleSend(request));
-      },
-    },
-  },
-});
-
-const mergeIdempotencyHeader = (json: unknown, headers: Headers) => {
-  const idempotencyKey = headers.get("idempotency-key")?.trim();
-
-  if (
-    idempotencyKey === null ||
-    idempotencyKey === undefined ||
-    idempotencyKey === "" ||
-    json === null ||
-    json === undefined ||
-    typeof json !== "object" ||
-    Array.isArray(json) ||
-    "idempotencyKey" in json
-  ) {
-    return json;
-  }
-
-  return {
-    ...json,
-    idempotencyKey,
-  };
-};
+export const handleSendRequest = async (request: Request): Promise<Response> =>
+  rejectApiCompatibility(request.headers) ??
+  stampApiCompatibility(await handleSend(request));

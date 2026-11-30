@@ -1,17 +1,12 @@
 import { ORPC_BATCH_COUNT_HEADER, ORPC_BATCH_ENDPOINT } from "@quieter/orpc";
 import { consumeRateLimit } from "@quieter/orpc/abuse-protection";
 import type { cleanupRateLimitBuckets } from "@quieter/orpc/abuse-protection";
+import { getRequestRateLimit } from "@quieter/orpc/http-rate-limits";
 import { afterEach, describe, expect, test, vi } from "vite-plus/test";
-
-import { getRequestRateLimit } from "./abuse-protection.server";
-import type { reportServerError } from "./server-error-reporting";
 
 vi.mock(import("@quieter/orpc/abuse-protection"), () => ({
   cleanupRateLimitBuckets: vi.fn<typeof cleanupRateLimitBuckets>(),
   consumeRateLimit: vi.fn<typeof consumeRateLimit>(),
-}));
-vi.mock(import("./server-error-reporting"), () => ({
-  reportServerError: vi.fn<typeof reportServerError>(),
 }));
 
 describe("request rate limiting", () => {

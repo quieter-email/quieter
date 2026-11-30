@@ -166,8 +166,8 @@ Inbound:
 Outbound:
 
 - Managed compose and replies send through server-side mail logic.
-- `POST /api/send` authenticates an organization API key, requires the `Quieter-Version: 2026-10` compatibility date, and requires a verified sender domain.
-- `/api/mcp` serves Quieter over Streamable HTTP. Account OAuth calls use the same mailbox permissions and product procedures as the web app. Team API keys retain access to transactional sends, delivery receipts, and suppression listing. See [Connect an MCP client](mcp.md).
+- The Mail API Worker serves the developer REST endpoints. `POST /api/send` authenticates an organization API key, requires the `Quieter-Version: 2026-10` compatibility date, and requires a verified sender domain.
+- The MCP Worker serves `/api/mcp` over Streamable HTTP. Account OAuth calls use the same mailbox permissions and product procedures as the web app. Team API keys retain access to transactional sends, delivery receipts, and suppression listing. The web app owns the issuer, sign-in, and consent. See [Connect an MCP client](mcp.md).
 - `GET /api/messages/{messageId}` and `GET /api/suppressions` use the same date. `GET /api/o/{token}` is unversioned because mail clients cannot send the header.
 - Better Auth email hooks call the same endpoint.
 

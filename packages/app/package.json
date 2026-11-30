@@ -276,7 +276,6 @@
     "./lib/demo-mail/queries": "./src/lib/demo-mail/queries.ts",
     "./lib/deployment-errors": "./src/lib/deployment-errors.ts",
     "./lib/document-head": "./src/lib/document-head.ts",
-    "./lib/document-security-headers": "./src/lib/document-security-headers.ts",
     "./lib/public-home-markdown": "./src/lib/public-home-markdown.ts",
     "./lib/draft-recovery-journal": "./src/lib/draft-recovery-journal.ts",
     "./lib/error-toast": "./src/lib/error-toast.ts",

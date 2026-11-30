@@ -5,11 +5,7 @@ import { mcpAccountActions } from "@quieter/auth/mcp-account-actions";
 import { createOrpcContext } from "@quieter/orpc/context";
 import { z } from "zod";
 
-import {
-  mcpAuthorizationSchema,
-  requireMcpApproval,
-} from "../mcp-approval.server";
-import { reportServerError } from "../server-error-reporting";
+import { reportServerError } from "../public-http/runtime";
 import type { ActionPolicy } from "./actions.server";
 import {
   orpcActions,
@@ -26,6 +22,10 @@ import {
   serializeMailAttachment,
   withMailLinks,
 } from "./mail.server";
+import {
+  mcpAuthorizationSchema,
+  requireMcpApproval,
+} from "./mcp-approval.server";
 
 const catalog = new Map(
   Object.entries(orpcActions).flatMap(([domain, actions]) =>
