@@ -701,13 +701,13 @@ export const getMailCommandUpdater =
       return message;
     }
     if (command.destination === "spam") {
-      return applyMessageLabelChangesLocally(message, {
+      return applyThreadLabelChangesLocally(message, {
         addLabelIds: [MAILBOX_LABELS.spam],
         removeLabelIds: [MAILBOX_LABELS.inbox],
       });
     }
     if (command.destination === "trash") {
-      return applyMessageLabelChangesLocally(message, {
+      return applyThreadLabelChangesLocally(message, {
         addLabelIds: [MAILBOX_LABELS.trash],
         removeLabelIds: [
           MAILBOX_LABELS.inbox,
@@ -717,7 +717,7 @@ export const getMailCommandUpdater =
         ],
       });
     }
-    return applyMessageLabelChangesLocally(message, {
+    return applyThreadLabelChangesLocally(message, {
       addLabelIds: [MAILBOX_LABELS.inbox],
       removeLabelIds: [MAILBOX_LABELS.spam, MAILBOX_LABELS.trash],
     });

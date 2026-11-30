@@ -292,3 +292,56 @@ export const isMessageInMailbox = (
 
   return true;
 };
+
+export const getMessageQuarantineFolder = (
+  message: { labelIds?: string[] },
+  mailbox: MailCategory
+): "spam" | "trash" | null => {
+  const { labelIds } = message;
+  if (labelIds === undefined) {
+    if (mailbox === "trash") {
+      return "trash";
+    }
+    return mailbox === "spam" ? "spam" : null;
+  }
+
+  if (labelIds.includes(MAILBOX_LABELS.trash)) {
+    return "trash";
+  }
+
+  if (labelIds.includes(MAILBOX_LABELS.spam)) {
+    return "spam";
+  }
+
+  return null;
+};
+
+export const isMessageExcludedFromMailbox = (
+  message: { labelIds?: string[]; threadLabelIds?: string[] },
+  mailbox: MailCategory
+): boolean => {
+  const { labelIds } = message;
+  if (labelIds === undefined || mailbox === "drafts") {
+    return false;
+  }
+
+  const inTrash = labelIds.includes(MAILBOX_LABELS.trash);
+  const inSpam = !inTrash && labelIds.includes(MAILBOX_LABELS.spam);
+
+  if (mailbox === "trash") {
+    return !(
+      inTrash || message.threadLabelIds?.includes(MAILBOX_LABELS.trash) === true
+    );
+  }
+
+  if (mailbox === "spam") {
+    return (
+      inTrash ||
+      !(
+        inSpam || message.threadLabelIds?.includes(MAILBOX_LABELS.spam) === true
+      )
+    );
+  }
+
+  return inSpam || inTrash;
+};

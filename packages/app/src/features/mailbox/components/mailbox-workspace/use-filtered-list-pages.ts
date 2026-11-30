@@ -1,6 +1,9 @@
 "use client";
 
-import { isMessageInMailbox } from "@quieter/app/lib/mail";
+import {
+  isMessageExcludedFromMailbox,
+  isMessageInMailbox,
+} from "@quieter/app/lib/mail";
 import type {
   ListMessagesPageResult,
   MessageListItem,
@@ -95,7 +98,7 @@ export const useFilteredListPages = ({
   queryKey: ReturnType<typeof getMessagesQueryKey>;
   scopeKey: string;
 }) => {
-  const [, mailboxId] = queryKey;
+  const [, mailboxId, mailbox] = queryKey;
   const enabled = isRetainedFilter(queryKey);
   const getRowKey = useCallback(
     (row: MessageListItem) => getRetainedRowKey(mailboxId, row),
@@ -180,6 +183,9 @@ export const useFilteredListPages = ({
           latest === undefined
             ? row
             : mergeRetainedConversationRow(row, latest);
+        if (isMessageExcludedFromMailbox(next, mailbox)) {
+          return [];
+        }
         const nextKey = getRowKey(next);
         if (renderedKeys.has(nextKey)) {
           return [];
@@ -188,7 +194,7 @@ export const useFilteredListPages = ({
         return [next];
       }),
     }));
-  }, [getRowKey, latestRows, matchingKeys, retainedRows, visible]);
+  }, [getRowKey, latestRows, mailbox, matchingKeys, retainedRows, visible]);
 
   return {
     filteredPages,

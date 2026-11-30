@@ -807,6 +807,10 @@ export const MessageListScrollPane = ({
                   mailboxId: context?.mailboxId ?? list.mailboxId,
                   mailboxProvider:
                     context?.mailboxProvider ?? list.mailboxProvider,
+                  onCloseExcluded:
+                    thread.threadId === activeThreadId
+                      ? list.onDeactivateActiveMessage
+                      : undefined,
                   onOpenDraft: handleOpenDraft,
                   onThreadSnooze,
                   pendingActions:

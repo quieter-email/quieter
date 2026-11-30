@@ -191,14 +191,18 @@ type MessageRowContentProps = Omit<
 >;
 
 const createRowThreadActions = ({
+  activeMailbox,
   mailboxActions,
   mailboxContext,
   mailboxProvider,
+  onCloseExcluded,
   onOpenDraft,
 }: {
+  activeMailbox: MessageListProps["activeMailbox"];
   mailboxActions: MessageListProps["mailboxActions"];
   mailboxContext?: MessageListMailboxContext;
   mailboxProvider: MessageListProps["mailboxProvider"];
+  onCloseExcluded?: () => void;
   onOpenDraft: MessageListProps["onOpenDraft"];
 }) => {
   const rowMailboxActions = mailboxContext?.mailboxActions ?? mailboxActions;
@@ -206,7 +210,9 @@ const createRowThreadActions = ({
   return {
     rowMailboxActions,
     threadActions: createMailboxThreadMessageActionHandlers({
+      activeMailbox,
       mailboxActions: rowMailboxActions,
+      onCloseExcluded,
       onOpenDraft,
       supportsFolders: rowMailboxProvider === "gmail",
       supportsLabels: rowMailboxProvider !== "api",
@@ -224,6 +230,7 @@ export const getMessageRowContextMenuTarget = ({
   mailboxContextsByThreadId,
   mailboxId,
   mailboxProvider,
+  onCloseExcluded,
   onOpenDraft,
   onThreadSnooze,
   pendingActions,
@@ -235,6 +242,7 @@ export const getMessageRowContextMenuTarget = ({
   mailboxContextsByThreadId?: MessageListProps["mailboxContextsByThreadId"];
   mailboxId: string;
   mailboxProvider: MessageListProps["mailboxProvider"];
+  onCloseExcluded?: () => void;
   onOpenDraft: MessageListProps["onOpenDraft"];
   onThreadSnooze: (thread: ThreadListEntry) => void;
   pendingActions: MessageListProps["pendingActions"];
@@ -247,9 +255,11 @@ export const getMessageRowContextMenuTarget = ({
   );
   return {
     actions: createRowThreadActions({
+      activeMailbox,
       mailboxActions,
       mailboxContext,
       mailboxProvider,
+      onCloseExcluded,
       onOpenDraft,
     }).threadActions,
     isMessageActionPending: pendingActions.isMessageActionPending(
@@ -562,6 +572,7 @@ const MessageRowSurface = ({
     unread,
   });
   const { rowMailboxActions, threadActions } = createRowThreadActions({
+    activeMailbox,
     mailboxActions,
     mailboxContext,
     mailboxProvider,

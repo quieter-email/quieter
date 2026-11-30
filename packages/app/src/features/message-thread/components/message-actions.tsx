@@ -32,7 +32,11 @@ import {
   useMessageReminderMenu,
 } from "@quieter/app/features/reminders/message-reminders";
 import { toastError } from "@quieter/app/lib/error-toast";
-import { isMessageUnread } from "@quieter/app/lib/mail";
+import {
+  getMessageQuarantineFolder,
+  isMessageUnread,
+  MAILBOX_LABELS,
+} from "@quieter/app/lib/mail";
 import type { MailboxCategory, MessageListItem } from "@quieter/app/lib/mail";
 import { isMailSnoozeLiveStatus } from "@quieter/mail/snooze";
 import {
@@ -312,13 +316,20 @@ const createFolderEntries = (
   sharedPlacement: boolean
 ): MenuEntry[] => {
   const entries: MenuEntry[] = [];
-  const hasInbox = props.threadLabelIds.includes("INBOX");
+  const hasInbox = props.threadLabelIds.includes(MAILBOX_LABELS.inbox);
+  const quarantineFolder = getMessageQuarantineFolder(
+    props.message,
+    props.mailbox
+  );
+  const isInSpam = quarantineFolder === "spam";
+  const isInTrash = quarantineFolder === "trash";
   const hasSnooze =
     props.message.snooze !== undefined &&
     isMailSnoozeLiveStatus(props.message.snooze.status);
-  const canChangePlacement = !["drafts", "spam", "trash", "sent"].includes(
-    props.mailbox
-  );
+  const canChangePlacement =
+    !["drafts", "spam", "trash", "sent"].includes(props.mailbox) &&
+    !isInSpam &&
+    !isInTrash;
   if (canChangePlacement && hasInbox && props.actions.onMarkDone) {
     entries.push({
       disabled: pending.thread,
@@ -386,9 +397,9 @@ const createFolderEntries = (
     });
   }
   const showMarkAsSpam =
-    props.mailbox === "inbox" || props.mailbox === "important";
-  const isSpamMailbox = props.mailbox === "spam";
-  const isTrashMailbox = props.mailbox === "trash";
+    !isInSpam &&
+    !isInTrash &&
+    (props.mailbox === "inbox" || props.mailbox === "important");
 
   if (showMarkAsSpam && props.actions.onMarkAsSpam) {
     entries.push({
@@ -403,7 +414,7 @@ const createFolderEntries = (
       type: "item",
     });
   }
-  if (isSpamMailbox && props.actions.onUnmarkAsSpam) {
+  if (isInSpam && props.actions.onUnmarkAsSpam) {
     entries.push({
       disabled: pending.optimistic,
       icon: Mail01Icon,
@@ -415,7 +426,7 @@ const createFolderEntries = (
       type: "item",
     });
   }
-  if (isTrashMailbox && props.actions.onUntrash) {
+  if (isInTrash && props.actions.onUntrash) {
     entries.push({
       disabled: pending.optimistic,
       icon: InboxIcon,
@@ -427,7 +438,7 @@ const createFolderEntries = (
       type: "item",
     });
   }
-  if (!isTrashMailbox && props.actions.onMoveToTrash) {
+  if (!isInTrash && props.actions.onMoveToTrash) {
     entries.push({
       destructive: true,
       disabled: pending.optimistic,
@@ -511,7 +522,7 @@ const createMessageActionEntries = ({
   return entries;
 };
 
-const getMessageActionEntries = (
+export const getMessageActionEntries = (
   props: MessageActionsSharedProps,
   pending: MenuPendingActions
 ): MenuEntry[] => {

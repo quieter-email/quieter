@@ -47,7 +47,10 @@ import {
 } from "@quieter/app/features/reminders/message-reminders";
 import { toastError } from "@quieter/app/lib/error-toast";
 import { parseSender } from "@quieter/app/lib/gmail/message-utils";
-import { MAILBOX_LABELS } from "@quieter/app/lib/mail";
+import {
+  getMessageQuarantineFolder,
+  MAILBOX_LABELS,
+} from "@quieter/app/lib/mail";
 import { getThreadWithDetailsOptions } from "@quieter/app/lib/mail/thread-query";
 import { orpc } from "@quieter/app/lib/orpc";
 import { isSandboxMailboxId } from "@quieter/app/lib/sandbox-mailbox";
@@ -130,6 +133,7 @@ const MessageViewContent = (props: MessageViewContentProps) => {
     composePersistDrafts,
     composeSenderMailbox,
     composeSignature,
+    currentMessage,
     currentUserEmail,
     detailOnly = false,
     showDesktopBack = false,
@@ -348,15 +352,24 @@ const MessageViewContent = (props: MessageViewContentProps) => {
     message.threadIsImportant ??
     threadMessages.some((item) => item.isImportant === true);
   const threadActions = createMailboxThreadMessageActionHandlers({
+    activeMailbox,
     mailboxActions,
     onBackToList,
     supportsFolders: mailboxProvider === "gmail",
     supportsLabels: true,
     supportsUnsubscribe: mailboxProvider === "gmail",
   });
+  const quarantineFolder = getMessageQuarantineFolder(
+    currentMessage,
+    activeMailbox
+  );
+  const isInSpam = quarantineFolder === "spam";
+  const isInTrash = quarantineFolder === "trash";
   const canSetThreadPlacement =
     mailboxActions.canSetPlacement &&
-    !["drafts", "sent", "spam", "trash"].includes(activeMailbox);
+    !["drafts", "sent", "spam", "trash"].includes(activeMailbox) &&
+    !isInSpam &&
+    !isInTrash;
   const returnThreadToInbox = !threadLabelIds.includes(MAILBOX_LABELS.inbox);
   const snooze =
     threadMessages
@@ -436,6 +449,8 @@ const MessageViewContent = (props: MessageViewContentProps) => {
     importanceIcon: threadIsImportant ? StarOffIcon : StarIcon,
     importanceLabel,
     isActionPending: isThreadActionPending,
+    isInSpam,
+    isInTrash,
     mailboxActions,
     mailboxId,
     mailboxProvider,
@@ -656,7 +671,7 @@ const MessageViewContent = (props: MessageViewContentProps) => {
                   mailbox={activeMailbox}
                   mailboxId={mailboxId}
                   message={{
-                    ...message,
+                    ...currentMessage,
                     snooze,
                     threadIsImportant,
                   }}

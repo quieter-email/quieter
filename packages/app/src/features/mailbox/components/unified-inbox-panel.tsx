@@ -875,6 +875,11 @@ export const UnifiedInboxPanel = ({
                 ? JSON.stringify([activeMailboxId, activeMessageId])
                 : null
             }
+            activeThreadId={
+              activeMailboxId !== null && activeThreadId !== null
+                ? JSON.stringify([activeMailboxId, activeThreadId])
+                : null
+            }
             error={listError}
             hasNextPage={hasNextPage}
             hasPendingSources={hasPendingSources}
@@ -944,7 +949,12 @@ export const UnifiedInboxPanel = ({
                 onSelectMessage(sourceId, original.id, original.threadId);
               }
             }}
-            onDeactivateActiveMessage={onDeactivateActiveMessage}
+            onDeactivateActiveMessage={() => {
+              for (const { state } of connectedStates) {
+                state?.resetSelection();
+              }
+              onDeactivateActiveMessage();
+            }}
             onFilterByLabel={onFilterByLabel}
             onKeyboardOpenMessage={onKeyboardOpenMessage}
             onLoadMore={() => {

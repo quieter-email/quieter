@@ -14,7 +14,10 @@ import {
   updateThreadInMailbox,
 } from "@quieter/app/lib/mail/inbox-query/actions";
 import type { MessagesQueryData } from "@quieter/app/lib/mail/inbox-query/data";
-import { getMessagesQueryKey } from "@quieter/app/lib/mail/inbox-query/keys";
+import {
+  getMessagesQueryKey,
+  getRetainedConversationQueryKey,
+} from "@quieter/app/lib/mail/inbox-query/keys";
 import { getThreadQueryKey } from "@quieter/app/lib/mail/thread-query";
 import { getGmailUnreadCountsQueryKey } from "@quieter/app/lib/mailboxes-query";
 import { rpc } from "@quieter/app/lib/orpc";
@@ -824,5 +827,100 @@ describe("mail metadata cache updates", () => {
       queryClient.getQueryData<ThreadMessagesResult>(threadKey)?.messages[0]
         .labelIds
     ).toContain("work");
+  });
+
+  test("updates an already-retained filtered row immediately when trashed or bulk-spammed", async () => {
+    const queryClient = new QueryClient();
+    const unreadKey = getMessagesQueryKey("mailbox", "unread");
+    const retainedKey = getRetainedConversationQueryKey("mailbox", "thread");
+    const threadKey = getThreadQueryKey("mailbox", "thread");
+    const row: MessageListItem = {
+      id: "a",
+      isUnread: true,
+      labelIds: ["INBOX", "UNREAD"],
+      threadId: "thread",
+      threadLabelIds: ["INBOX", "UNREAD"],
+    };
+    queryClient.setQueryData<MessagesQueryData>(unreadKey, {
+      pageParams: [undefined],
+      pages: [{ messages: [row] }],
+    });
+    queryClient.setQueryData<ThreadMessagesResult>(threadKey, {
+      messages: [row],
+      threadId: "thread",
+    });
+    const unsubscribe = new QueryObserver(queryClient, {
+      initialData: { pageParams: [undefined], pages: [{ messages: [row] }] },
+      queryKey: unreadKey,
+      staleTime: Infinity,
+    }).subscribe(() => {});
+
+    try {
+      vi.mocked(rpc.mail.markThreadAsRead).mockResolvedValueOnce({
+        messages: [{ id: "a", isUnread: false, labelIds: ["INBOX"] }],
+        threadId: "thread",
+      });
+      await updateThreadInMailbox(
+        { mailboxId: "mailbox", queryClient, threadId: "thread" },
+        "read"
+      );
+      expect(
+        queryClient.getQueryData<MessagesQueryData>(unreadKey)?.pages[0]
+          .messages
+      ).toHaveLength(0);
+      expect(
+        queryClient.getQueryData<MessageListItem>(retainedKey)?.labelIds
+      ).toContain("INBOX");
+
+      const trashWrite = Promise.withResolvers<{
+        messages: { id: string; isUnread: boolean; labelIds: string[] }[];
+        threadId: string;
+      }>();
+      vi.mocked(rpc.mail.moveThreadToTrash).mockImplementationOnce(
+        async () => await trashWrite.promise
+      );
+      const trashAction = updateThreadInMailbox(
+        { mailboxId: "mailbox", queryClient, threadId: "thread" },
+        "trash"
+      );
+      expect(
+        queryClient.getQueryData<MessageListItem>(retainedKey)?.labelIds
+      ).toContain("TRASH");
+      expect(
+        queryClient.getQueryData<MessageListItem>(retainedKey)?.threadLabelIds
+      ).toContain("TRASH");
+
+      trashWrite.resolve({
+        messages: [{ id: "a", isUnread: false, labelIds: ["TRASH"] }],
+        threadId: "thread",
+      });
+      await trashAction;
+      expect(
+        queryClient.getQueryData<MessageListItem>(retainedKey)?.labelIds
+      ).toContain("TRASH");
+
+      vi.mocked(rpc.mail.applyChanges).mockResolvedValueOnce({
+        targets: [
+          {
+            messageIds: ["a"],
+            status: "applied",
+            threadId: "thread",
+          },
+        ],
+      });
+      await applyBulkChangesInMailbox(
+        queryClient,
+        "mailbox",
+        [{ messageIds: ["a"], threadId: "thread" }],
+        { destination: "spam", kind: "move" }
+      );
+      const spammedRetained =
+        queryClient.getQueryData<MessageListItem>(retainedKey);
+      expect(spammedRetained?.labelIds).toContain("SPAM");
+      expect(spammedRetained?.threadLabelIds).toContain("SPAM");
+    } finally {
+      unsubscribe();
+      disposeMailMutations(queryClient);
+    }
   });
 });

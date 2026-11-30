@@ -200,12 +200,11 @@ export const useMessageViewData = ({
   const selectedThreadMessage = threadData?.messages.find(
     (entry) => entry.id === message.id
   );
-  const threadMessages = upsertMessageInThreadData(
-    threadData,
-    selectedThreadMessage
-      ? mergeMessagePreservingLoadedDetails(message, selectedThreadMessage)
-      : message
-  )?.messages ?? [message];
+  const currentMessage = selectedThreadMessage
+    ? mergeMessagePreservingLoadedDetails(message, selectedThreadMessage)
+    : message;
+  const threadMessages = upsertMessageInThreadData(threadData, currentMessage)
+    ?.messages ?? [currentMessage];
   const threadLabelIds = getThreadLabelIds(threadMessages);
   const messages = threadMessages.filter(
     (threadMessage) => !isDraftMessage(threadMessage)
@@ -367,6 +366,7 @@ export const useMessageViewData = ({
     areLabelsPending,
     bodyLoadState,
     canComposeFromMailbox,
+    currentMessage,
     gmailLabels,
     hotkeyLinkedDraftMessage,
     hotkeyMessage,
