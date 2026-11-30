@@ -23,6 +23,7 @@
     "./search-expression": "./src/search-expression.ts",
     "./send-mime": "./src/send-mime.ts",
     "./public-api": "./src/public-api.ts",
+    "./public-api-routing": "./src/public-api-routing.ts",
     "./send": "./src/send.ts",
     "./sender-avatar": "./src/sender-avatar.ts",
     "./tracking": "./src/tracking.ts",

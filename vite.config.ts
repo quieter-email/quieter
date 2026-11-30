@@ -89,6 +89,7 @@ export default defineConfig({
       },
       {
         files: [
+          "apps/site/src/router.tsx",
           "apps/web/src/router.tsx",
           "apps/web/src/types/posthog.d.ts",
           "apps/desktop/src/renderer/*.d.ts",
@@ -191,6 +192,7 @@ export default defineConfig({
         // TanStack route modules intentionally declare the route before the
         // component and helper implementations they reference.
         files: [
+          "apps/site/src/routes/**/*.{js,mjs,cjs,jsx,ts,mts,cts,tsx}",
           "apps/web/src/routes/**/*.{js,mjs,cjs,jsx,ts,mts,cts,tsx}",
           "apps/desktop/src/renderer/router.tsx",
         ],

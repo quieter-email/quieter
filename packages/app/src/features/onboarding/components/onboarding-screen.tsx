@@ -11,6 +11,7 @@ import {
 } from "@hugeicons/core-free-icons";
 import { AuthLayout } from "@quieter/app/components/auth-layout";
 import { GoogleLogo } from "@quieter/app/components/google-logo";
+import { PublicSiteLink } from "@quieter/app/components/public-site-link";
 import { getAppFlyInMotion } from "@quieter/app/features/motion/app-motion";
 import {
   isOnboardingIntentId,
@@ -32,7 +33,7 @@ import { toastError } from "@quieter/app/lib/error-toast";
 import { openGoogleAccountLink } from "@quieter/app/lib/google-account-link";
 import { getMailboxesQueryKey } from "@quieter/app/lib/mailboxes-query";
 import { orpc } from "@quieter/app/lib/orpc";
-import { getApiUrl, openExternalUrl } from "@quieter/app/runtime";
+import { appRuntime, getApiUrl, openExternalUrl } from "@quieter/app/runtime";
 import { purgeAuthorizedSessionUser } from "@quieter/app/session-user";
 import { BILLING_FEATURES } from "@quieter/billing/plans";
 import type { RouterOutputs } from "@quieter/orpc";
@@ -143,13 +144,21 @@ const TermsConsent = ({
     </Checkbox>
     <span>
       I agree to the{" "}
-      <Link className="text-fg underline" target="_blank" to="/terms">
+      <PublicSiteLink
+        className="text-fg underline"
+        href="/terms"
+        target="_blank"
+      >
         Terms of Service
-      </Link>{" "}
+      </PublicSiteLink>{" "}
       and{" "}
-      <Link className="text-fg underline" target="_blank" to="/privacy">
+      <PublicSiteLink
+        className="text-fg underline"
+        href="/privacy"
+        target="_blank"
+      >
         Privacy Policy
-      </Link>
+      </PublicSiteLink>
       .
     </span>
   </label>
@@ -516,7 +525,11 @@ export const OnboardingScreen = () => {
     mutationKey: ["auth", "sign-out"],
     onSuccess: async () => {
       queryClient.clear();
-      await navigate({ to: "/home" });
+      // The public home page belongs to the site app outside this router.
+      await navigate({
+        href: "/home",
+        reloadDocument: appRuntime.platform !== "desktop",
+      });
     },
   });
   const [termsAccepted, setTermsAccepted] = useState(false);

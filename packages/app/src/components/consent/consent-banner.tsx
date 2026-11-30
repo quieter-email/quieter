@@ -1,8 +1,8 @@
 "use client";
 
 import { useHeadlessConsentUI, useTranslations } from "@c15t/react/headless";
+import { PublicSiteLink } from "@quieter/app/components/public-site-link";
 import { Button } from "@quieter/ui/button";
-import { Link } from "@tanstack/react-router";
 
 export const ConsentBanner = () => {
   const translations = useTranslations();
@@ -26,18 +26,18 @@ export const ConsentBanner = () => {
             {translations.cookieBanner.description}
           </p>
           <p className="flex flex-wrap gap-x-3 gap-y-1 text-caption text-muted-fg">
-            <Link
+            <PublicSiteLink
               className="rounded-sm underline underline-offset-2 hover:text-fg focus-visible:ring-1 focus-visible:ring-ring focus-visible:outline-hidden"
-              to="/privacy"
+              href="/privacy"
             >
               Privacy Policy
-            </Link>
-            <Link
+            </PublicSiteLink>
+            <PublicSiteLink
               className="rounded-sm underline underline-offset-2 hover:text-fg focus-visible:ring-1 focus-visible:ring-ring focus-visible:outline-hidden"
-              to="/cookies"
+              href="/cookies"
             >
               Cookie Policy
-            </Link>
+            </PublicSiteLink>
           </p>
         </div>
 

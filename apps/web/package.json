@@ -12,7 +12,7 @@
   },
   "scripts": {
     "build": "vp build && node scripts/check-worker-deployment-boundaries.ts",
-    "dev": "vp dev --port 3000 --configLoader native",
+    "dev": "vp dev --host 127.0.0.1 --port 3000 --strictPort --configLoader native",
     "preview": "vp preview"
   },
   "dependencies": {
@@ -29,7 +29,6 @@
     "@dnd-kit/react": "^0.5.3",
     "@hugeicons/core-free-icons": "catalog:",
     "@hugeicons/react": "catalog:",
-    "@modelcontextprotocol/server": "^2.4.0",
     "@orpc/client": "catalog:",
     "@orpc/server": "catalog:",
     "@orpc/tanstack-query": "catalog:",

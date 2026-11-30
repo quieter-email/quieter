@@ -102,7 +102,7 @@ To start only the web app using the existing local secret cache:
 vp run dev
 ```
 
-This starts the web app in Cloudflare's local Worker runtime on `http://localhost:3000`. Vite validates the development database destination before serving. Use `vp run dev:full` for the web app plus the background Worker on port 8787. Use `vp run dev:workers` to start only the background runtime alongside an already-running web app.
+This starts the app Worker on `http://localhost:3000` and the public site Worker on `http://localhost:3001`. The app redirects public pages to the site in development. The site sends waitlist form requests to the app and links back to the app for preview access. Vite starts the Mail API and MCP Workers alongside the app and forwards their endpoints through port 3000. Validate the public routing with `vp exec node scripts/check-deployment.ts http://localhost:3000 --public-apis`. Vite validates the development database destination before serving. Use `vp run dev:full` to add the background Workers on port 8787.
 
 `dev:prepare` generates ignored `packages/cloudflare/.dev.vars` for both background Workers from the validated local settings. The web plugin reads workspace `.env.local` and resolves declared secret bindings through `@quieter/env`. Preparation excludes migration credentials and supplies the linked live-sync signing secret. Restart both runtimes after changing secrets or Worker bindings. A Vite hot reload alone does not refresh a separate Wrangler process.
 

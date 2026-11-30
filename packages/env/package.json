@@ -43,6 +43,11 @@
       "types": "./src/desktop.ts",
       "development": "./src/desktop.ts",
       "default": "./dist/desktop.js"
+    },
+    "./http": {
+      "types": "./src/http.ts",
+      "development": "./src/http.ts",
+      "default": "./dist/http.js"
     }
   },
   "scripts": {

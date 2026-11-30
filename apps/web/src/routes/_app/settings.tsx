@@ -25,7 +25,8 @@ export const Route = createFileRoute("/_app/settings")({
 
     if (!user) {
       throw redirect({
-        to: "/home",
+        href: "/home",
+        reloadDocument: true,
       });
     }
 

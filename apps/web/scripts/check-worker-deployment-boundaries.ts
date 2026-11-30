@@ -12,13 +12,9 @@ const boundaries: {
   marker: string;
 }[] = [
   {
-    marker: "src/features/home/components/home-page.tsx",
-  },
-  {
     forbiddenMarkers: [
       "src/features/settings/components/settings-layout.tsx",
       "src/features/settings/components/settings-overview-panel.tsx",
-      "src/lib/mail-open-marker.server.ts",
     ],
     marker: "src/router.tsx",
   },
@@ -45,6 +41,22 @@ const sources = new Map<string, string>(
     files.map(async (file) => [file, await readFile(file, "utf-8")] as const)
   )
 );
+
+const separateWorkerModules = [
+  "src/features/home/components/home-page.tsx",
+  "packages/cloudflare/src/mail-api/",
+  "packages/cloudflare/src/mcp/",
+];
+for (const source of sources.values()) {
+  const misplaced = separateWorkerModules.find((marker) =>
+    source.includes(marker)
+  );
+  if (misplaced !== undefined) {
+    throw new Error(
+      `The app Worker includes code owned by a separate Worker: ${misplaced}`
+    );
+  }
+}
 
 for (const { forbiddenMarkers = [], marker } of boundaries) {
   const entry = [...sources].find(([, source]) => source.includes(marker))?.[0];

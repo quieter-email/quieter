@@ -7,6 +7,7 @@ import {
   Settings01Icon,
   SlidersHorizontalIcon,
 } from "@hugeicons/core-free-icons";
+import { PublicSiteLink } from "@quieter/app/components/public-site-link";
 import { useKeyboardShortcuts } from "@quieter/app/features/hotkeys/components/keyboard-shortcuts-context";
 import { ShortcutHint } from "@quieter/app/features/hotkeys/components/shortcut-hint";
 import { SidebarNavItem } from "@quieter/app/features/navigation/components/sidebar-nav-item";
@@ -97,25 +98,25 @@ const SidebarHelpMenu = ({
           <DropdownMenuSeparator />
           <DropdownMenuItem
             onSelect={onRequestClose}
-            render={<Link to="/privacy" />}
+            render={<PublicSiteLink href="/privacy" />}
           >
             Privacy
           </DropdownMenuItem>
           <DropdownMenuItem
             onSelect={onRequestClose}
-            render={<Link to="/cookies" />}
+            render={<PublicSiteLink href="/cookies" />}
           >
             Cookies
           </DropdownMenuItem>
           <DropdownMenuItem
             onSelect={onRequestClose}
-            render={<Link to="/terms" />}
+            render={<PublicSiteLink href="/terms" />}
           >
             Terms
           </DropdownMenuItem>
           <DropdownMenuItem
             onSelect={onRequestClose}
-            render={<Link to="/imprint" />}
+            render={<PublicSiteLink href="/imprint" />}
           >
             Imprint
           </DropdownMenuItem>

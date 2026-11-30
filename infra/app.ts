@@ -99,6 +99,7 @@ export const createInfrastructure = async (input: {
     [mail.mailBucket, mail.webAwsPermissions],
     {
       secretBindings,
+      sentrySecret: requireSecretResource(secretResources, "SENTRY_DSN"),
       signingSecret: requireSecretResource(
         secretResources,
         "GMAIL_LIVE_SYNC_TOKEN_SECRET"
@@ -117,6 +118,7 @@ export const createInfrastructure = async (input: {
       workers: {
         ...gmail.actionWorkers,
         mailMaintenance: mailMaintenance.worker.nodes.worker.scriptName,
+        mcp: web.mcpWorker,
       },
     },
     gmailLiveSyncTokenSecretName: requireSecretResource(
@@ -128,6 +130,7 @@ export const createInfrastructure = async (input: {
     gmailPubSubIngressUrl: gmail.gmailPubSubIngressUrl,
     gmailPubSubPushAudience:
       context.gmailPubSubEnvironment.GMAIL_PUBSUB_PUSH_AUDIENCE || null,
+    mailApiWorker: web.mailApiWorker,
     mailBucket: mail.mailBucket.name,
     mailIngestTokenSecretName: mail.mailIngressToken.name,
     mailIngressUrl: mail.mailIngress.url,
@@ -142,6 +145,7 @@ export const createInfrastructure = async (input: {
     ...(web.nativeWebWorkerId === undefined
       ? {}
       : { nativeWebWorkerId: web.nativeWebWorkerId }),
+    publicSiteWorker: web.publicSiteWorker,
     stage: $app.stage,
     webUrl: web.url,
   };
