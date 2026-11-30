@@ -270,6 +270,8 @@ jobs:
       - name: Refresh SST state
         if: steps.drift-check.outputs.refresh == 'true'
         timeout-minutes: 20
+        env:
+          QUIETER_BUILD_ID: ${{ steps.web-plan.outputs.sst-build-id || env.QUIETER_BUILD_ID }}
         run: vp exec sst refresh --config sst.config.ts --stage "$SST_STAGE"
 
       - name: Preview production changes
