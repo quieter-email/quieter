@@ -621,7 +621,8 @@ const DeleteAccountDialog = () => {
           throw new AggregateError(failures, "Local account cleanup failed.");
         }
         await navigate({
-          to: "/home",
+          href: "/home",
+          reloadDocument: appRuntime.platform !== "desktop",
         });
       } catch (error) {
         toastError(error, { boundary: "account-deletion-cleanup" });
@@ -795,7 +796,8 @@ export const AccountSettingsPanel = ({
       }
       queryClient.clear();
       await navigate({
-        to: "/home",
+        href: "/home",
+        reloadDocument: appRuntime.platform !== "desktop",
       });
     },
   });

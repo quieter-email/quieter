@@ -142,6 +142,7 @@ export const createInfrastructure = async (input: {
     ...(web.nativeWebWorkerId === undefined
       ? {}
       : { nativeWebWorkerId: web.nativeWebWorkerId }),
+    publicSiteWorker: web.publicSiteWorker,
     stage: $app.stage,
     webUrl: web.url,
   };

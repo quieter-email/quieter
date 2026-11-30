@@ -1,7 +1,7 @@
 "use client";
 
 import { Brand } from "@quieter/ui/brand";
-import { LinkButton } from "@quieter/ui/button";
+import { Button } from "@quieter/ui/button";
 import { Link } from "@tanstack/react-router";
 import {
   domAnimation,
@@ -114,13 +114,13 @@ const Hero = () => (
               {link.label}
             </a>
           ))}
-          <LinkButton
-            search={{ returnTo: "/auth" }}
-            to="/site-password"
+          <Button
+            nativeButton={false}
+            render={<a href="/site-password?returnTo=%2Fauth">Access</a>}
             variant="secondary"
           >
             Access
-          </LinkButton>
+          </Button>
         </nav>
       </header>
       <div className="home-hero-content">

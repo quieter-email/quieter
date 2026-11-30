@@ -1,3 +1,4 @@
+import { homeMarkdown } from "@quieter/app/lib/public-home-markdown";
 import { getSafeAuthReturnTo } from "@quieter/app/lib/return-to";
 import { withRequestDatabaseClient } from "@quieter/database/client";
 import {
@@ -19,7 +20,6 @@ import {
   agentNotFoundMarkdown,
   buildLlmsTxt,
   buildSitemapXml,
-  getAgentMarkdown,
 } from "#/lib/agent-content.server";
 import { openApiDocument } from "#/lib/openapi-document.server";
 import { withApiRateLimitHeaders } from "#/lib/rate-limit-headers.server";
@@ -51,14 +51,6 @@ const sitePasswordPaths = new Set([
   SEND_API_PATH,
   "/api/site-password",
   "/api/waitlist",
-]);
-const publicLegalPaths = new Set([
-  "/about",
-  "/contact",
-  "/cookies",
-  "/imprint",
-  "/privacy",
-  "/terms",
 ]);
 const sitePasswordPagePath = "/site-password";
 const homePagePath = "/home";
@@ -166,15 +158,6 @@ const securityHeadersMiddleware = createMiddleware().server(
   }
 );
 
-const agentDocumentPaths = new Set([
-  "/",
-  "/home",
-  "/cookies",
-  "/imprint",
-  "/privacy",
-  "/terms",
-]);
-
 const agentTextResponse = (
   request: Request,
   body: string,
@@ -247,16 +230,14 @@ const markdownNegotiationMiddleware = createMiddleware().server(
 
     const normalizedPath = normalizePathname(new URL(request.url).pathname);
 
-    if (!agentDocumentPaths.has(normalizedPath)) {
+    if (normalizedPath !== "/") {
       return await next();
     }
 
-    const markdown = getAgentMarkdown(normalizedPath);
-
-    if (prefersMarkdown(request) && markdown !== undefined) {
+    if (prefersMarkdown(request)) {
       return agentTextResponse(
         request,
-        markdown,
+        homeMarkdown,
         "text/markdown; charset=utf-8",
         300
       );
@@ -413,10 +394,6 @@ const shouldGatePath = (pathname: string) => {
   }
 
   if (normalizedPath === homePagePath) {
-    return false;
-  }
-
-  if (publicLegalPaths.has(normalizedPath)) {
     return false;
   }
 

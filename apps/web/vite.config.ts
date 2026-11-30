@@ -5,6 +5,7 @@ import {
   assertLocalDevelopmentDatabaseUrl,
   assertLocalDevelopmentDatabaseUrls,
 } from "@quieter/database/local-development";
+import { isPublicSitePath } from "@quieter/env/public";
 import babel from "@rolldown/plugin-babel";
 import { sentryTanstackStart } from "@sentry/tanstackstart-react/vite";
 import tailwindcss from "@tailwindcss/vite";
@@ -16,6 +17,26 @@ import { defineConfig, lazyPlugins, loadEnv } from "vite-plus";
 import { unstable_readConfig } from "wrangler";
 
 const workspaceRoot = fileURLToPath(new URL("../..", import.meta.url));
+
+const openLocalPublicSite = (): Plugin => ({
+  configureServer(server) {
+    server.middlewares.use((request, response, next) => {
+      const url = new URL(request.url ?? "/", "http://127.0.0.1:3000");
+      if (
+        (request.method === "GET" || request.method === "HEAD") &&
+        isPublicSitePath(url.pathname)
+      ) {
+        url.hostname =
+          request.headers.host === "localhost:3000" ? "localhost" : "127.0.0.1";
+        url.port = "3001";
+        response.writeHead(307, { Location: url.href }).end();
+      } else {
+        next();
+      }
+    });
+  },
+  name: "open-local-public-site",
+});
 
 /**
  * Cloudflare's Worker env defaults include the "browser" resolve condition. Vite merges
@@ -204,7 +225,7 @@ export default defineConfig(({ command, mode }) => {
         remoteBindings: false,
         viteEnvironment: { name: "ssr" },
       }),
-      ...(isDev ? [validateLocalDevelopment()] : []),
+      ...(isDev ? [validateLocalDevelopment(), openLocalPublicSite()] : []),
       preferNodeAwsSdkResolution(),
       tanstackStart({
         router: { routeFileIgnorePattern: "\\.(test|spec)\\.[jt]sx?$" },

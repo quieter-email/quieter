@@ -2,12 +2,20 @@ import { mkdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 
 import {
+  createDeploymentVerificationEnv,
   DEPLOYMENT_STATUS_PATH,
   PERSONAL_ACTION_PROTOCOL,
   deploymentStatusSchema,
   webReleasePlanSchema,
 } from "@quieter/env/deployment";
+import type { DeploymentManifest } from "@quieter/env/deployment";
 import type { z } from "zod";
+
+import { createCloudflareReleases } from "./cloudflare-releases.ts";
+import {
+  hasWebAppChanges,
+  readWebReleaseChanges,
+} from "./web-release-inputs.ts";
 
 const readWebRelease = async (origin: string) => {
   const options = {
@@ -58,20 +66,28 @@ const readWebRelease = async (origin: string) => {
 export const prepareWebRelease = async (input: {
   origin: string;
   buildId: string;
+  head?: string;
   planFile: string;
+  readRetainedManifest?: () => Promise<DeploymentManifest>;
 }) => {
-  const { origin, buildId, planFile } = input;
+  const { origin, head, planFile } = input;
   const { deployment: previous, sourceBuildId } = await readWebRelease(origin);
   if (previous?.current.versionId !== undefined) {
     throw new Error(
       "The live web build uses native Worker versions. Use the native release or recovery workflow."
     );
   }
+  const buildId =
+    head !== undefined &&
+    previous?.current.protocol === PERSONAL_ACTION_PROTOCOL &&
+    !hasWebAppChanges(readWebReleaseChanges(previous.current.buildId, head))
+      ? previous.current.buildId
+      : input.buildId;
   let updateSlot: "a" | "b" | null = previous?.current.slot === "a" ? "b" : "a";
   if (previous?.current.buildId === buildId) {
     updateSlot = null;
   }
-  const manifest =
+  let manifest =
     updateSlot === null && previous !== null
       ? { current: previous.current, previous: previous.previous }
       : {
@@ -89,6 +105,17 @@ export const prepareWebRelease = async (input: {
                   expiresAt: previous.serverTime + 12 * 60 * 60 * 1000,
                 },
         };
+  if (updateSlot === null && input.readRetainedManifest !== undefined) {
+    const retained = await input.readRetainedManifest();
+    if (
+      retained.current.buildId !== buildId ||
+      retained.current.slot !== previous?.current.slot
+    ) {
+      throw new Error("The active web release changed during preparation.");
+    }
+    // The public status hides expired predecessors. Preserve the stored binding.
+    manifest = retained;
+  }
   const plan = webReleasePlanSchema.parse({
     manifest,
     sourceBuildId,
@@ -134,15 +161,27 @@ export const verifyWebRelease = async (input: {
 };
 
 if (import.meta.main) {
-  const [mode, origin, buildId, planFile = ".sst/web-deployment.json"] =
+  const [mode, origin, buildId, planFile = ".sst/web-deployment.json", head] =
     process.argv.slice(2);
   if (!origin || !buildId || (mode !== "prepare" && mode !== "verify")) {
     throw new Error(
-      "Usage: web-release.ts prepare|verify <origin> <build-id> [plan-file]"
+      "Usage: web-release.ts prepare|verify <origin> <build-id> [plan-file] [head]"
     );
   }
   if (mode === "prepare") {
-    await prepareWebRelease({ buildId, origin, planFile });
+    await prepareWebRelease({
+      buildId,
+      head,
+      origin,
+      planFile,
+      readRetainedManifest:
+        head === undefined
+          ? undefined
+          : async () =>
+              await createCloudflareReleases(
+                createDeploymentVerificationEnv()
+              ).readLegacyManifest(),
+    });
   } else {
     await verifyWebRelease({ buildId, origin, planFile });
   }
