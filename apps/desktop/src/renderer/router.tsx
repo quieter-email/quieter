@@ -1,5 +1,6 @@
 import { AppProviders } from "@quieter/app/components/app-providers";
 import { LoadingPage } from "@quieter/app/components/loading-page";
+import { preloadSettingsNavigation } from "@quieter/app/features/settings/components/settings-panels";
 import { authClient } from "@quieter/app/lib/auth";
 import {
   mailboxSearchSchema,
@@ -121,6 +122,7 @@ const inboxRoute = createRoute({
 
 const settingsRoute = createRoute({
   validateSearch: zodValidator(settingsSearchSchema),
+  beforeLoad: preloadSettingsNavigation,
   component: lazyRouteComponent(
     async () =>
       await import("@quieter/app/features/settings/components/settings-route-component"),

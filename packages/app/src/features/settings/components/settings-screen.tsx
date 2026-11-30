@@ -10,22 +10,12 @@ import {
   SettingsLoadingState,
   SettingsPageHeader,
 } from "@quieter/app/features/settings/components/settings-layout";
-import {
-  loadAccountBillingPanel,
-  loadAccountSettingsPanel,
-  loadAiSettingsPanel,
-  loadConnectorsSettingsPanel,
-  loadMailboxesSettingsPanel,
-  loadOrganizationSettingsPanel,
-  loadPreferenceSettingsPanels,
-} from "@quieter/app/features/settings/components/settings-prefetch";
+import { settingsTabPanels } from "@quieter/app/features/settings/components/settings-panels";
 import { SettingsSearch } from "@quieter/app/features/settings/components/settings-search";
 import { SettingsSidebar } from "@quieter/app/features/settings/components/settings-sidebar";
-import { isDemoModeAvailable } from "@quieter/app/features/settings/domain/demo-mode-setting";
 import { SETTINGS_TITLES } from "@quieter/app/features/settings/domain/settings-navigation";
 import { authClient } from "@quieter/app/lib/auth";
 import {
-  canPrefetchInBackground,
   scheduleBackgroundPrefetch,
   warmInboxDestination,
 } from "@quieter/app/lib/background-prefetch";
@@ -38,40 +28,9 @@ import { WorkspaceSection } from "@quieter/ui/workspace-section";
 import { WorkspaceSidebar } from "@quieter/ui/workspace-sidebar";
 import { useQueryClient } from "@tanstack/react-query";
 import { useRouter } from "@tanstack/react-router";
-import { lazy, Suspense, useEffect, useState } from "react";
+import { Suspense, useEffect, useState } from "react";
 import type { ReactNode } from "react";
 
-const AccountSettingsPanel = lazy(loadAccountSettingsPanel);
-const AccountBillingPanel = lazy(loadAccountBillingPanel);
-const AiSettingsPanel = lazy(loadAiSettingsPanel);
-const ConnectorsSettingsPanel = lazy(loadConnectorsSettingsPanel);
-const MailboxesSettingsPanel = lazy(loadMailboxesSettingsPanel);
-const OrganizationSettingsPanel = lazy(loadOrganizationSettingsPanel);
-
-const PreferencesSettingsPanel = lazy(
-  async () =>
-    await loadPreferenceSettingsPanels().then(
-      ({ PreferencesSettingsPanel: component }) => ({
-        default: component,
-      })
-    )
-);
-const DevelopmentSettingsPanel = lazy(
-  async () =>
-    await loadPreferenceSettingsPanels().then(
-      ({ DevelopmentSettingsPanel: component }) => ({
-        default: component,
-      })
-    )
-);
-const DevelopmentSettingsUnavailable = lazy(
-  async () =>
-    await loadPreferenceSettingsPanels().then(
-      ({ DevelopmentSettingsUnavailable: component }) => ({
-        default: component,
-      })
-    )
-);
 type SettingsUser = {
   email: string;
   emailVerified: boolean;
@@ -107,31 +66,16 @@ export const SettingsScreen = ({
             signal,
             userId,
           }),
-          loadPreferenceSettingsPanels(),
+          ...[...new Set(Object.values(settingsTabPanels))].map(
+            async (panel) => {
+              await panel.preload();
+            }
+          ),
         ]);
-        for (const load of [
-          loadAccountSettingsPanel,
-          loadAccountBillingPanel,
-          loadMailboxesSettingsPanel,
-          loadOrganizationSettingsPanel,
-          loadConnectorsSettingsPanel,
-          loadAiSettingsPanel,
-        ]) {
-          if (signal.aborted || !canPrefetchInBackground()) {
-            return;
-          }
-          await Promise.allSettled([load()]);
-        }
       }),
     [from, preview, queryClient, router, userId]
   );
-  const preferences = [
-    "overview",
-    "appearance",
-    "reading",
-    "privacy",
-    "shortcuts",
-  ].includes(tab);
+  const { Panel } = settingsTabPanels[tab];
   const title = SETTINGS_TITLES[tab];
   return (
     <SettingsSearch
@@ -194,21 +138,7 @@ export const SettingsScreen = ({
                         />
                       }
                     >
-                      {preferences && <PreferencesSettingsPanel />}
-                      {tab === "ai" && <AiSettingsPanel />}
-                      {tab === "development" &&
-                        (isDemoModeAvailable() ? (
-                          <DevelopmentSettingsPanel />
-                        ) : (
-                          <DevelopmentSettingsUnavailable />
-                        ))}
-                      {tab === "account" && (
-                        <AccountSettingsPanel initialUser={initialUser} />
-                      )}
-                      {tab === "billing" && <AccountBillingPanel />}
-                      {tab === "mailboxes" && <MailboxesSettingsPanel />}
-                      {tab === "connectors" && <ConnectorsSettingsPanel />}
-                      {tab === "organization" && <OrganizationSettingsPanel />}
+                      <Panel initialUser={initialUser} />
                     </Suspense>
                   </div>
                 </div>

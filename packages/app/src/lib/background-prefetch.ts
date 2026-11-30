@@ -1,4 +1,5 @@
 import { readUnifiedInboxPreferences } from "@quieter/app/features/mailbox/domain/unified-inbox";
+import { settingsTabPanels } from "@quieter/app/features/settings/components/settings-panels";
 import type { SettingsTab } from "@quieter/app/features/settings/domain/settings-tab";
 import { isSandboxMailboxId } from "@quieter/app/lib/sandbox-mailbox";
 import { mailboxSearchSchema } from "@quieter/app/route-search";
@@ -32,19 +33,14 @@ export const warmSettingsDestination = async ({
   signal?: AbortSignal;
   tab?: SettingsTab;
 }) => {
-  const {
-    loadPreferenceSettingsPanels,
-    loadSettingsTabPanel,
-    prefetchSettingsOverview,
-    prefetchSettingsTab,
-  } =
+  const { prefetchSettingsOverview, prefetchSettingsTab } =
     await import("@quieter/app/features/settings/components/settings-prefetch");
   if (signal?.aborted ?? false) {
     return;
   }
   await Promise.allSettled([
     loadRouteChunkByPath(router, "/settings"),
-    tab ? loadSettingsTabPanel(tab) : loadPreferenceSettingsPanels(),
+    settingsTabPanels[tab ?? "overview"].preload(),
     isSandboxMode ? undefined : prefetchSettingsOverview(queryClient),
     !isSandboxMode && tab ? prefetchSettingsTab(queryClient, tab) : undefined,
   ]);

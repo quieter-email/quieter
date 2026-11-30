@@ -238,6 +238,7 @@
     "./features/settings/components/settings-data-prefetch": "./src/features/settings/components/settings-data-prefetch.tsx",
     "./features/settings/components/settings-layout": "./src/features/settings/components/settings-layout.tsx",
     "./features/settings/components/settings-loading-page": "./src/features/settings/components/settings-loading-page.tsx",
+    "./features/settings/components/settings-panels": "./src/features/settings/components/settings-panels.tsx",
     "./features/settings/components/settings-prefetch": "./src/features/settings/components/settings-prefetch.ts",
     "./features/settings/components/settings-route-component": "./src/features/settings/components/settings-route-component.tsx",
     "./features/settings/components/settings-screen": "./src/features/settings/components/settings-screen.tsx",
