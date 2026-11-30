@@ -1,3 +1,4 @@
+import { configureAuthCookiePlugin } from "@quieter/auth/cookie-plugin";
 import {
   createNativeWebDeploymentEnv,
   DEPLOYMENT_ASSET_PREFIX,
@@ -8,12 +9,17 @@ import {
   PERSONAL_ACTION_PROTOCOL,
 } from "@quieter/env/deployment";
 import { fetchPublicSite } from "@quieter/env/public";
+import { fetchPublicApi } from "@quieter/mail/public-api-routing";
+import type { PublicApiBindings } from "@quieter/mail/public-api-routing";
 import * as Sentry from "@sentry/cloudflare";
 import handler from "@tanstack/react-start/server-entry";
+import { tanstackStartCookies } from "better-auth/tanstack-start";
 
 import { createServerSentryOptions } from "../instrument.server";
 
-type WebWorkerEnvironment = {
+configureAuthCookiePlugin(tanstackStartCookies());
+
+type WebWorkerEnvironment = PublicApiBindings & {
   PublicSite?: { fetch: (request: Request) => Promise<Response> };
   ASSETS?: { fetch: (request: Request) => Promise<Response> };
   QUIETER_WEB_RELEASE?: string;
@@ -99,7 +105,11 @@ const serverEntry = {
       );
     }
     const site = await fetchPublicSite(request, runtimeEnv.PublicSite);
-    return site ?? (await handler.fetch(request));
+    return (
+      site ??
+      (await fetchPublicApi(request, runtimeEnv)) ??
+      (await handler.fetch(request))
+    );
   },
 };
 

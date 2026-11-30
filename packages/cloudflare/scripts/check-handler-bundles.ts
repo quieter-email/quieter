@@ -13,12 +13,19 @@ const entrypoints = [
   path.join(packageRoot, "src", "mail-maintenance-worker.ts"),
   path.join(packageRoot, "src", "worker.ts"),
   path.join(packageRoot, "src", "web-router.ts"),
+  path.join(packageRoot, "src", "mail-api-worker.ts"),
+  path.join(packageRoot, "src", "mcp-worker.ts"),
 ];
 
 await rm(outputDirectory, { force: true, recursive: true });
 try {
   const bundle = await rolldown({
-    external: ["cloudflare:workers", "sst", "sst/resource"],
+    external: [
+      "cloudflare:sockets",
+      "cloudflare:workers",
+      "sst",
+      "sst/resource",
+    ],
     input: entrypoints,
     // Workers use nodejs_compat; match the AWS handler check target so Node builtins resolve.
     platform: "node",

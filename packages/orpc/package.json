@@ -3,6 +3,7 @@
   "private": true,
   "type": "module",
   "exports": {
+    "./http-rate-limits": "./src/http-rate-limits.ts",
     "./reminders": "./src/reminders/runtime.ts",
     "./reminders/runtime": "./src/reminders/runtime.ts",
     "./reminders/wake": "./src/reminders/wake.ts",

@@ -1,9 +1,8 @@
 import { createHmac } from "node:crypto";
 
 import type { getSessionWithOrganization as getSessionWithOrganizationType } from "@quieter/auth/session";
+import { hasValidAuthSessionToken } from "@quieter/auth/site-password";
 import { describe, expect, test, vi } from "vite-plus/test";
-
-import { hasValidAuthSessionToken } from "./site-password.server";
 
 const secret = "test-session-secret";
 const token = "session-token";

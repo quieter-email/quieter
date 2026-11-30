@@ -22,11 +22,19 @@ SST compares each managed Worker's bundle and configuration with its deployed st
 
 ### Public site Worker
 
-`apps/site` serves `/home`, About, Contact, the legal pages, and its `/_site/` assets through the existing `quieter.email` router. The service binding connects the router to the site Worker. The app owns `/`, sign-in, APIs, and waitlist submissions. The site Worker receives no linked app secrets or database bindings.
+`apps/site` serves `/home`, About, Contact, the legal pages, and its `/_site/` assets through the existing `quieter.email` router. The service binding connects the router to the site Worker. The app owns `/`, sign-in, browser APIs, and waitlist submissions. The site Worker receives no linked app secrets or database bindings.
 
 The workflow builds the public site before SST planning. SST tracks a hash of its built code and assets, so an asset edit can publish independently and rebuilding identical output keeps the deployed version. After SST deploys, the workflow checks that hash and verifies public HTML and assets through the router before promoting a native app candidate. If a new site version fails those checks, the workflow restores the recorded predecessor while that candidate is still active and verifies the restored pages. The first release has no site predecessor. After a failed release, the next run refreshes state before planning.
 
 For a hosted development stage, run `vp run @quieter/site#build` before SST preview or deployment. Local development builds both Workers through `vp run dev`.
+
+### Developer API Workers
+
+The router forwards the developer mail REST endpoints and OpenAPI documents to the Mail API Worker. It forwards `/api/mcp` to the MCP Worker. The app remains the OAuth issuer and serves sign-in, consent, callbacks, and discovery. Clients use the same public URLs, compatibility headers, API keys, and OAuth grants.
+
+SST builds and deploys the REST and MCP Workers independently. Both use a request-scoped database connection and the established rate-limit policies. The REST Worker's AWS identity can send mail. The MCP Worker uses the permissions for the app operations its tools expose.
+
+After deployment, the workflow confirms that the REST Worker serves OpenAPI, MCP advertises its OAuth challenge, and the app serves OAuth discovery. The protected Personal Action cutover verifies the MCP Worker build because its tools can write through the app router.
 
 ### Native web publishing
 
@@ -169,7 +177,7 @@ Review the exact `main` commit and approve the production environment. This comm
 
 The workflow captures the web predecessor, then installs the database fence before migrations. The durable record uses the source commit SHA so rerunning that commit can resume after a partial deployment. The fence blocks old setting, authority, enqueue, claim, and effect writes. Preparation invalidates running leases and preserves potentially completed effects for reconciliation. A provider request whose effect committed before the fence can still complete afterward.
 
-The migration runner verifies the actual fence and migration ledger. SST then publishes the prepared web build and all background consumers. Before release, the workflow checks public health and signed updates, disables direct and preview `workers.dev` URLs on both private slots, and verifies deployed identities through provider configuration APIs. Cloudflare active version bindings must match the prepared build for Gmail realtime, Gmail maintenance, MailMaintenance, and each callable web slot. AWS receipt and inbound functions must report the same build, the expected protocol, `Active`, and `Successful` through `get-function-configuration`. A retained compatible web predecessor keeps its own build ID. SST outputs identify the expected resources but do not count as deployment evidence.
+The migration runner verifies the actual fence and migration ledger. SST then publishes the prepared web build and all background consumers. Before release, the workflow checks public health and signed updates, disables direct and preview `workers.dev` URLs on private release Workers, and verifies deployed identities through provider configuration APIs. Cloudflare active version bindings must match the prepared build for Gmail realtime, Gmail maintenance, MailMaintenance, MCP, and each callable web slot. AWS receipt and inbound functions must report the same build, the expected protocol, `Active`, and `Successful` through `get-function-configuration`. A retained compatible web predecessor keeps its own build ID. SST outputs identify the expected resources but do not count as deployment evidence.
 
 The first successful consumer verification starts a 16-minute drain with Actions still fenced. An old Gmail job can skip enqueue entirely when its legacy setting is absent, so rejecting old inserts alone cannot preserve new personal Actions. The drain exceeds the [15-minute scheduled Worker wall limit](https://developers.cloudflare.com/workers/platform/limits/#wall-time-limits-by-invocation-type), the [600-second Pub/Sub push request timeout](https://docs.cloud.google.com/pubsub/docs/reference/rest/v1/projects.subscriptions#Subscription), and the configured 60-second mail Lambda timeout. Gmail push processing is awaited by its authenticated request; web requests do not trigger this incoming-Action path. Schedules remain unchanged. A retry repeats the full drain after verifying its deployed consumers.
 

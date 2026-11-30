@@ -2,6 +2,7 @@ import { createHash, createHmac, timingSafeEqual } from "node:crypto";
 
 import { serverEnv } from "@quieter/env/server";
 
+// oxlint-disable-next-line sonarjs/no-hardcoded-passwords -- Public cookie name.
 export const sitePasswordCookieName = "quieter_site_unlock";
 export const sitePasswordMaxAgeSeconds = 60 * 60 * 24 * 400;
 
@@ -120,4 +121,110 @@ export const hasValidAuthSessionToken = async (
   } catch {
     return false;
   }
+};
+
+export const parseSiteCookies = (cookieHeader: string | null) => {
+  const cookies: Record<string, string> = {};
+
+  if (cookieHeader === null || cookieHeader === "") {
+    return cookies;
+  }
+
+  for (const part of cookieHeader.split(";")) {
+    const [rawName, ...rawValue] = part.split("=");
+    const name = rawName?.trim();
+
+    if (!name) {
+      continue;
+    }
+
+    const value = rawValue.join("=").trim();
+
+    try {
+      cookies[name] = decodeURIComponent(value);
+    } catch {
+      cookies[name] = value;
+    }
+  }
+
+  return cookies;
+};
+
+// Known AI crawler and agent user agents that should reach public marketing
+// content even while the site password gate is enabled. Matched as lowercase
+// substrings; every token is distinctive enough to avoid user-facing collisions.
+const aiCrawlerTokens = [
+  "amazonbot",
+  "anthropic-ai",
+  "applebot",
+  "bytespider",
+  "ccbot",
+  "chatgpt-user",
+  "claudebot",
+  "cohere-ai",
+  "deepseekbot",
+  "diffbot",
+  "google-extended",
+  "gptbot",
+  "is-agentic",
+  "meta-externalagent",
+  "oai-searchbot",
+  "omgili",
+  "ora-agent",
+  "perplexity-user",
+  "perplexitybot",
+  "youbot",
+] as const;
+
+const aiCrawlerRegExp = new RegExp(`(?:${aiCrawlerTokens.join("|")})`, "u");
+
+const isAiCrawlerUserAgent = (userAgent: string | null | undefined) =>
+  userAgent === null || userAgent === undefined
+    ? false
+    : aiCrawlerRegExp.test(userAgent.toLowerCase());
+
+export const isAiCrawlerRequest = (request: Request) =>
+  isAiCrawlerUserAgent(request.headers.get("user-agent"));
+
+const siteUrl = "https://quieter.email";
+
+const agentNotFoundMarkdown = `404 Not found
+
+This path does not exist on quieter.
+
+- Machine-readable index: ${siteUrl}/llms.txt
+- Public pages: ${siteUrl}/sitemap.xml
+- API specification: ${siteUrl}/openapi.json
+- Landing page: ${siteUrl}/home
+`;
+
+export const previewGateDenial = (request: Request): Response | null => {
+  const reading = request.method === "GET" || request.method === "HEAD";
+  if (reading && isAiCrawlerRequest(request)) {
+    return new Response(agentNotFoundMarkdown, {
+      headers: { "content-type": "text/markdown; charset=utf-8" },
+      status: 404,
+    });
+  }
+  if (new URL(request.url).pathname.startsWith("/api/")) {
+    return Response.json(
+      { error: reading ? "Not found." : "Password required." },
+      { headers: { vary: "Accept" }, status: reading ? 404 : 401 }
+    );
+  }
+  return null;
+};
+
+export const getPreviewApiDenial = async (request: Request) => {
+  if (!isSitePasswordGateEnabled() || !hasSitePasswordConfigured()) {
+    return null;
+  }
+  const cookies = parseSiteCookies(request.headers.get("cookie"));
+  if (
+    isValidSitePasswordToken(cookies[sitePasswordCookieName]) ||
+    (await hasValidAuthSessionToken(cookies))
+  ) {
+    return null;
+  }
+  return previewGateDenial(request);
 };

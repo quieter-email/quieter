@@ -12,8 +12,8 @@ import {
 import { MAX_SEND_PAYLOAD_BYTES } from "@quieter/mail/send";
 import { z } from "zod";
 
-import { getOrganizationApiKeyOrganizationId } from "./organization-api-auth.server";
-import { reportServerError } from "./server-error-reporting";
+import { getOrganizationApiKeyOrganizationId } from "../public-http/organization-api-auth";
+import { reportServerError } from "../public-http/runtime";
 import type { TransactionalMailAccess } from "./transactional-mcp-access.server";
 import { registerTransactionalMailDeliveryTools } from "./transactional-mcp-delivery.server";
 import { registerTransactionalMailSendTool } from "./transactional-mcp-send.server";

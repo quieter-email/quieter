@@ -2,7 +2,7 @@ import type { CallToolResult } from "@modelcontextprotocol/server";
 import { ORPCError } from "@orpc/server";
 import { z } from "zod";
 
-import { reportServerError } from "./server-error-reporting";
+import { reportServerError } from "../public-http/runtime";
 
 export type TransactionalMailAccess =
   | { organizationId: string }

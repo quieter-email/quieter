@@ -1,4 +1,4 @@
-import { withDocumentSecurityHeaders } from "@quieter/app/lib/document-security-headers";
+import { withDocumentSecurityHeaders } from "@quieter/env/http";
 import { serverEnv } from "@quieter/env/server";
 
 export const withSecurityHeaders = (response: Response) =>

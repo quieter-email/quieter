@@ -17,6 +17,9 @@
     "check:bundles": "vp run @quieter/env#build && vp run @quieter/observability#build && node scripts/check-handler-bundles.ts"
   },
   "dependencies": {
+    "@modelcontextprotocol/server": "^2.4.0",
+    "@orpc/server": "catalog:",
+    "@quieter/auth": "workspace:*",
     "@quieter/database": "workspace:*",
     "@quieter/env": "workspace:*",
     "@quieter/mail": "workspace:*",

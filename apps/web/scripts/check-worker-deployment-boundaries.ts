@@ -15,7 +15,6 @@ const boundaries: {
     forbiddenMarkers: [
       "src/features/settings/components/settings-layout.tsx",
       "src/features/settings/components/settings-overview-panel.tsx",
-      "src/lib/mail-open-marker.server.ts",
     ],
     marker: "src/router.tsx",
   },
@@ -43,12 +42,20 @@ const sources = new Map<string, string>(
   )
 );
 
-if (
-  [...sources.values()].some((source) =>
-    source.includes("src/features/home/components/home-page.tsx")
-  )
-) {
-  throw new Error("The web Worker still includes the public landing page.");
+const separateWorkerModules = [
+  "src/features/home/components/home-page.tsx",
+  "packages/cloudflare/src/mail-api/",
+  "packages/cloudflare/src/mcp/",
+];
+for (const source of sources.values()) {
+  const misplaced = separateWorkerModules.find((marker) =>
+    source.includes(marker)
+  );
+  if (misplaced !== undefined) {
+    throw new Error(
+      `The app Worker includes code owned by a separate Worker: ${misplaced}`
+    );
+  }
 }
 
 for (const { forbiddenMarkers = [], marker } of boundaries) {

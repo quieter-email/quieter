@@ -5,18 +5,17 @@ import {
 import type { sendOrganizationMailMessage } from "@quieter/orpc/organization-mail";
 import { beforeEach, describe, expect, test, vi } from "vite-plus/test";
 
-import type { reportServerError } from "#/lib/server-error-reporting";
-
-import { Route } from "./send";
+import type { reportServerError } from "../public-http/runtime";
+import { handleSendRequest } from "./send";
 
 const mocks = vi.hoisted(() => ({
-  send: vi.fn<typeof sendOrganizationMailMessage>(),
   authenticate: vi.fn<(request: Request) => Promise<string | null>>(),
+  send: vi.fn<typeof sendOrganizationMailMessage>(),
 }));
-vi.mock(import("#/lib/organization-api-auth.server"), () => ({
+vi.mock(import("../public-http/organization-api-auth"), () => ({
   getOrganizationApiKeyOrganizationId: mocks.authenticate,
 }));
-vi.mock(import("#/lib/server-error-reporting"), () => ({
+vi.mock(import("../public-http/runtime"), () => ({
   reportServerError: vi.fn<typeof reportServerError>(),
 }));
 vi.mock(import("@quieter/orpc/organization-mail"), async (original) => ({
@@ -24,24 +23,9 @@ vi.mock(import("@quieter/orpc/organization-mail"), async (original) => ({
   sendOrganizationMailMessage: mocks.send,
 }));
 
-const post = async (from: string, compatible = true) => {
-  const handlers = Route.options.server?.handlers;
-  if (
-    handlers === undefined ||
-    typeof handlers === "function" ||
-    typeof handlers.POST !== "function"
-  ) {
-    throw new Error("The send route has no POST handler.");
-  }
-  const response = await handlers.POST({
-    context: undefined,
-    params: {},
-    pathname: "/api/send",
-    next: () => {
-      throw new Error("Unexpected next handler.");
-    },
-    request: new Request("https://quieter.email/api/send", {
-      method: "POST",
+const post = async (from: string, compatible = true) =>
+  await handleSendRequest(
+    new Request("https://quieter.email/api/send", {
       body: JSON.stringify({
         from,
         subject: "Hello",
@@ -54,13 +38,9 @@ const post = async (from: string, compatible = true) => {
             "content-type": "application/json",
           }
         : {},
-    }),
-  });
-  if (!(response instanceof Response)) {
-    throw new TypeError("The send route did not return a response.");
-  }
-  return response;
-};
+      method: "POST",
+    })
+  );
 
 describe("transactional send REST sender boundary", () => {
   beforeEach(() => {

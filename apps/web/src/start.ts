@@ -1,12 +1,21 @@
 import { homeMarkdown } from "@quieter/app/lib/public-home-markdown";
 import { getSafeAuthReturnTo } from "@quieter/app/lib/return-to";
-import { withRequestDatabaseClient } from "@quieter/database/client";
 import {
-  MCP_API_PATH,
-  OPEN_TRACKING_PATH_PREFIX,
-  SEND_API_PATH,
-} from "@quieter/mail/public-api";
+  hasSitePasswordConfigured,
+  hasValidAuthSessionToken,
+  isSitePasswordGateEnabled,
+  isValidSitePasswordToken,
+  parseSiteCookies,
+  previewGateDenial,
+  sitePasswordCookieName,
+} from "@quieter/auth/site-password";
+import { withRequestDatabaseClient } from "@quieter/database/client";
 import { checkDeploymentDatabase } from "@quieter/orpc/deployment-health";
+import {
+  getRequestRateLimit,
+  tooManyApiRequests,
+  withApiRateLimitHeaders,
+} from "@quieter/orpc/http-rate-limits";
 import {
   createCsrfMiddleware,
   createMiddleware,
@@ -14,28 +23,14 @@ import {
 } from "@tanstack/react-start";
 import { waitUntil } from "cloudflare:workers";
 
-import { getRequestRateLimit } from "#/lib/abuse-protection.server";
-import { isAiCrawlerRequest, prefersMarkdown } from "#/lib/agent-access.server";
-import {
-  agentNotFoundMarkdown,
-  buildLlmsTxt,
-  buildSitemapXml,
-} from "#/lib/agent-content.server";
-import { openApiDocument } from "#/lib/openapi-document.server";
-import { withApiRateLimitHeaders } from "#/lib/rate-limit-headers.server";
+import { prefersMarkdown } from "#/lib/agent-access.server";
+import { buildLlmsTxt, buildSitemapXml } from "#/lib/agent-content.server";
 import { withSecurityHeaders } from "#/lib/security-headers.server";
 import { reportServerError } from "#/lib/server-error-reporting";
 import {
   sentryFunctionErrorMiddleware,
   sentryRequestErrorMiddleware,
 } from "#/lib/server-sentry-middleware";
-import {
-  hasSitePasswordConfigured,
-  hasValidAuthSessionToken,
-  isSitePasswordGateEnabled,
-  isValidSitePasswordToken,
-  sitePasswordCookieName,
-} from "#/lib/site-password.server";
 import { deploymentFetch } from "#/lib/stale-deployment";
 
 const sitePasswordPaths = new Set([
@@ -46,9 +41,6 @@ const sitePasswordPaths = new Set([
   "/api/internal/scheduled-send",
   "/api/internal/mail-snooze",
   "/api/desktop/session",
-  "/api/openapi",
-  MCP_API_PATH,
-  SEND_API_PATH,
   "/api/site-password",
   "/api/waitlist",
 ]);
@@ -60,8 +52,6 @@ const mcpOAuthPathPrefixes = [
   "/api/auth/oauth2/",
 ] as const;
 const publicPathPrefixes = ["/_build/", "/assets/"];
-/** Open-tracking markers are fetched by mail clients without cookies. */
-const openTrackingPrefix = `${OPEN_TRACKING_PATH_PREFIX}/`;
 const csrfMiddleware = createCsrfMiddleware({
   filter: (ctx) => ctx.handlerType === "serverFn",
 });
@@ -117,21 +107,7 @@ const abuseProtectionMiddleware = createMiddleware().server(
     }
     const { policy, result } = limited;
     if (!result.allowed) {
-      return withApiRateLimitHeaders(
-        new Response("Too many requests", {
-          headers: {
-            "Retry-After": String(
-              Math.max(
-                1,
-                Math.ceil((result.resetAt.getTime() - Date.now()) / 1000)
-              )
-            ),
-          },
-          status: 429,
-        }),
-        policy,
-        result
-      );
+      return tooManyApiRequests(limited);
     }
     const downstream = await next();
     return new URL(request.url).pathname.startsWith("/api/")
@@ -197,14 +173,6 @@ const wellKnownAgentSurfaceMiddleware = createMiddleware().server(
           300
         );
       }
-      case "/openapi.json": {
-        return Response.json(openApiDocument, {
-          headers: {
-            "cache-control": "public, max-age=3600",
-            vary: "Accept-Encoding",
-          },
-        });
-      }
       case "/sitemap.xml": {
         return agentTextResponse(
           request,
@@ -265,7 +233,7 @@ const sitePasswordMiddleware = createMiddleware().server(
     }
 
     const requestUrl = new URL(request.url);
-    const cookies = parseCookieHeader(request.headers.get("cookie"));
+    const cookies = parseSiteCookies(request.headers.get("cookie"));
     const sitePasswordCookie = cookies[sitePasswordCookieName];
     const hasValidSitePassword = isValidSitePasswordToken(sitePasswordCookie);
     const hasValidSession = await hasValidAuthSessionToken(cookies);
@@ -299,33 +267,15 @@ const sitePasswordMiddleware = createMiddleware().server(
     const requestMethod = request.method.toUpperCase();
     const normalizedPath = normalizePathname(requestUrl.pathname);
 
-    if (requestMethod === "GET" || requestMethod === "HEAD") {
-      if (normalizedPath === "/") {
-        return Response.redirect(getHomePageUrl(request), 302);
-      }
-
-      if (isAiCrawlerRequest(request)) {
-        return new Response(agentNotFoundMarkdown, {
-          headers: {
-            "content-type": "text/markdown; charset=utf-8",
-          },
-          status: 404,
-        });
-      }
+    if (
+      (requestMethod === "GET" || requestMethod === "HEAD") &&
+      normalizedPath === "/"
+    ) {
+      return Response.redirect(getHomePageUrl(request), 302);
     }
-
-    if (requestUrl.pathname.startsWith("/api/")) {
-      const notFound = requestMethod === "GET" || requestMethod === "HEAD";
-
-      return Response.json(
-        { error: notFound ? "Not found." : "Password required." },
-        {
-          headers: {
-            vary: "Accept",
-          },
-          status: notFound ? 404 : 401,
-        }
-      );
+    const denial = previewGateDenial(request);
+    if (denial !== null) {
+      return denial;
     }
 
     if (sitePasswordCookie) {
@@ -397,10 +347,6 @@ const shouldGatePath = (pathname: string) => {
     return false;
   }
 
-  if (normalizedPath.startsWith(openTrackingPrefix)) {
-    return false;
-  }
-
   if (
     mcpOAuthPathPrefixes.some((pathPrefix) =>
       normalizedPath.startsWith(pathPrefix)
@@ -412,33 +358,6 @@ const shouldGatePath = (pathname: string) => {
   return !publicPathPrefixes.some((pathPrefix) =>
     normalizedPath.startsWith(pathPrefix)
   );
-};
-
-const parseCookieHeader = (cookieHeader: string | null) => {
-  const cookies: Record<string, string> = {};
-
-  if (cookieHeader === null || cookieHeader === "") {
-    return cookies;
-  }
-
-  for (const part of cookieHeader.split(";")) {
-    const [rawName, ...rawValue] = part.split("=");
-    const name = rawName?.trim();
-
-    if (!name) {
-      continue;
-    }
-
-    const value = rawValue.join("=").trim();
-
-    try {
-      cookies[name] = decodeURIComponent(value);
-    } catch {
-      cookies[name] = value;
-    }
-  }
-
-  return cookies;
 };
 
 const redirectWithExpiredSitePasswordCookie = (request: Request) => {

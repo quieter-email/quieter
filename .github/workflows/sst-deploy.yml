@@ -387,6 +387,11 @@ jobs:
         timeout-minutes: 5
         run: vp exec node scripts/public-site-release.ts verify
 
+      - name: Verify mail API and MCP Workers
+        if: ${{ !cancelled() && steps.deploy.outcome == 'success' }}
+        timeout-minutes: 5
+        run: vp exec node scripts/check-deployment.ts https://quieter.email --public-apis
+
       - name: Verify hosted mail dispatch
         if: vars.QUIETER_MAIL_DISPATCH_ENABLED == 'true' && steps.deploy.outcome == 'success'
         timeout-minutes: 2
