@@ -54,24 +54,24 @@ export const SettingsScreen = ({
   const routeSearch = settingsRouteApi.useSearch();
   const { from, tab } = routeSearch;
   const userId = session.data?.user.id ?? initialUser.id;
+  useEffect(() => {
+    void Promise.allSettled(
+      [...new Set(Object.values(settingsTabPanels))].map(async (panel) => {
+        await panel.preload();
+      })
+    );
+  }, []);
   useEffect(
     () =>
       scheduleBackgroundPrefetch(queryClient, async (signal) => {
-        await Promise.allSettled([
-          warmInboxDestination({
-            from,
-            isSandboxMode: preview !== null,
-            queryClient,
-            router,
-            signal,
-            userId,
-          }),
-          ...[...new Set(Object.values(settingsTabPanels))].map(
-            async (panel) => {
-              await panel.preload();
-            }
-          ),
-        ]);
+        await warmInboxDestination({
+          from,
+          isSandboxMode: preview !== null,
+          queryClient,
+          router,
+          signal,
+          userId,
+        });
       }),
     [from, preview, queryClient, router, userId]
   );

@@ -1,12 +1,12 @@
 import { managedMailboxSettingsQueryOptions } from "@quieter/app/features/settings/components/managed-mailbox-settings-query";
 import { organizationDivisionsQueryOptions } from "@quieter/app/features/settings/components/organization-settings/divisions-query";
 import { fullOrganizationQueryOptions } from "@quieter/app/features/settings/components/organization-settings/domain";
-import { settingsTabPanels } from "@quieter/app/features/settings/components/settings-panels";
 import { userBillingQueryOptions } from "@quieter/app/features/settings/domain/billing";
 import type { SettingsTab } from "@quieter/app/features/settings/domain/settings-tab";
 import { connectorsQueryOptions } from "@quieter/app/lib/connectors-query";
 import { mailboxesQueryOptions } from "@quieter/app/lib/mailboxes-query";
 import { orpc } from "@quieter/app/lib/orpc";
+import type { RouterInputs } from "@quieter/orpc";
 import type { QueryClient } from "@tanstack/react-query";
 
 export type MailboxSettingsPrefetchTarget = {
@@ -17,6 +17,21 @@ export type MailboxSettingsPrefetchTarget = {
 };
 
 export const AI_SETTINGS_STALE_TIME = 60_000;
+
+export const personalMemoriesQueryOptions = ({
+  category,
+  query,
+}: Pick<RouterInputs["ai"]["memories"], "category" | "query">) =>
+  orpc.ai.memories.infiniteOptions({
+    getNextPageParam: (page) => page.nextCursor ?? undefined,
+    initialPageParam: undefined,
+    input: (cursor: string | undefined) => ({
+      category,
+      cursor,
+      limit: 20,
+      query,
+    }),
+  });
 
 export const prefetchSettingsOverview = async (queryClient: QueryClient) => {
   await Promise.allSettled([
@@ -71,17 +86,6 @@ export const prefetchSettingsTab = async (
       break;
     }
   }
-};
-
-export const warmSettingsTab = async (
-  queryClient: QueryClient,
-  tab: SettingsTab,
-  isSandboxMode: boolean
-) => {
-  await Promise.allSettled([
-    settingsTabPanels[tab].preload(),
-    isSandboxMode ? undefined : prefetchSettingsTab(queryClient, tab),
-  ]);
 };
 
 export const prefetchOrganizationSettingsDetail = async (

@@ -24,7 +24,7 @@ import {
   normalizeOrganizationRole,
 } from "@quieter/app/features/settings/components/organization-settings/domain";
 import { OrganizationFormDialog } from "@quieter/app/features/settings/components/organization-settings/organization-form-dialog";
-import { warmSettingsTab } from "@quieter/app/features/settings/components/settings-prefetch";
+import { prefetchSettingsTab } from "@quieter/app/features/settings/components/settings-prefetch";
 import { useSettingsTeam } from "@quieter/app/features/settings/components/use-settings-team";
 import { isDemoModeAvailable } from "@quieter/app/features/settings/domain/demo-mode-setting";
 import {
@@ -122,39 +122,40 @@ export const SettingsSidebar = ({
     title: string,
     destination: SettingsDestination,
     selected: boolean
-  ) => (
-    <SidebarNavItem
-      active={selected}
-      key={title}
-      aria-current={selected ? "page" : undefined}
-      nativeButton={false}
-      onClick={onRequestClose}
-      onFocus={() => {
-        void warmSettingsTab(queryClient, destination.tab, preview !== null);
-      }}
-      onMouseEnter={() => {
-        void warmSettingsTab(queryClient, destination.tab, preview !== null);
-      }}
-      onPointerDown={() => {
-        void warmSettingsTab(queryClient, destination.tab, preview !== null);
-      }}
-      // oxlint-disable-next-line jsx-a11y/prefer-tag-over-role -- The shared Button renders an anchor through its render slot.
-      role="link"
-      render={
-        <Link
-          search={(previous) => ({
-            ...previous,
-            ...settingsDestinationSearch(destination, teamId),
-          })}
-          to="/settings"
-        />
+  ) => {
+    const warmDestinationData = () => {
+      if (preview === null) {
+        void prefetchSettingsTab(queryClient, destination.tab);
       }
-      variant="ghost"
-    >
-      <Icon icon={SETTINGS_ICONS[title] ?? Settings01Icon} tone="default" />
-      {title}
-    </SidebarNavItem>
-  );
+    };
+    return (
+      <SidebarNavItem
+        active={selected}
+        key={title}
+        aria-current={selected ? "page" : undefined}
+        nativeButton={false}
+        onClick={onRequestClose}
+        onFocus={warmDestinationData}
+        onMouseEnter={warmDestinationData}
+        onPointerDown={warmDestinationData}
+        // oxlint-disable-next-line jsx-a11y/prefer-tag-over-role -- The shared Button renders an anchor through its render slot.
+        role="link"
+        render={
+          <Link
+            search={(previous) => ({
+              ...previous,
+              ...settingsDestinationSearch(destination, teamId),
+            })}
+            to="/settings"
+          />
+        }
+        variant="ghost"
+      >
+        <Icon icon={SETTINGS_ICONS[title] ?? Settings01Icon} tone="default" />
+        {title}
+      </SidebarNavItem>
+    );
+  };
   return (
     <div className="relative z-10 flex min-h-0 flex-1 flex-col overflow-y-auto px-4 py-6">
       <div className="-mt-px mb-2.75 flex items-center justify-between px-1">

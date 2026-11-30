@@ -33,16 +33,21 @@ export const warmSettingsDestination = async ({
   signal?: AbortSignal;
   tab?: SettingsTab;
 }) => {
-  const { prefetchSettingsOverview, prefetchSettingsTab } =
-    await import("@quieter/app/features/settings/components/settings-prefetch");
   if (signal?.aborted ?? false) {
     return;
   }
   await Promise.allSettled([
     loadRouteChunkByPath(router, "/settings"),
     settingsTabPanels[tab ?? "overview"].preload(),
-    isSandboxMode ? undefined : prefetchSettingsOverview(queryClient),
-    !isSandboxMode && tab ? prefetchSettingsTab(queryClient, tab) : undefined,
+    isSandboxMode
+      ? undefined
+      : (async () => {
+          const { prefetchSettingsOverview } =
+            await import("@quieter/app/features/settings/components/settings-prefetch");
+          if (signal?.aborted !== true) {
+            await prefetchSettingsOverview(queryClient);
+          }
+        })(),
   ]);
 };
 
