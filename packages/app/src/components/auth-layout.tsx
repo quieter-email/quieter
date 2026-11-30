@@ -2,10 +2,10 @@
 
 import { Brand } from "@quieter/ui/brand";
 import { Text } from "@quieter/ui/text";
-import { Link } from "@tanstack/react-router";
 import type { ReactNode } from "react";
 
 import { AtmosphericBackground } from "./atmospheric-background";
+import { PublicSiteLink } from "./public-site-link";
 
 export const AuthLayout = ({
   children,
@@ -35,18 +35,18 @@ export const AuthLayout = ({
           aria-label="Legal"
           className="mt-10 flex justify-center gap-5 text-caption text-muted-fg"
         >
-          <Link
+          <PublicSiteLink
             className="rounded-sm underline underline-offset-2 hover:text-fg focus-visible:ring-1 focus-visible:ring-ring focus-visible:outline-hidden"
-            to="/terms"
+            href="/terms"
           >
             Terms
-          </Link>
-          <Link
+          </PublicSiteLink>
+          <PublicSiteLink
             className="rounded-sm underline underline-offset-2 hover:text-fg focus-visible:ring-1 focus-visible:ring-ring focus-visible:outline-hidden"
-            to="/privacy"
+            href="/privacy"
           >
             Privacy
-          </Link>
+          </PublicSiteLink>
         </nav>
       </div>
     </div>

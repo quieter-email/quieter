@@ -1,0 +1,47 @@
+{
+  "name": "@quieter/site",
+  "private": true,
+  "type": "module",
+  "imports": {
+    "#/*": [
+      "./src/*.ts",
+      "./src/*.tsx",
+      "./src/*/index.ts",
+      "./src/*/index.tsx"
+    ]
+  },
+  "scripts": {
+    "build": "vp build",
+    "dev": "vp dev --host 127.0.0.1 --port 3001 --strictPort --configLoader native"
+  },
+  "dependencies": {
+    "@hugeicons/core-free-icons": "catalog:",
+    "@hugeicons/react": "catalog:",
+    "@quieter/app": "workspace:*",
+    "@quieter/billing": "workspace:*",
+    "@quieter/env": "workspace:*",
+    "@quieter/observability": "workspace:*",
+    "@quieter/ui": "workspace:*",
+    "@sentry/cloudflare": "catalog:",
+    "@sentry/react": "^11.16.0",
+    "@tanstack/react-router": "catalog:",
+    "@tanstack/react-start": "catalog:",
+    "motion": "catalog:",
+    "react": "catalog:",
+    "react-dom": "catalog:",
+    "tailwindcss": "catalog:",
+    "vgpu": "0.6.0"
+  },
+  "devDependencies": {
+    "@cloudflare/vite-plugin": "catalog:",
+    "@quieter/config": "workspace:*",
+    "@tailwindcss/vite": "catalog:",
+    "@types/react": "catalog:",
+    "@types/react-dom": "catalog:",
+    "@vitejs/plugin-react": "catalog:",
+    "cf": "1.0.0-rc.2",
+    "typescript": "catalog:",
+    "vite": "catalog:",
+    "vite-plus": "catalog:"
+  }
+}

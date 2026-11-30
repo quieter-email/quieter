@@ -21,6 +21,15 @@ import { Resource } from "sst";
 import { z } from "zod";
 
 import { checkDeploymentWithRetry } from "./check-deployment.ts";
+import { createCloudflareReleases } from "./cloudflare-releases.ts";
+import type {
+  versionSchema,
+  cloudflareDeploymentSchema,
+} from "./cloudflare-releases.ts";
+import {
+  hasWebAppChanges,
+  readWebReleaseChanges,
+} from "./web-release-inputs.ts";
 
 const origin = "https://quieter.email";
 const worker = "quieter-production-web-app";
@@ -34,20 +43,6 @@ const releasePlanSchema = z.object({
   buildId: deploymentManifestSchema.shape.current.shape.buildId,
   current: deploymentManifestSchema.shape.current,
 });
-const cloudflareDeploymentSchema = z.object({
-  created_on: z.iso.datetime({ offset: true }),
-  id: z.uuid(),
-  versions: z.array(z.object({ percentage: z.number(), version_id: z.uuid() })),
-});
-const versionSchema = z.object({
-  annotations: z.record(z.string(), z.string()).optional(),
-  id: z.uuid(),
-  resources: z.object({
-    bindings: z.array(
-      z.object({ name: z.string(), text: z.string().optional() })
-    ),
-  }),
-});
 const runtimeSchema = z.object({
   hyperdriveId: z.string().regex(/^[a-f0-9]{32}$/u),
   name: z.literal(worker),
@@ -57,59 +52,8 @@ const runtimeSchema = z.object({
 });
 
 const env = createDeploymentVerificationEnv();
-const cloudflare = async (route: string, body?: unknown) => {
-  const response = await fetch(
-    `https://api.cloudflare.com/client/v4/accounts/${env.CLOUDFLARE_DEFAULT_ACCOUNT_ID}/workers/${route}`,
-    {
-      body: body === undefined ? undefined : JSON.stringify(body),
-      headers: {
-        authorization: `Bearer ${env.CLOUDFLARE_API_TOKEN}`,
-        "content-type": "application/json",
-      },
-      method: body === undefined ? "GET" : "POST",
-      signal: AbortSignal.timeout(30_000),
-    }
-  );
-  const envelope = z.object({ result: z.unknown(), success: z.boolean() });
-  if (!response.ok) {
-    throw new Error(
-      `Cloudflare request failed for ${route} (HTTP ${response.status}).`
-    );
-  }
-  const result = envelope.parse(await response.json());
-  if (!result.success) {
-    throw new Error(`Cloudflare request failed for ${route}.`);
-  }
-  return result.result;
-};
-
-const getDeployment = async (script: string) => {
-  const { deployments } = z
-    .object({ deployments: z.array(cloudflareDeploymentSchema) })
-    .parse(await cloudflare(`scripts/${script}/deployments`));
-  const [active] = deployments.toSorted((left, right) =>
-    right.created_on.localeCompare(left.created_on)
-  );
-  if (active === undefined) {
-    return null;
-  }
-  const current = active.versions.find(({ percentage }) => percentage === 100);
-  if (
-    !current ||
-    active.versions.length > 2 ||
-    active.versions.some(
-      ({ percentage }) => percentage !== 100 && percentage !== 0
-    )
-  ) {
-    throw new Error(`Unexpected traffic distribution for ${script}.`);
-  }
-  return {
-    current: current.version_id,
-    id: active.id,
-    previous: active.versions.find(({ percentage }) => percentage === 0)
-      ?.version_id,
-  };
-};
+const { cloudflare, getDeployment, getVersion, readLegacyManifest } =
+  createCloudflareReleases(env);
 
 const deployVersions = async (
   versions: z.infer<typeof cloudflareDeploymentSchema>["versions"],
@@ -155,9 +99,6 @@ const requireDeployment = async (id: string, message: string) => {
   }
 };
 
-const getVersion = async (script: string, id: string) =>
-  versionSchema.parse(await cloudflare(`scripts/${script}/versions/${id}`));
-
 const retainedVersion = (current: z.infer<typeof versionSchema>) => {
   const vars = Object.fromEntries(
     current.resources.bindings.map(({ name, text }) => [name, text])
@@ -197,31 +138,7 @@ const readStatus = async () => {
   return deploymentStatusSchema.parse(await response.json());
 };
 
-const readLegacyManifest = async () => {
-  const [domain] = z
-    .array(
-      z.object({
-        hostname: z.literal("quieter.email"),
-        service: z.string().regex(/^[\w-]+$/u),
-      })
-    )
-    .length(1)
-    .parse(await cloudflare("domains?hostname=quieter.email"));
-  if (domain === undefined) {
-    throw new Error("The public web router domain is missing.");
-  }
-  const active = await getDeployment(domain.service);
-  if (!active) {
-    throw new Error("The public web router has no active version.");
-  }
-  const { resources } = await getVersion(domain.service, active.current);
-  const manifest = resources.bindings.find(
-    ({ name }) => name === "QUIETER_WEB_DEPLOYMENT"
-  )?.text;
-  return deploymentManifestSchema.parse(JSON.parse(z.string().parse(manifest)));
-};
-
-const plan = async (forceInfra: boolean) => {
+const plan = async (forceWeb: boolean) => {
   const { current } = await readStatus();
   if (current.protocol !== PERSONAL_ACTION_PROTOCOL) {
     throw new Error(
@@ -230,42 +147,25 @@ const plan = async (forceInfra: boolean) => {
   }
   const buildId = env.QUIETER_BUILD_ID;
   const alreadyPromoted = current.buildId === buildId;
+  const changes = readWebReleaseChanges(current.buildId, env.GITHUB_SHA);
+  const bootstrap = current.versionId === undefined;
+  const publishWeb =
+    !alreadyPromoted && (bootstrap || forceWeb || hasWebAppChanges(changes));
   await mkdir(".sst", { recursive: true });
   await writeFile(planFile, JSON.stringify({ buildId, current }));
-  if (alreadyPromoted) {
-    process.stdout.write("verify-only=true\n");
-    return;
-  }
-  const base = z
-    .string()
-    .regex(/^[a-f0-9]{40}$/u)
-    .parse(current.buildId.split("-")[0]);
-  execFileSync("git", ["merge-base", "--is-ancestor", base, env.GITHUB_SHA]);
-  const changes = execFileSync(
-    "git",
-    ["diff", "--name-only", "-z", base, env.GITHUB_SHA],
-    { encoding: "utf-8" }
+  const fallback = await readLegacyManifest();
+  await writeFile(
+    ".sst/web-deployment.json",
+    JSON.stringify({
+      manifest: fallback,
+      sourceBuildId: fallback.current.buildId,
+      sourceDeployment: fallback.current,
+      updateSlot: null,
+    })
   );
-  const webOnly = changes
-    .split("\0")
-    .filter(Boolean)
-    .every((file) => /^(?:apps\/web\/|docs\/)/u.test(file));
-  const syncInfra = forceInfra || !webOnly || current.versionId === undefined;
-  if (syncInfra) {
-    const fallback = await readLegacyManifest();
-    await writeFile(
-      ".sst/web-deployment.json",
-      JSON.stringify({
-        manifest: fallback,
-        sourceBuildId: fallback.current.buildId,
-        sourceDeployment: fallback.current,
-        updateSlot: null,
-      })
-    );
-    process.stdout.write(`sst-build-id=${fallback.current.buildId}\n`);
-  }
+  process.stdout.write(`sst-build-id=${fallback.current.buildId}\n`);
   process.stdout.write(
-    `infrastructure=${syncInfra}\nbootstrap=${current.versionId === undefined}\n`
+    `bootstrap=${bootstrap}\npublish=${publishWeb}\nexpected-build-id=${publishWeb ? buildId : current.buildId}\n`
   );
 };
 
@@ -588,7 +488,7 @@ const rollback = async (expectedVersion: string) => {
 
 const [operation, force] = process.argv.slice(2);
 if (operation === "plan") {
-  await plan(force === "force-infrastructure");
+  await plan(force === "force-web");
 } else if (operation === "bootstrap") {
   await bootstrap();
 } else if (operation === "publish") {
@@ -597,6 +497,6 @@ if (operation === "plan") {
   await rollback(z.uuid().parse(force));
 } else {
   throw new Error(
-    "Usage: native-web-release.ts plan [force-infrastructure]|bootstrap|publish|rollback"
+    "Usage: native-web-release.ts plan [force-web]|bootstrap|publish|rollback"
   );
 }

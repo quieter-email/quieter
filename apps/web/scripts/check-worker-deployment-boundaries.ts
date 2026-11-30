@@ -12,9 +12,6 @@ const boundaries: {
   marker: string;
 }[] = [
   {
-    marker: "src/features/home/components/home-page.tsx",
-  },
-  {
     forbiddenMarkers: [
       "src/features/settings/components/settings-layout.tsx",
       "src/features/settings/components/settings-overview-panel.tsx",
@@ -45,6 +42,14 @@ const sources = new Map<string, string>(
     files.map(async (file) => [file, await readFile(file, "utf-8")] as const)
   )
 );
+
+if (
+  [...sources.values()].some((source) =>
+    source.includes("src/features/home/components/home-page.tsx")
+  )
+) {
+  throw new Error("The web Worker still includes the public landing page.");
+}
 
 for (const { forbiddenMarkers = [], marker } of boundaries) {
   const entry = [...sources].find(([, source]) => source.includes(marker))?.[0];

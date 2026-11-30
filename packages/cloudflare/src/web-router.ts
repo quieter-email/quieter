@@ -11,10 +11,12 @@ import {
   webReleaseProbeSchema,
 } from "@quieter/env/deployment";
 import type { DeploymentManifest } from "@quieter/env/deployment";
+import { fetchPublicSite } from "@quieter/env/public";
 
 import { timingSafeEqual } from "./crypto-utils";
 
 type WebRouterEnv = {
+  PublicSite?: Fetcher;
   QUIETER_WEB_DEPLOYMENT?: string;
   WebApp?: Fetcher;
   WebAppScriptName?: string;
@@ -137,6 +139,7 @@ const probeRelease = async (request: Request, url: URL, env: WebRouterEnv) => {
     url.pathname !== "/api/health" &&
     url.pathname !== "/assets/build-id.txt" &&
     url.pathname !== "/about" &&
+    url.pathname !== "/site-password" &&
     !probeAsset
   ) {
     return new Response(null, { headers: noStore, status: 404 });
@@ -237,6 +240,10 @@ export default {
       request.headers.has(DEPLOYMENT_VERSION_HEADER)
     ) {
       return await probeRelease(request, url, env);
+    }
+    const publicSite = await fetchPublicSite(request, env.PublicSite);
+    if (publicSite !== null) {
+      return publicSite;
     }
     let manifest: DeploymentManifest;
     try {

@@ -9,6 +9,7 @@ import { createSstCommandEnv } from "@quieter/env/sst";
 import { z } from "zod";
 
 import type { createAppDatabase } from "./database";
+import { createPublicSite } from "./public-site";
 import {
   cloudflareWorkerBuild,
   cloudflareWorkerObservability,
@@ -192,10 +193,18 @@ export const createWeb = (
     QUIETER_BUILD_ID: commandEnv.QUIETER_BUILD_ID ?? `local-${stage}`,
   };
   const releaseLinks = [...webSecretBindings, appDatabase, ...links];
+  const publicSite = $dev ? null : createPublicSite();
+  const reuseWebBuild = deployment !== null && deployment.updateSlot === null;
   let promotionManifest: $util.Input<string> | undefined;
   class RetainedWebTanStackStart extends WebTanStackStart {
     protected override buildPlan(outputPath: $util.Output<string>) {
-      const plan = super.buildPlan(outputPath);
+      // Both release slots are excluded when the live build is reused.
+      const plan = reuseWebBuild
+        ? $util.output({
+            assets: ".cloudflare/output/v1/workers/default/assets",
+            server: "../../packages/cloudflare/src/web-router.ts",
+          })
+        : super.buildPlan(outputPath);
       if (deployment !== null) {
         const scope = deriveWebReleaseScope(deployment);
         const promotionEtags: $util.Output<string>[] = [];
@@ -274,7 +283,7 @@ export const createWeb = (
     ? `vp exec node ../../scripts/prepared-web-build.ts ${$cli.command}`
     : "vp run build";
   const web = new RetainedWebTanStackStart("Web", {
-    buildCommand: nativeMode ? "true" : legacyBuildCommand,
+    buildCommand: reuseWebBuild ? "true" : legacyBuildCommand,
     dev: { command: "vp run dev" },
     domain: webDomain,
     environment: legacyWebEnvironment,
@@ -290,7 +299,19 @@ export const createWeb = (
         args.transform = {
           worker(workerArgs) {
             workerArgs.observability = cloudflareWorkerObservability;
-            if (deployment !== null) {
+            if (publicSite !== null) {
+              const siteBinding = {
+                name: "PublicSite",
+                service: publicSite.nodes.worker.scriptName,
+                type: "service" as const,
+              };
+              if (deployment === null) {
+                workerArgs.bindings = $util
+                  .output(workerArgs.bindings ?? [])
+                  .apply((bindings) => [...bindings, siteBinding]);
+                return;
+              }
+
               workerArgs.bindings = $util
                 .output(workerArgs.bindings ?? [])
                 .apply((bindings) => [
@@ -307,6 +328,7 @@ export const createWeb = (
                       type: "service" as const,
                     })
                   ),
+                  siteBinding,
                   ...(nativeWeb === null || nativeBootstrap
                     ? []
                     : [
@@ -348,5 +370,9 @@ export const createWeb = (
       },
     },
   });
-  return { nativeWebWorkerId: nativeWeb?.workerId, url: web.url };
+  return {
+    nativeWebWorkerId: nativeWeb?.workerId,
+    publicSiteWorker: publicSite?.nodes.worker.scriptName,
+    url: web.url,
+  };
 };

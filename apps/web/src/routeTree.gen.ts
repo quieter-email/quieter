@@ -10,7 +10,6 @@
 
 import { Route as rootRouteImport } from './routes/__root'
 import { Route as AppRouteImport } from './routes/_app'
-import { Route as PublicRouteImport } from './routes/_public'
 import { Route as DotwellKnownSplatRouteImport } from './routes/[.]well-known.$'
 import { Route as AppIndexRouteImport } from './routes/_app/index'
 import { Route as AppAuthRouteImport } from './routes/_app/auth'
@@ -19,13 +18,6 @@ import { Route as AppOnboardingRouteImport } from './routes/_app/onboarding'
 import { Route as AppOperationsRouteImport } from './routes/_app/operations'
 import { Route as AppSettingsRouteImport } from './routes/_app/settings'
 import { Route as AppSitePasswordRouteImport } from './routes/_app/site-password'
-import { Route as PublicAboutRouteImport } from './routes/_public/about'
-import { Route as PublicContactRouteImport } from './routes/_public/contact'
-import { Route as PublicCookiesRouteImport } from './routes/_public/cookies'
-import { Route as PublicHomeRouteImport } from './routes/_public/home'
-import { Route as PublicImprintRouteImport } from './routes/_public/imprint'
-import { Route as PublicPrivacyRouteImport } from './routes/_public/privacy'
-import { Route as PublicTermsRouteImport } from './routes/_public/terms'
 import { Route as ApiChatRouteImport } from './routes/api/chat'
 import { Route as ApiMcpRouteImport } from './routes/api/mcp'
 import { Route as ApiOpenapiRouteImport } from './routes/api/openapi'
@@ -54,10 +46,6 @@ const AppRoute = AppRouteImport.update({
   id: '/_app',
   getParentRoute: () => rootRouteImport,
 } as any).lazy(() => import('./routes/_app.lazy').then((d) => d.Route))
-const PublicRoute = PublicRouteImport.update({
-  id: '/_public',
-  getParentRoute: () => rootRouteImport,
-} as any)
 const DotwellKnownSplatRoute = DotwellKnownSplatRouteImport.update({
   id: '/.well-known/$',
   path: '/.well-known/$',
@@ -102,41 +90,6 @@ const AppSitePasswordRoute = AppSitePasswordRouteImport.update({
 } as any).lazy(() =>
   import('./routes/_app/site-password.lazy').then((d) => d.Route),
 )
-const PublicAboutRoute = PublicAboutRouteImport.update({
-  id: '/about',
-  path: '/about',
-  getParentRoute: () => PublicRoute,
-} as any)
-const PublicContactRoute = PublicContactRouteImport.update({
-  id: '/contact',
-  path: '/contact',
-  getParentRoute: () => PublicRoute,
-} as any)
-const PublicCookiesRoute = PublicCookiesRouteImport.update({
-  id: '/cookies',
-  path: '/cookies',
-  getParentRoute: () => PublicRoute,
-} as any)
-const PublicHomeRoute = PublicHomeRouteImport.update({
-  id: '/home',
-  path: '/home',
-  getParentRoute: () => PublicRoute,
-} as any)
-const PublicImprintRoute = PublicImprintRouteImport.update({
-  id: '/imprint',
-  path: '/imprint',
-  getParentRoute: () => PublicRoute,
-} as any)
-const PublicPrivacyRoute = PublicPrivacyRouteImport.update({
-  id: '/privacy',
-  path: '/privacy',
-  getParentRoute: () => PublicRoute,
-} as any)
-const PublicTermsRoute = PublicTermsRouteImport.update({
-  id: '/terms',
-  path: '/terms',
-  getParentRoute: () => PublicRoute,
-} as any)
 const ApiChatRoute = ApiChatRouteImport.update({
   id: '/api/chat',
   path: '/api/chat',
@@ -266,13 +219,6 @@ export interface FileRoutesByFullPath {
   '/operations': typeof AppOperationsRoute
   '/settings': typeof AppSettingsRoute
   '/site-password': typeof AppSitePasswordRoute
-  '/about': typeof PublicAboutRoute
-  '/contact': typeof PublicContactRoute
-  '/cookies': typeof PublicCookiesRoute
-  '/home': typeof PublicHomeRoute
-  '/imprint': typeof PublicImprintRoute
-  '/privacy': typeof PublicPrivacyRoute
-  '/terms': typeof PublicTermsRoute
   '/api/chat': typeof ApiChatRoute
   '/api/mcp': typeof ApiMcpRoute
   '/api/openapi': typeof ApiOpenapiRoute
@@ -298,7 +244,6 @@ export interface FileRoutesByFullPath {
   '/api/internal/gmail-credentials/rotate': typeof ApiInternalGmailCredentialsRotateRoute
 }
 export interface FileRoutesByTo {
-  '/': typeof AppIndexRoute
   '/.well-known/$': typeof DotwellKnownSplatRoute
   '/auth': typeof AppAuthRoute
   '/design-system': typeof AppDesignSystemRoute
@@ -306,13 +251,6 @@ export interface FileRoutesByTo {
   '/operations': typeof AppOperationsRoute
   '/settings': typeof AppSettingsRoute
   '/site-password': typeof AppSitePasswordRoute
-  '/about': typeof PublicAboutRoute
-  '/contact': typeof PublicContactRoute
-  '/cookies': typeof PublicCookiesRoute
-  '/home': typeof PublicHomeRoute
-  '/imprint': typeof PublicImprintRoute
-  '/privacy': typeof PublicPrivacyRoute
-  '/terms': typeof PublicTermsRoute
   '/api/chat': typeof ApiChatRoute
   '/api/mcp': typeof ApiMcpRoute
   '/api/openapi': typeof ApiOpenapiRoute
@@ -321,6 +259,7 @@ export interface FileRoutesByTo {
   '/api/site-password': typeof ApiSitePasswordRoute
   '/api/suppressions': typeof ApiSuppressionsRoute
   '/api/waitlist': typeof ApiWaitlistRoute
+  '/': typeof AppIndexRoute
   '/desktop/auth': typeof AppDesktopAuthRoute
   '/oauth/consent': typeof AppOauthConsentRoute
   '/oauth/login': typeof AppOauthLoginRoute
@@ -340,7 +279,6 @@ export interface FileRoutesByTo {
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/_app': typeof AppRouteWithChildren
-  '/_public': typeof PublicRouteWithChildren
   '/.well-known/$': typeof DotwellKnownSplatRoute
   '/_app/auth': typeof AppAuthRoute
   '/_app/design-system': typeof AppDesignSystemRoute
@@ -348,13 +286,6 @@ export interface FileRoutesById {
   '/_app/operations': typeof AppOperationsRoute
   '/_app/settings': typeof AppSettingsRoute
   '/_app/site-password': typeof AppSitePasswordRoute
-  '/_public/about': typeof PublicAboutRoute
-  '/_public/contact': typeof PublicContactRoute
-  '/_public/cookies': typeof PublicCookiesRoute
-  '/_public/home': typeof PublicHomeRoute
-  '/_public/imprint': typeof PublicImprintRoute
-  '/_public/privacy': typeof PublicPrivacyRoute
-  '/_public/terms': typeof PublicTermsRoute
   '/api/chat': typeof ApiChatRoute
   '/api/mcp': typeof ApiMcpRoute
   '/api/openapi': typeof ApiOpenapiRoute
@@ -391,13 +322,6 @@ export interface FileRouteTypes {
     | '/operations'
     | '/settings'
     | '/site-password'
-    | '/about'
-    | '/contact'
-    | '/cookies'
-    | '/home'
-    | '/imprint'
-    | '/privacy'
-    | '/terms'
     | '/api/chat'
     | '/api/mcp'
     | '/api/openapi'
@@ -423,7 +347,6 @@ export interface FileRouteTypes {
     | '/api/internal/gmail-credentials/rotate'
   fileRoutesByTo: FileRoutesByTo
   to:
-    | '/'
     | '/.well-known/$'
     | '/auth'
     | '/design-system'
@@ -431,13 +354,6 @@ export interface FileRouteTypes {
     | '/operations'
     | '/settings'
     | '/site-password'
-    | '/about'
-    | '/contact'
-    | '/cookies'
-    | '/home'
-    | '/imprint'
-    | '/privacy'
-    | '/terms'
     | '/api/chat'
     | '/api/mcp'
     | '/api/openapi'
@@ -446,6 +362,7 @@ export interface FileRouteTypes {
     | '/api/site-password'
     | '/api/suppressions'
     | '/api/waitlist'
+    | '/'
     | '/desktop/auth'
     | '/oauth/consent'
     | '/oauth/login'
@@ -464,7 +381,6 @@ export interface FileRouteTypes {
   id:
     | '__root__'
     | '/_app'
-    | '/_public'
     | '/.well-known/$'
     | '/_app/auth'
     | '/_app/design-system'
@@ -472,13 +388,6 @@ export interface FileRouteTypes {
     | '/_app/operations'
     | '/_app/settings'
     | '/_app/site-password'
-    | '/_public/about'
-    | '/_public/contact'
-    | '/_public/cookies'
-    | '/_public/home'
-    | '/_public/imprint'
-    | '/_public/privacy'
-    | '/_public/terms'
     | '/api/chat'
     | '/api/mcp'
     | '/api/openapi'
@@ -507,7 +416,6 @@ export interface FileRouteTypes {
 }
 export interface RootRouteChildren {
   AppRoute: typeof AppRouteWithChildren
-  PublicRoute: typeof PublicRouteWithChildren
   DotwellKnownSplatRoute: typeof DotwellKnownSplatRoute
   ApiChatRoute: typeof ApiChatRoute
   ApiMcpRoute: typeof ApiMcpRoute
@@ -538,13 +446,6 @@ declare module '@tanstack/react-router' {
       path: ''
       fullPath: '/'
       preLoaderRoute: typeof AppRouteImport
-      parentRoute: typeof rootRouteImport
-    }
-    '/_public': {
-      id: '/_public'
-      path: ''
-      fullPath: '/'
-      preLoaderRoute: typeof PublicRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/.well-known/$': {
@@ -602,55 +503,6 @@ declare module '@tanstack/react-router' {
       fullPath: '/site-password'
       preLoaderRoute: typeof AppSitePasswordRouteImport
       parentRoute: typeof AppRoute
-    }
-    '/_public/about': {
-      id: '/_public/about'
-      path: '/about'
-      fullPath: '/about'
-      preLoaderRoute: typeof PublicAboutRouteImport
-      parentRoute: typeof PublicRoute
-    }
-    '/_public/contact': {
-      id: '/_public/contact'
-      path: '/contact'
-      fullPath: '/contact'
-      preLoaderRoute: typeof PublicContactRouteImport
-      parentRoute: typeof PublicRoute
-    }
-    '/_public/cookies': {
-      id: '/_public/cookies'
-      path: '/cookies'
-      fullPath: '/cookies'
-      preLoaderRoute: typeof PublicCookiesRouteImport
-      parentRoute: typeof PublicRoute
-    }
-    '/_public/home': {
-      id: '/_public/home'
-      path: '/home'
-      fullPath: '/home'
-      preLoaderRoute: typeof PublicHomeRouteImport
-      parentRoute: typeof PublicRoute
-    }
-    '/_public/imprint': {
-      id: '/_public/imprint'
-      path: '/imprint'
-      fullPath: '/imprint'
-      preLoaderRoute: typeof PublicImprintRouteImport
-      parentRoute: typeof PublicRoute
-    }
-    '/_public/privacy': {
-      id: '/_public/privacy'
-      path: '/privacy'
-      fullPath: '/privacy'
-      preLoaderRoute: typeof PublicPrivacyRouteImport
-      parentRoute: typeof PublicRoute
-    }
-    '/_public/terms': {
-      id: '/_public/terms'
-      path: '/terms'
-      fullPath: '/terms'
-      preLoaderRoute: typeof PublicTermsRouteImport
-      parentRoute: typeof PublicRoute
     }
     '/api/chat': {
       id: '/api/chat'
@@ -844,32 +696,8 @@ const AppRouteChildren: AppRouteChildren = {
 
 const AppRouteWithChildren = AppRoute._addFileChildren(AppRouteChildren)
 
-interface PublicRouteChildren {
-  PublicAboutRoute: typeof PublicAboutRoute
-  PublicContactRoute: typeof PublicContactRoute
-  PublicCookiesRoute: typeof PublicCookiesRoute
-  PublicHomeRoute: typeof PublicHomeRoute
-  PublicImprintRoute: typeof PublicImprintRoute
-  PublicPrivacyRoute: typeof PublicPrivacyRoute
-  PublicTermsRoute: typeof PublicTermsRoute
-}
-
-const PublicRouteChildren: PublicRouteChildren = {
-  PublicAboutRoute: PublicAboutRoute,
-  PublicContactRoute: PublicContactRoute,
-  PublicCookiesRoute: PublicCookiesRoute,
-  PublicHomeRoute: PublicHomeRoute,
-  PublicImprintRoute: PublicImprintRoute,
-  PublicPrivacyRoute: PublicPrivacyRoute,
-  PublicTermsRoute: PublicTermsRoute,
-}
-
-const PublicRouteWithChildren =
-  PublicRoute._addFileChildren(PublicRouteChildren)
-
 const rootRouteChildren: RootRouteChildren = {
   AppRoute: AppRouteWithChildren,
-  PublicRoute: PublicRouteWithChildren,
   DotwellKnownSplatRoute: DotwellKnownSplatRoute,
   ApiChatRoute: ApiChatRoute,
   ApiMcpRoute: ApiMcpRoute,

@@ -231,6 +231,7 @@ describe("deployed Action consumer verification", () => {
   });
 
   test("disables direct and preview access to the deployed processor", async () => {
+    publicProcessor = true;
     await securePrivateReleaseWorkers({
       account: "a".repeat(32),
       outputsFile: path.join(directory, "outputs.json"),
