@@ -4,7 +4,7 @@ import {
   ArrowDown01Icon,
   Edit01Icon,
   NotificationOff01Icon,
-  Tick01Icon,
+  Tick02Icon,
   ZoomInAreaIcon,
 } from "@hugeicons/core-free-icons";
 import { ConversationNavigator } from "@quieter/app/components/conversation-navigator";
@@ -345,8 +345,7 @@ const MessageHeaderActions = ({
           >
             <Icon
               aria-hidden
-              icon={unsubscribeRequested ? Tick01Icon : NotificationOff01Icon}
-              tone={unsubscribeRequested ? "success" : undefined}
+              icon={unsubscribeRequested ? Tick02Icon : NotificationOff01Icon}
             />
           </Button>
         </IconButtonTooltip>
