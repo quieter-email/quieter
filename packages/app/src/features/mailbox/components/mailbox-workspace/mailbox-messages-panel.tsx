@@ -27,7 +27,10 @@ import { mailboxSearchSchema } from "@quieter/app/route-search";
 import { ActionFooter } from "@quieter/ui/action-footer";
 import { Button } from "@quieter/ui/button";
 import { cn } from "@quieter/ui/cn";
-import { WorkspaceSection } from "@quieter/ui/workspace-section";
+import {
+  workspaceGutterClassName,
+  WorkspaceSection,
+} from "@quieter/ui/workspace-section";
 import { useRouter } from "@tanstack/react-router";
 import {
   lazy,
@@ -38,6 +41,11 @@ import {
   useState,
 } from "react";
 import type { ReactNode } from "react";
+
+export const messagePanelsClassName = cn(
+  workspaceGutterClassName,
+  "absolute inset-0 flex min-h-0 min-w-0 flex-col overflow-hidden lg:grid lg:grid-cols-[minmax(20rem,max(34%,405px))_minmax(0,1fr)] lg:grid-rows-[minmax(0,1fr)] lg:pl-(--workspace-gutter)"
+);
 
 const ScheduledSentRows = lazy(async () => {
   const { ScheduledSentRows: Component } =

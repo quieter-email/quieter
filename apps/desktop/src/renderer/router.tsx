@@ -1,5 +1,6 @@
 import { AppProviders } from "@quieter/app/components/app-providers";
 import { LoadingPage } from "@quieter/app/components/loading-page";
+import { preloadMailboxNavigation } from "@quieter/app/features/mailbox/components/mailbox-workspace/workspace-component-loaders";
 import { preloadSettingsNavigation } from "@quieter/app/features/settings/components/settings-panels";
 import { authClient } from "@quieter/app/lib/auth";
 import {
@@ -103,6 +104,7 @@ const inboxRoute = createRoute({
     "DesktopInboxRoute"
   ),
   getParentRoute: () => appRoute,
+  beforeLoad: preloadMailboxNavigation,
   loader: async ({ location }) => {
     const user = await loadAuthorizedSessionUser(loadUser);
     if (!user) {

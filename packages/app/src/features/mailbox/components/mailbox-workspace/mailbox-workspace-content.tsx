@@ -19,7 +19,10 @@ import { syncUnlinkedBrowserDrafts } from "@quieter/app/features/compose/domain/
 import { useKeyboardShortcuts } from "@quieter/app/features/hotkeys/components/keyboard-shortcuts-context";
 import { MailSubviewHeader } from "@quieter/app/features/mailbox/components/mail-subview-header";
 import { FirstRunManagedMailSetup } from "@quieter/app/features/mailbox/components/mailbox-workspace/first-run-managed-mail-setup";
-import { MailboxMessagesPanel } from "@quieter/app/features/mailbox/components/mailbox-workspace/mailbox-messages-panel";
+import {
+  MailboxMessagesPanel,
+  messagePanelsClassName,
+} from "@quieter/app/features/mailbox/components/mailbox-workspace/mailbox-messages-panel";
 import { useMailboxSearchActions } from "@quieter/app/features/mailbox/components/mailbox-workspace/use-mailbox-route-search";
 import {
   loadAssistantSidebar,
@@ -30,7 +33,6 @@ import {
   loadMailboxChat,
   loadMailboxOrganizer,
   loadSnippetWorkspace,
-  messagePanelsClassName,
 } from "@quieter/app/features/mailbox/components/mailbox-workspace/workspace-component-loaders";
 import type { MailboxWorkspaceView } from "@quieter/app/features/mailbox/domain/mailbox-workspace-view";
 import { MailSidebar } from "@quieter/app/features/navigation/components/mail-sidebar";
@@ -79,16 +81,32 @@ import {
   useRef,
   useState,
 } from "react";
-import type { ComponentProps, ReactNode } from "react";
+import type { ComponentProps, ComponentType, ReactNode } from "react";
 
 import { useCommandPalette } from "../../../hotkeys/components/command-palette-context";
 
-const AssistantSidebar = lazy(loadAssistantSidebar);
-const CalendarWorkspace = lazy(loadCalendarWorkspace);
-const CombinedMailPanels = lazy(loadCombinedMailPanels);
-const LabelsWorkspacePanel = lazy(loadLabelsWorkspacePanel);
-const MailboxChat = lazy(loadMailboxChat);
-const MailboxOrganizer = lazy(loadMailboxOrganizer);
+type WorkspaceModuleResource<Module> = (() => Promise<Module>) & {
+  getModule: () => Module | undefined;
+};
+
+const createWorkspaceComponent = <Props extends object>(
+  load: WorkspaceModuleResource<{ default: ComponentType<Props> }>
+) => {
+  const LazyComponent = lazy(load);
+  const fallback = { default: LazyComponent };
+  return function Workspace(props: Props) {
+    // oxlint-disable-next-line react/hook-use-state -- Keep the component type stable after a cold mount.
+    const [{ default: Component }] = useState(load.getModule() ?? fallback);
+    return <Component {...props} />;
+  };
+};
+
+const AssistantSidebar = createWorkspaceComponent(loadAssistantSidebar);
+const CalendarWorkspace = createWorkspaceComponent(loadCalendarWorkspace);
+const CombinedMailPanels = createWorkspaceComponent(loadCombinedMailPanels);
+const LabelsWorkspacePanel = createWorkspaceComponent(loadLabelsWorkspacePanel);
+const MailboxChat = createWorkspaceComponent(loadMailboxChat);
+const MailboxOrganizer = createWorkspaceComponent(loadMailboxOrganizer);
 
 type MailboxSidebarGroups = ComponentProps<typeof MailSidebar>["groups"];
 type MailboxSidebarChats = { id: string; title: string | null }[];
@@ -268,39 +286,16 @@ const SubviewLoading = ({
   </WorkspaceSection>
 );
 
-type WorkspaceModuleResource<Module> = {
-  load: () => Promise<Module>;
-  readonly module: Module | undefined;
-};
-
-const createWorkspaceModuleResource = <Module,>(
-  load: () => Promise<Module>
-): WorkspaceModuleResource<Module> => {
-  let module: Module | undefined;
-  return {
-    async load() {
-      module = await load();
-      return module;
-    },
-    get module() {
-      return module;
-    },
-  };
-};
-
-const composeWorkspaceResource =
-  createWorkspaceModuleResource(loadComposeWorkspace);
-
-const snippetWorkspaceResource =
-  createWorkspaceModuleResource(loadSnippetWorkspace);
-
 // Keep module loading in state so Suspense cannot postpone a ready workspace.
 const useWorkspaceModule = <Module,>(
   resource: WorkspaceModuleResource<Module>
 ) => {
   const [loadState, setLoadState] = useState<
     { module: Module } | { error: unknown } | null
-  >(() => (resource.module === undefined ? null : { module: resource.module }));
+  >(() => {
+    const module = resource.getModule();
+    return module === undefined ? null : { module };
+  });
 
   useEffect((): (() => void) | undefined => {
     if (loadState !== null) {
@@ -309,7 +304,7 @@ const useWorkspaceModule = <Module,>(
     let active = true;
     const load = async () => {
       try {
-        const module = await resource.load();
+        const module = await resource();
         if (active) {
           setLoadState({ module });
         }
@@ -339,7 +334,7 @@ const ComposeWorkspace = (
     Awaited<ReturnType<typeof loadComposeWorkspace>>["default"]
   >
 ) => {
-  const module = useWorkspaceModule(composeWorkspaceResource);
+  const module = useWorkspaceModule(loadComposeWorkspace);
   if (module === null) {
     return (
       <ComposeWorkspaceLoading
@@ -357,7 +352,7 @@ const SnippetWorkspace = (
     Awaited<ReturnType<typeof loadSnippetWorkspace>>["default"]
   >
 ) => {
-  const module = useWorkspaceModule(snippetWorkspaceResource);
+  const module = useWorkspaceModule(loadSnippetWorkspace);
   if (module === null) {
     return (
       <SubviewLoading

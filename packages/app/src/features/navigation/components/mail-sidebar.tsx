@@ -9,7 +9,10 @@ import {
   Sorting05Icon,
 } from "@hugeicons/core-free-icons";
 import { ShortcutHint } from "@quieter/app/features/hotkeys/components/shortcut-hint";
-import { loadSnippetWorkspace } from "@quieter/app/features/mailbox/components/mailbox-workspace/workspace-component-loaders";
+import {
+  loadMailboxOrganizer,
+  loadSnippetWorkspace,
+} from "@quieter/app/features/mailbox/components/mailbox-workspace/workspace-component-loaders";
 import type { MailboxWorkspaceView } from "@quieter/app/features/mailbox/domain/mailbox-workspace-view";
 import { useUnifiedInboxPreferences } from "@quieter/app/features/mailbox/domain/unified-inbox";
 import { MailboxSwitcherDropdown } from "@quieter/app/features/navigation/components/mailbox-switcher";
@@ -245,6 +248,9 @@ const SidebarInboxSection = ({
                   workspace: null,
                 }}
                 onClick={onRequestClose}
+                onFocus={() => void loadMailboxOrganizer()}
+                onMouseEnter={() => void loadMailboxOrganizer()}
+                onPointerDown={() => void loadMailboxOrganizer()}
                 type="button"
                 variant="ghost"
               >
