@@ -116,8 +116,6 @@ const ConversationLabelsInner = ({
   const queryClient = useQueryClient();
   const canEdit = onUpdateLabels !== undefined;
   const isRow = layout !== "header";
-  const pillShape = isRow ? "round" : "square";
-  const pillChrome = isRow ? "outline" : "soft";
   const pillSize = (
     { adaptive: "adaptive", header: "sm", stacked: "xs" } as const
   )[layout];
@@ -245,9 +243,7 @@ const ConversationLabelsInner = ({
   if (appliedLabels.length === 0 && (!canEdit || (isRow && !open))) {
     return null;
   }
-  const visibleLabels = isRow
-    ? appliedLabels.slice(0, layout === "adaptive" ? 2 : 1)
-    : appliedLabels;
+  const visibleLabels = isRow ? appliedLabels.slice(0, 2) : appliedLabels;
   const hiddenLabels = appliedLabels.slice(visibleLabels.length);
   const hiddenCount = hiddenLabels.length;
   const anchor = picker.anchorElement ?? addButtonElement ?? rowElement;
@@ -472,6 +468,7 @@ const ConversationLabelsInner = ({
 
   const renderPill = (label: MailboxLabel): ReactNode => {
     const appearance = {
+      chrome: "outline",
       className: cn("min-w-0", {
         "@3xl:max-w-36": layout === "adaptive",
         "max-w-24 shrink": isRow,
@@ -479,18 +476,17 @@ const ConversationLabelsInner = ({
       }),
       customColor:
         label.color?.startsWith("#") === true ? label.color : undefined,
+      shape: "round",
+      size: pillSize,
       title: label.name,
       tone: mailboxLabelPillToneByColor[label.color ?? "gray"],
-    };
+    } as const;
     const name = <span className="truncate">{label.name}</span>;
     const pill = canEdit ? (
       <PillButton
         {...appearance}
         aria-expanded={open && picker.anchorLabelId === label.id}
         aria-haspopup="dialog"
-        chrome={pillChrome}
-        shape={pillShape}
-        size={pillSize}
         onClick={(event) => {
           togglePicker(label.id, event.currentTarget);
         }}
@@ -498,17 +494,14 @@ const ConversationLabelsInner = ({
         {name}
       </PillButton>
     ) : (
-      <Pill
-        {...appearance}
-        chrome={pillChrome}
-        shape={pillShape}
-        size={pillSize}
-      >
-        {name}
-      </Pill>
+      <Pill {...appearance}>{name}</Pill>
     );
     if (!canEdit && (isRow || onFilterByLabel === undefined)) {
-      return <span key={label.id}>{pill}</span>;
+      return (
+        <span className="inline-flex min-w-0" key={label.id}>
+          {pill}
+        </span>
+      );
     }
 
     return (
@@ -594,25 +587,25 @@ const ConversationLabelsInner = ({
         aria-expanded={addButtonProps["aria-expanded"]}
         aria-haspopup="dialog"
         aria-label={`Show ${hiddenCount} more labels`}
-        chrome={isRow ? "none" : "soft"}
+        chrome="none"
         className="pointer-events-auto"
         onClick={handleOverflowClick}
         ref={setAddButtonElement}
-        shape={pillShape}
+        shape="round"
         size={pillSize}
         title={hiddenNames}
-        tone={isRow ? "neutral" : "gray"}
+        tone="neutral"
       >
         +{hiddenCount}
       </PillButton>
     ) : (
       <Pill
         aria-label={`More labels, ${hiddenNames}`}
-        chrome={isRow ? "none" : "soft"}
-        shape={pillShape}
+        chrome="none"
+        shape="round"
         size={pillSize}
         title={hiddenNames}
-        tone={isRow ? "neutral" : "gray"}
+        tone="neutral"
       >
         +{hiddenCount}
       </Pill>

@@ -2370,8 +2370,8 @@ export const DesignSystemShowcase = () => {
             </Pill>
           </Row>
           <Row label="Row shape">
-            <Pill shape="round" size="xs" tone="blue">
-              Work
+            <Pill shape="round" size="xs" tone="green">
+              Delivered
             </Pill>
             <Pill shape="round" size="xs" tone="neutral">
               2
@@ -2388,7 +2388,11 @@ export const DesignSystemShowcase = () => {
           </Row>
           <Row label="Interactive">
             <Popover>
-              <PopoverTrigger render={<PillButton tone="purple" />}>
+              <PopoverTrigger
+                render={
+                  <PillButton chrome="outline" shape="round" tone="purple" />
+                }
+              >
                 Product
               </PopoverTrigger>
               <PopoverContent>

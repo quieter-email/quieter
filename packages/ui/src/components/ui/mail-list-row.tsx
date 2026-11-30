@@ -267,11 +267,14 @@ export const MailListRowDetails = ({
         })}
       >
         <p
-          className={cn("min-w-0 flex-1 truncate text-left text-body-sm/4.5", {
-            "@3xl:col-start-2 @3xl:row-start-1": layout === "adaptive",
-            "font-medium text-fg": unread,
-            "text-muted-fg": !unread,
-          })}
+          className={cn(
+            "min-w-0 flex-1 truncate text-left text-body-sm/4.5 @sm:min-w-24",
+            {
+              "@3xl:col-start-2 @3xl:row-start-1": layout === "adaptive",
+              "font-medium text-fg": unread,
+              "text-muted-fg": !unread,
+            }
+          )}
         >
           {subject}
         </p>

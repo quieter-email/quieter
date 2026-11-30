@@ -67,7 +67,7 @@ export const Reveal = ({
       {...props}
       animate={onMount ? "visible" : undefined}
       className={cn("home-reveal", className)}
-      initial={reduced === true ? false : "hidden"}
+      initial="hidden"
       transition={{
         delay: reduced === true ? 0 : delay,
         duration: reduced === true ? 0 : 0.45,

@@ -72,7 +72,10 @@ export const SiteFooter = () => {
           <Reveal className="home-footer-content">
             <div className="home-footer-navigation">
               <Link aria-label="quieter home" to="/home">
-                <Brand className="h-7 w-28" variant="combination" />
+                <Brand
+                  className="h-6 w-24 lg:h-7 lg:w-28"
+                  variant="combination"
+                />
               </Link>
               <div className="home-footer-columns">
                 <nav aria-label="Legal" className="home-footer-column">
