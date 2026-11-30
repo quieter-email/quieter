@@ -20,7 +20,12 @@ const checkRenderedPage = async (input: {
     headers: htmlHeaders,
     signal: AbortSignal.timeout(15_000),
   };
-  const requestedPage = await fetch(new URL(pathname, base), pageOptions);
+  const pageUrl = new URL(pathname, base);
+  if (pathname === "/site-password") {
+    pageUrl.searchParams.set("returnTo", "/");
+    pageUrl.searchParams.set("sitePasswordError", "false");
+  }
+  const requestedPage = await fetch(pageUrl, pageOptions);
   const page =
     pathname === "/site-password" &&
     probeHeaders !== undefined &&
