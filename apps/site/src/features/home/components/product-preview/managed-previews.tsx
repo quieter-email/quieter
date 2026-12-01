@@ -52,28 +52,24 @@ export const SendCodePreview = () => (
     </div>
     <pre className="overflow-hidden p-5 font-mono text-body-sm/5 text-muted-fg md:p-6 md:text-body/6">
       <code>
-        <CodeToken tone="keyword">import</CodeToken>
-        {" { Quieter } "}
-        <CodeToken tone="keyword">from</CodeToken>{" "}
-        <CodeToken tone="string">&quot;quieter&quot;</CodeToken>
-        {";\n\n"}
-        <CodeToken tone="keyword">const</CodeToken> quieter ={" "}
-        <CodeToken tone="keyword">new</CodeToken>{" "}
-        <CodeToken tone="name">Quieter</CodeToken>
-        {"({ apiKey });\n"}
-        <CodeToken tone="keyword">await</CodeToken> quieter.
-        <CodeToken tone="call">send</CodeToken>
-        {"({\n  from: "}
+        <CodeToken tone="keyword">await</CodeToken>{" "}
+        <CodeToken tone="call">fetch</CodeToken>(
+        <CodeToken tone="string">
+          &quot;https://quieter.email/api/send&quot;
+        </CodeToken>
+        {
+          ', {\n  method: "POST",\n  headers: {\n    Authorization: "Bearer " + apiKey,\n    "Quieter-Version": "2026-10",\n    "Content-Type": "application/json",\n    "Idempotency-Key": orderId,\n  },\n  body: JSON.stringify({\n    from: '
+        }
         <CodeToken tone="string">
           &quot;Acme &lt;hello@acme.com&gt;&quot;
         </CodeToken>
-        {",\n  to: "}
+        {",\n    to: "}
         <CodeToken tone="string">&quot;maya@example.com&quot;</CodeToken>
-        {",\n  subject: "}
+        {",\n    subject: "}
         <CodeToken tone="string">&quot;Your receipt&quot;</CodeToken>
-        {",\n  text: "}
+        {",\n    text: "}
         <CodeToken tone="string">&quot;Your receipt is ready.&quot;</CodeToken>
-        {",\n  html: receipt,\n});"}
+        {",\n  }),\n});"}
       </code>
     </pre>
   </div>

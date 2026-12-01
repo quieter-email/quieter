@@ -18,6 +18,16 @@ import { orpc } from "@quieter/app/lib/orpc";
 import type { RouterOutputs } from "@quieter/orpc";
 import { connectorMentionPattern } from "@quieter/orpc/mail-agent/contracts";
 import { ActionFooter } from "@quieter/ui/action-footer";
+import {
+  AlertDialog,
+  AlertDialogCloseButton,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+  AlertDialogTrigger,
+} from "@quieter/ui/alert-dialog";
 import { Button } from "@quieter/ui/button";
 import { Checkbox, CheckboxIndicator } from "@quieter/ui/checkbox";
 import { PromptComposerFrame } from "@quieter/ui/composer-chrome";
@@ -25,9 +35,137 @@ import { Pill } from "@quieter/ui/pill";
 import { TokenField } from "@quieter/ui/token-field";
 import type { TokenFieldToken } from "@quieter/ui/token-field";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useNavigate } from "@tanstack/react-router";
 import { useId, useState } from "react";
 
 type ActionsSettings = RouterOutputs["mailAgent"]["get"];
+
+const ClearActionSettingsButton = ({
+  disabled,
+  kind,
+  mailboxId,
+  onUpdate,
+  version,
+}: {
+  disabled: boolean;
+  kind: "discardReview" | "remove";
+  mailboxId: string;
+  onUpdate: (data: ActionsSettings) => void;
+  version: number;
+}) => {
+  const [open, setOpen] = useState(false);
+  const mutation = useMutation({
+    ...orpc.mailAgent[kind].mutationOptions(),
+    onError: (error) => {
+      toastError(error, { boundary: "mailbox-actions-settings" });
+    },
+    onSuccess: (updated) => {
+      setOpen(false);
+      onUpdate(updated);
+    },
+  });
+  const title = kind === "remove" ? "Remove action" : "Discard review";
+  return (
+    <AlertDialog open={open} onOpenChange={setOpen}>
+      <AlertDialogTrigger
+        render={
+          <Button
+            disabled={disabled}
+            size="sm"
+            type="button"
+            variant="destructive"
+          />
+        }
+      >
+        {title}
+      </AlertDialogTrigger>
+      <AlertDialogContent>
+        <AlertDialogHeader>
+          <AlertDialogTitle>{title}?</AlertDialogTitle>
+          <AlertDialogDescription>
+            {kind === "remove"
+              ? "This stops new runs and removes the active action and any saved review from settings. Prior results, drafts, and changes remain. A change already in progress may still finish."
+              : "This removes the saved review and its instructions from settings. Your active action and prior results are kept."}
+          </AlertDialogDescription>
+        </AlertDialogHeader>
+        <AlertDialogFooter>
+          <AlertDialogCloseButton disabled={mutation.isPending}>
+            Cancel
+          </AlertDialogCloseButton>
+          <Button
+            onClick={() => {
+              mutation.mutate({ mailboxId, version });
+            }}
+            pending={mutation.isPending}
+            type="button"
+            variant="destructive"
+          >
+            {title}
+          </Button>
+        </AlertDialogFooter>
+      </AlertDialogContent>
+    </AlertDialog>
+  );
+};
+
+const MailboxActionHistory = ({ mailboxId }: { mailboxId: string }) => {
+  const navigate = useNavigate();
+  const query = useQuery({
+    ...orpc.mailAgent.history.queryOptions({ input: { mailboxId } }),
+    refetchInterval: (current) =>
+      current.state.data?.some(
+        (run) => run.status === "queued" || run.status === "running"
+      ) === true
+        ? 2500
+        : false,
+  });
+  if (!query.isError && (query.data?.length ?? 0) === 0) {
+    return null;
+  }
+  return (
+    <SettingsCard>
+      <div className={settingsSurfaceVariants({ variant: "body" })}>
+        <details className="space-y-3">
+          <summary className="text-body-sm text-fg">Action history</summary>
+          {query.isError && (
+            <SettingsErrorState
+              message="Could not load action history."
+              onRetry={() => void query.refetch()}
+            />
+          )}
+          {query.data?.map((run) => (
+            <SettingsRow
+              action={
+                <Button
+                  size="sm"
+                  variant="secondary"
+                  onClick={() => {
+                    void navigate({
+                      search: { mailboxId, threadId: run.threadId },
+                      to: "/",
+                    });
+                  }}
+                >
+                  View conversation
+                </Button>
+              }
+              key={run.id}
+              title={
+                run.status === "needs_attention"
+                  ? "Needs attention"
+                  : run.status.replace("_", " ")
+              }
+            >
+              {run.errorMessage ||
+                run.summary ||
+                run.createdAt.toLocaleString()}
+            </SettingsRow>
+          ))}
+        </details>
+      </div>
+    </SettingsCard>
+  );
+};
 
 const MailboxActionsForm = ({
   data,
@@ -38,9 +176,12 @@ const MailboxActionsForm = ({
   mailboxId: string;
   onUpdate: (data: ActionsSettings) => void;
 }) => {
-  const [view, setView] = useState<"overview" | "editing" | "review">(
-    data.active ? "overview" : "editing"
-  );
+  const [view, setView] = useState<"overview" | "editing" | "review">(() => {
+    if (data.draft) {
+      return "review";
+    }
+    return data.active ? "overview" : "editing";
+  });
   const [sourceText, setSourceText] = useState(
     data.draft?.specification.sourceText ??
       data.active?.specification.sourceText ??
@@ -84,12 +225,30 @@ const MailboxActionsForm = ({
       ? data.draft
       : null;
   const isCurrentActive = reviewed?.id === data.active?.id;
+  const connectedAccountIds = new Set(
+    data.accounts
+      .filter((account) => account.status === "connected")
+      .map((account) => account.connectionId)
+  );
+  const activeNeedsAccount =
+    data.active?.specification.connectors.some(
+      (connector) => !connectedAccountIds.has(connector.connectionId)
+    ) ?? false;
   const canActivate =
     reviewed !== null &&
     reviewed.canActivate &&
+    reviewed.specification.connectors.every((connector) =>
+      connectedAccountIds.has(connector.connectionId)
+    ) &&
     (reviewed.specification.review.assumptions.length === 0 ||
       acknowledgedRevisionId === reviewed.id) &&
     !(isCurrentActive && data.setting.enabled);
+  const discardReview = (updated: ActionsSettings) => {
+    setSourceText(updated.active?.specification.sourceText ?? "");
+    setAcknowledgedRevisionId(null);
+    setView(updated.active ? "overview" : "editing");
+    onUpdate(updated);
+  };
   const tokens: TokenFieldToken[] = data.accounts.map((account) => ({
     description:
       account.status === "connected" ? "Connected account" : "Unavailable",
@@ -126,6 +285,15 @@ const MailboxActionsForm = ({
 
   return (
     <div className="space-y-4">
+      <p className="text-caption text-muted-fg">
+        Reviewing and running actions use this inbox’s AI balance.
+      </p>
+      {data.budgetBlockedReason && (
+        <p className="text-caption text-warning">
+          {data.budgetBlockedReason} To process messages that were skipped, run
+          the action manually when it’s available again.
+        </p>
+      )}
       {view === "overview" && data.active ? (
         <SettingsCard>
           <SettingsRow
@@ -172,10 +340,20 @@ const MailboxActionsForm = ({
                 {data.active.blockingReasons[0]}
               </p>
             ) : null}
+            {activeNeedsAccount && !data.setting.enabled && (
+              <p className="text-caption text-warning">
+                An account in this action is unavailable. Edit the action,
+                replace its account mention, then review and activate it again.
+              </p>
+            )}
             <ActionFooter>
               <Button
                 disabled={
-                  pending || (!data.setting.enabled && !data.active.canActivate)
+                  pending ||
+                  (!data.setting.enabled &&
+                    (!data.active.canActivate ||
+                      activeNeedsAccount ||
+                      data.budgetBlockedReason !== null))
                 }
                 onClick={() => {
                   if (data.setting.enabled) {
@@ -200,16 +378,28 @@ const MailboxActionsForm = ({
               <Button
                 disabled={pending}
                 onClick={() => {
-                  setView("editing");
+                  setSourceText(
+                    data.draft?.specification.sourceText ??
+                      data.active?.specification.sourceText ??
+                      ""
+                  );
+                  setView(data.draft ? "review" : "editing");
                 }}
                 size="sm"
                 type="button"
               >
                 {data.draft && data.draft.id !== data.active.id
-                  ? "Continue editing"
+                  ? "Open saved review"
                   : "Edit action"}
               </Button>
             </ActionFooter>
+            <ClearActionSettingsButton
+              disabled={pending}
+              kind="remove"
+              mailboxId={mailboxId}
+              onUpdate={discardReview}
+              version={data.setting.version}
+            />
           </div>
         </SettingsCard>
       ) : null}
@@ -244,6 +434,10 @@ const MailboxActionsForm = ({
           onSubmit={(event) => {
             event.preventDefault();
             if (view !== "editing") {
+              return;
+            }
+            if (reviewed) {
+              setView("review");
               return;
             }
             review.mutate({
@@ -350,11 +544,17 @@ const MailboxActionsForm = ({
                 Back to edit
               </Button>
             ) : null}
-            {view === "editing" && data.active ? (
+            {view === "editing" && (data.active || data.draft) ? (
               <Button
                 disabled={pending}
                 onClick={() => {
-                  setView("overview");
+                  setSourceText(
+                    data.draft?.specification.sourceText ??
+                      data.active?.specification.sourceText ??
+                      ""
+                  );
+                  setAcknowledgedRevisionId(null);
+                  setView(data.active ? "overview" : "review");
                 }}
                 size="sm"
                 type="button"
@@ -367,6 +567,7 @@ const MailboxActionsForm = ({
               <Button
                 disabled={
                   pending ||
+                  (!reviewed && data.budgetBlockedReason !== null) ||
                   sourceText.trim().length === 0 ||
                   sourceText.length > 16_384
                 }
@@ -375,12 +576,33 @@ const MailboxActionsForm = ({
                 size="sm"
                 type="submit"
               >
-                {reviewed ? "Review again" : "Review instructions"}
+                {reviewed ? "Open saved review" : "Review instructions"}
               </Button>
             ) : null}
+            {reviewed && view === "review" && (
+              <Button
+                disabled={pending || data.budgetBlockedReason !== null}
+                onClick={() => {
+                  review.mutate({
+                    mailboxId,
+                    refresh: true,
+                    sourceText,
+                    version: data.setting.version,
+                  });
+                }}
+                pending={review.isPending}
+                size="sm"
+                type="button"
+                variant="secondary"
+              >
+                Review again
+              </Button>
+            )}
             {reviewed && view === "review" ? (
               <Button
-                disabled={pending || !canActivate}
+                disabled={
+                  pending || !canActivate || data.budgetBlockedReason !== null
+                }
                 onClick={() => {
                   activate.mutate({
                     acknowledgeAssumptions:
@@ -399,6 +621,15 @@ const MailboxActionsForm = ({
               </Button>
             ) : null}
           </ActionFooter>
+          {data.draft && (
+            <ClearActionSettingsButton
+              disabled={pending}
+              kind="discardReview"
+              mailboxId={mailboxId}
+              onUpdate={discardReview}
+              version={data.setting.version}
+            />
+          )}
         </form>
       )}
     </div>
@@ -418,6 +649,7 @@ export const MailboxActionsSettings = ({
 
   return (
     <SettingsSection
+      anchor="actions"
       description="Only you can see these instructions, connected accounts, and results."
       title="Your action"
     >
@@ -447,6 +679,7 @@ export const MailboxActionsSettings = ({
           }}
         />
       ) : null}
+      {query.data && <MailboxActionHistory mailboxId={mailboxId} />}
     </SettingsSection>
   );
 };

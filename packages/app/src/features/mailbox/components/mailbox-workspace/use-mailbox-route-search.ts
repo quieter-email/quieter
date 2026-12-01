@@ -524,10 +524,14 @@ export const useMailWorkspaceRouteSearch = () => {
       search.mailbox === "inbox" &&
       !search.chatId &&
       !search.compose &&
+      !search.gmail &&
+      !search.gmailLink &&
       !search.mailto &&
       !search.messageId &&
+      !search.reminderId &&
       !search.threadId &&
-      !search.query,
+      !search.query &&
+      !search.workspace,
   });
 
   return {

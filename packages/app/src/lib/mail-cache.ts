@@ -337,9 +337,10 @@ export const createMailCache = (
     await transition;
   };
 
-  const captureCleanup = () => {
+  const captureCleanup = (expectedSessionId?: string) => {
     const owner = authenticatedOwner;
-    return owner
+    return owner &&
+      (expectedSessionId === undefined || owner.sessionId === expectedSessionId)
       ? Object.assign(
           async () => {
             await changeUser(

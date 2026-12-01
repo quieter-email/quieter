@@ -21,7 +21,7 @@ export default defineConfig({
       configureServer(server) {
         server.middlewares.use((request, response, next) => {
           const url = new URL(request.url ?? "/", localAppOrigin);
-          if (url.pathname === "/site-password") {
+          if (url.pathname === "/auth" || url.pathname === "/site-password") {
             url.hostname =
               request.headers.host === "localhost:3001"
                 ? "localhost"
@@ -47,6 +47,7 @@ export default defineConfig({
   server: {
     proxy: {
       "/api/waitlist": localAppOrigin,
+      "/openapi.json": localAppOrigin,
       "^/(apple-touch-icon|favicon|icon|safari-pinned-tab|site\\.webmanifest)":
         localAppOrigin,
     },

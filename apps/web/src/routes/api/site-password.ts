@@ -1,7 +1,11 @@
 import { getSafeAuthReturnTo } from "@quieter/app/lib/return-to";
 import {
+  getPreviewApiDenial,
+  getPreviewMagicLinkTarget,
   getSitePasswordToken,
   isCorrectSitePassword,
+  magicLinkResumeCookie,
+  parseSiteCookies,
   sitePasswordCookieName,
   sitePasswordMaxAgeSeconds,
 } from "@quieter/auth/site-password";
@@ -10,6 +14,57 @@ import { createFileRoute } from "@tanstack/react-router";
 export const Route = createFileRoute("/api/site-password")({
   server: {
     handlers: {
+      GET: async ({ request }) => {
+        const url = new URL(request.url);
+        const magicLink = url.searchParams.get("magicLink");
+        if (magicLink === null) {
+          return new Response(null, { status: 404 });
+        }
+
+        const continuing = magicLink === "continue";
+        const cookies = parseSiteCookies(request.headers.get("cookie"));
+        const token = continuing
+          ? cookies[magicLinkResumeCookie.name]
+          : magicLink;
+        const target = getPreviewMagicLinkTarget(token);
+        const gated = (await getPreviewApiDenial(request)) !== null;
+        const headers = new Headers({
+          "cache-control": "no-store",
+          "referrer-policy": "no-referrer",
+        });
+
+        if (target === null || token === undefined) {
+          headers.set(
+            "location",
+            gated
+              ? "/site-password?returnTo=%2Fauth%3Ferror%3DINVALID_TOKEN"
+              : "/auth?error=INVALID_TOKEN"
+          );
+        } else if (gated) {
+          const wall = new URL("/site-password", url);
+          wall.searchParams.set(
+            "returnTo",
+            `${magicLinkResumeCookie.path}?magicLink=continue`
+          );
+          headers.set("location", `${wall.pathname}${wall.search}`);
+          if (!continuing) {
+            headers.set(
+              "set-cookie",
+              serializeMagicLinkResumeCookie(token, request.url)
+            );
+          }
+        } else {
+          headers.set("location", target);
+        }
+        if (continuing && (!gated || target === null)) {
+          headers.set(
+            "set-cookie",
+            serializeMagicLinkResumeCookie("", request.url)
+          );
+        }
+
+        return new Response(null, { headers, status: 302 });
+      },
       POST: async ({ request }) => {
         const formData = await request.formData();
         const password = formData.get("password");
@@ -85,3 +140,13 @@ const serializeSitePasswordCookie = (token: string, requestUrl: string) => {
 
 const isSecureRequest = (requestUrl: string) =>
   new URL(requestUrl).protocol === "https:";
+
+const serializeMagicLinkResumeCookie = (token: string, requestUrl: string) =>
+  [
+    `${magicLinkResumeCookie.name}=${token}`,
+    `Path=${magicLinkResumeCookie.path}`,
+    `Max-Age=${token ? magicLinkResumeCookie.maxAge : 0}`,
+    "HttpOnly",
+    "SameSite=Lax",
+    ...(isSecureRequest(requestUrl) ? ["Secure"] : []),
+  ].join("; ");

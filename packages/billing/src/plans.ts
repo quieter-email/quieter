@@ -1,5 +1,9 @@
 import { z } from "zod";
 
+export const MAX_OVERAGE_LIMIT_CENTS = Math.floor(
+  Number.MAX_SAFE_INTEGER / 1_000_000
+);
+
 export const BILLING_PRODUCT_IDS = ["managed", "pro"] as const;
 export const billingProductIdSchema = z.enum(BILLING_PRODUCT_IDS);
 

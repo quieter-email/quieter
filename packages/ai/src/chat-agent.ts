@@ -212,6 +212,7 @@ export type GmailSearchScope = z.infer<typeof gmailSearchScopeSchema>;
 export const gmailSearchResultSchema = z.discriminatedUnion("status", [
   z.object({
     category: mailCategorySchema,
+    coverage: z.string().optional(),
     fetchedAt: z.string(),
     messages: z.array(
       z.object({

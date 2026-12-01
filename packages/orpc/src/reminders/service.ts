@@ -13,7 +13,7 @@ import type {
   Reminder,
   ReminderSource,
 } from "@quieter/mail/reminders";
-import { and, asc, eq, inArray, sql } from "drizzle-orm";
+import { and, asc, eq, gte, inArray, sql } from "drizzle-orm";
 
 import { publishMailUpdate } from "../mail-updates";
 import { queriesMailOperations } from "../mail/queries";
@@ -276,13 +276,18 @@ export const listReminders = async (input: {
   mailboxId: string;
   view: "active" | "history";
   cursor?: string;
+  firedSince?: string;
 }) => {
   const value = listRemindersSchema.parse({
     cursor: input.cursor,
+    firedSince: input.firedSince,
     mailboxId: input.mailboxId,
     view: input.view,
   });
   await assertAccessibleMailbox(input);
+  const notificationCheckpoint = value.firedSince
+    ? new Date().toISOString()
+    : undefined;
   const rows = await db
     .select()
     .from(mailReminder)
@@ -296,6 +301,12 @@ export const listReminders = async (input: {
             ? ["active", "suspended"]
             : ["completed", "cancelled"]
         ),
+        value.firedSince
+          ? and(
+              eq(mailReminder.status, "active"),
+              gte(mailReminder.firedAt, new Date(value.firedSince))
+            )
+          : undefined,
         value.cursor
           ? sql`(${mailReminder.dueAt}, ${mailReminder.id}) > (select "dueAt", "id" from ${mailReminder} where "id" = ${value.cursor} and "userId" = ${input.userId} and "mailboxId" = ${input.mailboxId})`
           : undefined
@@ -307,6 +318,7 @@ export const listReminders = async (input: {
   return {
     items,
     nextCursor: rows.length > 50 ? (items.at(-1)?.id ?? null) : null,
+    ...(notificationCheckpoint === undefined ? {} : { notificationCheckpoint }),
   };
 };
 
@@ -342,8 +354,8 @@ export const observeReminderMail = async (input: {
   threadId: string;
   messageId: string;
   receivedAt: Date;
+  suggest?: boolean;
 }) => {
-  await enqueueAutomaticReminderSuggestions(input);
   const rows = await db
     .select()
     .from(mailReminder)
@@ -369,5 +381,9 @@ export const observeReminderMail = async (input: {
       "evaluate",
       `evaluate:${row.version}:mail:${input.messageId}`
     );
+    await requestReminderWake(row);
+  }
+  if (input.suggest !== false) {
+    await enqueueAutomaticReminderSuggestions(input);
   }
 };

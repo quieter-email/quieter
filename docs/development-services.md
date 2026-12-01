@@ -167,7 +167,7 @@ These are required acceptance cases, not a claim that every row was executed dur
 | Managed domains | DNS record generation, verification states, catch-all routing | Test-domain MX/SPF/DKIM, SES identities and Domain Connect |
 | Inbound managed mail | Raw MIME fixtures, recipient routing, deduplication, rollback | SES to S3/SNS/Lambda to private R2 and development DB |
 | Outbound mail and feedback | API validation, idempotency, authorization, delivery projection | SES success/bounce/complaint, suppressions, failure destination |
-| Public API and SDK | API key scope/revoke, OpenAPI contracts, limits, credit failures | SDK request against isolated running app |
+| Public API and SDK | API key authorization, OpenAPI, and a synthetic SDK send with delivery feedback | Released SDK and provider transport against an isolated deployed app |
 | Privacy and monitoring | No pre-consent capture, no PII/content payloads, error filtering | Development Sentry/PostHog ingestion and source maps |
 | UI resilience | Mobile layouts, keyboard use, focus, stale cache, disconnect/reconnect | Multiple browsers, real device and constrained network |
 | Recovery and deployment | Clean seed/reset, migration replay, old/new schema compatibility | Deployment rollback, IAM restrictions, cloud logs and DLQ |

@@ -1,6 +1,7 @@
 "use client";
 
 import { Loading03Icon, MoreVerticalIcon } from "@hugeicons/core-free-icons";
+import { organizationDivisionsQueryOptions } from "@quieter/app/features/settings/components/organization-settings/divisions-query";
 import {
   formatRoleLabel,
   getFullOrganizationQueryKey,
@@ -13,7 +14,19 @@ import type {
 } from "@quieter/app/features/settings/components/organization-settings/domain";
 import { settingsSurfaceVariants } from "@quieter/app/features/settings/components/settings-layout";
 import { authClient } from "@quieter/app/lib/auth";
+import { getMailboxesQueryKey } from "@quieter/app/lib/mailboxes-query";
+import { orpc } from "@quieter/app/lib/orpc";
 import { getErrorMessage } from "@quieter/app/lib/orpc-errors";
+import {
+  AlertDialog,
+  AlertDialogBody,
+  AlertDialogCloseButton,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@quieter/ui/alert-dialog";
 import { Button } from "@quieter/ui/button";
 import { cn } from "@quieter/ui/cn";
 import {
@@ -25,7 +38,8 @@ import {
 import { Icon } from "@quieter/ui/icon";
 import { IconButtonTooltip } from "@quieter/ui/icon-button-tooltip";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@quieter/ui/tooltip";
-import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useNavigate } from "@tanstack/react-router";
 import { useState } from "react";
 
 export const MemberActions = ({
@@ -34,15 +48,38 @@ export const MemberActions = ({
   canUpdateMemberRole,
   member,
   organizationId,
+  ownerCount,
 }: {
   activeMember: OrganizationMember | null;
   canRemoveMembers: boolean;
   canUpdateMemberRole: boolean;
   member: OrganizationMember;
   organizationId: string;
+  ownerCount: number;
 }) => {
   const queryClient = useQueryClient();
   const [error, setError] = useState<string | null>(null);
+  const [confirmRemoval, setConfirmRemoval] = useState(false);
+  const navigate = useNavigate({ from: "/settings" });
+  const mailboxes = useQuery({
+    ...orpc.mail.listManagedMailboxAdministration.queryOptions({
+      input: { organizationId },
+    }),
+    enabled: confirmRemoval,
+    refetchOnMount: "always",
+  });
+  const divisions = useQuery({
+    ...organizationDivisionsQueryOptions(organizationId),
+    enabled: confirmRemoval,
+  });
+  const ownedMailboxes =
+    mailboxes.data?.mailboxes.filter(
+      (record) => record.ownerUserId === member.userId
+    ) ?? [];
+  const memberDivisions =
+    divisions.data?.divisions.filter((division) =>
+      division.members.some((membership) => membership.memberId === member.id)
+    ) ?? [];
   const removeMemberMutation = useMutation({
     mutationFn: async () => {
       const response = await authClient.organization.removeMember({
@@ -56,9 +93,16 @@ export const MemberActions = ({
     },
     mutationKey: ["auth", "organization", organizationId, "remove-member"],
     onSuccess: async () => {
-      await queryClient.invalidateQueries({
-        queryKey: getFullOrganizationQueryKey(organizationId),
-      });
+      setConfirmRemoval(false);
+      await Promise.all([
+        queryClient.invalidateQueries({
+          queryKey: getFullOrganizationQueryKey(organizationId),
+        }),
+        queryClient.invalidateQueries({ queryKey: getMailboxesQueryKey() }),
+        queryClient.invalidateQueries({
+          queryKey: organizationDivisionsQueryOptions(organizationId).queryKey,
+        }),
+      ]);
     },
   });
   const updateMemberRoleMutation = useMutation({
@@ -83,11 +127,27 @@ export const MemberActions = ({
   const isActiveMember = member.userId === activeMember?.userId;
   const isPending =
     removeMemberMutation.isPending || updateMemberRoleMutation.isPending;
-  const unavailableReason = isActiveMember
-    ? "Unavailable for yourself"
-    : "No permission";
-  const getRoleDisabledReason = (role: OrganizationRoleOption) =>
-    hasOrganizationRole(member.role, role) ? "Current role" : unavailableReason;
+  const isOwner = hasOrganizationRole(activeMember?.role ?? "", "owner");
+  const targetIsOwner = hasOrganizationRole(member.role, "owner");
+  let targetReason: string | null = null;
+  if (isActiveMember) {
+    targetReason = "Unavailable for yourself";
+  } else if (targetIsOwner && !isOwner) {
+    targetReason = "Only owners can change another owner’s membership.";
+  } else if (targetIsOwner && ownerCount <= 1) {
+    targetReason = "The team must keep an owner.";
+  }
+  const removalReason =
+    targetReason ?? (canRemoveMembers ? null : "No permission");
+  const getRoleDisabledReason = (role: OrganizationRoleOption) => {
+    if (hasOrganizationRole(member.role, role)) {
+      return "Current role";
+    }
+    if (!isOwner && role === "owner") {
+      return "Only owners can grant ownership.";
+    }
+    return targetReason ?? (canUpdateMemberRole ? null : "No permission");
+  };
 
   const handleRemoveMember = async () => {
     setError(null);
@@ -157,10 +217,8 @@ export const MemberActions = ({
 
           <DropdownMenuContent align="end">
             {organizationRoleOptions.map((role) => {
-              const isDisabled =
-                isActiveMember ||
-                !canUpdateMemberRole ||
-                hasOrganizationRole(member.role, role);
+              const disabledReason = getRoleDisabledReason(role);
+              const isDisabled = disabledReason !== null;
               const item = (
                 <DropdownMenuItem
                   closeOnSelect={!isDisabled}
@@ -180,16 +238,24 @@ export const MemberActions = ({
                   <TooltipTrigger className="block" render={<div />}>
                     {item}
                   </TooltipTrigger>
-                  <TooltipContent side="left">
-                    {getRoleDisabledReason(role)}
-                  </TooltipContent>
+                  <TooltipContent side="left">{disabledReason}</TooltipContent>
                 </Tooltip>
               ) : (
                 <div key={role}>{item}</div>
               );
             })}
 
-            {isActiveMember || !canRemoveMembers ? (
+            {removalReason === null ? (
+              <DropdownMenuItem
+                closeOnSelect
+                onSelect={() => {
+                  setConfirmRemoval(true);
+                }}
+                tone="destructive"
+              >
+                Remove
+              </DropdownMenuItem>
+            ) : (
               <Tooltip>
                 <TooltipTrigger className="block" render={<div />}>
                   <DropdownMenuItem
@@ -200,22 +266,98 @@ export const MemberActions = ({
                     Remove
                   </DropdownMenuItem>
                 </TooltipTrigger>
-                <TooltipContent side="left">{unavailableReason}</TooltipContent>
+                <TooltipContent side="left">{removalReason}</TooltipContent>
               </Tooltip>
-            ) : (
-              <DropdownMenuItem
-                closeOnSelect
-                onSelect={() => void handleRemoveMember()}
-                tone="destructive"
-              >
-                Remove
-              </DropdownMenuItem>
             )}
           </DropdownMenuContent>
         </DropdownMenu>
       </div>
 
-      {error !== null && error !== undefined && error !== "" ? (
+      <AlertDialog open={confirmRemoval} onOpenChange={setConfirmRemoval}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>
+              Remove {member.user.name || member.user.email}?
+            </AlertDialogTitle>
+            <AlertDialogDescription>
+              Their team access, direct inbox grants, and access through
+              divisions will end. Connected Gmail stays with its owner.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogBody>
+            {mailboxes.isFetching || divisions.isPending ? (
+              <p>Loading inboxes and divisions…</p>
+            ) : null}
+            {mailboxes.isError || divisions.isError ? (
+              <p role="alert">
+                Could not load this member’s inboxes or divisions. Reopen this
+                dialog to try again.
+              </p>
+            ) : null}
+            {memberDivisions.length > 0 && (
+              <p className="text-body text-muted-fg">
+                Divisions they will leave include{" "}
+                {memberDivisions.map((division) => division.name).join(", ")}.
+              </p>
+            )}
+            {ownedMailboxes.length > 0 && (
+              <div className="space-y-2">
+                <p className="text-body text-muted-fg">
+                  Transfer these private inboxes or make them shared before
+                  removing this member.
+                </p>
+                {ownedMailboxes.map((record) => (
+                  <Button
+                    key={record.id}
+                    size="sm"
+                    variant="outline"
+                    onClick={() => {
+                      void navigate({
+                        search: (previous) => ({
+                          ...previous,
+                          mailboxId: record.id,
+                          tab: "mailboxes",
+                        }),
+                        to: ".",
+                      });
+                    }}
+                  >
+                    {record.emailAddress}
+                  </Button>
+                ))}
+              </div>
+            )}
+            {error !== null && (
+              <p className="text-body text-destructive" role="alert">
+                {error}
+              </p>
+            )}
+          </AlertDialogBody>
+          <AlertDialogFooter>
+            <AlertDialogCloseButton render={<Button variant="secondary" />}>
+              Cancel
+            </AlertDialogCloseButton>
+            <Button
+              disabled={
+                mailboxes.isFetching ||
+                mailboxes.isError ||
+                divisions.isPending ||
+                divisions.isError ||
+                ownedMailboxes.length > 0 ||
+                removeMemberMutation.isPending
+              }
+              onClick={() => {
+                void handleRemoveMember();
+              }}
+              variant="destructive"
+            >
+              Remove member
+            </Button>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+
+      {!confirmRemoval && error !== null ? (
         <p
           className={cn(
             "text-body text-destructive",

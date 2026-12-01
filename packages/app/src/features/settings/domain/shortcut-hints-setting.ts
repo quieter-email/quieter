@@ -2,53 +2,49 @@
 
 import { useSyncExternalStore } from "react";
 
-const SHORTCUT_HINTS_STORAGE_KEY = "quieter:shortcut-hints-enabled";
-const SHORTCUT_HINTS_CHANGE_EVENT = "quieter:shortcut-hints-enabled-change";
-let volatileChoice: boolean | undefined;
-
-const readShortcutHintsEnabled = () => {
-  if (typeof window === "undefined") {
-    return true;
-  }
-  if (volatileChoice !== undefined) {
-    return volatileChoice;
-  }
-  try {
-    return window.localStorage.getItem(SHORTCUT_HINTS_STORAGE_KEY) !== "false";
-  } catch {
-    return true;
-  }
-};
-
-const subscribeToShortcutHintsEnabled = (onStoreChange: () => void) => {
-  const handleStorage = (event: StorageEvent) => {
-    if (event.key !== SHORTCUT_HINTS_STORAGE_KEY && event.key !== null) {
-      return;
+const createShortcutPreference = (key: string) => {
+  const changeEvent = `${key}-change`;
+  let volatileChoice: boolean | undefined;
+  const read = () => {
+    try {
+      return volatileChoice ?? window.localStorage.getItem(key) !== "false";
+    } catch {
+      return true;
     }
-    volatileChoice = undefined;
-    onStoreChange();
   };
-  window.addEventListener("storage", handleStorage);
-  window.addEventListener(SHORTCUT_HINTS_CHANGE_EVENT, onStoreChange);
-  return () => {
-    window.removeEventListener("storage", handleStorage);
-    window.removeEventListener(SHORTCUT_HINTS_CHANGE_EVENT, onStoreChange);
+  const subscribe = (onStoreChange: () => void) => {
+    const handleStorage = (event: StorageEvent) => {
+      if (event.key === key || event.key === null) {
+        volatileChoice = undefined;
+        onStoreChange();
+      }
+    };
+    window.addEventListener("storage", handleStorage);
+    window.addEventListener(changeEvent, onStoreChange);
+    return () => {
+      window.removeEventListener("storage", handleStorage);
+      window.removeEventListener(changeEvent, onStoreChange);
+    };
   };
+  const set = (enabled: boolean) => {
+    try {
+      window.localStorage.setItem(key, String(enabled));
+      volatileChoice = undefined;
+    } catch {
+      volatileChoice = enabled;
+    }
+    window.dispatchEvent(new Event(changeEvent));
+  };
+  const useEnabled = () => useSyncExternalStore(subscribe, read, () => true);
+  return { set, useEnabled };
 };
 
-export const setShortcutHintsEnabled = (enabled: boolean) => {
-  try {
-    window.localStorage.setItem(SHORTCUT_HINTS_STORAGE_KEY, String(enabled));
-    volatileChoice = undefined;
-  } catch {
-    volatileChoice = enabled;
-  }
-  window.dispatchEvent(new Event(SHORTCUT_HINTS_CHANGE_EVENT));
-};
+export const {
+  set: setShortcutHintsEnabled,
+  useEnabled: useShortcutHintsEnabled,
+} = createShortcutPreference("quieter:shortcut-hints-enabled");
 
-export const useShortcutHintsEnabled = () =>
-  useSyncExternalStore(
-    subscribeToShortcutHintsEnabled,
-    readShortcutHintsEnabled,
-    () => true
-  );
+export const {
+  set: setCharacterShortcutsEnabled,
+  useEnabled: useCharacterShortcutsEnabled,
+} = createShortcutPreference("quieter:character-shortcuts-enabled");

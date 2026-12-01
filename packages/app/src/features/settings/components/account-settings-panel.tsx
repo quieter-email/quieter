@@ -9,14 +9,18 @@ import {
 } from "@hugeicons/core-free-icons";
 import { setDemoModeEnabled } from "@quieter/app/features/settings/domain/demo-mode-setting";
 import { setManagedDemoModeEnabled } from "@quieter/app/features/settings/domain/managed-demo-mode-setting";
-import { authClient, signOut } from "@quieter/app/lib/auth";
-import { draftRecoveryJournal } from "@quieter/app/lib/draft-recovery-journal";
+import {
+  authClient,
+  captureBrowserSessionCleanup,
+  deviceCleanupNotice,
+  signOutSession,
+} from "@quieter/app/lib/auth";
 import { toastError } from "@quieter/app/lib/error-toast";
+import { orpc, rpc } from "@quieter/app/lib/orpc";
 import {
   clearPreviewPersonaCookie,
   setPreviewPersona,
 } from "@quieter/app/lib/preview-personas";
-import { captureQueryPersistenceCleanup } from "@quieter/app/lib/query-persister";
 import { appRuntime, openExternalUrl } from "@quieter/app/runtime";
 import { Button } from "@quieter/ui/button";
 import { cn } from "@quieter/ui/cn";
@@ -34,11 +38,13 @@ import { SpinnerIcon } from "@quieter/ui/spinner-icon";
 import { Text } from "@quieter/ui/text";
 import { TextField, TextFieldInput } from "@quieter/ui/text-field";
 import { revalidateLogic, useForm } from "@tanstack/react-form";
-import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
-import { useState } from "react";
+import { useContext, useState, useSyncExternalStore } from "react";
 import { z } from "zod";
 
+import { AuthorizedSessionContext } from "../../../components/authorized-session-context";
+import { PublicSiteLink } from "../../../components/public-site-link";
 import { ConnectedAppsSettings } from "./connected-apps-settings";
 import {
   SettingsCard,
@@ -383,20 +389,21 @@ const AccountEmailSettings = ({ currentEmail }: { currentEmail: string }) => {
       </form>
       {changeEmailMutation.isSuccess && (
         <output className="mt-2 block text-caption text-muted-fg">
-          Check your email to confirm the change.
+          If the new address can be used, a confirmation email will arrive
+          there. Check spam, then submit the address again or try a different
+          address if nothing arrives.
         </output>
       )}
     </div>
   );
 };
 
-const PasskeySettings = ({
-  isPasskeysPending,
-  passkeys,
-}: {
-  isPasskeysPending: boolean;
-  passkeys: AuthPasskey[];
-}) => {
+const subscribeToPasskeySupport = () => () => {
+  // Browser support stays fixed during this page's lifetime.
+};
+
+const PasskeySettings = () => {
+  const passkeys = authClient.useListPasskeys();
   const [removingPasskeyId, setRemovingPasskeyId] = useState<string | null>(
     null
   );
@@ -464,11 +471,11 @@ const PasskeySettings = ({
     },
   });
 
-  const supportsPasskeys =
-    typeof window !== "undefined" &&
-    window.PublicKeyCredential !== undefined &&
-    window.isSecureContext !== undefined &&
-    window.isSecureContext;
+  const supportsPasskeys = useSyncExternalStore(
+    subscribeToPasskeySupport,
+    () => window.isSecureContext && window.PublicKeyCredential !== undefined,
+    () => true
+  );
   const form = useForm({
     defaultValues: {
       label: "",
@@ -520,7 +527,9 @@ const PasskeySettings = ({
     <>
       <SettingsFieldRow
         label="Passkeys"
-        value={null}
+        value={
+          supportsPasskeys ? null : "Passkeys are unavailable in this browser."
+        }
         action={
           <div className="w-full min-w-0 @md:w-72">
             <form
@@ -569,11 +578,30 @@ const PasskeySettings = ({
           <Text tone="destructive">{submitError}</Text>
         </div>
       )}
-      {renderPasskeyList(
-        isPasskeysPending,
-        passkeys,
-        removingPasskeyId,
-        handleRemovePasskeyClick
+      {passkeys.error ? (
+        <SettingsFieldRow
+          action={
+            <Button
+              onClick={() => {
+                void passkeys.refetch();
+              }}
+              size="sm"
+              type="button"
+              variant="outline"
+            >
+              Try again
+            </Button>
+          }
+          label="Saved passkeys"
+          value={<Text role="alert">Could not load passkeys.</Text>}
+        />
+      ) : (
+        renderPasskeyList(
+          passkeys.isPending,
+          passkeys.data ?? [],
+          removingPasskeyId,
+          handleRemovePasskeyClick
+        )
       )}
     </>
   );
@@ -581,56 +609,77 @@ const PasskeySettings = ({
 
 const DeleteAccountDialog = () => {
   const [submitError, setSubmitError] = useState<string | null>(null);
-  const [open, setOpen] = useState(false);
-  const queryClient = useQueryClient();
+  const [requiresSignIn, setRequiresSignIn] = useState(false);
+  const [confirmationSessionId, setConfirmationSessionId] = useState<
+    string | null
+  >(null);
+  const preflight = useQuery({
+    ...orpc.billing.deletionPreflight.queryOptions({ input: {} }),
+    enabled: confirmationSessionId !== null,
+    queryFn: async () => await rpc.billing.deletionPreflight({}),
+    staleTime: 0,
+  });
+  const readyToDelete =
+    preflight.isSuccess &&
+    !preflight.isFetching &&
+    preflight.data.blocker === null;
+
   const navigate = useNavigate();
+  const session = useContext(AuthorizedSessionContext);
+  // oxlint-disable-next-line react-doctor/query-mutation-missing-invalidation -- Sign-out clears the captured session before navigation.
+  const reauthenticate = useMutation({
+    mutationFn: signOutSession,
+    onError: (error) => {
+      toastError(error, { boundary: "account-deletion-sign-in" });
+    },
+    onSuccess: async (deviceCleanup) => {
+      const search = new URLSearchParams({ returnTo: "/settings?tab=account" });
+      if (deviceCleanup === "unavailable") {
+        search.set("deviceCleanup", deviceCleanup);
+      }
+      await navigate({ href: `/auth?${search}` });
+    },
+  });
+  // oxlint-disable-next-line react-doctor/query-mutation-missing-invalidation -- Account deletion clears only the captured session's queries.
   const deleteAccountMutation = useMutation({
-    mutationFn: async () => {
-      const clearQueries = captureQueryPersistenceCleanup();
-      const clearRecovery = draftRecoveryJournal.captureCleanup();
-      if (
-        !(clearQueries && clearRecovery) ||
-        !(await clearQueries.isCurrent())
-      ) {
+    mutationFn: async (sessionId: string) => {
+      const cleanup = captureBrowserSessionCleanup(sessionId);
+      const desktop = appRuntime.platform === "desktop";
+      if (desktop && !(await cleanup.isDurableAuthorityCurrent())) {
         throw new Error("Your session is still loading. Please try again.");
       }
-      const response = await authClient.deleteUser({
-        callbackURL: "/home",
-      });
+      const response = await authClient.deleteUser(
+        {
+          callbackURL: "/home",
+        },
+        { headers: { "x-quieter-expected-session": sessionId } }
+      );
       if (response.error) {
         throw new Error(
-          response.error.message ?? "Could not delete the account."
+          response.error.message ?? "Could not delete the account.",
+          { cause: response.error }
         );
       }
-      return { clearQueries, clearRecovery, response };
+      return await cleanup.finish();
     },
     mutationKey: ["auth", "delete-user"],
-    onSuccess: async ({ clearQueries, clearRecovery }) => {
-      try {
-        const results = await Promise.allSettled([
-          clearRecovery(),
-          Promise.resolve().then(async () => {
-            queryClient.clear();
-            await clearQueries();
-          }),
-        ]);
-        const failures = results
-          .filter((result) => result.status === "rejected")
-          .map((result): unknown => result.reason);
-        if (failures.length > 0) {
-          throw new AggregateError(failures, "Local account cleanup failed.");
-        }
-        await navigate({
-          href: "/home",
-          reloadDocument: appRuntime.platform !== "desktop",
+    onSuccess: async (deviceCleanup) => {
+      if (
+        deviceCleanup === "unavailable" &&
+        appRuntime.platform === "desktop"
+      ) {
+        toastError(new Error(deviceCleanupNotice), {
+          fallback: deviceCleanupNotice,
+          report: false,
         });
-      } catch (error) {
-        toastError(error, { boundary: "account-deletion-cleanup" });
-        throw new Error(
-          "Could not finish clearing local account data. Please try again.",
-          { cause: error }
-        );
       }
+      await navigate({
+        href:
+          deviceCleanup === "unavailable" && appRuntime.platform !== "desktop"
+            ? "/auth?deviceCleanup=unavailable"
+            : "/home",
+        reloadDocument: appRuntime.platform !== "desktop",
+      });
     },
   });
   const form = useForm({
@@ -638,11 +687,31 @@ const DeleteAccountDialog = () => {
       confirmation: "",
     },
     onSubmit: async () => {
-      setSubmitError(null);
+      if (!readyToDelete) {
+        return;
+      }
 
+      setSubmitError(null);
+      if (confirmationSessionId === null) {
+        return;
+      }
       try {
-        await deleteAccountMutation.mutateAsync();
+        await deleteAccountMutation.mutateAsync(confirmationSessionId);
       } catch (mutationError) {
+        const cause =
+          mutationError instanceof Error ? mutationError.cause : null;
+        if (
+          cause !== null &&
+          typeof cause === "object" &&
+          "code" in cause &&
+          cause.code === "SESSION_EXPIRED"
+        ) {
+          setRequiresSignIn(true);
+          setSubmitError(
+            "Sign in again, then return here to confirm deletion."
+          );
+          return;
+        }
         setSubmitError(
           getMutationErrorMessage(
             mutationError,
@@ -664,15 +733,20 @@ const DeleteAccountDialog = () => {
   });
   const resetDialog = () => {
     setSubmitError(null);
+    setRequiresSignIn(false);
     form.reset({ confirmation: "" });
   };
 
   return (
     <>
       <Button
+        disabled={session.kind !== "authorized"}
         onClick={() => {
+          if (session.kind !== "authorized") {
+            return;
+          }
           resetDialog();
-          setOpen(true);
+          setConfirmationSessionId(session.sessionId);
         }}
         size="sm"
         variant="destructive"
@@ -683,12 +757,12 @@ const DeleteAccountDialog = () => {
 
       <Dialog
         onOpenChange={(nextOpen) => {
-          setOpen(nextOpen);
           if (!nextOpen) {
+            setConfirmationSessionId(null);
             resetDialog();
           }
         }}
-        open={open}
+        open={confirmationSessionId !== null}
       >
         <DialogContent>
           <DialogHeader>
@@ -701,6 +775,40 @@ const DeleteAccountDialog = () => {
             }}
           >
             <DialogBody spacing="3">
+              <Text tone="muted">
+                Deleting your account permanently removes its data. Billing and
+                paid services for the teams you fund stop when deletion begins.
+              </Text>
+              <Text tone="muted">
+                To request a copy of your data before deleting your account, see
+                our{" "}
+                <PublicSiteLink
+                  className="rounded-sm underline underline-offset-2 hover:text-fg focus-visible:ring-1 focus-visible:ring-ring focus-visible:outline-hidden"
+                  href="/privacy"
+                  target="_blank"
+                >
+                  Privacy Policy
+                </PublicSiteLink>
+                .
+              </Text>
+              {preflight.isFetching && (
+                <Text tone="muted">Checking whether deletion can proceed…</Text>
+              )}
+              {preflight.data?.blocker && (
+                <Text tone="destructive">{preflight.data.blocker}</Text>
+              )}
+              {(preflight.isError || preflight.data?.blocker) && (
+                <Button
+                  onClick={() => {
+                    void preflight.refetch();
+                  }}
+                  size="sm"
+                  type="button"
+                  variant="secondary"
+                >
+                  Check again
+                </Button>
+              )}
               <p className="text-body text-muted-fg">
                 Type{" "}
                 <span className="font-medium text-fg">delete my account</span>
@@ -740,18 +848,33 @@ const DeleteAccountDialog = () => {
               <DialogCloseButton disabled={deleteAccountMutation.isPending}>
                 Cancel
               </DialogCloseButton>
-              <Button
-                disabled={deleteAccountMutation.isPending}
-                type="submit"
-                variant="destructive"
-              >
-                {deleteAccountMutation.isPending ? (
-                  <SpinnerIcon />
-                ) : (
-                  <Icon aria-hidden icon={Delete02Icon} />
-                )}
-                Delete
-              </Button>
+              {requiresSignIn ? (
+                <Button
+                  onClick={() => {
+                    if (confirmationSessionId !== null) {
+                      reauthenticate.mutate(confirmationSessionId);
+                    }
+                  }}
+                  pending={reauthenticate.isPending}
+                  pendingLabel="Signing out…"
+                  type="button"
+                >
+                  Sign in again
+                </Button>
+              ) : (
+                <Button
+                  disabled={deleteAccountMutation.isPending || !readyToDelete}
+                  type="submit"
+                  variant="destructive"
+                >
+                  {deleteAccountMutation.isPending ? (
+                    <SpinnerIcon />
+                  ) : (
+                    <Icon aria-hidden icon={Delete02Icon} />
+                  )}
+                  Delete
+                </Button>
+              )}
             </DialogFooter>
           </form>
         </DialogContent>
@@ -772,40 +895,44 @@ export const AccountSettingsPanel = ({
   initialUser,
 }: AccountSettingsPanelProps) => {
   const [sessionError, setSessionError] = useState<string | null>(null);
-  const queryClient = useQueryClient();
   const navigate = useNavigate();
+  const session = useContext(AuthorizedSessionContext);
   const sessionState = authClient.useSession();
-  const passkeysState = authClient.useListPasskeys();
   const sessionUser = sessionState.data?.user;
   const user = {
     email: sessionUser?.email ?? initialUser.email,
     name: sessionUser?.name ?? initialUser.name,
   };
-  const passkeys = passkeysState.data ?? [];
+  // oxlint-disable-next-line react-doctor/query-mutation-missing-invalidation -- Sign-out clears only the captured session's queries.
   const signOutMutation = useMutation({
-    mutationFn: signOut,
+    mutationFn: signOutSession,
     mutationKey: ["auth", "sign-out"],
-    onSuccess: async () => {
-      setPreviewPersona(null);
-      setDemoModeEnabled(false);
-      setManagedDemoModeEnabled(false);
+    onSuccess: async (deviceCleanup) => {
       try {
+        setPreviewPersona(null);
+        setDemoModeEnabled(false);
+        setManagedDemoModeEnabled(false);
         await clearPreviewPersonaCookie();
       } catch {
         // Best-effort cleanup; sign-out teardown must continue.
       }
-      queryClient.clear();
       await navigate({
-        href: "/home",
+        href:
+          deviceCleanup === "unavailable"
+            ? "/auth?deviceCleanup=unavailable"
+            : "/home",
         reloadDocument: appRuntime.platform !== "desktop",
       });
     },
   });
 
   const handleSignOut = async () => {
+    if (session.kind !== "authorized") {
+      return;
+    }
     setSessionError(null);
     try {
-      await signOutMutation.mutateAsync();
+      await signOutMutation.mutateAsync(session.sessionId);
     } catch (mutationError) {
       toastError(mutationError, { boundary: "account-sign-out" });
       setSessionError(
@@ -860,16 +987,15 @@ export const AccountSettingsPanel = ({
               value="Use your browser to manage passkeys."
             />
           ) : (
-            <PasskeySettings
-              isPasskeysPending={passkeysState.isPending}
-              passkeys={passkeys}
-            />
+            <PasskeySettings />
           )}
 
           <SettingsFieldRow
             action={
               <Button
-                disabled={signOutMutation.isPending}
+                disabled={
+                  signOutMutation.isPending || session.kind !== "authorized"
+                }
                 onClick={handleSignOutClick}
                 size="sm"
                 variant="outline"

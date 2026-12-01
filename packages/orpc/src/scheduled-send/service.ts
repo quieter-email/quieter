@@ -712,6 +712,24 @@ export const countScheduledSends = async (scope: {
   return rows.length;
 };
 
+export const getScheduledSendPreview = async (scope: ScheduledSendScope) => {
+  await assertAccessibleMailbox(scope);
+  const row = await getScopedSend(scope);
+  if (row === null || row.payloadRetiredAt !== null) {
+    throw new ORPCError("NOT_FOUND", {
+      message: "This scheduled message is no longer available.",
+    });
+  }
+  const payload = await readPayload(row);
+  return {
+    attachments: [...payload.attachments, ...payload.inlineImages].map(
+      ({ name, size }) => ({ name, size })
+    ),
+    bodyText: payload.bodyText,
+    recipients: payload.recipients,
+  };
+};
+
 export const getScheduledSendByOperation = async (scope: {
   mailboxId: string;
   userId: string;
@@ -821,10 +839,7 @@ export const rescheduleSend = async (
   return toSummary(updated);
 };
 
-const restoreCancelledSend = async (
-  row: ScheduledSend,
-  options?: { reuseOriginalDraft?: boolean }
-) => {
+const restoreCancelledSend = async (row: ScheduledSend) => {
   if (row.payloadRetiredAt !== null) {
     return row;
   }
@@ -836,59 +851,40 @@ const restoreCancelledSend = async (
   }
   try {
     const payload = await readPayload(row);
-    let restoredDraftId: string | null = null;
+    const draft = restoreScheduledSendPayload(payload, {
+      localId: `${row.id}:restore`,
+      sendOperationId: row.id,
+    });
+    if (draft.senderAddress) {
+      const mailbox = await assertCanSchedule(row);
+      draft.senderAddress = await resolveOptionalDraftSender(
+        mailbox,
+        draft.senderAddress
+      );
+    }
+    const restored = await composeMailOperations.saveDraft({
+      context: { userId: row.userId },
+      input: { draft, mailboxId: row.mailboxId },
+    });
+    const restoredDraftId = restored.draftId;
     if (
-      options?.reuseOriginalDraft === true &&
       row.draftRemovedAt === null &&
-      payload.draftId
+      payload.draftId &&
+      payload.baseRevision &&
+      restoredDraftId !== payload.draftId
     ) {
       try {
-        const existingDraft = await queriesMailOperations.getDraft({
+        await composeMailOperations.deleteDraft({
           context: { userId: row.userId },
-          input: { draftId: payload.draftId, mailboxId: row.mailboxId },
+          input: {
+            baseRevision: payload.baseRevision,
+            draftId: payload.draftId,
+            mailboxId: row.mailboxId,
+          },
+          requireExistingDraft: false,
         });
-        if (existingDraft.baseRevision === payload.baseRevision) {
-          restoredDraftId = payload.draftId;
-        }
       } catch {
-        // Fall back to restoring from the stored snapshot when the original draft cannot be verified.
-      }
-    }
-    if (restoredDraftId === null) {
-      const draft = restoreScheduledSendPayload(payload, {
-        localId: `${row.id}:restore`,
-        sendOperationId: row.id,
-      });
-      if (draft.senderAddress) {
-        const mailbox = await assertCanSchedule(row);
-        draft.senderAddress = await resolveOptionalDraftSender(
-          mailbox,
-          draft.senderAddress
-        );
-      }
-      const restored = await composeMailOperations.saveDraft({
-        context: { userId: row.userId },
-        input: { draft, mailboxId: row.mailboxId },
-      });
-      restoredDraftId = restored.draftId;
-      if (
-        row.draftRemovedAt === null &&
-        payload.draftId &&
-        restoredDraftId !== payload.draftId
-      ) {
-        try {
-          await composeMailOperations.deleteDraft({
-            context: { userId: row.userId },
-            input: {
-              baseRevision: payload.baseRevision,
-              draftId: payload.draftId,
-              mailboxId: row.mailboxId,
-            },
-            requireExistingDraft: false,
-          });
-        } catch {
-          // Best-effort cleanup of the superseded source draft; leave any concurrently edited draft untouched.
-        }
+        // Best-effort cleanup of the superseded source draft; leave any concurrently edited draft untouched.
       }
     }
     const [completed] = await db
@@ -960,10 +956,8 @@ export const cancelScheduledSend = async (scope: ScheduledSendScope) => {
       )
       .for("update");
     if (locked?.status === "cancelled") {
-      return { hadActivePreparationLease: false, row: locked };
+      return locked;
     }
-    const hadActivePreparationLease =
-      locked?.status === "preparing" && locked.leaseToken !== null;
     const [updated] = await database
       .update(scheduledMailSend)
       .set({
@@ -1001,9 +995,7 @@ export const cancelScheduledSend = async (scope: ScheduledSendScope) => {
         )
       )
       .returning();
-    return updated === undefined
-      ? undefined
-      : { hadActivePreparationLease, row: updated };
+    return updated;
   });
   if (cancellation === undefined) {
     throw new ORPCError("CONFLICT", {
@@ -1013,11 +1005,9 @@ export const cancelScheduledSend = async (scope: ScheduledSendScope) => {
           : "This message has started sending and can no longer be canceled. Check Sent for its delivery status.",
     });
   }
-  const restored = await restoreCancelledSend(cancellation.row, {
-    reuseOriginalDraft: !cancellation.hadActivePreparationLease,
-  });
+  const restored = await restoreCancelledSend(cancellation);
   return {
-    ...toSummary(restored ?? cancellation.row),
+    ...toSummary(restored ?? cancellation),
     draftId: restored?.restoredDraftId ?? null,
   };
 };
@@ -1150,9 +1140,7 @@ export const dispatchScheduledSend = async (
           .update(scheduledMailSend)
           .set({
             errorMessage:
-              row.deliveryKind === "undo"
-                ? "Sending did not complete. Return this message to Drafts to try again."
-                : "Sending did not complete. Choose a new time or return this message to Drafts.",
+              "Sending did not complete. Return this message to Drafts to review it and try again.",
             leaseToken: null,
             leaseUntil: null,
             nextWakeAt: null,
@@ -1265,8 +1253,15 @@ export const dispatchScheduledSend = async (
         !sendNotStarted &&
         !rejected &&
         (!expected || deliveryUncertain));
+    const retryableAdmission =
+      typeof errorData === "object" &&
+      errorData !== null &&
+      "retryableSendAdmission" in errorData &&
+      errorData.retryableSendAdmission === true;
     const retry =
-      !wasSubmitted && (!submissionStarted || sendNotStarted) && !expected;
+      !wasSubmitted &&
+      (!submissionStarted || sendNotStarted) &&
+      (!expected || retryableAdmission);
     let nextWakeAt: number | null = null;
     let status: ScheduledSend["status"] = "failed";
     let errorMessage =

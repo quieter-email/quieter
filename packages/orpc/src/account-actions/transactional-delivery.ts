@@ -2,7 +2,10 @@ import { ORPCError } from "@orpc/server";
 import {
   messageDeliverySchema,
   recipientSuppressionListSchema,
+  recipientSuppressionQuerySchema,
+  sendOperationSchema,
 } from "@quieter/mail/delivery";
+import { sendIdempotencyKeySchema } from "@quieter/mail/public-api";
 import { z } from "zod";
 
 import { authorizeAccountChange, mcpAuthorizationSchema } from "./approval";
@@ -83,7 +86,7 @@ export const registerTransactionalMailDeliveryTools = (
           const delivery = await getOrganizationMailDelivery({
             organizationId,
             providerMessageId: args.messageId,
-            transactionalOnly: "userId" in access,
+            transactionalOnly: true,
           });
           if (delivery === null) {
             return transactionalToolError("Message not found.");
@@ -98,14 +101,48 @@ export const registerTransactionalMailDeliveryTools = (
   );
 
   registrar.registerTool(
+    "transactional_get_send_status",
+    {
+      annotations: readAnnotations,
+      description:
+        "Look up a transactional send by its original idempotency key. A pending or unknown send may still be accepted.",
+      inputSchema: teamSchema.extend({
+        idempotencyKey: sendIdempotencyKeySchema,
+      }),
+      title: "Get transactional send status",
+    },
+    async (args) =>
+      await runTransactionalTool(
+        access,
+        "transactional-mail-mcp-send-status",
+        "Could not load the send status.",
+        async () => {
+          const organizationId = await resolveReadTeam(args, true);
+          const { getTransactionalSendOperation } =
+            await import("../organization-mail-delivery");
+          const operation = await getTransactionalSendOperation({
+            idempotencyKey: args.idempotencyKey,
+            organizationId,
+          });
+          if (operation === null) {
+            return transactionalToolError("Send operation not found.");
+          }
+          const data = sendOperationSchema.parse(operation);
+          return {
+            content: [{ text: JSON.stringify(data), type: "text" }],
+            structuredContent: data,
+          };
+        }
+      )
+  );
+
+  registrar.registerTool(
     "transactional_list_suppressions",
     {
       annotations: readAnnotations,
       description:
-        "List addresses currently blocked from receiving outbound mail from the team, most recent first.",
-      inputSchema: teamSchema.extend({
-        limit: z.number().int().min(1).max(500).optional(),
-      }),
+        "List the team's blocked recipients, most recent first. Supply a recipient for an exact match or nextCursor from a previous page to continue.",
+      inputSchema: teamSchema.extend(recipientSuppressionQuerySchema.shape),
       title: "List recipient suppressions",
     },
     async (args) =>
@@ -115,15 +152,16 @@ export const registerTransactionalMailDeliveryTools = (
         "Could not load recipient suppressions.",
         async () => {
           const organizationId = await resolveReadTeam(args, false);
-          const { listOrganizationMailRecipientSuppressions } =
+          const { listOrganizationMailRecipientSuppressionPage } =
             await import("../organization-mail-delivery");
-          const suppressions = await listOrganizationMailRecipientSuppressions({
+          const page = await listOrganizationMailRecipientSuppressionPage({
+            cursor: args.cursor,
             limit: args.limit,
             organizationId,
+            recipient: args.recipient,
+            transactionalSourceOnly: "organizationId" in access,
           });
-          const data = recipientSuppressionListSchema.parse({
-            data: suppressions,
-          });
+          const data = recipientSuppressionListSchema.parse(page);
           return {
             content: [{ text: JSON.stringify(data), type: "text" }],
             structuredContent: data,

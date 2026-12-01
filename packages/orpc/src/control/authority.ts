@@ -33,10 +33,10 @@ export type ControlAuthorizationServices = {
   getAutomationMailboxOrganizationId?: (input: {
     mailboxId: string;
     userId: string;
-  }) => Promise<string>;
+  }) => Promise<string | null>;
   getMailboxAccess: (input: { mailboxId: string; userId: string }) => Promise<{
     capabilities: MailboxCapabilities;
-    organizationId: string;
+    organizationId: string | null;
   }>;
   getSession: (headers: Headers) => Promise<ControlSession | null>;
 };
@@ -86,10 +86,12 @@ const authorizationServices: ControlAuthorizationServices = {
     return await assertAccessibleMailbox(input);
   },
   getSession: async (headers) => {
-    const { getSessionWithOrganization } =
+    const { getSessionWithOrganization, hasCompletedOnboarding } =
       await import("@quieter/auth/session");
     const session = await getSessionWithOrganization(headers);
-    return session?.user === undefined || session.session === undefined
+    return session?.user === undefined ||
+      session.session === undefined ||
+      !hasCompletedOnboarding(session.user)
       ? null
       : {
           expiresAt: session.session.expiresAt,

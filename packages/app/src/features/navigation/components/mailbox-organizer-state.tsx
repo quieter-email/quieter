@@ -13,11 +13,13 @@ import {
   getManagedRulesQueryKey,
   managedRulesQueryOptions,
 } from "@quieter/app/lib/managed-mailbox-organization-query";
-import { orpc, rpc } from "@quieter/app/lib/orpc";
+import { orpc } from "@quieter/app/lib/orpc";
+import { isManagedSandboxMailboxId } from "@quieter/app/lib/sandbox-mailbox";
 import type {
   ManagedMailboxRuleAction,
   ManagedMailboxRuleConditionGroup,
 } from "@quieter/mail/mailbox-organization";
+import type { RouterOutputs } from "@quieter/orpc";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useRef, useState } from "react";
 
@@ -38,6 +40,7 @@ export const useMailboxOrganizerState = ({
   >(null);
   const ruleActionsRef = useRef<ManagedMailboxRuleAction[]>([]);
   const ruleEnabledRef = useRef(true);
+  const ruleRevisionRef = useRef("");
   const [ruleActionKind, setRuleActionKind] =
     useState<RuleActionKind>("set-labels");
   const [ruleReadState, setRuleReadState] = useState(true);
@@ -47,15 +50,17 @@ export const useMailboxOrganizerState = ({
   const [ruleForwardIncludesAttachments, setRuleForwardIncludesAttachments] =
     useState(false);
   const [ruleStopsProcessing, setRuleStopsProcessing] = useState(false);
-  const [editingRuleId, setEditingRuleId] = useState<string | null>(null);
+  const [editingRule, setEditingRule] = useState<
+    RouterOutputs["mail"]["listManagedRules"][number] | null
+  >(null);
+  const editingRuleId = editingRule?.id ?? null;
   const [selectedRuleLabelIds, setSelectedRuleLabelIds] = useState<string[]>(
     []
   );
   const selectedRuleLabelIdSet = new Set(selectedRuleLabelIds);
-  const [activeBackfillId, setActiveBackfillId] = useState<string | null>(null);
-  const [preview, setPreview] = useState<{
-    count: number;
-    samples: { id: string }[];
+  const [savedPreview, setSavedPreview] = useState<{
+    draft: string;
+    result: RouterOutputs["mail"]["previewManagedRule"];
   } | null>(null);
   const [pendingRowActions, setPendingRowActions] = useState<
     Record<string, true>
@@ -71,19 +76,22 @@ export const useMailboxOrganizerState = ({
   const { data: labelsData } = useQuery(
     labelsQueryOptions(mailboxId, canManage)
   );
-  const { data: backfillData } = useQuery({
-    enabled: activeBackfillId !== null && activeBackfillId !== "",
-    queryFn: async ({ signal }) =>
-      await rpc.mail.getManagedRuleBackfill(
-        { backfillId: activeBackfillId ?? "", mailboxId },
-        { signal }
-      ),
-    queryKey: ["managed-rule-backfill", mailboxId, activeBackfillId],
-    refetchInterval: (query) => {
-      const status = query.state.data?.status;
-      return status === "pending" || status === "running" ? 1000 : false;
-    },
+  const backfillOptions = orpc.mail.listManagedRuleBackfills.queryOptions({
+    input: { mailboxId },
   });
+  const backfillQuery = useQuery({
+    ...backfillOptions,
+    enabled: canManage && !isManagedSandboxMailboxId(mailboxId),
+    refetchInterval: (query) =>
+      query.state.data?.jobs.some(
+        (job) => job.status === "pending" || job.status === "running"
+      ) === true
+        ? 1000
+        : false,
+  });
+  const invalidateBackfills = async () => {
+    await queryClient.invalidateQueries({ queryKey: backfillOptions.queryKey });
+  };
 
   const invalidateRules = async () => {
     await queryClient.invalidateQueries({
@@ -101,6 +109,9 @@ export const useMailboxOrganizerState = ({
   );
   const updateRuleMutation = useMutation(
     orpc.mail.updateManagedRule.mutationOptions()
+  );
+  const setRuleEnabledMutation = useMutation(
+    orpc.mail.setManagedRuleEnabled.mutationOptions()
   );
   const previewRuleMutation = useMutation(
     orpc.mail.previewManagedRule.mutationOptions()
@@ -147,19 +158,19 @@ export const useMailboxOrganizerState = ({
     editingRuleId !== null && isRowActionPending(editingRuleId, "update");
 
   return {
-    activeBackfillId,
-    backfillData,
     backfillMutation,
+    backfillQuery,
     cancelBackfillMutation,
     createRuleMutation,
     deleteRuleMutation,
+    editingRule,
     editingRuleId,
     editingRuleUpdatePending,
+    invalidateBackfills,
     invalidateRules,
     isRowActionPending,
     labelsData,
     pendingReorderRuleId,
-    preview,
     previewRuleMutation,
     reorderRulesMutation,
     ruleActionKind,
@@ -173,18 +184,19 @@ export const useMailboxOrganizerState = ({
     ruleName,
     ruleQuery: ruleQueryDraft,
     ruleReadState,
+    ruleRevisionRef,
     ruleStopsProcessing,
     rulesData,
     rulesError,
     rulesPending,
     runReorder,
     runRowAction,
+    savedPreview,
     selectedRuleLabelIdSet,
     selectedRuleLabelIds,
-    setActiveBackfillId,
-    setEditingRuleId,
-    setPreview,
+    setEditingRule,
     setRuleActionKind,
+    setRuleEnabledMutation,
     setRuleForwardIncludesAttachments,
     setRuleForwardRecipients,
     setRuleMatchMode,
@@ -193,6 +205,7 @@ export const useMailboxOrganizerState = ({
     setRuleQueryDraft,
     setRuleReadState,
     setRuleStopsProcessing,
+    setSavedPreview,
     setSelectedRuleLabelIds,
     updateRuleMutation,
   };

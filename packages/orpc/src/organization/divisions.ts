@@ -10,7 +10,7 @@ import {
   organizationDivisionMember,
   user,
 } from "@quieter/database/schema";
-import { and, asc, count, eq, inArray, max, ne } from "drizzle-orm";
+import { and, asc, count, eq, max, ne } from "drizzle-orm";
 
 const normalizeDivisionName = (name: string) =>
   name.trim().replaceAll(/\s+/gu, " ");
@@ -82,9 +82,13 @@ export const assertOrganizationManager = async (
 ) => {
   const membership = await assertOrganizationMember(input, database);
 
-  if (!["admin", "owner"].includes(membership.role)) {
+  if (
+    !membership.role
+      .split(",")
+      .some((role) => role === "admin" || role === "owner")
+  ) {
     throw new ORPCError("FORBIDDEN", {
-      message: "Only team owners and admins can manage divisions.",
+      message: "Only team owners and admins can manage this setting.",
     });
   }
 
@@ -287,52 +291,92 @@ export const deleteOrganizationDivision = async (input: {
   divisionId: string;
   userId: string;
 }) => {
-  await getDivisionWithManagerAccess(input);
-  await db
-    .delete(organizationDivision)
-    .where(eq(organizationDivision.id, input.divisionId));
-  return { deleted: true };
+  const division = await getDivisionWithManagerAccess(input);
+  return await db.transaction(async (tx) => {
+    await tx
+      .select({ id: organizationDivision.id })
+      .from(organizationDivision)
+      .where(eq(organizationDivision.id, division.id))
+      .for("update");
+    const affectedMembers = await tx
+      .select({ userId: member.userId })
+      .from(organizationDivisionMember)
+      .innerJoin(member, eq(member.id, organizationDivisionMember.memberId))
+      .where(
+        and(
+          eq(organizationDivisionMember.divisionId, division.id),
+          eq(member.organizationId, division.organizationId)
+        )
+      );
+    await tx
+      .delete(organizationDivision)
+      .where(eq(organizationDivision.id, division.id));
+    return {
+      affectedUserIds: affectedMembers.map((record) => record.userId),
+      deleted: true,
+    };
+  });
 };
 
-export const setOrganizationDivisionMembers = async (input: {
+export const setOrganizationDivisionMember = async (input: {
   divisionId: string;
-  memberIds: string[];
+  included: boolean;
+  memberId: string;
   userId: string;
 }) => {
   const division = await getDivisionWithManagerAccess(input);
-  const uniqueMemberIds = [...new Set(input.memberIds)];
-  if (uniqueMemberIds.length > 0) {
-    const validMembers = await db
-      .select({ id: member.id })
+  return await db.transaction(async (tx) => {
+    const [activeDivision] = await tx
+      .select({ id: organizationDivision.id })
+      .from(organizationDivision)
+      .where(eq(organizationDivision.id, division.id))
+      .for("key share");
+    if (activeDivision === undefined) {
+      throw new ORPCError("NOT_FOUND", { message: "Division not found." });
+    }
+    const [target] = await tx
+      .select({ userId: member.userId })
       .from(member)
       .where(
         and(
           eq(member.organizationId, division.organizationId),
-          inArray(member.id, uniqueMemberIds)
+          eq(member.id, input.memberId)
         )
-      );
-    if (validMembers.length !== uniqueMemberIds.length) {
+      )
+      .for("key share");
+    if (target === undefined) {
+      if (!input.included) {
+        return { affectedUserIds: [], divisionId: division.id };
+      }
       throw new ORPCError("BAD_REQUEST", {
         message: "Division members must belong to the same team.",
       });
     }
-  }
-
-  await db.transaction(async (tx) => {
-    await tx
-      .delete(organizationDivisionMember)
-      .where(eq(organizationDivisionMember.divisionId, input.divisionId));
-    if (uniqueMemberIds.length > 0) {
-      await tx.insert(organizationDivisionMember).values(
-        uniqueMemberIds.map((memberId) => ({
+    if (input.included) {
+      await tx
+        .insert(organizationDivisionMember)
+        .values({
           createdAt: new Date(),
-          divisionId: input.divisionId,
+          divisionId: division.id,
           id: randomUUID(),
-          memberId,
-        }))
-      );
+          memberId: input.memberId,
+        })
+        .onConflictDoNothing({
+          target: [
+            organizationDivisionMember.divisionId,
+            organizationDivisionMember.memberId,
+          ],
+        });
+    } else {
+      await tx
+        .delete(organizationDivisionMember)
+        .where(
+          and(
+            eq(organizationDivisionMember.divisionId, division.id),
+            eq(organizationDivisionMember.memberId, input.memberId)
+          )
+        );
     }
+    return { affectedUserIds: [target.userId], divisionId: division.id };
   });
-
-  return { divisionId: input.divisionId };
 };

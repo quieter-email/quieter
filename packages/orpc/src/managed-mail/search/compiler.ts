@@ -5,17 +5,23 @@ import {
   managedMailMessage,
   managedMailMessageLabel,
 } from "@quieter/database/schema";
-import { normalizeStructuredMailSearch } from "@quieter/mail/search";
+import {
+  hasGroupedMailSearch,
+  normalizeStructuredMailSearch,
+} from "@quieter/mail/search";
 import type {
   MailSearchFilter,
   StructuredMailSearch,
 } from "@quieter/mail/search";
+import { parseMailSearchExpression } from "@quieter/mail/search-expression";
+import type { MailSearchExpression } from "@quieter/mail/search-expression";
 import {
   and,
   eq,
   exists,
   gte,
   ilike,
+  isNull,
   like,
   lt,
   not,
@@ -224,9 +230,16 @@ const createFilterCondition = (
       break;
     }
     case "content": {
-      condition = ilike(
-        sql`regexp_replace(lower(trim(coalesce(${managedMailMessage.bodyText}, ''))), '[[:space:]]+', ' ', 'g')`,
-        createContainsPattern(normalizeManagedSearchValue(value))
+      const pattern = createContainsPattern(normalizeManagedSearchValue(value));
+      condition = or(
+        ilike(
+          sql`regexp_replace(trim(coalesce(${managedMailMessage.bodyText}, '')), '[[:space:]]+', ' ', 'g')`,
+          pattern
+        ),
+        ilike(
+          sql`regexp_replace(trim(coalesce(${managedMailMessage.renderedBodyText}, ${managedMailMessage.analysis}->>'htmlText', '')), '[[:space:]]+', ' ', 'g')`,
+          pattern
+        )
       );
       break;
     }
@@ -283,6 +296,13 @@ const createTextCondition = (text: string, fullText: boolean) => {
       sql`regexp_replace(lower(trim(coalesce(${managedMailMessage.searchText}, ''))), '[[:space:]]+', ' ', 'g')`,
       createContainsPattern(normalizeManagedSearchValue(text))
     ),
+    and(
+      isNull(managedMailMessage.renderedBodyText),
+      ilike(
+        sql`regexp_replace(trim(coalesce(${managedMailMessage.analysis}->>'htmlText', '')), '[[:space:]]+', ' ', 'g')`,
+        createContainsPattern(normalizeManagedSearchValue(text))
+      )
+    ),
     exists(
       queryBuilder
         .select({ id: managedMailAttachment.id })
@@ -323,4 +343,51 @@ export const createManagedSearchCondition = (
     }
   }
   return matchMode === "any" ? or(...conditions) : and(...conditions);
+};
+
+export const createManagedQueryCondition = (
+  mailboxId: string,
+  query: string | undefined,
+  search: StructuredMailSearch
+) => {
+  if (!query || !hasGroupedMailSearch(query)) {
+    return createManagedSearchCondition(mailboxId, search);
+  }
+  let expression: MailSearchExpression | null;
+  try {
+    expression = parseMailSearchExpression(query);
+  } catch (error) {
+    throw new ORPCError("BAD_REQUEST", {
+      message:
+        error instanceof SyntaxError
+          ? error.message
+          : "Invalid search expression.",
+    });
+  }
+  const now = new Date();
+  const compile = (term: MailSearchExpression): SQL | undefined => {
+    switch (term.type) {
+      case "and": {
+        return and(compile(term.left), compile(term.right));
+      }
+      case "or": {
+        return or(compile(term.left), compile(term.right));
+      }
+      case "not": {
+        const condition = compile(term.operand);
+        return condition === undefined ? undefined : not(condition);
+      }
+      case "filter": {
+        return createFilterCondition(mailboxId, term.filter, now);
+      }
+      case "text": {
+        return createTextCondition(term.value, !term.phrase);
+      }
+      default: {
+        const exhaustive: never = term;
+        return exhaustive;
+      }
+    }
+  };
+  return expression === null ? undefined : compile(expression);
 };

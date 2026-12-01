@@ -1,5 +1,6 @@
 import { z } from "zod";
 
+import { desktopSetupOperation } from "../connectors/desktop-setup-contracts";
 import {
   connectorProviderSchema,
   disconnectConnector,
@@ -10,6 +11,25 @@ import { getRequestHeaders } from "../context";
 import { protectedProcedure } from "./base";
 
 export const connectorsRouter = {
+  createDesktopSetup: protectedProcedure
+    .input(desktopSetupOperation)
+    .handler(async ({ context, input }) => {
+      const { createDesktopSetup } =
+        await import("../connectors/desktop-setup");
+      return await createDesktopSetup({
+        headers: getRequestHeaders(context),
+        operation: input,
+        userId: context.userId,
+      });
+    }),
+  desktopSetupResult: protectedProcedure
+    .route({ method: "GET" })
+    .input(z.object({ id: z.string().regex(/^[a-f0-9]{64}$/u) }))
+    .handler(async ({ context, input }) => {
+      const { getDesktopSetupResult } =
+        await import("../connectors/desktop-setup");
+      return await getDesktopSetupResult(getRequestHeaders(context), input.id);
+    }),
   disconnect: protectedProcedure
     .input(
       z.object({

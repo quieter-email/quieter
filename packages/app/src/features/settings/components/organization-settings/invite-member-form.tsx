@@ -1,16 +1,19 @@
 "use client";
 
 import { Loading03Icon, UserAdd01Icon } from "@hugeicons/core-free-icons";
-import { getFullOrganizationQueryKey } from "@quieter/app/features/settings/components/organization-settings/domain";
+import {
+  getFullOrganizationQueryKey,
+  sendOrganizationInvitation,
+} from "@quieter/app/features/settings/components/organization-settings/domain";
 import type { FullOrganization } from "@quieter/app/features/settings/components/organization-settings/domain";
 import { settingsSurfaceVariants } from "@quieter/app/features/settings/components/settings-layout";
-import { authClient } from "@quieter/app/lib/auth";
 import { getErrorMessage } from "@quieter/app/lib/orpc-errors";
 import { Button } from "@quieter/ui/button";
 import { cn } from "@quieter/ui/cn";
 import { Icon } from "@quieter/ui/icon";
 import { Text } from "@quieter/ui/text";
 import { TextField, TextFieldInput } from "@quieter/ui/text-field";
+import { toast } from "@quieter/ui/toast";
 import { revalidateLogic, useForm } from "@tanstack/react-form";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useId, useState } from "react";
@@ -29,19 +32,14 @@ export const InviteMemberForm = ({
   const emailErrorId = useId();
   const [submitError, setSubmitError] = useState<string | null>(null);
   const inviteMemberMutation = useMutation({
-    mutationFn: async (email: string) => {
-      const response = await authClient.organization.inviteMember({
+    mutationFn: async (email: string) =>
+      await sendOrganizationInvitation({
         email,
         organizationId: organization.id,
         role: "member",
-      });
-      if (response.error) {
-        throw new Error(response.error.message ?? "Could not invite member.");
-      }
-      return response;
-    },
+      }),
     mutationKey: ["auth", "organization", organization.id, "invite-member"],
-    onSuccess: async () => {
+    onSettled: async () => {
       await queryClient.invalidateQueries({
         queryKey: getFullOrganizationQueryKey(organization.id),
       });
@@ -55,7 +53,14 @@ export const InviteMemberForm = ({
       setSubmitError(null);
 
       try {
-        await inviteMemberMutation.mutateAsync(value.email.trim());
+        const delivery = await inviteMemberMutation.mutateAsync(
+          value.email.trim()
+        );
+        toast.success(
+          delivery === "sent"
+            ? "Invitation sent."
+            : "Invitation saved. Email is logged locally."
+        );
         form.reset();
       } catch (mutationError) {
         setSubmitError(

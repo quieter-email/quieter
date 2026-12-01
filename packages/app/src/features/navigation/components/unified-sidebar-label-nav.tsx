@@ -6,10 +6,8 @@ import type { MailboxSearchPatch } from "@quieter/app/features/mailbox/component
 import { useUnifiedInboxPreferences } from "@quieter/app/features/mailbox/domain/unified-inbox";
 import { MailboxLabelSwatch } from "@quieter/app/features/message-labels/components/mailbox-label-swatch";
 import {
-  SIDEBAR_LABEL_VISIBILITY_EVENT,
-  SIDEBAR_LABEL_VISIBILITY_STORAGE_KEY,
   computeEffectiveHiddenLabelIds,
-  readHiddenLabelIds,
+  useSidebarLabelVisibility,
 } from "@quieter/app/features/message-labels/domain/sidebar-label-visibility";
 import { serializeStructuredSearchState } from "@quieter/app/features/message-search/components/message-list-search/message-list-search-utils";
 import {
@@ -71,7 +69,7 @@ export const UnifiedSidebarLabelNav = ({
   const replaceLabelFilters = useSidebarLabelFilterReplacement();
   const [labelDialog, setLabelDialog] =
     useState<SidebarLabelDialogState | null>(null);
-  const [, refreshHiddenLabels] = useState(0);
+  const hiddenLabelVisibility = useSidebarLabelVisibility();
   const mailboxes = groups
     .flatMap((group) => group.mailboxes)
     .filter(
@@ -93,23 +91,6 @@ export const UnifiedSidebarLabelNav = ({
   const labelQueries = useQueries({
     queries: mailboxes.map((mailbox) => labelsQueryOptions(mailbox.id)),
   });
-
-  useEffect(() => {
-    const refresh = () => {
-      refreshHiddenLabels((current) => current + 1);
-    };
-    const onStorage = (event: StorageEvent) => {
-      if (event.key === SIDEBAR_LABEL_VISIBILITY_STORAGE_KEY) {
-        refresh();
-      }
-    };
-    window.addEventListener(SIDEBAR_LABEL_VISIBILITY_EVENT, refresh);
-    window.addEventListener("storage", onStorage);
-    return () => {
-      window.removeEventListener(SIDEBAR_LABEL_VISIBILITY_EVENT, refresh);
-      window.removeEventListener("storage", onStorage);
-    };
-  }, []);
 
   const labelsByName = new Map<
     string,
@@ -136,7 +117,7 @@ export const UnifiedSidebarLabelNav = ({
     const hiddenIds = computeEffectiveHiddenLabelIds(
       mailbox.provider === "managed" ? "managed" : "gmail",
       userLabels,
-      readHiddenLabelIds(mailbox.id)
+      new Set(hiddenLabelVisibility.get(mailbox.id))
     );
     for (const label of userLabels) {
       const nameKey = normalizeLabelSelectionKey(label.name);

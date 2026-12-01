@@ -84,6 +84,8 @@ export const mergeMessagePreservingLoadedDetails = (
     syncedMessage.threadAttachmentCount ?? currentMessage.threadAttachmentCount,
   threadAttachmentNames:
     syncedMessage.threadAttachmentNames ?? currentMessage.threadAttachmentNames,
+  threadHasIncoming:
+    syncedMessage.threadHasIncoming ?? currentMessage.threadHasIncoming,
   threadInboxIncomingMessageIds:
     syncedMessage.threadInboxIncomingMessageIds ??
     currentMessage.threadInboxIncomingMessageIds,
@@ -91,6 +93,9 @@ export const mergeMessagePreservingLoadedDetails = (
     syncedMessage.threadIsImportant ?? currentMessage.threadIsImportant,
   threadMessageCount:
     syncedMessage.threadMessageCount ?? currentMessage.threadMessageCount,
+  threadUnreadMessageIds:
+    syncedMessage.threadUnreadMessageIds ??
+    currentMessage.threadUnreadMessageIds,
   unsubscribeKey: syncedMessage.unsubscribeKey ?? currentMessage.unsubscribeKey,
   unsubscribeMailto:
     syncedMessage.unsubscribeMailto ?? currentMessage.unsubscribeMailto,

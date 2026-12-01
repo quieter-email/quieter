@@ -1,10 +1,13 @@
 import { ORPCError } from "@orpc/server";
 import { db, withRequestDatabaseClient } from "@quieter/database/client";
-import type { DatabaseClient } from "@quieter/database/client";
+import type {
+  DatabaseClient,
+  DatabaseTransaction,
+} from "@quieter/database/client";
 import { gmailCredential, mailbox } from "@quieter/database/schema";
 import { requireServerEnv, serverEnv } from "@quieter/env/server";
 import { isGmailServiceError } from "@quieter/gmail";
-import { and, eq, isNull } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import { z } from "zod";
 
 import {
@@ -117,18 +120,8 @@ export const rotateGmailCredentialSecrets = async <
     .where(
       and(
         eq(gmailCredential.mailboxId, record.id),
-        record.encryptedAccessToken === null
-          ? isNull(gmailCredential.encryptedAccessToken)
-          : eq(
-              gmailCredential.encryptedAccessToken,
-              record.encryptedAccessToken
-            ),
-        record.encryptedRefreshToken === null
-          ? isNull(gmailCredential.encryptedRefreshToken)
-          : eq(
-              gmailCredential.encryptedRefreshToken,
-              record.encryptedRefreshToken
-            )
+        sql`${gmailCredential.encryptedAccessToken} is not distinct from ${record.encryptedAccessToken}`,
+        sql`${gmailCredential.encryptedRefreshToken} is not distinct from ${record.encryptedRefreshToken}`
       )
     )
     .returning({ id: gmailCredential.mailboxId });
@@ -136,8 +129,9 @@ export const rotateGmailCredentialSecrets = async <
   return {
     record: {
       ...record,
-      encryptedAccessToken,
-      encryptedRefreshToken,
+      ...(rotatedCredential === undefined
+        ? {}
+        : { encryptedAccessToken, encryptedRefreshToken }),
     },
     rotated: rotatedCredential !== undefined,
   };
@@ -154,138 +148,6 @@ const getGmailRepairRequiredError = (record: {
     },
     message: "Google access needs to be reconnected for this mailbox.",
     status: 409,
-  });
-
-const gmailTokenRefreshes = new WeakMap<
-  DatabaseClient,
-  Map<string, Promise<string>>
->();
-
-const performGmailAccessTokenRefresh = async (record: {
-  emailAddress: string;
-  encryptedAccessToken: string | null;
-  encryptedRefreshToken: string | null;
-  id: string;
-  scopes: string;
-}) => {
-  if (!record.encryptedRefreshToken) {
-    await db
-      .update(mailbox)
-      .set({ status: "needs_reconnect", updatedAt: new Date() })
-      .where(eq(mailbox.id, record.id));
-    throw getGmailRepairRequiredError(record);
-  }
-
-  const config = getGmailOAuthClient();
-  const response = await fetch(GOOGLE_TOKEN_URL, {
-    body: new URLSearchParams({
-      client_id: config.clientId,
-      client_secret: config.clientSecret,
-      grant_type: "refresh_token",
-      refresh_token: decryptSecret(record.encryptedRefreshToken),
-    }),
-    headers: { "content-type": "application/x-www-form-urlencoded" },
-    method: "POST",
-  });
-
-  if (!response.ok) {
-    let errorCode: string | undefined;
-    try {
-      const errorBody = googleTokenErrorResponseSchema.safeParse(
-        await response.json()
-      );
-      if (errorBody.success) {
-        errorCode = errorBody.data.error;
-      }
-    } catch {
-      errorCode = undefined;
-    }
-    const isPermanentAuthFailure =
-      response.status === 401 ||
-      (errorCode !== undefined && permanentGoogleTokenErrors.has(errorCode));
-
-    if (isPermanentAuthFailure) {
-      await db
-        .update(mailbox)
-        .set({ status: "needs_reconnect", updatedAt: new Date() })
-        .where(eq(mailbox.id, record.id));
-      throw getGmailRepairRequiredError(record);
-    }
-
-    throw new Error(
-      `Google token refresh failed with status ${response.status}.`
-    );
-  }
-
-  const refreshed = googleRefreshResponseSchema.parse(await response.json());
-  const now = new Date();
-  const [updatedCredential] = await db
-    .update(gmailCredential)
-    .set({
-      accessTokenExpiresAt: new Date(
-        now.getTime() + refreshed.expires_in * 1000
-      ),
-      encryptedAccessToken: encryptSecret(refreshed.access_token),
-      scopes: refreshed.scope ?? record.scopes,
-      updatedAt: now,
-    })
-    .where(
-      and(
-        eq(gmailCredential.mailboxId, record.id),
-        record.encryptedAccessToken === null
-          ? isNull(gmailCredential.encryptedAccessToken)
-          : eq(
-              gmailCredential.encryptedAccessToken,
-              record.encryptedAccessToken
-            )
-      )
-    )
-    .returning({ mailboxId: gmailCredential.mailboxId });
-  if (updatedCredential !== undefined) {
-    await db
-      .update(mailbox)
-      .set({ status: "connected", updatedAt: now })
-      .where(eq(mailbox.id, record.id));
-    return refreshed.access_token;
-  }
-
-  const [currentCredential] = await db
-    .select({
-      accessTokenExpiresAt: gmailCredential.accessTokenExpiresAt,
-      encryptedAccessToken: gmailCredential.encryptedAccessToken,
-    })
-    .from(gmailCredential)
-    .where(eq(gmailCredential.mailboxId, record.id))
-    .limit(1);
-  if (
-    currentCredential?.encryptedAccessToken &&
-    currentCredential.accessTokenExpiresAt !== null &&
-    currentCredential.accessTokenExpiresAt.getTime() > Date.now()
-  ) {
-    return decryptSecret(currentCredential.encryptedAccessToken);
-  }
-
-  return refreshed.access_token;
-};
-
-const refreshGmailAccessToken = async (
-  record: Parameters<typeof performGmailAccessTokenRefresh>[0]
-) =>
-  await withRequestDatabaseClient(async (client) => {
-    const refreshes =
-      gmailTokenRefreshes.get(client) ?? new Map<string, Promise<string>>();
-    gmailTokenRefreshes.set(client, refreshes);
-    const existingRefresh = refreshes.get(record.id);
-    if (existingRefresh !== undefined) {
-      return await existingRefresh;
-    }
-    const refresh = performGmailAccessTokenRefresh(record);
-    refreshes.set(record.id, refresh);
-    try {
-      return await refresh;
-    } finally {
-      refreshes.delete(record.id);
-    }
   });
 
 const getOwnedGmailCredential = async (mailboxId: string, userId: string) => {
@@ -317,46 +179,251 @@ const getOwnedGmailCredential = async (mailboxId: string, userId: string) => {
   return rotated.record;
 };
 
-export const getAuthorizedGmailMailbox = async (input: {
-  mailboxId: string;
-  userId: string;
-}) => {
-  const record = await getOwnedGmailCredential(input.mailboxId, input.userId);
-  if (record.status === "needs_reconnect") {
+type GmailMailboxOwner = { mailboxId: string; userId: string };
+type GmailAuthorization = GmailMailboxOwner & { signal?: AbortSignal };
+type GmailCredentialSnapshot = Awaited<
+  ReturnType<typeof getOwnedGmailCredential>
+>;
+type AuthorizedGmailAccess = {
+  accessToken: string;
+  mailbox: GmailCredentialSnapshot;
+};
+
+type PendingGmailRefresh = {
+  record: GmailCredentialSnapshot;
+  result: Promise<AuthorizedGmailAccess | null>;
+};
+
+const gmailTokenRefreshes = new WeakMap<
+  DatabaseClient,
+  Map<string, PendingGmailRefresh>
+>();
+
+// OAuth completion takes the mailbox lock before writing its credentials.
+const lockGmailMailbox = async (
+  tx: DatabaseTransaction,
+  input: GmailMailboxOwner
+) => {
+  const [locked] = await tx
+    .select({ status: mailbox.status })
+    .from(mailbox)
+    .where(
+      and(
+        eq(mailbox.id, input.mailboxId),
+        eq(mailbox.ownerUserId, input.userId)
+      )
+    )
+    .for("update");
+  if (locked === undefined) {
+    throw new ORPCError("NOT_FOUND", { message: "Gmail mailbox not found." });
+  }
+  return locked.status;
+};
+
+const sameCredential = (record: GmailCredentialSnapshot) =>
+  and(
+    eq(gmailCredential.mailboxId, record.id),
+    sql`${gmailCredential.encryptedAccessToken} is not distinct from ${record.encryptedAccessToken}`,
+    sql`${gmailCredential.encryptedRefreshToken} is not distinct from ${record.encryptedRefreshToken}`
+  );
+
+export const markGmailMailboxNeedsReconnect = async (
+  input: GmailMailboxOwner,
+  record: GmailCredentialSnapshot
+) => {
+  const marked = await db.transaction(async (tx) => {
+    await lockGmailMailbox(tx, input);
+    const [credential] = await tx
+      .select({ id: gmailCredential.mailboxId })
+      .from(gmailCredential)
+      .where(sameCredential(record))
+      .for("update");
+    if (credential === undefined) {
+      return false;
+    }
+    await tx
+      .update(mailbox)
+      .set({ status: "needs_reconnect", updatedAt: new Date() })
+      .where(eq(mailbox.id, input.mailboxId));
+    return true;
+  });
+  if (marked) {
     throw getGmailRepairRequiredError(record);
   }
+};
 
-  if (
-    record.encryptedAccessToken &&
-    record.accessTokenExpiresAt !== null &&
-    record.accessTokenExpiresAt.getTime() >
-      Date.now() + GMAIL_ACCESS_TOKEN_EXPIRY_BUFFER_MS
-  ) {
-    return {
-      accessToken: decryptSecret(record.encryptedAccessToken),
-      mailbox: record,
-    };
+const performGmailAccessTokenRefresh = async (
+  input: GmailAuthorization,
+  record: GmailCredentialSnapshot
+): Promise<AuthorizedGmailAccess | null> => {
+  input.signal?.throwIfAborted();
+  if (!record.encryptedRefreshToken) {
+    await markGmailMailboxNeedsReconnect(input, record);
+    return null;
   }
 
+  const config = getGmailOAuthClient();
+  const response = await fetch(GOOGLE_TOKEN_URL, {
+    body: new URLSearchParams({
+      client_id: config.clientId,
+      client_secret: config.clientSecret,
+      grant_type: "refresh_token",
+      refresh_token: decryptSecret(record.encryptedRefreshToken),
+    }),
+    headers: { "content-type": "application/x-www-form-urlencoded" },
+    method: "POST",
+    signal: input.signal,
+  });
+
+  if (!response.ok) {
+    let errorCode: string | undefined;
+    try {
+      const errorBody = googleTokenErrorResponseSchema.safeParse(
+        await response.json()
+      );
+      if (errorBody.success) {
+        errorCode = errorBody.data.error;
+      }
+    } catch {
+      input.signal?.throwIfAborted();
+      errorCode = undefined;
+    }
+    const isPermanentAuthFailure =
+      response.status === 401 ||
+      (errorCode !== undefined && permanentGoogleTokenErrors.has(errorCode));
+
+    if (isPermanentAuthFailure) {
+      await markGmailMailboxNeedsReconnect(input, record);
+      return null;
+    }
+
+    throw new Error(
+      `Google token refresh failed with status ${response.status}.`
+    );
+  }
+
+  const refreshed = googleRefreshResponseSchema.parse(await response.json());
+  const now = new Date();
+  const values = {
+    accessTokenExpiresAt: new Date(now.getTime() + refreshed.expires_in * 1000),
+    encryptedAccessToken: encryptSecret(refreshed.access_token),
+    scopes: refreshed.scope ?? record.scopes,
+    updatedAt: now,
+  };
+  const changed = await db.transaction(async (tx) => {
+    const status = await lockGmailMailbox(tx, input);
+    const [updated] = await tx
+      .update(gmailCredential)
+      .set(values)
+      .where(sameCredential(record))
+      .returning({ mailboxId: gmailCredential.mailboxId });
+    if (updated === undefined) {
+      return false;
+    }
+    if (status === "needs_reconnect") {
+      await tx
+        .update(mailbox)
+        .set({ status: "connected", updatedAt: now })
+        .where(eq(mailbox.id, record.id));
+    }
+    return true;
+  });
+  if (!changed) {
+    return null;
+  }
   return {
-    accessToken: await refreshGmailAccessToken(record),
-    mailbox: record,
+    accessToken: refreshed.access_token,
+    mailbox: { ...record, ...values, status: "connected" },
   };
 };
 
-export const refreshAuthorizedGmailAccessToken = async (input: {
-  mailboxId: string;
-  userId: string;
-}) => {
-  const record = await getOwnedGmailCredential(input.mailboxId, input.userId);
-  return await refreshGmailAccessToken(record);
+const refreshGmailAccessToken = async (
+  input: GmailAuthorization,
+  record: GmailCredentialSnapshot
+): Promise<AuthorizedGmailAccess | null> => {
+  // A bounded call must use its own deadline without canceling a shared refresh.
+  if (input.signal !== undefined) {
+    return await performGmailAccessTokenRefresh(input, record);
+  }
+  return await withRequestDatabaseClient(async (client) => {
+    const refreshes =
+      gmailTokenRefreshes.get(client) ?? new Map<string, PendingGmailRefresh>();
+    gmailTokenRefreshes.set(client, refreshes);
+    const existing = refreshes.get(record.id);
+    if (
+      existing !== undefined &&
+      existing.record.encryptedAccessToken === record.encryptedAccessToken &&
+      existing.record.encryptedRefreshToken === record.encryptedRefreshToken
+    ) {
+      return await existing.result;
+    }
+    const result = performGmailAccessTokenRefresh(input, record);
+    refreshes.set(record.id, { record, result });
+    try {
+      return await result;
+    } finally {
+      if (refreshes.get(record.id)?.result === result) {
+        refreshes.delete(record.id);
+      }
+    }
+  });
 };
 
-export const markGmailMailboxNeedsReconnect = async (mailboxId: string) => {
-  await db
-    .update(mailbox)
-    .set({ status: "needs_reconnect", updatedAt: new Date() })
-    .where(eq(mailbox.id, mailboxId));
+export const getAuthorizedGmailMailbox = async (
+  input: GmailAuthorization
+): Promise<AuthorizedGmailAccess> => {
+  let access: AuthorizedGmailAccess | null = null;
+  while (access === null) {
+    input.signal?.throwIfAborted();
+    const record = await getOwnedGmailCredential(input.mailboxId, input.userId);
+    input.signal?.throwIfAborted();
+    if (record.status === "needs_reconnect") {
+      throw getGmailRepairRequiredError(record);
+    }
+
+    if (
+      record.encryptedAccessToken &&
+      record.accessTokenExpiresAt !== null &&
+      record.accessTokenExpiresAt.getTime() >
+        Date.now() + GMAIL_ACCESS_TOKEN_EXPIRY_BUFFER_MS
+    ) {
+      return {
+        accessToken: decryptSecret(record.encryptedAccessToken),
+        mailbox: record,
+      };
+    }
+
+    access = await refreshGmailAccessToken(input, record);
+  }
+  return access;
+};
+
+export const refreshAuthorizedGmailMailbox = async (
+  input: GmailAuthorization,
+  rejected?: GmailCredentialSnapshot
+) => {
+  input.signal?.throwIfAborted();
+  const record = await getOwnedGmailCredential(input.mailboxId, input.userId);
+  input.signal?.throwIfAborted();
+  if (record.status === "needs_reconnect") {
+    throw getGmailRepairRequiredError(record);
+  }
+  if (
+    rejected !== undefined &&
+    (record.encryptedAccessToken !== rejected.encryptedAccessToken ||
+      record.encryptedRefreshToken !== rejected.encryptedRefreshToken)
+  ) {
+    return await getAuthorizedGmailMailbox(input);
+  }
+  const refreshed = await refreshGmailAccessToken(input, record);
+  return refreshed ?? (await getAuthorizedGmailMailbox(input));
+};
+
+export const refreshAuthorizedGmailAccessToken = async (
+  input: GmailMailboxOwner
+) => {
+  const { accessToken } = await refreshAuthorizedGmailMailbox(input);
+  return accessToken;
 };
 
 const isGmailAuthError = (error: unknown) =>
@@ -368,11 +435,9 @@ const isGmailAuthError = (error: unknown) =>
       error.googleStatus.toUpperCase() === "UNAUTHENTICATED"));
 
 export const runAuthorizedGmailMailbox = async <TValue>(
-  input: {
+  input: GmailAuthorization & {
     isUnauthorized?: (error: unknown) => boolean;
-    mailboxId: string;
     retryUnauthorized?: boolean;
-    userId: string;
   },
   runner: (accessToken: string) => Promise<TValue>
 ): Promise<TValue> => {
@@ -388,17 +453,20 @@ export const runAuthorizedGmailMailbox = async <TValue>(
     }
   }
 
-  const refreshedAccessToken = await refreshAuthorizedGmailAccessToken(input);
+  const refreshed = await refreshAuthorizedGmailMailbox(
+    input,
+    authorizedMailbox
+  );
 
   try {
-    return await runner(refreshedAccessToken);
+    return await runner(refreshed.accessToken);
   } catch (error) {
     if (!isUnauthorized(error)) {
       throw error;
     }
 
-    await markGmailMailboxNeedsReconnect(authorizedMailbox.id);
-    await getAuthorizedGmailMailbox(input);
-    throw error;
+    await markGmailMailboxNeedsReconnect(input, refreshed.mailbox);
+    const current = await getAuthorizedGmailMailbox(input);
+    return await runner(current.accessToken);
   }
 };

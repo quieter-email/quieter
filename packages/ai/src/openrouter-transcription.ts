@@ -59,6 +59,7 @@ export const generateOpenRouterTranscription = async (input: {
   billing: AiBillingContext;
   audioBase64: string;
   format: OpenRouterAudioFormat;
+  signal?: AbortSignal;
 }): Promise<{ text: string; usage: OpenRouterTranscriptionUsage }> => {
   const apiKey = serverEnv.OPENROUTER_API_KEY;
 
@@ -66,10 +67,16 @@ export const generateOpenRouterTranscription = async (input: {
     throw new Error("AI features are temporarily unavailable.");
   }
 
+  input.signal?.throwIfAborted();
+  const timeout = AbortSignal.timeout(OPENROUTER_TRANSCRIPTION_TIMEOUT_MS);
+  const signal = input.signal
+    ? AbortSignal.any([input.signal, timeout])
+    : timeout;
   try {
     const payload = await runBilledAiRequest({
       billing: input.billing,
       run: async () => {
+        signal.throwIfAborted();
         // The browser transport may send a data URL; only the payload after the
         // comma is valid base64 audio data.
         const { audioBase64 } = input;
@@ -92,7 +99,7 @@ export const generateOpenRouterTranscription = async (input: {
               "X-Title": "quieter",
             },
             method: "POST",
-            signal: AbortSignal.timeout(OPENROUTER_TRANSCRIPTION_TIMEOUT_MS),
+            signal,
           }
         );
 
@@ -127,6 +134,7 @@ export const generateOpenRouterTranscription = async (input: {
       },
     };
   } catch (error: unknown) {
+    input.signal?.throwIfAborted();
     if (isTranscriptionTimeoutError(error)) {
       throw new Error("Transcription took too long. Try a shorter recording.", {
         cause: error,

@@ -7,9 +7,15 @@ export const assertCanUseAi = async ({
   organizationId,
   userId,
 }: {
-  organizationId: string;
+  organizationId: string | null;
   userId: string;
 }) => {
+  if (organizationId === null) {
+    throw new ORPCError("FORBIDDEN", {
+      message: "Move this mailbox to a team to use AI features.",
+    });
+  }
+
   const entitlement = await hasUserBillingFeature({
     feature: "aiChat",
     organizationId,

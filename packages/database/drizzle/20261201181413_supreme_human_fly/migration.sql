@@ -1,0 +1,1 @@
+ALTER TABLE "gmailOAuthState" ALTER COLUMN "organizationId" DROP NOT NULL;

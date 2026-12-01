@@ -15,10 +15,7 @@ import {
   getOrganizationApiKeysQueryKey,
   organizationApiKeysQueryOptions,
 } from "@quieter/app/features/settings/components/organization-settings/api-keys";
-import {
-  organizationMailDomainsQueryOptions,
-  resolveMailDomainVerified,
-} from "@quieter/app/features/settings/components/organization-settings/mail-domains";
+import { organizationMailDomainsQueryOptions } from "@quieter/app/features/settings/components/organization-settings/mail-domains";
 import type { OrganizationMailDomain } from "@quieter/app/features/settings/components/organization-settings/mail-domains";
 import { RegisterDomainDialog } from "@quieter/app/features/settings/components/organization-settings/register-domain-dialog";
 import {
@@ -52,7 +49,7 @@ import { TextFieldInput } from "@quieter/ui/text-field";
 import { toast } from "@quieter/ui/toast";
 import { WorkspaceSection } from "@quieter/ui/workspace-section";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Link, useNavigate } from "@tanstack/react-router";
+import { Link, useLocation, useNavigate } from "@tanstack/react-router";
 import { useState } from "react";
 
 type FirstRunOrganization = {
@@ -578,8 +575,7 @@ export const FirstRunManagedMailSetup = ({
     enabled: organizationId.length > 0 && hasManagedAccess,
   });
   const verifiedDomains = (domainsData?.domains ?? []).filter(
-    (domain) =>
-      resolveMailDomainVerified(domain) && domain.mode === "send_and_receive"
+    (domain) => domain.inboundStatus === "verified"
   );
   const [selectedDomain, setSelectedDomain] = useState<string | undefined>();
   const domain = selectedDomain ?? verifiedDomains[0]?.domain ?? "";
@@ -589,10 +585,12 @@ export const FirstRunManagedMailSetup = ({
     ) === true;
   const hasApiKey = (apiKeysData?.apiKeys ?? []).length > 0;
   const trimmedLocalPart = localPart.trim();
+  const returnTo = useLocation({ select: (location) => location.href });
   const openRegisteredDomain = (domainId: string) => {
     void navigate({
       search: {
         domainId,
+        from: returnTo,
         organizationId,
         organizationView: "domains",
         tab: "organization",

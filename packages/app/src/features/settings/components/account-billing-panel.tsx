@@ -25,8 +25,7 @@ import type { UserBillingOverview } from "@quieter/app/features/settings/domain/
 import { toastError } from "@quieter/app/lib/error-toast";
 import { orpc } from "@quieter/app/lib/orpc";
 import { openExternalUrl } from "@quieter/app/runtime";
-import { BILLING_PRODUCTS } from "@quieter/billing/plans";
-import type { BillingProductId } from "@quieter/billing/plans";
+import { MAX_OVERAGE_LIMIT_CENTS } from "@quieter/billing/plans";
 import { ActionFooter } from "@quieter/ui/action-footer";
 import {
   AlertDialog,
@@ -57,17 +56,13 @@ type AccountBilling = UserBillingOverview["account"];
 const periodFormatter = new Intl.DateTimeFormat("en-US", {
   dateStyle: "medium",
 });
-const priceFormatter = new Intl.NumberFormat("en-US", {
-  currency: "USD",
-  style: "currency",
-});
-
 const AccountUsageSettings = ({
   settings,
 }: {
   settings: AccountBilling["settings"];
 }) => {
   const queryClient = useQueryClient();
+  const [confirmUncapped, setConfirmUncapped] = useState(false);
   const [overageEnabled, setOverageEnabled] = useState(settings.overageEnabled);
   const savedLimitCents =
     settings.monthlyOverageLimitMicroCents === null
@@ -81,6 +76,10 @@ const AccountUsageSettings = ({
   const hasChanges =
     overageEnabled !== settings.overageEnabled ||
     limitCents !== savedLimitCents;
+  const needsUncappedConfirmation =
+    overageEnabled &&
+    limitCents === null &&
+    (!settings.overageEnabled || savedLimitCents !== null);
   const updateMutation = useMutation({
     ...orpc.billing.updateAccountUsageSettings.mutationOptions(),
     onError: (error) => {
@@ -90,6 +89,7 @@ const AccountUsageSettings = ({
       });
     },
     onSuccess: async () => {
+      setConfirmUncapped(false);
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: USER_BILLING_QUERY_KEY }),
         queryClient.invalidateQueries({
@@ -138,6 +138,7 @@ const AccountUsageSettings = ({
                     minimumFractionDigits: 2,
                     style: "currency",
                   }}
+                  max={MAX_OVERAGE_LIMIT_CENTS / 100}
                   min={0}
                   onValueChange={setLimitDollars}
                   step={5}
@@ -169,6 +170,10 @@ const AccountUsageSettings = ({
                 <Button
                   disabled={!hasChanges || updateMutation.isPending}
                   onClick={() => {
+                    if (needsUncappedConfirmation) {
+                      setConfirmUncapped(true);
+                      return;
+                    }
                     updateMutation.mutate({
                       monthlyOverageLimitCents: limitCents,
                       overageEnabled,
@@ -185,6 +190,44 @@ const AccountUsageSettings = ({
           </SettingsInsetRows>
         </SettingsCard>
       </Fieldset>
+      <AlertDialog open={confirmUncapped} onOpenChange={setConfirmUncapped}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>
+              Allow overage without a monthly limit?
+            </AlertDialogTitle>
+            <AlertDialogDescription>
+              Paid usage across the teams you fund can continue after your
+              shared credits run out. Your account will have no monthly limit on
+              these extra charges. Team limits still apply.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <Button
+              disabled={updateMutation.isPending}
+              onClick={() => {
+                setConfirmUncapped(false);
+              }}
+              variant="secondary"
+            >
+              Cancel
+            </Button>
+            <Button
+              onClick={() => {
+                updateMutation.mutate({
+                  confirmUncapped: true,
+                  monthlyOverageLimitCents: null,
+                  overageEnabled: true,
+                });
+              }}
+              pending={updateMutation.isPending}
+              pendingLabel="Saving…"
+            >
+              Allow uncapped overage
+            </Button>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </SettingsSection>
   );
 };
@@ -192,7 +235,6 @@ const AccountUsageSettings = ({
 const AccountBillingContent = ({ account }: { account: AccountBilling }) => {
   const queryClient = useQueryClient();
   const currentProduct = normalizeBillingProduct(account.product);
-  const [planChange, setPlanChange] = useState<BillingProductId | null>(null);
   const statusMessage = getBillingStatusMessage(account);
   const checkoutMutation = useMutation({
     ...orpc.billing.createCheckout.mutationOptions(),
@@ -203,7 +245,6 @@ const AccountBillingContent = ({ account }: { account: AccountBilling }) => {
       });
     },
     onSuccess: async (result) => {
-      setPlanChange(null);
       void queryClient.invalidateQueries({ queryKey: USER_BILLING_QUERY_KEY });
       await openExternalUrl(result.checkoutUrl);
     },
@@ -220,6 +261,19 @@ const AccountBillingContent = ({ account }: { account: AccountBilling }) => {
       await openExternalUrl(result.portalUrl);
     },
   });
+  const resumeMutation = useMutation({
+    ...orpc.billing.resumeAccountBilling.mutationOptions(),
+    onError: (error) => {
+      toastError(error, {
+        boundary: "billing",
+        fallback: "Could not restore billing.",
+      });
+    },
+    onSuccess: async () => {
+      await queryClient.invalidateQueries({ queryKey: USER_BILLING_QUERY_KEY });
+      toast.success("Account billing resumed.");
+    },
+  });
   return (
     <div className="@container space-y-6">
       <SettingsSection
@@ -227,7 +281,7 @@ const AccountBillingContent = ({ account }: { account: AccountBilling }) => {
         description={
           account.hasUnlimitedAccess
             ? "Unlimited access across the teams you pay for. Usage is tracked without charges or spending limits."
-            : "One plan and one monthly usage balance across the teams you pay for. Gmail account slots stay separate for each team."
+            : "Managed mail and AI share one monthly credit balance across the teams you pay for. Paid work pauses when credits run out unless you allow overage. Gmail accounts have a separate limit for each team."
         }
       >
         <div className="flex flex-wrap items-start justify-between gap-3">
@@ -252,14 +306,42 @@ const AccountBillingContent = ({ account }: { account: AccountBilling }) => {
             </Button>
           )}
         </div>
+        {!account.isAvailable && (
+          <p className="text-body text-muted-fg">
+            Could not check your plan or usage. Open Manage billing to review an
+            existing subscription.
+          </p>
+        )}
+        {account.hasAccess && !account.hasUnlimitedAccess && (
+          <p className="text-body text-muted-fg">
+            A plan change affects every team you pay for. Review its price and
+            timing in Manage billing.
+          </p>
+        )}
         {statusMessage && (
           <p className="text-body text-muted-fg">{statusMessage}</p>
         )}
         {account.isClosing && (
-          <p className="text-body text-muted-fg">
-            Your account is closing. Manage your subscription or wait for
-            pending usage to finish, then try deleting your account again.
-          </p>
+          <div className="space-y-2">
+            <p className="text-body text-muted-fg">
+              {account.canResumeBilling
+                ? "Billing is paused while this account is closing. Resume billing to keep an existing subscription and restore paid service."
+                : "This account began deletion. Contact support for help with a deletion that could not finish."}
+            </p>
+            {account.canResumeBilling && (
+              <Button
+                onClick={() => {
+                  resumeMutation.mutate();
+                }}
+                pending={resumeMutation.isPending}
+                pendingLabel="Restoring billing…"
+                size="sm"
+                variant="secondary"
+              >
+                Resume billing
+              </Button>
+            )}
+          </div>
         )}
         {!account.hasUnlimitedAccess && (
           <Surface padding="none">
@@ -268,11 +350,9 @@ const AccountBillingContent = ({ account }: { account: AccountBilling }) => {
                 compact
                 canChoose={
                   !account.isClosing &&
-                  (!account.hasAccess ||
-                    (account.subscription?.cancelAtPeriodEnd !== true &&
-                      account.subscription?.status !== "trialing")) &&
-                  (account.hasAccess ||
-                    account.subscription === null ||
+                  account.isAvailable &&
+                  !account.hasAccess &&
+                  (account.subscription === null ||
                     account.subscription.status === "canceled" ||
                     account.subscription.status === "expired")
                 }
@@ -284,11 +364,7 @@ const AccountBillingContent = ({ account }: { account: AccountBilling }) => {
                 }
                 key={product}
                 onCheckout={() => {
-                  if (account.hasAccess && currentProduct !== null) {
-                    setPlanChange(product);
-                  } else {
-                    checkoutMutation.mutate({ product });
-                  }
+                  checkoutMutation.mutate({ product });
                 }}
                 productId={product}
               />
@@ -314,6 +390,17 @@ const AccountBillingContent = ({ account }: { account: AccountBilling }) => {
             }
             organizations={account.usage.organizations}
             rates={account.managedUsageRates}
+            balance={
+              account.usage.remainingCreditCents === null
+                ? undefined
+                : {
+                    availableCents: account.usage.remainingCreditCents,
+                    coveredCents: account.usage.coveredCreditCents ?? 0,
+                    heldCreditCents: account.usage.heldCreditCents ?? 0,
+                    heldUsageCents: account.usage.heldUsageCents ?? 0,
+                    unresolvedAiRequests: account.usage.unresolvedAiRequests,
+                  }
+            }
             usage={{
               ...account.usage,
               managedUsageCostCents: account.usage.costCents,
@@ -327,54 +414,6 @@ const AccountBillingContent = ({ account }: { account: AccountBilling }) => {
           settings={account.settings}
         />
       )}
-      <AlertDialog
-        onOpenChange={(open) => {
-          if (!open && !checkoutMutation.isPending) {
-            setPlanChange(null);
-          }
-        }}
-        open={planChange !== null}
-      >
-        <AlertDialogContent>
-          <AlertDialogHeader>
-            <AlertDialogTitle>Change your plan?</AlertDialogTitle>
-            <AlertDialogDescription>
-              {planChange === null ? null : (
-                <>
-                  Switch to {BILLING_PRODUCTS[planChange].name} for{" "}
-                  {priceFormatter.format(
-                    BILLING_PRODUCTS[planChange].monthlyPriceCents / 100
-                  )}
-                  /month. Any prorated amount is invoiced when you change plans.
-                </>
-              )}
-            </AlertDialogDescription>
-          </AlertDialogHeader>
-          <AlertDialogFooter>
-            <Button
-              disabled={checkoutMutation.isPending}
-              onClick={() => {
-                setPlanChange(null);
-              }}
-              variant="secondary"
-            >
-              Cancel
-            </Button>
-            <Button
-              disabled={checkoutMutation.isPending || planChange === null}
-              onClick={() => {
-                if (planChange !== null) {
-                  checkoutMutation.mutate({ product: planChange });
-                }
-              }}
-              pending={checkoutMutation.isPending}
-              pendingLabel="Changing plan"
-            >
-              Change plan
-            </Button>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
     </div>
   );
 };

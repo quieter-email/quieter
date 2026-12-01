@@ -8,6 +8,7 @@ import type {
 import type { MailMutationResult } from "@quieter/mail/data-plane";
 import type {
   DeliveryEvent,
+  MailCorrelationMetadata,
   DeliveryStatus,
   RecipientSuppression,
 } from "@quieter/mail/delivery";
@@ -237,6 +238,7 @@ export type MailSendSnapshot = {
   headers: ManagedMailHeader[];
   kind: "api" | "mailbox";
   mailboxId?: string;
+  metadata?: MailCorrelationMetadata;
   replyTo: string[];
   sender: string;
   sentAt: string;
@@ -272,6 +274,7 @@ export type MailDomainCheckResult = {
     message: string;
     ok: boolean;
     recordName?: string;
+    unavailable?: boolean;
     purpose:
       | "dkim"
       | "dmarc"
@@ -399,6 +402,7 @@ export const user = pgTable("user", {
   name: text("name").notNull(),
   onboardingCompletedAt: timestamp("onboardingCompletedAt"),
   termsAcceptedAt: timestamp("termsAcceptedAt"),
+  termsAcceptedVersion: text("termsAcceptedVersion"),
   timeFormat: text("timeFormat").$type<"12h" | "24h">(),
   undoSendEnabled: boolean("undoSendEnabled"),
   updatedAt: timestamp("updatedAt").notNull(),
@@ -449,6 +453,7 @@ export const organization = pgTable(
   "organization",
   {
     billingDeletionRequestedAt: timestamp("billingDeletionRequestedAt"),
+    billingOwnerChangedAt: timestamp("billingOwnerChangedAt"),
     billingOwnerUserId: text("billingOwnerUserId").references(() => user.id, {
       onDelete: "set null",
     }),
@@ -653,11 +658,9 @@ export const mailbox = pgTable(
     managedOwnerUserId: text("managedOwnerUserId").references(() => user.id, {
       onDelete: "restrict",
     }),
-    organizationId: text("organizationId")
-      .notNull()
-      .references(() => organization.id, {
-        onDelete: "cascade",
-      }),
+    organizationId: text("organizationId").references(() => organization.id, {
+      onDelete: "cascade",
+    }),
     ownerUserId: text("ownerUserId").references(() => user.id, {
       onDelete: "cascade",
     }),
@@ -1055,7 +1058,7 @@ export const aiMemoryScopeConfig = pgTable(
   {
     activeLearningEnabled: boolean("activeLearningEnabled")
       .notNull()
-      .default(true),
+      .default(false),
     createdAt: timestamp("createdAt").notNull(),
     id: text("id").primaryKey(),
     learningPrompt: text("learningPrompt").notNull().default(""),
@@ -1354,6 +1357,7 @@ export const gmailWatchState = pgTable(
     updatedAt: timestamp("updatedAt").notNull(),
     watchExpirationAt: timestamp("watchExpirationAt"),
     watchRenewedAt: timestamp("watchRenewedAt"),
+    watchRetryAt: timestamp("watchRetryAt"),
   },
   (table) => [
     index("gmail_watch_state_scheduler_repair_at_idx").on(
@@ -2104,6 +2108,9 @@ export const mailboxAutomationSettings = pgTable("mailboxAutomationSettings", {
   usefulDetailsEnabled: boolean("usefulDetailsEnabled")
     .notNull()
     .default(false),
+  verificationCodeExtraction: boolean("verificationCodeExtraction")
+    .notNull()
+    .default(false),
 });
 
 export const mailboxAgentSetting = pgTable("mailboxAgentSetting", {
@@ -2605,6 +2612,7 @@ export const mailAutoLabelFeedback = pgTable(
 export const gmailOAuthState = pgTable(
   "gmailOAuthState",
   {
+    capability: text("capability").$type<"calendar">(),
     codeVerifier: text("codeVerifier").notNull(),
     createdAt: timestamp("createdAt").notNull(),
     expiresAt: timestamp("expiresAt").notNull(),
@@ -2612,11 +2620,9 @@ export const gmailOAuthState = pgTable(
     mailboxId: text("mailboxId").references(() => mailbox.id, {
       onDelete: "cascade",
     }),
-    organizationId: text("organizationId")
-      .notNull()
-      .references(() => organization.id, {
-        onDelete: "cascade",
-      }),
+    organizationId: text("organizationId").references(() => organization.id, {
+      onDelete: "cascade",
+    }),
     returnTo: text("returnTo").notNull(),
     userId: text("userId")
       .notNull()
@@ -2749,6 +2755,7 @@ export const managedMailMessage = pgTable(
       text("rawObjectProvider").$type<ManagedMailRawObjectProvider>(),
     rawSizeBytes: integer("rawSizeBytes"),
     references: text("references"),
+    renderedBodyText: text("renderedBodyText"),
     replyTo: text("replyTo"),
     s3Bucket: text("s3Bucket"),
     s3Key: text("s3Key"),
@@ -2850,6 +2857,7 @@ export const organizationApiMailMessage = pgTable(
       .default([]),
     id: text("id").primaryKey(),
     messageHeaderId: text("messageHeaderId"),
+    metadata: jsonb("metadata").$type<MailCorrelationMetadata>(),
     organizationId: text("organizationId")
       .notNull()
       .references(() => organization.id, { onDelete: "cascade" }),
@@ -3336,6 +3344,8 @@ export const mailDomain = pgTable(
     createdAt: timestamp("createdAt").notNull(),
     domain: text("domain").notNull(),
     id: text("id").primaryKey(),
+    inboundRouteChangedAt: timestamp("inboundRouteChangedAt"),
+    inboundStatus: text("inboundStatus").$type<MailDomainStatus>(),
     lastCheckResult: jsonb("lastCheckResult").$type<MailDomainCheckResult>(),
     mailFromDomain: text("mailFromDomain").notNull(),
     mode: text("mode")
@@ -3349,6 +3359,7 @@ export const mailDomain = pgTable(
     organizationId: text("organizationId")
       .notNull()
       .references(() => organization.id, { onDelete: "cascade" }),
+    outboundStatus: text("outboundStatus").$type<MailDomainStatus>(),
     ownershipVerifiedAt: timestamp("ownershipVerifiedAt"),
     requiredDnsRecords: jsonb("requiredDnsRecords")
       .$type<MailDomainDnsRecord[]>()
@@ -3377,6 +3388,12 @@ export const mailDomain = pgTable(
       ),
   ]
 );
+
+export const mailDomainCleanup = pgTable("mailDomainCleanup", {
+  domain: text("domain").primaryKey(),
+  notBefore: timestamp("notBefore").notNull(),
+  removedOwner: boolean("removedOwner").notNull(),
+});
 
 export const mailDomainConnectAttempt = pgTable(
   "mailDomainConnectAttempt",
@@ -3478,6 +3495,7 @@ export const billingAccountSettings = pgTable(
     checkoutProduct: text("checkoutProduct").$type<BillingPlan>(),
     checkoutProviderProductId: text("checkoutProviderProductId"),
     checkoutUrl: text("checkoutUrl"),
+    deletionCleanupStartedAt: timestamp("deletionCleanupStartedAt"),
     deletionRequestedAt: timestamp("deletionRequestedAt"),
     monthlyOverageLimitMicroCents: bigint("monthlyOverageLimitMicroCents", {
       mode: "number",
@@ -3695,6 +3713,9 @@ export const organizationMailUsageEvent = pgTable(
       table.organizationId,
       table.createdAt
     ),
+    index("organization_mail_usage_event_inbound_provider_idx")
+      .on(table.providerMessageId)
+      .where(sql`${table.direction} = 'inbound'`),
     unique("organization_mail_usage_event_dedupe_key_unique").on(
       table.dedupeKey
     ),
@@ -3710,6 +3731,7 @@ export const mailReminder = pgTable(
       .$type<Reminder["evaluationStatus"]>()
       .notNull(),
     evaluationSummary: text("evaluationSummary"),
+    evaluationVersion: integer("evaluationVersion").notNull().default(1),
     firedAt: timestamp("firedAt", { withTimezone: true }),
     id: text("id").primaryKey(),
     mailboxId: text("mailboxId")
@@ -3766,6 +3788,7 @@ export const mailReminderJob = pgTable(
     availableAt: timestamp("availableAt", { withTimezone: true }).notNull(),
     completedAt: timestamp("completedAt", { withTimezone: true }),
     createdAt: timestamp("createdAt", { withTimezone: true }).notNull(),
+    evaluationFingerprint: text("evaluationFingerprint"),
     eventId: text("eventId").notNull(),
     id: text("id").primaryKey(),
     kind: text("kind").$type<"schedule" | "evaluate" | "notify">().notNull(),
@@ -3793,6 +3816,9 @@ export const mailReminderJob = pgTable(
     usageReportedAt: timestamp("usageReportedAt", { withTimezone: true }),
   },
   (table) => [
+    index("mail_reminder_job_evaluation_fingerprint_idx")
+      .on(table.reminderId, table.evaluationFingerprint)
+      .where(sql`${table.evaluationFingerprint} is not null`),
     index("mail_reminder_job_evaluate_due_idx")
       .on(
         sql`greatest(${table.availableAt}, ${table.leaseUntil})`,
@@ -3812,10 +3838,12 @@ export const mailReminderPreference = pgTable(
   "mailReminderPreference",
   {
     automatic: boolean("automatic").notNull().default(false),
+    automaticEnabledAt: timestamp("automaticEnabledAt", { withTimezone: true }),
     mailboxId: text("mailboxId")
       .notNull()
       .references(() => mailbox.id, { onDelete: "cascade" }),
     suggestions: boolean("suggestions").notNull().default(true),
+    suggestionsOptedIn: boolean("suggestionsOptedIn").notNull().default(false),
     timeZone: text("timeZone").notNull(),
     updatedAt: timestamp("updatedAt", { withTimezone: true }).notNull(),
     userId: text("userId")
@@ -3850,7 +3878,9 @@ export const mailReminderSuggestion = pgTable(
       > & { automaticEligible: boolean }
     >(),
     status: text("status")
-      .$type<"pending" | "none" | "suggested" | "accepted" | "dismissed">()
+      .$type<
+        "pending" | "deferred" | "none" | "suggested" | "accepted" | "dismissed"
+      >()
       .notNull(),
     threadId: text("threadId").notNull(),
     timeZone: text("timeZone").notNull(),
@@ -3886,7 +3916,7 @@ export const mailReminderSuggestion = pgTable(
     ),
     check(
       "mail_reminder_suggestion_status_check",
-      sql`${table.status} in ('pending', 'none', 'suggested', 'accepted', 'dismissed')`
+      sql`${table.status} in ('pending', 'deferred', 'none', 'suggested', 'accepted', 'dismissed')`
     ),
   ]
 );
@@ -4026,6 +4056,11 @@ export const organizationMailSendIdempotency = pgTable(
       table.organizationId,
       table.createdAt
     ),
+    index("organization_mail_send_transactional_provider_idx")
+      .on(table.organizationId, sql`(${table.response}->>'messageId')`)
+      .where(
+        sql`${table.snapshot}->>'kind' = 'api' and ${table.status} in ('accepted', 'completed')`
+      ),
     unique("organization_mail_send_idempotency_organization_key_unique").on(
       table.organizationId,
       table.idempotencyKey
@@ -4215,6 +4250,8 @@ export const chatMessage = pgTable(
 );
 
 export const waitlistSettingRevision = pgTable("waitlistSettingRevision", {
+  actorName: text("actorName"),
+  actorReference: text("actorReference"),
   actorUserId: text("actorUserId").references(() => user.id, {
     onDelete: "set null",
   }),
@@ -4225,9 +4262,32 @@ export const waitlistSettingRevision = pgTable("waitlistSettingRevision", {
   waitlistOpen: boolean("waitlistOpen").notNull(),
 });
 
-export const waitlistSignup = pgTable("waitlistSignup", {
-  createdAt: timestamp("createdAt").notNull(),
+export const waitlistSignup = pgTable(
+  "waitlistSignup",
+  {
+    createdAt: timestamp("createdAt").notNull(),
+    email: text("email").primaryKey(),
+  },
+  (table) => [
+    index("waitlist_signup_canonical_email_idx").on(
+      sql`lower(${table.email} collate "C")`,
+      table.createdAt,
+      table.email
+    ),
+  ]
+);
+
+export const waitlistAccessNotice = pgTable("waitlistAccessNotice", {
+  approvedAt: timestamp("approvedAt", { withTimezone: true })
+    .notNull()
+    .defaultNow(),
+  approvedByName: text("approvedByName").notNull(),
+  approvedByReference: text("approvedByReference").notNull(),
   email: text("email").primaryKey(),
+  recordedSentAt: timestamp("recordedSentAt", { withTimezone: true }),
+  signupEmail: text("signupEmail")
+    .notNull()
+    .references(() => waitlistSignup.email, { onDelete: "cascade" }),
 });
 
 export const apikey = pgTable(
@@ -4551,6 +4611,9 @@ export const semanticIndexRequest = pgTable(
     mailboxId: text("mailboxId")
       .notNull()
       .references(() => mailbox.id, { onDelete: "cascade" }),
+    preparationPayer: text("preparationPayer").$type<
+      "account" | "team" | "unlimited"
+    >(),
     requestedAt: timestamp("requestedAt").notNull(),
     totalSources: integer("totalSources").notNull().default(0),
     userId: text("userId")
@@ -4853,6 +4916,7 @@ export const tables = {
   mailAutoLabelFeedback,
   mailAutomationMemoryProfile,
   mailDomain,
+  mailDomainCleanup,
   mailDomainConnectAttempt,
   mailImportanceAttempt,
   mailMessageImportance,
@@ -4920,6 +4984,7 @@ export const tables = {
   userAiContext,
   userAiContextEvent,
   verification,
+  waitlistAccessNotice,
   waitlistSettingRevision,
   waitlistSignup,
 };
@@ -5292,7 +5357,7 @@ export const authRelations = defineRelations(tables, (r) => ({
     }),
     organization: r.one.organization({
       from: r.mailbox.organizationId,
-      optional: false,
+      optional: true,
       to: r.organization.id,
     }),
     owner: r.one.user({

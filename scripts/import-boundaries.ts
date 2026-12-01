@@ -3,6 +3,7 @@ import path from "node:path";
 import { parseSync, Visitor } from "oxc-parser";
 
 const awsOrpcEntrypoints = new Set([
+  "@quieter/orpc/mail-domain/cleanup",
   "@quieter/orpc/managed-mail/ingestion",
   "@quieter/orpc/organization-mail-delivery",
 ]);

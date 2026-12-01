@@ -822,10 +822,7 @@ export const seedMissingMailMemoryBootstrap = async (
               isNull(aiMemoryMailboxState.mailboxId),
               sql`${aiMemoryMailboxState.userId} is distinct from case when ${mailbox.provider} = 'gmail' then ${mailbox.ownerUserId} else ${mailbox.managedOwnerUserId} end`
             ),
-            or(
-              isNull(aiMemoryScopeConfig.id),
-              eq(aiMemoryScopeConfig.activeLearningEnabled, true)
-            ),
+            eq(aiMemoryScopeConfig.activeLearningEnabled, true),
             or(
               and(
                 eq(mailbox.provider, "gmail"),
@@ -904,6 +901,20 @@ export const processPendingMailMemoryBootstrap = async (
           and(
             mailboxAutomationFilter(aiMemoryMailboxState.mailboxId, input),
             isNotNull(aiMemoryMailboxState.userId),
+            exists(
+              db
+                .select({ id: aiMemoryScopeConfig.id })
+                .from(aiMemoryScopeConfig)
+                .where(
+                  and(
+                    eq(
+                      aiMemoryScopeConfig.scopeKey,
+                      sql`'user:' || ${aiMemoryMailboxState.userId}`
+                    ),
+                    eq(aiMemoryScopeConfig.activeLearningEnabled, true)
+                  )
+                )
+            ),
             exists(
               db
                 .select({ id: mailbox.id })

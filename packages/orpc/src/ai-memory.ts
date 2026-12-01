@@ -129,7 +129,7 @@ const userScope = (userId: string): UserMemoryOwner => ({
 const toAiMemoryScopeConfig = (
   record: typeof aiMemoryScopeConfig.$inferSelect | undefined
 ) => ({
-  activeLearningEnabled: record?.activeLearningEnabled ?? true,
+  activeLearningEnabled: record?.activeLearningEnabled ?? false,
   learningPrompt: record?.learningPrompt?.trim()
     ? record.learningPrompt.trim()
     : DEFAULT_AI_MEMORY_LEARNING_PROMPT,
@@ -170,7 +170,13 @@ const advanceAiMemoryScopeRevision = async (
   const now = new Date();
   await executor
     .insert(aiMemoryScopeConfig)
-    .values({ ...scope, createdAt: now, id: randomUUID(), updatedAt: now })
+    .values({
+      ...scope,
+      activeLearningEnabled: false,
+      createdAt: now,
+      id: randomUUID(),
+      updatedAt: now,
+    })
     .onConflictDoUpdate({
       set: {
         revision: sql`${aiMemoryScopeConfig.revision} + 1`,
@@ -751,6 +757,7 @@ class AiMemoryRecallRequiredError extends ORPCError<"CONFLICT", undefined> {
 const applyAiMemoryPlanOnce = async ({
   actorUserId,
   allowDirectUserFactUpdates = false,
+  beforeWrite,
   changeSetSource,
   executor,
   existingEditsOnly = false,
@@ -766,6 +773,7 @@ const applyAiMemoryPlanOnce = async ({
 }: {
   actorUserId: string;
   allowDirectUserFactUpdates?: boolean;
+  beforeWrite?: (tx: DatabaseExecutor) => Promise<void>;
   changeSetSource: "chat" | "feedback" | "settings" | "system";
   executor?: DatabaseExecutor;
   existingEditsOnly?: boolean;
@@ -804,6 +812,7 @@ const applyAiMemoryPlanOnce = async ({
     });
   const appliedChangeSet = await (executor ?? db).transaction(async (tx) => {
     const config = await lockAiMemoryScope(tx, scope);
+    await beforeWrite?.(tx);
     if (config.revision !== expectedRevision) {
       throw new ORPCError("CONFLICT", {
         message:
@@ -1252,6 +1261,7 @@ const planRequestedAiMemoryUpdate = async ({
   billingOrganizationId,
   mailboxId,
   mode,
+  signal,
   recalledMemories = [],
   request,
   scope,
@@ -1259,9 +1269,10 @@ const planRequestedAiMemoryUpdate = async ({
   userMessage,
 }: {
   allowMutations: boolean;
-  billingOrganizationId: string;
+  billingOrganizationId: string | null;
   mailboxId: string;
   mode: "request" | "remember";
+  signal?: AbortSignal;
   recalledMemories?: MemoryRow[];
   request: string;
   scope: UserMemoryOwner;
@@ -1320,6 +1331,7 @@ const planRequestedAiMemoryUpdate = async ({
         userId,
       });
     }
+    signal?.throwIfAborted();
     const usage = createUsageCollector();
     try {
       plans.push(
@@ -1340,6 +1352,7 @@ const planRequestedAiMemoryUpdate = async ({
 
           onUsage: usage.collect,
           request,
+          signal,
           source: "explicit",
           userMessage: userMessage ?? request,
         })
@@ -1374,6 +1387,7 @@ const planRequestedAiMemoryUpdate = async ({
         recalledMemories,
         request,
         scope,
+        signal,
         userId,
         userMessage,
       });
@@ -1460,7 +1474,7 @@ export const recordAiMemoryEvent = async (input: {
       .from(aiMemoryScopeConfig)
       .where(eq(aiMemoryScopeConfig.scopeKey, scope.scopeKey))
       .for("share");
-    if (config !== undefined && !config.activeLearningEnabled) {
+    if (!config?.activeLearningEnabled) {
       return null;
     }
     if (input.metadata.source === "bootstrap") {
@@ -1487,7 +1501,10 @@ export const recordAiMemoryEvent = async (input: {
       .from(mailbox)
       .where(eq(mailbox.id, input.mailboxId))
       .limit(1);
-    if (selectedMailbox === undefined) {
+    if (
+      selectedMailbox === undefined ||
+      selectedMailbox.organizationId === null
+    ) {
       return null;
     }
     const now = new Date();
@@ -1537,9 +1554,12 @@ export const learnAiMemoryFromFeedback = async (input: {
 };
 
 const canRunMemoryModel = async (input: {
-  organizationId: string;
+  organizationId: string | null;
   userId: string;
 }) => {
+  if (input.organizationId === null) {
+    return false;
+  }
   const entitlement = await hasUserBillingFeature({
     feature: "aiChat",
     organizationId: input.organizationId,
@@ -1556,6 +1576,8 @@ const canRunMemoryModel = async (input: {
 };
 
 const forgetSensitiveAiMemory = async (input: {
+  beforeWrite?: (tx: DatabaseExecutor) => Promise<void>;
+  signal?: AbortSignal;
   mailboxId: string;
   messageId: string;
   text: string;
@@ -1566,6 +1588,7 @@ const forgetSensitiveAiMemory = async (input: {
   const current = await listScopeMemories(input.userId);
   const targetIds: string[] = [];
   for (let offset = 0; offset < current.length; offset += 100) {
+    input.signal?.throwIfAborted();
     if (
       !(await canRunMemoryModel({
         organizationId: billingMailbox.organizationId,
@@ -1591,6 +1614,7 @@ const forgetSensitiveAiMemory = async (input: {
             .slice(offset, offset + 100)
             .map(toEditorMemory),
           onUsage: usage.collect,
+          signal: input.signal,
           userMessage: input.text,
         }))
       );
@@ -1610,6 +1634,7 @@ const forgetSensitiveAiMemory = async (input: {
   }
   await db.transaction(async (tx) => {
     await lockAiMemoryScope(tx, scope);
+    await input.beforeWrite?.(tx);
     const locked = await tx
       .select(memoryColumns)
       .from(aiMemory)
@@ -1643,6 +1668,7 @@ const forgetSensitiveAiMemory = async (input: {
 };
 
 const planExistingAiMemoryFromChatMessage = async (input: {
+  signal?: AbortSignal;
   mailboxId: string;
   messageId: string;
   scope: UserMemoryOwner;
@@ -1687,6 +1713,7 @@ const planExistingAiMemoryFromChatMessage = async (input: {
           "Nothing changed because the full memory update requires available usage balance.",
       });
     }
+    input.signal?.throwIfAborted();
     const batch = current.slice(
       offset,
       offset + AI_MEMORY_UPDATE_OPERATION_LIMIT
@@ -1706,6 +1733,7 @@ const planExistingAiMemoryFromChatMessage = async (input: {
         onUsage: usage.collect,
         request:
           "Apply only an explicit correction or forgetting request for the user's existing memories.",
+        signal: input.signal,
         source: "explicit",
         userMessage: input.text.slice(0, AI_MEMORY_USER_MESSAGE_MAX_LENGTH),
       });
@@ -1734,7 +1762,7 @@ const planExistingAiMemoryFromChatMessage = async (input: {
   };
 };
 
-const learnPersonalAiMemoryFromChatMessage = async (input: {
+export const captureChatMemoryEvidence = async (input: {
   bodyText: string;
   mailboxId: string;
   messageId: string;
@@ -1742,7 +1770,7 @@ const learnPersonalAiMemoryFromChatMessage = async (input: {
   userId: string;
 }) => {
   const text = input.bodyText.trim();
-  if (!text) {
+  if (!text || containsProhibitedMemorySecret(text)) {
     return { status: "skipped" as const };
   }
   const config = await getPersonalAiMemoryScopeConfig(input.userId);
@@ -1779,24 +1807,38 @@ const learnPersonalAiMemoryFromChatMessage = async (input: {
 };
 
 export const learnAiMemoryFromChatMessage = async (
-  input: Parameters<typeof learnPersonalAiMemoryFromChatMessage>[0]
+  input: Parameters<typeof captureChatMemoryEvidence>[0] & {
+    beforeWrite?: (tx: DatabaseExecutor) => Promise<void>;
+    signal?: AbortSignal;
+  }
 ) => {
   const text = input.bodyText.trim();
-  if (!text) {
+  const command = /^\/(?<action>remember|forget|memory)(?:\s+|$)/iu.exec(text);
+  const request =
+    command === null ? text : text.slice(command[0].length).trim();
+  const action = command?.groups?.action?.toLowerCase();
+  const mayChangeMemory =
+    action !== undefined ||
+    /^(?:please\s+)?(?:remember that\b|forget (?:my|your memory|what you know)\b|correct your memory\b|update (?:your memory|what you know)\b|from now on always\b)/iu.test(
+      text
+    );
+  if (!mayChangeMemory || !request) {
     return { explicit: false, status: "skipped" as const };
   }
+  input.signal?.throwIfAborted();
   const accessibleMailbox = await assertAccessibleMailbox({
     mailboxId: input.mailboxId,
     userId: input.userId,
   });
+  const sensitive = containsProhibitedMemorySecret(text);
   let editIntent: Awaited<ReturnType<typeof classifyAiMemoryEditIntent>>;
-  if (containsProhibitedMemorySecret(text)) {
+  if (action === "remember") {
+    editIntent = sensitive ? "none" : "add";
+  } else if (action === "forget") {
+    editIntent = sensitive ? "forget_sensitive" : "edit";
+  } else if (sensitive) {
     editIntent = "forget_sensitive";
   } else {
-    await assertCanUseAi({
-      organizationId: accessibleMailbox.organizationId,
-      userId: input.userId,
-    });
     const usage = createUsageCollector();
     try {
       editIntent = await classifyAiMemoryEditIntent({
@@ -1807,7 +1849,8 @@ export const learnAiMemoryFromChatMessage = async (
           userId: input.userId,
         }),
         onUsage: usage.collect,
-        userMessage: text,
+        signal: input.signal,
+        userMessage: request,
       });
     } finally {
       await reportMemoryUsage({
@@ -1820,18 +1863,17 @@ export const learnAiMemoryFromChatMessage = async (
   }
   if (editIntent === "forget_sensitive") {
     const result = await forgetSensitiveAiMemory({
+      beforeWrite: input.beforeWrite,
       mailboxId: input.mailboxId,
       messageId: input.messageId,
-      text,
+      signal: input.signal,
+      text: action === "forget" ? `Forget ${request}` : request,
       userId: input.userId,
     });
     return { ...result, explicit: true };
   }
   if (editIntent === "none") {
-    return {
-      ...(await learnPersonalAiMemoryFromChatMessage(input)),
-      explicit: false,
-    };
+    return { explicit: command !== null, status: "skipped" as const };
   }
   const scope = userScope(input.userId);
   const prepared =
@@ -1844,14 +1886,16 @@ export const learnAiMemoryFromChatMessage = async (
           request:
             "Remember the information the user explicitly asks to save about themselves and their preferences.",
           scope,
+          signal: input.signal,
           userId: input.userId,
-          userMessage: text,
+          userMessage: action === "remember" ? `Remember ${request}` : request,
         })
       : await planExistingAiMemoryFromChatMessage({
           mailboxId: input.mailboxId,
           messageId: input.messageId,
           scope,
-          text,
+          signal: input.signal,
+          text: action === "forget" ? `Forget ${request}` : request,
           userId: input.userId,
         });
   if (prepared === null || prepared.plan.operations.length === 0) {
@@ -1860,6 +1904,7 @@ export const learnAiMemoryFromChatMessage = async (
   const change = await applyAiMemoryPlan({
     ...prepared,
     actorUserId: input.userId,
+    beforeWrite: input.beforeWrite,
     changeSetSource: "chat",
     existingEditsOnly: editIntent !== "add",
     source: "explicit",
@@ -2931,7 +2976,7 @@ export const saveAiMemory = async ({
       archivedAt: null,
       confidence: 1,
       content: normalizedContent,
-      expiresAt: null,
+      expiresAt: existing?.expiresAt ?? null,
       importance: 5,
       kind: existing?.kind ?? "learned",
       lastConfirmedAt: now,

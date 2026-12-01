@@ -1,6 +1,7 @@
 import { ORPCError } from "@orpc/server";
 import { db } from "@quieter/database/client";
 import type { DatabaseTransaction } from "@quieter/database/client";
+import { outboundMailDomainReady } from "@quieter/database/mail-domain-state";
 import { mailbox, mailDomain } from "@quieter/database/schema";
 import { composeSenderAddressSchema } from "@quieter/mail/compose/sender";
 import { and, eq, ne, sql } from "drizzle-orm";
@@ -9,7 +10,7 @@ export const mailboxSenderDomainJoin = and(
   eq(mailDomain.catchAllMailboxId, mailbox.id),
   eq(mailDomain.organizationId, mailbox.organizationId),
   eq(mailDomain.mode, "send_and_receive"),
-  eq(mailDomain.status, "verified"),
+  outboundMailDomainReady,
   eq(mailbox.provider, "managed")
 );
 

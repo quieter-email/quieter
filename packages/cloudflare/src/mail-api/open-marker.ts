@@ -25,8 +25,12 @@ const gifResponse = () =>
   });
 
 export const handleMailOpenMarker = async (
-  token: string
+  token: string,
+  head: boolean
 ): Promise<Response> => {
+  if (head) {
+    return gifResponse();
+  }
   const secret = serverEnv.BETTER_AUTH_SECRET;
   const messageHeaderId =
     token !== "" && secret !== undefined && secret !== ""

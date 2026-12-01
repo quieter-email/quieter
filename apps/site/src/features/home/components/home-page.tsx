@@ -1,5 +1,6 @@
 "use client";
 
+import type { WaitlistOutcome } from "@quieter/app/lib/waitlist-outcome";
 import { Brand } from "@quieter/ui/brand";
 import { Button } from "@quieter/ui/button";
 import { Link } from "@tanstack/react-router";
@@ -76,6 +77,7 @@ const HeroPreview = () => {
 
   return (
     <Reveal className="home-hero-preview" delay={0.24} onMount>
+      <p className="mb-2 text-body-sm text-muted-fg">Product preview</p>
       {!reduced && desktop ? (
         <ScrollSettlingDesktopPreview>
           {desktopPreview}
@@ -94,7 +96,7 @@ const HeroPreview = () => {
   );
 };
 
-const Hero = () => (
+const Hero = ({ outcome }: { outcome?: WaitlistOutcome }) => (
   <section className="home-hero">
     <div className="home-hero-card">
       <div aria-hidden className="home-shader">
@@ -116,7 +118,7 @@ const Hero = () => (
           ))}
           <Button
             nativeButton={false}
-            render={<a href="/site-password?returnTo=%2Fauth">Access</a>}
+            render={<a href="/auth">Access</a>}
             variant="secondary"
           >
             Access
@@ -137,7 +139,7 @@ const Hero = () => (
         <Reveal onMount as="p" className="home-hero-description" delay={0.12}>
           <span className="home-wide">
             Bring your Gmail, or run mail on your own domain. Send with the REST
-            API and SDK, and give your agents full access over MCP.
+            API and SDK, and connect your agents over MCP.
           </span>
           <span className="home-narrow">
             Bring your Gmail, or run mail on your own domain. Send with the API
@@ -150,7 +152,11 @@ const Hero = () => (
           delay={0.18}
           id="waitlist"
         >
-          <WaitlistForm className="home-waitlist" />
+          <WaitlistForm
+            className="home-waitlist"
+            initialOutcome={outcome}
+            source="hero"
+          />
         </Reveal>
       </div>
       <HeroPreview />
@@ -158,12 +164,18 @@ const Hero = () => (
   </section>
 );
 
-export const HomePage = () => (
+export const HomePage = ({
+  closingOutcome,
+  heroOutcome,
+}: {
+  closingOutcome?: WaitlistOutcome;
+  heroOutcome?: WaitlistOutcome;
+}) => (
   <LazyMotion features={domAnimation}>
     <div className="home-page dark">
       <main>
-        <Hero />
-        <HomeSections />
+        <Hero outcome={heroOutcome} />
+        <HomeSections closingOutcome={closingOutcome} />
       </main>
     </div>
   </LazyMotion>

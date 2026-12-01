@@ -275,7 +275,8 @@ export const getBillingBudget = async (
   );
   const includedBeforeHolds = Math.max(
     0,
-    usage.creditAmountMicroCents - usage.chargeableCostMicroCents
+    usage.creditAmountMicroCents -
+      Math.max(0, usage.chargeableCostMicroCents - usage.billableCostMicroCents)
   );
   const pendingOverage = Math.max(0, pending - includedBeforeHolds);
   const includedRemainingMicroCents = Math.max(
@@ -284,32 +285,38 @@ export const getBillingBudget = async (
   );
   const limits = [
     {
+      existingOverage: usage.billableCostMicroCents,
+      heldOverage: pendingOverage,
       settings: accountSettings,
-      used: Math.min(
-        Number.MAX_SAFE_INTEGER,
-        usage.billableCostMicroCents + pendingOverage
-      ),
     },
     {
+      existingOverage: teamUsage?.billable ?? 0,
+      heldOverage: Math.min(teamPending, pendingOverage),
       settings,
-      used: Math.min(
-        Number.MAX_SAFE_INTEGER,
-        (teamUsage?.billable ?? 0) + Math.min(teamPending, pendingOverage)
-      ),
     },
-  ].map(({ settings: policy, used }) => {
-    if (!policy.overageEnabled) {
-      return 0;
+  ];
+  const settledOverageLimits: number[] = [];
+  const availableOverageLimits: number[] = [];
+  for (const { existingOverage, heldOverage, settings: policy } of limits) {
+    const cap = policy.monthlyOverageLimitMicroCents;
+    if (policy.overageEnabled && cap === null) {
+      continue;
     }
-    if (policy.monthlyOverageLimitMicroCents === null) {
-      return null;
-    }
-    assertBillingMoney(policy.monthlyOverageLimitMicroCents, used);
-    return Math.max(0, policy.monthlyOverageLimitMicroCents - used);
-  });
-  const finiteLimits = limits.filter((limit) => limit !== null);
+    const available =
+      policy.overageEnabled && cap !== null && Number.isSafeInteger(cap)
+        ? Math.max(0, cap - existingOverage)
+        : 0;
+    settledOverageLimits.push(available);
+    availableOverageLimits.push(Math.max(0, available - heldOverage));
+  }
+  const settledOverageRemainingMicroCents =
+    settledOverageLimits.length === 0
+      ? null
+      : Math.min(...settledOverageLimits);
   const overageRemainingMicroCents =
-    finiteLimits.length === 0 ? null : Math.min(...finiteLimits);
+    availableOverageLimits.length === 0
+      ? null
+      : Math.min(...availableOverageLimits);
   const authorizedCostMicroCents =
     overageRemainingMicroCents === null
       ? null
@@ -324,5 +331,6 @@ export const getBillingBudget = async (
     pendingAiMicroCents: ai?.cost ?? 0,
     pendingMicroCents: pending,
     settledIncludedRemainingMicroCents: includedBeforeHolds,
+    settledOverageRemainingMicroCents,
   };
 };

@@ -3,7 +3,10 @@
 import type { RestoreUndoneDraft } from "@quieter/app/features/compose/components/held-send-toast";
 import type { ComposeDraftState } from "@quieter/app/features/compose/domain/draft";
 import { parseMailtoComposeDraft } from "@quieter/app/features/compose/domain/mailto";
-import { shouldIgnoreAppShortcut } from "@quieter/app/features/hotkeys/domain/hotkey-guards";
+import {
+  APP_SHORTCUT_EVENT_OPTIONS,
+  claimAppShortcut,
+} from "@quieter/app/features/hotkeys/domain/hotkey-guards";
 import { MailboxWorkspaceContent } from "@quieter/app/features/mailbox/components/mailbox-workspace/mailbox-workspace-content";
 import {
   useMailSubviewNavigation,
@@ -22,6 +25,7 @@ import {
 } from "@quieter/app/features/settings/domain/default-view-setting";
 import { useDemoModeEnabled } from "@quieter/app/features/settings/domain/demo-mode-setting";
 import { useManagedDemoModeEnabled } from "@quieter/app/features/settings/domain/managed-demo-mode-setting";
+import { useCharacterShortcutsEnabled } from "@quieter/app/features/settings/domain/shortcut-hints-setting";
 import {
   scheduleBackgroundPrefetch,
   warmCalendarDestination,
@@ -42,6 +46,7 @@ import { getErrorMessage } from "@quieter/app/lib/orpc-errors";
 import { usePreviewPersona } from "@quieter/app/lib/preview-personas";
 import { mailboxSearchSchema } from "@quieter/app/route-search";
 import type { RouterOutputs } from "@quieter/orpc";
+import { toast } from "@quieter/ui/toast";
 import { useHotkey } from "@tanstack/react-hotkeys";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useRouter } from "@tanstack/react-router";
@@ -299,12 +304,14 @@ const useMailboxWorkspaceRouteEffects = ({
   isComposeMailbox,
   isSandboxMode,
   isSnippetMailbox,
+  isStartupRoute,
   isWorkspaceReady,
   launchedMailtoRef,
   mailboxId,
   mailboxes,
   mailto,
   mailboxesPending,
+  newComposeMailboxId,
   openComposeWorkspace,
   queryClient,
   selectedMailboxId,
@@ -319,12 +326,14 @@ const useMailboxWorkspaceRouteEffects = ({
   isComposeMailbox: boolean;
   isSandboxMode: boolean;
   isSnippetMailbox: boolean;
+  isStartupRoute: boolean;
   isWorkspaceReady: boolean;
   launchedMailtoRef: { current: string | null };
   mailboxId: string | null | undefined;
   mailboxes: ReturnType<typeof useMailboxSelection>["mailboxes"];
   mailto: string | null | undefined;
   mailboxesPending: boolean;
+  newComposeMailboxId: string | null;
   openComposeWorkspace: (
     draft: ComposeDraftState | null,
     draftMailboxId?: string | null,
@@ -366,6 +375,7 @@ const useMailboxWorkspaceRouteEffects = ({
   useLayoutEffect(() => {
     if (
       !isWorkspaceReady ||
+      isStartupRoute ||
       isCompletingGmailConnection ||
       (!isSandboxMode && mailboxesPending)
     ) {
@@ -399,6 +409,7 @@ const useMailboxWorkspaceRouteEffects = ({
     compose,
     isCompletingGmailConnection,
     isSandboxMode,
+    isStartupRoute,
     isWorkspaceReady,
     mailboxId,
     mailboxes,
@@ -417,7 +428,12 @@ const useMailboxWorkspaceRouteEffects = ({
   }, [chatId, selectedMailboxProvider, setMailboxSearch]);
 
   useLayoutEffect(() => {
-    if (isComposeMailbox || isSnippetMailbox || view === "all-inboxes") {
+    if (
+      isStartupRoute ||
+      isComposeMailbox ||
+      isSnippetMailbox ||
+      view === "all-inboxes"
+    ) {
       return;
     }
     if (isMailboxSupportedByProvider(selectedMailboxProvider, activeMailbox)) {
@@ -432,6 +448,7 @@ const useMailboxWorkspaceRouteEffects = ({
     activeMailbox,
     isComposeMailbox,
     isSnippetMailbox,
+    isStartupRoute,
     selectedMailboxProvider,
     setMailboxSearch,
     view,
@@ -445,25 +462,35 @@ const useMailboxWorkspaceRouteEffects = ({
       mailto === ""
     ) {
       launchedMailtoRef.current = null;
-    } else if (isWorkspaceReady && launchedMailtoRef.current !== mailto) {
-      launchedMailtoRef.current = mailto;
-      const draft = parseMailtoComposeDraft(mailto);
-      if (draft && selectedMailboxId) {
-        openComposeWorkspace(draft, selectedMailboxId, true);
-      } else {
-        void setMailboxSearch(
-          { compose: null, mailto: null },
-          { replace: true }
-        );
-      }
+      return;
+    }
+    if (
+      !isWorkspaceReady ||
+      isComposeMailbox ||
+      launchedMailtoRef.current === mailto
+    ) {
+      return;
+    }
+
+    const draft = parseMailtoComposeDraft(mailto);
+    if (draft && newComposeMailboxId === null) {
+      return;
+    }
+    launchedMailtoRef.current = mailto;
+    if (draft) {
+      openComposeWorkspace(draft, newComposeMailboxId, true);
+    } else {
+      toast.error("This mail link could not be opened.");
+      void setMailboxSearch({ compose: null, mailto: null });
     }
   }, [
     compose,
+    isComposeMailbox,
     isWorkspaceReady,
     launchedMailtoRef,
     mailto,
+    newComposeMailboxId,
     openComposeWorkspace,
-    selectedMailboxId,
     setMailboxSearch,
   ]);
 };
@@ -704,7 +731,9 @@ const useMailboxWorkspaceHotkeys = ({
   selectedMailboxId: string | null;
   selectedMailboxProvider: MailboxProvider;
 }) => {
-  const enabled = isWorkspaceReady && selectedMailboxId !== null;
+  const characterShortcutsEnabled = useCharacterShortcutsEnabled();
+  const enabled =
+    characterShortcutsEnabled && isWorkspaceReady && selectedMailboxId !== null;
 
   useHotkey(
     "C",
@@ -712,95 +741,95 @@ const useMailboxWorkspaceHotkeys = ({
       if (
         selectedMailboxId === null ||
         selectedMailboxProvider === "api" ||
-        shouldIgnoreAppShortcut(event)
+        !claimAppShortcut(event)
       ) {
         return;
       }
       openComposeWorkspace(null);
     },
-    { enabled: isWorkspaceReady, ignoreInputs: true }
+    { ...APP_SHORTCUT_EVENT_OPTIONS, enabled, ignoreInputs: true }
   );
 
   useHotkey(
     ["G", "I"],
     (event) => {
-      if (!shouldIgnoreAppShortcut(event)) {
+      if (claimAppShortcut(event)) {
         selectMailboxFromHotkey("inbox");
       }
     },
-    { enabled, ignoreInputs: true }
+    { ...APP_SHORTCUT_EVENT_OPTIONS, enabled, ignoreInputs: true }
   );
   useHotkey(
     ["G", "T"],
     (event) => {
-      if (!shouldIgnoreAppShortcut(event)) {
+      if (claimAppShortcut(event)) {
         selectMailboxFromHotkey("sent");
       }
     },
-    { enabled, ignoreInputs: true }
+    { ...APP_SHORTCUT_EVENT_OPTIONS, enabled, ignoreInputs: true }
   );
   useHotkey(
     ["G", "D"],
     (event) => {
-      if (!shouldIgnoreAppShortcut(event)) {
+      if (claimAppShortcut(event)) {
         selectMailboxFromHotkey("drafts");
       }
     },
-    { enabled, ignoreInputs: true }
+    { ...APP_SHORTCUT_EVENT_OPTIONS, enabled, ignoreInputs: true }
   );
   useHotkey(
     ["G", "U"],
     (event) => {
-      if (!shouldIgnoreAppShortcut(event)) {
+      if (claimAppShortcut(event)) {
         selectMailboxFromHotkey("unread");
       }
     },
-    { enabled, ignoreInputs: true }
+    { ...APP_SHORTCUT_EVENT_OPTIONS, enabled, ignoreInputs: true }
   );
   useHotkey(
     ["G", "S"],
     (event) => {
-      if (!shouldIgnoreAppShortcut(event)) {
+      if (claimAppShortcut(event)) {
         selectMailboxFromHotkey("spam");
       }
     },
-    { enabled, ignoreInputs: true }
+    { ...APP_SHORTCUT_EVENT_OPTIONS, enabled, ignoreInputs: true }
   );
   useHotkey(
     ["G", "R"],
     (event) => {
-      if (!shouldIgnoreAppShortcut(event)) {
+      if (claimAppShortcut(event)) {
         selectMailboxFromHotkey("trash");
       }
     },
-    { enabled, ignoreInputs: true }
+    { ...APP_SHORTCUT_EVENT_OPTIONS, enabled, ignoreInputs: true }
   );
   useHotkey(
     ["G", "M"],
     (event) => {
-      if (!shouldIgnoreAppShortcut(event)) {
+      if (claimAppShortcut(event)) {
         selectMailboxFromHotkey("important");
       }
     },
-    { enabled, ignoreInputs: true }
+    { ...APP_SHORTCUT_EVENT_OPTIONS, enabled, ignoreInputs: true }
   );
   useHotkey(
     ["G", "E"],
     (event) => {
-      if (!shouldIgnoreAppShortcut(event)) {
+      if (claimAppShortcut(event)) {
         selectMailboxFromHotkey("done");
       }
     },
-    { enabled, ignoreInputs: true }
+    { ...APP_SHORTCUT_EVENT_OPTIONS, enabled, ignoreInputs: true }
   );
   useHotkey(
     ["G", "L"],
     (event) => {
-      if (!shouldIgnoreAppShortcut(event)) {
+      if (claimAppShortcut(event)) {
         selectMailboxFromHotkey("later");
       }
     },
-    { enabled, ignoreInputs: true }
+    { ...APP_SHORTCUT_EVENT_OPTIONS, enabled, ignoreInputs: true }
   );
 };
 
@@ -863,7 +892,8 @@ const MailboxWorkspaceBody = ({
 export const MailboxWorkspace = ({ user }: MailboxWorkspaceProps) => {
   const queryClient = useQueryClient();
   const router = useRouter();
-  const initialSearchRef = useRef(router.state.location.searchStr);
+  // oxlint-disable-next-line react/hook-use-state -- Keep the entry URL for startup preferences throughout the mounted workspace.
+  const [initialSearch] = useState(() => router.state.location.searchStr);
   const startupViewAppliedRef = useRef(false);
   const defaultView = useDefaultView(user.id ?? "");
   const session = useContext(AuthorizedSessionContext);
@@ -911,12 +941,18 @@ export const MailboxWorkspace = ({ user }: MailboxWorkspaceProps) => {
     mailboxId,
     queryClient,
   });
-  const view =
-    opensDefaultMailbox &&
-    defaultMailboxId === null &&
-    mailboxes.some((mailbox) => mailbox.provider !== "api")
-      ? "all-inboxes"
-      : requestedView;
+  const startupSearch = opensDefaultMailbox
+    ? resolveDefaultViewSearch({
+        search: initialSearch,
+        view: defaultView,
+      })
+    : null;
+  const isStartupRoute = startupSearch !== null;
+  const firstInboxMailboxId =
+    mailboxes.find((mailbox) => mailbox.provider !== "api")?.id ?? null;
+  const opensAllInboxes =
+    isStartupRoute && defaultMailboxId === null && firstInboxMailboxId !== null;
+  const view = opensAllInboxes ? "all-inboxes" : requestedView;
   const { data: chats = [] } = useQuery(
     chatsQueryOptions(
       isSandboxMode || selectedMailboxProvider === "api"
@@ -1007,27 +1043,60 @@ export const MailboxWorkspace = ({ user }: MailboxWorkspaceProps) => {
     sessionUserId,
   ]);
   useEffect(() => {
-    if (!isWorkspaceReady || startupViewAppliedRef.current) {
+    if (
+      !isWorkspaceReady ||
+      startupViewAppliedRef.current ||
+      startupSearch === null
+    ) {
+      return;
+    }
+    const { mailbox, workspace: startupWorkspace } = startupSearch;
+    if (selectedMailboxId === null && startupWorkspace !== "calendar") {
       return;
     }
     startupViewAppliedRef.current = true;
-    const startupSearch = resolveDefaultViewSearch({
-      search: initialSearchRef.current,
-      view: defaultView,
-    });
-    if (startupSearch && defaultView !== "inbox") {
-      void (async () => {
-        try {
-          await setMailboxSearch({ ...startupSearch, view: "inbox" });
-        } catch (error) {
-          toastError(error, {
-            boundary: "default-view",
-            fallback: "Could not open your default view. Please try again.",
-          });
-        }
-      })();
+    const opensComposer = mailbox === "compose" && newComposeMailboxId !== null;
+    const startupView =
+      startupWorkspace === "calendar" || opensComposer ? "inbox" : view;
+    const startupMailboxId =
+      startupView === "all-inboxes" && selectedMailboxProvider === "api"
+        ? firstInboxMailboxId
+        : selectedMailboxId;
+    let folder = mailbox === "compose" && !opensComposer ? "inbox" : mailbox;
+    if (
+      startupWorkspace !== "calendar" &&
+      folder !== "compose" &&
+      startupView !== "all-inboxes" &&
+      !isMailboxSupportedByProvider(selectedMailboxProvider, folder)
+    ) {
+      folder = "sent";
     }
-  }, [defaultView, isWorkspaceReady, setMailboxSearch]);
+
+    void (async () => {
+      try {
+        await setMailboxSearch({
+          mailbox: folder,
+          mailboxId: opensComposer ? newComposeMailboxId : startupMailboxId,
+          view: startupView,
+          workspace: startupWorkspace,
+        });
+      } catch (error) {
+        toastError(error, {
+          boundary: "default-view",
+          fallback: "Could not open your default view. Please try again.",
+        });
+      }
+    })();
+  }, [
+    firstInboxMailboxId,
+    isWorkspaceReady,
+    newComposeMailboxId,
+    selectedMailboxId,
+    selectedMailboxProvider,
+    setMailboxSearch,
+    startupSearch,
+    view,
+  ]);
   const canComposeNew =
     view === "all-inboxes"
       ? writableMailboxes.length > 0
@@ -1069,12 +1138,14 @@ export const MailboxWorkspace = ({ user }: MailboxWorkspaceProps) => {
     isComposeMailbox,
     isSandboxMode,
     isSnippetMailbox,
+    isStartupRoute,
     isWorkspaceReady: isWorkspaceReady && workspace !== "calendar",
     launchedMailtoRef: composeWorkspace.launchedMailtoRef,
     mailboxId,
     mailboxes,
     mailboxesPending: mailboxesQuery.isPending,
     mailto,
+    newComposeMailboxId,
     openComposeWorkspace: composeWorkspace.openComposeWorkspace,
     queryClient,
     selectedMailboxId,
@@ -1218,6 +1289,12 @@ export const MailboxWorkspace = ({ user }: MailboxWorkspaceProps) => {
       selectedMailboxProvider={selectedMailboxProvider}
       selectedMailboxNeedsReconnect={selectedMailboxNeedsReconnect}
       selectedView={view}
+      pendingMailLink={
+        isWorkspaceReady &&
+        compose === "mailto" &&
+        Boolean(mailto) &&
+        newComposeMailboxId === null
+      }
     />
   );
 };

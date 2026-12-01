@@ -37,11 +37,12 @@ import { syncGmailLabels } from "./gmail-labels";
 import {
   getAuthorizedGmailMailbox,
   markGmailMailboxNeedsReconnect,
-  refreshAuthorizedGmailAccessToken,
+  refreshAuthorizedGmailMailbox,
 } from "./gmail-mailbox-access";
 import { writeGmailCapturedMessage } from "./mail-capture";
 import { learnAiMemoryFromMailAction } from "./mail/feedback";
 import { supersedePendingMailPlacement } from "./mail/placement";
+import { queriesMailOperations } from "./mail/queries";
 import {
   countVisibleMailSnoozes,
   filterMailSnoozeVisibility,
@@ -82,8 +83,8 @@ const openAuthorizedGmailChatRequests = async (input: GmailChatRequest) => {
     mailboxId: input.mailboxId,
     userId: input.userId,
   });
-  let refresh: Promise<string> | undefined;
-  let reconnect: Promise<void> | undefined;
+  let refresh: ReturnType<typeof refreshAuthorizedGmailMailbox> | undefined;
+  let reconnect: ReturnType<typeof getAuthorizedGmailMailbox> | undefined;
 
   return async <T>(request: (token: string) => Promise<T>): Promise<T> => {
     if (refresh === undefined) {
@@ -93,17 +94,21 @@ const openAuthorizedGmailChatRequests = async (input: GmailChatRequest) => {
         if (!isGmailAuthError(error)) {
           throw error;
         }
-        refresh ??= refreshAuthorizedGmailAccessToken(input);
+        refresh ??= refreshAuthorizedGmailMailbox(input, mailbox);
       }
     }
 
-    const refreshedAccessToken = await refresh;
+    const refreshed = await refresh;
     try {
-      return await request(refreshedAccessToken);
+      return await request(refreshed.accessToken);
     } catch (retryError) {
       if (isGmailAuthError(retryError)) {
-        reconnect ??= markGmailMailboxNeedsReconnect(mailbox.id);
-        await reconnect;
+        reconnect ??= (async () => {
+          await markGmailMailboxNeedsReconnect(input, refreshed.mailbox);
+          return await getAuthorizedGmailMailbox(input);
+        })();
+        const current = await reconnect;
+        return await request(current.accessToken);
       }
 
       throw retryError;
@@ -124,8 +129,39 @@ export const searchGmailForUser = async (
     query: string;
     scope?: GmailSearchScope;
   }
-): Promise<GmailSearchResult> =>
-  await runAuthorizedGmailChatRequest(input, async (accessToken) => {
+): Promise<GmailSearchResult> => {
+  if (input.category === "important" && input.scope !== "all_mail") {
+    const result = await queriesMailOperations.listThreads({
+      context: { signal: input.signal, userId: input.userId },
+      input: {
+        category: input.category,
+        mailboxId: input.mailboxId,
+        maxResults: input.maxResults,
+        pageToken: input.pageToken,
+        query: input.query,
+      },
+    });
+    return {
+      category: input.category,
+      coverage: "Only saved messages in conversations classified as important.",
+      fetchedAt: new Date().toISOString(),
+      messages: result.messages.map((message) => ({
+        date: message.date ?? message.internalDate,
+        from: message.from,
+        id: message.id,
+        isUnread: message.isUnread,
+        labelIds: message.labelIds,
+        snippet: message.snippet,
+        subject: message.subject,
+        threadId: message.threadId,
+      })),
+      nextPageToken: result.nextPageToken,
+      query: input.query,
+      scope: input.scope,
+      status: "success",
+    };
+  }
+  return await runAuthorizedGmailChatRequest(input, async (accessToken) => {
     if (
       input.scope !== "all_mail" &&
       input.category === "later" &&
@@ -200,6 +236,7 @@ export const searchGmailForUser = async (
       };
     }
   });
+};
 
 const THREAD_MESSAGE_LIMIT = 12;
 const THREAD_MESSAGE_BODY_LIMIT = 2000;

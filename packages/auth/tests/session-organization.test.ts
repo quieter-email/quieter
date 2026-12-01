@@ -77,7 +77,7 @@ describe("session organization provisioning", () => {
     }
   );
 
-  test("repairs an owned legacy Gmail mailbox before returning the session", async () => {
+  test("detaches an owned Gmail mailbox with stale team placement before returning the session", async () => {
     const session = {
       user: { defaultOrganizationProvisioned: true, id: "owner" },
     };
@@ -89,26 +89,31 @@ describe("session organization provisioning", () => {
     expect(provision).toHaveBeenCalledWith(session.user);
   });
 
-  test("does not repair another owner's or an associated mailbox", async () => {
+  test("leaves personal Gmail, current team placement and managed mail alone", async () => {
     const mailboxes = [
-      { organization: null, owner: "other", provider: "gmail" },
+      { organization: "former-team", owner: "other", provider: "gmail" },
+      { organization: null, owner: "owner", provider: "gmail" },
       { organization: "team", owner: "owner", provider: "gmail" },
-      { organization: null, owner: "owner", provider: "managed" },
+      { organization: "former-team", owner: "owner", provider: "managed" },
     ];
     query.mockImplementation(async (sql, parameters) => {
       expect(sql).toMatch(/"mailbox"\."ownerUserId" = \$1/u);
       expect(sql).toMatch(/"mailbox"\."provider" = \$2/u);
-      expect(sql).toMatch(/"mailbox"\."organizationId" is null/u);
-      expect(sql).toMatch(/limit \$3/u);
+      expect(sql).toMatch(/"mailbox"\."organizationId" is not null/u);
+      expect(sql).toMatch(
+        /not exists .*"member"\."organizationId" = "mailbox"\."organizationId"/u
+      );
+      expect(sql).toMatch(/limit \$4/u);
       return await Promise.resolve({
         rows: mailboxes
           .filter(
             (record) =>
               record.owner === parameters[0] &&
               record.provider === parameters[1] &&
-              record.organization === null
+              record.organization === "former-team" &&
+              record.owner === parameters[2]
           )
-          .slice(0, Number(parameters[2]))
+          .slice(0, Number(parameters[3]))
           .map(() => ["legacy-mailbox"]),
       });
     });
@@ -119,7 +124,7 @@ describe("session organization provisioning", () => {
     expect(provision).not.toHaveBeenCalled();
   });
 
-  test("rejects a provisioned session when legacy repair fails", async () => {
+  test("rejects a provisioned session when detachment fails", async () => {
     getSession.mockResolvedValue({
       user: { defaultOrganizationProvisioned: true, id: "owner" },
     });

@@ -55,18 +55,18 @@ export const orpcActions = {
     updatePersonalization: ["write", "Update AI personalization settings."],
   },
   billing: {
+    assistantAccess: "internal",
     createCheckout: ["write", "Create a checkout URL for the user to open."],
     createPortal: [
       "write",
       "Create a billing portal URL for the user to open.",
     ],
+    deletionPreflight: "internal",
     overview: ["read", "Read plan, usage, balance, and billing access."],
+    resumeAccountBilling: "internal",
     syncCheckout: ["write", "Refresh the status of a completed checkout."],
-    takeOverBilling: ["write", "Take over funding for a team you own."],
-    updateAccountUsageSettings: [
-      "write",
-      "Set account overage and monthly spending limits.",
-    ],
+    takeOverBilling: "internal",
+    updateAccountUsageSettings: "internal",
   },
   calendar: {
     accounts: ["read", "List connected calendar accounts."],
@@ -93,9 +93,11 @@ export const orpcActions = {
   },
   chat: {
     cancel: ["write", "Stop a running Quieter chat response."],
+    defaults: "internal",
     delete: ["delete", "Delete a Quieter chat."],
     get: ["read", "Read a Quieter chat and its messages."],
     list: ["read", "List Quieter chats."],
+    modelTokenRates: "internal",
     rename: ["write", "Rename a Quieter chat."],
     reply: [
       "write",
@@ -104,6 +106,8 @@ export const orpcActions = {
     transcribeAudio: ["read", "Transcribe a base64 audio recording."],
   },
   connectors: {
+    createDesktopSetup: "internal",
+    desktopSetupResult: "internal",
     disconnect: [
       "mail_change",
       "Disconnect a connected app account. Supply its connectionId. Omitting it disconnects every account for the provider.",
@@ -167,12 +171,14 @@ export const orpcActions = {
       "read",
       "Download a specific attachment from its mailbox and message.",
     ],
+    getComposeDelivery: "internal",
     getComposeSendStatus: [
       "read",
       "Check a draft or message send operation by ID.",
     ],
     getDraft: ["read", "Read a saved draft and attachment references."],
     getHeldSend: ["read", "Read a send that can still be undone."],
+    getInlineAttachments: "internal",
     getLabelOrganization: "internal",
     getMailCaptureStatus: [
       "read",
@@ -196,6 +202,10 @@ export const orpcActions = {
       "Read a conversation and its full message bodies. Use the mailboxId and threadId from listThreads.",
     ],
     listConversationRows: "internal",
+    listDomainCatchAllTargets: [
+      "read",
+      "List shared inboxes eligible for whole-domain routing.",
+    ],
     listGmailThreadUsefulDetails: [
       "read",
       "Read extracted details for a Gmail conversation.",
@@ -217,6 +227,7 @@ export const orpcActions = {
       "read",
       "List managed mailboxes you can administer.",
     ],
+    listManagedRuleBackfills: "internal",
     listManagedRules: ["read", "List rules for a managed mailbox."],
     listMessageDeliveryStatuses: [
       "read",
@@ -245,6 +256,7 @@ export const orpcActions = {
       "read",
       "Preview which messages match a managed rule.",
     ],
+    previewManagedRuleBackfill: "internal",
     previewUnsubscribe: [
       "read",
       "Read the exact unsubscribe email a mailing list requests.",
@@ -291,6 +303,7 @@ export const orpcActions = {
       "Set a division's managed mailbox access.",
     ],
     setManagedMailboxGrant: ["write", "Set a member's managed mailbox access."],
+    setManagedRuleEnabled: "internal",
     startGmailConnection: [
       "write",
       "Create a browser URL for the user to connect Gmail.",
@@ -337,15 +350,24 @@ export const orpcActions = {
     ],
   },
   mailAgent: {
-    activate: ["write", "Enable the incoming-mail agent for a mailbox."],
-    get: ["read", "Read incoming-mail agent settings."],
-    pause: ["write", "Pause a mailbox's incoming-mail agent."],
-    review: ["write", "Record feedback on the incoming-mail agent's result."],
-    run: ["write", "Run the incoming-mail agent on selected mail."],
-    threadResults: [
-      "read",
-      "Read incoming-mail agent results for a conversation.",
+    activate: [
+      "write",
+      "Activate a reviewed personal Action for incoming mail or manual runs.",
     ],
+    discardReview: "internal",
+    get: ["read", "Read personal Action settings and current readiness."],
+    history: "internal",
+    pause: ["write", "Pause a mailbox's personal Action."],
+    remove: "internal",
+    review: [
+      "write",
+      "Use the mailbox's AI balance to review instructions and save a draft Action specification.",
+    ],
+    run: [
+      "mail_change",
+      "Queue a manual run of a reviewed Action for a selected incoming message.",
+    ],
+    threadResults: ["read", "Read personal Action results for a conversation."],
   },
   mailDomains: {
     checkSetup: [
@@ -394,6 +416,9 @@ export const orpcActions = {
       "read",
       "Read platform waitlist settings. Requires platform admin.",
     ],
+    updateWaitlistNotice: "internal",
+    waitlistApplicants: "internal",
+    waitlistHistory: "internal",
   },
   organization: {
     createDivision: ["write", "Create a division within a team."],
@@ -416,7 +441,10 @@ export const orpcActions = {
       "write",
       "Refresh a team's transactional delivery status.",
     ],
-    setDivisionMembers: ["write", "Replace the members of a team division."],
+    setDivisionMember: [
+      "write",
+      "Add or remove one member of a team division.",
+    ],
     setMailTrackingSettings: ["write", "Update mail tracking for a team."],
     suppressMailRecipient: [
       "write",
@@ -430,7 +458,7 @@ export const orpcActions = {
   },
   organizationMailUsage: {
     overview: ["read", "Read a team's mail usage and limits."],
-    updateSettings: ["write", "Set a team's mail usage options."],
+    updateSettings: "internal",
   },
   reminders: {
     acceptSuggestion: [
@@ -458,6 +486,7 @@ export const orpcActions = {
     ],
     getByOperation: ["read", "Look up a scheduled send by operation ID."],
     list: ["read", "List queued and failed scheduled sends for a mailbox."],
+    preview: "internal",
     recoverAttempt: [
       "write",
       "Look up an uncertain scheduling attempt and recover if it was abandoned.",
@@ -467,7 +496,8 @@ export const orpcActions = {
   search: {
     history: ["read", "Search available mail history across a mailbox."],
     pause: ["write", "Pause mail history indexing."],
-    prepareMail: ["write", "Prepare a mailbox for history search."],
+    payer: "internal",
+    prepare: ["write", "Prepare a mailbox for history search."],
     status: ["read", "Check readiness for mail history search."],
   },
 } satisfies Actions;

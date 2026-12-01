@@ -1,6 +1,4 @@
-import { PutObjectCommand, S3Client } from "@aws-sdk/client-s3";
 import { withRequestDatabaseClient } from "@quieter/database/client";
-import { serverEnv } from "@quieter/env/server";
 import { Resource } from "sst";
 import { z } from "zod";
 
@@ -17,6 +15,7 @@ import type {
 import { deleteMailObjectUnlessTracked } from "./mail-object-retention";
 import { configureMailProcessingSecrets } from "./mail-processing-secrets";
 import {
+  canonicalInboundObjectKey,
   getCanonicalRawMailBucket,
   getCanonicalRawMailProvider,
   putRawMailObject,
@@ -47,16 +46,6 @@ const inboundPayloadSchema = z
       path: ["rawMime"],
     }
   );
-
-let s3Client: S3Client | null = null;
-
-const getS3Client = () => {
-  s3Client ??= new S3Client({
-    region: serverEnv.AWS_REGION ?? serverEnv.AWS_DEFAULT_REGION,
-  });
-
-  return s3Client;
-};
 
 const getMailObjectKey = (receivedAt: Date) =>
   `mail/inbound/${String(receivedAt.getUTCFullYear())}/${String(
@@ -106,7 +95,6 @@ export const handler = async (
     }
 
     const receivedAt = parsed.data.receivedAt ?? new Date();
-    const s3Key = getMailObjectKey(receivedAt);
     const providerMessageId =
       parsed.data.providerMessageId?.trim() ??
       parsed.data.messageIdHeader?.trim() ??
@@ -119,27 +107,18 @@ export const handler = async (
     const rawObjectProvider = getCanonicalRawMailProvider();
     const rawObjectBucket = getCanonicalRawMailBucket(Resource.MailBucket.name);
 
-    await (rawObjectProvider === "s3"
-      ? getS3Client().send(
-          new PutObjectCommand({
-            Body: rawMessage,
-            Bucket: Resource.MailBucket.name,
-            ContentType: "message/rfc822",
-            Key: s3Key,
-          })
-        )
-      : putRawMailObject(
-          {
-            bucket: rawObjectBucket,
-            key: s3Key,
-            provider: rawObjectProvider,
-          },
-          {
-            Body: rawMessage,
-            ContentLength: rawMessage.byteLength,
-            ContentType: "message/rfc822",
-          }
-        ));
+    const s3Key = canonicalInboundObjectKey(
+      rawObjectProvider,
+      getMailObjectKey(receivedAt)
+    );
+    await putRawMailObject(
+      { bucket: rawObjectBucket, key: s3Key, provider: rawObjectProvider },
+      {
+        Body: rawMessage,
+        ContentLength: rawMessage.byteLength,
+        ContentType: "message/rfc822",
+      }
+    );
     const recipients = [
       ...new Set(
         parsed.data.recipients

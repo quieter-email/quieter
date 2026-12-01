@@ -13,6 +13,7 @@ import {
   SettingsSection,
   settingsSurfaceVariants,
 } from "@quieter/app/features/settings/components/settings-layout";
+import type { RouterOutputs } from "@quieter/orpc";
 import { Button } from "@quieter/ui/button";
 import { cn } from "@quieter/ui/cn";
 import {
@@ -26,21 +27,7 @@ import { Switch, SwitchThumb } from "@quieter/ui/switch";
 import { TextFieldInput } from "@quieter/ui/text-field";
 import { useState } from "react";
 
-type ManagedMailboxDetails = {
-  directGrants: { role: MailboxGrantRole; userId: string }[];
-  divisionGrants: { divisionId: string; role: MailboxGrantRole }[];
-  mailbox: {
-    accessMode: "private" | "shared";
-    autoLabelEnabled: boolean;
-    catchAllDomain: string | null;
-    displayName: string | null;
-    divisionId: string | null;
-    includeApiSentMessages: boolean;
-    ownerEmail: string | null;
-    ownerName: string | null;
-    ownerUserId: string | null;
-  };
-};
+type ManagedMailboxDetails = RouterOutputs["mail"]["getManagedMailboxDetails"];
 
 type OrganizationMember = {
   id: string;
@@ -70,6 +57,7 @@ const ManagedMailboxIntelligenceRow = ({
 }) => (
   <SettingsSection
     description="Organize new messages for everyone using this inbox."
+    anchor="intelligence"
     title="Intelligence"
   >
     <SettingsCard>
@@ -124,6 +112,7 @@ export const ManagedMailboxAccessSection = ({
   const [isSelectingOwner, setIsSelectingOwner] = useState(false);
   const [selectedOwnerUserId, setSelectedOwnerUserId] = useState("");
   const isPrivate = details.mailbox.accessMode === "private";
+  const hasWholeDomainRoute = details.mailbox.catchAllDomain !== null;
   const trimmedOwnerName = details.mailbox.ownerName?.trim() ?? "";
   const ownerEmail = details.mailbox.ownerEmail ?? "";
   const ownerDisplayName =
@@ -219,7 +208,7 @@ export const ManagedMailboxAccessSection = ({
               </div>
             </>
           )}
-          {canMakePrivate && isSelectingOwner && (
+          {canMakePrivate && !hasWholeDomainRoute && isSelectingOwner && (
             <>
               <div
                 className={cn(
@@ -293,7 +282,7 @@ export const ManagedMailboxAccessSection = ({
               </div>
             </>
           )}
-          {canMakePrivate && !isSelectingOwner && (
+          {canMakePrivate && (hasWholeDomainRoute || !isSelectingOwner) && (
             <div
               className={cn(
                 settingsSurfaceVariants({ variant: "insetRow" }),
@@ -305,12 +294,13 @@ export const ManagedMailboxAccessSection = ({
                   {isPrivate ? "Transfer ownership" : "Make private mailbox"}
                 </span>
                 <span className="mt-0.5 block max-w-md text-caption/5 text-muted-fg">
-                  Choose one owner and remove all existing direct and division
-                  access.
+                  {hasWholeDomainRoute
+                    ? "Change or disable the whole-domain route in Domains first."
+                    : "Choose one owner and remove all existing direct and division access."}
                 </span>
               </span>
               <Button
-                disabled={isAccessModePending}
+                disabled={hasWholeDomainRoute || isAccessModePending}
                 onClick={() => {
                   setIsSelectingOwner(true);
                 }}
@@ -337,6 +327,7 @@ export const ManagedMailboxDetailSettings = ({
   emailAddress,
   hasAutomationAccess,
   includeApiMessagesSwitchId,
+  isContentManager,
   isAccessModePending,
   isUpdatePending,
   mailboxId,
@@ -353,6 +344,7 @@ export const ManagedMailboxDetailSettings = ({
   emailAddress: string;
   hasAutomationAccess: boolean;
   includeApiMessagesSwitchId: string;
+  isContentManager: boolean;
   isAccessModePending: boolean;
   isUpdatePending: boolean;
   mailboxId: string;
@@ -381,7 +373,7 @@ export const ManagedMailboxDetailSettings = ({
   const { catchAllDomain } = details.mailbox;
   const isDomainMailbox = emailAddress.startsWith("*@");
   let routingDescription = isDomainMailbox
-    ? "Whole-domain delivery is off."
+    ? "Whole-domain delivery is off. This inbox keeps its history. It can receive and send again when it is the whole-domain destination."
     : "Receives mail addressed to this inbox only.";
   if (catchAllDomain !== null) {
     routingDescription = `${isDomainMailbox ? "Receives" : "Also receives"} mail addressed to any address at ${catchAllDomain} unless another mailbox uses that address.`;
@@ -392,8 +384,8 @@ export const ManagedMailboxDetailSettings = ({
       <SettingsSection
         description={
           isPrivate
-            ? "Set the name and which messages appear in this mailbox."
-            : "Set the name, primary division, and which messages appear in this inbox."
+            ? "Set the display name for this mailbox."
+            : "Set the display name and primary division for this inbox."
         }
         title={isPrivate ? "Mailbox" : "Shared inbox"}
       >
@@ -498,47 +490,51 @@ export const ManagedMailboxDetailSettings = ({
                   : `*@${details.mailbox.catchAllDomain}`}
               </span>
             </div>
-            <label
-              className={cn(
-                settingsSurfaceVariants({ variant: "insetRow" }),
-                "cursor-default gap-3"
-              )}
-              htmlFor={includeApiMessagesSwitchId}
-            >
-              <span className="min-w-0 flex-1">
-                <span className="block text-body text-fg">
-                  Include API messages
-                </span>
-                <span className="mt-0.5 block text-caption/5 text-muted-fg">
-                  Also show messages sent from this exact address through the
-                  team API.
-                </span>
-              </span>
-              <Switch
-                aria-label={`Show API messages sent from ${emailAddress}`}
-                checked={details.mailbox.includeApiSentMessages}
-                className="shrink-0"
-                size="sm"
-                id={includeApiMessagesSwitchId}
-                onCheckedChange={(includeApiSentMessages) => {
-                  onUpdateMailbox({ includeApiSentMessages });
-                }}
+            {isContentManager && (
+              <label
+                className={cn(
+                  settingsSurfaceVariants({ variant: "insetRow" }),
+                  "cursor-default gap-3"
+                )}
+                htmlFor={includeApiMessagesSwitchId}
               >
-                <SwitchThumb />
-              </Switch>
-            </label>
+                <span className="min-w-0 flex-1">
+                  <span className="block text-body text-fg">
+                    Include API messages
+                  </span>
+                  <span className="mt-0.5 block text-caption/5 text-muted-fg">
+                    Also show messages sent from this exact address through the
+                    team API.
+                  </span>
+                </span>
+                <Switch
+                  aria-label={`Show API messages sent from ${emailAddress}`}
+                  checked={details.mailbox.includeApiSentMessages}
+                  className="shrink-0"
+                  size="sm"
+                  id={includeApiMessagesSwitchId}
+                  onCheckedChange={(includeApiSentMessages) => {
+                    onUpdateMailbox({ includeApiSentMessages });
+                  }}
+                >
+                  <SwitchThumb />
+                </Switch>
+              </label>
+            )}
           </SettingsInsetRows>
         </SettingsCard>
       </SettingsSection>
 
-      <ManagedMailboxIntelligenceRow
-        autoLabelEnabled={details.mailbox.autoLabelEnabled}
-        autoLabelSwitchId={autoLabelSwitchId}
-        disabled={!hasAutomationAccess}
-        emailAddress={emailAddress}
-        hasAutomationAccess={hasAutomationAccess}
-        onAutoLabelChange={onAutoLabelChange}
-      />
+      {isContentManager && (
+        <ManagedMailboxIntelligenceRow
+          autoLabelEnabled={details.mailbox.autoLabelEnabled}
+          autoLabelSwitchId={autoLabelSwitchId}
+          disabled={!hasAutomationAccess}
+          emailAddress={emailAddress}
+          hasAutomationAccess={hasAutomationAccess}
+          onAutoLabelChange={onAutoLabelChange}
+        />
+      )}
 
       <ManagedMailboxAccessSection
         key={mailboxId}
@@ -619,85 +615,109 @@ export const ManagedMailboxDetailSettings = ({
         </SettingsSection>
       )}
 
-      <SettingsSection
-        description={
-          isPrivate
-            ? "Give an individual team member access to this mailbox. The owner always keeps access."
-            : "Override division access for an individual team member."
-        }
-        title={isPrivate ? "Member access" : "Direct member access"}
-      >
-        <SettingsCard>
-          <SettingsInsetRows>
-            {(isPrivate
-              ? detailManagedMembers.filter(
-                  (member) => member.userId !== details.mailbox.ownerUserId
-                )
-              : detailManagedMembers
-            ).map((member) => {
-              const grant = details.directGrants.find(
-                (item) => item.userId === member.userId
-              );
-              const trimmedName = member.user.name?.trim() ?? "";
-              const memberName =
-                trimmedName === "" ? member.user.email : member.user.name;
-              return (
-                <div
-                  className={cn(
-                    settingsSurfaceVariants({ variant: "insetRow" }),
-                    "gap-3"
-                  )}
-                  key={member.id}
-                >
-                  <span className="min-w-0 flex-1">
-                    <span className="block truncate text-body text-fg">
-                      {memberName}
-                    </span>
-                    <span className="block truncate text-caption text-muted-fg">
-                      {member.user.email}
-                    </span>
-                  </span>
-                  <Select
-                    items={mailboxGrantSelectItems}
-                    onValueChange={(value) => {
-                      if ((value ?? "") === "" || value === "none") {
-                        onMemberGrantChange(member.userId, null);
-                        return;
-                      }
-                      const role = parseMailboxGrantRole(value ?? "");
-                      if (role === null) {
-                        return;
-                      }
-                      onMemberGrantChange(member.userId, role);
-                    }}
-                    value={grant?.role ?? "none"}
+      {(!isPrivate || isContentManager) && (
+        <SettingsSection
+          description={
+            isPrivate
+              ? "Give an individual team member access to this mailbox. The owner always keeps access."
+              : "A member keeps the strongest role from their direct grant and divisions. To revoke access, remove the direct grant and the grants from every listed division, or remove the member from those divisions."
+          }
+          title={isPrivate ? "Member access" : "Direct member access"}
+        >
+          <SettingsCard>
+            <SettingsInsetRows>
+              {(isPrivate
+                ? detailManagedMembers.filter(
+                    (member) => member.userId !== details.mailbox.ownerUserId
+                  )
+                : detailManagedMembers
+              ).map((member) => {
+                const grant = details.directGrants.find(
+                  (item) => item.userId === member.userId
+                );
+                const access = details.memberAccess.find(
+                  (item) => item.userId === member.userId
+                );
+                const trimmedName = member.user.name?.trim() ?? "";
+                const memberName =
+                  trimmedName === "" ? member.user.email : member.user.name;
+                return (
+                  <div
+                    className={cn(
+                      settingsSurfaceVariants({ variant: "insetRow" }),
+                      "gap-3"
+                    )}
+                    key={member.id}
                   >
-                    <SelectTrigger
-                      aria-label={`${member.user.email} mailbox role`}
-                      size="sm"
-                      variant="ghost"
-                    >
-                      {grant ? (
-                        <MailboxAccessPill role={grant.role} />
-                      ) : (
-                        <span className="text-muted-fg">No access</span>
+                    <span className="min-w-0 flex-1">
+                      <span className="block truncate text-body text-fg">
+                        {memberName}
+                      </span>
+                      <span className="block truncate text-caption text-muted-fg">
+                        {member.user.email}
+                      </span>
+                      {access?.role && (
+                        <span className="flex flex-wrap items-center gap-1 text-caption text-muted-fg">
+                          Effective access
+                          <MailboxAccessPill role={access.role} />
+                        </span>
                       )}
-                    </SelectTrigger>
-                    <SelectContent align="end">
-                      <SelectItem value="none">No access</SelectItem>
-                      {mailboxGrantRoleOptions.map((role) => (
-                        <SelectItem key={role.value} value={role.value}>
-                          <MailboxAccessPill role={role.value} />
-                        </SelectItem>
+                      {access?.divisionGrants.map((division) => (
+                        <span
+                          className="flex flex-wrap items-center gap-1 text-caption text-muted-fg"
+                          key={division.divisionId}
+                        >
+                          {division.divisionName}
+                          <MailboxAccessPill role={division.role} />
+                        </span>
                       ))}
-                    </SelectContent>
-                  </Select>
-                </div>
-              );
-            })}
-          </SettingsInsetRows>
-        </SettingsCard>
-      </SettingsSection>
+                    </span>
+                    <Select
+                      items={mailboxGrantSelectItems.map((item) =>
+                        item.value === "none"
+                          ? { ...item, label: "No direct grant" }
+                          : item
+                      )}
+                      onValueChange={(value) => {
+                        if ((value ?? "") === "" || value === "none") {
+                          onMemberGrantChange(member.userId, null);
+                          return;
+                        }
+                        const role = parseMailboxGrantRole(value ?? "");
+                        if (role === null) {
+                          return;
+                        }
+                        onMemberGrantChange(member.userId, role);
+                      }}
+                      value={grant?.role ?? "none"}
+                    >
+                      <SelectTrigger
+                        aria-label={`${member.user.email} mailbox role`}
+                        size="sm"
+                        variant="ghost"
+                      >
+                        {grant ? (
+                          <MailboxAccessPill role={grant.role} />
+                        ) : (
+                          <span className="text-muted-fg">No direct grant</span>
+                        )}
+                      </SelectTrigger>
+                      <SelectContent align="end">
+                        <SelectItem value="none">No direct grant</SelectItem>
+                        {mailboxGrantRoleOptions.map((role) => (
+                          <SelectItem key={role.value} value={role.value}>
+                            <MailboxAccessPill role={role.value} />
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  </div>
+                );
+              })}
+            </SettingsInsetRows>
+          </SettingsCard>
+        </SettingsSection>
+      )}
     </>
   );
 };

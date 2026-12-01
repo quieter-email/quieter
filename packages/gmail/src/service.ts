@@ -19,6 +19,8 @@ import {
   isIncomingInboxMessage,
   MAILBOX_LABELS,
   MAIL_UNREAD_LABEL,
+  getMailConversationFolder,
+  isIncomingConversationMessage,
 } from "@quieter/mail/messages";
 import type {
   MessageListItem,
@@ -480,8 +482,26 @@ const getListMessagesQuery = (
   mailbox: MailboxCategory | undefined,
   query: string | undefined
 ): string | undefined => {
+  const gmailQuery = query?.replaceAll(
+    /"(?:\\.|[^"\\])*"|(?<boundary>^|[\s({])(?<negated>-?)is:(?<status>inbox|inbound|outbound|sent|spam|trash)(?=$|[\s)}])/giu,
+    (
+      match,
+      boundary: string | undefined,
+      negated: string | undefined,
+      status: string | undefined
+    ) => {
+      if (status === undefined) {
+        return match;
+      }
+      const value = status.toLowerCase();
+      if (value === "inbound") {
+        return `${boundary ?? ""}${negated === "-" ? "" : "-"}in:sent`;
+      }
+      return `${boundary ?? ""}${negated ?? ""}in:${value === "outbound" ? "sent" : value}`;
+    }
+  );
   if (mailbox === "later") {
-    return appendGmailQueryTerms(query, [
+    return appendGmailQueryTerms(gmailQuery, [
       "-in:spam",
       "-in:trash",
       "-in:drafts",
@@ -489,7 +509,7 @@ const getListMessagesQuery = (
     ]);
   }
   if (mailbox === "done") {
-    return appendGmailQueryTerms(query, [
+    return appendGmailQueryTerms(gmailQuery, [
       "-in:inbox",
       "-in:spam",
       "-in:trash",
@@ -498,9 +518,9 @@ const getListMessagesQuery = (
     ]);
   }
   if (mailbox === "unread") {
-    return appendGmailQueryTerms(query, ["-in:spam", "-in:trash"]);
+    return appendGmailQueryTerms(gmailQuery, ["-in:spam", "-in:trash"]);
   }
-  const trimmedQuery = query?.trim();
+  const trimmedQuery = gmailQuery?.trim();
   return trimmedQuery === undefined || trimmedQuery === ""
     ? undefined
     : trimmedQuery;
@@ -1270,20 +1290,29 @@ export const getGmailMessageCount = async (
   if (options?.accurateUpTo !== undefined) {
     const { accurateUpTo, countBy = "messages", ...listOptions } = options;
     const countLimit = Math.max(0, Math.floor(accurateUpTo));
+    if (countBy === "threads") {
+      let pageToken: string | undefined;
+      let total = 0;
+      do {
+        const page = await listThreads(accessToken, {
+          ...listOptions,
+          maxResults: Math.min(500, countLimit + 1 - total),
+          pageToken,
+        });
+        total += page.threads.length;
+        pageToken = page.nextPageToken;
+      } while (pageToken && total <= countLimit);
+      return total;
+    }
 
     const countAccurateMessages = async (
       pageToken: string | undefined,
-      threadIds: Set<string>,
       messageCount: number,
       resultSizeEstimate: number
     ): Promise<number> => {
-      const count = countBy === "threads" ? threadIds.size : messageCount;
       const result = await listMessages(accessToken, {
         ...listOptions,
-        maxResults:
-          countBy === "threads"
-            ? Math.min(500, Math.max(1, countLimit + 1))
-            : Math.min(500, Math.max(1, countLimit + 1 - count)),
+        maxResults: Math.min(500, Math.max(1, countLimit + 1 - messageCount)),
         pageToken,
       });
       const nextResultSizeEstimate = Math.max(
@@ -1291,36 +1320,26 @@ export const getGmailMessageCount = async (
         result.resultSizeEstimate ?? 0
       );
       const nextMessageCount = messageCount + result.messages.length;
-      const nextThreadIds = new Set(threadIds);
-      for (const message of result.messages) {
-        nextThreadIds.add(message.threadId);
-      }
-      const nextCount =
-        countBy === "threads" ? nextThreadIds.size : nextMessageCount;
       const { nextPageToken } = result;
 
       if (
         nextPageToken !== undefined &&
         nextPageToken !== "" &&
-        nextCount <= countLimit
+        nextMessageCount <= countLimit
       ) {
         return await countAccurateMessages(
           nextPageToken,
-          nextThreadIds,
           nextMessageCount,
           nextResultSizeEstimate
         );
       }
 
-      if (countBy === "threads") {
-        return nextCount;
-      }
       return nextPageToken !== undefined && nextPageToken !== ""
-        ? Math.max(nextResultSizeEstimate, nextCount)
-        : nextCount;
+        ? Math.max(nextResultSizeEstimate, nextMessageCount)
+        : nextMessageCount;
     };
 
-    return await countAccurateMessages(undefined, new Set(), 0, 0);
+    return await countAccurateMessages(undefined, 0, 0);
   }
 
   const result = await listMessages(accessToken, {
@@ -1754,6 +1773,29 @@ export const getGmailMessageThreadAssociations = async (
   );
 };
 
+export const getGmailConversationMessageAssociations = async (
+  accessToken: string,
+  threadIds: readonly string[],
+  signal?: AbortSignal
+) => {
+  const messages: Pick<GmailMessage, "id" | "threadId" | "labelIds">[] = [];
+  for (const ids of chunkArray(threadIds, GMAIL_BATCH_MESSAGE_CHUNK_SIZE)) {
+    const threads = await getGmailMetadataBatch(
+      "thread",
+      gmailThreadSchema,
+      "id,messages(id,threadId,labelIds)",
+      accessToken,
+      ids,
+      signal,
+      "minimal"
+    );
+    for (const thread of threads) {
+      messages.push(...(thread?.messages ?? []));
+    }
+  }
+  return messages;
+};
+
 export const getGmailThreadMessageCount = async (
   accessToken: string,
   threadId: string,
@@ -1914,17 +1956,17 @@ const buildMailboxThreadRows = async (
     excludeProtected?: boolean;
     mailbox?: MailboxCategory;
     preferredAnchorIds?: ReadonlyMap<string, string>;
+    matchingMessageIds?: ReadonlySet<string>;
     signal?: AbortSignal;
-    useThreadUnread?: boolean;
   }
 ): Promise<MessageListItem[]> => {
   const {
     correspondentEmail,
     excludeProtected,
     mailbox,
+    matchingMessageIds,
     preferredAnchorIds,
     signal,
-    useThreadUnread,
   } = options ?? {};
   const rows = threads.flatMap((thread) => {
     if (!thread) {
@@ -1939,6 +1981,8 @@ const buildMailboxThreadRows = async (
     let preferredAnchor: GmailMessage | undefined;
     for (const message of matchingMessages) {
       if (
+        (matchingMessageIds !== undefined &&
+          !matchingMessageIds.has(message.id)) ||
         (excludeProtected === true &&
           message.labelIds?.some((label) =>
             ["DRAFT", "SPAM", "TRASH"].includes(label)
@@ -1971,6 +2015,7 @@ const buildMailboxThreadRows = async (
     if (anchor === undefined) {
       return [];
     }
+    const folder = getMailConversationFolder(anchor);
     const attachments = messages.flatMap((message) =>
       extractMessageAttachments(message.payload)
     );
@@ -1992,22 +2037,35 @@ const buildMailboxThreadRows = async (
           ],
           messageCount: messages.length,
         },
-        unread:
-          useThreadUnread === true &&
-          messages.some((message) => hasUnreadLabel(message.labelIds)),
+        threadHasIncoming: messages.some(isIncomingConversationMessage),
+        threadUnreadMessageIds: messages
+          .filter(
+            (message) =>
+              getMailConversationFolder(message) === folder &&
+              hasUnreadLabel(message.labelIds)
+          )
+          .map(({ id }) => id),
       },
     ];
   });
   return await Promise.all(
-    rows.map(async ({ anchor, summary, unread }) => {
-      const row = await toMessageListItem(
-        accessToken,
+    rows.map(
+      async ({
         anchor,
-        { threadSummary: summary },
-        signal
-      );
-      return useThreadUnread === true ? { ...row, isUnread: unread } : row;
-    })
+        summary,
+        threadHasIncoming,
+        threadUnreadMessageIds,
+      }) => ({
+        ...(await toMessageListItem(
+          accessToken,
+          anchor,
+          { threadSummary: summary },
+          signal
+        )),
+        threadHasIncoming,
+        threadUnreadMessageIds,
+      })
+    )
   );
 };
 
@@ -2027,7 +2085,6 @@ export const getGmailThreadListRows = async (
   return await buildMailboxThreadRows(accessToken, threads, {
     preferredAnchorIds: options?.preferredAnchorIds,
     signal: options?.signal,
-    useThreadUnread: true,
   });
 };
 
@@ -2090,28 +2147,37 @@ export const listMessagesWithDetails = async (
   let pagesScanned = 0;
   while (true) {
     options?.signal?.throwIfAborted();
-    const list = await listThreads(accessToken, {
-      ...options,
-      pageToken,
-      query,
-    });
+    const matching = options?.query?.trim()
+      ? await listMessages(accessToken, { ...options, pageToken, query })
+      : null;
+    const threadList =
+      matching === null
+        ? await listThreads(accessToken, { ...options, pageToken, query })
+        : null;
+    const list = matching ?? threadList;
     const threads = await getGmailThreadsListMetadata(
       accessToken,
-      list.threads.map((thread) => thread.id),
+      matching === null
+        ? (threadList?.threads.map((thread) => thread.id) ?? [])
+        : [...new Set(matching.messages.map((message) => message.threadId))],
       options?.signal
     );
     const messages = await buildMailboxThreadRows(accessToken, threads, {
       ...options,
       correspondentEmail,
+      matchingMessageIds:
+        matching === null
+          ? undefined
+          : new Set(matching.messages.map((message) => message.id)),
     });
     pagesScanned += 1;
     if (
       options?.mailbox === "done" &&
       messages.length === 0 &&
-      list.nextPageToken !== undefined &&
+      list?.nextPageToken !== undefined &&
       pagesScanned < 5
     ) {
-      pageToken = list.nextPageToken;
+      pageToken = list?.nextPageToken;
       continue;
     }
     let historyId = threads.find((thread) =>
@@ -2124,8 +2190,9 @@ export const listMessagesWithDetails = async (
     return {
       historyId,
       messages,
-      nextPageToken: list.nextPageToken,
-      resultSizeEstimate: list.resultSizeEstimate,
+      nextPageToken: list?.nextPageToken,
+      resultSizeEstimate:
+        matching === null ? list?.resultSizeEstimate : undefined,
     };
   }
 };

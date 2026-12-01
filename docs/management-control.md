@@ -2,7 +2,7 @@
 
 The management API controls the signed-in user's Quieter application resources. It is separate from transactional sending. A transactional organization API key proves permission to send from a verified domain. It does not identify an acting user or grant inbox, calendar, organization administration, or personal-context access.
 
-This document records the authority contract, shared wire contracts, and application capability inventory. The runtime contracts live in `packages/orpc/src/control/`. HTTP adapters, external credential issuance, management MCP, and the management SDK are subsequent deliverables. A registry entry describes an application operation. It does not prove that a public adapter implements it.
+This document records the authority contract, shared wire contracts, and application capability inventory. The runtime contracts live in `packages/orpc/src/control/`. Account MCP exposes the actions listed in its runtime catalog. The standalone management HTTP API and SDK are pending. See [Connect an MCP client](mcp.md) for available operations. A registry entry describes an application operation. It does not prove that a public adapter implements it.
 
 ## Credentials and scope
 
@@ -104,6 +104,10 @@ No production OAuth approval, external management-token issuance, supported-clie
 ## In-app assistant and account MCP
 
 The existing account MCP server and signed-in assistant use the action catalog and handlers in `packages/orpc/src/account-actions/`. Account MCP verifies its OAuth grant and uses signed approvals. The in-app assistant uses the browser session and the same underlying mailbox, team, and billing permission checks. Its live workspace tools still handle navigation and the visible composer.
+
+New account MCP clients can request `quieter:mail` to read, organize, draft, and send mail in the mailboxes the person can already access. The server offers that scope in its authentication challenge and uses it when a new client registers without specifying scopes. Mail-only grants expose mailbox actions and use the standard send and deletion approvals.
+
+Clients that need broader access must register and request `quieter:account`. Existing account grants remain valid. Either grant can include `offline_access` for refresh tokens. Clients with an older registration that specifies allowed scopes must include `quieter:mail` in their registration before requesting it.
 
 For a catalog change in the app, the assistant prepares the exact action and shows its preview in the conversation. The continuation uses the original arguments from that response and checks the prepared action again before applying it. If a checked rule revision or unsubscribe message changes, the user needs a fresh preview.
 

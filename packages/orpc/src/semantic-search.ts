@@ -27,15 +27,17 @@ import {
   SEMANTIC_MAIL_BACKFILL_MS,
 } from "@quieter/mail/search";
 import { reportError } from "@quieter/observability";
-import { and, eq, gt, lt, sql } from "drizzle-orm";
+import { and, eq, gt, isNotNull, lt, sql } from "drizzle-orm";
 import { z } from "zod";
 
 import { normalizeCapturedMailMetadata } from "./mail-capture-normalization";
 import { assertAccessibleMailbox } from "./mailbox/service";
 import {
+  assertSearchPayer,
   effectiveMailBackfillStart,
   reserveMailBackfillMessages,
 } from "./semantic-index-request";
+import type { SearchPreparationPayer } from "./semantic-index-request";
 import { semanticSourceQuery } from "./semantic-search-sources";
 import type { SemanticSearchScope } from "./semantic-search-sources";
 
@@ -135,6 +137,7 @@ export type SemanticSearchDiagnostics = {
 
 type SemanticSearchInput = SemanticSearchScope & {
   query: string;
+  payer?: SearchPreparationPayer;
   signal?: AbortSignal;
   onDiagnostics?: (diagnostics: SemanticSearchDiagnostics) => void;
 };
@@ -214,7 +217,10 @@ const runSemanticPreparation = async (
   input: SemanticSearchScope & {
     signal?: AbortSignal;
     onDiagnostics?: (diagnostics: SemanticSearchDiagnostics) => void;
-    operation: { kind: "index" } | { kind: "search"; query: string };
+    operation:
+      | { kind: "index"; leaseToken: string }
+      | { kind: "search"; query: string };
+    payer?: SearchPreparationPayer;
   },
   requestedBackfill?: MailBackfill | null
 ) => {
@@ -272,11 +278,24 @@ const runSemanticPreparation = async (
     recordStage(null);
     diagnostics.totalSources = initialCoverage.totalSources;
     diagnostics.indexedSources = initialCoverage.indexedSources;
+    const oneShotHistory =
+      input.kind !== "memory" && input.operation.kind === "search";
+    if (
+      oneShotHistory &&
+      initialCoverage.indexedSources === 0 &&
+      input.kind === "chat"
+    ) {
+      return {
+        coverage: initialCoverage,
+        memoryMatches: [],
+        queryVector: null,
+      };
+    }
     const indexedMailOutsideBackfill =
       query !== null &&
       query !== "" &&
       input.kind === "mail" &&
-      initialCoverage.totalSources === 0
+      initialCoverage.indexedSources === 0
         ? await db.execute(
             sql`select 1 from (${semanticSourceQuery(input, mailbox.provider, initialCutoff, { includeIndexedMail: true })}) as sources
               where exists (select 1 from ${semanticEmbedding} e where e."sourceKey" = sources."sourceKey"
@@ -287,7 +306,10 @@ const runSemanticPreparation = async (
       query === "" ||
       (initialCoverage.totalSources === 0 &&
         indexedMailOutsideBackfill.length === 0) ||
-      (query === null && initialCoverage.complete)
+      (query === null && initialCoverage.complete) ||
+      (oneShotHistory &&
+        initialCoverage.indexedSources === 0 &&
+        indexedMailOutsideBackfill.length === 0)
     ) {
       return {
         coverage: initialCoverage,
@@ -298,20 +320,22 @@ const runSemanticPreparation = async (
     const token = crypto.randomUUID();
     const now = new Date();
     recordStage("lease");
-    const lease = await db
-      .insert(semanticSearchLease)
-      .values({
-        expiresAt: new Date(now.getTime() + 60_000),
-        mailboxId: input.mailboxId,
-        token,
-        userId: input.userId,
-      })
-      .onConflictDoUpdate({
-        set: { expiresAt: new Date(now.getTime() + 60_000), token },
-        setWhere: lt(semanticSearchLease.expiresAt, now),
-        target: [semanticSearchLease.userId, semanticSearchLease.mailboxId],
-      })
-      .returning({ token: semanticSearchLease.token });
+    const lease = oneShotHistory
+      ? []
+      : await db
+          .insert(semanticSearchLease)
+          .values({
+            expiresAt: new Date(now.getTime() + 60_000),
+            mailboxId: input.mailboxId,
+            token,
+            userId: input.userId,
+          })
+          .onConflictDoUpdate({
+            set: { expiresAt: new Date(now.getTime() + 60_000), token },
+            setWhere: lt(semanticSearchLease.expiresAt, now),
+            target: [semanticSearchLease.userId, semanticSearchLease.mailboxId],
+          })
+          .returning({ token: semanticSearchLease.token });
     recordStage(null);
     const ownsPreparation = lease.length > 0;
     if (!ownsPreparation && input.operation.kind === "index") {
@@ -359,12 +383,18 @@ const runSemanticPreparation = async (
         .filter((chunk) => chunk.newBackfillSource)
         .map((chunk) => chunk.messageId);
       const admission =
-        backfill === null || historicalMessageIds.length === 0
+        backfill === null ||
+        historicalMessageIds.length === 0 ||
+        input.operation.kind !== "index"
           ? null
           : await reserveMailBackfillMessages({
               ...input,
               messageIds: historicalMessageIds,
-              operation: { kind: "index", startedAt: backfill.startedAt },
+              operation: {
+                kind: "index",
+                leaseToken: input.operation.leaseToken,
+                startedAt: backfill.startedAt,
+              },
             });
       const admitted = new Set(admission?.messageIds);
       const pending = candidates
@@ -390,14 +420,41 @@ const runSemanticPreparation = async (
           queryVector: null,
         };
       }
-      const externalId = `memory-recall:${crypto.randomUUID()}`;
+      const searchUsageKind = oneShotHistory
+        ? "semanticSearch"
+        : "searchPreparation";
+      const usageKind = input.kind === "memory" ? "aiMemory" : searchUsageKind;
+      const externalId = `${usageKind}:${crypto.randomUUID()}`;
       recordStage("billingContext");
       const billing = await createMailboxAiBillingContext({
         externalId,
+        includedOnly: input.kind !== "memory",
         mailboxId: input.mailboxId,
-        usageKind: "aiMemory",
+        usageKind,
         userId: input.userId,
       });
+      if (input.payer !== undefined) {
+        assertSearchPayer(billing, input.payer);
+      }
+      if (input.operation.kind === "index" && input.kind !== "memory") {
+        const [request] = await db
+          .select({ payer: semanticIndexRequest.preparationPayer })
+          .from(semanticIndexRequest)
+          .where(
+            and(
+              eq(semanticIndexRequest.kind, input.kind),
+              eq(semanticIndexRequest.mailboxId, input.mailboxId),
+              eq(semanticIndexRequest.userId, input.userId),
+              eq(semanticIndexRequest.leaseToken, input.operation.leaseToken),
+              isNotNull(semanticIndexRequest.preparationPayer)
+            )
+          );
+        if (request?.payer !== input.payer || request === undefined) {
+          throw new ORPCError("CONFLICT", {
+            message: "Search preparation is paused.",
+          });
+        }
+      }
       recordStage(null);
       let usage: AiUsageReport | undefined;
       let vectors: number[][];
@@ -435,7 +492,7 @@ const runSemanticPreparation = async (
               mailboxId: input.mailboxId,
               model: SEARCH_EMBEDDING_MODEL,
               promptTokens: usage.promptTokens,
-              usageKind: "aiMemory",
+              usageKind,
               userId: input.userId,
             });
             recordStage(null);
@@ -582,6 +639,9 @@ const runSemanticPreparation = async (
           : [];
       recordStage(null);
       diagnostics.semanticMatches = memoryMatches.length;
+      if (oneShotHistory) {
+        return { coverage: initialCoverage, memoryMatches, queryVector };
+      }
       recordStage("finalCoverage");
       const finalBackfill =
         backfill === null ? null : await readMailBackfill(input);
@@ -638,13 +698,16 @@ export const prepareSemanticSearch = async (
 
 export const indexSemanticSources = async (
   input: SemanticSearchScope & {
+    leaseToken: string;
+    payer: SearchPreparationPayer | null;
     signal?: AbortSignal;
     onDiagnostics?: (diagnostics: SemanticSearchDiagnostics) => void;
   }
 ) => {
   const prepared = await runSemanticPreparation({
     ...input,
-    operation: { kind: "index" },
+    operation: { kind: "index", leaseToken: input.leaseToken },
+    payer: input.payer ?? undefined,
   });
   return prepared.coverage;
 };
@@ -656,13 +719,7 @@ export const searchSemanticHistory = async (
   const backfill = await readMailBackfill(input);
   const prepared = await prepareSemanticSearch(input, backfill);
   const vector = prepared.queryVector;
-  if (vector === null) {
-    return {
-      coverage: prepared.coverage,
-      items: [],
-      retainedOnly: input.kind === "mail" && mailbox.provider === "gmail",
-    };
-  }
+  input.signal?.throwIfAborted();
   const activeBackfill =
     backfill === null ? null : await readMailBackfill(input);
   const sources = preparationSourceQuery(
@@ -688,6 +745,7 @@ export const searchSemanticHistory = async (
           and e."sourceRevision" = sources."sourceRevision" and e.model = ${SEARCH_EMBEDDING_MODEL_KEY}
         where e."searchText" ==> ${`[${terms.join(" ")}]`} order by score desc, sources."sourceKey", e."chunkIndex" limit 80`
       : sql`select null::text as "sourceKey", 0::integer as "chunkIndex", 0::double precision as score where false`;
+  const resultLimit = 30;
   const matches = await db.execute(sql`with sources as (${sources}),
     native_text as (${nativeText}), native_best as (
       select distinct on ("sourceKey") "sourceKey", "chunkIndex", score
@@ -708,9 +766,10 @@ export const searchSemanticHistory = async (
       union all select "sourceKey", "chunkIndex", rank from fallback_ranked
     ), best_vectors as (
       select distinct on (sources."sourceKey") sources."sourceKey", e."chunkIndex",
-        e.embedding <=> ${JSON.stringify(vector)}::vector as distance
+        e.embedding <=> ${vector === null ? null : JSON.stringify(vector)}::vector as distance
       from sources inner join ${semanticEmbedding} e on e."sourceKey" = sources."sourceKey"
         and e."sourceRevision" = sources."sourceRevision" and e.model = ${SEARCH_EMBEDDING_MODEL_KEY}
+      where ${vector !== null}
       order by sources."sourceKey", distance, e."chunkIndex"
     ), vectors as (
       select "sourceKey", "chunkIndex", row_number() over (order by distance, "sourceKey") as rank
@@ -729,11 +788,13 @@ export const searchSemanticHistory = async (
     )
     select case when kind = 'chat' then 'chat' else 'mail' end as kind,
       "chatId", id as "messageId", "threadId", title, snippet, "updatedAt"
-    from hits where "groupRank" = 1 order by score desc, "hasTextMatch" desc, "updatedAt" desc, "sourceKey" limit 30`);
+    from hits where "groupRank" = 1 order by score desc, "hasTextMatch" desc, "updatedAt" desc, "sourceKey" limit ${resultLimit + 1}`);
+  input.signal?.throwIfAborted();
   await assertAccessibleMailbox(input);
   return {
     coverage: prepared.coverage,
-    items: z.array(historyMatchSchema).parse(matches),
+    items: z.array(historyMatchSchema).parse(matches.slice(0, resultLimit)),
     retainedOnly: input.kind === "mail" && mailbox.provider === "gmail",
+    truncated: matches.length > resultLimit,
   };
 };

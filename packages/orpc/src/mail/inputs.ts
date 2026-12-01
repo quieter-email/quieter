@@ -74,6 +74,7 @@ export const mailInputSchemas = {
       targets: z
         .array(
           z.object({
+            conversationFolder: z.enum(["active", "spam", "trash"]).optional(),
             messageIds: z.array(z.string().trim().min(1)).max(1000),
             threadId: z.string().trim().min(1),
           })
@@ -129,8 +130,28 @@ export const mailInputSchemas = {
         });
       }
       if (
+        input.targets.some(
+          (target) =>
+            target.conversationFolder !== undefined &&
+            (target.messageIds.length > 0 ||
+              (input.command.kind !== "set-read" &&
+                input.command.kind !== "move"))
+        )
+      ) {
+        context.addIssue({
+          code: "custom",
+          message:
+            "Choose a conversation or specific messages for this action.",
+          path: ["targets"],
+        });
+      }
+      if (
         input.command.kind !== "set-importance" &&
-        input.targets.some((target) => target.messageIds.length === 0)
+        input.targets.some(
+          (target) =>
+            target.conversationFolder === undefined &&
+            target.messageIds.length === 0
+        )
       ) {
         context.addIssue({
           code: "custom",
@@ -170,7 +191,24 @@ export const mailInputSchemas = {
     draftId: z.string().trim().min(1),
     mailboxId: z.string().trim().min(1),
   }),
-  getMailCaptureStatus: z.object({ mailboxId: z.string().trim().min(1) }),
+  getInlineAttachments: z.object({
+    attachments: z
+      .array(
+        z.object({
+          attachmentId: z.string().min(1),
+          fileName: z.string().min(1),
+          mimeType: z.string().min(1),
+        })
+      )
+      .min(1)
+      .max(128),
+    mailboxId: z.string().trim().min(1),
+    messageId: z.string().min(1),
+  }),
+  getMailCaptureStatus: z.object({
+    includeRetainedMessages: z.boolean().optional(),
+    mailboxId: z.string().trim().min(1),
+  }),
   getMessageDelivery: z.object({
     mailboxId: z.string().trim().min(1),
     messageId: z.string().trim().min(1),

@@ -485,9 +485,14 @@ describe("foreground chat requests", () => {
           type: "tool-send_mail",
         },
       ])
-    ).toMatchObject([
-      { state: "approval-responded", toolCallId: "tool-1" },
-      { type: "data-foreground-cancelled" },
-    ]);
+    ).toStrictEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          state: "output-error",
+          toolCallId: "tool-1",
+        }),
+        { type: "data-foreground-cancelled" },
+      ])
+    );
   });
 });

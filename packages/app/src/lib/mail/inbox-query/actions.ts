@@ -44,7 +44,10 @@ import type {
   MailMutationResult,
   MailMutationTarget,
 } from "@quieter/mail/data-plane";
-import { isIncomingInboxMessage } from "@quieter/mail/messages";
+import {
+  getMailConversationFolder,
+  isIncomingInboxMessage,
+} from "@quieter/mail/messages";
 import type {
   MailSnoozeApplyInput,
   MailSnoozeCommand,
@@ -218,7 +221,8 @@ export const applyBulkChangesInMailbox = async (
   queryClient: QueryClient,
   mailboxId: string,
   targets: MailMutationTarget[],
-  command: MailCommand
+  command: MailCommand,
+  options?: { returnUnconfirmed?: boolean }
 ) => {
   let result: MailMutationResult | undefined;
   const updater = getMailCommandUpdater(command);
@@ -245,6 +249,11 @@ export const applyBulkChangesInMailbox = async (
         mailboxId,
         (candidate) => candidate.threadId === target.threadId
       );
+      const affectsMessage = (message: MessageListItem) =>
+        (outcome === undefined &&
+          target.conversationFolder !== undefined &&
+          getMailConversationFolder(message) === target.conversationFolder) ||
+        messageIds.has(message.id);
       const placementRows =
         command.kind === "set-placement"
           ? [
@@ -281,14 +290,20 @@ export const applyBulkChangesInMailbox = async (
       const includesMessage = (message: MessageListItem) =>
         command.kind === "set-importance" ||
         (command.kind === "set-placement" && inboxIsKnown) ||
-        messageIds.has(message.id);
+        affectsMessage(message) ||
+        (command.kind === "set-read" &&
+          message.threadUnreadMessageIds !== undefined &&
+          (message.threadUnreadMessageIds.some((id) => messageIds.has(id)) ||
+            (target.conversationFolder !== undefined &&
+              getMailConversationFolder(message) ===
+                target.conversationFolder)));
       const update = (message: MessageListItem) => {
         let next = message;
         if (untrashed.has(message.id)) {
           next = applyMessageLabelChangesLocally(message, {
             removeLabelIds: [MAILBOX_LABELS.trash],
           });
-        } else if (wholeThread || messageIds.has(message.id)) {
+        } else if (wholeThread || affectsMessage(message)) {
           next = updater(message);
         }
         if (command.kind === "set-placement" && inboxIsKnown) {
@@ -300,6 +315,35 @@ export const applyBulkChangesInMailbox = async (
               inboxIds.size === 0
                 ? threadLabelIds.filter((id) => id !== MAILBOX_LABELS.inbox)
                 : [...new Set([...threadLabelIds, MAILBOX_LABELS.inbox])],
+          };
+        }
+        if (
+          command.kind === "set-read" &&
+          message.threadUnreadMessageIds !== undefined
+        ) {
+          const inTargetFolder =
+            target.conversationFolder !== undefined &&
+            getMailConversationFolder(message) === target.conversationFolder;
+          if (command.read) {
+            return {
+              ...next,
+              threadUnreadMessageIds:
+                inTargetFolder && outcome === undefined
+                  ? []
+                  : message.threadUnreadMessageIds.filter(
+                      (id) => !messageIds.has(id)
+                    ),
+            };
+          }
+          return {
+            ...next,
+            threadUnreadMessageIds: [
+              ...new Set([
+                ...message.threadUnreadMessageIds,
+                ...(inTargetFolder ? messageIds : []),
+                ...(affectsMessage(message) ? [message.id] : []),
+              ]),
+            ],
           };
         }
         if (command.kind !== "set-importance") {
@@ -330,7 +374,13 @@ export const applyBulkChangesInMailbox = async (
   };
   await runMailMutation(queryClient, {
     apply: () => {
-      apply(targets);
+      apply(
+        command.kind === "move"
+          ? targets.filter(
+              ({ conversationFolder }) => conversationFolder === undefined
+            )
+          : targets
+      );
     },
     execute: async () => {
       let confirmed: MailMutationResult;
@@ -403,9 +453,10 @@ export const applyBulkChangesInMailbox = async (
     result.targets.map((target) => target.threadId)
   );
   if (
-    result.receipt?.status === "pending" ||
-    result.receipt?.status === "uncertain" ||
-    targets.some((target) => !resolvedThreads.has(target.threadId))
+    options?.returnUnconfirmed !== true &&
+    (result.receipt?.status === "pending" ||
+      result.receipt?.status === "uncertain" ||
+      targets.some((target) => !resolvedThreads.has(target.threadId)))
   ) {
     throw new ORPCError("CONFLICT", {
       message:

@@ -46,7 +46,7 @@ export const assertAgentMailboxAccess = async (
     throw new ORPCError("NOT_FOUND", { message: "Mailbox not found." });
   }
   const [membership] =
-    record.provider === "managed"
+    record.provider === "managed" && record.organizationId !== null
       ? await database
           .select({ id: member.id })
           .from(member)

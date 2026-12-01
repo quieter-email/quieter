@@ -4,6 +4,7 @@ import {
   Mail01Icon,
   UserGroupIcon,
 } from "@hugeicons/core-free-icons";
+import { ORPCError } from "@orpc/client";
 import { orpc } from "@quieter/app/lib/orpc";
 import type { rpc } from "@quieter/app/lib/orpc";
 import { BarChart } from "@quieter/ui/bar-chart";
@@ -21,7 +22,10 @@ import type { CSSProperties, ReactElement } from "react";
 
 type Overview = Awaited<ReturnType<typeof rpc.operations.overview>>;
 type Range = Parameters<typeof rpc.operations.overview>[0]["days"];
-type ActivityKey = Exclude<keyof Overview["daily"][number], "date">;
+type ActivityKey = Exclude<
+  keyof Overview["buckets"][number],
+  "startDate" | "endDate"
+>;
 type ActivitySeries = BarChartSeries & { key: ActivityKey };
 
 const ranges = [
@@ -53,9 +57,14 @@ const activityCharts: {
   title: string;
 }[] = [
   {
-    description: "New Quieter accounts and waitlist signups.",
+    description:
+      "Waitlist signups and accounts that still exist, grouped by signup date.",
     series: [
-      { color: "var(--q-blue)", key: "newUsers", label: "New accounts" },
+      {
+        color: "var(--q-blue)",
+        key: "retainedAccounts",
+        label: "Accounts still present",
+      },
       {
         color: "var(--q-purple)",
         key: "waitlistSignups",
@@ -106,39 +115,21 @@ const activityCharts: {
 ];
 
 const chartPoints = (
-  daily: Overview["daily"],
-  series: ActivitySeries[],
-  bucketSize: number
-): BarChartPoint[] => {
-  const points: BarChartPoint[] = [];
-  for (let start = 0; start < daily.length; start += bucketSize) {
-    const bucket = daily.slice(start, start + bucketSize);
-    const [first] = bucket;
-    const last = bucket.at(-1);
-    if (first === undefined || last === undefined) {
-      break;
-    }
-    const firstDate = new Date(first.date);
-    const lastDate = new Date(last.date);
-    points.push({
+  buckets: Overview["buckets"],
+  series: ActivitySeries[]
+): BarChartPoint[] =>
+  buckets.map(({ startDate, endDate, ...values }) => {
+    const first = new Date(startDate);
+    const last = new Date(endDate);
+    return {
       label:
-        first.date === last.date
-          ? longDate.format(firstDate)
-          : longDate.formatRange(firstDate, lastDate),
-      shortLabel: shortDate.format(firstDate),
-      values: Object.fromEntries(
-        series.map(({ key }) => [
-          key,
-          bucket.reduce((total, point) => total + point[key], 0),
-        ])
-      ),
-    });
-  }
-  return points;
-};
-
-const bucketSizeFor = (pointCount: number) =>
-  pointCount <= 12 ? 1 : Math.ceil(pointCount / 12);
+        startDate === endDate
+          ? longDate.format(first)
+          : longDate.formatRange(first, last),
+      shortLabel: shortDate.format(first),
+      values: Object.fromEntries(series.map(({ key }) => [key, values[key]])),
+    };
+  });
 
 const periodPhrase = (days: Range) =>
   days === "all" ? "all time" : `the last ${days} days`;
@@ -255,14 +246,12 @@ const MetricFigure = ({
 };
 
 const ActivityChartBody = ({
-  bucketSize,
   data,
   failed,
   loading,
   series,
   title,
 }: {
-  bucketSize: number;
   data: Overview | undefined;
   failed: boolean;
   loading: boolean;
@@ -281,7 +270,7 @@ const ActivityChartBody = ({
   }
   return (
     <BarChart
-      data={chartPoints(data.daily, series, bucketSize)}
+      data={chartPoints(data.buckets, series)}
       label={title}
       series={series}
     />
@@ -337,8 +326,8 @@ const OverviewMetrics = ({
   ];
   const mailboxDescription =
     range === "all"
-      ? "All mailboxes, including disconnected mailboxes."
-      : `Mailboxes created in ${periodPhrase(range)}, including disconnected mailboxes.`;
+      ? "Current mailboxes, including disconnected mailboxes."
+      : `Current mailboxes created in ${periodPhrase(range)}, including disconnected mailboxes.`;
   const subscriptionDescription =
     range === "all"
       ? "Active and trial subscriptions by plan."
@@ -401,7 +390,6 @@ const OverviewMetrics = ({
                   </Text>
                 </header>
                 <ActivityChartBody
-                  bucketSize={bucketSize}
                   data={data}
                   failed={rangeFailed}
                   loading={rangeLoading}
@@ -488,45 +476,47 @@ const RangeStatus = ({
   asOf,
   failed,
   fetching,
-  onRetry,
+  onRefresh,
 }: {
   asOf: string | undefined;
   failed: boolean;
   fetching: boolean;
-  onRetry: () => void;
-}) => {
-  if (failed) {
-    return (
-      <div className="flex items-center gap-3">
-        <Text role="alert" size="caption" tone="destructive">
-          Couldn’t load activity.
-        </Text>
-        <Button onClick={onRetry} size="sm" type="button" variant="outline">
-          Try again
-        </Button>
-      </div>
-    );
-  }
-  if (asOf === undefined) {
-    return null;
-  }
-  const label = fetching ? "Updating" : "Updated";
-  return (
-    <Text size="caption" tone="muted">
-      {label}{" "}
-      {new Date(asOf).toLocaleTimeString(undefined, {
-        hour: "numeric",
-        minute: "2-digit",
-      })}
-    </Text>
-  );
-};
+  onRefresh: () => void;
+}) => (
+  <div className="flex flex-wrap items-center gap-3">
+    {failed ? (
+      <Text role="alert" size="caption" tone="destructive">
+        Couldn’t refresh activity.
+      </Text>
+    ) : null}
+    {asOf === undefined ? null : (
+      <Text size="caption" tone="muted">
+        Updated{" "}
+        <time dateTime={asOf}>
+          {new Date(asOf).toLocaleString(undefined, {
+            dateStyle: "medium",
+            timeStyle: "short",
+          })}
+        </time>
+      </Text>
+    )}
+    <Button
+      disabled={fetching}
+      onClick={onRefresh}
+      size="sm"
+      type="button"
+      variant="secondary"
+    >
+      {fetching ? "Refreshing…" : "Refresh"}
+    </Button>
+  </div>
+);
 
 export const OperationsOverview = () => {
   const [range, setRange] = useState<SelectedRange>(ranges[1]);
   const overview = useQuery({
     ...orpc.operations.overview.queryOptions({
-      gcTime: 0,
+      gcTime: 5 * 60_000,
       input: { days: range.days },
       staleTime: 30_000,
     }),
@@ -535,7 +525,14 @@ export const OperationsOverview = () => {
   const rangeLoading =
     overview.isPending || (overview.isPlaceholderData && !overview.isError);
   const rangeFailed = overview.isError;
-  const bucketSize = bucketSizeFor(overview.data?.daily.length ?? 0);
+  if (
+    overview.error instanceof ORPCError &&
+    (overview.error.code === "FORBIDDEN" ||
+      overview.error.code === "UNAUTHORIZED")
+  ) {
+    return <Text role="alert">Your access to Operations has changed.</Text>;
+  }
+  const bucketSize = overview.data?.bucketSize ?? 1;
   return (
     <div className="space-y-3">
       <div className="flex flex-wrap items-center justify-between gap-2">
@@ -558,10 +555,10 @@ export const OperationsOverview = () => {
           ))}
         </ToggleGroup>
         <RangeStatus
-          asOf={overview.data?.asOf}
+          asOf={overview.isPlaceholderData ? undefined : overview.data?.asOf}
           failed={rangeFailed}
           fetching={overview.isFetching}
-          onRetry={() => void overview.refetch()}
+          onRefresh={() => void overview.refetch()}
         />
       </div>
       <OverviewMetrics

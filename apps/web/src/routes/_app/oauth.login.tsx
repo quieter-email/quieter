@@ -8,7 +8,10 @@ import { getMcpLogin } from "#/lib/mcp-oauth.functions";
 
 export const Route = createFileRoute("/_app/oauth/login")({
   validateSearch: zodValidator(
-    z.object({ request: z.string().min(1).max(8192) })
+    z.object({
+      deviceCleanup: z.literal("unavailable").optional(),
+      request: z.string().min(1).max(8192),
+    })
   ),
   loaderDeps: ({ search }) => ({ request: search.request }),
   ssr: "data-only",

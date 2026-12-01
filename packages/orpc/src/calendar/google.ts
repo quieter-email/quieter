@@ -13,8 +13,13 @@ import {
   calendarEventTimeSchema,
   calendarTimeZoneSchema,
 } from "@quieter/calendar";
+import { calendarWallTimeToInstant } from "@quieter/calendar/time";
 import { z } from "zod";
 
+import type {
+  GoogleCalendarEventDate,
+  GoogleCalendarEventDraft,
+} from "../connectors/ical";
 import { ConnectorHttpError } from "../connectors/runtime";
 
 const API_URL = "https://www.googleapis.com/calendar/v3";
@@ -716,15 +721,67 @@ export const deleteGoogleEvent = async (
   });
 };
 
+const calendarImportDateKey = (
+  value: z.infer<typeof dateSchema> | undefined
+) => {
+  if (!value?.dateTime) {
+    return value?.date ?? null;
+  }
+  const { dateTime, timeZone } = value;
+  const instant = Date.parse(dateTime);
+  if (/(?:Z|[+-]\d{2}:\d{2})$/iu.test(dateTime) && Number.isFinite(instant)) {
+    return instant;
+  }
+  if (!timeZone) {
+    return null;
+  }
+  const [date, time] = dateTime.split("T");
+  try {
+    return Date.parse(calendarWallTimeToInstant({ date, time, timeZone }));
+  } catch {
+    return null;
+  }
+};
+
+const matchesImportedDate = (
+  expected: GoogleCalendarEventDate,
+  actual: z.infer<typeof dateSchema> | undefined
+) => {
+  const key = calendarImportDateKey(expected);
+  return key !== null && key === calendarImportDateKey(actual);
+};
+
 export const importGoogleEvent = async (
-  input: GoogleTarget & { event: { iCalUID: string; [key: string]: unknown } }
-): Promise<GoogleEvent> => {
+  input: GoogleTarget & {
+    event: GoogleCalendarEventDraft & { iCalUID: string };
+  }
+): Promise<{
+  event: GoogleEvent;
+  outcome: "imported" | "already-present" | "update-available";
+}> => {
   const findExisting = async () => {
     const events = await listGoogleEvents({
       ...input,
       iCalUID: input.event.iCalUID,
     });
-    return events.find((event) => !event.recurringEventId);
+    const event = events.find((candidate) => !candidate.recurringEventId);
+    if (!event) {
+      return null;
+    }
+    const matches =
+      (event.summary ?? "") === input.event.summary &&
+      (event.description ?? "") === (input.event.description ?? "") &&
+      (event.location ?? "") === (input.event.location ?? "") &&
+      JSON.stringify(event.recurrence ?? []) ===
+        JSON.stringify(input.event.recurrence ?? []) &&
+      matchesImportedDate(input.event.start, event.start) &&
+      matchesImportedDate(input.event.end, event.end);
+    return {
+      event,
+      outcome: matches
+        ? ("already-present" as const)
+        : ("update-available" as const),
+    };
   };
   const existing = await findExisting();
   if (existing) {
@@ -737,7 +794,10 @@ export const importGoogleEvent = async (
       method: "POST",
       path: `/calendars/${encodeURIComponent(input.calendarId)}/events/import`,
     });
-    return eventSchema.parse(await response.json());
+    return {
+      event: eventSchema.parse(await response.json()),
+      outcome: "imported",
+    };
   } catch (error) {
     if (
       error instanceof ConnectorHttpError &&

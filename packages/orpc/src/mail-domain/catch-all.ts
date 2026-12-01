@@ -1,7 +1,8 @@
 import { ORPCError } from "@orpc/server";
 import { db } from "@quieter/database/client";
+import { readMailDomainStatus } from "@quieter/database/mail-domain-state";
 import { mailbox, mailDomain } from "@quieter/database/schema";
-import { and, eq, isNull, or } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 
 import { MAILBOX_PROVIDER_MANAGED } from "../mailbox/access";
 import { assertDomainBillingAccess } from "./billing";
@@ -14,18 +15,37 @@ export type MailDomainCatchAll = {
 
 export const setMailDomainCatchAll = async (input: {
   domainId: string;
+  expectedMailboxId?: string | null;
   mailboxId: string | null;
   organizationId: string;
 }): Promise<{ catchAll: MailDomainCatchAll | null }> => {
-  await assertDomainBillingAccess(input.organizationId);
+  if (input.mailboxId !== null) {
+    await assertDomainBillingAccess(input.organizationId);
+  }
   return await db.transaction(async (tx) => {
+    const [targetMailbox] =
+      input.mailboxId === null
+        ? []
+        : await tx
+            .select({ emailAddress: mailbox.emailAddress, id: mailbox.id })
+            .from(mailbox)
+            .where(
+              and(
+                eq(mailbox.id, input.mailboxId),
+                eq(mailbox.organizationId, input.organizationId),
+                eq(mailbox.provider, MAILBOX_PROVIDER_MANAGED),
+                eq(mailbox.accessMode, "shared")
+              )
+            )
+            .for("update");
+    if (input.mailboxId !== null && targetMailbox === undefined) {
+      throw new ORPCError("BAD_REQUEST", {
+        message: "Choose a shared inbox in this team.",
+      });
+    }
+
     const [storedDomain] = await tx
-      .select({
-        domain: mailDomain.domain,
-        id: mailDomain.id,
-        mode: mailDomain.mode,
-        status: mailDomain.status,
-      })
+      .select()
       .from(mailDomain)
       .where(
         and(
@@ -33,7 +53,6 @@ export const setMailDomainCatchAll = async (input: {
           eq(mailDomain.organizationId, input.organizationId)
         )
       )
-      .limit(1)
       .for("update");
     if (storedDomain === undefined) {
       throw new ORPCError("NOT_FOUND", {
@@ -41,81 +60,48 @@ export const setMailDomainCatchAll = async (input: {
       });
     }
 
-    const now = new Date();
-    if (input.mailboxId === null) {
-      await tx
-        .update(mailDomain)
-        .set({ catchAllMailboxId: null, updatedAt: now })
-        .where(eq(mailDomain.id, storedDomain.id));
-      return { catchAll: null };
-    }
-
-    const [targetMailbox] = await tx
-      .select({
-        emailAddress: mailbox.emailAddress,
-        id: mailbox.id,
-        organizationId: mailbox.organizationId,
-        provider: mailbox.provider,
-      })
-      .from(mailbox)
-      .where(eq(mailbox.id, input.mailboxId))
-      .limit(1);
+    const previousMailboxId = storedDomain.catchAllMailboxId;
     if (
-      targetMailbox === undefined ||
-      targetMailbox.organizationId !== input.organizationId ||
-      targetMailbox.provider !== MAILBOX_PROVIDER_MANAGED
+      previousMailboxId !== input.mailboxId &&
+      (input.expectedMailboxId === undefined
+        ? input.mailboxId !== null && previousMailboxId !== null
+        : previousMailboxId !== input.expectedMailboxId)
     ) {
-      throw new ORPCError("BAD_REQUEST", {
-        message: "Shared inbox was not found in the active team.",
-      });
-    }
-    if (
-      storedDomain.mode !== "send_and_receive" ||
-      storedDomain.status !== "verified"
-    ) {
-      throw new ORPCError("BAD_REQUEST", {
-        message:
-          "Whole-domain inboxes require a verified domain with incoming mail enabled.",
-      });
-    }
-    const targetDomain = targetMailbox.emailAddress
-      .split("@")[1]
-      ?.trim()
-      .toLowerCase();
-    if (targetDomain !== storedDomain.domain) {
-      throw new ORPCError("BAD_REQUEST", {
-        message: "The shared inbox address must use this domain.",
-      });
-    }
-
-    const [claimedDomain] = await tx
-      .update(mailDomain)
-      .set({ catchAllMailboxId: input.mailboxId, updatedAt: now })
-      .where(
-        and(
-          eq(mailDomain.id, storedDomain.id),
-          eq(mailDomain.organizationId, input.organizationId),
-          eq(mailDomain.mode, "send_and_receive"),
-          eq(mailDomain.status, "verified"),
-          or(
-            isNull(mailDomain.catchAllMailboxId),
-            eq(mailDomain.catchAllMailboxId, input.mailboxId)
-          )
-        )
-      )
-      .returning({ id: mailDomain.id });
-    if (claimedDomain === undefined) {
       throw new ORPCError("CONFLICT", {
-        message: `Incoming mail is no longer available for ${storedDomain.domain}, or another shared inbox already receives every address. Refresh and try again.`,
+        message: "The whole-domain inbox changed. Refresh and try again.",
       });
     }
 
-    return {
-      catchAll: {
+    let catchAll: MailDomainCatchAll | null = null;
+    if (targetMailbox !== undefined) {
+      const status = readMailDomainStatus(storedDomain);
+      if (!status.ownershipVerified || status.inboundStatus !== "verified") {
+        throw new ORPCError("BAD_REQUEST", {
+          message:
+            "Verify incoming mail on this domain before changing its whole-domain inbox.",
+        });
+      }
+      if (targetMailbox.emailAddress.split("@")[1] !== storedDomain.domain) {
+        throw new ORPCError("BAD_REQUEST", {
+          message: "The shared inbox address must use this domain.",
+        });
+      }
+      catchAll = {
         emailAddress: targetMailbox.emailAddress,
-        mailboxId: input.mailboxId,
+        mailboxId: targetMailbox.id,
         pattern: `*@${storedDomain.domain}`,
-      },
-    };
+      };
+    }
+
+    const now = new Date();
+    await tx
+      .update(mailDomain)
+      .set({
+        catchAllMailboxId: input.mailboxId,
+        inboundRouteChangedAt: now,
+        updatedAt: now,
+      })
+      .where(eq(mailDomain.id, storedDomain.id));
+    return { catchAll };
   });
 };

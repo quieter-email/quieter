@@ -14,6 +14,9 @@ import {
   listManagedRules,
   previewManagedRule,
   reorderManagedRules,
+  listManagedRuleBackfills,
+  previewManagedRuleBackfill,
+  setManagedRuleEnabled,
   startManagedRuleBackfill,
   updateManagedRule,
 } from "../../managed-mail/rules/service";
@@ -44,7 +47,11 @@ export const managedOrganizationMailRouter = {
     ),
   deleteManagedRule: protectedProcedure
     .input(
-      z.object({ mailboxId: mailboxIdSchema, ruleId: z.string().trim().min(1) })
+      z.object({
+        expectedRevision: z.string().min(1),
+        mailboxId: mailboxIdSchema,
+        ruleId: z.string().trim().min(1),
+      })
     )
     .handler(
       async ({ context, input }) =>
@@ -69,6 +76,13 @@ export const managedOrganizationMailRouter = {
       async ({ context, input }) =>
         await listManagedLabelCounts({ ...input, userId: context.userId })
     ),
+  listManagedRuleBackfills: protectedProcedure
+    .route({ method: "GET" })
+    .input(z.object({ mailboxId: mailboxIdSchema }))
+    .handler(
+      async ({ context, input }) =>
+        await listManagedRuleBackfills({ ...input, userId: context.userId })
+    ),
   listManagedRules: protectedProcedure
     .route({ method: "GET" })
     .input(z.object({ mailboxId: mailboxIdSchema }))
@@ -86,6 +100,18 @@ export const managedOrganizationMailRouter = {
     .handler(
       async ({ context, input }) =>
         await previewManagedRule({ ...input, userId: context.userId })
+    ),
+  previewManagedRuleBackfill: protectedProcedure
+    .input(
+      z.object({
+        mailboxId: mailboxIdSchema,
+        retryBackfillId: z.string().trim().min(1).optional(),
+        ruleId: z.string().trim().min(1),
+      })
+    )
+    .handler(
+      async ({ context, input }) =>
+        await previewManagedRuleBackfill({ ...input, userId: context.userId })
     ),
   reorderManagedLabels: protectedProcedure
     .input(
@@ -112,11 +138,27 @@ export const managedOrganizationMailRouter = {
       async ({ context, input }) =>
         await reorderManagedRules({ ...input, userId: context.userId })
     ),
+  setManagedRuleEnabled: protectedProcedure
+    .input(
+      z.object({
+        enabled: z.boolean(),
+        expectedRevision: z.string().min(1),
+        mailboxId: mailboxIdSchema,
+        ruleId: z.string().trim().min(1),
+      })
+    )
+    .handler(
+      async ({ context, input }) =>
+        await setManagedRuleEnabled({ ...input, userId: context.userId })
+    ),
   startManagedRuleBackfill: protectedProcedure
     .input(
       z.object({
-        expectedRevision: z.string().optional(),
+        cutoff: z.date().optional(),
+        expectedCount: z.number().int().nonnegative(),
+        expectedRevision: z.string().min(1),
         mailboxId: mailboxIdSchema,
+        retryBackfillId: z.string().trim().min(1).optional(),
         ruleId: z.string().trim().min(1),
       })
     )
@@ -128,6 +170,7 @@ export const managedOrganizationMailRouter = {
     .input(
       z.object({
         definition: managedMailboxRuleDefinitionSchema,
+        expectedRevision: z.string().min(1),
         mailboxId: mailboxIdSchema,
         ruleId: z.string().trim().min(1),
       })

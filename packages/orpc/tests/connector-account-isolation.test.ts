@@ -43,7 +43,12 @@ const fixtures = vi.hoisted(() => ({
 vi.mock("@quieter/database/client", async (importOriginal) => {
   const actual = await importOriginal<typeof DatabaseClientModule>();
   const { drizzle } = await import("drizzle-orm/pg-proxy");
-  return { ...actual, db: drizzle(fixtures.query) };
+  const db = drizzle(fixtures.query);
+  vi.spyOn(db, "transaction").mockImplementation(
+    // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- The callback uses only the proxy’s select and update methods.
+    async (run) => await run(db as Parameters<typeof run>[0])
+  );
+  return { ...actual, db };
 });
 
 vi.mock(import("@quieter/env/server"), async (importOriginal) => {
@@ -141,6 +146,13 @@ describe("connector account authority", () => {
       const owned = fixtures.credentials.filter((record) =>
         params.includes(record.ownerUserId)
       );
+      if (query.endsWith("for update")) {
+        return {
+          rows: owned
+            .filter((record) => params.includes(record.id))
+            .map(({ status }) => [status]),
+        };
+      }
       if (query.includes('"accessTokenExpiresAt"')) {
         return {
           rows: owned

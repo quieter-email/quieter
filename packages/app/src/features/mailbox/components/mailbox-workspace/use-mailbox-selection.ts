@@ -196,7 +196,7 @@ export const useMailboxSelection = ({
   const gmailUnreadCountsByMailboxId = new Map(
     gmailUnreadCounts.map((record) => [
       record.mailboxId,
-      record.unreadNonSpamCount,
+      record.unreadNonSpamCount ?? 0,
     ])
   );
   const defaultMailboxId = mailboxesData?.defaultMailboxId ?? null;

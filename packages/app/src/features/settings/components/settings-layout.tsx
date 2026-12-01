@@ -2,6 +2,7 @@
 
 import { LoadingSpinner } from "@quieter/app/components/loading-spinner";
 import { useSettingsAnchor } from "@quieter/app/features/settings/components/use-settings-anchor";
+import type { SettingsSectionId } from "@quieter/app/features/settings/domain/settings-destination";
 import { Button } from "@quieter/ui/button";
 import { cn } from "@quieter/ui/cn";
 import {
@@ -28,15 +29,17 @@ export {
 } from "@quieter/ui/settings-layout";
 
 export const SettingsSection = ({
+  anchor,
   children,
   description,
   title,
 }: {
+  anchor?: SettingsSectionId;
   children: ReactNode;
   description?: ReactNode;
   title?: string;
 }) => {
-  const { ref } = useSettingsAnchor(title ?? "");
+  const { ref } = useSettingsAnchor(anchor);
   return (
     <SettingsSectionLayout
       anchorRef={ref}
@@ -50,16 +53,18 @@ export const SettingsSection = ({
 
 export const SettingsRow = ({
   action,
+  anchor,
   children,
   icon,
   title,
 }: {
   action?: ReactNode;
+  anchor?: SettingsSectionId;
   children?: ReactNode;
   icon?: ReactNode;
   title: string;
 }) => {
-  const { ref, selected } = useSettingsAnchor(title);
+  const { ref, selected } = useSettingsAnchor(anchor);
   return (
     <SettingsRowLayout
       action={action}

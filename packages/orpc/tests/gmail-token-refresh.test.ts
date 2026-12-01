@@ -30,7 +30,12 @@ const fixtures = vi.hoisted(() => ({
 vi.mock("@quieter/database/client", async (importOriginal) => {
   const actual = await importOriginal<typeof DatabaseClientModule>();
   const { drizzle } = await import("drizzle-orm/pg-proxy");
-  return { ...actual, db: drizzle(fixtures.query) };
+  const db = drizzle(fixtures.query);
+  vi.spyOn(db, "transaction").mockImplementation(
+    // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- The callback uses only the proxy’s select and update methods.
+    async (run) => await run(db as Parameters<typeof run>[0])
+  );
+  return { ...actual, db };
 });
 vi.mock(import("@quieter/env/server"), async (importOriginal) => {
   const actual = await importOriginal();
@@ -52,16 +57,29 @@ describe("Gmail token refresh grants", () => {
     fixtures.scopes =
       "openid https://mail.google.com/ https://www.googleapis.com/auth/calendar.events https://www.googleapis.com/auth/calendar.calendarlist.readonly existing-extra-grant";
     fixtures.status = "connected";
+    const originalAccessToken = encryptSecret("previous-access");
+    const originalRefreshToken = encryptSecret("owned-refresh");
     // oxlint-disable-next-line eslint/require-await -- The pg proxy returns fixture rows without I/O.
     fixtures.query.mockReset().mockImplementation(async (query, params) => {
+      if (query.includes("for update")) {
+        return {
+          rows: [
+            [
+              query.includes('from "mailbox"')
+                ? fixtures.status
+                : mailboxInput.mailboxId,
+            ],
+          ],
+        };
+      }
       if (query.startsWith("select")) {
         return {
           rows: [
             [
               fixtures.expiresAt,
               "owned@example.com",
-              encryptSecret("previous-access"),
-              encryptSecret("owned-refresh"),
+              originalAccessToken,
+              originalRefreshToken,
               mailboxInput.mailboxId,
               fixtures.scopes,
               fixtures.status,

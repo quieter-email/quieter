@@ -5,6 +5,7 @@
   "exports": {
     "./client": "./src/client.ts",
     "./local-development": "./scripts/local-development.ts",
+    "./mail-domain-state": "./src/mail-domain-state.ts",
     "./retry": "./src/retry.ts",
     "./schema": "./src/schema.ts"
   },

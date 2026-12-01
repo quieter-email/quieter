@@ -2,7 +2,7 @@
 
 The [desktop runtime and release evidence](desktop-release.md) record defines the runtime decision, measurement budgets, and remaining platform acceptance.
 
-`apps/desktop` packages the React application locally with Electron 44, electron-vite 6, Vite+, and electron-builder. It shares mail, compose, chat, settings, onboarding, shortcuts, query persistence, and styles with the website through `@quieter/app`. It uses the same `@quieter/ui` design system. Web server functions and marketing pages remain in `apps/web`.
+`apps/desktop` packages the React application locally with Electron, electron-vite, Vite+, and electron-builder. Check [`apps/desktop/package.json`](../apps/desktop/package.json) at the build's source revision for the pinned runtime and tooling versions. Desktop shares mail, compose, chat, settings, onboarding, shortcuts, query persistence, and styles with the website through `@quieter/app`. It uses the same `@quieter/ui` design system. Web server functions remain in `apps/web`.
 
 Web and desktop auth use the same centered `AuthLayout` and the landing page's closing atmospheric shader.
 
@@ -40,6 +40,8 @@ Enable native notifications from the Reminders tab. The preference belongs to th
 
 Delivery requires the app to be running or minimized. Fully quitting the app stops delivery until it opens again. Missed reminders remain in the reminder list. Operating-system notification settings can block popups. Unsigned macOS development builds cannot prove native notification delivery. See [personal mailbox reminders](reminders.md) for scheduling and retry behavior.
 
+Deploy server support for the fired-reminder filter before distributing the updated desktop build. Desktop uses this filter to recover due notifications after reconnect, and keeps a short overlap when advancing its checkpoint. On macOS, closing the window keeps the app and reminder delivery active until Quit.
+
 ## Build and package
 
 ```sh
@@ -55,5 +57,15 @@ The build generates the desktop's squircle icon from the shared brand artwork. W
 Sender-logo URLs come from the web backend, using its `VITE_LOGO_DEV_PUBLISHABLE_KEY`. Desktop image requests from the main app frame send the configured backend origin as their referrer so domain-restricted image keys work as they do on the website. Private route paths and query parameters are excluded. Missing company or personal logos still use the shared initial fallback.
 
 The desktop build workflow runs only when started manually from GitHub Actions. It produces platform artifacts without publishing a release. Signing, Apple notarization, and release distribution require separate release credentials and authorization. There is no updater endpoint configured. Before distributing a build, deploy the matching server Electron plugin, `/desktop/auth`, and `/api/desktop/session` through the protected web deployment workflow. The Electron plugin uses existing auth tables; no migration is needed.
+
+### Obtain a preview build
+
+Desktop is in preview. Public installers are unavailable. If you have repository access and approval to test a candidate, open the successful **Desktop build** run for the agreed source commit under Actions. Download the matching artifact from that run, or use its run ID with GitHub CLI:
+
+```sh
+gh run download <run-id> --name quieter-windows-latest
+```
+
+Use `quieter-macos-latest` for macOS or `quieter-ubuntu-24.04` for Linux. Before installing, check `release-size.json` in the archive for the requested commit and compare the installer's SHA-256 with the recorded hash. If the artifact expired, ask a maintainer to run **Desktop build** for the same revision. See the [release acceptance record](desktop-release.md#release-acceptance-status) for the open platform gates.
 
 Packaged error reporting uses the public `VITE_SENTRY_DSN` at build time, supplied by the manual workflow's repository variable. Main-process failures and renderer errors use the shared privacy filters. Local development reporting stays disabled unless `VITE_QUIETER_LOCAL_TELEMETRY=true` is explicitly set.

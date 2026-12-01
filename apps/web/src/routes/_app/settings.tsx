@@ -14,23 +14,44 @@ const SettingsPendingPage = () => {
 
 export const Route = createFileRoute("/_app/settings")({
   validateSearch: zodValidator(settingsSearchSchema),
-  loaderDeps: ({ search }) => ({ gmail: search.gmail }),
+  loaderDeps: ({ search }) => ({
+    billing: search.billing,
+    checkoutId: search.checkoutId,
+    gmail: search.gmail,
+    invitationId: search.invitationId,
+  }),
   ssr: "data-only",
-  loader: async ({ deps }) => {
+  loader: async ({ deps, location }) => {
     const user = await loadAuthorizedSessionUser(getSessionUser, {
       revalidate: true,
     });
 
+    const invitationReturnTo =
+      deps.invitationId === undefined ? undefined : location.href;
     if (!user) {
+      if (invitationReturnTo !== undefined) {
+        throw redirect({
+          search: { returnTo: invitationReturnTo },
+          to: "/auth",
+        });
+      }
       throw redirect({
-        href: "/home",
-        reloadDocument: true,
+        search: { returnTo: location.href },
+        to: "/auth",
       });
     }
 
     if (user.needsOnboarding) {
       throw redirect({
-        search: { returnTo: "/settings" },
+        search:
+          deps.billing === undefined
+            ? { returnTo: location.href }
+            : {
+                billing: deps.billing,
+                checkoutId: deps.checkoutId,
+                returnTo: invitationReturnTo,
+                step: 2,
+              },
         to: "/onboarding",
       });
     }

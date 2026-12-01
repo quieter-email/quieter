@@ -393,7 +393,7 @@ describe("canonical mail boundaries", () => {
     expect(fixtures.provider).not.toHaveBeenCalled();
   });
 
-  test("projects a read trashed anchor with unread from another published message and honors preferred anchors", async () => {
+  test("keeps unread state in the preferred anchor’s folder", async () => {
     const older = managedRecord("older", { mailboxState: "done", time: 1 });
     const latest = managedRecord("trash", {
       isRead: true,
@@ -412,9 +412,10 @@ describe("canonical mail boundaries", () => {
     expect(rows).toHaveLength(1);
     expect(rows[0]).toMatchObject({
       id: "trash",
-      isUnread: true,
+      isUnread: false,
       threadAttachmentCount: 1,
       threadMessageCount: 2,
+      threadUnreadMessageIds: [],
     });
     expect(rows[0]?.labelIds).toContain("TRASH");
     const anchorQuery = fixtures.query.mock.calls.find(([query]) =>
@@ -433,6 +434,7 @@ describe("canonical mail boundaries", () => {
     expect(preferred[0]).toMatchObject({
       id: older.id,
       isUnread: true,
+      threadUnreadMessageIds: [older.id],
     });
   });
 

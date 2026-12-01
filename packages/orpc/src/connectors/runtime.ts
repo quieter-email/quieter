@@ -33,7 +33,7 @@ export const encryptConnectorSecret = (value: string) =>
   encryptGmailCredentialSecret(value, {
     legacyKey: requireServerEnv("CONNECTOR_TOKEN_ENCRYPTION_KEY"),
   });
-const decryptConnectorSecret = (value: string) =>
+export const decryptConnectorSecret = (value: string) =>
   decryptGmailCredentialSecret(value, {
     legacyKey: requireServerEnv("CONNECTOR_TOKEN_ENCRYPTION_KEY"),
   });
@@ -134,6 +134,7 @@ export const getLinearConnectionForUser = async (userId: string) => {
 
 const getConnectorRepairRequiredError = (provider: ConnectorProvider) =>
   new ORPCError("BAD_REQUEST", {
+    data: "needs_reconnect",
     message: `Reconnect ${connectorDisplayNames[provider]} before using this action.`,
   });
 
@@ -317,20 +318,21 @@ export const runAuthorizedConnector = async <Result>(
     if (!(error instanceof ConnectorHttpError) || error.status !== 401) {
       throw error;
     }
-    if (input.mutates !== true) {
-      token = await getAuthorizedConnectorToken(
-        authorization,
-        token.accessToken
-      );
-      try {
-        return await run(token.accessToken, input.signal);
-      } catch (retryError) {
-        if (
-          !(retryError instanceof ConnectorHttpError) ||
-          retryError.status !== 401
-        ) {
-          throw retryError;
-        }
+    token = await getAuthorizedConnectorToken(authorization, token.accessToken);
+    if (input.mutates === true) {
+      throw new ORPCError("CONFLICT", {
+        message:
+          "The account rejected the action. Its access was renewed. Verify the destination before trying again.",
+      });
+    }
+    try {
+      return await run(token.accessToken, input.signal);
+    } catch (retryError) {
+      if (
+        !(retryError instanceof ConnectorHttpError) ||
+        retryError.status !== 401
+      ) {
+        throw retryError;
       }
     }
     if (token.encryptedAccessToken !== null) {

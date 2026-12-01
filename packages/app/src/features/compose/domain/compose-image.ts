@@ -1,11 +1,13 @@
 import { resolveComposeImageSource } from "@quieter/app/features/message-thread/domain/mail-html";
-import {
-  readExternalImagesEnabled,
-  subscribeToExternalImagesEnabled,
-} from "@quieter/app/features/settings/domain/external-images-setting";
 import { Image } from "@tiptap/extension-image";
+import type { ImageOptions } from "@tiptap/extension-image";
 
-export const ComposeImage = Image.extend({
+type ComposeImageOptions = ImageOptions & {
+  readExternalImagesEnabled: () => boolean;
+  subscribeToExternalImagesEnabled: (listener: () => void) => () => void;
+};
+
+export const ComposeImage = Image.extend<ComposeImageOptions>({
   addAttributes() {
     return {
       ...this.parent?.(),
@@ -20,7 +22,10 @@ export const ComposeImage = Image.extend({
         const source: unknown = currentNode.attrs.src;
         const resolved =
           typeof source === "string"
-            ? resolveComposeImageSource(source, readExternalImagesEnabled())
+            ? resolveComposeImageSource(
+                source,
+                this.options.readExternalImagesEnabled()
+              )
             : null;
         if (resolved === null) {
           dom.removeAttribute("src");
@@ -44,7 +49,7 @@ export const ComposeImage = Image.extend({
         }
       };
       render();
-      const unsubscribe = subscribeToExternalImagesEnabled(render);
+      const unsubscribe = this.options.subscribeToExternalImagesEnabled(render);
       return {
         destroy: unsubscribe,
         dom,

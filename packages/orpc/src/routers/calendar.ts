@@ -84,6 +84,7 @@ export const calendarRouter = {
       async ({ context, input }) =>
         await proposeCalendarAvailabilityForUser({
           ...input,
+          after: Date.now(),
           signal: context.signal,
           userId: context.userId,
         })

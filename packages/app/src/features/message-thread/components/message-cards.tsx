@@ -477,7 +477,7 @@ const ThreadMessageCardItem = ({
   onRetry?: () => void;
   onUnsubscribe?: (messageId: string) => Promise<boolean>;
   onToggleExpanded: (messageId: string) => void;
-  verificationCode?: string;
+  verificationCode?: RouterOutputs["mail"]["listVerificationCodes"]["items"][number];
 }) => {
   const [detailsDialogOpen, setDetailsDialogOpen] = useState(false);
   const [detailsDialogMounted, setDetailsDialogMounted] = useState(false);
@@ -544,7 +544,10 @@ const ThreadMessageCardItem = ({
       <div id={`message-body-${message.id}`}>
         {verificationCode && (
           <div className="px-4 pb-3">
-            <CopyVerificationCode code={verificationCode} size="default" />
+            <CopyVerificationCode
+              verificationCode={verificationCode}
+              size="default"
+            />
           </div>
         )}
         <ThreadMessageBody
@@ -597,7 +600,7 @@ export const SingleMessageCard = ({
   onComposeDraftRequested?: (draft: ComposeDraftState) => void;
   onRetry?: () => void;
   onUnsubscribe?: (messageId: string) => Promise<boolean>;
-  verificationCode?: string;
+  verificationCode?: RouterOutputs["mail"]["listVerificationCodes"]["items"][number];
 }) => {
   const [detailsDialogOpen, setDetailsDialogOpen] = useState(false);
   const [detailsDialogMounted, setDetailsDialogMounted] = useState(false);
@@ -649,7 +652,10 @@ export const SingleMessageCard = ({
       <div className="mx-auto w-full max-w-3xl px-4 pb-4">
         {verificationCode && (
           <div className="pb-3">
-            <CopyVerificationCode code={verificationCode} size="default" />
+            <CopyVerificationCode
+              verificationCode={verificationCode}
+              size="default"
+            />
           </div>
         )}
         <MessageBody
@@ -780,7 +786,7 @@ export const ThreadMessageList = ({
       new Map(
         verificationCodes
           .toReversed()
-          .map((item) => [item.messageId, item.code] as const)
+          .map((item) => [item.messageId, item] as const)
       ),
     [verificationCodes]
   );

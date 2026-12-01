@@ -2,6 +2,7 @@ import { createMcpHandler, McpServer } from "@modelcontextprotocol/server";
 import {
   getMcpAccount,
   MCP_ACCOUNT_SCOPE,
+  MCP_MAIL_SCOPE,
   MCP_OFFLINE_SCOPE,
   MCP_ACCESS_TOKEN_PREFIX,
   mcpResourceMetadataUrl,
@@ -27,6 +28,7 @@ const accountSchema = z.object({
   email: z.string(),
   id: z.string(),
   name: z.string(),
+  scope: z.enum([MCP_ACCOUNT_SCOPE, MCP_MAIL_SCOPE]),
 });
 
 const createAccountMcpHandler = (
@@ -41,7 +43,12 @@ const createAccountMcpHandler = (
       const principal = JSON.stringify([account.id, account.clientId]);
       const server = new McpServer(
         { name: "quieter", title: "Quieter", version: "2.0.0" },
-        { instructions: mcpInstructions }
+        {
+          instructions:
+            account.scope === MCP_MAIL_SCOPE
+              ? "Use quieter_find_actions to discover mail actions. Follow the workflow guide at quieter://guide/workflows for mail links and approvals."
+              : mcpInstructions,
+        }
       );
       registerAccountTools(server, {
         account,
@@ -50,7 +57,12 @@ const createAccountMcpHandler = (
         scheduleBackgroundTask,
         webOrigin: new URL(mcpResourceUrl()).origin,
       });
-      registerTransactionalMailTools(server, { principal, userId: account.id });
+      if (account.scope === MCP_ACCOUNT_SCOPE) {
+        registerTransactionalMailTools(server, {
+          principal,
+          userId: account.id,
+        });
+      }
       return server;
     },
     {
@@ -86,7 +98,7 @@ export const handleQuieterMcpRequest = async (
           {
             headers: {
               "cache-control": "no-store",
-              "www-authenticate": `Bearer ${bearer === undefined ? "" : 'error="invalid_token", '}resource_metadata="${mcpResourceMetadataUrl()}", scope="${MCP_ACCOUNT_SCOPE} ${MCP_OFFLINE_SCOPE}"`,
+              "www-authenticate": `Bearer ${bearer === undefined ? "" : 'error="invalid_token", '}resource_metadata="${mcpResourceMetadataUrl()}", scope="${MCP_MAIL_SCOPE} ${MCP_OFFLINE_SCOPE}"`,
             },
             status: 401,
           }
@@ -122,7 +134,7 @@ export const handleQuieterMcpRequest = async (
       authInfo: {
         clientId: account.clientId,
         extra: account,
-        scopes: [MCP_ACCOUNT_SCOPE],
+        scopes: [account.scope],
         token: "verified-mcp-account",
       },
     });

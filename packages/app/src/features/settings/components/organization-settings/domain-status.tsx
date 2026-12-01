@@ -24,26 +24,33 @@ export const RecordState = ({
 export type DomainStatusTone = "success" | "warning" | "error" | "neutral";
 
 export const getDomainVerificationStatus = ({
-  domainStatus,
-  isVerified,
+  domain,
   passingRecords,
   remainingRecords,
   sendingReady,
   totalRecords,
 }: {
-  domainStatus: string;
-  isVerified: boolean;
+  domain: DomainDetail;
   passingRecords: number;
   remainingRecords: number;
   sendingReady: boolean;
   totalRecords: number;
 }) => {
-  if (isVerified) {
+  if (domain.ownershipVerified) {
+    let description = "The configured mail services are ready.";
+    if (
+      domain.inboundStatus === "failed" ||
+      domain.outboundStatus === "failed"
+    ) {
+      description = "Review the DNS and routing checks below.";
+    } else if (domain.inboundStatus === "pending_dns") {
+      description = "Verify the incoming MX record to finish incoming setup.";
+    } else if (!sendingReady) {
+      description = "Sending setup is still in progress.";
+    }
     return {
-      description: sendingReady
-        ? "Every required check is passing."
-        : "All DNS records are ready. Sending may still catch up for a short while.",
-      label: "Verified",
+      description,
+      label: "Ownership verified",
       tone: "success" as const satisfies DomainStatusTone,
     };
   }
@@ -54,10 +61,11 @@ export const getDomainVerificationStatus = ({
       tone: "warning" as const satisfies DomainStatusTone,
     };
   }
-  if (domainStatus === "failed") {
+  if (domain.inboundStatus === "failed" || domain.outboundStatus === "failed") {
     return {
-      description: "Required DNS records are missing or incorrect.",
-      label: "Check failed",
+      description:
+        "Review the required records, including the ownership TXT record.",
+      label: "DNS needs attention",
       tone: "error" as const satisfies DomainStatusTone,
     };
   }

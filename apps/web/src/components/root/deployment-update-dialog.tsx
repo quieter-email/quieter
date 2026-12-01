@@ -1,3 +1,6 @@
+import { readQueuedChatText } from "@quieter/app/features/chat/domain/chat-recovery";
+import { authClient } from "@quieter/app/lib/auth";
+import { toastError } from "@quieter/app/lib/error-toast";
 import {
   AlertDialog,
   AlertDialogContent,
@@ -14,6 +17,8 @@ import { useDeploymentUpdateStatus } from "#/lib/stale-deployment";
 
 export const DeploymentUpdateDialog = () => {
   const status = useDeploymentUpdateStatus();
+  const sessionId = authClient.useSession().data?.session.id;
+  const queuedText = status === "required" ? readQueuedChatText(sessionId) : "";
 
   useEffect(() => {
     if (status === "available") {
@@ -57,9 +62,31 @@ export const DeploymentUpdateDialog = () => {
           <AlertDialogTitle>A new version is available</AlertDialogTitle>
           <AlertDialogDescription>
             Please reload the site to continue.
+            {queuedText
+              ? " Your queued assistant messages will wait for you to resume them."
+              : ""}
           </AlertDialogDescription>
         </AlertDialogHeader>
         <AlertDialogFooter>
+          {queuedText ? (
+            <Button
+              onClick={() => {
+                void (async () => {
+                  try {
+                    await navigator.clipboard.writeText(
+                      readQueuedChatText(sessionId)
+                    );
+                    toast.success("Queued messages copied.");
+                  } catch (error) {
+                    toastError(error, { boundary: "deployment-copy-queue" });
+                  }
+                })();
+              }}
+              variant="secondary"
+            >
+              Copy queued messages
+            </Button>
+          ) : null}
           <Button
             onClick={() => {
               window.location.reload();

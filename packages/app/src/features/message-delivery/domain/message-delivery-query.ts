@@ -1,8 +1,5 @@
 import type { MessageDeliveryStatus } from "@quieter/app/features/message-delivery/domain/delivery-status";
-import {
-  getAggregateDeliveryStatus,
-  isDeliveryStatusUnsettled,
-} from "@quieter/app/features/message-delivery/domain/delivery-status";
+import { isDeliveryStatusUnsettled } from "@quieter/app/features/message-delivery/domain/delivery-status";
 import { rpc } from "@quieter/app/lib/orpc";
 import { queryOptions } from "@tanstack/react-query";
 
@@ -36,13 +33,15 @@ export const getMessageDeliveryOptions = (
       }
       if (
         delivery !== undefined &&
-        !isDeliveryStatusUnsettled(
-          getAggregateDeliveryStatus(delivery.recipients)
+        delivery.recipients.length > 0 &&
+        !delivery.recipients.some((recipient) =>
+          isDeliveryStatusUnsettled(recipient.status)
         )
       ) {
         return false;
       }
-      return query.state.dataUpdateCount < DELIVERY_POLL_ATTEMPTS
+      return query.state.dataUpdateCount + query.state.errorUpdateCount <
+        DELIVERY_POLL_ATTEMPTS
         ? DELIVERY_POLL_INTERVAL_MS
         : false;
     },

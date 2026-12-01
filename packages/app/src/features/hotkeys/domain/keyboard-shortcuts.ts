@@ -1,6 +1,7 @@
-import { formatForDisplay } from "@tanstack/hotkeys";
+import { formatForDisplay, parseHotkey } from "@tanstack/hotkeys";
 import type {
   HotkeySequence,
+  RegisterableHotkey,
   RegisterableHotkeyChord,
 } from "@tanstack/hotkeys";
 
@@ -325,18 +326,34 @@ export const KEYBOARD_SHORTCUTS = [
 
 export type KeyboardShortcutId = (typeof KEYBOARD_SHORTCUTS)[number]["id"];
 
+export const isCharacterShortcut = (hotkey: RegisterableHotkey) => {
+  const parsed = parseHotkey(hotkey);
+  const chords = Array.isArray(parsed) ? parsed : [parsed];
+  return chords.some(
+    ({ alt, ctrl, key, meta }) => key?.length === 1 && !alt && !ctrl && !meta
+  );
+};
+
 export const getShortcutDisplay = (
   shortcut: KeyboardShortcut,
-  platform?: "mac" | "windows" | "linux"
+  platform?: "mac" | "windows" | "linux",
+  characterShortcutsEnabled = true
 ): string[][] => {
   const bindings = shortcut.sequence
     ? [shortcut.sequence]
     : shortcut.keys.map((key) => [key]);
-  return bindings.map((binding) =>
-    binding.map((hotkey) =>
-      typeof hotkey === "object" && hotkey.key === "/" && hotkey.shift === true
-        ? "?"
-        : formatForDisplay(hotkey, { platform, separatorToken: "+" })
+  return bindings
+    .filter(
+      (binding) =>
+        characterShortcutsEnabled || !binding.some(isCharacterShortcut)
     )
-  );
+    .map((binding) =>
+      binding.map((hotkey) =>
+        typeof hotkey === "object" &&
+        hotkey.key === "/" &&
+        hotkey.shift === true
+          ? "?"
+          : formatForDisplay(hotkey, { platform, separatorToken: "+" })
+      )
+    );
 };

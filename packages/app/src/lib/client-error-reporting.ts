@@ -42,16 +42,29 @@ export const isExpectedClientError = (error: unknown): boolean => {
   return false;
 };
 
-export const shouldDiscardClientError = (
+export const isDeploymentAssetErrorReport = (
+  event: SentryEventLike,
+  originalException: unknown
+) =>
+  isDeploymentAssetError(originalException) ||
+  isDeploymentAssetError({ message: event.message }) ||
+  event.exception?.values?.some(({ value }) =>
+    isDeploymentAssetError({ message: value })
+  ) === true;
+
+export const isExpectedClientErrorReport = (
   event: SentryEventLike,
   originalException: unknown
 ) =>
   isExpectedClientError(originalException) ||
-  isDeploymentAssetError(originalException) ||
-  isDeploymentAssetError({ message: event.message }) ||
   event.message === GMAIL_REAUTHORIZATION_MESSAGE ||
   event.exception?.values?.some(
-    ({ value }) =>
-      value === GMAIL_REAUTHORIZATION_MESSAGE ||
-      isDeploymentAssetError({ message: value })
+    ({ value }) => value === GMAIL_REAUTHORIZATION_MESSAGE
   ) === true;
+
+export const shouldDiscardClientError = (
+  event: SentryEventLike,
+  originalException: unknown
+) =>
+  isExpectedClientErrorReport(event, originalException) ||
+  isDeploymentAssetErrorReport(event, originalException);

@@ -1,5 +1,6 @@
 import { z } from "zod";
 
+import type { MailConversationFolder } from "./messages";
 import type { MailSnoozeState } from "./snooze";
 
 export const mailCategorySchema = z.enum([
@@ -77,6 +78,7 @@ export type MailCommand =
   | { kind: "set-labels"; addIds: string[]; removeIds: string[] };
 
 export type MailMutationTarget = {
+  conversationFolder?: MailConversationFolder;
   threadId: string;
   messageIds: string[];
 };

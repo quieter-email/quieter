@@ -2,6 +2,7 @@ import {
   ArrowLeft01Icon,
   DashboardSquare01Icon,
   Settings01Icon,
+  UserGroupIcon,
 } from "@hugeicons/core-free-icons";
 import { Button } from "@quieter/ui/button";
 import { Icon } from "@quieter/ui/icon";
@@ -13,6 +14,7 @@ import { Link } from "@tanstack/react-router";
 
 import { OperationsOverview } from "./operations-overview";
 import { OperationsSettings } from "./operations-settings";
+import { OperationsWaitlist } from "./operations-waitlist";
 
 export const OperationsDashboard = () => (
   <main className="relative h-dvh min-h-0 text-fg">
@@ -44,6 +46,10 @@ export const OperationsDashboard = () => (
                 <Icon icon={DashboardSquare01Icon} size={15} />
                 Overview
               </TabsTab>
+              <TabsTab value="waitlist">
+                <Icon icon={UserGroupIcon} size={15} />
+                Waitlist
+              </TabsTab>
               <TabsTab value="configuration">
                 <Icon icon={Settings01Icon} size={15} />
                 Configuration
@@ -51,6 +57,9 @@ export const OperationsDashboard = () => (
             </TabsList>
             <TabsPanel value="overview">
               <OperationsOverview />
+            </TabsPanel>
+            <TabsPanel value="waitlist">
+              <OperationsWaitlist />
             </TabsPanel>
             <TabsPanel value="configuration">
               <OperationsSettings />

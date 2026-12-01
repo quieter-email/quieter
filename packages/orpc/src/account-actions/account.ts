@@ -12,12 +12,17 @@ import type {
   AccountActionRegistrar,
   ActionResult,
 } from "./contracts";
-import { chatWorkflowGuide, mcpWorkflowGuide, workflowGuideUri } from "./guide";
+import {
+  chatWorkflowGuide,
+  mcpMailWorkflowGuide,
+  mcpWorkflowGuide,
+  workflowGuideUri,
+} from "./guide";
 import {
   backfillScopeSchema,
   composeFields,
   getMailChangePolicy,
-  managedRulesSchema,
+  managedRuleBackfillPreviewSchema,
   prepareMailInput,
   previewPreparedMailInput,
   serializeMailAttachment,
@@ -38,6 +43,43 @@ const catalog = new Map(
     })
   )
 );
+
+const mailOnlyActions = new Set<string>([
+  "mail.applyChanges",
+  "mail.applySnooze",
+  "mail.createLabel",
+  "mail.deleteDraft",
+  "mail.deleteLabel",
+  "mail.getAttachment",
+  "mail.getComposeSendStatus",
+  "mail.getDraft",
+  "mail.getHeldSend",
+  "mail.getMessageInspector",
+  "mail.getThread",
+  "mail.listGmailUnreadCounts",
+  "mail.listLabels",
+  "mail.listMailboxes",
+  "mail.listManagedLabelCounts",
+  "mail.listThreads",
+  "mail.markMessageAsRead",
+  "mail.markMessageAsUnread",
+  "mail.markThreadAsRead",
+  "mail.markThreadAsUnread",
+  "mail.moveMessageToTrash",
+  "mail.moveThreadToTrash",
+  "mail.previewUnsubscribe",
+  "mail.saveDraft",
+  "mail.sendDraft",
+  "mail.sendMessage",
+  "mail.undoSend",
+  "mail.unsubscribeFromMessage",
+  "mail.untrashMessage",
+  "mail.untrashThread",
+  "mail.updateLabel",
+  "mail.updateLabelDetails",
+  "mail.updateMessageLabels",
+  "mail.updateThreadLabels",
+] satisfies `mail.${keyof typeof orpcActions.mail}`[]);
 
 const accountActions = new Map(
   Object.entries(mcpAccountActions).map(([name, entry]) => [
@@ -173,12 +215,7 @@ const searchActionsSchema = z.strictObject({
     .string()
     .optional()
     .describe("Exact action name to get its input schema."),
-  domain: z
-    .string()
-    .optional()
-    .describe(
-      "A domain returned by this tool, such as mail, mailDomains, team, calendar, or billing."
-    ),
+  domain: z.string().optional().describe("A domain returned by this tool."),
   query: z
     .string()
     .trim()
@@ -210,10 +247,21 @@ export const registerAccountActionTools = (
   options: AccountActionApproval & {
     account: { id: string };
     context: OrpcContext | (() => OrpcContext);
+    mailOnly?: boolean;
     webOrigin: string;
   }
 ) => {
-  const { account, webOrigin } = options;
+  const { account, mailOnly, webOrigin } = options;
+  const availableActions =
+    mailOnly === true
+      ? new Map([...catalog].filter(([action]) => mailOnlyActions.has(action)))
+      : catalog;
+  const availableTransactionalActions =
+    mailOnly === true ? [] : transactionalActions;
+  const guide =
+    mailOnly === true
+      ? { text: mcpMailWorkflowGuide, uri: workflowGuideUri }
+      : { text: mcpWorkflowGuide, uri: workflowGuideUri };
   const usesAppConfirmation = options.confirmChange !== undefined;
   const toolForPolicy = (policy: ActionPolicy) =>
     usesAppConfirmation && policy !== "read"
@@ -225,19 +273,19 @@ export const registerAccountActionTools = (
     {
       annotations: { openWorldHint: false, readOnlyHint: true },
       description:
-        "Find Quieter account and mailbox actions. Call with no arguments for domains, a domain or query for matching actions, or an exact action name for the input schema.",
+        "Find available Quieter actions. Call with no arguments for domains, a domain or query for matching actions, or an exact action name for the input schema.",
       inputSchema: searchActionsSchema,
       title: "Find Quieter actions",
     },
     async ({ action, domain, query }) => {
       if (action !== undefined) {
-        const transactionalAction = transactionalActions.find(
+        const transactionalAction = availableTransactionalActions.find(
           (entry) => entry.action === action
         );
         if (transactionalAction !== undefined) {
           return toResult(transactionalAction);
         }
-        const entry = catalog.get(action);
+        const entry = availableActions.get(action);
         if (entry === undefined) {
           return errorResult(
             "Unknown action. Search the action catalog for its exact name."
@@ -260,35 +308,39 @@ export const registerAccountActionTools = (
       if (domain === undefined && !query) {
         return toResult({
           domains: [
-            ...new Set([...catalog.values()].map((entry) => entry.domain)),
-            "transactional",
+            ...new Set(
+              [...availableActions.values()].map((entry) => entry.domain)
+            ),
+            ...(mailOnly === true ? [] : ["transactional"]),
           ],
-          guide: usesAppConfirmation
-            ? { text: chatWorkflowGuide }
-            : { text: mcpWorkflowGuide, uri: workflowGuideUri },
+          guide: usesAppConfirmation ? { text: chatWorkflowGuide } : guide,
           startWith: [
             "mail.listMailboxes",
             "mail.listThreads",
             "mail.getThread",
-            "team.list",
+            ...(mailOnly === true ? [] : ["team.list"]),
           ],
-          transactionalTools: usesAppConfirmation
-            ? "Discover transactional actions by name and use the read or preview tool."
-            : "Use the transactional_* tools for API sends, delivery, and suppressions.",
+          ...(mailOnly === true
+            ? {}
+            : {
+                transactionalTools: usesAppConfirmation
+                  ? "Discover transactional actions by name and use the read or preview tool."
+                  : "Use the transactional_* tools for API sends, delivery, and suppressions.",
+              }),
         });
       }
       const words = actionWords(query ?? "").filter(
         (word) => !searchStopWords.has(word)
       );
       const candidates = [
-        ...[...catalog.values()].map((entry) => ({
+        ...[...availableActions.values()].map((entry) => ({
           ...entry,
           tool:
             usesAppConfirmation && entry.policy !== "read"
               ? "quieter_preview_change"
               : toolsByPolicy[entry.policy],
         })),
-        ...transactionalActions.map((entry) =>
+        ...availableTransactionalActions.map((entry) =>
           usesAppConfirmation
             ? {
                 ...entry,
@@ -342,7 +394,7 @@ export const registerAccountActionTools = (
     tool: (typeof toolsByPolicy)[ActionPolicy],
     args: z.infer<typeof changeInputSchema>
   ): Promise<ActionResult> => {
-    const entry = catalog.get(args.action);
+    const entry = availableActions.get(args.action);
     if (entry === undefined) {
       return errorResult("Unknown action. Use quieter_find_actions first.");
     }
@@ -358,24 +410,30 @@ export const registerAccountActionTools = (
       const prepared = prepareMailInput(args.action, args.input);
       let { input, preview } = prepared;
       let approvalPayload: unknown = args.input;
-      let parsed = parseActionInput(operation.schema, input);
+      let parsed =
+        args.action === "mail.startManagedRuleBackfill"
+          ? backfillScopeSchema.parse(input)
+          : parseActionInput(operation.schema, input);
       let preparedReview = parsed;
       const context =
         typeof options.context === "function"
           ? options.context()
           : options.context;
       if (args.action === "mail.startManagedRuleBackfill") {
-        const { mailboxId, ruleId } = backfillScopeSchema.parse(parsed);
-        const listRules = await resolveOrpcAction("mail.listManagedRules");
-        const rules = managedRulesSchema.parse(
-          await listRules.run({ mailboxId }, context)
+        const scope = backfillScopeSchema.parse(parsed);
+        const previewRule = await resolveOrpcAction(
+          "mail.previewManagedRuleBackfill"
         );
-        const definition = rules.find((rule) => rule.id === ruleId);
-        if (definition === undefined) {
-          return errorResult("Rule not found.");
-        }
-        input = { ...input, expectedRevision: definition.revision };
-        preview = { ...input, definition };
+        const estimate = managedRuleBackfillPreviewSchema.parse(
+          await previewRule.run(scope, context)
+        );
+        const { definition } = estimate;
+        input = {
+          ...input,
+          expectedCount: estimate.count,
+          expectedRevision: estimate.revision,
+        };
+        preview = { ...input, ...estimate };
         approvalPayload = preview;
         parsed = preview;
         if (usesAppConfirmation) {
@@ -383,6 +441,7 @@ export const registerAccountActionTools = (
             ...z
               .record(z.string(), z.unknown())
               .parse(parseActionInput(operation.schema, input)),
+            ...estimate,
             definition,
           };
         }
@@ -412,7 +471,7 @@ export const registerAccountActionTools = (
           };
         }
       }
-      const policy: ActionPolicy =
+      const policy =
         entry.policy === "mail_change"
           ? getMailChangePolicy(args.action, parsed)
           : entry.policy;
@@ -490,7 +549,7 @@ export const registerAccountActionTools = (
     {
       annotations: { readOnlyHint: true },
       description:
-        "Run a read action from quieter_find_actions, such as listing mailboxes, searching mail, reading a conversation, or checking settings.",
+        "Run a read action from quieter_find_actions, such as listing mailboxes, searching mail, or reading a conversation.",
       inputSchema: actionInputSchema,
       title: "Read from Quieter",
     },
@@ -502,7 +561,7 @@ export const registerAccountActionTools = (
       annotations: { destructiveHint: false, readOnlyHint: false },
       description: usesAppConfirmation
         ? "Run a change from quieter_find_actions, including sends and deletions. The app handles review and confirmation."
-        : "Run an ordinary change from quieter_find_actions, such as saving a draft, labeling a message, or changing settings.",
+        : "Run an ordinary change from quieter_find_actions, such as saving a draft, or labeling a message.",
       inputSchema: actionInputSchema,
       title: "Make a change in Quieter",
     },

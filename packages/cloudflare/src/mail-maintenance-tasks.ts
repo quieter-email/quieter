@@ -1,3 +1,5 @@
+import { reconcileAiCreditReservations } from "@quieter/billing/ai-reservation";
+import { syncUnreportedBillingCreditUsage } from "@quieter/billing/credits";
 import { db } from "@quieter/database/client";
 import {
   mailbox,
@@ -43,6 +45,7 @@ import { z } from "zod";
 
 const globalTasks = [
   "send-recovery",
+  "billing-recovery",
   "raw-object-cleanup",
   "rate-limit-retention",
   "generated-body-retention",
@@ -200,6 +203,14 @@ export const runMailMaintenance = async (
         }
       }
       return { cursor: box.id, nextWakeAt: Date.now() };
+    }
+    case "billing-recovery": {
+      if (local) {
+        return { nextWakeAt: null };
+      }
+      await reconcileAiCreditReservations({ limit: 5 });
+      await syncUnreportedBillingCreditUsage({ limit: 5 });
+      return { nextWakeAt: Date.now() + 5 * 60_000 };
     }
     case "send-recovery": {
       await recoverMailSends();

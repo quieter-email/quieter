@@ -1,6 +1,8 @@
-import { getPreviewApiDenial } from "@quieter/auth/site-password";
 import { withDocumentSecurityHeaders } from "@quieter/env/http";
-import { getMailApiRoute } from "@quieter/mail/public-api";
+import {
+  getMailApiRoute,
+  stampApiCompatibility,
+} from "@quieter/mail/public-api";
 import type { MailApiRoute } from "@quieter/mail/public-api";
 
 import { handleDeliveryRequest } from "./mail-api/delivery";
@@ -16,17 +18,10 @@ const handleMailApiRequest = async (
   request: Request,
   route: MailApiRoute
 ): Promise<Response> => {
-  if (route.kind === "message" || route.kind === "suppressions") {
-    const denied = await getPreviewApiDenial(request);
-    if (denied !== null) {
-      return denied;
-    }
-  }
-
   const isRead = request.method === "GET" || request.method === "HEAD";
   if (route.kind === "send" ? request.method !== "POST" : !isRead) {
     return Response.json(
-      { error: "Method not allowed." },
+      { code: "method_not_allowed", error: "Method not allowed." },
       {
         headers: { allow: route.kind === "send" ? "POST" : "GET, HEAD" },
         status: 405,
@@ -39,11 +34,12 @@ const handleMailApiRequest = async (
       return await handleSendRequest(request);
     }
     case "message":
+    case "send-status":
     case "suppressions": {
       return await handleDeliveryRequest(request, route);
     }
     case "open-marker": {
-      return await handleMailOpenMarker(route.token);
+      return await handleMailOpenMarker(route.token, request.method === "HEAD");
     }
     case "openapi": {
       return Response.json(openApiDocument, {
@@ -68,12 +64,15 @@ export default withPublicWorkerReporting({
     const route = getMailApiRoute(new URL(request.url).pathname);
     if (route === null) {
       return withDocumentSecurityHeaders(
-        Response.json({ error: "Not found." }, { status: 404 })
+        Response.json(
+          { code: "not_found", error: "Not found." },
+          { status: 404 }
+        )
       );
     }
 
     // The discovery document remains available without database setup.
-    const response =
+    let response =
       route.kind === "openapi" && route.cache === "public"
         ? withDocumentSecurityHeaders(
             await handleMailApiRequest(request, route)
@@ -83,6 +82,10 @@ export default withPublicWorkerReporting({
             ctx,
             async () => await handleMailApiRequest(request, route)
           );
+    if (route.kind !== "openapi" && route.kind !== "open-marker") {
+      response = stampApiCompatibility(response);
+      response.headers.set("cache-control", "private, no-store");
+    }
     return request.method === "HEAD" && response.body !== null
       ? new Response(null, response)
       : response;

@@ -191,7 +191,7 @@ export const useFilteredListPages = ({
           return [];
         }
         renderedKeys.add(nextKey);
-        return [next];
+        return [{ ...next, wasRetainedInSearch: true }];
       }),
     }));
   }, [getRowKey, latestRows, mailbox, matchingKeys, retainedRows, visible]);

@@ -2,11 +2,13 @@ import { addressParser } from "postal-mime";
 import { z } from "zod";
 
 import { extractMailAddress } from "./compose/schema";
+import { mailCorrelationMetadataSchema } from "./delivery";
 import {
   otpTokenSchema,
   parseOtpTokenHeaders,
   serializeOtpToken,
 } from "./otp-token";
+import { sendIdempotencyKeySchema } from "./public-api";
 
 export { sendMessageResultSchema } from "./delivery";
 export type { SendMessageResult } from "./delivery";
@@ -89,13 +91,6 @@ export const isValidBase64 = (value: string): boolean => {
 
   return true;
 };
-
-const jsonMetadataValueSchema = z.union([
-  z.string(),
-  z.number(),
-  z.boolean(),
-  z.null(),
-]);
 
 const sendHeaderNameSchema = z
   .string()
@@ -198,8 +193,8 @@ export const sendMessageInputSchema = z
       .trim(),
     headers: headerSchema.optional(),
     html: z.string().min(1).optional(),
-    idempotencyKey: z.string().trim().min(1).max(255).optional(),
-    metadata: z.record(z.string(), jsonMetadataValueSchema).optional(),
+    idempotencyKey: sendIdempotencyKeySchema.optional(),
+    metadata: mailCorrelationMetadataSchema.optional(),
     openTracking: z.boolean().optional(),
     otpToken: otpTokenSchema.optional(),
     replyTo: addressListSchema.optional(),

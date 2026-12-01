@@ -54,7 +54,6 @@ export const createPublicApiWorkers = (input: {
       sentrySecret,
       ...(
         [
-          "APP_SITE_PASSWORD",
           "BETTER_AUTH_SECRET",
           "GMAIL_LIVE_SYNC_TOKEN_SECRET",
           "POLAR_ACCESS_TOKEN",

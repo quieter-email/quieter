@@ -17,6 +17,7 @@ import type { RestoreUndoneDraft } from "@quieter/app/features/compose/component
 import type { ComposeDraftState } from "@quieter/app/features/compose/domain/draft";
 import { syncUnlinkedBrowserDrafts } from "@quieter/app/features/compose/domain/draft-recovery";
 import { useKeyboardShortcuts } from "@quieter/app/features/hotkeys/components/keyboard-shortcuts-context";
+import { hasOpenBlockingOverlay } from "@quieter/app/features/hotkeys/domain/hotkey-guards";
 import { MailSubviewHeader } from "@quieter/app/features/mailbox/components/mail-subview-header";
 import { FirstRunManagedMailSetup } from "@quieter/app/features/mailbox/components/mailbox-workspace/first-run-managed-mail-setup";
 import {
@@ -48,7 +49,6 @@ import type { MailboxCategory } from "@quieter/app/lib/mail";
 import { refreshCachedMailboxQueries } from "@quieter/app/lib/mail/inbox-query/index";
 import { usePreviewPersona } from "@quieter/app/lib/preview-personas";
 import { inboxRouteApi } from "@quieter/app/lib/route-apis";
-import { appRuntime } from "@quieter/app/runtime";
 import { Button, LinkButton } from "@quieter/ui/button";
 import { cn } from "@quieter/ui/cn";
 import {
@@ -67,7 +67,7 @@ import {
 } from "@quieter/ui/workspace-section";
 import { captureException } from "@sentry/react";
 import { useQueryClient } from "@tanstack/react-query";
-import { useRouter } from "@tanstack/react-router";
+import { useLocation, useRouter } from "@tanstack/react-router";
 import { domAnimation, LazyMotion, m } from "motion/react";
 import {
   Activity,
@@ -163,6 +163,7 @@ type MailboxWorkspaceContentProps = {
   onSelectMailboxId: (mailboxId: string) => void;
   onSelectView: (view: MailboxWorkspaceView) => void;
   onChatIdChange: (chatId: string) => void;
+  pendingMailLink: boolean;
   persistComposeDrafts: boolean;
   reconnectError: string | null;
   reconnectingMailboxId: string | null;
@@ -249,7 +250,11 @@ const AssistantSidebarLoading = ({
       return undefined;
     }
     const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.key === "Escape") {
+      if (
+        event.key === "Escape" &&
+        !event.defaultPrevented &&
+        !hasOpenBlockingOverlay()
+      ) {
         onMinimize();
       }
     };
@@ -407,6 +412,7 @@ const NoMailboxWorkspace = ({
   const [setupMode, setSetupMode] = useState<"choice" | "managed">("choice");
   const queryClient = useQueryClient();
   const router = useRouter();
+  const returnTo = useLocation({ select: (location) => location.href });
   const preview = usePreviewPersona();
   const warmSettings = () => {
     void warmSettingsDestination({
@@ -436,7 +442,7 @@ const NoMailboxWorkspace = ({
           onFocus={warmSettings}
           onMouseEnter={warmSettings}
           onPointerDown={warmSettings}
-          search={{ from: "/" }}
+          search={{ from: returnTo }}
           to="/settings"
           variant="ghost"
         >
@@ -522,7 +528,7 @@ const NoMailboxWorkspace = ({
                 onFocus={warmSettings}
                 onMouseEnter={warmSettings}
                 onPointerDown={warmSettings}
-                search={{ from: "/" }}
+                search={{ from: returnTo }}
                 to="/settings"
                 variant="ghost"
               >
@@ -581,6 +587,7 @@ const MailboxWorkspaceContentInner = ({
   onSelectMailboxId,
   onSelectView,
   onChatIdChange,
+  pendingMailLink,
   persistComposeDrafts,
   reconnectError,
   reconnectingMailboxId,
@@ -591,6 +598,7 @@ const MailboxWorkspaceContentInner = ({
   selectedView,
   signature,
 }: MailboxWorkspaceContentProps) => {
+  const returnTo = useLocation({ select: (location) => location.href });
   const mailLayout = useMailLayout();
   const onePanelDesktop = mailLayout === "one-panel";
   const setMailboxSearch = useMailboxSearchActions();
@@ -710,20 +718,6 @@ const MailboxWorkspaceContentInner = ({
       }
     }
   }, [assistantAvailable, chatId, queryClient, selectedMailboxId]);
-  useEffect(
-    () =>
-      appRuntime.reminderNotifications?.onOpen((event) => {
-        void setMailboxSearch({
-          mailbox: "inbox",
-          mailboxId: event.mailboxId,
-          messageId: null,
-          reminderId: event.reminderId,
-          threadId: null,
-          workspace: null,
-        });
-      }),
-    [setMailboxSearch]
-  );
   useEffect((): (() => void) | undefined => {
     if (reminderRouteId) {
       const frame = requestAnimationFrame(() => {
@@ -1465,7 +1459,27 @@ const MailboxWorkspaceContentInner = ({
                 </Suspense>
               </Activity>
               <Activity mode={calendarActive ? "hidden" : "visible"}>
-                <div className="relative min-h-0 flex-1">{mailboxContent}</div>
+                <div className="flex min-h-0 flex-1 flex-col">
+                  {pendingMailLink ? (
+                    <div className="mx-3 mt-3 flex flex-wrap items-center justify-between gap-2 rounded-section bg-section p-3">
+                      <output className="text-body text-muted-fg">
+                        Your draft is waiting. Connect a mailbox with send
+                        access to open it.
+                      </output>
+                      <LinkButton
+                        search={{ from: returnTo, tab: "mailboxes" }}
+                        size="sm"
+                        to="/settings"
+                        variant="secondary"
+                      >
+                        Mailbox settings
+                      </LinkButton>
+                    </div>
+                  ) : null}
+                  <div className="relative min-h-0 flex-1">
+                    {mailboxContent}
+                  </div>
+                </div>
               </Activity>
             </WorkspaceDock>
           </div>

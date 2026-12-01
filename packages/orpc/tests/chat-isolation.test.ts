@@ -86,6 +86,7 @@ describe("chat history isolation", () => {
   test("rejects stale assistant resolutions even when tool call ids match", async () => {
     const part = {
       approval: { id: "approval" },
+      foreground,
       input: {},
       state: "approval-requested",
       toolCallId: "tool",

@@ -12,6 +12,7 @@ import {
   member,
   organizationMailSendIdempotency,
 } from "@quieter/database/schema";
+import { createRenderedMailBodyText } from "@quieter/mail/capture";
 import { buildMimeMessage } from "@quieter/mail/compose/mime";
 import type { composeSaveDraftInputSchema } from "@quieter/mail/compose/schema";
 import { resolveMailSender } from "@quieter/mail/compose/sender";
@@ -381,6 +382,9 @@ export const saveManagedDraft = async (input: {
     normalizedFileName: normalizeManagedSearchValue(attachment.fileName),
     partIndex,
   }));
+  const renderedBodyText = parsed.bodyHtml
+    ? createRenderedMailBodyText(parsed.bodyHtml)
+    : "";
   const values = {
     bcc: draft.recipients.bcc || null,
     bccNormalized: normalizeManagedSearchValue(draft.recipients.bcc),
@@ -399,9 +403,11 @@ export const saveManagedDraft = async (input: {
     rawObjectProvider: object.provider,
     rawSizeBytes: raw.byteLength,
     references: (draft.replyContext?.references.join(" ") ?? "") || null,
+    renderedBodyText,
     replyTo: replyTo ?? null,
     searchText: createManagedMessageSearchText({
-      bodyText: draft.bodyText,
+      bodyText: parsed.bodyText,
+      renderedBodyText,
       snippet: parsed.snippet,
       subject: draft.subject,
     }),

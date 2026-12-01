@@ -1,13 +1,42 @@
+import { randomUUID } from "node:crypto";
 import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import path from "node:path";
 
 import { app, safeStorage } from "electron";
+import { z } from "zod";
+
+export class UnreadableAuthStorageError extends Error {
+  constructor(cause: unknown) {
+    super("Could not read the saved sign-in.", { cause });
+    this.name = "UnreadableAuthStorageError";
+  }
+}
 
 export const createAuthStorage = (onWriteError: () => void) => {
   const values = new Map<string, string>();
   let pendingWrite = Promise.resolve();
   let storagePath = "";
   let persistenceError: Error | undefined;
+
+  const persist = () => {
+    const serialized = JSON.stringify(Object.fromEntries(values));
+    const previousWrite = pendingWrite;
+    pendingWrite = (async () => {
+      await previousWrite;
+      try {
+        const temporaryPath = `${storagePath}.tmp`;
+        await writeFile(temporaryPath, serialized, { mode: 0o600 });
+        await rename(temporaryPath, storagePath);
+        persistenceError = undefined;
+      } catch (error) {
+        persistenceError =
+          error instanceof Error
+            ? error
+            : new Error("Could not save credentials.");
+        onWriteError();
+      }
+    })();
+  };
 
   return {
     flush: async () => {
@@ -40,23 +69,28 @@ export const createAuthStorage = (onWriteError: () => void) => {
         ) {
           return;
         }
-        throw error;
+        throw new UnreadableAuthStorageError(error);
       }
-      const stored: unknown = JSON.parse(serialized);
-      if (
-        stored === null ||
-        typeof stored !== "object" ||
-        Array.isArray(stored)
-      ) {
-        throw new Error(
-          "quieter could not read its saved sign-in. Remove the saved credentials file and sign in again."
-        );
-      }
-      for (const [key, value] of Object.entries(stored)) {
-        if (typeof value === "string") {
+      try {
+        const stored = z
+          .record(z.string(), z.string())
+          .parse(JSON.parse(serialized));
+        for (const [key, value] of Object.entries(stored)) {
           values.set(key, value);
         }
+      } catch (error) {
+        throw new UnreadableAuthStorageError(error);
       }
+    },
+    removeItems: (names: readonly string[]): void => {
+      for (const name of names) {
+        values.delete(name);
+      }
+      persist();
+    },
+    resetUnreadable: async () => {
+      await rename(storagePath, `${storagePath}.unreadable-${randomUUID()}`);
+      values.clear();
     },
     storage: {
       getItem: (name: string): string | null => values.get(name) ?? null,
@@ -67,24 +101,8 @@ export const createAuthStorage = (onWriteError: () => void) => {
           );
         }
         values.set(name, value);
-        const serialized = JSON.stringify(Object.fromEntries(values));
-        const previousWrite = pendingWrite;
-        pendingWrite = (async () => {
-          await previousWrite;
-          try {
-            const temporaryPath = `${storagePath}.tmp`;
-            await writeFile(temporaryPath, serialized, { mode: 0o600 });
-            await rename(temporaryPath, storagePath);
-            persistenceError = undefined;
-          } catch (error) {
-            persistenceError =
-              error instanceof Error
-                ? error
-                : new Error("Could not save credentials.");
-            onWriteError();
-          }
-        })();
         // The SDK encrypts these values with safeStorage before calling this adapter.
+        persist();
       },
     },
   };

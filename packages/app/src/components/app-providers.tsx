@@ -17,6 +17,7 @@ import {
   restoreWarmWorkspaceQueries,
   setQueryPersistenceUser,
 } from "@quieter/app/lib/query-persister";
+import { getSafeAuthReturnTo } from "@quieter/app/lib/return-to";
 import {
   getSessionRevocationVersion,
   isAuthorizedSessionRevoked,
@@ -29,6 +30,7 @@ import type { SessionUser } from "@quieter/app/session-user";
 import { LinkButton } from "@quieter/ui/button";
 import { HotkeysProvider } from "@tanstack/react-hotkeys";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { useLocation } from "@tanstack/react-router";
 import { useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 import type { PropsWithChildren } from "react";
 
@@ -130,6 +132,9 @@ export const AppProviders = ({
     getSessionRevocationVersion,
     getSessionRevocationVersion
   );
+  const recoveryDestination = useLocation({
+    select: (location) => getSafeAuthReturnTo(location.href),
+  });
   const liveSession = isAuthorizedSessionRevoked(session.data?.session.id)
     ? undefined
     : session.data;
@@ -225,7 +230,12 @@ export const AppProviders = ({
               ) : (
                 <main className="flex min-h-dvh flex-col items-center justify-center gap-4 p-6">
                   <p role="alert">Sign in to continue.</p>
-                  <LinkButton to="/auth">Sign in</LinkButton>
+                  <LinkButton
+                    search={{ returnTo: recoveryDestination }}
+                    to="/auth"
+                  >
+                    Sign in
+                  </LinkButton>
                 </main>
               )}
             </AuthorizedSessionContext>

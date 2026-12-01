@@ -87,16 +87,17 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 24px;
+  flex-wrap: wrap;
+  gap: 12px 24px;
   padding: 16px 16px 16px 20px;
 }
 .home-navigation-links {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 28px;
+  gap: 8px 16px;
 }
 .home-navigation-link {
-  display: none;
   color: var(--muted-fg);
   font-size: var(--text-body);
   line-height: 20px;
@@ -879,8 +880,8 @@
   .home-navigation {
     padding: 24px 32px;
   }
-  .home-navigation-link {
-    display: inline;
+  .home-navigation-links {
+    gap: 28px;
   }
   .home-hero-content {
     gap: 28px;

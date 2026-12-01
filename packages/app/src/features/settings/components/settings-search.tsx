@@ -1,29 +1,40 @@
 "use client";
 
+import {
+  canUpdateSettingsTeam,
+  fullOrganizationQueryOptions,
+} from "@quieter/app/features/settings/components/organization-settings/domain";
 import { SettingsPageHeader } from "@quieter/app/features/settings/components/settings-layout";
 import { useSettingsTeam } from "@quieter/app/features/settings/components/use-settings-team";
 import { isDemoModeAvailable } from "@quieter/app/features/settings/domain/demo-mode-setting";
-import { settingsDestinationSearch } from "@quieter/app/features/settings/domain/settings-destination";
+import {
+  canAccessMailboxSettingsSection,
+  canAccessTeamSettingsView,
+  settingsDestinationSearch,
+  supportsCookiePreferences,
+} from "@quieter/app/features/settings/domain/settings-destination";
 import {
   matchSettingsEntries,
   SETTINGS_SEARCH_ENTRIES,
 } from "@quieter/app/features/settings/domain/settings-search";
 import type { SettingsSearchEntry } from "@quieter/app/features/settings/domain/settings-search";
+import { authClient } from "@quieter/app/lib/auth";
 import { mailboxesQueryOptions } from "@quieter/app/lib/mailboxes-query";
 import { settingsRouteApi } from "@quieter/app/lib/route-apis";
 import { Button } from "@quieter/ui/button";
 import { Checkbox, CheckboxIndicator } from "@quieter/ui/checkbox";
 import { Input } from "@quieter/ui/input";
-import { useQuery } from "@tanstack/react-query";
+import { useQueries, useQuery } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 import type { ReactNode } from "react";
-import { useState } from "react";
+import { useId, useRef, useState } from "react";
 
 export const SettingsSearch = ({
   children,
   onSelect,
 }: {
   children: (search: {
+    clear: () => void;
     input: ReactNode;
     results: ReactNode;
     searching: boolean;
@@ -35,64 +46,100 @@ export const SettingsSearch = ({
     useState(organizationView);
   const [query, setQuery] = useState("");
   const [includeOtherTeams, setIncludeOtherTeams] = useState(false);
-  const [activeIndex, setActiveIndex] = useState(0);
+  const [activeId, setActiveId] = useState<string | null>(null);
+  const listId = useId();
+  const listRef = useRef<HTMLDivElement>(null);
   const navigate = useNavigate({ from: "/settings" });
   const { teamId, organizations } = useSettingsTeam();
   const { data } = useQuery(mailboxesQueryOptions());
+  const userId = authClient.useSession().data?.user.id;
   if (previousOrganizationView !== organizationView) {
     setPreviousOrganizationView(organizationView);
     setQuery("");
     setIncludeOtherTeams(false);
-    setActiveIndex(0);
+    setActiveId(null);
   }
   const teams = organizations.filter(
     (team) => includeOtherTeams || team.id === teamId
   );
-  const entries = SETTINGS_SEARCH_ENTRIES.flatMap(
-    (entry): SettingsSearchEntry[] => {
-      if (entry.scope === "personal") {
-        return [entry];
-      }
-      if (entry.scope === "team") {
-        return teams.map((team) => ({
-          ...entry,
-          description: `${team.name} / ${entry.description}`,
-          id: `${entry.id}-${team.id}`,
-          keywords: `${entry.keywords} ${team.name}`,
-          organizationId: team.id,
-        }));
-      }
-      return (data?.groups ?? []).flatMap((group) =>
-        group.mailboxes.flatMap((mailbox) => {
-          const accessible =
-            teams.some((team) => team.id === mailbox.organizationId) &&
-            (mailbox.provider === "gmail" ||
-              (mailbox.provider === "managed" &&
-                mailbox.grantRole === "manager"));
-          if (!accessible) {
-            return [];
-          }
-          return [
-            {
-              ...entry,
-              description: `${group.name} / Mailboxes / ${mailbox.displayName || mailbox.emailAddress} / ${entry.title}`,
-              id: `${entry.id}-${mailbox.id}`,
-              keywords: `${entry.keywords} ${mailbox.displayName ?? ""} ${mailbox.emailAddress} ${group.name}`,
-              mailboxId: mailbox.id,
-              organizationId: mailbox.organizationId,
-            },
-          ];
-        })
-      );
-    }
-  );
+  const searching = query.trim().length > 0;
+  const teamDetails = useQueries({
+    queries: teams.map(({ id }) => ({
+      ...fullOrganizationQueryOptions(id),
+      enabled: searching,
+    })),
+  });
+  const entries = searching
+    ? SETTINGS_SEARCH_ENTRIES.flatMap((entry): SettingsSearchEntry[] => {
+        if (entry.scope === "personal") {
+          return entry.webOnly === true && !supportsCookiePreferences()
+            ? []
+            : [entry];
+        }
+        if (entry.scope === "team") {
+          return teams.flatMap((team, index) => {
+            const details = teamDetails[index];
+            const member = details?.data?.members.find(
+              (item) => item.userId === userId
+            );
+            if (
+              !canAccessTeamSettingsView(
+                entry.organizationView,
+
+                details?.isSuccess && canUpdateSettingsTeam(member?.role)
+              )
+            ) {
+              return [];
+            }
+            return [
+              {
+                ...entry,
+                description: `${team.name} / ${entry.description}`,
+                id: `${entry.id}-${team.id}`,
+                keywords: `${entry.keywords} ${team.name}`,
+                organizationId: team.id,
+              },
+            ];
+          });
+        }
+        return (data?.groups ?? []).flatMap((group) =>
+          group.mailboxes.flatMap((mailbox) => {
+            const accessible =
+              teams.some((team) => team.id === mailbox.organizationId) &&
+              canAccessMailboxSettingsSection(mailbox, entry.section);
+            if (!accessible) {
+              return [];
+            }
+            return [
+              {
+                ...entry,
+                description: `${group.name} / Mailboxes / ${mailbox.displayName || mailbox.emailAddress} / ${entry.title}`,
+                id: `${entry.id}-${mailbox.id}`,
+                keywords: `${entry.keywords} ${mailbox.displayName ?? ""} ${mailbox.emailAddress} ${group.name}`,
+                mailboxId: mailbox.id,
+                organizationId: mailbox.organizationId,
+              },
+            ];
+          })
+        );
+      })
+    : [];
   const results = matchSettingsEntries(query, {
     entries,
     includeDevelopment: isDemoModeAvailable(),
   });
-  const select = (entry: SettingsSearchEntry) => {
+  const highlightedIndex = Math.max(
+    0,
+    results.findIndex((entry) => entry.id === activeId)
+  );
+  const highlightedEntry = results.at(highlightedIndex);
+  const clear = () => {
     setQuery("");
-    setActiveIndex(0);
+    setActiveId(null);
+    setIncludeOtherTeams(false);
+  };
+  const select = (entry: SettingsSearchEntry) => {
+    clear();
     onSelect();
     void navigate({
       search: (previous) => ({
@@ -102,10 +149,19 @@ export const SettingsSearch = ({
       to: ".",
     });
   };
-  const searching = query.trim().length > 0;
   const input = (
     <Input
+      aria-activedescendant={
+        highlightedEntry === undefined
+          ? undefined
+          : `${listId}-${highlightedEntry.id}`
+      }
+      aria-autocomplete="list"
+      aria-controls={searching ? listId : undefined}
+      aria-expanded={searching}
       aria-label="Search settings"
+      // oxlint-disable-next-line jsx-a11y/prefer-tag-over-role -- Input renders an input with an external settings listbox.
+      role="combobox"
       size="sm"
       placeholder="Search settings"
       type="search"
@@ -113,30 +169,33 @@ export const SettingsSearch = ({
       value={query}
       onChange={(event) => {
         setQuery(event.target.value);
-        setActiveIndex(0);
+        setActiveId(null);
       }}
       onKeyDown={(event) => {
-        if (event.key === "Escape") {
-          setQuery("");
-        }
-        if (!results.length) {
+        if (event.nativeEvent.isComposing) {
           return;
         }
-        if (event.key === "ArrowDown") {
+        if (event.key === "Escape" && searching) {
           event.preventDefault();
-          setActiveIndex((index) => (index + 1) % results.length);
+          event.stopPropagation();
+          clear();
+          return;
         }
-        if (event.key === "ArrowUp") {
+        if (results.length === 0) {
+          return;
+        }
+        if (event.key === "ArrowDown" || event.key === "ArrowUp") {
           event.preventDefault();
-          setActiveIndex(
-            (index) => (index - 1 + results.length) % results.length
-          );
+          const offset = event.key === "ArrowDown" ? 1 : -1;
+          const next =
+            (highlightedIndex + offset + results.length) % results.length;
+          setActiveId(results[next]?.id ?? null);
+          listRef.current?.children[next]?.scrollIntoView({ block: "nearest" });
         }
         if (event.key === "Enter") {
           event.preventDefault();
-          const entry = results[Math.min(activeIndex, results.length - 1)];
-          if (entry !== undefined) {
-            select(entry);
+          if (highlightedEntry !== undefined) {
+            select(highlightedEntry);
           }
         }
       }}
@@ -148,15 +207,15 @@ export const SettingsSearch = ({
         title="Search results"
         action={
           <label
-            htmlFor="settings-search-other-teams"
+            htmlFor={`${listId}-other-teams`}
             className="flex items-center gap-2 text-caption"
           >
             <Checkbox
-              id="settings-search-other-teams"
+              id={`${listId}-other-teams`}
               checked={includeOtherTeams}
               onCheckedChange={(checked) => {
                 setIncludeOtherTeams(checked);
-                setActiveIndex(0);
+                setActiveId(null);
               }}
             >
               <CheckboxIndicator />
@@ -170,14 +229,29 @@ export const SettingsSearch = ({
           ? `${results.length} results`
           : "No settings match. Try a different word or include other teams."}
       </output>
-      <div className="divide-y divide-border">
+      <div
+        aria-label="Settings search results"
+        className="divide-y divide-border"
+        id={listId}
+        ref={listRef}
+        // oxlint-disable-next-line jsx-a11y/prefer-tag-over-role -- The search field retains focus while browsing results.
+        role="listbox"
+      >
         {results.map((entry, index) => (
           <Button
-            data-active={index === Math.min(activeIndex, results.length - 1)}
+            aria-selected={index === highlightedIndex}
+            data-active={index === highlightedIndex}
+            id={`${listId}-${entry.id}`}
             key={entry.id}
             onClick={() => {
               select(entry);
             }}
+            onMouseDown={(event) => {
+              event.preventDefault();
+            }}
+            // oxlint-disable-next-line jsx-a11y/prefer-tag-over-role -- The accessible option keeps the shared settings result appearance.
+            role="option"
+            tabIndex={-1}
             variant="result"
           >
             <span>
@@ -192,5 +266,5 @@ export const SettingsSearch = ({
       </div>
     </section>
   ) : null;
-  return <>{children({ input, results: resultContent, searching })}</>;
+  return <>{children({ clear, input, results: resultContent, searching })}</>;
 };

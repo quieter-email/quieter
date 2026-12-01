@@ -26,6 +26,34 @@ export const isIncomingInboxMessage = ({
   labelIds?.includes(MAILBOX_LABELS.inbox) === true &&
   !labelIds.some((label) => ["SENT", "DRAFT", "SPAM", "TRASH"].includes(label));
 
+export type MailConversationFolder = "active" | "spam" | "trash";
+
+export const getMailConversationFolder = (message: {
+  draftId?: string;
+  labelIds?: readonly string[];
+}): MailConversationFolder | undefined => {
+  const { draftId, labelIds } = message;
+  if (
+    (draftId ?? "") !== "" ||
+    labelIds?.includes(MAILBOX_LABELS.drafts) === true
+  ) {
+    return undefined;
+  }
+  if (labelIds?.includes(MAILBOX_LABELS.trash) === true) {
+    return "trash";
+  }
+  return labelIds?.includes(MAILBOX_LABELS.spam) === true ? "spam" : "active";
+};
+
+export const isIncomingConversationMessage = (message: {
+  direction?: "inbound" | "outbound";
+  draftId?: string;
+  labelIds?: readonly string[];
+}): boolean =>
+  getMailConversationFolder(message) !== undefined &&
+  message.direction !== "outbound" &&
+  message.labelIds?.includes(MAILBOX_LABELS.sent) !== true;
+
 export type MessageHeader = { name: string; value: string };
 
 export type MessagePart = {
@@ -38,11 +66,14 @@ export type MessagePart = {
 };
 
 export type MessageListItem = {
+  wasRetainedInSearch?: boolean;
   scheduledSend?: { sendAt: string; timeZone: string };
   snooze?: MailSnoozeState;
   otpToken?: OtpToken;
   isImportant?: boolean;
   threadIsImportant?: boolean;
+  threadHasIncoming?: boolean;
+  threadUnreadMessageIds?: string[];
   receivedAt?: string;
   id: string;
   threadId: string;

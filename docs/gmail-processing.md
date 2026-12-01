@@ -36,6 +36,8 @@ Track oldest ready work by lane, queue retries, watch expiry margin, provider th
 
 Encrypted capture has its own rollout switch. Deploy compatible readers with the switch off, then follow the [body storage rollout](mail-capture.md#encrypted-gmail-bodies) before enabling writes and backfill.
 
+Apply the nullable team-placement and Gmail OAuth state migrations before deploying the related auth and mailbox readers. Roll out the new readers and callbacks before enabling the team-exit and deletion workflows that detach Gmail mailboxes. Older retained releases can omit detached accounts from their mailbox lists or fail to finish a reconnect started by the new release. Gmail remains owned by the connected user. New mailbox connections still require an admitting team, and team-funded processing resumes only after an explicit move to an eligible team.
+
 ## Local verification
 
 Run `vp run env:doctor`, then `vp run dev:workers`. The gateway listens on loopback and calls the auxiliary private processor through a native Worker service binding. Both use the ignored bindings prepared by `dev:prepare`. To choose another port, update the local URLs, run `vp run dev:prepare`, then run `vp run @quieter/cloudflare#dev --port <port>`. See [development setup](development.md) and [Cloudflare's local queue documentation](https://developers.cloudflare.com/queues/configuration/local-development/).

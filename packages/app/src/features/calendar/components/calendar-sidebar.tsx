@@ -239,9 +239,10 @@ const CalendarSidebarContent = ({
           onClick={close}
           render={
             <Link
+              from="/"
               resetScroll={false}
               search={(previous) => ({ ...previous, workspace: undefined })}
-              to="/"
+              to="."
             />
           }
           // oxlint-disable-next-line jsx-a11y/prefer-tag-over-role -- The shared Button renders a native anchor through its render slot.

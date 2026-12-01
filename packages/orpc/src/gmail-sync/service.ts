@@ -56,6 +56,7 @@ const WATCH_EXPIRATION_BUFFER_MS = 1000 * 60 * 60 * 48;
 // Queue and scheduled invocations can live for 15 minutes.
 const PROCESSING_LEASE_MS = 1000 * 60 * 16;
 const MAILBOX_RATE_LIMIT_RETRY_MS = 60_000;
+const WATCH_RENEWAL_RETRY_MS = 15 * 60_000;
 const HISTORY_RECOVERY_LOOKBACK_MS = 1000 * 60 * 60 * 24 * 7;
 const HISTORY_RECOVERY_OVERLAP_MS = 1000 * 60 * 60;
 const getErrorMessage = (error: unknown) =>
@@ -601,6 +602,7 @@ const renewMailboxWatch = async ({
     .select({
       watchExpirationAt: gmailWatchState.watchExpirationAt,
       watchRenewedAt: gmailWatchState.watchRenewedAt,
+      watchRetryAt: gmailWatchState.watchRetryAt,
     })
     .from(gmailWatchState)
     .where(watchLease(mailboxId, leaseId))
@@ -609,15 +611,33 @@ const renewMailboxWatch = async ({
   if (state === undefined) {
     return null;
   }
-  const renewalAt = watchRenewalAt(state);
+  const renewalAt = state.watchRetryAt?.getTime() ?? watchRenewalAt(state);
   if (renewalAt > Date.now()) {
     return renewalAt;
   }
 
-  const watch = await watchGmailMailbox(accessToken, topicName);
+  let watch;
+  try {
+    watch = await watchGmailMailbox(accessToken, topicName);
+  } catch (error) {
+    if (
+      error instanceof GmailBackgroundQuotaDeferredError ||
+      (isGmailServiceError(error) &&
+        (error.status === 401 ||
+          (error.status !== 503 && isGmailRateLimitedError(error))))
+    ) {
+      throw error;
+    }
+    const watchRetryAt = new Date(Date.now() + WATCH_RENEWAL_RETRY_MS);
+    await checkpointWatch(db, mailboxId, leaseId, { watchRetryAt });
+    reportError(error, { operation: "gmail-sync:watch-renewal" });
+    return watchRetryAt.getTime();
+  }
+
   const renewed = {
     watchExpirationAt: watch.expiration,
     watchRenewedAt: new Date(),
+    watchRetryAt: null,
   };
   await checkpointWatch(db, mailboxId, leaseId, renewed);
   return watchRenewalAt(renewed);

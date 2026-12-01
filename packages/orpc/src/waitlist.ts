@@ -1,53 +1,267 @@
 import { db } from "@quieter/database/client";
 import type { DatabaseClient } from "@quieter/database/client";
 import {
-  user,
+  waitlistAccessNotice,
   waitlistSettingRevision,
   waitlistSignup,
 } from "@quieter/database/schema";
-import { desc, eq, sql } from "drizzle-orm";
+import { and, asc, desc, eq, isNotNull, isNull, lt, sql } from "drizzle-orm";
 import { z } from "zod";
 
 const defaultWaitlistOpen = true;
 const waitlistIntakeSchema = z.object({ waitlistOpen: z.boolean() });
+export const canonicalWaitlistEmail = sql<string>`lower(${waitlistSignup.email} collate "C")`;
 
-export const getWaitlistSettings = async (database: DatabaseClient) => {
-  const history = await database
-    .select({
-      actorName: user.name,
-      changedAt: waitlistSettingRevision.changedAt,
-      id: waitlistSettingRevision.id,
-      waitlistOpen: waitlistSettingRevision.waitlistOpen,
-    })
+const revisionFields = {
+  actorName: waitlistSettingRevision.actorName,
+  actorReference: waitlistSettingRevision.actorReference,
+  changedAt: waitlistSettingRevision.changedAt,
+  id: waitlistSettingRevision.id,
+  waitlistOpen: waitlistSettingRevision.waitlistOpen,
+};
+
+export const getWaitlistSettings = async (
+  database: Pick<DatabaseClient, "select">
+): Promise<{ revisionId: number | null; waitlistOpen: boolean }> => {
+  const [revision] = await database
+    .select(revisionFields)
     .from(waitlistSettingRevision)
-    .leftJoin(user, eq(waitlistSettingRevision.actorUserId, user.id))
     .orderBy(desc(waitlistSettingRevision.id))
-    .limit(20);
+    .limit(1);
   return {
-    history,
-    waitlistOpen: history[0]?.waitlistOpen ?? defaultWaitlistOpen,
+    revisionId: revision?.id ?? null,
+    waitlistOpen: revision?.waitlistOpen ?? defaultWaitlistOpen,
   };
+};
+
+export const listWaitlistHistory = async (
+  database: DatabaseClient,
+  before: number | undefined
+) => {
+  const pageSize = 20;
+  const rows = await database
+    .select(revisionFields)
+    .from(waitlistSettingRevision)
+    .where(
+      before === undefined ? undefined : lt(waitlistSettingRevision.id, before)
+    )
+    .orderBy(desc(waitlistSettingRevision.id))
+    .limit(pageSize + 1);
+  return {
+    nextBefore: rows.length > pageSize ? rows[pageSize - 1]?.id : undefined,
+    rows: rows.slice(0, pageSize),
+  };
+};
+
+export const getOperatorReference = async (userId: string) => {
+  const hash = await crypto.subtle.digest(
+    "SHA-256",
+    new TextEncoder().encode(userId)
+  );
+  return new Uint8Array(hash).toHex().slice(0, 16);
+};
+
+export const changeWaitlistSettings = async ({
+  actor,
+  database,
+  revisionId,
+  waitlistOpen,
+}: {
+  actor: { id: string; name: string };
+  database: DatabaseClient;
+  revisionId: number | null;
+  waitlistOpen: boolean;
+}) => {
+  const actorReference = await getOperatorReference(actor.id);
+  return await database.transaction(async (transaction) => {
+    await transaction.execute(
+      sql`select pg_advisory_xact_lock(hashtextextended('quieter:waitlist-intake', 0))`
+    );
+    const current = await getWaitlistSettings(transaction);
+    if (current.waitlistOpen === waitlistOpen) {
+      return current;
+    }
+    if (current.revisionId !== revisionId) {
+      return null;
+    }
+    const [revision] = await transaction
+      .insert(waitlistSettingRevision)
+      .values({
+        actorName: actor.name,
+        actorReference,
+        actorUserId: actor.id,
+        waitlistOpen,
+      })
+      .returning({
+        revisionId: waitlistSettingRevision.id,
+        waitlistOpen: waitlistSettingRevision.waitlistOpen,
+      });
+    if (revision === undefined) {
+      throw new Error("Could not record waitlist settings.");
+    }
+    return revision;
+  });
 };
 
 export const recordWaitlistSignup = async (
   email: string
 ): Promise<{ status: "closed" } | { email: string; status: "accepted" }> => {
+  const canonicalEmail = email.toLowerCase();
   const latestRevision = db
     .select({ waitlistOpen: waitlistSettingRevision.waitlistOpen })
     .from(waitlistSettingRevision)
     .orderBy(desc(waitlistSettingRevision.id))
     .limit(1);
-  // The pause check and signup share a snapshot.
+  // The pause check and signup share a snapshot. Older spellings stay in place.
   const [intake] = await db.execute(sql`with intake as (
     select coalesce((${latestRevision}), ${defaultWaitlistOpen}) as "waitlistOpen"
   ), signup as (
     insert into ${waitlistSignup} ("createdAt", "email")
-    select ${new Date().toISOString()}::timestamp, ${email}
+    select ${new Date().toISOString()}::timestamp, ${canonicalEmail}
     from intake where "waitlistOpen"
+      and not exists (
+        select 1 from ${waitlistSignup} where ${canonicalWaitlistEmail} = ${canonicalEmail}
+      )
     on conflict ("email") do nothing
   )
   select "waitlistOpen" from intake`);
 
   const { waitlistOpen } = waitlistIntakeSchema.parse(intake);
   return waitlistOpen ? { email, status: "accepted" } : { status: "closed" };
+};
+
+export const waitlistReviewStatuses = ["pending", "approved", "sent"] as const;
+
+export const listWaitlistApplicants = async ({
+  database,
+  filter,
+  operatorId,
+  after,
+  search,
+}: {
+  database: DatabaseClient;
+  filter: (typeof waitlistReviewStatuses)[number];
+  operatorId: string;
+  after: { createdAt: Date; email: string } | undefined;
+  search: string;
+}) => {
+  const pageSize = 20;
+  const operatorReference = await getOperatorReference(operatorId);
+  const applicants = database
+    .selectDistinctOn([canonicalWaitlistEmail], {
+      createdAt: waitlistSignup.createdAt,
+      email: canonicalWaitlistEmail.as("canonical_email"),
+    })
+    .from(waitlistSignup)
+    .where(
+      search === ""
+        ? undefined
+        : sql`strpos(${canonicalWaitlistEmail}, ${search.toLowerCase()}) > 0`
+    )
+    .orderBy(
+      asc(canonicalWaitlistEmail),
+      asc(waitlistSignup.createdAt),
+      asc(waitlistSignup.email)
+    )
+    .as("applicants");
+  const statusFilter = {
+    approved: and(
+      isNotNull(waitlistAccessNotice.email),
+      isNull(waitlistAccessNotice.recordedSentAt)
+    ),
+    pending: isNull(waitlistAccessNotice.email),
+    sent: isNotNull(waitlistAccessNotice.recordedSentAt),
+  };
+  const rows = await database
+    .select({
+      approvedAt: waitlistAccessNotice.approvedAt,
+      approvedByName: waitlistAccessNotice.approvedByName,
+      approvedByReference: waitlistAccessNotice.approvedByReference,
+      createdAt: applicants.createdAt,
+      email: applicants.email,
+      recordedSentAt: waitlistAccessNotice.recordedSentAt,
+    })
+    .from(applicants)
+    .leftJoin(
+      waitlistAccessNotice,
+      eq(applicants.email, waitlistAccessNotice.email)
+    )
+    .where(
+      and(
+        statusFilter[filter],
+        after === undefined
+          ? undefined
+          : sql`(${applicants.createdAt}, ${applicants.email}) > (${after.createdAt.toISOString()}::timestamp, ${after.email})`
+      )
+    )
+    .orderBy(asc(applicants.createdAt), asc(applicants.email))
+    .limit(pageSize + 1);
+  const last = rows.length > pageSize ? rows[pageSize - 1] : undefined;
+  return {
+    nextAfter:
+      last === undefined
+        ? undefined
+        : { createdAt: last.createdAt, email: last.email },
+    rows: rows
+      .slice(0, pageSize)
+      .map(({ approvedByReference, ...applicant }) => ({
+        ...applicant,
+        canRecordSent:
+          approvedByReference === operatorReference &&
+          applicant.recordedSentAt === null,
+      })),
+  };
+};
+
+export const updateWaitlistNotice = async ({
+  action,
+  actor,
+  database,
+  email,
+}: {
+  action: "approve" | "record-sent";
+  actor: { id: string; name: string };
+  database: DatabaseClient;
+  email: string;
+}): Promise<"approved" | "sent" | "missing" | "claimed"> => {
+  const canonicalEmail = email.toLowerCase();
+  const actorReference = await getOperatorReference(actor.id);
+  if (action === "approve") {
+    const applicant = database
+      .select({ email: waitlistSignup.email })
+      .from(waitlistSignup)
+      .where(eq(canonicalWaitlistEmail, canonicalEmail))
+      .orderBy(asc(waitlistSignup.createdAt), asc(waitlistSignup.email))
+      .limit(1);
+    await database.execute(sql`
+      insert into ${waitlistAccessNotice} ("email", "approvedByName", "approvedByReference", "signupEmail")
+      select ${canonicalEmail}, ${actor.name}, ${actorReference}, email from (${applicant}) as applicant
+      on conflict ("email") do nothing
+    `);
+  } else {
+    await database
+      .update(waitlistAccessNotice)
+      .set({ recordedSentAt: new Date() })
+      .where(
+        and(
+          eq(waitlistAccessNotice.email, canonicalEmail),
+          eq(waitlistAccessNotice.approvedByReference, actorReference),
+          isNull(waitlistAccessNotice.recordedSentAt)
+        )
+      );
+  }
+  const [notice] = await database
+    .select({
+      approvedByReference: waitlistAccessNotice.approvedByReference,
+      recordedSentAt: waitlistAccessNotice.recordedSentAt,
+    })
+    .from(waitlistAccessNotice)
+    .where(eq(waitlistAccessNotice.email, canonicalEmail));
+  if (notice === undefined) {
+    return "missing";
+  }
+  if (notice.approvedByReference !== actorReference) {
+    return "claimed";
+  }
+  return notice.recordedSentAt === null ? "approved" : "sent";
 };

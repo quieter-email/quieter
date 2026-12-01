@@ -25,9 +25,11 @@ import {
   listMcpConnections,
   MCP_ACCESS_TOKEN_PREFIX,
   MCP_ACCOUNT_SCOPE,
+  MCP_MAIL_SCOPE,
   MCP_OFFLINE_SCOPE,
   mcpAuthBaseUrl,
   mcpResourceUrl,
+  resolveMcpScope,
 } from "./mcp";
 
 export const MCP_LOGIN_PATH = "/oauth/login";
@@ -38,7 +40,7 @@ const OAUTH_BASE_PATH = `${AUTH_BASE_PATH}/oauth2`;
 const AUTHORIZATION_SERVER_METADATA_PATH = `/.well-known/oauth-authorization-server${AUTH_BASE_PATH}`;
 const PROTECTED_RESOURCE_METADATA_PATH =
   "/.well-known/oauth-protected-resource";
-const SCOPES = [MCP_ACCOUNT_SCOPE, MCP_OFFLINE_SCOPE];
+const SCOPES = [MCP_MAIL_SCOPE, MCP_ACCOUNT_SCOPE, MCP_OFFLINE_SCOPE];
 const EXPIRED_TOKEN_MS = 24 * 60 * 60 * 1000;
 const ABANDONED_CLIENT_MS = 30 * 24 * 60 * 60 * 1000;
 
@@ -119,6 +121,7 @@ const createMcpAuth = () =>
         clientPrivileges: () => false,
         clientRegistrationDefaultApplicationType: "infer",
         clientRegistrationDefaultResources: [mcpResourceUrl()],
+        clientRegistrationDefaultScopes: [MCP_MAIL_SCOPE, MCP_OFFLINE_SCOPE],
         consentPage: MCP_CONSENT_PATH,
         disableJwtPlugin: true,
         enforcePerClientResources: true,
@@ -352,7 +355,6 @@ export const handleMcpOAuthRequest = async (
       bearer_methods_supported: ["header"],
       resource: mcpResourceUrl(),
       resource_name: "quieter",
-      // Clients that request exactly these scopes also get refresh tokens.
       scopes_supported: SCOPES,
     });
   }
@@ -447,11 +449,8 @@ export const getMcpConsentRequest = async (request: string) => {
   const clientId = params.get("client_id");
   const redirectUri = params.get("redirect_uri");
   const scopes = params.get("scope")?.split(" ") ?? [];
-  if (
-    clientId === null ||
-    redirectUri === null ||
-    !scopes.includes(MCP_ACCOUNT_SCOPE)
-  ) {
+  const scope = resolveMcpScope(scopes);
+  if (clientId === null || redirectUri === null || scope === null) {
     return null;
   }
   const [client] = await db
@@ -472,6 +471,7 @@ export const getMcpConsentRequest = async (request: string) => {
     clientName: client.name?.trim().slice(0, 80) || "An app",
     destination:
       redirect.protocol === "https:" ? redirect.host : "an app on this device",
+    mailOnly: scope === MCP_MAIL_SCOPE,
     query,
     staysConnected: scopes.includes(MCP_OFFLINE_SCOPE),
   };

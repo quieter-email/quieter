@@ -23,6 +23,7 @@ import { Route as ApiPreviewPersonaRouteImport } from './routes/api/preview-pers
 import { Route as ApiSitePasswordRouteImport } from './routes/api/site-password'
 import { Route as ApiWaitlistRouteImport } from './routes/api/waitlist'
 import { Route as AppDesktopAuthRouteImport } from './routes/_app/desktop.auth'
+import { Route as AppDesktopSetupRouteImport } from './routes/_app/desktop.setup'
 import { Route as AppOauthConsentRouteImport } from './routes/_app/oauth.consent'
 import { Route as AppOauthLoginRouteImport } from './routes/_app/oauth.login'
 import { Route as ApiAuthSplatRouteImport } from './routes/api/auth.$'
@@ -109,6 +110,11 @@ const AppDesktopAuthRoute = AppDesktopAuthRouteImport.update({
   path: '/desktop/auth',
   getParentRoute: () => AppRoute,
 } as any)
+const AppDesktopSetupRoute = AppDesktopSetupRouteImport.update({
+  id: '/desktop/setup',
+  path: '/desktop/setup',
+  getParentRoute: () => AppRoute,
+} as any)
 const AppOauthConsentRoute = AppOauthConsentRouteImport.update({
   id: '/oauth/consent',
   path: '/oauth/consent',
@@ -188,6 +194,7 @@ export interface FileRoutesByFullPath {
   '/api/site-password': typeof ApiSitePasswordRoute
   '/api/waitlist': typeof ApiWaitlistRoute
   '/desktop/auth': typeof AppDesktopAuthRoute
+  '/desktop/setup': typeof AppDesktopSetupRoute
   '/oauth/consent': typeof AppOauthConsentRoute
   '/oauth/login': typeof AppOauthLoginRoute
   '/api/auth/$': typeof ApiAuthSplatRoute
@@ -215,6 +222,7 @@ export interface FileRoutesByTo {
   '/api/waitlist': typeof ApiWaitlistRoute
   '/': typeof AppIndexRoute
   '/desktop/auth': typeof AppDesktopAuthRoute
+  '/desktop/setup': typeof AppDesktopSetupRoute
   '/oauth/consent': typeof AppOauthConsentRoute
   '/oauth/login': typeof AppOauthLoginRoute
   '/api/auth/$': typeof ApiAuthSplatRoute
@@ -244,6 +252,7 @@ export interface FileRoutesById {
   '/api/waitlist': typeof ApiWaitlistRoute
   '/_app/': typeof AppIndexRoute
   '/_app/desktop/auth': typeof AppDesktopAuthRoute
+  '/_app/desktop/setup': typeof AppDesktopSetupRoute
   '/_app/oauth/consent': typeof AppOauthConsentRoute
   '/_app/oauth/login': typeof AppOauthLoginRoute
   '/api/auth/$': typeof ApiAuthSplatRoute
@@ -273,6 +282,7 @@ export interface FileRouteTypes {
     | '/api/site-password'
     | '/api/waitlist'
     | '/desktop/auth'
+    | '/desktop/setup'
     | '/oauth/consent'
     | '/oauth/login'
     | '/api/auth/$'
@@ -300,6 +310,7 @@ export interface FileRouteTypes {
     | '/api/waitlist'
     | '/'
     | '/desktop/auth'
+    | '/desktop/setup'
     | '/oauth/consent'
     | '/oauth/login'
     | '/api/auth/$'
@@ -328,6 +339,7 @@ export interface FileRouteTypes {
     | '/api/waitlist'
     | '/_app/'
     | '/_app/desktop/auth'
+    | '/_app/desktop/setup'
     | '/_app/oauth/consent'
     | '/_app/oauth/login'
     | '/api/auth/$'
@@ -461,6 +473,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AppDesktopAuthRouteImport
       parentRoute: typeof AppRoute
     }
+    '/_app/desktop/setup': {
+      id: '/_app/desktop/setup'
+      path: '/desktop/setup'
+      fullPath: '/desktop/setup'
+      preLoaderRoute: typeof AppDesktopSetupRouteImport
+      parentRoute: typeof AppRoute
+    }
     '/_app/oauth/consent': {
       id: '/_app/oauth/consent'
       path: '/oauth/consent'
@@ -557,6 +576,7 @@ interface AppRouteChildren {
   AppSitePasswordRoute: typeof AppSitePasswordRoute
   AppIndexRoute: typeof AppIndexRoute
   AppDesktopAuthRoute: typeof AppDesktopAuthRoute
+  AppDesktopSetupRoute: typeof AppDesktopSetupRoute
   AppOauthConsentRoute: typeof AppOauthConsentRoute
   AppOauthLoginRoute: typeof AppOauthLoginRoute
 }
@@ -570,6 +590,7 @@ const AppRouteChildren: AppRouteChildren = {
   AppSitePasswordRoute: AppSitePasswordRoute,
   AppIndexRoute: AppIndexRoute,
   AppDesktopAuthRoute: AppDesktopAuthRoute,
+  AppDesktopSetupRoute: AppDesktopSetupRoute,
   AppOauthConsentRoute: AppOauthConsentRoute,
   AppOauthLoginRoute: AppOauthLoginRoute,
 }

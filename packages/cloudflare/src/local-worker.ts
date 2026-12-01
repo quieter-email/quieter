@@ -204,14 +204,14 @@ export default {
       try {
         const input = z
           .object({
-            kind: z.enum(["memory", "chat", "mail"]),
+            kind: z.literal("memory"),
             mailboxId: z.string().min(1).max(500),
             userId: z.string().min(1).max(500),
           })
           .safeParse(await readBoundedJson(request, 4096));
         if (!input.success) {
           return Response.json(
-            { error: "Choose a local user, mailbox and search type." },
+            { error: "Choose a local user and mailbox for memory indexing." },
             { status: 400 }
           );
         }

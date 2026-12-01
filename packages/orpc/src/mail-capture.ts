@@ -4,6 +4,7 @@ import { db } from "@quieter/database/client";
 import {
   gmailCapturedMessage,
   gmailCaptureState,
+  gmailWatchState,
   managedMailMessage,
   mailbox,
   mailMessageImportance,
@@ -464,6 +465,27 @@ const refreshRetainedMessage = async (input: {
   }
 };
 
+export const getUncapturedGmailMessageIds = async (
+  mailboxId: string,
+  messageIds: string[]
+) => {
+  if (messageIds.length === 0) {
+    return [];
+  }
+  const retained = await db
+    .select({ id: gmailCapturedMessage.messageId })
+    .from(gmailCapturedMessage)
+    .where(
+      and(
+        eq(gmailCapturedMessage.mailboxId, mailboxId),
+        inArray(gmailCapturedMessage.messageId, messageIds),
+        isNull(gmailCapturedMessage.deletedAt)
+      )
+    );
+  const retainedIds = new Set(retained.map(({ id }) => id));
+  return messageIds.filter((id) => !retainedIds.has(id));
+};
+
 export const refreshGmailCapturedMessageMetadata = async (input: {
   accessToken: string;
   mailboxId: string;
@@ -725,37 +747,57 @@ export const processGmailMailCapture = async (input: {
 };
 
 export const getMailCaptureStatus = async (input: {
+  includeRetainedMessages?: boolean;
   mailboxId: string;
   userId: string;
 }) => {
   const selected = await assertAccessibleMailbox(input);
+  const includeCount = input.includeRetainedMessages !== false;
   if (selected.provider === "managed") {
-    const [retained] = await db
-      .select({ count: count() })
-      .from(managedMailMessage)
-      .where(eq(managedMailMessage.mailboxId, input.mailboxId));
+    const [retained] = includeCount
+      ? await db
+          .select({ count: count() })
+          .from(managedMailMessage)
+          .where(eq(managedMailMessage.mailboxId, input.mailboxId))
+      : [];
     return {
       bootstrapCompletedAt: null,
       coverageGapAt: null,
       lastCapturedAt: null,
-      retainedMessages: retained?.count ?? 0,
+      retainedMessages: includeCount ? (retained?.count ?? 0) : null,
       state: "current" as const,
+      watchRenewalDelayed: false,
     };
   }
-  const [state] = await db
-    .select()
-    .from(gmailCaptureState)
-    .where(eq(gmailCaptureState.mailboxId, input.mailboxId));
-  const [retained] = await db
-    .select({ count: count() })
-    .from(gmailCapturedMessage)
-    .where(
-      and(
-        eq(gmailCapturedMessage.mailboxId, input.mailboxId),
-        isNull(gmailCapturedMessage.deletedAt)
-      )
-    );
+  const [statusRow] = await db
+    .select({
+      state: gmailCaptureState,
+      watch: {
+        createdAt: gmailWatchState.createdAt,
+        historyErrorAt: gmailWatchState.lastErrorAt,
+        lastReconciledAt: gmailWatchState.lastReconciledAt,
+        recoveryAfter: gmailWatchState.recoveryAfter,
+        renewRetryAt: gmailWatchState.watchRetryAt,
+      },
+    })
+    .from(mailbox)
+    .leftJoin(gmailCaptureState, eq(gmailCaptureState.mailboxId, mailbox.id))
+    .leftJoin(gmailWatchState, eq(gmailWatchState.mailboxId, mailbox.id))
+    .where(eq(mailbox.id, input.mailboxId));
+  const [retained] = includeCount
+    ? await db
+        .select({ count: count() })
+        .from(gmailCapturedMessage)
+        .where(
+          and(
+            eq(gmailCapturedMessage.mailboxId, input.mailboxId),
+            isNull(gmailCapturedMessage.deletedAt)
+          )
+        )
+    : [];
+  const { state, watch } = statusRow ?? {};
   const replayPending =
+    state !== null &&
     state !== undefined &&
     (state.lastCapturedAt === null ||
       state.pendingHistoryPage !== null ||
@@ -767,14 +809,24 @@ export const getMailCaptureStatus = async (input: {
     reconcile: "recovering",
     recovery: "recovering",
   } as const;
-  const status = state?.lastErrorAt
-    ? "retrying"
-    : phaseStatus[state?.phase ?? "pending"];
+  const lastReconciledAt = watch?.lastReconciledAt ?? watch?.createdAt;
+  // Regular reconciliation runs every two hours with up to ten minutes of jitter.
+  const historyDelayed =
+    lastReconciledAt !== undefined &&
+    Date.now() - lastReconciledAt.getTime() > 3 * 60 * 60_000;
+  let status: (typeof phaseStatus)[keyof typeof phaseStatus] | "retrying" =
+    phaseStatus[state?.phase ?? "pending"];
+  if (state?.lastErrorAt || watch?.historyErrorAt || historyDelayed) {
+    status = "retrying";
+  } else if (watch?.recoveryAfter) {
+    status = "recovering";
+  }
   return {
     bootstrapCompletedAt: state?.bootstrapCompletedAt ?? null,
     coverageGapAt: state?.coverageGapAt ?? null,
     lastCapturedAt: state?.lastCapturedAt ?? null,
-    retainedMessages: retained?.count ?? 0,
+    retainedMessages: includeCount ? (retained?.count ?? 0) : null,
     state: status,
+    watchRenewalDelayed: Boolean(watch?.renewRetryAt),
   };
 };

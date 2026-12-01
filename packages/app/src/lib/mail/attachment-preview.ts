@@ -1,70 +1,55 @@
 import { toastError } from "@quieter/app/lib/error-toast";
 
-export const openAttachmentPreview = async ({
+export const renderAttachmentPreview = async ({
+  frame,
   fileName,
   loadFile,
+  signal,
 }: {
+  frame: HTMLIFrameElement;
   fileName: string;
   loadFile: () => Promise<File>;
+  signal: AbortSignal;
 }) => {
-  const preview = window.open("", "_blank");
-  if (!preview) {
-    throw new Error("The attachment tab could not be opened.");
+  const previewDocument = frame.contentDocument;
+  if (!previewDocument) {
+    throw new Error("The attachment preview could not be opened.");
   }
-  preview.opener = null;
-  const previewDocument = preview.document;
-  previewDocument.title = fileName;
-  const policy = previewDocument.createElement("meta");
-  policy.httpEquiv = "Content-Security-Policy";
-  policy.content =
-    "default-src 'none'; img-src blob:; font-src blob: data:; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'";
-  previewDocument.head.append(policy);
-  // This isolated document cannot consume React controls or the app stylesheet.
   const theme = getComputedStyle(document.documentElement);
   previewDocument.body.style.cssText =
-    "box-sizing:border-box;margin:0;padding:1rem;font-size:14px;line-height:1.5;min-height:100vh";
+    "box-sizing:border-box;margin:0;padding:1rem;font-size:14px;line-height:1.5";
   previewDocument.body.style.fontFamily = getComputedStyle(
     document.body
   ).fontFamily;
   previewDocument.body.style.background = theme.getPropertyValue("--panel");
   previewDocument.body.style.color = theme.getPropertyValue("--fg");
   previewDocument.body.textContent = "Loading attachment…";
-  let disposed = false;
   let destroyPdf: (() => Promise<void>) | undefined;
 
   try {
     const file = await loadFile();
-    if (preview.closed) {
+    if (signal.aborted) {
       return;
     }
     const mime = file.type.split(";")[0]?.trim().toLowerCase() ?? "";
     const objectUrl = URL.createObjectURL(file);
-    // A preview owns its URL independently of draft removal and composer cleanup.
-    const closedTimer = window.setInterval(() => {
-      if (preview.closed) {
-        disposed = true;
-        URL.revokeObjectURL(objectUrl);
-        window.clearInterval(closedTimer);
-        void destroyPdf?.();
-      }
-    }, 1000);
-    preview.addEventListener(
-      "pagehide",
+    signal.addEventListener(
+      "abort",
       () => {
-        disposed = true;
         URL.revokeObjectURL(objectUrl);
-        window.clearInterval(closedTimer);
-        void destroyPdf?.();
+        void (async () => {
+          try {
+            await destroyPdf?.();
+          } catch {
+            // The PDF worker may already have stopped as the preview closed.
+          }
+        })();
       },
       { once: true }
     );
     previewDocument.body.replaceChildren();
     const header = previewDocument.createElement("header");
     header.style.cssText = "display:flex;align-items:center;gap:1rem";
-    const heading = previewDocument.createElement("p");
-    heading.textContent = fileName;
-    heading.style.cssText =
-      "flex:1;min-width:0;margin:0;font-weight:500;overflow-wrap:anywhere";
     const download = previewDocument.createElement("a");
     download.href = objectUrl;
     download.download = fileName;
@@ -74,7 +59,7 @@ export const openAttachmentPreview = async ({
     download.style.borderRadius = theme.getPropertyValue("--radius-md");
     download.style.background = theme.getPropertyValue("--primary");
     download.style.color = theme.getPropertyValue("--primary-fg");
-    header.append(heading, download);
+    header.append(download);
     previewDocument.body.append(header);
     if (/^image\/(?:avif|bmp|gif|jpeg|png|svg\+xml|webp)$/u.test(mime)) {
       const image = previewDocument.createElement("img");
@@ -90,7 +75,7 @@ export const openAttachmentPreview = async ({
         import("pdfjs-dist/build/pdf.worker.min.mjs?url"),
       ]);
       const data = new Uint8Array(await file.arrayBuffer());
-      if (disposed || preview.closed) {
+      if (signal.aborted) {
         return;
       }
       pdfjs.GlobalWorkerOptions.workerSrc = worker.default;
@@ -104,8 +89,7 @@ export const openAttachmentPreview = async ({
         await loading.destroy();
       };
       const pdf = await loading.promise;
-      if (disposed || preview.closed) {
-        await loading.destroy();
+      if (signal.aborted) {
         return;
       }
       let pageNumber = 1;
@@ -137,12 +121,12 @@ export const openAttachmentPreview = async ({
           const page = await pdf.getPage(pageNumber);
           const baseViewport = page.getViewport({ scale: 1 });
           const scale = Math.min(
-            (preview.innerWidth - 32) / baseViewport.width,
+            Math.max(1, frame.clientWidth - 32) / baseViewport.width,
             1.5,
             2048 / Math.max(baseViewport.width, baseViewport.height)
           );
           const viewport = page.getViewport({ scale });
-          const pixelScale = Math.min(preview.devicePixelRatio || 1, 2);
+          const pixelScale = Math.min(window.devicePixelRatio, 2);
           canvas.width = Math.floor(viewport.width * pixelScale);
           canvas.height = Math.floor(viewport.height * pixelScale);
           canvas.style.width = `${viewport.width}px`;
@@ -167,14 +151,14 @@ export const openAttachmentPreview = async ({
         }
       };
       const changePage = async (direction: number) => {
-        if (rendering || disposed) {
+        if (rendering || signal.aborted) {
           return;
         }
         pageNumber += direction;
         try {
           await renderPage();
         } catch (error) {
-          if (disposed) {
+          if (signal.aborted) {
             return;
           }
           status.textContent =
@@ -199,14 +183,16 @@ export const openAttachmentPreview = async ({
       content.style.whiteSpace = "pre-wrap";
       content.style.overflowWrap = "anywhere";
       content.textContent = await file.text();
-      previewDocument.body.append(content);
+      if (!signal.aborted) {
+        previewDocument.body.append(content);
+      }
     } else {
       const unavailable = previewDocument.createElement("p");
       unavailable.textContent = "Download this file to view it.";
       previewDocument.body.append(unavailable);
     }
   } catch (error) {
-    if (disposed || preview.closed) {
+    if (signal.aborted) {
       return;
     }
     await destroyPdf?.();
@@ -216,7 +202,8 @@ export const openAttachmentPreview = async ({
         "Could not display this file. Download to view it.";
       previewDocument.body.append(unavailable);
     } else {
-      preview.close();
+      previewDocument.body.textContent =
+        "Could not load this file. Close the preview and try again.";
     }
     throw error;
   }

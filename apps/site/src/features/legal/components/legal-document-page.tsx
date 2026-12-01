@@ -5,10 +5,12 @@ export const LegalDocumentPage = ({
   children,
   description,
   title,
+  updatedOn = "2026-06-29",
 }: {
   children: ReactNode;
   description: string;
   title: string;
+  updatedOn?: string;
 }) => (
   <div className="min-h-dvh text-fg">
     <div className="mx-auto max-w-3xl px-6 py-12">
@@ -24,7 +26,14 @@ export const LegalDocumentPage = ({
         <h1 className="text-title-md font-medium">{title}</h1>
         <p className="text-body text-muted-fg">{description}</p>
         <p className="text-caption text-muted-fg">
-          Last updated June 29, 2026.
+          Last updated{" "}
+          <time dateTime={updatedOn}>
+            {new Intl.DateTimeFormat("en-US", {
+              dateStyle: "long",
+              timeZone: "UTC",
+            }).format(new Date(updatedOn))}
+          </time>
+          .
         </p>
       </header>
 

@@ -4,12 +4,14 @@ import type {
   DatabaseExecutor,
   DatabaseTransaction,
 } from "@quieter/database/client";
+import { readMailDomainStatus } from "@quieter/database/mail-domain-state";
 import { mailbox, mailDomain } from "@quieter/database/schema";
-import { and, count, desc, eq, ne, sql } from "drizzle-orm";
+import { and, count, desc, eq, sql } from "drizzle-orm";
 import { z } from "zod";
 
 import { assertDomainBillingAccess } from "../mail-domain/billing";
 import { setMailDomainCatchAll } from "../mail-domain/catch-all";
+import { cleanupRemovedMailDomain } from "../mail-domain/cleanup";
 import {
   getDomainConnectAvailability,
   startDomainConnect,
@@ -20,6 +22,7 @@ import {
 } from "../mail-domain/ownership";
 import {
   createMailDomainDnsRecords,
+  createMailDomainInboundRecord,
   createMailDomainOwnershipToken,
   getMailDomainOwnershipToken,
   normalizeMailDomain,
@@ -29,7 +32,6 @@ import {
   assertUserCanManageMailDomains,
   assertUserOrganizationMember,
   createOrLoadEmailIdentity,
-  deleteMailDomainAwsResources,
   deleteMailDomainReceiptRule,
   ensureMailFromDomain,
   getAwsRegion,
@@ -37,7 +39,7 @@ import {
   getEmailIdentity,
 } from "../mail-domain/service";
 import { verifyMailDomainSetup } from "../mail-domain/verification";
-import { protectedProcedure } from "./base";
+import { protectedProcedure, setupProcedure } from "./base";
 
 const mailDomainModeSchema = z.enum(["send_only", "send_and_receive"]);
 
@@ -63,6 +65,7 @@ const countManagedMailboxesForDomain = async (input: {
 };
 
 const buildMailDomainCatchAll = (row: {
+  catchAllMailboxAccessMode: (typeof mailbox.$inferSelect)["accessMode"] | null;
   catchAllMailboxAddress: string | null;
   catchAllMailboxId: string | null;
   domain: string;
@@ -71,103 +74,46 @@ const buildMailDomainCatchAll = (row: {
     return null;
   }
   return {
+    accessMode: row.catchAllMailboxAccessMode,
     emailAddress: row.catchAllMailboxAddress,
     mailboxId: row.catchAllMailboxId,
     pattern: `*@${row.domain}`,
   };
 };
 
-const updateExistingMailDomainSetup = async (input: {
-  database: DatabaseTransaction;
-  domain: string;
-  existingDomain: {
-    id: string;
-    mode: (typeof mailDomain.$inferSelect)["mode"];
-    ownershipVerifiedAt: Date | null;
-    requiredDnsRecords: (typeof mailDomain.$inferSelect)["requiredDnsRecords"];
-    status: (typeof mailDomain.$inferSelect)["status"];
-    verifiedAt: (typeof mailDomain.$inferSelect)["verifiedAt"];
-  };
-  mailFromDomain: string;
-  mode: (typeof mailDomain.$inferSelect)["mode"];
-  records: ReturnType<typeof createMailDomainDnsRecords>;
-}) => {
-  const ownershipToken = getMailDomainOwnershipToken(
-    input.existingDomain.requiredDnsRecords
-  );
-  const hasOwnershipRecord =
-    ownershipToken !== null && ownershipToken.length > 0;
-  const status = hasOwnershipRecord
-    ? input.existingDomain.status
-    : "pending_dns";
-  const now = new Date();
-  const [updatedDomain] = await input.database
-    .update(mailDomain)
-    .set({
-      mailFromDomain: input.mailFromDomain,
-      ownershipVerifiedAt:
-        input.existingDomain.ownershipVerifiedAt ??
-        (input.existingDomain.status === "verified" ? now : null),
-      requiredDnsRecords: input.records,
-      status,
-      updatedAt: now,
-      verifiedAt: hasOwnershipRecord ? input.existingDomain.verifiedAt : null,
-    })
-    .where(eq(mailDomain.id, input.existingDomain.id))
-    .returning({
-      id: mailDomain.id,
-      status: mailDomain.status,
-    });
-
-  return {
-    domain: input.domain,
-    domainId: updatedDomain?.id ?? input.existingDomain.id,
-    mode: input.mode,
-    records: input.records,
-    status: updatedDomain?.status ?? status,
-  };
-};
-
-const createNewMailDomainSetup = async (input: {
+const reserveMailDomainSetup = async (input: {
   database: DatabaseTransaction;
   contextUserId: string;
   domain: string;
   mailFromDomain: string;
   mode: (typeof mailDomain.$inferSelect)["mode"];
   organizationId: string;
-  records: ReturnType<typeof createMailDomainDnsRecords>;
 }) => {
   const now = new Date();
-  const id = crypto.randomUUID();
-  const [createdDomain] = await input.database
+  const [reservation] = await input.database
     .insert(mailDomain)
     .values({
       createdAt: now,
       domain: input.domain,
-      id,
-      lastCheckResult: null,
+      id: crypto.randomUUID(),
       mailFromDomain: input.mailFromDomain,
       mode: input.mode,
       modeUpdatedAt: now,
       modeUpdatedByUserId: input.contextUserId,
       organizationId: input.organizationId,
-      requiredDnsRecords: input.records,
+      requiredDnsRecords: [],
       status: "pending_dns",
       updatedAt: now,
-      verifiedAt: null,
     })
-    .returning({
-      id: mailDomain.id,
-      status: mailDomain.status,
+    .onConflictDoNothing()
+    .returning();
+  if (reservation === undefined) {
+    throw new ORPCError("CONFLICT", {
+      message:
+        "Another team has started setting up this domain. Ask that team to remove its pending setup, or contact support if you control the domain.",
     });
-
-  return {
-    domain: input.domain,
-    domainId: createdDomain?.id ?? id,
-    mode: input.mode,
-    records: input.records,
-    status: createdDomain?.status ?? "pending_dns",
-  };
+  }
+  return reservation;
 };
 
 export const mailDomainsRouter = {
@@ -187,7 +133,7 @@ export const mailDomainsRouter = {
       return await verifyMailDomainSetup(input);
     }),
 
-  createSetup: protectedProcedure
+  createSetup: setupProcedure
     .input(
       z.object({
         domain: z.string().trim().min(1),
@@ -210,15 +156,7 @@ export const mailDomainsRouter = {
           organizationId: input.organizationId,
         });
         const [existingDomain] = await database
-          .select({
-            id: mailDomain.id,
-            mode: mailDomain.mode,
-            organizationId: mailDomain.organizationId,
-            ownershipVerifiedAt: mailDomain.ownershipVerifiedAt,
-            requiredDnsRecords: mailDomain.requiredDnsRecords,
-            status: mailDomain.status,
-            verifiedAt: mailDomain.verifiedAt,
-          })
+          .select()
           .from(mailDomain)
           .where(
             and(
@@ -231,6 +169,16 @@ export const mailDomainsRouter = {
         const mode = existingDomain?.mode ?? input.mode;
         const region = getAwsRegion();
         const mailFromDomain = `bounce.${domain}`;
+        const claim =
+          existingDomain ??
+          (await reserveMailDomainSetup({
+            contextUserId: context.userId,
+            database,
+            domain,
+            mailFromDomain,
+            mode,
+            organizationId: input.organizationId,
+          }));
         const createdIdentity = await createOrLoadEmailIdentity(domain);
         await ensureMailFromDomain({ domain, mailFromDomain });
 
@@ -243,31 +191,25 @@ export const mailDomainsRouter = {
           domain,
           mode,
           ownershipToken:
-            getMailDomainOwnershipToken(
-              existingDomain?.requiredDnsRecords ?? []
-            ) ?? createMailDomainOwnershipToken(),
+            getMailDomainOwnershipToken(claim.requiredDnsRecords) ??
+            createMailDomainOwnershipToken(),
           region,
         });
-        if (existingDomain !== undefined) {
-          return await updateExistingMailDomainSetup({
-            database,
-            domain,
-            existingDomain,
+        await database
+          .update(mailDomain)
+          .set({
             mailFromDomain,
-            mode,
-            records,
-          });
-        }
-
-        return await createNewMailDomainSetup({
-          contextUserId: context.userId,
-          database,
+            requiredDnsRecords: records,
+            updatedAt: new Date(),
+          })
+          .where(eq(mailDomain.id, claim.id));
+        return {
           domain,
-          mailFromDomain,
+          domainId: claim.id,
           mode,
-          organizationId: input.organizationId,
           records,
-        });
+          status: claim.status,
+        };
       });
     }),
 
@@ -286,15 +228,19 @@ export const mailDomainsRouter = {
       });
       const [domain] = await db
         .select({
+          catchAllMailboxAccessMode: mailbox.accessMode,
           catchAllMailboxAddress: mailbox.emailAddress,
           catchAllMailboxId: mailDomain.catchAllMailboxId,
           createdAt: mailDomain.createdAt,
           domain: mailDomain.domain,
           id: mailDomain.id,
+          inboundStatus: mailDomain.inboundStatus,
           lastCheckResult: mailDomain.lastCheckResult,
           mailFromDomain: mailDomain.mailFromDomain,
           mode: mailDomain.mode,
           modeUpdatedAt: mailDomain.modeUpdatedAt,
+          outboundStatus: mailDomain.outboundStatus,
+          ownershipVerifiedAt: mailDomain.ownershipVerifiedAt,
           requiredDnsRecords: mailDomain.requiredDnsRecords,
           status: mailDomain.status,
           updatedAt: mailDomain.updatedAt,
@@ -319,16 +265,22 @@ export const mailDomainsRouter = {
         domain: domain.domain,
         organizationId: input.organizationId,
       });
-      const { catchAllMailboxAddress, catchAllMailboxId, ...domainDetail } =
-        domain;
+      const {
+        catchAllMailboxAccessMode,
+        catchAllMailboxAddress,
+        catchAllMailboxId,
+        ...domainDetail
+      } = domain;
       return {
         catchAll: buildMailDomainCatchAll({
+          catchAllMailboxAccessMode,
           catchAllMailboxAddress,
           catchAllMailboxId,
           domain: domainDetail.domain,
         }),
         domain: {
           ...domainDetail,
+          ...readMailDomainStatus(domainDetail),
           requiredDnsRecords: normalizeMailDomainDnsRecords(
             domain.requiredDnsRecords
           ),
@@ -354,7 +306,7 @@ export const mailDomainsRouter = {
         await getDomainConnectAvailability({ ...input, userId: context.userId })
     ),
 
-  list: protectedProcedure
+  list: setupProcedure
     .route({ method: "GET" })
     .input(
       z.object({
@@ -369,14 +321,18 @@ export const mailDomainsRouter = {
 
       const domains = await db
         .select({
+          catchAllMailboxAccessMode: mailbox.accessMode,
           catchAllMailboxAddress: mailbox.emailAddress,
           catchAllMailboxId: mailDomain.catchAllMailboxId,
           createdAt: mailDomain.createdAt,
           domain: mailDomain.domain,
           id: mailDomain.id,
+          inboundStatus: mailDomain.inboundStatus,
           lastCheckResult: mailDomain.lastCheckResult,
           mailFromDomain: mailDomain.mailFromDomain,
           mode: mailDomain.mode,
+          outboundStatus: mailDomain.outboundStatus,
+          ownershipVerifiedAt: mailDomain.ownershipVerifiedAt,
           requiredDnsRecords: mailDomain.requiredDnsRecords,
           status: mailDomain.status,
           updatedAt: mailDomain.updatedAt,
@@ -389,13 +345,20 @@ export const mailDomainsRouter = {
 
       return {
         domains: domains.map(
-          ({ catchAllMailboxAddress, catchAllMailboxId, ...domain }) => ({
+          ({
+            catchAllMailboxAccessMode,
+            catchAllMailboxAddress,
+            catchAllMailboxId,
+            ...domain
+          }) => ({
             catchAll: buildMailDomainCatchAll({
+              catchAllMailboxAccessMode,
               catchAllMailboxAddress,
               catchAllMailboxId,
               domain: domain.domain,
             }),
             ...domain,
+            ...readMailDomainStatus(domain),
             requiredDnsRecords: normalizeMailDomainDnsRecords(
               domain.requiredDnsRecords
             ),
@@ -464,29 +427,12 @@ export const mailDomainsRouter = {
           });
         }
 
-        const [otherClaim] = await database
-          .select({ id: mailDomain.id })
-          .from(mailDomain)
-          .where(
-            and(
-              eq(mailDomain.domain, storedDomain.domain),
-              ne(mailDomain.id, storedDomain.id)
-            )
-          )
-          .limit(1);
-        let awsCleanupCompleted = true;
-        if (otherClaim === undefined) {
-          awsCleanupCompleted = await deleteMailDomainAwsResources(
-            storedDomain.domain
-          );
-        } else if (
-          lockedDomain.ownershipVerifiedAt !== null ||
-          lockedDomain.status === "verified"
-        ) {
-          awsCleanupCompleted = await deleteMailDomainReceiptRule(
-            storedDomain.domain
-          );
-        }
+        const awsCleanupCompleted = await cleanupRemovedMailDomain({
+          database,
+          domain: storedDomain.domain,
+          removedOwner: readMailDomainStatus(lockedDomain).ownershipVerified,
+          removingClaimId: lockedDomain.id,
+        });
         if (!awsCleanupCompleted) {
           throw new ORPCError("INTERNAL_SERVER_ERROR", {
             message: "The domain could not be removed completely. Try again.",
@@ -509,6 +455,7 @@ export const mailDomainsRouter = {
     .input(
       z.object({
         domainId: z.string().trim().min(1),
+        expectedMailboxId: z.string().trim().min(1).nullable().optional(),
         mailboxId: z.string().trim().min(1).nullable(),
         organizationId: z.string().trim().min(1),
       })
@@ -568,7 +515,7 @@ export const mailDomainsRouter = {
           message: "Mail domain was not found in the active team.",
         });
       }
-      await withMailDomainLock(storedDomain.domain, async (database) => {
+      return await withMailDomainLock(storedDomain.domain, async (database) => {
         await assertMailDomainOwnerAvailable({
           database,
           domain: storedDomain.domain,
@@ -590,33 +537,21 @@ export const mailDomainsRouter = {
             message: "Mail domain was not found in the active team.",
           });
         }
+        const status = readMailDomainStatus(currentDomain);
         if (currentDomain.mode === input.mode) {
-          return;
+          return { mode: currentDomain.mode, ...status };
         }
-        const identity = await getEmailIdentity(currentDomain.domain);
-        const records = createMailDomainDnsRecords({
-          dkimTokens: getDkimTokens(identity),
-          domain: currentDomain.domain,
-          mode: input.mode,
-          ownershipToken:
-            getMailDomainOwnershipToken(currentDomain.requiredDnsRecords) ??
-            createMailDomainOwnershipToken(),
-          region: getAwsRegion(),
-        });
+        const records = currentDomain.requiredDnsRecords.filter(
+          (record) => record.purpose !== "inbound_mx"
+        );
+        const inboundStatus =
+          input.mode === "send_and_receive" ? "pending_dns" : null;
+        if (inboundStatus !== null) {
+          records.push(
+            createMailDomainInboundRecord(currentDomain.domain, getAwsRegion())
+          );
+        }
         const now = new Date();
-        const updateValues = {
-          lastCheckResult: null,
-          mode: input.mode,
-          modeUpdatedAt: now,
-          modeUpdatedByUserId: context.userId,
-          ownershipVerifiedAt:
-            currentDomain.ownershipVerifiedAt ??
-            (currentDomain.status === "verified" ? now : null),
-          requiredDnsRecords: records,
-          status: "pending_dns" as const,
-          updatedAt: now,
-          verifiedAt: null,
-        };
         if (input.mode === "send_only") {
           const managedMailboxCount = await countManagedMailboxesForDomain({
             database,
@@ -636,10 +571,34 @@ export const mailDomainsRouter = {
         }
         await database
           .update(mailDomain)
-          .set(updateValues)
+          .set({
+            inboundStatus,
+            lastCheckResult:
+              currentDomain.lastCheckResult === null
+                ? null
+                : {
+                    ...currentDomain.lastCheckResult,
+                    checks: currentDomain.lastCheckResult.checks.filter(
+                      (check) =>
+                        check.purpose !== "inbound_mx" &&
+                        check.purpose !== "receipt_rule"
+                    ),
+                  },
+            mode: input.mode,
+            modeUpdatedAt: now,
+            modeUpdatedByUserId: context.userId,
+            outboundStatus: status.outboundStatus,
+            ownershipVerifiedAt:
+              currentDomain.ownershipVerifiedAt ??
+              (status.ownershipVerified
+                ? (currentDomain.verifiedAt ?? now)
+                : null),
+            requiredDnsRecords: records,
+            status: inboundStatus ?? status.outboundStatus,
+            updatedAt: now,
+          })
           .where(eq(mailDomain.id, currentDomain.id));
+        return { ...status, inboundStatus, mode: input.mode };
       });
-
-      return await verifyMailDomainSetup(input);
     }),
 };

@@ -29,7 +29,12 @@ const mocks = vi.hoisted(() => ({
 vi.mock("@quieter/database/client", async (importOriginal) => {
   const actual = await importOriginal<typeof DatabaseClientModule>();
   const { drizzle } = await import("drizzle-orm/pg-proxy");
-  return { ...actual, db: drizzle(mocks.query) };
+  const db = drizzle(mocks.query);
+  vi.spyOn(db, "transaction").mockImplementation(
+    // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- The callback uses only the proxy’s select and update methods.
+    async (run) => await run(db as Parameters<typeof run>[0])
+  );
+  return { ...actual, db };
 });
 vi.mock(import("../src/gmail-credential-crypto"), () => ({
   decryptGmailCredentialSecret: mocks.decrypt,
@@ -68,11 +73,22 @@ describe("Gmail calendar account authorization", () => {
       if (query.startsWith("update")) {
         return await Promise.resolve({ rows: [["mailbox-1"]] });
       }
+      if (
+        query.includes('from "gmailCredential"') &&
+        query.includes("for update")
+      ) {
+        return await Promise.resolve({
+          rows: [["mailbox-1"]],
+        });
+      }
       if (!params.includes(input.userId)) {
         return await Promise.resolve({ rows: [] });
       }
       if (params.includes("microsoft_calendar")) {
         return await Promise.resolve({ rows: [] });
+      }
+      if (query.includes("for update")) {
+        return await Promise.resolve({ rows: [["connected"]] });
       }
       if (query.includes('"accessTokenExpiresAt"')) {
         return await Promise.resolve({

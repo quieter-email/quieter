@@ -16,6 +16,7 @@ export const reminderNotificationStatus = z.enum([
   "disabled",
   "unsupported",
   "blocked",
+  "storage-error",
 ]);
 export const reminderNotificationResult = z.enum([
   "shown",
@@ -24,6 +25,7 @@ export const reminderNotificationResult = z.enum([
   "disabled",
   "unsupported",
   "blocked",
+  "storage-error",
 ]);
 
 export const signOutCleanupCommand = z.object({
@@ -55,6 +57,7 @@ export type DesktopBridge = Readonly<{
     background: string;
     foreground: string;
   }) => Promise<void>;
+  signOut: (sessionId: string) => Promise<void>;
 }>;
 
 export type DesktopAuthUser = Readonly<{

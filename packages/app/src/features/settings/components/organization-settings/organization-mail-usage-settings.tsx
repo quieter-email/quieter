@@ -1,10 +1,6 @@
 "use client";
 
-import {
-  Add01Icon,
-  Delete02Icon,
-  Loading03Icon,
-} from "@hugeicons/core-free-icons";
+import { Loading03Icon } from "@hugeicons/core-free-icons";
 import {
   getOrganizationMailUsageQueryKey,
   organizationMailUsageQueryOptions,
@@ -14,7 +10,6 @@ import {
   SettingsInsetFieldRow,
   SettingsInsetRow,
   SettingsInsetRows,
-  SettingsInsetStackedRow,
   SettingsRowText,
   SettingsSection,
   settingsSurfaceVariants,
@@ -23,11 +18,11 @@ import type { UserBillingOverview } from "@quieter/app/features/settings/domain/
 import { toastError } from "@quieter/app/lib/error-toast";
 import type { rpc } from "@quieter/app/lib/orpc";
 import { orpc } from "@quieter/app/lib/orpc";
+import { MAX_OVERAGE_LIMIT_CENTS } from "@quieter/billing/plans";
 import { ActionFooter } from "@quieter/ui/action-footer";
 import { Button } from "@quieter/ui/button";
 import { Fieldset } from "@quieter/ui/fieldset";
 import { Icon } from "@quieter/ui/icon";
-import { IconButtonTooltip } from "@quieter/ui/icon-button-tooltip";
 import {
   NumberField,
   NumberFieldDecrement,
@@ -50,14 +45,6 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 
 const centsPerDollar = 100;
-const maximumMilestones = 10;
-const suggestedMilestones = [25, 50, 75, 80, 90, 100];
-
-type Milestone = {
-  id: string;
-  percent: number | null;
-};
-
 const moneyFormatter = new Intl.NumberFormat("en-US", {
   currency: "USD",
   maximumFractionDigits: 2,
@@ -84,12 +71,6 @@ const formatPeriodDate = (value: string) => {
   const date = new Date(value);
   return Number.isNaN(date.getTime()) ? null : periodFormatter.format(date);
 };
-
-const createInitialMilestones = (percents: number[]): Milestone[] =>
-  percents.map((percent, index) => ({
-    id: `saved-${index}`,
-    percent,
-  }));
 
 const ManagedUsageLoading = ({ message }: { message: string }) => (
   <section className={settingsSurfaceVariants({ variant: "insetSection" })}>
@@ -140,9 +121,34 @@ const usageBreakdownConfig = [
     label: "AI memory",
   },
   {
+    className: "bg-q-blue",
+    kind: "dictation",
+    label: "Dictation",
+  },
+  {
+    className: "bg-q-cyan",
+    kind: "replySuggestion",
+    label: "Reply suggestions",
+  },
+  {
+    className: "bg-q-violet",
+    kind: "semanticSearch",
+    label: "History search",
+  },
+  {
+    className: "bg-q-indigo",
+    kind: "searchPreparation",
+    label: "Search preparation",
+  },
+  {
     className: "bg-q-yellow",
     kind: "importance",
     label: "Important mail",
+  },
+  {
+    className: "bg-q-blue",
+    kind: "reminderSuggestion",
+    label: "Reminder suggestions",
   },
   {
     className: "bg-q-yellow",
@@ -187,14 +193,12 @@ type UsageOrganizations = NonNullable<
 
 const UsageBreakdown = ({
   breakdown,
-  creditAmountCents,
   organizations,
 }: {
   breakdown: {
     costCents: number;
     kind: (typeof usageBreakdownConfig)[number]["kind"];
   }[];
-  creditAmountCents: number | null;
   organizations?: UsageOrganizations;
 }) => {
   const costs = new Map(breakdown.map((item) => [item.kind, item.costCents]));
@@ -206,20 +210,13 @@ const UsageBreakdown = ({
     (total, item) => total + item.costCents,
     0
   );
-  const barCapacityCents = creditAmountCents ?? totalCostCents;
-  const usedPercent =
-    barCapacityCents > 0
-      ? Math.min(100, (totalCostCents / barCapacityCents) * 100)
-      : 0;
-
   return (
     <div className="p-4">
+      <p className="mb-2 text-caption text-muted-fg">
+        Measured cost by activity
+      </p>
       <div className="flex h-8 overflow-hidden rounded-xl bg-detail">
-        <div
-          className="flex h-full min-w-1 overflow-hidden"
-          // oxlint-disable-next-line shadcn/no-inline-styles -- Bar width is measured from cost data.
-          style={{ width: `${usedPercent}%` }}
-        >
+        <div className="flex h-full w-full overflow-hidden">
           {items.flatMap((item) => {
             if (item.costCents <= 0) {
               return [];
@@ -250,7 +247,9 @@ const UsageBreakdown = ({
                       {moneyFormatter.format(item.costCents / centsPerDollar)}
                     </span>
                   </div>
-                  <p className="mt-0.5 text-muted-fg">{percentage}% of usage</p>
+                  <p className="mt-0.5 text-muted-fg">
+                    {percentage}% of measured cost
+                  </p>
                   {organizations && (
                     <div className="mt-2 space-y-1">
                       {organizations.map((organization) => {
@@ -309,11 +308,19 @@ const UsageBreakdown = ({
 };
 
 export const ManagedUsageSummary = ({
+  balance,
   includedUsageCents,
   organizations,
   rates,
   usage,
 }: {
+  balance?: {
+    availableCents: number;
+    coveredCents: number;
+    heldCreditCents: number;
+    heldUsageCents: number;
+    unresolvedAiRequests: number;
+  };
   includedUsageCents: number | null;
   organizations?: UsageOrganizations;
   rates?: Awaited<
@@ -326,10 +333,12 @@ export const ManagedUsageSummary = ({
 }) => {
   const managedUsageCostCents = usage.managedUsageCostCents ?? 0;
   const usagePercent =
-    includedUsageCents !== null && includedUsageCents > 0
+    balance !== undefined &&
+    includedUsageCents !== null &&
+    includedUsageCents > 0
       ? Math.min(
           100,
-          Math.round((managedUsageCostCents / includedUsageCents) * 100)
+          Math.round((balance.coveredCents / includedUsageCents) * 100)
         )
       : 0;
   return (
@@ -344,7 +353,9 @@ export const ManagedUsageSummary = ({
             <Text family="mono" size="metric" weight="medium">
               {formatMoney(managedUsageCostCents)}
             </Text>
-            <p className="mt-1 text-caption text-muted-fg">used this period</p>
+            <p className="mt-1 text-caption text-muted-fg">
+              measured cost this period
+            </p>
           </div>
           {includedUsageCents === null ? (
             <div className="space-y-2 text-right">
@@ -355,20 +366,43 @@ export const ManagedUsageSummary = ({
             <p className="text-right text-caption text-muted-fg">
               {formatMoney(includedUsageCents)} monthly usage balance
               <br />
-              {formatMoney(usage.billableCostCents)} overage
+              {formatMoney(usage.billableCostCents)} recorded overage
             </p>
           )}
         </div>
       </Surface>
 
+      {balance !== undefined && (
+        <Surface chrome="inset" variant="detail">
+          <div className="flex flex-wrap gap-x-5 gap-y-1 text-body-sm">
+            <span>{formatMoney(balance.coveredCents)} paid from credits</span>
+            <span>{formatMoney(balance.heldCreditCents)} credits held</span>
+            <span>{formatMoney(balance.availableCents)} credits available</span>
+            {balance.heldUsageCents > balance.heldCreditCents && (
+              <span>{formatMoney(balance.heldUsageCents)} in total holds</span>
+            )}
+          </div>
+          {balance.unresolvedAiRequests > 0 && (
+            <p className="mt-2 text-caption text-muted-fg">
+              Pending AI usage settles when the final cost is confirmed. Contact
+              support if an interrupted request keeps funds held.
+            </p>
+          )}
+        </Surface>
+      )}
+
       <UsageBreakdown
         breakdown={usage.breakdown}
-        creditAmountCents={includedUsageCents}
         organizations={organizations}
       />
 
-      {includedUsageCents !== null && (
-        <Progress className="sr-only" max={100} value={usagePercent}>
+      {balance !== undefined && (
+        <Progress
+          aria-label="Included credits used"
+          className="sr-only"
+          max={100}
+          value={usagePercent}
+        >
           <ProgressTrack>
             <ProgressIndicator />
           </ProgressTrack>
@@ -429,7 +463,7 @@ export const ManagedUsageSummary = ({
         <Surface chrome="inset" variant="detail">
           <div className="grid gap-4 @md:grid-cols-3">
             <Price
-              label="Messages"
+              label="Outgoing recipients and incoming messages"
               suffix="/ 1K"
               value={rates.messagesPerThousandUsd}
             />
@@ -439,8 +473,8 @@ export const ManagedUsageSummary = ({
               value={rates.attachmentDataPerGbUsd}
             />
             <Price
-              label="Incoming mail processing"
-              suffix="/ 1K units"
+              label="Incoming message data"
+              suffix="/ 1K × 256 KiB"
               value={rates.inboundProcessingPerThousandUsd}
             />
           </div>
@@ -450,131 +484,53 @@ export const ManagedUsageSummary = ({
   );
 };
 
-const ManagedUsageMilestoneRow = ({
+const TeamSpendingSettings = ({
   canManageOrganizationMailUsage,
-  includedUsageCents,
-  limitCents,
-  milestone,
-  milestoneCount,
-  onRemove,
-  onUpdate,
+  organizationId,
+  settings,
 }: {
   canManageOrganizationMailUsage: boolean;
-  includedUsageCents: number;
-  limitCents: number | null;
-  milestone: Milestone;
-  milestoneCount: number;
-  onRemove: (id: string) => void;
-  onUpdate: (id: string, percent: number | null) => void;
+  organizationId: string;
+  settings: Awaited<
+    ReturnType<typeof rpc.organizationMailUsage.overview>
+  >["settings"];
 }) => {
-  const includedThresholdCents =
-    milestone.percent === null
+  const queryClient = useQueryClient();
+  const [overageEnabled, setOverageEnabled] = useState(settings.overageEnabled);
+  const [limitDollars, setLimitDollars] = useState(
+    settings.monthlyOverageLimitCents === null
       ? null
-      : Math.round(includedUsageCents * (milestone.percent / 100));
-  const overageThresholdCents =
-    milestone.percent === null || limitCents === null
-      ? null
-      : Math.round(limitCents * (milestone.percent / 100));
-
-  return (
-    <SettingsInsetStackedRow>
-      <NumberField
-        className="w-auto shrink-0"
-        disabled={!canManageOrganizationMailUsage}
-        format={{
-          maximumFractionDigits: 0,
-          style: "unit",
-          unit: "percent",
-          unitDisplay: "narrow",
-        }}
-        max={100}
-        min={1}
-        onValueChange={(value) => {
-          onUpdate(milestone.id, value);
-        }}
-        step={5}
-        value={milestone.percent}
-      >
-        <NumberFieldGroup className="w-36">
-          <NumberFieldDecrement />
-          <NumberFieldInput aria-label="Alert milestone percentage" />
-          <NumberFieldIncrement />
-        </NumberFieldGroup>
-      </NumberField>
-
-      <div className="flex min-w-0 flex-1 flex-wrap gap-x-3 gap-y-1 text-caption text-muted-fg">
-        <span>
-          <span className="font-mono text-fg">
-            {includedThresholdCents === null
-              ? "Enter a threshold"
-              : formatMoney(includedThresholdCents)}
-          </span>{" "}
-          of the monthly usage balance
-        </span>
-        {overageThresholdCents !== null && (
-          <span>
-            <span className="font-mono text-fg">
-              {formatMoney(overageThresholdCents)}
-            </span>{" "}
-            of the overage limit
-          </span>
-        )}
-      </div>
-
-      {canManageOrganizationMailUsage && (
-        <IconButtonTooltip label="Remove milestone">
-          <Button
-            aria-label="Remove milestone"
-            disabled={milestoneCount === 1}
-            onClick={() => {
-              onRemove(milestone.id);
-            }}
-            size="icon-sm"
-            variant="ghost"
-          >
-            <Icon aria-hidden icon={Delete02Icon} />
-          </Button>
-        </IconButtonTooltip>
-      )}
-    </SettingsInsetStackedRow>
+      : settings.monthlyOverageLimitCents / centsPerDollar
   );
-};
-
-const ManagedUsageSettingsControls = ({
-  canManageOrganizationMailUsage,
-  hasUnsavedChanges,
-  includedUsageCents,
-  isSaving,
-  limitCents,
-  limitDollars,
-  milestoneError,
-  milestones,
-  onAddMilestone,
-  onRemoveMilestone,
-  onSave,
-  onUpdateMilestone,
-  overageEnabled,
-  setLimitDollars,
-  setOverageEnabled,
-}: {
-  canManageOrganizationMailUsage: boolean;
-  hasUnsavedChanges: boolean;
-  includedUsageCents: number;
-  isSaving: boolean;
-  limitCents: number | null;
-  limitDollars: number | null;
-  milestoneError: string | null;
-  milestones: Milestone[];
-  onAddMilestone: () => void;
-  onRemoveMilestone: (id: string) => void;
-  onSave: () => void;
-  onUpdateMilestone: (id: string, percent: number | null) => void;
-  overageEnabled: boolean;
-  setLimitDollars: (value: number | null) => void;
-  setOverageEnabled: (value: boolean) => void;
-}) => (
-  <Fieldset bare disabled={isSaving}>
-    <div className="space-y-4">
+  const limitCents =
+    limitDollars === null ? null : Math.round(limitDollars * centsPerDollar);
+  const updateQuery = async () => {
+    await queryClient.invalidateQueries({
+      queryKey: getOrganizationMailUsageQueryKey(organizationId),
+    });
+  };
+  const mutation = useMutation({
+    ...orpc.organizationMailUsage.updateSettings.mutationOptions(),
+    onError: (error) => {
+      toastError(error, {
+        boundary: "mail-usage",
+        fallback: "Could not update spending limits.",
+      });
+      void updateQuery();
+    },
+    onSuccess: async (overview) => {
+      queryClient.setQueryData(
+        getOrganizationMailUsageQueryKey(organizationId),
+        overview
+      );
+      await updateQuery();
+      toast.success("Team spending limits saved.");
+    },
+  });
+  const changedOverage = overageEnabled !== settings.overageEnabled;
+  const changedLimit = limitCents !== settings.monthlyOverageLimitCents;
+  return (
+    <Fieldset bare disabled={mutation.isPending}>
       <SettingsCard>
         <SettingsInsetRows>
           <SettingsInsetRow className="justify-between">
@@ -622,6 +578,7 @@ const ManagedUsageSettingsControls = ({
                   minimumFractionDigits: 2,
                   style: "currency",
                 }}
+                max={MAX_OVERAGE_LIMIT_CENTS / centsPerDollar}
                 min={0}
                 onValueChange={setLimitDollars}
                 step={5}
@@ -654,78 +611,41 @@ const ManagedUsageSettingsControls = ({
               </Button>
             </div>
           </SettingsInsetFieldRow>
+          {canManageOrganizationMailUsage && (
+            <SettingsInsetRow>
+              <ActionFooter>
+                <Button
+                  disabled={
+                    (!changedOverage && !changedLimit) || mutation.isPending
+                  }
+                  onClick={() => {
+                    mutation.mutate({
+                      organizationId,
+                      spending: {
+                        expectedRevision: settings.revision,
+                        monthlyOverageLimitCents: changedLimit
+                          ? limitCents
+                          : undefined,
+                        overageEnabled: changedOverage
+                          ? overageEnabled
+                          : undefined,
+                      },
+                    });
+                  }}
+                  pending={mutation.isPending}
+                  pendingLabel="Saving…"
+                  size="sm"
+                >
+                  Save changes
+                </Button>
+              </ActionFooter>
+            </SettingsInsetRow>
+          )}
         </SettingsInsetRows>
       </SettingsCard>
-
-      <SettingsCard>
-        <SettingsInsetRows>
-          <SettingsInsetRow className="justify-between">
-            <SettingsRowText className="max-w-xl" title="Alert milestones">
-              <span>Recorded once per threshold each billing period.</span>
-            </SettingsRowText>
-
-            {canManageOrganizationMailUsage && (
-              <Button
-                disabled={milestones.length >= maximumMilestones}
-                onClick={onAddMilestone}
-                size="sm"
-                variant="outline"
-              >
-                <Icon aria-hidden icon={Add01Icon} />
-                Add
-              </Button>
-            )}
-          </SettingsInsetRow>
-
-          {milestones.map((milestone) => (
-            <ManagedUsageMilestoneRow
-              canManageOrganizationMailUsage={canManageOrganizationMailUsage}
-              includedUsageCents={includedUsageCents}
-              key={milestone.id}
-              limitCents={limitCents}
-              milestone={milestone}
-              milestoneCount={milestones.length}
-              onRemove={onRemoveMilestone}
-              onUpdate={onUpdateMilestone}
-            />
-          ))}
-
-          {milestoneError !== null && milestoneError !== "" ? (
-            <SettingsInsetRow>
-              <p className="text-caption text-destructive">{milestoneError}</p>
-            </SettingsInsetRow>
-          ) : null}
-
-          {canManageOrganizationMailUsage ? (
-            <SettingsInsetRow>
-              <div className="w-full space-y-3">
-                {hasUnsavedChanges ? (
-                  <p className="text-caption text-muted-fg">Unsaved changes</p>
-                ) : null}
-                <ActionFooter>
-                  <Button
-                    disabled={
-                      !hasUnsavedChanges ||
-                      (milestoneError !== null && milestoneError !== "") ||
-                      isSaving
-                    }
-                    onClick={onSave}
-                    size="sm"
-                  >
-                    {isSaving && (
-                      <Icon aria-hidden animation="spin" icon={Loading03Icon} />
-                    )}
-                    Save changes
-                  </Button>
-                </ActionFooter>
-              </div>
-            </SettingsInsetRow>
-          ) : null}
-        </SettingsInsetRows>
-      </SettingsCard>
-    </div>
-  </Fieldset>
-);
+    </Fieldset>
+  );
+};
 
 const ManagedUsageSettingsForm = ({
   canManageOrganizationMailUsage,
@@ -736,109 +656,9 @@ const ManagedUsageSettingsForm = ({
   organizationId: string;
   overview: Awaited<ReturnType<typeof rpc.organizationMailUsage.overview>>;
 }) => {
-  const queryClient = useQueryClient();
-  const [overageEnabled, setOverageEnabled] = useState(
-    overview.settings.overageEnabled
-  );
-  const [limitDollars, setLimitDollars] = useState<number | null>(
-    overview.settings.monthlyOverageLimitCents === null
-      ? null
-      : overview.settings.monthlyOverageLimitCents / centsPerDollar
-  );
-  const [milestones, setMilestones] = useState<Milestone[]>(() =>
-    createInitialMilestones(overview.settings.alertMilestonePercents)
-  );
-  const updateMutation = useMutation({
-    ...orpc.organizationMailUsage.updateSettings.mutationOptions(),
-    mutationKey: ["organization-mail-usage", organizationId, "update"],
-    onSuccess: async (saved) => {
-      setOverageEnabled(saved.settings.overageEnabled);
-      setLimitDollars(
-        saved.settings.monthlyOverageLimitCents === null
-          ? null
-          : saved.settings.monthlyOverageLimitCents / centsPerDollar
-      );
-      setMilestones(
-        createInitialMilestones(saved.settings.alertMilestonePercents)
-      );
-      await queryClient.invalidateQueries({
-        queryKey: getOrganizationMailUsageQueryKey(organizationId),
-      });
-    },
-  });
-  const milestonePercents = milestones.map((milestone) => milestone.percent);
-  const hasDuplicateMilestone =
-    new Set(milestonePercents.filter((percent) => percent !== null)).size !==
-    milestonePercents.filter((percent) => percent !== null).length;
-  const hasInvalidMilestone = milestonePercents.some(
-    (percent) => percent === null || percent < 1 || percent > 100
-  );
-  const milestoneError =
-    (hasInvalidMilestone && "Milestones must be between 1% and 100%.") ||
-    (hasDuplicateMilestone && "Each milestone must be unique.") ||
-    null;
   const includedUsageCents = overview.includedManagedUsageCents ?? 0;
-  const limitCents =
-    limitDollars === null ? null : Math.round(limitDollars * centsPerDollar);
   const periodStart = formatPeriodDate(overview.period.start);
   const periodEnd = formatPeriodDate(overview.period.end);
-  const savedMilestonePercents =
-    overview.settings.alertMilestonePercents.toSorted((a, b) => a - b);
-  const hasUnsavedChanges =
-    overageEnabled !== overview.settings.overageEnabled ||
-    limitCents !== overview.settings.monthlyOverageLimitCents ||
-    milestonePercents.length !== savedMilestonePercents.length ||
-    milestonePercents
-      .toSorted((a, b) => (a ?? 0) - (b ?? 0))
-      .some((percent, index) => percent !== savedMilestonePercents[index]);
-
-  const updateMilestone = (id: string, percent: number | null) => {
-    setMilestones((current) =>
-      current.map((milestone) =>
-        milestone.id === id ? { ...milestone, percent } : milestone
-      )
-    );
-  };
-
-  const addMilestone = () => {
-    const usedPercents = new Set(milestonePercents);
-    const percent =
-      suggestedMilestones.find((candidate) => !usedPercents.has(candidate)) ??
-      Math.min(100, Math.max(1, (milestonePercents.at(-1) ?? 0) + 5));
-
-    setMilestones((current) => [
-      ...current,
-      {
-        id: crypto.randomUUID(),
-        percent,
-      },
-    ]);
-  };
-
-  const saveSettings = async () => {
-    if (milestoneError) {
-      toast.error(milestoneError);
-      return;
-    }
-
-    try {
-      const alertMilestonePercents = milestonePercents.filter(
-        (percent): percent is number => percent !== null
-      );
-      await updateMutation.mutateAsync({
-        alertMilestonePercents,
-        monthlyOverageLimitCents: limitCents,
-        organizationId,
-        overageEnabled,
-      });
-      toast.success("Usage balance settings saved.");
-    } catch (error) {
-      toastError(error, {
-        boundary: "mail-usage",
-        fallback: "Could not update usage settings.",
-      });
-    }
-  };
 
   return (
     <SettingsSection
@@ -862,26 +682,11 @@ const ManagedUsageSettingsForm = ({
       />
 
       {!overview.hasUnlimitedAccess && (
-        <ManagedUsageSettingsControls
+        <TeamSpendingSettings
           canManageOrganizationMailUsage={canManageOrganizationMailUsage}
-          hasUnsavedChanges={hasUnsavedChanges}
-          includedUsageCents={includedUsageCents}
-          isSaving={updateMutation.isPending}
-          limitCents={limitCents}
-          limitDollars={limitDollars}
-          milestoneError={milestoneError}
-          milestones={milestones}
-          onAddMilestone={addMilestone}
-          onRemoveMilestone={(id) => {
-            setMilestones((current) =>
-              current.filter((candidate) => candidate.id !== id)
-            );
-          }}
-          onSave={() => void saveSettings()}
-          onUpdateMilestone={updateMilestone}
-          overageEnabled={overageEnabled}
-          setLimitDollars={setLimitDollars}
-          setOverageEnabled={setOverageEnabled}
+          key={overview.settings.revision ?? "initial"}
+          organizationId={organizationId}
+          settings={overview.settings}
         />
       )}
 

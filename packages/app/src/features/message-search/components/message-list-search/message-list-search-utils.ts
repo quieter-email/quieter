@@ -5,21 +5,18 @@ import { isRepeatableMailSearchFilter } from "@quieter/mail/search";
 
 export { serializeStructuredSearchState } from "@quieter/mail/search";
 
-const initialCalendarFallbackMonth = new Date(0);
-// react-doctor-disable-next-line react-doctor/no-impure-call-at-module-scope -- This is the browser snapshot for useSyncExternalStore; the server snapshot above is intentionally static.
-const clientCalendarFallbackMonth = new Date();
-
-export const subscribeToCalendarFallbackMonth = () => () => {
-  // The server snapshot is static; the browser value changes only on reload.
-};
-export const getCalendarFallbackMonth = () => clientCalendarFallbackMonth;
-export const getServerCalendarFallbackMonth = () =>
-  initialCalendarFallbackMonth;
-
 export const formatDateFilterValue = (date: Date) =>
-  `${date.getFullYear()}/${date.getMonth() + 1}/${date.getDate()}`;
+  String(
+    Math.floor(
+      new Date(date.getFullYear(), date.getMonth(), date.getDate()).getTime() /
+        1000
+    )
+  );
 
 export const parseDateFilterValue = (value: string): Date | undefined => {
+  if (/^-?\d{1,12}$/u.test(value.trim())) {
+    return new Date(Number(value) * 1000);
+  }
   const match = /^(?<year>\d{4})\/(?<month>\d{1,2})\/(?<day>\d{1,2})$/u.exec(
     value.trim()
   );

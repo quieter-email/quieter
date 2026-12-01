@@ -1,4 +1,5 @@
 import { ORPCError } from "@orpc/client";
+import { loadComposeRuntimeFile } from "@quieter/app/features/compose/domain/draft";
 import type { ComposeDraftState } from "@quieter/app/features/compose/domain/draft";
 import type { MailboxActions } from "@quieter/app/features/mailbox/components/mailbox-action-handlers";
 import { MAILBOX_LABELS } from "@quieter/app/lib/mail";
@@ -12,6 +13,8 @@ import type { MailCommand } from "@quieter/mail/data-plane";
 import { isMailSnoozeLiveStatus } from "@quieter/mail/snooze";
 import type { MailSnoozeCommand, MailSnoozeState } from "@quieter/mail/snooze";
 import { getUnsubscribeKey } from "@quieter/mail/unsubscribe";
+
+import { saveDemoComposeFiles } from "./compose-files";
 
 export type DemoMessageStore = {
   updateMessages: (
@@ -325,6 +328,9 @@ export const createDemoActions = (
       );
     },
     canMarkRead: true,
+    canMoveToInbox: true,
+    canMoveToSpam: true,
+    canMoveToTrash: true,
     canSetImportance: true,
     canSetPlacement: true,
     deleteDraft: async (message) => {
@@ -511,14 +517,94 @@ export const createDemoActions = (
   };
 };
 
+const saveDemoComposeMessage = async (
+  draft: ComposeDraftState,
+  {
+    mailboxId,
+    sender,
+    senderName,
+  }: { mailboxId: string; sender: string; senderName?: string },
+  messageId: string,
+  draftId?: string
+): Promise<MessageListItem> => {
+  const files = await Promise.all(
+    [...draft.attachments, ...draft.inlineImages].map(async (asset) => {
+      const { file } = await loadComposeRuntimeFile(
+        asset,
+        mailboxId,
+        draft.messageId
+      );
+      return [asset.id, file] as const;
+    })
+  );
+  if (files.length > 0 || draft.messageId) {
+    await saveDemoComposeFiles(mailboxId, messageId, Object.fromEntries(files));
+  }
+  let { bodyHtml } = draft;
+  if (draft.inlineImages.length > 0) {
+    const doc = new DOMParser().parseFromString(bodyHtml, "text/html");
+    for (const element of doc.querySelectorAll<HTMLImageElement>(
+      "img[data-compose-inline-id]"
+    )) {
+      const image = draft.inlineImages.find(
+        ({ id }) => id === element.dataset.composeInlineId
+      );
+      if (image) {
+        element.setAttribute("src", `cid:${image.contentId}`);
+        delete element.dataset.composeInlineId;
+      }
+    }
+    bodyHtml = doc.body.innerHTML;
+  }
+  return {
+    attachments: draft.attachments.map((attachment) => ({
+      attachmentId: attachment.id,
+      fileName: attachment.name,
+      mimeType: attachment.mimeType,
+      size: attachment.size,
+    })),
+    bcc: draft.recipients.bcc,
+    bodyHtml,
+    bodyText: draft.bodyText,
+    cc: draft.recipients.cc,
+    date: new Date().toISOString(),
+    draftAnchor: draft.draftAnchor ?? undefined,
+    draftId,
+    from: formatMailSender({
+      address: sender,
+      name: draft.senderName?.trim() || senderName || "",
+    }),
+    id: messageId,
+    inReplyTo: draft.replyContext?.messageHeaderId,
+    inlineImages: draft.inlineImages.map((image) => ({
+      attachmentId: image.id,
+      contentId: image.contentId,
+      fileName: image.name,
+      mimeType: image.mimeType,
+      size: image.size,
+    })),
+    isUnread: false,
+    labelIds: [draftId ? MAILBOX_LABELS.drafts : MAILBOX_LABELS.sent],
+    references: draft.replyContext?.references.join(" "),
+    snippet: draft.bodyText || draft.subject,
+    subject: draft.subject,
+    threadId:
+      draft.replyContext?.threadId ??
+      draft.draftAnchor?.sourceThreadId ??
+      messageId,
+    to: draft.recipients.to,
+  };
+};
+
 export const createDemoComposeActions = (
   store: DemoMessageStore & {
+    mailboxId: string;
     sender: string;
     senderName?: string;
     prefix: string;
   }
 ) => ({
-  deleteDraft: (draft: ComposeDraftState) => {
+  deleteDraft: async (draft: ComposeDraftState) => {
     store.updateMessages((messages) =>
       messages.filter(
         (message) =>
@@ -526,35 +612,21 @@ export const createDemoComposeActions = (
           !(draft.draftId && message.draftId === draft.draftId)
       )
     );
+    if (draft.messageId) {
+      await saveDemoComposeFiles(store.mailboxId, draft.messageId, {});
+    }
   },
-  saveDraft: (draft: ComposeDraftState): ComposeDraftState => {
+  saveDraft: async (draft: ComposeDraftState): Promise<ComposeDraftState> => {
     const now = Date.now();
     const messageId =
       draft.messageId ?? `${store.prefix}-draft-message-${draft.localId}`;
     const draftId = draft.draftId ?? `${store.prefix}-draft-${draft.localId}`;
-    const message: MessageListItem = {
-      attachments: draft.attachments.map((attachment) => ({
-        attachmentId: attachment.gmailAttachmentId ?? attachment.id,
-        fileName: attachment.name,
-        mimeType: attachment.mimeType,
-        size: attachment.size,
-      })),
-      bodyHtml: draft.bodyHtml,
-      bodyText: draft.bodyText,
-      date: new Date(now).toISOString(),
-      draftId,
-      from: formatMailSender({
-        address: store.sender,
-        name: draft.senderName?.trim() || store.senderName || "",
-      }),
-      id: messageId,
-      isUnread: false,
-      labelIds: [MAILBOX_LABELS.drafts],
-      snippet: draft.bodyText || draft.subject,
-      subject: draft.subject,
-      threadId: draft.replyContext?.threadId ?? messageId,
-      to: draft.recipients.to,
-    };
+    const message = await saveDemoComposeMessage(
+      draft,
+      store,
+      messageId,
+      draftId
+    );
     store.updateMessages((messages) => [
       ...messages.filter((entry) => entry.id !== messageId),
       message,
@@ -569,30 +641,9 @@ export const createDemoComposeActions = (
       updatedAt: now,
     };
   },
-  sendDraft: (draft: ComposeDraftState) => {
+  sendDraft: async (draft: ComposeDraftState) => {
     const id = `${store.prefix}-sent-${crypto.randomUUID()}`;
-    const message: MessageListItem = {
-      attachments: draft.attachments.map((attachment) => ({
-        attachmentId: attachment.gmailAttachmentId ?? attachment.id,
-        fileName: attachment.name,
-        mimeType: attachment.mimeType,
-        size: attachment.size,
-      })),
-      bodyHtml: draft.bodyHtml,
-      bodyText: draft.bodyText,
-      date: new Date().toISOString(),
-      from: formatMailSender({
-        address: store.sender,
-        name: draft.senderName?.trim() || store.senderName || "",
-      }),
-      id,
-      isUnread: false,
-      labelIds: [MAILBOX_LABELS.sent],
-      snippet: draft.bodyText || draft.subject,
-      subject: draft.subject,
-      threadId: draft.replyContext?.threadId ?? id,
-      to: draft.recipients.to,
-    };
+    const message = await saveDemoComposeMessage(draft, store, id);
     store.updateMessages((messages) => [
       ...messages.filter(
         (entry) =>

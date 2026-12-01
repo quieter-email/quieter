@@ -64,24 +64,32 @@ function PrivacyPage() {
           sync metadata required to provide inbox, compose, search, sending,
           receiving, and mailbox management.
         </li>
+        <li>
+          Authorization credentials and account metadata for apps you choose to
+          connect, along with records retrieved or written when you use a
+          supported integration.
+        </li>
         <li>Billing and subscription data when you purchase a paid plan.</li>
         <li>
           Waitlist submissions when you ask to be contacted about access or
           product availability.
         </li>
         <li>
-          AI prompts, outputs, and usage metadata for chat, enabled automatic
-          labeling, and automatic verification-code extraction in eligible
-          mailboxes.
+          AI prompts, outputs, and usage metadata for chat and enabled mailbox
+          automation. If you enable automatic memory learning, recent mail and
+          later activity may be processed to learn preferences and writing
+          style. You can turn learning off in Settings.
         </li>
         <li>
           Error and reliability reports in production to keep the service secure
           and stable. This monitoring is not consent-gated.
         </li>
         <li>
-          Browser-local mailbox and navigation metadata, such as mailbox lists,
-          labels, and message list metadata, to make recently used mailbox views
-          faster.
+          Browser-local mailbox data such as labels, message lists, message text
+          and HTML, and calendar entries. The browser also saves in-progress
+          drafts and attached files to help recover unsaved edits. Queued
+          assistant messages and unsent prompts can remain in the current
+          browser tab so a reload can recover them.
         </li>
         <li>
           Performance metrics and limited product analytics only when you
@@ -124,15 +132,18 @@ function PrivacyPage() {
         labeling mail, extracting verification codes, and AI features. We do not
         sell Google user data, use it for advertising, or use it to train
         generalized AI models. Automatic verification-code extraction processes
-        recent incoming messages in eligible mailboxes through the processors
-        listed above. Automatic labeling runs when enabled for a mailbox.
+        recent incoming messages through the processors listed above when
+        enabled for a mailbox. Automatic labeling also depends on the mailbox
+        setting. Quieter stores copies of synchronized Gmail data on its
+        servers, including message bodies and metadata used to display the inbox
+        and power search.
       </p>
       <p>
-        Gmail credentials are encrypted at rest, mailbox content stays limited
-        to the mailbox you connected and to members you explicitly grant access
-        to, and we retain Google data only as described under retention. You can
-        disconnect a mailbox at any time, which stops future access, and you can
-        revoke Google access for quieter from your{" "}
+        Gmail credentials are encrypted at rest. In Quieter, the user who
+        connected the Gmail account has access to that mailbox. We retain Google
+        data as described under retention. You can disconnect a mailbox at any
+        time, which stops future access, and you can revoke Google access for
+        quieter from your{" "}
         <a
           className="underline hover:text-fg"
           href="https://myaccount.google.com/permissions"
@@ -159,6 +170,16 @@ function PrivacyPage() {
           Google API Services User Data Policy
         </a>
         , including the Limited Use requirements.
+      </p>
+
+      <h2>Connected apps</h2>
+      <p>
+        You can connect supported accounts such as Linear, Notion, ClickUp,
+        Todoist, OneDrive, and Outlook Calendar. Quieter stores credentials
+        encrypted and uses the permissions you grant to retrieve records or
+        perform the supported actions you request or configure. You can remove a
+        connection in Settings and review authorization in the connected
+        service.
       </p>
 
       <h2>Why we process data</h2>
@@ -194,9 +215,11 @@ function PrivacyPage() {
         Processing records without a saved code are removed after thirty days.
         Disabling a mailbox or deleting account data may not immediately remove
         backups, logs, invoices, or records we must keep for legal, security, or
-        accounting reasons. The browser may keep selected mailbox and navigation
-        metadata in localStorage for up to 24 hours; signing out or deleting
-        your account clears this query cache from the browser.
+        accounting reasons. Cached mailbox and calendar data can remain in the
+        browser’s IndexedDB storage for up to 30 days. Quieter attempts to
+        remove cached data and locally saved drafts for your session at sign-out
+        or account deletion. If the browser prevents cleanup, Quieter tells you
+        so you can clear the site’s data on that device.
       </p>
 
       <h2>International transfers</h2>

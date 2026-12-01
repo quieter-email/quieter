@@ -1,4 +1,5 @@
 import { ORPCError } from "@orpc/server";
+import type { CalendarRef } from "@quieter/calendar";
 import type {
   CalendarAvailabilityInput,
   CalendarAvailabilityResult,
@@ -7,10 +8,11 @@ import type {
 import { calculateCalendarAvailability } from "@quieter/calendar/availability";
 import { reportError } from "@quieter/observability";
 
-import { listCalendarEventsForUser, listCalendarsForUser } from "./service";
+import { createCalendarReadScope } from "./service";
 
 export const proposeCalendarAvailabilityForUser = async (
   input: CalendarAvailabilityInput & {
+    after?: number;
     busyIntervals?: Parameters<
       typeof calculateCalendarAvailability
     >[0]["busyIntervals"];
@@ -30,13 +32,34 @@ export const proposeCalendarAvailabilityForUser = async (
       input.preferences.bufferBeforeMinutes,
       input.preferences.bufferAfterMinutes
     ) * 60_000;
-  const start = new Date(Date.parse(input.start) - buffer).toISOString();
+  const horizonStart =
+    input.after === undefined || Date.parse(input.start) > input.after
+      ? input.start
+      : new Date(input.after + 1).toISOString();
+  const startsInRange = Date.parse(horizonStart) < Date.parse(input.end);
+  const start = new Date(
+    Date.parse(startsInRange ? horizonStart : input.start) - buffer
+  ).toISOString();
   const end = new Date(Date.parse(input.end) + buffer).toISOString();
-  for (const calendar of input.calendars) {
+  const reader = createCalendarReadScope({ signal, userId: input.userId });
+  const calendarLists = new Map<
+    string,
+    ReturnType<typeof reader.listCalendars>
+  >();
+  const readCalendar = async (
+    calendar: CalendarRef
+  ): Promise<{
+    coverage: CalendarAvailabilityResult["coverage"][number];
+    snapshot?: CalendarAvailabilitySnapshot;
+  }> => {
     try {
+      let list = calendarLists.get(calendar.connectionId);
+      if (!list) {
+        list = reader.listCalendars(calendar.connectionId);
+        calendarLists.set(calendar.connectionId, list);
+      }
+      const available = await list;
       signal.throwIfAborted();
-      const request = { ...calendar, signal, userId: input.userId };
-      const available = await listCalendarsForUser(request);
       const selected = available.calendars.find(
         (candidate) =>
           candidate.calendarId === calendar.calendarId ||
@@ -45,9 +68,9 @@ export const proposeCalendarAvailabilityForUser = async (
       if (!selected) {
         throw new ORPCError("NOT_FOUND");
       }
-      const { events } = await listCalendarEventsForUser({
-        ...request,
+      const { events } = await reader.listEvents({
         calendarId: selected.calendarId,
+        connectionId: calendar.connectionId,
         end,
         start,
         timeZone: input.timeZone,
@@ -60,8 +83,10 @@ export const proposeCalendarAvailabilityForUser = async (
       ) {
         throw new ORPCError("BAD_REQUEST");
       }
-      calendars.push({ calendar: selected, events });
-      coverage.push({ calendar, status: "complete" });
+      return {
+        coverage: { calendar, status: "complete" },
+        snapshot: { calendar: selected, events },
+      };
     } catch (error) {
       input.signal?.throwIfAborted();
       let reason: Extract<
@@ -95,7 +120,18 @@ export const proposeCalendarAvailabilityForUser = async (
       } else if (!deadline.aborted) {
         reportError(error, { operation: "calendar:availability" });
       }
-      coverage.push({ calendar, reason, status: "unavailable" });
+      return { coverage: { calendar, reason, status: "unavailable" } };
+    }
+  };
+  for (let index = 0; index < input.calendars.length; index += 3) {
+    const results = await Promise.all(
+      input.calendars.slice(index, index + 3).map(readCalendar)
+    );
+    for (const result of results) {
+      coverage.push(result.coverage);
+      if (result.snapshot) {
+        calendars.push(result.snapshot);
+      }
     }
   }
   let status: CalendarAvailabilityResult["status"] = "partial";
@@ -106,11 +142,11 @@ export const proposeCalendarAvailabilityForUser = async (
   }
   return {
     candidates:
-      status === "complete"
+      status === "complete" && startsInRange
         ? calculateCalendarAvailability({
             busyIntervals: input.busyIntervals,
             calendars,
-            input,
+            input: { ...input, start: horizonStart },
           })
         : [],
     checkedAt: new Date().toISOString(),

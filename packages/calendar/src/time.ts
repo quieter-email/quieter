@@ -131,6 +131,12 @@ export const createCalendarEventTimeSplitter = ({
     date: string;
     endMinute: number;
     startMinute: number;
+    repeatedHour?: {
+      startMinute: number;
+      endMinute: number;
+      startOffset: string;
+      endOffset: string;
+    };
   }[] => {
     if (time.kind === "all-day") {
       return days
@@ -153,20 +159,47 @@ export const createCalendarEventTimeSplitter = ({
     if (occupiedDays.length === 0) {
       return [];
     }
-    const localStart = eventStart.toZonedDateTimeISO(timeZone).toPlainTime();
-    const localEnd = eventEnd.toZonedDateTimeISO(timeZone).toPlainTime();
-    return occupiedDays.map((day) => ({
-      allDay: false,
-      date: day.date,
-      endMinute:
-        end >= day.end
-          ? 1440
-          : localEnd.hour * 60 + localEnd.minute + localEnd.second / 60,
-      startMinute:
-        start < day.start
+    const minute = 60_000_000_000n;
+    return occupiedDays.map((day) => {
+      const segmentStart = start < day.start ? day.start : start;
+      const segmentEnd = end > day.end ? day.end : end;
+      const localStart =
+        Temporal.Instant.fromEpochNanoseconds(segmentStart).toZonedDateTimeISO(
+          timeZone
+        );
+      const localEnd =
+        Temporal.Instant.fromEpochNanoseconds(segmentEnd).toZonedDateTimeISO(
+          timeZone
+        );
+      const startMinute =
+        segmentStart === day.start
           ? 0
-          : localStart.hour * 60 + localStart.minute + localStart.second / 60,
-    }));
+          : localStart.hour * 60 + localStart.minute + localStart.second / 60;
+      const endMinute =
+        segmentEnd === day.end
+          ? 1440
+          : localEnd.hour * 60 + localEnd.minute + localEnd.second / 60;
+      if (
+        localEnd.offsetNanoseconds < localStart.offsetNanoseconds &&
+        endMinute < 1440
+      ) {
+        const elapsedStart = Number(segmentStart - day.start) / Number(minute);
+        const elapsedEnd = Number(segmentEnd - day.start) / Number(minute);
+        return {
+          allDay: false,
+          date: day.date,
+          endMinute: Math.min(1440, elapsedEnd),
+          repeatedHour: {
+            endMinute,
+            endOffset: localEnd.offset,
+            startMinute,
+            startOffset: localStart.offset,
+          },
+          startMinute: elapsedStart,
+        };
+      }
+      return { allDay: false, date: day.date, endMinute, startMinute };
+    });
   };
 };
 
