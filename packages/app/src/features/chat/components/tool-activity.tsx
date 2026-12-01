@@ -9,7 +9,12 @@ import {
 } from "@hugeicons/core-free-icons";
 import { linearToolCallInputSchema } from "@quieter/ai/chat-agent";
 import { MailReference } from "@quieter/app/features/chat/components/mail-reference";
-import { humanizeToolName } from "@quieter/app/features/chat/domain/chat-tools";
+import {
+  actionEffects,
+  describeActionName,
+  humanizeToolName,
+  presentActionPreview,
+} from "@quieter/app/features/chat/domain/chat-tools";
 import { formatActivityTime } from "@quieter/app/features/chat/domain/tool-activity";
 import type {
   ChatActivitySegment,
@@ -47,12 +52,30 @@ const ActivityApproval = ({
   const { approval } = activity;
   const review = approval?.calendarReview;
   const account = approval?.connectorReview ?? approval?.linearReview;
+  const actionReview = approval?.actionReview;
+  const isActionChange = approval?.toolName === "quieter_change";
   const command = linearToolCallInputSchema.safeParse(activity.input);
-  const canReview = review !== undefined || account !== undefined;
+  const canReview =
+    review !== undefined || account !== undefined || actionReview !== undefined;
   const details: [string, string][] = [];
   let consequence =
     "Review this change before continuing. It may permanently remove content.";
-  if (review) {
+  let destructive = true;
+  let confirmLabel = review ? "Delete event" : "Confirm";
+  let fullDetails: string | null = isActionChange
+    ? null
+    : JSON.stringify(activity.input, null, 2);
+  let moreDetails = false;
+  if (actionReview) {
+    const effect = actionEffects[actionReview.effect];
+    const preview = presentActionPreview(actionReview.preview);
+    details.push(...preview.fields);
+    ({ confirm: confirmLabel, consequence, destructive } = effect);
+    fullDetails = preview.json;
+    moreDetails = preview.truncated;
+  } else if (isActionChange) {
+    consequence = "This change needs a preview before it can be confirmed.";
+  } else if (review) {
     details.push(
       ["When", formatActivityTime(review.time)],
       ["Account", review.account.email ?? review.account.name],
@@ -99,11 +122,13 @@ const ActivityApproval = ({
           <Icon
             icon={review ? Calendar03Icon : Alert02Icon}
             size={18}
-            tone="destructive"
+            tone={destructive ? "destructive" : "muted"}
           />
           <div className="min-w-0 flex-1 space-y-1">
             <Text size="body" weight="medium">
-              {activity.title}
+              {actionReview
+                ? describeActionName(actionReview.action)
+                : activity.title}
             </Text>
             <Text size="sm" tone="muted">
               {consequence}
@@ -127,21 +152,26 @@ const ActivityApproval = ({
             ))}
           </dl>
         ) : null}
-        {canReview ? null : (
+        {moreDetails ? (
+          <Text size="sm" tone="muted">
+            More details are in the full preview.
+          </Text>
+        ) : null}
+        {canReview || isActionChange ? null : (
           <Text size="sm" tone="muted">
             The destination and affected item need to be checked before this
             action can be confirmed.
           </Text>
         )}
-        {review ? null : (
+        {review || fullDetails === null ? null : (
           <Collapsible>
             <CollapsibleTrigger variant="text">
-              Full action details
+              {actionReview ? "Full preview" : "Full action details"}
             </CollapsibleTrigger>
             <CollapsiblePanel>
               <div className="min-h-0 overflow-hidden">
                 <pre className="mt-2 max-h-64 overflow-auto text-caption wrap-anywhere whitespace-pre-wrap text-muted-fg">
-                  <code>{JSON.stringify(activity.input, null, 2)}</code>
+                  <code>{fullDetails}</code>
                 </pre>
               </div>
             </CollapsiblePanel>
@@ -167,9 +197,9 @@ const ActivityApproval = ({
               }}
               size="sm"
               type="button"
-              variant="destructive"
+              variant={destructive ? "destructive" : "default"}
             >
-              {review ? "Delete event" : "Confirm"}
+              {confirmLabel}
             </Button>
           </ActionFooter>
         ) : null}

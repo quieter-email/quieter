@@ -126,6 +126,9 @@ jobs:
       - name: Build public site worker
         run: vp run @quieter/site#build
 
+      - name: Build UI catalog
+        run: vp run @quieter/ui-catalog#build
+
   migration-integration:
     name: Migration integration tests
     runs-on: ubuntu-24.04

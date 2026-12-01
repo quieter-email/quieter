@@ -1,9 +1,10 @@
-import { ORPCError } from "@orpc/server";
 import { getSettingsReturnTo } from "@quieter/app/features/settings/components/mailboxes-settings-shared";
+import { GOOGLE_MAILBOX_SIGN_IN_CALLBACK } from "@quieter/auth/google-scopes";
 import { createFileRoute } from "@tanstack/react-router";
-import { deleteCookie, setCookie } from "@tanstack/react-start/server";
+import { deleteCookie } from "@tanstack/react-start/server";
 
-import { reportServerError } from "#/lib/server-error-reporting";
+import { reportGmailCallbackError } from "#/lib/gmail-callback.server";
+import { GOOGLE_MAILBOX_STATE_PREFIX } from "#/lib/google-mailbox-sign-in.server";
 
 const redirectWithStatus = (
   requestUrl: string,
@@ -35,8 +36,16 @@ export const Route = createFileRoute("/api/gmail/callback")({
         const url = new URL(request.url);
         const code = url.searchParams.get("code");
         const state = url.searchParams.get("state");
-        let failureReturnTo = getSettingsReturnTo();
         deleteCookie("gmail-callback-error", { path: "/" });
+        if (state?.startsWith(GOOGLE_MAILBOX_STATE_PREFIX) === true) {
+          // Use the registered Gmail redirect URI while running Better Auth's
+          // session and desktop handoff hooks for this callback.
+          const { auth } = await import("@quieter/auth");
+          url.pathname = `/api/auth${GOOGLE_MAILBOX_SIGN_IN_CALLBACK}`;
+          return await auth.handler(new Request(url, request));
+        }
+
+        let failureReturnTo = getSettingsReturnTo();
         try {
           const { completeGmailOAuth, getGmailOAuthCallbackContext } =
             await import("@quieter/orpc/mailbox");
@@ -64,30 +73,7 @@ export const Route = createFileRoute("/api/gmail/callback")({
             result.mailboxId
           );
         } catch (error) {
-          const isExpectedFailure =
-            error instanceof ORPCError &&
-            (error.code === "BAD_REQUEST" ||
-              error.code === "CONFLICT" ||
-              error.code === "FORBIDDEN" ||
-              error.code === "UNAUTHORIZED");
-          if (isExpectedFailure) {
-            setCookie(
-              "gmail-callback-error",
-              JSON.stringify({
-                message: error.message,
-                status: error.status,
-              }),
-              {
-                httpOnly: true,
-                maxAge: 120,
-                path: "/",
-                sameSite: "lax",
-                secure: url.protocol === "https:",
-              }
-            );
-          } else {
-            reportServerError(error, "gmail-oauth-callback");
-          }
+          reportGmailCallbackError(error, request.url);
           return redirectWithStatus(request.url, failureReturnTo, "error");
         }
       },

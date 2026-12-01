@@ -37,6 +37,10 @@ export const Route = createFileRoute("/api/chat")({
           await import("@quieter/orpc/chat");
         try {
           return await createAiChatResponse({
+            accountActions: {
+              headers: request.headers,
+              origin: new URL(request.url).origin,
+            },
             body,
             request,
             scheduleBackgroundTask: waitUntil,

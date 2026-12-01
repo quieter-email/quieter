@@ -4,6 +4,7 @@ import { GMAIL_MAILBOX_LIMITS } from "@quieter/billing/plans";
 import { db } from "@quieter/database/client";
 import type { DatabaseTransaction } from "@quieter/database/client";
 import { mailbox, member, organization } from "@quieter/database/schema";
+import type { MailboxConnectionStatus } from "@quieter/database/schema";
 import { and, count, eq, sql } from "drizzle-orm";
 
 export const getGmailMailboxCapacity = async (organizationId: string) => {
@@ -25,8 +26,16 @@ export const getGmailMailboxCapacity = async (organizationId: string) => {
 };
 
 export const withGmailMailboxCapacity = async <Result>(
-  input: { organizationId: string; userId: string; mailboxId: string | null },
-  run: (database: DatabaseTransaction) => Promise<Result>
+  input: {
+    organizationId: string;
+    userId: string;
+    mailboxId: string | null;
+    preserveOrganization?: boolean;
+  },
+  run: (
+    database: DatabaseTransaction,
+    existingStatus: MailboxConnectionStatus | undefined
+  ) => Promise<Result>
 ) => {
   const { limit } = await getGmailMailboxCapacity(input.organizationId);
   return await db.transaction(async (database) => {
@@ -60,6 +69,7 @@ export const withGmailMailboxCapacity = async <Result>(
               organizationId: mailbox.organizationId,
               ownerUserId: mailbox.ownerUserId,
               provider: mailbox.provider,
+              status: mailbox.status,
             })
             .from(mailbox)
             .where(eq(mailbox.id, input.mailboxId))
@@ -71,6 +81,17 @@ export const withGmailMailboxCapacity = async <Result>(
         existing.provider !== "gmail")
     ) {
       throw new ORPCError("NOT_FOUND", { message: "Gmail mailbox not found." });
+    }
+    if (
+      input.preserveOrganization === true &&
+      existing !== undefined &&
+      existing.organizationId !== null &&
+      existing.organizationId !== input.organizationId
+    ) {
+      throw new ORPCError("CONFLICT", {
+        message:
+          "This mailbox moved to another team. Reconnect it from Settings.",
+      });
     }
     if (existing?.organizationId !== input.organizationId) {
       const [usage] = await database
@@ -88,6 +109,6 @@ export const withGmailMailboxCapacity = async <Result>(
         });
       }
     }
-    return await run(database);
+    return await run(database, existing?.status);
   });
 };

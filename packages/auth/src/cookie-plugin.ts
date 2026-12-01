@@ -1,18 +1,18 @@
 import type { BetterAuthPlugin } from "better-auth";
 
-let cookiePlugin: BetterAuthPlugin | undefined;
+let plugins: BetterAuthPlugin[] = [];
 let authInitialized = false;
 
-export const configureAuthCookiePlugin = (plugin: BetterAuthPlugin) => {
+export const configureWebAuthPlugins = (...webPlugins: BetterAuthPlugin[]) => {
   if (authInitialized) {
     throw new Error(
-      "Install the auth cookie plugin before the first auth request."
+      "Install the web auth plugins before the first auth request."
     );
   }
-  cookiePlugin = plugin;
+  plugins = webPlugins;
 };
 
-export const getAuthCookiePlugins = () => {
+export const getWebAuthPlugins = () => {
   authInitialized = true;
-  return cookiePlugin === undefined ? [] : [cookiePlugin];
+  return plugins;
 };

@@ -1,4 +1,4 @@
-import { configureAuthCookiePlugin } from "@quieter/auth/cookie-plugin";
+import { configureWebAuthPlugins } from "@quieter/auth/cookie-plugin";
 import {
   createNativeWebDeploymentEnv,
   DEPLOYMENT_ASSET_PREFIX,
@@ -16,8 +16,9 @@ import handler from "@tanstack/react-start/server-entry";
 import { tanstackStartCookies } from "better-auth/tanstack-start";
 
 import { createServerSentryOptions } from "../instrument.server";
+import { googleMailboxSignInPlugin } from "./lib/google-mailbox-sign-in.server";
 
-configureAuthCookiePlugin(tanstackStartCookies());
+configureWebAuthPlugins(googleMailboxSignInPlugin, tanstackStartCookies());
 
 type WebWorkerEnvironment = PublicApiBindings & {
   PublicSite?: { fetch: (request: Request) => Promise<Response> };

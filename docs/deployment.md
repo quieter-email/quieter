@@ -24,6 +24,8 @@ SST compares each managed Worker's bundle and configuration with its deployed st
 
 `apps/site` serves `/home`, About, Contact, the legal pages, and its `/_site/` assets through the existing `quieter.email` router. The service binding connects the router to the site Worker. The app owns `/`, sign-in, browser APIs, and waitlist submissions. The site Worker receives no linked app secrets or database bindings.
 
+`apps/ui` serves the public design system at `ui.quieter.email`. The **Deploy Quieter UI** workflow builds the catalog and publishes its static assets to a separate Cloudflare Worker using the protected production environment. Cloudflare manages DNS and TLS for the custom domain declared in `apps/ui/cloudflare.config.ts`. The catalog has no Worker handlers or runtime bindings.
+
 The workflow builds the public site before SST planning. SST tracks a hash of its built code and assets, so an asset edit can publish independently and rebuilding identical output keeps the deployed version. After SST deploys, the workflow checks that hash and verifies public HTML and assets through the router before promoting a native app candidate. If a new site version fails those checks, the workflow restores the recorded predecessor while that candidate is still active and verifies the restored pages. The first release has no site predecessor. After a failed release, the next run refreshes state before planning.
 
 For a hosted development stage, run `vp run @quieter/site#build` before SST preview or deployment. Local development builds both Workers through `vp run dev`.

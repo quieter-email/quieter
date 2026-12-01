@@ -3,6 +3,7 @@
   "private": true,
   "type": "module",
   "exports": {
+    "./account-actions": "./src/account-actions/index.ts",
     "./http-rate-limits": "./src/http-rate-limits.ts",
     "./reminders": "./src/reminders/runtime.ts",
     "./reminders/runtime": "./src/reminders/runtime.ts",

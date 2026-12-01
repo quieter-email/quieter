@@ -1,8 +1,9 @@
 import { call, getRouter, isProcedure, ORPCError, unlazy } from "@orpc/server";
 import type { UnlaziedRouter } from "@orpc/server";
-import type { OrpcContext } from "@quieter/orpc/context";
-import { appRouter } from "@quieter/orpc/router";
 import { z } from "zod";
+
+import type { OrpcContext } from "../context";
+import type { AppRouter } from "../routers";
 
 export type ActionPolicy =
   | "automation"
@@ -17,8 +18,8 @@ type ActionSpec =
   | "internal";
 
 type Actions = {
-  [Domain in keyof typeof appRouter]: Record<
-    keyof UnlaziedRouter<typeof appRouter>[Domain],
+  [Domain in keyof AppRouter]: Record<
+    keyof UnlaziedRouter<AppRouter>[Domain],
     ActionSpec
   >;
 };
@@ -472,6 +473,7 @@ export const orpcActions = {
 } satisfies Actions;
 
 export const resolveOrpcAction = async (name: string) => {
+  const { appRouter } = await import("../routers");
   const { default: procedure } = await unlazy(
     getRouter(appRouter, name.split("."))
   );

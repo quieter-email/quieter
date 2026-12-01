@@ -30,6 +30,8 @@ import {
   sendMailOutputSchema,
 } from "@quieter/ai/chat-tools";
 import {
+  actionEffects,
+  describeActionName,
   getToolName,
   humanizeToolName,
   isChatToolPart,
@@ -282,6 +284,34 @@ const operations: Record<
     pending: "Opening a panel…",
     subject: "Panel",
   },
+  quieter_change: {
+    category: "workspace",
+    complete: "Made the change",
+    failed: "Couldn't complete this change",
+    pending: "Making the change…",
+    subject: "Change",
+  },
+  quieter_find_actions: {
+    category: "workspace",
+    complete: "Found what to do next",
+    failed: "Couldn't find a way to do this",
+    pending: "Finding what to do next…",
+    subject: "Next steps",
+  },
+  quieter_preview_change: {
+    category: "workspace",
+    complete: "Prepared the change for review",
+    failed: "Couldn't prepare this change",
+    pending: "Preparing the change for review…",
+    subject: "Change preview",
+  },
+  quieter_read: {
+    category: "workspace",
+    complete: "Checked your workspace",
+    failed: "Couldn't load this information",
+    pending: "Checking your workspace…",
+    subject: "Workspace details",
+  },
   read_gmail_attachment: {
     category: "mail",
     complete: "Read the attachment",
@@ -368,6 +398,8 @@ const operations: Record<
   },
 };
 
+const actionNameSchema = z.object({ action: z.string().min(1) });
+
 const mailReadActivitySchema = z.object({
   coverage: z
     .object({
@@ -441,6 +473,9 @@ const describeActivity = (
     }
     if (approval?.calendarReview) {
       title = `Delete “${approval.calendarReview.title}”?`;
+    }
+    if (approval?.actionReview) {
+      ({ title } = actionEffects[approval.actionReview.effect]);
     }
     return {
       approval: approval ?? null,
@@ -528,9 +563,21 @@ const describeActivity = (
   } else if (part.state === "output-available") {
     phase = "unavailable";
   }
+  const action = name.startsWith("quieter_")
+    ? actionNameSchema.safeParse(part.input)
+    : undefined;
+  let { category } = operation;
+  if (action?.success === true) {
+    if (action.data.action.startsWith("calendar.")) {
+      category = "calendar";
+    } else if (action.data.action.startsWith("mail")) {
+      category = "mail";
+    }
+  }
   const activity: RoutineActivity = {
-    category: operation.category,
-    context: [],
+    category,
+    context:
+      action?.success === true ? [describeActionName(action.data.action)] : [],
     id: part.toolCallId,
     kind: "operation",
     phase,
@@ -885,6 +932,22 @@ const describeActivity = (
                 typeof value === "string" && value !== ""
             )
           : [];
+      }
+      break;
+    }
+    case "quieter_find_actions":
+    case "quieter_read":
+    case "quieter_change":
+    case "quieter_preview_change": {
+      const result = z.object({ status: z.string() }).safeParse(part.output);
+      const status = result.success ? result.data.status : "success";
+      if (
+        status === "success" ||
+        status === "applied" ||
+        (name === "quieter_preview_change" && status === "review_required")
+      ) {
+        activity.phase = "complete";
+        activity.title = operation.complete;
       }
       break;
     }
