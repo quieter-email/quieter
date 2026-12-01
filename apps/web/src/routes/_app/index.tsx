@@ -35,6 +35,7 @@ export const Route = createFileRoute("/_app/")({
       user,
     };
   },
+  pendingMs: 0,
   pendingComponent: LoadingPage,
 });
 

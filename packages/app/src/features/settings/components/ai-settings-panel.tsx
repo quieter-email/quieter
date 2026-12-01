@@ -4,9 +4,9 @@ import { MoreHorizontalIcon } from "@hugeicons/core-free-icons";
 import { PersonalizationMemories } from "@quieter/app/features/settings/components/personalization-memories";
 import {
   SettingsErrorState,
-  SettingsLoadingState,
   SettingsSection,
 } from "@quieter/app/features/settings/components/settings-layout";
+import { SettingsPanelSkeleton } from "@quieter/app/features/settings/components/settings-loading-page";
 import { AI_SETTINGS_STALE_TIME } from "@quieter/app/features/settings/components/settings-prefetch";
 import { toastError } from "@quieter/app/lib/error-toast";
 import { orpc } from "@quieter/app/lib/orpc";
@@ -83,7 +83,7 @@ export const AiSettingsPanel = () => {
   };
 
   if (settings.isPending) {
-    return <SettingsLoadingState label="Loading memories" />;
+    return <SettingsPanelSkeleton label="Loading memories" />;
   }
   if (settings.isError) {
     return (

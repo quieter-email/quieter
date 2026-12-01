@@ -2,14 +2,16 @@
 
 import { buildComposeDraftFromSavedDraftMessage } from "@quieter/app/features/compose/domain/compose-actions";
 import type { ComposeDraftState } from "@quieter/app/features/compose/domain/draft";
-import { MailboxMessagesPanel } from "@quieter/app/features/mailbox/components/mailbox-workspace/mailbox-messages-panel";
+import {
+  MailboxMessagesPanel,
+  messagePanelsClassName,
+} from "@quieter/app/features/mailbox/components/mailbox-workspace/mailbox-messages-panel";
 import {
   getLabelSearchPatch,
   useMailboxMessageId,
   useMailboxSearchActions,
   useMailboxThreadId,
 } from "@quieter/app/features/mailbox/components/mailbox-workspace/use-mailbox-route-search";
-import { messagePanelsClassName } from "@quieter/app/features/mailbox/components/mailbox-workspace/workspace-component-loaders";
 import { UnifiedInboxPanel } from "@quieter/app/features/mailbox/components/unified-inbox-panel";
 import type { useMailLayout } from "@quieter/app/features/settings/domain/mail-layout-setting";
 import type { MailboxCategory } from "@quieter/app/lib/mail";

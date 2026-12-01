@@ -148,6 +148,7 @@ import {
   SettingsPageHeader,
   SettingsSectionLayout,
 } from "@quieter/ui/settings-layout";
+import { Skeleton } from "@quieter/ui/skeleton";
 import {
   Slider,
   SliderControl,
@@ -1688,6 +1689,9 @@ export const DesignSystemShowcase = () => {
               navPlacement="end"
               selected={new Date(2026, 10, 18)}
             />
+          </Row>
+          <Row label="Content skeleton">
+            <Skeleton className="h-3 w-32" />
           </Row>
           <Row label="Input">
             <Input

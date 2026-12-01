@@ -60,6 +60,7 @@
     "./sender-avatar": "./src/components/ui/sender-avatar.tsx",
     "./separator": "./src/components/ui/separator.tsx",
     "./settings-layout": "./src/components/ui/settings-layout.tsx",
+    "./skeleton": "./src/components/ui/skeleton.tsx",
     "./slider": "./src/components/ui/slider.tsx",
     "./spinner-icon": "./src/components/ui/spinner-icon.tsx",
     "./styles.css": "./src/styles.css",
