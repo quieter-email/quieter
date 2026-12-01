@@ -42,6 +42,27 @@ describe("email rendering", () => {
     ).toBeInstanceOf(HTMLBRElement);
   });
 
+  test("treats unstyled client wrappers as plain text but keeps presentational HTML", () => {
+    for (const [html, kind] of [
+      [
+        '<div dir="ltr">Hello<div class="gmail_signature" data-smartmail="gmail_signature">there</div></div>',
+        "text",
+      ],
+      ['<div dir="rtl">Hello there</div>', "html"],
+      ['<div style="color:red">Hello there</div>', "html"],
+      ["<b>Hello</b> there", "html"],
+    ]) {
+      expect(
+        renderEmailHtml({
+          html,
+          shouldLoadImages: false,
+          text: "Hello there",
+          theme: "light",
+        }).kind
+      ).toBe(kind);
+    }
+  });
+
   test("enforces resource, link, and CSS sanitization policies on repeated renders", () => {
     const html = `
       <style>

@@ -81,8 +81,14 @@ const getPlainText = (root: Element): string | undefined => {
       ) ||
       [...element.attributes].some(
         (attribute) =>
-          element.tagName !== "A" ||
-          !["href", "target", "rel"].includes(attribute.name)
+          !(
+            ["class", "id", "lang"].includes(attribute.name) ||
+            attribute.name.startsWith("data-") ||
+            (attribute.name === "dir" &&
+              attribute.value.toLowerCase() === "ltr") ||
+            (element.tagName === "A" &&
+              ["href", "target", "rel"].includes(attribute.name))
+          )
       )
     ) {
       return undefined;
@@ -103,6 +109,7 @@ const getPlainText = (root: Element): string | undefined => {
     if (element.tagName === "BR") {
       element.replaceWith("\n");
     } else {
+      element.prepend("\n");
       element.append("\n");
     }
   }
