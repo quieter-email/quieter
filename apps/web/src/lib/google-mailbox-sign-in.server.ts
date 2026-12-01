@@ -101,25 +101,12 @@ export const googleMailboxSignInPlugin = {
         await setSessionCookie(ctx, result.data);
         const { user } = result.data;
         const destination = new URL(state.callbackURL, ctx.context.baseURL);
-        const canShowMailboxError =
-          (destination.pathname === "/" ||
-            destination.pathname === "/settings") &&
-          "onboardingCompletedAt" in user &&
-          user.onboardingCompletedAt instanceof Date &&
-          "termsAcceptedAt" in user &&
-          user.termsAcceptedAt instanceof Date;
         await connectGmailOAuthGrant({
           ...grant,
           target: { kind: "sign-in" },
           userId: user.id,
         }).catch((error: unknown) => {
-          if (canShowMailboxError) {
-            destination.searchParams.set("gmail", "error");
-          }
-          reportGmailCallbackError(
-            error,
-            canShowMailboxError ? destination.href : undefined
-          );
+          reportGmailCallbackError(error, destination.href, "sign-in");
         });
         throw ctx.redirect(destination.href);
       }

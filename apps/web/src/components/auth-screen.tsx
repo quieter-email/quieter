@@ -121,37 +121,26 @@ export const AuthCredentials = ({
       : `${globalThis.window.location.origin}${errorCallbackPath}`;
 
   const googleMutation = useMutation({
-    mutationFn: async () => {
-      const response = await authClient.$fetch<{ url: string }>(
-        "/sign-in/google-mailbox",
-        {
-          body: { callbackURL: callbackUrl },
-          method: "POST",
-          query: electronQuery,
-          timeout: 15_000,
-        }
-      );
-      if (
-        response.error?.status === 503 &&
-        "code" in response.error &&
-        response.error.code === "GOOGLE_MAILBOX_UNAVAILABLE"
-      ) {
-        const identity = await authClient.signIn.social({
-          callbackURL: callbackUrl,
-          disableRedirect: true,
-          errorCallbackURL: getErrorCallbackHref(),
-          fetchOptions: { query: electronQuery, timeout: 15_000 },
-          provider: "google",
-          requestSignUp: true,
-        });
-        if (identity.error) {
-          throw new Error(
-            identity.error.message ?? "Could not start Google sign-in.",
-            { cause: identity.error }
-          );
-        }
-        return identity.data?.url;
-      }
+    mutationFn: async (intent: "connect-gmail" | "sign-in") => {
+      const response =
+        intent === "connect-gmail"
+          ? await authClient.$fetch<{ url: string }>(
+              "/sign-in/google-mailbox",
+              {
+                body: { callbackURL: callbackUrl },
+                method: "POST",
+                query: electronQuery,
+                timeout: 15_000,
+              }
+            )
+          : await authClient.signIn.social({
+              callbackURL: callbackUrl,
+              disableRedirect: true,
+              errorCallbackURL: getErrorCallbackHref(),
+              fetchOptions: { query: electronQuery, timeout: 15_000 },
+              provider: "google",
+              requestSignUp: true,
+            });
       if (response.error) {
         throw new Error(
           response.error.message ?? "Could not start Google sign-in.",
@@ -368,21 +357,38 @@ export const AuthCredentials = ({
         className="mt-3"
         disabled={googleMutation.isPending}
         onClick={() => {
-          googleMutation.mutate();
+          googleMutation.mutate("connect-gmail");
         }}
         fullWidth
         type="button"
         variant="secondary"
       >
         {authClient.isLastUsedLoginMethod("google") && <AuthLastUsedHint />}
-        {googleMutation.isPending ? (
+        {googleMutation.isPending &&
+        googleMutation.variables === "connect-gmail" ? (
           "Continuing…"
         ) : (
           <>
             <GoogleLogo className="size-4 shrink-0" />
-            Continue with Google
+            Sign in and connect Gmail
           </>
         )}
+      </Button>
+
+      <Button
+        className="mt-3"
+        disabled={googleMutation.isPending}
+        onClick={() => {
+          googleMutation.mutate("sign-in");
+        }}
+        fullWidth
+        type="button"
+        variant="secondary"
+      >
+        <GoogleLogo className="size-4 shrink-0" />
+        {googleMutation.isPending && googleMutation.variables === "sign-in"
+          ? "Continuing…"
+          : "Sign in with Google only"}
       </Button>
 
       <Button
