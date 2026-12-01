@@ -10,6 +10,7 @@ import {
   recordOrganizationMailUsage,
 } from "@quieter/billing/organization-mail-usage";
 import { db } from "@quieter/database/client";
+import type { DatabaseTransaction } from "@quieter/database/client";
 import { retryIdempotentDatabaseQuery } from "@quieter/database/retry";
 import {
   managedMailMessage,
@@ -185,6 +186,10 @@ const completeMailSend = async (operation: MailSend) => {
 };
 
 export const sendPreparedMail = async (input: {
+  authorizeSender?: (
+    address: string,
+    transaction: DatabaseTransaction
+  ) => Promise<void>;
   id: string;
   idempotencyKey: string;
   messageHeaderId: string;
@@ -318,6 +323,7 @@ export const sendPreparedMail = async (input: {
         .from(organization)
         .where(eq(organization.id, input.organizationId))
         .for("update");
+      await input.authorizeSender?.(fromAddress, transaction);
       try {
         if (operation.snapshot !== null) {
           await assertOrganizationMailRecipientsNotSuppressed(

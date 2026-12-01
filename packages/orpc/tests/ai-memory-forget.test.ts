@@ -141,6 +141,7 @@ describe("sensitive chat memory erasure", () => {
     mocks.access.mockResolvedValue({
       capabilities: getMailboxCapabilities({ provider: "gmail" }),
       contentRevision: 0,
+      emailAddress: "mailbox@example.test",
       id: "mailbox",
       organizationId: "team",
       provider: "gmail",

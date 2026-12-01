@@ -137,6 +137,7 @@ export const foregroundComposeDraftSchema = z
       .optional(),
     sendOperationId: z.uuid().optional(),
     sendUncertain: z.boolean().optional(),
+    senderAddress: z.string().trim().optional(),
     senderName: composeSenderNameSchema.optional(),
     subject: optionalText,
     to: optionalText,

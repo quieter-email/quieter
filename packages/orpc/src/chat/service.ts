@@ -533,6 +533,7 @@ export const toForegroundComposeMessage = (
   saveStatus: "saved",
   sendOperationId: draft.sendOperationId,
   sendUncertain: draft.sendUncertain,
+  senderAddress: draft.senderAddress,
   senderName: draft.senderName,
   subject: draft.subject ?? "",
   updatedAt: draft.draftRevision,

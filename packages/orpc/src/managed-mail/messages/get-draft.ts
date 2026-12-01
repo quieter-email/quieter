@@ -10,13 +10,14 @@ import { parseRawMailSender } from "@quieter/mail/raw-message";
 import { and, eq } from "drizzle-orm";
 
 import { getAuthorizedManagedMailbox } from "../../mailbox/access";
+import { getMailboxSenderDomain } from "../../mailbox/sender";
 
 export const getManagedDraft = async (input: {
   mailboxId: string;
   draftId: string;
   userId: string;
 }) => {
-  await getAuthorizedManagedMailbox({
+  const selectedMailbox = await getAuthorizedManagedMailbox({
     ...input,
     requiredRoles: ["responder", "manager"],
   });
@@ -52,6 +53,9 @@ export const getManagedDraft = async (input: {
           (header) => header.name.toLowerCase() === name.toLowerCase()
         )?.value ?? ""
     ) ?? null;
+  const sender = parseRawMailSender(message.from);
+  const senderAddress = sender?.address.toLowerCase();
+  const senderDomain = await getMailboxSenderDomain(input.mailboxId);
   return {
     attachments: assets
       .filter((asset) => !asset.inline || !asset.contentId)
@@ -100,7 +104,13 @@ export const getManagedDraft = async (input: {
             threadId: message.threadId,
           }
         : null,
-    senderName: parseRawMailSender(message.from)?.name || undefined,
+    senderAddress:
+      senderAddress &&
+      !senderAddress.startsWith("*@") &&
+      (senderDomain !== null || senderAddress !== selectedMailbox.emailAddress)
+        ? senderAddress
+        : undefined,
+    senderName: sender?.name || undefined,
     subject: message.subject ?? "",
   };
 };

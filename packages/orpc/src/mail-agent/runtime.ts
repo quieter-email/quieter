@@ -19,6 +19,7 @@ import {
   extractMailAddress,
   splitMailAddressList,
 } from "@quieter/mail/compose/schema";
+import { pickReplySenderAddress } from "@quieter/mail/compose/sender";
 import { reportError } from "@quieter/observability";
 import { dynamicTool, isStepCount, Output, ToolLoopAgent } from "ai";
 import type { ToolSet } from "ai";
@@ -49,6 +50,8 @@ import { composeMailOperations } from "../mail/compose";
 import { queriesMailOperations } from "../mail/queries";
 import { mailboxAutomationFilter } from "../mailbox/automation-scope";
 import type { MailboxAutomationScope } from "../mailbox/automation-scope";
+import { getMailboxSenderDomain } from "../mailbox/sender";
+import { assertAccessibleMailbox } from "../mailbox/service";
 import { assertAgentMailboxAccess } from "./access";
 import { assertMailAgentRunAuthority } from "./authority";
 import {
@@ -381,6 +384,7 @@ const executeRun = async (run: ClaimedRun) => {
           ).slice(0, 6000),
           cc: message.cc,
           date: message.date,
+          deliveredTo: message.deliveredTo,
           from: message.from,
           id: message.id,
           messageHeaderId: message.messageHeaderId,
@@ -755,6 +759,14 @@ const executeRun = async (run: ClaimedRun) => {
             userId: run.actorUserId,
           });
           await assertContextAuthority();
+          const mailbox = await assertAccessibleMailbox({
+            mailboxId: run.mailboxId,
+            userId: run.actorUserId,
+          });
+          const senderDomain =
+            mailbox.provider === "managed"
+              ? await getMailboxSenderDomain(mailbox.id)
+              : null;
           const saved = await composeMailOperations.saveDraft({
             context,
             input: {
@@ -772,6 +784,17 @@ const executeRun = async (run: ClaimedRun) => {
                   threadId: run.threadId,
                 },
                 saveStatus: "saved",
+                senderAddress:
+                  senderDomain !== null && target
+                    ? pickReplySenderAddress({
+                        cc: splitMailAddressList(target.cc),
+                        deliveredTo: target.deliveredTo ?? [],
+                        from: target.from ?? "",
+                        mailboxAddress: mailbox.emailAddress,
+                        senderDomain,
+                        to: splitMailAddressList(target.to),
+                      })
+                    : undefined,
                 subject: draft.subject,
                 updatedAt: Date.now(),
               },

@@ -36,6 +36,7 @@ export type MailboxListItem = MailboxGroupMetadata & {
   organizationId: string;
   ownerUserId: string | null;
   provider: "api" | PersistedMailboxProvider;
+  senderDomain: string | null;
   unreadNonSpamCount: number;
   usefulDetailsEnabled: boolean;
 };

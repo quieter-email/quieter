@@ -116,6 +116,7 @@ describe("rechecked calendar proposal creation", () => {
         role: "responder",
       }),
       contentRevision: 0,
+      emailAddress: "mailbox@example.test",
       id: input.mailboxId,
       organizationId: "team",
       provider: "managed",

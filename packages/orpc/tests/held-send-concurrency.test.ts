@@ -131,6 +131,7 @@ describe.skipIf(!canRunHeldSendDatabase())("held-send concurrency", () => {
         fixture.access.mockResolvedValue({
           capabilities: getMailboxCapabilities({ provider, role: "responder" }),
           contentRevision: 0,
+          emailAddress: "mailbox@example.test",
           id: scope.mailboxId,
           organizationId: "organization",
           provider,
@@ -355,6 +356,7 @@ describe.skipIf(!canRunHeldSendDatabase())("held-send concurrency", () => {
             canSend: false,
           },
           contentRevision: 0,
+          emailAddress: "mailbox@example.test",
           id: scope.mailboxId,
           organizationId: "organization",
           provider,

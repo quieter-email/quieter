@@ -67,6 +67,7 @@ describe("mail automation settings", () => {
     fixtures.access.mockReset().mockResolvedValue({
       capabilities: getMailboxCapabilities({ provider: "gmail" }),
       contentRevision: 0,
+      emailAddress: "mailbox@example.test",
       id: input.mailboxId,
       organizationId: "organization-1",
       provider: "gmail",
@@ -111,6 +112,7 @@ describe("mail automation settings", () => {
       fixtures.access.mockResolvedValue({
         capabilities: getMailboxCapabilities({ provider, role: "manager" }),
         contentRevision: 0,
+        emailAddress: "mailbox@example.test",
         id: input.mailboxId,
         organizationId: "organization-1",
         provider,
@@ -152,6 +154,7 @@ describe("mail automation settings", () => {
         role: "reader",
       }),
       contentRevision: 0,
+      emailAddress: "mailbox@example.test",
       id: input.mailboxId,
       organizationId: "organization-1",
       provider: "managed",

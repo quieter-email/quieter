@@ -21,12 +21,16 @@ export const setMailDomainCatchAll = async (input: {
   return await db.transaction(async (tx) => {
     const [storedDomain] = await tx
       .select({
+        catchAllMailboxAddress: mailbox.emailAddress,
+        catchAllMailboxId: mailDomain.catchAllMailboxId,
+        catchAllMailboxName: mailbox.displayName,
         domain: mailDomain.domain,
         id: mailDomain.id,
         mode: mailDomain.mode,
         status: mailDomain.status,
       })
       .from(mailDomain)
+      .leftJoin(mailbox, eq(mailbox.id, mailDomain.catchAllMailboxId))
       .where(
         and(
           eq(mailDomain.id, input.domainId),
@@ -34,10 +38,21 @@ export const setMailDomainCatchAll = async (input: {
         )
       )
       .limit(1)
-      .for("update");
+      .for("update", { of: mailDomain });
     if (storedDomain === undefined) {
       throw new ORPCError("NOT_FOUND", {
         message: "Mail domain was not found in the active team.",
+      });
+    }
+
+    if (
+      input.mailboxId !== storedDomain.catchAllMailboxId &&
+      storedDomain.catchAllMailboxAddress === `*@${storedDomain.domain}`
+    ) {
+      const name =
+        storedDomain.catchAllMailboxName || storedDomain.catchAllMailboxAddress;
+      throw new ORPCError("CONFLICT", {
+        message: `${name} receives every address at ${storedDomain.domain}. Delete that mailbox first.`,
       });
     }
 

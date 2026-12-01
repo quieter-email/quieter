@@ -187,6 +187,7 @@ describe("correspondent history access and continuation", () => {
     mocks.access.mockResolvedValue({
       capabilities: getMailboxCapabilities({ provider: "gmail" }),
       contentRevision: 1,
+      emailAddress: "mailbox@example.test",
       id: selection.mailboxId,
       organizationId: "organization-a",
       provider: "gmail",

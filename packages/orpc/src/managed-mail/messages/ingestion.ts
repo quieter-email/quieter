@@ -53,6 +53,7 @@ import {
   createManagedMessageSearchText,
   normalizeManagedSearchValue,
 } from "../search/normalization";
+import { MANAGED_ENVELOPE_TO_HEADER } from "./delivery-address";
 
 type RawMailObjectProvider = "r2" | "s3";
 
@@ -310,7 +311,15 @@ const ingestManagedMessageForMailbox = async (input: {
         direction: "inbound",
         from: input.parsed.from,
         fromNormalized: normalizeManagedSearchValue(input.parsed.from),
-        headers: input.parsed.headers,
+        headers: [
+          ...input.parsed.headers.filter(
+            ({ name }) => name.toLowerCase() !== MANAGED_ENVELOPE_TO_HEADER
+          ),
+          ...input.recipients.map((value) => ({
+            name: MANAGED_ENVELOPE_TO_HEADER,
+            value,
+          })),
+        ],
         id,
         inReplyTo: input.parsed.inReplyTo ?? null,
         isRead: false,
@@ -487,9 +496,7 @@ const isValidInboundRecipient = (recipient: string) => {
   );
 };
 
-export const resolveInboundManagedTargetMailboxIds = async (
-  recipients: string[]
-): Promise<string[]> => {
+const resolveInboundManagedTargets = async (recipients: string[]) => {
   const exactTargets = await db
     .select({ emailAddress: mailbox.emailAddress, id: mailbox.id })
     .from(mailbox)
@@ -508,11 +515,14 @@ export const resolveInboundManagedTargetMailboxIds = async (
     .where(
       and(
         eq(mailbox.provider, "managed"),
+        sql`split_part(${mailbox.emailAddress}, '@', 1) <> '*'`,
         inArray(mailbox.emailAddress, recipients)
       )
     );
 
-  const targetMailboxIds = new Set(exactTargets.map((target) => target.id));
+  const targets = new Map(
+    exactTargets.map((target) => [target.id, [target.emailAddress]])
+  );
   const exactlyMatchedRecipients = new Set(
     exactTargets.map((target) => normalizeEmailAddress(target.emailAddress))
   );
@@ -528,7 +538,7 @@ export const resolveInboundManagedTargetMailboxIds = async (
     ),
   ];
   if (catchAllDomains.length === 0) {
-    return [...targetMailboxIds];
+    return targets;
   }
 
   const catchAllTargets = await db
@@ -545,7 +555,7 @@ export const resolveInboundManagedTargetMailboxIds = async (
       )
     );
   if (catchAllTargets.length === 0) {
-    return [...targetMailboxIds];
+    return targets;
   }
 
   const catchAllMailboxIdByDomain = new Map(
@@ -559,11 +569,13 @@ export const resolveInboundManagedTargetMailboxIds = async (
       recipient.split("@")[1] ?? ""
     );
     if (catchAllMailboxId !== undefined) {
-      targetMailboxIds.add(catchAllMailboxId);
+      const addresses = targets.get(catchAllMailboxId) ?? [];
+      addresses.push(recipient);
+      targets.set(catchAllMailboxId, addresses);
     }
   }
 
-  return [...targetMailboxIds];
+  return targets;
 };
 
 export const recordInboundManagedMessage = async (input: {
@@ -589,9 +601,8 @@ export const recordInboundManagedMessage = async (input: {
     return [];
   }
 
-  const targetMailboxIds =
-    await resolveInboundManagedTargetMailboxIds(recipients);
-  if (targetMailboxIds.length === 0) {
+  const targets = await resolveInboundManagedTargets(recipients);
+  if (targets.size === 0) {
     return [];
   }
 
@@ -607,8 +618,8 @@ export const recordInboundManagedMessage = async (input: {
   }
 
   const ingestResults = await Promise.allSettled(
-    targetMailboxIds.map(
-      async (targetMailboxId) =>
+    [...targets].map(
+      async ([targetMailboxId, targetRecipients]) =>
         await ingestManagedMessageForMailbox({
           parsed,
           providerMessageId: input.providerMessageId,
@@ -617,7 +628,7 @@ export const recordInboundManagedMessage = async (input: {
           rawObjectProvider,
           rawSizeBytes: input.rawSizeBytes,
           receivedAt: input.receivedAt,
-          recipients,
+          recipients: targetRecipients,
           referenceIds,
           s3Bucket: input.s3Bucket,
           s3Key: input.s3Key,

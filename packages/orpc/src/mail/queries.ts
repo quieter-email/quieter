@@ -513,6 +513,7 @@ export const queriesMailOperations = {
           bodyHtml: bodyHtml ?? parsed.bodyHtml,
           bodyText: bodyText ?? parsed.bodyText,
           draftId: draft.id,
+          senderAddress: undefined,
           ...(followUpReminder === undefined ? {} : { followUpReminder }),
           inlineImages: parsed.inlineImages.map((asset) => ({
             contentId: asset.contentId,

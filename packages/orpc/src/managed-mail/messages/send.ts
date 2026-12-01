@@ -22,6 +22,7 @@ import type { z } from "zod";
 
 import { sendPreparedMail } from "../../mail-send";
 import { getAuthorizedManagedMailbox } from "../../mailbox/access";
+import { resolveComposeSenderAddress } from "../../mailbox/sender";
 import {
   buildOpenTrackingHtmlTransform,
   resolveOrganizationMailOpenTracking,
@@ -46,9 +47,15 @@ export const sendManagedMailboxMessage = async (input: {
     });
   }
   const { message } = input;
+  const requestedAddress = message.senderAddress?.trim().toLowerCase();
   const idempotencyKey = `compose:${input.mailboxId}:${message.sendOperationId ?? message.localId}`;
   const [prior] = await db
-    .select({ status: organizationMailSendIdempotency.status })
+    .select({
+      sender: sql<
+        string | null
+      >`${organizationMailSendIdempotency.snapshot}->>'sender'`,
+      status: organizationMailSendIdempotency.status,
+    })
     .from(organizationMailSendIdempotency)
     .where(
       and(
@@ -101,6 +108,10 @@ export const sendManagedMailboxMessage = async (input: {
     headers: message.headers,
     recipients: message.recipients,
     replyContext: message.replyContext,
+    senderAddress:
+      requestedAddress === selectedMailbox.emailAddress.toLowerCase()
+        ? undefined
+        : requestedAddress || undefined,
     senderName: message.senderName?.trim() || undefined,
     subject: message.subject,
   });
@@ -148,20 +159,35 @@ export const sendManagedMailboxMessage = async (input: {
   }
   const id = randomUUID();
   const sentAt = new Date();
-  const messageHeaderId = `<${id}@${selectedMailbox.emailAddress.split("@").at(1)}>`;
+  const senderAddress =
+    prior?.sender && prior.status !== "prepared" && prior.status !== "rejected"
+      ? extractMailAddress(prior.sender)
+      : await resolveComposeSenderAddress({
+          mailbox: selectedMailbox,
+          mode: "send",
+          senderAddress: requestedAddress,
+        });
+  const messageHeaderId = `<${id}@${senderAddress.split("@")[1]}>`;
   const openTrackingEnabled = await resolveOrganizationMailOpenTracking({
     organizationId,
   });
   const raw = await buildMimeMessage(message, {
-    from: resolveMailSender(selectedMailbox, message.senderName),
+    from: resolveMailSender(selectedMailbox, message.senderName, senderAddress),
     messageId: messageHeaderId,
     omitBccHeader: true,
+    replyTo: senderAddress,
     sentAt,
     ...buildOpenTrackingHtmlTransform({ messageHeaderId, openTrackingEnabled }),
   });
   const parsed = await parseRawMailMessage(raw);
   try {
     const result = await sendPreparedMail({
+      authorizeSender: async (address, transaction) => {
+        await resolveComposeSenderAddress(
+          { mailbox: selectedMailbox, mode: "send", senderAddress: address },
+          transaction
+        );
+      },
       id,
       idempotencyKey,
       messageHeaderId,
@@ -187,7 +213,7 @@ export const sendManagedMailboxMessage = async (input: {
         kind: "mailbox",
         mailboxId: input.mailboxId,
         rawSizeBytes: Buffer.byteLength(raw),
-        replyTo: [selectedMailbox.emailAddress],
+        replyTo: [senderAddress],
         sender: parsed.from,
         sentAt: sentAt.toISOString(),
         subject: message.subject,

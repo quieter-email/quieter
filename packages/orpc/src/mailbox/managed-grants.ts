@@ -17,6 +17,7 @@ import {
   user,
 } from "@quieter/database/schema";
 import { and, eq, isNull, sql } from "drizzle-orm";
+import { z } from "zod";
 
 import { assertDomainBillingAccess } from "../mail-domain/billing";
 import { listMailUpdateRecipients } from "../mail-updates";
@@ -95,21 +96,50 @@ const assertDivisionBelongsToOrganization = async (
   }
 };
 
-export const createManagedMailbox = async (input: {
-  accessMode?: MailboxAccessMode;
-  divisionId?: string | null;
-  displayName?: string | null;
-  emailAddress: string;
-  includeApiSentMessages?: boolean;
-  organizationId: string;
-  ownerUserId?: string | null;
-  receiveWholeDomain?: boolean;
-  userId: string;
-}) => {
+const managedMailboxAddressSchema = z
+  .object({
+    domain: z.string().trim().pipe(z.hostname()).optional(),
+    emailAddress: z.email().optional(),
+    receiveWholeDomain: z.boolean().optional(),
+  })
+  .superRefine(({ domain, emailAddress, receiveWholeDomain }, ctx) => {
+    if ((domain === undefined) === (emailAddress === undefined)) {
+      ctx.addIssue({
+        code: "custom",
+        message: "Choose an email address or a whole domain.",
+      });
+    } else if (domain !== undefined && receiveWholeDomain !== true) {
+      ctx.addIssue({
+        code: "custom",
+        message: "Enable receiving mail for the whole domain.",
+        path: ["receiveWholeDomain"],
+      });
+    }
+  });
+
+export const createManagedMailboxInputSchema =
+  managedMailboxAddressSchema.safeExtend({
+    accessMode: z.enum(["private", "shared"]).optional(),
+    displayName: z.string().trim().max(120).nullable().optional(),
+    divisionId: z.string().trim().min(1).nullable().optional(),
+    includeApiSentMessages: z.boolean().optional(),
+    organizationId: z.string().trim().min(1),
+    ownerUserId: z.string().trim().min(1).nullish(),
+  });
+
+export const createManagedMailbox = async (
+  input: z.infer<typeof createManagedMailboxInputSchema> & { userId: string }
+) => {
   await assertOrganizationManager({
     organizationId: input.organizationId,
     userId: input.userId,
   });
+  const parsed = managedMailboxAddressSchema.safeParse(input);
+  if (!parsed.success) {
+    throw new ORPCError("BAD_REQUEST", {
+      message: parsed.error.issues[0]?.message,
+    });
+  }
   if (input.receiveWholeDomain === true) {
     await assertDomainBillingAccess(input.organizationId);
   }
@@ -141,7 +171,9 @@ export const createManagedMailbox = async (input: {
     accessMode === "private" ? null : input.divisionId,
     input.organizationId
   );
-  const emailAddress = normalizeEmailAddress(input.emailAddress);
+  const emailAddress = normalizeEmailAddress(
+    parsed.data.emailAddress ?? `*@${parsed.data.domain}`
+  );
   const domain = emailAddress.split("@")[1] ?? "";
 
   const mailboxId = randomUUID();

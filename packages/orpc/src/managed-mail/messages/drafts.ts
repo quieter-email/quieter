@@ -25,6 +25,7 @@ import type { z } from "zod";
 
 import { publishMailboxChange } from "../../mailbox-changes";
 import { getAuthorizedManagedMailbox } from "../../mailbox/access";
+import { resolveComposeSenderAddress } from "../../mailbox/sender";
 import { hashRequest } from "../../request-hash";
 import { appendManagedMailboxContentChange } from "../changes";
 import {
@@ -78,7 +79,6 @@ const hashManagedDraftContent = async (
     inReplyTo: message.inReplyTo,
     recipients,
     references: message.references,
-    replyTo: message.replyTo,
     subject: message.subject,
   });
 };
@@ -120,6 +120,7 @@ const toSavedManagedDraft = (
   })),
   recipients: draft.recipients,
   replyContext: draft.replyContext ?? null,
+  senderAddress: draft.senderAddress,
   senderName: draft.senderName,
   subject: draft.subject,
 });
@@ -192,7 +193,17 @@ export const saveManagedDraft = async (input: {
     requiredRoles: ["responder", "manager"],
     userId: input.userId,
   });
-  const { draft, mailboxId } = input;
+  const { mailboxId } = input;
+  const senderAddress = await resolveComposeSenderAddress({
+    mailbox: selectedMailbox,
+    mode: "draft",
+    senderAddress: input.draft.senderAddress,
+  });
+  const replyTo = senderAddress.startsWith("*@") ? undefined : senderAddress;
+  const draft = {
+    ...input.draft,
+    senderAddress: input.draft.senderAddress?.trim() ? replyTo : undefined,
+  };
   const [attemptedSend] = await db
     .select({ id: organizationMailSendIdempotency.id })
     .from(organizationMailSendIdempotency)
@@ -282,8 +293,9 @@ export const saveManagedDraft = async (input: {
   );
   const raw = new TextEncoder().encode(
     await buildMimeMessage(draft, {
-      from: resolveMailSender(selectedMailbox, draft.senderName),
+      from: resolveMailSender(selectedMailbox, draft.senderName, senderAddress),
       includeQuieterDraftHeaders: true,
+      replyTo,
       sentAt: now,
     })
   );
@@ -387,7 +399,7 @@ export const saveManagedDraft = async (input: {
     rawObjectProvider: object.provider,
     rawSizeBytes: raw.byteLength,
     references: (draft.replyContext?.references.join(" ") ?? "") || null,
-    replyTo: selectedMailbox.emailAddress,
+    replyTo: replyTo ?? null,
     searchText: createManagedMessageSearchText({
       bodyText: draft.bodyText,
       snippet: parsed.snippet,

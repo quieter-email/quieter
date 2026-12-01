@@ -23,6 +23,7 @@ vi.mock(import("../src/mailbox/service"), () => ({
     await Promise.resolve({
       capabilities: getMailboxCapabilities({ provider: "gmail" }),
       contentRevision: 1,
+      emailAddress: "mailbox@example.test",
       id: request.mailboxId,
       organizationId: "fixture-team",
       provider: "gmail" as const,

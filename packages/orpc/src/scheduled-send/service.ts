@@ -21,6 +21,7 @@ import { composeMailOperations } from "../mail/compose";
 import { withMailComposeLock } from "../mail/compose-lock";
 import { queriesMailOperations } from "../mail/queries";
 import { assertSnippetFieldsResolved } from "../mail/snippet-fields";
+import { resolveComposeSenderAddress } from "../mailbox/sender";
 import { assertAccessibleMailbox } from "../mailbox/service";
 import { readRawMailObject } from "../managed-mail/messages/raw-object";
 import { storeRawMailObject } from "../managed-mail/messages/raw-object-lifecycle";
@@ -327,7 +328,17 @@ const createScheduledSendWithinLock = async (
     sendOperationId,
     userId: input.userId,
   };
+  const requestedAddress = input.message.senderAddress?.trim().toLowerCase();
+  const senderAddress =
+    requestedAddress === selectedMailbox.emailAddress.toLowerCase()
+      ? undefined
+      : requestedAddress || undefined;
   if (existing === undefined) {
+    await resolveComposeSenderAddress({
+      mailbox: selectedMailbox,
+      mode: "send",
+      senderAddress: requestedAddress,
+    });
     await assertScheduledSendAttemptActive(attempt, db, input.deliveryKind);
     await assertSnippetFieldsResolved({
       context: { userId: input.userId },
@@ -336,7 +347,7 @@ const createScheduledSendWithinLock = async (
     });
   }
   const payload = await captureScheduledSendPayload(
-    input.message,
+    { ...input.message, senderAddress },
     input.deliveryKind
   );
   const requestHash = hashRequest({
@@ -365,6 +376,7 @@ const createScheduledSendWithinLock = async (
     ),
     recipients: payload.recipients,
     replyContext: payload.replyContext,
+    senderAddress: payload.senderAddress,
     senderName: payload.senderName,
     subject: payload.subject,
   });
@@ -844,6 +856,21 @@ const restoreCancelledSend = async (
         localId: `${row.id}:restore`,
         sendOperationId: row.id,
       });
+      if (draft.senderAddress) {
+        const mailbox = await assertCanSchedule(row);
+        try {
+          await resolveComposeSenderAddress({
+            mailbox,
+            mode: "draft",
+            senderAddress: draft.senderAddress,
+          });
+        } catch (error) {
+          if (!(error instanceof ORPCError) || error.code !== "BAD_REQUEST") {
+            throw error;
+          }
+          draft.senderAddress = undefined;
+        }
+      }
       const restored = await composeMailOperations.saveDraft({
         context: { userId: row.userId },
         input: { draft, mailboxId: row.mailboxId },

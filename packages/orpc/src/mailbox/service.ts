@@ -18,6 +18,7 @@ import {
   mailboxAutomationSettings,
   mailboxDivisionGrant,
   mailboxGrant,
+  mailDomain,
   managedMailMessage,
   member,
   organization,
@@ -57,6 +58,7 @@ import {
   withGmailMailboxCapacity,
 } from "./gmail-capacity";
 import { signalGmailMailbox } from "./gmail-mailbox-signal";
+import { mailboxSenderDomainJoin } from "./sender";
 import type {
   MailboxGroup,
   MailboxGroupMetadata,
@@ -182,6 +184,7 @@ const toMailboxListItem = (
     organizationId: string;
     ownerUserId: string | null;
     provider: "api" | "gmail" | "managed";
+    senderDomain?: string | null;
     status: "connected" | "needs_reconnect";
     unreadNonSpamCount?: number | null;
   },
@@ -219,6 +222,7 @@ const toMailboxListItem = (
   organizationId: record.organizationId,
   ownerUserId: record.ownerUserId,
   provider: record.provider,
+  senderDomain: record.senderDomain ?? null,
   signatureHtml: record.signatureHtml ?? null,
   signatureText: record.signatureText ?? null,
   unreadNonSpamCount: record.unreadNonSpamCount ?? 0,
@@ -325,12 +329,14 @@ export const listAccessibleMailboxState = async (input: { userId: string }) => {
         organizationId: mailbox.organizationId,
         ownerUserId: mailbox.managedOwnerUserId,
         provider: mailbox.provider,
+        senderDomain: mailDomain.domain,
         signatureHtml: mailbox.signatureHtml,
         signatureText: mailbox.signatureText,
         status: mailbox.status,
       })
       .from(mailboxGrant)
       .innerJoin(mailbox, eq(mailbox.id, mailboxGrant.mailboxId))
+      .leftJoin(mailDomain, mailboxSenderDomainJoin)
       .leftJoin(
         mailboxAutomationSettings,
         eq(mailboxAutomationSettings.mailboxId, mailbox.id)
@@ -373,6 +379,7 @@ export const listAccessibleMailboxState = async (input: { userId: string }) => {
         organizationId: mailbox.organizationId,
         ownerUserId: mailbox.managedOwnerUserId,
         provider: mailbox.provider,
+        senderDomain: mailDomain.domain,
         signatureHtml: mailbox.signatureHtml,
         signatureText: mailbox.signatureText,
         status: mailbox.status,
@@ -403,6 +410,7 @@ export const listAccessibleMailboxState = async (input: { userId: string }) => {
           eq(mailboxGrant.userId, input.userId)
         )
       )
+      .leftJoin(mailDomain, mailboxSenderDomainJoin)
       .leftJoin(
         mailboxAutomationSettings,
         eq(mailboxAutomationSettings.mailboxId, mailbox.id)
@@ -429,6 +437,7 @@ export const listAccessibleMailboxState = async (input: { userId: string }) => {
         organizationId: mailbox.organizationId,
         ownerUserId: mailbox.managedOwnerUserId,
         provider: mailbox.provider,
+        senderDomain: mailDomain.domain,
         signatureHtml: mailbox.signatureHtml,
         signatureText: mailbox.signatureText,
         status: mailbox.status,
@@ -441,6 +450,7 @@ export const listAccessibleMailboxState = async (input: { userId: string }) => {
           eq(member.organizationId, mailbox.organizationId)
         )
       )
+      .leftJoin(mailDomain, mailboxSenderDomainJoin)
       .leftJoin(
         mailboxAutomationSettings,
         eq(mailboxAutomationSettings.mailboxId, mailbox.id)
@@ -518,6 +528,7 @@ export const listAccessibleMailboxState = async (input: { userId: string }) => {
     organizationId: string;
     ownerUserId: string | null;
     provider: PersistedMailboxProvider;
+    senderDomain: string | null;
     status: MailboxConnectionStatus;
   };
   const managedMailboxRecords = new Map<string, ManagedMailboxRecord>();
@@ -687,7 +698,7 @@ export const assertAccessibleMailbox = async (input: {
 }): Promise<
   Pick<
     typeof mailbox.$inferSelect,
-    "contentRevision" | "id" | "organizationId" | "provider"
+    "contentRevision" | "emailAddress" | "id" | "organizationId" | "provider"
   > & {
     capabilities: ReturnType<typeof getMailboxCapabilities>;
     mailChangeVersion?: bigint;
@@ -697,6 +708,7 @@ export const assertAccessibleMailbox = async (input: {
   const ownedMailbox = db
     .select({
       contentRevision: mailbox.contentRevision,
+      emailAddress: mailbox.emailAddress,
       id: mailbox.id,
       mailChangeVersion: includeChangeVersion
         ? mailboxChangeHead.version
@@ -742,6 +754,7 @@ export const assertAccessibleMailbox = async (input: {
         role: grantedManagedMailbox.role,
       }),
       contentRevision: grantedManagedMailbox.contentRevision,
+      emailAddress: grantedManagedMailbox.emailAddress,
       id: grantedManagedMailbox.id,
       mailChangeVersion: includeChangeVersion
         ? (grantedManagedMailbox.mailChangeVersion ?? 0n)

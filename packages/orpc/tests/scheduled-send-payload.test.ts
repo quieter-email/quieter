@@ -60,6 +60,7 @@ const message = () =>
       threadId: "thread",
     },
     saveStatus: "saved",
+    senderAddress: "support+orders@example.test",
     senderName: "Person",
     subject: "A reply",
     updatedAt: 100,
@@ -85,6 +86,7 @@ describe("scheduled message snapshots", () => {
       headers: original.headers,
       recipients: original.recipients,
       replyContext: original.replyContext,
+      senderAddress: original.senderAddress,
       senderName: original.senderName,
     });
     expect(restored.localId).not.toBe(original.localId);

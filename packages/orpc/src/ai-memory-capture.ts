@@ -200,7 +200,9 @@ const buildMailMemoryEvidence = async ({
     }));
   const sender = listMemoryCorrespondents(
     message.from ?? (isSent || isDraft ? selected.emailAddress : undefined)
-  ).join(", ");
+  )
+    .filter((address) => !address.startsWith("*@"))
+    .join(", ");
   const recipientFields = [message.to, message.cc, message.bcc];
   const recipients = (
     isDraft
@@ -386,7 +388,12 @@ export const queueMailboxMessageMemory = async (input: {
 export const captureMailboxDraftMemory = async (input: {
   draft: Pick<
     z.infer<typeof composeDraftInputSchema>,
-    "bodyHtml" | "bodyText" | "recipients" | "subject" | "replyContext"
+    | "bodyHtml"
+    | "bodyText"
+    | "recipients"
+    | "subject"
+    | "replyContext"
+    | "senderAddress"
   >;
   draftId: string;
   mailboxId: string;
@@ -401,6 +408,7 @@ export const captureMailboxDraftMemory = async (input: {
       bodyText: input.draft.bodyText,
       cc: input.draft.recipients.cc,
       draftId: input.draftId,
+      from: input.draft.senderAddress || undefined,
       id: input.draftId,
       subject: input.draft.subject,
       threadId: input.draft.replyContext?.threadId ?? input.draftId,

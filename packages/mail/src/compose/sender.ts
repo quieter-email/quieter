@@ -1,3 +1,7 @@
+import { z } from "zod";
+
+import { getMailAddressKey } from "./schema";
+
 export const formatMailSender = (sender: {
   address: string;
   name: string;
@@ -11,14 +15,44 @@ export const formatMailSender = (sender: {
 
 export const resolveMailSender = (
   mailbox: { displayName: string | null; emailAddress: string },
-  senderName?: string
+  senderName?: string,
+  address = mailbox.emailAddress
 ): { address: string; name: string } => {
   const name =
     senderName?.trim() ||
     mailbox.displayName?.trim() ||
-    mailbox.emailAddress.slice(0, mailbox.emailAddress.lastIndexOf("@"));
+    (address.startsWith("*@")
+      ? ""
+      : address.slice(0, address.lastIndexOf("@")));
   return {
-    address: mailbox.emailAddress,
+    address,
     name: name.replaceAll(/[\r\n]/gu, " "),
   };
+};
+
+export const pickReplySenderAddress = (input: {
+  senderDomain: string;
+  mailboxAddress: string;
+  to: string[];
+  cc: string[];
+  from: string;
+  deliveredTo: string[];
+}): string => {
+  const domain = input.senderDomain.toLowerCase();
+  for (const value of [
+    ...input.deliveredTo,
+    ...input.to,
+    ...input.cc,
+    input.from,
+  ]) {
+    const address = getMailAddressKey(value);
+    if (
+      address.endsWith(`@${domain}`) &&
+      !address.includes("*") &&
+      z.email().safeParse(address).success
+    ) {
+      return address;
+    }
+  }
+  return input.mailboxAddress.startsWith("*@") ? "" : input.mailboxAddress;
 };
