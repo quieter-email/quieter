@@ -110,9 +110,8 @@ const getReceivedAt = (notification: SesReceiptNotification) => {
     receiptTimestamp !== undefined && receiptTimestamp.length > 0
       ? receiptTimestamp
       : mailTimestamp;
-  return new Date(
-    timestamp !== undefined && timestamp.length > 0 ? timestamp : Date.now()
-  );
+  const date = new Date(timestamp ?? "");
+  return Number.isNaN(date.getTime()) ? null : date;
 };
 
 const uploadCanonicalRawObject = async (
@@ -208,7 +207,8 @@ const processReceiptRecord = async (record: SnsRecord) => {
     throw new Error("The stored inbound message body is missing.");
   }
   const rawMessage = Buffer.from(await object.Body.transformToByteArray());
-  const receivedAt = getReceivedAt(notification);
+  const providerReceivedAt = getReceivedAt(notification);
+  const receivedAt = providerReceivedAt ?? new Date();
   const rawObjectProvider = getCanonicalRawMailProvider();
   const rawObjectBucket = getCanonicalRawMailBucket(Resource.MailBucket.name);
 
@@ -245,15 +245,15 @@ const processReceiptRecord = async (record: SnsRecord) => {
     throw error;
   }
 
-  if (mailboxIds.length > 0) {
-    const { recordInboundOrganizationMailUsage } =
-      await import("@quieter/billing/organization-mail-usage");
-    await recordInboundOrganizationMailUsage({
-      messageSizeBytes,
-      providerMessageId: resolvedProviderMessageId,
-      recipients,
-    });
-  }
+  const { recordInboundOrganizationMailUsage } =
+    await import("@quieter/billing/organization-mail-usage");
+  await recordInboundOrganizationMailUsage({
+    hasVerifiedReceiptTime: providerReceivedAt !== null,
+    mailboxIds,
+    messageSizeBytes,
+    providerMessageId: resolvedProviderMessageId,
+    receivedAt,
+  });
 
   await deleteR2ObjectIfNeeded(
     rawObjectProvider,

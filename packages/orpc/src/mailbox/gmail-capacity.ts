@@ -37,7 +37,28 @@ export const withGmailMailboxCapacity = async <Result>(
     existingStatus: MailboxConnectionStatus | undefined
   ) => Promise<Result>
 ) => {
-  const { limit } = await getGmailMailboxCapacity(input.organizationId);
+  const [mailboxToReconnect] =
+    input.mailboxId === null
+      ? []
+      : await db
+          .select({ organizationId: mailbox.organizationId })
+          .from(mailbox)
+          .where(
+            and(
+              eq(mailbox.id, input.mailboxId),
+              eq(mailbox.ownerUserId, input.userId),
+              eq(mailbox.provider, "gmail")
+            )
+          )
+          .limit(1);
+  if (input.mailboxId !== null && mailboxToReconnect === undefined) {
+    throw new ORPCError("NOT_FOUND", { message: "Gmail mailbox not found." });
+  }
+  const capacity =
+    mailboxToReconnect?.organizationId === input.organizationId
+      ? null
+      : await getGmailMailboxCapacity(input.organizationId);
+  const limit = capacity?.limit ?? null;
   return await db.transaction(async (database) => {
     await database.execute(
       sql`select set_config('quieter.action_protocol', 'personal-actions-v1', true)`
@@ -94,6 +115,12 @@ export const withGmailMailboxCapacity = async <Result>(
       });
     }
     if (existing?.organizationId !== input.organizationId) {
+      if (limit === null) {
+        throw new ORPCError("CONFLICT", {
+          message:
+            "This mailbox moved to another team. Reconnect it from Settings.",
+        });
+      }
       const [usage] = await database
         .select({ count: count() })
         .from(mailbox)

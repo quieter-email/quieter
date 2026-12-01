@@ -269,7 +269,7 @@ describe("credit accounting with PostgreSQL numeric aggregates", () => {
       userId: payerAccount.billingOwnerUserId,
     };
     await syncUnreportedBillingCreditUsage();
-    expect(mocks.ingest.mock.calls).toMatchObject([
+    expect(mocks.ingest.mock.calls.map(([events]) => [events])).toMatchObject([
       [
         [
           {

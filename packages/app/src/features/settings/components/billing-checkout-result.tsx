@@ -4,53 +4,86 @@ import { USER_BILLING_QUERY_KEY } from "@quieter/app/features/settings/domain/bi
 import { toastError } from "@quieter/app/lib/error-toast";
 import { orpc } from "@quieter/app/lib/orpc";
 import { settingsRouteApi } from "@quieter/app/lib/route-apis";
+import { BILLING_PRODUCTS } from "@quieter/billing/plans";
 import { toast } from "@quieter/ui/toast";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
-import { useEffect } from "react";
+import { useCallback, useEffect } from "react";
 
-export const BillingCheckoutResult = () => {
-  const navigate = useNavigate({ from: "/settings" });
+export const BillingCheckoutResultNotice = ({
+  billing,
+  checkoutId,
+  onDismiss,
+}: {
+  billing?: "canceled" | "simulated" | "success";
+  checkoutId?: string;
+  onDismiss: () => void;
+}) => {
   const queryClient = useQueryClient();
-  const { billing, checkoutId } = settingsRouteApi.useSearch();
   const { mutate: syncCheckout } = useMutation({
     ...orpc.billing.syncCheckout.mutationOptions(),
     onError: (error) => {
       toastError(error, {
         boundary: "billing",
-        fallback: "Could not activate your plan.",
+        fallback:
+          "Could not check your checkout. Reload this page to try again.",
       });
     },
-    onSuccess: () => {
-      toast.success("Your plan is active.");
-      void queryClient.invalidateQueries({ queryKey: USER_BILLING_QUERY_KEY });
-      void queryClient.invalidateQueries({
-        queryKey: ["organization-mail-usage"],
-      });
-    },
-  });
+    onSuccess: (result, input) => {
+      const plan =
+        result.product === null ? null : BILLING_PRODUCTS[result.product].name;
+      if (result.status === "pending") {
+        toast.message(`${plan} checkout is awaiting confirmation.`, {
+          action: {
+            label: "Check again",
+            onClick: () => {
+              syncCheckout(input);
+            },
+          },
+        });
+        return;
+      }
 
-  useEffect(() => {
-    if (!billing) {
-      return;
-    }
-
-    if (billing === "success") {
-      if (checkoutId === undefined || checkoutId === "") {
-        toast.success("Your purchase was completed.");
+      if (result.status === "active") {
+        toast.success(`Your ${plan} plan is active.`);
         void queryClient.invalidateQueries({
           queryKey: USER_BILLING_QUERY_KEY,
         });
         void queryClient.invalidateQueries({
           queryKey: ["organization-mail-usage"],
         });
+      } else if (result.status === "simulated") {
+        toast.message("Local billing simulation. No purchase was made.");
       } else {
-        syncCheckout({ checkoutId });
+        toast.message("Checkout expired or was canceled.");
       }
-    } else {
-      toast.message("Checkout canceled.");
-    }
+      onDismiss();
+    },
+  });
 
+  useEffect(() => {
+    if (billing === undefined) {
+      return;
+    }
+    if (billing === "success" && checkoutId) {
+      syncCheckout({ checkoutId });
+      return;
+    }
+    if (billing === "canceled") {
+      toast.message("Checkout canceled.");
+    } else if (billing === "simulated") {
+      toast.message("Local billing simulation. No purchase was made.");
+    }
+    onDismiss();
+  }, [billing, checkoutId, onDismiss, syncCheckout]);
+
+  return null;
+};
+
+export const BillingCheckoutResult = () => {
+  const navigate = useNavigate({ from: "/settings" });
+  const { billing, checkoutId } = settingsRouteApi.useSearch();
+  const onDismiss = useCallback(() => {
     void navigate({
       replace: true,
       search: (previous) => {
@@ -60,7 +93,13 @@ export const BillingCheckoutResult = () => {
       },
       to: ".",
     });
-  }, [billing, checkoutId, navigate, queryClient, syncCheckout]);
+  }, [navigate]);
 
-  return null;
+  return (
+    <BillingCheckoutResultNotice
+      billing={billing}
+      checkoutId={checkoutId}
+      onDismiss={onDismiss}
+    />
+  );
 };

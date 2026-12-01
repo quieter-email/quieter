@@ -17,6 +17,7 @@ import {
   signOutWebSession,
 } from "@quieter/app/lib/auth";
 import { toastError } from "@quieter/app/lib/error-toast";
+import { orpc, rpc } from "@quieter/app/lib/orpc";
 import {
   clearPreviewPersonaCookie,
   setPreviewPersona,
@@ -38,7 +39,7 @@ import { SpinnerIcon } from "@quieter/ui/spinner-icon";
 import { Text } from "@quieter/ui/text";
 import { TextField, TextFieldInput } from "@quieter/ui/text-field";
 import { revalidateLogic, useForm } from "@tanstack/react-form";
-import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 import { useContext, useState } from "react";
 import { z } from "zod";
@@ -589,6 +590,17 @@ const DeleteAccountDialog = () => {
   const [confirmationSessionId, setConfirmationSessionId] = useState<
     string | null
   >(null);
+  const preflight = useQuery({
+    ...orpc.billing.deletionPreflight.queryOptions({ input: {} }),
+    enabled: confirmationSessionId !== null,
+    queryFn: async () => await rpc.billing.deletionPreflight({}),
+    staleTime: 0,
+  });
+  const readyToDelete =
+    preflight.isSuccess &&
+    !preflight.isFetching &&
+    preflight.data.blocker === null;
+
   const navigate = useNavigate();
   const session = useContext(AuthorizedSessionContext);
   // oxlint-disable-next-line react-doctor/query-mutation-missing-invalidation -- Account deletion clears only the captured session's queries.
@@ -642,6 +654,10 @@ const DeleteAccountDialog = () => {
       confirmation: "",
     },
     onSubmit: async () => {
+      if (!readyToDelete) {
+        return;
+      }
+
       setSubmitError(null);
       if (confirmationSessionId === null) {
         return;
@@ -711,6 +727,28 @@ const DeleteAccountDialog = () => {
             }}
           >
             <DialogBody spacing="3">
+              <Text tone="muted">
+                Deleting your account permanently removes its data. Billing and
+                paid services for the teams you fund stop when deletion begins.
+              </Text>
+              {preflight.isFetching && (
+                <Text tone="muted">Checking whether deletion can proceed…</Text>
+              )}
+              {preflight.data?.blocker && (
+                <Text tone="destructive">{preflight.data.blocker}</Text>
+              )}
+              {(preflight.isError || preflight.data?.blocker) && (
+                <Button
+                  onClick={() => {
+                    void preflight.refetch();
+                  }}
+                  size="sm"
+                  type="button"
+                  variant="secondary"
+                >
+                  Check again
+                </Button>
+              )}
               <p className="text-body text-muted-fg">
                 Type{" "}
                 <span className="font-medium text-fg">delete my account</span>
@@ -751,7 +789,7 @@ const DeleteAccountDialog = () => {
                 Cancel
               </DialogCloseButton>
               <Button
-                disabled={deleteAccountMutation.isPending}
+                disabled={deleteAccountMutation.isPending || !readyToDelete}
                 type="submit"
                 variant="destructive"
               >

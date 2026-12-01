@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 
 import {
   requestAccountDeletion,
-  requestOrganizationDeletion,
+  withOrganizationDeletion,
 } from "@quieter/billing/lifecycle";
 import { db } from "@quieter/database/client";
 import {
@@ -157,7 +157,10 @@ export const ensureUserOrganizationState = async (
         });
         await transaction
           .update(organization)
-          .set({ billingOwnerUserId: persistedUser.id })
+          .set({
+            billingOwnerChangedAt: now,
+            billingOwnerUserId: persistedUser.id,
+          })
           .where(eq(organization.id, organizationId));
         organizationIds = [organizationId];
       }
@@ -183,27 +186,6 @@ export const ensureUserOrganizationState = async (
   });
 
 export const assertCanDeleteAccount = async (userId: string) => {
-  const [ownedMailbox] = await db
-    .select({ id: mailbox.id })
-    .from(mailbox)
-    .leftJoin(organization, eq(organization.id, mailbox.organizationId))
-    .where(
-      and(
-        eq(mailbox.managedOwnerUserId, userId),
-        eq(mailbox.provider, "managed"),
-        or(
-          isNull(organization.billingOwnerUserId),
-          ne(organization.billingOwnerUserId, userId)
-        )
-      )
-    )
-    .limit(1);
-  if (ownedMailbox !== undefined) {
-    throw new APIError("FORBIDDEN", {
-      message:
-        "Ask a team admin to transfer your private mailboxes before deleting your account.",
-    });
-  }
   const failure = await requestAccountDeletion(userId);
   if (failure !== null) {
     throw new APIError("BAD_REQUEST", { message: failure });
@@ -301,202 +283,204 @@ export const cleanupMailboxesForDeletedOrganization = async (
   organizationId: string,
   options: { deletingUserId?: string } = {}
 ) => {
-  const failure = await requestOrganizationDeletion(organizationId);
-  if (failure !== null) {
-    throw new APIError("BAD_REQUEST", { message: failure });
-  }
-  const objects = await db.transaction(async (transaction) => {
-    await transaction.execute(
-      sql`select set_config('quieter.action_protocol', 'personal-actions-v1', true)`
-    );
-    const [lockedOrganization] = await transaction
-      .select({ id: organization.id })
-      .from(organization)
-      .where(eq(organization.id, organizationId))
-      .for("update");
-    if (lockedOrganization === undefined) {
-      return [];
-    }
-    if (options.deletingUserId !== undefined) {
-      const [otherMember] = await transaction
-        .select({ id: member.id })
-        .from(member)
-        .where(
-          and(
-            eq(member.organizationId, organizationId),
-            ne(member.userId, options.deletingUserId)
-          )
-        )
-        .limit(1);
-      if (otherMember !== undefined) {
-        throw new APIError("BAD_REQUEST", {
-          message:
-            "Transfer billing for shared teams to another owner before deleting your account.",
-        });
-      }
-    }
-
-    const managedMessages = await transaction
-      .select({
-        rawObjectBucket: managedMailMessage.rawObjectBucket,
-        rawObjectKey: managedMailMessage.rawObjectKey,
-        rawObjectProvider: managedMailMessage.rawObjectProvider,
-        s3Bucket: managedMailMessage.s3Bucket,
-        s3Key: managedMailMessage.s3Key,
-      })
-      .from(managedMailMessage)
-      .innerJoin(mailbox, eq(mailbox.id, managedMailMessage.mailboxId))
-      .where(
-        and(
-          eq(mailbox.organizationId, organizationId),
-          eq(mailbox.provider, "managed")
-        )
+  const deletion = await withOrganizationDeletion(
+    organizationId,
+    async (transaction) => {
+      await transaction.execute(
+        sql`select set_config('quieter.action_protocol', 'personal-actions-v1', true)`
       );
-    const objectsByKey = new Map<
-      string,
-      { bucket: string; key: string; provider: RawMailObjectProvider }
-    >();
-
-    for (const message of managedMessages) {
-      if (
-        message.rawObjectProvider !== null &&
-        message.rawObjectProvider !== undefined &&
-        message.rawObjectBucket !== null &&
-        message.rawObjectBucket !== undefined &&
-        message.rawObjectBucket !== "" &&
-        message.rawObjectKey !== null &&
-        message.rawObjectKey !== undefined &&
-        message.rawObjectKey !== ""
-      ) {
-        objectsByKey.set(
-          `${message.rawObjectProvider}\0${message.rawObjectBucket}\0${message.rawObjectKey}`,
-          {
-            bucket: message.rawObjectBucket,
-            key: message.rawObjectKey,
-            provider: message.rawObjectProvider,
-          }
-        );
+      const [lockedOrganization] = await transaction
+        .select({ id: organization.id })
+        .from(organization)
+        .where(eq(organization.id, organizationId))
+        .for("update");
+      if (lockedOrganization === undefined) {
+        return [];
       }
-      if (
-        message.s3Bucket !== null &&
-        message.s3Bucket !== undefined &&
-        message.s3Bucket !== "" &&
-        message.s3Key !== null &&
-        message.s3Key !== undefined &&
-        message.s3Key !== ""
-      ) {
-        objectsByKey.set(`s3\0${message.s3Bucket}\0${message.s3Key}`, {
-          bucket: message.s3Bucket,
-          key: message.s3Key,
-          provider: "s3",
-        });
-      }
-    }
-
-    const gmailMailboxes = await transaction
-      .select({
-        id: mailbox.id,
-        ownerUserId: mailbox.ownerUserId,
-      })
-      .from(mailbox)
-      .where(
-        and(
-          eq(mailbox.organizationId, organizationId),
-          eq(mailbox.provider, "gmail")
-        )
-      )
-      .for("update");
-
-    for (const gmailMailbox of gmailMailboxes) {
-      if (gmailMailbox.ownerUserId === options.deletingUserId) {
-        await transaction
-          .delete(mailbox)
-          .where(eq(mailbox.id, gmailMailbox.id));
-        continue;
-      }
-      if (
-        gmailMailbox.ownerUserId === null ||
-        gmailMailbox.ownerUserId === undefined ||
-        gmailMailbox.ownerUserId === ""
-      ) {
-        continue;
-      }
-      const [targetMembership] = await transaction
-        .select({ organizationId: member.organizationId })
-        .from(member)
-        .where(
-          and(
-            eq(member.userId, gmailMailbox.ownerUserId),
-            ne(member.organizationId, organizationId)
+      if (options.deletingUserId !== undefined) {
+        const [otherMember] = await transaction
+          .select({ id: member.id })
+          .from(member)
+          .where(
+            and(
+              eq(member.organizationId, organizationId),
+              ne(member.userId, options.deletingUserId)
+            )
           )
-        )
-        .limit(1)
-        .for("share");
-
-      if (targetMembership === undefined) {
-        throw new Error("Every mailbox owner must retain another team.");
+          .limit(1);
+        if (otherMember !== undefined) {
+          throw new APIError("BAD_REQUEST", {
+            message:
+              "Transfer billing for shared teams to another owner before deleting your account.",
+          });
+        }
       }
 
-      await transaction
-        .update(mailbox)
-        .set({
-          organizationId: targetMembership.organizationId,
-          updatedAt: new Date(),
+      const managedMessages = await transaction
+        .select({
+          rawObjectBucket: managedMailMessage.rawObjectBucket,
+          rawObjectKey: managedMailMessage.rawObjectKey,
+          rawObjectProvider: managedMailMessage.rawObjectProvider,
+          s3Bucket: managedMailMessage.s3Bucket,
+          s3Key: managedMailMessage.s3Key,
         })
+        .from(managedMailMessage)
+        .innerJoin(mailbox, eq(mailbox.id, managedMailMessage.mailboxId))
         .where(
           and(
-            eq(mailbox.id, gmailMailbox.id),
-            eq(mailbox.organizationId, organizationId)
+            eq(mailbox.organizationId, organizationId),
+            eq(mailbox.provider, "managed")
           )
         );
-    }
+      const objectsByKey = new Map<
+        string,
+        { bucket: string; key: string; provider: RawMailObjectProvider }
+      >();
 
-    if (objectsByKey.size > 0) {
-      const now = new Date();
-      await transaction
-        .insert(mailObjectCleanup)
-        .values(
-          [...objectsByKey.values()].map((object) => ({
-            ...object,
-            createdAt: now,
-            id: crypto.randomUUID(),
-            notBefore: now,
-          }))
-        )
-        .onConflictDoNothing({
-          target: [
-            mailObjectCleanup.provider,
-            mailObjectCleanup.bucket,
-            mailObjectCleanup.key,
-          ],
-        });
-    }
+      for (const message of managedMessages) {
+        if (
+          message.rawObjectProvider !== null &&
+          message.rawObjectProvider !== undefined &&
+          message.rawObjectBucket !== null &&
+          message.rawObjectBucket !== undefined &&
+          message.rawObjectBucket !== "" &&
+          message.rawObjectKey !== null &&
+          message.rawObjectKey !== undefined &&
+          message.rawObjectKey !== ""
+        ) {
+          objectsByKey.set(
+            `${message.rawObjectProvider}\0${message.rawObjectBucket}\0${message.rawObjectKey}`,
+            {
+              bucket: message.rawObjectBucket,
+              key: message.rawObjectKey,
+              provider: message.rawObjectProvider,
+            }
+          );
+        }
+        if (
+          message.s3Bucket !== null &&
+          message.s3Bucket !== undefined &&
+          message.s3Bucket !== "" &&
+          message.s3Key !== null &&
+          message.s3Key !== undefined &&
+          message.s3Key !== ""
+        ) {
+          objectsByKey.set(`s3\0${message.s3Bucket}\0${message.s3Key}`, {
+            bucket: message.s3Bucket,
+            key: message.s3Key,
+            provider: "s3",
+          });
+        }
+      }
 
-    await transaction
-      .delete(mailbox)
-      .where(
-        and(
-          eq(mailbox.organizationId, organizationId),
-          eq(mailbox.provider, "managed")
-        )
-      );
-
-    if (options.deletingUserId !== undefined) {
-      await transaction
-        .delete(organization)
+      const gmailMailboxes = await transaction
+        .select({
+          id: mailbox.id,
+          ownerUserId: mailbox.ownerUserId,
+        })
+        .from(mailbox)
         .where(
           and(
-            eq(organization.id, organizationId),
-            eq(organization.billingOwnerUserId, options.deletingUserId)
+            eq(mailbox.organizationId, organizationId),
+            eq(mailbox.provider, "gmail")
+          )
+        )
+        .for("update");
+
+      for (const gmailMailbox of gmailMailboxes) {
+        if (gmailMailbox.ownerUserId === options.deletingUserId) {
+          await transaction
+            .delete(mailbox)
+            .where(eq(mailbox.id, gmailMailbox.id));
+          continue;
+        }
+        if (
+          gmailMailbox.ownerUserId === null ||
+          gmailMailbox.ownerUserId === undefined ||
+          gmailMailbox.ownerUserId === ""
+        ) {
+          continue;
+        }
+        const [targetMembership] = await transaction
+          .select({ organizationId: member.organizationId })
+          .from(member)
+          .where(
+            and(
+              eq(member.userId, gmailMailbox.ownerUserId),
+              ne(member.organizationId, organizationId)
+            )
+          )
+          .limit(1)
+          .for("share");
+
+        if (targetMembership === undefined) {
+          throw new Error("Every mailbox owner must retain another team.");
+        }
+
+        await transaction
+          .update(mailbox)
+          .set({
+            organizationId: targetMembership.organizationId,
+            updatedAt: new Date(),
+          })
+          .where(
+            and(
+              eq(mailbox.id, gmailMailbox.id),
+              eq(mailbox.organizationId, organizationId)
+            )
+          );
+      }
+
+      if (objectsByKey.size > 0) {
+        const now = new Date();
+        await transaction
+          .insert(mailObjectCleanup)
+          .values(
+            [...objectsByKey.values()].map((object) => ({
+              ...object,
+              createdAt: now,
+              id: crypto.randomUUID(),
+              notBefore: now,
+            }))
+          )
+          .onConflictDoNothing({
+            target: [
+              mailObjectCleanup.provider,
+              mailObjectCleanup.bucket,
+              mailObjectCleanup.key,
+            ],
+          });
+      }
+
+      await transaction
+        .delete(mailbox)
+        .where(
+          and(
+            eq(mailbox.organizationId, organizationId),
+            eq(mailbox.provider, "managed")
           )
         );
-    }
 
-    return [...objectsByKey.values()];
-  });
+      if (options.deletingUserId !== undefined) {
+        await transaction
+          .delete(organization)
+          .where(
+            and(
+              eq(organization.id, organizationId),
+              eq(organization.billingOwnerUserId, options.deletingUserId)
+            )
+          );
+      }
+
+      return [...objectsByKey.values()];
+    }
+  );
+  if (deletion.status === "blocked") {
+    throw new APIError("BAD_REQUEST", { message: deletion.blocker });
+  }
 
   await Promise.all(
-    objects.map(async (object) => {
+    deletion.resources.map(async (object) => {
       try {
         const [otherReference] = await db
           .select({ id: managedMailMessage.id })

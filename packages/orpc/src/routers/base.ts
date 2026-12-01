@@ -59,6 +59,17 @@ export const protectedProcedure = base.use(
   }
 );
 
+export const browserSessionProcedure = protectedProcedure.use(
+  async ({ context, errors, next }) => {
+    if (context.mcpUser !== undefined) {
+      throw errors.FORBIDDEN({
+        message: "Open Settings to review this change.",
+      });
+    }
+    return await next();
+  }
+);
+
 export const mailboxIdSchema = z.string().trim().min(1);
 export const mailboxSwitcherOrderSchema = z.object({
   groupIds: z.array(z.string().trim().min(1)),

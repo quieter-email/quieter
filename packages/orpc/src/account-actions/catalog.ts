@@ -55,18 +55,18 @@ export const orpcActions = {
     updatePersonalization: ["write", "Update AI personalization settings."],
   },
   billing: {
+    assistantAccess: "internal",
     createCheckout: ["write", "Create a checkout URL for the user to open."],
     createPortal: [
       "write",
       "Create a billing portal URL for the user to open.",
     ],
+    deletionPreflight: "internal",
     overview: ["read", "Read plan, usage, balance, and billing access."],
+    resumeAccountBilling: "internal",
     syncCheckout: ["write", "Refresh the status of a completed checkout."],
-    takeOverBilling: ["write", "Take over funding for a team you own."],
-    updateAccountUsageSettings: [
-      "write",
-      "Set account overage and monthly spending limits.",
-    ],
+    takeOverBilling: "internal",
+    updateAccountUsageSettings: "internal",
   },
   calendar: {
     accounts: ["read", "List connected calendar accounts."],
@@ -443,7 +443,7 @@ export const orpcActions = {
   },
   organizationMailUsage: {
     overview: ["read", "Read a team's mail usage and limits."],
-    updateSettings: ["write", "Set a team's mail usage options."],
+    updateSettings: "internal",
   },
   reminders: {
     acceptSuggestion: [

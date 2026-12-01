@@ -164,13 +164,24 @@ const TermsConsent = ({
   </label>
 );
 
+type OnboardingBillingState = "checking" | "existing" | "ready" | "unavailable";
+
+const billingActionLabel: Record<OnboardingBillingState, string> = {
+  checking: "Checking billing…",
+  existing: "Manage billing",
+  ready: `Set up ${BILLING_FEATURES.organizationDomains.requirementLabel} account billing`,
+  unavailable: "Retry billing check",
+};
+
 const PlaybookBillingAction = ({
+  billingState,
   fixedMode,
   hasManagedBilling,
   isUpgrading,
   onUpgrade,
   organizationId,
 }: {
+  billingState: OnboardingBillingState;
   fixedMode: "send_and_receive" | "send_only";
   hasManagedBilling: boolean;
   isUpgrading: boolean;
@@ -188,7 +199,7 @@ const PlaybookBillingAction = ({
   if (!hasManagedBilling) {
     return (
       <Button
-        disabled={isUpgrading}
+        disabled={isUpgrading || billingState === "checking"}
         onClick={onUpgrade}
         pending={isUpgrading}
         pendingLabel="Opening checkout…"
@@ -196,8 +207,7 @@ const PlaybookBillingAction = ({
         type="button"
         variant="secondary"
       >
-        Set up {BILLING_FEATURES.organizationDomains.requirementLabel} account
-        billing
+        {billingActionLabel[billingState]}
       </Button>
     );
   }
@@ -303,12 +313,14 @@ const GmailPlaybook = ({
 };
 
 const SendingPlaybook = ({
+  billingState,
   domains,
   hasManagedBilling,
   isUpgrading,
   onUpgrade,
   organizationId,
 }: {
+  billingState: OnboardingBillingState;
   domains: OnboardingMailDomain[];
   hasManagedBilling: boolean;
   isUpgrading: boolean;
@@ -367,6 +379,7 @@ const SendingPlaybook = ({
           Verify a domain to authorize sending from it.
         </p>
         <PlaybookBillingAction
+          billingState={billingState}
           fixedMode="send_only"
           hasManagedBilling={hasManagedBilling}
           isUpgrading={isUpgrading}
@@ -390,6 +403,7 @@ const SendingPlaybook = ({
 };
 
 const CustomInboxPlaybook = ({
+  billingState,
   domains,
   hasManagedBilling,
   isUpgrading,
@@ -399,6 +413,7 @@ const CustomInboxPlaybook = ({
   organizationId,
   isCreating,
 }: {
+  billingState: OnboardingBillingState;
   domains: OnboardingMailDomain[];
   hasManagedBilling: boolean;
   isUpgrading: boolean;
@@ -485,6 +500,7 @@ const CustomInboxPlaybook = ({
           Verify a domain that can receive mail, then add shared inboxes on it.
         </p>
         <PlaybookBillingAction
+          billingState={billingState}
           fixedMode="send_and_receive"
           hasManagedBilling={hasManagedBilling}
           isUpgrading={isUpgrading}
@@ -642,10 +658,32 @@ export const OnboardingScreen = () => {
 
   const googleEmail = state?.googleEmail ?? null;
   const organizationId = state?.organizationId ?? null;
-  const { data: billingOverview } = useQuery(userBillingQueryOptions());
-  const hasManagedBilling =
-    organizationId !== null &&
-    getTeamBilling(billingOverview, organizationId)?.hasAccess === true;
+  const billingQuery = useQuery(userBillingQueryOptions());
+  const billingOverview = billingQuery.data;
+  const teamBilling =
+    organizationId === null
+      ? null
+      : getTeamBilling(billingOverview, organizationId);
+  const hasManagedBilling = teamBilling?.hasAccess === true;
+  let billingState: OnboardingBillingState = "unavailable";
+  if (billingQuery.isPending || billingQuery.isFetching) {
+    billingState = "checking";
+  } else if (
+    !billingQuery.isError &&
+    billingOverview?.account.isAvailable === true &&
+    teamBilling?.isAvailable === true
+  ) {
+    const hasExistingPlan = [
+      billingOverview.account.subscription,
+      teamBilling.subscription,
+    ].some(
+      (subscription) =>
+        subscription !== null &&
+        subscription.status !== "canceled" &&
+        subscription.status !== "expired"
+    );
+    billingState = hasExistingPlan ? "existing" : "ready";
+  }
   const checkoutMutation = useMutation({
     ...orpc.billing.createCheckout.mutationOptions(),
     onError: (error) => {
@@ -653,25 +691,36 @@ export const OnboardingScreen = () => {
         boundary: "billing",
         fallback: "Could not start checkout.",
       });
+      void queryClient.invalidateQueries({ queryKey: USER_BILLING_QUERY_KEY });
     },
     onSuccess: async (result) => {
       void queryClient.invalidateQueries({ queryKey: USER_BILLING_QUERY_KEY });
       await openExternalUrl(result.checkoutUrl);
     },
   });
+  const portalMutation = useMutation({
+    ...orpc.billing.createPortal.mutationOptions(),
+    onError: (error) => {
+      toastError(error, {
+        boundary: "billing",
+        fallback: "Could not open billing.",
+      });
+    },
+    onSuccess: async (result) => {
+      await openExternalUrl(result.portalUrl);
+    },
+  });
   const startManagedUpgrade = () => {
     if (organizationId === null) {
       return;
     }
-    if (
-      (billingOverview?.account.subscription ?? null) !== null ||
-      (getTeamBilling(billingOverview, organizationId)?.subscription ??
-        null) !== null
-    ) {
-      void navigate({ search: { tab: "billing" }, to: "/settings" });
-      return;
+    if (billingState === "unavailable") {
+      void billingQuery.refetch();
+    } else if (billingState === "existing") {
+      portalMutation.mutate({});
+    } else if (billingState === "ready") {
+      checkoutMutation.mutate({ organizationId, product: "managed" });
     }
-    checkoutMutation.mutate({ organizationId, product: "managed" });
   };
   const isGmailConnected =
     (state?.gmailMailboxes.length ?? 0) > 0 || gmailLink === "complete";
@@ -755,9 +804,10 @@ export const OnboardingScreen = () => {
       if (option.id === "api") {
         return (
           <SendingPlaybook
+            billingState={billingState}
             domains={state?.domains ?? []}
             hasManagedBilling={hasManagedBilling}
-            isUpgrading={checkoutMutation.isPending}
+            isUpgrading={checkoutMutation.isPending || portalMutation.isPending}
             key={option.id}
             onUpgrade={startManagedUpgrade}
             organizationId={organizationId}
@@ -766,10 +816,11 @@ export const OnboardingScreen = () => {
       }
       return (
         <CustomInboxPlaybook
+          billingState={billingState}
           domains={state?.domains ?? []}
           hasManagedBilling={hasManagedBilling}
           isCreating={createMailboxMutation.isPending}
-          isUpgrading={checkoutMutation.isPending}
+          isUpgrading={checkoutMutation.isPending || portalMutation.isPending}
           key={option.id}
           managedMailboxes={state?.managedMailboxes ?? []}
           onCreateMailbox={(emailAddress) => {

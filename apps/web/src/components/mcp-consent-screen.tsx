@@ -94,9 +94,8 @@ export const McpConsentScreen = () => {
           <ul className="grid list-disc gap-1 pl-4 text-body-sm text-muted-fg">
             <li>Read, organize, and delete mail in your mailboxes</li>
             <li>Draft and send mail for you</li>
-            <li>
-              Manage teams, member access, calendars, and billing settings
-            </li>
+            <li>Manage teams, member access, and calendars</li>
+            <li>View plan and usage details and open billing links</li>
           </ul>
           <Text size="sm" tone="muted">
             {consent.staysConnected

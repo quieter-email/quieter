@@ -8,6 +8,7 @@ import {
 import { getFullOrganizationQueryKey } from "@quieter/app/features/settings/components/organization-settings/domain";
 import type { FullOrganization } from "@quieter/app/features/settings/components/organization-settings/domain";
 import { authClient } from "@quieter/app/lib/auth";
+import { orpc, rpc } from "@quieter/app/lib/orpc";
 import { Button } from "@quieter/ui/button";
 import {
   Dialog,
@@ -22,7 +23,7 @@ import { Icon } from "@quieter/ui/icon";
 import { Text } from "@quieter/ui/text";
 import { TextField, TextFieldInput } from "@quieter/ui/text-field";
 import { revalidateLogic, useForm } from "@tanstack/react-form";
-import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { z } from "zod";
 
@@ -197,6 +198,20 @@ export const DeleteOrganizationDialog = ({
   const organizationsState = authClient.useListOrganizations();
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [open, setOpen] = useState(false);
+  const preflight = useQuery({
+    ...orpc.billing.deletionPreflight.queryOptions({
+      input: { organizationId: organization.id },
+    }),
+    enabled: open,
+    queryFn: async () =>
+      await rpc.billing.deletionPreflight({ organizationId: organization.id }),
+    staleTime: 0,
+  });
+  const readyToDelete =
+    preflight.isSuccess &&
+    !preflight.isFetching &&
+    preflight.data.blocker === null;
+
   const deleteOrganizationMutation = useMutation({
     mutationFn: async () => {
       const response = await authClient.organization.delete({
@@ -221,6 +236,10 @@ export const DeleteOrganizationDialog = ({
       confirmation: "",
     },
     onSubmit: async () => {
+      if (!readyToDelete) {
+        return;
+      }
+
       setSubmitError(null);
 
       try {
@@ -287,10 +306,30 @@ export const DeleteOrganizationDialog = ({
           >
             <DialogBody spacing="3">
               <Text tone="muted">
-                Move any custom-domain addresses you want to keep. Update your
-                DNS to point incoming mail to its new destination and confirm it
-                arrives there before deleting the team.
+                Deleting this team permanently removes its managed mail and
+                stops paid services. Move any custom-domain addresses you want
+                to keep. Update your DNS to point incoming mail to its new
+                destination and confirm it arrives there before deleting the
+                team.
               </Text>
+              {preflight.isFetching && (
+                <Text tone="muted">Checking whether deletion can proceed…</Text>
+              )}
+              {preflight.data?.blocker && (
+                <Text tone="destructive">{preflight.data.blocker}</Text>
+              )}
+              {(preflight.isError || preflight.data?.blocker) && (
+                <Button
+                  onClick={() => {
+                    void preflight.refetch();
+                  }}
+                  size="sm"
+                  type="button"
+                  variant="secondary"
+                >
+                  Check again
+                </Button>
+              )}
               <p className="text-body text-muted-fg">
                 Type <span className="font-medium text-fg">delete team</span>
               </p>
@@ -334,7 +373,9 @@ export const DeleteOrganizationDialog = ({
                 Cancel
               </DialogCloseButton>
               <Button
-                disabled={deleteOrganizationMutation.isPending}
+                disabled={
+                  deleteOrganizationMutation.isPending || !readyToDelete
+                }
                 type="submit"
                 variant="destructive"
               >

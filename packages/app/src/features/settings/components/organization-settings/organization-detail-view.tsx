@@ -85,6 +85,8 @@ export const OrganizationDetailView = ({
     organization: ["update"],
   });
   const teamBilling = getTeamBilling(billing, organization.id);
+  const billingAccessUnknown =
+    isBillingError || teamBilling?.isAvailable === false;
   const canUseTeamFeatures =
     isBillingSuccess && teamBilling?.hasAccess === true;
 
@@ -127,7 +129,7 @@ export const OrganizationDetailView = ({
     if (domainId) {
       return (
         <DomainDetailView
-          billingAccessUnknown={isBillingError}
+          billingAccessUnknown={billingAccessUnknown}
           billingPending={isBillingPending}
           canManageDomains={canUpdateOrganization}
           canUseOrganizationDomains={canUseTeamFeatures}
@@ -139,7 +141,7 @@ export const OrganizationDetailView = ({
     }
     return (
       <DomainsView
-        billingAccessUnknown={isBillingError}
+        billingAccessUnknown={billingAccessUnknown}
         billingPending={isBillingPending}
         canManageDomains={canUpdateOrganization}
         canUseOrganizationDomains={canUseTeamFeatures}
@@ -164,7 +166,7 @@ export const OrganizationDetailView = ({
   if (view === "api-keys") {
     return (
       <ApiKeysView
-        billingAccessUnknown={isBillingError}
+        billingAccessUnknown={billingAccessUnknown}
         billingPending={isBillingPending}
         canManageApiKeys={canUpdateOrganization}
         canUseOrganizationApiKeys={canUseTeamFeatures}
@@ -199,7 +201,7 @@ export const OrganizationDetailView = ({
     return (
       <OrganizationBillingView
         billing={teamBilling}
-        billingAccessUnknown={isBillingError}
+        billingAccessUnknown={billingAccessUnknown}
         billingPending={isBillingPending}
         canManageOrganizationMailUsage={canUpdateOrganization}
         canUseOrganizationMail={canUseTeamFeatures}

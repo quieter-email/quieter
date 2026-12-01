@@ -1451,6 +1451,9 @@ importers:
       '@quieter/auth':
         specifier: workspace:*
         version: link:../auth
+      '@quieter/billing':
+        specifier: workspace:*
+        version: link:../billing
       '@quieter/database':
         specifier: workspace:*
         version: link:../database

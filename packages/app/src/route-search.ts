@@ -117,7 +117,7 @@ export const mailboxSearchSchema = z.object({
 });
 
 export const settingsSearchSchema = z.object({
-  billing: z.enum(["canceled", "success"]).optional(),
+  billing: z.enum(["canceled", "simulated", "success"]).optional(),
   checkoutId: z.uuid().optional(),
   connector: z.enum(["connected", "error"]).optional(),
   // oxlint-disable-next-line unicorn/no-useless-undefined -- Invalid provider links open the connected apps overview.

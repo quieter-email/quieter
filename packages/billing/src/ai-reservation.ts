@@ -4,7 +4,18 @@ import { db } from "@quieter/database/client";
 import { aiCreditReservation, mailbox } from "@quieter/database/schema";
 import { serverEnv } from "@quieter/env/server";
 import { reportError } from "@quieter/observability";
-import { and, eq, inArray, isNotNull, isNull, sql, sum } from "drizzle-orm";
+import {
+  and,
+  eq,
+  gte,
+  inArray,
+  isNotNull,
+  isNull,
+  lt,
+  or,
+  sql,
+  sum,
+} from "drizzle-orm";
 import { z } from "zod";
 
 import { AiCreditAdmissionBusyError } from "./ai-credit-errors.ts";
@@ -130,7 +141,6 @@ export const reserveAiCreditUsage = async (
     const budget = await getBillingBudget(account, tx);
     const [openReservation] = await tx
       .select({
-        createdAt: aiCreditReservation.createdAt,
         id: aiCreditReservation.id,
       })
       .from(aiCreditReservation)
@@ -140,7 +150,9 @@ export const reserveAiCreditUsage = async (
             account.billingOwnerUserId !== undefined
             ? eq(aiCreditReservation.billingUserId, account.billingOwnerUserId)
             : eq(aiCreditReservation.organizationId, account.organizationId),
-          eq(aiCreditReservation.status, "reserved")
+          eq(aiCreditReservation.status, "reserved"),
+          gte(aiCreditReservation.createdAt, account.currentPeriodStart),
+          lt(aiCreditReservation.createdAt, account.currentPeriodEnd)
         )
       )
       .orderBy(aiCreditReservation.createdAt)
@@ -148,9 +160,7 @@ export const reserveAiCreditUsage = async (
     if (
       openReservation !== undefined &&
       (maximumCostMicroCents === undefined ||
-        budget.authorizedCostMicroCents === 0 ||
-        openReservation.createdAt < account.currentPeriodStart ||
-        openReservation.createdAt >= account.currentPeriodEnd)
+        budget.authorizedCostMicroCents === 0)
     ) {
       throw new AiCreditAdmissionBusyError();
     }
@@ -280,7 +290,15 @@ export const reconcileAiCreditReservations = async (
         and(
           eq(aiCreditReservation.status, "reserved"),
           isNull(aiCreditReservation.actualCostMicroCents),
-          isNotNull(aiCreditReservation.providerGenerationId)
+          isNotNull(aiCreditReservation.providerGenerationId),
+          lt(aiCreditReservation.createdAt, new Date(Date.now() - 60_000)),
+          or(
+            isNull(aiCreditReservation.lastReconciledAt),
+            lt(
+              aiCreditReservation.lastReconciledAt,
+              new Date(Date.now() - 5 * 60_000)
+            )
+          )
         )
       )
       .orderBy(
@@ -318,7 +336,7 @@ export const reconcileAiCreditReservations = async (
         url.searchParams.set("id", row.providerGenerationId);
         const response = await fetch(url, {
           headers: { Authorization: `Bearer ${apiKey}` },
-          signal: AbortSignal.timeout(10_000),
+          signal: AbortSignal.timeout(3000),
         });
         if (!response.ok) {
           continue;
@@ -365,38 +383,60 @@ export const reconcileAiCreditReservations = async (
           : eq(aiCreditReservation.id, input.reservationId)
       )
     )
+    .orderBy(
+      sql`${aiCreditReservation.lastReconciledAt} asc nulls first`,
+      aiCreditReservation.id
+    )
     .limit(input.limit ?? 100);
+  let settled = 0;
   for (const row of rows) {
-    if (row.account === null || row.actualCostMicroCents === null) {
-      throw new Error("The AI billing reservation is incomplete.");
-    }
-    const account: BillingAccount = {
-      ...row.account,
-      billingOwnerUserId:
-        row.account.billingOwnerUserId ?? row.billingUserId ?? undefined,
-      currentPeriodEnd: new Date(row.account.currentPeriodEnd),
-      currentPeriodStart: new Date(row.account.currentPeriodStart),
-    };
-    const usage = {
-      account,
-      aiReservationId: row.id,
-      category: "ai",
-      costMicroCents: row.actualCostMicroCents,
-      createdAt: row.createdAt,
-      dedupeKey: `ai:reservation:${row.id}`,
-      metadata: { usageKind: row.usageKind },
-    } satisfies Parameters<typeof recordBillingCreditUsage>[0];
-    if (input.reservationId === undefined) {
-      // Recovered usage must pass subscription eligibility in the reporting sync.
-      await db.transaction(
-        async (transaction) =>
-          await recordBillingCreditUsage(usage, transaction)
-      );
-    } else {
-      await recordBillingCreditUsage(usage);
+    try {
+      if (row.account === null || row.actualCostMicroCents === null) {
+        throw new Error("The AI billing reservation is incomplete.");
+      }
+      const account: BillingAccount = {
+        ...row.account,
+        billingOwnerUserId:
+          row.account.billingOwnerUserId ?? row.billingUserId ?? undefined,
+        currentPeriodEnd: new Date(row.account.currentPeriodEnd),
+        currentPeriodStart: new Date(row.account.currentPeriodStart),
+      };
+      const usage = {
+        account,
+        aiReservationId: row.id,
+        category: "ai",
+        costMicroCents: row.actualCostMicroCents,
+        createdAt: row.createdAt,
+        dedupeKey: `ai:reservation:${row.id}`,
+        metadata: { usageKind: row.usageKind },
+      } satisfies Parameters<typeof recordBillingCreditUsage>[0];
+      if (input.reservationId === undefined) {
+        // Recovered usage must pass subscription eligibility in the reporting sync.
+        await db.transaction(
+          async (transaction) =>
+            await recordBillingCreditUsage(usage, transaction)
+        );
+      } else {
+        await recordBillingCreditUsage(usage);
+      }
+      settled += 1;
+    } catch (error) {
+      if (input.reservationId !== undefined) {
+        throw error;
+      }
+      await db
+        .update(aiCreditReservation)
+        .set({ lastReconciledAt: new Date() })
+        .where(
+          and(
+            eq(aiCreditReservation.id, row.id),
+            eq(aiCreditReservation.status, "reserved")
+          )
+        );
+      reportError(error, { operation: "billing:settle-recovered-ai-usage" });
     }
   }
-  return rows.length;
+  return settled;
 };
 
 export const settleAiCreditUsage = async (input: {

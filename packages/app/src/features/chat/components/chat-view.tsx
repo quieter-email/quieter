@@ -27,11 +27,7 @@ import {
 } from "@quieter/ai/chat-tools";
 import type { ForegroundSnapshot } from "@quieter/ai/chat-tools";
 import { toCanonicalTranscript } from "@quieter/ai/chat-transcript";
-import {
-  hasOrganizationAiAccess,
-  USER_BILLING_QUERY_KEY,
-  userBillingQueryOptions,
-} from "@quieter/app/features/settings/domain/billing";
+import { USER_BILLING_QUERY_KEY } from "@quieter/app/features/settings/domain/billing";
 import { authClient } from "@quieter/app/lib/auth";
 import { applyCalendarMutationReceipt } from "@quieter/app/lib/calendar-cache-lifecycle";
 import {
@@ -105,7 +101,19 @@ const ChatSession = ({
   }
   const queryClient = useQueryClient();
   const router = useRouter();
-  const billing = useQuery(userBillingQueryOptions());
+  const billing = useQuery({
+    queryFn: async ({ signal }) =>
+      await rpc.billing.assistantAccess(
+        { organizationId: props.mailboxOrganizationId },
+        { signal }
+      ),
+    queryKey: [
+      "assistant-billing-access",
+      props.mailboxId,
+      props.mailboxOrganizationId,
+    ],
+    staleTime: 30_000,
+  });
   const [historyInitialized, setHistoryInitialized] = useState(
     () => props.chatId === null
   );
@@ -114,9 +122,7 @@ const ChatSession = ({
     enabled: props.chatId !== null && !historyInitialized,
     refetchOnMount: "always",
   });
-  const canUseAiChat =
-    billing.data !== undefined &&
-    hasOrganizationAiAccess(billing.data, props.mailboxOrganizationId);
+  const canUseAiChat = billing.data?.hasAccess === true;
   const canSend = canUseAiChat && historyInitialized;
   useEffect(() => {
     void Promise.allSettled([preloadChatMarkdown()]);

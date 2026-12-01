@@ -1,19 +1,25 @@
+import { ORPCError } from "@orpc/server";
 import { db } from "@quieter/database/client";
-import { activeMailDomainReceiptRoute } from "@quieter/database/mail-domain-state";
+import type { DatabaseTransaction } from "@quieter/database/client";
 import {
-  mailDomain,
+  billingCreditUsageEvent,
+  mailbox,
+  managedMailMessage,
   organization,
-  organizationMailUsageAlertEvent,
   organizationMailUsageEvent,
   organizationMailUsageSettings,
+  user,
 } from "@quieter/database/schema";
-import type {
-  OrganizationMailUsageAlertTarget,
-  OrganizationMailUsageDirection,
-} from "@quieter/database/schema";
-import { and, eq, gte, inArray, lt, sql, sum } from "drizzle-orm";
+import type { OrganizationMailUsageDirection } from "@quieter/database/schema";
+import { reportError } from "@quieter/observability";
+import { and, asc, eq, gte, inArray, lt, sql, sum } from "drizzle-orm";
 
-import { getBillingCreditUsage, recordBillingCreditUsage } from "./credits.ts";
+import { getBillingBudget } from "./budget.ts";
+import {
+  getBillingCreditUsage,
+  recordBillingCreditUsage,
+  reportBillingCreditUsageEvent,
+} from "./credits.ts";
 import { getOrganizationBillingEntitlement } from "./entitlements.ts";
 import type { BillingAccount } from "./entitlements.ts";
 import {
@@ -87,7 +93,7 @@ export const normalizeOrganizationMailAlertMilestones = (
 export const getOrganizationMailUsageSettings = async (
   organizationId: string,
   client: Pick<typeof db, "select"> = db
-): Promise<OrganizationMailUsageSettings> => {
+): Promise<OrganizationMailUsageSettings & { revision: string | null }> => {
   const [settings] = await client
     .select({
       alertMilestonePercents:
@@ -95,6 +101,7 @@ export const getOrganizationMailUsageSettings = async (
       monthlyOverageLimitMicroCents:
         organizationMailUsageSettings.monthlyOverageLimitMicroCents,
       overageEnabled: organizationMailUsageSettings.overageEnabled,
+      revision: organizationMailUsageSettings.updatedAt,
     })
     .from(organizationMailUsageSettings)
     .where(eq(organizationMailUsageSettings.organizationId, organizationId))
@@ -115,58 +122,69 @@ export const getOrganizationMailUsageSettings = async (
     overageEnabled:
       settings?.overageEnabled ??
       DEFAULT_ORGANIZATION_MAIL_USAGE_SETTINGS.overageEnabled,
+    revision: settings?.revision.toISOString() ?? null,
   };
 };
 
 export const updateOrganizationMailUsageSettings = async (input: {
-  alertMilestonePercents: number[];
-  monthlyOverageLimitMicroCents: number | null;
+  alertMilestonePercents?: number[];
   organizationId: string;
-  overageEnabled: boolean;
+  spending?: {
+    expectedRevision: string | null;
+    monthlyOverageLimitMicroCents?: number | null;
+    overageEnabled?: boolean;
+  };
 }) => {
-  const now = new Date();
-  const alertMilestonePercents = normalizeOrganizationMailAlertMilestones(
-    input.alertMilestonePercents
-  );
-  const settings = {
-    alertMilestonePercents:
-      alertMilestonePercents.length > 0
-        ? alertMilestonePercents
-        : DEFAULT_ORGANIZATION_MAIL_USAGE_SETTINGS.alertMilestonePercents,
-    monthlyOverageLimitMicroCents: input.monthlyOverageLimitMicroCents,
-    overageEnabled: input.overageEnabled,
-  } satisfies OrganizationMailUsageSettings;
-
-  return await db.transaction(async (transaction) => {
+  await db.transaction(async (transaction) => {
     await transaction
       .select({ id: organization.id })
       .from(organization)
       .where(eq(organization.id, input.organizationId))
       .for("update");
-    const [updatedSettings] = await transaction
+    const current = await getOrganizationMailUsageSettings(
+      input.organizationId,
+      transaction
+    );
+    if (
+      input.spending !== undefined &&
+      input.spending.expectedRevision !== current.revision
+    ) {
+      throw new ORPCError("CONFLICT", {
+        message:
+          "Team spending limits changed. Review the latest settings and try again.",
+      });
+    }
+    const now = new Date(
+      Math.max(
+        Date.now(),
+        current.revision === null ? 0 : Date.parse(current.revision) + 1
+      )
+    );
+    const settings = {
+      alertMilestonePercents:
+        input.alertMilestonePercents === undefined
+          ? current.alertMilestonePercents
+          : normalizeOrganizationMailAlertMilestones(
+              input.alertMilestonePercents
+            ),
+      monthlyOverageLimitMicroCents:
+        input.spending?.monthlyOverageLimitMicroCents === undefined
+          ? current.monthlyOverageLimitMicroCents
+          : input.spending.monthlyOverageLimitMicroCents,
+      overageEnabled: input.spending?.overageEnabled ?? current.overageEnabled,
+      updatedAt: now,
+    };
+    await transaction
       .insert(organizationMailUsageSettings)
       .values({
         ...settings,
         createdAt: now,
         organizationId: input.organizationId,
-        updatedAt: now,
       })
       .onConflictDoUpdate({
-        set: {
-          ...settings,
-          updatedAt: now,
-        },
+        set: settings,
         target: organizationMailUsageSettings.organizationId,
-      })
-      .returning({
-        alertMilestonePercents:
-          organizationMailUsageSettings.alertMilestonePercents,
-        monthlyOverageLimitMicroCents:
-          organizationMailUsageSettings.monthlyOverageLimitMicroCents,
-        overageEnabled: organizationMailUsageSettings.overageEnabled,
       });
-
-    return updatedSettings ?? settings;
   });
 };
 
@@ -264,90 +282,11 @@ const getPeriodUsageMicroCents = async (input: {
   };
 };
 
-const recordOrganizationMailUsageAlerts = async (input: {
-  creditAmountMicroCents: number;
-  organizationId: string;
-  period: { end: Date; start: Date };
-  settings: OrganizationMailUsageSettings;
-  usage: {
-    billableCostMicroCents: number;
-    sesCostMicroCents: number;
-  };
-}) => {
-  type AlertCandidate = {
-    target: OrganizationMailUsageAlertTarget;
-    thresholdMicroCents: number;
-  };
-
-  const alerts = input.settings.alertMilestonePercents.flatMap(
-    (milestonePercent) => {
-      const includedUsageThreshold = Math.ceil(
-        input.creditAmountMicroCents * (milestonePercent / 100)
-      );
-      const includedUsageAlert: AlertCandidate[] =
-        input.usage.sesCostMicroCents >= includedUsageThreshold
-          ? [
-              {
-                target: "included_usage",
-                thresholdMicroCents: includedUsageThreshold,
-              },
-            ]
-          : [];
-      const overageLimitThreshold =
-        input.settings.monthlyOverageLimitMicroCents === null
-          ? null
-          : Math.ceil(
-              input.settings.monthlyOverageLimitMicroCents *
-                (milestonePercent / 100)
-            );
-      const overageLimitAlert: AlertCandidate[] =
-        overageLimitThreshold !== null &&
-        input.usage.billableCostMicroCents >= overageLimitThreshold
-          ? [
-              {
-                target: "overage_limit",
-                thresholdMicroCents: overageLimitThreshold,
-              },
-            ]
-          : [];
-
-      return [...includedUsageAlert, ...overageLimitAlert].map((alert) => ({
-        ...alert,
-        createdAt: new Date(),
-        id: crypto.randomUUID(),
-        milestonePercent,
-        organizationId: input.organizationId,
-        periodEnd: input.period.end,
-        periodStart: input.period.start,
-        target: alert.target,
-        usageMicroCents:
-          alert.target === "included_usage"
-            ? input.usage.sesCostMicroCents
-            : input.usage.billableCostMicroCents,
-      }));
-    }
-  );
-
-  if (alerts.length === 0) {
-    return;
-  }
-
-  await db
-    .insert(organizationMailUsageAlertEvent)
-    .values(alerts)
-    .onConflictDoNothing({
-      target: [
-        organizationMailUsageAlertEvent.organizationId,
-        organizationMailUsageAlertEvent.periodStart,
-        organizationMailUsageAlertEvent.target,
-        organizationMailUsageAlertEvent.milestonePercent,
-      ],
-    });
-};
-
 export const recordOrganizationMailUsage = async (
-  input: OrganizationMailUsageInput
+  input: OrganizationMailUsageInput,
+  transaction?: DatabaseTransaction
 ) => {
+  const database = transaction ?? db;
   const entitlement =
     input.billingAccount === undefined
       ? await getOrganizationBillingEntitlement({
@@ -356,21 +295,13 @@ export const recordOrganizationMailUsage = async (
         })
       : {
           account: input.billingAccount,
-          hasUnlimitedAccess: input.billingAccount === null,
         };
-  const period = getBillingPeriod(
-    entitlement.account?.currentPeriodStart ?? null,
-    entitlement.account?.currentPeriodEnd ?? null
-  );
-  const settings = entitlement.hasUnlimitedAccess
-    ? DEFAULT_ORGANIZATION_MAIL_USAGE_SETTINGS
-    : await getOrganizationMailUsageSettings(input.organizationId);
   const now = input.occurredAt ?? new Date();
   const dedupeKey = `${input.direction}:${input.organizationId}:${input.providerMessageId}`;
   const customerCostMicroCents = getManagedUsageCostMicroCents(
     input.sesCostMicroCents
   );
-  const [insertedUsageEvent] = await db
+  const [insertedUsageEvent] = await database
     .insert(organizationMailUsageEvent)
     .values({
       attachmentSizeBytes: input.attachmentSizeBytes,
@@ -396,7 +327,7 @@ export const recordOrganizationMailUsage = async (
     });
   let usageEvent = insertedUsageEvent;
   if (usageEvent === undefined) {
-    const existingUsageEvents = await db
+    const existingUsageEvents = await database
       .select({ id: organizationMailUsageEvent.id })
       .from(organizationMailUsageEvent)
       .where(eq(organizationMailUsageEvent.dedupeKey, dedupeKey))
@@ -412,22 +343,25 @@ export const recordOrganizationMailUsage = async (
   let creditUsage: Awaited<ReturnType<typeof recordBillingCreditUsage>> | null =
     null;
   if (entitlement.account !== null) {
-    creditUsage = await recordBillingCreditUsage({
-      account: entitlement.account,
-      category: "mail",
-      costMicroCents: customerCostMicroCents,
-      createdAt: now,
-      dedupeKey: `mail:${dedupeKey}`,
-      metadata: {
-        direction: input.direction,
-        organizationId: input.organizationId,
-        providerMessageId: input.providerMessageId,
+    creditUsage = await recordBillingCreditUsage(
+      {
+        account: entitlement.account,
+        category: "mail",
+        costMicroCents: customerCostMicroCents,
+        createdAt: now,
+        dedupeKey: `mail:${dedupeKey}`,
+        metadata: {
+          direction: input.direction,
+          organizationId: input.organizationId,
+          providerMessageId: input.providerMessageId,
+        },
       },
-    });
+      transaction
+    );
   }
   const billableCostMicroCents = creditUsage?.billableCostMicroCents ?? 0;
 
-  await db
+  await database
     .update(organizationMailUsageEvent)
     .set({
       billableCostMicroCents,
@@ -440,26 +374,8 @@ export const recordOrganizationMailUsage = async (
     })
     .where(eq(organizationMailUsageEvent.id, usageEvent.id));
 
-  if (entitlement.account !== null) {
-    const creditUsageOverview = await getBillingCreditUsage(
-      entitlement.account
-    );
-    const organizationUsage = creditUsageOverview.organizations.find(
-      (item) => item.organizationId === input.organizationId
-    );
-    await recordOrganizationMailUsageAlerts({
-      creditAmountMicroCents: creditUsageOverview.creditAmountMicroCents,
-      organizationId: input.organizationId,
-      period,
-      settings,
-      usage: {
-        billableCostMicroCents: organizationUsage?.billableCostMicroCents ?? 0,
-        sesCostMicroCents: organizationUsage?.costMicroCents ?? 0,
-      },
-    });
-  }
-
   if (
+    transaction === undefined &&
     input.billingAccount !== undefined &&
     creditUsage !== null &&
     creditUsage.billableCostMicroCents > 0 &&
@@ -488,7 +404,7 @@ export const getOrganizationMailUsageOverview = async (
   const recordedUsage = entitlement.hasUnlimitedAccess
     ? getRecordedUsageOverview({ organizationId }, period)
     : null;
-  const [settings, mailUsage, creditUsage] = await Promise.all([
+  const [settings, mailUsage, creditUsage, budget] = await Promise.all([
     getOrganizationMailUsageSettings(organizationId),
     getPeriodUsageMicroCents({
       end: period.end,
@@ -498,12 +414,12 @@ export const getOrganizationMailUsageOverview = async (
     entitlement.account
       ? getBillingCreditUsage(entitlement.account)
       : recordedUsage,
+    entitlement.account?.billingOwnerUserId === requesterUserId
+      ? getBillingBudget(entitlement.account, db)
+      : null,
   ]);
   const creditAmountMicroCents =
     (entitlement.account?.creditAmountCents ?? 0) * 1_000_000;
-  const usedCreditMicroCents =
-    creditUsage?.chargeableCostMicroCents ??
-    getManagedUsageCostMicroCents(mailUsage.sesCostMicroCents);
   const organizationUsage = creditUsage?.organizations.find(
     (item) => item.organizationId === organizationId
   );
@@ -515,10 +431,7 @@ export const getOrganizationMailUsageOverview = async (
     managedUsageRates: getManagedUsageRates(),
     period,
     remainingIncludedSesUsageMicroCents:
-      !entitlement.hasUnlimitedAccess &&
-      entitlement.account?.billingOwnerUserId === requesterUserId
-        ? Math.max(0, creditAmountMicroCents - usedCreditMicroCents)
-        : null,
+      budget?.includedRemainingMicroCents ?? null,
     settings,
     usage: {
       billableCostMicroCents: organizationUsage?.billableCostMicroCents ?? 0,
@@ -531,73 +444,188 @@ export const getOrganizationMailUsageOverview = async (
 };
 
 export const recordInboundOrganizationMailUsage = async (input: {
+  mailboxIds: string[];
   messageSizeBytes: number;
   providerMessageId: string;
-  recipients: string[];
+  receivedAt: Date;
+  hasVerifiedReceiptTime: boolean;
 }) => {
-  const normalizedRecipients = [
-    ...new Set(
-      input.recipients
-        .map((recipient) => recipient.trim().toLowerCase())
-        .filter(Boolean)
-    ),
-  ];
-  const domains = [
-    ...new Set(
-      normalizedRecipients.flatMap((recipient) => {
-        const domain = recipient.split("@").at(1);
-        if (domain === undefined || domain === "") {
-          return [];
-        }
-        return [domain];
-      })
-    ),
-  ];
-
-  if (domains.length === 0) {
-    return;
-  }
-
-  const domainRows = await db
-    .select({
-      domain: mailDomain.domain,
-      organizationId: mailDomain.organizationId,
-    })
-    .from(mailDomain)
+  const [existing] = await db
+    .select({ id: organizationMailUsageEvent.id })
+    .from(organizationMailUsageEvent)
     .where(
-      and(activeMailDomainReceiptRoute, inArray(mailDomain.domain, domains))
-    );
-  const organizationIds = new Set(domainRows.map((row) => row.organizationId));
-
-  await Promise.all(
-    [...organizationIds].map(async (organizationId) => {
-      const orgDomains = new Set(
-        domainRows
-          .filter((row) => row.organizationId === organizationId)
-          .map((row) => row.domain)
-      );
-      const orgRecipients = normalizedRecipients.filter((recipient) => {
-        const domain = recipient.split("@").at(1);
-        return domain !== undefined && domain !== "" && orgDomains.has(domain);
-      });
-
-      if (orgRecipients.length === 0) {
-        return;
+      and(
+        eq(organizationMailUsageEvent.direction, "inbound"),
+        eq(
+          organizationMailUsageEvent.providerMessageId,
+          input.providerMessageId
+        )
+      )
+    )
+    .limit(1);
+  const deliveries =
+    existing !== undefined || input.mailboxIds.length === 0
+      ? []
+      : await db
+          .select({
+            headers: managedMailMessage.headers,
+            organizationId: mailbox.organizationId,
+          })
+          .from(managedMailMessage)
+          .innerJoin(mailbox, eq(mailbox.id, managedMailMessage.mailboxId))
+          .where(
+            and(
+              inArray(managedMailMessage.mailboxId, input.mailboxIds),
+              eq(managedMailMessage.direction, "inbound"),
+              eq(managedMailMessage.providerMessageId, input.providerMessageId)
+            )
+          );
+  const recipients = new Map<string, Set<string>>();
+  for (const delivery of deliveries) {
+    const addresses =
+      recipients.get(delivery.organizationId) ?? new Set<string>();
+    for (const header of delivery.headers) {
+      if (header.source === "envelope") {
+        addresses.add(header.value);
       }
-
-      const estimate = estimateInboundOrganizationMailUsage({
-        messageSizeBytes: input.messageSizeBytes,
-        recipientCount: orgRecipients.length,
-      });
-
-      await recordOrganizationMailUsage({
-        ...estimate,
-        metadata: {
-          recipients: orgRecipients.join(","),
-        },
+    }
+    recipients.set(delivery.organizationId, addresses);
+  }
+  const organizations = await Promise.all(
+    [...recipients].map(async ([organizationId, addresses]) => {
+      const entitlement = input.hasVerifiedReceiptTime
+        ? await getOrganizationBillingEntitlement({
+            feature: "organizationMail",
+            organizationId,
+          })
+        : null;
+      return {
+        account: entitlement?.account ?? null,
+        addresses,
         organizationId,
-        providerMessageId: input.providerMessageId,
-      });
+      };
     })
   );
+  const payerIds = [
+    ...new Set(
+      organizations.flatMap(({ account }) =>
+        account?.billingOwnerUserId === undefined
+          ? []
+          : [account.billingOwnerUserId]
+      )
+    ),
+  ];
+  const reports = await db.transaction(async (transaction) => {
+    await transaction.execute(
+      sql`select pg_advisory_xact_lock(hashtextextended(${JSON.stringify(["inbound-mail-usage", input.providerMessageId])}, 0))`
+    );
+    const recorded = await transaction
+      .select({ id: organizationMailUsageEvent.id })
+      .from(organizationMailUsageEvent)
+      .where(
+        and(
+          eq(organizationMailUsageEvent.direction, "inbound"),
+          eq(
+            organizationMailUsageEvent.providerMessageId,
+            input.providerMessageId
+          )
+        )
+      )
+      .limit(1);
+    if (recorded.length === 0 && organizations.length > 0) {
+      if (payerIds.length > 0) {
+        await transaction
+          .select({ id: user.id })
+          .from(user)
+          .where(inArray(user.id, payerIds))
+          .orderBy(asc(user.id))
+          .for("update");
+      }
+      const teams = await transaction
+        .select({
+          billingOwnerChangedAt: organization.billingOwnerChangedAt,
+          billingOwnerUserId: organization.billingOwnerUserId,
+          id: organization.id,
+          updatedAt: organization.updatedAt,
+        })
+        .from(organization)
+        .where(
+          inArray(
+            organization.id,
+            organizations.map(({ organizationId }) => organizationId)
+          )
+        )
+        .orderBy(asc(organization.id))
+        .for("update");
+      const targets = new Map(
+        organizations.map((target) => [target.organizationId, target])
+      );
+      for (const team of teams) {
+        const target = targets.get(team.id);
+        if (target === undefined) {
+          continue;
+        }
+        const { account, addresses } = target;
+        const recordedOwnerSince = team.billingOwnerChangedAt ?? team.updatedAt;
+        const originalAccount =
+          account !== null &&
+          account.billingOwnerUserId === team.billingOwnerUserId &&
+          recordedOwnerSince !== null &&
+          recordedOwnerSince <= input.receivedAt &&
+          account.currentPeriodStart <= input.receivedAt &&
+          account.currentPeriodEnd > input.receivedAt
+            ? account
+            : null;
+        await recordOrganizationMailUsage(
+          {
+            ...estimateInboundOrganizationMailUsage({
+              messageSizeBytes: input.messageSizeBytes,
+              recipientCount: addresses.size,
+            }),
+            billingAccount: originalAccount,
+            metadata: { recipients: [...addresses].join(",") },
+            occurredAt: input.receivedAt,
+            organizationId: team.id,
+            providerMessageId: input.providerMessageId,
+          },
+          transaction
+        );
+      }
+    }
+    return await transaction
+      .select({
+        eventId: billingCreditUsageEvent.id,
+        mailUsageId: organizationMailUsageEvent.id,
+      })
+      .from(organizationMailUsageEvent)
+      .innerJoin(
+        billingCreditUsageEvent,
+        eq(
+          billingCreditUsageEvent.dedupeKey,
+          sql`'mail:' || ${organizationMailUsageEvent.dedupeKey}`
+        )
+      )
+      .where(
+        and(
+          eq(organizationMailUsageEvent.direction, "inbound"),
+          eq(
+            organizationMailUsageEvent.providerMessageId,
+            input.providerMessageId
+          )
+        )
+      );
+  });
+  for (const { eventId, mailUsageId } of reports) {
+    try {
+      const result = await reportBillingCreditUsageEvent(eventId);
+      if (result.polarEventReportedAt !== null) {
+        await db
+          .update(organizationMailUsageEvent)
+          .set({ polarEventReportedAt: result.polarEventReportedAt })
+          .where(eq(organizationMailUsageEvent.id, mailUsageId));
+      }
+    } catch (error) {
+      reportError(error, { operation: "billing:report-inbound-mail-usage" });
+    }
+  }
 };

@@ -39,6 +39,7 @@ vi.mock(import("../src/budget.ts"), async (original) => ({
       pendingAiMicroCents: state.held,
       pendingMicroCents: state.held,
       settledIncludedRemainingMicroCents: state.available,
+      settledOverageRemainingMicroCents: state.unlimited ? null : 0,
     };
   },
 }));
@@ -163,11 +164,12 @@ describe("AI reservation capacity", () => {
     expect(state.held).toBe(held);
   });
 
-  test("retains unresolved prior-period reservations even when the new period has capacity", async () => {
-    state.oldestCreatedAt = new Date(now.getTime() - 7_200_000);
-    await expect(reserveAiCreditUsage(billing, 0.01)).rejects.toThrow(
-      /current request/iu
-    );
-    expect(state.held).toBe(0);
+  test("admits a new-period request while retaining a prior-period hold", async () => {
+    const priorPeriod = new Date(now.getTime() - 7_200_000);
+    state.oldestCreatedAt = priorPeriod;
+    const reservation = await reserveAiCreditUsage(billing, 0.01);
+    expect(reservation).not.toBeNull();
+    expect(state.oldestCreatedAt).toBe(priorPeriod);
+    expect(state.held).toBe(getAiUsageCostMicroCents(0.01));
   });
 });
