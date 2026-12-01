@@ -1,17 +1,14 @@
 import { ORPCError } from "@orpc/server";
-import type { db } from "@quieter/database/client";
-import { user } from "@quieter/database/schema";
 import { labelOrganizationActionSchema } from "@quieter/mail/mailbox-organization";
 import { mailSnoozeApplySchema } from "@quieter/mail/snooze";
 import { reportError } from "@quieter/observability";
-import { eq } from "drizzle-orm";
 import { z } from "zod";
 
 import { getMailCaptureStatus } from "../mail-capture";
 import { withMailUpdate } from "../mail-updates";
 import { composeMailOperations } from "../mail/compose";
+import { dispatchOrdinaryMail } from "../mail/dispatch";
 import { mailInputSchemas } from "../mail/inputs";
-import type { MailInputs } from "../mail/inputs";
 import {
   getLabelOrganization,
   updateLabelOrganization,
@@ -21,12 +18,7 @@ import { labelsMailOperations } from "../mail/labels";
 import { mutationsMailOperations } from "../mail/mutations";
 import { queriesMailOperations } from "../mail/queries";
 import { listRecipientSuggestions } from "../mail/recipient-suggestions";
-import { assertSnippetFieldsResolved } from "../mail/snippet-fields";
-import {
-  createHeldSend,
-  getHeldSend,
-  undoHeldSend,
-} from "../scheduled-send/service";
+import { getHeldSend, undoHeldSend } from "../scheduled-send/service";
 import { applyMailSnooze } from "../snooze/service";
 import { protectedProcedure } from "./base";
 import { mailboxProcedures } from "./mail/mailboxes";
@@ -37,54 +29,6 @@ const journaledMessageChanges = {
   trackedByManaged: true,
 };
 const managedMessageChanges = { trackedByManaged: true };
-
-const dispatchOrdinaryMail = async ({
-  context,
-  mailboxId,
-  message,
-}: {
-  context: {
-    db: typeof db;
-    signal?: AbortSignal;
-    userId: string;
-  };
-  mailboxId: string;
-  message: MailInputs["sendMessage"]["message"];
-}) => {
-  const [preferences] = await context.db
-    .select({ undoSendEnabled: user.undoSendEnabled })
-    .from(user)
-    .where(eq(user.id, context.userId))
-    .limit(1);
-  if (preferences?.undoSendEnabled === false) {
-    await assertSnippetFieldsResolved({ context, mailboxId, message });
-    const sendOperationId = message.sendOperationId ?? message.localId;
-    const sent = await withMailUpdate(
-      composeMailOperations.sendMessage,
-      "mailbox.changed",
-      managedMessageChanges
-    )({
-      context,
-      input: { mailboxId, message },
-    });
-    return {
-      canUndo: false,
-      draftId: null,
-      errorMessage: null,
-      id: sent.id,
-      mailboxId,
-      remainingMs: 0,
-      sendOperationId,
-      status: "accepted" as const,
-      undoUntil: null,
-    };
-  }
-  return await createHeldSend({
-    mailboxId,
-    message,
-    userId: context.userId,
-  });
-};
 
 export const mailRouter = {
   ...mailboxProcedures,
@@ -123,6 +67,25 @@ export const mailRouter = {
     .route({ method: "GET" })
     .input(mailInputSchemas.getAttachment)
     .handler(queriesMailOperations.getAttachment),
+  getComposeDelivery: protectedProcedure
+    .route({ method: "GET" })
+    .input(mailInputSchemas.getComposeSendStatus)
+    .handler(async ({ context, input }) => {
+      const held = await getHeldSend({ ...input, userId: context.userId });
+      if (held !== null) {
+        return { held, status: "held" as const };
+      }
+      const direct = await composeMailOperations.getComposeSendStatus({
+        context,
+        input,
+      });
+      return {
+        status:
+          direct.status === "rejected" && direct.definitiveRejection !== true
+            ? ("pending" as const)
+            : direct.status,
+      };
+    }),
   getComposeSendStatus: protectedProcedure
     .route({ method: "GET" })
     .input(mailInputSchemas.getComposeSendStatus)

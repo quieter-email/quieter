@@ -167,6 +167,7 @@ export const orpcActions = {
       "read",
       "Download a specific attachment from its mailbox and message.",
     ],
+    getComposeDelivery: "internal",
     getComposeSendStatus: [
       "read",
       "Check a draft or message send operation by ID.",
