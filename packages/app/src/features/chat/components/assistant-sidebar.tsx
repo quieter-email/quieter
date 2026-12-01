@@ -8,9 +8,21 @@ import {
   LayoutRightIcon,
   Tick01Icon,
 } from "@hugeicons/core-free-icons";
+import { CHAT_RENAME_MAX_LENGTH } from "@quieter/ai/chat-context";
 import { useReminderList } from "@quieter/app/features/reminders/reminder-query";
 import { RemindersPanel } from "@quieter/app/features/reminders/reminders-panel";
 import type { ReminderOpenRequest } from "@quieter/app/features/reminders/reminders-panel";
+import { chatQueryOptions } from "@quieter/app/lib/chat-query";
+import type { ChatListHistory } from "@quieter/app/lib/chat-query";
+import { toastError } from "@quieter/app/lib/error-toast";
+import {
+  AlertDialog,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@quieter/ui/alert-dialog";
 import { Button } from "@quieter/ui/button";
 import { cn } from "@quieter/ui/cn";
 import {
@@ -29,6 +41,7 @@ import {
   workspaceSectionVariants,
   workspaceGutterClassName,
 } from "@quieter/ui/workspace-section";
+import { useQuery } from "@tanstack/react-query";
 import { Activity, useEffect, useEffectEvent, useRef, useState } from "react";
 import type { ReactNode, SubmitEvent } from "react";
 
@@ -42,17 +55,17 @@ type AssistantSidebarProps = {
   reminderRequest: ReminderOpenRequest | null;
   demo: boolean;
   activeChatId: string | null;
-  chats: AssistantSidebarChat[];
   children: ReactNode;
   focusRequest: number;
   id: string;
+  history: ChatListHistory;
   mailboxId: string;
   onChatSelect: (chatId: string, messageId?: string) => void;
-  onDeleteChat: (chatId: string) => void;
+  onDeleteChat: (chatId: string) => Promise<void>;
   onFocusRequestHandled?: (request: number) => void;
   onMinimize: () => void;
   onNewChat: () => void;
-  onRenameChat: (chatId: string, title: string) => void;
+  onRenameChat: (chatId: string, title: string) => Promise<void>;
   open: boolean;
 };
 
@@ -62,10 +75,10 @@ export const AssistantSidebar = ({
   reminderRequest,
   demo,
   activeChatId,
-  chats,
   children,
   focusRequest,
   id,
+  history,
   mailboxId,
   onChatSelect,
   onDeleteChat,
@@ -80,13 +93,39 @@ export const AssistantSidebar = ({
     reminders.data?.items.filter((reminder) => reminder.status === "active")
       .length ?? 0;
   const panelRef = useRef<HTMLDialogElement | null>(null);
+  const renameInputRef = useRef<HTMLInputElement | null>(null);
+  const deleteCancelRef = useRef<HTMLButtonElement | null>(null);
   const previousFocusRequestRef = useRef(0);
-  const activeChat = chats.find((chat) => chat.id === activeChatId);
+  const { data: savedChat } = useQuery({
+    ...chatQueryOptions(mailboxId, activeChatId),
+    enabled: false,
+  });
+  const chats = new Map(
+    history.data?.pages.flatMap((page) =>
+      page.items.map((chat) => [chat.id, chat])
+    )
+  );
+  const activeChat = chats.get(activeChatId ?? "") ?? savedChat;
+  let loadMoreLabel = "Load more";
+  if (history.isFetchingNextPage) {
+    loadMoreLabel = "Loading more…";
+  } else if (history.isFetchNextPageError) {
+    loadMoreLabel = "Try loading more again";
+  }
   const [renamingChat, setRenamingChat] = useState<AssistantSidebarChat | null>(
     null
   );
   const [renameTitle, setRenameTitle] = useState("");
+  const [deletingChat, setDeletingChat] = useState<{
+    chat: AssistantSidebarChat;
+    mailboxId: string;
+  } | null>(null);
+  const [pendingAction, setPendingAction] = useState<
+    "delete" | "rename" | null
+  >(null);
   const [historySearchOpen, setHistorySearchOpen] = useState(false);
+  const renameLength = renameTitle.trim().length;
+  const canRename = renameLength > 0 && renameLength <= CHAT_RENAME_MAX_LENGTH;
 
   const closeHistorySearch = () => {
     setHistorySearchOpen(false);
@@ -106,14 +145,46 @@ export const AssistantSidebar = ({
     }
     setRenamingChat(activeChat);
     setRenameTitle(activeChat.title?.trim() || "New chat");
+    window.requestAnimationFrame(() => {
+      renameInputRef.current?.focus();
+      renameInputRef.current?.select();
+    });
   };
-  const submitRename = (event: SubmitEvent<HTMLFormElement>) => {
+  const submitRename = async (event: SubmitEvent<HTMLFormElement>) => {
     event.preventDefault();
     const title = renameTitle.trim();
-    if (renamingChat !== null && title !== "") {
-      onRenameChat(renamingChat.id, title);
+    if (renamingChat === null || pendingAction !== null || !canRename) {
+      return;
     }
-    setRenamingChat(null);
+
+    setPendingAction("rename");
+    try {
+      await onRenameChat(renamingChat.id, title);
+      setRenamingChat(null);
+    } catch (error) {
+      toastError(error, { boundary: "assistant-rename" });
+    } finally {
+      setPendingAction(null);
+    }
+  };
+  const deleteConfirmedChat = async () => {
+    if (
+      deletingChat?.mailboxId !== mailboxId ||
+      deletingChat.chat.id !== activeChatId ||
+      pendingAction !== null
+    ) {
+      return;
+    }
+
+    setPendingAction("delete");
+    try {
+      await onDeleteChat(deletingChat.chat.id);
+      setDeletingChat(null);
+    } catch (error) {
+      toastError(error, { boundary: "assistant-delete" });
+    } finally {
+      setPendingAction(null);
+    }
   };
 
   const notifyFocusRequestHandled = useEffectEvent((request: number) => {
@@ -292,29 +363,65 @@ export const AssistantSidebar = ({
                       Conversations
                     </p>
                     <div className="max-h-56 overflow-y-auto">
-                      {chats.length === 0 ? (
+                      {history.isEnabled && history.isPending ? (
+                        <output className="block px-2 py-3 text-caption text-muted-fg">
+                          Loading conversations…
+                        </output>
+                      ) : null}
+                      {history.isError && history.data === undefined ? (
+                        <>
+                          <p
+                            className="px-2 py-1.5 text-caption text-muted-fg"
+                            role="alert"
+                          >
+                            Could not load conversations.
+                          </p>
+                          <DropdownMenuItem
+                            closeOnSelect={false}
+                            onSelect={() => {
+                              void history.refetch();
+                            }}
+                          >
+                            Try again
+                          </DropdownMenuItem>
+                        </>
+                      ) : null}
+                      {chats.size === 0 &&
+                      (!history.isEnabled || history.isSuccess) ? (
                         <p className="px-2 py-3 text-caption text-muted-fg">
                           No conversations yet
                         </p>
-                      ) : (
-                        chats.map((chat) => (
-                          <DropdownMenuItem
+                      ) : null}
+                      {[...chats.values()].map((chat) => (
+                        <DropdownMenuItem
+                          // oxlint-disable-next-line shadcn/no-restyle -- Active conversation keeps its highlight.
+                          className={cn("w-full", {
                             // oxlint-disable-next-line shadcn/no-restyle -- Active conversation keeps its highlight.
-                            className={cn("w-full", {
-                              // oxlint-disable-next-line shadcn/no-restyle -- Active conversation keeps its highlight.
-                              "bg-muted": chat.id === activeChatId,
-                            })}
-                            key={chat.id}
-                            onSelect={() => {
-                              onChatSelect(chat.id);
-                            }}
-                          >
-                            <span className="truncate">
-                              {chat.title?.trim() || "New chat"}
-                            </span>
-                          </DropdownMenuItem>
-                        ))
-                      )}
+                            "bg-muted": chat.id === activeChatId,
+                          })}
+                          key={chat.id}
+                          onSelect={() => {
+                            onChatSelect(chat.id);
+                          }}
+                        >
+                          <span className="truncate">
+                            {chat.title?.trim() || "New chat"}
+                          </span>
+                        </DropdownMenuItem>
+                      ))}
+                      {history.hasNextPage ? (
+                        <DropdownMenuItem
+                          closeOnSelect={false}
+                          disabled={history.isFetching}
+                          onSelect={() => {
+                            void history.fetchNextPage({
+                              cancelRefetch: false,
+                            });
+                          }}
+                        >
+                          {loadMoreLabel}
+                        </DropdownMenuItem>
+                      ) : null}
                     </div>
                     {activeChat === undefined ? null : (
                       <>
@@ -322,25 +429,34 @@ export const AssistantSidebar = ({
                         {renamingChat?.id === activeChat.id ? (
                           <form
                             className="flex items-center gap-1 px-1 py-1"
-                            onSubmit={submitRename}
+                            onSubmit={(event) => {
+                              void submitRename(event);
+                            }}
                           >
                             <Input
                               aria-label="Conversation title"
+                              maxLength={CHAT_RENAME_MAX_LENGTH}
                               onChange={(event) => {
                                 setRenameTitle(event.target.value);
                               }}
                               onKeyDown={(event) => {
                                 if (event.key === "Escape") {
                                   event.preventDefault();
-                                  setRenamingChat(null);
+                                  event.stopPropagation();
+                                  if (pendingAction === null) {
+                                    setRenamingChat(null);
+                                  }
                                 }
                               }}
+                              readOnly={pendingAction === "rename"}
+                              ref={renameInputRef}
                               value={renameTitle}
                             />
                             <IconButtonTooltip label="Confirm rename">
                               <Button
                                 aria-label="Confirm rename"
-                                disabled={renameTitle.trim() === ""}
+                                disabled={!canRename}
+                                pending={pendingAction === "rename"}
                                 size="icon-sm"
                                 type="submit"
                                 variant="ghost"
@@ -352,6 +468,7 @@ export const AssistantSidebar = ({
                         ) : (
                           <DropdownMenuItem
                             closeOnSelect={false}
+                            disabled={pendingAction !== null}
                             onSelect={startRename}
                           >
                             <Icon aria-hidden size={14} icon={Edit01Icon} />
@@ -359,8 +476,9 @@ export const AssistantSidebar = ({
                           </DropdownMenuItem>
                         )}
                         <DropdownMenuItem
+                          disabled={pendingAction !== null}
                           onSelect={() => {
-                            onDeleteChat(activeChat.id);
+                            setDeletingChat({ chat: activeChat, mailboxId });
                           }}
                           tone="destructive"
                         >
@@ -426,6 +544,54 @@ export const AssistantSidebar = ({
             </div>
           </Activity>
         </dialog>
+        <AlertDialog
+          open={
+            open &&
+            deletingChat?.mailboxId === mailboxId &&
+            deletingChat.chat.id === activeChatId
+          }
+          onOpenChange={(nextOpen) => {
+            if (!nextOpen && pendingAction !== "delete") {
+              setDeletingChat(null);
+            }
+          }}
+        >
+          <AlertDialogContent initialFocus={deleteCancelRef}>
+            <AlertDialogHeader>
+              <AlertDialogTitle>Delete conversation?</AlertDialogTitle>
+              <AlertDialogDescription>
+                This permanently deletes{" "}
+                <span className="wrap-anywhere">
+                  “{deletingChat?.chat.title?.trim() || "New chat"}”
+                </span>{" "}
+                and all of its messages.
+              </AlertDialogDescription>
+            </AlertDialogHeader>
+            <AlertDialogFooter>
+              <Button
+                disabled={pendingAction === "delete"}
+                onClick={() => {
+                  setDeletingChat(null);
+                }}
+                ref={deleteCancelRef}
+                type="button"
+                variant="secondary"
+              >
+                Cancel
+              </Button>
+              <Button
+                onClick={() => {
+                  void deleteConfirmedChat();
+                }}
+                pending={pendingAction === "delete"}
+                type="button"
+                variant="destructive"
+              >
+                Delete conversation
+              </Button>
+            </AlertDialogFooter>
+          </AlertDialogContent>
+        </AlertDialog>
       </div>
     </aside>
   );

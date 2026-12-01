@@ -39,6 +39,7 @@ import { applyCalendarMutationReceipt } from "@quieter/app/lib/calendar-cache-li
 import {
   chatQueryOptions,
   getChatsQueryKey,
+  olderChatQueryOptions,
 } from "@quieter/app/lib/chat-query";
 import { toastError } from "@quieter/app/lib/error-toast";
 import { getMessagesQueryKey } from "@quieter/app/lib/mail/inbox-query/index";
@@ -54,7 +55,11 @@ import { calendarMutationResultSchema } from "@quieter/calendar";
 import { reminderSchema } from "@quieter/mail/reminders";
 import { decodeChatStreamError } from "@quieter/orpc/chat-errors";
 import type { TokenFieldHandle } from "@quieter/ui/token-field";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import {
+  useInfiniteQuery,
+  useQuery,
+  useQueryClient,
+} from "@tanstack/react-query";
 import { useRouter } from "@tanstack/react-router";
 import { useCreateStore, useSelector } from "@tanstack/react-store";
 import { DefaultChatTransport, isToolUIPart } from "ai";
@@ -63,6 +68,7 @@ import {
   useEffect,
   useEffectEvent,
   useLayoutEffect,
+  useMemo,
   useRef,
   useState,
 } from "react";
@@ -802,6 +808,75 @@ const ChatSession = ({
     savedHistory,
     setMessages,
   ]);
+  const firstOlderPosition = savedHistory?.nextBeforePosition ?? null;
+  const olderHistory = useInfiniteQuery(
+    olderChatQueryOptions(props.mailboxId, props.chatId, firstOlderPosition)
+  );
+  const olderMessages = useMemo(
+    () =>
+      cancelForegroundMessages(
+        toCanonicalTranscript(
+          olderHistory.data?.pages
+            .toReversed()
+            .flatMap((page) => page.messages) ?? [],
+          { includeInterruption: true }
+        )
+      ),
+    [olderHistory.data]
+  );
+  const transcript = useMemo(() => {
+    if (editSession !== null || olderMessages.length === 0) {
+      return chat.messages;
+    }
+
+    const liveIds = new Set(chat.messages.map(({ id }) => id));
+    return [
+      ...olderMessages.filter(({ id }) => !liveIds.has(id)),
+      ...chat.messages,
+    ];
+  }, [chat.messages, editSession, olderMessages]);
+  const hasOlderMessages =
+    historyInitialized &&
+    editSession === null &&
+    (olderHistory.data === undefined
+      ? firstOlderPosition !== null
+      : olderHistory.hasNextPage);
+  const revealMessage =
+    historyInitialized && editSession === null && props.visible !== false
+      ? props.revealMessage
+      : undefined;
+  const missingReveal =
+    revealMessage !== undefined &&
+    !transcript.some(({ id }) => id === revealMessage.messageId);
+  const {
+    fetchNextPage: fetchOlder,
+    fetchStatus: olderFetchStatus,
+    isError: olderError,
+  } = olderHistory;
+  let olderStatus: "error" | "loading" | "ready" = "ready";
+  if (olderHistory.isFetching) {
+    olderStatus = "loading";
+  } else if (olderError) {
+    olderStatus = "error";
+  } else if (missingReveal) {
+    olderStatus = "loading";
+  }
+  useEffect(() => {
+    if (
+      missingReveal &&
+      hasOlderMessages &&
+      !olderError &&
+      olderFetchStatus === "idle"
+    ) {
+      void fetchOlder({ cancelRefetch: false });
+    }
+  }, [
+    fetchOlder,
+    hasOlderMessages,
+    missingReveal,
+    olderError,
+    olderFetchStatus,
+  ]);
   const chatRef = useRef(chat);
   useLayoutEffect(() => {
     chatRef.current = chat;
@@ -1098,7 +1173,7 @@ const ChatSession = ({
     let edit: ChatEdit | null = null;
     let editIndex = -1;
     if (resubmit?.kind === "edit") {
-      editIndex = chat.messages.findIndex(
+      editIndex = transcript.findIndex(
         (message) =>
           message.id === resubmit.messageId && message.role === "user"
       );
@@ -1180,7 +1255,7 @@ const ChatSession = ({
       if (edit !== null) {
         editRef.current = edit;
         setEditSession({ chatId: edit.chatId, opening: false });
-        chat.setMessages(edit.originalMessages.slice(0, editIndex));
+        chat.setMessages(transcript.slice(0, editIndex));
       }
       if (resubmit?.kind === "retry") {
         await chat.sendMessage({
@@ -1288,7 +1363,8 @@ const ChatSession = ({
     return undefined;
   }, [queue, submissionBlocked]);
 
-  const historyUnavailable = !historyInitialized && history.isError;
+  const historyUnavailable =
+    !historyInitialized && history.isError && !history.isFetching;
   const billingUnavailable = billing.data === undefined && billing.isError;
   let transcriptError = errorMessage;
   let retry: (() => void) | undefined;
@@ -1317,7 +1393,16 @@ const ChatSession = ({
       className="flex min-h-0 flex-1 flex-col"
       data-assistant-loading={streaming || busy || openingEdit ? "" : undefined}
     >
-      {chat.messages.length > 0 || transcriptError !== "" || requestPending ? (
+      {props.chatId !== null && !historyInitialized && !historyUnavailable ? (
+        <output className="p-4 text-body-sm text-muted-fg">
+          Loading conversation…
+        </output>
+      ) : null}
+      {transcript.length > 0 ||
+      hasOlderMessages ||
+      missingReveal ||
+      transcriptError !== "" ||
+      requestPending ? (
         <ChatTranscript
           completedAssistantMessageId={completedAssistantMessageId}
           docked={props.docked}
@@ -1331,12 +1416,20 @@ const ChatSession = ({
                 }
               : undefined
           }
-          messages={chat.messages}
-          revealMessage={
-            historyInitialized && props.visible !== false
-              ? props.revealMessage
+          messages={transcript}
+          revealMessage={revealMessage}
+          olderMessages={
+            hasOlderMessages
+              ? {
+                  matching: missingReveal,
+                  onLoad: () => {
+                    void fetchOlder({ cancelRefetch: false });
+                  },
+                  status: olderStatus,
+                }
               : undefined
           }
+          missingReveal={missingReveal && !hasOlderMessages}
           isStreaming={streaming}
           newUserMessageId={newUserMessageId}
           requestPending={requestPending}

@@ -339,6 +339,9 @@ export const chatRouter = {
           title: chat.title,
           updatedAt: chat.updatedAt,
         });
+      if (updatedChat === undefined) {
+        throw new ORPCError("NOT_FOUND", { message: "Chat not found." });
+      }
       return updatedChat;
     }),
 

@@ -26,7 +26,13 @@ type ChatTranscriptProps = {
   errorMessage?: string;
   isStreaming: boolean;
   messages: UIMessage[];
+  missingReveal?: boolean;
   newUserMessageId?: string | null;
+  olderMessages?: {
+    matching: boolean;
+    onLoad: () => void;
+    status: "error" | "loading" | "ready";
+  };
   onRetry?: () => void;
   onSuggestion?: (text: string) => void;
   requestPending?: boolean;
@@ -43,7 +49,9 @@ export const ChatTranscript = ({
   errorMessage,
   isStreaming,
   messages,
+  missingReveal = false,
   newUserMessageId = null,
+  olderMessages,
   onRetry,
   onSuggestion,
   requestPending = false,
@@ -62,6 +70,14 @@ export const ChatTranscript = ({
   const [showLatest, setShowLatest] = useState(false);
   const lastMessage = messages.at(-1);
   const hasError = errorMessage !== undefined && errorMessage !== "";
+  let olderMessagesLabel = "Load older messages";
+  if (olderMessages?.status === "loading") {
+    olderMessagesLabel = olderMessages.matching
+      ? "Finding matching message…"
+      : "Loading older messages…";
+  } else if (olderMessages?.status === "error") {
+    olderMessagesLabel = "Try again";
+  }
   const awaitingResponse =
     (requestPending || isStreaming) &&
     !hasError &&
@@ -181,6 +197,32 @@ export const ChatTranscript = ({
         ref={viewportRef}
       >
         <div className="flex w-full flex-col gap-4 p-4" ref={contentRef}>
+          {olderMessages === undefined ? null : (
+            <div className="flex flex-col items-center gap-2">
+              {olderMessages.status === "error" ? (
+                <Text role="alert" size="sm" tone="muted">
+                  Could not load older messages.
+                </Text>
+              ) : null}
+              <Button
+                onClick={() => {
+                  olderMessages.onLoad();
+                }}
+                pending={olderMessages.status === "loading"}
+                pendingLabel={olderMessagesLabel}
+                size="compact"
+                type="button"
+                variant="secondary"
+              >
+                {olderMessagesLabel}
+              </Button>
+            </div>
+          )}
+          {missingReveal ? (
+            <output className="text-body-sm text-muted-fg">
+              Could not find the matching message.
+            </output>
+          ) : null}
           {messages.map((message) => (
             <ChatMessage
               approvals={approvals}
