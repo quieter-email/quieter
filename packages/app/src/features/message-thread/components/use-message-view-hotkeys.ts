@@ -13,20 +13,28 @@ import {
 import type { IconSvgElement } from "@hugeicons/react";
 import {
   buildComposeDraftFromMessageAction,
+  findLinkedDraftForMessage,
   hasDistinctReplyAllRecipients,
 } from "@quieter/app/features/compose/domain/compose-actions";
 import type { ComposeDraftState } from "@quieter/app/features/compose/domain/draft";
-import { shouldIgnoreAppShortcut } from "@quieter/app/features/hotkeys/domain/hotkey-guards";
+import {
+  APP_SHORTCUT_EVENT_OPTIONS,
+  claimAppShortcut,
+} from "@quieter/app/features/hotkeys/domain/hotkey-guards";
 import type { MailboxActions } from "@quieter/app/features/mailbox/components/mailbox-action-handlers";
-import type { MessageViewProps } from "@quieter/app/features/message-thread/components/message-view-types";
+import { useCharacterShortcutsEnabled } from "@quieter/app/features/settings/domain/shortcut-hints-setting";
 import { toastError } from "@quieter/app/lib/error-toast";
 import type { MailboxCategory, MessageListItem } from "@quieter/app/lib/mail";
+import type { MailConversationFolder } from "@quieter/mail/messages";
 import { toast } from "@quieter/ui/toast";
 import { useHotkeys } from "@tanstack/react-hotkeys";
 
 import { useRegisterCommands } from "../../hotkeys/components/command-palette-context";
 import type { AppCommand } from "../../hotkeys/domain/app-commands";
-import { KEYBOARD_SHORTCUTS } from "../../hotkeys/domain/keyboard-shortcuts";
+import {
+  isCharacterShortcut,
+  KEYBOARD_SHORTCUTS,
+} from "../../hotkeys/domain/keyboard-shortcuts";
 import type { KeyboardShortcutId } from "../../hotkeys/domain/keyboard-shortcuts";
 
 const runThreadAction = async (
@@ -47,8 +55,9 @@ const runThreadAction = async (
 export const useMessageViewHotkeys = ({
   activeMailbox,
   canComposeFromMailbox,
+  conversationFolder,
   currentUserEmail,
-  hotkeyLinkedDraftMessage,
+  forwardDraftMessage,
   hotkeyMessage,
   importanceIcon,
   importanceLabel,
@@ -57,7 +66,6 @@ export const useMessageViewHotkeys = ({
   isInTrash,
   mailboxActions,
   mailboxId,
-  mailboxProvider,
   onBackToList,
   onComposeDraftRequested,
   onToggleImportance,
@@ -65,11 +73,13 @@ export const useMessageViewHotkeys = ({
   placementIcon,
   placementLabel,
   senderDomain,
+  threadMessages,
 }: {
   activeMailbox: MailboxCategory;
   canComposeFromMailbox: boolean;
+  conversationFolder?: MailConversationFolder;
   currentUserEmail?: string | null;
-  hotkeyLinkedDraftMessage: MessageListItem | undefined;
+  forwardDraftMessage: MessageListItem | null;
   hotkeyMessage: MessageListItem;
   importanceIcon?: IconSvgElement;
   importanceLabel?: string;
@@ -78,7 +88,6 @@ export const useMessageViewHotkeys = ({
   isInTrash: boolean;
   mailboxActions: MailboxActions;
   mailboxId: string;
-  mailboxProvider: MessageViewProps["mailboxProvider"];
   onBackToList?: () => void;
   onComposeDraftRequested?: (draft: ComposeDraftState) => void;
   onToggleImportance?: () => void;
@@ -86,6 +95,7 @@ export const useMessageViewHotkeys = ({
   placementIcon?: IconSvgElement;
   placementLabel?: string;
   senderDomain: string | null;
+  threadMessages: readonly MessageListItem[];
 }) => {
   const requestComposeAction = (action: "reply" | "reply-all" | "forward") => {
     if (!canComposeFromMailbox || onComposeDraftRequested === undefined) {
@@ -95,7 +105,10 @@ export const useMessageViewHotkeys = ({
       buildComposeDraftFromMessageAction({
         action,
         currentUserEmail,
-        existingDraftMessage: hotkeyLinkedDraftMessage,
+        existingDraftMessage:
+          action === "forward"
+            ? forwardDraftMessage
+            : findLinkedDraftForMessage(threadMessages, hotkeyMessage, action),
         message: hotkeyMessage,
         senderDomain,
       })
@@ -185,17 +198,17 @@ export const useMessageViewHotkeys = ({
     },
     {
       enabled:
-        (mailboxProvider === "gmail" ||
-          (mailboxProvider === "managed" && mailboxActions.canSetPlacement)) &&
+        !isActionPending &&
+        mailboxActions.canMoveToTrash &&
         activeMailbox !== "drafts" &&
         !isInTrash,
       execute: async () => {
         await runThreadAction(async () => {
-          const pending = mailboxActions.moveThreadToTrash(
-            hotkeyMessage.threadId
+          await mailboxActions.moveThreadToTrash(
+            hotkeyMessage.threadId,
+            conversationFolder
           );
           onBackToList?.();
-          await pending;
         }, "Conversation moved to Trash.");
       },
       icon: Delete01Icon,
@@ -205,17 +218,15 @@ export const useMessageViewHotkeys = ({
     },
     {
       enabled:
-        mailboxProvider === "gmail" &&
+        !isActionPending &&
+        mailboxActions.canMoveToSpam &&
         (activeMailbox === "inbox" || activeMailbox === "important") &&
         !isInSpam &&
         !isInTrash,
       execute: async () => {
         await runThreadAction(async () => {
-          const pending = mailboxActions.markThreadAsSpam(
-            hotkeyMessage.threadId
-          );
+          await mailboxActions.markThreadAsSpam(hotkeyMessage.threadId);
           onBackToList?.();
-          await pending;
         }, "Conversation marked as Spam.");
       },
       icon: Delete02Icon,
@@ -227,7 +238,10 @@ export const useMessageViewHotkeys = ({
       enabled: canMarkRead,
       execute: async () => {
         await runThreadAction(async () => {
-          await mailboxActions.markThreadAsRead(hotkeyMessage.threadId);
+          await mailboxActions.markThreadAsRead(
+            hotkeyMessage.threadId,
+            conversationFolder
+          );
         }, "Conversation marked as Read.");
       },
       icon: MailOpen02Icon,
@@ -238,7 +252,10 @@ export const useMessageViewHotkeys = ({
       enabled: canMarkRead,
       execute: async () => {
         await runThreadAction(async () => {
-          await mailboxActions.markThreadAsUnread(hotkeyMessage.threadId);
+          await mailboxActions.markThreadAsUnread(
+            hotkeyMessage.threadId,
+            conversationFolder
+          );
         }, "Conversation marked as Unread.");
       },
       icon: Mail01Icon,
@@ -289,21 +306,26 @@ export const useMessageViewHotkeys = ({
     ]),
     normalizedSubject
   );
+  const characterShortcutsEnabled = useCharacterShortcutsEnabled();
   useHotkeys(
     KEYBOARD_SHORTCUTS.flatMap((shortcut) => {
       const action = actions.find((item) => item.shortcutId === shortcut.id);
       if (action?.enabled !== true || !("keys" in shortcut)) {
         return [];
       }
-      return shortcut.keys.map((hotkey) => ({
-        callback: (event: KeyboardEvent) => {
-          if (!shouldIgnoreAppShortcut(event)) {
-            void action.execute();
-          }
-        },
-        hotkey,
-      }));
+      return shortcut.keys
+        .filter(
+          (hotkey) => characterShortcutsEnabled || !isCharacterShortcut(hotkey)
+        )
+        .map((hotkey) => ({
+          callback: (event: KeyboardEvent) => {
+            if (claimAppShortcut(event)) {
+              void action.execute();
+            }
+          },
+          hotkey,
+        }));
     }),
-    { ignoreInputs: true }
+    { ...APP_SHORTCUT_EVENT_OPTIONS, ignoreInputs: true }
   );
 };

@@ -14,6 +14,7 @@ import {
   eq,
   getTableColumns,
   gt,
+  isNotNull,
   isNull,
   lte,
   or,
@@ -25,6 +26,7 @@ import { mailboxAutomationFilter } from "./mailbox/automation-scope";
 import type { MailboxAutomationScope } from "./mailbox/automation-scope";
 import { assertAccessibleMailbox } from "./mailbox/service";
 import {
+  assertSearchPayer,
   effectiveMailBackfillStart,
   reserveMailBackfillMessages,
 } from "./semantic-index-request";
@@ -32,7 +34,7 @@ import { advanceSemanticMailImport } from "./semantic-mail-import";
 import { indexSemanticSources } from "./semantic-search";
 
 export {
-  requestRecentMailSemanticIndex,
+  requestSearchPreparation,
   requestSemanticIndex,
 } from "./semantic-index-request";
 
@@ -84,12 +86,15 @@ export const processPendingSemanticIndexes = async (
       ? undefined
       : eq(semanticIndexRequest.userId, options.userId),
     mailboxAutomationFilter(semanticIndexRequest.mailboxId, options),
-    eventDriven
-      ? or(
-          isNull(semanticIndexRequest.completedAt),
-          gt(semanticIndexRequest.requestedAt, semanticIndexRequest.completedAt)
-        )
-      : undefined
+    or(
+      eq(semanticIndexRequest.kind, "memory"),
+      isNotNull(semanticIndexRequest.preparationPayer)
+    ),
+    or(
+      eventDriven ? undefined : eq(semanticIndexRequest.kind, "memory"),
+      isNull(semanticIndexRequest.completedAt),
+      gt(semanticIndexRequest.requestedAt, semanticIndexRequest.completedAt)
+    )
   );
   const pending = await db
     .select({
@@ -153,12 +158,17 @@ export const processPendingSemanticIndexes = async (
           : null;
       let imported = mailImportStartedAt === null;
       if (mailImportStartedAt !== null) {
-        await createMailboxAiBillingContext({
+        if (claimed.preparationPayer === null) {
+          continue;
+        }
+        const billing = await createMailboxAiBillingContext({
           externalId: `semantic-import:${crypto.randomUUID()}`,
+          includedOnly: true,
           mailboxId: request.mailboxId,
-          usageKind: "aiMemory",
+          usageKind: "searchPreparation",
           userId: request.userId,
         });
+        assertSearchPayer(billing, claimed.preparationPayer);
         const progress = await advanceSemanticMailImport({
           admittedCount: claimed.mailBackfillMessageIds?.length ?? 0,
           mailboxId: request.mailboxId,
@@ -198,9 +208,22 @@ export const processPendingSemanticIndexes = async (
         }
         imported = progress.complete;
       }
+      signal.throwIfAborted();
+      const [active] = await db
+        .select({ payer: semanticIndexRequest.preparationPayer })
+        .from(semanticIndexRequest)
+        .where(ownedLease);
+      if (
+        active === undefined ||
+        (request.kind !== "memory" && active.payer === null)
+      ) {
+        continue;
+      }
       const coverage = await indexSemanticSources({
         kind: request.kind,
+        leaseToken,
         mailboxId: request.mailboxId,
+        payer: active.payer,
         signal,
         userId: request.userId,
       });

@@ -60,12 +60,11 @@ export const ReminderEditor = ({
   );
   const [title, setTitle] = useState(initial.title);
   const [timeZone, setTimeZone] = useState(initial.timeZone);
-  const [local, setLocal] = useState(() =>
-    getZonedDateTimeFields({
-      instant: initial.dueAt,
-      timeZone: initial.timeZone,
-    })
-  );
+  const initialLocal = getZonedDateTimeFields({
+    instant: initial.dueAt,
+    timeZone: initial.timeZone,
+  });
+  const [local, setLocal] = useState(initialLocal);
   const [linked, setLinked] = useState(initial.target.kind === "thread");
   const [conditional, setConditional] = useState(
     followUp ||
@@ -80,12 +79,17 @@ export const ReminderEditor = ({
     event.preventDefault();
     let dueAt: string;
     try {
-      dueAt = calendarWallTimeToInstant({
-        date: local.date,
-        disambiguation: "reject",
-        time: local.time,
-        timeZone,
-      });
+      dueAt =
+        local.date === initialLocal.date &&
+        local.time === initialLocal.time &&
+        timeZone === initial.timeZone
+          ? initial.dueAt
+          : calendarWallTimeToInstant({
+              date: local.date,
+              disambiguation: "reject",
+              time: local.time,
+              timeZone,
+            });
     } catch {
       setError(
         "This local time is missing or occurs twice because the clocks change. Choose a different time."
@@ -276,8 +280,8 @@ export const ReminderEditor = ({
                   variant="composer"
                 />
                 <p className="text-caption text-muted-fg">
-                  Replies are checked for your condition. A quick
-                  acknowledgement will not dismiss it.
+                  Reply checks use AI credits. A quick acknowledgement will not
+                  complete the reminder.
                 </p>
               </>
             ) : null}

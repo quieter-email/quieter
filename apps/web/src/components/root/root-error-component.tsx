@@ -1,5 +1,6 @@
 "use client";
 
+import { isDeploymentAssetError } from "@quieter/app/lib/deployment-errors";
 import { Button, LinkButton } from "@quieter/ui/button";
 import * as Sentry from "@sentry/react";
 import type { ErrorComponentProps } from "@tanstack/react-router";
@@ -15,6 +16,7 @@ export const RootErrorComponent = ({ error, reset }: ErrorComponentProps) => {
     }
   }, [error]);
 
+  const reloadRequired = isDeploymentAssetError(error);
   const developerMessage =
     import.meta.env.DEV && error instanceof Error && error.message
       ? error.message
@@ -26,19 +28,39 @@ export const RootErrorComponent = ({ error, reset }: ErrorComponentProps) => {
         <>
           <Button
             onClick={() => {
-              reset();
+              if (reloadRequired) {
+                window.location.reload();
+              } else {
+                reset();
+              }
             }}
           >
-            Try again
+            {reloadRequired ? "Reload page" : "Try again"}
           </Button>
           <LinkButton to="/" variant="overlay">
             Back to inbox
           </LinkButton>
+          <Button
+            nativeButton={false}
+            render={
+              <a
+                aria-label="Contact support"
+                href="mailto:support@quieter.email"
+              />
+            }
+            variant="overlay"
+          >
+            Contact support
+          </Button>
         </>
       }
       ghost="5XX"
       danger
-      description="An error occurred while loading this page. Please try again. If the problem persists, please contact support."
+      description={
+        reloadRequired
+          ? "Part of this page could not load. Reload the page to try again."
+          : "An error occurred while loading this page. Please try again."
+      }
       note={developerMessage}
       title="Something broke on our end."
     />

@@ -64,7 +64,12 @@ const DomainsList = ({
     {domains.map((domain) => {
       let status = resolveMailDomainVerified(domain)
         ? "Verified"
-        : formatMailDomainStatus(domain.status);
+        : formatMailDomainStatus(
+            domain.inboundStatus === "failed" ||
+              domain.outboundStatus === "failed"
+              ? "failed"
+              : "pending_dns"
+          );
       if (isSendingPaused) {
         status = "Sending paused";
       }

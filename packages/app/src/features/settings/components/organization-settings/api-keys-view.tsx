@@ -26,7 +26,10 @@ import {
 import { authClient } from "@quieter/app/lib/auth";
 import { toastError } from "@quieter/app/lib/error-toast";
 import { rethrowClassified } from "@quieter/app/lib/orpc-errors";
-import { ORGANIZATION_API_KEY_CONFIG_ID } from "@quieter/auth/organization-api-key";
+import {
+  ORGANIZATION_API_KEY_CONFIG_ID,
+  ORGANIZATION_API_KEY_MAX_EXPIRATION_DAYS,
+} from "@quieter/auth/organization-api-key";
 import { BILLING_FEATURES } from "@quieter/billing/plans";
 import {
   AlertDialog,
@@ -86,14 +89,18 @@ const getMutationErrorMessage = (error: unknown, fallback: string) =>
   error instanceof Error ? error.message : fallback;
 
 const DEFAULT_API_KEY_PREFIX = "quieter_";
+const SECONDS_PER_DAY = 86_400;
 
 const expirationOptions = [
   { label: "1 week", seconds: 60 * 60 * 24 * 7, value: "one_week" },
   { label: "1 month", seconds: 60 * 60 * 24 * 30, value: "one_month" },
   { label: "3 months", seconds: 60 * 60 * 24 * 90, value: "three_months" },
   { label: "6 months", seconds: 60 * 60 * 24 * 180, value: "six_months" },
-  { label: "1 year", seconds: 60 * 60 * 24 * 365, value: "one_year" },
-  { label: "3 years", seconds: 60 * 60 * 24 * 365 * 3, value: "three_years" },
+  {
+    label: "1 year",
+    seconds: SECONDS_PER_DAY * ORGANIZATION_API_KEY_MAX_EXPIRATION_DAYS,
+    value: "one_year",
+  },
   { label: "Never", seconds: null, value: "never" },
 ] as const;
 
@@ -127,23 +134,21 @@ const formatApiKeyPreview = (apiKey: OrganizationApiKey) => {
   return `${prefix}…`;
 };
 
-const formatApiKeyMeta = (apiKey: OrganizationApiKey) =>
-  `Expires ${formatApiKeyDate(apiKey.expiresAt)}, last used ${formatApiKeyDate(apiKey.lastRequest)}`;
-
-const IMMEDIATE_EXPIRES_IN_SECONDS = 1;
-
-const remainingExpiresInSeconds = (expiresAt: Date | string | null) => {
-  if (expiresAt === null) {
-    return null;
+const formatApiKeyMeta = (apiKey: OrganizationApiKey) => {
+  let status = "Active";
+  if (!apiKey.enabled) {
+    status = "Disabled";
+  } else if (
+    apiKey.expiresAt !== null &&
+    new Date(apiKey.expiresAt).getTime() <= Date.now()
+  ) {
+    status = "Expired";
   }
-
-  const date = expiresAt instanceof Date ? expiresAt : new Date(expiresAt);
-  if (Number.isNaN(date.getTime())) {
-    return null;
-  }
-
-  const seconds = Math.floor((date.getTime() - Date.now()) / 1000);
-  return seconds > 0 ? seconds : IMMEDIATE_EXPIRES_IN_SECONDS;
+  const expiration =
+    apiKey.expiresAt === null
+      ? "no expiration"
+      : `expires ${formatApiKeyDate(apiKey.expiresAt)}`;
+  return `${status}, ${expiration}, last used ${formatApiKeyDate(apiKey.lastRequest)}`;
 };
 
 const isExpirationValue = (value: string | null): value is ExpirationValue =>
@@ -469,13 +474,16 @@ const ResetApiKeyDialog = ({
   organizationId: string;
 }) => {
   const [open, setOpen] = useState(false);
-  const [createdKey, setCreatedKey] = useState<string | null>(null);
+  const [replacement, setReplacement] = useState<{
+    key: string;
+    revoked: boolean;
+  } | null>(null);
   const queryClient = useQueryClient();
   const resetMutation = useMutation({
     mutationFn: async () => {
       const createResponse = await authClient.apiKey.create({
         configId: ORGANIZATION_API_KEY_CONFIG_ID,
-        expiresIn: remainingExpiresInSeconds(apiKey.expiresAt),
+        expiresIn: apiKey.expiresAt === null ? null : 30 * SECONDS_PER_DAY,
         name: (() => {
           const trimmed = apiKey.name?.trim() ?? "";
           return trimmed === "" ? "API key" : trimmed;
@@ -499,15 +507,15 @@ const ResetApiKeyDialog = ({
         throw new Error("Could not read the replacement API key.");
       }
 
-      const deleteResponse = await authClient.apiKey.delete({
-        configId: ORGANIZATION_API_KEY_CONFIG_ID,
-        keyId: apiKey.id,
-      });
-
-      return {
-        cleanupFailed: Boolean(deleteResponse.error),
-        key: replacementKey,
-      };
+      try {
+        const deleteResponse = await authClient.apiKey.delete({
+          configId: ORGANIZATION_API_KEY_CONFIG_ID,
+          keyId: apiKey.id,
+        });
+        return { key: replacementKey, revoked: !deleteResponse.error };
+      } catch {
+        return { key: replacementKey, revoked: false };
+      }
     },
     mutationKey: ["organization-api-keys", organizationId, apiKey.id, "reset"],
     onError: async (error: unknown) => {
@@ -524,18 +532,13 @@ const ResetApiKeyDialog = ({
       });
     },
     onSuccess: (data) => {
-      setCreatedKey(data.key);
-      if (data.cleanupFailed) {
-        toast.warning(
-          "Created a new key, but could not remove the previous one. Delete the old key manually."
-        );
-      }
+      setReplacement(data);
     },
   });
   const closeDialog = async () => {
-    const shouldRefresh = createdKey !== null;
+    const shouldRefresh = replacement !== null;
     setOpen(false);
-    setCreatedKey(null);
+    setReplacement(null);
     if (shouldRefresh) {
       try {
         await queryClient.invalidateQueries({
@@ -550,6 +553,9 @@ const ResetApiKeyDialog = ({
   return (
     <AlertDialog
       onOpenChange={(nextOpen) => {
+        if (resetMutation.isPending) {
+          return;
+        }
         if (nextOpen) {
           setOpen(true);
           return;
@@ -578,13 +584,13 @@ const ResetApiKeyDialog = ({
       </IconButtonTooltip>
 
       <AlertDialogContent>
-        {createdKey === null ? (
+        {replacement === null ? (
           <>
             <AlertDialogHeader>
               <AlertDialogTitle>Reset API key</AlertDialogTitle>
               <AlertDialogDescription>
-                This replaces {apiKey.name ?? "this key"} with a new secret. The
-                current key stops working immediately.
+                Create a new secret for {apiKey.name ?? "this key"} and revoke
+                the previous key.
               </AlertDialogDescription>
             </AlertDialogHeader>
 
@@ -592,6 +598,11 @@ const ResetApiKeyDialog = ({
               <p className="text-body text-muted-fg">
                 Update any integrations that still use the old key.
               </p>
+              {apiKey.expiresAt !== null && (
+                <p className="text-body text-muted-fg">
+                  The replacement expires in 30 days.
+                </p>
+              )}
             </AlertDialogBody>
 
             <AlertDialogFooter>
@@ -617,10 +628,15 @@ const ResetApiKeyDialog = ({
         ) : (
           <>
             <AlertDialogHeader>
-              <AlertDialogTitle>API key reset</AlertDialogTitle>
+              <AlertDialogTitle>
+                {replacement.revoked
+                  ? "API key reset"
+                  : "Replacement API key created"}
+              </AlertDialogTitle>
               <AlertDialogDescription>
-                The previous key no longer works. Store the new key before
-                closing.
+                {replacement.revoked
+                  ? "The previous key has been revoked. Store the new key before closing."
+                  : "The previous key may still work. Store the new key, then check the key list and delete the previous key if it is still there."}
               </AlertDialogDescription>
             </AlertDialogHeader>
 
@@ -629,7 +645,7 @@ const ResetApiKeyDialog = ({
                 fullWidth
                 onClick={() => {
                   runDetached(async () => {
-                    await copyText(createdKey);
+                    await copyText(replacement.key);
                   });
                 }}
                 size="auto"
@@ -637,7 +653,7 @@ const ResetApiKeyDialog = ({
                 variant="outline"
               >
                 <code className="font-mono text-caption break-all">
-                  {createdKey}
+                  {replacement.key}
                 </code>
               </Button>
               <p className="text-body text-muted-fg">

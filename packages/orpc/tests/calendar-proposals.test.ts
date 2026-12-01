@@ -30,8 +30,12 @@ vi.mock(import("../src/mailbox/service"), () => ({
 }));
 vi.mock(import("../src/calendar/service"), () => ({
   createCalendarEventForUser: mocks.create,
-  listCalendarEventsForUser: mocks.events,
-  listCalendarsForUser: mocks.calendars,
+  createCalendarReadScope: ({ signal, userId }) => ({
+    listCalendars: async (connectionId) =>
+      await mocks.calendars({ connectionId, signal, userId }),
+    listEvents: async (input) =>
+      await mocks.events({ ...input, signal, userId }),
+  }),
 }));
 
 const calendars: CalendarSummary[] = [

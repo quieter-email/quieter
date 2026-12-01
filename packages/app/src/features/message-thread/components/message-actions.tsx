@@ -404,7 +404,7 @@ const createFolderEntries = (
   if (showMarkAsSpam && props.actions.onMarkAsSpam) {
     entries.push({
       destructive: true,
-      disabled: pending.optimistic,
+      disabled: pending.thread,
       icon: Delete02Icon,
       id: "mark-as-spam",
       label: "Mark as Spam",
@@ -416,7 +416,7 @@ const createFolderEntries = (
   }
   if (isInSpam && props.actions.onUnmarkAsSpam) {
     entries.push({
-      disabled: pending.optimistic,
+      disabled: pending.thread,
       icon: Mail01Icon,
       id: "unmark-as-spam",
       label: "Unmark as Spam",
@@ -428,10 +428,10 @@ const createFolderEntries = (
   }
   if (isInTrash && props.actions.onUntrash) {
     entries.push({
-      disabled: pending.optimistic,
+      disabled: pending.thread,
       icon: InboxIcon,
       id: "remove-from-trash",
-      label: "Move to Inbox",
+      label: props.actions.restoreTrashLabel ?? "Move to Inbox",
       onAction: () => {
         void props.actions.onUntrash?.(props.message.threadId);
       },
@@ -441,7 +441,7 @@ const createFolderEntries = (
   if (!isInTrash && props.actions.onMoveToTrash) {
     entries.push({
       destructive: true,
-      disabled: pending.optimistic,
+      disabled: pending.thread,
       icon: Delete01Icon,
       id: "move-to-trash",
       label: "Move to Trash",

@@ -5,6 +5,10 @@ import {
   modifyMailBatchResultSchema,
   modifyMailResultSchema,
 } from "@quieter/ai/chat-agent";
+import {
+  CHAT_PROMPT_MAX_LENGTH,
+  chatReplySnapshotSchema,
+} from "@quieter/ai/chat-context";
 import type { ChatMailContext } from "@quieter/ai/chat-context";
 import type { ChatModel } from "@quieter/ai/chat-models";
 import {
@@ -23,15 +27,13 @@ import {
   resolveQuieterActionReview,
   saveComposeDraftInputSchema,
   saveComposeDraftOutputSchema,
+  sendMailInputSchema,
   sendMailOutputSchema,
 } from "@quieter/ai/chat-tools";
 import type { ForegroundSnapshot } from "@quieter/ai/chat-tools";
 import { toCanonicalTranscript } from "@quieter/ai/chat-transcript";
-import {
-  hasOrganizationAiAccess,
-  USER_BILLING_QUERY_KEY,
-  userBillingQueryOptions,
-} from "@quieter/app/features/settings/domain/billing";
+import { showHeldSendToast } from "@quieter/app/features/compose/components/held-send-toast";
+import { USER_BILLING_QUERY_KEY } from "@quieter/app/features/settings/domain/billing";
 import { authClient } from "@quieter/app/lib/auth";
 import { applyCalendarMutationReceipt } from "@quieter/app/lib/calendar-cache-lifecycle";
 import {
@@ -72,6 +74,12 @@ import type {
   QueuedChatMessage,
 } from "../domain/chat-queue";
 import {
+  loadChatQueues,
+  readChatDraft,
+  saveChatDraft,
+  saveChatQueues,
+} from "../domain/chat-recovery";
+import {
   cancelForegroundMessages,
   foregroundRequestMessage,
   needsForegroundContinuation,
@@ -95,9 +103,11 @@ type ChatEdit = {
 
 const ChatSession = ({
   queues,
+  sessionId,
   ...props
 }: ChatViewProps & {
   queues: ChatQueueStore;
+  sessionId?: string;
 }) => {
   const workspace = useAgentWorkspace();
   if (!workspace) {
@@ -105,7 +115,19 @@ const ChatSession = ({
   }
   const queryClient = useQueryClient();
   const router = useRouter();
-  const billing = useQuery(userBillingQueryOptions());
+  const billing = useQuery({
+    queryFn: async ({ signal }) =>
+      await rpc.billing.assistantAccess(
+        { organizationId: props.mailboxOrganizationId },
+        { signal }
+      ),
+    queryKey: [
+      "assistant-billing-access",
+      props.mailboxId,
+      props.mailboxOrganizationId,
+    ],
+    staleTime: 30_000,
+  });
   const [historyInitialized, setHistoryInitialized] = useState(
     () => props.chatId === null
   );
@@ -114,9 +136,7 @@ const ChatSession = ({
     enabled: props.chatId !== null && !historyInitialized,
     refetchOnMount: "always",
   });
-  const canUseAiChat =
-    billing.data !== undefined &&
-    hasOrganizationAiAccess(billing.data, props.mailboxOrganizationId);
+  const canUseAiChat = billing.data?.hasAccess === true;
   const canSend = canUseAiChat && historyInitialized;
   useEffect(() => {
     void Promise.allSettled([preloadChatMarkdown()]);
@@ -125,13 +145,33 @@ const ChatSession = ({
   const activeWorkspace = inboxRouteApi.useSearch({
     select: (search) => search.workspace,
   });
-  const [input, setInput] = useState("");
-  const [model, setModel] = useState<ChatModel | "auto">("auto");
+  const threadId = props.chatId ?? props.draftChatKey;
+  const queueKey = `${workspace.mailboxId}:${props.chatId ?? "draft"}`;
+  // oxlint-disable-next-line react/hook-use-state -- Keep the initial journal snapshot stable for this conversation.
+  const [savedDraft] = useState(() => readChatDraft(sessionId, queueKey));
+  const [input, setInput] = useState(savedDraft.text);
+  const [model, setModel] = useState<ChatModel | "auto">(savedDraft.model);
   const [newUserMessageId, setNewUserMessageId] = useState<string | null>(null);
   const mailContext = useChatMailContext(
     workspace.mailboxId,
-    activeWorkspace === "calendar" ? undefined : props.mailContext
+    activeWorkspace === "calendar" ? undefined : props.mailContext,
+    savedDraft
   );
+  useLayoutEffect(() => {
+    saveChatDraft(sessionId, queueKey, {
+      attached: mailContext.attached,
+      dismissed: [...mailContext.dismissed],
+      model,
+      text: input,
+    });
+  }, [
+    input,
+    mailContext.attached,
+    mailContext.dismissed,
+    model,
+    queueKey,
+    sessionId,
+  ]);
   const inputRef = useRef<TokenFieldHandle>(null);
   const dictation = useChatDictation({
     chatId: props.chatId,
@@ -146,8 +186,6 @@ const ChatSession = ({
   });
   // oxlint-disable-next-line react/hook-use-state -- The session identity is fixed until this keyed component unmounts.
   const [tabId] = useState(() => crypto.randomUUID());
-  const threadId = props.chatId ?? props.draftChatKey;
-  const queueKey = `${workspace.mailboxId}:${threadId}`;
   const [busy, setBusy] = useState(false);
   const [editSession, setEditSession] = useState<{
     chatId: string;
@@ -187,6 +225,24 @@ const ChatSession = ({
     try {
       await queryClient.query(chatQueryOptions(workspace.mailboxId, threadId));
       if (mountedRef.current) {
+        const savedKey = `${workspace.mailboxId}:${threadId}`;
+        if (queueKey !== savedKey) {
+          queues.setState((current) => {
+            const draftQueue = current.get(queueKey);
+            if (draftQueue === undefined) {
+              return current;
+            }
+            const next = new Map(current);
+            next.delete(queueKey);
+            next.set(savedKey, draftQueue);
+            return next;
+          });
+          saveChatDraft(
+            sessionId,
+            savedKey,
+            readChatDraft(sessionId, queueKey)
+          );
+        }
         props.onChatIdChange(threadId);
       }
     } catch (error) {
@@ -467,8 +523,41 @@ const ChatSession = ({
             : saveComposeDraftOutputSchema.safeParse(part.output);
         if (receipt.success) {
           appliedReceipts.current.add(part.toolCallId);
+          const held = receipt.data.status === "held" ? receipt.data : null;
           if (currentRun) {
-            workspace.getCompose()?.applyReceipt(receipt.data);
+            workspace
+              .getCompose()
+              ?.applyReceipt(
+                receipt.data.status === "held"
+                  ? { ...receipt.data, status: "sent" }
+                  : receipt.data
+              );
+          }
+          if (held !== null) {
+            // oxlint-disable-next-line react/purity -- The stream completion callback runs after render.
+            const remainingMs = Date.parse(held.undoUntil) - Date.now();
+            if (remainingMs > 0) {
+              showHeldSendToast({
+                canUndo: true,
+                mailboxId: workspace.mailboxId,
+                onReview: (scheduledSendId) => {
+                  void router.navigate({
+                    search: {
+                      mailbox: "sent",
+                      mailboxId: workspace.mailboxId,
+                      query: "",
+                      scheduledSendId,
+                      view: "inbox",
+                    },
+                    to: "/",
+                  });
+                },
+                queryClient,
+                remainingMs,
+                sendOperationId: held.sendOperationId,
+                status: "held",
+              });
+            }
           }
           const draftInput = saveComposeDraftInputSchema.safeParse(part.input);
           const affectedThreadId =
@@ -628,7 +717,12 @@ const ChatSession = ({
           })();
         } else if (edit !== null) {
           void openEditedChat(edit, chat.setMessages);
-        } else if (!isError && !interrupted && props.chatId === null) {
+        } else if (
+          props.chatId === null &&
+          !isAbort &&
+          !isError &&
+          !interrupted
+        ) {
           void synchronizeHistory();
         }
       }
@@ -715,10 +809,15 @@ const ChatSession = ({
 
   useEffect(() => {
     mountedRef.current = true;
-    const cancelServer = async (assistantMessageId: string, chatId: string) => {
+    const cancelServer = async (
+      assistantMessageId: string,
+      chatId: string,
+      beforeAdmission: boolean
+    ) => {
       try {
         await rpc.chat.cancel({
           assistantMessageId,
+          beforeAdmission,
           chatId,
           mailboxId: workspace.mailboxId,
         });
@@ -734,7 +833,10 @@ const ChatSession = ({
       foregroundRef.current = null;
       setCompletedAssistantMessageId(null);
       const activeChatId = editRef.current?.chatId ?? threadId;
-      const canceledQueueKey = `${workspace.mailboxId}:${activeChatId}`;
+      const canceledQueueKey =
+        editRef.current === null
+          ? queueKey
+          : `${workspace.mailboxId}:${activeChatId}`;
       updateChatQueue(queues, canceledQueueKey, { type: "cancel" });
       const stopped = chatRef.current.stop();
       chatRef.current.setMessages(
@@ -743,7 +845,11 @@ const ChatSession = ({
       void (async () => {
         await Promise.allSettled([
           stopped,
-          cancelServer(foreground.exchangeId, activeChatId),
+          cancelServer(
+            foreground.exchangeId,
+            activeChatId,
+            props.chatId === null || editRef.current !== null
+          ),
         ]);
         updateChatQueue(queues, canceledQueueKey, { type: "canceled" });
       })();
@@ -767,7 +873,7 @@ const ChatSession = ({
       }
       subscription.unsubscribe();
     };
-  }, [queues, threadId, workspace]);
+  }, [props.chatId, queueKey, queues, threadId, workspace]);
 
   const streaming = chat.status === "streaming" || chat.status === "submitted";
   const requestPending =
@@ -802,6 +908,23 @@ const ChatSession = ({
               foregroundRef.current &&
               workspace.control.isCurrent(foregroundRef.current.generation)
             ) {
+              if (toolName === "send_mail") {
+                const proposed = sendMailInputSchema.safeParse(part.input);
+                const current = workspace.getCompose()?.read();
+                if (
+                  !proposed.success ||
+                  current?.draftId !== proposed.data.draft.draftId ||
+                  current.draftRevision !== proposed.data.draft.draftRevision
+                ) {
+                  void chat.addToolApprovalResponse({
+                    approved: false,
+                    id: part.approval.id,
+                    reason:
+                      "The draft changed. Review the current draft before sending.",
+                  });
+                  return;
+                }
+              }
               if (toolName === "quieter_change" && actionReview === undefined) {
                 void chat.addToolApprovalResponse({
                   approved: false,
@@ -894,10 +1017,20 @@ const ChatSession = ({
       ];
     })
   );
+  const savedRetry =
+    savedHistory?.messages
+      .at(-1)
+      ?.parts.some((part) => part.type === "data-foreground-failed") === true;
+  const savedInterruption = savedRetry
+    ? savedHistory?.messages
+        .at(-1)
+        ?.parts.find((part) => part.type === "data-chat-interruption")?.data
+    : undefined;
   const errorMessage = streaming
     ? ""
     : interruptionMessage ||
-      (chat.error ? decodeChatStreamError(chat.error).message : "");
+      (chat.error ? decodeChatStreamError(chat.error).message : "") ||
+      (typeof savedInterruption === "string" ? savedInterruption : "");
   const lastUserIndex = chat.messages.findLastIndex(
     (message) => message.role === "user"
   );
@@ -924,6 +1057,7 @@ const ChatSession = ({
       );
   const canRetry =
     errorMessage !== "" &&
+    (savedRetry || chat.error !== undefined || interruptionMessage !== "") &&
     lastUserText.trim() !== "" &&
     retriedTurnOpen &&
     !streaming &&
@@ -987,18 +1121,28 @@ const ChatSession = ({
     const generation = workspace.control.begin();
     try {
       const snapshot = workspace.read();
-      const context =
-        resubmit?.kind === "queued"
-          ? resubmit.message.context
-          : mailContext.context;
-      requestContextRef.current =
-        resubmit?.kind === "queued"
-          ? {
-              category: resubmit.message.category,
-              context,
-              model: resubmit.message.model,
-            }
-          : { context, ...(model === "auto" ? {} : { model }) };
+      const restored =
+        resubmit?.kind === "retry"
+          ? chatReplySnapshotSchema.safeParse(
+              savedHistory?.messages
+                .find(({ id }) => id === resubmit.messageId)
+                ?.parts.find((part) => part.type === "data-chat-request")?.data
+            ).data
+          : undefined;
+      let request = null;
+      if (resubmit?.kind === "queued") {
+        request = resubmit.message;
+      } else if (resubmit?.kind === "retry") {
+        request = restored ?? requestContextRef.current;
+      }
+      const context = request?.context ?? mailContext.context;
+      requestContextRef.current = {
+        category: request?.category ?? props.activeMailbox,
+        context,
+        model:
+          request?.model ??
+          (resubmit?.kind === "queued" || model === "auto" ? undefined : model),
+      };
       foregroundRef.current = foregroundSnapshotSchema.parse({
         calendar: snapshot.calendar,
         capabilities:
@@ -1045,7 +1189,11 @@ const ChatSession = ({
           role: "user",
         });
       } else {
-        const messageId = edit?.messageId ?? crypto.randomUUID();
+        const messageId =
+          edit?.messageId ??
+          (resubmit?.kind === "queued"
+            ? resubmit.message.id
+            : crypto.randomUUID());
         setNewUserMessageId(messageId);
         await chat.sendMessage({
           id: messageId,
@@ -1081,7 +1229,13 @@ const ChatSession = ({
   };
   const sendOrQueue = (suggestion?: string) => {
     const text = (suggestion ?? input).trim();
-    if (!text || !canSend || composerDisabled || audioActive) {
+    if (
+      !text ||
+      text.length > CHAT_PROMPT_MAX_LENGTH ||
+      !canSend ||
+      composerDisabled ||
+      audioActive
+    ) {
       return;
     }
     if (!queueing && !workspace.control.state.get().active) {
@@ -1264,13 +1418,38 @@ const ChatSession = ({
   );
 };
 
-export const ChatView = (props: ChatViewProps) => {
-  const queues = useCreateStore<ChatQueues>(new Map());
+const ChatQueueSession = ({
+  sessionId,
+  ...props
+}: ChatViewProps & { sessionId?: string }) => {
+  // oxlint-disable-next-line react/hook-use-state -- Journal hydration runs only when this session store mounts.
+  const [restored] = useState(() => loadChatQueues(sessionId));
+  const queues = useCreateStore<ChatQueues>(restored);
+  useEffect(() => {
+    const subscription = queues.subscribe((items) => {
+      saveChatQueues(sessionId, items);
+    });
+    return () => {
+      subscription.unsubscribe();
+    };
+  }, [queues, sessionId]);
   return (
     <ChatSession
       key={`${props.mailboxId}:${props.chatId ?? props.draftChatKey}`}
       {...props}
       queues={queues}
+      sessionId={sessionId}
+    />
+  );
+};
+
+export const ChatView = (props: ChatViewProps) => {
+  const sessionId = authClient.useSession().data?.session.id;
+  return (
+    <ChatQueueSession
+      key={sessionId ?? "anonymous"}
+      {...props}
+      sessionId={sessionId}
     />
   );
 };

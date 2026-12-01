@@ -1,3 +1,4 @@
+import { ORPCError } from "@orpc/server";
 import type { Polar } from "@polar-sh/sdk/2026-04";
 import { db } from "@quieter/database/client";
 import type { DatabaseTransaction } from "@quieter/database/client";
@@ -6,6 +7,7 @@ import {
   billingAccountSettings,
   billingCreditUsageEvent,
   billingSubscription,
+  mailbox,
   member,
   organization,
   organizationMailSendIdempotency,
@@ -13,7 +15,19 @@ import {
   user,
 } from "@quieter/database/schema";
 import { reportError } from "@quieter/observability";
-import { and, asc, eq, gt, inArray, isNull, ne, or, sql } from "drizzle-orm";
+import {
+  and,
+  asc,
+  eq,
+  gt,
+  inArray,
+  isNotNull,
+  isNull,
+  ne,
+  notInArray,
+  or,
+  sql,
+} from "drizzle-orm";
 
 import { recoverBillingCheckout } from "./checkout-recovery.ts";
 import { getBillingExternalIdentity } from "./polar-config.ts";
@@ -106,7 +120,7 @@ const getUnresolvedFinancialWork = async (
   return null;
 };
 
-const closeAccountForDeletion = async (userId: string) =>
+const checkAccountDeletion = async (userId: string, close: boolean) =>
   await db.transaction(async (transaction) => {
     const [payer] = await transaction
       .select({ id: user.id })
@@ -115,6 +129,24 @@ const closeAccountForDeletion = async (userId: string) =>
       .for("update");
     if (payer === undefined) {
       return null;
+    }
+    const [ownedMailbox] = await transaction
+      .select({ id: mailbox.id })
+      .from(mailbox)
+      .leftJoin(organization, eq(organization.id, mailbox.organizationId))
+      .where(
+        and(
+          eq(mailbox.managedOwnerUserId, userId),
+          eq(mailbox.provider, "managed"),
+          or(
+            isNull(organization.billingOwnerUserId),
+            ne(organization.billingOwnerUserId, userId)
+          )
+        )
+      )
+      .limit(1);
+    if (ownedMailbox !== undefined) {
+      return "Ask a team admin to transfer your private mailboxes before deleting your account.";
     }
     const fundedTeams = await transaction
       .select({ id: organization.id })
@@ -134,20 +166,6 @@ const closeAccountForDeletion = async (userId: string) =>
         return "Transfer billing for shared teams to another owner before deleting your account.";
       }
     }
-    const now = new Date();
-    await transaction
-      .insert(billingAccountSettings)
-      .values({ deletionRequestedAt: now, updatedAt: now, userId })
-      .onConflictDoUpdate({
-        set: { deletionRequestedAt: now, updatedAt: now },
-        target: billingAccountSettings.userId,
-      });
-    for (const team of fundedTeams) {
-      await transaction
-        .update(organization)
-        .set({ billingDeletionRequestedAt: now })
-        .where(eq(organization.id, team.id));
-    }
     const accountFailure = await getUnresolvedFinancialWork(transaction, {
       userId,
     });
@@ -161,6 +179,60 @@ const closeAccountForDeletion = async (userId: string) =>
       if (failure !== null) {
         return failure;
       }
+    }
+    if (!close) {
+      return null;
+    }
+    const [checkout] = await transaction
+      .select({ id: billingAccountSettings.checkoutAttemptId })
+      .from(billingAccountSettings)
+      .where(
+        and(
+          eq(billingAccountSettings.userId, userId),
+          isNotNull(billingAccountSettings.checkoutAttemptId)
+        )
+      )
+      .limit(1);
+    const [subscription] = await transaction
+      .select({ id: billingSubscription.id })
+      .from(billingSubscription)
+      .where(
+        and(
+          eq(billingSubscription.userId, userId),
+          notInArray(billingSubscription.status, ["canceled", "expired"])
+        )
+      )
+      .limit(1);
+    if (checkout !== undefined || subscription !== undefined) {
+      return "Your billing account changed. Check for an open checkout or subscription before deleting.";
+    }
+    const now = new Date();
+    await transaction
+      .insert(billingAccountSettings)
+      .values({
+        deletionCleanupStartedAt: now,
+        deletionRequestedAt: now,
+        updatedAt: now,
+        userId,
+      })
+      .onConflictDoUpdate({
+        set: {
+          deletionCleanupStartedAt: sql`coalesce(${billingAccountSettings.deletionCleanupStartedAt}, excluded."deletionCleanupStartedAt")`,
+          deletionRequestedAt: sql`coalesce(${billingAccountSettings.deletionRequestedAt}, excluded."deletionRequestedAt")`,
+          updatedAt: now,
+        },
+        target: billingAccountSettings.userId,
+      });
+    for (const team of fundedTeams) {
+      await transaction
+        .update(organization)
+        .set({ billingDeletionRequestedAt: now })
+        .where(
+          and(
+            eq(organization.id, team.id),
+            isNull(organization.billingDeletionRequestedAt)
+          )
+        );
     }
     return null;
   });
@@ -282,8 +354,8 @@ const confirmProviderAccountClosed = async (userId: string) => {
   }
 };
 
-export const requestAccountDeletion = async (userId: string) => {
-  const failure = await closeAccountForDeletion(userId);
+export const preflightAccountDeletion = async (userId: string) => {
+  const failure = await checkAccountDeletion(userId, false);
   if (failure !== null) {
     return failure;
   }
@@ -298,20 +370,92 @@ export const requestAccountDeletion = async (userId: string) => {
     });
     return "We could not confirm your pending checkout. Please try again before deleting your account.";
   }
-  // Commit closing before network reads so new checkouts cannot race confirmation.
   return await confirmProviderAccountClosed(userId);
 };
 
-export const requestOrganizationDeletion = async (organizationId: string) => {
+export const requestAccountDeletion = async (userId: string) => {
+  const blocker = await preflightAccountDeletion(userId);
+  return blocker ?? (await checkAccountDeletion(userId, true));
+};
+
+export const resumeAccountBilling = async (userId: string) =>
+  await db.transaction(async (transaction) => {
+    await transaction
+      .select({ id: user.id })
+      .from(user)
+      .where(eq(user.id, userId))
+      .for("update");
+    const [settings] = await transaction
+      .select({
+        cleanupStartedAt: billingAccountSettings.deletionCleanupStartedAt,
+        closingAt: billingAccountSettings.deletionRequestedAt,
+      })
+      .from(billingAccountSettings)
+      .where(eq(billingAccountSettings.userId, userId));
+    if (!settings?.closingAt) {
+      return { resumed: true };
+    }
+    if (settings.cleanupStartedAt !== null) {
+      throw new ORPCError("CONFLICT", {
+        message:
+          "Account deletion already reached cleanup. Contact support for help.",
+      });
+    }
+    // Only resume a legacy closure that was blocked while a subscription remained open.
+    const [subscription] = await transaction
+      .select({ id: billingSubscription.id })
+      .from(billingSubscription)
+      .where(
+        and(
+          eq(billingSubscription.userId, userId),
+          inArray(billingSubscription.status, [
+            "active",
+            "trialing",
+            "past_due",
+            "pending",
+          ]),
+          gt(billingSubscription.currentPeriodEnd, settings.closingAt)
+        )
+      )
+      .limit(1);
+    if (subscription === undefined) {
+      throw new ORPCError("CONFLICT", {
+        message:
+          "We could not confirm an open subscription. Contact support to restore billing.",
+      });
+    }
+    await transaction
+      .update(billingAccountSettings)
+      .set({ deletionRequestedAt: null, updatedAt: new Date() })
+      .where(eq(billingAccountSettings.userId, userId));
+    await transaction
+      .update(organization)
+      .set({ billingDeletionRequestedAt: null })
+      .where(
+        and(
+          eq(organization.billingOwnerUserId, userId),
+          eq(organization.billingDeletionRequestedAt, settings.closingAt)
+        )
+      );
+    return { resumed: true };
+  });
+
+export const preflightOrganizationDeletion = async (organizationId: string) =>
+  await db.transaction(
+    async (transaction) =>
+      await getUnresolvedFinancialWork(transaction, { organizationId })
+  );
+
+export const withOrganizationDeletion = async <Result>(
+  organizationId: string,
+  deleteResources: (transaction: DatabaseTransaction) => Promise<Result>
+) => {
   const [initialTeam] = await db
     .select({ payerId: organization.billingOwnerUserId })
     .from(organization)
     .where(eq(organization.id, organizationId));
-  if (initialTeam === undefined) {
-    return null;
-  }
   return await db.transaction(async (transaction) => {
-    if (initialTeam.payerId !== null) {
+    if (initialTeam?.payerId) {
       await transaction
         .select({ id: user.id })
         .from(user)
@@ -324,10 +468,22 @@ export const requestOrganizationDeletion = async (organizationId: string) => {
       .where(eq(organization.id, organizationId))
       .for("update");
     if (team === undefined) {
-      return null;
+      return {
+        resources: await deleteResources(transaction),
+        status: "ready" as const,
+      };
     }
-    if (team.billingOwnerUserId !== initialTeam.payerId) {
-      return "Team billing changed. Please try deleting the team again.";
+    if (team.billingOwnerUserId !== initialTeam?.payerId) {
+      return {
+        blocker: "Team billing changed. Please try deleting the team again.",
+        status: "blocked" as const,
+      };
+    }
+    const blocker = await getUnresolvedFinancialWork(transaction, {
+      organizationId,
+    });
+    if (blocker !== null) {
+      return { blocker, status: "blocked" as const };
     }
     await transaction
       .update(organization)
@@ -336,6 +492,9 @@ export const requestOrganizationDeletion = async (organizationId: string) => {
           team.billingDeletionRequestedAt ?? new Date(),
       })
       .where(eq(organization.id, organizationId));
-    return await getUnresolvedFinancialWork(transaction, { organizationId });
+    return {
+      resources: await deleteResources(transaction),
+      status: "ready" as const,
+    };
   });
 };

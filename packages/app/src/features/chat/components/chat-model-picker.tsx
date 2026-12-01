@@ -1,6 +1,7 @@
 import { ArrowDown01Icon, SparklesIcon } from "@hugeicons/core-free-icons";
 import type { ChatModel } from "@quieter/ai/chat-models";
 import { ModelLabLogo } from "@quieter/app/features/chat/components/model-lab-logo";
+import { orpc } from "@quieter/app/lib/orpc";
 import { Button } from "@quieter/ui/button";
 import { CommandMenu } from "@quieter/ui/command-menu";
 import { Icon } from "@quieter/ui/icon";
@@ -12,6 +13,7 @@ import {
   PopoverTitle,
   PopoverTrigger,
 } from "@quieter/ui/popover";
+import { useQuery } from "@tanstack/react-query";
 import { useId, useState } from "react";
 import type { KeyboardEvent } from "react";
 
@@ -19,6 +21,10 @@ import {
   getChatModelItems,
   getSelectedChatModel,
 } from "../domain/chat-model-options";
+
+const modelRateFormatter = new Intl.NumberFormat("en", {
+  maximumSignificantDigits: 2,
+});
 
 export const CurrentChatModelMark = () => (
   <span className="flex shrink-0">
@@ -40,7 +46,38 @@ export const ChatModelPicker = ({
   const [search, setSearch] = useState("");
   const [highlightedId, setHighlightedId] = useState<string | null>(null);
   const listId = useId();
+  const defaults = useQuery({
+    ...orpc.chat.defaults.queryOptions(),
+    enabled: open,
+    staleTime: Infinity,
+  });
+  const rates = useQuery({
+    ...orpc.chat.modelTokenRates.queryOptions(),
+    enabled: open,
+    staleTime: 15 * 60 * 1000,
+  });
+  const autoModel =
+    defaults.data === undefined
+      ? undefined
+      : getSelectedChatModel(defaults.data.model)?.label;
+  const tokenRates = new Map<ChatModel, number>();
+  let lowestPaidRate = Infinity;
+  for (const { model: ratedModel, tokenPairRate } of rates.data ?? []) {
+    tokenRates.set(ratedModel, tokenPairRate);
+    if (tokenPairRate > 0) {
+      lowestPaidRate = Math.min(lowestPaidRate, tokenPairRate);
+    }
+  }
+  const hasRateComparison = Number.isFinite(lowestPaidRate);
   const items = getChatModelItems(search);
+  let menuStatus =
+    "Model, message length, and tool use affect AI credit usage.";
+  if (items.length === 0) {
+    menuStatus = "No matching models.";
+  } else if (hasRateComparison) {
+    menuStatus =
+      "Rates compare equal input and output tokens. Actual credits vary with message length and tool use.";
+  }
   const activeIndex = Math.max(
     0,
     items.findIndex(({ id }) => id === highlightedId)
@@ -128,19 +165,35 @@ export const ChatModelPicker = ({
         <CommandMenu
           activeIndex={activeIndex}
           id={listId}
-          items={items.map((item) => ({
-            ...item,
-            icon:
-              item.lab === undefined ? (
-                <Icon icon={SparklesIcon} />
-              ) : (
-                <ModelLabLogo lab={item.lab} />
-              ),
-            shortcut:
-              item.model === currentModel ? (
-                <CurrentChatModelMark />
-              ) : undefined,
-          }))}
+          items={items.map((item) => {
+            const rate =
+              item.model === "auto" ? undefined : tokenRates.get(item.model);
+            let description: string | undefined =
+              item.model === "auto" ? autoModel : undefined;
+            if (item.model !== "auto" && rates.data !== undefined) {
+              if (rate === undefined) {
+                description = "Rate unavailable";
+              } else if (rate === 0) {
+                description = "No token charge listed";
+              } else if (hasRateComparison) {
+                description = `${modelRateFormatter.format(rate / lowestPaidRate)}× lowest paid token rate`;
+              }
+            }
+            return {
+              ...item,
+              description,
+              icon:
+                item.lab === undefined ? (
+                  <Icon icon={SparklesIcon} />
+                ) : (
+                  <ModelLabLogo lab={item.lab} />
+                ),
+              shortcut:
+                item.model === currentModel ? (
+                  <CurrentChatModelMark />
+                ) : undefined,
+            };
+          })}
           label="Models"
           onHighlight={highlightModel}
           onSelect={selectModel}
@@ -168,7 +221,7 @@ export const ChatModelPicker = ({
             />
           }
           selectionHint={false}
-          status={items.length === 0 ? "No matching models." : undefined}
+          status={menuStatus}
         />
       </PopoverContent>
     </Popover>

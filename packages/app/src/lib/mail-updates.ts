@@ -13,6 +13,7 @@ import {
 } from "@quieter/app/lib/mailboxes-query";
 import { orpc, rpc } from "@quieter/app/lib/orpc";
 import { appRuntime } from "@quieter/app/runtime";
+import type { ReminderNotificationEvent } from "@quieter/app/runtime";
 import {
   ACCOUNT_PREFERENCES_UPDATE_SCOPE,
   MAILBOX_ACCESS_UPDATE_SCOPE,
@@ -26,6 +27,7 @@ import { useEffect } from "react";
 
 const RECOVERY_POLL_INTERVAL_MS = 60_000;
 const HEALTHY_SOCKET_RECOVERY_INTERVAL_MS = 5 * 60_000;
+const HIDDEN_TAB_GRACE_MS = 30_000;
 const SOCKET_STALE_TIMEOUT_MS = 90_000;
 
 export const connectMailUpdates = (queryClient: QueryClient) => {
@@ -38,6 +40,7 @@ export const connectMailUpdates = (queryClient: QueryClient) => {
   let reconnectTimer: ReturnType<typeof setTimeout> | undefined;
   let openTimer: ReturnType<typeof setTimeout> | undefined;
   let heartbeatTimer: ReturnType<typeof setInterval> | undefined;
+  let hiddenTimer: ReturnType<typeof setTimeout> | undefined;
   let refreshTimer: ReturnType<typeof setTimeout> | undefined;
   let codeRefreshTimer: ReturnType<typeof setTimeout> | undefined;
   let lastSocketActivityAt = 0;
@@ -57,6 +60,8 @@ export const connectMailUpdates = (queryClient: QueryClient) => {
     }
   >();
   const seen = new Set<string>();
+  const reminderWatermarks = new Map<string, number>();
+  let recoveringReminders = false;
   const notifyReminder = async (
     mailboxId: string,
     reminderId: string,
@@ -99,53 +104,85 @@ export const connectMailUpdates = (queryClient: QueryClient) => {
     }
   };
   const recoverReminderNotifications = async () => {
-    if (!appRuntime.reminderNotifications || disposed) {
+    const native = appRuntime.reminderNotifications;
+    if (!native || disposed || recoveringReminders) {
       return;
     }
-    const mailboxIds = new Set(
-      queryClient
-        .getQueryCache()
-        .findAll({
-          predicate: ({ queryKey }) =>
-            queryKey[0] === "reminders" && queryKey[2] === "remote",
-        })
-        .map((query) => String(query.queryKey[1]))
-    );
-    for (const mailboxId of mailboxIds) {
-      try {
-        let cursor: string | undefined;
-        do {
-          const page = await rpc.reminders.list({
-            cursor,
-            mailboxId,
-            view: "active",
-          });
-          if (disposed) {
-            return;
-          }
-          for (const reminder of page.items) {
-            if (
-              reminder.status === "active" &&
-              reminder.firedAt !== null &&
-              Date.parse(reminder.dueAt) <= Date.now()
-            ) {
-              await notifyReminder(
-                mailboxId,
-                reminder.id,
-                reminder.scheduleVersion,
-                crypto.randomUUID()
-              );
+    recoveringReminders = true;
+    try {
+      if ((await native.getStatus()) !== "enabled" || disposed) {
+        return;
+      }
+      const mailboxIds = new Set(
+        queryClient
+          .getQueryCache()
+          .findAll({
+            predicate: ({ queryKey }) =>
+              queryKey[0] === "reminders" && queryKey[2] === "remote",
+          })
+          .map((query) => String(query.queryKey[1]))
+      );
+      for (const mailboxId of mailboxIds) {
+        try {
+          let cursor: string | undefined;
+          let checkpoint: string | undefined;
+          // Keep a short overlap for reminders that commit out of order.
+          const firedSince = new Date(
+            Math.max(0, (reminderWatermarks.get(mailboxId) ?? 0) - 60_000)
+          ).toISOString();
+          do {
+            const page = await rpc.reminders.list({
+              cursor,
+              firedSince,
+              mailboxId,
+              view: "active",
+            });
+            if (disposed) {
+              return;
             }
+            checkpoint ??= page.notificationCheckpoint;
+            const events: ReminderNotificationEvent[] = [];
+            for (const reminder of page.items) {
+              if (reminder.status !== "active" || reminder.firedAt === null) {
+                continue;
+              }
+              events.push({
+                id: crypto.randomUUID(),
+                mailboxId,
+                reminderId: reminder.id,
+                scheduleVersion: reminder.scheduleVersion,
+                ...(reminder.target.kind === "thread"
+                  ? { threadId: reminder.target.threadId }
+                  : {}),
+              });
+            }
+            if (events.length > 0 && !(await native.showBatch(events))) {
+              return;
+            }
+            if (disposed) {
+              return;
+            }
+            cursor = page.nextCursor ?? undefined;
+          } while (cursor !== undefined);
+          if (checkpoint !== undefined) {
+            reminderWatermarks.set(mailboxId, Date.parse(checkpoint));
           }
-          cursor = page.nextCursor ?? undefined;
-        } while (cursor !== undefined);
-      } catch (error) {
-        if (!disposed && !isExpectedClientError(error)) {
-          Sentry.captureException(error, {
-            tags: { boundary: "reminder-reconnect" },
-          });
+        } catch (error) {
+          if (!disposed && !isExpectedClientError(error)) {
+            Sentry.captureException(error, {
+              tags: { boundary: "reminder-reconnect" },
+            });
+          }
         }
       }
+    } catch (error) {
+      if (!disposed && !isExpectedClientError(error)) {
+        Sentry.captureException(error, {
+          tags: { boundary: "reminder-reconnect" },
+        });
+      }
+    } finally {
+      recoveringReminders = false;
     }
   };
 
@@ -711,7 +748,9 @@ export const connectMailUpdates = (queryClient: QueryClient) => {
         reconnectDelay = 1000;
         lastMessage = Date.now();
         lastSocketActivityAt = lastMessage;
-        requestRefresh();
+        if (document.visibilityState === "visible") {
+          requestRefresh();
+        }
         void recoverReminderNotifications();
         heartbeatTimer = setInterval(() => {
           if (Date.now() - lastMessage > SOCKET_STALE_TIMEOUT_MS) {
@@ -788,26 +827,21 @@ export const connectMailUpdates = (queryClient: QueryClient) => {
     }
   };
   const resume = () => {
-    if (!navigator.onLine) {
+    if (
+      !navigator.onLine ||
+      (appRuntime.platform !== "desktop" &&
+        document.visibilityState !== "visible")
+    ) {
       return;
     }
     const wasSuspended = suspended;
     suspended = false;
-    if (wasSuspended) {
+    if (wasSuspended && document.visibilityState === "visible") {
       requestRefresh();
     }
     void connect();
   };
-  let wasVisible = document.visibilityState === "visible";
-  const visibilityChanged = () => {
-    const visible = document.visibilityState === "visible";
-    if (visible && !wasVisible && navigator.onLine) {
-      requestRefresh();
-      void connect();
-    }
-    wasVisible = visible;
-  };
-  const offline = () => {
+  const suspend = () => {
     suspended = true;
     clearTimeout(refreshTimer);
     refreshTimer = undefined;
@@ -817,9 +851,32 @@ export const connectMailUpdates = (queryClient: QueryClient) => {
     gmailUnreadRefresher.cancelScheduled();
     disconnect();
   };
+  let wasVisible = document.visibilityState === "visible";
+  const visibilityChanged = () => {
+    const visible = document.visibilityState === "visible";
+    if (visible === wasVisible) {
+      return;
+    }
+    wasVisible = visible;
+    clearTimeout(hiddenTimer);
+    if (visible) {
+      if (navigator.onLine && !suspended) {
+        requestRefresh();
+      }
+      resume();
+    } else if (appRuntime.platform !== "desktop") {
+      hiddenTimer = setTimeout(suspend, HIDDEN_TAB_GRACE_MS);
+    }
+  };
   window.addEventListener("online", resume);
-  window.addEventListener("offline", offline);
+  window.addEventListener("offline", suspend);
   document.addEventListener("visibilitychange", visibilityChanged);
+  const unsubscribeReminderStatus =
+    appRuntime.reminderNotifications?.onStatusChange((status) => {
+      if (status === "enabled" && !suspended) {
+        void recoverReminderNotifications();
+      }
+    });
   const unsubscribeMutations = subscribeToMailMutationCatchUp(
     queryClient,
     (mailboxId, threadIds) => {
@@ -847,15 +904,17 @@ export const connectMailUpdates = (queryClient: QueryClient) => {
   }, RECOVERY_POLL_INTERVAL_MS);
   return () => {
     disposed = true;
+    unsubscribeReminderStatus?.();
     unsubscribeMutations();
     disconnect();
+    clearTimeout(hiddenTimer);
     clearTimeout(refreshTimer);
     clearTimeout(codeRefreshTimer);
     mailboxListRefresher.cancelScheduled();
     gmailUnreadRefresher.cancelScheduled();
     clearInterval(recoveryTimer);
     window.removeEventListener("online", resume);
-    window.removeEventListener("offline", offline);
+    window.removeEventListener("offline", suspend);
     document.removeEventListener("visibilitychange", visibilityChanged);
   };
 };

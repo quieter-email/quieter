@@ -15,7 +15,6 @@ const AUTH_ENDPOINTS = new Set([
   "oauth2/connections",
   "oauth2/disconnect",
   "revoke-other-sessions",
-  "sign-out",
   "unlink-account",
   "update-user",
 ]);

@@ -1,14 +1,20 @@
+import { z } from "zod";
+
 export const API_COMPATIBILITY_DATE = "2026-10" as const;
 export const API_VERSION_HEADER = "Quieter-Version" as const;
 
 export const SEND_API_PATH = "/api/send" as const;
+export const SEND_STATUS_API_PATH = "/api/send-status" as const;
 export const MCP_API_PATH = "/api/mcp" as const;
 export const SUPPRESSIONS_API_PATH = "/api/suppressions" as const;
 export const MESSAGES_API_PATH = "/api/messages" as const;
 export const OPEN_TRACKING_PATH_PREFIX = "/api/o" as const;
 
+export const sendIdempotencyKeySchema = z.string().trim().min(1).max(255);
+
 export type MailApiRoute =
   | { kind: "send" }
+  | { kind: "send-status" }
   | { kind: "message"; messageId: string }
   | { kind: "suppressions" }
   | { kind: "open-marker"; token: string }
@@ -19,6 +25,9 @@ export const getMailApiRoute = (pathname: string): MailApiRoute | null => {
   switch (path) {
     case SEND_API_PATH: {
       return { kind: "send" };
+    }
+    case SEND_STATUS_API_PATH: {
+      return { kind: "send-status" };
     }
     case SUPPRESSIONS_API_PATH: {
       return { kind: "suppressions" };
@@ -58,6 +67,7 @@ export const rejectApiCompatibility = (headers: Headers): Response | null => {
 
   return Response.json(
     {
+      code: "invalid_version",
       error: `Send the ${API_VERSION_HEADER} header set to ${API_COMPATIBILITY_DATE}.`,
     },
     {
@@ -66,6 +76,30 @@ export const rejectApiCompatibility = (headers: Headers): Response | null => {
     }
   );
 };
+
+export const publicMailApiErrorSchema = z.object({
+  code: z.enum([
+    "api_access_inactive",
+    "idempotency_conflict",
+    "invalid_api_key",
+    "invalid_message",
+    "invalid_version",
+    "method_not_allowed",
+    "not_found",
+    "payload_too_large",
+    "rate_limited",
+    "recipient_suppressed",
+    "request_failed",
+    "send_forbidden",
+    "send_rejected",
+    "send_uncertain",
+    "sender_domain_unverified",
+  ]),
+  error: z.string(),
+  idempotencyKey: sendIdempotencyKeySchema.optional(),
+  issues: z.looseObject({}).optional(),
+  recipient: z.string().optional(),
+});
 
 export const stampApiCompatibility = (response: Response): Response => {
   const headers = new Headers(response.headers);

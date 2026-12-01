@@ -102,6 +102,7 @@ export const DefaultMailboxSetting = () => {
                 </SelectContent>
               </Select>
             }
+            anchor="default-view"
             title="Default view"
           >
             Choose what opens when you start Quieter on this device.
@@ -142,6 +143,7 @@ export const DefaultMailboxSetting = () => {
                 </SelectContent>
               </Select>
             }
+            anchor="default-mailbox"
             title="Default mailbox"
           >
             Choose which mailbox to use when opening mail.

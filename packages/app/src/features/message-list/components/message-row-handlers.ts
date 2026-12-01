@@ -1,5 +1,6 @@
 import { toastError } from "@quieter/app/lib/error-toast";
 import type { ThreadListEntry } from "@quieter/app/lib/gmail/thread-list";
+import { getMailConversationFolder } from "@quieter/mail/messages";
 import type { FocusEvent, KeyboardEvent, MouseEvent } from "react";
 
 import type { MessageListProps } from "./message-list-types";
@@ -77,7 +78,10 @@ export const createMessageRowHandlers = ({
     ) {
       void (async () => {
         try {
-          await mailboxActions.markThreadAsRead(thread.threadId);
+          await mailboxActions.markThreadAsRead(
+            thread.threadId,
+            getMailConversationFolder(thread.anchorMessage)
+          );
         } catch (error) {
           toastError(error, { boundary: "message-read-state" });
         }

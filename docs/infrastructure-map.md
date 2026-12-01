@@ -29,14 +29,14 @@ flowchart TB
         end
 
         HD["Hyperdrive AppDatabaseV2<br/>connection pooling, caching off"]
-        R2["R2 bucket<br/>canonical raw mail<br/>mail/inbound/**"]
+        R2["R2 bucket<br/>canonical raw mail<br/>mail/canonical/inbound/**"]
         CFLOG["Workers observability<br/>logs 100% / traces 1%"]
     end
 
     subgraph AWS["AWS eu-central-1 (managed mail only)"]
         direction TB
         SESIN["SES receiving<br/>receipt rule set quieter-mail"]
-        S3["S3 MailBucket<br/>mail/inbound/*<br/>lifecycle: expire after 1 day"]
+        S3["S3 MailBucket<br/>ses/landing/*<br/>45-day replay retention"]
         SNIN["SNS MailReceiptTopic"]
         RECEIPT["Lambda MailReceiptProcessor<br/>receipt.handler, 60s"]
         INGRESS["Lambda MailIngress + Function URL<br/>inbound.handler, 60s, bearer token"]
@@ -123,13 +123,13 @@ flowchart TB
 | `GmailPubSubMaintenance` | `sst.cloudflare.Cron` | `packages/cloudflare/src/gmail-maintenance-worker.ts` | every minute | Hyperdrive and private processor | Claims indexed sync and automation repair deadlines and prunes terminal work. |
 | `MailMaintenanceHandler` | `sst.cloudflare.Worker` | `packages/cloudflare/src/mail-maintenance-worker.ts` | committed work and deadlines, or minute fallback | Hyperdrive, R2, Polar, Sentry | Send recovery, storage cleanup, managed automation, usage retries, and retention. |
 | `AppDatabaseV2` | `sst.cloudflare.Hyperdrive` | — | Worker DB access | PostgreSQL origin from `DatabaseUrl` secret | Caching disabled; production uses fixed Hyperdrive id. Workers use `withRequestDatabaseClient` per invocation. |
-| R2 bucket (external) | configured via `R2_*` env + access-key secrets, not an SST resource | — | Receipt processor, mail ingress | — | Canonical `.eml` storage under `mail/inbound/yyyy/mm/dd/uuid.eml`, read back by the web worker via S3-compatible API. |
+| R2 bucket (external) | configured via `R2_*` env + access-key secrets, not an SST resource | — | Receipt processor, mail ingress | — | Canonical `.eml` storage. SES receipt bodies use `mail/canonical/inbound/` and are read by the web worker via the S3-compatible API. |
 
 ### AWS (eu-central-1)
 
 | Resource | SST type | Entry point | Triggered by | Talks to | Notes |
 | --- | --- | --- | --- | --- | --- |
-| `MailBucket` | `sst.aws.Bucket` | — | SES receipt rule | Receipt processor | Bucket policy restricts `s3:PutObject` to `ses.amazonaws.com` with source-account and receipt-rule ARN conditions; lifecycle expires `mail/inbound/*` after 1 day. |
+| `MailBucket` | `sst.aws.Bucket` | — | SES receipt rule | Receipt processor | Bucket policy restricts SES writes to the receipt prefixes. Lifecycle expires objects under `ses/landing/` after 45 days. Legacy objects under `mail/inbound/` can still be referenced by stored messages. |
 | `MailReceiptTopic` | `sst.aws.SnsTopic` | — | SES receipt notifications | `MailReceiptProcessor` Lambda | Topic policy allows SES publish from the account. |
 | `MailReceiptRole` | IAM role | — | SES receipt rule | S3, SNS | Assumed by `ses.amazonaws.com` under receipt-rule conditions; least-privilege PutObject/Publish. |
 | `MailReceiptProcessor` | `sst.aws.Function` (SNS subscription) | `packages/aws/src/receipt.handler` | SNS message | S3 (Head/Get), R2, PostgreSQL, Polar, Sentry | Parses MIME, writes one row per exact managed recipient with catch-all fallback, records usage, deletes untracked S3 objects. |
@@ -187,23 +187,28 @@ sequenceDiagram
     participant SES as SES receiving
     participant S3 as S3 MailBucket
     participant SN as SNS MailReceiptTopic
+    participant Q as MailReceiptQueue
+    participant DLQ as MailReceiptDeadLetterQueue
     participant L as MailReceiptProcessor Lambda
     participant R as R2
     participant DB as PostgreSQL
     participant PO as Polar
 
     S->>SES: SMTP to verified domain MX
-    SES->>S3: PutObject mail/inbound/... (via MailReceiptRole)
+    SES->>S3: PutObject ses/landing/... (via MailReceiptRole)
     SES->>SN: receipt notification
-    SN->>L: invoke (retry on failure)
-    L->>S3: HeadObject (size) + GetObject (raw)
-    L->>R: PutObject canonical .eml
-    L->>DB: recordInboundManagedMessage (exact recipients + catch-all)
-    L->>PO: record inbound organization mail usage
-    L->>S3: delete untracked landing object
+    SN->>Q: enqueue receipt
+    Q->>L: process receipt (per-item retry)
+    L->>S3: GetObject (raw)
+    L->>R: PutObject canonical .eml (S3 fallback outside landing prefix)
+    L->>DB: record mailbox deliveries, then record inbound usage
+    L->>PO: reconcile metered usage
+    Q-->>DLQ: preserve receipts that exhaust retries
 ```
 
-Alternate ingestion: authenticated `POST` to the `MailIngress` Function URL (bearer `MailIngestToken`) performs the same store-record-usage pipeline for non-SES sources.
+The dead-letter queue also receives SNS delivery failures. Before redriving, verify that the original landing object exists and that the accepted receipt can still be routed to its original destinations. A route change can require recovery from the preserved body. Monitor receipt age and dead-letter alarms through cutover. Confirm the new queue policy and consumer are ready before retiring the legacy SNS subscription. Existing receipt rules can still write to the legacy prefix until refreshed. The processor accepts both prefixes.
+
+Alternate ingestion uses the authenticated `MailIngress` Function URL for non-SES sources.
 
 ### 4. Outbound managed mail + delivery feedback
 

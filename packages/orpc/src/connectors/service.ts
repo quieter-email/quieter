@@ -17,6 +17,7 @@ import {
 } from "./contracts";
 import type { ConnectorProvider } from "./contracts";
 import {
+  ConnectorTokenError,
   getConnectorOAuthClient,
   getOAuthConnectorIdentity,
   isConnectorOAuthConfigured,
@@ -153,6 +154,7 @@ export const listConnectors = async (
 
 export const startConnectorOAuth = async (input: {
   connectionId?: string;
+  desktopSetup?: true;
   headers: Headers;
   provider: ConnectorProvider;
   returnTo?: string;
@@ -173,6 +175,7 @@ export const startConnectorOAuth = async (input: {
   const state = randomBytes(32).toString("base64url");
   const codeVerifier = randomBytes(48).toString("base64url");
   const now = new Date();
+  const returnTo = normalizeReturnTo(input.returnTo);
   await db.insert(connectorOAuthState).values({
     codeVerifier,
     connectionId: input.connectionId,
@@ -180,7 +183,10 @@ export const startConnectorOAuth = async (input: {
     expiresAt: new Date(now.getTime() + 10 * 60 * 1000),
     id: createHash("sha256").update(state).digest("hex"),
     provider: input.provider,
-    returnTo: normalizeReturnTo(input.returnTo),
+    returnTo:
+      input.desktopSetup || !returnTo.startsWith("/desktop/setup?")
+        ? returnTo
+        : "/settings",
     sessionHash: createHash("sha256").update(session.session.id).digest("hex"),
     userId: input.userId,
   });
@@ -223,40 +229,83 @@ export const startConnectorOAuth = async (input: {
   return { authorizationUrl: authorizationUrl.toString() };
 };
 
-export const completeConnectorOAuth = async (input: {
-  code: string;
+const getConnectorOAuthStateFilter = async (input: {
   headers: Headers;
   state: string;
 }) => {
   const { auth } = await import("@quieter/auth");
   const session = await auth.api.getSession({ headers: input.headers });
   if (!session?.user || session.session === undefined) {
+    return null;
+  }
+  return {
+    match: and(
+      eq(
+        connectorOAuthState.id,
+        createHash("sha256").update(input.state).digest("hex")
+      ),
+      eq(connectorOAuthState.userId, session.user.id),
+      eq(
+        connectorOAuthState.sessionHash,
+        createHash("sha256").update(session.session.id).digest("hex")
+      )
+    ),
+    userId: session.user.id,
+  };
+};
+
+export const getConnectorOAuthCallbackContext = async (input: {
+  consume: boolean;
+  headers: Headers;
+  state: string;
+}) => {
+  const authorized = await getConnectorOAuthStateFilter(input);
+  if (authorized === null) {
+    return null;
+  }
+  const fields = {
+    expiresAt: connectorOAuthState.expiresAt,
+    returnTo: connectorOAuthState.returnTo,
+  };
+  const [context] = input.consume
+    ? await db
+        .delete(connectorOAuthState)
+        .where(authorized.match)
+        .returning(fields)
+    : await db
+        .select(fields)
+        .from(connectorOAuthState)
+        .where(authorized.match)
+        .limit(1);
+  return context === undefined
+    ? null
+    : {
+        expired: context.expiresAt <= new Date(),
+        returnTo: normalizeReturnTo(context.returnTo),
+      };
+};
+
+export const completeConnectorOAuth = async (input: {
+  code: string;
+  headers: Headers;
+  state: string;
+}) => {
+  const authorized = await getConnectorOAuthStateFilter(input);
+  if (authorized === null) {
     throw new ORPCError("UNAUTHORIZED", {
       message: "Sign in before connecting this account.",
     });
   }
   const [oauthState] = await db
     .delete(connectorOAuthState)
-    .where(
-      and(
-        eq(
-          connectorOAuthState.id,
-          createHash("sha256").update(input.state).digest("hex")
-        ),
-        eq(connectorOAuthState.userId, session.user.id),
-        eq(
-          connectorOAuthState.sessionHash,
-          createHash("sha256").update(session.session.id).digest("hex")
-        ),
-        gt(connectorOAuthState.expiresAt, new Date())
-      )
-    )
+    .where(and(authorized.match, gt(connectorOAuthState.expiresAt, new Date())))
     .returning();
   const parsedProvider = connectorProviderSchema.safeParse(
     oauthState?.provider
   );
   if (oauthState === undefined || !parsedProvider.success) {
     throw new ORPCError("BAD_REQUEST", {
+      data: "expired",
       message: "This connector request is invalid or expired.",
     });
   }
@@ -264,6 +313,14 @@ export const completeConnectorOAuth = async (input: {
   const { token, body } = await requestConnectorToken(provider, {
     code: input.code,
     codeVerifier: oauthState.codeVerifier,
+  }).catch((error: unknown) => {
+    if (error instanceof ConnectorTokenError && error.permanent) {
+      throw new ORPCError("BAD_REQUEST", {
+        data: "expired",
+        message: "This account authorization is invalid or expired.",
+      });
+    }
+    throw error;
   });
   const scopes =
     token.scope === undefined &&
@@ -277,6 +334,7 @@ export const completeConnectorOAuth = async (input: {
       (!token.refresh_token || token.expires_in === undefined))
   ) {
     throw new ORPCError("BAD_REQUEST", {
+      data: "missing_permission",
       message: `Reconnect ${connectorDisplayNames[provider]} and grant the requested access.`,
     });
   }
@@ -308,16 +366,18 @@ export const completeConnectorOAuth = async (input: {
     status: "connected" as const,
     updatedAt: now,
   };
+  let result: "connected" | "refreshed" = "connected";
   if (oauthState.connectionId === null) {
-    await db
+    const id = randomUUID();
+    const [saved] = await db
       .insert(connectorCredential)
       .values({
         ...values,
         createdAt: now,
-        id: randomUUID(),
+        id,
         provider,
         providerAccountId,
-        userId: session.user.id,
+        userId: authorized.userId,
       })
       .onConflictDoUpdate({
         set: values,
@@ -326,27 +386,35 @@ export const completeConnectorOAuth = async (input: {
           connectorCredential.provider,
           connectorCredential.providerAccountId,
         ],
+      })
+      .returning({
+        refreshed: sql<boolean>`${connectorCredential.id} <> ${id}`,
       });
+    if (saved?.refreshed) {
+      result = "refreshed";
+    }
   } else {
     const [updated] = await db
       .update(connectorCredential)
       .set(values)
       .where(
         and(
-          eq(connectorCredential.id, oauthState.connectionId),
-          eq(connectorCredential.userId, session.user.id),
+          eq(connectorCredential.userId, authorized.userId),
           eq(connectorCredential.provider, provider),
-          eq(connectorCredential.providerAccountId, providerAccountId)
+          eq(connectorCredential.providerAccountId, providerAccountId),
+          eq(connectorCredential.id, oauthState.connectionId)
         )
       )
       .returning({ id: connectorCredential.id });
     if (updated === undefined) {
       throw new ORPCError("BAD_REQUEST", {
+        data: "wrong_account",
         message: "Choose the same account when reconnecting.",
       });
     }
+    result = "refreshed";
   }
-  return { provider, returnTo: normalizeReturnTo(oauthState.returnTo) };
+  return { provider, result, returnTo: normalizeReturnTo(oauthState.returnTo) };
 };
 
 export const disconnectConnector = async (input: {

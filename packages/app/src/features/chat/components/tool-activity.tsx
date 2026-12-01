@@ -8,6 +8,7 @@ import {
   Search01Icon,
 } from "@hugeicons/core-free-icons";
 import { linearToolCallInputSchema } from "@quieter/ai/chat-agent";
+import { sendMailInputSchema } from "@quieter/ai/chat-tools";
 import { MailReference } from "@quieter/app/features/chat/components/mail-reference";
 import {
   actionEffects,
@@ -55,8 +56,15 @@ const ActivityApproval = ({
   const actionReview = approval?.actionReview;
   const isActionChange = approval?.toolName === "quieter_change";
   const command = linearToolCallInputSchema.safeParse(activity.input);
+  const send =
+    approval?.toolName === "send_mail"
+      ? sendMailInputSchema.safeParse(activity.input).data?.draft
+      : undefined;
   const canReview =
-    review !== undefined || account !== undefined || actionReview !== undefined;
+    review !== undefined ||
+    account !== undefined ||
+    actionReview !== undefined ||
+    send !== undefined;
   const details: [string, string][] = [];
   let consequence =
     "Review this change before continuing. It may permanently remove content.";
@@ -66,7 +74,20 @@ const ActivityApproval = ({
     ? null
     : JSON.stringify(activity.input, null, 2);
   let moreDetails = false;
-  if (actionReview) {
+  if (send) {
+    details.push(
+      ["From", send.senderAddress ?? "Current mailbox"],
+      ["To", send.to || "None"],
+      ...(send.cc ? [["Cc", send.cc] satisfies [string, string]] : []),
+      ...(send.bcc ? [["Bcc", send.bcc] satisfies [string, string]] : []),
+      ["Subject", send.subject || "No subject"],
+      ["Message", send.bodyText || "See the open draft"]
+    );
+    consequence = "Review the recipients and the open draft before sending.";
+    destructive = false;
+    confirmLabel = "Send email";
+    fullDetails = null;
+  } else if (actionReview) {
     const effect = actionEffects[actionReview.effect];
     const preview = presentActionPreview(actionReview.preview);
     details.push(...preview.fields);

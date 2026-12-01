@@ -123,7 +123,7 @@ export const requestReplySuggestion = async ({
       billing: await createMailboxAiBillingContext({
         externalId: `reply-suggestion:${requestId}`,
         mailboxId: input.mailboxId,
-        usageKind: "aiChat",
+        usageKind: "replySuggestion",
         userId: context.userId,
       }),
       memoryContext: serializeAiAgentContext(memory),
@@ -142,7 +142,7 @@ export const requestReplySuggestion = async ({
             cacheWriteTokens: usage.cacheWriteTokens,
             cachedTokens: usage.cachedTokens,
           },
-          usageKind: "aiChat",
+          usageKind: "replySuggestion",
           userId: context.userId,
         }).catch((error: unknown) => {
           reportError(error, { operation: "ai:suggest-reply:report-usage" });

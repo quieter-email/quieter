@@ -462,8 +462,8 @@ const DivisionDetailView = ({
   organization: FullOrganization;
 }) => {
   const queryClient = useQueryClient();
-  const setMembersMutation = useMutation({
-    ...orpc.organization.setDivisionMembers.mutationOptions(),
+  const setMemberMutation = useMutation({
+    ...orpc.organization.setDivisionMember.mutationOptions(),
     onSuccess: async () => {
       await queryClient.invalidateQueries({
         queryKey: getOrganizationDivisionsQueryKey(organization.id),
@@ -538,20 +538,15 @@ const DivisionDetailView = ({
                     <Checkbox
                       checked={checked}
                       disabled={
-                        !canManageDivisions || setMembersMutation.isPending
+                        !canManageDivisions || setMemberMutation.isPending
                       }
                       id={`division-member-${memberRecord.id}`}
                       onCheckedChange={(nextChecked) => {
-                        const nextMemberIds = new Set(selectedMemberIds);
-                        if (nextChecked) {
-                          nextMemberIds.add(memberRecord.id);
-                        } else {
-                          nextMemberIds.delete(memberRecord.id);
-                        }
-                        setMembersMutation.mutate(
+                        setMemberMutation.mutate(
                           {
                             divisionId: division.id,
-                            memberIds: [...nextMemberIds],
+                            included: nextChecked,
+                            memberId: memberRecord.id,
                           },
                           {
                             onError: (error) => {

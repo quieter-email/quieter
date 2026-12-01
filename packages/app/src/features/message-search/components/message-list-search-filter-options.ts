@@ -13,6 +13,7 @@ import {
 } from "@hugeicons/core-free-icons";
 import type { IconSvgElement } from "@hugeicons/react";
 import type { SearchFilterChip } from "@quieter/app/features/message-search/state/message-list-search-state";
+import type { MailCategory } from "@quieter/mail/data-plane";
 
 export const searchFilterOptions: readonly {
   filter: SearchFilterChip;
@@ -129,3 +130,35 @@ export const searchFilterOptions: readonly {
     label: "Has attachment",
   },
 ];
+
+export const getConflictingSearchScope = (
+  category: MailCategory,
+  filter: SearchFilterChip
+): MailCategory | null => {
+  if (filter.type !== "is" || filter.negated === true) {
+    return null;
+  }
+  switch (filter.value) {
+    case "spam":
+    case "trash":
+    case "inbox": {
+      return category === filter.value ||
+        (filter.value === "inbox" && ["unread", "important"].includes(category))
+        ? null
+        : filter.value;
+    }
+    case "outbound":
+    case "sent": {
+      return ["sent", "spam", "trash"].includes(category) ? null : "sent";
+    }
+    case "inbound": {
+      return category === "sent" ? "inbox" : null;
+    }
+    case "read": {
+      return category === "unread" ? "inbox" : null;
+    }
+    default: {
+      return null;
+    }
+  }
+};

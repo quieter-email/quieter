@@ -11,20 +11,22 @@ import { sql } from "drizzle-orm";
 import { z } from "zod";
 
 import type { OperationsRange } from "./operations-range";
+import { canonicalWaitlistEmail } from "./waitlist";
 
 const nonnegativeCount = z.number().int().nonnegative();
-
-const dailyMetricsSchema = z.object({
+const bucketSchema = z.object({
   aiUsageCredits: z.number().nonnegative(),
   aiUsageEvents: nonnegativeCount,
-  date: z.iso.date(),
+  endDate: z.iso.date(),
   managedInboundMessages: nonnegativeCount,
   managedOutboundRecipients: nonnegativeCount,
-  newUsers: nonnegativeCount,
+  retainedAccounts: nonnegativeCount,
+  startDate: z.iso.date(),
   waitlistSignups: nonnegativeCount,
 });
-
-const currentMetricsSchema = z.object({
+const sampleSchema = z.object({
+  bucketSize: z.number().int().positive(),
+  buckets: z.array(bucketSchema),
   completedOnboardingUsers: nonnegativeCount,
   connectedMailboxes: nonnegativeCount,
   gmailMailboxes: nonnegativeCount,
@@ -37,51 +39,9 @@ const currentMetricsSchema = z.object({
   totalUsers: nonnegativeCount,
 });
 
-const overviewBounds = ({
-  asOf,
-  days,
-  start,
-}: {
-  asOf: string;
-  days: OperationsRange;
-  start: string;
-}) =>
-  days === "all"
-    ? sql`
-        starts as (
-          select min(${user.createdAt}) as started_at from ${user}
-          union all
-          select min(${waitlistSignup.createdAt}) from ${waitlistSignup}
-          union all
-          select min(${billingCreditUsageEvent.createdAt})
-            from ${billingCreditUsageEvent}
-            where ${billingCreditUsageEvent.category} = 'ai'
-          union all
-          select min(${organizationMailUsageEvent.createdAt})
-            from ${organizationMailUsageEvent}
-          union all
-          select min(${mailbox.createdAt}) from ${mailbox}
-          union all
-          select min(${billingSubscription.createdAt})
-            from ${billingSubscription}
-        ),
-        bounds as (
-          select date_trunc(
-                   'day',
-                   coalesce(
-                     (select min(started_at) from starts),
-                     ${asOf}::timestamp without time zone
-                   )
-                 ) as utc_start_at,
-                 ${asOf}::timestamp without time zone as utc_as_of
-        )
-      `
-    : sql`
-        bounds as (
-          select ${start}::timestamp without time zone as utc_start_at,
-                 ${asOf}::timestamp without time zone as utc_as_of
-        )
-      `;
+// Preview fixture IDs are deliberately distinct from generated account and mailbox IDs.
+const realAccount = sql`${user.id} not like 'preview-%-user'`;
+const realMailbox = sql`${mailbox.id} not like 'demo:%'`;
 
 export const getOperationsOverview = async ({
   db,
@@ -97,134 +57,134 @@ export const getOperationsOverview = async ({
   if (days !== "all") {
     windowStart.setUTCDate(windowStart.getUTCDate() - (days - 1));
   }
-  const bounds = () =>
-    overviewBounds({
-      asOf,
-      days,
-      start: windowStart.toISOString(),
-    });
+  const start = windowStart.toISOString();
+  const historicalStart =
+    days === "all"
+      ? sql`least(
+        ${start}::timestamp,
+        (select min(${user.createdAt}) from ${user} where ${realAccount}),
+        (select min(${waitlistSignup.createdAt}) from ${waitlistSignup}),
+        (select min(${billingCreditUsageEvent.createdAt}) from ${billingCreditUsageEvent}
+         where ${billingCreditUsageEvent.category} = 'ai'),
+        (select min(${organizationMailUsageEvent.createdAt}) from ${organizationMailUsageEvent}),
+        (select min(${mailbox.createdAt}) from ${mailbox} where ${realMailbox}),
+        (select min(${billingSubscription.createdAt}) from ${billingSubscription})
+      )`
+      : sql`${start}::timestamp`;
 
-  const [dailyRows, currentRows] = await Promise.all([
-    db.execute(sql`
-      with ${bounds()}, signups as (
-        select date_trunc('day', ${user.createdAt}) as day, count(*) as users
-        from ${user}, bounds
-        where ${user.createdAt} >= bounds.utc_start_at and ${user.createdAt} < bounds.utc_as_of
-        group by 1
-      ), waitlist as (
-        select date_trunc('day', ${waitlistSignup.createdAt}) as day, count(*) as signups
-        from ${waitlistSignup}, bounds
-        where ${waitlistSignup.createdAt} >= bounds.utc_start_at
-          and ${waitlistSignup.createdAt} < bounds.utc_as_of
-        group by 1
-      ), ai_usage as (
-        select date_trunc('day', ${billingCreditUsageEvent.createdAt}) as day,
-               count(*) as events,
-               sum(${billingCreditUsageEvent.costMicroCents}) / 1000000 as credits
-        from ${billingCreditUsageEvent}, bounds
-        where ${billingCreditUsageEvent.category} = 'ai'
-          and ${billingCreditUsageEvent.createdAt} >= bounds.utc_start_at
-          and ${billingCreditUsageEvent.createdAt} < bounds.utc_as_of
-        group by 1
-      ), managed_mail as (
-        select date_trunc('day', ${organizationMailUsageEvent.createdAt}) as day,
-               sum(${organizationMailUsageEvent.messageCount})
-                 filter (where ${organizationMailUsageEvent.direction} = 'inbound') as inbound,
-               sum(${organizationMailUsageEvent.messageCount})
-                 filter (where ${organizationMailUsageEvent.direction} = 'outbound') as outbound
-        from ${organizationMailUsageEvent}, bounds
-        where ${organizationMailUsageEvent.createdAt} >= bounds.utc_start_at
-          and ${organizationMailUsageEvent.createdAt} < bounds.utc_as_of
-        group by 1
-      )
-      select to_char(calendar.day, 'YYYY-MM-DD') as "date",
-             coalesce(signups.users, 0)::double precision as "newUsers",
-             coalesce(waitlist.signups, 0)::double precision as "waitlistSignups",
-             coalesce(ai_usage.events, 0)::double precision as "aiUsageEvents",
-             coalesce(ai_usage.credits, 0)::double precision as "aiUsageCredits",
-             coalesce(managed_mail.inbound, 0)::double precision as "managedInboundMessages",
-             coalesce(managed_mail.outbound, 0)::double precision as "managedOutboundRecipients"
+  const [row] = await db.execute(sql`
+    with period as (
+      select date_trunc('day', ${historicalStart}) as utc_start_at,
+             ${asOf}::timestamp as utc_as_of
+    ), bounds as (
+      select *, greatest(1, ceil((utc_as_of::date - utc_start_at::date + 1) / 12.0)::int) as bucket_days
+      from period
+    ), accounts as (
+      select case when ${user.createdAt} >= utc_start_at
+                   then (${user.createdAt}::date - utc_start_at::date) / bucket_days
+             end as bucket,
+             count(*) as accounts,
+             count(*) filter (where ${user.onboardingCompletedAt} < utc_as_of) as onboarded
+      from ${user}, bounds
+      where ${realAccount} and ${user.createdAt} < utc_as_of
+      group by 1
+    ), first_waitlist_signup as (
+      select min(${waitlistSignup.createdAt}) as created_at
+      from ${waitlistSignup}
+      group by ${canonicalWaitlistEmail}
+    ), waitlist as (
+      select (created_at::date - utc_start_at::date) / bucket_days as bucket, count(*) as signups
+      from first_waitlist_signup, bounds
+      where created_at >= utc_start_at and created_at < utc_as_of
+      group by 1
+    ), ai_usage as (
+      select (${billingCreditUsageEvent.createdAt}::date - utc_start_at::date) / bucket_days as bucket,
+             count(*) as events,
+             sum(${billingCreditUsageEvent.costMicroCents}) / 1000000.0 as credits
+      from ${billingCreditUsageEvent}, bounds
+      where ${billingCreditUsageEvent.category} = 'ai'
+        and ${billingCreditUsageEvent.createdAt} >= utc_start_at
+        and ${billingCreditUsageEvent.createdAt} < utc_as_of
+      group by 1
+    ), managed_mail as (
+      select (${organizationMailUsageEvent.createdAt}::date - utc_start_at::date) / bucket_days as bucket,
+             sum(${organizationMailUsageEvent.messageCount})
+               filter (where ${organizationMailUsageEvent.direction} = 'inbound') as inbound,
+             sum(${organizationMailUsageEvent.messageCount})
+               filter (where ${organizationMailUsageEvent.direction} = 'outbound') as outbound
+      from ${organizationMailUsageEvent}, bounds
+      where ${organizationMailUsageEvent.createdAt} >= utc_start_at
+        and ${organizationMailUsageEvent.createdAt} < utc_as_of
+      group by 1
+    ), chart as (
+      select json_agg(json_build_object(
+        'startDate', to_char(utc_start_at::date + bucket * bucket_days, 'YYYY-MM-DD'),
+        'endDate', to_char(least(utc_start_at::date + (bucket + 1) * bucket_days - 1, utc_as_of::date), 'YYYY-MM-DD'),
+        'retainedAccounts', coalesce(accounts.accounts, 0),
+        'waitlistSignups', coalesce(waitlist.signups, 0),
+        'aiUsageEvents', coalesce(ai_usage.events, 0),
+        'aiUsageCredits', coalesce(ai_usage.credits, 0),
+        'managedInboundMessages', coalesce(managed_mail.inbound, 0),
+        'managedOutboundRecipients', coalesce(managed_mail.outbound, 0)
+      ) order by bucket) as buckets
       from bounds
-      cross join lateral generate_series(bounds.utc_start_at, bounds.utc_as_of, interval '1 day') as calendar(day)
-      left join signups using (day)
-      left join waitlist using (day)
-      left join ai_usage using (day)
-      left join managed_mail using (day)
-      order by calendar.day
-    `),
-    db.execute(sql`
-      with ${bounds()}, users as (
-        select count(*)::double precision as "totalUsers",
-               (count(*) filter (where ${user.onboardingCompletedAt} < ${asOf}::timestamp))::double precision
-                 as "completedOnboardingUsers"
-        from ${user}
-        where ${user.createdAt} < ${asOf}::timestamp
-      ), subscriptions as (
-        select (count(*) filter (where ${billingSubscription.plan} = 'pro'))::double precision
-                 as "proSubscriptions",
-               (count(*) filter (where ${billingSubscription.plan} = 'managed'))::double precision
-                 as "managedSubscriptions",
-               (count(*) filter (
-                 where ${billingSubscription.plan} = 'pro'
-                   and ${billingSubscription.createdAt} >= bounds.utc_start_at
-                   and ${billingSubscription.createdAt} < bounds.utc_as_of
-               ))::double precision as "proSubscriptionsInRange",
-               (count(*) filter (
-                 where ${billingSubscription.plan} = 'managed'
-                   and ${billingSubscription.createdAt} >= bounds.utc_start_at
-                   and ${billingSubscription.createdAt} < bounds.utc_as_of
-               ))::double precision as "managedSubscriptionsInRange"
-        from ${billingSubscription}
-        cross join bounds
-        where ${billingSubscription.status} in ('active', 'trialing')
-      ), mailboxes as (
-        select (count(*) filter (where ${mailbox.status} = 'connected'))::double precision
-                 as "connectedMailboxes",
-               (count(*) filter (
-                 where ${mailbox.provider} = 'gmail'
-                   and ${mailbox.createdAt} >= bounds.utc_start_at
-                   and ${mailbox.createdAt} < bounds.utc_as_of
-               ))::double precision as "gmailMailboxes",
-               (count(*) filter (
-                 where ${mailbox.provider} = 'managed'
-                   and ${mailbox.accessMode} = 'private'
-                   and ${mailbox.createdAt} >= bounds.utc_start_at
-                   and ${mailbox.createdAt} < bounds.utc_as_of
-               ))::double precision as "managedPrivateMailboxes",
-               (count(*) filter (
-                 where ${mailbox.provider} = 'managed'
-                   and ${mailbox.accessMode} = 'shared'
-                   and ${mailbox.createdAt} >= bounds.utc_start_at
-                   and ${mailbox.createdAt} < bounds.utc_as_of
-               ))::double precision as "managedSharedMailboxes"
-        from ${mailbox}
-        cross join bounds
-      )
-      select * from users cross join subscriptions cross join mailboxes
-    `),
-  ]);
+      cross join lateral generate_series(0, (utc_as_of::date - utc_start_at::date) / bucket_days) as series(bucket)
+      left join accounts using (bucket)
+      left join waitlist using (bucket)
+      left join ai_usage using (bucket)
+      left join managed_mail using (bucket)
+    ), subscriptions as (
+      select (count(*) filter (where ${billingSubscription.plan} = 'pro'))::double precision as "proSubscriptions",
+             (count(*) filter (where ${billingSubscription.plan} = 'managed'))::double precision as "managedSubscriptions",
+             (count(*) filter (where ${billingSubscription.plan} = 'pro' and ${billingSubscription.createdAt} >= utc_start_at))::double precision
+               as "proSubscriptionsInRange",
+             (count(*) filter (where ${billingSubscription.plan} = 'managed' and ${billingSubscription.createdAt} >= utc_start_at))::double precision
+               as "managedSubscriptionsInRange"
+      from ${billingSubscription}, bounds
+      where ${billingSubscription.status} in ('active', 'trialing') and ${billingSubscription.createdAt} < utc_as_of
+    ), mailboxes as (
+      select (count(*) filter (where ${mailbox.status} = 'connected'))::double precision as "connectedMailboxes",
+             (count(*) filter (where ${mailbox.provider} = 'gmail' and ${mailbox.createdAt} >= utc_start_at))::double precision
+               as "gmailMailboxes",
+             (count(*) filter (where ${mailbox.provider} = 'managed' and ${mailbox.accessMode} = 'private' and ${mailbox.createdAt} >= utc_start_at))::double precision
+               as "managedPrivateMailboxes",
+             (count(*) filter (where ${mailbox.provider} = 'managed' and ${mailbox.accessMode} = 'shared' and ${mailbox.createdAt} >= utc_start_at))::double precision
+               as "managedSharedMailboxes"
+      from ${mailbox}, bounds
+      where ${realMailbox} and ${mailbox.createdAt} < utc_as_of
+    ), account_totals as (
+      select coalesce(sum(accounts), 0)::double precision as "totalUsers",
+             coalesce(sum(onboarded), 0)::double precision as "completedOnboardingUsers"
+      from accounts
+    )
+    select bucket_days as "bucketSize", chart.buckets, account_totals.*, subscriptions.*, mailboxes.*
+    from bounds cross join chart cross join account_totals cross join subscriptions cross join mailboxes
+  `);
 
-  const daily = z.array(dailyMetricsSchema).parse(dailyRows);
-  const current = currentMetricsSchema.parse(currentRows[0]);
+  const sample = sampleSchema.parse(row);
   return {
     asOf,
-    daily,
+    bucketSize: sample.bucketSize,
+    buckets: sample.buckets,
     kpis: {
       activeSubscriptions:
-        current.proSubscriptions + current.managedSubscriptions,
-      aiUsageEvents: daily.reduce((sum, point) => sum + point.aiUsageEvents, 0),
-      completedOnboardingUsers: current.completedOnboardingUsers,
-      connectedMailboxes: current.connectedMailboxes,
-      totalUsers: current.totalUsers,
+        sample.proSubscriptions + sample.managedSubscriptions,
+      aiUsageEvents: sample.buckets.reduce(
+        (sum, point) => sum + point.aiUsageEvents,
+        0
+      ),
+      completedOnboardingUsers: sample.completedOnboardingUsers,
+      connectedMailboxes: sample.connectedMailboxes,
+      totalUsers: sample.totalUsers,
     },
     mailboxMix: {
-      gmail: current.gmailMailboxes,
-      managedPrivate: current.managedPrivateMailboxes,
-      managedShared: current.managedSharedMailboxes,
+      gmail: sample.gmailMailboxes,
+      managedPrivate: sample.managedPrivateMailboxes,
+      managedShared: sample.managedSharedMailboxes,
     },
     subscriptionMix: {
-      managed: current.managedSubscriptionsInRange,
-      pro: current.proSubscriptionsInRange,
+      managed: sample.managedSubscriptionsInRange,
+      pro: sample.proSubscriptionsInRange,
     },
   };
 };

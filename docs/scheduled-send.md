@@ -1,10 +1,10 @@
 # Scheduled sending
 
-Scheduled messages belong to their creator and mailbox. The composer stores a complete message snapshot, including attachments, before removing the original draft. Canceling a scheduled message restores a regular draft. The Scheduled view shows pending sends and failures for the active mailbox.
+Scheduled messages belong to their creator and mailbox. The composer stores a complete message snapshot, including attachments, before removing the original draft. Canceling a scheduled message restores a regular draft. The Scheduled messages list in Sent shows pending sends and failures for the active mailbox. Open a row to review the saved recipients, text, and file names.
 
 Ordinary mailbox sends use this same lifecycle with `deliveryKind = undo` when the user's `undoSendEnabled` account preference is enabled (the default). After preparation, the database saves a 5-second hold deadline. The composer closes immediately once the server confirms the hold and shows a 5-second Undo toast; when the toast expires, the server executes the send automatically. Clicking Undo competes with dispatch in the database, cannot succeed after the deadline, and reopens the restored draft with attachments in the composer. Disabling Undo Send in Preferences skips the hold and dispatches immediately with no way to undo. Public transactional sending remains immediate.
 
-The underlying states `preparing`, `scheduled`, `sending`, `sent`, `failed`, `uncertain`, and `cancelled` persist the operation. Ordinary-send responses name them preparing, held, dispatching, accepted, failed, uncertain, and canceled. Retries preserve the operation ID and deadline. The Scheduled view also shows ordinary holds and any unresolved delivery or draft restoration, so closing the composer does not lose the operation. A canceled operation remains as permanent replay evidence after its payload retires.
+The underlying states `preparing`, `scheduled`, `sending`, `sent`, `failed`, `uncertain`, and `cancelled` persist the operation. Ordinary-send responses name them preparing, held, dispatching, accepted, failed, uncertain, and canceled. Retries preserve the operation ID and deadline. The Scheduled messages list also shows ordinary holds and any unresolved delivery or draft restoration, so closing the composer does not lose the operation. A canceled operation remains as permanent replay evidence after its payload retires.
 
 ## Timing and delivery
 
@@ -20,7 +20,9 @@ Wake and dispatch requests use the existing linked `GMAIL_LIVE_SYNC_TOKEN_SECRET
 
 The minute maintenance worker scans only records whose `nextWakeAt` is due. It requests another durable wake after an interrupted preparation, missed alarm registration, stale execution claim, or deferred delivery reconciliation. It does not poll future messages every minute. A recovery claim moves its next repair time forward before requesting a wake, so concurrent maintenance workers do not repeatedly register the same due timer.
 
-A send that cannot start because credential refresh temporarily fails remains scheduled for retry with its original operation ID. Once submission may have started, recovery keeps the message reserved until the existing delivery receipts establish the outcome.
+A send that cannot start because credential refresh temporarily fails or an AI credit reservation is active remains scheduled for retry with its original operation ID. Once submission may have started, recovery keeps the message reserved until the existing delivery receipts establish the outcome.
+
+Check delivery for an ordinary send first checks for a hold, then looks up direct delivery by the original operation ID. A missing hold or receipt leaves delivery unresolved. Only a definitive rejection lets the composer unlock the draft and issue a new send operation.
 
 Composer recovery first looks for the saved schedule. If the recovered files are missing or the send time has expired, an atomic recovery request either returns the existing schedule or permanently fences the absent attempt. Creation checks that fence in the same transaction as its final insert. Only a confirmed abandoned attempt unlocks editing and receives a new operation ID, so an older request cannot later schedule an incomplete copy.
 

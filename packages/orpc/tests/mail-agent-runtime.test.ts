@@ -964,9 +964,9 @@ describe("durable background action execution", () => {
     expect(state.linear).not.toHaveBeenCalled();
   });
 
-  test("manual invocation applies conditions to the latest message", async () => {
+  test("manual invocation applies conditions to the selected message after a later reply", async () => {
     await grantLinearWrites(["update_issue"]);
-    Object.assign(runRow(), { messageId: null, triggerKind: "manual" });
+    Object.assign(runRow(), { messageId: "allowed", triggerKind: "manual" });
     state.read.mockResolvedValue({
       messages: [
         { from: "sender@example.test", id: "allowed" },
@@ -976,8 +976,8 @@ describe("durable background action execution", () => {
     });
     state.model.mockReturnValue(modelWithConnectorCall(true));
     await drainMailAgentRuns({ limit: 1 });
-    expect(state.linear).not.toHaveBeenCalled();
-    expect(runRow()).toMatchObject({ status: "skipped" });
+    expect(state.linear).toHaveBeenCalledOnce();
+    expect(runRow()).toMatchObject({ status: "succeeded" });
   });
 
   test("legacy writes require a new review before model execution", async () => {

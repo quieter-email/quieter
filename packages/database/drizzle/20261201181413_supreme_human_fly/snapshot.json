@@ -1,0 +1,34 @@
+{
+  "type": "diff",
+  "version": "10",
+  "dialect": "postgres",
+  "id": "5ce93769-051a-4872-8be6-2e98c3218eda",
+  "prevIds": ["518b9e62-6c26-4066-91ea-bb67ad66254f"],
+  "footprints": [
+    {
+      "statementType": "alter_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "gmailOAuthState",
+        "organizationId"
+      ],
+      "writes": ["s|colprop|public.gmailOAuthState.organizationId.notNull"],
+      "reads": [
+        "n|tbl|public.gmailOAuthState",
+        "n|sch|public",
+        "n|col|public.gmailOAuthState.organizationId"
+      ],
+      "sqlHash": "ef6dde8081b9be76"
+    }
+  ],
+  "deltas": [
+    {
+      "op": "alter",
+      "key": "columns\u0000[\"public\",\"gmailOAuthState\",\"organizationId\"]",
+      "set": {
+        "notNull": false
+      }
+    }
+  ]
+}

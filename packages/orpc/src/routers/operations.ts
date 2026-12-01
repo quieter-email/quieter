@@ -1,11 +1,17 @@
-import { waitlistSettingRevision } from "@quieter/database/schema";
 import { z } from "zod";
 
 import { getRequestHeaders } from "../context";
 import { hasPlatformOperationsAccess } from "../operations-access";
 import { getOperationsOverview } from "../operations-metrics";
 import { operationsRanges } from "../operations-range";
-import { getWaitlistSettings } from "../waitlist";
+import {
+  changeWaitlistSettings,
+  getWaitlistSettings,
+  listWaitlistApplicants,
+  listWaitlistHistory,
+  updateWaitlistNotice,
+  waitlistReviewStatuses,
+} from "../waitlist";
 import { protectedProcedure } from "./base";
 
 const operationsProcedure = protectedProcedure.use(
@@ -18,11 +24,27 @@ const operationsProcedure = protectedProcedure.use(
 const platformAdminProcedure = operationsProcedure.use(
   async ({ context, errors, next }) => {
     if (!(await hasPlatformOperationsAccess(context.userId))) {
-      throw errors.FORBIDDEN();
+      throw errors.FORBIDDEN({
+        message: "Your access to Operations has changed.",
+      });
     }
     return await next();
   }
 );
+
+const platformAdminWriteProcedure = platformAdminProcedure
+  .route({ method: "POST" })
+  .errors({ CONFLICT: {}, UNSUPPORTED_MEDIA_TYPE: {} })
+  .use(async ({ context, errors, next }) => {
+    const [contentType] =
+      getRequestHeaders(context).get("content-type")?.split(";", 1) ?? [];
+    if (contentType?.trim().toLowerCase() !== "application/json") {
+      throw errors.UNSUPPORTED_MEDIA_TYPE();
+    }
+    return await next();
+  });
+
+const revisionId = z.number().int().positive();
 
 export const operationsRouter = {
   access: operationsProcedure
@@ -37,23 +59,74 @@ export const operationsRouter = {
       async ({ context, input }) =>
         await getOperationsOverview({ days: input.days, db: context.db })
     ),
-  setWaitlistOpen: platformAdminProcedure
-    .route({ method: "POST" })
-    .errors({ UNSUPPORTED_MEDIA_TYPE: {} })
-    .input(z.object({ waitlistOpen: z.boolean() }))
+  setWaitlistOpen: platformAdminWriteProcedure
+    .input(
+      z.object({ revisionId: revisionId.nullable(), waitlistOpen: z.boolean() })
+    )
     .handler(async ({ context, errors, input }) => {
-      const [contentType] =
-        getRequestHeaders(context).get("content-type")?.split(";", 1) ?? [];
-      if (contentType?.trim().toLowerCase() !== "application/json") {
-        throw errors.UNSUPPORTED_MEDIA_TYPE();
-      }
-      await context.db.insert(waitlistSettingRevision).values({
-        actorUserId: context.userId,
-        waitlistOpen: input.waitlistOpen,
+      const settings = await changeWaitlistSettings({
+        ...input,
+        actor: context.user,
+        database: context.db,
       });
-      return await getWaitlistSettings(context.db);
+      if (settings === null) {
+        throw errors.CONFLICT({
+          message:
+            "Another operator changed intake. Review the current setting before trying again.",
+        });
+      }
+      return settings;
     }),
   settings: platformAdminProcedure
     .route({ method: "GET" })
     .handler(async ({ context }) => await getWaitlistSettings(context.db)),
+  updateWaitlistNotice: platformAdminWriteProcedure
+    .input(
+      z.object({ action: z.enum(["approve", "record-sent"]), email: z.email() })
+    )
+    .handler(async ({ context, errors, input }) => {
+      const status = await updateWaitlistNotice({
+        ...input,
+        actor: context.user,
+        database: context.db,
+      });
+      if (status === "claimed") {
+        throw errors.CONFLICT({
+          message:
+            "Another operator approved this address and owns the follow-up.",
+        });
+      }
+      if (status === "missing") {
+        throw errors.NOT_FOUND({
+          message:
+            "This waitlist entry or its approval is no longer available.",
+        });
+      }
+      return { status };
+    }),
+  waitlistApplicants: platformAdminProcedure
+    .route({ method: "POST" })
+    .input(
+      z.object({
+        after: z.object({ createdAt: z.date(), email: z.email() }).optional(),
+        filter: z.enum(waitlistReviewStatuses),
+        search: z.string().trim().max(254),
+      })
+    )
+    .handler(
+      async ({ context, input }) =>
+        await listWaitlistApplicants({
+          ...input,
+          after: input.after,
+          database: context.db,
+          operatorId: context.userId,
+        })
+    ),
+  waitlistHistory: platformAdminProcedure
+    .route({ method: "GET" })
+    .input(z.object({ before: revisionId.optional() }))
+    .handler(
+      async ({ context, input }) =>
+        await listWaitlistHistory(context.db, input.before)
+    ),
 };

@@ -14,6 +14,7 @@ import { getCalendarConnectionQueryKey } from "@quieter/app/lib/calendar-query";
 import { toastError } from "@quieter/app/lib/error-toast";
 import { rpc } from "@quieter/app/lib/orpc";
 import type {
+  CalendarAccount,
   CalendarEvent,
   CalendarEventDraft,
   CalendarRef,
@@ -48,17 +49,25 @@ import { TimePicker } from "@quieter/ui/time-picker";
 import { WorkspaceHeader } from "@quieter/ui/workspace-section";
 import { useQuery } from "@tanstack/react-query";
 import { useSelector } from "@tanstack/react-store";
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
 import { z } from "zod";
 
-import { receiveCalendarEvent } from "../domain/calendar-event-editor";
-import type { createCalendarEventEditorStore } from "../domain/calendar-event-editor";
+import {
+  isCalendarEditorDirty,
+  mergeCalendarEditorValues,
+  receiveCalendarEvent,
+} from "../domain/calendar-event-editor";
+import type {
+  CalendarMergeChoice,
+  createCalendarEventEditorStore,
+} from "../domain/calendar-event-editor";
 import {
   createCalendarEventForm,
   getCalendarRefKey,
   parseCalendarEventForm,
 } from "../domain/calendar-event-form";
 import type { CalendarEditor } from "../domain/calendar-event-form";
+import { isCalendarVersionConflict } from "../domain/calendar-mutation";
 import { calendarPreviewEventColors } from "../domain/calendar-preview";
 import { CalendarEventGuests } from "./calendar-event-guests";
 import { CalendarEventLocation } from "./calendar-event-location";
@@ -69,28 +78,38 @@ import { CalendarTimeZonePicker } from "./calendar-time-zone-picker";
 const emptyLocationSuggestions: readonly string[] = [];
 
 export const CalendarEventEditor = ({
+  accounts,
   calendars,
+  defaultCalendarKey,
   editor,
   events,
   locationSuggestions = emptyLocationSuggestions,
+  onCancel,
   onClose,
+  onDefaultCalendarChange,
   onDelete,
   onRespond,
   onScopeChange,
   onReload,
   onSave,
   pending,
+  fixedProposalTime = false,
   preview,
   previewIssue,
+  proposedGuests,
   store,
   timeZone,
   userId,
 }: {
+  accounts: readonly CalendarAccount[];
   calendars: CalendarSummary[];
+  defaultCalendarKey?: string | null;
   editor: CalendarEditor;
   events: readonly CalendarEvent[];
   locationSuggestions?: readonly string[];
   onClose: () => void;
+  onCancel?: () => void;
+  onDefaultCalendarChange?: (key: string) => void;
   onDelete?: () => void;
   onRespond?: (
     event: CalendarEvent,
@@ -105,8 +124,10 @@ export const CalendarEventEditor = ({
     original: CalendarEvent | undefined;
   }) => Promise<CalendarEvent | undefined>;
   pending: boolean;
+  fixedProposalTime?: boolean;
   preview: boolean;
   previewIssue?: string;
+  proposedGuests?: string;
   store: ReturnType<typeof createCalendarEventEditorStore>;
   timeZone: string;
   userId: string;
@@ -120,20 +141,64 @@ export const CalendarEventEditor = ({
   const form = state.values;
   const { baseEvent } = state;
   const self = baseEvent?.attendees.find((attendee) => attendee.self);
-  const dirty = JSON.stringify(form) !== JSON.stringify(state.initialValues);
+  const dirty = isCalendarEditorDirty(state);
+  const [mergeChoices, setMergeChoices] = useState<
+    Record<string, CalendarMergeChoice>
+  >({});
+  const proposalStart =
+    fixedProposalTime &&
+    editor.kind === "create" &&
+    editor.time.kind === "timed"
+      ? editor.time.start
+      : undefined;
   const selectedCalendar = calendars.find(
     (calendar) => getCalendarRefKey(calendar) === form.calendarKey
   );
+  const isOutlook =
+    accounts.find((account) => account.id === selectedCalendar?.connectionId)
+      ?.provider === "microsoft_calendar";
+  const isOutlookMeeting =
+    isOutlook && Boolean(baseEvent?.meetingUrl || baseEvent?.meetingPending);
+  const usesSilentGuestWrites =
+    !isOutlook &&
+    (form.attendees.trim() !== "" ||
+      baseEvent?.attendees.some((attendee) => !attendee.self) === true);
+  const latestValues =
+    editor.kind === "edit" && state.reviewed
+      ? createCalendarEventForm({ ...editor, event: state.reviewed }, timeZone)
+      : null;
+  const merge =
+    latestValues &&
+    mergeCalendarEditorValues({
+      base: state.initialValues,
+      choices: mergeChoices,
+      draft: form,
+      latest: latestValues,
+    });
+  const visibilityOptions = [
+    { label: "Default visibility", value: "default" },
+    { label: "Private", value: "private" },
+    ...(isOutlook ? [] : [{ label: "Public", value: "public" }]),
+  ];
   const calendarOptions = calendars
     .filter(
       (calendar) => calendar.access === "write" || calendar.access === "owner"
     )
-    .map((calendar) => ({
-      label: calendar.name,
-      value: getCalendarRefKey(calendar),
-    }));
+    .map((calendar) => {
+      const account = accounts.find(
+        (entry) => entry.id === calendar.connectionId
+      );
+      const accountLabel = account?.email ?? account?.name;
+      return {
+        label:
+          accountLabel && calendar.name !== accountLabel
+            ? `${calendar.name} (${accountLabel})`
+            : calendar.name,
+        value: getCalendarRefKey(calendar),
+      };
+    });
   const colorsQuery = useQuery({
-    enabled: !preview && selectedCalendar !== undefined,
+    enabled: !preview && !isOutlook && selectedCalendar !== undefined,
     queryFn: async ({ signal }) =>
       await rpc.calendar.colors(
         { connectionId: selectedCalendar?.connectionId ?? "" },
@@ -178,7 +243,12 @@ export const CalendarEventEditor = ({
     description = "Changes apply to this occurrence only.";
   }
   const submit = async () => {
-    if (!selectedCalendar || pending || (editor.kind === "edit" && !dirty)) {
+    if (
+      !selectedCalendar ||
+      pending ||
+      state.conflict ||
+      (editor.kind === "edit" && !dirty)
+    ) {
       return;
     }
     let draft: CalendarEventDraft;
@@ -229,14 +299,7 @@ export const CalendarEventEditor = ({
         }));
       }
     } catch (error) {
-      const conflict =
-        typeof error === "object" &&
-        error !== null &&
-        (("status" in error &&
-          (error.status === 409 || error.status === 412)) ||
-          ("code" in error &&
-            (error.code === "CONFLICT" ||
-              error.code === "PRECONDITION_FAILED")));
+      const conflict = isCalendarVersionConflict(error);
       store.setState((current) => ({
         ...current,
         conflict,
@@ -250,7 +313,12 @@ export const CalendarEventEditor = ({
     if (!state.baseEvent) {
       return;
     }
-    store.setState((current) => ({ ...current, reviewing: true }));
+    setMergeChoices({});
+    store.setState((current) => ({
+      ...current,
+      reviewed: null,
+      reviewing: true,
+    }));
     try {
       const reviewed = await onReload(state.baseEvent);
       store.setState((current) => ({ ...current, reviewed, reviewing: false }));
@@ -320,33 +388,84 @@ export const CalendarEventEditor = ({
                 >
                   Review latest event
                 </Button>
-                {state.reviewed ? (
-                  <div className="space-y-2 text-body-sm">
-                    <p className="font-medium">{state.reviewed.title}</p>
-                    <p className="text-muted-fg">
-                      {state.reviewed.description || "No description"}
-                    </p>
-                    <p className="text-muted-fg">
-                      {state.reviewed.time.kind === "all-day"
-                        ? state.reviewed.time.startDate
-                        : new Date(state.reviewed.time.start).toLocaleString(
-                            undefined,
-                            { timeZone: form.timeZone }
-                          )}
-                    </p>
+                {state.reviewed && latestValues && merge ? (
+                  <div className="space-y-3">
+                    <Text as="p" size="sm">
+                      Changes you made will be combined with the latest event.
+                      {merge.conflicts.length > 0
+                        ? " Choose which value to keep for each field below."
+                        : ""}
+                    </Text>
+                    {merge.conflicts.map(({ label, draft, latest }) => (
+                      <Field key={label}>
+                        <FieldLabel
+                          htmlFor={`calendar-merge-${label.replaceAll(" ", "-")}`}
+                        >
+                          {label}
+                        </FieldLabel>
+                        <Text
+                          as="p"
+                          className="wrap-anywhere whitespace-pre-wrap"
+                          size="sm"
+                        >
+                          Your draft: {draft}
+                        </Text>
+                        <Text
+                          as="p"
+                          className="wrap-anywhere whitespace-pre-wrap"
+                          size="sm"
+                        >
+                          Latest: {latest}
+                        </Text>
+                        <Select
+                          items={[
+                            { label: "Keep my change", value: "draft" },
+                            { label: "Use latest change", value: "latest" },
+                          ]}
+                          onValueChange={(choice) => {
+                            if (choice === "draft" || choice === "latest") {
+                              setMergeChoices((current) => ({
+                                ...current,
+                                [label]: choice,
+                              }));
+                            }
+                          }}
+                          value={mergeChoices[label] ?? null}
+                        >
+                          <SelectTrigger
+                            id={`calendar-merge-${label.replaceAll(" ", "-")}`}
+                          >
+                            <SelectValue placeholder="Choose a value" />
+                          </SelectTrigger>
+                          <SelectContent>
+                            <SelectItem value="draft">
+                              Keep my change
+                            </SelectItem>
+                            <SelectItem value="latest">
+                              Use latest change
+                            </SelectItem>
+                          </SelectContent>
+                        </Select>
+                      </Field>
+                    ))}
                     <Button
+                      disabled={merge.conflicts.some(
+                        ({ label }) => !mergeChoices[label]
+                      )}
                       onClick={() => {
                         store.setState((current) => ({
                           ...current,
                           baseEvent: current.reviewed ?? current.baseEvent,
                           conflict: false,
+                          initialValues: latestValues,
                           problem: "",
                           reviewed: null,
+                          values: merge.values,
                         }));
                       }}
                       size="sm"
                     >
-                      Keep my draft and use this version
+                      Apply reviewed changes
                     </Button>
                   </div>
                 ) : null}
@@ -418,223 +537,274 @@ export const CalendarEventEditor = ({
                   ) : null}
                 </Field>
               ) : null}
-              <div className="space-y-1">
-                <label
-                  className="flex cursor-default items-center gap-2 py-1 text-body-sm"
-                  htmlFor="calendar-event-all-day"
-                >
-                  <Checkbox
-                    disabled={pending}
-                    id="calendar-event-all-day"
-                    checked={form.allDay}
-                    onCheckedChange={(checked) => {
-                      store.setState((current) => ({
-                        ...current,
-                        values: { ...current.values, allDay: checked },
-                      }));
-                    }}
+              {proposalStart ? (
+                <FieldDescription className="ml-8.5">
+                  {new Intl.DateTimeFormat(undefined, {
+                    dateStyle: "medium",
+                    timeStyle: "short",
+                    timeZone,
+                  }).format(new Date(proposalStart))}
+                  {", "}
+                  {timeZone}. The agreed time and duration are fixed.
+                </FieldDescription>
+              ) : (
+                <div className="space-y-1">
+                  <label
+                    className="flex cursor-default items-center gap-2 py-1 text-body-sm"
+                    htmlFor="calendar-event-all-day"
                   >
-                    <CheckboxIndicator />
-                  </Checkbox>
-                  <span className="ml-2.5">All day</span>
-                </label>
-                <div className="grid grid-cols-[1rem_minmax(0,1fr)] items-start gap-x-2 gap-y-1 @min-[18rem]:grid-cols-[1rem_minmax(0,1fr)_auto_minmax(0,1fr)]">
-                  <Icon className="mt-2" icon={Calendar03Icon} tone="muted" />
-                  <Field className="min-w-0">
-                    <FieldLabel
-                      className="sr-only"
-                      htmlFor="calendar-event-start-date"
-                    >
-                      Starts
-                    </FieldLabel>
-                    <DatePicker
-                      chrome="ghost"
-                      id="calendar-event-start-date"
-                      onValueChange={(value) => {
+                    <Checkbox
+                      disabled={pending}
+                      id="calendar-event-all-day"
+                      checked={form.allDay}
+                      onCheckedChange={(checked) => {
                         store.setState((current) => ({
                           ...current,
-                          values: {
-                            ...current.values,
-                            startDate: value,
-                          },
+                          values: { ...current.values, allDay: checked },
                         }));
                       }}
-                      required
-                      disabled={pending}
-                      value={form.startDate}
-                    />
-                  </Field>
-                  <Icon
-                    className="mt-2.5"
-                    icon={ArrowRight01Icon}
-                    size={12}
-                    tone="muted"
-                  />
-                  <Field className="min-w-0">
-                    <FieldLabel
-                      className="sr-only"
-                      htmlFor="calendar-event-end-date"
                     >
-                      Ends
-                    </FieldLabel>
-                    <DatePicker
-                      chrome="ghost"
-                      id="calendar-event-end-date"
-                      min={form.startDate}
-                      onValueChange={(value) => {
-                        store.setState((current) => ({
-                          ...current,
-                          values: {
-                            ...current.values,
-                            endDate: value,
-                          },
-                        }));
-                      }}
-                      required
-                      disabled={pending}
-                      value={form.endDate}
-                    />
-                    {form.allDay ? (
-                      <FieldDescription className="ml-2.5">
-                        Includes this date.
-                      </FieldDescription>
-                    ) : null}
-                  </Field>
-                  {form.allDay ? null : (
-                    <>
-                      <Icon className="mt-2" icon={Clock01Icon} tone="muted" />
-                      <Field className="min-w-0">
-                        <FieldLabel
-                          className="sr-only"
-                          htmlFor="calendar-event-start-time"
-                        >
-                          Start time
-                        </FieldLabel>
-                        <TimePicker
-                          chrome="ghost"
-                          id="calendar-event-start-time"
-                          onValueChange={(value) => {
-                            store.setState((current) => ({
-                              ...current,
-                              values: {
-                                ...current.values,
-                                startTime: value,
-                              },
-                            }));
-                          }}
-                          required
-                          disabled={pending}
-                          value={form.startTime}
-                        />
-                      </Field>
-                      <Icon
-                        className="mt-2.5"
-                        icon={ArrowRight01Icon}
-                        size={12}
-                        tone="muted"
-                      />
-                      <Field className="min-w-0">
-                        <FieldLabel
-                          className="sr-only"
-                          htmlFor="calendar-event-end-time"
-                        >
-                          End time
-                        </FieldLabel>
-                        <TimePicker
-                          chrome="ghost"
-                          id="calendar-event-end-time"
-                          onValueChange={(value) => {
-                            store.setState((current) => ({
-                              ...current,
-                              values: {
-                                ...current.values,
-                                endTime: value,
-                              },
-                            }));
-                          }}
-                          required
-                          disabled={pending}
-                          value={form.endTime}
-                        />
-                      </Field>
-                    </>
-                  )}
-                </div>
-                {form.allDay ? null : (
-                  <Field>
-                    <div className="grid min-h-8 grid-cols-[1rem_minmax(0,1fr)] items-center gap-x-2">
-                      <Icon icon={Globe02Icon} tone="muted" />
+                      <CheckboxIndicator />
+                    </Checkbox>
+                    <span className="ml-2.5">All day</span>
+                  </label>
+                  <div className="grid grid-cols-[1rem_minmax(0,1fr)] items-start gap-x-2 gap-y-1 @min-[18rem]:grid-cols-[1rem_minmax(0,1fr)_auto_minmax(0,1fr)]">
+                    <Icon className="mt-2" icon={Calendar03Icon} tone="muted" />
+                    <Field className="min-w-0">
                       <FieldLabel
                         className="sr-only"
-                        htmlFor="calendar-event-time-zone"
+                        htmlFor="calendar-event-start-date"
                       >
-                        Time zone
+                        Starts
                       </FieldLabel>
-                      <CalendarTimeZonePicker
-                        aria-label="Event time zone"
-                        disabled={pending}
-                        id="calendar-event-time-zone"
+                      <DatePicker
+                        chrome="ghost"
+                        id="calendar-event-start-date"
                         onValueChange={(value) => {
                           store.setState((current) => ({
                             ...current,
-                            values: { ...current.values, timeZone: value },
+                            values: {
+                              ...current.values,
+                              startDate: value,
+                            },
                           }));
                         }}
-                        value={form.timeZone}
-                        variant="ghost"
+                        required
+                        disabled={pending}
+                        value={form.startDate}
                       />
-                    </div>
-                  </Field>
-                )}
-                {isOccurrence ? null : (
-                  <CalendarEventRecurrence
-                    allDay={form.allDay}
-                    disabled={pending}
-                    onChange={(recurrence) => {
-                      store.setState((current) => ({
-                        ...current,
-                        values: { ...current.values, recurrence },
-                      }));
-                    }}
-                    startDate={form.startDate}
-                    timeZone={form.timeZone}
-                    value={form.recurrence}
-                  />
-                )}
-                {previewIssue ? (
-                  <Text
-                    aria-live="polite"
-                    className="ml-8.5"
-                    size="caption"
-                    tone="muted"
-                  >
-                    {previewIssue}
-                  </Text>
-                ) : null}
-              </div>
+                    </Field>
+                    <Icon
+                      className="mt-2.5"
+                      icon={ArrowRight01Icon}
+                      size={12}
+                      tone="muted"
+                    />
+                    <Field className="min-w-0">
+                      <FieldLabel
+                        className="sr-only"
+                        htmlFor="calendar-event-end-date"
+                      >
+                        Ends
+                      </FieldLabel>
+                      <DatePicker
+                        chrome="ghost"
+                        id="calendar-event-end-date"
+                        min={form.startDate}
+                        onValueChange={(value) => {
+                          store.setState((current) => ({
+                            ...current,
+                            values: {
+                              ...current.values,
+                              endDate: value,
+                            },
+                          }));
+                        }}
+                        required
+                        disabled={pending}
+                        value={form.endDate}
+                      />
+                      {form.allDay ? (
+                        <FieldDescription className="ml-2.5">
+                          Includes this date.
+                        </FieldDescription>
+                      ) : null}
+                    </Field>
+                    {form.allDay ? null : (
+                      <>
+                        <Icon
+                          className="mt-2"
+                          icon={Clock01Icon}
+                          tone="muted"
+                        />
+                        <Field className="min-w-0">
+                          <FieldLabel
+                            className="sr-only"
+                            htmlFor="calendar-event-start-time"
+                          >
+                            Start time
+                          </FieldLabel>
+                          <TimePicker
+                            chrome="ghost"
+                            id="calendar-event-start-time"
+                            onValueChange={(value) => {
+                              store.setState((current) => ({
+                                ...current,
+                                values: {
+                                  ...current.values,
+                                  startTime: value,
+                                },
+                              }));
+                            }}
+                            required
+                            disabled={pending}
+                            value={form.startTime}
+                          />
+                        </Field>
+                        <Icon
+                          className="mt-2.5"
+                          icon={ArrowRight01Icon}
+                          size={12}
+                          tone="muted"
+                        />
+                        <Field className="min-w-0">
+                          <FieldLabel
+                            className="sr-only"
+                            htmlFor="calendar-event-end-time"
+                          >
+                            End time
+                          </FieldLabel>
+                          <TimePicker
+                            chrome="ghost"
+                            id="calendar-event-end-time"
+                            onValueChange={(value) => {
+                              store.setState((current) => ({
+                                ...current,
+                                values: {
+                                  ...current.values,
+                                  endTime: value,
+                                },
+                              }));
+                            }}
+                            required
+                            disabled={pending}
+                            value={form.endTime}
+                          />
+                        </Field>
+                      </>
+                    )}
+                  </div>
+                  {form.allDay ? null : (
+                    <Field>
+                      <div className="grid min-h-8 grid-cols-[1rem_minmax(0,1fr)] items-center gap-x-2">
+                        <Icon icon={Globe02Icon} tone="muted" />
+                        <FieldLabel
+                          className="sr-only"
+                          htmlFor="calendar-event-time-zone"
+                        >
+                          Time zone
+                        </FieldLabel>
+                        <CalendarTimeZonePicker
+                          aria-label="Event time zone"
+                          disabled={pending}
+                          id="calendar-event-time-zone"
+                          onValueChange={(value) => {
+                            store.setState((current) => ({
+                              ...current,
+                              values: { ...current.values, timeZone: value },
+                            }));
+                          }}
+                          value={form.timeZone}
+                          variant="ghost"
+                        />
+                      </div>
+                    </Field>
+                  )}
+                  {isOccurrence ? null : (
+                    <CalendarEventRecurrence
+                      allDay={form.allDay}
+                      disabled={pending}
+                      onChange={(recurrence) => {
+                        store.setState((current) => ({
+                          ...current,
+                          values: { ...current.values, recurrence },
+                        }));
+                      }}
+                      startDate={form.startDate}
+                      timeZone={form.timeZone}
+                      value={form.recurrence}
+                    />
+                  )}
+                  {previewIssue ? (
+                    <Text
+                      aria-live="polite"
+                      className="ml-8.5"
+                      size="caption"
+                      tone="muted"
+                    >
+                      {previewIssue}
+                    </Text>
+                  ) : null}
+                </div>
+              )}
             </div>
           </Surface>
           <Surface variant="section">
             <div className="flex flex-col gap-1">
-              <CalendarEventGuests
-                attendees={baseEvent?.attendees}
-                disabled={pending}
-                onChange={(attendees) => {
-                  store.setState((current) => ({
-                    ...current,
-                    values: { ...current.values, attendees },
-                  }));
-                }}
-                onOptionalGuestEmailsChange={(optionalGuestEmails) => {
-                  store.setState((current) => ({
-                    ...current,
-                    values: { ...current.values, optionalGuestEmails },
-                  }));
-                }}
-                optionalGuestEmails={form.optionalGuestEmails}
-                preview={preview}
-                value={form.attendees}
-              />
+              {proposedGuests ? (
+                <div className="ml-8.5 space-y-2">
+                  <Text as="p" className="wrap-anywhere" size="sm">
+                    Reply recipients: {proposedGuests}
+                  </Text>
+                  {!isOutlook && form.attendees.trim() === "" ? (
+                    <Button
+                      onClick={() => {
+                        store.setState((current) => ({
+                          ...current,
+                          values: {
+                            ...current.values,
+                            attendees: proposedGuests,
+                          },
+                        }));
+                      }}
+                      size="sm"
+                      variant="secondary"
+                    >
+                      Add reply recipients as guests
+                    </Button>
+                  ) : null}
+                </div>
+              ) : null}
+              {isOutlook ? (
+                <FieldDescription className="ml-8.5">
+                  Use Outlook to add guests and send invitations.
+                </FieldDescription>
+              ) : (
+                <CalendarEventGuests
+                  attendees={baseEvent?.attendees}
+                  disabled={pending}
+                  onChange={(attendees) => {
+                    store.setState((current) => ({
+                      ...current,
+                      values: { ...current.values, attendees },
+                    }));
+                  }}
+                  onOptionalGuestEmailsChange={(optionalGuestEmails) => {
+                    store.setState((current) => ({
+                      ...current,
+                      values: { ...current.values, optionalGuestEmails },
+                    }));
+                  }}
+                  optionalGuestEmails={form.optionalGuestEmails}
+                  preview={preview}
+                  value={form.attendees}
+                />
+              )}
+              {usesSilentGuestWrites ? (
+                <FieldDescription className="ml-8.5">
+                  Saving here skips guest invitations and updates.
+                </FieldDescription>
+              ) : null}
               {baseEvent?.organizer &&
               !baseEvent.attendees.some((guest) => guest.organizer) ? (
                 <div className="ml-6 space-y-1 pl-2.5">
@@ -700,6 +870,7 @@ export const CalendarEventEditor = ({
                   <Textarea
                     variant="compact-prompt"
                     rows={1}
+                    disabled={isOutlookMeeting}
                     id="calendar-event-description"
                     maxLength={50_000}
                     onChange={(event) => {
@@ -714,6 +885,11 @@ export const CalendarEventEditor = ({
                     placeholder="Add description"
                     value={form.description}
                   />
+                  {isOutlookMeeting ? (
+                    <FieldDescription>
+                      Use Outlook to change the description or meeting link.
+                    </FieldDescription>
+                  ) : null}
                 </Field>
               </div>
             </div>
@@ -739,9 +915,56 @@ export const CalendarEventEditor = ({
                       items={calendarOptions}
                       onValueChange={(value) => {
                         if (value) {
+                          const nextCalendar = calendars.find(
+                            (calendar) => getCalendarRefKey(calendar) === value
+                          );
+                          const nextIsOutlook =
+                            accounts.find(
+                              (account) =>
+                                account.id === nextCalendar?.connectionId
+                            )?.provider === "microsoft_calendar";
+                          if (
+                            (form.addMeeting &&
+                              nextCalendar?.supportsMeetings !== true) ||
+                            (nextIsOutlook &&
+                              (form.attendees.trim() !== "" ||
+                                form.color !== null ||
+                                form.visibility === "public" ||
+                                (form.reminderKind === "custom" &&
+                                  (form.reminderItems.length > 1 ||
+                                    form.reminderItems.some(
+                                      (item) => item.method === "email"
+                                    )))))
+                          ) {
+                            const problem =
+                              "This calendar cannot save some of your event settings. Remove those settings before switching calendars.";
+                            store.setState((current) => ({
+                              ...current,
+                              problem,
+                            }));
+                            toastError(
+                              { message: problem, status: 400 },
+                              { boundary: "calendar" }
+                            );
+                            return;
+                          }
                           store.setState((current) => ({
                             ...current,
-                            values: { ...current.values, calendarKey: value },
+                            problem: "",
+                            values: {
+                              ...current.values,
+                              calendarKey: value,
+                              reminderItems:
+                                nextIsOutlook &&
+                                current.values.reminderKind !== "custom"
+                                  ? current.values.reminderItems
+                                      .slice(0, 1)
+                                      .map((item) => ({
+                                        ...item,
+                                        method: "notification",
+                                      }))
+                                  : current.values.reminderItems,
+                            },
                           }));
                         }
                       }}
@@ -764,84 +987,113 @@ export const CalendarEventEditor = ({
                   )}
                 </div>
               </Field>
-              <Field>
-                <div className="grid min-h-8 grid-cols-[1rem_minmax(0,1fr)] items-center gap-x-2">
-                  <Icon icon={PaintBoardIcon} tone="muted" />
-                  <FieldLabel className="sr-only">Event color</FieldLabel>
-                  <Popover>
-                    <PopoverTrigger
-                      aria-label="Event color"
-                      className="justify-self-start"
-                      disabled={pending}
-                      render={<Button size="sm" variant="ghost" />}
+              {editor.kind === "create" &&
+              selectedCalendar &&
+              onDefaultCalendarChange ? (
+                <div className="ml-8.5">
+                  {defaultCalendarKey === form.calendarKey ? (
+                    <FieldDescription>Default for new events</FieldDescription>
+                  ) : (
+                    <Button
+                      size="sm"
+                      variant="secondary"
+                      onClick={() => {
+                        onDefaultCalendarChange(form.calendarKey);
+                      }}
                     >
-                      <ColorSwatch
-                        color={
-                          form.color ??
-                          selectedCalendar?.color ??
-                          "var(--color-q-blue)"
-                        }
-                      />
-                      {form.color ? "Custom color" : "Calendar default"}
-                    </PopoverTrigger>
-                    <PopoverContent align="start">
-                      <PopoverTitle>Event color</PopoverTitle>
-                      <div className="mt-3 flex flex-wrap gap-2">
-                        {[...colors].map((color) => (
-                          <IconButtonTooltip key={color} label={`Use ${color}`}>
+                      Use as default for new events
+                    </Button>
+                  )}
+                </div>
+              ) : null}
+              {isOutlook ? null : (
+                <Field>
+                  <div className="grid min-h-8 grid-cols-[1rem_minmax(0,1fr)] items-center gap-x-2">
+                    <Icon icon={PaintBoardIcon} tone="muted" />
+                    <FieldLabel className="sr-only">Event color</FieldLabel>
+                    <Popover>
+                      <PopoverTrigger
+                        aria-label="Event color"
+                        className="justify-self-start"
+                        disabled={pending}
+                        render={<Button size="sm" variant="ghost" />}
+                      >
+                        <ColorSwatch
+                          color={
+                            form.color ??
+                            selectedCalendar?.color ??
+                            "var(--color-q-blue)"
+                          }
+                        />
+                        {form.color ? "Custom color" : "Calendar default"}
+                      </PopoverTrigger>
+                      <PopoverContent align="start">
+                        <PopoverTitle>Event color</PopoverTitle>
+                        <div className="mt-3 flex flex-wrap gap-2">
+                          {[...colors].map((color) => (
+                            <IconButtonTooltip
+                              key={color}
+                              label={`Use ${color}`}
+                            >
+                              <Button
+                                aria-label={`Use ${color}`}
+                                aria-pressed={
+                                  form.color?.toLowerCase() === color
+                                }
+                                onClick={() => {
+                                  store.setState((current) => ({
+                                    ...current,
+                                    values: { ...current.values, color },
+                                  }));
+                                }}
+                                size="icon-sm"
+                                variant="chip"
+                              >
+                                <ColorSwatch
+                                  color={color}
+                                  shape="square"
+                                  size="lg"
+                                />
+                              </Button>
+                            </IconButtonTooltip>
+                          ))}
+                        </div>
+                        {colorsQuery.isError ? (
+                          <p className="mt-3 text-caption text-muted-fg">
+                            Colors could not load.
+                          </p>
+                        ) : null}
+                        <div className="mt-3">
+                          <ActionFooter>
                             <Button
-                              aria-label={`Use ${color}`}
-                              aria-pressed={form.color?.toLowerCase() === color}
                               onClick={() => {
                                 store.setState((current) => ({
                                   ...current,
-                                  values: { ...current.values, color },
+                                  values: { ...current.values, color: null },
                                 }));
                               }}
-                              size="icon-sm"
-                              variant="chip"
+                              size="sm"
+                              variant="secondary"
                             >
                               <ColorSwatch
-                                color={color}
-                                shape="square"
-                                size="lg"
+                                color={
+                                  selectedCalendar?.color ??
+                                  "var(--color-q-blue)"
+                                }
                               />
+                              Calendar default
                             </Button>
-                          </IconButtonTooltip>
-                        ))}
-                      </div>
-                      {colorsQuery.isError ? (
-                        <p className="mt-3 text-caption text-muted-fg">
-                          Colors could not load.
-                        </p>
-                      ) : null}
-                      <div className="mt-3">
-                        <ActionFooter>
-                          <Button
-                            onClick={() => {
-                              store.setState((current) => ({
-                                ...current,
-                                values: { ...current.values, color: null },
-                              }));
-                            }}
-                            size="sm"
-                            variant="secondary"
-                          >
-                            <ColorSwatch
-                              color={
-                                selectedCalendar?.color ?? "var(--color-q-blue)"
-                              }
-                            />
-                            Calendar default
-                          </Button>
-                        </ActionFooter>
-                      </div>
-                    </PopoverContent>
-                  </Popover>
-                </div>
-              </Field>
+                          </ActionFooter>
+                        </div>
+                      </PopoverContent>
+                    </Popover>
+                  </div>
+                </Field>
+              )}
               <CalendarEventReminders
                 disabled={pending}
+                singleNotification={isOutlook}
+                allowDefault={!isOutlook || editor.kind === "create"}
                 items={form.reminderItems}
                 kind={form.reminderKind}
                 onItemsChange={(reminderItems) => {
@@ -906,16 +1158,12 @@ export const CalendarEventEditor = ({
                     </FieldLabel>
                     <Select
                       disabled={pending || isOccurrence}
-                      items={[
-                        { label: "Default visibility", value: "default" },
-                        { label: "Private", value: "private" },
-                        { label: "Public", value: "public" },
-                      ]}
+                      items={visibilityOptions}
                       onValueChange={(value) => {
                         if (
                           value === "default" ||
                           value === "private" ||
-                          value === "public"
+                          (value === "public" && !isOutlook)
                         ) {
                           store.setState((current) => ({
                             ...current,
@@ -932,11 +1180,11 @@ export const CalendarEventEditor = ({
                         <SelectValue />
                       </SelectTrigger>
                       <SelectContent>
-                        <SelectItem value="default">
-                          Default visibility
-                        </SelectItem>
-                        <SelectItem value="private">Private</SelectItem>
-                        <SelectItem value="public">Public</SelectItem>
+                        {visibilityOptions.map((option) => (
+                          <SelectItem key={option.value} value={option.value}>
+                            {option.label}
+                          </SelectItem>
+                        ))}
                       </SelectContent>
                     </Select>
                   </div>
@@ -954,7 +1202,7 @@ export const CalendarEventEditor = ({
                 disabled={pending}
                 onClick={() => {
                   if (editor.kind === "create") {
-                    onClose();
+                    (onCancel ?? onClose)();
                   } else {
                     store.setState((current) => {
                       const values = current.sourceEvent

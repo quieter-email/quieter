@@ -4,6 +4,7 @@ import { Search01Icon } from "@hugeicons/core-free-icons";
 import {
   formatCount,
   formatRoleLabel,
+  hasOrganizationRole,
 } from "@quieter/app/features/settings/components/organization-settings/domain";
 import type {
   FullOrganization,
@@ -59,6 +60,9 @@ export const MembersView = ({
         ].some((value) => value.toLowerCase().includes(normalizedMemberSearch))
       )
     : sortedMembers;
+  const ownerCount = organization.members.filter((member) =>
+    hasOrganizationRole(member.role, "owner")
+  ).length;
   const showMemberSearch = sortedMembers.length > 1;
 
   return (
@@ -115,6 +119,7 @@ export const MembersView = ({
             key={member.id}
             member={member}
             organizationId={organization.id}
+            ownerCount={ownerCount}
           />
         ))}
 
@@ -132,6 +137,8 @@ export const MembersView = ({
 
       <PendingOrganizationInvitations
         canCancelInvitations={permissions.canCancelInvitations}
+        canInviteMembers={permissions.canInviteMembers}
+        isOwner={hasOrganizationRole(activeMember?.role ?? "", "owner")}
         invitations={organization.invitations}
         organizationId={organization.id}
       />

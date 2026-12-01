@@ -10,16 +10,22 @@ import {
   mutateGmailMessage,
   mutateGmailThread,
   getGmailMessageThreadAssociations,
-  getThreadWithDetails,
+  getGmailCapturedSnapshot,
+  getGmailConversationMessageAssociations,
   isGmailServiceError,
 } from "@quieter/gmail";
 import type { MailMutationResult } from "@quieter/mail/data-plane";
-import { MAILBOX_LABELS } from "@quieter/mail/messages";
+import {
+  getMailConversationFolder,
+  isIncomingConversationMessage,
+  MAILBOX_LABELS,
+} from "@quieter/mail/messages";
 import { reportError } from "@quieter/observability";
 
 import { callGmail } from "../gmail-request";
 import type { MailRequestContext } from "../gmail-request";
 import {
+  getUncapturedGmailMessageIds,
   refreshGmailCapturedMessageMetadata,
   writeGmailCapturedMessage,
 } from "../mail-capture";
@@ -133,6 +139,14 @@ const recordMetadataAction = async (
   }
 };
 
+const runMailMetadataFollowUp = async (work: () => Promise<void>) => {
+  try {
+    await work();
+  } catch (error) {
+    reportError(error, { operation: "mail-command-metadata" });
+  }
+};
+
 const mutateMessage = async (
   { context, input }: MessageMutationArgs,
   operation: MetadataOperation
@@ -229,37 +243,39 @@ const mutateMessage = async (
       input.messageId,
       change
     );
-    if (supersedesPlacement) {
-      await supersedePendingMailPlacement({
-        context,
+    await runMailMetadataFollowUp(async () => {
+      if (supersedesPlacement) {
+        await supersedePendingMailPlacement({
+          context,
+          mailboxId: input.mailboxId,
+          matchHiddenMessageIdsOnly: !reopensInbox,
+          messageId: result.id,
+          retireSnoozes: true,
+        });
+      }
+      await refreshGmailCapturedMessageMetadata({
+        accessToken,
         mailboxId: input.mailboxId,
-        matchHiddenMessageIdsOnly: !reopensInbox,
-        messageId: result.id,
-        retireSnoozes: true,
+        messageIds: [result.id],
       });
-    }
-    await refreshGmailCapturedMessageMetadata({
-      accessToken,
-      mailboxId: input.mailboxId,
-      messageIds: [result.id],
+      const memoryMessageIds = result.labelIds.includes(MAILBOX_LABELS.spam)
+        ? []
+        : [result.id];
+      const labelFeedback =
+        typeof operation === "string"
+          ? undefined
+          : await recordLabelFeedback({
+              ...operation,
+              mailboxId: input.mailboxId,
+              providerMessageIds: memoryMessageIds,
+              userId: context.userId,
+            });
+      await recordMetadataAction(
+        { accessToken, context, input, labelFeedback },
+        operation,
+        memoryMessageIds
+      );
     });
-    const memoryMessageIds = result.labelIds.includes(MAILBOX_LABELS.spam)
-      ? []
-      : [result.id];
-    const labelFeedback =
-      typeof operation === "string"
-        ? undefined
-        : await recordLabelFeedback({
-            ...operation,
-            mailboxId: input.mailboxId,
-            providerMessageIds: memoryMessageIds,
-            userId: context.userId,
-          });
-    await recordMetadataAction(
-      { accessToken, context, input, labelFeedback },
-      operation,
-      memoryMessageIds
-    );
     return result;
   });
 };
@@ -365,36 +381,38 @@ const mutateThread = async (
       change = operation;
     }
     const result = await mutateGmailThread(accessToken, input.threadId, change);
-    if (supersedesPlacement) {
-      await supersedePendingMailPlacement({
-        context,
+    await runMailMetadataFollowUp(async () => {
+      if (supersedesPlacement) {
+        await supersedePendingMailPlacement({
+          context,
+          mailboxId: input.mailboxId,
+          retireSnoozes: true,
+          threadIds: [input.threadId],
+        });
+      }
+      await refreshGmailCapturedMessageMetadata({
+        accessToken,
         mailboxId: input.mailboxId,
-        retireSnoozes: true,
-        threadIds: [input.threadId],
+        messageIds: result.messages.map((message) => message.id),
       });
-    }
-    await refreshGmailCapturedMessageMetadata({
-      accessToken,
-      mailboxId: input.mailboxId,
-      messageIds: result.messages.map((message) => message.id),
+      const memoryMessageIds = result.messages
+        .filter((message) => !message.labelIds.includes(MAILBOX_LABELS.spam))
+        .map((message) => message.id);
+      const labelFeedback =
+        typeof operation === "string"
+          ? undefined
+          : await recordLabelFeedback({
+              ...operation,
+              mailboxId: input.mailboxId,
+              providerMessageIds: memoryMessageIds,
+              userId: context.userId,
+            });
+      await recordMetadataAction(
+        { accessToken, context, input, labelFeedback },
+        operation,
+        memoryMessageIds
+      );
     });
-    const memoryMessageIds = result.messages
-      .filter((message) => !message.labelIds.includes(MAILBOX_LABELS.spam))
-      .map((message) => message.id);
-    const labelFeedback =
-      typeof operation === "string"
-        ? undefined
-        : await recordLabelFeedback({
-            ...operation,
-            mailboxId: input.mailboxId,
-            providerMessageIds: memoryMessageIds,
-            userId: context.userId,
-          });
-    await recordMetadataAction(
-      { accessToken, context, input, labelFeedback },
-      operation,
-      memoryMessageIds
-    );
     return result;
   });
 };
@@ -537,15 +555,6 @@ const applyMailChanges = async ({
   }
   const dispatch = async <T>(write: () => Promise<T>): Promise<T> =>
     await (execution === undefined ? write() : execution.dispatch(write));
-  const afterWrite = async (work: () => Promise<void>) => {
-    if (execution === undefined) {
-      await work();
-      return;
-    }
-    await work().catch((error: unknown) => {
-      reportError(error, { operation: "mail-command-metadata" });
-    });
-  };
   if (input.command.kind === "set-placement") {
     const { command } = input;
     return await dispatch(
@@ -601,77 +610,101 @@ const applyMailChanges = async ({
     }
   };
   if (input.command.kind === "set-importance") {
-    let { targets } = input;
-    if (selectedMailbox.provider === "gmail") {
-      targets = await callGmail(
-        context,
-        input.mailboxId,
-        async (accessToken, signal) => {
-          const threadIds = [
-            ...new Set(input.targets.map((target) => target.threadId)),
-          ];
-          const incomingIdsByThread = new Map<string, string[]>();
-          for (let offset = 0; offset < threadIds.length; offset += 4) {
-            await Promise.all(
-              threadIds.slice(offset, offset + 4).map(async (threadId) => {
-                const thread = await getThreadWithDetails(
-                  accessToken,
-                  threadId,
-                  signal,
-                  async (snapshot) => {
-                    await writeGmailCapturedMessage({
-                      mailboxId: input.mailboxId,
-                      snapshot,
-                      source: "on_demand",
-                    });
-                  }
-                );
-                incomingIdsByThread.set(
-                  threadId,
-                  thread.messages
-                    .filter(
-                      (message) =>
-                        message.labelIds?.some((label) =>
-                          ["SENT", "DRAFT"].includes(label)
-                        ) !== true
-                    )
-                    .map((message) => message.id)
-                );
-              })
-            );
-          }
-          return input.targets.map((target) => {
-            if (target.messageIds.length > 0) {
-              return target;
-            }
-            const messageIds = incomingIdsByThread.get(target.threadId) ?? [];
-            if (messageIds.length === 0) {
-              throw new ORPCError("BAD_REQUEST", {
-                message: "This thread has no incoming messages to update.",
-              });
-            }
-            return { ...target, messageIds };
-          });
-        }
-      ).catch((error: unknown) => {
-        if (isGmailServiceError(error) && error.status === 404) {
-          throw new ORPCError("NOT_FOUND", {
-            message: "Message thread not found.",
-          });
-        }
-        throw error;
-      });
-    }
     const { important } = input.command;
-    return await dispatch(
-      async () =>
-        await setMailImportance({
-          actorUserId: context.userId,
-          important,
-          mailboxId: input.mailboxId,
-          targets,
-        })
+    if (selectedMailbox.provider !== "gmail") {
+      return await dispatch(
+        async () =>
+          await setMailImportance({
+            actorUserId: context.userId,
+            important,
+            mailboxId: input.mailboxId,
+            targets: input.targets,
+          })
+      );
+    }
+    const targets = await callGmail(
+      context,
+      input.mailboxId,
+      async (accessToken, signal) => {
+        const associations = await getGmailConversationMessageAssociations(
+          accessToken,
+          input.targets.map(({ threadId }) => threadId),
+          signal
+        );
+        const incomingIds = new Set(
+          associations.filter(isIncomingConversationMessage).map(({ id }) => id)
+        );
+        const associationsByThread = Map.groupBy(
+          associations,
+          ({ threadId }) => threadId
+        );
+        const eligibleTargets = input.targets.flatMap((target) => {
+          const members = associationsByThread.get(target.threadId) ?? [];
+          const memberIds = new Set(members.map(({ id }) => id));
+          if (target.messageIds.some((id) => !memberIds.has(id))) {
+            return [];
+          }
+          const messageIds = (
+            target.messageIds.length > 0 ? target.messageIds : [...memberIds]
+          ).filter((id) => incomingIds.has(id));
+          return messageIds.length === 0 ? [] : [{ ...target, messageIds }];
+        });
+        const uncaptured = await getUncapturedGmailMessageIds(
+          input.mailboxId,
+          eligibleTargets.flatMap(({ messageIds }) => messageIds)
+        );
+        for (let offset = 0; offset < uncaptured.length; offset += 4) {
+          await Promise.all(
+            uncaptured.slice(offset, offset + 4).map(async (messageId) => {
+              try {
+                const snapshot = await getGmailCapturedSnapshot(
+                  accessToken,
+                  messageId,
+                  signal
+                );
+                await writeGmailCapturedMessage({
+                  mailboxId: input.mailboxId,
+                  snapshot,
+                  source: "on_demand",
+                });
+              } catch (error) {
+                if (!isGmailServiceError(error) || error.status !== 404) {
+                  throw error;
+                }
+              }
+            })
+          );
+        }
+        return eligibleTargets;
+      }
     );
+    const result =
+      targets.length > 0
+        ? await dispatch(
+            async () =>
+              await setMailImportance({
+                actorUserId: context.userId,
+                important,
+                mailboxId: input.mailboxId,
+                targets,
+              })
+          )
+        : { targets: [] };
+    const byThread = new Map(
+      result.targets.map((target) => [target.threadId, target])
+    );
+    return {
+      ...result,
+      targets: input.targets.map(
+        ({ threadId }) =>
+          byThread.get(threadId) ?? {
+            code: "invalid_request",
+            message: "This conversation has no available incoming messages.",
+            status: "failed",
+            threadId,
+          }
+      ),
+    };
   }
   if (selectedMailbox.provider === "managed") {
     const { command } = input;
@@ -697,11 +730,13 @@ const applyMailChanges = async ({
     if (supersedesPlacement) {
       await finishSnoozes(outcome, appliedThreadIds);
     }
-    await afterWrite(async () => {
+    await runMailMetadataFollowUp(async () => {
       const messageIds = [
         ...new Set(
           input.targets.flatMap((target, index) =>
-            result.targets[index]?.status === "applied" ? target.messageIds : []
+            result.targets[index]?.status === "applied"
+              ? (result.targets[index].appliedMessageIds ?? target.messageIds)
+              : []
           )
         ),
       ];
@@ -754,19 +789,52 @@ const applyMailChanges = async ({
       const requestedMessageIds = [
         ...new Set(input.targets.flatMap((target) => target.messageIds)),
       ];
-      const associations = await getGmailMessageThreadAssociations(
-        accessToken,
-        requestedMessageIds,
-        signal
-      );
+      const [explicitAssociations, conversationAssociations] =
+        await Promise.all([
+          getGmailMessageThreadAssociations(
+            accessToken,
+            requestedMessageIds,
+            signal
+          ),
+          getGmailConversationMessageAssociations(
+            accessToken,
+            input.targets.flatMap(({ conversationFolder, threadId }) =>
+              conversationFolder === undefined ? [] : [threadId]
+            ),
+            signal
+          ),
+        ]);
       const associationByMessageId = new Map(
-        associations.map((association) => [association.id, association])
-      );
-      const validTargets = input.targets.filter((target) =>
-        target.messageIds.every(
-          (messageId) =>
-            associationByMessageId.get(messageId)?.threadId === target.threadId
+        [...explicitAssociations, ...conversationAssociations].map(
+          (association) => [association.id, association]
         )
+      );
+      const associationsByThread = Map.groupBy(
+        conversationAssociations,
+        ({ threadId }) => threadId
+      );
+      const resolvedTargets = input.targets.map((target) => {
+        if (target.conversationFolder === undefined) {
+          return target;
+        }
+        return {
+          ...target,
+          messageIds: (associationsByThread.get(target.threadId) ?? [])
+            .filter(
+              (message) =>
+                getMailConversationFolder(message) === target.conversationFolder
+            )
+            .map(({ id }) => id),
+        };
+      });
+      const validTargets = resolvedTargets.filter(
+        (target) =>
+          target.messageIds.length > 0 &&
+          target.messageIds.every(
+            (messageId) =>
+              associationByMessageId.get(messageId)?.threadId ===
+              target.threadId
+          )
       );
       const messageIds = [
         ...new Set(validTargets.flatMap((target) => target.messageIds)),
@@ -778,7 +846,7 @@ const applyMailChanges = async ({
       const untrashed = new Set<string>();
       const validTargetSet = new Set(validTargets);
       const targetResults = () =>
-        input.targets.map((target): MailMutationResult["targets"][number] => {
+        resolvedTargets.map((target): MailMutationResult["targets"][number] => {
           const appliedMessageIds: string[] = [];
           const failedMessageIds: string[] = [];
           const uncertainMessageIds: string[] = [];
@@ -806,6 +874,7 @@ const applyMailChanges = async ({
               ? {}
               : { untrashedMessageIds }),
             status:
+              validTargetSet.has(target) &&
               failedMessageIds.length + uncertainMessageIds.length === 0
                 ? "applied"
                 : "failed",
@@ -815,6 +884,11 @@ const applyMailChanges = async ({
       if (messageIds.length === 0) {
         return { targets: targetResults() };
       }
+      const conversationIds = new Set(
+        validTargets.flatMap(({ conversationFolder, messageIds: ids }) =>
+          conversationFolder === undefined ? [] : ids
+        )
+      );
       const { command } = input;
       if (command.kind === "delete-permanently") {
         throw new ORPCError("BAD_REQUEST", {
@@ -834,7 +908,7 @@ const applyMailChanges = async ({
               signal
             )
         );
-        await afterWrite(async () => {
+        await runMailMetadataFollowUp(async () => {
           await refreshGmailCapturedMessageMetadata({
             accessToken,
             mailboxId: input.mailboxId,
@@ -860,7 +934,7 @@ const applyMailChanges = async ({
         if (supersedesPlacement) {
           await finishSnoozes({ targets: targetResults() }, validThreadIds);
         }
-        await afterWrite(async () => {
+        await runMailMetadataFollowUp(async () => {
           await refreshGmailCapturedMessageMetadata({
             accessToken,
             mailboxId: input.mailboxId,
@@ -908,12 +982,30 @@ const applyMailChanges = async ({
           const change = command.destination === "trash" ? "trash" : "untrash";
           const results = await dispatch(async () => {
             await supersedeBeforeWrite(validThreadIds);
-            const settled = await Promise.allSettled(
-              messageIds.map(
-                async (id) =>
-                  await mutateGmailMessage(accessToken, id, change, signal)
-              )
-            );
+            const settled: PromiseSettledResult<{ labelIds: string[] }>[] = [];
+            for (let offset = 0; offset < messageIds.length; offset += 10) {
+              settled.push(
+                ...(await Promise.allSettled(
+                  messageIds.slice(offset, offset + 10).map(async (id) => {
+                    const labels =
+                      associationByMessageId.get(id)?.labelIds ?? [];
+                    if (
+                      change === "untrash" &&
+                      conversationIds.has(id) &&
+                      !labels.includes("TRASH")
+                    ) {
+                      return { labelIds: labels };
+                    }
+                    return await mutateGmailMessage(
+                      accessToken,
+                      id,
+                      change,
+                      signal
+                    );
+                  })
+                ))
+              );
+            }
             const [first] = settled;
             if (first?.status === "rejected") {
               const error: unknown = first.reason;
@@ -1007,7 +1099,7 @@ const applyMailChanges = async ({
             messages: restoring,
             result,
             snoozes,
-            validTargetIndexes: input.targets.flatMap((target, index) =>
+            validTargetIndexes: resolvedTargets.flatMap((target, index) =>
               validTargetSet.has(target) ? [index] : []
             ),
           };
@@ -1038,7 +1130,7 @@ const applyMailChanges = async ({
                 ),
               ];
         if (appliedMessageIds.length > 0) {
-          await afterWrite(async () => {
+          await runMailMetadataFollowUp(async () => {
             await refreshGmailCapturedMessageMetadata({
               accessToken,
               mailboxId: input.mailboxId,

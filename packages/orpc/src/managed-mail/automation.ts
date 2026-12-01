@@ -183,7 +183,7 @@ const getAutomationOwner = async (mailboxId: string) => {
   const [record] = await db
     .select({
       billingOwnerUserId: organization.billingOwnerUserId,
-      organizationId: mailbox.organizationId,
+      organizationId: organization.id,
     })
     .from(mailbox)
     .innerJoin(organization, eq(organization.id, mailbox.organizationId))

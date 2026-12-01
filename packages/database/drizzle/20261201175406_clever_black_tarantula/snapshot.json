@@ -1,0 +1,896 @@
+{
+  "type": "diff",
+  "version": "10",
+  "dialect": "postgres",
+  "id": "89cd74f9-13b1-417c-b254-fad6df08a1ce",
+  "prevIds": ["ffd38530-973b-4964-9b11-c2e6d65c8021"],
+  "footprints": [
+    {
+      "statementType": "create_table",
+      "statementTarget": ["table", "public", "waitlistAccessNotice"],
+      "writes": [
+        "s|tbl|public.waitlistAccessNotice",
+        "n|tbl|public.waitlistAccessNotice",
+        "e|tbl|public.waitlistAccessNotice",
+        "n|rel|public.waitlistAccessNotice",
+        "n|type|public.waitlistAccessNotice",
+        "n|rel|public.waitlistAccessNotice_pkey"
+      ],
+      "reads": ["n|sch|public"]
+    },
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "billingAccountSettings",
+        "deletionCleanupStartedAt"
+      ],
+      "writes": [
+        "s|col|public.billingAccountSettings.deletionCleanupStartedAt",
+        "n|col|public.billingAccountSettings.deletionCleanupStartedAt",
+        "e|col|public.billingAccountSettings.deletionCleanupStartedAt"
+      ],
+      "reads": ["n|tbl|public.billingAccountSettings", "n|sch|public"]
+    },
+    {
+      "statementType": "add_column",
+      "statementTarget": ["column", "public", "gmailOAuthState", "capability"],
+      "writes": [
+        "s|col|public.gmailOAuthState.capability",
+        "n|col|public.gmailOAuthState.capability",
+        "e|col|public.gmailOAuthState.capability"
+      ],
+      "reads": ["n|tbl|public.gmailOAuthState", "n|sch|public"]
+    },
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "gmailWatchState",
+        "watchRetryAt"
+      ],
+      "writes": [
+        "s|col|public.gmailWatchState.watchRetryAt",
+        "n|col|public.gmailWatchState.watchRetryAt",
+        "e|col|public.gmailWatchState.watchRetryAt"
+      ],
+      "reads": ["n|tbl|public.gmailWatchState", "n|sch|public"]
+    },
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "mailReminder",
+        "evaluationVersion"
+      ],
+      "writes": [
+        "s|col|public.mailReminder.evaluationVersion",
+        "n|col|public.mailReminder.evaluationVersion",
+        "e|col|public.mailReminder.evaluationVersion"
+      ],
+      "reads": ["n|tbl|public.mailReminder", "n|sch|public"]
+    },
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "mailReminderJob",
+        "evaluationFingerprint"
+      ],
+      "writes": [
+        "s|col|public.mailReminderJob.evaluationFingerprint",
+        "n|col|public.mailReminderJob.evaluationFingerprint",
+        "e|col|public.mailReminderJob.evaluationFingerprint"
+      ],
+      "reads": ["n|tbl|public.mailReminderJob", "n|sch|public"]
+    },
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "mailReminderPreference",
+        "automaticEnabledAt"
+      ],
+      "writes": [
+        "s|col|public.mailReminderPreference.automaticEnabledAt",
+        "n|col|public.mailReminderPreference.automaticEnabledAt",
+        "e|col|public.mailReminderPreference.automaticEnabledAt"
+      ],
+      "reads": ["n|tbl|public.mailReminderPreference", "n|sch|public"]
+    },
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "mailReminderPreference",
+        "suggestionsOptedIn"
+      ],
+      "writes": [
+        "s|col|public.mailReminderPreference.suggestionsOptedIn",
+        "n|col|public.mailReminderPreference.suggestionsOptedIn",
+        "e|col|public.mailReminderPreference.suggestionsOptedIn"
+      ],
+      "reads": ["n|tbl|public.mailReminderPreference", "n|sch|public"]
+    },
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "mailboxAutomationSettings",
+        "verificationCodeExtraction"
+      ],
+      "writes": [
+        "s|col|public.mailboxAutomationSettings.verificationCodeExtraction",
+        "n|col|public.mailboxAutomationSettings.verificationCodeExtraction",
+        "e|col|public.mailboxAutomationSettings.verificationCodeExtraction"
+      ],
+      "reads": ["n|tbl|public.mailboxAutomationSettings", "n|sch|public"]
+    },
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "managedMailMessage",
+        "renderedBodyText"
+      ],
+      "writes": [
+        "s|col|public.managedMailMessage.renderedBodyText",
+        "n|col|public.managedMailMessage.renderedBodyText",
+        "e|col|public.managedMailMessage.renderedBodyText"
+      ],
+      "reads": ["n|tbl|public.managedMailMessage", "n|sch|public"]
+    },
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "organization",
+        "billingOwnerChangedAt"
+      ],
+      "writes": [
+        "s|col|public.organization.billingOwnerChangedAt",
+        "n|col|public.organization.billingOwnerChangedAt",
+        "e|col|public.organization.billingOwnerChangedAt"
+      ],
+      "reads": ["n|tbl|public.organization", "n|sch|public"]
+    },
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "organizationApiMailMessage",
+        "metadata"
+      ],
+      "writes": [
+        "s|col|public.organizationApiMailMessage.metadata",
+        "n|col|public.organizationApiMailMessage.metadata",
+        "e|col|public.organizationApiMailMessage.metadata"
+      ],
+      "reads": ["n|tbl|public.organizationApiMailMessage", "n|sch|public"]
+    },
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "semanticIndexRequest",
+        "preparationPayer"
+      ],
+      "writes": [
+        "s|col|public.semanticIndexRequest.preparationPayer",
+        "n|col|public.semanticIndexRequest.preparationPayer",
+        "e|col|public.semanticIndexRequest.preparationPayer"
+      ],
+      "reads": ["n|tbl|public.semanticIndexRequest", "n|sch|public"]
+    },
+    {
+      "statementType": "add_column",
+      "statementTarget": ["column", "public", "user", "termsAcceptedVersion"],
+      "writes": [
+        "s|col|public.user.termsAcceptedVersion",
+        "n|col|public.user.termsAcceptedVersion",
+        "e|col|public.user.termsAcceptedVersion"
+      ],
+      "reads": ["n|tbl|public.user", "n|sch|public"]
+    },
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "waitlistSettingRevision",
+        "actorName"
+      ],
+      "writes": [
+        "s|col|public.waitlistSettingRevision.actorName",
+        "n|col|public.waitlistSettingRevision.actorName",
+        "e|col|public.waitlistSettingRevision.actorName"
+      ],
+      "reads": ["n|tbl|public.waitlistSettingRevision", "n|sch|public"]
+    },
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "waitlistSettingRevision",
+        "actorReference"
+      ],
+      "writes": [
+        "s|col|public.waitlistSettingRevision.actorReference",
+        "n|col|public.waitlistSettingRevision.actorReference",
+        "e|col|public.waitlistSettingRevision.actorReference"
+      ],
+      "reads": ["n|tbl|public.waitlistSettingRevision", "n|sch|public"]
+    },
+    {
+      "statementType": "alter_column",
+      "statementTarget": ["column", "public", "mailbox", "organizationId"],
+      "writes": ["s|colprop|public.mailbox.organizationId.notNull"],
+      "reads": [
+        "n|tbl|public.mailbox",
+        "n|sch|public",
+        "n|col|public.mailbox.organizationId"
+      ],
+      "sqlHash": "bc2af1e5a8c22031"
+    },
+    {
+      "statementType": "alter_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "aiMemoryScopeConfig",
+        "activeLearningEnabled"
+      ],
+      "writes": [
+        "s|colprop|public.aiMemoryScopeConfig.activeLearningEnabled.default"
+      ],
+      "reads": [
+        "n|tbl|public.aiMemoryScopeConfig",
+        "n|sch|public",
+        "n|col|public.aiMemoryScopeConfig.activeLearningEnabled"
+      ],
+      "sqlHash": "06b0cf310060525a"
+    },
+    {
+      "statementType": "create_index",
+      "statementTarget": [
+        "index",
+        "public",
+        "mailReminderJob",
+        "mail_reminder_job_evaluation_fingerprint_idx"
+      ],
+      "writes": [
+        "s|idx|public.mail_reminder_job_evaluation_fingerprint_idx",
+        "n|idx|public.mail_reminder_job_evaluation_fingerprint_idx",
+        "e|idx|public.mail_reminder_job_evaluation_fingerprint_idx",
+        "n|rel|public.mail_reminder_job_evaluation_fingerprint_idx"
+      ],
+      "reads": [
+        "n|tbl|public.mailReminderJob",
+        "n|sch|public",
+        "n|col|public.mailReminderJob.reminderId",
+        "n|col|public.mailReminderJob.evaluationFingerprint"
+      ]
+    },
+    {
+      "statementType": "create_index",
+      "statementTarget": [
+        "index",
+        "public",
+        "organizationMailSendIdempotency",
+        "organization_mail_send_transactional_provider_idx"
+      ],
+      "writes": [
+        "s|idx|public.organization_mail_send_transactional_provider_idx",
+        "n|idx|public.organization_mail_send_transactional_provider_idx",
+        "e|idx|public.organization_mail_send_transactional_provider_idx",
+        "n|rel|public.organization_mail_send_transactional_provider_idx"
+      ],
+      "reads": [
+        "n|tbl|public.organizationMailSendIdempotency",
+        "n|sch|public",
+        "n|col|public.organizationMailSendIdempotency.organizationId"
+      ]
+    },
+    {
+      "statementType": "create_index",
+      "statementTarget": [
+        "index",
+        "public",
+        "organizationMailUsageEvent",
+        "organization_mail_usage_event_inbound_provider_idx"
+      ],
+      "writes": [
+        "s|idx|public.organization_mail_usage_event_inbound_provider_idx",
+        "n|idx|public.organization_mail_usage_event_inbound_provider_idx",
+        "e|idx|public.organization_mail_usage_event_inbound_provider_idx",
+        "n|rel|public.organization_mail_usage_event_inbound_provider_idx"
+      ],
+      "reads": [
+        "n|tbl|public.organizationMailUsageEvent",
+        "n|sch|public",
+        "n|col|public.organizationMailUsageEvent.providerMessageId"
+      ]
+    },
+    {
+      "statementType": "create_index",
+      "statementTarget": [
+        "index",
+        "public",
+        "waitlistSignup",
+        "waitlist_signup_canonical_email_idx"
+      ],
+      "writes": [
+        "s|idx|public.waitlist_signup_canonical_email_idx",
+        "n|idx|public.waitlist_signup_canonical_email_idx",
+        "e|idx|public.waitlist_signup_canonical_email_idx",
+        "n|rel|public.waitlist_signup_canonical_email_idx"
+      ],
+      "reads": [
+        "n|tbl|public.waitlistSignup",
+        "n|sch|public",
+        "n|col|public.waitlistSignup.createdAt",
+        "n|col|public.waitlistSignup.email"
+      ]
+    },
+    {
+      "statementType": "create_fk",
+      "statementTarget": ["table", "public", "waitlistAccessNotice"],
+      "writes": [
+        "s|fk|public.waitlistAccessNotice.waitlistAccessNotice_signupEmail_waitlistSignup_email_fkey",
+        "n|fk|public.waitlistAccessNotice.waitlistAccessNotice_signupEmail_waitlistSignup_email_fkey",
+        "e|fk|public.waitlistAccessNotice.waitlistAccessNotice_signupEmail_waitlistSignup_email_fkey",
+        "n|con|public.waitlistAccessNotice.waitlistAccessNotice_signupEmail_waitlistSignup_email_fkey"
+      ],
+      "reads": [
+        "n|tbl|public.waitlistAccessNotice",
+        "n|sch|public",
+        "n|tbl|public.waitlistSignup",
+        "n|sch|public",
+        "n|col|public.waitlistAccessNotice.signupEmail",
+        "n|col|public.waitlistSignup.email",
+        "e|uniqueness|public.waitlistSignup.email"
+      ]
+    },
+    {
+      "statementType": "alter_check",
+      "statementTarget": ["table", "public", "mailReminderSuggestion"],
+      "writes": [
+        "s|ck|public.mailReminderSuggestion.mail_reminder_suggestion_status_check"
+      ],
+      "reads": [
+        "n|tbl|public.mailReminderSuggestion",
+        "n|sch|public",
+        "n|col|public.mailReminderSuggestion.status",
+        "e|col|public.mailReminderSuggestion.status"
+      ],
+      "sqlHash": "348fafb2b1c3ccdd"
+    }
+  ],
+  "deltas": [
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "name": "waitlistAccessNotice",
+        "isRlsEnabled": false,
+        "entityType": "tables"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "billingAccountSettings",
+        "name": "deletionCleanupStartedAt",
+        "type": "timestamp",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "gmailOAuthState",
+        "name": "capability",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "gmailWatchState",
+        "name": "watchRetryAt",
+        "type": "timestamp",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "mailReminder",
+        "name": "evaluationVersion",
+        "type": "integer",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "1",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "mailReminderJob",
+        "name": "evaluationFingerprint",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "mailReminderPreference",
+        "name": "automaticEnabledAt",
+        "type": "timestamp with time zone",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "mailReminderPreference",
+        "name": "suggestionsOptedIn",
+        "type": "boolean",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "false",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "mailboxAutomationSettings",
+        "name": "verificationCodeExtraction",
+        "type": "boolean",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "false",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "managedMailMessage",
+        "name": "renderedBodyText",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "organization",
+        "name": "billingOwnerChangedAt",
+        "type": "timestamp",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "organizationApiMailMessage",
+        "name": "metadata",
+        "type": "jsonb",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "semanticIndexRequest",
+        "name": "preparationPayer",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "user",
+        "name": "termsAcceptedVersion",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "waitlistAccessNotice",
+        "name": "approvedAt",
+        "type": "timestamp with time zone",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "now()",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "waitlistAccessNotice",
+        "name": "approvedByName",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "waitlistAccessNotice",
+        "name": "approvedByReference",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "waitlistAccessNotice",
+        "name": "email",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "waitlistAccessNotice",
+        "name": "recordedSentAt",
+        "type": "timestamp with time zone",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "waitlistAccessNotice",
+        "name": "signupEmail",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "waitlistSettingRevision",
+        "name": "actorName",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "waitlistSettingRevision",
+        "name": "actorReference",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "mailReminderJob",
+        "name": "mail_reminder_job_evaluation_fingerprint_idx",
+        "nameExplicit": true,
+        "columns": [
+          {
+            "value": "reminderId",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          },
+          {
+            "value": "evaluationFingerprint",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          }
+        ],
+        "isUnique": false,
+        "where": "\"evaluationFingerprint\" is not null",
+        "with": "",
+        "method": "btree",
+        "entityType": "indexes"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "organizationMailSendIdempotency",
+        "name": "organization_mail_send_transactional_provider_idx",
+        "nameExplicit": true,
+        "columns": [
+          {
+            "value": "organizationId",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          },
+          {
+            "value": "(\"response\"->>'messageId')",
+            "isExpression": true,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          }
+        ],
+        "isUnique": false,
+        "where": "\"snapshot\"->>'kind' = 'api' and \"status\" in ('accepted', 'completed')",
+        "with": "",
+        "method": "btree",
+        "entityType": "indexes"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "organizationMailUsageEvent",
+        "name": "organization_mail_usage_event_inbound_provider_idx",
+        "nameExplicit": true,
+        "columns": [
+          {
+            "value": "providerMessageId",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          }
+        ],
+        "isUnique": false,
+        "where": "\"direction\" = 'inbound'",
+        "with": "",
+        "method": "btree",
+        "entityType": "indexes"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "waitlistSignup",
+        "name": "waitlist_signup_canonical_email_idx",
+        "nameExplicit": true,
+        "columns": [
+          {
+            "value": "lower(\"email\" collate \"C\")",
+            "isExpression": true,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          },
+          {
+            "value": "createdAt",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          },
+          {
+            "value": "email",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          }
+        ],
+        "isUnique": false,
+        "where": null,
+        "with": "",
+        "method": "btree",
+        "entityType": "indexes"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "waitlistAccessNotice",
+        "name": "waitlistAccessNotice_signupEmail_waitlistSignup_email_fkey",
+        "nameExplicit": false,
+        "columns": ["signupEmail"],
+        "schemaTo": "public",
+        "tableTo": "waitlistSignup",
+        "columnsTo": ["email"],
+        "onUpdate": "NO ACTION",
+        "onDelete": "CASCADE",
+        "entityType": "fks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "waitlistAccessNotice",
+        "name": "waitlistAccessNotice_pkey",
+        "columns": ["email"],
+        "nameExplicit": false,
+        "entityType": "pks"
+      }
+    },
+    {
+      "op": "alter",
+      "key": "columns\u0000[\"public\",\"mailbox\",\"organizationId\"]",
+      "set": {
+        "notNull": false
+      }
+    },
+    {
+      "op": "alter",
+      "key": "columns\u0000[\"public\",\"aiMemoryScopeConfig\",\"activeLearningEnabled\"]",
+      "set": {
+        "default": "false"
+      }
+    },
+    {
+      "op": "alter",
+      "key": "checks\u0000[\"public\",\"mailReminderSuggestion\",\"mail_reminder_suggestion_status_check\"]",
+      "set": {
+        "value": "\"status\" in ('pending', 'deferred', 'none', 'suggested', 'accepted', 'dismissed')"
+      }
+    }
+  ]
+}

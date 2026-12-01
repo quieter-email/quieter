@@ -71,7 +71,7 @@ describe("Gmail OAuth state consumption", () => {
 
   test("reads stored navigation only from state owned by the signed-in user, including expired requests", async () => {
     mocks.query.mockResolvedValueOnce({
-      rows: [["reconnect-mailbox", "/calendar?view=week"]],
+      rows: [["calendar", "reconnect-mailbox", "/calendar?view=week"]],
     });
     await expect(
       getGmailOAuthCallbackContext({
@@ -79,6 +79,7 @@ describe("Gmail OAuth state consumption", () => {
         state: "opaque-state",
       })
     ).resolves.toMatchObject({
+      capability: "calendar",
       mailboxId: "reconnect-mailbox",
       returnTo: "/calendar?view=week",
     });
@@ -138,8 +139,7 @@ describe("Gmail OAuth state consumption", () => {
   test("keeps the original calendar route when reconnecting the owned Google account", async () => {
     mocks.query
       .mockResolvedValueOnce({ rows: [] })
-      .mockResolvedValueOnce({ rows: [["owned@example.com", "team-id"]] })
-      .mockResolvedValueOnce({ rows: [["membership-id"]] });
+      .mockResolvedValueOnce({ rows: [["owned@example.com"]] });
     const result = await startGmailOAuth({
       loginHint: "other@example.com",
       mailboxId: "owned-mailbox",

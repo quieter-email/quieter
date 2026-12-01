@@ -2,13 +2,22 @@
 
 import { toastError } from "@quieter/app/lib/error-toast";
 import { rpc } from "@quieter/app/lib/orpc";
-import { useMutation, useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
 export type SemanticSearchKind = "chat" | "mail";
 export type SemanticSearchItem = Awaited<
   ReturnType<typeof rpc.search.history>
 >["items"][number];
 export type SubmittedSemanticSearch = { query: string; request: number };
+
+export const useSemanticSearchPayer = (mailboxId: string, active: boolean) =>
+  useQuery({
+    enabled: active && mailboxId !== "",
+    queryFn: async ({ signal }) =>
+      await rpc.search.payer({ mailboxId }, { signal }),
+    queryKey: ["mailbox", mailboxId, "semantic-search-payer"],
+    retry: false,
+  });
 
 export const useSemanticSearch = ({
   active,
@@ -21,16 +30,24 @@ export const useSemanticSearch = ({
   mailboxId: string;
   submitted: SubmittedSemanticSearch | null;
 }) => {
+  const queryClient = useQueryClient();
+  const payer = useSemanticSearchPayer(mailboxId, active);
+  const searchKey = [
+    "mailbox",
+    mailboxId,
+    "semantic-history",
+    { kind, ...submitted },
+  ];
   const search = useQuery({
-    enabled: submitted !== null,
+    enabled: active && submitted !== null && payer.data !== undefined,
     gcTime: 0,
     queryFn: async ({ signal }) => {
-      if (submitted === null) {
+      if (submitted === null || payer.data === undefined) {
         throw new Error("Submit a search first.");
       }
       try {
         return await rpc.search.history(
-          { kind, mailboxId, query: submitted.query },
+          { kind, mailboxId, payer: payer.data.payer, query: submitted.query },
           { signal }
         );
       } catch (error) {
@@ -46,12 +63,7 @@ export const useSemanticSearch = ({
         throw error;
       }
     },
-    queryKey: [
-      "mailbox",
-      mailboxId,
-      "semantic-history",
-      { kind, ...submitted },
-    ],
+    queryKey: searchKey,
     refetchOnMount: false,
     refetchOnReconnect: false,
     refetchOnWindowFocus: false,
@@ -59,19 +71,32 @@ export const useSemanticSearch = ({
     staleTime: "static",
   });
   const preparation = useQuery({
-    enabled: active && submitted !== null,
+    enabled: active,
     queryFn: async ({ signal }) =>
       await rpc.search.status({ kind, mailboxId }, { signal }),
     queryKey: ["mailbox", mailboxId, "semantic-index-status", kind],
-    refetchInterval: active ? 5000 : false,
+    refetchInterval: (query) =>
+      active && query.state.data?.active === true && !query.state.data.complete
+        ? 5000
+        : false,
     retry: false,
   });
-  const prepareMail = useMutation({
-    mutationFn: async () => await rpc.search.prepareMail({ mailboxId }),
+  const prepare = useMutation({
+    mutationFn: async (importRecent: boolean) => {
+      if (payer.data === undefined) {
+        throw new Error("Review the AI balance first.");
+      }
+      return await rpc.search.prepare({
+        importRecent,
+        kind,
+        mailboxId,
+        payer: payer.data.payer,
+      });
+    },
     onError: (error) => {
       toastError(error, {
         boundary: "semantic-mail-prepare",
-        fallback: "Could not prepare recent mail. Try again.",
+        fallback: "Could not start search preparation. Try again.",
       });
     },
     onSuccess: async () => {
@@ -98,6 +123,7 @@ export const useSemanticSearch = ({
   const isImportingMail =
     kind === "mail" &&
     preparation.data?.canImport === true &&
+    preparation.data.active &&
     preparation.data.importRequested &&
     !preparation.data.importComplete;
   const isLimitedToSavedMail =
@@ -105,6 +131,9 @@ export const useSemanticSearch = ({
     (preparation.data?.canImport ?? search.data?.retainedOnly) === true;
 
   return {
+    cancelSearch: async () => {
+      await queryClient.cancelQueries({ exact: true, queryKey: searchKey });
+    },
     coverage,
     coverageReady:
       coverage !== undefined &&
@@ -113,8 +142,9 @@ export const useSemanticSearch = ({
     isLimitedToSavedMail,
     kind,
     pausePreparation,
+    payer,
     preparation,
-    prepareMail,
+    prepare,
     search,
   };
 };

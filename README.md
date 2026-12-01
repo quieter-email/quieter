@@ -50,37 +50,35 @@ Security reports are the exception. Report vulnerabilities privately through [Gi
 
 ## Quick Start
 
-Prerequisites:
-
-- [Vite+](https://viteplus.dev/) (`vp`; it provisions the pinned Node runtime and manages dependency installs)
-- PostgreSQL 16 or newer running locally
-- Provider credentials only for the integrations you intend to exercise
-- Non-production AWS credentials in `.env.sst.local` only when running the SST development stack
+Install [Vite+](https://viteplus.dev/) for the pinned Node runtime and dependencies. Get access to the shared PlanetScale `quieter_dev` database and an approved development SST Secret stage. Sign in to the development AWS profile to pull that stage's secrets. See [Development](docs/development.md) for the approved database host and platform setup.
 
 ```bash
 vp install --frozen-lockfile
 cp .env.example .env.local
-createdb quieter
+vp run secrets:dev pull local-yourname
+vp run env:doctor
+vp run db:migrate
 vp run dev
 ```
 
-On PowerShell, use `Copy-Item .env.example .env.local`.
+On Linux, use the commands above. On Windows PowerShell, use `Copy-Item .env.example .env.local` for the copy step. Replace `local-yourname` with your development stage and set `QUIETER_LOCAL_PLANETSCALE_HOST` to the approved hostname before pulling secrets.
 
-`vp run dev` starts the local Worker as one native foreground Vite process. Chat requests, automation, and mailbox actions run in that process, so Ctrl+C stops the complete local runtime. Database migrations are an explicit schema operation rather than a side effect of starting the server. Developers use loopback PostgreSQL or an exactly allowlisted disposable Neon branch, CI uses a temporary PostgreSQL service, and production credentials remain in protected deployment secrets. See [Development](docs/development.md) for provider setup, process isolation, and the explicit remote-infrastructure commands.
+`vp run dev` starts the app on port 3000 and the public site on port 3001. To include background processing and live mail, run `vp run dev:setup` once, then use `vp run dev:full`. Use `vp run dev:workers` to add background Workers to an already running web session. See [Development](docs/development.md) for provider setup and the SST-linked local session.
 
 ## Common Commands
 
 ```bash
-vp run dev              # complete local app; async work shares one foreground process
-vp run dev:mail         # explicit remote SST mail/background infrastructure
-vp run dev:cloud        # web app plus explicit remote SST infrastructure
+vp run dev                # app and public site
+vp run dev:full           # app, public site, and background Workers
+vp run dev:workers        # background Workers only
+vp run dev:sst --stage local-yourname  # SST-linked local session
 vp run env:doctor        # verify local database and background-work isolation
 vp check                 # format, lint, and type-check
 vp test                  # all tests
 vp run -r build          # build every workspace package in dependency order
 vp run db:generate       # generate a migration after changing schema.ts
 vp run db:check          # validate migration history and schema drift
-vp run db:migrate        # explicitly apply committed migrations
+vp run db:migrate         # apply committed migrations to the configured development database
 ```
 
 Before finishing a change, run:

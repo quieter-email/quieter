@@ -113,7 +113,10 @@ export const MailboxIdleState = ({
                           <Text size="sm" truncate>
                             {code.service || "Verification code"}
                           </Text>
-                          <CopyVerificationCode code={code.code} size="xs" />
+                          <CopyVerificationCode
+                            verificationCode={code}
+                            size="xs"
+                          />
                         </div>
                       ))}
                     </div>

@@ -9,6 +9,8 @@ import { domAnimation, LazyMotion } from "motion/react";
 import { Reveal } from "#/features/home/components/reveal";
 
 const publicFooterRoutes = new Set([
+  "/about",
+  "/contact",
   "/home",
   "/privacy",
   "/cookies",
@@ -24,6 +26,12 @@ const FooterLinks = ({
   tabIndex?: number;
 }) => (
   <div className={cn("flex flex-wrap items-center gap-x-4 gap-y-2", className)}>
+    <Link className="hover:text-fg" tabIndex={tabIndex} to="/about">
+      About
+    </Link>
+    <Link className="hover:text-fg" tabIndex={tabIndex} to="/contact">
+      Contact
+    </Link>
     <Link className="hover:text-fg" tabIndex={tabIndex} to="/privacy">
       Privacy
     </Link>
@@ -95,6 +103,12 @@ export const SiteFooter = () => {
                 </nav>
                 <div className="home-footer-column">
                   <h2>More</h2>
+                  <Link className="hover:text-muted-fg" to="/about">
+                    About
+                  </Link>
+                  <Link className="hover:text-muted-fg" to="/contact">
+                    Contact
+                  </Link>
                   {/* oxlint-disable-next-line shadcn/no-restyle -- The link variant renders a native text button, matching the neighboring footer links. */}
                   <ConsentPreferencesLink className="hover:text-muted-fg">
                     Preferences

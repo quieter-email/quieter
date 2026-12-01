@@ -1,0 +1,1 @@
+ALTER TABLE "mailDomain" ADD COLUMN "inboundRouteChangedAt" timestamp;

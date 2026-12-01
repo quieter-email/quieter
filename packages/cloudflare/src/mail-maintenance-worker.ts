@@ -182,6 +182,10 @@ export default withSentryReporting({
           ? ({ provider: "managed" } as const)
           : {};
         const results = await Promise.allSettled([
+          runMailMaintenance(
+            { scopeKey: "global", task: "billing-recovery" },
+            null
+          ),
           recoverMailSends(),
           processPendingAiMemoryEvents(globalScope),
           mailboxLanes

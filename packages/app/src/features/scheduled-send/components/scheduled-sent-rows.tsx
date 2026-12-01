@@ -14,7 +14,9 @@ import { toastError } from "@quieter/app/lib/error-toast";
 import { parseSender } from "@quieter/app/lib/gmail/message-utils";
 import { refreshCachedMailboxQueries } from "@quieter/app/lib/mail/inbox-query/index";
 import { orpc } from "@quieter/app/lib/orpc";
+import { inboxRouteApi } from "@quieter/app/lib/route-apis";
 import { splitMailAddressList } from "@quieter/mail/compose/schema";
+import { parseStructuredSearchQuery } from "@quieter/mail/search";
 import { Button } from "@quieter/ui/button";
 import {
   Dialog,
@@ -36,7 +38,12 @@ import { Pill } from "@quieter/ui/pill";
 import { SenderAvatar } from "@quieter/ui/sender-avatar";
 import { Text } from "@quieter/ui/text";
 import { toast } from "@quieter/ui/toast";
-import { useMutation, useQueries, useQueryClient } from "@tanstack/react-query";
+import {
+  useMutation,
+  useQueries,
+  useQuery,
+  useQueryClient,
+} from "@tanstack/react-query";
 import { m } from "motion/react";
 import { useEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
@@ -248,11 +255,17 @@ const ScheduledSentRow = ({
 };
 
 export const ScheduledSentRows = ({
+  searchQuery = "",
   sources,
 }: {
+  searchQuery?: string;
   sources: readonly ScheduledSentSource[];
 }) => {
   const queryClient = useQueryClient();
+  const navigate = inboxRouteApi.useNavigate();
+  const reviewId = inboxRouteApi.useSearch({
+    select: (search) => search.scheduledSendId,
+  });
   // oxlint-disable-next-line react/hook-use-state -- Preview examples keep their initial send dates.
   const [demoMessages] = useState(getDemoScheduledMessages);
   const { timeZone: viewerTimeZone } = Intl.DateTimeFormat().resolvedOptions();
@@ -261,6 +274,19 @@ export const ScheduledSentRows = ({
     mailboxId: string;
     rescheduling: boolean;
   } | null>(null);
+  const closeDetails = () => {
+    setSelected(null);
+    if (reviewId) {
+      void navigate({
+        replace: true,
+        search: (previous) => ({
+          ...previous,
+          scheduledSendId: undefined,
+        }),
+        to: ".",
+      });
+    }
+  };
   const queries = useQueries({
     queries: sources.map((source) => ({
       ...orpc.scheduledSends.list.queryOptions({
@@ -348,10 +374,14 @@ export const ScheduledSentRows = ({
     onError: (error) => {
       toastError(error, { boundary: "scheduled-send-cancel" });
     },
-    onSuccess: async (_data, variables) => {
+    onSuccess: async (result, variables) => {
       deliveringIdsRef.current.get(variables.mailboxId)?.delete(variables.id);
-      setSelected(null);
-      toast.success("Sending canceled. Message returned to Drafts.");
+      closeDetails();
+      if (result.draftId === null) {
+        toast.info("Sending canceled. Returning the message to Drafts.");
+      } else {
+        toast.success("Sending canceled. Message returned to Drafts.");
+      }
       await Promise.all([
         invalidateList(variables.mailboxId),
         refreshCachedMailboxQueries(queryClient, variables.mailboxId, "drafts"),
@@ -364,7 +394,7 @@ export const ScheduledSentRows = ({
       toastError(error, { boundary: "scheduled-send-reschedule" });
     },
     onSuccess: async (_data, variables) => {
-      setSelected(null);
+      closeDetails();
       toast.success("Send time updated.");
       await invalidateList(variables.mailboxId);
     },
@@ -380,15 +410,36 @@ export const ScheduledSentRows = ({
     });
   };
 
-  const selectedEntry = entries.find(
-    ({ message, source }) =>
-      message.id === selected?.id && source.mailboxId === selected.mailboxId
+  const selectedEntry = entries.find(({ message, source }) =>
+    selected
+      ? message.id === selected.id && source.mailboxId === selected.mailboxId
+      : message.id === reviewId
   );
   const selectedMessage = selectedEntry?.message;
   const selectedActions =
     selectedMessage === undefined ? null : getScheduledActions(selectedMessage);
   const rescheduling =
     selected?.rescheduling === true && selectedActions?.canReschedule === true;
+  const preview = useQuery({
+    ...orpc.scheduledSends.preview.queryOptions({
+      input: {
+        id: selectedMessage?.id ?? "",
+        mailboxId: selectedEntry?.source.mailboxId ?? "",
+      },
+    }),
+    enabled:
+      selectedEntry !== undefined &&
+      !selectedEntry.source.demo &&
+      !rescheduling,
+  });
+  const searchText = parseStructuredSearchQuery(searchQuery)
+    .text.trim()
+    .toLowerCase();
+  const visibleEntries = entries.filter(({ message }) =>
+    [message.subject, message.to].some((value) =>
+      value.toLowerCase().includes(searchText)
+    )
+  );
 
   return (
     <>
@@ -421,9 +472,9 @@ export const ScheduledSentRows = ({
           </div>
         );
       })}
-      {entries.length > 0 && (
+      {visibleEntries.length > 0 && (
         <ul aria-label="Scheduled messages" className="flex flex-col gap-0.5">
-          {entries.map((entry) => (
+          {visibleEntries.map((entry) => (
             <ScheduledSentRow
               entry={entry}
               key={`${entry.source.mailboxId}:${entry.message.id}`}
@@ -453,7 +504,7 @@ export const ScheduledSentRows = ({
       <Dialog
         onOpenChange={(open) => {
           if (!open && !pending) {
-            setSelected(null);
+            closeDetails();
           }
         }}
         open={selectedEntry !== undefined}
@@ -473,7 +524,7 @@ export const ScheduledSentRows = ({
                 }}
                 key={selectedEntry.message.id}
                 onCancel={() => {
-                  setSelected(null);
+                  closeDetails();
                 }}
                 onConfirm={(value) => {
                   rescheduleMutation.mutate({
@@ -488,8 +539,7 @@ export const ScheduledSentRows = ({
               />
             </DialogBody>
           ) : null}
-          {selected !== null &&
-          selectedEntry !== undefined &&
+          {selectedEntry !== undefined &&
           selectedMessage !== undefined &&
           selectedActions !== null &&
           !rescheduling ? (
@@ -508,6 +558,16 @@ export const ScheduledSentRows = ({
                   >
                     To {selectedMessage.to}
                   </Text>
+                  {preview.data?.recipients.cc ? (
+                    <Text as="p" size="caption" tone="muted">
+                      Cc {preview.data.recipients.cc}
+                    </Text>
+                  ) : null}
+                  {preview.data?.recipients.bcc ? (
+                    <Text as="p" size="caption" tone="muted">
+                      Bcc {preview.data.recipients.bcc}
+                    </Text>
+                  ) : null}
                   <Text as="p" size="caption" tone="muted">
                     Scheduled for{" "}
                     <time dateTime={selectedMessage.sendAt}>
@@ -537,6 +597,37 @@ export const ScheduledSentRows = ({
                     Check Sent before sending another copy.
                   </Text>
                 ) : null}
+                {preview.data ? (
+                  <>
+                    {preview.data.bodyText ? (
+                      <Text
+                        as="p"
+                        className="wrap-break-word whitespace-pre-wrap"
+                        size="sm"
+                      >
+                        {preview.data.bodyText}
+                      </Text>
+                    ) : null}
+                    {preview.data.attachments.length > 0 ? (
+                      <Text as="p" size="caption" tone="muted">
+                        Files{" "}
+                        {preview.data.attachments
+                          .map(({ name }) => name)
+                          .join(", ")}
+                      </Text>
+                    ) : null}
+                  </>
+                ) : null}
+                {preview.isFetching ? (
+                  <Text as="p" size="caption" tone="muted">
+                    Loading message…
+                  </Text>
+                ) : null}
+                {preview.isError ? (
+                  <Text as="p" size="caption" tone="destructive">
+                    Could not load the message preview.
+                  </Text>
+                ) : null}
                 <Text as="p" size="caption" tone="muted">
                   {selectedActions.undoHeld
                     ? "Undo send is available only during its short hold."
@@ -560,7 +651,11 @@ export const ScheduledSentRows = ({
                   <Button
                     disabled={pending || selectedEntry.source.demo}
                     onClick={() => {
-                      setSelected({ ...selected, rescheduling: true });
+                      setSelected({
+                        id: selectedMessage.id,
+                        mailboxId: selectedEntry.source.mailboxId,
+                        rescheduling: true,
+                      });
                     }}
                     type="button"
                   >
@@ -569,7 +664,7 @@ export const ScheduledSentRows = ({
                 ) : (
                   <Button
                     onClick={() => {
-                      setSelected(null);
+                      closeDetails();
                     }}
                     type="button"
                   >

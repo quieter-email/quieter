@@ -1,6 +1,7 @@
 import { z } from "zod";
 
 import { ConnectorHttpError, runAuthorizedConnector } from "./runtime";
+import { parseConnectorWriteInput } from "./task-tools";
 
 const NOTION_API_URL = "https://api.notion.com/v1";
 const NOTION_VERSION = "2026-03-11";
@@ -42,6 +43,10 @@ const toolInputs = {
     parentPageId: notionIdSchema,
     title: textSchema,
   }),
+  notion_get_block_text: z.strictObject({
+    blockId: notionIdSchema,
+    offset: z.number().int().min(0).optional(),
+  }),
   notion_get_page: z.strictObject({ pageId: notionIdSchema }),
   notion_list_block_children: z.strictObject({
     blockId: notionIdSchema,
@@ -80,7 +85,7 @@ const blocksProperty = {
 export const NOTION_TOOLS = [
   {
     description:
-      "Search the connected Notion workspace for pages or data sources by title. Leave query empty to browse accessible items. Results are paged and include IDs for follow-up reads or an explicitly chosen page parent.",
+      "Search the connected Notion workspace for pages or data sources by title. Leave query empty to browse accessible items. Page results include IDs for follow-up reads or a page parent. Data-source results are discovery only; this connector cannot read their rows.",
     effect: "read",
     inputSchema: {
       additionalProperties: false,
@@ -95,7 +100,7 @@ export const NOTION_TOOLS = [
   },
   {
     description:
-      "Read one accessible Notion page and its first 20 top-level content blocks. Use notion_list_block_children for more blocks or nested blocks.",
+      "Read one accessible Notion page and its first 20 top-level content blocks. Use notion_list_block_children for more blocks and notion_get_block_text for truncated block text.",
     effect: "read",
     inputSchema: {
       additionalProperties: false,
@@ -107,7 +112,7 @@ export const NOTION_TOOLS = [
   },
   {
     description:
-      "Read up to 20 direct children of a page or block. Follow nextCursor for the next page or use a returned block ID to inspect nested content.",
+      "Read up to 20 direct children of a page or block. Follow nextCursor for the next page and use notion_get_block_text for truncated block text.",
     effect: "read",
     inputSchema: {
       additionalProperties: false,
@@ -116,6 +121,13 @@ export const NOTION_TOOLS = [
       type: "object",
     },
     name: "notion_list_block_children",
+  },
+  {
+    description:
+      "Read a block's text. If nextOffset is present, pass it with the same blockId to read the next segment.",
+    effect: "read",
+    inputSchema: z.toJSONSchema(toolInputs.notion_get_block_text),
+    name: "notion_get_block_text",
   },
   {
     description:
@@ -201,7 +213,11 @@ const titleFromProperties = (
   return "";
 };
 
-const toBlockSummary = (value: unknown) => {
+const toBlockSummary = (
+  value: unknown,
+  offset = 0,
+  limit = MAX_READ_TEXT_LENGTH
+) => {
   const parsed = blockSchema.parse(value);
   const content =
     typeof value === "object" && value !== null
@@ -214,17 +230,22 @@ const toBlockSummary = (value: unknown) => {
       title: z.string().optional(),
     })
     .safeParse(content);
+  const fullText = contentParsed.success
+    ? (contentParsed.data.rich_text
+        ?.map((item) => item.plain_text ?? "")
+        .join("") ??
+      contentParsed.data.title ??
+      "")
+    : "";
+  const text = fullText.slice(offset, offset + limit);
+  const nextOffset =
+    offset + text.length < fullText.length ? offset + text.length : undefined;
   return {
     hasChildren: parsed.has_children ?? false,
     id: parsed.id,
-    text: (contentParsed.success
-      ? (contentParsed.data.rich_text
-          ?.map((item) => item.plain_text ?? "")
-          .join("") ??
-        contentParsed.data.title ??
-        "")
-      : ""
-    ).slice(0, MAX_READ_TEXT_LENGTH),
+    nextOffset,
+    text,
+    textTruncated: nextOffset !== undefined,
     type: parsed.type,
     ...(contentParsed.success && contentParsed.data.checked !== undefined
       ? { checked: contentParsed.data.checked }
@@ -319,7 +340,7 @@ const listBlocks = async (
     })
   );
   return {
-    blocks: list.results.slice(0, MAX_READ_BLOCKS).map(toBlockSummary),
+    blocks: list.results.map((item) => toBlockSummary(item)),
     nextCursor: list.next_cursor,
   };
 };
@@ -390,6 +411,18 @@ export const callNotionTool = async (input: {
             }),
           };
         }
+        case "notion_get_block_text": {
+          const { blockId, offset } = toolInputs.notion_get_block_text.parse(
+            input.arguments
+          );
+          const block = await notionRequest({
+            accessToken,
+            method: "GET",
+            path: `/blocks/${blockId}`,
+            signal,
+          });
+          return toBlockSummary(block, offset, MAX_TEXT_LENGTH);
+        }
         case "notion_get_page": {
           const args = toolInputs.notion_get_page.parse(input.arguments);
           const page = pageSchema.parse(
@@ -420,7 +453,10 @@ export const callNotionTool = async (input: {
           );
         }
         case "notion_create_page": {
-          const args = toolInputs.notion_create_page.parse(input.arguments);
+          const args = parseConnectorWriteInput(
+            toolInputs.notion_create_page,
+            input.arguments
+          );
           const page = pageSchema.parse(
             await notionRequest({
               accessToken,
@@ -444,7 +480,10 @@ export const callNotionTool = async (input: {
           return { id: page.id, title: args.title, url: page.url };
         }
         case "notion_append_blocks": {
-          const args = toolInputs.notion_append_blocks.parse(input.arguments);
+          const args = parseConnectorWriteInput(
+            toolInputs.notion_append_blocks,
+            input.arguments
+          );
           const list = listSchema.parse(
             await notionRequest({
               accessToken,

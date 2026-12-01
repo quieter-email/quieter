@@ -2,6 +2,7 @@
 
 import { useKeyboardShortcuts } from "@quieter/app/features/hotkeys/components/keyboard-shortcuts-context";
 import { MailboxWorkspace } from "@quieter/app/features/mailbox/components/mailbox-workspace";
+import { InboxConnectorConnectionResult } from "@quieter/app/features/settings/components/connector-connection-result";
 import { getCalendarQueryKey } from "@quieter/app/lib/calendar-query";
 import { toastError } from "@quieter/app/lib/error-toast";
 import { getMailboxesQueryKey } from "@quieter/app/lib/mailboxes-query";
@@ -41,20 +42,24 @@ export const InboxPageClient = ({ gmailError, user }: InboxPageClientProps) => {
     }
     handled.current = gmail;
 
-    if (gmail === "connected") {
-      toast.success("Gmail connected.");
+    if (gmail === "error") {
+      toastError(gmailError, {
+        boundary: "gmail-connect",
+        fallback: "Gmail connection didn't finish. Please try again.",
+        report: false,
+      });
+    } else {
+      toast.success(
+        gmail === "already_connected"
+          ? "This Gmail account is already connected."
+          : "Gmail connected."
+      );
       void queryClient.invalidateQueries({ queryKey: getMailboxesQueryKey() });
       if (userId) {
         void queryClient.invalidateQueries({
           queryKey: getCalendarQueryKey(userId),
         });
       }
-    } else {
-      toastError(gmailError, {
-        boundary: "gmail-connect",
-        fallback: "Gmail connection didn't finish. Please try again.",
-        report: false,
-      });
     }
 
     void navigate({
@@ -67,6 +72,7 @@ export const InboxPageClient = ({ gmailError, user }: InboxPageClientProps) => {
 
   return (
     <CommandPaletteProvider onShowKeyboardShortcuts={openKeyboardShortcuts}>
+      <InboxConnectorConnectionResult />
       <MailboxWorkspace user={user} />
     </CommandPaletteProvider>
   );

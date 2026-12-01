@@ -2,7 +2,7 @@
 
 ## Prerequisites
 
-Agent debugging access has separate requirements from the application runtime. Run `vp run agent:doctor` and complete the read probes in [Agent tooling](agent-tooling.md). Local Sentry/PostHog capture stays off by default; their inspection tools should still be available to agents.
+Agent debugging access has separate requirements from the application runtime. Run `vp run agent:doctor` with the connectors needed for your task and complete their read probes. Local Sentry and PostHog capture stays off by default. See [Agent tooling](agent-tooling.md).
 
 - Vite+ (`vp`), which manages the pinned Node runtime and dependency installs
 - Git
@@ -29,17 +29,19 @@ vp install --frozen-lockfile
 cp .env.example .env.local
 ```
 
-On PowerShell:
+On Windows PowerShell, use this copy command:
 
 ```powershell
 Copy-Item .env.example .env.local
 ```
 
-Do not copy production database credentials or persistent queue endpoints into `.env.local`. Run `vp run env:doctor` after editing `.env.local`; it rejects unknown remote databases, production-shaped background infrastructure, and non-sandbox Polar credentials.
+Use the Linux commands inside WSL if you develop there. Install Vite+ and sign in to the development AWS profile in the same environment where you run the commands. SST also supports native Windows in beta. See [SST CLI platform support](https://sst.dev/docs/reference/cli/).
+
+Keep production database credentials and persistent queue endpoints out of `.env.local`. Run `vp run env:doctor` after editing `.env.local`. It rejects unknown remote databases, production-shaped background infrastructure, and non-sandbox Polar credentials.
 
 ## Development database
 
-Use the dev application role through PgBouncer for `DATABASE_URL`, the dev migrator role through the direct endpoint for `DATABASE_MIGRATION_URL`, and pin their shared hostname:
+Use the dev application role through PgBouncer for `DATABASE_URL` and the dev migrator role through the direct endpoint for `DATABASE_MIGRATION_URL`. Set `QUIETER_LOCAL_PLANETSCALE_HOST` to the exact approved hostname before pulling secrets. The template pins `eu-central-1.pg.psdb.cloud` for the shared `quieter_dev` database. Confirm the hostname with your development database administrator if your approved access uses a different endpoint.
 
 ```text
 DATABASE_URL=postgresql://app:password@your-host.pg.psdb.cloud:6432/quieter_dev?sslmode=verify-full
@@ -50,10 +52,13 @@ QUIETER_LOCAL_PLANETSCALE_HOST=your-host.pg.psdb.cloud
 
 The local guards accept only that exact host, the `quieter_dev` database, TLS verification, port 6432 for application traffic, and port 5432 for migrations. The production `quieter` database is always rejected locally.
 
-Apply committed application migrations after checking the target database and reconciling any existing migration-history mismatch:
+Sign in to the development AWS profile and replace `local-yourname` with your assigned SST development stage. The pull command builds its environment package before loading secrets, so it works directly after dependency installation. Check the resulting environment, apply committed migrations, and start the web app and public site:
 
 ```bash
+vp run secrets:dev pull local-yourname
+vp run env:doctor
 vp run db:migrate
+vp run dev
 ```
 
 `db:push` is reserved for disposable local databases. Normal schema changes require a committed Drizzle migration.
@@ -96,13 +101,13 @@ vp run dev:sst --stage local-leander
 
 Use your own `local-<name>` stage on another machine. `sst.local.config.ts` registers only development Secret links and a DevCommand, then starts both local runtimes through Vite+. It rejects production stage names and ordinary deployment. It creates no managed-mail resources, cloud Workers or paid database branches. The linked-secret bootstrap refreshes the ignored local cache before startup. `dev:cloud` is an alias for this command. Stop any separately running web/background sessions first.
 
-To start only the web app using the existing local secret cache:
+To start the web app and public site using the existing local secret cache:
 
 ```bash
 vp run dev
 ```
 
-This starts the app Worker on `http://localhost:3000` and the public site Worker on `http://localhost:3001`. The app redirects public pages to the site in development. The site sends waitlist form requests to the app and links back to the app for preview access. Vite starts the Mail API and MCP Workers alongside the app and forwards their endpoints through port 3000. Validate the public routing with `vp exec node scripts/check-deployment.ts http://localhost:3000 --public-apis`. Vite validates the development database destination before serving. Use `vp run dev:full` to add the background Workers on port 8787.
+This starts the app Worker on `http://localhost:3000` and the public site Worker on `http://localhost:3001`. The app redirects public pages to the site in development. The site sends waitlist form requests to the app and links back to the app for preview access. Vite starts the Mail API and MCP Workers alongside the app and forwards their endpoints through port 3000. Run `vp exec node scripts/check-deployment.ts http://localhost:3000 --public-apis` to check the REST specification and MCP OAuth challenge. Vite validates the development database destination before serving. Use `vp run dev:full` to add the background Workers on port 8787.
 
 `dev:prepare` generates ignored `packages/cloudflare/.dev.vars` for both background Workers from the validated local settings. The web plugin reads workspace `.env.local` and resolves declared secret bindings through `@quieter/env`. Preparation excludes migration credentials and supplies the linked live-sync signing secret. Restart both runtimes after changing secrets or Worker bindings. A Vite hot reload alone does not refresh a separate Wrangler process.
 
@@ -134,6 +139,16 @@ Mail Snooze uses the same web and background startup. Use `vp run dev:trigger sn
 Shared Gmail accounts default to `QUIETER_LOCAL_PROVIDER_MODE=observe` and `QUIETER_LOCAL_GMAIL_WATCH_OWNER=production`. Mail reads and AI results stored in `quieter_dev` work in this mode. Gmail, Calendar and Linear writes are rejected server-side. Auto-label classification is saved without applying labels. Write tests require a dedicated mailbox or a verified ownership handoff, plus the explicit Gmail account allowlist. Never start a competing consumer on the production subscription.
 
 Write controls are independent. Gmail verifies the access token's actual mailbox against `QUIETER_LOCAL_GMAIL_WRITE_ACCOUNTS`. Calendar verifies the primary calendar against `QUIETER_LOCAL_CALENDAR_WRITE_ACCOUNTS`. Linear additionally requires `QUIETER_LOCAL_LINEAR_WRITES=true`. All require `QUIETER_LOCAL_PROVIDER_MODE=write`. Enabling Gmail tests alone leaves Calendar and Linear writes blocked.
+
+### Check the public site locally
+
+1. In a fresh browser profile, open `http://localhost:3000/home`. Confirm that you land on the public site on port 3001. Check that the page and its assets load, the section links reach their targets, and the footer links open Contact, About, Privacy, Terms, and Cookies. Repeat the navigation at a phone width.
+2. Click the preview access link. Confirm that it hands off to the app on port 3000 and reaches sign-in. `vp run dev` bypasses the password gate. Use an authorized preview environment with the gate enabled to verify wrong-password feedback, a successful unlock, and return to the requested app page.
+3. Use the footer's consent preferences to decline optional measurement. Reload and verify the preference persists. With development telemetry explicitly enabled, check the browser's Network tab for measurement requests before and after granting consent. Return the local integration to its disabled default afterward.
+4. With JavaScript enabled, submit an empty field and a malformed email in each waitlist form. Confirm that browser validation prevents submission. For a valid submission, first switch to a migrated disposable loopback database. Submit a synthetic address, check that `POST /api/waitlist` goes through port 3001, and verify pending and success feedback beside the form. Repeat with the same address and confirm only one signup. Pause intake in the disposable environment and verify the paused message. Use the browser's offline setting to verify that a failed request shows retry feedback and preserves the address.
+5. Disable JavaScript and repeat a valid submission in both forms against the disposable database. Confirm that the native POST returns to the originating form with server-rendered feedback. Re-enable JavaScript after the check.
+
+The production `--site-only` probe checks HTML and assets through the release router. It requires the production router header and rejects redirects, including the development redirect from port 3000 to port 3001.
 
 ### Reusing accounts across environments
 
@@ -167,7 +182,7 @@ Polar uses its existing sandbox catalog. Set `QUIETER_LOCAL_BILLING_BYPASS=false
 
 Cloudflare gives a workspace-root `.dev.vars` file precedence over `.env.local` when that ignored file exists. Keep its development billing settings in sync before testing. Run `vp run dev:prepare`, restart the web runtime, and verify that Personal Billing shows a real sandbox subscription and usage rather than the unlimited local override. Both files must keep `POLAR_SANDBOX=true` and development-only credentials.
 
-On this Windows machine, `vp run dev:polar` starts a WSL loopback relay on port 4300 and the official Polar CLI. Select Sandbox and the development organization. The relay forwards only `/api/auth/polar/webhooks` to Windows port 3000, preserving the signed bytes and signature headers. The distinct ports prevent WSL's automatic localhost forwarding from taking over the app's IPv4 port. It does not expose Vite, Local Explorer or other app routes. Install the [official Polar CLI](https://polar.sh/docs/integrate/webhooks/locally) in WSL first. Store its displayed signing secret as `PolarWebhookSecret` in your development SST stage, pull it, regenerate bindings and restart the app. On macOS/Linux, use `polar listen http://localhost:3000/api/auth/polar/webhooks` directly.
+On Windows, `vp run dev:polar` starts a WSL loopback relay on port 4300 and the official Polar CLI. On macOS and Linux, the same command runs the locally installed Polar CLI directly against port 3000. Select Sandbox and the development organization. The relay forwards only `/api/auth/polar/webhooks` to Windows port 3000, preserving the signed bytes and signature headers. The distinct ports prevent WSL's automatic localhost forwarding from taking over the app's IPv4 port. It does not expose Vite, Local Explorer or other app routes. Install the [official Polar CLI](https://polar.sh/docs/integrate/webhooks/locally) in WSL first. Store its displayed signing secret as `PolarWebhookSecret` in your development SST stage, pull it, regenerate bindings and restart the app.
 
 Sentry and PostHog default off. To test them, set `VITE_QUIETER_LOCAL_TELEMETRY=true` with development-project credentials, and `SENTRY_ENVIRONMENT=development` for server Sentry. PostHog still requires measurement consent and retains the privacy restrictions in code. No source-map upload token is needed locally. c15t remains in offline mode and supports consent accept/reject/revoke tests without a cloud service.
 
@@ -283,6 +298,16 @@ DELETE FROM public."platformAdmin" WHERE "userId" = $1;
 
 The next authorized request checks membership again. Waitlist revisions remain available after a membership is revoked.
 
+## Review waitlist applicants
+
+Apply the additive waitlist migration before deploying the Operations update. It adds operator attribution for new intake revisions, an email lookup index, and a notice approval table. Older revisions show that attribution is unavailable. Existing signups stay in place. The queue and reporting count the earliest signup for addresses that differ only by case.
+
+An operator with the platform grant can open **Operations → Waitlist**, search by email, and review applicants in signup order. Use **Approve notice** after confirming the applicant is eligible under the current access policy. The approving operator then sends the individual notice through the approved access process. After confirming the send, return to **Approved** and choose **Record as sent**. The app records the operator and both timestamps. The Sent view records staff confirmation. Preview access still follows the existing access policy.
+
+If the approving operator loses access or a prior send is uncertain, check the approved delivery channel and resolve ownership through the existing operations process before anyone sends again.
+
+To walk through the queue locally, submit a synthetic address to the waitlist endpoint against a disposable loopback database, then approve it and record a simulated send. Local auth email stays in console mode. The waitlist actions only update approval and sending records.
+
 ## Testing and Quality
 
 Run the full verification suite:
@@ -341,3 +366,30 @@ Gmail local observation continues to use a separate development subscription and
 ## Transcription format verification
 
 Chat and compose share recording preparation. The configured `microsoft/mai-transcribe-1.5` endpoint accepted WAV, MP3, FLAC, and Ogg in a September 7, 2026 development probe. It returned HTTP 400 for WebM, M4A, and AAC, so those formats are decoded and sent as PCM WAV. Keep this conversion until a replacement model accepts the browser output. The probe used synthetic speech and the budget-limited development key, with $0.0024 reported usage across successful requests. Recordings are base64-encoded once, after preparation; size and duration limits apply to both composers.
+
+## Exercise the transactional Mail API locally
+
+Use a disposable loopback PostgreSQL database named `quieter_mail_api_fixture` with the project's required extensions. Apply `vp run db:migrate` to that database. Set `DATABASE_URL` to its loopback URL and `QUIETER_DEPLOYMENT_ENV=local`. Use the same values for the migration, seeding, and Worker.
+
+Set `QUIETER_LOCAL_MAIL_TRANSPORT=fixture` and `QUIETER_LOCAL_BILLING_BYPASS=false`. Build the environment package and seed the synthetic team:
+
+```bash
+vp run @quieter/env#build
+vp exec node packages/auth/scripts/seed-local-mail-api.ts
+vp run @quieter/web#dev
+```
+
+Give the web Worker a local `BETTER_AUTH_SECRET` and a matching `BETTER_AUTH_URL`. The usual local web runtime supplies the simulated R2 binding to the Mail API Worker. The fixture accepts only `@mail-api.example.test` envelope addresses. It uses the seeded team's ordinary entitlement and send checks, stores the raw message locally, and emits synthetic delivery feedback.
+
+```bash
+curl -X POST http://127.0.0.1:3000/api/send \
+  -H 'Authorization: Bearer quieter_fixture-local' \
+  -H 'Quieter-Version: 2026-10' \
+  -H 'Idempotency-Key: demo-1' \
+  -H 'Content-Type: application/json' \
+  --data '{"from":"sender@mail-api.example.test","to":"receiver@mail-api.example.test","subject":"Fixture","text":"Hello"}'
+```
+
+Expect HTTP 201. Read `/api/messages/{messageId}` with the same bearer and compatibility headers. Read `/api/send-status` with those headers and the original `Idempotency-Key`. Repeating the send with the same key and payload returns the original receipt with HTTP 200. To use the packed SDK, set `baseUrl` to the local web origin.
+
+The deployment routing check verifies discovery and authentication challenges. Use the fixture to exercise a successful send and receipt lookup.

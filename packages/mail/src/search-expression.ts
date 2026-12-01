@@ -183,3 +183,31 @@ export const parseMailSearchExpression = (
   }
   return expression;
 };
+
+export const getMailSearchExpressionFilters = (
+  expression: MailSearchExpression | null
+): MailSearchFilter[] => {
+  switch (expression?.type) {
+    case "filter": {
+      return [expression.filter];
+    }
+    case "not": {
+      return getMailSearchExpressionFilters(expression.operand);
+    }
+    case "and":
+    case "or": {
+      return [
+        ...getMailSearchExpressionFilters(expression.left),
+        ...getMailSearchExpressionFilters(expression.right),
+      ];
+    }
+    case "text":
+    case undefined: {
+      return [];
+    }
+    default: {
+      const exhaustive: never = expression;
+      return exhaustive;
+    }
+  }
+};

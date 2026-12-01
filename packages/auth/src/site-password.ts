@@ -150,6 +150,64 @@ export const parseSiteCookies = (cookieHeader: string | null) => {
   return cookies;
 };
 
+const magicLinkVerifyPath = "/api/auth/magic-link/verify";
+const magicLinkResumeLifetimeSeconds = 300;
+
+export const magicLinkResumeCookie = {
+  maxAge: magicLinkResumeLifetimeSeconds,
+  name: "quieter_preview_magic_link",
+  path: "/api/site-password",
+} as const;
+
+export const createPreviewMagicLinkUrl = (verifyUrl: string) => {
+  const secret = serverEnv.BETTER_AUTH_SECRET;
+  if (!isSitePasswordGateEnabled() || !hasSitePasswordConfigured() || !secret) {
+    return verifyUrl;
+  }
+
+  const url = new URL(verifyUrl);
+  const target = `${url.pathname}${url.search}`;
+  if (url.pathname !== magicLinkVerifyPath || !url.searchParams.get("token")) {
+    throw new Error("Cannot resume this sign-in URL.");
+  }
+  const expiresAt =
+    Math.floor(Date.now() / 1000) + magicLinkResumeLifetimeSeconds;
+  const encoded = Buffer.from(target).toString("base64url");
+  const payload = `${expiresAt}.${encoded}`;
+  const signature = createHmac("sha256", secret)
+    .update(`quieter:preview-magic-link:v1:${payload}`)
+    .digest("base64url");
+
+  const resume = new URL(magicLinkResumeCookie.path, url.origin);
+  resume.searchParams.set("magicLink", `${payload}.${signature}`);
+  return resume.toString();
+};
+
+export const getPreviewMagicLinkTarget = (value: string | undefined) => {
+  const secret = serverEnv.BETTER_AUTH_SECRET;
+  if (!value || value.length > 3800 || !secret) {
+    return null;
+  }
+
+  const [expiresAt, encoded, signature, ...rest] = value.split(".");
+  if (!expiresAt || !encoded || !signature || rest.length > 0) {
+    return null;
+  }
+  const expiry = Number(expiresAt);
+  if (!Number.isSafeInteger(expiry) || expiry * 1000 <= Date.now()) {
+    return null;
+  }
+  const expected = createHmac("sha256", secret)
+    .update(`quieter:preview-magic-link:v1:${expiresAt}.${encoded}`)
+    .digest("base64url");
+  if (!timingSafeEqualString(signature, expected)) {
+    return null;
+  }
+
+  const target = Buffer.from(encoded, "base64url").toString("utf-8");
+  return target.startsWith(`${magicLinkVerifyPath}?`) ? target : null;
+};
+
 // Known AI crawler and agent user agents that should reach public marketing
 // content even while the site password gate is enabled. Matched as lowercase
 // substrings; every token is distinctive enough to avoid user-facing collisions.

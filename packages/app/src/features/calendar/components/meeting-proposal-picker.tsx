@@ -1,6 +1,7 @@
 "use client";
 
 import { Calendar03Icon } from "@hugeicons/core-free-icons";
+import { useMailboxRouteSearch } from "@quieter/app/features/mailbox/components/mailbox-workspace/use-mailbox-route-search";
 import { toastError } from "@quieter/app/lib/error-toast";
 import { rpc } from "@quieter/app/lib/orpc";
 import type { CalendarAvailabilityInput } from "@quieter/calendar/availability";
@@ -66,10 +67,11 @@ const MeetingProposalEditor = ({
   title,
   userId,
 }: Omit<ProposalPickerProps, "disabled"> & { onClose: () => void }) => {
+  const { calendarTimeZone } = useMailboxRouteSearch();
   // oxlint-disable-next-line react/hook-use-state -- The TanStack Store instance stays fixed for this editor lifetime.
   const [store] = useState(() =>
     createStore<ProposalEditorState>({
-      filters: createCalendarAvailabilityForm(),
+      filters: createCalendarAvailabilityForm({ timeZone: calendarTimeZone }),
       introduction: "Would any of these times work for you?",
       problem: "",
       request: null,

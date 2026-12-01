@@ -1,1 +1,7 @@
 export const ORGANIZATION_API_KEY_CONFIG_ID = "organization";
+export const ORGANIZATION_API_KEY_MIN_EXPIRATION_DAYS = 1;
+export const ORGANIZATION_API_KEY_MAX_EXPIRATION_DAYS = 365;
+export const ORGANIZATION_API_KEY_RATE_LIMIT = {
+  limit: 120,
+  windowMs: 60_000,
+};

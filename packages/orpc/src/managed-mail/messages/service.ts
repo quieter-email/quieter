@@ -21,7 +21,10 @@ import type {
   MailMutationTarget,
   MailMutationTargetResult,
 } from "@quieter/mail/data-plane";
-import { MAILBOX_LABELS } from "@quieter/mail/messages";
+import {
+  MAILBOX_LABELS,
+  getMailConversationFolder,
+} from "@quieter/mail/messages";
 import type {
   ListMessagesPageResult,
   MailboxCategory,
@@ -56,7 +59,10 @@ import {
 } from "../../organization-mail-delivery";
 import { mailSnoozeVisibilityCondition } from "../../snooze/queries";
 import { appendManagedMailboxContentChange } from "../changes";
-import { createManagedSearchCondition } from "../search/compiler";
+import {
+  createManagedQueryCondition,
+  createManagedSearchCondition,
+} from "../search/compiler";
 import { parseManagedSearchQuery } from "../search/normalization";
 import { getManagedDeliveredTo } from "./delivery-address";
 
@@ -350,11 +356,9 @@ const projectManagedThreadAnchors = async (
   {
     correspondentEmail,
     preferredAnchorIds,
-    useThreadUnread = false,
   }: {
     correspondentEmail?: string;
     preferredAnchorIds?: ReadonlyMap<string, string>;
-    useThreadUnread?: boolean;
   }
 ): Promise<MessageListItem[]> => {
   const threadIds = pageRecords.map((record) => record.threadId);
@@ -417,19 +421,17 @@ const projectManagedThreadAnchors = async (
     );
   }
   const inboxIncomingMessageIdsByThreadId = new Map<string, string[]>();
-  const unreadThreads = new Set<string>();
+  const statesByThread = Map.groupBy(threadStates, ({ threadId }) => threadId);
   const preferredAnchorsByThreadId = new Map<
     string,
     ManagedMessagePresentationRecord
   >();
   for (const state of threadStates) {
-    if (state.mailboxState !== "draft") {
-      if (useThreadUnread && !state.isRead) {
-        unreadThreads.add(state.threadId);
-      }
-      if (preferredAnchorIds?.get(state.threadId) === state.id) {
-        preferredAnchorsByThreadId.set(state.threadId, state);
-      }
+    if (
+      state.mailboxState !== "draft" &&
+      preferredAnchorIds?.get(state.threadId) === state.id
+    ) {
+      preferredAnchorsByThreadId.set(state.threadId, state);
     }
     if (state.direction === "inbound" && state.mailboxState === "active") {
       const messageIds =
@@ -518,9 +520,25 @@ const projectManagedThreadAnchors = async (
           ],
           threadMessageCount: messageCountByThreadId.get(record.threadId) ?? 1,
         });
-        return useThreadUnread
-          ? { ...row, isUnread: unreadThreads.has(record.threadId) }
-          : row;
+        const members = statesByThread.get(record.threadId) ?? [];
+        const folder = getMailConversationFolder(row);
+        return {
+          ...row,
+          threadHasIncoming: members.some(
+            (member) =>
+              member.direction === "inbound" && member.mailboxState !== "draft"
+          ),
+          threadUnreadMessageIds: members
+            .filter(
+              (member) =>
+                !member.isRead &&
+                folder !== undefined &&
+                getMailConversationFolder({
+                  labelIds: getManagedSystemLabelIds(member),
+                }) === folder
+            )
+            .map(({ id }) => id),
+        };
       })
     )
   );
@@ -551,7 +569,11 @@ export const listManagedMessages = async (input: {
   }
 
   const search = parseManagedSearchQuery(input.query);
-  const searchCondition = createManagedSearchCondition(input.mailboxId, search);
+  const searchCondition = createManagedQueryCondition(
+    input.mailboxId,
+    input.query,
+    search
+  );
   const correspondentEmail = input.correspondentEmail?.trim().toLowerCase();
   const correspondentCondition =
     correspondentEmail === undefined
@@ -634,7 +656,6 @@ export const listManagedConversationRows = async (input: {
   const records = await db.select().from(anchors);
   return await projectManagedThreadAnchors(input.mailboxId, records, {
     preferredAnchorIds: input.preferredAnchorIds,
-    useThreadUnread: true,
   });
 };
 
@@ -911,21 +932,28 @@ export const applyManagedMessageChanges = async (input: {
         .filter(Boolean)
     ),
   ];
-  if (messageIds.length === 0) {
-    return { revision: null, targets: [] };
-  }
+  const conversationIds = input.targets.flatMap(
+    ({ conversationFolder, threadId }) =>
+      conversationFolder === undefined ? [] : [threadId]
+  );
 
   const result = await db.transaction(async (tx) => {
     const records = await tx
       .select({
+        direction: managedMailMessage.direction,
         id: managedMailMessage.id,
+        isRead: managedMailMessage.isRead,
+        mailboxState: managedMailMessage.mailboxState,
         threadId: managedMailMessage.threadId,
       })
       .from(managedMailMessage)
       .where(
         and(
           eq(managedMailMessage.mailboxId, input.mailboxId),
-          inArray(managedMailMessage.id, messageIds)
+          or(
+            inArray(managedMailMessage.id, messageIds),
+            inArray(managedMailMessage.threadId, conversationIds)
+          )
         )
       )
       .orderBy(asc(managedMailMessage.id))
@@ -933,18 +961,36 @@ export const applyManagedMessageChanges = async (input: {
     const threadIdByMessageId = new Map(
       records.map((record) => [record.id, record.threadId])
     );
-    const validTargets = input.targets.filter((target) =>
-      target.messageIds.every(
-        (messageId) => threadIdByMessageId.get(messageId) === target.threadId
-      )
-    );
-    const appliedMessageIds = [
-      ...new Set(validTargets.flatMap((target) => target.messageIds)),
-    ];
-    const targets = input.targets.map((target): MailMutationTargetResult => ({
-      status: validTargets.includes(target) ? "applied" : "failed",
-      threadId: target.threadId,
-    }));
+    const recordsByThread = Map.groupBy(records, ({ threadId }) => threadId);
+    const appliedIds = new Set<string>();
+    const targets = input.targets.map((target): MailMutationTargetResult => {
+      const { conversationFolder, threadId } = target;
+      const requestedIdsMatch = target.messageIds.every(
+        (id) => threadIdByMessageId.get(id) === threadId
+      );
+      let matchingIds = requestedIdsMatch ? target.messageIds : [];
+      if (conversationFolder !== undefined) {
+        matchingIds = (recordsByThread.get(threadId) ?? [])
+          .filter(
+            (record) =>
+              getMailConversationFolder({
+                labelIds: getManagedSystemLabelIds(record),
+              }) === conversationFolder
+          )
+          .map(({ id }) => id);
+      }
+      for (const id of matchingIds) {
+        appliedIds.add(id);
+      }
+      return {
+        ...(conversationFolder === undefined
+          ? {}
+          : { appliedMessageIds: matchingIds }),
+        status: matchingIds.length > 0 ? "applied" : "failed",
+        threadId,
+      };
+    });
+    const appliedMessageIds = [...appliedIds];
     if (appliedMessageIds.length === 0) {
       return { committed: null, targets };
     }
@@ -1029,7 +1075,6 @@ export const applyManagedMessageChanges = async (input: {
       });
     }
 
-    const appliedIds = new Set(appliedMessageIds);
     const committed = await appendManagedMailboxContentChange(tx, {
       changes: records
         .filter((record) => appliedIds.has(record.id))

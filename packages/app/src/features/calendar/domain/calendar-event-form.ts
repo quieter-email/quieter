@@ -71,7 +71,7 @@ export const createCalendarEventForm = (
 ): CalendarEventForm => {
   const event = editor.kind === "edit" ? editor.event : undefined;
   const time = editor.kind === "edit" ? editor.event.time : editor.time;
-  const zone = time.kind === "timed" ? time.timeZone : timeZone;
+  const zone = time.timeZone ?? timeZone;
   const start =
     time.kind === "timed"
       ? getZonedDateTimeFields({ instant: time.start, timeZone: zone })
@@ -159,6 +159,7 @@ export const parseCalendarEventFormTime = (
           endDate: addCalendarDays(form.endDate, 1),
           kind: "all-day",
           startDate: form.startDate,
+          timeZone: originalTime?.timeZone,
         }
       : {
           end: calendarWallTimeToInstant({
@@ -178,6 +179,18 @@ export const parseCalendarEventFormTime = (
   return calendarEventTimeSchema.parse(time);
 };
 
+const calendarTimesEqual = (
+  left: CalendarEventTime,
+  right: CalendarEventTime
+) =>
+  left.kind === "all-day" && right.kind === "all-day"
+    ? left.startDate === right.startDate && left.endDate === right.endDate
+    : left.kind === "timed" &&
+      right.kind === "timed" &&
+      Date.parse(left.start) === Date.parse(right.start) &&
+      Date.parse(left.end) === Date.parse(right.end) &&
+      left.timeZone === right.timeZone;
+
 export const parseCalendarEventForm = (
   form: CalendarEventForm,
   original?: CalendarEvent
@@ -187,7 +200,7 @@ export const parseCalendarEventForm = (
     form.recurrence.length > 0 &&
     (!original ||
       JSON.stringify(form.recurrence) !== JSON.stringify(original.recurrence) ||
-      JSON.stringify(time) !== JSON.stringify(original.time))
+      !calendarTimesEqual(time, original.time))
   ) {
     parseAdvancedRecurrence(form.recurrence.join("\n"), {
       allDay: form.allDay,
@@ -284,7 +297,7 @@ export const createCalendarEventChanges = ({
   ) {
     changes.addMeeting = draft.addMeeting;
   }
-  if (JSON.stringify(draft.time) !== JSON.stringify(original.time)) {
+  if (!calendarTimesEqual(draft.time, original.time)) {
     changes.time = draft.time;
   }
   if (

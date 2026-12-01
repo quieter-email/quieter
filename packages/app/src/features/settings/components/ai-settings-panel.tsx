@@ -4,12 +4,13 @@ import { MoreHorizontalIcon } from "@hugeicons/core-free-icons";
 import { PersonalizationMemories } from "@quieter/app/features/settings/components/personalization-memories";
 import {
   SettingsErrorState,
+  SettingsRow,
   SettingsSection,
 } from "@quieter/app/features/settings/components/settings-layout";
 import { SettingsPanelSkeleton } from "@quieter/app/features/settings/components/settings-loading-page";
 import { AI_SETTINGS_STALE_TIME } from "@quieter/app/features/settings/components/settings-prefetch";
 import { toastError } from "@quieter/app/lib/error-toast";
-import { orpc } from "@quieter/app/lib/orpc";
+import { orpc, rpc } from "@quieter/app/lib/orpc";
 import { persistQueryByKey } from "@quieter/app/lib/query-persister";
 import type { RouterOutputs } from "@quieter/orpc";
 import {
@@ -24,7 +25,6 @@ import {
 import { Button } from "@quieter/ui/button";
 import {
   DropdownMenu,
-  DropdownMenuCheckboxItem,
   DropdownMenuContent,
   DropdownMenuItem,
   DropdownMenuSeparator,
@@ -32,6 +32,7 @@ import {
 } from "@quieter/ui/dropdown-menu";
 import { Icon } from "@quieter/ui/icon";
 import { IconButtonTooltip } from "@quieter/ui/icon-button-tooltip";
+import { Switch, SwitchThumb } from "@quieter/ui/switch";
 import { toast } from "@quieter/ui/toast";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
@@ -47,8 +48,11 @@ export const AiSettingsPanel = () => {
     orpc.ai.updatePersonalization.mutationOptions({
       onError(error) {
         toastError(error, { boundary: "ai-settings" });
+        void queryClient.invalidateQueries({
+          queryKey: settingsQuery.queryKey,
+        });
       },
-      onSuccess(memory) {
+      async onSuccess(memory) {
         queryClient.setQueryData<RouterOutputs["ai"]["settings"]>(
           settingsQuery.queryKey,
           (current) =>
@@ -56,7 +60,10 @@ export const AiSettingsPanel = () => {
               ? { ...current, memory: { ...current.memory, ...memory } }
               : current
         );
-        void persistQueryByKey(settingsQuery.queryKey, queryClient);
+        await persistQueryByKey(settingsQuery.queryKey, queryClient);
+        await queryClient.invalidateQueries({
+          queryKey: settingsQuery.queryKey,
+        });
       },
     })
   );
@@ -75,6 +82,36 @@ export const AiSettingsPanel = () => {
       },
     })
   );
+  const retryLearning = useMutation(
+    orpc.ai.learnFromMail.mutationOptions({
+      onError(error) {
+        toastError(error, { boundary: "ai-learning" });
+      },
+      async onSuccess() {
+        await queryClient.invalidateQueries({
+          queryKey: settingsQuery.queryKey,
+        });
+      },
+    })
+  );
+  const exportMemory = useMutation({
+    mutationFn: async () => await rpc.ai.exportMemory(),
+    onError(error) {
+      toastError(error, { boundary: "ai-memory-export" });
+    },
+    onSuccess(data) {
+      const url = URL.createObjectURL(
+        new Blob([JSON.stringify(data, null, 2)], { type: "application/json" })
+      );
+      const download = document.createElement("a");
+      download.href = url;
+      download.download = "quieter-memories.json";
+      download.click();
+      window.setTimeout(() => {
+        URL.revokeObjectURL(url);
+      }, 1000);
+    },
+  });
   const retrySettings = async () => {
     const result = await settings.refetch();
     if (result.error) {
@@ -98,6 +135,69 @@ export const AiSettingsPanel = () => {
 
   return (
     <SettingsSection>
+      <SettingsRow
+        title="Learn automatically"
+        action={
+          <Switch
+            aria-label="Learn automatically"
+            checked={settings.data.memory.enabled}
+            disabled={update.isPending}
+            onCheckedChange={(enabled) => {
+              update.mutate({
+                enabled,
+                revision: settings.data.memory.revision,
+              });
+            }}
+            size="sm"
+          >
+            <SwitchThumb />
+          </Switch>
+        }
+      >
+        Learn from eligible mail and chat to personalize future answers. Turning
+        this off keeps memories you already saved.
+      </SettingsRow>
+      {settings.data.memory.enabled
+        ? settings.data.memory.learning.map((item) => {
+            if (item.status === "completed" && item.pendingCount === 0) {
+              return null;
+            }
+            const failed = item.status === "failed";
+            let status = "Waiting to review recent mail.";
+            if (item.needsBalance) {
+              status = "Waiting for available AI credits.";
+            } else if (failed) {
+              status = "Could not finish reviewing recent mail.";
+            } else if (item.failedCount > 0) {
+              status =
+                "Some observations could not be processed. Learning will try again.";
+            } else if (item.pendingCount > 0 || item.status === "processing") {
+              status = "Reviewing recent mail and observations.";
+            }
+            return (
+              <SettingsRow
+                key={item.mailboxId}
+                title={item.emailAddress}
+                action={
+                  failed && !item.needsBalance ? (
+                    <Button
+                      disabled={retryLearning.isPending}
+                      onClick={() => {
+                        retryLearning.mutate({ mailboxId: item.mailboxId });
+                      }}
+                      size="sm"
+                      variant="secondary"
+                    >
+                      Try again
+                    </Button>
+                  ) : null
+                }
+              >
+                {status}
+              </SettingsRow>
+            );
+          })
+        : null}
       <PersonalizationMemories
         actions={
           <DropdownMenu>
@@ -110,18 +210,14 @@ export const AiSettingsPanel = () => {
               </DropdownMenuTrigger>
             </IconButtonTooltip>
             <DropdownMenuContent align="end" size="compact">
-              <DropdownMenuCheckboxItem
-                checked={settings.data.memory.enabled}
-                disabled={update.isPending}
-                onCheckedChange={(enabled) => {
-                  update.mutate({
-                    enabled,
-                    revision: settings.data.memory.revision,
-                  });
+              <DropdownMenuItem
+                disabled={exportMemory.isPending}
+                onSelect={() => {
+                  exportMemory.mutate();
                 }}
               >
-                Learn automatically
-              </DropdownMenuCheckboxItem>
+                Export memories
+              </DropdownMenuItem>
               <DropdownMenuSeparator />
               <DropdownMenuItem
                 onSelect={() => {
@@ -147,7 +243,10 @@ export const AiSettingsPanel = () => {
           <AlertDialogHeader>
             <AlertDialogTitle>Delete all memories?</AlertDialogTitle>
             <AlertDialogDescription>
-              This permanently deletes what quieter remembers about you.
+              This permanently deletes the memories saved so far.
+              {settings.data.memory.enabled
+                ? " Automatic learning stays on and can learn from future activity."
+                : " Automatic learning is off."}
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>

@@ -11,8 +11,10 @@ import {
   SettingsSection,
 } from "@quieter/app/features/settings/components/settings-layout";
 import { toastError } from "@quieter/app/lib/error-toast";
+import { orpc } from "@quieter/app/lib/orpc";
 import { Button } from "@quieter/ui/button";
 import { Icon } from "@quieter/ui/icon";
+import { Pill } from "@quieter/ui/pill";
 import {
   Select,
   SelectContent,
@@ -20,6 +22,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@quieter/ui/select";
+import { useQuery } from "@tanstack/react-query";
 
 const getGrantRoleDescription = (grantRole: MailboxGrantRole) => {
   if (grantRole === "manager") {
@@ -29,6 +32,82 @@ const getGrantRoleDescription = (grantRole: MailboxGrantRole) => {
     return "You can read and reply, but only managers can change mailbox settings.";
   }
   return "You can read this inbox, but only managers can change mailbox settings.";
+};
+
+const captureStatusCopy = {
+  current: {
+    description: "Background mail processing is up to date.",
+    label: "Up to date",
+  },
+  importing: {
+    description: "Your recent mail is being imported for background features.",
+    label: "Importing",
+  },
+  pending: {
+    description: "Background processing will start shortly.",
+    label: "Waiting to start",
+  },
+  recovering: {
+    description: "We're catching up on changes that were missed.",
+    label: "Catching up",
+  },
+  retrying: {
+    description:
+      "Background processing is delayed and will retry automatically.",
+    label: "Delayed",
+  },
+  syncing: {
+    description: "Recent mail changes are being processed.",
+    label: "Syncing",
+  },
+} as const;
+
+const GmailBackgroundStatusRow = ({ mailboxId }: { mailboxId: string }) => {
+  const capture = useQuery({
+    ...orpc.mail.getMailCaptureStatus.queryOptions({
+      input: { includeRetainedMessages: false, mailboxId },
+    }),
+    refetchInterval: 30_000,
+  });
+  const state = capture.data?.state;
+  const status = state === undefined ? undefined : captureStatusCopy[state];
+  const watchDelayed = capture.data?.watchRenewalDelayed === true;
+  const slowUpdates = watchDelayed && state === "current";
+  let action;
+  let description = status?.description ?? "Checking background processing…";
+  if (capture.isError) {
+    description = "Couldn't check background processing.";
+    action = (
+      <Button
+        size="sm"
+        variant="secondary"
+        onClick={() => void capture.refetch()}
+      >
+        Retry
+      </Button>
+    );
+  } else if (status !== undefined) {
+    if (slowUpdates) {
+      description =
+        "New mail may take longer to appear while updates reconnect.";
+    } else if (watchDelayed) {
+      description += " New mail may take longer to appear.";
+    }
+    if (capture.data?.coverageGapAt) {
+      description +=
+        " Some older mail may be missing from background features.";
+    }
+    action = (
+      <Pill tone={watchDelayed || state === "retrying" ? "orange" : "neutral"}>
+        {slowUpdates ? "Delayed" : status.label}
+      </Pill>
+    );
+  }
+  return (
+    <SettingsRow action={action} title="Background processing">
+      {description}
+    </SettingsRow>
+  );
 };
 
 export const MailboxDetailGeneralSection = ({
@@ -166,6 +245,10 @@ export const MailboxDetailGeneralSection = ({
             : "quieter can read and send mail for this account."}
         </SettingsRow>
       )}
+      {mailbox.provider === "gmail" &&
+        mailbox.connectionStatus === "connected" && (
+          <GmailBackgroundStatusRow mailboxId={mailbox.id} />
+        )}
       {mailbox.provider === "gmail" && (
         <GmailCalendarConnectionRow
           key={mailbox.id}

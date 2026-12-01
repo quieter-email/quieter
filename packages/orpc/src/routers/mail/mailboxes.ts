@@ -1,19 +1,19 @@
 import { ORPCError } from "@orpc/server";
 import { db } from "@quieter/database/client";
 import { user } from "@quieter/database/schema";
-import { MAILBOX_ACCESS_UPDATE_SCOPE } from "@quieter/mail/updates";
 import { eq } from "drizzle-orm";
 import { z } from "zod";
 
 import {
   createMailUpdateConnection,
-  publishMailUpdate,
+  notifyMailboxAccess,
 } from "../../mail-updates";
 import { deleteManagedMailbox } from "../../mailbox/deletion";
 import {
   createManagedMailbox,
   createManagedMailboxInputSchema,
   getManagedMailboxDetails,
+  listDomainCatchAllTargets,
   listManagedMailboxAdministration,
   removeManagedMailboxDivisionGrant,
   removeManagedMailboxGrant,
@@ -46,28 +46,11 @@ import {
   mailboxIdSchema,
   mailboxSwitcherOrderSchema,
   protectedProcedure,
+  setupProcedure,
 } from "../base";
 
-const notifyMailboxAccess = async (
-  context: { scheduleBackgroundTask?: (task: Promise<unknown>) => void },
-  recipientUserIds: readonly string[]
-) => {
-  if (recipientUserIds.length === 0) {
-    return;
-  }
-  const notification = publishMailUpdate(
-    { mailboxId: MAILBOX_ACCESS_UPDATE_SCOPE, type: "details.changed" },
-    { recipientUserIds }
-  );
-  if (context.scheduleBackgroundTask) {
-    context.scheduleBackgroundTask(notification);
-  } else {
-    await notification;
-  }
-};
-
 export const mailboxProcedures = {
-  createManagedMailbox: protectedProcedure
+  createManagedMailbox: setupProcedure
     .input(createManagedMailboxInputSchema)
     .handler(
       async ({ context, input }) =>
@@ -125,6 +108,18 @@ export const mailboxProcedures = {
       async ({ context, input }) =>
         await getManagedMailboxDetails({ ...input, userId: context.userId })
     ),
+  listDomainCatchAllTargets: protectedProcedure
+    .route({ method: "GET" })
+    .input(
+      z.object({
+        domainId: z.string().trim().min(1),
+        organizationId: z.string().trim().min(1),
+      })
+    )
+    .handler(
+      async ({ context, input }) =>
+        await listDomainCatchAllTargets({ ...input, userId: context.userId })
+    ),
   listGmailThreadUsefulDetails: protectedProcedure
     .route({ method: "GET" })
     .input(
@@ -141,12 +136,13 @@ export const mailboxProcedures = {
         userId: context.userId,
       });
     }),
-  listGmailUnreadCounts: protectedProcedure
-    .route({ method: "GET" })
-    .handler(
-      async ({ context }) =>
-        await listAccessibleGmailUnreadCounts({ userId: context.userId })
-    ),
+  listGmailUnreadCounts: protectedProcedure.route({ method: "GET" }).handler(
+    async ({ context }) =>
+      await listAccessibleGmailUnreadCounts({
+        signal: context.signal,
+        userId: context.userId,
+      })
+  ),
   listGmailUsefulDetails: protectedProcedure
     .route({ method: "GET" })
     .input(z.object({ mailboxId: mailboxIdSchema }))
@@ -359,9 +355,10 @@ export const mailboxProcedures = {
       await notifyMailboxAccess(context, [input.userId]);
       return result;
     }),
-  startGmailConnection: protectedProcedure
+  startGmailConnection: setupProcedure
     .input(
       z.object({
+        capability: z.literal("calendar").optional(),
         loginHint: z.email().optional(),
         mailboxId: mailboxIdSchema.optional(),
         organizationId: z.string().trim().min(1).optional(),

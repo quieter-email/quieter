@@ -10,7 +10,8 @@ export type ReminderNotificationStatus =
   | "enabled"
   | "disabled"
   | "unsupported"
-  | "blocked";
+  | "blocked"
+  | "storage-error";
 
 export type ReminderNotifications = Readonly<{
   getStatus: () => Promise<ReminderNotificationStatus>;
@@ -23,15 +24,26 @@ export type ReminderNotifications = Readonly<{
     | "inactive"
     | Exclude<ReminderNotificationStatus, "enabled">
   >;
+  showBatch: (events: ReminderNotificationEvent[]) => Promise<boolean>;
   onOpen: (listener: (event: ReminderNotificationEvent) => void) => () => void;
+  onStatusChange: (
+    listener: (status: ReminderNotificationStatus) => void
+  ) => () => void;
 }>;
 
 type AppRuntime = {
   apiBaseURL?: string;
   fetch?: typeof globalThis.fetch;
+  openDesktopSetup?: (setup: {
+    expiresAt: Date;
+    id: string;
+    path: string;
+    returnTo: string;
+  }) => Promise<void>;
   openExternal?: (url: string) => void | Promise<void>;
   platform?: "desktop" | "web";
   reminderNotifications?: ReminderNotifications;
+  signOutDesktopSession?: (sessionId: string) => Promise<void>;
 };
 
 export const appRuntime: AppRuntime = {};
@@ -40,9 +52,11 @@ export const configureAppRuntime = (options: AppRuntime) => {
   Object.assign(appRuntime, {
     apiBaseURL: options.apiBaseURL,
     fetch: options.fetch,
+    openDesktopSetup: options.openDesktopSetup,
     openExternal: options.openExternal,
     platform: options.platform,
     reminderNotifications: options.reminderNotifications,
+    signOutDesktopSession: options.signOutDesktopSession,
   });
 };
 

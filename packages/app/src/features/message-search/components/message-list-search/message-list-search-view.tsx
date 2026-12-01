@@ -15,6 +15,7 @@ import { mailboxLabelSearchPillSurfaceClassNameByColor } from "@quieter/app/feat
 import { messageListSearchChipClassName } from "@quieter/app/features/message-list/components/message-list-header-surfaces";
 import { MessageListSearchDropdown } from "@quieter/app/features/message-search/components/message-list-search-dropdown";
 import {
+  formatDateFilterValue,
   isDateFilter,
   isFixedValueFilter,
   parseDateFilterValue,
@@ -70,10 +71,17 @@ export const MessageListSearchView = ({
     activeDateFilterIndex,
     availableFilterOptions,
     calendarFallbackMonth,
+    canInterpret,
     clearSearch,
     currentState,
     datePopoverLeft,
     dismissSearch,
+    dropdownId,
+    folderOptions,
+    activeMailbox,
+    selectSearchFolder,
+    sourceCount,
+    conflictingFolder,
     fieldRef,
     findRelated,
     focusTextInput,
@@ -83,6 +91,7 @@ export const MessageListSearchView = ({
     handleTextInputKeyDown,
     handleTokenKeyDown,
     highlightedDropdownItemKey,
+    highlightedDropdownItemLabel,
     interpretNaturalLanguage,
     isDropdownOpen,
     isInterpretingSearch,
@@ -96,6 +105,7 @@ export const MessageListSearchView = ({
     removeFilterFromPointer,
     cycleFilterFromPointer,
     runSearch,
+    searchScopeLabel,
     selectDateFilterValue,
     selectDatePreset,
     setDateTokenRef,
@@ -380,7 +390,12 @@ export const MessageListSearchView = ({
               })}
 
               <input
-                aria-label="Search"
+                aria-label={`Search ${searchScopeLabel}`}
+                aria-controls={isDropdownOpen ? dropdownId : undefined}
+                aria-expanded={isDropdownOpen}
+                aria-haspopup="dialog"
+                aria-autocomplete="none"
+                role="combobox"
                 autoCapitalize="off"
                 autoComplete="off"
                 autoCorrect="off"
@@ -396,7 +411,11 @@ export const MessageListSearchView = ({
                 }}
                 onFocus={openSearchDropdown}
                 onKeyDown={handleTextInputKeyDown}
-                placeholder={currentState.filters.length > 0 ? "" : "Search"}
+                placeholder={
+                  currentState.filters.length > 0
+                    ? ""
+                    : `Search ${searchScopeLabel}`
+                }
                 ref={textInputRef}
                 spellCheck={false}
                 // oxlint-disable-next-line shadcn/no-inline-styles -- Input follows the last filter pill.
@@ -406,9 +425,12 @@ export const MessageListSearchView = ({
               />
             </div>
 
+            <output className="sr-only" aria-live="polite" aria-atomic="true">
+              {highlightedDropdownItemLabel}
+            </output>
             <LazyMotion features={domAnimation}>
               <AnimatePresence>
-                {currentState.text.trim().length > 0 && (
+                {canInterpret && currentState.text.trim().length > 0 && (
                   <IconButtonTooltip
                     key="interpret-search"
                     label="Convert to filters"
@@ -439,38 +461,45 @@ export const MessageListSearchView = ({
                     </Button>
                   </IconButtonTooltip>
                 )}
-                {findRelated !== null &&
-                  currentState.text.trim().length > 0 && (
-                    <IconButtonTooltip
-                      key="find-related"
-                      label="Find related emails"
+                {findRelated !== null && (
+                  <IconButtonTooltip
+                    key="find-related"
+                    label={
+                      hasSearch
+                        ? "Find related emails"
+                        : "Manage related email search"
+                    }
+                  >
+                    <Button
+                      aria-keyshortcuts="Shift+Enter"
+                      aria-label={
+                        hasSearch
+                          ? "Find related emails"
+                          : "Manage related email search"
+                      }
+                      onClick={(event) => {
+                        event.stopPropagation();
+                        findRelated();
+                      }}
+                      onMouseDown={(event) => {
+                        event.preventDefault();
+                      }}
+                      size="icon-xs"
+                      type="button"
+                      variant="ghost"
+                      render={
+                        <m.button
+                          initial={{ opacity: 0, scale: 0.9 }}
+                          animate={{ opacity: 1, scale: 1 }}
+                          exit={{ opacity: 0, scale: 0.9 }}
+                          transition={{ duration: 0.15 }}
+                        />
+                      }
                     >
-                      <Button
-                        aria-keyshortcuts="Shift+Enter"
-                        aria-label="Find related emails"
-                        onClick={(event) => {
-                          event.stopPropagation();
-                          findRelated();
-                        }}
-                        onMouseDown={(event) => {
-                          event.preventDefault();
-                        }}
-                        size="icon-xs"
-                        type="button"
-                        variant="ghost"
-                        render={
-                          <m.button
-                            initial={{ opacity: 0, scale: 0.9 }}
-                            animate={{ opacity: 1, scale: 1 }}
-                            exit={{ opacity: 0, scale: 0.9 }}
-                            transition={{ duration: 0.15 }}
-                          />
-                        }
-                      >
-                        <Icon icon={MailSearch01Icon} />
-                      </Button>
-                    </IconButtonTooltip>
-                  )}
+                      <Icon icon={MailSearch01Icon} />
+                    </Button>
+                  </IconButtonTooltip>
+                )}
               </AnimatePresence>
             </LazyMotion>
             <div className="relative grid size-6 shrink-0 place-items-center">
@@ -519,7 +548,8 @@ export const MessageListSearchView = ({
             </IconButtonTooltip>
           </div>
 
-          {activeDateFilter &&
+          {calendarMonth &&
+            activeDateFilter &&
             activeDateFilterIndex !== null &&
             (activeDateFilter.type === "after" ||
               activeDateFilter.type === "before") && (
@@ -532,7 +562,7 @@ export const MessageListSearchView = ({
                 <div className="mb-2 grid grid-cols-2 gap-1 border-b border-fg/10 pb-2">
                   <PopupMenuButton
                     onClick={() => {
-                      selectDateFilterValue(calendarFallbackMonth);
+                      selectDateFilterValue(new Date());
                     }}
                   >
                     Today
@@ -555,7 +585,9 @@ export const MessageListSearchView = ({
                     onClick={() => {
                       selectDatePreset({
                         type: "after",
-                        value: `${calendarFallbackMonth.getFullYear()}/1/1`,
+                        value: formatDateFilterValue(
+                          new Date(new Date().getFullYear(), 0, 1)
+                        ),
                       });
                     }}
                   >
@@ -576,7 +608,40 @@ export const MessageListSearchView = ({
               </PopupMenuSurface>
             )}
 
+          {(conflictingFolder !== undefined ||
+            (sourceCount !== undefined && hasSearch)) && (
+            <div className="flex flex-wrap items-center gap-1 px-2 text-caption text-muted-fg">
+              <output className="flex flex-wrap gap-1">
+                {sourceCount === undefined ? null : (
+                  <span>
+                    {`${searchScopeLabel} in ${sourceCount} connected ${sourceCount === 1 ? "account" : "accounts"}.`}
+                  </span>
+                )}
+                {conflictingFolder === undefined ? null : (
+                  <span>This filter is outside {searchScopeLabel}.</span>
+                )}
+              </output>
+              {conflictingFolder === undefined ? null : (
+                <Button
+                  onClick={() => {
+                    selectSearchFolder(conflictingFolder);
+                  }}
+                  size="xs"
+                  type="button"
+                  variant="ghost"
+                >
+                  Search{" "}
+                  {conflictingFolder.charAt(0).toUpperCase() +
+                    conflictingFolder.slice(1)}
+                </Button>
+              )}
+            </div>
+          )}
           <MessageListSearchDropdown
+            dropdownId={dropdownId}
+            activeMailbox={activeMailbox}
+            folderOptions={folderOptions}
+            onSelectFolder={selectSearchFolder}
             draftSearchState={currentState}
             filterOptions={availableFilterOptions}
             highlightedItemKey={highlightedDropdownItemKey}

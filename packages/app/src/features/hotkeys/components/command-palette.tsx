@@ -2,6 +2,7 @@
 
 import { Cancel01Icon, Mail01Icon } from "@hugeicons/core-free-icons";
 import { APP_SHORTCUT_BLOCKING_OVERLAY_SELECTOR } from "@quieter/app/features/hotkeys/domain/hotkey-guards";
+import { useCharacterShortcutsEnabled } from "@quieter/app/features/settings/domain/shortcut-hints-setting";
 import { toastError } from "@quieter/app/lib/error-toast";
 import { Button } from "@quieter/ui/button";
 import { CommandMenu } from "@quieter/ui/command-menu";
@@ -187,6 +188,7 @@ const CommandPaletteBody = ({
       left.command.id.localeCompare(right.command.id)
     );
   });
+  const characterShortcutsEnabled = useCharacterShortcutsEnabled();
   const activeKeyIndex =
     activeKey === null
       ? -1
@@ -297,6 +299,13 @@ const CommandPaletteBody = ({
             command.shortcutId === undefined
               ? undefined
               : shortcutById.get(command.shortcutId);
+          const binding =
+            shortcut &&
+            getShortcutDisplay(
+              shortcut,
+              platform,
+              characterShortcutsEnabled
+            )[0];
           return {
             ...command,
             disabledReason:
@@ -307,21 +316,19 @@ const CommandPaletteBody = ({
               ),
             id: `${sourceId}-${command.id}`,
             shortcut:
-              shortcut === undefined ? undefined : (
+              binding === undefined ? undefined : (
                 <span aria-hidden className="flex shrink-0 items-center gap-1">
-                  {getShortcutDisplay(shortcut, platform)[0]?.map(
-                    (key, keyIndex, steps) => (
-                      <span
-                        className="flex items-center gap-1"
-                        key={steps.slice(0, keyIndex + 1).join(" ")}
-                      >
-                        {keyIndex > 0 ? (
-                          <span className="text-micro text-muted-fg">→</span>
-                        ) : null}
-                        <Kbd variant="hint">{key}</Kbd>
-                      </span>
-                    )
-                  )}
+                  {binding.map((key, keyIndex, steps) => (
+                    <span
+                      className="flex items-center gap-1"
+                      key={steps.slice(0, keyIndex + 1).join(" ")}
+                    >
+                      {keyIndex > 0 ? (
+                        <span className="text-micro text-muted-fg">→</span>
+                      ) : null}
+                      <Kbd variant="hint">{key}</Kbd>
+                    </span>
+                  ))}
                 </span>
               ),
           };

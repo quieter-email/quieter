@@ -13,14 +13,20 @@ import { EmptyMessageState } from "@quieter/app/components/empty-message-state";
 import { MobileHeader } from "@quieter/app/components/mobile-header";
 import { AssistantSidebarTrigger } from "@quieter/app/features/chat/components/assistant-sidebar-context";
 import { useAgentWorkspace } from "@quieter/app/features/chat/domain/workspace-context";
-import { useMailboxRouteSearch } from "@quieter/app/features/mailbox/components/mailbox-workspace/use-mailbox-route-search";
+import {
+  useMailboxNavigationBlocker,
+  useMailboxRouteSearch,
+} from "@quieter/app/features/mailbox/components/mailbox-workspace/use-mailbox-route-search";
 import { getAppPresenceMotion } from "@quieter/app/features/motion/app-motion";
 import { scheduleBackgroundPrefetch } from "@quieter/app/lib/background-prefetch";
 import {
   calendarEventQueryOptions,
   getCalendarQueryKey,
 } from "@quieter/app/lib/calendar-query";
-import { openConnectorLink } from "@quieter/app/lib/connectors-query";
+import {
+  connectionResultMessage,
+  openConnectorLink,
+} from "@quieter/app/lib/connectors-query";
 import { toastError } from "@quieter/app/lib/error-toast";
 import { openGoogleAccountLink } from "@quieter/app/lib/google-account-link";
 import { usePreviewPersona } from "@quieter/app/lib/preview-personas";
@@ -38,6 +44,7 @@ import {
   getZonedDateTimeFields,
   moveCalendarEventTime,
 } from "@quieter/calendar/time";
+import { connectionResult } from "@quieter/orpc/desktop-setup-contracts";
 import { ActionFooter } from "@quieter/ui/action-footer";
 import {
   AlertDialog,
@@ -94,7 +101,10 @@ import {
 } from "react";
 import type { ReactNode } from "react";
 
-import { createCalendarEventEditorStore } from "../domain/calendar-event-editor";
+import {
+  createCalendarEventEditorStore,
+  isCalendarEditorDirty,
+} from "../domain/calendar-event-editor";
 import {
   addCalendarDays,
   createCalendarEventChanges,
@@ -106,6 +116,7 @@ import {
   getVisibleCalendarEventRef,
   toggleCalendarGroupVisibility,
 } from "../domain/calendar-groups";
+import { isCalendarVersionConflict } from "../domain/calendar-mutation";
 import {
   getCalendarPreferencesKey,
   readCalendarPreferences,
@@ -171,15 +182,22 @@ const CalendarWorkspaceContent = ({
   const queryClient = useQueryClient();
   useEffect(() => {
     const url = new URL(window.location.href);
-    if (url.searchParams.get("connector") !== "connected") {
+    const result = connectionResult.safeParse(
+      url.searchParams.get("connector")
+    );
+    if (!result.success) {
       return;
     }
     url.searchParams.delete("connector");
     window.history.replaceState(window.history.state, "", url);
-    void queryClient.invalidateQueries({
-      queryKey: getCalendarQueryKey(userId),
-    });
-    toast.success("Calendar connected.");
+    if (result.data === "connected" || result.data === "refreshed") {
+      void queryClient.invalidateQueries({
+        queryKey: getCalendarQueryKey(userId),
+      });
+      toast.success(connectionResultMessage[result.data]);
+    } else {
+      toast.error(connectionResultMessage[result.data]);
+    }
   }, [queryClient, userId]);
   const agentWorkspace = useAgentWorkspace();
   const online = useSyncExternalStore(
@@ -243,11 +261,13 @@ const CalendarWorkspaceContent = ({
   const ui = useSelector(store, (current) => current);
   const updatePreferences = (changes: Partial<CalendarPreferences>) => {
     store.setState((current) => ({ ...current, ...changes }));
-    const { hiddenCalendarKeys, sidebarCollapsed } = store.get();
+    const { defaultCalendarKey, hiddenCalendarKeys, sidebarCollapsed } =
+      store.get();
     try {
       window.localStorage.setItem(
         preferencesKey,
         JSON.stringify({
+          defaultCalendarKey,
           hiddenCalendarKeys,
           sidebarCollapsed,
         } satisfies CalendarPreferences)
@@ -260,6 +280,71 @@ const CalendarWorkspaceContent = ({
     key: string;
     store: ReturnType<typeof createCalendarEventEditorStore>;
   } | null>(null);
+  const discardRequest = useRef<((discard: boolean) => void) | null>(null);
+  const [confirmDiscard, setConfirmDiscard] = useState(false);
+  const settleDiscard = (discard: boolean) => {
+    const resolve = discardRequest.current;
+    discardRequest.current = null;
+    setConfirmDiscard(false);
+    resolve?.(discard);
+  };
+  useEffect(
+    () => () => {
+      discardRequest.current?.(false);
+      discardRequest.current = null;
+    },
+    []
+  );
+  const hasDirtyEditor = () =>
+    editorSession !== null && isCalendarEditorDirty(editorSession.store.get());
+  const askToDiscard = async () => {
+    if (discardRequest.current) {
+      return false;
+    }
+    const { promise, resolve } = Promise.withResolvers<boolean>();
+    discardRequest.current = resolve;
+    setConfirmDiscard(true);
+    return await promise;
+  };
+  const clearEditor = () => {
+    editorSession?.store.setState((current) => ({
+      ...current,
+      values: current.initialValues,
+    }));
+    store.setState((current) => ({ ...current, editor: null }));
+  };
+  useMailboxNavigationBlocker({
+    enableBeforeUnload: hasDirtyEditor,
+    shouldBlockFn: async ({ current, next }) => {
+      if (
+        current.search.workspace !== "calendar" ||
+        !hasDirtyEditor() ||
+        (next.pathname === current.pathname &&
+          next.search.workspace === "calendar" &&
+          next.search.calendarEventId === current.search.calendarEventId &&
+          (typeof next.search.calendarEventId !== "string" ||
+            (next.search.calendarConnectionId ===
+              current.search.calendarConnectionId &&
+              next.search.calendarId === current.search.calendarId)))
+      ) {
+        return false;
+      }
+      if (!(await askToDiscard())) {
+        return true;
+      }
+      clearEditor();
+      return false;
+    },
+  });
+  const replaceEditor = async (action: () => void) => {
+    if (hasDirtyEditor()) {
+      if (!(await askToDiscard())) {
+        return;
+      }
+      clearEditor();
+    }
+    action();
+  };
   const revealCalendar = useEffectEvent((ref: CalendarRef) => {
     const target = getCalendarRefKey(ref);
     store.setState((current) =>
@@ -469,15 +554,18 @@ const CalendarWorkspaceContent = ({
     [prefetchFingerprint, queryClient]
   );
   const closeEvent = () => {
-    store.setState((current) =>
-      current.editor === null ? current : { ...current, editor: null }
-    );
-    void setMailboxSearch({ calendarEventId: null });
+    clearEditor();
+    void setMailboxSearch({
+      calendarConnectionId: null,
+      calendarEventId: null,
+      calendarId: null,
+    });
+  };
+  const requestCloseEvent = () => {
+    void replaceEditor(closeEvent);
   };
   const selectEvent = (event: CalendarEvent) => {
-    store.setState((current) =>
-      current.editor === null ? current : { ...current, editor: null }
-    );
+    clearEditor();
     void setMailboxSearch({
       calendarConnectionId: event.connectionId,
       calendarEventId: event.eventId,
@@ -506,11 +594,22 @@ const CalendarWorkspaceContent = ({
     const calendar =
       writableCalendars.find(
         (candidate) =>
-          candidate.calendarId === route.calendarId &&
-          candidate.connectionId === route.calendarConnectionId
+          getCalendarRefKey(candidate) === ui.defaultCalendarKey &&
+          !ui.hiddenCalendarKeys.includes(getCalendarRefKey(candidate))
       ) ??
-      writableCalendars.find((candidate) => candidate.primary) ??
-      writableCalendars.at(0);
+      writableCalendars
+        .toSorted(
+          (left, right) =>
+            Number(ui.hiddenCalendarKeys.includes(getCalendarRefKey(left))) -
+              Number(
+                ui.hiddenCalendarKeys.includes(getCalendarRefKey(right))
+              ) ||
+            Number(right.primary) - Number(left.primary) ||
+            Number(right.access === "owner") -
+              Number(left.access === "owner") ||
+            getCalendarRefKey(left).localeCompare(getCalendarRefKey(right))
+        )
+        .at(0);
     if (!calendar) {
       toastError(
         { message: "Choose a calendar you can add events to.", status: 403 },
@@ -551,6 +650,13 @@ const CalendarWorkspaceContent = ({
             kind: "all-day",
             startDate: eventDate,
           };
+      if (route.calendarEventId) {
+        void setMailboxSearch({
+          calendarConnectionId: null,
+          calendarEventId: null,
+          calendarId: null,
+        });
+      }
       store.setState((current) => ({
         ...current,
         editor: {
@@ -734,8 +840,14 @@ const CalendarWorkspaceContent = ({
         });
       }
       store.setState((current) => ({ ...current, confirmation: null }));
-    } catch {
-      // The mutation reports the failure.
+    } catch (error) {
+      if (isCalendarVersionConflict(error)) {
+        store.setState((current) => ({ ...current, confirmation: null }));
+        toast.info(
+          "This event changed. Open the refreshed event to review it before trying again."
+        );
+        await data.refresh();
+      }
     }
   };
   const eventsByKey = new Map(
@@ -857,7 +969,14 @@ const CalendarWorkspaceContent = ({
   if (activeEditor && editorSession) {
     details = (
       <CalendarEventEditor
-        calendars={data.calendars}
+        accounts={data.accounts}
+        calendars={
+          activeEditor.kind === "create" ? writableCalendars : data.calendars
+        }
+        defaultCalendarKey={ui.defaultCalendarKey}
+        onDefaultCalendarChange={(defaultCalendarKey) => {
+          updatePreferences({ defaultCalendarKey });
+        }}
         events={data.events}
         editor={activeEditor}
         locationSuggestions={data.events.flatMap((event) =>
@@ -869,11 +988,14 @@ const CalendarWorkspaceContent = ({
             ? `${getCalendarEventKey(activeEditor.event)}-${activeEditor.scope}`
             : activeEditor.operationId
         }
-        onClose={closeEvent}
+        onClose={requestCloseEvent}
+        onCancel={closeEvent}
         onDelete={
           activeEditor.kind === "edit" && activeEditor.event.permissions.delete
             ? () => {
-                requestDelete(activeEditor.event);
+                void replaceEditor(() => {
+                  requestDelete(activeEditor.event);
+                });
               }
             : undefined
         }
@@ -911,7 +1033,7 @@ const CalendarWorkspaceContent = ({
               kind: "update",
             });
           }
-          if (result.event) {
+          if (result.event && editor.kind === "create") {
             selectEvent(result.event);
           }
           return result.event;
@@ -966,6 +1088,11 @@ const CalendarWorkspaceContent = ({
           )?.name ?? "Calendar"
         }
         event={selectedEvent}
+        editInOutlook={
+          selectedAccount?.provider === "microsoft_calendar" &&
+          selectedEvent.organizer?.self === true &&
+          selectedEvent.attendees.length > 0
+        }
         onClose={closeEvent}
         onDelete={() => {
           requestDelete(selectedEvent);
@@ -1087,10 +1214,10 @@ const CalendarWorkspaceContent = ({
       ui.confirmation.scope === "series"
         ? "Delete the entire series?"
         : "Delete this event?";
-    confirmationDescription = `${ui.confirmation.event.title || "This event"} will be deleted${ui.confirmation.scope === "series" ? " and all its occurrences removed" : ""}.${ui.confirmation.event.attendees.some((guest) => !guest.self) ? " Guests will be notified." : ""}`;
+    confirmationDescription = `${ui.confirmation.event.title || "This event"} will be deleted${ui.confirmation.scope === "series" ? " and all its occurrences removed" : ""}.${ui.confirmation.event.attendees.some((guest) => !guest.self) ? " This skips guest updates." : ""}`;
     confirmationAction = "Delete event";
   } else if (ui.confirmation?.kind === "move") {
-    confirmationDescription = `This changes ${ui.confirmation.event.recurringEventId || ui.confirmation.event.recurrence.length > 0 ? "this occurrence only" : "the event time"}.${ui.confirmation.event.attendees.some((guest) => !guest.self) ? " Guests will be notified." : ""}`;
+    confirmationDescription = `This changes ${ui.confirmation.event.recurringEventId || ui.confirmation.event.recurrence.length > 0 ? "this occurrence only" : "the event time"}.${ui.confirmation.event.attendees.some((guest) => !guest.self) ? " This skips guest updates." : ""}`;
   }
   const headingParts = new Intl.DateTimeFormat(undefined, {
     month: "long",
@@ -1145,7 +1272,9 @@ const CalendarWorkspaceContent = ({
           void connect(target);
         }}
         onCreate={() => {
-          createEvent({ allDay: false, date, minute: 540 });
+          void replaceEditor(() => {
+            createEvent({ allDay: false, date, minute: 540 });
+          });
         }}
         onDateChange={(nextDate) => {
           void setMailboxSearch({ calendarDate: nextDate });
@@ -1157,13 +1286,16 @@ const CalendarWorkspaceContent = ({
             groups: data.calendarGroups,
             hiddenCalendarKeys: ui.hiddenCalendarKeys,
           });
-          updatePreferences({ hiddenCalendarKeys });
           if (
             selectedRef &&
-            calendar.calendarId === selectedRef.calendarId &&
             hiddenCalendarKeys.includes(getCalendarRefKey(selectedRef))
           ) {
-            closeEvent();
+            void replaceEditor(() => {
+              updatePreferences({ hiddenCalendarKeys });
+              closeEvent();
+            });
+          } else {
+            updatePreferences({ hiddenCalendarKeys });
           }
         }}
         preview={preview !== null}
@@ -1193,7 +1325,9 @@ const CalendarWorkspaceContent = ({
           title="Calendar"
         />
         <WorkspaceHeader>
-          {preview === null ? <MeetingProposalReview userId={userId} /> : null}
+          {preview === null ? (
+            <MeetingProposalReview accounts={data.accounts} userId={userId} />
+          ) : null}
           <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
             <div className="flex max-w-full min-w-0 items-center gap-2">
               <IconButtonTooltip
@@ -1260,6 +1394,19 @@ const CalendarWorkspaceContent = ({
                 "-me-1.75": preview !== null || online,
               })}
             >
+              {writableCalendars.length > 0 ? (
+                <Button
+                  className="lg:hidden"
+                  onClick={() => {
+                    void replaceEditor(() => {
+                      createEvent({ allDay: false, date, minute: 540 });
+                    });
+                  }}
+                  size="sm"
+                >
+                  New event
+                </Button>
+              ) : null}
               <div className="flex shrink-0 items-center gap-1">
                 <IconButtonTooltip label="Previous date range">
                   <Button
@@ -1555,8 +1702,15 @@ const CalendarWorkspaceContent = ({
               }}
               onEventClick={(key) => {
                 const event = eventsByKey.get(key);
-                if (event) {
-                  selectEvent(event);
+                if (
+                  event &&
+                  (!selectedRef ||
+                    key !== getCalendarEventKey(selectedRef) ||
+                    activeEditor?.kind === "create")
+                ) {
+                  void replaceEditor(() => {
+                    selectEvent(event);
+                  });
                 }
               }}
               onEventMove={({
@@ -1652,9 +1806,10 @@ const CalendarWorkspaceContent = ({
                 }
               }}
               onSlotCreate={(slot) => {
-                createEvent(slot);
+                void replaceEditor(() => {
+                  createEvent(slot);
+                });
               }}
-              onEmptyClick={closeEvent}
               selectedDate={date}
               timeZoneLabel={timeZoneLabel}
               selectedId={
@@ -1690,7 +1845,7 @@ const CalendarWorkspaceContent = ({
                     <LazyMotion features={domAnimation}>
                       <EmptyMessageState
                         title="No event selected"
-                        description="Select an event to view its details. Double-click an empty time or drag across the calendar to create one."
+                        description="Select an event to view its details. Click an empty time or drag across the calendar to create one."
                       />
                     </LazyMotion>
                   </Surface>
@@ -1704,7 +1859,7 @@ const CalendarWorkspaceContent = ({
         <Dialog
           onOpenChange={(open) => {
             if (!open) {
-              closeEvent();
+              requestCloseEvent();
             }
           }}
           open
@@ -1722,6 +1877,41 @@ const CalendarWorkspaceContent = ({
           </DialogContent>
         </Dialog>
       ) : null}
+      <AlertDialog
+        open={confirmDiscard}
+        onOpenChange={(open) => {
+          if (!open) {
+            settleDiscard(false);
+          }
+        }}
+      >
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Discard unsaved changes?</AlertDialogTitle>
+            <AlertDialogDescription>
+              Your changes to this event will be lost.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <Button
+              onClick={() => {
+                settleDiscard(false);
+              }}
+              variant="secondary"
+            >
+              Keep editing
+            </Button>
+            <Button
+              onClick={() => {
+                settleDiscard(true);
+              }}
+              variant="destructive"
+            >
+              Discard changes
+            </Button>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
       <AlertDialog
         onOpenChange={(open) => {
           if (!open && !ui.loadingSeries) {

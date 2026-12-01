@@ -52,7 +52,7 @@ Every query and mutation checks the creator and mailbox. Background work checks 
 
 Live updates carry opaque identifiers and go only to the creator. Clients fetch reminder content through authorized procedures. Reminder titles, conditions, and mail content do not go to analytics. Native notifications use generic lock-screen text and require an explicit per-account opt-in.
 
-The desktop can notify while running or minimized. Clicking a notification restores the window and opens the relevant mailbox and reminder. Dedupe state is bounded and account-scoped. Signing out clears active notifications and pending session work. A fully quit desktop does not receive notifications. Missed reminders remain visible after reconnecting.
+The desktop can notify while running or minimized. On macOS, closing the window hides it and keeps reminders running. Clicking a notification restores the window and opens the relevant mailbox and reminder. Dedupe state is bounded and account-scoped. Signing out clears active notifications and pending session work. A fully quit desktop does not receive notifications. Missed reminders remain visible after reconnecting.
 
 ## Timing and rollout
 

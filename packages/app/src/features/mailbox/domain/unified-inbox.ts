@@ -168,29 +168,54 @@ const messageTimestamp = (message: MessageListItem): number => {
   return Number.isFinite(time) ? time : 0;
 };
 
-export const buildUnifiedInboxEntries = (
-  sources: readonly {
-    mailboxId: string;
-    messages: readonly MessageListItem[];
-    paginationMessages?: readonly MessageListItem[];
-    retainedMessageId?: string | null;
-    hasNextPage: boolean;
-  }[],
-  seenThreads: ReadonlySet<string>
-): UnifiedInboxEntry[] => {
-  const openSources = sources.filter((source) => source.hasNextPage);
+type UnifiedInboxSource = {
+  mailboxId: string;
+  messages: readonly MessageListItem[];
+  paginationMessages?: readonly MessageListItem[];
+  retainedMessageId?: string | null;
+  hasNextPage: boolean;
+};
+
+export const getUnifiedInboxPageBoundary = (
+  sources: readonly UnifiedInboxSource[]
+) => {
   let safeOldestTimestamp = 0;
-  for (const source of openSources) {
-    let oldest = Number.POSITIVE_INFINITY;
-    for (const message of source.messages) {
-      if (message.id !== source.retainedMessageId) {
-        oldest = Math.min(oldest, messageTimestamp(message));
-      }
+  let blockingSourceIds: string[] = [];
+  const emptySourceIds: string[] = [];
+  for (const source of sources) {
+    if (!source.hasNextPage) {
+      continue;
     }
-    if (oldest !== Number.POSITIVE_INFINITY) {
-      safeOldestTimestamp = Math.max(safeOldestTimestamp, oldest);
+    const rows =
+      source.paginationMessages ??
+      source.messages.filter(({ id }) => id !== source.retainedMessageId);
+    if (rows.length === 0) {
+      emptySourceIds.push(source.mailboxId);
+      continue;
+    }
+    let oldest = Number.POSITIVE_INFINITY;
+    for (const message of rows) {
+      oldest = Math.min(oldest, messageTimestamp(message));
+    }
+    if (oldest > safeOldestTimestamp || blockingSourceIds.length === 0) {
+      safeOldestTimestamp = oldest;
+      blockingSourceIds = [source.mailboxId];
+    } else if (oldest === safeOldestTimestamp) {
+      blockingSourceIds.push(source.mailboxId);
     }
   }
+  return {
+    blockingSourceIds:
+      emptySourceIds.length > 0 ? emptySourceIds : blockingSourceIds,
+    safeOldestTimestamp,
+  };
+};
+
+export const buildUnifiedInboxEntries = (
+  sources: readonly UnifiedInboxSource[],
+  seenThreads: ReadonlySet<string>
+): UnifiedInboxEntry[] => {
+  const { safeOldestTimestamp } = getUnifiedInboxPageBoundary(sources);
   return sources
     .flatMap((source) => {
       const paginationThreadIds = new Set(

@@ -7,14 +7,25 @@ import type { ButtonProps } from "@quieter/ui/button";
 import { Icon } from "@quieter/ui/icon";
 import { toast } from "@quieter/ui/toast";
 
+import { useVerificationCodeClock } from "../use-thread-verification-codes";
+import type { VerificationCode } from "../use-thread-verification-codes";
+
 export const CopyVerificationCode = ({
-  code,
+  verificationCode,
   size = "compact",
 }: {
-  code: string;
+  verificationCode: VerificationCode;
   size?: ButtonProps["size"];
 }) => {
+  const now = useVerificationCodeClock([verificationCode]);
+  const { code, expiresAt } = verificationCode;
+  if (new Date(expiresAt).getTime() <= now) {
+    return null;
+  }
   const copyCode = async () => {
+    if (new Date(expiresAt).getTime() <= Date.now()) {
+      return;
+    }
     try {
       await navigator.clipboard.writeText(code);
       toast.success("Code copied.");

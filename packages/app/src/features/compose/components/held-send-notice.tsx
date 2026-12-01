@@ -8,7 +8,7 @@ const heldMessages = {
   canceled: "Sending canceled. Return to your draft to keep editing.",
   dispatching: "Sending…",
   failed: "Sending failed. Return to your draft to try again.",
-  held: "Sending…",
+  held: "Message queued.",
   preparing: "Preparing to send…",
   uncertain: "Confirming delivery. Check Sent before sending another copy.",
 } satisfies Record<HeldSend["status"], string>;
@@ -31,7 +31,7 @@ export const HeldSendNotice = ({
     return (
       <Text as="div" aria-live="polite" size="sm" tone="muted">
         {held === null
-          ? "This send could not be found. Use Check delivery to return to your draft."
+          ? "Use Check delivery to confirm whether this message was sent."
           : "Checking on your message…"}
       </Text>
     );

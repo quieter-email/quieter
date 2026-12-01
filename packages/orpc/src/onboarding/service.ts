@@ -4,7 +4,6 @@ import {
   account,
   mailbox,
   mailboxGrant,
-  mailDomain,
   member,
   organization,
   user,
@@ -25,39 +24,14 @@ const listUserOrganizations = async (
   client: Pick<typeof db, "select"> = db
 ) =>
   await client
-    .select({ id: organization.id, name: organization.name })
+    .select({ id: organization.id, name: organization.name, role: member.role })
     .from(member)
     .innerJoin(organization, eq(organization.id, member.organizationId))
     .where(eq(member.userId, userId))
-    .orderBy(asc(organization.name));
+    .orderBy(asc(organization.name), asc(organization.id));
 
-/**
- * Setup state for the onboarding playbooks. Gmail mailboxes are the user's own
- * connections; domains and managed mailboxes live on their first team, which
- * provisioning guarantees to exist.
- */
 const getSetupState = async (organizationId: string | null, userId: string) => {
-  if (organizationId === null) {
-    return {
-      domains: [],
-      gmailMailboxes: await db
-        .select({
-          emailAddress: mailbox.emailAddress,
-          id: mailbox.id,
-        })
-        .from(mailbox)
-        .where(
-          and(
-            eq(mailbox.ownerUserId, userId),
-            eq(mailbox.provider, MAILBOX_PROVIDER_GMAIL)
-          )
-        )
-        .orderBy(asc(mailbox.createdAt)),
-      managedMailboxes: [],
-    };
-  }
-
-  const [gmailMailboxes, managedMailboxes, domains] = await Promise.all([
+  const [gmailMailboxes, managedMailboxes] = await Promise.all([
     db
       .select({ emailAddress: mailbox.emailAddress, id: mailbox.id })
       .from(mailbox)
@@ -68,52 +42,44 @@ const getSetupState = async (organizationId: string | null, userId: string) => {
         )
       )
       .orderBy(asc(mailbox.createdAt)),
-    db
-      .select({ emailAddress: mailbox.emailAddress, id: mailbox.id })
-      .from(mailbox)
-      .where(
-        and(
-          eq(mailbox.organizationId, organizationId),
-          eq(mailbox.provider, MAILBOX_PROVIDER_MANAGED),
-          or(
-            eq(mailbox.accessMode, "shared"),
-            eq(mailbox.managedOwnerUserId, userId),
-            exists(
-              db
-                .select({ id: mailboxGrant.id })
-                .from(mailboxGrant)
-                .innerJoin(
-                  member,
-                  and(
-                    eq(member.id, mailboxGrant.memberId),
-                    eq(member.userId, mailboxGrant.userId),
-                    eq(member.organizationId, mailbox.organizationId)
-                  )
+    organizationId === null
+      ? []
+      : db
+          .select({ emailAddress: mailbox.emailAddress, id: mailbox.id })
+          .from(mailbox)
+          .where(
+            and(
+              eq(mailbox.organizationId, organizationId),
+              eq(mailbox.provider, MAILBOX_PROVIDER_MANAGED),
+              or(
+                eq(mailbox.accessMode, "shared"),
+                eq(mailbox.managedOwnerUserId, userId),
+                exists(
+                  db
+                    .select({ id: mailboxGrant.id })
+                    .from(mailboxGrant)
+                    .innerJoin(
+                      member,
+                      and(
+                        eq(member.id, mailboxGrant.memberId),
+                        eq(member.userId, mailboxGrant.userId),
+                        eq(member.organizationId, mailbox.organizationId)
+                      )
+                    )
+                    .where(
+                      and(
+                        eq(mailboxGrant.mailboxId, mailbox.id),
+                        eq(mailboxGrant.userId, userId)
+                      )
+                    )
                 )
-                .where(
-                  and(
-                    eq(mailboxGrant.mailboxId, mailbox.id),
-                    eq(mailboxGrant.userId, userId)
-                  )
-                )
+              )
             )
           )
-        )
-      )
-      .orderBy(asc(mailbox.createdAt)),
-    db
-      .select({
-        domain: mailDomain.domain,
-        id: mailDomain.id,
-        mode: mailDomain.mode,
-        status: mailDomain.status,
-      })
-      .from(mailDomain)
-      .where(eq(mailDomain.organizationId, organizationId))
-      .orderBy(asc(mailDomain.createdAt)),
+          .orderBy(asc(mailbox.createdAt)),
   ]);
 
-  return { domains, gmailMailboxes, managedMailboxes };
+  return { gmailMailboxes, managedMailboxes };
 };
 
 /**
@@ -149,7 +115,10 @@ const getGoogleIdentityEmail = async (userId: string) => {
   return currentUser?.email ?? null;
 };
 
-export const getOnboardingState = async (userId: string) => {
+export const getOnboardingState = async (
+  userId: string,
+  requestedOrganizationId?: string
+) => {
   const [currentUser] = await db
     .select({
       email: user.email,
@@ -170,13 +139,16 @@ export const getOnboardingState = async (userId: string) => {
     getGoogleIdentityEmail(userId),
   ]);
 
-  const { domains, gmailMailboxes, managedMailboxes } = await getSetupState(
-    organizations[0]?.id ?? null,
+  const organizationId =
+    organizations.find(({ id }) => id === requestedOrganizationId)?.id ??
+    (organizations.length === 1 ? organizations[0]?.id : undefined) ??
+    null;
+  const { gmailMailboxes, managedMailboxes } = await getSetupState(
+    organizationId,
     userId
   );
 
   return {
-    domains,
     email: currentUser.email,
     gmailMailboxes,
     googleEmail,
@@ -188,60 +160,64 @@ export const getOnboardingState = async (userId: string) => {
       currentUser.termsAcceptedAt !== null,
     managedMailboxes,
     name: currentUser.name,
-    organizationId: organizations[0]?.id ?? null,
-    teamName: organizations[0]?.name ?? "",
+    organizationId,
+    organizations,
   };
 };
 
 export const completeOnboarding = async (input: {
   name: string;
-  teamName?: string;
+  team?: { id: string; name: string };
+  termsVersion: string;
   userId: string;
 }) => {
   const now = new Date();
   const trimmedName = input.name.trim();
-  const trimmedTeamName = input.teamName?.trim();
 
   await db.transaction(async (transaction) => {
     const [currentUser] = await transaction
-      .select({ termsAcceptedAt: user.termsAcceptedAt })
+      .select({
+        onboardingCompletedAt: user.onboardingCompletedAt,
+        termsAcceptedAt: user.termsAcceptedAt,
+      })
       .from(user)
       .where(eq(user.id, input.userId))
       .limit(1)
       .for("update");
+
+    if (currentUser === undefined) {
+      throw new ORPCError("UNAUTHORIZED");
+    }
+    if (
+      currentUser.onboardingCompletedAt !== null &&
+      currentUser.termsAcceptedAt !== null
+    ) {
+      return;
+    }
 
     await transaction
       .update(user)
       .set({
         name: trimmedName,
         onboardingCompletedAt: now,
-        // Keep the earliest acceptance so the audit trail reflects the moment
-        // the user first agreed, including accounts stamped at creation time.
-        termsAcceptedAt: currentUser?.termsAcceptedAt ?? now,
+        termsAcceptedAt: currentUser.termsAcceptedAt ?? now,
+        ...(currentUser.termsAcceptedAt === null
+          ? { termsAcceptedVersion: input.termsVersion }
+          : {}),
         updatedAt: now,
       })
       .where(eq(user.id, input.userId));
 
-    if (trimmedTeamName?.trim()) {
-      const organizations = await listUserOrganizations(
-        input.userId,
+    if (input.team !== undefined) {
+      const { id, name } = input.team;
+      await assertUserCanManageOrganizationSettings(
+        { organizationId: id, userId: input.userId },
         transaction
       );
-      const [defaultOrganization] = organizations;
-
-      if (
-        defaultOrganization !== undefined &&
-        defaultOrganization.name !== trimmedTeamName
-      ) {
-        await assertUserCanManageOrganizationSettings(
-          { organizationId: defaultOrganization.id, userId: input.userId },
-          transaction
-        );
-        await transaction
-          .update(organization)
-          .set({ name: trimmedTeamName, updatedAt: now })
-          .where(eq(organization.id, defaultOrganization.id));
-      }
+      await transaction
+        .update(organization)
+        .set({ name, updatedAt: now })
+        .where(eq(organization.id, id));
     }
   });
   try {

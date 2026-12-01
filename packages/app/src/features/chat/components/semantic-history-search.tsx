@@ -3,6 +3,7 @@
 import { ArrowLeft01Icon, Search01Icon } from "@hugeicons/core-free-icons";
 import {
   SemanticSearchCoverage,
+  SemanticSearchPayerNotice,
   SemanticSearchResults,
 } from "@quieter/app/features/semantic-search/semantic-search-results";
 import { useSemanticSearch } from "@quieter/app/features/semantic-search/use-semantic-search";
@@ -35,7 +36,7 @@ export const SemanticHistorySearch = ({
   active: boolean;
   mailboxId: string;
   onBack: () => void;
-  onChatSelect: (chatId: string) => void;
+  onChatSelect: (chatId: string, messageId: string) => void;
 }) => {
   const [query, setQuery] = useState("");
   const [submitted, setSubmitted] = useState<SubmittedSemanticSearch | null>(
@@ -51,7 +52,11 @@ export const SemanticHistorySearch = ({
   const submitSearch = (event: SubmitEvent<HTMLFormElement>) => {
     event.preventDefault();
     const normalizedQuery = query.trim();
-    if (normalizedQuery === "" || search.isFetching) {
+    if (
+      normalizedQuery === "" ||
+      search.isFetching ||
+      state.payer.data === undefined
+    ) {
       return;
     }
     setSubmitted((previous) => ({
@@ -77,7 +82,10 @@ export const SemanticHistorySearch = ({
                 aria-label="Back to conversation"
                 chrome="toolbar"
                 className="-ms-1.75"
-                onClick={onBack}
+                onClick={() => {
+                  void state.cancelSearch();
+                  onBack();
+                }}
                 size="icon-sm"
                 type="button"
                 variant="ghost"
@@ -102,7 +110,11 @@ export const SemanticHistorySearch = ({
                 <Button
                   aria-label="Search"
                   className="me-1"
-                  disabled={query.trim() === "" || search.isFetching}
+                  disabled={
+                    query.trim() === "" ||
+                    search.isFetching ||
+                    state.payer.data === undefined
+                  }
                   pending={search.isFetching}
                   size="icon-xs"
                   type="submit"
@@ -114,6 +126,9 @@ export const SemanticHistorySearch = ({
             </InputGroup>
           </form>
         </search>
+        <div className="mt-2">
+          <SemanticSearchPayerNotice payer={state.payer} />
+        </div>
         {state.coverage === undefined ? null : (
           <div className="mt-3">
             <SemanticSearchCoverage state={state} />
@@ -125,7 +140,7 @@ export const SemanticHistorySearch = ({
           idleHint="Describe what you remember, then press Enter."
           onOpen={(item) => {
             if (item.kind === "chat") {
-              onChatSelect(item.chatId);
+              onChatSelect(item.chatId, item.messageId);
             }
           }}
           onRetry={() => {

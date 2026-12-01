@@ -43,8 +43,8 @@ function CookiesPage() {
       <h2>Measurement (consent required)</h2>
       <ul>
         <li>
-          Product analytics cookies for page views and identified usage in
-          production.
+          Product analytics records pageviews after measurement consent. Quieter
+          disables automatic interaction capture and person profiles.
         </li>
         <li>
           Performance measurement for understanding page speed and reliability.

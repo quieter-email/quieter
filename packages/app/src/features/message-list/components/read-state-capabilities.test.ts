@@ -230,7 +230,10 @@ describe("read-state capability compatibility", () => {
         .canSetImportance
     ).toBeTruthy();
     expect(reader.markThreadAsRead).not.toHaveBeenCalled();
-    expect(writer.markThreadAsRead).toHaveBeenCalledWith(thread.threadId);
+    expect(writer.markThreadAsRead).toHaveBeenCalledWith(
+      thread.threadId,
+      "active"
+    );
     expect(
       [thread, readerThread].every(
         (selected) =>

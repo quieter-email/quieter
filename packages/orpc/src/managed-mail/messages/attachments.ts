@@ -5,20 +5,34 @@ import {
   managedMailMessage,
 } from "@quieter/database/schema";
 import { parseRawMailAttachments } from "@quieter/mail/raw-message";
-import { and, eq } from "drizzle-orm";
+import { and, eq, inArray } from "drizzle-orm";
 
 import { getAuthorizedManagedMailbox } from "../../mailbox/access";
 import { readRawMailObject } from "./raw-object";
 
-export const getManagedMessageAttachment = async (input: {
-  attachmentId: string;
-  mailboxId: string;
-  messageId: string;
-  userId: string;
-}) => {
+export const getManagedMessageAttachments = async (
+  input: {
+    mailboxId: string;
+    messageId: string;
+    userId: string;
+  } & ({ attachmentId: string } | { attachmentIds: string[] })
+) => {
+  const { mailboxId, messageId } = input;
   await getAuthorizedManagedMailbox(input);
-  const [record] = await db
-    .select({ attachment: managedMailAttachment, message: managedMailMessage })
+  const attachmentIds =
+    "attachmentId" in input ? [input.attachmentId] : input.attachmentIds;
+
+  const records = await db
+    .select({
+      attachment: managedMailAttachment,
+      message: {
+        rawObjectBucket: managedMailMessage.rawObjectBucket,
+        rawObjectKey: managedMailMessage.rawObjectKey,
+        rawObjectProvider: managedMailMessage.rawObjectProvider,
+        s3Bucket: managedMailMessage.s3Bucket,
+        s3Key: managedMailMessage.s3Key,
+      },
+    })
     .from(managedMailAttachment)
     .innerJoin(
       managedMailMessage,
@@ -29,40 +43,54 @@ export const getManagedMessageAttachment = async (input: {
     )
     .where(
       and(
-        eq(managedMailAttachment.id, input.attachmentId),
-        eq(managedMailAttachment.messageId, input.messageId),
-        eq(managedMailAttachment.mailboxId, input.mailboxId)
+        inArray(managedMailAttachment.id, attachmentIds),
+        eq(managedMailAttachment.messageId, messageId),
+        eq(managedMailAttachment.mailboxId, mailboxId)
       )
     )
-    .limit(1);
-  if (record === undefined) {
-    throw new ORPCError("NOT_FOUND", { message: "Attachment not found." });
+    .limit(attachmentIds.length);
+  const [first] = records;
+  if (first === undefined) {
+    return [];
   }
   const parts = await parseRawMailAttachments(
-    await readRawMailObject(record.message)
+    await readRawMailObject(first.message)
   );
-  const matches = parts.filter(
-    (part, index) =>
-      (record.attachment.partIndex === null ||
-        record.attachment.partIndex === index) &&
-      part.fileName === record.attachment.fileName &&
-      part.mimeType === record.attachment.mimeType &&
-      part.content.byteLength === record.attachment.size &&
-      (part.contentId ?? null) ===
-        (record.attachment.contentId?.replaceAll(/^<|>$/gu, "") ?? null) &&
-      part.inline === record.attachment.inline
-  );
-  const [attachment] = matches;
-  if (matches.length !== 1 || attachment === undefined) {
-    throw new ORPCError("NOT_FOUND", {
-      message: "The original attachment is unavailable.",
-    });
+  return records.flatMap(({ attachment }) => {
+    const matches = parts.filter(
+      (part, index) =>
+        (attachment.partIndex === null || attachment.partIndex === index) &&
+        part.fileName === attachment.fileName &&
+        part.mimeType === attachment.mimeType &&
+        part.content.byteLength === attachment.size &&
+        (part.contentId ?? null) ===
+          (attachment.contentId?.replaceAll(/^<|>$/gu, "") ?? null) &&
+        part.inline === attachment.inline
+    );
+    const [part] = matches;
+    return matches.length !== 1 || part === undefined
+      ? []
+      : [
+          {
+            attachmentId: attachment.id,
+            file: new File([new Uint8Array(part.content)], part.fileName, {
+              type: part.mimeType,
+            }),
+            size: part.content.byteLength,
+          },
+        ];
+  });
+};
+
+export const getManagedMessageAttachment = async (input: {
+  attachmentId: string;
+  mailboxId: string;
+  messageId: string;
+  userId: string;
+}) => {
+  const [attachment] = await getManagedMessageAttachments(input);
+  if (attachment === undefined) {
+    throw new ORPCError("NOT_FOUND", { message: "Attachment not found." });
   }
-  return {
-    attachmentId: record.attachment.id,
-    file: new File([new Uint8Array(attachment.content)], attachment.fileName, {
-      type: attachment.mimeType,
-    }),
-    size: attachment.content.byteLength,
-  };
+  return attachment;
 };

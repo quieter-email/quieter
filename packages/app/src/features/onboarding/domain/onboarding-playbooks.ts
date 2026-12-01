@@ -1,8 +1,9 @@
-import type { RouterOutputs } from "@quieter/orpc";
+import type { OrganizationMailDomain } from "@quieter/app/features/settings/components/organization-settings/mail-domains";
 
-export type OnboardingMailDomain = NonNullable<
-  RouterOutputs["onboarding"]["getState"]
->["domains"][number];
+export type OnboardingMailDomain = Pick<
+  OrganizationMailDomain,
+  "domain" | "id" | "inboundStatus" | "outboundStatus"
+>;
 
 export type MailDomainPartitions = {
   pendingReceiving: OnboardingMailDomain[];
@@ -11,22 +12,20 @@ export type MailDomainPartitions = {
   verifiedSending: OnboardingMailDomain[];
 };
 
-/**
- * Any verified domain can send; receiving additionally needs send-and-receive
- * mode, so the sending and custom-inbox playbooks derive their state from
- * different partitions.
- */
 export const partitionMailDomains = (
   domains: OnboardingMailDomain[]
 ): MailDomainPartitions => ({
   pendingReceiving: domains.filter(
     (domain) =>
-      domain.mode === "send_and_receive" && domain.status !== "verified"
+      domain.inboundStatus !== null && domain.inboundStatus !== "verified"
   ),
-  pendingSending: domains.filter((domain) => domain.status !== "verified"),
+  pendingSending: domains.filter(
+    (domain) => domain.outboundStatus !== "verified"
+  ),
   verifiedReceiving: domains.filter(
-    (domain) =>
-      domain.mode === "send_and_receive" && domain.status === "verified"
+    (domain) => domain.inboundStatus === "verified"
   ),
-  verifiedSending: domains.filter((domain) => domain.status === "verified"),
+  verifiedSending: domains.filter(
+    (domain) => domain.outboundStatus === "verified"
+  ),
 });

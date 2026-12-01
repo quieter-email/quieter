@@ -22,6 +22,10 @@ export type GoogleCalendarEventDraft = {
   summary: string;
 };
 
+export class UnsupportedCalendarInvitationError extends Error {
+  override name = "UnsupportedCalendarInvitationError";
+}
+
 const toCalendarDate = (
   date: ICAL.Time,
   property: ICAL.Property | null
@@ -36,7 +40,7 @@ const toCalendarDate = (
   const timeZone: unknown = property?.getParameter("tzid");
   return {
     dateTime,
-    timeZone: typeof timeZone === "string" ? timeZone : "UTC",
+    ...(typeof timeZone === "string" ? { timeZone } : {}),
   };
 };
 
@@ -44,9 +48,31 @@ export const parseIcsToGoogleCalendarEvent = (
   input: string
 ): GoogleCalendarEventDraft => {
   const calendar = ICAL.Component.fromString(input);
-  const component = calendar.getFirstSubcomponent("vevent");
-  if (component === null) {
+  const method = calendar.getFirstPropertyValue("method");
+  if (
+    typeof method === "string" &&
+    !["REQUEST", "PUBLISH"].includes(method.toUpperCase())
+  ) {
+    throw new UnsupportedCalendarInvitationError(
+      method.toUpperCase() === "CANCEL"
+        ? "This is a cancellation. Open your calendar to review the canceled event."
+        : "This calendar message is not a new invitation. Open your calendar to review the event."
+    );
+  }
+  const events = calendar.getAllSubcomponents("vevent");
+  const component = events.at(0);
+  if (!component) {
     throw new Error("Calendar invitation does not include an event.");
+  }
+  if (events.length > 1) {
+    throw new UnsupportedCalendarInvitationError(
+      "This attachment contains multiple events. Import it from your calendar account."
+    );
+  }
+  if (component.hasProperty("recurrence-id")) {
+    throw new UnsupportedCalendarInvitationError(
+      "This invitation changes one occurrence. Open your calendar to review it."
+    );
   }
   const startProperty = component.getFirstProperty("dtstart");
   if (startProperty === null) {

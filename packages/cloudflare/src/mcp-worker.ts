@@ -1,6 +1,11 @@
-import { MCP_API_PATH } from "@quieter/mail/public-api";
+import {
+  API_VERSION_HEADER,
+  MCP_API_PATH,
+  stampApiCompatibility,
+} from "@quieter/mail/public-api";
 
 import { handleQuieterMcpRequest } from "./mcp/quieter-mcp.server";
+import { withCors } from "./mcp/transactional-mail-mcp.server";
 import {
   withPublicWorkerReporting,
   withPublicWorkerRequest,
@@ -15,7 +20,7 @@ export default withPublicWorkerReporting({
       return new Response(null, { status: 404 });
     }
 
-    return await withPublicWorkerRequest(request, ctx, async () => {
+    const response = await withPublicWorkerRequest(request, ctx, async () => {
       if (!allowedMethods.has(request.method)) {
         return new Response(null, {
           headers: { allow: [...allowedMethods].join(", ") },
@@ -27,5 +32,8 @@ export default withPublicWorkerReporting({
         ctx.waitUntil(task);
       });
     });
+    return request.headers.has(API_VERSION_HEADER)
+      ? withCors(stampApiCompatibility(response))
+      : response;
   },
 } satisfies ExportedHandler<Env>);

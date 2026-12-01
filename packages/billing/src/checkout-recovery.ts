@@ -5,12 +5,15 @@ import { db } from "@quieter/database/client";
 import { billingAccountSettings, user } from "@quieter/database/schema";
 import { and, eq } from "drizzle-orm";
 
+import { isActiveBillingSubscription } from "./entitlements.ts";
+import { billingProductIdSchema } from "./plans.ts";
 import { getBillingExternalIdentity } from "./polar-config.ts";
 import { getPolarClient } from "./polar.ts";
 import {
   BILLING_METADATA_PRODUCT,
   BILLING_METADATA_SCOPE,
   BILLING_METADATA_USER_ID,
+  normalizeSubscriptionStatus,
   syncBillingSubscription,
 } from "./subscription-sync.ts";
 
@@ -19,7 +22,8 @@ export const BILLING_CHECKOUT_CLAIM_MS = 30 * 60 * 1000;
 
 type CheckoutClaim = typeof billingAccountSettings.$inferSelect;
 export type BillingCheckoutRecovery =
-  | { status: "none" | "completed" }
+  | { status: "none" }
+  | { checkoutId: string | null; status: "completed" }
   | { status: "pending"; expiresAt: Date | null }
   | {
       status: "open";
@@ -133,8 +137,10 @@ const resolveCheckoutSubscription = async (
       }
     }
   }
+  if (subscription === undefined) {
+    return null;
+  }
   if (
-    subscription === undefined ||
     subscription.metadata[BILLING_METADATA_USER_ID] !== userId ||
     subscription.metadata[BILLING_METADATA_SCOPE] !== "account" ||
     subscription.customer_id !== checkout.customer_id ||
@@ -146,7 +152,7 @@ const resolveCheckoutSubscription = async (
   if (!result.synced || ("ignored" in result && result.ignored === true)) {
     throw reconciliationError();
   }
-  return result;
+  return subscription;
 };
 
 export const syncRecoveredBillingCheckout = async (input: {
@@ -156,7 +162,6 @@ export const syncRecoveredBillingCheckout = async (input: {
   const polar = await getPolarClient();
   const checkout = await polar.checkouts.get(input.checkoutId, { timeout: 10 });
   if (
-    checkout.status !== "succeeded" ||
     checkout.metadata[BILLING_METADATA_USER_ID] !== input.userId ||
     checkout.metadata[BILLING_METADATA_SCOPE] !== "account" ||
     checkout.external_customer_id !==
@@ -166,7 +171,31 @@ export const syncRecoveredBillingCheckout = async (input: {
       message: "This checkout cannot be applied to your billing account.",
     });
   }
-  return await resolveCheckoutSubscription(checkout, input.userId);
+  const product = billingProductIdSchema.parse(
+    checkout.metadata[BILLING_METADATA_PRODUCT]
+  );
+  if (checkout.status === "expired" || checkout.status === "failed") {
+    return { product, status: "canceled" as const };
+  }
+  if (checkout.status !== "succeeded") {
+    return { product, status: "pending" as const };
+  }
+
+  const subscription = await resolveCheckoutSubscription(
+    checkout,
+    input.userId
+  );
+  const active =
+    subscription !== null &&
+    isActiveBillingSubscription({
+      cancelAtPeriodEnd: subscription.cancel_at_period_end,
+      currentPeriodEnd: new Date(subscription.current_period_end),
+      status: normalizeSubscriptionStatus(subscription.status),
+    });
+  return {
+    product,
+    status: active ? ("active" as const) : ("pending" as const),
+  };
 };
 
 export const recoverBillingCheckout = async (input: {
@@ -261,9 +290,15 @@ export const recoverBillingCheckout = async (input: {
       ) {
         return { expiresAt: null, status: "pending" };
       }
-      await resolveCheckoutSubscription(checkout, input.userId);
+      const subscription = await resolveCheckoutSubscription(
+        checkout,
+        input.userId
+      );
+      if (subscription === null) {
+        return { expiresAt: new Date(checkout.expires_at), status: "pending" };
+      }
       await clearClaim(claim);
-      return { status: "completed" };
+      return { checkoutId: checkout.id, status: "completed" };
     }
     if (checkout.status === "confirmed") {
       const expiresAt = new Date(checkout.expires_at);
@@ -327,7 +362,7 @@ export const recoverBillingCheckout = async (input: {
         ) {
           throw reconciliationError();
         }
-        return { status: "completed" };
+        return { checkoutId: subscription.checkout_id, status: "completed" };
       }
     }
     if (page >= result.pagination.max_page) {

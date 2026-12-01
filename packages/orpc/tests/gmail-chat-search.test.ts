@@ -19,6 +19,7 @@ import {
 import type {
   getAuthorizedGmailMailbox,
   markGmailMailboxNeedsReconnect,
+  refreshAuthorizedGmailMailbox,
 } from "../src/gmail-mailbox-access";
 import type { learnAiMemoryFromMailAction } from "../src/mail/feedback";
 import type { supersedePendingMailPlacement } from "../src/mail/placement";
@@ -31,7 +32,7 @@ const fixtures = vi.hoisted(() => ({
   countVisible: vi.fn<typeof countVisibleMailSnoozes>(),
   getMailbox: vi.fn<typeof getAuthorizedGmailMailbox>(),
   queueMemory: vi.fn<() => Promise<void>>(),
-  refresh: vi.fn<() => Promise<string>>(),
+  refresh: vi.fn<typeof refreshAuthorizedGmailMailbox>(),
   supersede: vi.fn<typeof supersedePendingMailPlacement>(),
   visible: vi.fn<typeof filterMailSnoozeVisibility>(),
 }));
@@ -40,7 +41,7 @@ vi.mock(import("../src/gmail-mailbox-access"), () => ({
   getAuthorizedGmailMailbox: fixtures.getMailbox,
   markGmailMailboxNeedsReconnect:
     vi.fn<typeof markGmailMailboxNeedsReconnect>(),
-  refreshAuthorizedGmailAccessToken: fixtures.refresh,
+  refreshAuthorizedGmailMailbox: fixtures.refresh,
 }));
 vi.mock(import("../src/ai-memory-capture"), () => ({
   captureMailboxMessageMemory: vi.fn<typeof captureMailboxMessageMemory>(),
@@ -68,7 +69,7 @@ const trashPath = /\/messages\/(?<id>[^/]+)\/trash$/u;
 describe("Gmail chat search and batch actions", () => {
   beforeEach(() => {
     vi.resetAllMocks();
-    fixtures.getMailbox.mockResolvedValue({
+    const authorized = {
       accessToken: "fixture-token",
       mailbox: {
         accessTokenExpiresAt: null,
@@ -77,8 +78,13 @@ describe("Gmail chat search and batch actions", () => {
         encryptedRefreshToken: null,
         id: mailbox.mailboxId,
         scopes: "",
-        status: "connected",
+        status: "connected" as const,
       },
+    };
+    fixtures.getMailbox.mockResolvedValue(authorized);
+    fixtures.refresh.mockResolvedValue({
+      ...authorized,
+      accessToken: "refreshed-token",
     });
   });
 
@@ -151,7 +157,6 @@ describe("Gmail chat search and batch actions", () => {
 
   test("retries only requests rejected by authentication after a shared token refresh", async () => {
     const successfulRequests: string[] = [];
-    fixtures.refresh.mockResolvedValue("refreshed-token");
     const provider: typeof fetch = async (url, options) => {
       const id = trashPath.exec(new URL(z.string().parse(url)).pathname)?.groups
         ?.id;
@@ -265,7 +270,6 @@ describe("Gmail chat search and batch actions", () => {
   });
 
   test("refreshes credentials for verification without repeating a mail change", async () => {
-    fixtures.refresh.mockResolvedValue("refreshed-token");
     const provider = vi.fn<typeof fetch>(async (request, options) => {
       const url = new URL(z.string().parse(request));
       if (options?.method === "POST" && trashPath.test(url.pathname)) {

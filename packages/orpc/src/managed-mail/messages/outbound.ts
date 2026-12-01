@@ -7,7 +7,10 @@ import {
   managedMailMessage,
   managedMailMessageLabel,
 } from "@quieter/database/schema";
-import { analyzeMailMessage } from "@quieter/mail/capture";
+import {
+  analyzeMailMessage,
+  createRenderedMailBodyText,
+} from "@quieter/mail/capture";
 import { extractMailAddress } from "@quieter/mail/compose/schema";
 import type { SendHeader } from "@quieter/mail/send";
 import { createMailSnippet } from "@quieter/mail/snippet";
@@ -58,6 +61,9 @@ export const recordOutboundManagedMessageForSender = async (input: {
     .toLowerCase();
   const id = input.id ?? randomUUID();
   const sentAt = input.sentAt ?? new Date();
+  const renderedBodyText = input.bodyHtml
+    ? createRenderedMailBodyText(input.bodyHtml)
+    : "";
   const result = await db.transaction(async (tx) => {
     const [senderMailbox] = await tx
       .select({ id: mailbox.id })
@@ -112,10 +118,14 @@ export const recordOutboundManagedMessageForSender = async (input: {
         rawObjectProvider: input.rawObject?.provider ?? null,
         rawSizeBytes: input.rawSizeBytes ?? null,
         references: null,
+        renderedBodyText,
         replyTo: input.replyTo?.join(", ") ? input.replyTo.join(", ") : null,
         s3Bucket: null,
         s3Key: null,
-        searchText: createManagedMessageSearchText(input),
+        searchText: createManagedMessageSearchText({
+          ...input,
+          renderedBodyText,
+        }),
         sentAt,
         snippet:
           createMailSnippet({

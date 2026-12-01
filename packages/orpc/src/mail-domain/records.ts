@@ -57,6 +57,32 @@ export const normalizeMailDomain = (input: string) => {
   return domain;
 };
 
+export const createMailDomainOwnershipToken = () =>
+  randomBytes(24).toString("base64url");
+
+export const createMailDomainOwnershipRecord = (
+  domain: string,
+  token = createMailDomainOwnershipToken()
+): MailDomainDnsRecord => ({
+  name: `_quieter-verify.${domain}`,
+  purpose: "ownership",
+  required: true,
+  type: "TXT",
+  value: `${OWNERSHIP_RECORD_PREFIX}${token}`,
+});
+
+export const createMailDomainInboundRecord = (
+  domain: string,
+  region: string
+): MailDomainDnsRecord => ({
+  name: domain,
+  priority: 10,
+  purpose: "inbound_mx",
+  required: true,
+  type: "MX",
+  value: `inbound-smtp.${region}.amazonaws.com`,
+});
+
 export const createMailDomainDnsRecords = (input: {
   dkimTokens: string[];
   domain: string;
@@ -66,13 +92,7 @@ export const createMailDomainDnsRecords = (input: {
 }): MailDomainDnsRecord[] => {
   const mailFromDomain = `${MAIL_FROM_PREFIX}.${input.domain}`;
   return [
-    {
-      name: `_quieter-verify.${input.domain}`,
-      purpose: "ownership",
-      required: true,
-      type: "TXT",
-      value: `${OWNERSHIP_RECORD_PREFIX}${input.ownershipToken}`,
-    },
+    createMailDomainOwnershipRecord(input.domain, input.ownershipToken),
     ...input.dkimTokens.map((token) => ({
       name: `${token}._domainkey.${input.domain}`,
       purpose: "dkim" as const,
@@ -96,16 +116,7 @@ export const createMailDomainDnsRecords = (input: {
       value: "v=spf1 include:amazonses.com -all",
     },
     ...(input.mode === "send_and_receive"
-      ? [
-          {
-            name: input.domain,
-            priority: 10,
-            purpose: "inbound_mx" as const,
-            required: true as const,
-            type: "MX" as const,
-            value: `inbound-smtp.${input.region}.amazonaws.com`,
-          },
-        ]
+      ? [createMailDomainInboundRecord(input.domain, input.region)]
       : []),
     {
       name: `_dmarc.${input.domain}`,
@@ -127,9 +138,6 @@ export const normalizeMailDomainDnsRecords = (records: MailDomainDnsRecord[]) =>
         }
       : record
   );
-
-export const createMailDomainOwnershipToken = () =>
-  randomBytes(24).toString("base64url");
 
 export const getMailDomainOwnershipToken = (records: MailDomainDnsRecord[]) => {
   const record = records.find(

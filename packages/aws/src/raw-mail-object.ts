@@ -103,6 +103,14 @@ export const getCanonicalRawMailBucket = (fallbackS3Bucket: string) => {
   return fallbackS3Bucket;
 };
 
+export const canonicalInboundObjectKey = (
+  provider: RawMailObjectProvider,
+  inboundKey: string
+) =>
+  provider === "s3"
+    ? `mail/canonical/inbound/${inboundKey.replace(/^mail\/inbound\//u, "")}`
+    : inboundKey;
+
 export const putRawMailObject = async (
   reference: RawMailObjectReference,
   input: Omit<PutObjectCommandInput, "Bucket" | "Key">

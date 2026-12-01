@@ -1,6 +1,7 @@
 import { ORPCError } from "@orpc/server";
 import type { AiRequestStageMeasurement } from "@quieter/ai/search-embeddings";
 import { createMailboxAiBillingContext } from "@quieter/billing/ai-reservation";
+import type { AiBillingContext } from "@quieter/billing/ai-reservation";
 import { db } from "@quieter/database/client";
 import { semanticIndexRequest } from "@quieter/database/schema";
 import { SEMANTIC_MAIL_BACKFILL_MAX_MESSAGES } from "@quieter/mail/search";
@@ -14,6 +15,27 @@ type SemanticIndexScope = Pick<
   "kind" | "mailboxId" | "userId"
 >;
 
+export type SearchPreparationPayer = NonNullable<
+  typeof semanticIndexRequest.$inferSelect.preparationPayer
+>;
+
+export const getSearchPayer = (
+  context: Extract<AiBillingContext, { kind: "team" }>
+): SearchPreparationPayer =>
+  context.account === null ? "unlimited" : (context.account.scope ?? "team");
+
+export const assertSearchPayer = (
+  context: Extract<AiBillingContext, { kind: "team" }>,
+  payer: SearchPreparationPayer
+) => {
+  if (getSearchPayer(context) !== payer) {
+    throw new ORPCError("CONFLICT", {
+      message:
+        "The AI balance for this mailbox changed. Review it before continuing.",
+    });
+  }
+};
+
 const nextRequestedAt = sql`date_trunc('milliseconds', greatest(excluded."requestedAt",
   ${semanticIndexRequest.requestedAt} + interval '1 millisecond',
   ${semanticIndexRequest.completedAt} + interval '1 millisecond'))`;
@@ -24,7 +46,7 @@ export const reserveMailBackfillMessages = async (
   input: Omit<SemanticIndexScope, "kind"> & {
     messageIds: readonly string[];
     operation:
-      | { kind: "index"; startedAt: Date }
+      | { kind: "index"; startedAt: Date; leaseToken: string }
       | { kind: "import"; leaseToken: string; pageToken: string };
   }
 ) =>
@@ -35,7 +57,10 @@ export const reserveMailBackfillMessages = async (
       eq(semanticIndexRequest.mailboxId, input.mailboxId),
       eq(semanticIndexRequest.userId, input.userId),
       operation.kind === "index"
-        ? sql`${effectiveMailBackfillStart} = ${operation.startedAt.toISOString()}::timestamp`
+        ? and(
+            sql`${effectiveMailBackfillStart} = ${operation.startedAt.toISOString()}::timestamp`,
+            eq(semanticIndexRequest.leaseToken, operation.leaseToken)
+          )
         : and(
             eq(semanticIndexRequest.leaseToken, operation.leaseToken),
             gt(
@@ -98,7 +123,8 @@ export type SemanticIndexRequestDiagnostics = {
 };
 
 export const requestSemanticIndex = async (
-  input: SemanticIndexScope & {
+  input: Omit<SemanticIndexScope, "kind"> & {
+    kind: "memory";
     onDiagnostics?: (diagnostics: SemanticIndexRequestDiagnostics) => void;
   }
 ) => {
@@ -137,7 +163,6 @@ export const requestSemanticIndex = async (
       .values({
         availableAt,
         kind: input.kind,
-        mailBackfillStartedAt: input.kind === "mail" ? now : null,
         mailboxId: input.mailboxId,
         requestedAt: now,
         userId: input.userId,
@@ -148,8 +173,6 @@ export const requestSemanticIndex = async (
           and ${semanticIndexRequest.lastError} is null
           and (${semanticIndexRequest.leaseExpiresAt} is null or ${semanticIndexRequest.leaseExpiresAt} <= ${now.toISOString()}::timestamp)
           then least(${semanticIndexRequest.availableAt}, ${availableAt.toISOString()}::timestamp) else ${semanticIndexRequest.availableAt} end`,
-          mailBackfillStartedAt:
-            input.kind === "mail" ? effectiveMailBackfillStart : undefined,
           requestedAt: nextRequestedAt,
         },
         setWhere:
@@ -176,39 +199,55 @@ export const requestSemanticIndex = async (
   }
 };
 
-export const requestRecentMailSemanticIndex = async (
-  input: Omit<SemanticIndexScope, "kind">
+export const requestSearchPreparation = async (
+  input: Omit<SemanticIndexScope, "kind"> & {
+    kind: "chat" | "mail";
+    importRecent: boolean;
+    payer: SearchPreparationPayer;
+  }
 ) => {
   const selectedMailbox = await assertAccessibleMailbox(input);
-  if (selectedMailbox.provider !== "gmail") {
+  if (
+    input.importRecent &&
+    (selectedMailbox.provider !== "gmail" || input.kind !== "mail")
+  ) {
     throw new ORPCError("BAD_REQUEST", {
-      message: "This mailbox already retains its messages.",
+      message: "Recent mail import is unavailable for this search.",
     });
   }
-  await createMailboxAiBillingContext({
-    externalId: `semantic-import:${crypto.randomUUID()}`,
+  const billing = await createMailboxAiBillingContext({
+    externalId: `search-preparation:${crypto.randomUUID()}`,
+    includedOnly: true,
     mailboxId: input.mailboxId,
-    usageKind: "aiMemory",
+    usageKind: "searchPreparation",
     userId: input.userId,
   });
+  assertSearchPayer(billing, input.payer);
   const now = new Date();
   await db
     .insert(semanticIndexRequest)
     .values({
-      ...input,
       availableAt: now,
-      kind: "mail",
-      mailBackfillStartedAt: now,
-      mailImportRequestedAt: now,
+      kind: input.kind,
+      mailBackfillStartedAt: input.kind === "mail" ? now : null,
+      mailImportRequestedAt: input.importRecent ? now : null,
+      mailboxId: input.mailboxId,
+      preparationPayer: input.payer,
       requestedAt: now,
+      userId: input.userId,
     })
     .onConflictDoUpdate({
       set: {
-        availableAt: sql`case when ${semanticIndexRequest.lastError} is null
-        and (${semanticIndexRequest.leaseExpiresAt} is null or ${semanticIndexRequest.leaseExpiresAt} <= ${now.toISOString()}::timestamp)
-        then least(${semanticIndexRequest.availableAt}, ${now.toISOString()}::timestamp) else ${semanticIndexRequest.availableAt} end`,
-        mailBackfillStartedAt: effectiveMailBackfillStart,
-        mailImportRequestedAt: sql`coalesce(${semanticIndexRequest.mailImportRequestedAt}, ${now.toISOString()}::timestamp)`,
+        attemptCount: 0,
+        availableAt: now,
+        completedAt: null,
+        lastError: null,
+        mailBackfillStartedAt:
+          input.kind === "mail" ? effectiveMailBackfillStart : undefined,
+        mailImportRequestedAt: input.importRecent
+          ? sql`coalesce(${semanticIndexRequest.mailImportRequestedAt}, ${now.toISOString()}::timestamp)`
+          : undefined,
+        preparationPayer: input.payer,
         requestedAt: nextRequestedAt,
       },
       target: [
@@ -217,5 +256,7 @@ export const requestRecentMailSemanticIndex = async (
         semanticIndexRequest.kind,
       ],
     });
-  await signalGmailMailbox({ kind: "memory", mailboxId: input.mailboxId });
+  if (selectedMailbox.provider === "gmail") {
+    await signalGmailMailbox({ kind: "memory", mailboxId: input.mailboxId });
+  }
 };

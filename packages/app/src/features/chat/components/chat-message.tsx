@@ -1,6 +1,11 @@
 "use client";
 
-import { Copy01Icon, Edit02Icon } from "@hugeicons/core-free-icons";
+import {
+  Copy01Icon,
+  Edit02Icon,
+  QuoteDownIcon,
+} from "@hugeicons/core-free-icons";
+import { CHAT_PROMPT_MAX_LENGTH } from "@quieter/ai/chat-context";
 import { ToolActivity } from "@quieter/app/features/chat/components/tool-activity";
 import {
   getAssistantProgress,
@@ -69,13 +74,37 @@ type MessageEdit = {
   onSubmit: (messageId: string, text: string) => void;
 };
 
+const QuoteMessage = ({
+  onQuote,
+  text,
+}: {
+  onQuote: (text: string) => void;
+  text: string;
+}) => (
+  <IconButtonTooltip label="Quote in message">
+    <Button
+      aria-label="Quote in message"
+      onClick={() => {
+        onQuote(text);
+      }}
+      size="icon-sm"
+      type="button"
+      variant="ghost"
+    >
+      <Icon aria-hidden icon={QuoteDownIcon} size={14} />
+    </Button>
+  </IconButtonTooltip>
+);
+
 const UserMessage = ({
   edit,
   messageId,
+  onQuote,
   text,
 }: {
   edit?: MessageEdit;
   messageId: string;
+  onQuote?: (text: string) => void;
   text: string;
 }) => {
   const [draft, setDraft] = useState<string | null>(null);
@@ -104,6 +133,9 @@ const UserMessage = ({
 
   return (
     <div className="group/message flex items-center justify-end gap-1">
+      {onQuote && !editing ? (
+        <QuoteMessage onQuote={onQuote} text={text} />
+      ) : null}
       {edit !== undefined && !editing ? (
         <div className="opacity-0 transition-opacity group-hover/message:opacity-100 focus-within:opacity-100 [@media(pointer:coarse)]:opacity-100">
           <IconButtonTooltip label="Edit message">
@@ -151,7 +183,7 @@ const UserMessage = ({
           >
             <Textarea
               aria-label="Edited message"
-              maxLength={10_000}
+              maxLength={CHAT_PROMPT_MAX_LENGTH}
               onChange={(event) => {
                 setDraft(event.target.value);
               }}
@@ -206,6 +238,7 @@ export const ChatMessage = ({
   entering = false,
   isStreaming,
   message,
+  onQuote,
   onSuggestion,
 }: {
   approvals: ChatToolApproval[];
@@ -213,6 +246,7 @@ export const ChatMessage = ({
   entering?: boolean;
   isStreaming: boolean;
   message: UIMessage;
+  onQuote?: (text: string) => void;
   onSuggestion?: (text: string) => void;
 }) => {
   const text = getMessageText(message.parts);
@@ -224,7 +258,12 @@ export const ChatMessage = ({
   if (message.role === "user") {
     return (
       <ChatEntry animateOnMount={entering}>
-        <UserMessage edit={edit} messageId={message.id} text={text} />
+        <UserMessage
+          edit={edit}
+          messageId={message.id}
+          onQuote={onQuote}
+          text={text}
+        />
       </ChatEntry>
     );
   }
@@ -320,7 +359,8 @@ export const ChatMessage = ({
         </div>
       ) : null}
       {!isStreaming && text !== "" ? (
-        <div className="opacity-0 transition-opacity group-hover/message:opacity-100 focus-within:opacity-100 [@media(pointer:coarse)]:opacity-100">
+        <div className="flex items-center opacity-0 transition-opacity group-hover/message:opacity-100 focus-within:opacity-100 [@media(pointer:coarse)]:opacity-100">
+          {onQuote ? <QuoteMessage onQuote={onQuote} text={text} /> : null}
           <IconButtonTooltip label="Copy response">
             <Button
               aria-label="Copy response"

@@ -1,0 +1,42 @@
+{
+  "type": "diff",
+  "version": "10",
+  "dialect": "postgres",
+  "id": "518b9e62-6c26-4066-91ea-bb67ad66254f",
+  "prevIds": ["89cd74f9-13b1-417c-b254-fad6df08a1ce"],
+  "footprints": [
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "mailDomain",
+        "inboundRouteChangedAt"
+      ],
+      "writes": [
+        "s|col|public.mailDomain.inboundRouteChangedAt",
+        "n|col|public.mailDomain.inboundRouteChangedAt",
+        "e|col|public.mailDomain.inboundRouteChangedAt"
+      ],
+      "reads": ["n|tbl|public.mailDomain", "n|sch|public"]
+    }
+  ],
+  "deltas": [
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "mailDomain",
+        "name": "inboundRouteChangedAt",
+        "type": "timestamp",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    }
+  ]
+}

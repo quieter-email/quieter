@@ -4,6 +4,7 @@ import { ApiKeysView } from "@quieter/app/features/settings/components/organizat
 import { DivisionsView } from "@quieter/app/features/settings/components/organization-settings/divisions-view";
 import {
   fullOrganizationQueryOptions,
+  canUpdateSettingsTeam,
   hasOrganizationPermission,
   normalizeOrganizationRole,
 } from "@quieter/app/features/settings/components/organization-settings/domain";
@@ -81,10 +82,10 @@ export const OrganizationDetailView = ({
   const canUpdateMemberRole = hasOrganizationPermission(activeRole, {
     member: ["update"],
   });
-  const canUpdateOrganization = hasOrganizationPermission(activeRole, {
-    organization: ["update"],
-  });
+  const canUpdateOrganization = canUpdateSettingsTeam(activeMember?.role);
   const teamBilling = getTeamBilling(billing, organization.id);
+  const billingAccessUnknown =
+    isBillingError || teamBilling?.isAvailable === false;
   const canUseTeamFeatures =
     isBillingSuccess && teamBilling?.hasAccess === true;
 
@@ -127,7 +128,7 @@ export const OrganizationDetailView = ({
     if (domainId) {
       return (
         <DomainDetailView
-          billingAccessUnknown={isBillingError}
+          billingAccessUnknown={billingAccessUnknown}
           billingPending={isBillingPending}
           canManageDomains={canUpdateOrganization}
           canUseOrganizationDomains={canUseTeamFeatures}
@@ -139,7 +140,7 @@ export const OrganizationDetailView = ({
     }
     return (
       <DomainsView
-        billingAccessUnknown={isBillingError}
+        billingAccessUnknown={billingAccessUnknown}
         billingPending={isBillingPending}
         canManageDomains={canUpdateOrganization}
         canUseOrganizationDomains={canUseTeamFeatures}
@@ -164,7 +165,7 @@ export const OrganizationDetailView = ({
   if (view === "api-keys") {
     return (
       <ApiKeysView
-        billingAccessUnknown={isBillingError}
+        billingAccessUnknown={billingAccessUnknown}
         billingPending={isBillingPending}
         canManageApiKeys={canUpdateOrganization}
         canUseOrganizationApiKeys={canUseTeamFeatures}
@@ -199,7 +200,7 @@ export const OrganizationDetailView = ({
     return (
       <OrganizationBillingView
         billing={teamBilling}
-        billingAccessUnknown={isBillingError}
+        billingAccessUnknown={billingAccessUnknown}
         billingPending={isBillingPending}
         canManageOrganizationMailUsage={canUpdateOrganization}
         canUseOrganizationMail={canUseTeamFeatures}

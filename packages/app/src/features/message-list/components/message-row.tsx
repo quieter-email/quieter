@@ -29,6 +29,7 @@ import type { ThreadListEntry } from "@quieter/app/lib/gmail/thread-list";
 import { MAILBOX_LABELS } from "@quieter/app/lib/mail";
 import { splitMailAddressList } from "@quieter/mail/compose/schema";
 import type { MailboxLabel } from "@quieter/mail/mailbox-organization";
+import { getMailConversationFolder } from "@quieter/mail/messages";
 import { isMailSnoozeLiveStatus } from "@quieter/mail/snooze";
 import type { RouterOutputs } from "@quieter/orpc";
 import { Button } from "@quieter/ui/button";
@@ -192,6 +193,7 @@ type MessageRowContentProps = Omit<
 
 const createRowThreadActions = ({
   activeMailbox,
+  anchorMessage,
   mailboxActions,
   mailboxContext,
   mailboxProvider,
@@ -199,6 +201,7 @@ const createRowThreadActions = ({
   onOpenDraft,
 }: {
   activeMailbox: MessageListProps["activeMailbox"];
+  anchorMessage: ThreadListEntry["anchorMessage"];
   mailboxActions: MessageListProps["mailboxActions"];
   mailboxContext?: MessageListMailboxContext;
   mailboxProvider: MessageListProps["mailboxProvider"];
@@ -211,10 +214,13 @@ const createRowThreadActions = ({
     rowMailboxActions,
     threadActions: createMailboxThreadMessageActionHandlers({
       activeMailbox,
+      conversationFolder: getMailConversationFolder(anchorMessage),
       mailboxActions: rowMailboxActions,
       onCloseExcluded,
       onOpenDraft,
-      supportsFolders: rowMailboxProvider === "gmail",
+      restoreTrashLabel:
+        rowMailboxProvider === "managed" ? "Restore from Trash" : undefined,
+      supportsFolders: rowMailboxProvider !== "api",
       supportsLabels: rowMailboxProvider !== "api",
       supportsReadState: rowMailboxProvider !== "api",
       supportsUnsubscribe: rowMailboxProvider === "gmail",
@@ -256,6 +262,7 @@ export const getMessageRowContextMenuTarget = ({
   return {
     actions: createRowThreadActions({
       activeMailbox,
+      anchorMessage,
       mailboxActions,
       mailboxContext,
       mailboxProvider,
@@ -394,7 +401,7 @@ const MessageRowDetails = ({
   subject: string;
   thread: ThreadListEntry;
   unread: boolean;
-  verificationCode?: string;
+  verificationCode?: MessageRowProps["verificationCode"];
   wideCompactRows?: boolean;
 }) => (
   <MailListRowDetails
@@ -452,7 +459,7 @@ const MessageRowDetails = ({
           <MailSnoozeRowStatus snooze={thread.anchorMessage.snooze} />
         ) : null}
         {verificationCode && (
-          <CopyVerificationCode code={verificationCode} size="xs" />
+          <CopyVerificationCode verificationCode={verificationCode} size="xs" />
         )}
         {labels}
       </>
@@ -573,6 +580,7 @@ const MessageRowSurface = ({
   });
   const { rowMailboxActions, threadActions } = createRowThreadActions({
     activeMailbox,
+    anchorMessage,
     mailboxActions,
     mailboxContext,
     mailboxProvider,
@@ -692,7 +700,7 @@ const MessageRowSurface = ({
           data-message-actions-target={thread.threadId}
         >
           <button
-            aria-label={`${openAriaLabel}${thread.isImportant ? ", Important" : ""}${liveSnooze === undefined ? "" : `, ${getMailSnoozeStatusText(liveSnooze)}`}${scheduledLabel === undefined ? "" : `, ${scheduledLabel}`}`}
+            aria-label={`${openAriaLabel}${thread.anchorMessage.wasRetainedInSearch === true ? ", Previous match" : ""}${thread.isImportant ? ", Important" : ""}${liveSnooze === undefined ? "" : `, ${getMailSnoozeStatusText(liveSnooze)}`}${scheduledLabel === undefined ? "" : `, ${scheduledLabel}`}`}
             title={
               badge !== undefined && badge !== null
                 ? [openAriaLabel, scheduledLabel].filter(Boolean).join(", ")
@@ -722,7 +730,18 @@ const MessageRowSurface = ({
           <MessageRowDetails
             wideCompactRows={wideCompactRows}
             actions={rowActions}
-            badge={badge}
+            badge={
+              thread.anchorMessage.wasRetainedInSearch === true ? (
+                <>
+                  {badge}
+                  <span className="text-caption text-muted-fg">
+                    Previous match
+                  </span>
+                </>
+              ) : (
+                badge
+              )
+            }
             date={date}
             deliveryStatus={deliveryStatus}
             labels={
@@ -764,7 +783,7 @@ const MessageRowSurface = ({
             subject={subject}
             thread={thread}
             unread={unread}
-            verificationCode={verificationCode?.code}
+            verificationCode={verificationCode}
           />
         </div>
       </div>

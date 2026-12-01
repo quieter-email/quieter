@@ -1,5 +1,6 @@
 "use client";
 
+import type { WaitlistOutcome } from "@quieter/app/lib/waitlist-outcome";
 import { BILLING_PRODUCTS, GMAIL_MAILBOX_LIMITS } from "@quieter/billing/plans";
 import { getManagedUsageRates } from "@quieter/billing/ses-pricing";
 import { cn } from "@quieter/ui/cn";
@@ -40,12 +41,12 @@ const paths = [
   {
     description: {
       narrow:
-        "Connect every Gmail account you have. Read, search, write, and plan in one quiet workspace.",
-      wide: "Connect every Gmail account you have. Read, search, write, and plan in one quiet workspace, with an assistant that knows your mail.",
+        "Connect Gmail accounts within your plan’s limit. Read, search, write, and plan in one workspace.",
+      wide: "Connect every Gmail account you have. Read, search, write, and plan in one quiet workspace, with an assistant that can answer questions about the selected mailbox.",
     },
     eyebrow: "Gmail",
     href: "#gmail",
-    link: "Walk through Gmail",
+    link: "Explore Gmail",
     meta: "Free to start",
     rows: [
       {
@@ -60,8 +61,8 @@ const paths = [
       },
       {
         key: {
-          narrow: "Ask your mailbox anything",
-          wide: "Ask your mailbox anything",
+          narrow: "Ask about the selected mailbox",
+          wide: "Ask about the selected mailbox",
         },
         value: { narrow: "With sources", wide: "With sources" },
       },
@@ -91,7 +92,7 @@ const paths = [
     },
     eyebrow: "Managed mail",
     href: "#managed-mail",
-    link: "Walk through Managed mail",
+    link: "Explore managed mail",
     meta: `From $${managedPrice} / month`,
     rows: [
       {
@@ -109,8 +110,8 @@ const paths = [
         value: { narrow: "Send and receive", wide: "Send and receive" },
       },
       {
-        key: { narrow: "One-click DNS setup", wide: "One-click DNS setup" },
-        value: { narrow: "Or copy records", wide: "Or copy the records" },
+        key: { narrow: "Guided DNS setup", wide: "Guided DNS setup" },
+        value: { narrow: "Copy records", wide: "Copy the required records" },
       },
       {
         key: { narrow: "Delivery you can see", wide: "Delivery you can see" },
@@ -124,10 +125,13 @@ const paths = [
 
 const smallGmailTiles = [
   {
-    description: "Drag, color, nest. Bulk actions on hundreds.",
+    description: "Group and color labels. Change labels in bulk.",
     title: "Labels, your way",
   },
-  { description: "One click, no hunting for links.", title: "Unsubscribe" },
+  {
+    description: "Open the sender’s available unsubscribe option.",
+    title: "Unsubscribe",
+  },
   { description: "Found in the email, ready to copy.", title: "Sign-in codes" },
   {
     description: "Every past thread with this person.",
@@ -182,28 +186,31 @@ const apiCards = [
   {
     code: "https://quieter.email/api/mcp",
     points: [
-      "Sign in with OAuth from any MCP client",
-      "You approve every send before it leaves",
-      "Large deletions always ask first",
-      "Disconnect any client in one click",
+      "Connect from clients that support Streamable HTTP and OAuth",
+      "Review account sends by default",
+      "Allow direct sends explicitly or use a team key for automation",
+      "Disconnect clients from settings",
     ],
     title: "MCP server",
   },
   {
-    code: "npm install quieter",
+    code: "GET /openapi.json",
     points: [
-      "OpenAPI reference for every endpoint",
-      "Typed TypeScript and React SDK",
+      "OpenAPI reference for the transactional API",
+      "Send from verified team domains",
       "Team API keys you can rotate anytime",
       "Message status and blocked recipients on demand",
     ],
-    title: "REST API and SDK",
+    title: "Transactional REST API",
   },
 ];
 
 const smallThingsRows = [
   [
-    { description: "Quieter in its own window.", title: "Desktop app" },
+    {
+      description: "Public downloads are unavailable during preview.",
+      title: "Desktop app preview",
+    },
     {
       description: "Every action, a few keys away.",
       title: "Command palette",
@@ -236,8 +243,8 @@ const smallThingsRows = [
 
 const smallThingsNarrow = [
   {
-    description: "Every action, a few keys away, with shortcut hints.",
-    title: "Desktop app and command palette",
+    description: "Public downloads are unavailable during preview.",
+    title: "Desktop app preview",
   },
   {
     description:
@@ -417,10 +424,10 @@ const GmailChapter = () => (
     id="gmail"
   >
     <ChapterHeading
-      description="Your mail stays in Gmail and stays yours. Quieter reads it live and gives it a better place to live."
+      description="Keep your Gmail account and work from a connected inbox. Quieter syncs and stores copies of the mail it needs for inbox and search."
       eyebrow="Gmail"
       id="home-gmail-title"
-      title="Every Gmail account, in one calm inbox."
+      title="Your Gmail accounts in one inbox."
       tone="blue"
     />
     <div className="home-bento">
@@ -563,11 +570,11 @@ const ManagedChapter = () => (
         </RevealChild>
         <RevealChild className="home-tile home-list-tile">
           <div className="home-list-heading">
-            <h3>Your domain, set up in a click</h3>
+            <h3>Set up mail on your domain</h3>
             <p>
               <ResponsiveCopy
-                narrow="Connect your DNS provider and we write the records, or copy them yourself."
-                wide="Connect your DNS provider and we write the records for you, or copy them into any DNS host."
+                narrow="Copy the provided records to your DNS host."
+                wide="Quieter shows you the records to add at your DNS host and checks when your domain is ready."
               />
             </p>
           </div>
@@ -597,11 +604,18 @@ const ApiChapter = () => (
     <Reveal className="home-api-heading">
       <p className="home-eyebrow text-muted-fg">API and MCP</p>
       <h2 className="home-api-title" id="home-api-title">
-        Everything you can click, your agents can call.
+        Connect your agents and send transactional email.
       </h2>
       <p className="home-api-description">
-        One MCP server spans Gmail, managed mail, and app actions with your
-        permissions. The API and SDK cover managed sending.
+        Use account MCP for supported Gmail, managed mail, and account actions
+        within your permissions. Provider connections and key management open in
+        Quieter. Use the REST API for transactional sending and delivery
+        receipts.
+      </p>
+      <p className="home-api-description">
+        <a className="underline" href="/openapi.json">
+          REST API reference
+        </a>
       </p>
     </Reveal>
     <Reveal className="home-bento-row home-bento-pair" stagger={0.08}>
@@ -665,7 +679,7 @@ const Pricing = () => (
       <h2 className="home-heading" id="home-pricing-title">
         Pricing
       </h2>
-      <p>Start free. Pay for what you send.</p>
+      <p>Start free. Paid plans include usage credits.</p>
     </Reveal>
     <Reveal className="home-pricing-plans" stagger={0.06}>
       {tiers.map((tier) => (
@@ -697,15 +711,14 @@ const Pricing = () => (
       ))}
     </Reveal>
     <Reveal as="p" className="home-pricing-notes">
-      <ResponsiveCopy
-        narrow={`Managed mail from ${sendingRate} per 1,000 messages. Usage beyond included credits is billed separately.`}
-        wide={`Managed mail from ${sendingRate} per 1,000 messages. Gmail limits are per team. Usage beyond included credits is billed separately.`}
-      />
+      Managed sending starts at {sendingRate} per 1,000 messages. Paid plans
+      meter mail and AI usage. Charges beyond included credits require overage
+      to be enabled and are subject to configured limits.
     </Reveal>
   </section>
 );
 
-const Closing = () => (
+const Closing = ({ outcome }: { outcome?: WaitlistOutcome }) => (
   <section className="home-closing">
     <div className="home-closing-card">
       <div aria-hidden className="home-shader home-shader-contrast">
@@ -716,15 +729,27 @@ const Closing = () => (
           <RevealChild as="span">Email can do more without</RevealChild>{" "}
           <RevealChild as="span">asking more from you.</RevealChild>
         </Reveal>
-        <Reveal className="home-waitlist-wrap" delay={0.12}>
-          <WaitlistForm className="home-waitlist" id="closing" />
+        <Reveal
+          className="home-waitlist-wrap"
+          delay={0.12}
+          id="closing-waitlist"
+        >
+          <WaitlistForm
+            className="home-waitlist"
+            initialOutcome={outcome}
+            source="closing"
+          />
         </Reveal>
       </div>
     </div>
   </section>
 );
 
-export const HomeSections = () => (
+export const HomeSections = ({
+  closingOutcome,
+}: {
+  closingOutcome?: WaitlistOutcome;
+}) => (
   <>
     <div className="home-features">
       <TwoWaysIn />
@@ -734,6 +759,6 @@ export const HomeSections = () => (
       <SmallThings />
       <Pricing />
     </div>
-    <Closing />
+    <Closing outcome={closingOutcome} />
   </>
 );

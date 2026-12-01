@@ -41,6 +41,7 @@ export const ReminderRowTime = ({
       <TooltipContent>
         {new Intl.DateTimeFormat(undefined, {
           dateStyle: "full",
+          hour12: timeFormat === "12h",
           timeStyle: "long",
           timeZone: reminder.timeZone,
         }).format(new Date(reminder.dueAt))}

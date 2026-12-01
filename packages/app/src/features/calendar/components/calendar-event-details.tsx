@@ -29,6 +29,7 @@ const responseDescriptions = {
 
 export const CalendarEventDetails = ({
   calendarName,
+  editInOutlook,
   event,
   onClose,
   onDelete,
@@ -37,6 +38,7 @@ export const CalendarEventDetails = ({
   timeZone,
 }: {
   calendarName: string;
+  editInOutlook: boolean;
   event: CalendarEvent;
   onClose: () => void;
   onDelete: () => void;
@@ -90,7 +92,9 @@ export const CalendarEventDetails = ({
               </Text>
               {event.permissions.edit ? null : (
                 <p className="text-caption text-muted-fg">
-                  This event is read only.
+                  {editInOutlook
+                    ? "Open this meeting in Outlook to make changes or cancel it."
+                    : "This event is read only."}
                 </p>
               )}
             </div>

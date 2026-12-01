@@ -12,6 +12,7 @@ import type {
   SearchFilterChip,
   StructuredSearchState,
 } from "@quieter/app/features/message-search/state/message-list-search-state";
+import type { MailCategory } from "@quieter/mail/data-plane";
 import type { MailboxLabel } from "@quieter/mail/mailbox-organization";
 import { ActionFooter } from "@quieter/ui/action-footer";
 import { Button } from "@quieter/ui/button";
@@ -116,7 +117,11 @@ const initialLabelsSubmenuLayout: LabelsSubmenuLayout = {
 };
 
 export const MessageListSearchDropdown = ({
+  activeMailbox,
+  folderOptions,
+  onSelectFolder,
   draftSearchState,
+  dropdownId,
   filterOptions,
   highlightedItemKey,
   isOpen,
@@ -127,7 +132,11 @@ export const MessageListSearchDropdown = ({
   onToggleLabel,
   userLabels,
 }: {
+  activeMailbox: MailCategory;
+  folderOptions: readonly MailCategory[];
+  onSelectFolder: (folder: MailCategory) => void;
   draftSearchState: StructuredSearchState;
+  dropdownId: string;
   filterOptions: typeof searchFilterOptions;
   highlightedItemKey: string | null;
   isOpen: boolean;
@@ -431,6 +440,10 @@ export const MessageListSearchDropdown = ({
             }}
             transition={{ duration: 0.1, ease: "easeOut" }}
             aria-label="Search filters"
+            id={dropdownId}
+            // The shared popover stays anchored and non-modal.
+            // oxlint-disable-next-line jsx-a11y/prefer-tag-over-role
+            role="dialog"
             className="fixed inset-x-2 top-[calc(env(safe-area-inset-top)+4.5rem)] z-30 flex max-h-[min(22rem,calc(100dvh-6rem-env(safe-area-inset-top)-env(safe-area-inset-bottom)))] flex-col overflow-hidden lg:absolute lg:inset-x-0 lg:top-full lg:mt-2 lg:max-h-[min(28rem,calc(100dvh-6rem))]"
             data-blocking-overlay=""
             data-search-dropdown-content
@@ -558,6 +571,23 @@ export const MessageListSearchDropdown = ({
                   </div>
                 </div>
               </div>
+              {folderOptions.length > 0 && (
+                <div className="flex flex-col gap-0.5 pt-2">
+                  <PopupMenuGroupLabel>Search folder</PopupMenuGroupLabel>
+                  {folderOptions.map((folder) => (
+                    <SearchDropdownRow
+                      active={folder === activeMailbox}
+                      highlighted={highlightedItemKey === `folder:${folder}`}
+                      icon={null}
+                      key={folder}
+                      label={folder.charAt(0).toUpperCase() + folder.slice(1)}
+                      onClick={() => {
+                        onSelectFolder(folder);
+                      }}
+                    />
+                  ))}
+                </div>
+              )}
             </div>
 
             <ActionFooter className="mt-1 shrink-0 lg:hidden">

@@ -2,6 +2,7 @@ import { db } from "@quieter/database/client";
 import type { ManagedMailRawObjectProvider } from "@quieter/database/schema";
 import {
   mailbox,
+  mailDomain,
   mailObjectCleanup,
   managedMailMessage,
   user,
@@ -112,6 +113,18 @@ export const deleteManagedMailbox = async (input: {
           and(
             eq(mailbox.id, input.mailboxId),
             eq(mailbox.provider, MAILBOX_PROVIDER_MANAGED)
+          )
+        );
+      await tx
+        .update(mailDomain)
+        .set({ inboundRouteChangedAt: now, updatedAt: now })
+        .where(
+          and(
+            eq(mailDomain.organizationId, selectedMailbox.organizationId),
+            eq(
+              mailDomain.domain,
+              selectedMailbox.emailAddress.split("@")[1] ?? ""
+            )
           )
         );
       return {

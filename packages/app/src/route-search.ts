@@ -4,12 +4,13 @@ import {
   calendarViewSchema,
 } from "@quieter/calendar";
 import { connectorProviderSchema } from "@quieter/orpc/connector-contracts";
+import { connectionResult } from "@quieter/orpc/desktop-setup-contracts";
 import { z } from "zod";
 
 import { MAILBOX_WORKSPACE_VIEWS } from "./features/mailbox/domain/mailbox-workspace-view";
+import { getOnboardingReturnTo } from "./features/onboarding/domain/onboarding-draft";
 import { ORGANIZATION_SETTINGS_VIEWS } from "./features/settings/domain/organization-settings-view";
 import { SETTINGS_TABS } from "./features/settings/domain/settings-tab";
-import { getSafeAuthReturnTo } from "./lib/return-to";
 
 const optionalMinLengthSearchString = () =>
   z.preprocess((value): string | undefined => {
@@ -90,6 +91,9 @@ const searchQueryParam = () =>
     z.string().default("")
   );
 
+// oxlint-disable-next-line unicorn/no-useless-undefined -- Invalid callback values are omitted from the parsed URL.
+const connectorOAuthOutcome = connectionResult.optional().catch(undefined);
+
 export const mailboxSearchSchema = z.object({
   calendarConnectionId: optionalMinLengthSearchString(),
   // oxlint-disable-next-line unicorn/no-useless-undefined -- Zod requires an explicit fallback for invalid optional URL fields.
@@ -102,7 +106,8 @@ export const mailboxSearchSchema = z.object({
   calendarView: calendarViewSchema.optional().catch(undefined),
   chatId: optionalMinLengthSearchString(),
   compose: optionalLiteralSearchValue("mailto"),
-  gmail: z.enum(["connected", "error"]).optional(),
+  connector: connectorOAuthOutcome,
+  gmail: z.enum(["already_connected", "connected", "error"]).optional(),
   gmailLink: optionalLiteralSearchValue("complete"),
   mailbox: mailboxSearchCategory(),
   mailboxId: optionalMinLengthSearchString(),
@@ -110,15 +115,25 @@ export const mailboxSearchSchema = z.object({
   messageId: optionalMinLengthSearchString(),
   query: searchQueryParam(),
   reminderId: optionalMinLengthSearchString(),
+  scheduledSendId: optionalMinLengthSearchString(),
   threadId: optionalMinLengthSearchString(),
   view: mailboxWorkspaceViewSearch(),
   workspace: optionalLiteralSearchValue("calendar"),
 });
 
+const billingReturnFields = {
+  billing: z
+    .enum(["canceled", "simulated", "success"])
+    .optional()
+    // oxlint-disable-next-line unicorn/no-useless-undefined -- Invalid values are omitted from the parsed URL.
+    .catch(undefined),
+  // oxlint-disable-next-line unicorn/no-useless-undefined -- Invalid values are omitted from the parsed URL.
+  checkoutId: z.uuid().optional().catch(undefined),
+};
+
 export const settingsSearchSchema = z.object({
-  billing: z.enum(["canceled", "success"]).optional(),
-  checkoutId: z.uuid().optional(),
-  connector: z.enum(["connected", "error"]).optional(),
+  ...billingReturnFields,
+  connector: connectorOAuthOutcome,
   // oxlint-disable-next-line unicorn/no-useless-undefined -- Invalid provider links open the connected apps overview.
   connectorProvider: connectorProviderSchema.optional().catch(undefined),
   domainConnect: z
@@ -133,7 +148,17 @@ export const settingsSearchSchema = z.object({
     )
     .catch("/")
     .default("/"),
-  gmail: z.enum(["connected", "error"]).optional(),
+  gmail: z
+    .enum([
+      "already_connected",
+      "calendar_connected",
+      "calendar_error",
+      "calendar_permission_required",
+      "connected",
+      "error",
+    ])
+    .optional(),
+  invitationId: optionalMinLengthSearchString(),
   mailboxId: z.string().trim().catch("").default(""),
   mailboxView: z.enum(["add", "list"]).catch("list").default("list"),
   organizationId: z.string().trim().catch("").default(""),
@@ -153,13 +178,30 @@ export const settingsSearchSchema = z.object({
 });
 
 export const onboardingSearchSchema = z.object({
-  gmailLink: z.union([z.literal("complete"), z.literal("start")]).optional(),
-  // Flow state lives in the URL so a round trip through Google or a
-  // reload resumes where the person left off.
-  intents: z.string().optional(),
+  ...billingReturnFields,
+  gmail: z
+    .enum([
+      "connected",
+      "already_connected",
+      "calendar_connected",
+      "calendar_permission_required",
+      "error",
+    ])
+    .optional()
+    // oxlint-disable-next-line unicorn/no-useless-undefined -- Invalid values are omitted from the parsed URL.
+    .catch(undefined),
+  gmailLink: optionalLiteralSearchValue("start"),
+  // oxlint-disable-next-line unicorn/no-useless-undefined -- Invalid values are omitted from the parsed URL.
+  intents: z.string().optional().catch(undefined),
   returnTo: z
     .string()
     .optional()
-    .transform((returnTo) => getSafeAuthReturnTo(returnTo)),
-  step: z.coerce.number().int().min(1).max(2).optional(),
+    // oxlint-disable-next-line unicorn/no-useless-undefined -- Invalid values are omitted from the parsed URL.
+    .catch(undefined)
+    .transform(getOnboardingReturnTo),
+  step: z
+    .union([z.literal(1), z.literal(2)])
+    .optional()
+    // oxlint-disable-next-line unicorn/no-useless-undefined -- Invalid values are omitted from the parsed URL.
+    .catch(undefined),
 });

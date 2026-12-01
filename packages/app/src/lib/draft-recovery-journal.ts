@@ -3,6 +3,7 @@ import { mailCache } from "./mail-cache";
 export type DraftRecoveryScope = { userId: string; mailboxId: string };
 export type LocalDraftRecord = DraftRecoveryScope & {
   editorId: string;
+  files?: Record<string, File>;
   localId: string;
   payload: string;
   updatedAt: number;
@@ -52,9 +53,13 @@ export const createDraftRecoveryJournal = (cache = mailCache) => {
       /* The browser may deny cross-tab messaging. */
     }
   };
-  const captureCleanup = (): (() => Promise<void>) | undefined => {
+  const captureCleanup = (
+    expectedSessionId?: string
+  ): (() => Promise<void>) | undefined => {
     const activation = lastObservedActivation;
-    return activation
+    return activation &&
+      (expectedSessionId === undefined ||
+        activation.sessionId === expectedSessionId)
       ? async () => {
           if (
             current?.sessionId === activation.sessionId &&

@@ -1,12 +1,35 @@
 import type { OrganizationSettingsView } from "@quieter/app/features/settings/domain/organization-settings-view";
 import type { SettingsTab } from "@quieter/app/features/settings/domain/settings-tab";
+import { appRuntime } from "@quieter/app/runtime";
+import type { RouterOutputs } from "@quieter/orpc";
+
+type Mailbox =
+  RouterOutputs["mail"]["listMailboxes"]["groups"][number]["mailboxes"][number];
+
+export type MailboxSettingsSection = "actions" | "intelligence" | "signature";
+
+export type SettingsSectionId =
+  | MailboxSettingsSection
+  | "allow-external-images"
+  | "character-shortcuts"
+  | "cookie-and-analytics-preferences"
+  | "default-mailbox"
+  | "default-view"
+  | "keyboard-shortcuts"
+  | "mail-layout"
+  | "show-shortcut-hints"
+  | "start-of-week"
+  | "theme"
+  | "time-format"
+  | "undo-send"
+  | "usage";
 
 export type SettingsDestination = {
   tab: SettingsTab;
   organizationView?: OrganizationSettingsView;
   mailboxId?: string;
   organizationId?: string;
-  section?: string;
+  section?: SettingsSectionId;
 };
 
 export const TEAM_SETTINGS_NAV = [
@@ -14,14 +37,39 @@ export const TEAM_SETTINGS_NAV = [
   { title: "Members & invitations", view: "members" },
   { title: "Divisions", view: "divisions" },
   { title: "Domains", view: "domains" },
-  { title: "Delivery", view: "delivery" },
-  { title: "Blocked recipients", view: "suppressions" },
+  { requiresOrganizationUpdate: true, title: "Delivery", view: "delivery" },
+  {
+    requiresOrganizationUpdate: true,
+    title: "Blocked recipients",
+    view: "suppressions",
+  },
   { title: "Usage & limits", view: "billing" },
   { title: "API keys", view: "api-keys" },
 ] as const satisfies readonly {
+  requiresOrganizationUpdate?: boolean;
   title: string;
   view: OrganizationSettingsView;
 }[];
+
+export const canAccessTeamSettingsView = (
+  view: OrganizationSettingsView | undefined,
+  canUpdateOrganization: boolean
+) =>
+  canUpdateOrganization ||
+  !TEAM_SETTINGS_NAV.some(
+    (item) => item.view === view && "requiresOrganizationUpdate" in item
+  );
+
+export const canAccessMailboxSettingsSection = (
+  mailbox: Pick<Mailbox, "grantRole" | "provider">,
+  section: MailboxSettingsSection
+) =>
+  mailbox.provider === "gmail" ||
+  (mailbox.provider === "managed" &&
+    (section === "actions" || mailbox.grantRole === "manager"));
+
+export const supportsCookiePreferences = () =>
+  appRuntime.platform !== "desktop";
 
 export const settingsTeamSection = (view: OrganizationSettingsView) => {
   if (view === "danger") {

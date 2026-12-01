@@ -3,6 +3,7 @@ import { calendarAvailabilityInputSchema } from "@quieter/calendar/availability"
 import type { CalendarAvailabilityInput } from "@quieter/calendar/availability";
 import {
   calendarWallTimeToInstant,
+  getCalendarRange,
   getZonedDateTimeFields,
 } from "@quieter/calendar/time";
 
@@ -80,11 +81,11 @@ export const parseCalendarAvailabilityForm = ({
         calendarId,
         connectionId,
       })),
-      end: calendarWallTimeToInstant({
-        date: addCalendarDays(form.endDate, 1),
-        time: "00:00",
+      end: getCalendarRange({
+        date: form.endDate,
         timeZone: form.timeZone,
-      }),
+        view: "day",
+      }).end,
       limit: 20,
       preferences: {
         bufferAfterMinutes: Number(form.bufferAfter),
@@ -97,11 +98,11 @@ export const parseCalendarAvailabilityForm = ({
           weekday,
         })),
       },
-      start: calendarWallTimeToInstant({
+      start: getCalendarRange({
         date: form.startDate,
-        time: "00:00",
         timeZone: form.timeZone,
-      }),
+        view: "day",
+      }).start,
       timeZone: form.timeZone,
     });
     if (!request.success) {

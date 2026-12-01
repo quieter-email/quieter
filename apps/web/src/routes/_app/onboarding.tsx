@@ -1,18 +1,24 @@
 import { LoadingPage } from "@quieter/app/components/loading-page";
 import { OnboardingScreen } from "@quieter/app/features/onboarding/components/onboarding-screen";
-import { getSafeAuthReturnTo } from "@quieter/app/lib/return-to";
 import { onboardingSearchSchema } from "@quieter/app/route-search";
 import { loadFreshSessionUser } from "@quieter/app/session-user";
 import { createFileRoute, redirect } from "@tanstack/react-router";
 import { zodValidator } from "@tanstack/zod-adapter";
 
 import { getSessionUser } from "#/lib/auth.functions";
+import { getGmailCallbackError } from "#/lib/gmail-callback-result.functions";
 
 export const Route = createFileRoute("/_app/onboarding")({
   component: OnboardingScreen,
   validateSearch: zodValidator(onboardingSearchSchema),
+  loaderDeps: ({ search }) => ({
+    gmail: search.gmail,
+    billing: search.billing,
+    checkoutId: search.checkoutId,
+    returnTo: search.returnTo,
+  }),
   ssr: "data-only",
-  loader: async ({ location }) => {
+  loader: async ({ deps, location }) => {
     const user = await loadFreshSessionUser(getSessionUser);
 
     if (!user) {
@@ -22,16 +28,25 @@ export const Route = createFileRoute("/_app/onboarding")({
       });
     }
 
-    // Finished users never see this again; the app routes are the destination.
     if (!user.needsOnboarding) {
-      const search = location.search as { returnTo?: string };
-
-      throw redirect({
-        href: getSafeAuthReturnTo(search.returnTo) ?? "/",
-      });
+      if (deps.billing !== undefined || deps.gmail !== undefined) {
+        throw redirect({
+          search: {
+            billing: deps.billing,
+            checkoutId: deps.checkoutId,
+            gmail: deps.gmail,
+            tab: deps.billing === undefined ? "mailboxes" : "billing",
+          },
+          to: "/settings",
+        });
+      }
+      throw redirect({ href: deps.returnTo ?? "/" });
     }
 
-    return { user };
+    return {
+      gmailError: deps.gmail === "error" ? await getGmailCallbackError() : null,
+      user,
+    };
   },
   head: () => ({
     meta: [{ title: "Welcome to quieter" }],

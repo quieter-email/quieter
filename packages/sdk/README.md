@@ -1,6 +1,6 @@
 # quieter
 
-TypeScript SDK for the quieter send API.
+TypeScript SDK for the Quieter transactional mail API. Use version 0.0.3 or later with the current API. The client defaults to `https://quieter.email`. Set `baseUrl` explicitly for development, staging, or a gateway. A path prefix in `baseUrl` is preserved.
 
 ```ts
 import { Quieter } from "quieter";
@@ -8,24 +8,44 @@ import { Quieter } from "quieter";
 const quieter = new Quieter({
   apiKey: process.env.QUIETER_API_KEY!,
 });
+const sent = await quieter.send(
+  {
+    from: "Demo <demo@example.com>",
+    to: "to@example.net",
+    subject: "Your receipt",
+    text: "Thanks for your order.",
+    metadata: { order: "123" },
+  },
+  { idempotencyKey: "receipt-123" }
+);
 
-const sent = await quieter.send({
-  from: "Demo <demo@quieter.email>",
-  to: ["to@example.com"],
-  subject: "Hello World",
-  text: "It works!",
-  html: "<strong>It works!</strong>",
+if (sent.messageId) {
+  const delivery = await quieter.getMessage(sent.messageId);
+  console.log(delivery.recipients);
+}
+
+const blocked = await quieter.listSuppressionsPage({
+  recipient: "to@example.net",
 });
-
-const delivery = await quieter.getMessage(sent.messageId!);
-console.log(delivery.recipients);
-
-const suppressedRecipients = await quieter.listSuppressions();
 ```
 
-## Compatibility date
+## Recover a send
 
-Every request sends `Quieter-Version: 2026-10`. quieter accepts only that date. A new date is published only when a breaking change replaces the current behavior. There is no request body version field.
+For automation, persist a unique idempotency key before the first attempt. Send the same payload and key whenever you retry. If you omit the key, the SDK creates one before dispatch. The result, HTTP errors, and transport errors expose that key for recovery.
+
+After a timeout, connection failure, or `send_uncertain` error, call `getSendStatus(key)`.
+
+- `accepted` includes the message ID for `getMessage`. Recipients can be `queued` while delivery feedback is pending.
+- `pending` and `unknown` can still become accepted. Keep the same key and poll with backoff.
+- `rejected` means the submission failed definitively. You can retry the same payload with the same key.
+
+A newly accepted send returns HTTP 201. An accepted receipt replay returns HTTP 200 with `idempotent: true`. A changed payload returns `idempotency_conflict`. Completed, prepared, and rejected operations are generally retained for seven days from the last update. A missing operation after the retention window leaves the earlier outcome uncertain. Retrying after that window can send and charge again.
+
+## Errors and limits
+
+`QuieterApiError` exposes the HTTP status, server reason code, response body, headers, and `retryAfterSeconds` when supplied. A suppressed send includes the attempted address in `recipient`. Use `listSuppressionsPage` with that exact address or pass a returned `nextCursor` as `cursor`. `listSuppressions` returns the first page as an array.
+
+Every request sends `Quieter-Version: 2026-10`. A key admits up to 120 requests in a one-minute window shared by sends, reads, and team-key MCP. Sends and team-key MCP also share a 60-request source-address limit. For HTTP 429, wait for `retryAfterSeconds` before retrying.
 
 ## React Email
 

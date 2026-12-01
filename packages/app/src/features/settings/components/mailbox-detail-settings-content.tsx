@@ -6,11 +6,7 @@ import { GmailMailboxNameSettings } from "@quieter/app/features/settings/compone
 import { MailboxActionsSettings } from "@quieter/app/features/settings/components/mailbox-actions-settings";
 import { MailboxDetailGeneralSection } from "@quieter/app/features/settings/components/mailbox-detail-general-section";
 import type {
-  ManagedMailboxAccessModeInput,
-  ManagedMailboxDivisionGrantInput,
-  ManagedMailboxGrantInput,
   ManagedMailboxToggleInput,
-  ManagedMailboxUpdateInput,
   SettingsMutation,
 } from "@quieter/app/features/settings/components/mailbox-detail-mutation-types";
 import { MailboxRemovalSettings } from "@quieter/app/features/settings/components/mailbox-removal-settings";
@@ -20,65 +16,44 @@ import {
   hasTrimmedDisplayName,
   runDetached,
 } from "@quieter/app/features/settings/components/mailboxes-settings-shared";
-import { ManagedMailboxManagerSettingsSection } from "@quieter/app/features/settings/components/managed-mailbox-manager-settings-section";
 import {
   SettingsCard,
   SettingsPageHeader,
   SettingsSection,
   settingsSurfaceVariants,
 } from "@quieter/app/features/settings/components/settings-layout";
+import { canAccessMailboxSettingsSection } from "@quieter/app/features/settings/domain/settings-destination";
 import { toastError } from "@quieter/app/lib/error-toast";
 import type { RouterOutputs } from "@quieter/orpc";
 import { Button } from "@quieter/ui/button";
 import { Icon } from "@quieter/ui/icon";
 import { useNavigate } from "@tanstack/react-router";
+import type { ReactNode } from "react";
 
 type Mailbox =
   RouterOutputs["mail"]["listMailboxes"]["groups"][number]["mailboxes"][number];
 
-type ManagedMailboxQuery = {
-  data: RouterOutputs["mail"]["getManagedMailboxDetails"] | undefined;
-  error: Error | null;
-  isPending: boolean;
-};
-
 export const MailboxDetailSettingsContent = ({
-  canMakePrivate,
   deleteManagedMailboxMutation,
   detailGroupName,
-  detailManagedDivisions,
-  detailManagedMembers,
   disconnectMailboxMutation,
   hasAutomationAccess,
   isStartingGmail,
-  managedMailboxQuery,
   mailbox,
+  managedSettings,
   moveGmailMailboxMutation,
   onStartGmailConnection,
   organizations,
   placementItems,
-  removeManagedMailboxDivisionGrantMutation,
-  removeManagedMailboxGrantMutation,
   setGmailAutoLabelingMutation,
-  setManagedMailboxAccessModeMutation,
-  setManagedMailboxDivisionGrantMutation,
-  setManagedMailboxGrantMutation,
-  updateManagedMailboxMutation,
 }: {
-  canMakePrivate: boolean;
   deleteManagedMailboxMutation: SettingsMutation<{ mailboxId: string }>;
   detailGroupName: string | undefined;
-  detailManagedDivisions: { id: string; name: string }[];
-  detailManagedMembers: {
-    id: string;
-    user: { email: string; name: string | null };
-    userId: string;
-  }[];
   disconnectMailboxMutation: SettingsMutation<{ mailboxId: string }>;
   hasAutomationAccess: boolean;
   isStartingGmail: boolean;
-  managedMailboxQuery: ManagedMailboxQuery;
   mailbox: Mailbox;
+  managedSettings: ReactNode;
   moveGmailMailboxMutation: SettingsMutation<{
     mailboxId: string;
     organizationId: string;
@@ -89,19 +64,7 @@ export const MailboxDetailSettingsContent = ({
   }) => Promise<void>;
   organizations: { id: string; name: string }[];
   placementItems: { label: string; value: string }[];
-  removeManagedMailboxDivisionGrantMutation: SettingsMutation<{
-    divisionId: string;
-    mailboxId: string;
-  }>;
-  removeManagedMailboxGrantMutation: SettingsMutation<{
-    mailboxId: string;
-    userId: string;
-  }>;
   setGmailAutoLabelingMutation: SettingsMutation<ManagedMailboxToggleInput>;
-  setManagedMailboxAccessModeMutation: SettingsMutation<ManagedMailboxAccessModeInput>;
-  setManagedMailboxDivisionGrantMutation: SettingsMutation<ManagedMailboxDivisionGrantInput>;
-  setManagedMailboxGrantMutation: SettingsMutation<ManagedMailboxGrantInput>;
-  updateManagedMailboxMutation: SettingsMutation<ManagedMailboxUpdateInput>;
 }) => {
   const navigate = useNavigate({ from: "/settings" });
   const title = getMailboxDisplayTitle(
@@ -109,7 +72,6 @@ export const MailboxDetailSettingsContent = ({
     mailbox.emailAddress
   );
   const autoLabelSwitchId = `gmail-auto-label-${mailbox.id}`;
-  const includeApiMessagesSwitchId = `managed-api-messages-${mailbox.id}`;
   const isGmail = mailbox.provider === "gmail";
   const isManagedManager =
     mailbox.provider === "managed" && mailbox.grantRole === "manager";
@@ -145,14 +107,14 @@ export const MailboxDetailSettingsContent = ({
         />
       )}
 
-      {(isGmail || isManagedManager) && (
+      {canAccessMailboxSettingsSection(mailbox, "signature") && (
         <MailboxSignatureSettings
           key={`signature-${mailbox.id}`}
           mailbox={mailbox}
         />
       )}
 
-      {(isGmail || mailbox.provider === "managed") && (
+      {canAccessMailboxSettingsSection(mailbox, "actions") && (
         <MailboxActionsSettings
           key={`actions-${mailbox.id}`}
           mailboxId={mailbox.id}
@@ -190,7 +152,7 @@ export const MailboxDetailSettingsContent = ({
         />
       )}
 
-      {isManagedNonManager && (
+      {isManagedNonManager && managedSettings === null && (
         <SettingsSection title="Mailbox settings">
           <SettingsCard>
             <div className={settingsSurfaceVariants({ variant: "body" })}>
@@ -205,31 +167,7 @@ export const MailboxDetailSettingsContent = ({
         </SettingsSection>
       )}
 
-      {isManagedManager && (
-        <ManagedMailboxManagerSettingsSection
-          canMakePrivate={canMakePrivate}
-          detailManagedDivisions={detailManagedDivisions}
-          detailManagedMembers={detailManagedMembers}
-          emailAddress={mailbox.emailAddress}
-          hasAutomationAccess={hasAutomationAccess}
-          includeApiMessagesSwitchId={includeApiMessagesSwitchId}
-          mailboxId={mailbox.id}
-          managedMailboxQuery={managedMailboxQuery}
-          removeManagedMailboxDivisionGrantMutation={
-            removeManagedMailboxDivisionGrantMutation
-          }
-          removeManagedMailboxGrantMutation={removeManagedMailboxGrantMutation}
-          setGmailAutoLabelingMutation={setGmailAutoLabelingMutation}
-          setManagedMailboxAccessModeMutation={
-            setManagedMailboxAccessModeMutation
-          }
-          setManagedMailboxDivisionGrantMutation={
-            setManagedMailboxDivisionGrantMutation
-          }
-          setManagedMailboxGrantMutation={setManagedMailboxGrantMutation}
-          updateManagedMailboxMutation={updateManagedMailboxMutation}
-        />
-      )}
+      {managedSettings}
 
       {isManagedManager && (
         <MailboxRemovalSettings

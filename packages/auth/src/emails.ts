@@ -228,3 +228,15 @@ export const MagicLinkEmail = (props: { url: string }) =>
     title: "Sign in to quieter",
     url: props.url,
   });
+
+export const OrganizationInvitationEmail = (props: {
+  organizationName: string;
+  url: string;
+}) =>
+  createAuthActionEmail({
+    body: `Sign in with the email address that received this invitation to join ${props.organizationName}.`,
+    cta: "Review invitation",
+    preview: "You’ve been invited to join a team on quieter.",
+    title: "Join a team on quieter",
+    url: props.url,
+  });

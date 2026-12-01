@@ -75,12 +75,19 @@ const boundary = vi.hoisted(
 vi.mock(import("@quieter/app/lib/orpc"), async (importOriginal) => {
   const actual = await importOriginal();
   const { createTanstackQueryUtils } = await import("@orpc/tanstack-query");
+  const getComposeDelivery: typeof actual.rpc.mail.getComposeDelivery = async (
+    input
+  ) => {
+    const held = await boundary.getHeldSend(input);
+    return held ? { held, status: "held" } : { status: "pending" };
+  };
   const rpc = {
     ...actual.rpc,
     mail: {
       ...actual.rpc.mail,
       deleteDraft: boundary.deleteDraft,
       getAttachment: boundary.getAttachment,
+      getComposeDelivery,
       getDraft: boundary.getDraft,
       getHeldSend: boundary.getHeldSend,
       saveDraft: boundary.saveDraft,
@@ -136,6 +143,7 @@ vi.mock(import("@quieter/ui/toast"), async (importOriginal) => {
       vi.fn<typeof actual.toast>().mockReturnValue("toast"),
       actual.toast,
       {
+        info: vi.fn<typeof actual.toast.info>().mockReturnValue("toast"),
         success: vi.fn<typeof actual.toast.success>().mockReturnValue("toast"),
       }
     ),
@@ -1504,7 +1512,7 @@ describe("compose controller", () => {
       expect(controller.state.open).toBeFalsy();
       expect(
         vi
-          .mocked(toast.success)
+          .mocked(toast.info)
           .mock.calls.find(([, options]) => options?.action !== undefined)?.[1]
       ).toMatchObject({ duration: 40 });
       await act(async () => {
@@ -1521,7 +1529,7 @@ describe("compose controller", () => {
         await controller.form.handleSubmit();
       });
       await act(async () => {
-        vi.mocked(toast.success)
+        vi.mocked(toast.info)
           .mock.calls.find(([, options]) => options?.action !== undefined)?.[1]
           ?.action?.onClick();
         await vi.waitFor(() => {
@@ -1548,7 +1556,7 @@ describe("compose controller", () => {
         await controller.form.handleSubmit();
       });
       await act(async () => {
-        vi.mocked(toast.success)
+        vi.mocked(toast.info)
           .mock.calls.find(([, options]) => options?.action !== undefined)?.[1]
           ?.action?.onClick();
         await vi.waitFor(() => {
@@ -1595,7 +1603,7 @@ describe("compose controller", () => {
       });
       expect(
         vi
-          .mocked(toast.success)
+          .mocked(toast.info)
           .mock.calls.find(([, options]) => options?.action !== undefined)?.[1]
       ).toBeUndefined();
       boundary.getHeldSend.mockResolvedValue({
@@ -1617,7 +1625,7 @@ describe("compose controller", () => {
       );
       expect(
         vi
-          .mocked(toast.success)
+          .mocked(toast.info)
           .mock.calls.find(([, options]) => options?.action !== undefined)?.[1]
       ).toMatchObject({ duration: 3000 });
     });

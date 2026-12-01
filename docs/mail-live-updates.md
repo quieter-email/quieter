@@ -4,7 +4,7 @@ The browser uses one native WebSocket per active tab, routed to a `MailLiveUser`
 
 ## Delivery and recovery
 
-`MailUpdatesWorker` is deployed independently of Gmail processing. Connections use signed, 90-second upgrade tickets. Established connections expire after five minutes and renew through the authenticated RPC. Native WebSocket auto-responses keep heartbeats compatible with Durable Object hibernation. A tab disconnects after 30 continuous seconds in the background and reconnects immediately on focus. Reconnects use bounded exponential backoff with jitter.
+`MailUpdatesWorker` is deployed independently of Gmail processing. Connections use signed, 90-second upgrade tickets. Established connections expire after five minutes and renew through the authenticated RPC. Native WebSocket auto-responses keep heartbeats compatible with Durable Object hibernation. A web tab disconnects after 30 continuous seconds hidden. It reconnects and catches up when visible and online. A tab that remains visible can still receive updates when the window loses focus. The desktop app keeps its connection and reminder recovery while minimized so it can deliver enabled system notifications. A socket renewal while hidden skips the broad mailbox refresh. Reconnects use bounded exponential backoff with jitter.
 
 Events contain an ID, mailbox ID, change type, and optional thread IDs. Typed events also carry a mailbox change version and the kinds of changes that committed. They carry no message bodies, verification codes, or provider credentials. The server resolves current recipients for each broadcast. Recipients include Gmail owners, managed mailbox owners, users with explicit grants, and eligible shared-mailbox division members. Being an organization member alone does not grant mailbox updates. Replay checks mailbox authorization and filters entries with explicit recipients.
 
@@ -12,7 +12,7 @@ The browser coalesces bursts for 150 ms and deduplicates recent event IDs. Gmail
 
 A failed window in a grouped request keeps its current checkpoint and can retry independently. Successful windows in the same response still apply their changes.
 
-Verification-code refreshes run independently of message refreshes, so a slow inbox request cannot delay a newly extracted code. Reconnects, focus, and a foreground 60-second recovery timer also reconcile Gmail history. When a replay gap, expired provider history, or an unsupported search requires reconciliation, the browser reloads a bounded set of list pages. The journal retains 256 versions per mailbox. Replay reads up to 64 versions and reconciles if the changes exceed its limits.
+Verification-code refreshes run independently of message refreshes, so a slow inbox request cannot delay a newly extracted code. Visible reconnects, returning to a visible tab, and a foreground 60-second recovery timer also reconcile Gmail history. When a replay gap, expired provider history, or an unsupported search requires reconciliation, the browser reloads a bounded set of list pages. The journal retains 256 versions per mailbox. Replay reads up to 64 versions and reconciles if the changes exceed its limits.
 
 Message views reuse codes already fetched for the same mailbox and message while their own lookup runs. Inline codes in inbox rows and message views remain available after expiry. Only the idle panel filters its current-code suggestions by expiry.
 
