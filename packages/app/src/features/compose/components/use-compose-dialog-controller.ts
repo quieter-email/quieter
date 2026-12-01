@@ -21,6 +21,7 @@ import {
   attachInlineImagesToHtml,
   addComposeAttachmentFiles,
   addComposeMessageAttachment,
+  assertAttachmentBudget,
   appendComposeSignature,
   clearComposeDraftRuntimeFiles,
   cloneComposeDraft,
@@ -142,7 +143,12 @@ type HeldCompletion =
   | { kind: "abandoned" }
   | { kind: "accepted" }
   | { kind: "canceled"; draftId: string | null }
-  | { kind: "held"; canUndo: boolean; remainingMs: number };
+  | {
+      kind: "held";
+      status: "held" | "dispatching";
+      canUndo: boolean;
+      remainingMs: number;
+    };
 
 type HeldStatusSnapshot = Pick<
   ComposeHeldReceipt,
@@ -170,9 +176,27 @@ const heldCompletionFor = (
       canUndo: held.status === "held" && held.canUndo,
       kind: "held",
       remainingMs: held.remainingMs,
+      status: held.status,
     };
   }
   return null;
+};
+
+const resolveRecoveredFileNames = (
+  missing: string[] | undefined,
+  files: readonly { name: string }[]
+) => {
+  if (missing === undefined) {
+    return [];
+  }
+  const remaining = [...missing];
+  for (const { name } of files) {
+    const index = remaining.indexOf(name);
+    if (index !== -1) {
+      remaining.splice(index, 1);
+    }
+  }
+  return remaining;
 };
 
 const SUPPRESSED_RECIPIENT_MESSAGE =
@@ -218,6 +242,7 @@ export const useComposeDialogController = ({
   onClose,
   onRecipientProblem,
   onRestoreUndoneSend,
+  onReviewScheduled,
   onSenderAddressMissing,
   onUnresolvedSnippetFields,
   persistDrafts = true,
@@ -240,6 +265,7 @@ export const useComposeDialogController = ({
   onRecipientProblem?: () => void;
   onSenderAddressMissing?: () => void;
   onRestoreUndoneSend?: RestoreUndoneDraft;
+  onReviewScheduled?: (mailboxId: string, scheduledSendId: string) => void;
   onUnresolvedSnippetFields: (fields: string[]) => void;
   persistDrafts?: boolean;
   senderAddressRequired?: boolean;
@@ -324,7 +350,9 @@ export const useComposeDialogController = ({
   const retryableSaveErrorRef = useRef(false);
   const saveErrorReportedRef = useRef(false);
   const saveConflictRef = useRef(false);
+  const scheduleSucceededRef = useRef(false);
   const scheduleRequestRef = useRef<ScheduledSendTime | null>(null);
+  const submittedOperationRef = useRef<string | undefined>(undefined);
   const heldTaskRef = useRef<HeldTask | null>(null);
   const currentMailboxIdRef = useRef(mailboxId);
   useLayoutEffect(() => {
@@ -521,9 +549,9 @@ export const useComposeDialogController = ({
     }
     try {
       if (demoMode) {
-        deleteDemoDraft(draft);
+        await deleteDemoDraft(draft);
       } else if (managedDemoMode) {
-        deleteManagedDemoDraft(draft);
+        await deleteManagedDemoDraft(draft);
       } else {
         await deleteComposeDraft(mailboxId, draft);
       }
@@ -661,21 +689,23 @@ export const useComposeDialogController = ({
     message: ComposeDraftState;
     scheduledMailboxId: string;
   }) => {
+    scheduleSucceededRef.current = true;
     closeDialog();
+    const action = {
+      label: "Review message",
+      onClick: () => {
+        onReviewScheduled?.(scheduledMailboxId, scheduled.id);
+      },
+    };
     if (scheduled.status === "failed") {
-      toastError(
-        {
-          message:
-            scheduled.errorMessage ??
-            "Scheduling needs attention. Open Sent to review this message.",
-          status: 400,
-        },
-        { boundary: "compose-schedule-preparation" }
-      );
+      toast.error("Scheduling needs attention.", {
+        action,
+        description: scheduled.errorMessage ?? undefined,
+      });
     } else if (scheduled.status === "preparing") {
-      toast("Message saved in Sent. Scheduling is still being confirmed.");
+      toast("Scheduling is still being confirmed.", { action });
     } else if (scheduled.status === "uncertain") {
-      toast("Delivery is being confirmed. Check Sent.");
+      toast("Delivery is being confirmed.", { action });
     } else if (scheduled.status === "sent") {
       toast.success("This message has been sent.");
     } else if (scheduled.status === "sending") {
@@ -688,7 +718,8 @@ export const useComposeDialogController = ({
           dateStyle: "medium",
           timeStyle: "short",
           timeZone: scheduled.timeZone,
-        }).format(new Date(scheduled.sendAt))}.`
+        }).format(new Date(scheduled.sendAt))}.`,
+        { action }
       );
     }
     await Promise.all([
@@ -743,6 +774,10 @@ export const useComposeDialogController = ({
       }
     }
 
+    if ((activeDraftRef.current.recoveryMissingFiles?.length ?? 0) > 0) {
+      toast.error("Reattach or remove the missing files before sending.");
+      return;
+    }
     const anchor = activeDraftRef.current.draftAnchor;
     let unresolvedFields: string[] = [];
     if (!anchor) {
@@ -768,6 +803,7 @@ export const useComposeDialogController = ({
       return;
     }
 
+    submittedOperationRef.current = undefined;
     setDraft((current) => ({
       ...current,
       assistantUnsaved: false,
@@ -800,15 +836,19 @@ export const useComposeDialogController = ({
     }
     const message = buildDraftFromForm(values);
     setDraft({ ...message, saveStatus: "sending" });
-    // oxlint-disable-next-line no-use-before-define -- The form invokes this handler after recovery initializes.
-    recovery.checkpoint();
+    const checkpointSubmission = () => {
+      submittedOperationRef.current = message.sendOperationId;
+      // oxlint-disable-next-line no-use-before-define -- The form invokes this handler after recovery initializes.
+      recovery.checkpoint();
+    };
 
     try {
       if (schedule) {
         const scheduled = await scheduleComposeMessage(
           mailboxId,
           message,
-          schedule
+          schedule,
+          checkpointSubmission
         );
         if (!isCurrentComposeAction(action)) {
           if (isCurrentComposeAction(action, { allowNewerEdits: true })) {
@@ -830,11 +870,16 @@ export const useComposeDialogController = ({
         return;
       }
       if (demoMode) {
-        sendDemoDraft(message);
+        await sendDemoDraft(message);
       } else if (managedDemoMode) {
-        sendManagedDemoDraft(message);
+        await sendManagedDemoDraft(message);
       } else {
-        const held = await sendComposeMessage(mailboxId, message);
+        const held = await sendComposeMessage(
+          mailboxId,
+          message,
+          undefined,
+          checkpointSubmission
+        );
         queryClient.setQueryData(
           orpc.mail.getHeldSend.queryOptions({
             input: { mailboxId, sendOperationId: held.sendOperationId },
@@ -863,9 +908,9 @@ export const useComposeDialogController = ({
     if (message.draftId !== undefined && message.draftId !== "") {
       try {
         if (demoMode) {
-          deleteDemoDraft(message);
+          await deleteDemoDraft(message);
         } else if (managedDemoMode) {
-          deleteManagedDemoDraft(message);
+          await deleteManagedDemoDraft(message);
         } else {
           await deleteComposeDraft(mailboxId, message);
         }
@@ -907,11 +952,13 @@ export const useComposeDialogController = ({
 
   const handleScheduleMessage = async (schedule: ScheduledSendTime) => {
     if (demoMode || managedDemoMode || scheduleRequestRef.current !== null) {
-      return;
+      return false;
     }
     scheduleRequestRef.current = schedule;
+    scheduleSucceededRef.current = false;
     try {
       await form.handleSubmit();
+      return scheduleSucceededRef.current;
     } finally {
       scheduleRequestRef.current = null;
     }
@@ -919,11 +966,35 @@ export const useComposeDialogController = ({
 
   const recovery = useDraftRecovery({
     enabled: persistDrafts && !demoMode && !managedDemoMode && state.open,
-    getDraft: () => ({
-      ...buildDraftFromForm(form.state.values),
-      errorMessage: activeDraftRef.current.errorMessage,
-      saveStatus: activeDraftRef.current.saveStatus,
-    }),
+    getDraft: () => {
+      const { current } = activeDraftRef;
+      const draft = buildDraftFromForm(form.state.values);
+      if (
+        current.saveStatus === "sending" &&
+        submittedOperationRef.current !== current.sendOperationId
+      ) {
+        return { ...draft, holdAttempt: undefined, scheduleAttempt: undefined };
+      }
+      return {
+        ...draft,
+        errorMessage: current.errorMessage,
+        saveStatus: current.saveStatus,
+      };
+    },
+    isDirty: (draft) =>
+      (draft.recoveryMissingFiles?.length ?? 0) > 0 ||
+      ((needsSaveRef.current ||
+        recoveredChangesRef.current ||
+        haveComposeDraftPersistedFieldsChanged(
+          lastSavedDraftRef.current,
+          draft
+        )) &&
+        (Boolean(draft.draftId) ||
+          hasComposeDraftContent(
+            draft,
+            replyOrForwardSeed.current,
+            initialSignatureBody
+          ))),
     mailboxId,
     subscribe: (onChange) => form.store.subscribe(onChange),
   });
@@ -941,6 +1012,7 @@ export const useComposeDialogController = ({
       activeDraftRef.current.assistantUnsaved !== true &&
       activeDraftRef.current.sendUncertain !== true &&
       activeDraftRef.current.saveStatus !== "sending" &&
+      (draft.recoveryMissingFiles?.length ?? 0) === 0 &&
       (!hasComposeDraftContent(
         draft,
         replyOrForwardSeed.current,
@@ -1108,9 +1180,9 @@ export const useComposeDialogController = ({
     let saved: ComposeDraftState;
     try {
       if (demoMode) {
-        saved = saveDemoDraft(draft);
+        saved = await saveDemoDraft(draft);
       } else if (managedDemoMode) {
-        saved = saveManagedDemoDraft(draft);
+        saved = await saveManagedDemoDraft(draft);
       } else {
         saved = await saveComposeDraft(mailboxId, draft);
       }
@@ -1202,6 +1274,8 @@ export const useComposeDialogController = ({
       (draft.recoveryMissingFiles?.length ?? 0) === 0
     ) {
       void recovery.markSaved(draft, () => isCurrentComposeAction(action));
+    } else {
+      recovery.checkpoint();
     }
     void (async () => {
       try {
@@ -1342,7 +1416,12 @@ export const useComposeDialogController = ({
         mailboxId &&
         !sourceUnavailable
       ) {
-        current = await prepareLoadedComposeDraft(mailboxId, current);
+        current = await prepareLoadedComposeDraft(
+          mailboxId,
+          current,
+          undefined,
+          true
+        );
         if (!isCurrentComposeAction(action)) {
           return null;
         }
@@ -1580,18 +1659,25 @@ export const useComposeDialogController = ({
         closeDialog(afterClose, isServerOwnedHold() ? "complete" : "preserve");
         return;
       }
-      if (!(await prepareToLeaveDraft(action))) {
-        if (
-          isCurrentComposeAction(action, {
-            allowNewerEdits: true,
-            allowUncertain: true,
-          })
-        ) {
-          recovery.checkpoint();
+      const prepared = navigator.onLine
+        ? await prepareToLeaveDraft(action)
+        : !needsSaveRef.current &&
+          !recoveredChangesRef.current &&
+          !shouldPersistComposeDraft({
+            currentDraft: lastSavedDraftRef.current,
+            nextDraft: buildDraftFromForm(form.state.values),
+          });
+      if (!isCurrentComposeAction(action)) {
+        return;
+      }
+      const missingFiles =
+        (activeDraftRef.current.recoveryMissingFiles?.length ?? 0) > 0;
+      if (!prepared || missingFiles) {
+        if ((await recovery.keepLocally()) && isCurrentComposeAction(action)) {
+          closeDialog(afterClose, "preserve");
         }
         return;
       }
-      clearComposeDraftRuntimeFiles(activeDraftRef.current);
       closeDialog(afterClose);
     } finally {
       finishComposeAction(action);
@@ -1780,9 +1866,13 @@ export const useComposeDialogController = ({
                 : undefined,
             mailboxId: task.mailboxId,
             onRestore: onRestoreUndoneSend,
+            onReview: (id) => {
+              onReviewScheduled?.(task.mailboxId, id);
+            },
             queryClient,
             remainingMs: terminal.kind === "held" ? terminal.remainingMs : 0,
             sendOperationId: task.sendOperationId,
+            status: terminal.kind === "held" ? terminal.status : "accepted",
           });
           await Promise.all([
             refreshCachedMailboxQueries(queryClient, task.mailboxId, "drafts"),
@@ -2021,33 +2111,6 @@ export const useComposeDialogController = ({
     finishingRef.current = true;
     setState((current) => ({ ...current, isFinishing: true }));
     try {
-      if (draft.holdAttempt === true) {
-        const held = await rpc.mail.getHeldSend({
-          mailboxId,
-          sendOperationId: draft.sendOperationId,
-        });
-        if (!isCurrentComposeAction(action, { allowUncertain: true })) {
-          return;
-        }
-        if (held !== null) {
-          queryClient.setQueryData(
-            orpc.mail.getHeldSend.queryOptions({
-              input: { mailboxId, sendOperationId: draft.sendOperationId },
-            }).queryKey,
-            held
-          );
-        }
-        const completion = held === null ? null : heldCompletionFor(held);
-        if (
-          held === null ||
-          (held.status === "canceled" && held.draftId === null)
-        ) {
-          await restoreHeldMessage();
-        } else if (completion !== null) {
-          await finishHeldOperation(completion);
-        }
-        return;
-      }
       if (draft.scheduleAttempt) {
         const recovered = await recoverComposeSchedule({
           draft: buildDraftFromForm(form.state.values),
@@ -2068,15 +2131,35 @@ export const useComposeDialogController = ({
         });
         return;
       }
-      const delivery = await rpc.mail.getComposeSendStatus({
+      const delivery = await rpc.mail.getComposeDelivery({
         mailboxId,
         sendOperationId: draft.sendOperationId,
       });
       if (!isCurrentComposeAction(action, { allowUncertain: true })) {
         return;
       }
+      if (delivery.status === "held") {
+        const { held } = delivery;
+        queryClient.setQueryData(
+          orpc.mail.getHeldSend.queryOptions({
+            input: { mailboxId, sendOperationId: draft.sendOperationId },
+          }).queryKey,
+          held
+        );
+        await receiveHeldReceipt({
+          ...held,
+          draftId: action.localId,
+          draftRevision: action.draftRevision,
+          restoredDraftId: held.draftId,
+        });
+        if (held.status === "canceled" && held.draftId === null) {
+          await restoreHeldMessage();
+        }
+        return;
+      }
       if (delivery.status === "sent") {
         closeDialog();
+        toast.success("Message sent.");
         try {
           await Promise.all([
             refreshCachedMailboxQueries(queryClient, mailboxId, "drafts"),
@@ -2093,20 +2176,23 @@ export const useComposeDialogController = ({
         setDraft({
           ...activeDraftRef.current,
           errorMessage: null,
+          holdAttempt: undefined,
           saveStatus: "idle",
+          sendOperationId: crypto.randomUUID(),
           sendUncertain: false,
         });
+        const rejectedAction = captureComposeAction();
         try {
           const prepared = await prepareLoadedComposeDraft(
             mailboxId,
             buildDraftFromForm(form.state.values)
           );
-          if (!isCurrentComposeAction(action)) {
+          if (!isCurrentComposeAction(rejectedAction)) {
             return;
           }
           form.setFieldValue("bodyHtml", prepared.bodyHtml);
         } catch (error) {
-          if (!isCurrentComposeAction(action)) {
+          if (!isCurrentComposeAction(rejectedAction)) {
             return;
           }
           setDraft((current) => ({
@@ -2411,6 +2497,9 @@ export const useComposeDialogController = ({
   };
 
   const toggleRecipientVisibility = (field: "cc" | "bcc") => {
+    if (form.state.values[field].trim() !== "") {
+      return;
+    }
     setState((current) => ({
       ...current,
       showBcc: field === "bcc" ? !current.showBcc : current.showBcc,
@@ -2469,8 +2558,14 @@ export const useComposeDialogController = ({
       if (!isCurrentComposeAction(action) || queuedActionRef.current) {
         return;
       }
-      handleUserDraftChange();
-      draftRevisionRef.current += 1;
+      if (
+        previous.sourceMessageId !== next.draftAnchor?.sourceMessageId &&
+        activeDraftRef.current.draftId &&
+        !form.state.values.bodyHtml.includes("data-compose-quote")
+      ) {
+        toast.info("Close this draft before replying to a different message.");
+        return;
+      }
       const { current } = activeDraftRef;
       const senderAddress =
         previous.sourceMessageId === next.draftAnchor?.sourceMessageId &&
@@ -2517,6 +2612,7 @@ export const useComposeDialogController = ({
               !current.inlineImages.some((existing) => existing.id === asset.id)
           ),
         ]);
+        assertAttachmentBudget([...attachments, ...inlineImages]);
         previousActionRef.current = {
           attachments: prepared.attachments,
           html: prepared.bodyHtml,
@@ -2525,6 +2621,8 @@ export const useComposeDialogController = ({
           sourceMessageId: next.draftAnchor?.sourceMessageId,
         };
       }
+      handleUserDraftChange();
+      draftRevisionRef.current += 1;
       setDraft({
         ...current,
         assistantUnsaved:
@@ -2592,6 +2690,17 @@ export const useComposeDialogController = ({
     }
   };
 
+  const handleRemoveMissingFiles = () => {
+    handleUserDraftChange();
+    draftRevisionRef.current += 1;
+    setDraft((current) => ({
+      ...current,
+      errorMessage: null,
+      recoveryMissingFiles: undefined,
+    }));
+    recovery.checkpoint();
+  };
+
   const addInlineImageFiles = (files: File[]) => {
     if (
       files.length === 0 ||
@@ -2603,6 +2712,11 @@ export const useComposeDialogController = ({
     }
 
     try {
+      assertAttachmentBudget([
+        ...activeDraftRef.current.attachments,
+        ...activeDraftRef.current.inlineImages,
+        ...files,
+      ]);
       handleUserDraftChange();
       const inlineImages = createComposeInlineImagesFromFiles(files);
       const nextDraft = {
@@ -2611,10 +2725,10 @@ export const useComposeDialogController = ({
         bodyText: form.state.values.bodyText,
         errorMessage: null,
         inlineImages: [...activeDraftRef.current.inlineImages, ...inlineImages],
-        recoveryMissingFiles:
-          activeDraftRef.current.recoveryMissingFiles?.filter(
-            (name) => !files.some((file) => file.name === name)
-          ),
+        recoveryMissingFiles: resolveRecoveredFileNames(
+          activeDraftRef.current.recoveryMissingFiles,
+          files
+        ),
         saveStatus: activeDraftRef.current.saveStatus,
         updatedAt: Date.now(),
       };
@@ -2625,10 +2739,15 @@ export const useComposeDialogController = ({
         attachInlineImagesToHtml(nextDraft, inlineImages)
       );
     } catch (error) {
-      toastError(error, { boundary: "compose-inline-images" });
+      toastError(error, {
+        boundary: "compose-inline-images",
+        fallback:
+          "Could not add those images. Keep attachments under 24 MB and try again.",
+      });
       setDraft({
         ...activeDraftRef.current,
-        errorMessage: "Could not add those images.",
+        errorMessage:
+          "Could not add those images. Keep attachments under 24 MB and try again.",
         saveStatus: "error",
       });
     }
@@ -2650,8 +2769,9 @@ export const useComposeDialogController = ({
       setDraft({
         ...draft,
         errorMessage: null,
-        recoveryMissingFiles: draft.recoveryMissingFiles?.filter(
-          (name) => !files.some((file) => file.name === name)
+        recoveryMissingFiles: resolveRecoveredFileNames(
+          draft.recoveryMissingFiles,
+          files
         ),
         saveStatus: activeDraftRef.current.saveStatus,
       });
@@ -2705,7 +2825,14 @@ export const useComposeDialogController = ({
       );
       draftRevisionRef.current += 1;
       handleUserDraftChange();
-      setDraft({ ...draft, saveStatus: activeDraftRef.current.saveStatus });
+      setDraft({
+        ...draft,
+        recoveryMissingFiles: resolveRecoveredFileNames(
+          draft.recoveryMissingFiles,
+          [{ name: attachment.fileName }]
+        ),
+        saveStatus: activeDraftRef.current.saveStatus,
+      });
       recovery.checkpoint();
     } catch (error) {
       toastError(error, {
@@ -2780,6 +2907,7 @@ export const useComposeDialogController = ({
     form,
     handleDialogOpenChange,
     handleFollowUpReminderChange,
+    handleRemoveMissingFiles,
     handleScheduleMessage,
     handleUserDraftChange,
     heldSendQuery,

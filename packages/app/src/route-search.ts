@@ -110,6 +110,7 @@ export const mailboxSearchSchema = z.object({
   messageId: optionalMinLengthSearchString(),
   query: searchQueryParam(),
   reminderId: optionalMinLengthSearchString(),
+  scheduledSendId: optionalMinLengthSearchString(),
   threadId: optionalMinLengthSearchString(),
   view: mailboxWorkspaceViewSearch(),
   workspace: optionalLiteralSearchValue("calendar"),

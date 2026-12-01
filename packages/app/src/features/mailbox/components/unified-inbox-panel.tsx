@@ -896,9 +896,10 @@ export const UnifiedInboxPanel = ({
               hasUnsupportedSearch
             }
             leadingRows={
-              activeMailbox === "sent" && normalizedSearch === "" ? (
+              activeMailbox === "sent" ? (
                 <Suspense fallback={null}>
                   <ScheduledSentRows
+                    searchQuery={normalizedSearch}
                     sources={connectedMailboxes.map((mailbox) => {
                       const color =
                         preferences.colors[mailbox.id] ??

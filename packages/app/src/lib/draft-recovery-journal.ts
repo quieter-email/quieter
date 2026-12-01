@@ -3,6 +3,7 @@ import { mailCache } from "./mail-cache";
 export type DraftRecoveryScope = { userId: string; mailboxId: string };
 export type LocalDraftRecord = DraftRecoveryScope & {
   editorId: string;
+  files?: Record<string, File>;
   localId: string;
   payload: string;
   updatedAt: number;

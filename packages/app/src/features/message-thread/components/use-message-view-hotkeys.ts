@@ -13,6 +13,7 @@ import {
 import type { IconSvgElement } from "@hugeicons/react";
 import {
   buildComposeDraftFromMessageAction,
+  findLinkedDraftForMessage,
   hasDistinctReplyAllRecipients,
 } from "@quieter/app/features/compose/domain/compose-actions";
 import type { ComposeDraftState } from "@quieter/app/features/compose/domain/draft";
@@ -48,7 +49,7 @@ export const useMessageViewHotkeys = ({
   activeMailbox,
   canComposeFromMailbox,
   currentUserEmail,
-  hotkeyLinkedDraftMessage,
+  forwardDraftMessage,
   hotkeyMessage,
   importanceIcon,
   importanceLabel,
@@ -65,11 +66,12 @@ export const useMessageViewHotkeys = ({
   placementIcon,
   placementLabel,
   senderDomain,
+  threadMessages,
 }: {
   activeMailbox: MailboxCategory;
   canComposeFromMailbox: boolean;
   currentUserEmail?: string | null;
-  hotkeyLinkedDraftMessage: MessageListItem | undefined;
+  forwardDraftMessage: MessageListItem | null;
   hotkeyMessage: MessageListItem;
   importanceIcon?: IconSvgElement;
   importanceLabel?: string;
@@ -86,6 +88,7 @@ export const useMessageViewHotkeys = ({
   placementIcon?: IconSvgElement;
   placementLabel?: string;
   senderDomain: string | null;
+  threadMessages: readonly MessageListItem[];
 }) => {
   const requestComposeAction = (action: "reply" | "reply-all" | "forward") => {
     if (!canComposeFromMailbox || onComposeDraftRequested === undefined) {
@@ -95,7 +98,10 @@ export const useMessageViewHotkeys = ({
       buildComposeDraftFromMessageAction({
         action,
         currentUserEmail,
-        existingDraftMessage: hotkeyLinkedDraftMessage,
+        existingDraftMessage:
+          action === "forward"
+            ? forwardDraftMessage
+            : findLinkedDraftForMessage(threadMessages, hotkeyMessage, action),
         message: hotkeyMessage,
         senderDomain,
       })

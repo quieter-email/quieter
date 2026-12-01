@@ -275,6 +275,7 @@
     "./lib/connector-icons": "./src/lib/connector-icons.ts",
     "./lib/connectors-query": "./src/lib/connectors-query.ts",
     "./lib/demo-mail/actions": "./src/lib/demo-mail/actions.ts",
+    "./lib/demo-mail/compose-files": "./src/lib/demo-mail/compose-files.ts",
     "./lib/demo-mail/fixtures": "./src/lib/demo-mail/fixtures.ts",
     "./lib/demo-mail/label-automation": "./src/lib/demo-mail/label-automation.ts",
     "./lib/demo-mail/queries": "./src/lib/demo-mail/queries.ts",

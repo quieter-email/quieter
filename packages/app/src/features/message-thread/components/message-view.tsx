@@ -51,6 +51,7 @@ import {
   getMessageQuarantineFolder,
   MAILBOX_LABELS,
 } from "@quieter/app/lib/mail";
+import { findMessagesInCachedMailboxQueries } from "@quieter/app/lib/mail/inbox-query/query-cache";
 import { getThreadWithDetailsOptions } from "@quieter/app/lib/mail/thread-query";
 import { orpc } from "@quieter/app/lib/orpc";
 import { isSandboxMailboxId } from "@quieter/app/lib/sandbox-mailbox";
@@ -191,6 +192,12 @@ const MessageViewContent = (props: MessageViewContentProps) => {
   const agentWorkspace = useAgentWorkspace();
   const openInlineCompose = (draft: ComposeDraftState) => {
     if (!draft.draftId && isBodyRefreshPending) {
+      return;
+    }
+    if (inlineDraft && draft.draftId) {
+      if (draft.draftId !== inlineDraft.draftId) {
+        toast.info("Close the open draft before continuing another one.");
+      }
       return;
     }
     composeRevisionRef.current += 1;
@@ -437,6 +444,18 @@ const MessageViewContent = (props: MessageViewContentProps) => {
     .map((item) => item.id);
   const canSetReminder =
     mailboxProvider !== "api" && activeMailbox !== "drafts";
+  const forwardDraftMessage = findLinkedDraftForMessage(
+    [
+      ...threadMessages,
+      ...findMessagesInCachedMailboxQueries(
+        queryClient,
+        mailboxId,
+        (entry) => entry.draftAnchor?.seededBy === "forward"
+      ),
+    ],
+    hotkeyMessage,
+    "forward"
+  );
   const showInlineCompose = canComposeFromMailbox && activeMailbox !== "drafts";
   const showReplyAll = hasDistinctReplyAllRecipients(
     hotkeyMessage,
@@ -447,7 +466,7 @@ const MessageViewContent = (props: MessageViewContentProps) => {
     activeMailbox,
     canComposeFromMailbox: canComposeFromMailbox && !isBodyRefreshPending,
     currentUserEmail,
-    hotkeyLinkedDraftMessage,
+    forwardDraftMessage,
     hotkeyMessage,
     importanceIcon: threadIsImportant ? StarOffIcon : StarIcon,
     importanceLabel,
@@ -464,6 +483,7 @@ const MessageViewContent = (props: MessageViewContentProps) => {
     placementIcon: returnThreadToInbox ? InboxIcon : CheckmarkCircle02Icon,
     placementLabel,
     senderDomain,
+    threadMessages,
   });
   const openSnooze = () => {
     if (snoozeAction !== null) {
@@ -511,9 +531,9 @@ const MessageViewContent = (props: MessageViewContentProps) => {
         );
       }
       const existingDraftMessage =
-        input.action === "forward"
-          ? null
-          : findLinkedDraftForMessage(threadMessages, source);
+        input.action === "forward" && source.id === hotkeyMessage.id
+          ? forwardDraftMessage
+          : findLinkedDraftForMessage(threadMessages, source, input.action);
       if (input.bodyText !== undefined && existingDraftMessage) {
         throw new Error(
           "This message already has a saved draft. Open the draft without supplying a reply body to review it."
@@ -989,8 +1009,6 @@ const MessageViewContent = (props: MessageViewContentProps) => {
                                   : buildComposeDraftFromMessageAction({
                                       action: "reply",
                                       currentUserEmail,
-                                      existingDraftMessage:
-                                        hotkeyLinkedDraftMessage,
                                       message: hotkeyMessage,
                                       senderDomain,
                                     })
@@ -1037,7 +1055,11 @@ const MessageViewContent = (props: MessageViewContentProps) => {
                                       action: "reply-all",
                                       currentUserEmail,
                                       existingDraftMessage:
-                                        hotkeyLinkedDraftMessage,
+                                        findLinkedDraftForMessage(
+                                          threadMessages,
+                                          hotkeyMessage,
+                                          "reply-all"
+                                        ),
                                       message: hotkeyMessage,
                                       senderDomain,
                                     })
@@ -1088,16 +1110,26 @@ const MessageViewContent = (props: MessageViewContentProps) => {
                               </span>
                             </Button>
                           ) : null}
-                          <IconButtonTooltip label="Forward">
+                          <IconButtonTooltip
+                            label={
+                              forwardDraftMessage
+                                ? "Continue forward draft"
+                                : "New forward"
+                            }
+                          >
                             <Button
-                              aria-label="Forward"
+                              aria-label={
+                                forwardDraftMessage
+                                  ? "Continue forward draft"
+                                  : "New forward"
+                              }
                               disabled={isBodyRefreshPending}
                               onClick={() => {
                                 openInlineCompose(
                                   buildComposeDraftFromMessageAction({
                                     action: "forward",
                                     currentUserEmail,
-                                    existingDraftMessage: null,
+                                    existingDraftMessage: forwardDraftMessage,
                                     message: hotkeyMessage,
                                     senderDomain,
                                   })
@@ -1109,7 +1141,9 @@ const MessageViewContent = (props: MessageViewContentProps) => {
                             >
                               <Icon aria-hidden icon={ArrowRightDoubleIcon} />
                               <span className="hidden items-center @sm:inline-flex">
-                                Forward
+                                {forwardDraftMessage
+                                  ? "Continue forward draft"
+                                  : "Forward"}
                                 <ShortcutHint
                                   className="ml-4"
                                   shortcutId="detail-forward"

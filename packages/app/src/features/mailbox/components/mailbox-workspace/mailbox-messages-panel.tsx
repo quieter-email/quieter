@@ -313,11 +313,10 @@ export const MailboxMessagesPanel = ({
           <MessageList
             headerAddon={headerAddon}
             leadingRows={
-              activeMailbox === "sent" &&
-              mailboxProvider !== "api" &&
-              normalizedSearchQuery === "" ? (
+              activeMailbox === "sent" && mailboxProvider !== "api" ? (
                 <Suspense fallback={null}>
                   <ScheduledSentRows
+                    searchQuery={normalizedSearchQuery}
                     sources={[
                       {
                         demo: isDemoMode || isManagedDemoMode,

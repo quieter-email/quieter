@@ -1,7 +1,6 @@
 import type { ComposeActionDraft } from "@quieter/app/features/compose/domain/compose-action-quote";
 import {
   createEmptyComposeDraft,
-  normalizeComposeBodyHtml,
   textToComposeBodyHtml,
 } from "@quieter/app/features/compose/domain/draft";
 import type {
@@ -231,12 +230,6 @@ const getReplyRecipients = (
 const normalizeRecipientField = (value: string) =>
   value.trim().replaceAll(/\s+/gu, " ");
 
-const hasSavedDraftBody = (draft: ComposeDraftState) => {
-  const bodyHtml = normalizeComposeBodyHtml(draft.bodyHtml);
-  const bodyText = draft.bodyText.trim();
-  return bodyHtml !== "" || bodyText !== "";
-};
-
 export const buildComposeDraftFromSavedDraftMessage = (
   message: MessageListItem
 ): ComposeDraftState => {
@@ -325,6 +318,14 @@ export const buildComposeDraftFromMessageAction = ({
   message: MessageListItem;
   senderDomain?: string | null;
 }): ComposeActionDraft => {
+  if (
+    existingDraftMessage?.draftId &&
+    existingDraftMessage.draftAnchor?.seededBy === action &&
+    existingDraftMessage.draftAnchor.sourceMessageId === message.id &&
+    existingDraftMessage.draftAnchor.sourceThreadId === message.threadId
+  ) {
+    return buildComposeDraftFromSavedDraftMessage(existingDraftMessage);
+  }
   const { ownedAddresses, senderAddress } = resolveReplySender(
     message,
     currentUserEmail,
@@ -360,49 +361,7 @@ export const buildComposeDraftFromMessageAction = ({
     inlineImages: quotedImages,
     replyHtml,
   };
-  const existingDraftId = existingDraftMessage?.draftId?.trim() ?? "";
-  const existingDraft =
-    existingDraftId !== "" &&
-    existingDraftMessage &&
-    (action === "forward") ===
-      (existingDraftMessage.draftAnchor?.seededBy === "forward")
-      ? buildComposeDraftFromSavedDraftMessage(existingDraftMessage)
-      : null;
-  if (existingDraft && hasSavedDraftBody(existingDraft)) {
-    const fallbackRecipients =
-      action === "forward"
-        ? {
-            bcc: "",
-            cc: "",
-            to: "",
-          }
-        : getReplyRecipients(message, ownedAddresses, action === "reply-all");
-
-    return {
-      ...existingDraft,
-      actionQuote,
-      draftAnchor: buildDraftAnchor(message, action),
-      recipients: {
-        bcc:
-          (existingDraft.recipients.bcc?.trim() ?? "") === ""
-            ? fallbackRecipients.bcc
-            : existingDraft.recipients.bcc,
-        cc:
-          (existingDraft.recipients.cc?.trim() ?? "") === ""
-            ? fallbackRecipients.cc
-            : existingDraft.recipients.cc,
-        to:
-          (existingDraft.recipients.to?.trim() ?? "") === ""
-            ? fallbackRecipients.to
-            : existingDraft.recipients.to,
-      },
-      replyContext: action === "forward" ? null : buildReplyContext(message),
-      senderAddress: existingDraft.senderAddress ?? senderAddress,
-      updatedAt: Date.now(),
-    };
-  }
-
-  const draft = existingDraft ?? createEmptyComposeDraft();
+  const draft = createEmptyComposeDraft();
   const authoredHtml = textToComposeBodyHtml(authoredBodyText) || "<p><br></p>";
   const replyContext = buildReplyContext(message);
   const draftAnchor = buildDraftAnchor(message, action);
@@ -417,7 +376,7 @@ export const buildComposeDraftFromMessageAction = ({
       draftAnchor,
       inlineImages: quotedImages,
       replyContext: null,
-      senderAddress: draft.senderAddress ?? senderAddress,
+      senderAddress,
       subject: withSubjectPrefix(message.subject, "Fwd:", /^fwd?:/iu),
     };
   }
@@ -437,14 +396,15 @@ export const buildComposeDraftFromMessageAction = ({
     inlineImages: quotedImages,
     recipients,
     replyContext,
-    senderAddress: draft.senderAddress ?? senderAddress,
+    senderAddress,
     subject: withSubjectPrefix(message.subject, "Re:", /^re:/iu),
   };
 };
 
 export const findLinkedDraftForMessage = (
   messages: readonly MessageListItem[],
-  sourceMessage: MessageListItem
+  sourceMessage: MessageListItem,
+  action: ComposeActionType = "reply"
 ): MessageListItem | null => {
   const sourceDraftId = sourceMessage.draftId?.trim() ?? "";
   if (sourceDraftId !== "") {
@@ -458,25 +418,10 @@ export const findLinkedDraftForMessage = (
     if (
       draftId === "" ||
       message.id === sourceMessage.id ||
-      message.draftAnchor?.seededBy === "forward"
+      message.draftAnchor?.seededBy !== action ||
+      message.draftAnchor.sourceMessageId !== sourceMessage.id ||
+      message.draftAnchor.sourceThreadId !== sourceMessage.threadId
     ) {
-      continue;
-    }
-
-    const anchorSourceMessageId =
-      message.draftAnchor?.sourceMessageId?.trim() ?? "";
-    const anchorSourceThreadId =
-      message.draftAnchor?.sourceThreadId?.trim() ?? "";
-    const sourceThreadId = sourceMessage.threadId?.trim() ?? "";
-    const matchesByAnchor =
-      sourceThreadId !== "" &&
-      anchorSourceMessageId === sourceMessage.id &&
-      anchorSourceThreadId === sourceThreadId;
-    const matchesByThread =
-      sourceThreadId !== "" &&
-      (anchorSourceThreadId || message.threadId?.trim()) === sourceThreadId;
-
-    if (!matchesByAnchor && !matchesByThread) {
       continue;
     }
 

@@ -1,5 +1,7 @@
+import { loadDemoComposeFile } from "@quieter/app/lib/demo-mail/compose-files";
 import type { MessageAttachment } from "@quieter/app/lib/mail";
 import { rpc } from "@quieter/app/lib/orpc";
+import { isSandboxMailboxId } from "@quieter/app/lib/sandbox-mailbox";
 import type { ComposeDraftAnchor } from "@quieter/mail/compose/schema";
 import type { FollowUpReminderIntent } from "@quieter/mail/reminders";
 import type { ScheduledSendTime } from "@quieter/mail/scheduled-send";
@@ -243,6 +245,35 @@ const rememberRuntimeFile = (id: string, file: File) => {
     file,
     objectUrl: URL.createObjectURL(file),
   });
+};
+
+export const collectComposeRecoveryFiles = (draft: ComposeDraftState) => {
+  const files: Record<string, File> = {};
+  let bytes = 0;
+  for (const asset of [...draft.attachments, ...draft.inlineImages]) {
+    const file = runtimeBinaryById.get(asset.id)?.file;
+    if (
+      !asset.gmailAttachmentId &&
+      file &&
+      bytes + file.size <= MAX_TOTAL_ATTACHMENT_BYTES
+    ) {
+      files[asset.id] = file;
+      bytes += file.size;
+    }
+  }
+  return files;
+};
+
+export const restoreComposeRecoveryFiles = (
+  draft: Pick<ComposeDraftState, "attachments" | "inlineImages">,
+  files: Record<string, File>
+) => {
+  for (const asset of [...draft.attachments, ...draft.inlineImages]) {
+    const file = files[asset.id];
+    if (file instanceof File && !runtimeBinaryById.has(asset.id)) {
+      rememberRuntimeFile(asset.id, file);
+    }
+  }
 };
 
 export const cloneComposeDraftRuntimeFiles = (
@@ -587,6 +618,20 @@ export const loadComposeRuntimeFile = async <
       const pending = { removed: false };
       pendingRuntimeFiles.set(asset.id, pending);
       try {
+        if (isSandboxMailboxId(mailboxId)) {
+          const file = await loadDemoComposeFile(
+            mailboxId,
+            sourceMessageId,
+            asset.gmailAttachmentId
+          );
+          if (!file) {
+            throw new Error(`Missing preview file for ${asset.name}.`);
+          }
+          if (!pending.removed) {
+            rememberRuntimeFile(asset.id, file);
+          }
+          return { ...asset, file };
+        }
         const { file } = await rpc.mail.getAttachment(
           {
             attachmentId: asset.gmailAttachmentId,
@@ -654,7 +699,7 @@ const createComposeInlineImageFromFile = (
 export const createComposeInlineImagesFromFiles = (files: FileList | File[]) =>
   Array.from(files, (file) => createComposeInlineImageFromFile(file));
 
-const assertAttachmentBudget = (assets: readonly { size: number }[]) => {
+export const assertAttachmentBudget = (assets: readonly { size: number }[]) => {
   const totalSize = assets.reduce((sum, asset) => sum + asset.size, 0);
 
   if (totalSize > MAX_TOTAL_ATTACHMENT_BYTES) {
@@ -793,18 +838,20 @@ const serializeDraft = async (
 export const prepareLoadedComposeDraft = async (
   mailboxId: string,
   draft: ComposeDraftState,
-  signal?: AbortSignal
+  signal?: AbortSignal,
+  requireFiles = false
 ): Promise<ComposeDraftState> => {
-  const loaded = await Promise.allSettled(
-    [...draft.inlineImages, ...draft.attachments].map(
-      async (asset) =>
-        await loadComposeRuntimeFile(asset, mailboxId, draft.messageId, signal)
-    )
+  const assets = requireFiles
+    ? [...draft.attachments, ...draft.inlineImages]
+    : draft.inlineImages;
+  const loading = assets.map(
+    async (asset) =>
+      await loadComposeRuntimeFile(asset, mailboxId, draft.messageId, signal)
   );
-  for (const result of loaded) {
-    if (result.status === "rejected") {
-      throw result.reason;
-    }
+  if (requireFiles) {
+    await Promise.all(loading);
+  } else {
+    await Promise.allSettled(loading);
   }
   signal?.throwIfAborted();
   const doc = new DOMParser().parseFromString(draft.bodyHtml, "text/html");
@@ -818,11 +865,11 @@ export const prepareLoadedComposeDraft = async (
           `cid:${asset.contentId.toLowerCase()}`
     );
     if (image) {
-      const objectUrl = getComposeRuntimeObjectUrl(image.id);
-      if (objectUrl) {
-        element.setAttribute("src", objectUrl);
-        element.dataset.composeInlineId = image.id;
-      }
+      element.setAttribute(
+        "src",
+        getComposeRuntimeObjectUrl(image.id) ?? `cid:${image.contentId}`
+      );
+      element.dataset.composeInlineId = image.id;
     }
   }
   return { ...draft, bodyHtml: doc.body.innerHTML };
@@ -854,9 +901,11 @@ export const saveComposeDraft = async (
 export const sendComposeMessage = async (
   mailboxId: string,
   draft: ComposeDraftState,
-  signal?: AbortSignal
+  signal?: AbortSignal,
+  onSubmit?: () => void
 ) => {
   const message = await serializeDraft(mailboxId, draft, signal);
+  onSubmit?.();
   try {
     return await rpc.mail.sendMessage({ mailboxId, message }, { signal });
   } catch (error) {
@@ -895,9 +944,11 @@ export const sendComposeMessage = async (
 export const scheduleComposeMessage = async (
   mailboxId: string,
   draft: ComposeDraftState,
-  schedule: ScheduledSendTime
+  schedule: ScheduledSendTime,
+  onSubmit?: () => void
 ) => {
   const message = await serializeDraft(mailboxId, draft);
+  onSubmit?.();
   try {
     return await rpc.scheduledSends.create({ mailboxId, message, ...schedule });
   } catch (error) {
