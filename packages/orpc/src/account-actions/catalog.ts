@@ -459,6 +459,7 @@ export const orpcActions = {
     ],
     getByOperation: ["read", "Look up a scheduled send by operation ID."],
     list: ["read", "List queued and failed scheduled sends for a mailbox."],
+    preview: "internal",
     recoverAttempt: [
       "write",
       "Look up an uncertain scheduling attempt and recover if it was abandoned.",

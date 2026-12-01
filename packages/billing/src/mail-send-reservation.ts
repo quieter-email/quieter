@@ -150,6 +150,7 @@ export const reserveOrganizationMailSend = async (input: {
         .limit(1);
       if (openAi !== undefined) {
         throw new ORPCError("FORBIDDEN", {
+          data: { retryableSendAdmission: true, sendNotStarted: true },
           message:
             "Wait for the current AI request to finish before sending team mail.",
         });
