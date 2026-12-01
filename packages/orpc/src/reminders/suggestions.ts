@@ -98,7 +98,10 @@ export const updateReminderPreferences = async (
         automatic: value.automatic,
         automaticEnabledAt,
         suggestionsOptedIn: value.suggestions,
-        timeZone: value.timeZone,
+        timeZone:
+          value.automatic === true && value.timeZone !== undefined
+            ? sql`case when ${mailReminderPreference.automatic} then ${mailReminderPreference.timeZone} else ${value.timeZone} end`
+            : value.timeZone,
         updatedAt: now,
       },
       target: [mailReminderPreference.userId, mailReminderPreference.mailboxId],

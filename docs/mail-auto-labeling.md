@@ -1,6 +1,6 @@
 # Automatic labeling
 
-The Labels workspace shows existing labels and nested groups. Groups organize labels within one mailbox. They leave label names, message assignments, and automation settings intact. Each label has an auto-label switch and a Prompt button. Saving a prompt preserves the label's enabled state. The mailbox-wide switch controls whether new mail is labeled automatically.
+The Labels workspace shows existing labels and top-level groups. Groups organize labels within one mailbox. Previously nested groups now appear at the top level and keep their assigned labels. Grouping leaves label names, message assignments, and automation settings intact. Each label has an auto-label switch and a Prompt button. Saving a prompt preserves the label's enabled state. The mailbox-wide switch controls whether new mail is labeled automatically.
 
 ## Matching
 

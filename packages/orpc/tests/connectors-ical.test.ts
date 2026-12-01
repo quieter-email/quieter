@@ -34,6 +34,7 @@ describe("ICS connector parsing", () => {
         "BEGIN:VCALENDAR",
         "BEGIN:VEVENT",
         "UID:event-1@example.com",
+        "SEQUENCE:2",
         "SUMMARY:Planning sync",
         "DESCRIPTION:Discuss roadmap",
         " and launch notes",
@@ -52,9 +53,26 @@ describe("ICS connector parsing", () => {
       iCalUID: "event-1@example.com",
       location: "Conference Room",
       recurrence: ["RRULE:FREQ=WEEKLY;COUNT=3"],
+      sequence: 2,
       start: { dateTime: "2026-07-01T09:00:00", timeZone: "Europe/Berlin" },
       summary: "Planning sync",
     });
+  });
+
+  test("rejects cancelled events without relying on the calendar method", () => {
+    expect(() =>
+      parseIcsToGoogleCalendarEvent(
+        [
+          "BEGIN:VCALENDAR",
+          "BEGIN:VEVENT",
+          "UID:previously-scheduled@example.test",
+          "DTSTART:20260701T090000Z",
+          "STATUS:CANCELLED",
+          "END:VEVENT",
+          "END:VCALENDAR",
+        ].join("\r\n")
+      )
+    ).toThrow(/cancellation/u);
   });
 
   test("parses an all-day event with an implicit exclusive end date", () => {

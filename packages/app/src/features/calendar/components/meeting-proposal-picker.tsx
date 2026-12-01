@@ -261,6 +261,19 @@ const MeetingProposalEditor = ({
             availability.data?.status !== "complete"
           }
           onClick={() => {
+            const now = Date.now();
+            if (slots.some((slot) => Date.parse(slot.start) <= now)) {
+              store.setState((current) => ({
+                ...current,
+                problem:
+                  "Some selected times have passed. Review the refreshed options before inserting.",
+                selected: current.selected.filter(
+                  (start) => Date.parse(start) > now
+                ),
+              }));
+              void availability.refetch();
+              return;
+            }
             const scope = parseCalendarAvailabilityForm({
               calendars,
               form: filters,

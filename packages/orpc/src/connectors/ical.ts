@@ -18,6 +18,7 @@ export type GoogleCalendarEventDraft = {
   iCalUID?: string;
   location?: string;
   recurrence?: string[];
+  sequence?: number;
   start: GoogleCalendarEventDate;
   summary: string;
 };
@@ -25,6 +26,9 @@ export type GoogleCalendarEventDraft = {
 export class UnsupportedCalendarInvitationError extends Error {
   override name = "UnsupportedCalendarInvitationError";
 }
+
+const cancellationMessage =
+  "This is a cancellation. Open your calendar to review the canceled event.";
 
 const toCalendarDate = (
   date: ICAL.Time,
@@ -55,7 +59,7 @@ export const parseIcsToGoogleCalendarEvent = (
   ) {
     throw new UnsupportedCalendarInvitationError(
       method.toUpperCase() === "CANCEL"
-        ? "This is a cancellation. Open your calendar to review the canceled event."
+        ? cancellationMessage
         : "This calendar message is not a new invitation. Open your calendar to review the event."
     );
   }
@@ -68,6 +72,10 @@ export const parseIcsToGoogleCalendarEvent = (
     throw new UnsupportedCalendarInvitationError(
       "This attachment contains multiple events. Import it from your calendar account."
     );
+  }
+  const status = component.getFirstPropertyValue("status");
+  if (typeof status === "string" && status.toUpperCase() === "CANCELLED") {
+    throw new UnsupportedCalendarInvitationError(cancellationMessage);
   }
   if (component.hasProperty("recurrence-id")) {
     throw new UnsupportedCalendarInvitationError(
@@ -91,6 +99,7 @@ export const parseIcsToGoogleCalendarEvent = (
   const description = event.description?.trim();
   const location = event.location?.trim();
   const iCalUID = event.uid?.trim();
+  const sequence = component.getFirstPropertyValue("sequence");
   const recurrence = component
     .getAllProperties()
     .filter((property) =>
@@ -103,6 +112,11 @@ export const parseIcsToGoogleCalendarEvent = (
     ...(iCalUID ? { iCalUID } : {}),
     ...(location ? { location } : {}),
     ...(recurrence.length > 0 ? { recurrence } : {}),
+    ...(typeof sequence === "number" &&
+    Number.isSafeInteger(sequence) &&
+    sequence >= 0
+      ? { sequence }
+      : {}),
     start: toCalendarDate(event.startDate, startProperty),
     summary: event.summary?.trim() || "Calendar event",
   };
