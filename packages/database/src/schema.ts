@@ -3488,6 +3488,7 @@ export const billingAccountSettings = pgTable(
     checkoutProduct: text("checkoutProduct").$type<BillingPlan>(),
     checkoutProviderProductId: text("checkoutProviderProductId"),
     checkoutUrl: text("checkoutUrl"),
+    deletionCleanupStartedAt: timestamp("deletionCleanupStartedAt"),
     deletionRequestedAt: timestamp("deletionRequestedAt"),
     monthlyOverageLimitMicroCents: bigint("monthlyOverageLimitMicroCents", {
       mode: "number",
