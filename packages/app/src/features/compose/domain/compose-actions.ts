@@ -2,6 +2,7 @@ import type { ComposeActionDraft } from "@quieter/app/features/compose/domain/co
 import {
   createEmptyComposeDraft,
   normalizeComposeBodyHtml,
+  textToComposeBodyHtml,
 } from "@quieter/app/features/compose/domain/draft";
 import type {
   ComposeDraftState,
@@ -270,11 +271,13 @@ export const hasDistinctReplyAllRecipients = (
 
 export const buildComposeDraftFromMessageAction = ({
   action,
+  authoredBodyText = "",
   currentUserEmail,
   existingDraftMessage,
   message,
 }: {
   action: ComposeActionType;
+  authoredBodyText?: string;
   currentUserEmail: string | null | undefined;
   existingDraftMessage?: MessageListItem | null;
   message: MessageListItem;
@@ -351,6 +354,7 @@ export const buildComposeDraftFromMessageAction = ({
   }
 
   const draft = existingDraft ?? createEmptyComposeDraft();
+  const authoredHtml = textToComposeBodyHtml(authoredBodyText) || "<p><br></p>";
   const replyContext = buildReplyContext(message);
   const draftAnchor = buildDraftAnchor(message, action);
 
@@ -359,8 +363,8 @@ export const buildComposeDraftFromMessageAction = ({
       ...draft,
       actionQuote,
       attachments: forwardedAttachments,
-      bodyHtml: `<p><br></p>${forwardHtml}`,
-      bodyText: forwardText,
+      bodyHtml: `${authoredHtml}${forwardHtml}`,
+      bodyText: `${authoredBodyText}${forwardText}`,
       draftAnchor,
       inlineImages: quotedImages,
       replyContext: null,
@@ -377,8 +381,8 @@ export const buildComposeDraftFromMessageAction = ({
   return {
     ...draft,
     actionQuote,
-    bodyHtml: `<p><br></p>${replyHtml}`,
-    bodyText: replyText,
+    bodyHtml: `${authoredHtml}${replyHtml}`,
+    bodyText: `${authoredBodyText}${replyText}`,
     draftAnchor,
     inlineImages: quotedImages,
     recipients,

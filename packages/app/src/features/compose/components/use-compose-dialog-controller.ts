@@ -1,5 +1,6 @@
 "use client";
 
+import { ORPCError } from "@orpc/client";
 import { useAgentWorkspace } from "@quieter/app/features/chat/domain/workspace-context";
 import { useDraftAutosave } from "@quieter/app/features/compose/components/use-draft-autosave";
 import { useDraftRecovery } from "@quieter/app/features/compose/components/use-draft-recovery";
@@ -38,6 +39,7 @@ import {
   textToComposeBodyHtml,
 } from "@quieter/app/features/compose/domain/draft";
 import type { ComposeDraftState } from "@quieter/app/features/compose/domain/draft";
+import { useMailboxNavigationBlocker } from "@quieter/app/features/mailbox/components/mailbox-workspace/use-mailbox-route-search";
 import { toastError } from "@quieter/app/lib/error-toast";
 import {
   deleteDemoDraft,
@@ -49,6 +51,7 @@ import {
   refreshCachedMailboxQueries,
   removeDraftMessageFromCaches,
 } from "@quieter/app/lib/mail/inbox-query/index";
+import { getSandboxThread } from "@quieter/app/lib/mail/thread-query";
 import { getThreadQueryKey } from "@quieter/app/lib/mail/thread-query-keys";
 import {
   deleteManagedDemoDraft,
@@ -65,13 +68,13 @@ import {
   composeSendFormValuesSchema,
   getUnresolvedSnippetFields,
 } from "@quieter/mail/compose/schema";
+import { getAuthoredSnippetContent } from "@quieter/mail/compose/snippet-quotes";
 import type { FollowUpReminderIntent } from "@quieter/mail/reminders";
 import type { ScheduledSendTime } from "@quieter/mail/scheduled-send";
 import type { RouterOutputs } from "@quieter/orpc";
 import { toast } from "@quieter/ui/toast";
 import { revalidateLogic, useForm } from "@tanstack/react-form";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useBlocker } from "@tanstack/react-router";
 import {
   useEffect,
   useEffectEvent,
@@ -81,6 +84,8 @@ import {
 } from "react";
 
 import { recoverComposeSchedule } from "../domain/scheduled-recovery";
+import { showHeldSendToast } from "./held-send-toast";
+import type { RestoreUndoneDraft } from "./held-send-toast";
 
 type ComposeDraftUpdate =
   | ComposeDraftState
@@ -107,7 +112,12 @@ export type PreparedComposeSenderSwitch = {
 
 export type ComposeHeldReceipt = Pick<
   NonNullable<RouterOutputs["mail"]["getHeldSend"]>,
-  "sendOperationId" | "status" | "canUndo" | "undoUntil"
+  | "sendOperationId"
+  | "status"
+  | "canUndo"
+  | "errorMessage"
+  | "remainingMs"
+  | "undoUntil"
 > & {
   mailboxId: string;
   draftId: string;
@@ -130,7 +140,39 @@ type HeldCompletion =
   | { kind: "undo" }
   | { kind: "abandoned" }
   | { kind: "accepted" }
-  | { kind: "canceled"; draftId: string | null };
+  | { kind: "canceled"; draftId: string | null }
+  | { kind: "held"; canUndo: boolean; remainingMs: number };
+
+type HeldStatusSnapshot = Pick<
+  ComposeHeldReceipt,
+  "canUndo" | "errorMessage" | "remainingMs" | "status"
+> & { draftId: string | null };
+
+// Held and dispatching sends belong to the server once confirmed: the composer
+// closes and a toast offers Undo. Other states keep the composer open.
+const heldCompletionFor = (
+  held: HeldStatusSnapshot
+): Exclude<HeldCompletion, { kind: "undo" | "abandoned" }> | null => {
+  if (held.status === "accepted") {
+    return { kind: "accepted" };
+  }
+  if (held.status === "canceled") {
+    return held.draftId === null
+      ? null
+      : { draftId: held.draftId, kind: "canceled" };
+  }
+  if (
+    (held.status === "held" || held.status === "dispatching") &&
+    held.errorMessage === null
+  ) {
+    return {
+      canUndo: held.status === "held" && held.canUndo,
+      kind: "held",
+      remainingMs: held.remainingMs,
+    };
+  }
+  return null;
+};
 
 const SUPPRESSED_RECIPIENT_MESSAGE =
   "This message includes a recipient that can no longer receive mail from this team.";
@@ -174,6 +216,7 @@ export const useComposeDialogController = ({
   getTextFromHtml,
   onClose,
   onRecipientProblem,
+  onRestoreUndoneSend,
   onUnresolvedSnippetFields,
   persistDrafts = true,
   signature,
@@ -191,6 +234,7 @@ export const useComposeDialogController = ({
   getTextFromHtml: (html: string) => string;
   onClose?: () => void;
   onRecipientProblem?: () => void;
+  onRestoreUndoneSend?: RestoreUndoneDraft;
   onUnresolvedSnippetFields: (fields: string[]) => void;
   persistDrafts?: boolean;
   signature?: { html: string | null; text: string | null };
@@ -233,6 +277,14 @@ export const useComposeDialogController = ({
   });
   // oxlint-disable-next-line react/hook-use-state -- Later draft and action changes write the form explicitly.
   const [defaultValues] = useState(() => draftToComposeFormValues(state.draft));
+  const initialSignatureBody = initialDraft?.draftId
+    ? null
+    : defaultValues.bodyHtml;
+  const replyOrForwardSeed = useRef(
+    initialDraft?.actionQuote && !initialDraft.draftId
+      ? initialDraft
+      : undefined
+  );
   const needsSaveRef = useRef(initialDraftNeedsSave && persistDrafts);
   const activeDraftRef = useRef(state.draft);
   const runtimeDraftRef = useRef(state.draft);
@@ -242,6 +294,7 @@ export const useComposeDialogController = ({
       (state.draft.saveStatus === "idle" && !!state.draft.draftId)
   );
   const draftClosedRef = useRef(false);
+  const userEditedDraftRef = useRef(false);
   const mountedRef = useRef(false);
   const savingRef = useRef<Promise<boolean> | null>(null);
   const finishingRef = useRef(false);
@@ -260,6 +313,7 @@ export const useComposeDialogController = ({
   useLayoutEffect(() => {
     currentMailboxIdRef.current = mailboxId;
   }, [mailboxId]);
+  const heldReceiptRef = useRef<string | null>(null);
   const heldTerminalRef = useRef<{
     sendOperationId: string;
     completion: Exclude<HeldCompletion, { kind: "undo" }>;
@@ -380,11 +434,39 @@ export const useComposeDialogController = ({
     });
   };
 
-  const closeDialog = (afterClose?: () => void, preserveRecovery = false) => {
-    if (preserveRecovery) {
+  const isServerOwnedHold = () => {
+    const draft = activeDraftRef.current;
+    const currentMailboxId = currentMailboxIdRef.current;
+    if (
+      !currentMailboxId ||
+      !draft.sendOperationId ||
+      draft.holdAttempt !== true ||
+      draft.sendUncertain !== true ||
+      draft.heldDraftHasNewerEdits === true
+    ) {
+      return false;
+    }
+    return (
+      heldReceiptRef.current === draft.sendOperationId ||
+      !!queryClient.getQueryData(
+        orpc.mail.getHeldSend.queryOptions({
+          input: {
+            mailboxId: currentMailboxId,
+            sendOperationId: draft.sendOperationId,
+          },
+        }).queryKey
+      )
+    );
+  };
+
+  const closeDialog = (
+    afterClose?: () => void,
+    recoveryMode: "complete" | "completed" | "preserve" = "complete"
+  ) => {
+    if (recoveryMode === "preserve") {
       // oxlint-disable-next-line no-use-before-define -- This handler runs after recovery initializes.
       recovery.checkpoint();
-    } else {
+    } else if (recoveryMode === "complete") {
       // oxlint-disable-next-line no-use-before-define -- This handler runs after recovery initializes.
       void recovery.complete(activeDraftRef.current);
     }
@@ -412,7 +494,90 @@ export const useComposeDialogController = ({
     await queryClient.invalidateQueries({ queryKey });
   };
 
+  const removeSavedDraft = async (
+    draft: ComposeDraftState,
+    action: ComposeActionToken,
+    leaveOnConflict = false
+  ): Promise<"removed" | "conflict" | "failed"> => {
+    if (!mailboxId || !draft.draftId) {
+      return "removed";
+    }
+    try {
+      if (demoMode) {
+        deleteDemoDraft(draft);
+      } else if (managedDemoMode) {
+        deleteManagedDemoDraft(draft);
+      } else {
+        await deleteComposeDraft(mailboxId, draft);
+      }
+    } catch (error) {
+      if (
+        leaveOnConflict &&
+        error instanceof ORPCError &&
+        error.code === "CONFLICT"
+      ) {
+        return "conflict";
+      }
+      if (isCurrentComposeAction(action)) {
+        setDraft({
+          ...draft,
+          errorMessage: "Your draft could not be deleted. Please try again.",
+          saveStatus: "error",
+        });
+        toastError(error, { boundary: "compose-discard" });
+      }
+      return "failed";
+    }
+    void (async () => {
+      try {
+        if (draft.messageId) {
+          await removeDraftMessageFromCaches(
+            queryClient,
+            mailboxId,
+            draft.messageId,
+            draft.replyContext?.threadId ?? draft.draftAnchor?.sourceThreadId
+          );
+        } else {
+          await refreshCachedMailboxQueries(queryClient, mailboxId, "drafts");
+        }
+      } catch (error) {
+        toastError(error, {
+          boundary: "compose-discard-refresh",
+          fallback: "Draft deleted. Refresh to update your mailbox.",
+        });
+      }
+    })();
+    return "removed";
+  };
+
   const handleSendFailure = (error: unknown) => {
+    const data: unknown =
+      error instanceof ORPCError && error.code === "BAD_REQUEST"
+        ? error.data
+        : undefined;
+    if (
+      typeof data === "object" &&
+      data !== null &&
+      "unresolvedSnippetFields" in data
+    ) {
+      const { unresolvedSnippetFields } = data;
+      if (
+        Array.isArray(unresolvedSnippetFields) &&
+        unresolvedSnippetFields.length > 0 &&
+        unresolvedSnippetFields.every((field) => typeof field === "string")
+      ) {
+        setDraft((draft) => ({
+          ...draft,
+          holdAttempt: undefined,
+          saveStatus: "idle",
+          scheduleAttempt: undefined,
+        }));
+        // oxlint-disable-next-line no-use-before-define -- Submission runs after recovery initializes.
+        recovery.checkpoint();
+        onUnresolvedSnippetFields(unresolvedSnippetFields);
+        return;
+      }
+    }
     const isRecipientProblem = isSuppressedRecipientError(error);
     const deliveryUncertain =
       typeof error === "object" &&
@@ -485,21 +650,21 @@ export const useComposeDialogController = ({
         {
           message:
             scheduled.errorMessage ??
-            "Scheduling needs attention. Open Scheduled to review this message.",
+            "Scheduling needs attention. Open Sent to review this message.",
           status: 400,
         },
         { boundary: "compose-schedule-preparation" }
       );
     } else if (scheduled.status === "preparing") {
-      toast("Message saved in Scheduled. Scheduling is still being confirmed.");
+      toast("Message saved in Sent. Scheduling is still being confirmed.");
     } else if (scheduled.status === "uncertain") {
-      toast("Delivery is being confirmed. Check Scheduled or Sent.");
+      toast("Delivery is being confirmed. Check Sent.");
     } else if (scheduled.status === "sent") {
       toast.success("This message has been sent.");
     } else if (scheduled.status === "sending") {
       toast("This message is sending.");
     } else if (scheduled.status === "cancelled") {
-      toast.success("This scheduled send was cancelled. Check Drafts.");
+      toast.success("This scheduled send was canceled. Check Drafts.");
     } else {
       toast.success(
         `Scheduled for ${new Intl.DateTimeFormat(undefined, {
@@ -545,7 +710,26 @@ export const useComposeDialogController = ({
       return;
     }
 
-    const unresolvedFields = getUnresolvedSnippetFields(values);
+    const anchor = activeDraftRef.current.draftAnchor;
+    let unresolvedFields: string[] = [];
+    if (!anchor) {
+      unresolvedFields = getUnresolvedSnippetFields(values);
+    } else if (demoMode || managedDemoMode) {
+      const source = getSandboxThread(
+        mailboxId,
+        anchor.sourceThreadId
+      )?.messages.find((candidate) => candidate.id === anchor.sourceMessageId);
+      if (source) {
+        const { authoredBodyHtml, authoredBodyText } =
+          getAuthoredSnippetContent({ ...values, draftAnchor: anchor }, source);
+        unresolvedFields = getUnresolvedSnippetFields({
+          bodyHtml: authoredBodyHtml,
+          bodyText: authoredBodyText,
+        });
+      } else {
+        unresolvedFields = getUnresolvedSnippetFields(values);
+      }
+    }
     if (unresolvedFields.length > 0) {
       onUnresolvedSnippetFields(unresolvedFields);
       return;
@@ -708,7 +892,6 @@ export const useComposeDialogController = ({
       saveStatus: activeDraftRef.current.saveStatus,
     }),
     mailboxId,
-    queryClient,
     subscribe: (onChange) => form.store.subscribe(onChange),
   });
   const checkpointRecovery = useEffectEvent(() => {
@@ -725,17 +908,20 @@ export const useComposeDialogController = ({
       activeDraftRef.current.assistantUnsaved !== true &&
       activeDraftRef.current.sendUncertain !== true &&
       activeDraftRef.current.saveStatus !== "sending" &&
-      composeDraftFormValuesSchema.safeParse(form.state.values).success &&
-      !shouldPersistComposeDraft({
-        currentDraft: {
-          ...lastSavedDraftRef.current,
-          saveStatus: recoveredChangesRef.current
-            ? "error"
-            : activeDraftRef.current.saveStatus,
-        },
-        nextDraft: draft,
-        values: form.state.values,
-      })
+      (!hasComposeDraftContent(
+        draft,
+        replyOrForwardSeed.current,
+        initialSignatureBody
+      ) ||
+        !shouldPersistComposeDraft({
+          currentDraft: {
+            ...lastSavedDraftRef.current,
+            saveStatus: recoveredChangesRef.current
+              ? "error"
+              : activeDraftRef.current.saveStatus,
+          },
+          nextDraft: draft,
+        }))
     ) {
       await recovery.complete(draft);
       if (navigationCleanupRef.current) {
@@ -751,6 +937,19 @@ export const useComposeDialogController = ({
       }
     }
   });
+  const releaseServerOwnedHold = useEffectEvent(() => {
+    if (!draftClosedRef.current && isServerOwnedHold()) {
+      void recovery.complete(activeDraftRef.current);
+    }
+  });
+  // Layout cleanup runs before the recovery hook's passive flush, so a hold the
+  // server already owns is not checkpointed again on the way out.
+  useLayoutEffect(
+    () => () => {
+      releaseServerOwnedHold();
+    },
+    []
+  );
   useEffect(() => {
     mountedRef.current = true;
     return () => {
@@ -831,23 +1030,16 @@ export const useComposeDialogController = ({
       recovery.checkpoint();
       return true;
     }
-    if (
-      persistDrafts &&
-      hasComposeDraftContent(draft) &&
-      !composeDraftFormValuesSchema.safeParse(values).success
-    ) {
-      await form.validateAllFields("change");
-      if (!isCurrentComposeAction(action)) {
-        return false;
-      }
-      setDraft({
-        ...draft,
-        errorMessage: "Check the recipient addresses before saving your draft.",
-        saveStatus: "error",
-      });
-      return false;
-    }
     if (mailboxId === null || mailboxId === "" || !persistDrafts) {
+      return true;
+    }
+    if (
+      !hasComposeDraftContent(
+        draft,
+        replyOrForwardSeed.current,
+        initialSignatureBody
+      )
+    ) {
       return true;
     }
     if (
@@ -861,16 +1053,16 @@ export const useComposeDialogController = ({
             : activeDraftRef.current.saveStatus,
         },
         nextDraft: draft,
-        values,
       })
     ) {
       if (
-        authorizeProposal &&
-        draft.assistantUnsaved === true &&
-        draft.draftId
+        draft.draftId &&
+        (draft.assistantUnsaved === true
+          ? authorizeProposal
+          : activeDraftRef.current.saveStatus !== "saved")
       ) {
         setDraft({ ...draft, assistantUnsaved: false, saveStatus: "saved" });
-        recovery.checkpoint();
+        void recovery.markSaved(draft, () => isCurrentComposeAction(action));
       }
       return true;
     }
@@ -971,7 +1163,13 @@ export const useComposeDialogController = ({
       messageId: saved.messageId,
       saveStatus,
     });
-    recovery.checkpoint();
+    if (
+      saveStatus === "saved" &&
+      activeDraftRef.current.assistantUnsaved !== true &&
+      (draft.recoveryMissingFiles?.length ?? 0) === 0
+    ) {
+      void recovery.markSaved(draft, () => isCurrentComposeAction(action));
+    }
     void (async () => {
       try {
         await Promise.all([
@@ -988,11 +1186,15 @@ export const useComposeDialogController = ({
     return true;
   };
 
-  const persistCurrentDraft = async (
+  const persistCurrentDraft = async ({
     background = false,
     hydrateAttachments = false,
-    authorizeProposal = false
-  ): Promise<boolean> => {
+    authorizeProposal = false,
+  }: {
+    background?: boolean;
+    hydrateAttachments?: boolean;
+    authorizeProposal?: boolean;
+  } = {}): Promise<boolean> => {
     const action = captureComposeAction();
     while (savingRef.current !== null) {
       await savingRef.current;
@@ -1024,6 +1226,49 @@ export const useComposeDialogController = ({
     }
   };
 
+  const prepareToLeaveDraft = async (action: ComposeActionToken) => {
+    if (
+      !(await persistCurrentDraft()) ||
+      !isCurrentComposeAction(action) ||
+      activeDraftRef.current.assistantUnsaved === true
+    ) {
+      return false;
+    }
+    const draft = activeDraftRef.current;
+    if (
+      !persistDrafts ||
+      !userEditedDraftRef.current ||
+      !draft.draftId ||
+      hasComposeDraftContent(
+        buildDraftFromForm(form.state.values),
+        replyOrForwardSeed.current,
+        initialSignatureBody
+      )
+    ) {
+      return true;
+    }
+    const result = await removeSavedDraft(draft, action, true);
+    if (!isCurrentComposeAction(action) || result === "failed") {
+      return false;
+    }
+    if (result === "removed") {
+      const empty = {
+        ...buildDraftFromForm(form.state.values),
+        baseRevision: undefined,
+        draftId: undefined,
+        lastSavedAt: undefined,
+        localId: crypto.randomUUID(),
+        messageId: undefined,
+        sendOperationId: crypto.randomUUID(),
+      };
+      lastSavedDraftRef.current = empty;
+      needsSaveRef.current = false;
+      userEditedDraftRef.current = false;
+      setDraft(empty);
+    }
+    return true;
+  };
+
   const prepareSenderSwitch = async (
     sourceUnavailable = false
   ): Promise<PreparedComposeSenderSwitch | null> => {
@@ -1048,7 +1293,9 @@ export const useComposeDialogController = ({
       if (
         !sourceUnavailable &&
         activeDraftRef.current.assistantUnsaved !== true &&
-        !(await persistCurrentDraft(false, hasProviderAttachments))
+        !(await persistCurrentDraft({
+          hydrateAttachments: hasProviderAttachments,
+        }))
       ) {
         return null;
       }
@@ -1147,17 +1394,16 @@ export const useComposeDialogController = ({
         activeDraftRef.current.sendUncertain !== true &&
         activeDraftRef.current.saveStatus !== "sending" &&
         (activeDraftRef.current.saveStatus !== "error" ||
-          retryableSaveErrorRef.current) &&
-        composeDraftFormValuesSchema.safeParse(form.state.values).success
+          retryableSaveErrorRef.current)
       ) {
-        return await persistCurrentDraft(true);
+        return await persistCurrentDraft({ background: true });
       }
       return true;
     },
     subscribe: (onChange) => form.store.subscribe(onChange),
   });
 
-  useBlocker({
+  useMailboxNavigationBlocker({
     enableBeforeUnload: () => {
       if (
         !draftClosedRef.current &&
@@ -1170,11 +1416,14 @@ export const useComposeDialogController = ({
       const draft = buildDraftFromForm(values);
       return (
         !draftClosedRef.current &&
-        (hasComposeDraftContent(draft) ||
+        (hasComposeDraftContent(
+          draft,
+          replyOrForwardSeed.current,
+          initialSignatureBody
+        ) ||
           !!draft.draftId ||
           needsSaveRef.current) &&
-        (!composeDraftFormValuesSchema.safeParse(values).success ||
-          needsSaveRef.current ||
+        (needsSaveRef.current ||
           shouldPersistComposeDraft({
             currentDraft: {
               ...lastSavedDraftRef.current,
@@ -1183,7 +1432,6 @@ export const useComposeDialogController = ({
                 : activeDraftRef.current.saveStatus,
             },
             nextDraft: draft,
-            values,
           }))
       );
     },
@@ -1232,16 +1480,12 @@ export const useComposeDialogController = ({
           activeDraftRef.current.assistantUnsaved === true
         ) {
           navigationCleanupRef.current = false;
-          recovery.checkpoint();
+          if (!isServerOwnedHold()) {
+            recovery.checkpoint();
+          }
           return false;
         }
-        const persisted = await persistCurrentDraft();
-        const draft = activeDraftRef.current;
-        if (
-          !isCurrentComposeAction(action) ||
-          draft.assistantUnsaved === true ||
-          !persisted
-        ) {
+        if (!(await prepareToLeaveDraft(action))) {
           if (finishingActionRef.current === action) {
             navigationCleanupRef.current = false;
           }
@@ -1264,6 +1508,7 @@ export const useComposeDialogController = ({
   });
 
   const handleUserDraftChange = () => {
+    userEditedDraftRef.current = true;
     saveErrorReportedRef.current = false;
     setDraft((current) => ({
       ...current,
@@ -1299,16 +1544,10 @@ export const useComposeDialogController = ({
         activeDraftRef.current.sendUncertain === true ||
         activeDraftRef.current.assistantUnsaved === true
       ) {
-        closeDialog(afterClose, true);
+        closeDialog(afterClose, isServerOwnedHold() ? "complete" : "preserve");
         return;
       }
-      const persisted = await persistCurrentDraft();
-      const draft = activeDraftRef.current;
-      if (
-        !isCurrentComposeAction(action) ||
-        draft.assistantUnsaved === true ||
-        !persisted
-      ) {
+      if (!(await prepareToLeaveDraft(action))) {
         if (
           isCurrentComposeAction(action, {
             allowNewerEdits: true,
@@ -1373,7 +1612,7 @@ export const useComposeDialogController = ({
       action = captureComposeAction();
       finishingActionRef.current = action;
       if (
-        (await persistCurrentDraft(false, false, true)) &&
+        (await persistCurrentDraft({ authorizeProposal: true })) &&
         isCurrentComposeAction(action) &&
         activeDraftRef.current.assistantUnsaved !== true
       ) {
@@ -1494,20 +1733,32 @@ export const useComposeDialogController = ({
             return { kind: "complete" };
           }
         }
-        if (terminal.kind === "accepted") {
+        if (terminal.kind === "accepted" || terminal.kind === "held") {
           await recovery.complete(draft, () => isCurrentHeldTask(task));
           if (!isCurrentHeldTask(task)) {
             return { kind: "complete" };
           }
-          closeDialog();
-          toast.success(
-            draft.heldDraftHasNewerEdits === true
-              ? "Message sent. Your newer edits are recoverable after closing the composer."
-              : "Message sent."
-          );
+          closeDialog(undefined, "completed");
+          showHeldSendToast({
+            canUndo: terminal.kind === "held" && terminal.canUndo,
+            description:
+              draft.heldDraftHasNewerEdits === true
+                ? "Your newer edits were kept for recovery."
+                : undefined,
+            mailboxId: task.mailboxId,
+            onRestore: onRestoreUndoneSend,
+            queryClient,
+            remainingMs: terminal.kind === "held" ? terminal.remainingMs : 0,
+            sendOperationId: task.sendOperationId,
+          });
           await Promise.all([
             refreshCachedMailboxQueries(queryClient, task.mailboxId, "drafts"),
             refreshCachedMailboxQueries(queryClient, task.mailboxId, "sent"),
+            queryClient.invalidateQueries({
+              queryKey: orpc.scheduledSends.list.queryOptions({
+                input: { mailboxId: task.mailboxId },
+              }).queryKey,
+            }),
             refreshThread(draft),
           ]).catch((error: unknown) => {
             toastError(error, { boundary: "compose-confirmed-send-refresh" });
@@ -1580,11 +1831,14 @@ export const useComposeDialogController = ({
         ) {
           toast("Your newer edits are recoverable after closing the composer.");
         }
-        await refreshCachedMailboxQueries(
-          queryClient,
-          task.mailboxId,
-          "drafts"
-        ).catch((error: unknown) => {
+        await Promise.all([
+          refreshCachedMailboxQueries(queryClient, task.mailboxId, "drafts"),
+          queryClient.invalidateQueries({
+            queryKey: orpc.scheduledSends.list.queryOptions({
+              input: { mailboxId: task.mailboxId },
+            }).queryKey,
+          }),
+        ]).catch((error: unknown) => {
           toastError(error, { boundary: "compose-restored-draft-refresh" });
         });
         return { kind: "complete" };
@@ -1642,8 +1896,13 @@ export const useComposeDialogController = ({
     ) {
       return;
     }
+    heldReceiptRef.current = receipt.sendOperationId;
+    const completion = heldCompletionFor({
+      ...receipt,
+      draftId: receipt.restoredDraftId,
+    });
     if (heldTaskRef.current !== null) {
-      if (receipt.status === "accepted" || receipt.status === "canceled") {
+      if (completion !== null) {
         const result = await heldTaskRef.current.promise;
         if (result.kind === "failed") {
           throw result.error;
@@ -1653,8 +1912,7 @@ export const useComposeDialogController = ({
     }
     if (
       heldTerminalRef.current?.sendOperationId === receipt.sendOperationId &&
-      receipt.status !== "accepted" &&
-      receipt.status !== "canceled"
+      completion === null
     ) {
       return;
     }
@@ -1669,20 +1927,31 @@ export const useComposeDialogController = ({
       sendUncertain: true,
     });
     recovery.retainHeldDraft();
-    void queryClient.invalidateQueries({
-      queryKey: orpc.mail.getHeldSend.queryOptions({
-        input: {
-          mailboxId: receipt.mailboxId,
-          sendOperationId: receipt.sendOperationId,
-        },
-      }).queryKey,
-    });
-    if (receipt.status === "accepted" || receipt.status === "canceled") {
-      const result = await finishHeldOperation(
-        receipt.status === "accepted"
-          ? { kind: "accepted" }
-          : { draftId: receipt.restoredDraftId, kind: "canceled" }
-      );
+    const heldKey = orpc.mail.getHeldSend.queryOptions({
+      input: {
+        mailboxId: receipt.mailboxId,
+        sendOperationId: receipt.sendOperationId,
+      },
+    }).queryKey;
+    void (async () => {
+      try {
+        await Promise.all([
+          queryClient.getQueryData(heldKey)?.status === receipt.status
+            ? undefined
+            : queryClient.invalidateQueries({ queryKey: heldKey }),
+          refreshCachedMailboxQueries(queryClient, receipt.mailboxId, "drafts"),
+          queryClient.invalidateQueries({
+            queryKey: orpc.scheduledSends.list.queryOptions({
+              input: { mailboxId: receipt.mailboxId },
+            }).queryKey,
+          }),
+        ]);
+      } catch (error) {
+        toastError(error, { boundary: "compose-held-refresh" });
+      }
+    })();
+    if (completion !== null) {
+      const result = await finishHeldOperation(completion);
       if (result.kind === "failed") {
         throw result.error;
       }
@@ -1735,14 +2004,14 @@ export const useComposeDialogController = ({
             held
           );
         }
-        if (held?.status === "canceled" || held?.status === "accepted") {
-          await finishHeldOperation(
-            held.status === "accepted"
-              ? { kind: "accepted" }
-              : { draftId: held.draftId, kind: "canceled" }
-          );
-        } else if (held === null) {
+        const completion = held === null ? null : heldCompletionFor(held);
+        if (
+          held === null ||
+          (held.status === "canceled" && held.draftId === null)
+        ) {
           await restoreHeldMessage();
+        } else if (completion !== null) {
+          await finishHeldOperation(completion);
         }
         return;
       }
@@ -1850,41 +2119,72 @@ export const useComposeDialogController = ({
     }),
     enabled:
       !!mailboxId &&
+      !!state.draft.sendOperationId &&
       state.draft.holdAttempt === true &&
       state.draft.sendUncertain === true,
-    refetchInterval: (query) =>
-      ["accepted", "canceled", "failed"].includes(
-        query.state.data?.status ?? ""
-      )
-        ? false
-        : 1000,
+    refetchInterval: (query) => {
+      if (query.state.status === "error") {
+        const error: unknown = query.state.error;
+        const status =
+          typeof error === "object" &&
+          error !== null &&
+          "status" in error &&
+          typeof error.status === "number"
+            ? error.status
+            : undefined;
+        const code =
+          typeof error === "object" &&
+          error !== null &&
+          "code" in error &&
+          typeof error.code === "string"
+            ? error.code
+            : undefined;
+        const clientError =
+          (status !== undefined && status >= 400 && status < 500) ||
+          code === "BAD_REQUEST" ||
+          code === "UNAUTHORIZED" ||
+          code === "FORBIDDEN" ||
+          code === "NOT_FOUND" ||
+          code === "CONFLICT";
+        if (clientError || query.state.errorUpdateCount >= 5) {
+          return false;
+        }
+        return 3000;
+      }
+      if (
+        query.state.data === null ||
+        query.state.data?.status === "accepted" ||
+        query.state.data?.status === "failed" ||
+        (query.state.data?.status === "canceled" &&
+          query.state.data.draftId !== null)
+      ) {
+        return false;
+      }
+      return query.state.data?.status === "uncertain" ? 15_000 : 1000;
+    },
     retry: false,
   });
 
   const finishHeldSend = useEffectEvent(async () => {
     const held = heldSendQuery.data;
     if (
-      held?.sendOperationId !== activeDraftRef.current.sendOperationId ||
-      (held?.status !== "accepted" && held?.status !== "canceled")
+      !held ||
+      held.sendOperationId !== activeDraftRef.current.sendOperationId ||
+      (held.status === "canceled" && held.draftId === null)
     ) {
       return;
     }
-    await finishHeldOperation(
-      held.status === "accepted"
-        ? { kind: "accepted" }
-        : { draftId: held.draftId, kind: "canceled" }
-    );
+    const completion = heldCompletionFor(held);
+    if (completion !== null) {
+      await finishHeldOperation(completion);
+    }
   });
   useEffect(() => {
-    if (
-      heldSendQuery.data?.status === "accepted" ||
-      heldSendQuery.data?.status === "canceled"
-    ) {
-      void finishHeldSend();
-    }
+    void finishHeldSend();
   }, [
     heldSendQuery.data?.status,
     heldSendQuery.data?.draftId,
+    heldSendQuery.data?.errorMessage,
     heldSendQuery.data?.sendOperationId,
   ]);
 
@@ -2036,65 +2336,18 @@ export const useComposeDialogController = ({
     finishingActionRef.current = action;
     finishingRef.current = true;
     setState((current) => ({ ...current, isFinishing: true }));
-    await savingRef.current;
-    if (!isCurrentComposeAction(action)) {
-      finishComposeAction(action);
-      return;
-    }
-    const draft = activeDraftRef.current;
-    setDraft({ ...draft, saveStatus: "saving" });
     try {
+      await savingRef.current;
       if (
-        mailboxId !== null &&
-        mailboxId !== "" &&
-        draft.draftId !== undefined &&
-        draft.draftId !== ""
+        isCurrentComposeAction(action) &&
+        (await removeSavedDraft(activeDraftRef.current, action)) ===
+          "removed" &&
+        isCurrentComposeAction(action)
       ) {
-        if (demoMode) {
-          deleteDemoDraft(draft);
-        } else if (managedDemoMode) {
-          deleteManagedDemoDraft(draft);
-        } else {
-          await deleteComposeDraft(mailboxId, draft);
-        }
+        closeDialog();
       }
-    } catch (error) {
-      if (isCurrentComposeAction(action)) {
-        setDraft({
-          ...draft,
-          errorMessage: "Your draft could not be deleted. Please try again.",
-          saveStatus: "error",
-        });
-        toastError(error, { boundary: "compose-discard" });
-      }
-      return;
     } finally {
       finishComposeAction(action);
-    }
-    if (!isCurrentComposeAction(action)) {
-      return;
-    }
-    clearComposeDraftRuntimeFiles(draft);
-    closeDialog();
-    if (mailboxId === null || mailboxId === "") {
-      return;
-    }
-    try {
-      if (draft.messageId !== undefined && draft.messageId !== "") {
-        await removeDraftMessageFromCaches(
-          queryClient,
-          mailboxId,
-          draft.messageId,
-          draft.replyContext?.threadId ?? draft.draftAnchor?.sourceThreadId
-        );
-      } else {
-        await refreshCachedMailboxQueries(queryClient, mailboxId, "drafts");
-      }
-    } catch (error) {
-      toastError(error, {
-        boundary: "compose-discard-refresh",
-        fallback: "Draft deleted. Refresh to update your mailbox.",
-      });
     }
   };
 
@@ -2220,8 +2473,11 @@ export const useComposeDialogController = ({
         draftAnchor: next.draftAnchor,
         inlineImages,
         replyContext: next.replyContext,
-        updatedAt: Date.now(),
+        updatedAt: next.updatedAt,
       });
+      if (!current.draftId && quote) {
+        replyOrForwardSeed.current = next;
+      }
       form.setFieldValue("to", next.recipients.to);
       form.setFieldValue("cc", next.recipients.cc);
       form.setFieldValue("bcc", next.recipients.bcc);
@@ -2473,7 +2729,7 @@ export const useComposeDialogController = ({
       ) {
         return;
       }
-      await persistCurrentDraft(false, false, true);
+      await persistCurrentDraft({ authorizeProposal: true });
     },
     saveDraftCopy,
     setActiveDraftError,

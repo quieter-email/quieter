@@ -7,76 +7,107 @@ import {
 } from "@hugeicons/core-free-icons";
 import { MobileHeader } from "@quieter/app/components/mobile-header";
 import { AgentWorkspaceProvider } from "@quieter/app/features/chat/components/agent-workspace";
-import { AssistantSidebar } from "@quieter/app/features/chat/components/assistant-sidebar";
 import {
   AssistantSidebarContext,
   AssistantSidebarTrigger,
 } from "@quieter/app/features/chat/components/assistant-sidebar-context";
 import { useAgentWorkspace } from "@quieter/app/features/chat/domain/workspace-context";
-import { DraftRecoveryNotice } from "@quieter/app/features/compose/components/draft-recovery-notice";
-import { buildComposeDraftFromSavedDraftMessage } from "@quieter/app/features/compose/domain/compose-actions";
+import { ComposeWorkspaceHeader } from "@quieter/app/features/compose/components/compose-workspace-header";
+import type { RestoreUndoneDraft } from "@quieter/app/features/compose/components/held-send-toast";
 import type { ComposeDraftState } from "@quieter/app/features/compose/domain/draft";
+import { syncUnlinkedBrowserDrafts } from "@quieter/app/features/compose/domain/draft-recovery";
+import { useKeyboardShortcuts } from "@quieter/app/features/hotkeys/components/keyboard-shortcuts-context";
 import { MailSubviewHeader } from "@quieter/app/features/mailbox/components/mail-subview-header";
 import { FirstRunManagedMailSetup } from "@quieter/app/features/mailbox/components/mailbox-workspace/first-run-managed-mail-setup";
-import { MailboxMessagesPanel } from "@quieter/app/features/mailbox/components/mailbox-workspace/mailbox-messages-panel";
 import {
-  useMailboxMessageId,
-  useMailboxSearchActions,
-} from "@quieter/app/features/mailbox/components/mailbox-workspace/use-mailbox-route-search";
+  MailboxMessagesPanel,
+  messagePanelsClassName,
+} from "@quieter/app/features/mailbox/components/mailbox-workspace/mailbox-messages-panel";
+import { useMailboxSearchActions } from "@quieter/app/features/mailbox/components/mailbox-workspace/use-mailbox-route-search";
 import {
+  loadAssistantSidebar,
   loadCalendarWorkspace,
-  loadChatView,
+  loadCombinedMailPanels,
   loadComposeWorkspace,
+  loadLabelsWorkspacePanel,
+  loadMailboxChat,
+  loadMailboxOrganizer,
   loadSnippetWorkspace,
 } from "@quieter/app/features/mailbox/components/mailbox-workspace/workspace-component-loaders";
-import { UnifiedInboxPanel } from "@quieter/app/features/mailbox/components/unified-inbox-panel";
 import type { MailboxWorkspaceView } from "@quieter/app/features/mailbox/domain/mailbox-workspace-view";
-import { LabelsWorkspacePanel } from "@quieter/app/features/message-labels/components/labels-workspace-panel";
 import { MailSidebar } from "@quieter/app/features/navigation/components/mail-sidebar";
-import { MailboxOrganizer } from "@quieter/app/features/navigation/components/mailbox-organizer";
 import type { MailboxSwitcherOrder } from "@quieter/app/features/navigation/components/mailbox-switcher";
 import type { ReminderOpenRequest } from "@quieter/app/features/reminders/reminders-panel";
+import { userBillingQueryOptions } from "@quieter/app/features/settings/domain/billing";
 import { useMailLayout } from "@quieter/app/features/settings/domain/mail-layout-setting";
+import { authClient } from "@quieter/app/lib/auth";
+import { warmSettingsDestination } from "@quieter/app/lib/background-prefetch";
+import { chatQueryOptions } from "@quieter/app/lib/chat-query";
+import { draftRecoveryJournal } from "@quieter/app/lib/draft-recovery-journal";
 import type { MailboxCategory } from "@quieter/app/lib/mail";
+import { refreshCachedMailboxQueries } from "@quieter/app/lib/mail/inbox-query/index";
+import { usePreviewPersona } from "@quieter/app/lib/preview-personas";
 import { inboxRouteApi } from "@quieter/app/lib/route-apis";
 import { appRuntime } from "@quieter/app/runtime";
 import { Button, LinkButton } from "@quieter/ui/button";
 import { cn } from "@quieter/ui/cn";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "@quieter/ui/dropdown-menu";
 import { Icon } from "@quieter/ui/icon";
+import { Skeleton } from "@quieter/ui/skeleton";
 import { Text } from "@quieter/ui/text";
 import { WorkspaceDock } from "@quieter/ui/workspace-dock";
 import {
   WorkspaceHeader,
   WorkspaceSection,
-  workspaceGutterClassName,
-  workspaceSectionVariants,
 } from "@quieter/ui/workspace-section";
+import { captureException } from "@sentry/react";
+import { useQueryClient } from "@tanstack/react-query";
+import { useRouter } from "@tanstack/react-router";
 import { domAnimation, LazyMotion, m } from "motion/react";
 import {
   Activity,
   lazy,
   Suspense,
+  useCallback,
   useEffect,
   useEffectEvent,
   useId,
   useLayoutEffect,
+  useMemo,
   useRef,
   useState,
 } from "react";
-import type { ComponentProps, ReactNode } from "react";
+import type { ComponentProps, ComponentType, ReactNode } from "react";
 
-const CalendarWorkspace = lazy(loadCalendarWorkspace);
+import { useCommandPalette } from "../../../hotkeys/components/command-palette-context";
 
-const ScheduledMessagesWorkspace = lazy(async () => {
-  const { ScheduledMessagesWorkspace: Component } =
-    await import("@quieter/app/features/scheduled-send/components/scheduled-messages-workspace");
-  return { default: Component };
-});
+type WorkspaceModuleResource<Module> = (() => Promise<Module>) & {
+  getModule: () => Module | undefined;
+};
 
-const messagePanelsClassName = cn(
-  workspaceGutterClassName,
-  "absolute inset-0 flex min-h-0 min-w-0 flex-col overflow-hidden lg:grid lg:grid-cols-[minmax(20rem,max(34%,405px))_minmax(0,1fr)] lg:grid-rows-[minmax(0,1fr)] lg:pl-(--workspace-gutter)"
-);
+const createWorkspaceComponent = <Props extends object>(
+  load: WorkspaceModuleResource<{ default: ComponentType<Props> }>
+) => {
+  const LazyComponent = lazy(load);
+  const fallback = { default: LazyComponent };
+  return function Workspace(props: Props) {
+    // oxlint-disable-next-line react/hook-use-state -- Keep the component type stable after a cold mount.
+    const [{ default: Component }] = useState(load.getModule() ?? fallback);
+    return <Component {...props} />;
+  };
+};
+
+const AssistantSidebar = createWorkspaceComponent(loadAssistantSidebar);
+const CalendarWorkspace = createWorkspaceComponent(loadCalendarWorkspace);
+const CombinedMailPanels = createWorkspaceComponent(loadCombinedMailPanels);
+const LabelsWorkspacePanel = createWorkspaceComponent(loadLabelsWorkspacePanel);
+const MailboxChat = createWorkspaceComponent(loadMailboxChat);
+const MailboxOrganizer = createWorkspaceComponent(loadMailboxOrganizer);
 
 type MailboxSidebarGroups = ComponentProps<typeof MailSidebar>["groups"];
 type MailboxSidebarChats = { id: string; title: string | null }[];
@@ -86,13 +117,10 @@ type MailboxWorkspaceLayoutState = {
 };
 
 type MailboxWorkspaceContentProps = {
+  accountLabel?: string;
   userId: string;
+  sessionId?: string;
   activeMailbox: MailboxCategory | null;
-  chatContext?: {
-    messageId?: string;
-    query?: string;
-    threadId?: string;
-  };
   chatId: string | null;
   chats: MailboxSidebarChats;
   composeSession: {
@@ -106,12 +134,15 @@ type MailboxWorkspaceContentProps = {
   isSnippetMailbox: boolean;
   isConnectingGmail: boolean;
   isDemoMode: boolean;
+  isMailboxesError?: boolean;
+  isMailboxesPending?: boolean;
   isManagedDemoMode: boolean;
   layoutState: MailboxWorkspaceLayoutState;
   mailboxGroups: MailboxSidebarGroups;
   onCloseSubview: () => void;
   onComposeSenderSwitch: (mailboxId: string) => Promise<void>;
   onConnectGmail: () => void;
+  onRetryMailboxes?: () => void;
   onComposeDraftRequested: (
     draft: ComposeDraftState,
     mailboxId?: string
@@ -119,6 +150,7 @@ type MailboxWorkspaceContentProps = {
   onComposeNewMail: () => void;
   onManageSnippets: () => void;
   onMobileOpenChange: (open: boolean) => void;
+  onRestoreUndoneSend: RestoreUndoneDraft;
   onOpenSidebar: () => void;
   onReorderMailboxSwitcher: (order: MailboxSwitcherOrder) => void;
   onSearch: (query: string) => void;
@@ -158,76 +190,128 @@ const ComposeWorkspaceLoading = ({
   onClose: () => void;
 }) => (
   <div className="flex h-full min-h-0 flex-col" data-compose-workspace>
-    <MailSubviewHeader
-      className="px-4 pt-4 sm:px-6 sm:pt-6"
+    <ComposeWorkspaceHeader
       closeAction={{ label: "Close composer", onClick: onClose }}
       onOpenSidebar={onOpenSidebar}
-      title="New message"
     />
-    <output
-      aria-label="Loading composer"
-      aria-live="polite"
-      className="mx-auto flex min-h-0 w-full max-w-3xl flex-1 flex-col items-center justify-center gap-3 p-6 text-body text-muted-fg sm:p-8"
-    >
-      <Icon aria-hidden size={20} animation="spin" icon={Loading03Icon} />
-      Loading composer…
-    </output>
+    <div className="mx-auto w-full max-w-3xl space-y-4 p-6 sm:p-8">
+      <output className="sr-only">Loading composer</output>
+      <Skeleton className="h-8 w-64 max-w-full" />
+      <Skeleton className="h-8 w-full" />
+      <Skeleton className="h-32 w-full" />
+    </div>
   </div>
 );
 
-const SnippetWorkspaceLoading = ({
-  onOpenSidebar,
-}: {
-  onOpenSidebar: () => void;
-}) => (
-  <WorkspaceSection className="lg:col-span-2">
+const preloadAssistantModules = () => {
+  void loadAssistantSidebar();
+  void loadMailboxChat();
+};
+
+const PanelLoading = ({ label }: { label: string }) => (
+  <output className="block p-6 text-body-sm text-muted-fg">
+    {`Loading ${label}…`}
+  </output>
+);
+
+const CalendarLoading = () => (
+  <WorkspaceSection
+    aria-label="Calendar workspace"
+    className="flex"
+    layout="cell"
+  >
     <WorkspaceHeader>
-      <MailSubviewHeader onOpenSidebar={onOpenSidebar} title="Snippets" />
+      <Text as="h1" size="lg" weight="medium">
+        Calendar
+      </Text>
     </WorkspaceHeader>
-    <output
-      aria-label="Loading snippets"
-      aria-live="polite"
-      className="flex flex-1 items-center justify-center gap-3 text-body text-muted-fg"
-    >
-      <Icon aria-hidden size={20} animation="spin" icon={Loading03Icon} />
-      Loading snippets…
-    </output>
+    <div className="m-2 mt-0 grid min-h-0 flex-1 grid-cols-7 gap-1 overflow-hidden">
+      <output className="sr-only">Loading calendar</output>
+      {["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"].map((day) => (
+        <div className="min-w-0 space-y-4 bg-section p-2" key={day}>
+          <Skeleton className="h-3 w-10 max-w-full" />
+          <Skeleton className="h-10 w-full" />
+        </div>
+      ))}
+    </div>
   </WorkspaceSection>
 );
 
-const AssistantLoading = () => (
-  <p className="p-4 text-body-sm text-muted-fg" data-assistant-loading>
-    Loading assistant…
-  </p>
+const AssistantSidebarLoading = ({
+  onMinimize,
+  open,
+}: {
+  onMinimize: () => void;
+  open: boolean;
+}) => {
+  useEffect((): (() => void) | undefined => {
+    if (!open) {
+      return undefined;
+    }
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        onMinimize();
+      }
+    };
+    window.addEventListener("keydown", handleKeyDown);
+    return () => {
+      window.removeEventListener("keydown", handleKeyDown);
+    };
+  }, [onMinimize, open]);
+
+  return (
+    <aside
+      aria-label="Assistant"
+      className="flex h-full min-h-0 flex-col bg-panel"
+    >
+      <WorkspaceHeader>
+        <div className="flex w-full items-center justify-between gap-2">
+          <Text as="h2" size="sm" weight="medium">
+            Assistant
+          </Text>
+          <Button onClick={onMinimize} size="xs" type="button" variant="ghost">
+            Close
+          </Button>
+        </div>
+      </WorkspaceHeader>
+      <output
+        aria-label="Loading assistant"
+        aria-live="polite"
+        className="flex flex-1 items-center justify-center gap-3 p-6 text-body-sm text-muted-fg"
+      >
+        <Icon aria-hidden size={18} animation="spin" icon={Loading03Icon} />
+        Loading assistant…
+      </output>
+    </aside>
+  );
+};
+
+const SubviewLoading = ({
+  label,
+  onOpenSidebar,
+  title,
+}: {
+  label: string;
+  onOpenSidebar: () => void;
+  title: string;
+}) => (
+  <WorkspaceSection className="lg:col-span-2">
+    <WorkspaceHeader>
+      <MailSubviewHeader onOpenSidebar={onOpenSidebar} title={title} />
+    </WorkspaceHeader>
+    <div className="space-y-4 p-4">
+      <output className="sr-only">{`Loading ${label}`}</output>
+      {["w-24", "w-44", "w-32", "w-40"].map((width) => (
+        <div className="space-y-2" key={width}>
+          <div className={width}>
+            <Skeleton className="h-3 w-full" />
+          </div>
+          <Skeleton className="h-2 w-72 max-w-full" />
+        </div>
+      ))}
+    </div>
+  </WorkspaceSection>
 );
-
-type WorkspaceModuleResource<Module> = {
-  load: () => Promise<Module>;
-  readonly module: Module | undefined;
-};
-
-const createWorkspaceModuleResource = <Module,>(
-  load: () => Promise<Module>
-): WorkspaceModuleResource<Module> => {
-  let module: Module | undefined;
-  return {
-    async load() {
-      module = await load();
-      return module;
-    },
-    get module() {
-      return module;
-    },
-  };
-};
-
-const composeWorkspaceResource =
-  createWorkspaceModuleResource(loadComposeWorkspace);
-
-const snippetWorkspaceResource =
-  createWorkspaceModuleResource(loadSnippetWorkspace);
-
-const chatViewResource = createWorkspaceModuleResource(loadChatView);
 
 // Keep module loading in state so Suspense cannot postpone a ready workspace.
 const useWorkspaceModule = <Module,>(
@@ -235,7 +319,10 @@ const useWorkspaceModule = <Module,>(
 ) => {
   const [loadState, setLoadState] = useState<
     { module: Module } | { error: unknown } | null
-  >(() => (resource.module === undefined ? null : { module: resource.module }));
+  >(() => {
+    const module = resource.getModule();
+    return module === undefined ? null : { module };
+  });
 
   useEffect((): (() => void) | undefined => {
     if (loadState !== null) {
@@ -244,7 +331,7 @@ const useWorkspaceModule = <Module,>(
     let active = true;
     const load = async () => {
       try {
-        const module = await resource.load();
+        const module = await resource();
         if (active) {
           setLoadState({ module });
         }
@@ -274,7 +361,7 @@ const ComposeWorkspace = (
     Awaited<ReturnType<typeof loadComposeWorkspace>>["default"]
   >
 ) => {
-  const module = useWorkspaceModule(composeWorkspaceResource);
+  const module = useWorkspaceModule(loadComposeWorkspace);
   if (module === null) {
     return (
       <ComposeWorkspaceLoading
@@ -292,23 +379,18 @@ const SnippetWorkspace = (
     Awaited<ReturnType<typeof loadSnippetWorkspace>>["default"]
   >
 ) => {
-  const module = useWorkspaceModule(snippetWorkspaceResource);
+  const module = useWorkspaceModule(loadSnippetWorkspace);
   if (module === null) {
-    return <SnippetWorkspaceLoading onOpenSidebar={props.onOpenSidebar} />;
+    return (
+      <SubviewLoading
+        label="snippets"
+        onOpenSidebar={props.onOpenSidebar}
+        title="Snippets"
+      />
+    );
   }
   const Workspace = module.default;
   return <Workspace {...props} />;
-};
-
-const ChatView = (
-  props: ComponentProps<Awaited<ReturnType<typeof loadChatView>>["default"]>
-) => {
-  const module = useWorkspaceModule(chatViewResource);
-  if (module === null) {
-    return <AssistantLoading />;
-  }
-  const View = module.default;
-  return <View {...props} />;
 };
 
 const NoMailboxWorkspace = ({
@@ -323,6 +405,16 @@ const NoMailboxWorkspace = ({
   onConnectGmail: () => void;
 }) => {
   const [setupMode, setSetupMode] = useState<"choice" | "managed">("choice");
+  const queryClient = useQueryClient();
+  const router = useRouter();
+  const preview = usePreviewPersona();
+  const warmSettings = () => {
+    void warmSettingsDestination({
+      isSandboxMode: preview !== null,
+      queryClient,
+      router,
+    });
+  };
 
   return (
     <LazyMotion features={domAnimation}>
@@ -341,6 +433,9 @@ const NoMailboxWorkspace = ({
           className={cn("group absolute bottom-5 left-5 justify-start", {
             "max-lg:hidden": setupMode === "managed",
           })}
+          onFocus={warmSettings}
+          onMouseEnter={warmSettings}
+          onPointerDown={warmSettings}
           search={{ from: "/" }}
           to="/settings"
           variant="ghost"
@@ -423,7 +518,14 @@ const NoMailboxWorkspace = ({
               </Button>
             </div>
             <div className="mt-4">
-              <LinkButton search={{ from: "/" }} to="/settings" variant="ghost">
+              <LinkButton
+                onFocus={warmSettings}
+                onMouseEnter={warmSettings}
+                onPointerDown={warmSettings}
+                search={{ from: "/" }}
+                to="/settings"
+                variant="ghost"
+              >
                 Open settings
               </LinkButton>
             </div>
@@ -440,9 +542,10 @@ const NoMailboxWorkspace = ({
 };
 
 const MailboxWorkspaceContentInner = ({
+  accountLabel,
   userId,
+  sessionId: initialSessionId,
   activeMailbox,
-  chatContext,
   chatId,
   chats,
   composeSession,
@@ -452,15 +555,19 @@ const MailboxWorkspaceContentInner = ({
   isSnippetMailbox,
   isConnectingGmail,
   isDemoMode,
+  isMailboxesError = false,
+  isMailboxesPending = false,
   isManagedDemoMode,
   layoutState,
   mailboxGroups,
   onCloseSubview,
   onComposeSenderSwitch,
   onConnectGmail,
+  onRetryMailboxes,
   onComposeDraftRequested,
   onComposeNewMail,
   onManageSnippets,
+  onRestoreUndoneSend,
   onMobileOpenChange,
   onOpenSidebar,
   onReorderMailboxSwitcher,
@@ -486,20 +593,18 @@ const MailboxWorkspaceContentInner = ({
 }: MailboxWorkspaceContentProps) => {
   const mailLayout = useMailLayout();
   const onePanelDesktop = mailLayout === "one-panel";
-  const messageId = useMailboxMessageId() ?? null;
   const setMailboxSearch = useMailboxSearchActions();
   const workspace = inboxRouteApi.useSearch({
     select: (search) => search.workspace,
   });
   const calendarActive = workspace === "calendar";
-  const isScheduledMailbox = inboxRouteApi.useSearch({
-    select: (search) => search.mailbox === "scheduled",
+  const isDraftsMailbox = inboxRouteApi.useSearch({
+    select: (search) => search.mailbox === "drafts",
   });
   const allInboxesActive = selectedView === "all-inboxes";
   const mailViewActive =
     !isComposeMailbox &&
     !isSnippetMailbox &&
-    !isScheduledMailbox &&
     (selectedView === "inbox" || allInboxesActive);
   const mailboxes = mailboxGroups.flatMap((group) => group.mailboxes);
   const senderMailboxes = mailboxes
@@ -528,6 +633,83 @@ const MailboxWorkspaceContentInner = ({
   const [assistantOpen, setAssistantOpen] = useState(false);
   const [assistantOpened, setAssistantOpened] = useState(false);
   const [assistantFocusRequest, setAssistantFocusRequest] = useState(0);
+  const queryClient = useQueryClient();
+  const sessionId =
+    authClient.useSession().data?.session.id ?? initialSessionId;
+  const [interruptedCompose, setInterruptedCompose] = useState<{
+    drafts: ComposeDraftState[];
+    mailboxId: string;
+    sessionId: string;
+  }>();
+  const canSyncBrowserDrafts =
+    isDraftsMailbox &&
+    !isDemoMode &&
+    !isManagedDemoMode &&
+    senderMailboxes.some(({ id }) => id === selectedMailboxId);
+  useEffect((): (() => void) | undefined => {
+    if (!canSyncBrowserDrafts || !sessionId || !selectedMailboxId) {
+      return undefined;
+    }
+    const controller = new AbortController();
+    void (async () => {
+      try {
+        const { pending, synced } = await syncUnlinkedBrowserDrafts(
+          { mailboxId: selectedMailboxId, userId },
+          draftRecoveryJournal.session(userId, sessionId),
+          controller.signal
+        );
+        if (controller.signal.aborted) {
+          return;
+        }
+        setInterruptedCompose({
+          drafts: pending,
+          mailboxId: selectedMailboxId,
+          sessionId,
+        });
+        if (synced) {
+          await refreshCachedMailboxQueries(
+            queryClient,
+            selectedMailboxId,
+            "drafts"
+          );
+        }
+      } catch {
+        if (!controller.signal.aborted) {
+          captureException(new Error("Could not sync an older browser draft"), {
+            tags: { boundary: "compose-draft-sync" },
+          });
+        }
+      }
+    })();
+    return () => {
+      controller.abort();
+    };
+  }, [canSyncBrowserDrafts, queryClient, selectedMailboxId, sessionId, userId]);
+  const interruptedDrafts =
+    canSyncBrowserDrafts &&
+    interruptedCompose &&
+    interruptedCompose.mailboxId === selectedMailboxId &&
+    interruptedCompose.sessionId === sessionId
+      ? interruptedCompose.drafts
+      : [];
+  const assistantAvailable =
+    Boolean(selectedMailboxId) && selectedMailboxProvider !== "api";
+  if (!assistantAvailable && assistantFocusRequest > 0) {
+    setAssistantFocusRequest(0);
+  }
+  useEffect(() => {
+    if (assistantAvailable) {
+      void Promise.allSettled([queryClient.query(userBillingQueryOptions())]);
+    }
+  }, [assistantAvailable, queryClient]);
+  useEffect(() => {
+    if (assistantAvailable && selectedMailboxId && chatId !== null) {
+      const options = chatQueryOptions(selectedMailboxId, chatId);
+      if (queryClient.getQueryData(options.queryKey) === undefined) {
+        void Promise.allSettled([queryClient.query(options)]);
+      }
+    }
+  }, [assistantAvailable, chatId, queryClient, selectedMailboxId]);
   useEffect(
     () =>
       appRuntime.reminderNotifications?.onOpen((event) => {
@@ -551,6 +733,7 @@ const MailboxWorkspaceContentInner = ({
           mailboxId: selectedMailboxId ?? "",
           reminderId: reminderRouteId,
         });
+        preloadAssistantModules();
         setAssistantOpened(true);
         setAssistantFocusRequest((current) => current + 1);
         setAssistantOpen(true);
@@ -562,16 +745,13 @@ const MailboxWorkspaceContentInner = ({
     }
     return undefined;
   }, [reminderRouteId, selectedMailboxId, setMailboxSearch]);
-  const [combinedFocusTarget, setCombinedFocusTarget] = useState<{
-    mailboxId: string;
-    messageId: string;
-  } | null>(null);
-  const pendingKeyboardOpenRef = useRef(false);
   const assistantPanelId = useId();
   const assistantTriggerRef = useRef<HTMLButtonElement | null>(null);
   const [assistantNarrow, setAssistantNarrow] = useState(false);
   const assistantAutoCollapsedRef = useRef(false);
   const agentWorkspace = useAgentWorkspace();
+  const commandPalette = useCommandPalette();
+  const { openKeyboardShortcuts } = useKeyboardShortcuts();
   const restoreAssistantTriggerFocus = () => {
     window.requestAnimationFrame(() => {
       const trigger = assistantTriggerRef.current;
@@ -593,6 +773,97 @@ const MailboxWorkspaceContentInner = ({
       visibleTrigger?.focus();
     });
   };
+  const revealWorkspace = ({ restoreFocus = true } = {}) => {
+    if (assistantNarrow && assistantOpen) {
+      assistantAutoCollapsedRef.current = false;
+      setAssistantFocusRequest(0);
+      if (
+        restoreFocus &&
+        document.activeElement?.closest("[data-assistant-sidebar]")
+      ) {
+        restoreAssistantTriggerFocus();
+      }
+      setAssistantOpen(false);
+    }
+  };
+  const showReminders = useCallback(
+    (request: ReminderOpenRequest | null) => {
+      assistantAutoCollapsedRef.current = false;
+      preloadAssistantModules();
+      setAssistantTab("reminders");
+      setReminderRequest(request);
+      setAssistantOpened(true);
+      setAssistantFocusRequest((current) => current + 1);
+      setAssistantOpen(true);
+    },
+    [
+      setAssistantTab,
+      setReminderRequest,
+      setAssistantOpened,
+      setAssistantFocusRequest,
+      setAssistantOpen,
+    ]
+  );
+  const openReminders = useEffectEvent(() => {
+    showReminders(null);
+  });
+  const openSearch = useEffectEvent(async (generation: number) => {
+    const deadline = performance.now() + 2500;
+    let reason = "Open a conversation list to search mail.";
+    while (agentWorkspace?.control.isCurrent(generation) === true) {
+      const commands =
+        commandPalette?.getEntries().flatMap(([, entries]) => entries) ?? [];
+      const search = commands.findLast(
+        (command) => command.id === "focus-search" && !command.fallback
+      );
+      if (search?.state === "available") {
+        if (assistantNarrow) {
+          revealWorkspace({ restoreFocus: false });
+          const frame = Promise.withResolvers<number>();
+          requestAnimationFrame(frame.resolve);
+          await frame.promise;
+        }
+        if (!agentWorkspace.control.isCurrent(generation)) {
+          break;
+        }
+        await search.execute();
+        return;
+      }
+      reason = search?.reason ?? reason;
+      if (performance.now() >= deadline) {
+        throw new Error(reason);
+      }
+      const pending = Promise.withResolvers<null>();
+      window.setTimeout(() => {
+        pending.resolve(null);
+      }, 50);
+      await pending.promise;
+    }
+    throw new Error("The request was stopped.");
+  });
+  useLayoutEffect((): (() => void) | undefined => {
+    if (!agentWorkspace || !commandPalette) {
+      return undefined;
+    }
+    const unregister = [
+      agentWorkspace.registerPanel(
+        "command-palette",
+        commandPalette.requestOpen
+      ),
+      agentWorkspace.registerPanel("keyboard-shortcuts", openKeyboardShortcuts),
+      agentWorkspace.registerPanel("mail-search", async (generation) => {
+        await openSearch(generation);
+      }),
+      agentWorkspace.registerPanel("reminders", () => {
+        openReminders();
+      }),
+    ];
+    return () => {
+      for (const remove of unregister) {
+        remove();
+      }
+    };
+  }, [agentWorkspace, commandPalette, openKeyboardShortcuts]);
   useLayoutEffect(() => {
     let closed = false;
     try {
@@ -602,7 +873,10 @@ const MailboxWorkspaceContentInner = ({
       // Use the default sidebar layout when storage is unavailable.
     }
     const wide = window.matchMedia("(min-width: 80rem)").matches;
-    // oxlint-disable-next-line react/set-state-in-effect -- Load the chat only when the restored sidebar is visible.
+    if (wide && !closed) {
+      preloadAssistantModules();
+    }
+    // oxlint-disable-next-line react/set-state-in-effect -- Mount the chat when restoring an open sidebar.
     setAssistantOpened(wide && !closed);
     // oxlint-disable-next-line react/set-state-in-effect -- Restore the sidebar's initial visibility for the current viewport.
     setAssistantOpen(wide && !closed);
@@ -621,6 +895,7 @@ const MailboxWorkspaceContentInner = ({
       setAssistantOpen(false);
     } else if (wide && assistantAutoCollapsedRef.current) {
       assistantAutoCollapsedRef.current = false;
+      preloadAssistantModules();
       setAssistantOpened(true);
       setAssistantOpen(true);
     }
@@ -637,7 +912,35 @@ const MailboxWorkspaceContentInner = ({
     };
   }, []);
   let mailboxContent: ReactNode;
-  if (!selectedMailboxId) {
+  if (!selectedMailboxId && isMailboxesPending) {
+    mailboxContent = (
+      <SubviewLoading
+        label="mailboxes"
+        onOpenSidebar={onOpenSidebar}
+        title="Mail"
+      />
+    );
+  } else if (!selectedMailboxId && isMailboxesError) {
+    mailboxContent = (
+      <WorkspaceSection>
+        <MobileHeader
+          leading="sidebar"
+          onLeadingClick={onOpenSidebar}
+          title="Mail"
+        />
+        <div className="flex min-h-0 flex-1 flex-col items-center justify-center gap-3 px-6 text-center">
+          <Text role="alert" tone="muted">
+            Could not load your mailboxes. Please try again.
+          </Text>
+          {onRetryMailboxes ? (
+            <Button onClick={onRetryMailboxes} size="sm" type="button">
+              Try again
+            </Button>
+          ) : null}
+        </div>
+      </WorkspaceSection>
+    );
+  } else if (!selectedMailboxId) {
     mailboxContent = (
       <NoMailboxWorkspace
         connectError={reconnectError}
@@ -645,28 +948,6 @@ const MailboxWorkspaceContentInner = ({
         mailboxGroups={mailboxGroups}
         onConnectGmail={onConnectGmail}
       />
-    );
-  } else if (isScheduledMailbox && selectedMailboxProvider !== "api") {
-    mailboxContent = (
-      <Suspense
-        fallback={
-          <WorkspaceSection>
-            <WorkspaceHeader>
-              <MailSubviewHeader
-                onOpenSidebar={onOpenSidebar}
-                title="Scheduled"
-              />
-            </WorkspaceHeader>
-          </WorkspaceSection>
-        }
-      >
-        <ScheduledMessagesWorkspace
-          demo={isDemoMode || isManagedDemoMode}
-          key={selectedMailboxId}
-          mailboxId={selectedMailboxId}
-          onOpenSidebar={onOpenSidebar}
-        />
-      </Suspense>
     );
   } else if (isComposeMailbox) {
     mailboxContent = (
@@ -689,6 +970,7 @@ const MailboxWorkspaceContentInner = ({
           managedDemoMode={isManagedDemoMode}
           mailboxId={composeMailbox?.id ?? null}
           onClose={onCloseSubview}
+          onRestoreUndoneSend={onRestoreUndoneSend}
           onSwitchSenderMailbox={onComposeSenderSwitch}
           onManageSnippets={onManageSnippets}
           onOpenSidebar={onOpenSidebar}
@@ -711,7 +993,13 @@ const MailboxWorkspaceContentInner = ({
     mailboxContent = (
       <div className="absolute inset-0 min-h-0 min-w-0 overflow-hidden">
         <Suspense
-          fallback={<SnippetWorkspaceLoading onOpenSidebar={onOpenSidebar} />}
+          fallback={
+            <SubviewLoading
+              label="snippets"
+              onOpenSidebar={onOpenSidebar}
+              title="Snippets"
+            />
+          }
         >
           <SnippetWorkspace
             key={selectedMailboxId}
@@ -723,93 +1011,36 @@ const MailboxWorkspaceContentInner = ({
     );
   } else if (allInboxesActive) {
     mailboxContent = (
-      <div
-        className={cn(messagePanelsClassName, {
-          "lg:grid-cols-1": onePanelDesktop,
-        })}
+      <Suspense
+        fallback={
+          <SubviewLoading
+            label="inboxes"
+            onOpenSidebar={onOpenSidebar}
+            title="All inboxes"
+          />
+        }
       >
-        <UnifiedInboxPanel
-          wideCompactRows={onePanelDesktop}
+        <CombinedMailPanels
           activeMailbox={activeMailbox}
-          activeMailboxId={selectedMailboxId}
-          activeMessageId={messageId}
-          activeThreadId={chatContext?.threadId ?? null}
+          composeMailbox={composeMailbox}
+          currentUserEmail={currentUserEmail}
+          isDemoMode={isDemoMode}
+          isManagedDemoMode={isManagedDemoMode}
+          mailLayout={mailLayout}
           mailboxes={mailboxes}
+          onComposeDraftRequested={onComposeDraftRequested}
+          onManageSnippets={onManageSnippets}
           onOpenSidebar={onOpenSidebar}
           onReconnectMailbox={onReconnectMailbox}
           onSearch={onSearch}
-          onDeactivateActiveMessage={() => {
-            pendingKeyboardOpenRef.current = false;
-            setCombinedFocusTarget(null);
-            void setMailboxSearch({ messageId: null, threadId: null });
-          }}
-          onKeyboardOpenMessage={() => {
-            pendingKeyboardOpenRef.current = true;
-            queueMicrotask(() => {
-              pendingKeyboardOpenRef.current = false;
-            });
-          }}
-          onOpenDraft={(sourceMailboxId, message) => {
-            onComposeDraftRequested(
-              buildComposeDraftFromSavedDraftMessage(message),
-              sourceMailboxId
-            );
-          }}
-          onSelectMessage={(sourceMailboxId, nextMessageId, threadId) => {
-            setCombinedFocusTarget(
-              pendingKeyboardOpenRef.current
-                ? { mailboxId: sourceMailboxId, messageId: nextMessageId }
-                : null
-            );
-            pendingKeyboardOpenRef.current = false;
-            void setMailboxSearch(
-              {
-                chatId:
-                  sourceMailboxId === selectedMailboxId ? undefined : null,
-                mailboxId: sourceMailboxId,
-                messageId: nextMessageId,
-                threadId,
-              },
-              {
-                replace:
-                  !!messageId ||
-                  (!onePanelDesktop &&
-                    !window.matchMedia("(max-width: 1023.98px)").matches),
-              }
-            );
-          }}
+          persistComposeDrafts={persistComposeDrafts}
           searchQuery={searchQuery}
+          selectedMailboxId={selectedMailboxId}
+          selectedMailboxProvider={selectedMailboxProvider}
+          signature={signature}
           userId={userId}
         />
-        {messageId ? (
-          <MailboxMessagesPanel
-            mailLayout={mailLayout}
-            detailOnly
-            activeMailbox={activeMailbox}
-            senderMailbox={composeMailbox}
-            currentUserEmail={currentUserEmail}
-            focusOnOpen={
-              combinedFocusTarget?.mailboxId === selectedMailboxId &&
-              combinedFocusTarget.messageId === messageId
-            }
-            isDemoMode={isDemoMode}
-            isManagedDemoMode={isManagedDemoMode}
-            key={selectedMailboxId}
-            mailboxId={selectedMailboxId}
-            mailboxProvider={selectedMailboxProvider ?? "gmail"}
-            onComposeDraftRequested={onComposeDraftRequested}
-            onFocusRequestComplete={() => {
-              setCombinedFocusTarget(null);
-            }}
-            onManageSnippets={onManageSnippets}
-            onOpenSidebar={onOpenSidebar}
-            onSearchQueryChange={onSearch}
-            persistComposeDrafts={persistComposeDrafts}
-            searchQuery={searchQuery}
-            signature={signature}
-          />
-        ) : null}
-      </div>
+      </Suspense>
     );
   } else if (selectedMailboxNeedsReconnect) {
     const selectedMailbox = mailboxGroups
@@ -873,39 +1104,54 @@ const MailboxWorkspaceContentInner = ({
     selectedMailboxProvider === "managed"
   ) {
     mailboxContent = (
-      <WorkspaceSection>
-        <MailboxOrganizer
-          canManage={composeMailbox?.grantRole === "manager"}
-          key={selectedMailboxId}
-          mailboxId={selectedMailboxId}
-          onOpenSidebar={onOpenSidebar}
-          searchQuery={searchQuery}
-        />
-      </WorkspaceSection>
+      <Suspense
+        fallback={
+          <SubviewLoading
+            label="rules"
+            onOpenSidebar={onOpenSidebar}
+            title="Organize mailbox"
+          />
+        }
+      >
+        <WorkspaceSection>
+          <MailboxOrganizer
+            canManage={composeMailbox?.grantRole === "manager"}
+            key={selectedMailboxId}
+            mailboxId={selectedMailboxId}
+            onOpenSidebar={onOpenSidebar}
+            searchQuery={searchQuery}
+          />
+        </WorkspaceSection>
+      </Suspense>
     );
   } else if (selectedView === "labels") {
     mailboxContent = (
-      <m.div
+      <Suspense
+        fallback={
+          <SubviewLoading
+            label="labels"
+            onOpenSidebar={onOpenSidebar}
+            title="Labels"
+          />
+        }
         key="labels-panel"
-        className={workspaceSectionVariants()}
-        initial={{ opacity: 0 }}
-        animate={{ opacity: 1 }}
-        transition={{ duration: 0.08, ease: "linear" }}
       >
-        <LabelsWorkspacePanel
-          canManage={
-            selectedMailboxProvider !== "managed" ||
-            composeMailbox?.grantRole === "manager"
-          }
-          key={selectedMailboxId}
-          mailboxId={selectedMailboxId}
-          mailboxProvider={
-            selectedMailboxProvider === "managed" ? "managed" : "gmail"
-          }
-          onClose={onCloseSubview}
-          onOpenSidebar={onOpenSidebar}
-        />
-      </m.div>
+        <WorkspaceSection>
+          <LabelsWorkspacePanel
+            canManage={
+              selectedMailboxProvider !== "managed" ||
+              composeMailbox?.grantRole === "manager"
+            }
+            key={selectedMailboxId}
+            mailboxId={selectedMailboxId}
+            mailboxProvider={
+              selectedMailboxProvider === "managed" ? "managed" : "gmail"
+            }
+            onClose={onCloseSubview}
+            onOpenSidebar={onOpenSidebar}
+          />
+        </WorkspaceSection>
+      </Suspense>
     );
   } else {
     mailboxContent = (
@@ -915,6 +1161,32 @@ const MailboxWorkspaceContentInner = ({
         })}
       >
         <MailboxMessagesPanel
+          headerAddon={
+            interruptedDrafts.length > 0 ? (
+              <DropdownMenu>
+                <DropdownMenuTrigger
+                  render={<Button size="sm" variant="toolbar" />}
+                >
+                  Resume interrupted compose
+                </DropdownMenuTrigger>
+                <DropdownMenuContent align="start">
+                  {interruptedDrafts.map((draft) => (
+                    <DropdownMenuItem
+                      key={draft.recoveryRevision ?? draft.recoveryEditorId}
+                      onSelect={() => {
+                        onComposeDraftRequested(draft);
+                      }}
+                    >
+                      {draft.sendUncertain === true
+                        ? "Check delivery"
+                        : "Resume"}
+                      {` ${draft.subject.trim() || draft.recipients.to.trim() || "message"}`}
+                    </DropdownMenuItem>
+                  ))}
+                </DropdownMenuContent>
+              </DropdownMenu>
+            ) : undefined
+          }
           mailLayout={mailLayout}
           activeMailbox={activeMailbox}
           senderMailbox={composeMailbox}
@@ -935,97 +1207,121 @@ const MailboxWorkspaceContentInner = ({
     );
   }
 
+  const assistantMounted = assistantOpened || assistantOpen;
+  const handleAssistantFocusHandled = useCallback(
+    (handledRequest: number) => {
+      setAssistantFocusRequest((current) =>
+        current === handledRequest ? 0 : current
+      );
+    },
+    [setAssistantFocusRequest]
+  );
+  const minimizeAssistant = useCallback(() => {
+    assistantAutoCollapsedRef.current = false;
+    setAssistantFocusRequest(0);
+    setAssistantOpen(false);
+    try {
+      localStorage.setItem("quieter:assistant-sidebar-closed", "true");
+    } catch {
+      // Closing remains available without persistent storage.
+    }
+    restoreAssistantTriggerFocus();
+  }, [setAssistantOpen]);
+  const assistantContext = useMemo<
+    ComponentProps<typeof AssistantSidebarContext>["value"]
+  >(
+    () =>
+      selectedMailboxId && selectedMailboxProvider !== "api"
+        ? {
+            mounted: assistantMounted,
+            onCreateReminder: async (input) => {
+              if (input.mailboxId !== selectedMailboxId) {
+                await setMailboxSearch({
+                  mailbox: "inbox",
+                  mailboxId: input.mailboxId,
+                  messageId: null,
+                  threadId: null,
+                });
+              }
+              showReminders({
+                id: crypto.randomUUID(),
+                mailboxId: input.mailboxId,
+                target: input.target,
+                title: input.title,
+              });
+            },
+            onOpen: (trigger) => {
+              assistantTriggerRef.current = trigger;
+              assistantAutoCollapsedRef.current = false;
+              preloadAssistantModules();
+              setAssistantFocusRequest((request) => request + 1);
+              setAssistantOpened(true);
+              setAssistantOpen(true);
+              try {
+                localStorage.setItem(
+                  "quieter:assistant-sidebar-closed",
+                  "false"
+                );
+              } catch {
+                // Opening remains available without persistent storage.
+              }
+            },
+            onOpenReminders: async (trigger, mailboxId, selection) => {
+              if (trigger) {
+                assistantTriggerRef.current = trigger;
+              }
+              if (mailboxId && mailboxId !== selectedMailboxId) {
+                await setMailboxSearch({
+                  mailbox: "inbox",
+                  mailboxId,
+                  messageId: null,
+                  threadId: null,
+                });
+              }
+              showReminders(
+                selection
+                  ? {
+                      id: crypto.randomUUID(),
+                      mailboxId: mailboxId ?? selectedMailboxId,
+                      ...(selection.kind === "edit"
+                        ? { reminder: selection.reminder }
+                        : { reminderId: selection.reminderId }),
+                    }
+                  : null
+              );
+            },
+            onPreload: preloadAssistantModules,
+            open: assistantOpen,
+            panelId: assistantPanelId,
+          }
+        : null,
+    [
+      assistantMounted,
+      assistantOpen,
+      assistantPanelId,
+      selectedMailboxId,
+      selectedMailboxProvider,
+      setAssistantFocusRequest,
+      setAssistantOpen,
+      setAssistantOpened,
+      setMailboxSearch,
+      showReminders,
+    ]
+  );
+
   return (
     <LazyMotion features={domAnimation}>
-      <AssistantSidebarContext
-        value={
-          selectedMailboxId && selectedMailboxProvider !== "api"
-            ? {
-                onCreateReminder: async (input) => {
-                  const show = () => {
-                    assistantAutoCollapsedRef.current = false;
-                    setAssistantTab("reminders");
-                    setReminderRequest({
-                      id: crypto.randomUUID(),
-                      mailboxId: input.mailboxId,
-                      target: input.target,
-                      title: input.title,
-                    });
-                    setAssistantOpened(true);
-                    setAssistantFocusRequest((current) => current + 1);
-                    setAssistantOpen(true);
-                  };
-                  if (input.mailboxId !== selectedMailboxId) {
-                    await setMailboxSearch({
-                      mailbox: "inbox",
-                      mailboxId: input.mailboxId,
-                      messageId: null,
-                      threadId: null,
-                    });
-                  }
-                  show();
-                },
-                onOpen: (trigger) => {
-                  assistantTriggerRef.current = trigger;
-                  assistantAutoCollapsedRef.current = false;
-                  setAssistantFocusRequest((request) => request + 1);
-                  setAssistantOpened(true);
-                  setAssistantOpen(true);
-                  try {
-                    localStorage.setItem(
-                      "quieter:assistant-sidebar-closed",
-                      "false"
-                    );
-                  } catch {
-                    // Opening remains available without persistent storage.
-                  }
-                },
-                onOpenReminders: async (trigger, mailboxId, selection) => {
-                  if (trigger) {
-                    assistantTriggerRef.current = trigger;
-                  }
-                  const show = () => {
-                    assistantAutoCollapsedRef.current = false;
-                    setAssistantTab("reminders");
-                    setReminderRequest(
-                      selection
-                        ? {
-                            id: crypto.randomUUID(),
-                            mailboxId: mailboxId ?? selectedMailboxId,
-                            ...(selection.kind === "edit"
-                              ? { reminder: selection.reminder }
-                              : { reminderId: selection.reminderId }),
-                          }
-                        : null
-                    );
-                    setAssistantOpened(true);
-                    setAssistantFocusRequest((current) => current + 1);
-                    setAssistantOpen(true);
-                  };
-                  if (mailboxId && mailboxId !== selectedMailboxId) {
-                    await setMailboxSearch({
-                      mailbox: "inbox",
-                      mailboxId,
-                      messageId: null,
-                      threadId: null,
-                    });
-                  }
-                  show();
-                },
-                open: assistantOpen,
-                panelId: assistantPanelId,
-              }
-            : null
-        }
-      >
+      <AssistantSidebarContext value={assistantContext}>
         <main className="pt-safe pr-safe pb-safe pl-safe relative isolate flex h-dvh min-h-0 flex-col overflow-hidden text-fg lg:p-0">
           <div className="relative z-10 flex min-h-0 flex-1 overflow-hidden">
             <Activity mode={calendarActive ? "hidden" : "visible"}>
-              {selectedMailboxId ? (
+              {selectedMailboxId || isMailboxesPending || isMailboxesError ? (
                 <MailSidebar
+                  accountLabel={accountLabel}
                   userId={userId}
                   allInboxesActive={allInboxesActive}
                   groups={mailboxGroups}
+                  isLoadingMailboxes={isMailboxesPending}
                   onComposeNewMail={onComposeNewMail}
                   onMobileOpenChange={onMobileOpenChange}
                   onReorderMailboxSwitcher={onReorderMailboxSwitcher}
@@ -1060,7 +1356,7 @@ const MailboxWorkspaceContentInner = ({
                   selectedMailboxId={selectedMailboxId}
                   selectedMailboxProvider={selectedMailboxProvider}
                   selectedView={
-                    isComposeMailbox || isSnippetMailbox || isScheduledMailbox
+                    isComposeMailbox || isSnippetMailbox
                       ? undefined
                       : selectedView
                   }
@@ -1074,94 +1370,93 @@ const MailboxWorkspaceContentInner = ({
               open={assistantOpen}
               sidebar={
                 selectedMailboxId && selectedMailboxProvider !== "api" ? (
-                  <AssistantSidebar
-                    tab={assistantTab}
-                    onTabChange={setAssistantTab}
-                    reminderRequest={
-                      reminderRequest?.mailboxId === selectedMailboxId
-                        ? reminderRequest
-                        : null
-                    }
-                    demo={isDemoMode || isManagedDemoMode}
-                    mailboxId={selectedMailboxId}
-                    id={assistantPanelId}
-                    focusRequest={assistantFocusRequest}
-                    open={assistantOpen}
-                    activeChatId={chatId}
-                    chats={chats.map((chat) => ({
-                      ...chat,
-                      title: chat.title ?? "New chat",
-                    }))}
-                    onChatSelect={(id) => {
-                      agentWorkspace?.control.cancel();
-                      onSelectChat(id);
-                    }}
-                    onNewChat={() => {
-                      agentWorkspace?.control.cancel();
-                      onCreateChat();
-                    }}
-                    onDeleteChat={(deletedChatId) => {
-                      agentWorkspace?.control.cancel();
-                      onDeleteChat(deletedChatId);
-                    }}
-                    onRenameChat={onRenameChat}
-                    onMinimize={() => {
-                      assistantAutoCollapsedRef.current = false;
-                      setAssistantOpen(false);
-                      try {
-                        localStorage.setItem(
-                          "quieter:assistant-sidebar-closed",
-                          "true"
-                        );
-                      } catch {
-                        // Closing remains available without persistent storage.
-                      }
-                      restoreAssistantTriggerFocus();
-                    }}
-                  >
-                    {assistantOpened ? (
-                      <Suspense fallback={<AssistantLoading />}>
-                        {allInboxesActive && (
-                          <p className="border-b border-border px-4 py-2 text-caption text-muted-fg">
-                            Assistant for{" "}
-                            {mailboxes
-                              .find(
-                                (mailbox) => mailbox.id === selectedMailboxId
-                              )
-                              ?.displayName?.trim() || currentUserEmail}
-                          </p>
-                        )}
-                        <ChatView
-                          docked
-                          visible={assistantOpen && assistantTab === "chat"}
-                          activeMailbox={activeMailbox ?? "inbox"}
-                          mailContext={chatContext}
-                          chatId={chatId}
-                          draftChatKey={draftChatKey}
-                          mailboxId={selectedMailboxId}
-                          mailboxOrganizationId={
-                            mailboxGroups.find((group) =>
-                              group.mailboxes.some(
-                                (mailbox) => mailbox.id === selectedMailboxId
-                              )
-                            )?.id ?? ""
-                          }
-                          onChatIdChange={onChatIdChange}
+                  <Suspense
+                    fallback={
+                      assistantOpen ? (
+                        <AssistantSidebarLoading
+                          onMinimize={minimizeAssistant}
+                          open={assistantOpen}
                         />
-                      </Suspense>
+                      ) : null
+                    }
+                  >
+                    {assistantMounted ? (
+                      <AssistantSidebar
+                        tab={assistantTab}
+                        onTabChange={setAssistantTab}
+                        reminderRequest={
+                          reminderRequest?.mailboxId === selectedMailboxId
+                            ? reminderRequest
+                            : null
+                        }
+                        demo={isDemoMode || isManagedDemoMode}
+                        mailboxId={selectedMailboxId}
+                        id={assistantPanelId}
+                        focusRequest={assistantFocusRequest}
+                        open={assistantOpen}
+                        activeChatId={chatId}
+                        chats={chats.map((chat) => ({
+                          ...chat,
+                          title: chat.title ?? "New chat",
+                        }))}
+                        onChatSelect={(id) => {
+                          agentWorkspace?.control.cancel();
+                          onSelectChat(id);
+                        }}
+                        onFocusRequestHandled={handleAssistantFocusHandled}
+                        onNewChat={() => {
+                          agentWorkspace?.control.cancel();
+                          onCreateChat();
+                        }}
+                        onDeleteChat={(deletedChatId) => {
+                          agentWorkspace?.control.cancel();
+                          onDeleteChat(deletedChatId);
+                        }}
+                        onRenameChat={onRenameChat}
+                        onMinimize={minimizeAssistant}
+                      >
+                        {assistantOpened ? (
+                          <Suspense fallback={<PanelLoading label="chat" />}>
+                            {allInboxesActive && (
+                              <p className="border-b border-border px-4 py-2 text-caption text-muted-fg">
+                                Assistant for{" "}
+                                {mailboxes
+                                  .find(
+                                    (mailbox) =>
+                                      mailbox.id === selectedMailboxId
+                                  )
+                                  ?.displayName?.trim() || currentUserEmail}
+                              </p>
+                            )}
+                            <MailboxChat
+                              docked
+                              visible={assistantOpen && assistantTab === "chat"}
+                              activeMailbox={activeMailbox ?? "inbox"}
+                              query={searchQuery}
+                              chatId={chatId}
+                              draftChatKey={draftChatKey}
+                              mailboxId={selectedMailboxId}
+                              mailboxOrganizationId={
+                                mailboxGroups.find((group) =>
+                                  group.mailboxes.some(
+                                    (mailbox) =>
+                                      mailbox.id === selectedMailboxId
+                                  )
+                                )?.id ?? ""
+                              }
+                              onChatIdChange={onChatIdChange}
+                              onRevealWorkspace={revealWorkspace}
+                            />
+                          </Suspense>
+                        ) : null}
+                      </AssistantSidebar>
                     ) : null}
-                  </AssistantSidebar>
+                  </Suspense>
                 ) : null
               }
             >
               <Activity mode={calendarActive ? "visible" : "hidden"}>
-                <Suspense
-                  fallback={
-                    <p className="p-6 text-body-sm text-muted-fg">
-                      Loading calendar…
-                    </p>
-                  }
-                >
+                <Suspense fallback={<CalendarLoading />}>
                   <CalendarWorkspace
                     isMobileSidebarOpen={layoutState.isMobileSidebarOpen}
                     onMobileSidebarOpenChange={onMobileOpenChange}
@@ -1171,17 +1466,6 @@ const MailboxWorkspaceContentInner = ({
               </Activity>
               <Activity mode={calendarActive ? "hidden" : "visible"}>
                 <div className="relative min-h-0 flex-1">{mailboxContent}</div>
-                {!allInboxesActive &&
-                !isComposeMailbox &&
-                !isDemoMode &&
-                !isManagedDemoMode &&
-                selectedMailboxId !== null ? (
-                  <DraftRecoveryNotice
-                    userId={userId}
-                    mailboxId={selectedMailboxId}
-                    onResume={onComposeDraftRequested}
-                  />
-                ) : null}
               </Activity>
             </WorkspaceDock>
           </div>
@@ -1195,12 +1479,8 @@ export const MailboxWorkspaceContent = (
   props: MailboxWorkspaceContentProps
 ) => (
   <AgentWorkspaceProvider
-    key={
-      props.selectedView === "all-inboxes"
-        ? `all-inboxes:${props.userId}`
-        : (props.selectedMailboxId ?? "empty")
-    }
     mailboxId={props.selectedMailboxId ?? ""}
+    mailboxProvider={props.selectedMailboxProvider}
     onComposeDraftRequested={props.onComposeDraftRequested}
   >
     <MailboxWorkspaceContentInner {...props} />

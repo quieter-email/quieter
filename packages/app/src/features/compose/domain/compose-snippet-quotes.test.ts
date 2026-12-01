@@ -103,23 +103,29 @@ describe("snippet admission for inherited message quotes", () => {
   );
 
   test("keeps an ordinary reply and real authored warning observable", () => {
+    const source = {
+      ...received,
+      bodyHtml: "<p>Ordinary mail</p>",
+      bodyText: "Ordinary mail",
+    };
     const quote = buildComposeDraftFromMessageAction({
       action: "reply",
       currentUserEmail: "reader@example.test",
-      message: {
-        ...received,
-        bodyHtml: "<p>Ordinary mail</p>",
-        bodyText: "Ordinary mail",
-      },
+      message: source,
     });
     expect(getUnresolvedSnippetFields(quote)).toHaveLength(0);
     expect(
-      composeMessageInputSchema.safeParse({
-        ...quote,
-        bodyHtml: `<p>{{?authored}}</p>${quote.bodyHtml}`,
-        bodyText: `{{?authored}}\n${quote.bodyText}`,
-      }).success
-    ).toBeFalsy();
+      getUnresolvedSnippetFields(
+        getValidationInput(
+          {
+            ...quote,
+            bodyHtml: `<p>{{?authored}}</p>${quote.bodyHtml}`,
+            bodyText: `{{?authored}}\n${quote.bodyText}`,
+          },
+          source
+        )
+      )
+    ).toContain("authored");
   });
 
   test("keeps modified quotes and new fields inside quotes under ordinary validation", () => {

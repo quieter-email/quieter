@@ -6,7 +6,7 @@ import { buildComposeMessageQuotes } from "./message-quote";
 import type { ComposeQuoteSource } from "./message-quote";
 import type { ComposeDraftAnchor } from "./schema";
 import {
-  getUnresolvedSnippetFields,
+  getSnippetMarkerTokens,
   getVisibleHtmlText,
 } from "./snippet-variables";
 
@@ -42,8 +42,19 @@ export const getAuthoredSnippetContent = (
   const expectedText = getVisibleHtmlText(expectedNodes)
     .replaceAll(/\s+/gu, " ")
     .trim();
+  const compactExpected = expectedText.replaceAll(/\s+/gu, "");
+  const expectedMarkers = getSnippetMarkerTokens(expectedText).join(" ");
   const formattedDate = quotes.formattedDate.replaceAll(/\s+/gu, " ").trim();
   const dateStart = formattedDate ? expectedText.indexOf(formattedDate) : -1;
+  const dateEnd = dateStart + formattedDate.length;
+  const compareLocalizedDate =
+    dateStart !== -1 &&
+    !expectedText.includes(formattedDate, dateEnd) &&
+    getSnippetMarkerTokens(formattedDate).length === 0;
+  const compactPrefix = expectedText
+    .slice(0, dateStart)
+    .replaceAll(/\s+/gu, "");
+  const compactSuffix = expectedText.slice(dateEnd).replaceAll(/\s+/gu, "");
   const matches: {
     authoredDate?: string;
     nodes: DefaultTreeAdapterMap["childNode"][];
@@ -70,29 +81,40 @@ export const getAuthoredSnippetContent = (
     const candidateText = getVisibleHtmlText(group)
       .replaceAll(/\s+/gu, " ")
       .trim();
-    if (candidateText === expectedText) {
+    if (getSnippetMarkerTokens(candidateText).join(" ") !== expectedMarkers) {
+      continue;
+    }
+    const compactCandidate = candidateText.replaceAll(/\s+/gu, "");
+    if (compactCandidate === compactExpected) {
       matches.push({ nodes: group, quoteText });
       continue;
     }
+    const compactDateEnd = compactCandidate.length - compactSuffix.length;
     if (
-      dateStart === -1 ||
-      expectedText.includes(formattedDate, dateStart + formattedDate.length) ||
-      getUnresolvedSnippetFields({ bodyText: formattedDate }).length > 0
+      !compareLocalizedDate ||
+      compactDateEnd <= compactPrefix.length ||
+      !compactCandidate.startsWith(compactPrefix) ||
+      !compactCandidate.endsWith(compactSuffix)
     ) {
       continue;
     }
-    const prefix = expectedText.slice(0, dateStart);
-    const suffix = expectedText.slice(dateStart + formattedDate.length);
-    if (!candidateText.startsWith(prefix) || !candidateText.endsWith(suffix)) {
-      continue;
+    let start = 0;
+    let end = candidateText.length;
+    let compactOffset = 0;
+    for (const match of candidateText.matchAll(/\S/gu)) {
+      if (compactOffset === compactPrefix.length) {
+        start = match.index;
+      }
+      if (compactOffset === compactDateEnd) {
+        end = match.index;
+        break;
+      }
+      compactOffset += match[0].length;
     }
-    const candidateDate = candidateText.slice(
-      prefix.length,
-      candidateText.length - suffix.length
-    );
+    const candidateDate = candidateText.slice(start, end).trim();
     if (
       candidateDate.length > 0 &&
-      getUnresolvedSnippetFields({ bodyText: candidateDate }).length === 0
+      getSnippetMarkerTokens(candidateDate).length === 0
     ) {
       matches.push({
         authoredDate: candidateDate,

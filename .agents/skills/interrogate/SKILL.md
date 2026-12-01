@@ -26,7 +26,7 @@ Before spawning reviewers, state the intent in one clear paragraph from the user
 
 ## Step 3, Spawn Reviewers
 
-Resolve `interrogate reviewers` through [the model policy](../../pstack/models.md). Launch all reviewers in a single message with the native delegation tool, one per resolved panel entry, labeled Reviewer A, B, and so on. Preserve the configured panel size. Report when the panel cannot provide different model families.
+Resolve `interrogate reviewers` through [the model policy](../../pstack/models.md). When the user explicitly asks for this skill, use the full configured panel. Otherwise, use the full panel for genuinely complex changes and a smaller panel or no review for routine changes per that policy. Launch reviewers in a single message with the native delegation tool, one per resolved panel entry, labeled Reviewer A, B, and so on. Preserve the configured panel size when you use the full panel. Report when the panel cannot provide different model families.
 
 **Other harnesses.** The spawns in this skill use Cursor's `Task` tool. In another harness, use its subagent tool: `Agent` in Claude Code (`subagent_type: general-purpose`), `task` in OpenCode (`subagent_type: general`), `spawn_agent` in Codex. Keep the prompt and the model. Drop parameters your tool doesn't have. If your harness has no subagent tool, as in Pi without an extension, run each reviewer yourself, one after another.
 

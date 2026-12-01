@@ -1,6 +1,8 @@
 import type { ComposeDraftAnchor } from "./compose/schema";
 import type { MailCategory } from "./data-plane";
 import type { OtpToken } from "./otp-token";
+import { isMailSnoozeLiveStatus } from "./snooze";
+import type { MailSnoozeState } from "./snooze";
 
 export type { MailCategory as MailboxCategory } from "./data-plane";
 
@@ -16,6 +18,14 @@ export const MAILBOX_LABELS = {
 
 export const MAIL_UNREAD_LABEL = MAILBOX_LABELS.unread;
 
+export const isIncomingInboxMessage = ({
+  labelIds,
+}: {
+  labelIds?: readonly string[];
+}): boolean =>
+  labelIds?.includes(MAILBOX_LABELS.inbox) === true &&
+  !labelIds.some((label) => ["SENT", "DRAFT", "SPAM", "TRASH"].includes(label));
+
 export type MessageHeader = { name: string; value: string };
 
 export type MessagePart = {
@@ -28,6 +38,8 @@ export type MessagePart = {
 };
 
 export type MessageListItem = {
+  scheduledSend?: { sendAt: string; timeZone: string };
+  snooze?: MailSnoozeState;
   otpToken?: OtpToken;
   isImportant?: boolean;
   threadIsImportant?: boolean;
@@ -35,11 +47,13 @@ export type MessageListItem = {
   id: string;
   threadId: string;
   threadLabelIds?: string[];
+  threadInboxIncomingMessageIds?: string[];
   threadMessageCount?: number;
   threadAttachmentCount?: number;
   threadAttachmentNames?: string[];
   draftId?: string;
   baseRevision?: string;
+  sourceRevision?: string;
   draftAnchor?: ComposeDraftAnchor;
   snippet?: string;
   subject?: string;
@@ -100,7 +114,36 @@ export type MessageInspectorResult = {
   rawText?: string;
 };
 
+const API_MAILBOX_ID_PREFIX = "api:";
+
+export const getOrganizationApiMailboxId = (organizationId: string): string =>
+  `${API_MAILBOX_ID_PREFIX}${organizationId}`;
+
+export const parseOrganizationApiMailboxId = (
+  mailboxId: string
+): string | null => {
+  const normalized = mailboxId.trim();
+  return normalized.startsWith(API_MAILBOX_ID_PREFIX)
+    ? normalized.slice(API_MAILBOX_ID_PREFIX.length)
+    : null;
+};
+
+export const isOrganizationApiMailboxId = (mailboxId: string): boolean =>
+  parseOrganizationApiMailboxId(mailboxId) !== null;
+
+export const MAX_CONVERSATION_ROWS_BATCH_SIZE = 25;
+
+export type ConversationListRow = {
+  threadId: string;
+  row: MessageListItem | null;
+};
+
+export type ListConversationRowsResult = {
+  conversations: ConversationListRow[];
+};
+
 export type ListMessagesPageResult = {
+  changeVersion?: string;
   messages: MessageListItem[];
   nextPageToken?: string;
   resultSizeEstimate?: number;
@@ -108,6 +151,7 @@ export type ListMessagesPageResult = {
 };
 
 export type ThreadMessagesResult = {
+  snooze?: MailSnoozeState;
   threadId: string;
   snippet?: string;
   subject?: string;
@@ -117,11 +161,13 @@ export type ThreadMessagesResult = {
 export type MailLabelListItem = { id: string; name: string; type?: string };
 
 export type MailboxSyncDelta = {
+  changeVersion?: string;
   historyId?: string;
   hasChanges: boolean;
   refreshFirstPage: boolean;
   refreshThreadIds?: string[];
   removedMessageIds: string[];
+  replacedThreadIds?: string[];
   requiresFullRefresh: boolean;
   updatedMessages: MessageListItem[];
 };
@@ -198,10 +244,20 @@ export const isMessageInMailbox = (
     labelIds?: string[];
     isImportant?: boolean;
     threadIsImportant?: boolean;
+    snooze?: MailSnoozeState;
   },
   mailbox: MailCategory
 ): boolean => {
   const { labelIds } = message;
+  if (mailbox === "later") {
+    return (
+      message.snooze !== undefined &&
+      isMailSnoozeLiveStatus(message.snooze.status) &&
+      labelIds?.some((label) =>
+        ["SPAM", "TRASH", "DRAFT", "SENT"].includes(label)
+      ) !== true
+    );
+  }
   if (mailbox === "done") {
     return (
       labelIds !== undefined &&
@@ -235,4 +291,57 @@ export const isMessageInMailbox = (
   }
 
   return true;
+};
+
+export const getMessageQuarantineFolder = (
+  message: { labelIds?: string[] },
+  mailbox: MailCategory
+): "spam" | "trash" | null => {
+  const { labelIds } = message;
+  if (labelIds === undefined) {
+    if (mailbox === "trash") {
+      return "trash";
+    }
+    return mailbox === "spam" ? "spam" : null;
+  }
+
+  if (labelIds.includes(MAILBOX_LABELS.trash)) {
+    return "trash";
+  }
+
+  if (labelIds.includes(MAILBOX_LABELS.spam)) {
+    return "spam";
+  }
+
+  return null;
+};
+
+export const isMessageExcludedFromMailbox = (
+  message: { labelIds?: string[]; threadLabelIds?: string[] },
+  mailbox: MailCategory
+): boolean => {
+  const { labelIds } = message;
+  if (labelIds === undefined || mailbox === "drafts") {
+    return false;
+  }
+
+  const inTrash = labelIds.includes(MAILBOX_LABELS.trash);
+  const inSpam = !inTrash && labelIds.includes(MAILBOX_LABELS.spam);
+
+  if (mailbox === "trash") {
+    return !(
+      inTrash || message.threadLabelIds?.includes(MAILBOX_LABELS.trash) === true
+    );
+  }
+
+  if (mailbox === "spam") {
+    return (
+      inTrash ||
+      !(
+        inSpam || message.threadLabelIds?.includes(MAILBOX_LABELS.spam) === true
+      )
+    );
+  }
+
+  return inSpam || inTrash;
 };

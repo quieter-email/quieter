@@ -28,24 +28,34 @@ import { Text } from "@quieter/ui/text";
 import { useQuery } from "@tanstack/react-query";
 import type { ReactNode } from "react";
 
+// Providers report the date as a raw header or an ISO timestamp.
+const sentAtFormatter = new Intl.DateTimeFormat(undefined, {
+  dateStyle: "medium",
+  timeStyle: "short",
+});
+
 export const MessageInspectorPanel = ({
   deliveryEnabled,
   mailboxId,
   message,
   open,
   onOpenChange,
+  onOpenChangeComplete,
 }: {
   deliveryEnabled: boolean;
   mailboxId: string;
   message: MessageListItem;
   open: boolean;
   onOpenChange: (open: boolean) => void;
+  onOpenChangeComplete?: (open: boolean) => void;
 }) => {
   const {
     data: inspector,
     error: inspectorError,
     isError: isInspectorError,
+    isPaused: isInspectorPaused,
     isPending: isInspectorPending,
+    refetch: refetchInspector,
   } = useQuery(getMessageInspectorOptions(mailboxId, message.id, open));
   const payloadText =
     inspector?.payload === undefined
@@ -53,20 +63,40 @@ export const MessageInspectorPanel = ({
       : JSON.stringify(inspector.payload, null, 2);
   let inspectorBody: ReactNode = null;
 
-  if (isInspectorPending) {
+  if (inspector === undefined && isInspectorError) {
     inspectorBody = (
-      <div className="flex items-center gap-2 text-body-sm text-muted-fg">
-        <Icon aria-hidden animation="spin" icon={Loading03Icon} />
-        <span>Loading message details…</span>
+      <div
+        className="flex flex-wrap items-center justify-between gap-3"
+        role="alert"
+      >
+        <Text tone="destructive">
+          {inspectorError.message ?? "Could not load message details."}
+        </Text>
+        <Button
+          onClick={() => {
+            void refetchInspector();
+          }}
+          size="sm"
+          type="button"
+          variant="secondary"
+        >
+          Try again
+        </Button>
       </div>
     );
-  } else if (isInspectorError) {
+  } else if (inspector === undefined && isInspectorPending) {
     inspectorBody = (
-      <Text tone="destructive">
-        {inspectorError.message ?? "Could not load message details."}
-      </Text>
+      <p aria-live="polite" className="text-body-sm text-muted-fg">
+        {isInspectorPaused
+          ? "Waiting for a connection…"
+          : "Loading message details…"}
+      </p>
     );
   } else if (inspector !== undefined) {
+    const sentAt =
+      inspector.date === undefined || inspector.date === null
+        ? undefined
+        : new Date(inspector.date);
     inspectorBody = (
       <>
         <section className="space-y-3">
@@ -80,7 +110,13 @@ export const MessageInspectorPanel = ({
               { label: "Cc", value: inspector.cc },
               { label: "Bcc", value: inspector.bcc },
               { label: "Reply-to", value: inspector.replyTo },
-              { label: "Date", value: inspector.date },
+              {
+                label: "Date",
+                value:
+                  sentAt === undefined || Number.isNaN(sentAt.getTime())
+                    ? inspector.date
+                    : sentAtFormatter.format(sentAt),
+              },
             ].map((row) =>
               (row.value?.trim() ?? "") === "" ? null : (
                 <div className="contents" key={`${row.label}-${row.value}`}>
@@ -175,7 +211,11 @@ export const MessageInspectorPanel = ({
   }
 
   return (
-    <Dialog onOpenChange={onOpenChange} open={open}>
+    <Dialog
+      onOpenChange={onOpenChange}
+      onOpenChangeComplete={onOpenChangeComplete}
+      open={open}
+    >
       <DialogContent className="w-[min(92vw,36rem)]">
         <DialogHeader>
           <DialogTitle>Message details</DialogTitle>

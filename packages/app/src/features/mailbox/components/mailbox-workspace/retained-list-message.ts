@@ -1,6 +1,8 @@
 import { getThreadLabelIds } from "@quieter/app/lib/gmail/thread-list";
+import { isMessageExcludedFromMailbox } from "@quieter/app/lib/mail";
 import type {
   ListMessagesPageResult,
+  MailboxCategory,
   MessageListItem,
 } from "@quieter/app/lib/mail";
 import { mergeMessagePreservingLoadedDetails } from "@quieter/app/lib/mail/inbox-query/data";
@@ -43,6 +45,7 @@ export const captureListMessage = (
 };
 
 export const retainSelectedMessageInList = ({
+  activeMailbox,
   pages,
   retainedMessage,
   scopeKey,
@@ -50,6 +53,7 @@ export const retainSelectedMessageInList = ({
   selectedMessage,
   selectedThreadMessages,
 }: {
+  activeMailbox: MailboxCategory;
   pages: ListMessagesPageResult[];
   retainedMessage: RetainedListMessage | null;
   scopeKey: string;
@@ -76,6 +80,9 @@ export const retainSelectedMessageInList = ({
         selectedMessage
       )
     : retainedMessage.message;
+  if (isMessageExcludedFromMailbox(message, activeMailbox)) {
+    return pages;
+  }
   const followingMessage = captureListMessage(
     pages,
     scopeKey,

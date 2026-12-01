@@ -2,7 +2,7 @@ import { ORPCError } from "@orpc/server";
 import { normalizeComposeBodyHtml } from "@quieter/mail/compose/mime";
 import {
   composeDraftInputSchema,
-  composeMessageInputSchema,
+  composeMessageEnvelopeSchema,
 } from "@quieter/mail/compose/schema";
 import { z } from "zod";
 
@@ -18,10 +18,11 @@ export const scheduledSendPayloadSchema = composeDraftInputSchema.extend({
   inlineImages: z.array(storedInlineImageSchema),
 });
 export type ScheduledSendPayload = z.infer<typeof scheduledSendPayloadSchema>;
-type ComposeMessage = z.infer<typeof composeMessageInputSchema>;
+type ComposeMessage = z.infer<typeof composeMessageEnvelopeSchema>;
 
 export const captureScheduledSendPayload = async (
-  message: ComposeMessage
+  message: ComposeMessage,
+  deliveryKind: "scheduled" | "undo" = "scheduled"
 ): Promise<ScheduledSendPayload> => {
   const files = [...message.attachments, ...message.inlineImages];
   let totalBytes = 0;
@@ -29,7 +30,9 @@ export const captureScheduledSendPayload = async (
     if (!(asset.file instanceof File)) {
       throw new ORPCError("BAD_REQUEST", {
         message:
-          "An attachment is missing. Attach the file again before scheduling.",
+          deliveryKind === "undo"
+            ? "An attachment is missing. Attach the file again before sending."
+            : "An attachment is missing. Attach the file again before scheduling.",
       });
     }
     totalBytes += asset.file.size;
@@ -40,7 +43,10 @@ export const captureScheduledSendPayload = async (
       1024 * 1024
   ) {
     throw new ORPCError("BAD_REQUEST", {
-      message: "This message is too large to schedule.",
+      message:
+        deliveryKind === "undo"
+          ? "This message is too large to send."
+          : "This message is too large to schedule.",
     });
   }
   const [attachments, inlineImages] = await Promise.all([
@@ -85,7 +91,7 @@ export const restoreScheduledSendPayload = (
   payload: ScheduledSendPayload,
   identity: { localId: string; sendOperationId: string }
 ): ComposeMessage =>
-  composeMessageInputSchema.parse({
+  composeMessageEnvelopeSchema.parse({
     ...payload,
     ...identity,
     attachments: payload.attachments.map(({ content, ...asset }) => ({

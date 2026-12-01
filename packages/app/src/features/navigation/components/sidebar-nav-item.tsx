@@ -34,17 +34,15 @@ export const SidebarNavItem = ({
   onFocus,
   onMouseEnter,
   onMouseLeave,
+  size = "sm",
   trailing,
   variant = "ghost",
   ...buttonProps
 }: SidebarNavItemProps) => (
   <div
-    className={cn(
-      "group relative flex w-full items-center rounded-md py-px squircle",
-      {
-        "hover:bg-control-hover": active !== true,
-      }
-    )}
+    className={cn("group relative flex w-full items-center rounded-md py-px", {
+      "hover:bg-control-hover": active !== true,
+    })}
     onMouseEnter={onMouseEnter}
     onMouseLeave={onMouseLeave}
   >
@@ -56,6 +54,7 @@ export const SidebarNavItem = ({
       className={cn(sidebarNavButtonVariants(), className)}
       onBlur={onBlur}
       onFocus={onFocus}
+      size={size}
       variant={variant}
       {...buttonProps}
     >

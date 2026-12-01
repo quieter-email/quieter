@@ -143,6 +143,7 @@ type ComposeEditorProps = {
 };
 
 export type ComposeEditorHandle = {
+  focus: () => void;
   getElement: () => HTMLElement | null;
   getDocument: () => unknown;
   normalizeHtml: (html: string) => string;
@@ -335,6 +336,9 @@ export const ComposeEditor = ({
   });
 
   useImperativeHandle(ref, () => ({
+    focus: () => {
+      editor?.commands.focus();
+    },
     getDocument: () =>
       editor ? { content: editor.getJSON(), version: 1 } : null,
     getElement: () => editor?.view.dom ?? null,
@@ -616,7 +620,7 @@ export const ComposeEditorBody = ({
     <div
       aria-invalid={invalid || undefined}
       className={cn(
-        "relative min-h-20 w-full overflow-hidden rounded-md border border-transparent bg-control text-body text-fg transition-colors duration-150 ease-out squircle",
+        "relative min-h-20 w-full overflow-hidden rounded-md border border-transparent bg-control text-body text-fg transition-colors duration-150 ease-out",
         {
           "has-[.ProseMirror:focus-visible]:border-ring has-[.ProseMirror:focus-visible]:outline-hidden aria-invalid:border-destructive aria-invalid:focus-within:border-destructive":
             chrome === "default",
@@ -862,7 +866,7 @@ export const ComposeEditorToolbar = ({
         ) : null}
       </div>
       {trailing === undefined ? null : (
-        <div className="ml-auto flex min-w-0 items-center gap-1">
+        <div className="-me-2.25 ml-auto flex min-w-0 items-center gap-1">
           {trailing}
         </div>
       )}

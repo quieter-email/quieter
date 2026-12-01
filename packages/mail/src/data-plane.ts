@@ -1,8 +1,11 @@
 import { z } from "zod";
 
+import type { MailSnoozeState } from "./snooze";
+
 export const mailCategorySchema = z.enum([
   "inbox",
   "done",
+  "later",
   "important",
   "unread",
   "sent",
@@ -22,6 +25,7 @@ export type MailMessageSummary = {
 };
 
 export type MailThreadSummary = {
+  snooze?: MailSnoozeState;
   id: string;
   messageIds: string[];
   messages: MailMessageSummary[];
@@ -78,6 +82,9 @@ export type MailMutationTarget = {
 };
 
 export type MailMutationTargetResult = {
+  appliedMessageIds?: string[];
+  failedMessageIds?: string[];
+  uncertainMessageIds?: string[];
   threadId: string;
   status: "applied" | "failed";
   code?: string;
@@ -85,10 +92,17 @@ export type MailMutationTargetResult = {
   summary?: MailThreadSummary;
   operationId?: string;
   replayed?: boolean;
+  untrashedMessageIds?: string[];
   messageIds?: string[];
 };
 
 export type MailMutationResult = {
+  receipt?: {
+    requestId: string;
+    replayed?: true;
+    retryable?: true;
+    status: "completed" | "pending" | "uncertain";
+  };
   targets: MailMutationTargetResult[];
   syncToken?: MailSyncToken;
   confirmedThreadSummaries?: MailThreadSummary[];
@@ -148,6 +162,7 @@ export const getMailboxCapabilities = (input: {
     categories: [
       "inbox",
       "done",
+      "later",
       "important",
       "unread",
       "sent",

@@ -8,6 +8,7 @@ import {
   Delete02Icon,
   Loading03Icon,
   MailSend02Icon,
+  MoreHorizontalIcon,
 } from "@hugeicons/core-free-icons";
 import {
   ComposeEditor,
@@ -26,7 +27,6 @@ import type {
   ComposeDialogController,
   PreparedComposeSenderSwitch,
 } from "@quieter/app/features/compose/components/use-compose-dialog-controller";
-import type { ComposeFormValues } from "@quieter/app/features/compose/domain/compose-form";
 import {
   appendComposeSignature,
   deleteComposeDraft,
@@ -42,7 +42,6 @@ import {
 import type { ComposeDraftState } from "@quieter/app/features/compose/domain/draft";
 import { findRecoverableComposeDraft } from "@quieter/app/features/compose/domain/draft-recovery";
 import { ShortcutHint } from "@quieter/app/features/hotkeys/components/shortcut-hint";
-import { MailSubviewHeader } from "@quieter/app/features/mailbox/components/mail-subview-header";
 import {
   appEaseOut,
   appMotionDuration,
@@ -75,6 +74,7 @@ import {
 import type { SnippetContextValues } from "@quieter/mail/compose/schema";
 import { resolveMailSender } from "@quieter/mail/compose/sender";
 import type { MailboxCapabilities } from "@quieter/mail/data-plane";
+import type { MailboxProvider } from "@quieter/mail/search";
 import { parseSender } from "@quieter/mail/thread-list";
 import type { RouterInputs } from "@quieter/orpc";
 import { ActionFooter } from "@quieter/ui/action-footer";
@@ -85,6 +85,7 @@ import {
   ComposerFieldGroup,
   ComposerFieldRow,
   ComposerFrame,
+  ComposerInputGroup,
 } from "@quieter/ui/composer-chrome";
 import {
   Dialog,
@@ -138,13 +139,17 @@ import {
   useRef,
   useState,
 } from "react";
-import type { KeyboardEvent } from "react";
 
+import { ComposeRecipientField } from "./compose-recipient-field";
+import { ComposeWorkspaceHeader } from "./compose-workspace-header";
 import { HeldSendNotice } from "./held-send-notice";
+import type { RestoreUndoneDraft } from "./held-send-toast";
+import { useRecipientSuggestionScope } from "./use-recipient-suggestions";
 
 export type ComposeSenderMailbox = {
   capabilities: Pick<MailboxCapabilities, "canSetSenderName">;
   id: string;
+  provider?: MailboxProvider;
   emailAddress: string;
   displayName: string | null;
   signatureHtml?: string | null;
@@ -164,6 +169,7 @@ export type ComposeSurfaceProps = {
   onClose: () => void;
   onManageSnippets?: () => void;
   onOpenSidebar?: () => void;
+  onRestoreUndoneSend?: RestoreUndoneDraft;
   onSenderSwitch?: (
     mailboxId: string,
     currentDraft: ComposeDraftState,
@@ -197,7 +203,7 @@ type ComposeFormFieldProps = Pick<
 > & {
   disabled?: boolean;
   label: string;
-  name: keyof Pick<ComposeFormValues, "to" | "cc" | "bcc" | "subject">;
+  name: "subject";
   placeholder?: string;
 };
 
@@ -217,17 +223,6 @@ const composeRecipientMotion = {
   initial: { filter: "blur(2px)", gridTemplateRows: "0fr", opacity: 0 },
   transition: { duration: 0.16, ease: "easeOut" },
 } as const;
-
-const handleComposeHeaderKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
-  // Safari may clear isComposing before the IME confirmation key event.
-  // oxlint-disable-next-line typescript/no-deprecated
-  if (event.nativeEvent.isComposing || event.keyCode === 229) {
-    return;
-  }
-  if (event.key === "Enter" && !event.ctrlKey && !event.metaKey) {
-    event.preventDefault();
-  }
-};
 
 const ComposeFormField = ({
   handleUserDraftChange,
@@ -249,7 +244,6 @@ const ComposeFormField = ({
             aria-invalid={!!error}
             chrome="composer"
             disabled={disabled}
-            onKeyDown={handleComposeHeaderKeyDown}
             onBlur={() => {
               field.handleBlur();
             }}
@@ -264,6 +258,34 @@ const ComposeFormField = ({
       );
     }}
   </form.Field>
+);
+
+const SenderIdentity = ({
+  address,
+  className,
+  name,
+}: {
+  address: string;
+  className?: string;
+  name?: string;
+}) => (
+  <span className={cn("flex min-w-0 gap-x-2 text-left", className)}>
+    {name ? (
+      <Text as="span" className="max-w-full" size="sm" title={name} truncate>
+        {name}
+      </Text>
+    ) : null}
+    <Text
+      as="span"
+      className="max-w-full"
+      size="sm"
+      title={address}
+      tone={name ? "muted" : "default"}
+      truncate
+    >
+      {address}
+    </Text>
+  </span>
 );
 
 const RenameAttachmentDialog = ({
@@ -339,9 +361,10 @@ const ReadyComposeSurface = ({
   onClose,
   onManageSnippets,
   onOpenSidebar,
+  onRestoreUndoneSend,
   onSenderSwitch,
   persistDrafts = true,
-  senderEmail,
+  senderEmail: fallbackSenderEmail,
   senderMailbox,
   senderMailboxes,
   senderUnavailable = false,
@@ -377,6 +400,7 @@ const ReadyComposeSurface = ({
     senderMailboxes?.find((sender) => sender.id === mailboxId) ??
     senderMailbox ??
     undefined;
+  const senderEmail = currentSender?.emailAddress ?? fallbackSenderEmail;
   const editableSender =
     currentSender?.capabilities.canSetSenderName === true
       ? resolveMailSender(currentSender)
@@ -386,6 +410,12 @@ const ReadyComposeSurface = ({
       input: { mailboxId: mailboxId ?? "" },
     }),
     enabled: !!mailboxId && !demoMode && !managedDemoMode,
+  });
+  const suggestionScope = useRecipientSuggestionScope({
+    enabled:
+      persistDrafts && !demoMode && !managedDemoMode && !senderUnavailable,
+    mailboxId,
+    preload: currentSender?.provider === "gmail",
   });
   let snippetStatus: string | undefined;
   if (snippetsQuery.isError) {
@@ -411,6 +441,7 @@ const ReadyComposeSurface = ({
       composeEditorRef.current?.normalizeHtml(html) ?? html,
     onClose,
     onRecipientProblem: focusComposeRecipientField,
+    onRestoreUndoneSend,
     onUnresolvedSnippetFields: setUnresolvedSnippetFields,
     persistDrafts,
     signature,
@@ -474,6 +505,15 @@ const ReadyComposeSurface = ({
     !state.isFinishing &&
     !switchingSender &&
     !!mailboxId;
+  const focusEditorAfterRestoreRef = useRef(false);
+  // The Undo button unmounts once the draft is editable again, so focus returns
+  // to the body after the editor has re-enabled itself.
+  useEffect(() => {
+    if (canEditBody && focusEditorAfterRestoreRef.current) {
+      focusEditorAfterRestoreRef.current = false;
+      composeEditorRef.current?.focus();
+    }
+  }, [canEditBody]);
   const audioBusy =
     audioRecorder.isStarting ||
     audioRecorder.isRecording ||
@@ -489,10 +529,18 @@ const ReadyComposeSurface = ({
     !audioBusy;
   const holding =
     state.draft.holdAttempt === true && state.draft.sendUncertain === true;
+  const heldStatus = compose.heldSendQuery.data?.status;
+  const heldQueryError = compose.heldSendQuery.isError;
   const canRestoreHeld =
     compose.heldSendQuery.data?.canUndo === true ||
-    compose.heldSendQuery.data?.status === "failed" ||
-    compose.heldSendQuery.data?.status === "canceled";
+    heldStatus === "failed" ||
+    heldStatus === "canceled";
+  const showSendButton =
+    !holding ||
+    heldQueryError ||
+    (heldStatus !== "held" &&
+      heldStatus !== "preparing" &&
+      heldStatus !== "failed");
   const isInline = variant === "inline";
   let sendButtonLabel = state.draft.scheduleAttempt ? "Scheduling…" : "Send";
   if (state.draft.sendUncertain === true) {
@@ -752,7 +800,7 @@ const ReadyComposeSurface = ({
       }
     },
     {
-      enabled: canSubmitCompose,
+      enabled: canSubmitCompose && showSendButton,
       ignoreInputs: false,
     }
   );
@@ -781,8 +829,7 @@ const ReadyComposeSurface = ({
   return (
     <>
       {isInline ? null : (
-        <MailSubviewHeader
-          className="px-4 pt-4 sm:px-6 sm:pt-6"
+        <ComposeWorkspaceHeader
           closeAction={{
             disabled:
               !state.open ||
@@ -795,9 +842,19 @@ const ReadyComposeSurface = ({
             },
           }}
           onOpenSidebar={onOpenSidebar}
-          title="New message"
+          saveStatus={
+            persistDrafts && state.draft.assistantUnsaved !== true
+              ? state.draft.saveStatus
+              : undefined
+          }
         />
       )}
+      {isInline && state.draft.assistantUnsaved === true ? (
+        <p className="mb-3 text-caption text-muted-fg">
+          Review and edit before sending.
+        </p>
+      ) : null}
+      {/* oxlint-disable-next-line jsx-a11y/no-noninteractive-element-interactions -- the form only blocks implicit submission from its own fields; it never becomes a keyboard target. */}
       <form
         action={async () => {
           if (canSubmitCompose) {
@@ -863,6 +920,24 @@ const ReadyComposeSurface = ({
             } else {
               addAttachmentFiles([...event.dataTransfer.files]);
             }
+          }
+        }}
+        onKeyDown={(event) => {
+          // Safari may clear isComposing before the IME confirmation key event.
+          // oxlint-disable-next-line typescript/no-deprecated
+          if (event.nativeEvent.isComposing || event.keyCode === 229) {
+            return;
+          }
+          // Enter in a single-line field would implicitly submit the form and
+          // send an unfinished message. The send button and shortcut still send.
+          if (
+            event.key === "Enter" &&
+            !event.ctrlKey &&
+            !event.metaKey &&
+            event.target instanceof HTMLInputElement &&
+            event.target.form === event.currentTarget
+          ) {
+            event.preventDefault();
           }
         }}
       >
@@ -988,6 +1063,10 @@ const ReadyComposeSurface = ({
                               ? senderField.state.value.trim() ||
                                 editableSender.name
                               : "";
+                            const senderDetailsDisabled =
+                              !canEditBody ||
+                              audioBusy ||
+                              state.draft.saveStatus === "saving";
                             return (
                               <ComposerFieldRow
                                 error={
@@ -995,47 +1074,67 @@ const ReadyComposeSurface = ({
                                 }
                                 label="From"
                               >
-                                <div className="flex h-10 min-w-0 flex-1 items-center">
+                                <div className="flex min-h-10 min-w-0 flex-1 items-center">
                                   <Popover
                                     onOpenChange={setSenderDetailsOpen}
                                     open={senderDetailsOpen}
                                   >
-                                    <PopoverTrigger
-                                      aria-label={`Edit sender, ${senderName ? `${senderName}, ` : ""}${senderEmail ?? "choose an address"}`}
-                                      disabled={
-                                        !canEditBody ||
-                                        audioBusy ||
-                                        state.draft.saveStatus === "saving"
-                                      }
-                                      render={
-                                        <Button
-                                          className="max-w-full min-w-0 shrink justify-start"
-                                          chrome="toolbar"
-                                          size="field"
-                                          variant="secondary"
+                                    {canSwitchSender ? (
+                                      <PopoverTrigger
+                                        aria-label={`Edit sender, ${senderName ? `${senderName}, ` : ""}${senderEmail ?? "choose an address"}`}
+                                        disabled={senderDetailsDisabled}
+                                        render={
+                                          <Button
+                                            className="max-w-full min-w-0 shrink justify-start"
+                                            chrome="toolbar"
+                                            size="field"
+                                            variant="secondary"
+                                          />
+                                        }
+                                      >
+                                        <SenderIdentity
+                                          address={
+                                            senderEmail ??
+                                            "Choose a sending address"
+                                          }
+                                          className="flex-wrap items-baseline"
+                                          name={senderName}
                                         />
-                                      }
-                                    >
-                                      {senderName ? (
-                                        <span className="max-w-1/2 shrink-0 truncate text-fg">
-                                          {senderName}
-                                        </span>
-                                      ) : null}
-                                      <span className="truncate">
-                                        {senderName && senderEmail
-                                          ? `<${senderEmail}>`
-                                          : (senderEmail ??
-                                            "Choose a sending address")}
-                                      </span>
-                                      <Icon
-                                        aria-hidden
-                                        data-icon="inline-end"
-                                        icon={ArrowDown01Icon}
-                                      />
-                                    </PopoverTrigger>
+                                        <Icon
+                                          aria-hidden
+                                          data-icon="inline-end"
+                                          icon={ArrowDown01Icon}
+                                        />
+                                      </PopoverTrigger>
+                                    ) : (
+                                      <ComposerInputGroup>
+                                        <SenderIdentity
+                                          address={
+                                            senderEmail ?? "No sending address"
+                                          }
+                                          className="flex-1 flex-wrap items-baseline px-1"
+                                          name={senderName}
+                                        />
+                                        <PopoverTrigger
+                                          disabled={senderDetailsDisabled}
+                                          render={
+                                            <Button
+                                              size="compact"
+                                              variant="ghost"
+                                            />
+                                          }
+                                        >
+                                          Edit name
+                                        </PopoverTrigger>
+                                      </ComposerInputGroup>
+                                    )}
                                     <PopoverContent
-                                      align="start"
-                                      aria-label="Edit sender"
+                                      align={canSwitchSender ? "start" : "end"}
+                                      aria-label={
+                                        canSwitchSender
+                                          ? "Edit sender"
+                                          : "Edit sender name"
+                                      }
                                       size="sm"
                                     >
                                       <div className="flex flex-col gap-4">
@@ -1049,7 +1148,7 @@ const ReadyComposeSurface = ({
                                                 ...(senderMailboxes?.map(
                                                   (sender) => ({
                                                     label: sender.displayName
-                                                      ? `${sender.displayName} <${sender.emailAddress}>`
+                                                      ? `${sender.displayName}, ${sender.emailAddress}`
                                                       : sender.emailAddress,
                                                     value: sender.id,
                                                   })
@@ -1076,12 +1175,7 @@ const ReadyComposeSurface = ({
                                               <SelectTrigger
                                                 aria-label="Sending address"
                                                 className="w-full"
-                                                disabled={
-                                                  !canEditBody ||
-                                                  audioBusy ||
-                                                  state.draft.saveStatus ===
-                                                    "saving"
-                                                }
+                                                disabled={senderDetailsDisabled}
                                                 pending={switchingSender}
                                               >
                                                 <SelectValue>
@@ -1109,19 +1203,13 @@ const ReadyComposeSurface = ({
                                                         key={sender.id}
                                                         value={sender.id}
                                                       >
-                                                        <span className="flex min-w-0 flex-col gap-0.5 py-1">
-                                                          <span className="truncate text-body-sm font-medium">
-                                                            {sender.displayName ||
-                                                              sender.emailAddress}
-                                                          </span>
-                                                          {sender.displayName ? (
-                                                            <span className="text-caption break-all text-muted-fg">
-                                                              {
-                                                                sender.emailAddress
-                                                              }
-                                                            </span>
-                                                          ) : null}
-                                                        </span>
+                                                        <SenderIdentity
+                                                          address={
+                                                            sender.emailAddress
+                                                          }
+                                                          className="flex-col gap-y-0.5 py-1"
+                                                          name={sender.displayName?.trim()}
+                                                        />
                                                       </SelectItem>
                                                     )
                                                   )}
@@ -1177,87 +1265,58 @@ const ReadyComposeSurface = ({
                             );
                           }}
                         </form.Field>
-                      ) : null}
-                      {!canSwitchSender &&
-                      !editableSender &&
-                      !isInline &&
-                      senderMailboxes &&
-                      senderEmail ? (
+                      ) : (
                         <ComposerFieldRow label="From">
                           <FieldControl
                             chrome="composer"
                             readOnly
                             tabIndex={-1}
-                            value={senderEmail}
+                            value={senderEmail ?? "No sending address"}
                           />
                         </ComposerFieldRow>
-                      ) : null}
-                      <form.Field name="to">
-                        {(recipientField) => {
-                          const [error] = recipientField.state.meta.errors;
-                          return (
-                            <ComposerFieldRow
-                              error={
-                                error
-                                  ? (error.message ?? "Invalid value")
-                                  : undefined
-                              }
-                              label="To"
-                              trailing={
-                                <div className="flex shrink-0 items-center gap-2">
-                                  <Button
-                                    chrome="toolbar"
-                                    aria-controls="compose-cc-field"
-                                    aria-expanded={state.showCc}
-                                    aria-pressed={state.showCc}
-                                    onClick={() => {
-                                      toggleRecipientVisibility("cc");
-                                    }}
-                                    type="button"
-                                    size="field"
-                                    variant="secondary"
-                                  >
-                                    Cc
-                                  </Button>
-                                  <Button
-                                    chrome="toolbar"
-                                    aria-controls="compose-bcc-field"
-                                    aria-expanded={state.showBcc}
-                                    aria-pressed={state.showBcc}
-                                    onClick={() => {
-                                      toggleRecipientVisibility("bcc");
-                                    }}
-                                    type="button"
-                                    size="field"
-                                    variant="secondary"
-                                  >
-                                    Bcc
-                                  </Button>
-                                </div>
-                              }
+                      )}
+                      <ComposeRecipientField
+                        handleUserDraftChange={handleUserDraftChange}
+                        data-compose-recipient-field
+                        disabled={!canEditBody}
+                        form={form}
+                        label="To"
+                        name="to"
+                        placeholder="Add recipients"
+                        suggestionScope={suggestionScope}
+                        trailing={
+                          <div className="flex shrink-0 items-center gap-2">
+                            <Button
+                              chrome="toolbar"
+                              aria-controls="compose-cc-field"
+                              aria-expanded={state.showCc}
+                              aria-pressed={state.showCc}
+                              onClick={() => {
+                                toggleRecipientVisibility("cc");
+                              }}
+                              type="button"
+                              size="field"
+                              variant="secondary"
                             >
-                              <FieldControl
-                                aria-invalid={!!error}
-                                chrome="composer"
-                                data-compose-recipient-field
-                                disabled={!canEditBody}
-                                onKeyDown={handleComposeHeaderKeyDown}
-                                placeholder="Add recipients"
-                                onBlur={() => {
-                                  recipientField.handleBlur();
-                                }}
-                                onChange={(event) => {
-                                  handleUserDraftChange();
-                                  recipientField.handleChange(
-                                    event.currentTarget.value
-                                  );
-                                }}
-                                value={recipientField.state.value}
-                              />
-                            </ComposerFieldRow>
-                          );
-                        }}
-                      </form.Field>
+                              Cc
+                            </Button>
+                            <Button
+                              chrome="toolbar"
+                              aria-controls="compose-bcc-field"
+                              aria-expanded={state.showBcc}
+                              aria-pressed={state.showBcc}
+                              onClick={() => {
+                                toggleRecipientVisibility("bcc");
+                              }}
+                              type="button"
+                              size="field"
+                              variant="secondary"
+                            >
+                              Bcc
+                            </Button>
+                          </div>
+                        }
+                      />
                       <LazyMotion features={domAnimation} strict>
                         <AnimatePresence initial={false}>
                           {state.showCc ? (
@@ -1268,12 +1327,13 @@ const ReadyComposeSurface = ({
                               key="compose-cc"
                             >
                               <div className="min-h-0 overflow-hidden">
-                                <ComposeFormField
+                                <ComposeRecipientField
                                   handleUserDraftChange={handleUserDraftChange}
                                   disabled={!canEditBody}
                                   form={form}
                                   label="Cc"
                                   name="cc"
+                                  suggestionScope={suggestionScope}
                                 />
                               </div>
                             </m.div>
@@ -1286,12 +1346,13 @@ const ReadyComposeSurface = ({
                               key="compose-bcc"
                             >
                               <div className="min-h-0 overflow-hidden">
-                                <ComposeFormField
+                                <ComposeRecipientField
                                   handleUserDraftChange={handleUserDraftChange}
                                   disabled={!canEditBody}
                                   form={form}
                                   label="Bcc"
                                   name="bcc"
+                                  suggestionScope={suggestionScope}
                                 />
                               </div>
                             </m.div>
@@ -1313,7 +1374,8 @@ const ReadyComposeSurface = ({
                     <ComposeEditorBody
                       chrome="seamless"
                       className={cn("flex-1", {
-                        "[&_.ProseMirror>blockquote]:hidden":
+                        // Collapsing hides the attribution, the quote, and the editor's empty trailing line with it.
+                        "[&_.ProseMirror>blockquote]:hidden [&_.ProseMirror>blockquote~p:last-child:has(>br.ProseMirror-trailingBreak:only-child)]:hidden [&_.ProseMirror>p[data-compose-quote]]:hidden":
                           hasQuotedContent && !showQuotedContent,
                       })}
                       invalid={field.state.meta.errors.length > 0}
@@ -1329,6 +1391,7 @@ const ReadyComposeSurface = ({
                           }
                         >
                           <Button
+                            aria-expanded={showQuotedContent}
                             aria-label={
                               showQuotedContent
                                 ? "Hide quoted message"
@@ -1337,11 +1400,11 @@ const ReadyComposeSurface = ({
                             onClick={() => {
                               setShowQuotedContent((current) => !current);
                             }}
-                            size="sm"
+                            size="xs"
                             type="button"
-                            variant="ghost"
+                            variant="secondary"
                           >
-                            {showQuotedContent ? "Hide quote" : "..."}
+                            <Icon aria-hidden icon={MoreHorizontalIcon} />
                           </Button>
                         </IconButtonTooltip>
                       </div>
@@ -1445,58 +1508,55 @@ const ReadyComposeSurface = ({
                       chrome="footer"
                       leading={
                         <div className="flex items-center gap-1">
-                          {holding ? (
+                          {holding && canRestoreHeld ? (
                             <ToolbarButton
-                              disabled={
-                                state.isFinishing ||
-                                (compose.heldSendQuery.data?.canUndo !== true &&
-                                  compose.heldSendQuery.data?.status !==
-                                    "failed" &&
-                                  compose.heldSendQuery.data?.status !==
-                                    "canceled")
-                              }
+                              disabled={state.isFinishing}
                               onClick={() => {
+                                focusEditorAfterRestoreRef.current = true;
                                 void compose.restoreHeldMessage();
                               }}
                               type="button"
                               variant="primary"
                             >
-                              {compose.heldSendQuery.data?.status ===
-                                "failed" ||
-                              compose.heldSendQuery.data?.status === "canceled"
+                              {heldStatus === "failed" ||
+                              heldStatus === "canceled"
                                 ? "Return to draft"
                                 : "Undo send"}
                             </ToolbarButton>
                           ) : null}
-                          <ToolbarButton
-                            disabled={!canSubmitCompose}
-                            onClick={
-                              state.draft.sendUncertain === true
-                                ? () => {
-                                    void compose.checkSendDelivery();
-                                  }
-                                : undefined
-                            }
-                            type={
-                              state.draft.sendUncertain === true
-                                ? "button"
-                                : "submit"
-                            }
-                            variant={
-                              holding && canRestoreHeld ? "default" : "primary"
-                            }
-                          >
-                            {state.draft.saveStatus === "sending" ? (
-                              <Icon animation="spin" icon={Loading03Icon} />
-                            ) : (
-                              <Icon icon={MailSend02Icon} />
-                            )}
-                            {sendButtonLabel}
-                            <ShortcutHint
-                              className="ml-2 hidden @sm:inline-flex"
-                              shortcutId="compose-send"
-                            />
-                          </ToolbarButton>
+                          {showSendButton ? (
+                            <ToolbarButton
+                              disabled={!canSubmitCompose}
+                              onClick={
+                                state.draft.sendUncertain === true
+                                  ? () => {
+                                      void compose.checkSendDelivery();
+                                    }
+                                  : undefined
+                              }
+                              type={
+                                state.draft.sendUncertain === true
+                                  ? "button"
+                                  : "submit"
+                              }
+                              variant={
+                                holding && canRestoreHeld
+                                  ? "default"
+                                  : "primary"
+                              }
+                            >
+                              {state.draft.saveStatus === "sending" ? (
+                                <Icon animation="spin" icon={Loading03Icon} />
+                              ) : (
+                                <Icon icon={MailSend02Icon} />
+                              )}
+                              {sendButtonLabel}
+                              <ShortcutHint
+                                className="ml-2 hidden @sm:inline-flex"
+                                shortcutId="compose-send"
+                              />
+                            </ToolbarButton>
+                          ) : null}
                           {state.draft.assistantUnsaved === true &&
                           state.draft.sendUncertain !== true ? (
                             <ToolbarButton
@@ -1618,7 +1678,10 @@ const ReadyComposeSurface = ({
           </form.Field>
 
           {holding ? (
-            <HeldSendNotice held={compose.heldSendQuery.data} />
+            <HeldSendNotice
+              held={compose.heldSendQuery.data}
+              isError={heldQueryError}
+            />
           ) : null}
           {senderUnavailable ? (
             <Text as="div" role="alert" tone="destructive">
@@ -1732,6 +1795,9 @@ export const ComposeSurface = (props: ComposeSurfaceProps) => {
     props.persistDrafts !== false &&
     demoMode !== true &&
     managedDemoMode !== true &&
+    (!!initialDraft?.draftId ||
+      !!initialDraft?.draftAnchor ||
+      !!initialDraft?.replyContext) &&
     initialDraft?.recoveryEditorId === undefined;
   const needsLoading = needsRemoteLoading || needsRecoveryLoading;
   const seedRef = useRef(initialDraft ?? createEmptyComposeDraft());
@@ -1808,7 +1874,10 @@ export const ComposeSurface = (props: ComposeSurfaceProps) => {
           ...seed,
           ...saved,
           draftAnchor: saved.draftAnchor ?? null,
-          errorMessage: null,
+          errorMessage:
+            "recipientsUnavailable" in saved && saved.recipientsUnavailable
+              ? "The addresses could not be restored. Re-enter them before sending."
+              : null,
           lastSavedAt: saved.lastSavedAt,
           messageId: saved.messageId ?? undefined,
           saveStatus: "saved",
@@ -1880,11 +1949,9 @@ export const ComposeSurface = (props: ComposeSurfaceProps) => {
     return (
       <>
         {props.variant === "inline" ? null : (
-          <MailSubviewHeader
-            className="px-4 pt-4 sm:px-6 sm:pt-6"
+          <ComposeWorkspaceHeader
             closeAction={{ label: "Close composer", onClick: props.onClose }}
             onOpenSidebar={props.onOpenSidebar}
-            title="New message"
           />
         )}
         <output className="flex flex-col items-center justify-center gap-3 p-6">
@@ -1949,6 +2016,7 @@ export const ComposeWorkspace = ({
   onClose,
   onManageSnippets,
   onOpenSidebar,
+  onRestoreUndoneSend,
   onSwitchSenderMailbox,
   persistDrafts,
   senderEmail,
@@ -2066,6 +2134,7 @@ export const ComposeWorkspace = ({
               }
             : undefined
         }
+        onRestoreUndoneSend={onRestoreUndoneSend}
         onSenderSwitch={async (
           nextMailboxId,
           currentDraft,

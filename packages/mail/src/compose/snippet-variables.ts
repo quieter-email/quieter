@@ -258,3 +258,12 @@ export const getUnresolvedSnippetFields = (input: {
 
   return [...fields];
 };
+
+export const getSnippetMarkerTokens = (text: string): string[] => {
+  const markers: string[] = [];
+  const scanner = createMarkerScanner(({ start, end }) => {
+    markers.push(text.slice(start, end));
+  });
+  scanner.write(text);
+  return markers;
+};

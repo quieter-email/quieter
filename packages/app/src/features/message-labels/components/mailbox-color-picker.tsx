@@ -20,6 +20,8 @@ export const MailboxColorPicker = ({
   onChange,
   onOpenChange,
   open,
+  showPresets = false,
+  swatchShape,
   trigger,
   value,
 }: {
@@ -27,8 +29,10 @@ export const MailboxColorPicker = ({
   disabled?: boolean;
   label: string;
   onChange: (color: MailboxLabelColor) => void;
-  onOpenChange?: (open: boolean) => void;
+  onOpenChange?: (open: boolean, outsidePress: boolean) => void;
   open?: boolean;
+  showPresets?: boolean;
+  swatchShape?: "circle" | "square";
   trigger?: "default" | "swatch";
   value: MailboxLabelColor;
 }) => (
@@ -41,7 +45,8 @@ export const MailboxColorPicker = ({
         onChange(mailboxLabelColorSchema.parse(color));
       }}
       open={open}
-      presets={presets}
+      presets={showPresets ? presets : undefined}
+      swatchShape={swatchShape}
       trigger={trigger}
       value={value.startsWith("#") ? value : `var(--q-${value})`}
     />

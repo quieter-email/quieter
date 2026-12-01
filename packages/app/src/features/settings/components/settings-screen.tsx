@@ -6,98 +6,37 @@ import { ConnectorConnectionResult } from "@quieter/app/features/settings/compon
 import { GmailConnectionResult } from "@quieter/app/features/settings/components/gmail-connection-result";
 import { SettingsBreadcrumbs } from "@quieter/app/features/settings/components/settings-breadcrumbs";
 import { SettingsDataPrefetch } from "@quieter/app/features/settings/components/settings-data-prefetch";
-import {
-  SettingsLoadingState,
-  SettingsPageHeader,
-} from "@quieter/app/features/settings/components/settings-layout";
+import { SettingsPageHeader } from "@quieter/app/features/settings/components/settings-layout";
+import { SettingsPanelSkeleton } from "@quieter/app/features/settings/components/settings-loading-page";
+import { settingsTabPanels } from "@quieter/app/features/settings/components/settings-panels";
 import { SettingsSearch } from "@quieter/app/features/settings/components/settings-search";
 import { SettingsSidebar } from "@quieter/app/features/settings/components/settings-sidebar";
-import { isDemoModeAvailable } from "@quieter/app/features/settings/domain/demo-mode-setting";
+import {
+  settingsTeamSection,
+  TEAM_SETTINGS_NAV,
+} from "@quieter/app/features/settings/domain/settings-destination";
 import { SETTINGS_TITLES } from "@quieter/app/features/settings/domain/settings-navigation";
+import { authClient } from "@quieter/app/lib/auth";
+import {
+  scheduleBackgroundPrefetch,
+  warmInboxDestination,
+} from "@quieter/app/lib/background-prefetch";
+import { usePreviewPersona } from "@quieter/app/lib/preview-personas";
 import { settingsRouteApi } from "@quieter/app/lib/route-apis";
 import { Button } from "@quieter/ui/button";
 import { Icon } from "@quieter/ui/icon";
 import { IconButtonTooltip } from "@quieter/ui/icon-button-tooltip";
 import { WorkspaceSection } from "@quieter/ui/workspace-section";
 import { WorkspaceSidebar } from "@quieter/ui/workspace-sidebar";
-import { lazy, Suspense, useState } from "react";
+import { useQueryClient } from "@tanstack/react-query";
+import { useRouter } from "@tanstack/react-router";
+import { Suspense, useEffect, useState } from "react";
 import type { ReactNode } from "react";
 
-const AccountSettingsPanel = lazy(
-  async () =>
-    await import("@quieter/app/features/settings/components/account-settings-panel").then(
-      ({ AccountSettingsPanel: component }) => ({
-        default: component,
-      })
-    )
-);
-const AccountBillingPanel = lazy(
-  async () =>
-    await import("@quieter/app/features/settings/components/account-billing-panel").then(
-      ({ AccountBillingPanel: component }) => ({ default: component })
-    )
-);
-const AiSettingsPanel = lazy(
-  async () =>
-    await import("@quieter/app/features/settings/components/ai-settings-panel").then(
-      ({ AiSettingsPanel: component }) => ({
-        default: component,
-      })
-    )
-);
-const ConnectorsSettingsPanel = lazy(
-  async () =>
-    await import("@quieter/app/features/settings/components/connectors-settings-panel").then(
-      ({ ConnectorsSettingsPanel: component }) => ({
-        default: component,
-      })
-    )
-);
-const MailboxesSettingsPanel = lazy(
-  async () =>
-    await import("@quieter/app/features/settings/components/mailboxes-settings-panel").then(
-      ({ MailboxesSettingsPanel: component }) => ({
-        default: component,
-      })
-    )
-);
-const OrganizationSettingsPanel = lazy(
-  async () =>
-    await import("@quieter/app/features/settings/components/organization-settings-panel").then(
-      ({ OrganizationSettingsPanel: component }) => ({
-        default: component,
-      })
-    )
-);
-const preferenceSettingsPanels = async () =>
-  await import("@quieter/app/features/settings/components/preference-settings-panels");
-const PreferencesSettingsPanel = lazy(
-  async () =>
-    await preferenceSettingsPanels().then(
-      ({ PreferencesSettingsPanel: component }) => ({
-        default: component,
-      })
-    )
-);
-const DevelopmentSettingsPanel = lazy(
-  async () =>
-    await preferenceSettingsPanels().then(
-      ({ DevelopmentSettingsPanel: component }) => ({
-        default: component,
-      })
-    )
-);
-const DevelopmentSettingsUnavailable = lazy(
-  async () =>
-    await preferenceSettingsPanels().then(
-      ({ DevelopmentSettingsUnavailable: component }) => ({
-        default: component,
-      })
-    )
-);
 type SettingsUser = {
   email: string;
   emailVerified: boolean;
+  id: string;
   image?: string | null;
   name: string;
 };
@@ -110,16 +49,45 @@ export const SettingsScreen = ({
   renderInternalNavigation?: (onRequestClose?: () => void) => ReactNode;
 }) => {
   const [isMobileOpen, setIsMobileOpen] = useState(false);
+  const router = useRouter();
+  const queryClient = useQueryClient();
+  const session = authClient.useSession();
+  const preview = usePreviewPersona();
   const routeSearch = settingsRouteApi.useSearch();
-  const { tab } = routeSearch;
-  const preferences = [
-    "overview",
-    "appearance",
-    "reading",
-    "privacy",
-    "shortcuts",
-  ].includes(tab);
+  const { from, tab } = routeSearch;
+  const userId = session.data?.user.id ?? initialUser.id;
+  useEffect(() => {
+    void Promise.allSettled(
+      [...new Set(Object.values(settingsTabPanels))].map(async (panel) => {
+        await panel.preload();
+      })
+    );
+  }, []);
+  useEffect(
+    () =>
+      scheduleBackgroundPrefetch(queryClient, async (signal) => {
+        await warmInboxDestination({
+          from,
+          isSandboxMode: preview !== null,
+          queryClient,
+          router,
+          signal,
+          userId,
+        });
+      }),
+    [from, preview, queryClient, router, userId]
+  );
+  const { Panel } = settingsTabPanels[tab];
   const title = SETTINGS_TITLES[tab];
+  const panelHasHeader =
+    tab === "organization" || tab === "mailboxes" || tab === "connectors";
+  const loadingTitle =
+    tab === "organization" && routeSearch.organizationId !== ""
+      ? (TEAM_SETTINGS_NAV.find(
+          ({ view }) =>
+            view === settingsTeamSection(routeSearch.organizationView)
+        )?.title ?? title)
+      : title;
   return (
     <SettingsSearch
       key={`${tab}-${routeSearch.organizationId}-${routeSearch.mailboxId}`}
@@ -168,34 +136,20 @@ export const SettingsScreen = ({
                   {!isMobileOpen && results}
                   <div hidden={searching} className="space-y-6">
                     <SettingsBreadcrumbs />
-                    {tab !== "organization" &&
-                      tab !== "mailboxes" &&
-                      tab !== "connectors" && (
-                        <SettingsPageHeader title={title} />
-                      )}
+                    {!panelHasHeader && <SettingsPageHeader title={title} />}
                     <Suspense
                       fallback={
-                        <SettingsLoadingState
-                          className="min-h-64"
-                          label={`Loading ${title ?? "settings"}`}
-                        />
+                        <>
+                          {panelHasHeader && (
+                            <SettingsPageHeader title={loadingTitle} />
+                          )}
+                          <SettingsPanelSkeleton
+                            label={`Loading ${loadingTitle}`}
+                          />
+                        </>
                       }
                     >
-                      {preferences && <PreferencesSettingsPanel />}
-                      {tab === "ai" && <AiSettingsPanel />}
-                      {tab === "development" &&
-                        (isDemoModeAvailable() ? (
-                          <DevelopmentSettingsPanel />
-                        ) : (
-                          <DevelopmentSettingsUnavailable />
-                        ))}
-                      {tab === "account" && (
-                        <AccountSettingsPanel initialUser={initialUser} />
-                      )}
-                      {tab === "billing" && <AccountBillingPanel />}
-                      {tab === "mailboxes" && <MailboxesSettingsPanel />}
-                      {tab === "connectors" && <ConnectorsSettingsPanel />}
-                      {tab === "organization" && <OrganizationSettingsPanel />}
+                      <Panel initialUser={initialUser} />
                     </Suspense>
                   </div>
                 </div>

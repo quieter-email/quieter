@@ -24,13 +24,60 @@ const targetsSchema = z.object({
       gmailProcessing: z.string().regex(/^[\w-]+$/u),
       gmailRealtime: z.string().regex(/^[\w-]+$/u),
       mailMaintenance: z.string().regex(/^[\w-]+$/u),
+      mcp: z
+        .string()
+        .regex(/^[\w-]+$/u)
+        .optional(),
     }),
   }),
+  mailApiWorker: z
+    .string()
+    .regex(/^[\w-]+$/u)
+    .optional(),
+  publicSiteWorker: z
+    .string()
+    .regex(/^[\w-]+$/u)
+    .optional(),
   stage: z.literal("production"),
 });
 
+const subdomainSchema = z.object({
+  enabled: z.boolean(),
+  previews_enabled: z.boolean(),
+});
+const processingPlacementSchema = z.object({
+  placement: z.object({
+    mode: z.literal("targeted"),
+    target: z.tuple([z.object({ region: z.literal(GMAIL_PROCESSING_REGION) })]),
+  }),
+});
+const workerListSchema = z.array(
+  z.object({ id: z.string(), placement: z.unknown().optional() })
+);
+
+const createWorkersApi =
+  ({ account, token }: { account: string; token: string }) =>
+  async (route: string, options?: RequestInit): Promise<unknown> => {
+    const headers = new Headers(options?.headers);
+    headers.set("authorization", `Bearer ${token}`);
+    const response = await fetch(
+      `https://api.cloudflare.com/client/v4/accounts/${account}/workers/${route}`,
+      { ...options, headers, signal: AbortSignal.timeout(20_000) }
+    );
+    const { result, success } = z
+      .object({ result: z.unknown().optional(), success: z.boolean() })
+      .parse(await response.json());
+    if (!response.ok || !success) {
+      throw new Error(
+        `Cloudflare Workers request failed for ${route}: HTTP ${response.status}`
+      );
+    }
+    return result;
+  };
+
 export const checkActionDeployment = async (input: {
   account: string;
+  legacyMcpInventory?: boolean;
   buildId: string;
   sourceCommit: string;
   token: string;
@@ -40,24 +87,12 @@ export const checkActionDeployment = async (input: {
   const { actionDeploymentTargets: targets } = targetsSchema.parse(
     JSON.parse(await readFile(input.outputsFile, "utf-8"))
   );
-  const api = async (route: string): Promise<unknown> => {
-    const response = await fetch(
-      `https://api.cloudflare.com/client/v4/accounts/${input.account}/workers/${route}`,
-      {
-        headers: { authorization: `Bearer ${input.token}` },
-        signal: AbortSignal.timeout(20_000),
-      }
+  if (targets.workers.mcp === undefined && input.legacyMcpInventory !== true) {
+    throw new Error(
+      "Missing MCP Worker in the deployed Action consumer inventory."
     );
-    const result = z
-      .object({ result: z.unknown(), success: z.boolean() })
-      .parse(await response.json());
-    if (!response.ok || !result.success) {
-      throw new Error(
-        `Cannot verify deployed Action consumer: HTTP ${response.status}`
-      );
-    }
-    return result.result;
-  };
+  }
+  const api = createWorkersApi(input);
   const activeVersion = async (script: string) => {
     const { deployments } = z
       .object({
@@ -112,7 +147,7 @@ export const checkActionDeployment = async (input: {
   const workerTargets = [
     ...Object.entries(targets.workers).map(([role, script]) => ({
       buildId: input.buildId,
-      private: role === "gmailProcessing",
+      private: role === "gmailProcessing" || role === "mcp",
       role,
       script,
     })),
@@ -173,27 +208,15 @@ export const checkActionDeployment = async (input: {
         );
       }
       if (target.role === "gmailProcessing") {
-        const scripts = z
-          .array(
-            z.object({ id: z.string(), placement: z.unknown().optional() })
-          )
-          .parse(await api("scripts"));
-        z.object({
-          placement: z.object({
-            mode: z.literal("targeted"),
-            target: z.tuple([
-              z.object({ region: z.literal(GMAIL_PROCESSING_REGION) }),
-            ]),
-          }),
-        }).parse(scripts.find((script) => script.id === target.script));
+        const scripts = workerListSchema.parse(await api("scripts"));
+        processingPlacementSchema.parse(
+          scripts.find((script) => script.id === target.script)
+        );
       }
       if (target.private) {
-        const subdomain = z
-          .object({
-            enabled: z.boolean(),
-            previews_enabled: z.boolean(),
-          })
-          .parse(await api(`scripts/${target.script}/subdomain`));
+        const subdomain = subdomainSchema.parse(
+          await api(`scripts/${target.script}/subdomain`)
+        );
         if (subdomain.enabled || subdomain.previews_enabled) {
           throw new Error(
             `Private Worker ${target.role} exposes a workers.dev URL.`
@@ -281,36 +304,40 @@ export const securePrivateReleaseWorkers = async (input: {
   outputsFile: string;
   token: string;
 }) => {
-  const { actionDeploymentTargets: targets } = targetsSchema.parse(
+  const {
+    actionDeploymentTargets: targets,
+    mailApiWorker,
+    publicSiteWorker,
+  } = targetsSchema.parse(
     JSON.parse(await readFile(input.outputsFile, "utf-8"))
   );
+  const api = createWorkersApi(input);
   await Promise.all(
     [
       ...WEB_RELEASE_SLOTS.map(({ serviceName }) => serviceName),
       targets.workers.gmailProcessing,
+      ...[mailApiWorker, publicSiteWorker, targets.workers.mcp].filter(
+        (worker) => worker !== undefined
+      ),
     ].map(async (serviceName) => {
-      const response = await fetch(
-        `https://api.cloudflare.com/client/v4/accounts/${input.account}/workers/scripts/${serviceName}/subdomain`,
-        {
+      const route = `scripts/${serviceName}/subdomain`;
+      const subdomain = subdomainSchema.parse(await api(route));
+      if (subdomain.enabled || subdomain.previews_enabled) {
+        await api(route, {
           body: JSON.stringify({ enabled: false, previews_enabled: false }),
-          headers: {
-            authorization: `Bearer ${input.token}`,
-            "content-type": "application/json",
-          },
+          headers: { "content-type": "application/json" },
           method: "POST",
-          signal: AbortSignal.timeout(20_000),
-        }
-      );
-      const result = z
-        .object({ success: z.boolean() })
-        .parse(await response.json());
-      if (!response.ok || !result.success) {
-        throw new Error(
-          `Cannot disable direct access to private Worker ${serviceName}.`
-        );
+        });
       }
     })
   );
+  const scripts = workerListSchema.parse(await api("scripts"));
+  const processor = scripts.find(
+    ({ id }) => id === targets.workers.gmailProcessing
+  );
+  if (processingPlacementSchema.safeParse(processor).success) {
+    return;
+  }
   const settings = new FormData();
   settings.set(
     "settings",
@@ -319,20 +346,15 @@ export const securePrivateReleaseWorkers = async (input: {
       { type: "application/json" }
     )
   );
-  const response = await fetch(
-    `https://api.cloudflare.com/client/v4/accounts/${input.account}/workers/scripts/${targets.workers.gmailProcessing}/settings`,
-    {
+  try {
+    await api(`scripts/${targets.workers.gmailProcessing}/settings`, {
       body: settings,
-      headers: { authorization: `Bearer ${input.token}` },
       method: "PATCH",
-      signal: AbortSignal.timeout(20_000),
-    }
-  );
-  const result = z
-    .object({ success: z.boolean() })
-    .parse(await response.json());
-  if (!response.ok || !result.success) {
-    throw new Error("Cannot configure private Gmail processor placement.");
+    });
+  } catch (error) {
+    throw new Error("Cannot configure private Gmail processor placement.", {
+      cause: error,
+    });
   }
 };
 

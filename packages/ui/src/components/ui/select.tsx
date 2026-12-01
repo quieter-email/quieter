@@ -5,23 +5,38 @@ import { Loading03Icon } from "@hugeicons/core-free-icons";
 import { cva } from "class-variance-authority";
 import type { VariantProps } from "class-variance-authority";
 import { createContext, useContext } from "react";
-import type { ComponentPropsWithoutRef } from "react";
+import type { ComponentProps, ComponentPropsWithoutRef } from "react";
 
 import { cn } from "../../lib/cn";
 import { Icon } from "./icon";
 import { CheckIcon, ChevronDownIcon, ChevronUpIcon } from "./icons";
 import {
+  menuCompactGroupLabelClassName,
+  menuCompactItemClassName,
+  menuCompactPopupClassName,
+  menuGroupLabelClassName,
+  menuItemClassName,
+  menuListPaddingClassName,
+  menuSurfaceClassName,
+} from "./menu-chrome";
+import {
   anchoredPopupMotionClassName,
   overlayBackdropClassName,
 } from "./overlay-chrome";
-import { popupSurfaceClassName } from "./popup-surface";
+import { popupSideOffset } from "./popup-surface";
+import {
+  useAnchorTrigger,
+  useAnchorTriggerRef,
+  useStableAnchor,
+} from "./stable-anchor";
+import type { AnchorTrigger } from "./stable-anchor";
 
 type SelectDensity = "default" | "compact";
 
 const SelectDensityContext = createContext<SelectDensity>("default");
 
 export const selectTriggerVariants = cva(
-  "squircle inline-flex shrink-0 items-center justify-between text-left gap-2 rounded-md font-normal whitespace-nowrap select-none focus-visible:outline-hidden focus-visible:ring-1 focus-visible:ring-ring active:scale-100 disabled:pointer-events-none disabled:opacity-50 [&_svg]:pointer-events-none [&_svg]:shrink-0",
+  "inline-flex shrink-0 items-center justify-between text-left gap-2 rounded-md font-normal whitespace-nowrap select-none focus-visible:outline-hidden focus-visible:ring-1 focus-visible:ring-ring active:scale-100 disabled:pointer-events-none disabled:opacity-50 [&_svg]:pointer-events-none [&_svg]:shrink-0",
   {
     compoundVariants: [{ chrome: "toolbar", className: "rounded-xl" }],
     defaultVariants: {
@@ -35,6 +50,8 @@ export const selectTriggerVariants = cva(
         toolbar: null,
       },
       size: {
+        // Content-sized trigger for a multiline value, such as an identity.
+        auto: "h-auto min-h-8 px-2 py-1.5 text-body-sm [&_svg]:size-4",
         default: "h-8 px-2.5 text-body-sm [&_svg]:size-4",
         sm: "h-7 px-2 text-body-sm [&_svg]:size-3.5",
       },
@@ -50,7 +67,27 @@ export const selectTriggerVariants = cva(
   }
 );
 
-export const Select = SelectPrimitive.Root;
+const SelectAnchorContext = createContext<AnchorTrigger | null>(null);
+
+export const Select = <Value, Multiple extends boolean | undefined = false>({
+  onOpenChange,
+  ...props
+}: SelectPrimitive.Root.Props<Value, Multiple>) => {
+  const [anchorTrigger, rememberTrigger] = useAnchorTrigger(props);
+
+  return (
+    <SelectAnchorContext.Provider value={anchorTrigger}>
+      <SelectPrimitive.Root
+        onOpenChange={(open, details) => {
+          onOpenChange?.(open, details);
+          rememberTrigger(open, details);
+        }}
+        {...props}
+      />
+    </SelectAnchorContext.Provider>
+  );
+};
+
 export const SelectPortal = SelectPrimitive.Portal;
 export const SelectGroup = SelectPrimitive.Group;
 export const SelectBackdrop = ({
@@ -76,7 +113,7 @@ export const SelectValue = ({
   />
 );
 
-export type SelectTriggerProps = ComponentPropsWithoutRef<
+export type SelectTriggerProps = ComponentProps<
   typeof SelectPrimitive.Trigger
 > &
   VariantProps<typeof selectTriggerVariants> & {
@@ -90,24 +127,45 @@ export const SelectTrigger = ({
   pending = false,
   size = "default",
   variant = "default",
+  ref,
   ...props
-}: SelectTriggerProps) => (
-  <SelectPrimitive.Trigger
-    {...props}
-    aria-busy={pending || undefined}
-    className={cn(selectTriggerVariants({ chrome, size, variant }), className)}
-    disabled={pending || props.disabled}
-  >
-    {children}
-    <SelectPrimitive.Icon className="shrink-0 text-muted-fg">
-      {pending ? (
-        <Icon aria-hidden size={14} animation="spin" icon={Loading03Icon} />
-      ) : (
-        <ChevronDownIcon className="size-4" />
+}: SelectTriggerProps) => {
+  const triggerRef = useAnchorTriggerRef(useContext(SelectAnchorContext), ref);
+
+  return (
+    <SelectPrimitive.Trigger
+      ref={triggerRef}
+      {...props}
+      aria-busy={pending || undefined}
+      className={cn(
+        selectTriggerVariants({ chrome, size, variant }),
+        className
       )}
-    </SelectPrimitive.Icon>
-  </SelectPrimitive.Trigger>
-);
+      disabled={pending || props.disabled}
+    >
+      {children}
+      <SelectPrimitive.Icon className="shrink-0 text-muted-fg">
+        {pending ? (
+          <Icon aria-hidden size={14} animation="spin" icon={Loading03Icon} />
+        ) : (
+          <ChevronDownIcon className="size-4" />
+        )}
+      </SelectPrimitive.Icon>
+    </SelectPrimitive.Trigger>
+  );
+};
+
+// Mounts with the popup, so every open measures its trigger afresh.
+const SelectPositioner = (
+  props: ComponentPropsWithoutRef<typeof SelectPrimitive.Positioner>
+) => {
+  const stableAnchor = useStableAnchor(
+    undefined,
+    useContext(SelectAnchorContext)
+  );
+
+  return <SelectPrimitive.Positioner anchor={stableAnchor} {...props} />;
+};
 
 export const SelectContent = ({
   align = "center",
@@ -117,7 +175,7 @@ export const SelectContent = ({
   className,
   positionerClassName,
   side,
-  sideOffset = 4,
+  sideOffset = popupSideOffset,
   size = "default",
   ...props
 }: ComponentPropsWithoutRef<typeof SelectPrimitive.Popup> &
@@ -129,7 +187,7 @@ export const SelectContent = ({
     size?: SelectDensity;
   }) => (
   <SelectPortal>
-    <SelectPrimitive.Positioner
+    <SelectPositioner
       align={align}
       alignOffset={alignOffset}
       alignItemWithTrigger={alignItemWithTrigger}
@@ -141,9 +199,10 @@ export const SelectContent = ({
         <SelectPrimitive.Popup
           className={cn(
             anchoredPopupMotionClassName,
-            popupSurfaceClassName,
-            "z-50 max-h-[min(20rem,var(--available-height))] min-w-52 overflow-y-auto overscroll-contain rounded-xl p-1 data-[side=none]:min-w-(--anchor-width) data-[side=none]:duration-100 data-[side=none]:data-ending-style:scale-100 data-[side=none]:data-starting-style:scale-100",
-            { "min-w-40 p-0.5 text-caption": size === "compact" },
+            menuSurfaceClassName,
+            "z-50 max-h-[min(20rem,var(--available-height))] min-w-52 overflow-y-auto overscroll-contain data-[side=none]:min-w-(--anchor-width) data-[side=none]:duration-100 data-[side=none]:data-ending-style:scale-100 data-[side=none]:data-starting-style:scale-100",
+            menuListPaddingClassName,
+            { [menuCompactPopupClassName]: size === "compact" },
             className
           )}
           {...props}
@@ -151,7 +210,7 @@ export const SelectContent = ({
           {children}
         </SelectPrimitive.Popup>
       </SelectDensityContext.Provider>
-    </SelectPrimitive.Positioner>
+    </SelectPositioner>
   </SelectPortal>
 );
 
@@ -191,7 +250,7 @@ export const SelectList = ({
 }: ComponentPropsWithoutRef<typeof SelectPrimitive.List>) => (
   <SelectPrimitive.List
     className={cn(
-      "max-h-[min(18rem,var(--available-height))] scroll-py-7 overflow-y-auto overscroll-contain",
+      "max-h-[min(18rem,var(--available-height))] scroll-py-9 overflow-y-auto overscroll-contain",
       className
     )}
     {...props}
@@ -208,8 +267,12 @@ export const SelectItem = ({
   return (
     <SelectPrimitive.Item
       className={cn(
-        "relative flex min-h-7 cursor-default scroll-my-1 items-center gap-2 rounded-md py-1 pr-8 pl-2.5 text-body text-fg transition-transform duration-100 ease-(--app-motion-ease-out) select-none squircle focus-visible:ring-1 focus-visible:ring-ring focus-visible:outline-hidden focus-visible:ring-inset active:scale-[0.97] data-disabled:pointer-events-none data-disabled:opacity-50 data-highlighted:bg-muted motion-reduce:transition-none motion-reduce:active:scale-100",
-        { "min-h-7 gap-1.5 py-1 pr-7 pl-2 text-caption": size === "compact" },
+        menuItemClassName,
+        "scroll-my-1 pr-8",
+        {
+          [menuCompactItemClassName]: size === "compact",
+          "pr-7": size === "compact",
+        },
         className
       )}
       {...props}
@@ -231,8 +294,8 @@ export const SelectGroupLabel = ({
   return (
     <SelectPrimitive.GroupLabel
       className={cn(
-        "px-2.5 py-1 text-caption text-muted-fg",
-        { "px-2 py-0.5 text-micro": size === "compact" },
+        menuGroupLabelClassName,
+        { [menuCompactGroupLabelClassName]: size === "compact" },
         className
       )}
       {...props}

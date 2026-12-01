@@ -1,5 +1,7 @@
 // @vitest-environment jsdom
 import "fake-indexeddb/auto";
+import { setTimeout as waitFor } from "node:timers/promises";
+
 import type { useAgentWorkspace } from "@quieter/app/features/chat/domain/workspace-context";
 import type { ComposeDraftState } from "@quieter/app/features/compose/domain/draft";
 import { createEmptyComposeDraft } from "@quieter/app/features/compose/domain/draft";
@@ -12,8 +14,8 @@ import type {
 } from "@quieter/app/lib/mail/inbox-query/index";
 import type { rpc } from "@quieter/app/lib/orpc";
 import type { RouterOutputs } from "@quieter/orpc";
+import { toast } from "@quieter/ui/toast";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import type { UseBlockerOpts } from "@tanstack/react-router";
 import { act, useLayoutEffect } from "react";
 import { createRoot } from "react-dom/client";
 import {
@@ -25,6 +27,7 @@ import {
   vi,
 } from "vite-plus/test";
 
+import type { RestoreUndoneDraft } from "./held-send-toast";
 import { useComposeDialogController } from "./use-compose-dialog-controller";
 import type {
   ComposeDialogController,
@@ -36,11 +39,6 @@ type RegisteredCompose = NonNullable<
 > & {
   applyHeldReceipt: (receipt: ComposeHeldReceipt) => Promise<void>;
 };
-
-type FixtureLocation = Pick<
-  Parameters<UseBlockerOpts["shouldBlockFn"]>[0]["current"],
-  "pathname"
-> & { search: object };
 
 const boundary = vi.hoisted(
   (): {
@@ -89,6 +87,7 @@ vi.mock(import("@quieter/app/lib/orpc"), async (importOriginal) => {
       sendMessage: boundary.sendMessage,
       undoSend: boundary.undoSend,
     },
+    scheduledSends: actual.rpc.scheduledSends,
   };
   return { ...actual, orpc: createTanstackQueryUtils(rpc), rpc };
 });
@@ -155,27 +154,25 @@ vi.mock(import("./use-draft-autosave"), () => ({
     boundary.autosave = save;
   },
 }));
-// oxlint-disable-next-line vitest/prefer-import-in-mock -- This callback fixture omits the router's generic resolver and legacy overloads.
-vi.mock("@tanstack/react-router", () => ({
-  useBlocker: (options: {
-    shouldBlockFn: (locations: {
-      current: FixtureLocation;
-      next: FixtureLocation;
-    }) => ReturnType<UseBlockerOpts["shouldBlockFn"]>;
-  }) => {
-    boundary.navigate = async () =>
-      await options.shouldBlockFn({
-        current: {
-          pathname: "/mail",
-          search: {},
-        },
-        next: {
-          pathname: "/settings",
-          search: {},
-        },
-      });
-  },
-}));
+vi.mock(
+  import("@quieter/app/features/mailbox/components/mailbox-workspace/use-mailbox-route-search"),
+  () => ({
+    useMailboxNavigationBlocker: ({ shouldBlockFn }) => {
+      boundary.navigate = async () =>
+        await shouldBlockFn({
+          action: "PUSH",
+          current: {
+            pathname: "/mail",
+            search: {},
+          },
+          next: {
+            pathname: "/settings",
+            search: {},
+          },
+        });
+    },
+  })
+);
 // oxlint-disable-next-line vitest/prefer-import-in-mock -- This compose fixture omits unrelated calendar and workspace navigation contracts.
 vi.mock("@quieter/app/features/chat/domain/workspace-context", () => {
   const workspace = {
@@ -223,13 +220,46 @@ const receiptFor = (
     canUndo: true,
     draftId: draft.draftId,
     draftRevision: draft.draftRevision,
+    errorMessage: null,
     mailboxId: "mailbox",
+    remainingMs: 5000,
     restoredDraftId: null,
     sendOperationId: draft.sendOperationId,
-    status: "held",
-    undoUntil: new Date(Date.now() + 10_000).toISOString(),
+    status: "preparing",
+    undoUntil: null,
     ...overrides,
   };
+};
+
+const sendResult = (
+  overrides: Partial<RouterOutputs["mail"]["sendMessage"]>
+) => {
+  boundary.sendMessage.mockImplementationOnce(
+    async (input) =>
+      await Promise.resolve({
+        canUndo: true,
+        draftId: null,
+        errorMessage: null,
+        id: "held",
+        mailboxId: input.mailboxId,
+        remainingMs: 5000,
+        sendOperationId: input.message.sendOperationId ?? crypto.randomUUID(),
+        status: "held",
+        undoUntil: new Date(Date.now() + 5000).toISOString(),
+        ...overrides,
+      })
+  );
+};
+
+const listHeldRecords = async (sendOperationId: string) => {
+  const records = await draftRecoveryJournal
+    .session("user", boundary.sessionId)
+    .list({ mailboxId: "mailbox", userId: "user" });
+  return records.filter(
+    (record) =>
+      restoreComposeDraft(record.payload, record.editorId).sendOperationId ===
+      sendOperationId
+  );
 };
 
 const flush = async (change: () => void) => {
@@ -267,7 +297,11 @@ const canonicalDraft = (): RouterOutputs["mail"]["getDraft"] => ({
   subject: "Canonical",
 });
 
-const mount = async (draft = initial(), initialDraftNeedsSave = false) => {
+const mount = async (
+  draft = initial(),
+  initialDraftNeedsSave = false,
+  onRestoreUndoneSend?: RestoreUndoneDraft
+) => {
   const Fixture = ({ mailboxId }: { mailboxId: string }) => {
     const value = useComposeDialogController({
       editorReady: true,
@@ -278,6 +312,7 @@ const mount = async (draft = initial(), initialDraftNeedsSave = false) => {
       initialDraftNeedsSave,
       mailboxId,
       normalizeHtml: (html) => html,
+      onRestoreUndoneSend,
       onUnresolvedSnippetFields: vi.fn<(fields: string[]) => void>(),
     });
     useLayoutEffect(() => {
@@ -316,9 +351,10 @@ describe("compose controller", () => {
           errorMessage: null,
           id: "held",
           mailboxId: input.mailboxId,
+          remainingMs: 5000,
           sendOperationId: input.sendOperationId,
-          status: "held",
-          undoUntil: new Date(Date.now() + 10_000).toISOString(),
+          status: "preparing",
+          undoUntil: null,
         })
     );
     boundary.getDraft.mockResolvedValue(canonicalDraft());
@@ -360,9 +396,10 @@ describe("compose controller", () => {
           errorMessage: null,
           id: "held",
           mailboxId: input.mailboxId,
+          remainingMs: 5000,
           sendOperationId: input.message.sendOperationId ?? crypto.randomUUID(),
           status: "held",
-          undoUntil: new Date().toISOString(),
+          undoUntil: new Date(Date.now() + 5000).toISOString(),
         })
     );
     client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
@@ -511,6 +548,7 @@ describe("compose controller", () => {
         errorMessage: null,
         id: "held",
         mailboxId: "mailbox",
+        remainingMs: 0,
         sendOperationId: receipt.sendOperationId,
         status: "accepted",
         undoUntil: null,
@@ -1179,6 +1217,24 @@ describe("compose controller", () => {
     });
 
     it("retains held recovery admitted after sender cleanup completes but before commit", async () => {
+      const session = draftRecoveryJournal.session("user", boundary.sessionId);
+      let admission: Promise<void> | undefined;
+      let admitOnCleanup = false;
+      vi.spyOn(draftRecoveryJournal, "session").mockReturnValue({
+        ...session,
+        list: async (scope) => {
+          const records = await session.list(scope);
+          if (admitOnCleanup) {
+            admitOnCleanup = false;
+            queueMicrotask(() => {
+              queueMicrotask(() => {
+                admission = readCompose().applyHeldReceipt(receiptFor());
+              });
+            });
+          }
+          return records;
+        },
+      });
       await mount({
         ...initial(),
         assistantUnsaved: false,
@@ -1192,25 +1248,7 @@ describe("compose controller", () => {
         throw new Error("The sender switch was not prepared.");
       }
       const receipt = receiptFor();
-      const invalidate = client.invalidateQueries.bind(client);
-      let admission: Promise<void> | undefined;
-      let admitOnCleanup = true;
-      vi.spyOn(client, "invalidateQueries").mockImplementation(
-        async (filters, options) => {
-          await invalidate(filters, options);
-          if (
-            admitOnCleanup &&
-            filters?.queryKey?.[0] === "local-draft-recovery"
-          ) {
-            admitOnCleanup = false;
-            queueMicrotask(() => {
-              queueMicrotask(() => {
-                admission = readCompose().applyHeldReceipt(receipt);
-              });
-            });
-          }
-        }
-      );
+      admitOnCleanup = true;
       const commit = vi.fn<() => void>();
       await act(async () => {
         await expect(
@@ -1290,6 +1328,330 @@ describe("compose controller", () => {
       });
       expect(controller.form.state.values.subject).toBe(restored.subject);
     });
+
+    it.each(["close", "navigate"])(
+      "does not leave a recovery copy after a %s during a confirmed hold",
+      async (action) => {
+        await mount();
+        const receipt = receiptFor();
+        await act(async () => {
+          await readCompose().applyHeldReceipt(receipt);
+        });
+        await vi.waitFor(async () => {
+          await expect(
+            listHeldRecords(receipt.sendOperationId)
+          ).resolves.toHaveLength(1);
+        });
+        let blocked: unknown;
+        await act(async () => {
+          const finishing: Promise<unknown> | undefined =
+            action === "close"
+              ? controller.closeComposeDialog()
+              : boundary.navigate?.();
+          blocked = await finishing;
+        });
+        expect(blocked).toBe(action === "navigate" ? false : undefined);
+        if (action === "navigate") {
+          await flush(() => {
+            root.render(null);
+          });
+        }
+        await vi.waitFor(async () => {
+          await expect(
+            listHeldRecords(receipt.sendOperationId)
+          ).resolves.toHaveLength(0);
+          await expect(
+            draftRecoveryJournal
+              .session("user", boundary.sessionId)
+              .listRecoverable({ mailboxId: "mailbox", userId: "user" })
+          ).resolves.toHaveLength(0);
+        });
+      }
+    );
+
+    it("keeps a recovery copy when closing an unconfirmed send admission", async () => {
+      boundary.sendMessage.mockRejectedValueOnce(new Error("Network lost"));
+      boundary.getHeldSend.mockReturnValue(
+        Promise.withResolvers<
+          Awaited<ReturnType<typeof rpc.mail.getHeldSend>>
+        >().promise
+      );
+      await mount();
+      const { sendOperationId } = readCompose().read();
+      await act(async () => {
+        await controller.form.handleSubmit();
+      });
+      expect(controller.state.draft).toMatchObject({
+        holdAttempt: true,
+        sendUncertain: true,
+      });
+      await act(async () => {
+        await controller.closeComposeDialog();
+      });
+      expect(controller.state.open).toBeFalsy();
+      await vi.waitFor(async () => {
+        await expect(
+          listHeldRecords(sendOperationId ?? "")
+        ).resolves.toHaveLength(1);
+      });
+    });
+
+    it.each([
+      ["missing", null],
+      ["forbidden", Object.assign(new Error("Forbidden"), { status: 403 })],
+    ])("stops polling a %s held send immediately", async (_label, outcome) => {
+      await mount();
+      await act(async () => {
+        await readCompose().applyHeldReceipt(receiptFor());
+      });
+      if (outcome === null) {
+        boundary.getHeldSend.mockResolvedValue(null);
+      } else {
+        boundary.getHeldSend.mockRejectedValue(outcome);
+      }
+      await act(async () => {
+        await client.invalidateQueries();
+      });
+      const calls = boundary.getHeldSend.mock.calls.length;
+      await act(async () => {
+        await waitFor(1500);
+      });
+      expect(boundary.getHeldSend).toHaveBeenCalledTimes(calls);
+    });
+
+    it("keeps polling a canceled held send until its restored draft is ready", async () => {
+      await mount();
+      const receipt = receiptFor();
+      await act(async () => {
+        await readCompose().applyHeldReceipt(receipt);
+      });
+      boundary.getHeldSend.mockResolvedValueOnce({
+        canUndo: false,
+        draftId: null,
+        errorMessage: null,
+        id: "held",
+        mailboxId: "mailbox",
+        remainingMs: 0,
+        sendOperationId: receipt.sendOperationId,
+        status: "canceled",
+        undoUntil: null,
+      });
+      boundary.getHeldSend.mockResolvedValue({
+        canUndo: false,
+        draftId: "restored",
+        errorMessage: null,
+        id: "held",
+        mailboxId: "mailbox",
+        remainingMs: 0,
+        sendOperationId: receipt.sendOperationId,
+        status: "canceled",
+        undoUntil: null,
+      });
+      await act(async () => {
+        await client.invalidateQueries();
+      });
+      await vi.waitFor(
+        () => {
+          expect(controller.state.draft).toMatchObject({
+            draftId: "restored",
+            sendUncertain: false,
+          });
+        },
+        { timeout: 3000 }
+      );
+      expect(boundary.toastError).not.toHaveBeenCalled();
+    });
+
+    it("restores a canceled send without a restored draft through Check delivery", async () => {
+      await mount();
+      const receipt = receiptFor();
+      await act(async () => {
+        await readCompose().applyHeldReceipt(receipt);
+      });
+      boundary.getHeldSend.mockResolvedValue({
+        canUndo: false,
+        draftId: null,
+        errorMessage: null,
+        id: "held",
+        mailboxId: "mailbox",
+        remainingMs: 0,
+        sendOperationId: receipt.sendOperationId,
+        status: "canceled",
+        undoUntil: null,
+      });
+      await act(async () => {
+        await controller.checkSendDelivery();
+      });
+      expect(boundary.undoSend).toHaveBeenCalledOnce();
+      expect(controller.state.draft).toMatchObject({
+        draftId: "restored",
+        sendUncertain: false,
+      });
+      expect(controller.form.state.values.subject).toBe("Canonical");
+      expect(boundary.toastError).not.toHaveBeenCalled();
+    });
+  });
+
+  describe("ordinary send handoff", () => {
+    it("closes the composer once the server holds the send and leaves delivery to the server after the Undo window", async () => {
+      sendResult({ remainingMs: 40 });
+      await mount();
+      await act(async () => {
+        await controller.form.handleSubmit();
+      });
+      expect(controller.state.open).toBeFalsy();
+      expect(
+        vi
+          .mocked(toast.success)
+          .mock.calls.find(([, options]) => options?.action !== undefined)?.[1]
+      ).toMatchObject({ duration: 40 });
+      await act(async () => {
+        await waitFor(120);
+      });
+      expect(boundary.undoSend).not.toHaveBeenCalled();
+    });
+
+    it("reopens the restored draft through the host when Undo succeeds", async () => {
+      const restore = vi.fn<RestoreUndoneDraft>().mockReturnValue(true);
+      await mount(initial(), false, restore);
+      const { sendOperationId } = readCompose().read();
+      await act(async () => {
+        await controller.form.handleSubmit();
+      });
+      await act(async () => {
+        vi.mocked(toast.success)
+          .mock.calls.find(([, options]) => options?.action !== undefined)?.[1]
+          ?.action?.onClick();
+        await vi.waitFor(() => {
+          expect(restore).toHaveBeenCalledOnce();
+        });
+      });
+      expect(boundary.undoSend).toHaveBeenCalledWith({
+        mailboxId: "mailbox",
+        sendOperationId,
+      });
+      expect(restore.mock.calls[0]).toMatchObject([
+        { draftId: "restored", subject: "Canonical" },
+        "mailbox",
+      ]);
+      expect(boundary.toastError).not.toHaveBeenCalled();
+    });
+
+    it("keeps the send and reports the conflict when Undo arrives after the deadline", async () => {
+      const restore = vi.fn<RestoreUndoneDraft>().mockReturnValue(true);
+      const tooLate = Object.assign(new Error("Too late"), { status: 409 });
+      boundary.undoSend.mockRejectedValueOnce(tooLate);
+      await mount(initial(), false, restore);
+      await act(async () => {
+        await controller.form.handleSubmit();
+      });
+      await act(async () => {
+        vi.mocked(toast.success)
+          .mock.calls.find(([, options]) => options?.action !== undefined)?.[1]
+          ?.action?.onClick();
+        await vi.waitFor(() => {
+          expect(boundary.toastError).toHaveBeenCalledWith(
+            tooLate,
+            expect.any(Object)
+          );
+        });
+      });
+      expect(boundary.getDraft).not.toHaveBeenCalled();
+      expect(restore).not.toHaveBeenCalled();
+      expect(controller.state.open).toBeFalsy();
+    });
+
+    it("closes with a plain confirmation when the server sends immediately", async () => {
+      sendResult({
+        canUndo: false,
+        id: "sent",
+        remainingMs: 0,
+        status: "accepted",
+        undoUntil: null,
+      });
+      await mount();
+      await act(async () => {
+        await controller.form.handleSubmit();
+      });
+      expect(controller.state.open).toBeFalsy();
+      expect(toast.success).toHaveBeenCalledOnce();
+      expect(
+        vi.mocked(toast.success).mock.calls[0]?.[1]?.action
+      ).toBeUndefined();
+    });
+
+    it("keeps a preparing send open and hands it off once the server holds it", async () => {
+      sendResult({ status: "preparing", undoUntil: null });
+      await mount();
+      const { sendOperationId } = readCompose().read();
+      await act(async () => {
+        await controller.form.handleSubmit();
+      });
+      expect(controller.state).toMatchObject({
+        draft: { holdAttempt: true, sendUncertain: true },
+        open: true,
+      });
+      expect(
+        vi
+          .mocked(toast.success)
+          .mock.calls.find(([, options]) => options?.action !== undefined)?.[1]
+      ).toBeUndefined();
+      boundary.getHeldSend.mockResolvedValue({
+        canUndo: true,
+        draftId: null,
+        errorMessage: null,
+        id: "held",
+        mailboxId: "mailbox",
+        remainingMs: 3000,
+        sendOperationId: sendOperationId ?? "",
+        status: "held",
+        undoUntil: new Date(Date.now() + 3000).toISOString(),
+      });
+      await vi.waitFor(
+        () => {
+          expect(controller.state.open).toBeFalsy();
+        },
+        { timeout: 3000 }
+      );
+      expect(
+        vi
+          .mocked(toast.success)
+          .mock.calls.find(([, options]) => options?.action !== undefined)?.[1]
+      ).toMatchObject({ duration: 3000 });
+    });
+
+    it.each(["failed", "uncertain"] as const)(
+      "keeps a %s send in the composer for recovery",
+      async (status) => {
+        sendResult({ canUndo: false, status, undoUntil: null });
+        boundary.getHeldSend.mockImplementation(
+          async (input) =>
+            await Promise.resolve({
+              canUndo: false,
+              draftId: null,
+              errorMessage: null,
+              id: "held",
+              mailboxId: input.mailboxId,
+              remainingMs: 0,
+              sendOperationId: input.sendOperationId,
+              status,
+              undoUntil: null,
+            })
+        );
+        await mount();
+        await act(async () => {
+          await controller.form.handleSubmit();
+        });
+        await act(async () => {
+          await client.refetchQueries();
+        });
+        expect(controller.state).toMatchObject({
+          draft: { sendUncertain: true },
+          open: true,
+        });
+        expect(toast.success).not.toHaveBeenCalled();
+      }
+    );
   });
 
   describe("assistant proposal persistence", () => {

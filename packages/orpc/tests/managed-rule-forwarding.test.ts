@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, test, vi } from "vite-plus/test";
 
+import type { appendManagedMailboxContentChange } from "../src/managed-mail/changes";
 import type { readRawMailObject } from "../src/managed-mail/messages/raw-object";
 import type { sendManagedMailboxMessage } from "../src/managed-mail/messages/send";
 import { applyManagedRulesToMessage } from "../src/managed-mail/rules/evaluator";
@@ -62,6 +63,20 @@ vi.mock("@quieter/database/client", async () => {
     },
   };
 });
+vi.mock(import("../src/managed-mail/changes"), () => ({
+  appendManagedMailboxContentChange: vi
+    .fn<typeof appendManagedMailboxContentChange>()
+    .mockResolvedValue({
+      contentRevision: 1,
+      queued: true,
+      recipientUserIds: undefined,
+      update: {
+        eventId: "rule-test-change",
+        mailboxId: "managed-mailbox",
+        type: "mailbox.changed",
+      },
+    }),
+}));
 vi.mock(import("../src/managed-mail/messages/send"), () => ({
   sendManagedMailboxMessage: fixtures.send,
 }));

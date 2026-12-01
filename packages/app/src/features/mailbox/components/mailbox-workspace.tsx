@@ -1,6 +1,6 @@
 "use client";
 
-import { LoadingPage } from "@quieter/app/components/loading-page";
+import type { RestoreUndoneDraft } from "@quieter/app/features/compose/components/held-send-toast";
 import type { ComposeDraftState } from "@quieter/app/features/compose/domain/draft";
 import { parseMailtoComposeDraft } from "@quieter/app/features/compose/domain/mailto";
 import { shouldIgnoreAppShortcut } from "@quieter/app/features/hotkeys/domain/hotkey-guards";
@@ -22,7 +22,12 @@ import {
 } from "@quieter/app/features/settings/domain/default-view-setting";
 import { useDemoModeEnabled } from "@quieter/app/features/settings/domain/demo-mode-setting";
 import { useManagedDemoModeEnabled } from "@quieter/app/features/settings/domain/managed-demo-mode-setting";
-import { authClient } from "@quieter/app/lib/auth";
+import {
+  scheduleBackgroundPrefetch,
+  warmCalendarDestination,
+  warmComposeDestination,
+  warmSettingsDestination,
+} from "@quieter/app/lib/background-prefetch";
 import {
   chatsQueryOptions,
   getChatQueryKey,
@@ -35,31 +40,33 @@ import { getMailboxesQueryKey } from "@quieter/app/lib/mailboxes-query";
 import { orpc } from "@quieter/app/lib/orpc";
 import { getErrorMessage } from "@quieter/app/lib/orpc-errors";
 import { usePreviewPersona } from "@quieter/app/lib/preview-personas";
+import { mailboxSearchSchema } from "@quieter/app/route-search";
 import type { RouterOutputs } from "@quieter/orpc";
-import { Button, LinkButton } from "@quieter/ui/button";
-import { Text } from "@quieter/ui/text";
-import { useHotkey, useHotkeySequence } from "@tanstack/react-hotkeys";
+import { useHotkey } from "@tanstack/react-hotkeys";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useLocation } from "@tanstack/react-router";
+import { useRouter } from "@tanstack/react-router";
 import type { ComponentProps } from "react";
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import {
+  useContext,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
+
+import { AuthorizedSessionContext } from "../../../components/authorized-session-context";
+import {
+  isMailboxSupportedByProvider,
+  useMailboxCommands,
+} from "./use-mailbox-commands";
 
 type MailboxWorkspaceProps = {
   user: {
     id?: string | null;
     email?: string | null;
     name?: string | null;
+    sessionId?: string | null;
   };
-};
-
-const isMailboxSupportedByProvider = (
-  provider: "api" | "gmail" | "managed" | null,
-  mailbox: MailboxCategory
-) => {
-  if (provider === "api") {
-    return mailbox === "sent";
-  }
-  return true;
 };
 
 const useChatActions = ({
@@ -243,8 +250,41 @@ const useMailboxWorkspaceCompose = ({
     }
   };
 
+  // Undo can finish after the composer has closed and this host re-rendered,
+  // so the restore callback reads the latest state instead of its closure.
+  const restoreTargetRef = useRef({
+    isComposeMailbox,
+    mounted: false,
+    openComposeWorkspace,
+  });
+  useLayoutEffect(() => {
+    restoreTargetRef.current = {
+      isComposeMailbox,
+      mounted: true,
+      openComposeWorkspace,
+    };
+  });
+  useEffect(
+    () => () => {
+      restoreTargetRef.current.mounted = false;
+    },
+    []
+  );
+  const handleRestoreUndoneSend: RestoreUndoneDraft = (
+    draft,
+    draftMailboxId
+  ) => {
+    const target = restoreTargetRef.current;
+    if (!target.mounted || target.isComposeMailbox) {
+      return false;
+    }
+    target.openComposeWorkspace(draft, draftMailboxId);
+    return true;
+  };
+
   return {
     composeSession,
+    handleRestoreUndoneSend,
     launchedMailtoRef,
     openComposeWorkspace,
     switchComposeSenderMailbox,
@@ -431,7 +471,6 @@ const useMailboxWorkspaceRouteEffects = ({
 const useMailboxWorkspaceActions = ({
   activeMailbox,
   isComposeMailbox,
-  isScheduledMailbox,
   isSnippetMailbox,
   mailboxes,
   openComposeWorkspace,
@@ -444,9 +483,8 @@ const useMailboxWorkspaceActions = ({
 }: {
   activeMailbox: MailboxCategory;
   isComposeMailbox: boolean;
-  isScheduledMailbox: boolean;
   isSnippetMailbox: boolean;
-  mailboxes: { id: string; provider: string }[];
+  mailboxes: { id: string; provider: Exclude<MailboxProvider, null> }[];
   openComposeWorkspace: (draft: ComposeDraftState | null) => void;
   query: string | null;
   queryClient: ReturnType<typeof useQueryClient>;
@@ -469,13 +507,12 @@ const useMailboxWorkspaceActions = ({
   const applySearch = (nextQuery: string) => {
     const normalizedQuery = nextQuery.trim();
 
-    if (!isScheduledMailbox && normalizedQuery === (query ?? "").trim()) {
+    if (normalizedQuery === (query ?? "").trim()) {
       void setMailboxSearch({ messageId: null });
       return;
     }
 
     void setMailboxSearch({
-      mailbox: isScheduledMailbox ? "inbox" : undefined,
       messageId: null,
       query: normalizedQuery === "" ? null : normalizedQuery,
     });
@@ -485,7 +522,6 @@ const useMailboxWorkspaceActions = ({
     if (
       !isSnippetMailbox &&
       !isComposeMailbox &&
-      !isScheduledMailbox &&
       mailbox === activeMailbox &&
       view === "inbox"
     ) {
@@ -500,17 +536,11 @@ const useMailboxWorkspaceActions = ({
 
   const selectView = (nextView: MailboxWorkspaceView) => {
     const resolvedView = nextView;
-    if (
-      resolvedView === view &&
-      !isComposeMailbox &&
-      !isSnippetMailbox &&
-      !isScheduledMailbox
-    ) {
+    if (resolvedView === view && !isComposeMailbox && !isSnippetMailbox) {
       return;
     }
     void setMailboxSearch({
       mailbox:
-        isScheduledMailbox ||
         resolvedView === "all-inboxes" ||
         resolvedView === "labels" ||
         resolvedView === "rules"
@@ -528,7 +558,12 @@ const useMailboxWorkspaceActions = ({
   };
 
   const selectMailboxFromHotkey = (mailbox: MailboxCategory) => {
-    if (!isMailboxSupportedByProvider(selectedMailboxProvider, mailbox)) {
+    const effectiveProvider =
+      allInboxesActive && selectedMailboxProvider === "api"
+        ? (mailboxes.find((item) => item.provider !== "api")?.provider ??
+          selectedMailboxProvider)
+        : selectedMailboxProvider;
+    if (!isMailboxSupportedByProvider(effectiveProvider, mailbox)) {
       return;
     }
     selectMailbox(mailbox);
@@ -686,7 +721,7 @@ const useMailboxWorkspaceHotkeys = ({
     { enabled: isWorkspaceReady, ignoreInputs: true }
   );
 
-  useHotkeySequence(
+  useHotkey(
     ["G", "I"],
     (event) => {
       if (!shouldIgnoreAppShortcut(event)) {
@@ -695,7 +730,7 @@ const useMailboxWorkspaceHotkeys = ({
     },
     { enabled, ignoreInputs: true }
   );
-  useHotkeySequence(
+  useHotkey(
     ["G", "T"],
     (event) => {
       if (!shouldIgnoreAppShortcut(event)) {
@@ -704,7 +739,7 @@ const useMailboxWorkspaceHotkeys = ({
     },
     { enabled, ignoreInputs: true }
   );
-  useHotkeySequence(
+  useHotkey(
     ["G", "D"],
     (event) => {
       if (!shouldIgnoreAppShortcut(event)) {
@@ -713,7 +748,7 @@ const useMailboxWorkspaceHotkeys = ({
     },
     { enabled, ignoreInputs: true }
   );
-  useHotkeySequence(
+  useHotkey(
     ["G", "U"],
     (event) => {
       if (!shouldIgnoreAppShortcut(event)) {
@@ -722,7 +757,7 @@ const useMailboxWorkspaceHotkeys = ({
     },
     { enabled, ignoreInputs: true }
   );
-  useHotkeySequence(
+  useHotkey(
     ["G", "S"],
     (event) => {
       if (!shouldIgnoreAppShortcut(event)) {
@@ -731,11 +766,38 @@ const useMailboxWorkspaceHotkeys = ({
     },
     { enabled, ignoreInputs: true }
   );
-  useHotkeySequence(
+  useHotkey(
     ["G", "R"],
     (event) => {
       if (!shouldIgnoreAppShortcut(event)) {
         selectMailboxFromHotkey("trash");
+      }
+    },
+    { enabled, ignoreInputs: true }
+  );
+  useHotkey(
+    ["G", "M"],
+    (event) => {
+      if (!shouldIgnoreAppShortcut(event)) {
+        selectMailboxFromHotkey("important");
+      }
+    },
+    { enabled, ignoreInputs: true }
+  );
+  useHotkey(
+    ["G", "E"],
+    (event) => {
+      if (!shouldIgnoreAppShortcut(event)) {
+        selectMailboxFromHotkey("done");
+      }
+    },
+    { enabled, ignoreInputs: true }
+  );
+  useHotkey(
+    ["G", "L"],
+    (event) => {
+      if (!shouldIgnoreAppShortcut(event)) {
+        selectMailboxFromHotkey("later");
       }
     },
     { enabled, ignoreInputs: true }
@@ -748,7 +810,6 @@ type MailboxWorkspaceContentProps = ComponentProps<
 type MailboxWorkspaceBodyProps = Omit<
   MailboxWorkspaceContentProps,
   | "activeMailbox"
-  | "chatContext"
   | "currentUserEmail"
   | "draftChatKey"
   | "persistComposeDrafts"
@@ -758,14 +819,12 @@ type MailboxWorkspaceBodyProps = Omit<
   activeMailbox: MailboxCategory;
   draftChatKey: string;
   isSnippetMailbox: boolean;
-  messageId: string | undefined;
   query: string;
   selectedMailbox: {
     emailAddress: string;
     signatureHtml: string | null;
     signatureText: string | null;
   } | null;
-  threadId: string | undefined;
 };
 
 const MailboxWorkspaceBody = ({
@@ -774,118 +833,52 @@ const MailboxWorkspaceBody = ({
   isComposeMailbox,
   isManagedDemoMode,
   isSnippetMailbox,
-  messageId,
   query,
   selectedMailbox,
-  threadId,
   ...contentProps
-}: MailboxWorkspaceBodyProps) => {
-  const normalizedChatQuery = query.trim();
-  const hasMessageId =
-    messageId !== undefined && messageId !== null && messageId !== "";
-  const hasThreadId =
-    threadId !== undefined && threadId !== null && threadId !== "";
-  // Stable identity: the chat transport rebuilds itself when this object
-  // changes, so a fresh literal every render would recreate it needlessly.
-  const chatContext = useMemo(
-    () =>
-      hasMessageId || hasThreadId || normalizedChatQuery !== ""
+}: MailboxWorkspaceBodyProps) => (
+  <MailboxWorkspaceContent
+    {...contentProps}
+    activeMailbox={isSnippetMailbox || isComposeMailbox ? null : activeMailbox}
+    draftChatKey={draftChatKey}
+    isComposeMailbox={isComposeMailbox}
+    isSnippetMailbox={isSnippetMailbox}
+    isManagedDemoMode={isManagedDemoMode}
+    persistComposeDrafts={
+      !isManagedDemoMode && contentProps.selectedMailboxProvider !== "api"
+    }
+    searchQuery={query.trim()}
+    signature={
+      selectedMailbox
         ? {
-            messageId,
-            query: normalizedChatQuery === "" ? undefined : normalizedChatQuery,
-            threadId,
+            html: selectedMailbox.signatureHtml,
+            text: selectedMailbox.signatureText,
           }
-        : undefined,
-    [hasMessageId, hasThreadId, messageId, normalizedChatQuery, threadId]
-  );
-
-  return (
-    <MailboxWorkspaceContent
-      {...contentProps}
-      activeMailbox={
-        isSnippetMailbox || isComposeMailbox ? null : activeMailbox
-      }
-      chatContext={chatContext}
-      draftChatKey={draftChatKey}
-      isComposeMailbox={isComposeMailbox}
-      isSnippetMailbox={isSnippetMailbox}
-      isManagedDemoMode={isManagedDemoMode}
-      persistComposeDrafts={
-        !isManagedDemoMode && contentProps.selectedMailboxProvider !== "api"
-      }
-      searchQuery={normalizedChatQuery}
-      signature={
-        selectedMailbox
-          ? {
-              html: selectedMailbox.signatureHtml,
-              text: selectedMailbox.signatureText,
-            }
-          : undefined
-      }
-      currentUserEmail={selectedMailbox?.emailAddress ?? null}
-    />
-  );
-};
-
-const MailboxSessionNotice = ({
-  failed,
-  onRetry,
-}: {
-  failed: boolean;
-  onRetry: () => void;
-}) => {
-  const returnTo = useLocation({ select: (location) => location.href });
-  return (
-    <main className="flex min-h-dvh flex-col items-center justify-center gap-4 p-6">
-      <Text role="alert">
-        {failed
-          ? "Could not load your account. Please try again."
-          : "Sign in to continue."}
-      </Text>
-      <div className="flex items-center gap-3">
-        <Button onClick={onRetry} type="button">
-          Try again
-        </Button>
-        <LinkButton search={{ returnTo }} to="/auth" variant="outline">
-          Sign in
-        </LinkButton>
-      </div>
-    </main>
-  );
-};
+        : undefined
+    }
+    currentUserEmail={selectedMailbox?.emailAddress ?? null}
+  />
+);
 
 export const MailboxWorkspace = ({ user }: MailboxWorkspaceProps) => {
   const queryClient = useQueryClient();
-  const initialSearch = useLocation({
-    select: (location) => location.searchStr,
-  });
-  const initialSearchRef = useRef(initialSearch);
+  const router = useRouter();
+  const initialSearchRef = useRef(router.state.location.searchStr);
   const startupViewAppliedRef = useRef(false);
   const defaultView = useDefaultView(user.id ?? "");
-  const session = authClient.useSession();
-  useEffect(() => {
-    if (session.error && !session.isPending && !session.isRefetching) {
-      toastError(session.error, {
-        boundary: "mailbox-session",
-        fallback: "Could not load your account. Please try again.",
-      });
-    }
-  }, [session.error, session.isPending, session.isRefetching]);
+  const session = useContext(AuthorizedSessionContext);
   const {
     activeMailbox,
     chatId,
     compose,
     gmailLink,
     isComposeMailbox,
-    isScheduledMailbox,
     isSnippetMailbox,
     mailboxId,
     mailto,
-    messageId,
     opensDefaultMailbox,
     query,
     setMailboxSearch,
-    threadId,
     view: requestedView,
     workspace,
   } = useMailWorkspaceRouteSearch();
@@ -933,16 +926,86 @@ export const MailboxWorkspace = ({ user }: MailboxWorkspaceProps) => {
   );
   const isCompletingGmailConnection =
     gmailLink === "complete" && !isSandboxMode;
-  const sessionMatchesUser =
-    !!session.data &&
-    (session.data.user.id === user.id ||
-      (!user.id && session.data.user.email === user.email));
+  const hasAuthorizedSession =
+    session.kind === "authorized" && session.userId === user.id;
+  const isMailboxesPending =
+    !isSandboxMode && (mailboxesQuery.isPending || isCompletingGmailConnection);
+  const isMailboxesError =
+    !isSandboxMode && mailboxesQuery.isError && !mailboxesQuery.hasData;
   const isWorkspaceReady =
     browserPreferencesReady &&
-    !session.isPending &&
-    sessionMatchesUser &&
-    (isSandboxMode ||
-      (!mailboxesQuery.isPending && !isCompletingGmailConnection));
+    hasAuthorizedSession &&
+    (isSandboxMode || (!isMailboxesPending && !isMailboxesError));
+  const sessionUserId =
+    session.kind === "authorized" ? session.userId : undefined;
+  const sessionId =
+    session.kind === "authorized" ? session.sessionId : undefined;
+  const writableMailboxes = mailboxes.filter(
+    (mailbox) =>
+      mailbox.connectionStatus === "connected" &&
+      mailbox.provider !== "api" &&
+      mailbox.grantRole !== "reader"
+  );
+  const newComposeMailboxId =
+    writableMailboxes.find((mailbox) => mailbox.id === selectedMailboxId)?.id ??
+    writableMailboxes[0]?.id ??
+    null;
+  useEffect(() => {
+    const enabled = isWorkspaceReady && Boolean(sessionUserId);
+    return enabled
+      ? scheduleBackgroundPrefetch(queryClient, async (signal) => {
+          await Promise.allSettled([
+            warmSettingsDestination({
+              isSandboxMode: previewPersona !== null || isSandboxMode,
+              queryClient,
+              router,
+              signal,
+            }),
+            warmComposeDestination({
+              isSandboxMode: previewPersona !== null || isSandboxMode,
+              mailboxId: newComposeMailboxId ?? selectedMailboxId,
+              queryClient,
+              signal,
+            }),
+            loadSnippetWorkspace(),
+          ]);
+        })
+      : undefined;
+  }, [
+    isSandboxMode,
+    isWorkspaceReady,
+    newComposeMailboxId,
+    previewPersona,
+    queryClient,
+    router,
+    selectedMailboxId,
+    sessionUserId,
+  ]);
+  const calendarActive = workspace === "calendar";
+  useEffect(() => {
+    const enabled =
+      isWorkspaceReady && sessionUserId !== undefined && !calendarActive;
+    return enabled
+      ? scheduleBackgroundPrefetch(queryClient, async (signal) => {
+          await warmCalendarDestination({
+            eventScope: {
+              route: mailboxSearchSchema.parse(router.state.location.search),
+              signal,
+            },
+            isSandboxMode: previewPersona !== null,
+            queryClient,
+            userId: sessionUserId,
+          });
+        })
+      : undefined;
+  }, [
+    calendarActive,
+    isWorkspaceReady,
+    previewPersona,
+    queryClient,
+    router,
+    sessionUserId,
+  ]);
   useEffect(() => {
     if (!isWorkspaceReady || startupViewAppliedRef.current) {
       return;
@@ -965,22 +1028,13 @@ export const MailboxWorkspace = ({ user }: MailboxWorkspaceProps) => {
       })();
     }
   }, [defaultView, isWorkspaceReady, setMailboxSearch]);
-  const writableMailboxes = mailboxes.filter(
-    (mailbox) =>
-      mailbox.connectionStatus === "connected" &&
-      mailbox.provider !== "api" &&
-      mailbox.grantRole !== "reader"
-  );
-  const newComposeMailboxId =
-    writableMailboxes.find((mailbox) => mailbox.id === selectedMailboxId)?.id ??
-    writableMailboxes[0]?.id ??
-    null;
+  const canComposeNew =
+    view === "all-inboxes"
+      ? writableMailboxes.length > 0
+      : newComposeMailboxId !== null &&
+        newComposeMailboxId === selectedMailboxId;
   const composeWorkspace = useMailboxWorkspaceCompose({
-    canComposeNew:
-      view === "all-inboxes"
-        ? writableMailboxes.length > 0
-        : newComposeMailboxId !== null &&
-          newComposeMailboxId === selectedMailboxId,
+    canComposeNew,
     isComposeMailbox,
     newComposeMailboxId,
     selectedMailboxId,
@@ -996,7 +1050,6 @@ export const MailboxWorkspace = ({ user }: MailboxWorkspaceProps) => {
   const workspaceActions = useMailboxWorkspaceActions({
     activeMailbox,
     isComposeMailbox,
-    isScheduledMailbox,
     isSnippetMailbox,
     mailboxes,
     openComposeWorkspace: composeWorkspace.openComposeWorkspace,
@@ -1038,6 +1091,43 @@ export const MailboxWorkspace = ({ user }: MailboxWorkspaceProps) => {
     selectedMailboxProvider,
   });
 
+  useMailboxCommands({
+    activeMailbox,
+    canCompose: canComposeNew,
+    isComposeMailbox,
+    isMailWorkspace: workspace !== "calendar",
+    isSnippetMailbox,
+    isWorkspaceReady,
+    mailboxes,
+    onCompose: workspaceActions.createComposeDraft,
+    onManageSnippets: workspaceActions.manageSnippets,
+    onOpenCalendar: async () => {
+      const calendarUserId =
+        sessionUserId ?? user.id ?? user.email ?? "preview";
+      void warmCalendarDestination({
+        isSandboxMode: previewPersona !== null,
+        queryClient,
+        userId: calendarUserId,
+      });
+      await setMailboxSearch(
+        {
+          mailboxId: selectedMailboxId,
+          workspace: "calendar",
+        },
+        { replace: false }
+      );
+    },
+    onOpenMail: async () => {
+      await setMailboxSearch({ workspace: null }, { replace: false });
+    },
+    onSelectMailbox: workspaceActions.selectMailboxFromHotkey,
+    onSelectMailboxId: workspaceActions.selectMailboxId,
+    onSelectView: workspaceActions.selectView,
+    selectedMailboxId,
+    selectedMailboxProvider,
+    view,
+  });
+
   const {
     applySearch,
     changeChatId,
@@ -1057,43 +1147,40 @@ export const MailboxWorkspace = ({ user }: MailboxWorkspaceProps) => {
   } = workspaceActions;
   const { openComposeWorkspace: handleComposeDraftRequested } =
     composeWorkspace;
-  if (!session.isPending && !session.isRefetching && !sessionMatchesUser) {
-    return (
-      <MailboxSessionNotice
-        failed={!!session.error && session.error.status !== 401}
-        onRetry={() => {
-          void session.refetch();
-        }}
-      />
-    );
-  }
-  if (!isWorkspaceReady) {
-    return <LoadingPage />;
+  if (!hasAuthorizedSession) {
+    return null;
   }
 
   return (
     <MailboxWorkspaceBody
-      userId={user.id ?? user.email ?? "preview"}
+      accountLabel={user.name?.trim() || user.email?.trim() || undefined}
+      userId={sessionUserId ?? user.id ?? user.email ?? "preview"}
+      sessionId={sessionId}
       activeMailbox={activeMailbox}
       chatId={chatId ?? null}
       composeSession={composeWorkspace.composeSession}
       isComposeMailbox={isComposeMailbox}
       isConnectingGmail={isStartingGmailConnection}
       isDemoMode={isDemoMode}
+      isMailboxesError={isMailboxesError}
+      isMailboxesPending={isMailboxesPending}
       isManagedDemoMode={isManagedDemoMode}
       chats={chats}
       draftChatKey={draftChatKey}
       isSnippetMailbox={isSnippetMailbox}
       layoutState={{ isMobileSidebarOpen }}
       mailboxGroups={mailboxGroups}
-      messageId={messageId}
       onCloseSubview={closeMailSubview}
       onComposeSenderSwitch={async (nextMailboxId) => {
         await composeWorkspace.switchComposeSenderMailbox(nextMailboxId);
         workspaceActions.resetDraftChatKey();
       }}
+      onRestoreUndoneSend={composeWorkspace.handleRestoreUndoneSend}
       onConnectGmail={() => {
         void connectGmail();
+      }}
+      onRetryMailboxes={() => {
+        void mailboxesQuery.refetch();
       }}
       onComposeDraftRequested={handleComposeDraftRequested}
       onComposeNewMail={createComposeDraft}
@@ -1131,7 +1218,6 @@ export const MailboxWorkspace = ({ user }: MailboxWorkspaceProps) => {
       selectedMailboxProvider={selectedMailboxProvider}
       selectedMailboxNeedsReconnect={selectedMailboxNeedsReconnect}
       selectedView={view}
-      threadId={threadId}
     />
   );
 };

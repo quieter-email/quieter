@@ -4,6 +4,8 @@ import { ORPCError } from "@orpc/server";
 import { db } from "@quieter/database/client";
 import {
   mailbox,
+  mailPlacementOperation,
+  mailSnooze,
   managedMailAttachment,
   managedMailLabel,
   managedMailMessage,
@@ -17,10 +19,13 @@ import { managedMailboxRuleConditionGroupSchema } from "@quieter/mail/mailbox-or
 import type { ManagedMailboxRuleAction } from "@quieter/mail/mailbox-organization";
 import { parseRawMailAttachments } from "@quieter/mail/raw-message";
 import { structuredMailSearchSchema } from "@quieter/mail/search";
+import { MAIL_SNOOZE_LIVE_STATUSES } from "@quieter/mail/snooze";
 import { reportError } from "@quieter/observability";
-import { and, asc, eq, isNull, sql } from "drizzle-orm";
+import { and, asc, eq, inArray, isNull, sql } from "drizzle-orm";
 import { z } from "zod";
 
+import { publishMailboxChange } from "../../mailbox-changes";
+import { appendManagedMailboxContentChange } from "../changes";
 import { updateManagedMessageLabelAssignments } from "../labels/repository";
 import { readRawMailObject } from "../messages/raw-object";
 import { sendManagedMailboxMessage } from "../messages/send";
@@ -287,8 +292,8 @@ type PendingForward = {
 
 const advanceRuleRun = async (
   run: typeof managedMailRuleRun.$inferSelect
-): Promise<PendingForward | null> =>
-  await db.transaction(async (tx) => {
+): Promise<PendingForward | null> => {
+  const result = await db.transaction(async (tx) => {
     const [message] = await tx
       .select()
       .from(managedMailMessage)
@@ -328,7 +333,8 @@ const advanceRuleRun = async (
     const results = actionResultsSchema.parse(current.actionResults);
     if (
       results.some(
-        (result, index) => result.kind !== definition.actions[index]?.kind
+        (actionResult, index) =>
+          actionResult.kind !== definition.actions[index]?.kind
       )
     ) {
       throw new Error("Stored rule results do not match their definition.");
@@ -374,23 +380,68 @@ const advanceRuleRun = async (
             trash: "trash",
           } as const
         )[action.destination];
+        const movedAt = new Date();
         await tx
           .update(managedMailMessage)
-          .set({ mailboxState, updatedAt: new Date() })
+          .set({ mailboxState, updatedAt: movedAt })
           .where(eq(managedMailMessage.id, message.id));
+        await tx
+          .select({ id: mailbox.id })
+          .from(mailbox)
+          .where(eq(mailbox.id, run.mailboxId))
+          .for("update");
+        await tx
+          .update(mailSnooze)
+          .set({
+            code: "newer_intent",
+            leaseToken: null,
+            leaseUntil: null,
+            message: null,
+            nextWakeAt: null,
+            status: "superseded",
+            updatedAt: movedAt,
+            version: sql`${mailSnooze.version} + 1`,
+          })
+          .where(
+            and(
+              eq(mailSnooze.mailboxId, run.mailboxId),
+              eq(mailSnooze.threadId, message.threadId),
+              inArray(mailSnooze.status, MAIL_SNOOZE_LIVE_STATUSES),
+              mailboxState === "active"
+                ? undefined
+                : sql`${mailSnooze.hiddenMessageIds} @> ${JSON.stringify([message.id])}::jsonb`
+            )
+          );
+        await tx
+          .update(mailPlacementOperation)
+          .set({
+            code: "newer_intent",
+            message:
+              "A newer action changed this conversation. Refresh to see its current state.",
+            status: "superseded",
+            updatedAt: movedAt,
+          })
+          .where(
+            and(
+              eq(mailPlacementOperation.mailboxId, run.mailboxId),
+              eq(mailPlacementOperation.threadId, message.threadId),
+              inArray(mailPlacementOperation.status, ["pending", "submitting"])
+            )
+          );
         message.mailboxState = mailboxState;
         changed = true;
       } else if (action.kind === "set-labels") {
-        await updateManagedMessageLabelAssignments({
-          addLabelIds: action.addIds,
-          database: tx,
-          mailboxId: run.mailboxId,
-          messageIds: [message.id],
-          removeLabelIds: action.removeIds,
-          ruleId: run.ruleId,
-          source: "rule",
-        });
-        changed = true;
+        const { changedMessageIds } =
+          await updateManagedMessageLabelAssignments({
+            addLabelIds: action.addIds,
+            database: tx,
+            mailboxId: run.mailboxId,
+            messageIds: [message.id],
+            removeLabelIds: action.removeIds,
+            ruleId: run.ruleId,
+            source: "rule",
+          });
+        changed ||= changedMessageIds.size > 0;
       }
       results.push({ kind: action.kind, status: "applied" });
       if (action.kind === "stop-processing") {
@@ -406,17 +457,23 @@ const advanceRuleRun = async (
         updatedAt: new Date(),
       })
       .where(eq(managedMailRuleRun.id, run.id));
-    if (changed) {
-      await tx
-        .update(mailbox)
-        .set({
-          contentRevision: sql`${mailbox.contentRevision} + 1`,
-          updatedAt: new Date(),
+    const committed = changed
+      ? await appendManagedMailboxContentChange(tx, {
+          changes: [
+            {
+              kind: "message.labels",
+              messageId: message.id,
+              threadId: message.threadId,
+            },
+          ],
+          mailboxId: run.mailboxId,
         })
-        .where(eq(mailbox.id, run.mailboxId));
-    }
-    return forward;
+      : null;
+    return { committed, forward };
   });
+  await publishMailboxChange(result?.committed);
+  return result?.forward ?? null;
+};
 
 export const applyManagedRulesToMessage = async (input: {
   mailboxId: string;

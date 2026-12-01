@@ -12,6 +12,7 @@ import type {
   MailboxCategory,
   MessageListItem,
 } from "@quieter/app/lib/mail";
+import type { MailboxLabel } from "@quieter/mail/mailbox-organization";
 import type { ReactNode } from "react";
 
 export type ThreadPressGesture = {
@@ -35,22 +36,28 @@ export type MessageListProps = {
   wideCompactRows?: boolean;
   activeMailbox: MailboxCategory;
   activeMessageId?: string | null;
+  activeThreadId?: string | null;
   mailboxId: string;
   mailboxProvider: "api" | "gmail" | "managed";
   error: unknown;
   hasNextPage: boolean;
+  hasPendingSources?: boolean;
   headerAddon?: ReactNode;
   isError: boolean;
   isFetchingNextPage: boolean;
   isPending: boolean;
   isRefreshing: boolean;
+  suppressEmptyState?: boolean;
   mailboxActions: MailboxActions;
   mailboxContextsByThreadId?: ReadonlyMap<string, MessageListMailboxContext>;
   messages: ListMessagesPageResult[];
   listNotices?: ReactNode;
+  /** Rows shown before conversations in the same scroll area, outside selection and thread actions. */
+  leadingRows?: ReactNode;
   onActivateMessage: (messageId: string, threadId?: string | null) => void;
   /** Plain row click on the already-open thread closes the reading pane (same as back). */
   onDeactivateActiveMessage: () => void;
+  onFilterByLabel?: (label: MailboxLabel, mailboxId: string) => void;
   onLoadMore: () => void;
   onKeyboardOpenMessage?: () => void;
   onOpenSidebar?: () => void;
@@ -68,6 +75,7 @@ export type MessageListProps = {
 
 export type MessageListBulkLabels = {
   isPending: boolean;
+  labels?: readonly MailboxLabel[];
   mailboxId: string;
   onApply: (updates: MessageLabelsUpdate[]) => Promise<void>;
   onOpenChange: (open: boolean) => void;
@@ -77,6 +85,7 @@ export type MessageListBulkLabels = {
 
 export type MessageListBulkAction = {
   destructive?: boolean;
+  disabled?: boolean;
   icon: IconSvgElement;
   id: string;
   label: string;

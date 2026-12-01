@@ -191,10 +191,37 @@ export const withMailUpdate =
       input: TInput;
       context: TContext;
     }) => Promise<TResult>,
-    type: MailUpdate["type"] = "mailbox.changed"
+    type: MailUpdate["type"] = "mailbox.changed",
+    options?: {
+      trackedByGmail?: boolean | ((input: TInput) => boolean);
+      trackedByManaged?: boolean;
+    }
   ) =>
-  async (options: { input: TInput; context: TContext }) => {
-    const result = await handler(options);
-    await publishMailUpdate({ mailboxId: options.input.mailboxId, type });
+  async (request: { input: TInput; context: TContext }) => {
+    const result = await handler(request);
+    const { mailboxId } = request.input;
+    const gmailRule = options?.trackedByGmail;
+    const trackedByGmail =
+      serverEnv.QUIETER_GMAIL_EVENTS_ENABLED === true &&
+      (gmailRule === true ||
+        (typeof gmailRule === "function" && gmailRule(request.input)));
+    if (trackedByGmail || options?.trackedByManaged === true) {
+      try {
+        const [source] = await db
+          .select({ provider: mailbox.provider })
+          .from(mailbox)
+          .where(eq(mailbox.id, mailboxId))
+          .limit(1);
+        if (
+          (source?.provider === "gmail" && trackedByGmail) ||
+          (source?.provider === "managed" && options?.trackedByManaged === true)
+        ) {
+          return result;
+        }
+      } catch (error) {
+        reportError(error, { boundary: "mail-update-lookup" });
+      }
+    }
+    await publishMailUpdate({ mailboxId, type });
     return result;
   };

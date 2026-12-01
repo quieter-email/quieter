@@ -39,6 +39,7 @@ import { useNavigate } from "@tanstack/react-router";
 import { useState } from "react";
 import { z } from "zod";
 
+import { ConnectedAppsSettings } from "./connected-apps-settings";
 import {
   SettingsCard,
   SettingsFieldRow,
@@ -620,7 +621,8 @@ const DeleteAccountDialog = () => {
           throw new AggregateError(failures, "Local account cleanup failed.");
         }
         await navigate({
-          to: "/home",
+          href: "/home",
+          reloadDocument: appRuntime.platform !== "desktop",
         });
       } catch (error) {
         toastError(error, { boundary: "account-deletion-cleanup" });
@@ -740,7 +742,6 @@ const DeleteAccountDialog = () => {
               </DialogCloseButton>
               <Button
                 disabled={deleteAccountMutation.isPending}
-                size="sm"
                 type="submit"
                 variant="destructive"
               >
@@ -795,7 +796,8 @@ export const AccountSettingsPanel = ({
       }
       queryClient.clear();
       await navigate({
-        to: "/home",
+        href: "/home",
+        reloadDocument: appRuntime.platform !== "desktop",
       });
     },
   });
@@ -888,6 +890,10 @@ export const AccountSettingsPanel = ({
           <p className="px-1 text-body text-destructive">{sessionError}</p>
         )}
       </SettingsSection>
+
+      {sessionUser === undefined ? null : (
+        <ConnectedAppsSettings userId={sessionUser.id} />
+      )}
 
       <SettingsSection title="Delete account">
         <SettingsCard>

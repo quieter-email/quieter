@@ -1,14 +1,32 @@
 import { demoReminderSession } from "@quieter/app/features/reminders/reminder-query";
 import { isExpectedClientError } from "@quieter/app/lib/client-error-reporting";
 import type { ListMessagesPageResult } from "@quieter/app/lib/mail";
+import { subscribeToMailMutationCatchUp } from "@quieter/app/lib/mail-mutations";
+import {
+  liveMailboxChangeVersions,
+  syncCachedMailboxWindows,
+} from "@quieter/app/lib/mail/inbox-query/sync";
+import {
+  getGmailUnreadCountsQueryKey,
+  getMailboxesQueryKey,
+  mailboxesQueryOptions,
+} from "@quieter/app/lib/mailboxes-query";
 import { orpc, rpc } from "@quieter/app/lib/orpc";
 import { appRuntime } from "@quieter/app/runtime";
-import { mailUpdateSchema } from "@quieter/mail/updates";
+import {
+  ACCOUNT_PREFERENCES_UPDATE_SCOPE,
+  MAILBOX_ACCESS_UPDATE_SCOPE,
+  mailUpdateSchema,
+} from "@quieter/mail/updates";
 import type { MailUpdate } from "@quieter/mail/updates";
 import * as Sentry from "@sentry/react";
 import type { QueryClient } from "@tanstack/react-query";
 import { partialMatchKey } from "@tanstack/react-query";
 import { useEffect } from "react";
+
+const RECOVERY_POLL_INTERVAL_MS = 60_000;
+const HEALTHY_SOCKET_RECOVERY_INTERVAL_MS = 5 * 60_000;
+const SOCKET_STALE_TIMEOUT_MS = 90_000;
 
 export const connectMailUpdates = (queryClient: QueryClient) => {
   let disposed = false;
@@ -22,6 +40,8 @@ export const connectMailUpdates = (queryClient: QueryClient) => {
   let heartbeatTimer: ReturnType<typeof setInterval> | undefined;
   let refreshTimer: ReturnType<typeof setTimeout> | undefined;
   let codeRefreshTimer: ReturnType<typeof setTimeout> | undefined;
+  let lastSocketActivityAt = 0;
+  let lastFullRecoveryAt = 0;
   let reconnectDelay = 1000;
   let refreshing = false;
   let refreshingCodes = false;
@@ -29,7 +49,9 @@ export const connectMailUpdates = (queryClient: QueryClient) => {
   const pending = new Map<
     string,
     {
+      localThreadIds: Set<string>;
       types: Set<MailUpdate["type"]>;
+      version?: string | null;
       revision?: string;
       threadIds: Set<string> | null;
     }
@@ -181,6 +203,70 @@ export const connectMailUpdates = (queryClient: QueryClient) => {
     }, 150);
   };
 
+  const createMailboxSummaryRefresher = (queryKey: readonly string[]) => {
+    const filters = { exact: true, queryKey };
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    let pendingRefresh: "event" | "recovery" | undefined;
+    let inFlight = false;
+    const schedule = () => {
+      if (
+        inFlight ||
+        disposed ||
+        suspended ||
+        pendingRefresh === undefined ||
+        timer !== undefined
+      ) {
+        return;
+      }
+      const refreshSummary = async () => {
+        inFlight = true;
+        try {
+          if (pendingRefresh === "event") {
+            const preEventFetch = queryClient.getQueryCache().find({
+              ...filters,
+              fetchStatus: "fetching",
+            })?.promise;
+            // A request started before the event can still return the old count.
+            if (preEventFetch !== undefined) {
+              await Promise.allSettled([preEventFetch]);
+            }
+          }
+          if (!disposed && !suspended) {
+            pendingRefresh = undefined;
+            await queryClient.invalidateQueries(filters, {
+              cancelRefetch: false,
+            });
+          }
+        } finally {
+          inFlight = false;
+          schedule();
+        }
+      };
+      timer = setTimeout(() => {
+        timer = undefined;
+        void refreshSummary();
+      }, 150);
+    };
+    return {
+      cancelScheduled: () => {
+        clearTimeout(timer);
+        timer = undefined;
+      },
+      request: (reason: "event" | "recovery") => {
+        if (pendingRefresh !== "event") {
+          pendingRefresh = reason;
+        }
+        schedule();
+      },
+    };
+  };
+  const mailboxListRefresher = createMailboxSummaryRefresher(
+    getMailboxesQueryKey()
+  );
+  const gmailUnreadRefresher = createMailboxSummaryRefresher(
+    getGmailUnreadCountsQueryKey()
+  );
+
   const isRevisionSynced = (mailboxId: string, revision: string) => {
     const queries = queryClient.getQueryCache().findAll({
       predicate: ({ queryKey }) =>
@@ -226,8 +312,13 @@ export const connectMailUpdates = (queryClient: QueryClient) => {
     const changes = new Map(pending);
     pending.clear();
     const syncedRevisions = new Set<string>();
+    const changeVersions = new Map<string, string>();
     for (const [mailboxId, change] of changes) {
+      if (typeof change.version === "string" && !changes.has("*")) {
+        changeVersions.set(mailboxId, change.version);
+      }
       if (
+        change.localThreadIds.size === 0 &&
         change.revision !== undefined &&
         isRevisionSynced(mailboxId, change.revision)
       ) {
@@ -235,10 +326,53 @@ export const connectMailUpdates = (queryClient: QueryClient) => {
       }
     }
     refreshing = true;
+    const targets = new Map(changeVersions);
+    for (const [mailboxId, change] of changes) {
+      if (change.localThreadIds.size > 0) {
+        targets.delete(mailboxId);
+      }
+    }
+    liveMailboxChangeVersions.set(queryClient, targets);
     try {
-      await queryClient.invalidateQueries(
+      // A search read started before the write can still return the old membership.
+      await queryClient.cancelQueries(
+        {
+          fetchStatus: "fetching",
+          predicate: ({ queryKey }) => {
+            const [root, mailboxId, , search] = queryKey;
+            return (
+              root === "messages" &&
+              queryKey.length === 4 &&
+              typeof search === "string" &&
+              search.length > 0 &&
+              (changes.get(String(mailboxId))?.localThreadIds.size ?? 0) > 0
+            );
+          },
+          type: "active",
+        },
+        { revert: false }
+      );
+      if (disposed || suspended) {
+        return;
+      }
+      const invalidate = queryClient.invalidateQueries(
         {
           predicate: ({ queryKey }) => {
+            if (partialMatchKey(queryKey, orpc.scheduledSends.list.key())) {
+              for (const [mailboxId, change] of changes) {
+                if (
+                  change.types.has("mailbox.changed") &&
+                  (mailboxId === "*" ||
+                    partialMatchKey(
+                      queryKey,
+                      orpc.scheduledSends.list.key({ input: { mailboxId } })
+                    ))
+                ) {
+                  return true;
+                }
+              }
+              return false;
+            }
             if (partialMatchKey(queryKey, orpc.mailAgent.threadResults.key())) {
               for (const [mailboxId, change] of changes) {
                 if (
@@ -291,16 +425,6 @@ export const connectMailUpdates = (queryClient: QueryClient) => {
                 changes.get(mailboxId)?.types.has("reminders.changed") === true
               );
             }
-            if (root === "mailboxes") {
-              return [...changes.values()].some((change) =>
-                change.types.has("mailbox.changed")
-              );
-            }
-            if (root === "gmail-unread-counts") {
-              return [...changes.values()].some((change) =>
-                change.types.has("mailbox.changed")
-              );
-            }
             const mailboxId = String(
               root === "message-thread" ? queryKey[2] : queryKey[1]
             );
@@ -313,11 +437,25 @@ export const connectMailUpdates = (queryClient: QueryClient) => {
               return false;
             }
             if (root === "message-thread") {
+              const threadId = String(queryKey[3]);
+              if (
+                changes.get(mailboxId)?.localThreadIds.has(threadId) === true
+              ) {
+                return true;
+              }
+              const change = changes.get("*") ?? changes.get(mailboxId);
+              if (change?.threadIds && !change.threadIds.has(threadId)) {
+                return false;
+              }
               return (
                 queryClient.getQueryCache().findAll({
                   predicate: ({ queryKey: key }) =>
                     key[0] === "messages" &&
                     key[1] === mailboxId &&
+                    key[2] !== "drafts" &&
+                    // Later refreshes its list without reconciling open threads.
+                    key[2] !== "later" &&
+                    key[3] === "" &&
                     key.at(-1) === "live-sync",
                   type: "active",
                 }).length === 0
@@ -343,41 +481,129 @@ export const connectMailUpdates = (queryClient: QueryClient) => {
             ) {
               return false;
             }
-            if (root === "gmail-labels") {
+            if (root === "messages" && queryKey[4] === "sidebar-count") {
+              return changes.has("*") || types.has("mailbox.changed");
+            }
+            if (root === "gmail-labels" || root === "label-organization") {
               return changes.has("*") || types.has("labels.changed");
             }
             return [
               "messages",
-              "gmail-labels",
+              "label-suggestions",
               "managed-label-counts",
             ].includes(String(root));
           },
         },
-        { cancelRefetch: false }
+        { cancelRefetch: changeVersions.size > 0 }
       );
+      await Promise.all([
+        invalidate,
+        ...Array.from(changeVersions.keys(), async (mailboxId) => {
+          await syncCachedMailboxWindows(queryClient, mailboxId);
+        }),
+      ]);
     } finally {
+      if (liveMailboxChangeVersions.get(queryClient) === targets) {
+        liveMailboxChangeVersions.delete(queryClient);
+      }
       refreshing = false;
       scheduleRefresh();
     }
   };
-  const requestRefresh = (
+  const requestRefresh = ({
     mailboxId = "*",
-    type: MailUpdate["type"] = "mailbox.changed",
-    revision?: string,
-    threadIds?: string[]
-  ) => {
-    if (type === "mailbox.changed") {
+    type = "mailbox.changed",
+    revision,
+    threadIds,
+    typedChange,
+    localCommand = false,
+  }: {
+    mailboxId?: string;
+    type?: MailUpdate["type"];
+    revision?: string;
+    threadIds?: readonly string[];
+    typedChange?: MailUpdate["change"];
+    localCommand?: boolean;
+  } = {}) => {
+    if (type === "details.changed") {
+      if (mailboxId === ACCOUNT_PREFERENCES_UPDATE_SCOPE) {
+        void queryClient.invalidateQueries({
+          queryKey: orpc.accountPreferences.get.key(),
+        });
+        return;
+      }
+      if (mailboxId === MAILBOX_ACCESS_UPDATE_SCOPE) {
+        void queryClient.invalidateQueries({
+          queryKey: getMailboxesQueryKey(),
+          refetchType: "all",
+        });
+        return;
+      }
+    }
+    if (
+      (type === "mailbox.changed" &&
+        typedChange === undefined &&
+        !localCommand) ||
+      typedChange?.kinds.includes("verification-code.available") === true ||
+      typedChange?.kinds.includes("mailbox.reconcile") === true
+    ) {
       pendingCodeMailboxes.add(mailboxId);
       scheduleCodeRefresh();
     }
+    if (
+      typedChange?.kinds.every(
+        (kind) => kind === "verification-code.available"
+      ) === true
+    ) {
+      return;
+    }
+    if (type === "mailbox.changed") {
+      const reason = mailboxId === "*" ? "recovery" : "event";
+      if (
+        (typedChange === undefined && !localCommand) ||
+        queryClient
+          .getQueryData(mailboxesQueryOptions().queryKey)
+          ?.groups.some(({ mailboxes }) =>
+            mailboxes.some(
+              (mailbox) =>
+                mailbox.id === mailboxId && mailbox.provider === "managed"
+            )
+          ) === true
+      ) {
+        mailboxListRefresher.request(reason);
+      }
+      if (
+        typedChange === undefined ||
+        typedChange.kinds.some(
+          (kind) => kind.startsWith("message.") || kind === "mailbox.reconcile"
+        )
+      ) {
+        gmailUnreadRefresher.request(reason);
+      }
+    }
     const change = pending.get(mailboxId);
+    let version: string | null | undefined = typedChange?.version;
+    if (
+      type === "mailbox.changed" &&
+      typedChange === undefined &&
+      !localCommand
+    ) {
+      version = null;
+    }
     if (change === undefined) {
       pending.set(mailboxId, {
+        localThreadIds: new Set(localCommand ? threadIds : []),
         revision,
         threadIds: threadIds === undefined ? null : new Set(threadIds),
         types: new Set([type]),
+        version,
       });
     } else {
+      if (localCommand) {
+        for (const threadId of threadIds ?? []) {
+          change.localThreadIds.add(threadId);
+        }
+      }
       if (change.threadIds !== null) {
         if (threadIds === undefined) {
           change.threadIds = null;
@@ -387,7 +613,16 @@ export const connectMailUpdates = (queryClient: QueryClient) => {
           }
         }
       }
-      if (type === "mailbox.changed") {
+      if (type === "mailbox.changed" && !localCommand) {
+        if (
+          version === null ||
+          (version !== undefined &&
+            change.version !== null &&
+            (change.version === undefined ||
+              BigInt(version) > BigInt(change.version)))
+        ) {
+          change.version = version;
+        }
         change.revision =
           revision !== undefined &&
           (!change.types.has(type) ||
@@ -400,6 +635,9 @@ export const connectMailUpdates = (queryClient: QueryClient) => {
         }
       }
       change.types.add(type);
+    }
+    if (mailboxId === "*" && !localCommand) {
+      lastFullRecoveryAt = Date.now();
     }
     scheduleRefresh();
   };
@@ -471,10 +709,12 @@ export const connectMailUpdates = (queryClient: QueryClient) => {
         }
         clearTimeout(openTimer);
         reconnectDelay = 1000;
+        lastMessage = Date.now();
+        lastSocketActivityAt = lastMessage;
         requestRefresh();
         void recoverReminderNotifications();
         heartbeatTimer = setInterval(() => {
-          if (Date.now() - lastMessage > 90_000) {
+          if (Date.now() - lastMessage > SOCKET_STALE_TIMEOUT_MS) {
             next.close();
             return;
           }
@@ -488,6 +728,7 @@ export const connectMailUpdates = (queryClient: QueryClient) => {
           return;
         }
         lastMessage = Date.now();
+        lastSocketActivityAt = lastMessage;
         try {
           const event = mailUpdateSchema.safeParse(
             JSON.parse(String(message.data))
@@ -511,12 +752,13 @@ export const connectMailUpdates = (queryClient: QueryClient) => {
               event.data.eventId
             );
           }
-          requestRefresh(
-            event.data.mailboxId,
-            event.data.type,
-            event.data.revision,
-            event.data.threadIds
-          );
+          requestRefresh({
+            mailboxId: event.data.mailboxId,
+            revision: event.data.revision,
+            threadIds: event.data.threadIds,
+            type: event.data.type,
+            typedChange: event.data.change,
+          });
         } catch {
           /* Ignore malformed frames. */
         }
@@ -571,11 +813,19 @@ export const connectMailUpdates = (queryClient: QueryClient) => {
     refreshTimer = undefined;
     clearTimeout(codeRefreshTimer);
     codeRefreshTimer = undefined;
+    mailboxListRefresher.cancelScheduled();
+    gmailUnreadRefresher.cancelScheduled();
     disconnect();
   };
   window.addEventListener("online", resume);
   window.addEventListener("offline", offline);
   document.addEventListener("visibilitychange", visibilityChanged);
+  const unsubscribeMutations = subscribeToMailMutationCatchUp(
+    queryClient,
+    (mailboxId, threadIds) => {
+      requestRefresh({ localCommand: true, mailboxId, threadIds });
+    }
+  );
   resume();
   const recoveryTimer = setInterval(() => {
     if (
@@ -583,14 +833,26 @@ export const connectMailUpdates = (queryClient: QueryClient) => {
       document.hasFocus() &&
       navigator.onLine
     ) {
-      requestRefresh();
+      const currentTime = Date.now();
+      const socketHealthy =
+        socket?.readyState === WebSocket.OPEN &&
+        currentTime - lastSocketActivityAt < SOCKET_STALE_TIMEOUT_MS;
+      if (
+        !socketHealthy ||
+        currentTime - lastFullRecoveryAt >= HEALTHY_SOCKET_RECOVERY_INTERVAL_MS
+      ) {
+        requestRefresh();
+      }
     }
-  }, 60_000);
+  }, RECOVERY_POLL_INTERVAL_MS);
   return () => {
     disposed = true;
+    unsubscribeMutations();
     disconnect();
     clearTimeout(refreshTimer);
     clearTimeout(codeRefreshTimer);
+    mailboxListRefresher.cancelScheduled();
+    gmailUnreadRefresher.cancelScheduled();
     clearInterval(recoveryTimer);
     window.removeEventListener("online", resume);
     window.removeEventListener("offline", offline);

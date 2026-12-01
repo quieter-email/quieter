@@ -89,6 +89,7 @@ describe("deployed Action consumer verification", () => {
             gmailProcessing: "gmail-processing",
             gmailRealtime: "gmail-realtime",
             mailMaintenance: "mail-maintenance",
+            mcp: "mcp",
           },
         },
         stage: "production",
@@ -231,6 +232,7 @@ describe("deployed Action consumer verification", () => {
   });
 
   test("disables direct and preview access to the deployed processor", async () => {
+    publicProcessor = true;
     await securePrivateReleaseWorkers({
       account: "a".repeat(32),
       outputsFile: path.join(directory, "outputs.json"),

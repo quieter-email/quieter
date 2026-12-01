@@ -5,26 +5,45 @@ type HeldSend = NonNullable<RouterOutputs["mail"]["getHeldSend"]>;
 
 const heldMessages = {
   accepted: "Message sent. Check delivery to close this draft.",
-  canceled: "Sending canceled. Return to your draft to continue editing.",
-  dispatching: "Sending your message. The Undo window has ended.",
+  canceled: "Sending canceled. Return to your draft to keep editing.",
+  dispatching: "Sending…",
   failed: "Sending failed. Return to your draft to try again.",
-  held: "Message held. Undo send is available for a few seconds.",
-  preparing:
-    "Preparing your message. Its Undo window starts when preparation finishes.",
-  uncertain:
-    "Delivery is being confirmed. Check Sent before sending another copy.",
+  held: "Sending…",
+  preparing: "Preparing to send…",
+  uncertain: "Confirming delivery. Check Sent before sending another copy.",
 } satisfies Record<HeldSend["status"], string>;
 
 export const HeldSendNotice = ({
   held,
+  isError = false,
 }: {
   held: HeldSend | null | undefined;
-}) => (
-  <div aria-live="polite" className="px-4 py-2">
-    <Text size="sm" tone="muted">
-      {held === null || held === undefined
-        ? "Checking your send attempt. Use Check delivery to recover it."
-        : (held.errorMessage ?? heldMessages[held.status])}
+  isError?: boolean;
+}) => {
+  if (isError) {
+    return (
+      <Text as="div" aria-live="polite" size="sm" tone="muted">
+        Could not check delivery status. Use Check delivery to try again.
+      </Text>
+    );
+  }
+  if (held === undefined || held === null) {
+    return (
+      <Text as="div" aria-live="polite" size="sm" tone="muted">
+        {held === null
+          ? "This send could not be found. Use Check delivery to return to your draft."
+          : "Checking on your message…"}
+      </Text>
+    );
+  }
+  const message =
+    held.errorMessage ??
+    (held.status === "canceled" && held.draftId === null
+      ? "Sending canceled. Returning your message to Drafts…"
+      : heldMessages[held.status]);
+  return (
+    <Text as="div" aria-live="polite" size="sm" tone="muted">
+      {message}
     </Text>
-  </div>
-);
+  );
+};

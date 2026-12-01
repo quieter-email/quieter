@@ -2,7 +2,7 @@ import { describe, expect, test, vi } from "vite-plus/test";
 
 import { Route } from "../routes/api/site-password";
 
-vi.mock(import("#/lib/site-password.server"), async (importOriginal) => ({
+vi.mock(import("@quieter/auth/site-password"), async (importOriginal) => ({
   ...(await importOriginal()),
   getSitePasswordToken: () => "synthetic-unlock-token",
   isCorrectSitePassword: (password: string) =>
@@ -29,7 +29,7 @@ const postSitePassword = async (request: Request) => {
     request,
   });
   if (!(response instanceof Response)) {
-    throw new Error("Site password handler did not return a response");
+    throw new TypeError("Site password handler did not return a response");
   }
   return response;
 };

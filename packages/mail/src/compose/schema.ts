@@ -183,6 +183,7 @@ export type ComposeDraftSeededBy = z.infer<typeof composeDraftSeededBySchema>;
 export type ComposeDraftAnchor = z.infer<typeof composeDraftAnchorSchema>;
 
 export const QUIETER_DRAFT_HEADER_NAMES = {
+  recipients: "X-Quieter-Draft-Recipients",
   seededBy: "X-Quieter-Seeded-By",
   sourceMessageHeaderId: "X-Quieter-Source-Message-Header-Id",
   sourceMessageId: "X-Quieter-Source-Message-Id",
@@ -313,6 +314,31 @@ export const composeDraftInputSchema = z.object({
   updatedAt: z.number(),
 });
 
+export const composeDraftRecipientFieldsSchema = z.object({
+  bcc: z.string(),
+  cc: z.string(),
+  to: z.string(),
+});
+
+export type ComposeDraftRecipients = z.infer<
+  typeof composeDraftRecipientFieldsSchema
+>;
+
+export const hasUnfinishedDraftRecipients = (
+  recipients: ComposeDraftRecipients
+): boolean =>
+  Object.values(recipients).some(
+    (value) =>
+      value.trim() !== "" &&
+      (/[;,]\s*$/u.test(value) ||
+        splitMailAddressList(value).length === 0 ||
+        findInvalidMailAddresses(value).length > 0)
+  );
+
+export const composeSaveDraftInputSchema = composeDraftInputSchema.extend({
+  recipients: composeDraftRecipientFieldsSchema,
+});
+
 export const composeMessageEnvelopeSchema = composeDraftInputSchema.superRefine(
   (value, ctx) => {
     if (splitMailAddressList(value.recipients.to).length === 0) {
@@ -327,7 +353,7 @@ export const composeMessageEnvelopeSchema = composeDraftInputSchema.superRefine(
 
 export const composeMessageInputSchema =
   composeMessageEnvelopeSchema.superRefine((value, ctx) => {
-    if (getUnresolvedSnippetFields(value).length > 0) {
+    if (!value.draftAnchor && getUnresolvedSnippetFields(value).length > 0) {
       ctx.addIssue({
         code: "custom",
         message: "Complete the marked snippet fields before sending.",
