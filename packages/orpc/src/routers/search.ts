@@ -82,24 +82,6 @@ export const searchRouter = {
           userId: context.userId,
         })
     ),
-  pause: protectedProcedure
-    .input(
-      z.object({ kind: z.enum(["chat", "mail"]), mailboxId: mailboxIdSchema })
-    )
-    .handler(async ({ context, input }) => {
-      await assertAccessibleMailbox({ ...input, userId: context.userId });
-      await db
-        .update(semanticIndexRequest)
-        .set({ leaseExpiresAt: null, leaseToken: null, preparationPayer: null })
-        .where(
-          and(
-            eq(semanticIndexRequest.userId, context.userId),
-            eq(semanticIndexRequest.mailboxId, input.mailboxId),
-            eq(semanticIndexRequest.kind, input.kind)
-          )
-        );
-      return { paused: true };
-    }),
   payer: protectedProcedure
     .route({ method: "GET" })
     .input(z.object({ mailboxId: mailboxIdSchema }))
