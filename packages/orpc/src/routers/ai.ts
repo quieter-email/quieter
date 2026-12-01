@@ -35,6 +35,7 @@ import {
   listPersonalAiMemory,
   loadAiAgentContext,
   purgePersonalAiMemory,
+  readPersonalAiMemory,
   requestAiMemoryUpdate,
   saveAiMemory,
   searchAiMemory,
@@ -323,6 +324,17 @@ export const aiRouter = {
     .handler(async ({ context, input }) => {
       try {
         return await searchAiMemory({ ...input, userId: context.userId });
+      } catch (error) {
+        throw toUserMemoryError(error);
+      }
+    }),
+
+  memory: protectedProcedure
+    .route({ method: "GET" })
+    .input(z.object({ memoryId: z.string().trim().min(1).max(200) }))
+    .handler(async ({ context, input }) => {
+      try {
+        return await readPersonalAiMemory({ ...input, userId: context.userId });
       } catch (error) {
         throw toUserMemoryError(error);
       }
