@@ -11,6 +11,7 @@ import {
 
 const TRACKING_PIXEL_SIZE = new Set(["0", "1"]);
 const TEXT_URL_REGEX = /\bhttps?:\/\/[^\s<>"']+/giu;
+const QUOTE_MARKER_REGEX = /^[ \t]*(?:>[ \t]?)+/gmu;
 
 export type ProcessedMailHtml = {
   calendarLinks: CalendarLink[];
@@ -76,9 +77,17 @@ const EMAIL_SANITIZE_CONFIG: Config = {
 const getPlainText = (root: Element): string | undefined => {
   for (const element of [root, ...root.querySelectorAll("*")]) {
     if (
-      !["HTML", "HEAD", "BODY", "DIV", "P", "SPAN", "BR", "A"].includes(
-        element.tagName
-      ) ||
+      ![
+        "HTML",
+        "HEAD",
+        "BODY",
+        "DIV",
+        "P",
+        "SPAN",
+        "BR",
+        "A",
+        "BLOCKQUOTE",
+      ].includes(element.tagName) ||
       [...element.attributes].some(
         (attribute) =>
           !(
@@ -87,25 +96,30 @@ const getPlainText = (root: Element): string | undefined => {
             (attribute.name === "dir" &&
               attribute.value.toLowerCase() === "ltr") ||
             (element.tagName === "A" &&
-              ["href", "target", "rel"].includes(attribute.name))
+              ["href", "target", "rel"].includes(attribute.name)) ||
+            (element.tagName === "BLOCKQUOTE" &&
+              ["style", "type"].includes(attribute.name))
           )
       )
     ) {
       return undefined;
     }
-    if (
-      element.tagName === "A" &&
-      (!/^https?:\/\//iu.test(element.getAttribute("href") ?? "") ||
-        element.getAttribute("href") !== element.textContent?.trim())
-    ) {
-      return undefined;
+    if (element.tagName === "A") {
+      const href = element.getAttribute("href") ?? "";
+      const label = element.textContent?.trim() ?? "";
+      if (
+        !(/^https?:\/\//iu.test(href) && href === label) &&
+        href !== `mailto:${label}`
+      ) {
+        return undefined;
+      }
     }
   }
   const body = (root.querySelector("body") ?? root).cloneNode(true);
   if (!(body instanceof Element)) {
     return undefined;
   }
-  for (const element of body.querySelectorAll("br, p, div")) {
+  for (const element of body.querySelectorAll("br, p, div, blockquote")) {
     if (element.tagName === "BR") {
       element.replaceWith("\n");
     } else {
@@ -113,7 +127,59 @@ const getPlainText = (root: Element): string | undefined => {
       element.append("\n");
     }
   }
-  return body.textContent?.replaceAll(/\s+/gu, " ").trim();
+  return body.textContent
+    ?.replaceAll(QUOTE_MARKER_REGEX, "")
+    .replaceAll(/\s+/gu, " ")
+    .trim();
+};
+
+export const splitQuotedText = (
+  text: string
+): { body: string; quoted?: string } => {
+  const lines = text.replaceAll("\r\n", "\n").split("\n");
+  let quoteStart = lines.length;
+  for (let index = lines.length - 1; index >= 0; index -= 1) {
+    const line = lines[index] ?? "";
+    if (/^\s*>/u.test(line)) {
+      quoteStart = index;
+    } else if (line.trim() !== "") {
+      break;
+    }
+  }
+  if (quoteStart === lines.length) {
+    return { body: text };
+  }
+
+  let attributionEnd = quoteStart;
+  while (attributionEnd > 0 && lines[attributionEnd - 1]?.trim() === "") {
+    attributionEnd -= 1;
+  }
+  let attributionStart = attributionEnd;
+  while (
+    attributionStart > 0 &&
+    (lines[attributionStart - 1]?.trim() ?? "") !== ""
+  ) {
+    attributionStart -= 1;
+  }
+  const splitAt = lines[attributionEnd - 1]?.trim().endsWith(":")
+    ? attributionStart
+    : quoteStart;
+  const body = lines.slice(0, splitAt).join("\n").trimEnd();
+  if (body === "") {
+    return { body: text };
+  }
+
+  return {
+    body,
+    quoted: [
+      ...lines.slice(splitAt, quoteStart),
+      ...lines
+        .slice(quoteStart)
+        .map((line) => line.replace(/^\s*>[ \t]?/u, "")),
+    ]
+      .join("\n")
+      .trim(),
+  };
 };
 
 export const linkifyText = (text: string): LinkifiedTextSegment[] => {
@@ -813,7 +879,10 @@ export const renderEmailHtml = ({
   }
 
   const key = `${shouldLoadImages ? "1" : "0"}\0${html}`;
-  const normalizedText = text?.replaceAll(/\s+/gu, " ").trim();
+  const normalizedText = text
+    ?.replaceAll(QUOTE_MARKER_REGEX, "")
+    .replaceAll(/\s+/gu, " ")
+    .trim();
   let cached = readMailHtml(mailDocumentCache, key);
   let document: Document | undefined;
   if (cached === undefined) {
