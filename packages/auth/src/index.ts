@@ -26,14 +26,18 @@ import {
   memberAc,
   ownerAc,
 } from "better-auth/plugins/organization/access";
-import { tanstackStartCookies } from "better-auth/tanstack-start";
 
+import { getAuthCookiePlugins } from "./cookie-plugin";
 import {
   DESKTOP_AUTH_CLIENT_ID,
   DESKTOP_AUTH_PROTOCOL_SCHEME,
 } from "./desktop";
 import { GOOGLE_AUTH_SCOPES } from "./google-scopes";
 import { lazyAuth } from "./lazy-auth";
+import {
+  applyMcpAccountPrincipal,
+  clearMcpAccountCookies,
+} from "./mcp-account-principal";
 import {
   assertCanChangeFundingMembership,
   assertCanDeleteOrganization,
@@ -193,7 +197,9 @@ export const auth = lazyAuth(() =>
       },
     },
     hooks: {
+      after: createAuthMiddleware(clearMcpAccountCookies),
       before: createAuthMiddleware(async (ctx) => {
+        await applyMcpAccountPrincipal(ctx);
         const requiresSession =
           ctx.path === "/get-session" ||
           ctx.path.startsWith("/organization") ||
@@ -325,8 +331,8 @@ export const auth = lazyAuth(() =>
         },
       }),
       lastLoginMethod(),
-      // Must be last so Set-Cookie from other plugins is forwarded on TanStack Start.
-      tanstackStartCookies(),
+      // Install last so the adapter forwards cookies set by other plugins.
+      ...getAuthCookiePlugins(),
     ] as const,
     secret: serverEnv.BETTER_AUTH_SECRET,
     socialProviders: {

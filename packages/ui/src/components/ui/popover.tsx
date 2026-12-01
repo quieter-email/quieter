@@ -1,73 +1,147 @@
 "use client";
 
 import { Popover as PopoverPrimitive } from "@base-ui/react/popover";
-import type { ComponentPropsWithoutRef } from "react";
+import { createContext, useContext } from "react";
+import type { ComponentProps, ComponentPropsWithoutRef } from "react";
 
 import { cn } from "../../lib/cn";
+import { menuSurfaceClassName } from "./menu-chrome";
 import {
   anchoredPopupMotionClassName,
   anchoredTriggerClassName,
   overlayBackdropClassName,
 } from "./overlay-chrome";
-import { popupSurfaceClassName } from "./popup-surface";
+import { popupSideOffset } from "./popup-surface";
+import {
+  useAnchorTrigger,
+  useAnchorTriggerRef,
+  useStableAnchor,
+} from "./stable-anchor";
+import type { AnchorTrigger } from "./stable-anchor";
 
-export const Popover = PopoverPrimitive.Root;
+const PopoverAnchorContext = createContext<AnchorTrigger | null>(null);
+
+export const Popover = <Payload = unknown,>({
+  onOpenChange,
+  ...props
+}: PopoverPrimitive.Root.Props<Payload>) => {
+  const [anchorTrigger, rememberTrigger] = useAnchorTrigger(props);
+
+  return (
+    <PopoverAnchorContext.Provider value={anchorTrigger}>
+      <PopoverPrimitive.Root
+        onOpenChange={(open, details) => {
+          onOpenChange?.(open, details);
+          rememberTrigger(open, details);
+        }}
+        {...props}
+      />
+    </PopoverAnchorContext.Provider>
+  );
+};
+
 export const PopoverPortal = PopoverPrimitive.Portal;
 
 export const PopoverTrigger = ({
   className,
+  ref,
   ...props
-}: ComponentPropsWithoutRef<typeof PopoverPrimitive.Trigger>) => (
-  <PopoverPrimitive.Trigger
-    className={cn("squircle", className, anchoredTriggerClassName)}
-    {...props}
-  />
-);
+}: ComponentProps<typeof PopoverPrimitive.Trigger>) => {
+  const triggerRef = useAnchorTriggerRef(useContext(PopoverAnchorContext), ref);
+
+  return (
+    <PopoverPrimitive.Trigger
+      className={cn(className, anchoredTriggerClassName)}
+      ref={triggerRef}
+      {...props}
+    />
+  );
+};
+
+// Mounts with the popup, so every open measures its anchor afresh.
+const PopoverPositioner = ({
+  anchor,
+  followAnchorChanges,
+  ...props
+}: ComponentPropsWithoutRef<typeof PopoverPrimitive.Positioner> & {
+  followAnchorChanges?: boolean;
+}) => {
+  const stableAnchor = useStableAnchor(
+    anchor,
+    useContext(PopoverAnchorContext),
+    followAnchorChanges
+  );
+
+  return <PopoverPrimitive.Positioner anchor={stableAnchor} {...props} />;
+};
 
 export const PopoverContent = ({
   align = "center",
   alignOffset = 0,
+  anchor,
   children,
+  chrome = "default",
   className,
   collisionPadding,
+  followAnchorChanges = false,
   side = "bottom",
-  sideOffset = 8,
+  sideOffset = popupSideOffset,
   size = "default",
   scrollable = false,
   ...props
 }: ComponentPropsWithoutRef<typeof PopoverPrimitive.Popup> &
   Pick<
     ComponentPropsWithoutRef<typeof PopoverPrimitive.Positioner>,
-    "align" | "alignOffset" | "collisionPadding" | "side" | "sideOffset"
+    | "align"
+    | "alignOffset"
+    | "anchor"
+    | "collisionPadding"
+    | "side"
+    | "sideOffset"
   > & {
-    size?: "default" | "sm";
+    /** `bare` holds a child that owns its popup surface, such as CommandMenu. */
+    chrome?: "bare" | "default";
+    /**
+     * Moves the open popup when `anchor` becomes another element, for an
+     * intentional move between anchors. Otherwise it stays where it opened.
+     */
+    followAnchorChanges?: boolean;
+    /** `compact` is a one-row action strip, e.g. Snooze beside Done. */
+    size?: "compact" | "default" | "sm";
     scrollable?: boolean;
   }) => (
   <PopoverPortal>
-    <PopoverPrimitive.Positioner
+    <PopoverPositioner
       align={align}
       alignOffset={alignOffset}
+      anchor={anchor}
       className="isolate z-50"
       collisionPadding={collisionPadding}
+      followAnchorChanges={followAnchorChanges}
       side={side}
       sideOffset={sideOffset}
     >
       <PopoverPrimitive.Popup
         className={cn(
           anchoredPopupMotionClassName,
-          popupSurfaceClassName,
-          "z-50 max-w-sm min-w-52 rounded-xl p-4",
+          "z-50",
           {
+            "flex items-center gap-2 p-1.5": size === "compact",
+            "flex max-h-(--available-height) flex-col outline-none":
+              chrome === "bare",
             "max-h-(--available-height) overflow-y-auto": scrollable,
+            "max-w-sm min-w-52 p-4": chrome === "default" && size !== "compact",
+            [menuSurfaceClassName]: chrome === "default",
             "w-80 max-w-(--available-width)": size === "sm",
           },
           className
         )}
+        data-popover-popup=""
         {...props}
       >
         {children}
       </PopoverPrimitive.Popup>
-    </PopoverPrimitive.Positioner>
+    </PopoverPositioner>
   </PopoverPortal>
 );
 
@@ -97,7 +171,7 @@ export const PopoverArrow = ({
 }: ComponentPropsWithoutRef<typeof PopoverPrimitive.Arrow>) => (
   <PopoverPrimitive.Arrow
     className={cn(
-      "pointer-events-none absolute size-2.5 rotate-45 rounded-sm border-fg/15 bg-popover data-[side=bottom]:-top-1.25 data-[side=bottom]:border-t data-[side=bottom]:border-l data-[side=left]:-right-1.25 data-[side=left]:border-t data-[side=left]:border-r data-[side=right]:-left-1.25 data-[side=right]:border-b data-[side=right]:border-l data-[side=top]:-bottom-1.25 data-[side=top]:border-r data-[side=top]:border-b",
+      "pointer-events-none absolute size-2.5 rotate-45 rounded-sm border-fg/10 bg-popover data-[side=bottom]:-top-1.25 data-[side=bottom]:border-t data-[side=bottom]:border-l data-[side=left]:-right-1.25 data-[side=left]:border-t data-[side=left]:border-r data-[side=right]:-left-1.25 data-[side=right]:border-b data-[side=right]:border-l data-[side=top]:-bottom-1.25 data-[side=top]:border-r data-[side=top]:border-b",
       className
     )}
     {...props}

@@ -16,13 +16,13 @@ Gmail uses its existing provider message ID. Managed mail uses its persisted mes
 
 Action completion, eligibility skips, admission retries, and terminal failures confirm the existing lease-token-fenced update with `RETURNING`. Zero matching rows mean lost ownership. The drain result includes numeric outcome counts, also available through the existing local Action worker endpoint.
 
-Managed auto-label processing respects an existing future retry deadline on duplicate arrival. Budget-deferred work can resume early when its existing budget owner allows it. Admission contention and ordinary failures retain the saved deadline. The existing defer owner returns the deadline it saved rather than a consumer calculating another one. Arriving-message outcomes remain separate from concurrent backlog work.
+Managed auto-label processing respects an existing future retry deadline on duplicate arrival. Budget-deferred work can resume early when its existing budget owner allows it. A duplicate arrival respects the saved deadline after admission contention, while the existing backlog scan can retry when the budget allows. Ordinary failures retain the saved deadline. The existing defer owner returns the deadline it saved rather than a consumer calculating another one. Arriving-message outcomes remain separate from concurrent backlog work.
 
 ## Publication and failure
 
 Gmail retains its shared lazy content promise and critical `Promise.allSettled` composition. Code extraction and labels finish before the existing critical callback. Capture, context, Action admission, and reminders remain follow-ups.
 
-Managed ingestion awaits durable Action admission before starting publication alongside memory, reminders, and post-processing. Post-processing still inherits thread labels, applies rules, then settles verification, importance, and labels concurrently. An unavailable admission database can still delay initial managed publication.
+Managed ingestion publishes the committed mailbox change before starting Action admission and post-processing in parallel. Post-processing inherits thread labels, applies rules, then settles verification, importance, and labels concurrently. Inbound snooze handling follows that work. A failed Action inbox write withholds receive acknowledgement so redelivery can retry admission. Memory and reminders run after successful admission.
 
 The optional abort signal checks only before invocation. An abort after invocation cannot relabel a confirmed or uncertain effect as safely cancelled. Diagnostic observers are synchronous, receive only stage, status, and elapsed time, and cannot change the processing result by throwing. Private identity, content, provider errors, and URLs never enter those diagnostics. Existing owners still report unexpected failures.
 

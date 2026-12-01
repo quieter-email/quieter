@@ -1,11 +1,53 @@
 import { mailCache } from "@quieter/app/lib/mail-cache";
-import { getThreadWithDetailsOptions } from "@quieter/app/lib/mail/thread-query";
+import { clearRegisteredMailHtmlCaches } from "@quieter/app/lib/mail-html-cache-reset";
+import { disposeMailboxMutations } from "@quieter/app/lib/mail-mutations";
+import {
+  getThreadQueryKey,
+  getThreadWithDetailsOptions,
+} from "@quieter/app/lib/mail/thread-query";
+import {
+  getMailboxesQueryKey,
+  subscribeToConfirmedMailboxes,
+} from "@quieter/app/lib/mailboxes-query";
+import { orpc } from "@quieter/app/lib/orpc";
+import {
+  getMailboxCacheRevocations,
+  subscribeQuerySessionInvalidation,
+} from "@quieter/app/lib/query-persister";
+import { CancelledError, partialMatchKey } from "@tanstack/react-query";
 import type { QueryClient } from "@tanstack/react-query";
 import { z } from "zod";
+
+import { canPrefetchInBackground } from "./background-prefetch";
 
 const threadSchema = z.object({
   messages: z.array(z.object({ id: z.string() })),
 });
+const mailboxAccessSchema = z.object({
+  groups: z.array(
+    z.object({ mailboxes: z.array(z.object({ id: z.string() })) })
+  ),
+});
+const mailboxQueryRoots = new Set([
+  "gmail-labels",
+  "label-organization",
+  "label-suggestions",
+  "mail-retained-conversation",
+  "managed-label-counts",
+  "messages",
+  "reminders",
+  "verification-codes",
+]);
+const readAccessibleMailboxes = (data: unknown) => {
+  const parsed = mailboxAccessSchema.safeParse(data);
+  return parsed.success
+    ? new Set(
+        parsed.data.groups.flatMap(({ mailboxes }) =>
+          mailboxes.map(({ id }) => id)
+        )
+      )
+    : undefined;
+};
 type MailAccessLoss = { mailboxId: string; threadId?: string };
 const accessLossListeners = new WeakMap<
   QueryClient,
@@ -42,6 +84,7 @@ const preloaders = new WeakMap<
 >();
 
 const preloadAttachments = new WeakMap<QueryClient, Set<() => void>>();
+export const THREAD_PRELOAD_LIMIT = 60;
 
 export const attachThreadPreloader = (client: QueryClient): ThreadPreloader => {
   const attachmentOwner = Symbol("thread-preloader");
@@ -66,7 +109,7 @@ export const attachThreadPreloader = (client: QueryClient): ThreadPreloader => {
       current?.intent(candidate);
     },
     update: (candidates) => {
-      latest = candidates.slice(0, 10);
+      latest = candidates.slice(0, THREAD_PRELOAD_LIMIT);
       current?.update(latest);
     },
   };
@@ -82,6 +125,43 @@ export const bindMailCache = (client: QueryClient) => {
   let active = 0;
   let scheduled = false;
   const attempted = new Set<string>();
+  const blockedMailboxes = new Set<string>();
+  const revokedMailboxes = getMailboxCacheRevocations(client);
+  const isPreloadBlocked = (mailboxId: string) =>
+    revokedMailboxes.has(mailboxId) || blockedMailboxes.has(mailboxId);
+  let accessibleMailboxes = readAccessibleMailboxes(
+    client.getQueryData(getMailboxesQueryKey())
+  );
+  const removeMailboxAccess = (mailboxId: string) => {
+    revokedMailboxes.add(mailboxId);
+    disposeMailboxMutations(client, mailboxId);
+    for (const [key, candidate] of candidates) {
+      if (candidate.mailboxId === mailboxId) {
+        candidates.delete(key);
+      }
+    }
+    if (intent?.mailboxId === mailboxId) {
+      clearTimeout(intentTimer);
+      intent = null;
+    }
+    for (const listener of accessLossListeners.get(client) ?? []) {
+      listener({ mailboxId });
+    }
+    const scheduledSendsKey = orpc.scheduledSends.list.key({
+      input: { mailboxId },
+    });
+    client.removeQueries({
+      predicate: ({ queryKey }) => {
+        const [root, scope, threadMailbox] = queryKey;
+        return root === "message-thread"
+          ? threadMailbox === mailboxId
+          : (scope === mailboxId && mailboxQueryRoots.has(String(root))) ||
+              partialMatchKey(queryKey, scheduledSendsKey);
+      },
+    });
+    clearRegisteredMailHtmlCaches();
+    void mailCache.removeMailbox(mailboxId);
+  };
   const pump = async () => {
     scheduled = false;
     if (
@@ -93,40 +173,31 @@ export const bindMailCache = (client: QueryClient) => {
     ) {
       return;
     }
-    const connection =
-      typeof navigator !== "undefined" && "connection" in navigator
-        ? navigator.connection
-        : null;
-    const constrained =
-      typeof connection === "object" &&
-      connection !== null &&
-      (("saveData" in connection && connection.saveData === true) ||
-        ("effectiveType" in connection &&
-          (connection.effectiveType === "slow-2g" ||
-            connection.effectiveType === "2g")));
     const fetching = client.isFetching({ queryKey: ["message-thread"] });
     if (active >= 3 || fetching >= 3) {
       return;
     }
-    const candidate =
-      intent ??
-      (!constrained && active < 2 && fetching === active
-        ? [...candidates.values()].find(
-            (entry) =>
-              !attempted.has(
-                JSON.stringify([
-                  entry.mailboxId,
-                  entry.threadId,
-                  entry.expectedMessage,
-                ])
-              )
-          )
-        : undefined);
+    const intentional = intent;
+    intent = null;
+    const next =
+      intentional && !isPreloadBlocked(intentional.mailboxId)
+        ? [intentional]
+        : [];
+    if (canPrefetchInBackground() && active < 2 && fetching === active) {
+      for (const [key, entry] of candidates) {
+        if (!attempted.has(key) && !isPreloadBlocked(entry.mailboxId)) {
+          next.push(entry);
+        }
+      }
+    }
+    const candidate = next.find((entry) => {
+      const query = client.getQueryCache().find({
+        queryKey: getThreadQueryKey(entry.mailboxId, entry.threadId),
+      });
+      return query?.isActive() !== true;
+    });
     if (!candidate) {
       return;
-    }
-    if (candidate === intent) {
-      intent = null;
     }
     const candidateKey = JSON.stringify([
       candidate.mailboxId,
@@ -139,16 +210,30 @@ export const bindMailCache = (client: QueryClient) => {
     active += 1;
     // oxlint-disable-next-line no-use-before-define -- Fill available capacity through the same queue.
     schedule();
-    await Promise.allSettled([
-      client.query(
+    try {
+      await client.query(
         getThreadWithDetailsOptions(
           candidate.mailboxId,
           candidate.threadId,
           true,
-          candidate.expectedMessage
+          candidate.expectedMessage,
+          { prefetch: true }
         )
-      ),
-    ]);
+      );
+    } catch (error) {
+      if (error instanceof CancelledError) {
+        attempted.delete(candidateKey);
+      } else if (
+        !(
+          typeof error === "object" &&
+          error !== null &&
+          "status" in error &&
+          error.status === 404
+        )
+      ) {
+        blockedMailboxes.add(candidate.mailboxId);
+      }
+    }
     active -= 1;
     // oxlint-disable-next-line no-use-before-define -- Completion schedules the same bounded queue.
     schedule();
@@ -165,6 +250,7 @@ export const bindMailCache = (client: QueryClient) => {
     owner = nextOwner;
     candidates.clear();
     attempted.clear();
+    blockedMailboxes.clear();
     intent = null;
     clearTimeout(intentTimer);
     return {
@@ -183,7 +269,7 @@ export const bindMailCache = (client: QueryClient) => {
         }
         clearTimeout(intentTimer);
         intent = null;
-        if (candidate) {
+        if (candidate && !isPreloadBlocked(candidate.mailboxId)) {
           intentTimer = setTimeout(() => {
             intent = candidate;
             schedule();
@@ -196,7 +282,7 @@ export const bindMailCache = (client: QueryClient) => {
         }
         candidates = new Map(
           next
-            .slice(0, 10)
+            .filter((entry) => !isPreloadBlocked(entry.mailboxId))
             .map((entry) => [
               JSON.stringify([
                 entry.mailboxId,
@@ -235,14 +321,38 @@ export const bindMailCache = (client: QueryClient) => {
       return;
     }
     const key: readonly unknown[] = rawKey;
+    if (
+      key.length === 1 &&
+      key[0] === "mailboxes" &&
+      event.type === "updated" &&
+      event.action.type === "success"
+    ) {
+      const next = readAccessibleMailboxes(event.query.state.data);
+      if (next !== undefined) {
+        const previous = accessibleMailboxes;
+        accessibleMailboxes = next;
+        for (const mailboxId of previous ?? []) {
+          if (!next.has(mailboxId)) {
+            removeMailboxAccess(mailboxId);
+          }
+        }
+        for (const mailboxId of next) {
+          if (previous?.has(mailboxId) !== true) {
+            blockedMailboxes.delete(mailboxId);
+          }
+        }
+      }
+    }
     const mailboxId = key[0] === "message-thread" ? key[2] : key[1];
     if (
       event.type === "updated" &&
       event.action.type === "error" &&
       (key[0] === "message-thread" ||
+        key[0] === "mail-retained-conversation" ||
         key[0] === "messages" ||
         key[0] === "verification-codes" ||
-        key[0] === "gmail-labels") &&
+        key[0] === "gmail-labels" ||
+        key[0] === "label-organization") &&
       typeof mailboxId === "string"
     ) {
       const error: unknown = event.action.error;
@@ -255,17 +365,14 @@ export const bindMailCache = (client: QueryClient) => {
             z.object({ resource: z.literal("mailbox") }).safeParse(error.data)
               .success))
       ) {
-        for (const [candidateKey, candidate] of candidates) {
-          if (candidate.mailboxId === mailboxId) {
-            candidates.delete(candidateKey);
+        removeMailboxAccess(mailboxId);
+        void (async () => {
+          const manifest = { exact: true, queryKey: getMailboxesQueryKey() };
+          await client.cancelQueries(manifest);
+          if (!disposed) {
+            await client.invalidateQueries(manifest);
           }
-        }
-        clearTimeout(intentTimer);
-        intent = null;
-        for (const listener of accessLossListeners.get(client) ?? []) {
-          listener({ mailboxId });
-        }
-        void mailCache.removeMailbox(mailboxId);
+        })();
       } else if (
         typeof error === "object" &&
         error !== null &&
@@ -279,6 +386,7 @@ export const bindMailCache = (client: QueryClient) => {
               listener({ mailboxId, threadId: key[3] });
             }
           }
+          clearRegisteredMailHtmlCaches();
           const thread = threadSchema.safeParse(event.query.state.data);
           if (thread.success) {
             for (const message of thread.data.messages) {
@@ -319,6 +427,22 @@ export const bindMailCache = (client: QueryClient) => {
       schedule();
     }
   });
+  const unsubscribeSession = subscribeQuerySessionInvalidation(client, () => {
+    disposed = true;
+    clearTimeout(intentTimer);
+  });
+  const unsubscribeManifest = subscribeToConfirmedMailboxes(
+    client,
+    (manifest) => {
+      if (!disposed) {
+        for (const { mailboxes } of manifest.groups) {
+          for (const { id } of mailboxes) {
+            revokedMailboxes.delete(id);
+          }
+        }
+      }
+    }
+  );
   return () => {
     disposed = true;
     candidates.clear();
@@ -331,6 +455,8 @@ export const bindMailCache = (client: QueryClient) => {
       connection.removeEventListener("change", schedule);
     }
     unsubscribe();
+    unsubscribeManifest();
+    unsubscribeSession();
     for (const key of pinned) {
       mailCache.protect(key, false);
     }

@@ -1,8 +1,34 @@
-import { LoadingSpinner } from "@quieter/app/components/loading-spinner";
 import { SETTINGS_TITLES } from "@quieter/app/features/settings/domain/settings-navigation";
 import type { SettingsTab } from "@quieter/app/features/settings/domain/settings-tab";
-import { Text } from "@quieter/ui/text";
+import {
+  SettingsCard,
+  SettingsPageHeader,
+  settingsSurfaceVariants,
+} from "@quieter/ui/settings-layout";
+import { Skeleton } from "@quieter/ui/skeleton";
 import { WorkspaceSection } from "@quieter/ui/workspace-section";
+
+export const SettingsPanelSkeleton = ({ label }: { label: string }) => (
+  <div>
+    <output className="sr-only">{label}</output>
+    <SettingsCard>
+      {["w-24", "w-32", "w-20"].map((width) => (
+        <div
+          className={settingsSurfaceVariants({ variant: "rowShell" })}
+          key={width}
+        >
+          <div className="min-w-0 flex-1 space-y-2">
+            <div className={width}>
+              <Skeleton className="h-3 w-full" />
+            </div>
+            <Skeleton className="h-2 w-52 max-w-full" />
+          </div>
+          <Skeleton className="h-8 w-18 shrink-0" />
+        </div>
+      ))}
+    </SettingsCard>
+  </div>
+);
 
 export const SettingsLoadingPage = ({
   tab = "overview",
@@ -28,7 +54,7 @@ export const SettingsLoadingPage = ({
       </div>
       <div className="space-y-3">
         <p className="text-caption text-muted-fg">Team settings</p>
-        <div className="h-9 animate-pulse rounded-md bg-muted motion-reduce:animate-none" />
+        <Skeleton className="h-9 w-full" />
         {[
           "General",
           "Members & access",
@@ -48,16 +74,8 @@ export const SettingsLoadingPage = ({
     <main className="relative min-w-0 flex-1">
       <WorkspaceSection>
         <div className="mx-auto w-full max-w-180 space-y-6 px-5 py-8 md:px-8 md:py-14">
-          <Text as="h1" size="lg" truncate weight="medium">
-            {SETTINGS_TITLES[tab]}
-          </Text>
-          <output
-            aria-label="Loading settings"
-            className="flex min-h-64 items-center justify-center"
-          >
-            <LoadingSpinner className="size-8 text-muted-fg" />
-            <span className="sr-only">Loading settings</span>
-          </output>
+          <SettingsPageHeader title={SETTINGS_TITLES[tab]} />
+          <SettingsPanelSkeleton label="Loading settings" />
         </div>
       </WorkspaceSection>
     </main>

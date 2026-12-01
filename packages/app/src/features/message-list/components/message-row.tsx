@@ -1,22 +1,25 @@
 "use client";
 
-import { CheckmarkCircle02Icon, InboxIcon } from "@hugeicons/core-free-icons";
+import {
+  CheckmarkCircle02Icon,
+  Clock01Icon,
+  InboxIcon,
+} from "@hugeicons/core-free-icons";
 import {
   DELIVERY_PILL_TONES,
   getDeliveryStatusLabel,
   getDeliveryStatusTone,
 } from "@quieter/app/features/message-delivery/domain/delivery-status";
 import type { MessageDeliveryStatus } from "@quieter/app/features/message-delivery/domain/delivery-status";
-import { MessageLabels } from "@quieter/app/features/message-labels/components/message-labels";
-import type { MessageListProps } from "@quieter/app/features/message-list/components/message-list-types";
+import { ConversationLabels } from "@quieter/app/features/message-labels/components/conversation-labels";
+import type {
+  MessageListMailboxContext,
+  MessageListProps,
+} from "@quieter/app/features/message-list/components/message-list-types";
 import type { useMessageListSelection } from "@quieter/app/features/message-list/components/use-message-list-selection";
 import { createMailboxThreadMessageActionHandlers } from "@quieter/app/features/message-thread/components/message-action-handlers";
-import { MessageActionsContextMenu } from "@quieter/app/features/message-thread/components/message-actions";
-import {
-  appEaseOut,
-  appMotionDuration,
-  getAppStaggerDelay,
-} from "@quieter/app/features/motion/app-motion";
+import type { MessageActionsContextMenuTarget } from "@quieter/app/features/message-thread/components/message-actions";
+import { getAppStaggerDelay } from "@quieter/app/features/motion/app-motion";
 import { CopyVerificationCode } from "@quieter/app/features/verification-codes/components/copy-verification-code";
 import {
   formatMessageListDate,
@@ -26,6 +29,7 @@ import type { ThreadListEntry } from "@quieter/app/lib/gmail/thread-list";
 import { MAILBOX_LABELS } from "@quieter/app/lib/mail";
 import { splitMailAddressList } from "@quieter/mail/compose/schema";
 import type { MailboxLabel } from "@quieter/mail/mailbox-organization";
+import { isMailSnoozeLiveStatus } from "@quieter/mail/snooze";
 import type { RouterOutputs } from "@quieter/orpc";
 import { Button } from "@quieter/ui/button";
 import { cn } from "@quieter/ui/cn";
@@ -37,14 +41,19 @@ import {
   MailListRowSelectionMark,
   mailListRowFrameVariants,
   mailListRowParts,
+  mailListRowSelectionCellVariants,
 } from "@quieter/ui/mail-list-row";
 import { Pill } from "@quieter/ui/pill";
 import { SenderAvatar } from "@quieter/ui/sender-avatar";
 import { Text } from "@quieter/ui/text";
-import { m, useReducedMotion } from "motion/react";
 import type { KeyboardEvent, MouseEvent, ReactNode } from "react";
-import { useState } from "react";
+import { memo, useState } from "react";
 
+import { MailSnoozeRowStatus } from "../../mailbox/components/mail-snooze-dialog";
+import {
+  getMailSnoozeAction,
+  getMailSnoozeStatusText,
+} from "../../mailbox/domain/mail-snooze";
 import { createMessageRowHandlers } from "./message-row-handlers";
 
 type MessageRowSelectionGesture = {
@@ -88,19 +97,21 @@ const getMessageRowSender = (
   };
 };
 
-const getMessageRowSurfaceOpacity = (
+const getMessageRowSurfaceOpacityClassName = (
   isActive: boolean,
   isHovered: boolean,
   isSelected: boolean
 ) => {
   if (isActive) {
-    return 1;
+    return "opacity-100";
   }
   if (isSelected) {
-    return isHovered ? 0.9 : 0.75;
+    return isHovered ? "opacity-90" : "opacity-75";
   }
-  return isHovered ? 0.65 : 0;
+  return isHovered ? "opacity-65" : "opacity-0";
 };
+
+const scheduledSendFormatters = new Map<string, Intl.DateTimeFormat>();
 
 const getMessageRowOpenAriaLabel = (
   isActive: boolean,
@@ -131,7 +142,10 @@ const getMessageRowCountsTitle = (thread: ThreadListEntry) => {
         : `${thread.messageCount} messages`
     );
   }
-  return `This thread has ${parts.join(" and ")}.`;
+  const summary = `This thread has ${parts.join(" and ")}.`;
+  return thread.attachmentNames.length > 0
+    ? `${summary}\n${thread.attachmentNames.join(", ")}`
+    : summary;
 };
 
 type MessageRowProps = {
@@ -140,13 +154,18 @@ type MessageRowProps = {
   badge?: ReactNode;
   deliveryStatus?: MessageDeliveryStatus | null;
   gmailLabels: MailboxLabel[];
+  isActive: boolean;
+  isSelected: boolean;
+  isSelectionMode: boolean;
+  isThreadActionPending: boolean;
   mailboxActions: MessageListProps["mailboxActions"];
-  mailboxContextsByThreadId?: MessageListProps["mailboxContextsByThreadId"];
+  mailboxContext?: MessageListMailboxContext;
   mailboxEmailAddress?: string;
   mailboxDisplayName?: string | null;
   mailboxId: string;
   mailboxProvider: MessageListProps["mailboxProvider"];
   offsetY: number;
+  onFilterByLabel?: MessageListProps["onFilterByLabel"];
   onOpenDraft: MessageListProps["onOpenDraft"];
   onKeyboardOpen?: () => void;
   onThreadFocus: (threadId: string | null) => void;
@@ -157,43 +176,128 @@ type MessageRowProps = {
   onThreadSelectionPress: ReturnType<
     typeof useMessageListSelection
   >["handleThreadSelectionPress"];
-  pendingActions: MessageListProps["pendingActions"];
   className?: string;
   rowRef?: (element: HTMLLIElement | null) => void;
   dataIndex?: number;
   thread: ThreadListEntry;
   verificationCode?: RouterOutputs["mail"]["listVerificationCodes"]["items"][number];
-  state?: MessageRowState;
   isNew?: boolean;
   staggerIndex?: number;
 };
 
-type MessageRowState = {
-  active?: boolean;
-  selected?: boolean;
-  selectionMode?: boolean;
-};
-
 type MessageRowContentProps = Omit<
   MessageRowProps,
-  "className" | "dataIndex" | "offsetY" | "rowRef"
+  "className" | "dataIndex" | "isNew" | "offsetY" | "rowRef" | "staggerIndex"
 >;
 
+const createRowThreadActions = ({
+  activeMailbox,
+  mailboxActions,
+  mailboxContext,
+  mailboxProvider,
+  onCloseExcluded,
+  onOpenDraft,
+}: {
+  activeMailbox: MessageListProps["activeMailbox"];
+  mailboxActions: MessageListProps["mailboxActions"];
+  mailboxContext?: MessageListMailboxContext;
+  mailboxProvider: MessageListProps["mailboxProvider"];
+  onCloseExcluded?: () => void;
+  onOpenDraft: MessageListProps["onOpenDraft"];
+}) => {
+  const rowMailboxActions = mailboxContext?.mailboxActions ?? mailboxActions;
+  const rowMailboxProvider = mailboxContext?.mailboxProvider ?? mailboxProvider;
+  return {
+    rowMailboxActions,
+    threadActions: createMailboxThreadMessageActionHandlers({
+      activeMailbox,
+      mailboxActions: rowMailboxActions,
+      onCloseExcluded,
+      onOpenDraft,
+      supportsFolders: rowMailboxProvider === "gmail",
+      supportsLabels: rowMailboxProvider !== "api",
+      supportsReadState: rowMailboxProvider !== "api",
+      supportsUnsubscribe: rowMailboxProvider === "gmail",
+    }),
+  };
+};
+
+/** The row's actions for the list-level context menu. */
+export const getMessageRowContextMenuTarget = ({
+  activeMailbox,
+  mailboxActions,
+  mailboxContext,
+  mailboxContextsByThreadId,
+  mailboxId,
+  mailboxProvider,
+  onCloseExcluded,
+  onOpenDraft,
+  onThreadSnooze,
+  pendingActions,
+  thread,
+}: {
+  activeMailbox: MessageListProps["activeMailbox"];
+  mailboxActions: MessageListProps["mailboxActions"];
+  mailboxContext?: MessageListMailboxContext;
+  mailboxContextsByThreadId?: MessageListProps["mailboxContextsByThreadId"];
+  mailboxId: string;
+  mailboxProvider: MessageListProps["mailboxProvider"];
+  onCloseExcluded?: () => void;
+  onOpenDraft: MessageListProps["onOpenDraft"];
+  onThreadSnooze: (thread: ThreadListEntry) => void;
+  pendingActions: MessageListProps["pendingActions"];
+  thread: ThreadListEntry;
+}): MessageActionsContextMenuTarget => {
+  const { anchorMessage } = thread;
+  const snoozeAction = getMailSnoozeAction(
+    anchorMessage.snooze,
+    thread.messages
+  );
+  return {
+    actions: createRowThreadActions({
+      activeMailbox,
+      mailboxActions,
+      mailboxContext,
+      mailboxProvider,
+      onCloseExcluded,
+      onOpenDraft,
+    }).threadActions,
+    isMessageActionPending: pendingActions.isMessageActionPending(
+      anchorMessage.id
+    ),
+    isThreadActionPending: pendingActions.isThreadActionPending(
+      thread.threadId
+    ),
+    mailbox: activeMailbox,
+    mailboxContextsByThreadId,
+    mailboxId,
+    message: { ...anchorMessage, threadIsImportant: thread.isImportant },
+    snoozeEntry:
+      snoozeAction === null
+        ? undefined
+        : {
+            action: snoozeAction,
+            onOpen: () => {
+              onThreadSnooze(thread);
+            },
+          },
+    threadLabelIds: thread.threadLabelIds,
+  };
+};
+
 const MessageRowSelectionButton = ({
-  isActionPending,
   isSelected,
+  layout,
   onThreadSelectionPress,
-  reducedMotion,
   selectionAriaLabel,
   senderInitial,
   setIsSelectHovered,
   showCheckbox,
   thread,
 }: {
-  isActionPending: boolean;
   isSelected: boolean;
+  layout: "adaptive" | "stacked";
   onThreadSelectionPress: MessageRowProps["onThreadSelectionPress"];
-  reducedMotion: boolean | null;
   selectionAriaLabel: string;
   senderInitial: string;
   setIsSelectHovered: (hovered: boolean) => void;
@@ -218,12 +322,11 @@ const MessageRowSelectionButton = ({
   };
 
   return (
-    <div className={mailListRowParts.selectionCell}>
+    <div className={mailListRowSelectionCellVariants({ layout })}>
       <button
         aria-label={selectionAriaLabel}
         aria-pressed={isSelected}
         className={mailListRowParts.selectionButton}
-        disabled={isActionPending}
         onKeyDown={handleSelectionKeyDown}
         onMouseDown={handleSelectionPress}
         onMouseEnter={() => {
@@ -235,17 +338,11 @@ const MessageRowSelectionButton = ({
         tabIndex={-1}
         type="button"
       >
-        <m.span
-          animate={{
-            opacity: showCheckbox ? 0 : 1,
-            scale: reducedMotion !== false || !showCheckbox ? 1 : 0.92,
-          }}
-          className="flex items-center justify-center"
-          initial={false}
-          transition={{
-            duration: appMotionDuration.feedback,
-            ease: appEaseOut,
-          }}
+        <span
+          className={cn(
+            "flex items-center justify-center transition duration-(--app-motion-duration-feedback) ease-(--app-motion-ease-out)",
+            { "opacity-0 motion-safe:scale-92": showCheckbox }
+          )}
         >
           <SenderAvatar
             avatarUrlDark={thread.anchorMessage.senderAvatarUrls?.dark}
@@ -253,23 +350,17 @@ const MessageRowSelectionButton = ({
             size="xs"
             fallbackLabel={senderInitial}
           />
-        </m.span>
+        </span>
 
-        <m.span
-          animate={{
-            opacity: showCheckbox ? 1 : 0,
-            scale: reducedMotion !== false || showCheckbox ? 1 : 0.8,
-          }}
+        <span
           aria-hidden="true"
-          className="absolute inset-0 flex items-center justify-center"
-          initial={false}
-          transition={{
-            duration: appMotionDuration.feedback,
-            ease: appEaseOut,
-          }}
+          className={cn(
+            "absolute inset-0 flex items-center justify-center transition duration-(--app-motion-duration-feedback) ease-(--app-motion-ease-out)",
+            { "opacity-0 motion-safe:scale-80": !showCheckbox }
+          )}
         >
           <MailListRowSelectionMark selected={isSelected} />
-        </m.span>
+        </span>
       </button>
     </div>
   );
@@ -277,13 +368,13 @@ const MessageRowSelectionButton = ({
 
 const MessageRowDetails = ({
   wideCompactRows,
-  action,
+  actions,
   badge,
   date,
   deliveryStatus,
-  gmailLabels,
   isActive,
   isDraftMailbox,
+  labels,
   senderEmail,
   senderLabel,
   subject,
@@ -291,13 +382,13 @@ const MessageRowDetails = ({
   unread,
   verificationCode,
 }: {
-  action?: ReactNode;
+  actions?: ReactNode;
   badge?: ReactNode;
   date: string;
   deliveryStatus?: MessageDeliveryStatus | null;
-  gmailLabels: MailboxLabel[];
   isActive: boolean;
   isDraftMailbox: boolean;
+  labels?: ReactNode;
   senderEmail: string;
   senderLabel: string;
   subject: string;
@@ -307,6 +398,8 @@ const MessageRowDetails = ({
   wideCompactRows?: boolean;
 }) => (
   <MailListRowDetails
+    inset="balanced"
+    actions={actions}
     active={isActive}
     badge={badge}
     layout={wideCompactRows === true ? "adaptive" : "stacked"}
@@ -314,6 +407,8 @@ const MessageRowDetails = ({
       <>
         {deliveryStatus !== undefined && deliveryStatus !== null && (
           <Pill
+            shape="round"
+            size="xs"
             tone={DELIVERY_PILL_TONES[getDeliveryStatusTone(deliveryStatus)]}
           >
             {getDeliveryStatusLabel(deliveryStatus)}
@@ -321,12 +416,9 @@ const MessageRowDetails = ({
         )}
         <MailListRowMetadata
           attachmentCount={thread.attachmentCount}
-          attachmentNames={thread.attachmentNames}
-          layout={wideCompactRows === true ? "adaptive" : "stacked"}
           messageCount={thread.messageCount}
           title={getMessageRowCountsTitle(thread)}
         />
-        {action}
       </>
     }
     sender={senderLabel}
@@ -352,16 +444,17 @@ const MessageRowDetails = ({
     }
     subjectTrailing={
       <>
+        {thread.anchorMessage.scheduledSend !== undefined && (
+          <Icon icon={Clock01Icon} size={12} tone="muted" />
+        )}
+        {thread.anchorMessage.snooze !== undefined &&
+        isMailSnoozeLiveStatus(thread.anchorMessage.snooze.status) ? (
+          <MailSnoozeRowStatus snooze={thread.anchorMessage.snooze} />
+        ) : null}
         {verificationCode && (
           <CopyVerificationCode code={verificationCode} size="xs" />
         )}
-        <MessageLabels
-          className="hidden @sm:flex"
-          compact
-          labelIds={thread.threadLabelIds}
-          labels={gmailLabels}
-          limit={wideCompactRows === true ? undefined : 2}
-        />
+        {labels}
       </>
     }
     timestamp={date || "--"}
@@ -377,30 +470,28 @@ type MessageRowSurfaceProps = {
   date: string;
   deliveryStatus?: MessageDeliveryStatus | null;
   gmailLabels: MailboxLabel[];
-  isActionPending: boolean;
   isActive: boolean;
   isDraftMailbox: boolean;
-  isPressed: boolean;
+  isHovered: boolean;
   isSelected: boolean;
+  isThreadActionPending: boolean;
   mailboxActions: MessageListProps["mailboxActions"];
-  mailboxContextsByThreadId?: MessageListProps["mailboxContextsByThreadId"];
+  mailboxContext?: MessageListMailboxContext;
   mailboxId: string;
   mailboxProvider: MessageListProps["mailboxProvider"];
   onKeyboardOpen?: () => void;
+  onFilterByLabel?: MessageListProps["onFilterByLabel"];
   onOpenDraft: MessageListProps["onOpenDraft"];
   onThreadFocus: (threadId: string | null) => void;
   onThreadIntent: (threadId: string | null) => void;
   onThreadPress: MessageRowProps["onThreadPress"];
   onThreadSelectionPress: MessageRowProps["onThreadSelectionPress"];
   openAriaLabel: string;
-  reducedMotion: boolean | null;
   selectionAriaLabel: string;
   senderInitial: string;
   senderEmail: string;
   senderLabel: string;
-  surfaceOpacity: number;
   setIsHovered: (hovered: boolean) => void;
-  setIsPressed: (pressed: boolean) => void;
   setIsSelectHovered: (hovered: boolean) => void;
   showCheckbox: boolean;
   showSelectionControl: boolean;
@@ -418,30 +509,28 @@ const MessageRowSurface = ({
   date,
   deliveryStatus,
   gmailLabels,
-  isActionPending,
   isActive,
   isDraftMailbox,
-  isPressed,
+  isHovered,
   isSelected,
+  isThreadActionPending,
   mailboxActions,
-  mailboxContextsByThreadId,
+  mailboxContext,
   mailboxId,
   mailboxProvider,
   onKeyboardOpen,
+  onFilterByLabel,
   onOpenDraft,
   onThreadFocus,
   onThreadIntent,
   onThreadPress,
   onThreadSelectionPress,
   openAriaLabel,
-  reducedMotion,
   selectionAriaLabel,
   senderInitial,
   senderEmail,
   senderLabel,
-  surfaceOpacity,
   setIsHovered,
-  setIsPressed,
   setIsSelectHovered,
   showCheckbox,
   showSelectionControl,
@@ -450,6 +539,20 @@ const MessageRowSurface = ({
   unread,
   verificationCode,
 }: MessageRowSurfaceProps) => {
+  const { scheduledSend } = anchorMessage;
+  let scheduledLabel: string | undefined;
+  if (scheduledSend) {
+    let formatter = scheduledSendFormatters.get(scheduledSend.timeZone);
+    if (formatter === undefined) {
+      formatter = new Intl.DateTimeFormat(undefined, {
+        dateStyle: "medium",
+        timeStyle: "short",
+        timeZone: scheduledSend.timeZone,
+      });
+      scheduledSendFormatters.set(scheduledSend.timeZone, formatter);
+    }
+    scheduledLabel = `Scheduled for ${formatter.format(new Date(scheduledSend.sendAt))}, ${scheduledSend.timeZone}`;
+  }
   const {
     handleRowBlurCapture,
     handleRowClick,
@@ -457,7 +560,6 @@ const MessageRowSurface = ({
     handleRowKeyDown,
     handleRowMouseDown,
   } = createMessageRowHandlers({
-    isActionPending,
     isActive,
     mailboxActions,
     onKeyboardOpen,
@@ -469,45 +571,62 @@ const MessageRowSurface = ({
     thread,
     unread,
   });
-  const threadActions = createMailboxThreadMessageActionHandlers({
+  const { rowMailboxActions, threadActions } = createRowThreadActions({
+    activeMailbox,
     mailboxActions,
+    mailboxContext,
+    mailboxProvider,
     onOpenDraft,
-    supportsFolders: mailboxProvider === "gmail",
-    supportsLabels: mailboxProvider !== "api",
-    supportsReadState: mailboxProvider !== "api",
-    supportsUnsubscribe: mailboxProvider === "gmail",
   });
+  const { snooze } = anchorMessage;
+  const liveSnooze =
+    snooze !== undefined && isMailSnoozeLiveStatus(snooze.status)
+      ? snooze
+      : undefined;
   const returnsToInbox = !thread.threadLabelIds.includes(MAILBOX_LABELS.inbox);
-  const canChangePlacement = !["drafts", "spam", "trash", "sent"].includes(
-    activeMailbox
-  );
-  const placementLabel = `${returnsToInbox ? "Return conversation to Inbox" : "Mark conversation Done"}${mailboxActions.placementScope === "shared" ? " for everyone" : ""}`;
-  const placementAction =
-    canChangePlacement &&
-    (returnsToInbox
-      ? threadActions.onReturnToInbox !== undefined
-      : threadActions.onMarkDone !== undefined) ? (
-      <IconButtonTooltip label={placementLabel}>
-        <Button
-          aria-label={placementLabel}
-          className="pointer-events-auto"
-          onClick={() => {
-            void (
-              returnsToInbox
-                ? threadActions.onReturnToInbox
-                : threadActions.onMarkDone
-            )?.(thread.threadId);
-          }}
-          pending={isActionPending}
-          variant="pill"
-        >
-          <Icon
-            aria-hidden
-            icon={returnsToInbox ? InboxIcon : CheckmarkCircle02Icon}
-          />
-        </Button>
-      </IconButtonTooltip>
+  const { onApplySnooze, onUpdateLabels } = threadActions;
+  const returnsSnoozeNow =
+    returnsToInbox && onApplySnooze !== undefined && liveSnooze !== undefined;
+  let placementAction = returnsToInbox
+    ? threadActions.onReturnToInbox
+    : threadActions.onMarkDone;
+  if (returnsSnoozeNow) {
+    placementAction = async (threadId: string) => {
+      await onApplySnooze(threadId, { kind: "return-now" });
+    };
+  }
+  const placementLabel = `${returnsToInbox ? "Return conversation to Inbox" : "Mark conversation Done"}${rowMailboxActions.placementScope === "shared" ? " for everyone" : ""}`;
+  const placementButton =
+    placementAction !== undefined &&
+    !["drafts", "spam", "trash", "sent"].includes(activeMailbox) ? (
+      <Button
+        aria-label={placementLabel}
+        data-message-row-action
+        disabled={isThreadActionPending}
+        fullWidth
+        onClick={() => {
+          void placementAction(thread.threadId);
+        }}
+        size="xs"
+        variant="row-action"
+      >
+        <Icon
+          aria-hidden
+          icon={returnsToInbox ? InboxIcon : CheckmarkCircle02Icon}
+        />
+        {wideCompactRows === true && (
+          <span className="hidden @3xl:inline">
+            {returnsToInbox ? "Inbox" : "Done"}
+          </span>
+        )}
+      </Button>
     ) : undefined;
+  const rowActions =
+    placementButton === undefined ? undefined : (
+      <IconButtonTooltip label={placementLabel}>
+        {placementButton}
+      </IconButtonTooltip>
+    );
 
   return (
     <div
@@ -534,32 +653,32 @@ const MessageRowSurface = ({
           return;
         }
 
-        onThreadFocus(null);
         const active = document.activeElement;
         if (
           active instanceof HTMLButtonElement &&
           Object.hasOwn(active.dataset, "messageRowTrigger")
         ) {
+          onThreadFocus(null);
           active.blur();
         }
       }}
     >
-      <m.span
-        animate={{ opacity: isPressed ? 1 : surfaceOpacity }}
+      <span
         aria-hidden
-        className={mailListRowParts.overlay}
-        initial={false}
-        transition={{ duration: appMotionDuration.feedback, ease: appEaseOut }}
+        className={cn(
+          mailListRowParts.listOverlay,
+          "transition-opacity duration-(--app-motion-duration-feedback) ease-(--app-motion-ease-out) group-has-[[data-message-row-trigger][data-pressed]]/row:opacity-100",
+          getMessageRowSurfaceOpacityClassName(isActive, isHovered, isSelected)
+        )}
       />
 
       {unread && (
         <span aria-hidden className={mailListRowParts.unreadIndicator} />
       )}
       <MessageRowSelectionButton
-        isActionPending={isActionPending}
         isSelected={isSelected}
+        layout={wideCompactRows === true ? "adaptive" : "stacked"}
         onThreadSelectionPress={onThreadSelectionPress}
-        reducedMotion={reducedMotion}
         selectionAriaLabel={selectionAriaLabel}
         senderInitial={senderInitial}
         setIsSelectHovered={setIsSelectHovered}
@@ -568,20 +687,16 @@ const MessageRowSurface = ({
       />
 
       <div className="relative h-full min-w-0 flex-1">
-        <MessageActionsContextMenu
-          actions={threadActions}
-          isPending={isActionPending}
-          mailboxContextsByThreadId={mailboxContextsByThreadId}
-          mailboxId={mailboxId}
-          mailbox={activeMailbox}
-          message={{ ...anchorMessage, threadIsImportant: thread.isImportant }}
-          threadLabelIds={thread.threadLabelIds}
-          triggerClassName="relative flex h-full min-w-0 flex-1 active:scale-100"
+        <div
+          className="relative flex h-full min-w-0 flex-1"
+          data-message-actions-target={thread.threadId}
         >
           <button
-            aria-label={`${openAriaLabel}${thread.isImportant ? ", Important" : ""}`}
+            aria-label={`${openAriaLabel}${thread.isImportant ? ", Important" : ""}${liveSnooze === undefined ? "" : `, ${getMailSnoozeStatusText(liveSnooze)}`}${scheduledLabel === undefined ? "" : `, ${scheduledLabel}`}`}
             title={
-              badge !== undefined && badge !== null ? openAriaLabel : undefined
+              badge !== undefined && badge !== null
+                ? [openAriaLabel, scheduledLabel].filter(Boolean).join(", ")
+                : scheduledLabel
             }
             aria-current={isActive ? "true" : undefined}
             className={mailListRowParts.trigger}
@@ -589,27 +704,59 @@ const MessageRowSurface = ({
             onClick={handleRowClick}
             onKeyDown={handleRowKeyDown}
             onMouseDown={handleRowMouseDown}
-            onPointerCancel={() => {
-              setIsPressed(false);
+            // Pressed feedback is a DOM attribute so a press never re-renders the row.
+            onPointerCancel={(event) => {
+              event.currentTarget.toggleAttribute("data-pressed", false);
             }}
-            onPointerDown={() => {
-              setIsPressed(true);
+            onPointerDown={(event) => {
+              event.currentTarget.toggleAttribute("data-pressed", true);
             }}
-            onPointerLeave={() => {
-              setIsPressed(false);
+            onPointerLeave={(event) => {
+              event.currentTarget.toggleAttribute("data-pressed", false);
             }}
-            onPointerUp={() => {
-              setIsPressed(false);
+            onPointerUp={(event) => {
+              event.currentTarget.toggleAttribute("data-pressed", false);
             }}
             type="button"
           />
           <MessageRowDetails
             wideCompactRows={wideCompactRows}
-            action={placementAction}
+            actions={rowActions}
             badge={badge}
             date={date}
             deliveryStatus={deliveryStatus}
-            gmailLabels={gmailLabels}
+            labels={
+              gmailLabels.length === 0 ? null : (
+                <ConversationLabels
+                  appliedLabelIds={thread.threadLabelIds}
+                  labels={gmailLabels}
+                  layout={wideCompactRows === true ? "adaptive" : "stacked"}
+                  mailboxId={mailboxId}
+                  messageIds={thread.messages
+                    .filter((message) => !message.draftId)
+                    .map(
+                      ({ id }) =>
+                        mailboxContext?.originalMessageIds.get(id) ?? id
+                    )}
+                  onFilterByLabel={
+                    onFilterByLabel === undefined
+                      ? undefined
+                      : (label) => {
+                          onFilterByLabel(label, mailboxId);
+                        }
+                  }
+                  onUpdateLabels={
+                    rowMailboxActions.canSetPlacement &&
+                    !isDraftMailbox &&
+                    onUpdateLabels !== undefined
+                      ? async (changes) => {
+                          await onUpdateLabels(thread.threadId, changes);
+                        }
+                      : undefined
+                  }
+                />
+              )
+            }
             isActive={isActive}
             isDraftMailbox={isDraftMailbox}
             senderEmail={senderEmail}
@@ -619,43 +766,25 @@ const MessageRowSurface = ({
             unread={unread}
             verificationCode={verificationCode?.code}
           />
-        </MessageActionsContextMenu>
+        </div>
       </div>
     </div>
   );
 };
 
 const MessageRowContent = ({
-  wideCompactRows,
   activeMailbox,
-  badge,
-  deliveryStatus,
-  gmailLabels,
-  mailboxActions,
-  mailboxContextsByThreadId,
-  mailboxEmailAddress,
+  isActive,
+  isSelected,
+  isSelectionMode,
   mailboxDisplayName,
-  mailboxId,
-  mailboxProvider,
-  onOpenDraft,
-  onKeyboardOpen,
-  onThreadFocus,
-  onThreadIntent,
-  onThreadPress,
-  onThreadSelectionPress,
-  pendingActions,
-  state,
+  mailboxEmailAddress,
   thread,
-  verificationCode,
+  ...props
 }: MessageRowContentProps) => {
-  const reducedMotion = useReducedMotion();
   const [isHovered, setIsHovered] = useState(false);
-  const [isPressed, setIsPressed] = useState(false);
   const [isSelectHovered, setIsSelectHovered] = useState(false);
-  const isActive = state?.active === true;
-  const isSelected = state?.selected === true;
-  const showSelectionControl = state?.selectionMode === true;
-  const showCheckbox = showSelectionControl || isSelectHovered;
+  const showCheckbox = isSelectionMode || isSelectHovered;
   const { anchorMessage } = thread;
   const isDraftMailbox = activeMailbox === "drafts";
   const subject = getMessageRowSubject(anchorMessage);
@@ -663,19 +792,6 @@ const MessageRowContent = ({
     anchorMessage,
     isDraftMailbox
   );
-  const date = formatMessageListDate(anchorMessage);
-  const unread = !isDraftMailbox && thread.unreadCount > 0;
-  const isActionPending =
-    pendingActions.isMessageActionPending(anchorMessage.id) ||
-    pendingActions.isThreadActionPending(thread.threadId);
-  const surfaceOpacity = getMessageRowSurfaceOpacity(
-    isActive,
-    isHovered,
-    isSelected
-  );
-  const selectionAriaLabel = isDraftMailbox
-    ? "Select draft"
-    : "Select conversation";
   const openAriaLabel = getMessageRowOpenAriaLabel(
     isActive,
     isDraftMailbox,
@@ -686,110 +802,48 @@ const MessageRowContent = ({
   );
   return (
     <MessageRowSurface
-      wideCompactRows={wideCompactRows}
+      {...props}
       activeMailbox={activeMailbox}
       anchorMessage={anchorMessage}
-      badge={badge}
-      date={date}
-      deliveryStatus={deliveryStatus}
-      gmailLabels={gmailLabels}
-      isActionPending={isActionPending}
+      date={formatMessageListDate(anchorMessage)}
       isActive={isActive}
       isDraftMailbox={isDraftMailbox}
-      isPressed={isPressed}
+      isHovered={isHovered}
       isSelected={isSelected}
-      mailboxActions={mailboxActions}
-      mailboxContextsByThreadId={mailboxContextsByThreadId}
-      mailboxId={mailboxId}
-      mailboxProvider={mailboxProvider}
-      onKeyboardOpen={onKeyboardOpen}
-      onOpenDraft={onOpenDraft}
-      onThreadFocus={onThreadFocus}
-      onThreadIntent={onThreadIntent}
-      onThreadPress={onThreadPress}
-      onThreadSelectionPress={onThreadSelectionPress}
       openAriaLabel={openAriaLabel}
-      reducedMotion={reducedMotion}
-      selectionAriaLabel={selectionAriaLabel}
+      selectionAriaLabel={
+        isDraftMailbox ? "Select draft" : "Select conversation"
+      }
       senderEmail={senderEmail}
       senderInitial={senderInitial}
       senderLabel={senderLabel}
-      surfaceOpacity={surfaceOpacity}
       setIsHovered={setIsHovered}
-      setIsPressed={setIsPressed}
       setIsSelectHovered={setIsSelectHovered}
       showCheckbox={showCheckbox}
-      showSelectionControl={showSelectionControl}
+      showSelectionControl={isSelectionMode}
       subject={subject}
       thread={thread}
-      unread={unread}
-      verificationCode={verificationCode}
+      unread={!isDraftMailbox && thread.unreadCount > 0}
     />
   );
 };
 
-export const MessageRow = ({
-  wideCompactRows,
-  activeMailbox,
-  badge,
+const MessageRowItem = ({
   className,
   dataIndex,
-  deliveryStatus,
-  gmailLabels,
-  mailboxActions,
-  mailboxContextsByThreadId,
-  mailboxEmailAddress,
-  mailboxDisplayName,
-  mailboxId,
-  mailboxProvider,
-  offsetY,
-  onKeyboardOpen,
-  onOpenDraft,
-  onThreadFocus,
-  onThreadIntent,
-  onThreadPress,
-  onThreadSelectionPress,
-  pendingActions,
-  rowRef,
-  state,
-  thread,
-  verificationCode,
   isNew,
+  offsetY,
+  rowRef,
   staggerIndex = 0,
+  ...props
 }: MessageRowProps) => {
-  const shouldReduceMotion = useReducedMotion();
-
-  const element = (
-    <MessageRowContent
-      wideCompactRows={wideCompactRows}
-      activeMailbox={activeMailbox}
-      badge={badge}
-      deliveryStatus={deliveryStatus}
-      gmailLabels={gmailLabels}
-      mailboxActions={mailboxActions}
-      mailboxContextsByThreadId={mailboxContextsByThreadId}
-      mailboxEmailAddress={mailboxEmailAddress}
-      mailboxDisplayName={mailboxDisplayName}
-      mailboxId={mailboxId}
-      mailboxProvider={mailboxProvider}
-      onOpenDraft={onOpenDraft}
-      onKeyboardOpen={onKeyboardOpen}
-      onThreadFocus={onThreadFocus}
-      onThreadIntent={onThreadIntent}
-      onThreadPress={onThreadPress}
-      onThreadSelectionPress={onThreadSelectionPress}
-      pendingActions={pendingActions}
-      state={state}
-      thread={thread}
-      verificationCode={verificationCode}
-    />
-  );
+  const element = <MessageRowContent {...props} />;
 
   return (
     <li
       className={cn("relative", className)}
       data-index={dataIndex}
-      data-thread-id={thread.threadId}
+      data-thread-id={props.thread.threadId}
       ref={rowRef}
       style={{
         // oxlint-disable-next-line shadcn/no-inline-styles -- Virtualized rows are positioned by measured offset.
@@ -797,30 +851,20 @@ export const MessageRow = ({
       }}
     >
       {isNew === true ? (
-        <m.div
-          animate={{ opacity: 1, transform: "translate3d(0, 0, 0)" }}
-          initial={
-            shouldReduceMotion === true
-              ? { opacity: 0 }
-              : { opacity: 0, transform: "translate3d(0, -8px, 0)" }
-          }
-          transition={{
-            delay:
-              shouldReduceMotion === true
-                ? 0
-                : getAppStaggerDelay(staggerIndex),
-            duration:
-              shouldReduceMotion === true
-                ? appMotionDuration.feedback
-                : appMotionDuration.enter,
-            ease: appEaseOut,
+        <div
+          className="animate-in duration-(--app-motion-duration-enter) ease-(--app-motion-ease-out) fill-mode-backwards fade-in motion-safe:slide-in-from-top-2 motion-reduce:delay-0! motion-reduce:duration-(--app-motion-duration-feedback)"
+          style={{
+            // oxlint-disable-next-line shadcn/no-inline-styles -- New rows enter in a staggered order.
+            animationDelay: `${getAppStaggerDelay(staggerIndex)}s`,
           }}
         >
           {element}
-        </m.div>
+        </div>
       ) : (
         element
       )}
     </li>
   );
 };
+
+export const MessageRow = memo(MessageRowItem);

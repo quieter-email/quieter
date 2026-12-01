@@ -36,9 +36,7 @@ vi.mock("../src/mailbox/service", () => ({
 vi.mock("../src/managed-mail/messages/attachments", () => ({}));
 vi.mock("../src/managed-mail/messages/get-draft", () => ({}));
 vi.mock("../src/managed-mail/messages/service", () => ({}));
-vi.mock("../src/organization-api-mail", () => ({
-  isOrganizationApiMailboxId: () => false,
-}));
+vi.mock("../src/organization-api-mail", () => ({}));
 vi.mock("../src/reminders/draft-state", () => ({}));
 
 const sync = async (startHistoryId: string) =>

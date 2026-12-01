@@ -129,6 +129,18 @@ export const ThreadRail = ({
     }
 
     const finePointer = view.matchMedia("(hover: hover) and (pointer: fine)");
+    let interactionBounds: DOMRect | null = null;
+    let railBounds: DOMRect | null = null;
+    const invalidateBounds = () => {
+      interactionBounds = null;
+      railBounds = null;
+    };
+    const resizeObserver = new view.ResizeObserver(invalidateBounds);
+    resizeObserver.observe(rail);
+    let observedInteraction = interactionRef.current;
+    if (observedInteraction !== null) {
+      resizeObserver.observe(observedInteraction);
+    }
     const reset = () => {
       approach.set(0);
       capture.set("free");
@@ -153,26 +165,45 @@ export const ThreadRail = ({
         popup instanceof view.HTMLElement &&
         popup.dataset.threadRailPreview === railId;
       const interaction = interactionRef.current;
-      const interactionBounds = interaction?.getBoundingClientRect();
-      if (
-        interaction === null ||
-        interactionBounds === undefined ||
-        event.clientX < interactionBounds.left ||
-        event.clientX > interactionBounds.right ||
-        event.clientY < interactionBounds.top ||
-        event.clientY > interactionBounds.bottom ||
-        !(target instanceof view.Node) ||
-        (!interaction.contains(target) && !overPreview)
-      ) {
+      const leave = () => {
         if (overPreview) {
           approach.set(0);
           capture.set("free");
         } else {
           reset();
         }
+      };
+      // Test containment before measuring so moves elsewhere never force layout; re-entry measures
+      // fresh in case the layout shifted without a resize or scroll.
+      if (
+        interaction === null ||
+        !(target instanceof view.Node) ||
+        (!interaction.contains(target) && !overPreview)
+      ) {
+        invalidateBounds();
+        leave();
         return;
       }
-      const bounds = rail.getBoundingClientRect();
+      if (observedInteraction !== interaction) {
+        if (observedInteraction !== null) {
+          resizeObserver.unobserve(observedInteraction);
+        }
+        observedInteraction = interaction;
+        resizeObserver.observe(interaction);
+        invalidateBounds();
+      }
+      interactionBounds ??= interaction.getBoundingClientRect();
+      if (
+        event.clientX < interactionBounds.left ||
+        event.clientX > interactionBounds.right ||
+        event.clientY < interactionBounds.top ||
+        event.clientY > interactionBounds.bottom
+      ) {
+        leave();
+        return;
+      }
+      railBounds ??= rail.getBoundingClientRect();
+      const bounds = railBounds;
       if (bounds.height === 0) {
         reset();
         return;
@@ -226,6 +257,11 @@ export const ThreadRail = ({
       });
     };
 
+    view.addEventListener("resize", invalidateBounds);
+    document.addEventListener("scroll", invalidateBounds, {
+      capture: true,
+      passive: true,
+    });
     document.addEventListener("pointermove", handlePointerMove, {
       passive: true,
     });
@@ -234,6 +270,11 @@ export const ThreadRail = ({
     view.addEventListener("blur", reset);
     finePointer.addEventListener("change", reset);
     return () => {
+      resizeObserver.disconnect();
+      view.removeEventListener("resize", invalidateBounds);
+      document.removeEventListener("scroll", invalidateBounds, {
+        capture: true,
+      });
       document.removeEventListener("pointermove", handlePointerMove);
       document.removeEventListener("pointerleave", reset);
       document.removeEventListener("pointercancel", reset);

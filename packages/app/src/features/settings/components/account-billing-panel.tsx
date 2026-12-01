@@ -11,10 +11,10 @@ import {
   SettingsInsetFieldRow,
   SettingsInsetRow,
   SettingsInsetRows,
-  SettingsLoadingState,
   SettingsRowText,
   SettingsSection,
 } from "@quieter/app/features/settings/components/settings-layout";
+import { SettingsPanelSkeleton } from "@quieter/app/features/settings/components/settings-loading-page";
 import {
   getBillingStatusMessage,
   normalizeBillingProduct,
@@ -108,7 +108,7 @@ const AccountUsageSettings = ({
       <Fieldset bare disabled={updateMutation.isPending}>
         <SettingsCard>
           <SettingsInsetRows>
-            <SettingsInsetRow className="justify-between gap-6">
+            <SettingsInsetRow className="justify-between">
               <SettingsRowText
                 title={
                   <label htmlFor="account-overage-toggle">Allow overage</label>
@@ -382,7 +382,7 @@ const AccountBillingContent = ({ account }: { account: AccountBilling }) => {
 export const AccountBillingPanel = () => {
   const billingQuery = useQuery(userBillingQueryOptions());
   if (billingQuery.isPending) {
-    return <SettingsLoadingState label="Loading billing" />;
+    return <SettingsPanelSkeleton label="Loading billing" />;
   }
   if (billingQuery.isError) {
     return (

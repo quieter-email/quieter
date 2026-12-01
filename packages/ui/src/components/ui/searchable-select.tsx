@@ -1,17 +1,23 @@
 "use client";
 
 import { Combobox as ComboboxPrimitive } from "@base-ui/react/combobox";
-import { Search01Icon } from "@hugeicons/core-free-icons";
 import { useMemo } from "react";
 
 import { cn } from "../../lib/cn";
-import { Icon } from "./icon";
 import { CheckIcon, ChevronDownIcon } from "./icons";
 import { Input } from "./input";
-import { InputAddon, InputGroup } from "./input-group";
+import {
+  menuEmptyClassName,
+  menuItemClassName,
+  menuListPaddingClassName,
+  menuSurfaceClassName,
+} from "./menu-chrome";
 import { anchoredPopupMotionClassName } from "./overlay-chrome";
+import { PopupMenuSearch } from "./popup-menu";
+import { popupSideOffset } from "./popup-surface";
 import { selectTriggerVariants } from "./select";
 import type { SelectTriggerProps } from "./select";
+import { StableComboboxPositioner, useAnchorTrigger } from "./stable-anchor";
 
 export type SearchableSelectOption = {
   description?: string;
@@ -45,6 +51,8 @@ export const SearchableSelect = ({
   value,
   variant = "default",
 }: SearchableSelectProps) => {
+  const [anchorTrigger, rememberTrigger] = useAnchorTrigger();
+  const { registerTrigger } = anchorTrigger;
   const items = useMemo(
     () =>
       ComboboxPrimitive.createItems(options, {
@@ -78,6 +86,7 @@ export const SearchableSelect = ({
           .every((word) => text.includes(word));
       }}
       items={items}
+      onOpenChange={rememberTrigger}
       onValueChange={(nextValue) => {
         if (nextValue !== null) {
           onValueChange(nextValue);
@@ -92,6 +101,7 @@ export const SearchableSelect = ({
           className
         )}
         id={id}
+        ref={registerTrigger}
       >
         <span className="min-w-0 flex-1 truncate">
           <ComboboxPrimitive.Value />
@@ -99,41 +109,40 @@ export const SearchableSelect = ({
         <ChevronDownIcon className="size-4 shrink-0 text-muted-fg" />
       </ComboboxPrimitive.Trigger>
       <ComboboxPrimitive.Portal>
-        <ComboboxPrimitive.Positioner
+        <StableComboboxPositioner
           align="start"
+          anchorTrigger={anchorTrigger}
           className="isolate z-50"
           collisionPadding={8}
-          sideOffset={4}
+          sideOffset={popupSideOffset}
         >
           <ComboboxPrimitive.Popup
             aria-label={ariaLabel}
             className={cn(
               anchoredPopupMotionClassName,
-              "flex max-h-[min(16rem,var(--available-height))] w-80 max-w-(--available-width) min-w-(--anchor-width) flex-col overflow-hidden rounded-xl border border-transparent bg-section text-popover-fg shadow-md"
+              menuSurfaceClassName,
+              "flex max-h-[min(16rem,var(--available-height))] w-80 max-w-(--available-width) min-w-(--anchor-width) flex-col overflow-hidden"
             )}
           >
-            <div className="shrink-0 border-b border-border p-2">
-              <InputGroup>
-                <InputAddon
-                  aria-hidden
-                  className="ml-3 flex shrink-0 items-center"
-                >
-                  <Icon icon={Search01Icon} size={14} tone="muted" />
-                </InputAddon>
-                <ComboboxPrimitive.Input
-                  aria-label={searchPlaceholder}
-                  placeholder={searchPlaceholder}
-                  render={<Input chrome="attached" />}
-                />
-              </InputGroup>
-            </div>
-            <ComboboxPrimitive.Empty className="text-center text-body-sm text-muted-fg">
-              <p className="px-3 py-4">{emptyMessage}</p>
+            <PopupMenuSearch>
+              <ComboboxPrimitive.Input
+                aria-label={searchPlaceholder}
+                placeholder={searchPlaceholder}
+                render={<Input chrome="command" size="sm" />}
+              />
+            </PopupMenuSearch>
+            <ComboboxPrimitive.Empty>
+              <p className={menuEmptyClassName}>{emptyMessage}</p>
             </ComboboxPrimitive.Empty>
-            <ComboboxPrimitive.List className="min-h-0 overflow-y-auto overscroll-contain p-1 empty:p-0">
+            <ComboboxPrimitive.List
+              className={cn(
+                "min-h-0 overflow-y-auto overscroll-contain empty:p-0",
+                menuListPaddingClassName
+              )}
+            >
               {(option: SearchableSelectOption) => (
                 <ComboboxPrimitive.Item
-                  className="relative flex min-h-8 cursor-default items-center gap-2 rounded-md py-1.5 pr-8 pl-2 text-body-sm text-fg select-none data-highlighted:bg-muted"
+                  className={cn(menuItemClassName, "pr-8")}
                   key={option.value}
                   value={option.value}
                 >
@@ -145,14 +154,14 @@ export const SearchableSelect = ({
                       </span>
                     ) : null}
                   </span>
-                  <ComboboxPrimitive.ItemIndicator className="absolute right-2 flex size-4 items-center justify-center text-primary">
+                  <ComboboxPrimitive.ItemIndicator className="absolute right-2.5 flex size-4 items-center justify-center text-primary">
                     <CheckIcon className="size-4" />
                   </ComboboxPrimitive.ItemIndicator>
                 </ComboboxPrimitive.Item>
               )}
             </ComboboxPrimitive.List>
           </ComboboxPrimitive.Popup>
-        </ComboboxPrimitive.Positioner>
+        </StableComboboxPositioner>
       </ComboboxPrimitive.Portal>
     </ComboboxPrimitive.Root>
   );

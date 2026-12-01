@@ -11,6 +11,7 @@ import { useState } from "react";
 import type { ComponentRef, ReactNode, Ref } from "react";
 
 import { cn } from "../../lib/cn";
+import { measurePressScale, pressScaleClassName } from "../../lib/press-scale";
 import { Icon } from "./icon";
 
 export const buttonVariants = cva(
@@ -22,6 +23,7 @@ export const buttonVariants = cva(
         size: [
           "compact",
           "icon",
+          "icon-2xs",
           "icon-lg",
           "icon-sm",
           "icon-xs",
@@ -31,7 +33,7 @@ export const buttonVariants = cva(
       },
       {
         auxiliaryPress: false,
-        className: "active:scale-[0.97] motion-reduce:active:scale-100",
+        className: pressScaleClassName,
         variant: [
           "card",
           "default",
@@ -68,7 +70,7 @@ export const buttonVariants = cva(
       {
         auxiliaryPress: false,
         className: "active:bg-fg/15",
-        variant: "overlay",
+        variant: ["overlay", "row-action"],
       },
       {
         auxiliaryPress: false,
@@ -85,6 +87,17 @@ export const buttonVariants = cva(
         className: "min-h-6 text-body-sm",
         size: "text",
         variant: "link",
+      },
+      {
+        className:
+          "text-body-sm focus-visible:ring-ring/50 focus-visible:ring-inset disabled:opacity-100",
+        size: ["inline-field", "text"],
+        variant: "inline-edit",
+      },
+      {
+        className: "h-auto min-h-7 rounded-md border px-2 py-1",
+        size: "inline-field",
+        variant: "inline-edit",
       },
     ],
     defaultVariants: {
@@ -112,9 +125,16 @@ export const buttonVariants = cva(
         default: "h-8 px-3 text-body-sm [&_svg]:size-4",
         field: "h-10 px-3 text-body-sm [&_svg]:size-4",
         icon: "size-8 p-0 [&_svg]:size-4",
+        // Dense row control sized like the color swatch trigger beside it.
+        "icon-2xs": "size-5 p-0 [&_svg]:size-3.5",
         "icon-lg": "size-9 p-0 [&_svg]:size-4.5",
         "icon-sm": "size-7 p-0 [&_svg]:size-3.5",
         "icon-xs": "size-6 p-0 [&_svg]:size-3.5",
+        // Text that opens a small bordered input or inline textarea in place.
+        // It shares that editor's border and padding, so the text keeps its
+        // position when the editor replaces it.
+        "inline-field":
+          "h-auto min-h-7 border px-2 py-1 text-body-sm font-normal",
         lg: "h-10 px-5 text-body-lg [&_svg]:size-4.5",
         sm: "h-7 px-2.5 text-body-sm [&_svg]:size-3.5",
         text: "h-auto min-h-4 p-0 text-caption font-normal",
@@ -143,12 +163,15 @@ export const buttonVariants = cva(
         outline: "border-border bg-control text-fg hover:bg-control-hover",
         // Outline treatment for dark backdrops, e.g. the status screens.
         overlay: "border-fg/20 bg-transparent text-fg hover:bg-fg/10",
-        // Compact pill-shaped action matching the mail metadata pills.
-        pill: "squircle h-auto rounded-sm bg-muted px-2 py-1 text-micro/none text-muted-fg hover:bg-control-hover hover:text-fg active:bg-control-active [&_svg]:size-3",
         // Full-width result row, e.g. settings search. The active look
         // follows data-active so callers only pass the state.
         result:
           "h-auto w-full justify-start bg-transparent py-4 text-left font-normal whitespace-normal text-muted-fg hover:bg-muted hover:text-fg data-[active=true]:bg-accent",
+        // Action chip revealed on a mail row. It shares the xs Pill box so it
+        // lines up with the row's metadata and label pills; translucent fills
+        // keep contrast on hovered, active and selected row surfaces.
+        "row-action":
+          "h-auto gap-1 rounded-sm border-0 bg-fg/8 px-2 py-1 text-micro/none text-fg hover:bg-fg/12 [&_svg]:size-3",
         // Quiet secondary action, e.g. the stop-response button.
         secondary:
           "bg-secondary text-secondary-fg shadow-sm hover:bg-secondary-hover",
@@ -159,8 +182,12 @@ export const buttonVariants = cva(
   }
 );
 
+// Merged variant classes keyed by variant tuple, so plain buttons skip
+// tailwind-merge on every render.
+const buttonClassNameCache = new Map<string, string>();
+
 export const buttonFooterClassName =
-  "squircle min-w-20 px-3.5 font-medium [&_svg]:size-3.5";
+  "min-w-20 px-3.5 font-medium [&_svg]:size-3.5";
 
 export type ButtonProps = BaseUIButtonProps &
   Omit<VariantProps<typeof buttonVariants>, "auxiliaryPress"> & {
@@ -185,6 +212,29 @@ export const Button = ({
   ...props
 }: ButtonProps) => {
   const [isAuxiliaryPress, setIsAuxiliaryPress] = useState(false);
+  const variantKey = `${isAuxiliaryPress}|${chrome}|${focusRing}|${fullWidth}|${size}|${variant}`;
+  const cachedClassName = buttonClassNameCache.get(variantKey);
+  const baseClassName =
+    cachedClassName ??
+    cn(
+      buttonVariants({
+        auxiliaryPress: isAuxiliaryPress,
+        chrome,
+        focusRing,
+        fullWidth,
+        size,
+        variant,
+      })
+    );
+  if (cachedClassName === undefined) {
+    buttonClassNameCache.set(variantKey, baseClassName);
+  }
+  let resolvedClassName: ButtonProps["className"] = baseClassName;
+  if (typeof className === "function") {
+    resolvedClassName = (state) => cn(baseClassName, className(state));
+  } else if (className !== undefined) {
+    resolvedClassName = cn(baseClassName, className);
+  }
   const content = pending ? (
     <span className="inline-grid place-items-center">
       <span
@@ -209,41 +259,20 @@ export const Button = ({
     <ButtonPrimitive
       {...props}
       aria-busy={pending || undefined}
-      className={
-        typeof className === "function"
-          ? (state) =>
-              cn(
-                buttonVariants({
-                  auxiliaryPress: isAuxiliaryPress,
-                  chrome,
-                  focusRing,
-                  fullWidth,
-                  size,
-                  variant,
-                }),
-                className(state)
-              )
-          : cn(
-              buttonVariants({
-                auxiliaryPress: isAuxiliaryPress,
-                chrome,
-                focusRing,
-                fullWidth,
-                size,
-                variant,
-              }),
-              className
-            )
-      }
+      className={resolvedClassName}
       disabled={pending || props.disabled}
       onKeyDown={(event) => {
         if (event.key === "Enter" || event.key === " ") {
           setIsAuxiliaryPress(false);
+          measurePressScale(event.currentTarget);
         }
         onKeyDown?.(event);
       }}
       onPointerDown={(event) => {
         setIsAuxiliaryPress(event.button !== 0);
+        if (event.button === 0) {
+          measurePressScale(event.currentTarget);
+        }
         onPointerDown?.(event);
       }}
       ref={ref}

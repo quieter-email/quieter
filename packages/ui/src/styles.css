@@ -100,7 +100,7 @@
   --font-sans: var(--font-geist);
   --font-heading: var(--font-geist);
   --font-mono: var(--font-geist-mono);
-  --radius: 0.5rem;
+  --radius: 0.25rem;
   --workspace-gap: 6px;
   --workspace-gap-wide: 8px;
   --settings-row-padding: 1rem;
@@ -158,7 +158,7 @@
   --switch-thumb: #9a9aa2;
   --card: var(--bg-surface);
   --card-fg: var(--fg);
-  --popover: #303034;
+  --popover: #202022;
   --popover-fg: var(--fg);
   --primary: oklch(0.95 0 0);
   --primary-fg: oklch(0.141 0 0);
@@ -258,6 +258,7 @@
 :root,
 .theme-light,
 .dark {
+  --popover-highlight: color-mix(in srgb, var(--popover), var(--popover-fg) 9%);
   --primary-hover: color-mix(in oklch, var(--primary), var(--fg) 8%);
   --primary-active: color-mix(in oklch, var(--primary), var(--fg) 16%);
   --destructive-hover: color-mix(in oklch, var(--destructive), var(--fg) 8%);
@@ -279,7 +280,7 @@
   --switch-thumb: var(--muted-fg);
   --card: var(--bg-surface);
   --card-fg: var(--fg);
-  --popover: color-mix(in srgb, var(--section), var(--fg) 9%);
+  --popover: color-mix(in srgb, var(--section), var(--fg) 3%);
   --popover-fg: var(--fg);
   --primary: var(--theme-primary);
   --primary-fg: var(--theme-primary-fg);
@@ -335,6 +336,7 @@
   --color-card-fg: var(--card-fg);
   --color-popover: var(--popover);
   --color-popover-fg: var(--popover-fg);
+  --color-popover-highlight: var(--popover-highlight);
   --color-primary: var(--primary);
   --color-primary-hover: var(--primary-hover);
   --color-primary-active: var(--primary-active);
@@ -430,8 +432,7 @@
   --radius-3xl: calc(var(--radius) + 10px);
   --radius-4xl: calc(var(--radius) + 12px);
   --radius-5xl: calc(var(--radius) + 14px);
-  /* xl (radius + 6px) plus the 16px inset around search and toolbar icon buttons. */
-  --radius-panel: calc(var(--radius) + 6px + 1rem);
+  --radius-panel: calc(var(--radius) + 10px);
   --radius-section: calc(var(--radius-panel) - 3px);
   --shadow-2xs: var(--shadow-2xs);
   --shadow-xs: var(--shadow-xs);
@@ -449,14 +450,6 @@
   * {
     @apply border-border;
     scrollbar-color: var(--scrollbar-thumb) transparent;
-  }
-
-  @supports (corner-shape: squircle) {
-    *,
-    ::before,
-    ::after {
-      corner-shape: superellipse(1.825);
-    }
   }
 
   *::-webkit-scrollbar-track {
@@ -477,18 +470,59 @@
   }
 }
 
-@utility not-squircle {
-  @supports (corner-shape: squircle) {
-    corner-shape: round;
+@property --scroll-fade-y-start {
+  syntax: "<length>";
+  inherits: false;
+  initial-value: 0px;
+}
+
+@property --scroll-fade-y-end {
+  syntax: "<length>";
+  inherits: false;
+  initial-value: 0px;
+}
+
+@keyframes scroll-fade-y-start {
+  from {
+    --scroll-fade-y-start: 0px;
+  }
+  to {
+    --scroll-fade-y-start: calc(var(--spacing) * 4);
   }
 }
 
-/* The base layer already shapes every corner as a superellipse, so this
-   only re-asserts the default, e.g. under a not-squircle ancestor. It exists
-   so the intent reads at the usage site and the class resolves to real CSS. */
-@utility squircle {
-  @supports (corner-shape: squircle) {
-    corner-shape: superellipse(1.825);
+@keyframes scroll-fade-y-end {
+  from {
+    --scroll-fade-y-end: calc(var(--spacing) * 4);
+  }
+  to {
+    --scroll-fade-y-end: 0px;
+  }
+}
+
+/* Fades a vertical scroll container's edge only while content is hidden past
+   it; each fade grows with the hidden distance, up to 1rem. Without overflow
+   the scroll timeline is inactive, so both fades stay 0 and nothing is masked.
+   Scroll padding keeps focused controls clear of the fades. Browsers without
+   scroll-driven animations keep the plain scroll edge. */
+@utility scroll-fade-y {
+  @supports (animation-timeline: scroll()) {
+    scroll-padding-block: calc(var(--spacing) * 4);
+    mask-image: linear-gradient(
+      to bottom,
+      transparent 0,
+      black var(--scroll-fade-y-start),
+      black calc(100% - var(--scroll-fade-y-end)),
+      transparent 100%
+    );
+    animation-name: scroll-fade-y-start, scroll-fade-y-end;
+    animation-duration: auto;
+    animation-timing-function: linear;
+    animation-fill-mode: both;
+    animation-timeline: scroll(self block);
+    animation-range:
+      0 calc(var(--spacing) * 4),
+      calc(100% - var(--spacing) * 4) 100%;
   }
 }
 
@@ -539,13 +573,18 @@
 }
 
 .q-color-picker.react-colorful {
-  width: 100%;
-  height: 10rem;
-  gap: 0.75rem;
+  width: auto;
+  height: 100%;
 }
 
 .q-custom-color-surface {
   background-color: color-mix(in srgb, var(--selected-color) 15%, transparent);
+}
+
+/* Pulled toward the text color so any picked hue stays legible as text; the
+   outline Pill tints its ring from this color too. */
+.q-custom-color-outline {
+  color: color-mix(in oklab, var(--selected-color) 70%, var(--fg));
 }
 
 .q-color-picker .react-colorful__saturation {
@@ -553,21 +592,34 @@
   border-bottom: 0;
 }
 
+/* The color picker draws hue as a separate vertical rail. */
 .q-color-picker .react-colorful__hue {
-  height: 0.5rem;
-  border-radius: 9999px;
-  corner-shape: round;
+  display: none;
 }
 
 .q-color-picker .react-colorful__pointer {
   width: 0.875rem;
   height: 0.875rem;
   border-width: 2px;
-  corner-shape: round;
 }
 
-.q-color-picker .react-colorful__pointer-fill {
-  corner-shape: round;
+/* Spectrum graphics: literal hues, matched to the saturation field's pointer. */
+.q-color-picker-hue {
+  background: linear-gradient(
+    to bottom,
+    #f00 0%,
+    #ff0 17%,
+    #0f0 33%,
+    #0ff 50%,
+    #00f 67%,
+    #f0f 83%,
+    #f00 100%
+  );
+}
+
+.q-color-picker-thumb {
+  border: 2px solid #fff;
+  box-shadow: 0 0 0 1px rgb(0 0 0 / 0.2);
 }
 
 .card-stack {

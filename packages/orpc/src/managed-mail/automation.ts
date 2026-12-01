@@ -11,6 +11,7 @@ import { AI_CREDIT_ADMISSION_BUSY_MESSAGE } from "@quieter/billing/ai-credit-err
 import { createMailboxAiBillingContext } from "@quieter/billing/ai-reservation";
 import { hasUserBillingFeature } from "@quieter/billing/entitlements";
 import { db } from "@quieter/database/client";
+import type { DatabaseTransaction } from "@quieter/database/client";
 import {
   gmailAutoLabelEvent,
   mailbox,
@@ -44,6 +45,8 @@ import { loadManagedAutomationLabelHistory } from "../mail-automation/history";
 import { reportAutoLabelUsage } from "../mail-automation/usage";
 import { runReceiveStage } from "../mail-receive";
 import type { ReceiveStageOutcome } from "../mail-receive";
+import { publishMailboxChange } from "../mailbox-changes";
+import { appendManagedMailboxContentChange } from "./changes";
 import { updateManagedMessageLabelAssignments } from "./labels/repository";
 
 const AUTO_LABEL_RETRY_BASE_MS = 1000 * 60 * 5;
@@ -61,7 +64,7 @@ type ManagedAutoLabelContext = {
 const toAutomationMessage = (
   message: typeof managedMailMessage.$inferSelect,
   attachments: { fileName: string; mimeType: string }[]
-): AutomationMailMessage => {
+): AutomationMailMessage & { threadId: string } => {
   const labelsByState = {
     active: [
       MAILBOX_LABELS.inbox,
@@ -235,6 +238,36 @@ const getOrCreateManagedAutoLabelEvent = async (
   return event;
 };
 
+const applyManagedAutoLabels = async (
+  tx: DatabaseTransaction,
+  input: {
+    mailboxId: string;
+    messageId: string;
+    threadId: string;
+    labelIds: string[];
+  }
+) => {
+  const { changedMessageIds } = await updateManagedMessageLabelAssignments({
+    addLabelIds: input.labelIds,
+    database: tx,
+    mailboxId: input.mailboxId,
+    messageIds: [input.messageId],
+    source: "ai_auto_label",
+  });
+  return changedMessageIds.size > 0
+    ? await appendManagedMailboxContentChange(tx, {
+        changes: [
+          {
+            kind: "message.labels",
+            messageId: input.messageId,
+            threadId: input.threadId,
+          },
+        ],
+        mailboxId: input.mailboxId,
+      })
+    : null;
+};
+
 const markManagedAutoLabelEventAppliedWithoutUsage = async (
   eventId: string
 ) => {
@@ -261,6 +294,7 @@ const processManagedAutoLabelMessage = async (input: {
   mailboxId: string;
   messageId: string;
   organizationId: string;
+  resumeAdmissionBusy?: boolean;
   userId: string;
 }): Promise<ReceiveStageOutcome<"auto_label">> => {
   let event = await getOrCreateManagedAutoLabelEvent(
@@ -291,7 +325,9 @@ const processManagedAutoLabelMessage = async (input: {
               userId: input.userId,
             })
           : null;
-      if (budgetStatus?.allowed !== true) {
+      const resumeAdmissionBusy =
+        reason === "admission_busy" && input.resumeAdmissionBusy === true;
+      if (budgetStatus?.allowed !== true && !resumeAdmissionBusy) {
         return { reason, retryAt: event.nextAttemptAt, status: "retry" };
       }
     }
@@ -328,12 +364,16 @@ const processManagedAutoLabelMessage = async (input: {
         });
         if (!budgetStatus.allowed) {
           if (deterministicLabelIds.length > 0) {
-            await updateManagedMessageLabelAssignments({
-              addLabelIds: deterministicLabelIds,
-              mailboxId: input.mailboxId,
-              messageIds: [input.messageId],
-              source: "ai_auto_label",
-            });
+            const committed = await db.transaction(
+              async (tx) =>
+                await applyManagedAutoLabels(tx, {
+                  labelIds: deterministicLabelIds,
+                  mailboxId: input.mailboxId,
+                  messageId: input.messageId,
+                  threadId: message.threadId,
+                })
+            );
+            await publishMailboxChange(committed);
           }
           const retryAt = await deferAutoLabelAutomation(
             event.id,
@@ -366,6 +406,7 @@ const processManagedAutoLabelMessage = async (input: {
               provider: "managed",
             }),
       ]);
+      let suggestedLabelIds: string[] = [];
       const aiLabelIds =
         aiLabels.length === 0
           ? []
@@ -384,6 +425,9 @@ const processManagedAutoLabelMessage = async (input: {
                   : serializeAiAgentContext(memoryContext),
               message,
               model: input.autoLabelContext.model,
+              onSuggestions: (labelIds) => {
+                suggestedLabelIds = labelIds;
+              },
               onUsage: (reportedUsage) => {
                 usage = reportedUsage;
               },
@@ -400,6 +444,7 @@ const processManagedAutoLabelMessage = async (input: {
           lastError: null,
           model: aiLabels.length > 0 ? input.autoLabelContext.model : null,
           promptTokens: usage.promptTokens,
+          suggestedLabelIds,
           updatedAt: new Date(),
           // Unreportable usage is terminal; only retryable reporting failures
           // keep usageReportedAt unset.
@@ -423,20 +468,21 @@ const processManagedAutoLabelMessage = async (input: {
         : null;
 
     const now = new Date();
-    await db.transaction(async (transaction) => {
-      if (labelIds.length > 0 && currentMessage) {
-        await updateManagedMessageLabelAssignments({
-          addLabelIds: labelIds,
-          database: transaction,
-          mailboxId: input.mailboxId,
-          messageIds: [input.messageId],
-          source: "ai_auto_label",
-        });
-      }
+    const committed = await db.transaction(async (transaction) => {
+      const change =
+        labelIds.length > 0 && currentMessage
+          ? await applyManagedAutoLabels(transaction, {
+              labelIds,
+              mailboxId: input.mailboxId,
+              messageId: input.messageId,
+              threadId: currentMessage.threadId,
+            })
+          : null;
       const [applied] = await transaction
         .update(gmailAutoLabelEvent)
         .set({
           appliedAt: now,
+          labelIds: currentMessage === null ? [] : labelIds,
           lastError: null,
           nextAttemptAt: null,
           updatedAt: now,
@@ -446,7 +492,9 @@ const processManagedAutoLabelMessage = async (input: {
       if (applied === undefined) {
         throw new Error("Managed auto-label application was not saved.");
       }
+      return change;
     });
+    await publishMailboxChange(committed);
     await reportAutoLabelUsage({ ...event, userId: input.userId });
     return { status: "complete" };
   } catch (error) {
@@ -620,7 +668,11 @@ export const processManagedMailAutomation = async (input: {
         async (messageId) =>
           await runReceiveStage({
             execute: async (identity) =>
-              await processManagedAutoLabelMessage({ ...context, ...identity }),
+              await processManagedAutoLabelMessage({
+                ...context,
+                ...identity,
+                resumeAdmissionBusy: true,
+              }),
             identity: { mailboxId: input.mailboxId, messageId },
             stage: "auto_label",
           })

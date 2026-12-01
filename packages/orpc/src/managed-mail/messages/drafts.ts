@@ -13,7 +13,7 @@ import {
   organizationMailSendIdempotency,
 } from "@quieter/database/schema";
 import { buildMimeMessage } from "@quieter/mail/compose/mime";
-import type { composeDraftInputSchema } from "@quieter/mail/compose/schema";
+import type { composeSaveDraftInputSchema } from "@quieter/mail/compose/schema";
 import { resolveMailSender } from "@quieter/mail/compose/sender";
 import {
   parseRawMailAttachments,
@@ -23,8 +23,10 @@ import { reportError } from "@quieter/observability";
 import { and, asc, eq, inArray, ne, sql } from "drizzle-orm";
 import type { z } from "zod";
 
+import { publishMailboxChange } from "../../mailbox-changes";
 import { getAuthorizedManagedMailbox } from "../../mailbox/access";
 import { hashRequest } from "../../request-hash";
+import { appendManagedMailboxContentChange } from "../changes";
 import {
   createManagedMessageSearchText,
   normalizeManagedSearchValue,
@@ -36,9 +38,12 @@ import {
 } from "./raw-object";
 import { storeRawMailObject } from "./raw-object-lifecycle";
 
-type ComposeDraftInput = z.infer<typeof composeDraftInputSchema>;
+type ComposeDraftInput = z.infer<typeof composeSaveDraftInputSchema>;
 
-const hashManagedDraftContent = async (raw: Uint8Array) => {
+const hashManagedDraftContent = async (
+  raw: Uint8Array,
+  recipients: ComposeDraftInput["recipients"]
+) => {
   const message = await parseRawMailMessage(raw);
   const attachments = await parseRawMailAttachments(raw);
   return hashRequest({
@@ -49,10 +54,8 @@ const hashManagedDraftContent = async (raw: Uint8Array) => {
       inline: attachment.inline,
       mimeType: attachment.mimeType,
     })),
-    bcc: message.bcc,
     bodyHtml: message.bodyHtml,
     bodyText: message.bodyText,
-    cc: message.cc,
     from: message.from,
     headers: message.headers.filter(
       (header) =>
@@ -73,10 +76,10 @@ const hashManagedDraftContent = async (raw: Uint8Array) => {
         ].includes(header.name.toLowerCase())
     ),
     inReplyTo: message.inReplyTo,
+    recipients,
     references: message.references,
     replyTo: message.replyTo,
     subject: message.subject,
-    to: message.to,
   });
 };
 
@@ -179,7 +182,7 @@ const assertPrivateDraftContext = async (
 };
 
 export const saveManagedDraft = async (input: {
-  draft: z.infer<typeof composeDraftInputSchema>;
+  draft: ComposeDraftInput;
   privateContext?: boolean;
   mailboxId: string;
   userId: string;
@@ -293,9 +296,17 @@ export const saveManagedDraft = async (input: {
       draft.baseRevision === undefined &&
       threadId === existing.threadId
     ) {
-      const requestedHash = await hashManagedDraftContent(raw);
+      const requestedHash = await hashManagedDraftContent(
+        raw,
+        draft.recipients
+      );
       const storedHash = await hashManagedDraftContent(
-        await readRawMailObject(existing)
+        await readRawMailObject(existing),
+        {
+          bcc: existing.bcc ?? "",
+          cc: existing.cc ?? "",
+          to: existing.to ?? "",
+        }
       );
       if (requestedHash === storedHash) {
         return await db.transaction(async (tx) => {
@@ -390,7 +401,7 @@ export const saveManagedDraft = async (input: {
     toNormalized: normalizeManagedSearchValue(draft.recipients.to),
     updatedAt: now,
   };
-  await db.transaction(async (tx) => {
+  const committed = await db.transaction(async (tx) => {
     if (existing === undefined) {
       await tx.insert(managedMailMessage).values({
         ...values,
@@ -433,14 +444,23 @@ export const saveManagedDraft = async (input: {
     if (savedAttachments.length > 0) {
       await tx.insert(managedMailAttachment).values(savedAttachments);
     }
-    await tx
-      .update(mailbox)
-      .set({
-        contentRevision: sql`${mailbox.contentRevision} + 1`,
-        updatedAt: now,
-      })
-      .where(eq(mailbox.id, mailboxId));
+    const affectedThreadIds = new Set([
+      threadId,
+      existing?.threadId ?? threadId,
+    ]);
+    return await appendManagedMailboxContentChange(tx, {
+      changes:
+        existing === undefined
+          ? [{ kind: "message.added", messageId, threadId }]
+          : [...affectedThreadIds].map((affectedThreadId) => ({
+              kind: "capture.changed",
+              threadId: affectedThreadId,
+            })),
+      mailboxId,
+      updatedAt: now,
+    });
   });
+  await publishMailboxChange(committed);
   const previousObject =
     existing === undefined ? null : getRawMailObjectReference(existing);
   if (previousObject) {
@@ -470,7 +490,7 @@ export const deleteManagedDraft = async (input: {
     ...input,
     requiredRoles: ["responder", "manager"],
   });
-  const deleted = await db.transaction(async (tx) => {
+  const { committed: change, deleted } = await db.transaction(async (tx) => {
     const [existing] = await tx
       .select({
         id: managedMailMessage.id,
@@ -490,7 +510,7 @@ export const deleteManagedDraft = async (input: {
       throw new ORPCError("CONFLICT", {
         data: { draftConflict: true },
         message:
-          "The original draft is no longer available. Check Sent before scheduling it again.",
+          "The original draft is no longer available. Check Sent before trying again.",
       });
     }
     if (
@@ -540,17 +560,20 @@ export const deleteManagedDraft = async (input: {
         )
       )
       .returning();
-    if (records.length > 0) {
-      await tx
-        .update(mailbox)
-        .set({
-          contentRevision: sql`${mailbox.contentRevision} + 1`,
-          updatedAt: new Date(),
-        })
-        .where(eq(mailbox.id, input.mailboxId));
-    }
-    return records[0];
+    const committed =
+      records.length > 0
+        ? await appendManagedMailboxContentChange(tx, {
+            changes: records.map(({ id, threadId }) => ({
+              kind: "message.deleted",
+              messageId: id,
+              threadId,
+            })),
+            mailboxId: input.mailboxId,
+          })
+        : null;
+    return { committed, deleted: records[0] };
   });
+  await publishMailboxChange(change);
   if (deleted !== undefined) {
     const object = getRawMailObjectReference(deleted);
     if (object) {

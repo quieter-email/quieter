@@ -22,7 +22,7 @@ import {
 import { reportError } from "@quieter/observability";
 import { dynamicTool, isStepCount, Output, ToolLoopAgent } from "ai";
 import type { ToolSet } from "ai";
-import { and, asc, eq, gt, inArray, isNull, lt, or, sql } from "drizzle-orm";
+import { and, desc, eq, gt, inArray, isNull, lt, or, sql } from "drizzle-orm";
 import { convert } from "html-to-text";
 import { z } from "zod";
 
@@ -49,6 +49,8 @@ import type { ReceiveStageOutcome } from "../mail-receive";
 import { publishMailUpdate } from "../mail-updates";
 import { composeMailOperations } from "../mail/compose";
 import { queriesMailOperations } from "../mail/queries";
+import { mailboxAutomationFilter } from "../mailbox/automation-scope";
+import type { MailboxAutomationScope } from "../mailbox/automation-scope";
 import { assertAgentMailboxAccess } from "./access";
 import { assertMailAgentRunAuthority } from "./authority";
 import {
@@ -140,7 +142,9 @@ const runResultSchema = z.strictObject({
   summary: z.string().min(1).max(6000),
 });
 
-const claimNextRun = async (): Promise<ClaimedRun | null> =>
+const claimNextRun = async (
+  scope: MailboxAutomationScope
+): Promise<ClaimedRun | null> =>
   await db.transaction(async (tx) => {
     await tx.execute(
       sql`select set_config('quieter.action_protocol', 'personal-actions-v1', true)`
@@ -150,21 +154,24 @@ const claimNextRun = async (): Promise<ClaimedRun | null> =>
       .select()
       .from(mailboxAgentRun)
       .where(
-        or(
-          and(
-            eq(mailboxAgentRun.status, "queued"),
-            or(
-              isNull(mailboxAgentRun.leaseExpiresAt),
+        and(
+          mailboxAutomationFilter(mailboxAgentRun.mailboxId, scope),
+          or(
+            and(
+              eq(mailboxAgentRun.status, "queued"),
+              or(
+                isNull(mailboxAgentRun.leaseExpiresAt),
+                lt(mailboxAgentRun.leaseExpiresAt, now)
+              )
+            ),
+            and(
+              eq(mailboxAgentRun.status, "running"),
               lt(mailboxAgentRun.leaseExpiresAt, now)
             )
-          ),
-          and(
-            eq(mailboxAgentRun.status, "running"),
-            lt(mailboxAgentRun.leaseExpiresAt, now)
           )
         )
       )
-      .orderBy(asc(mailboxAgentRun.createdAt))
+      .orderBy(desc(mailboxAgentRun.createdAt))
       .limit(1)
       .for("update", { skipLocked: true });
     if (candidate === undefined) {
@@ -1131,49 +1138,16 @@ const executeRun = async (
   }
 };
 
-export const drainMailAgentRuns = async (input: { limit?: number } = {}) => {
-  let processed = 0;
-  const outcomes: Record<
-    ReceiveStageOutcome<"personal_action">["status"],
-    number
-  > = {
-    complete: 0,
-    lost_ownership: 0,
-    needs_attention: 0,
-    retry: 0,
-    skipped: 0,
-  };
-  for (
-    let index = 0;
-    index < Math.min(3, Math.max(1, input.limit ?? 2));
-    index += 1
-  ) {
-    const run = await claimNextRun();
-    if (run === null) {
-      break;
-    }
-    const outcome =
-      run.triggerKind === "mail_received" && run.messageId !== null
-        ? await runReceiveStage({
-            execute: async () => await executeRun(run),
-            identity: {
-              actorUserId: run.actorUserId,
-              mailboxId: run.mailboxId,
-              messageId: run.messageId,
-              runId: run.id,
-            },
-            stage: "personal_action",
-          })
-        : await executeRun(run);
-    outcomes[outcome.status] += 1;
-    processed += 1;
-  }
+export const reportPendingMailAgentUsage = async (
+  input: MailboxAutomationScope = {}
+) => {
   const pendingUsage = await db
     .select()
     .from(mailboxAgentRun)
     .where(
       and(
-        sql`${mailboxAgentRun.usageReportedAt} is null`,
+        mailboxAutomationFilter(mailboxAgentRun.mailboxId, input),
+        sql`${mailboxAgentRun.usageReportedAt} is null and ${mailboxAgentRun.usage} is not null and ${mailboxAgentRun.usage} <> '[]'::jsonb`,
         inArray(mailboxAgentRun.status, [
           "succeeded",
           "skipped",
@@ -1194,6 +1168,7 @@ export const drainMailAgentRuns = async (input: { limit?: number } = {}) => {
     .from(mailboxAgentRevision)
     .where(
       and(
+        mailboxAutomationFilter(mailboxAgentRevision.mailboxId, input),
         sql`${mailboxAgentRevision.usageReportedAt} is null`,
         sql`${mailboxAgentRevision.usage} is not null`
       )
@@ -1217,5 +1192,59 @@ export const drainMailAgentRuns = async (input: { limit?: number } = {}) => {
       }
     }
   }
-  return { outcomes, processed };
+};
+
+export const drainMailAgentRuns = async (
+  input: MailboxAutomationScope & { concurrency?: number; limit?: number } = {}
+) => {
+  const limit = Math.min(12, Math.max(1, input.limit ?? 2));
+  const concurrency = Math.min(limit, Math.max(1, input.concurrency ?? 2));
+  let claimed = 0;
+  const outcomes: Record<
+    ReceiveStageOutcome<"personal_action">["status"],
+    number
+  > = {
+    complete: 0,
+    lost_ownership: 0,
+    needs_attention: 0,
+    retry: 0,
+    skipped: 0,
+  };
+  const workers = await Promise.allSettled(
+    Array.from({ length: concurrency }, async () => {
+      while (true) {
+        if (claimed >= limit) {
+          return;
+        }
+        claimed += 1;
+        const run = await claimNextRun(input);
+        if (run === null) {
+          claimed -= 1;
+          return;
+        }
+        const outcome =
+          run.triggerKind === "mail_received" && run.messageId !== null
+            ? await runReceiveStage({
+                execute: async () => await executeRun(run),
+                identity: {
+                  actorUserId: run.actorUserId,
+                  mailboxId: run.mailboxId,
+                  messageId: run.messageId,
+                  runId: run.id,
+                },
+                stage: "personal_action",
+              })
+            : await executeRun(run);
+        outcomes[outcome.status] += 1;
+      }
+    })
+  );
+  const failure = workers.find(
+    (outcome): outcome is PromiseRejectedResult => outcome.status === "rejected"
+  );
+  if (failure !== undefined) {
+    throw failure.reason;
+  }
+  await reportPendingMailAgentUsage(input);
+  return { outcomes, processed: claimed };
 };

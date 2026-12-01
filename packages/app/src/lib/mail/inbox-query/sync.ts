@@ -12,7 +12,10 @@ import type {
   MessageListItem,
   ThreadMessagesResult,
 } from "@quieter/app/lib/mail";
-import { updateMailQueryFromServer } from "@quieter/app/lib/mail-mutations";
+import {
+  getMailMutationVersion,
+  updateMailQueryFromServer,
+} from "@quieter/app/lib/mail-mutations";
 import {
   applySyncDeltaToQueryData,
   mergeRefreshedMailboxPagesIntoQueryData,
@@ -23,10 +26,13 @@ import type { MessagesQueryData } from "@quieter/app/lib/mail/inbox-query/data";
 import {
   getLiveSyncQueryKey,
   getMessagesQueryKey,
+  getSidebarMailCountQueryKey,
+  isRetainedFilter,
   normalizeSearchQuery,
   parsePageToken,
 } from "@quieter/app/lib/mail/inbox-query/keys";
 import { getCachedMessagesQueries } from "@quieter/app/lib/mail/inbox-query/query-cache";
+import { invalidateRetainedConversations } from "@quieter/app/lib/mail/retained-conversations";
 import { getThreadQueryKey } from "@quieter/app/lib/mail/thread-query";
 import { listManagedDemoMessages } from "@quieter/app/lib/managed-mail/demo-managed-mail";
 import { rpc } from "@quieter/app/lib/orpc";
@@ -43,10 +49,19 @@ import {
 import { infiniteQueryOptions, queryOptions } from "@tanstack/react-query";
 import type { QueryClient, QueryPersister } from "@tanstack/react-query";
 
+import { requestMailboxDelta } from "./sync-request";
+
 // Keep full-refresh fallbacks bounded after an infinite query restores a deep persisted list.
 const GMAIL_MAILBOX_REFRESH_PAGE_LIMIT = 3;
+const MESSAGE_PAGE_SIZE = 15;
+const OTHER_MESSAGE_PAGE_SIZE = 25;
 
 type MessagesQueryKey = ReturnType<typeof getMessagesQueryKey>;
+
+export const liveMailboxChangeVersions = new WeakMap<
+  QueryClient,
+  ReadonlyMap<string, string>
+>();
 
 const messagesQueryPersister: QueryPersister<
   ListMessagesPageResult,
@@ -64,22 +79,33 @@ const messagesQueryPersister: QueryPersister<
 
 type RefreshLoadedMessagesPagesOptions = {
   maxPageCount?: number;
-  signal?: AbortSignal;
   preserveHistoryId?: string;
+  preserveUnrefreshedPages?: boolean;
   refreshThreads?: boolean;
+  signal?: AbortSignal;
 };
 
-const fetchMessagesPage = async (
-  mailboxId: string,
-  mailbox: MailboxCategory,
-  pageToken: string | undefined,
-  searchQuery?: string | null,
-  signal?: AbortSignal
-) => {
+export const fetchMessagesPage = async ({
+  mailboxId,
+  mailbox,
+  pageToken,
+  searchQuery,
+  signal,
+  maxResults = pageToken === undefined
+    ? MESSAGE_PAGE_SIZE
+    : OTHER_MESSAGE_PAGE_SIZE,
+}: {
+  mailboxId: string;
+  mailbox: MailboxCategory;
+  pageToken?: string;
+  searchQuery?: string | null;
+  signal?: AbortSignal;
+  maxResults?: number;
+}) => {
   if (isManagedSandboxMailboxId(mailboxId)) {
     return listManagedDemoMessages({
       category: mailbox,
-      maxResults: 15,
+      maxResults,
       pageToken,
       query: normalizeSearchQuery(searchQuery),
     });
@@ -89,7 +115,7 @@ const fetchMessagesPage = async (
     return listDemoMessages({
       category: mailbox,
       mailboxId,
-      maxResults: 15,
+      maxResults,
       pageToken,
       query: normalizeSearchQuery(searchQuery),
     });
@@ -99,7 +125,7 @@ const fetchMessagesPage = async (
     {
       category: mailbox,
       mailboxId,
-      maxResults: 15,
+      maxResults,
       pageToken,
       query: normalizeSearchQuery(searchQuery),
     },
@@ -139,6 +165,7 @@ const beginRefresh = (
   const key = JSON.stringify(queryKey);
   operations.get(key)?.cancel();
   const controller = new AbortController();
+  const mutationVersion = getMailMutationVersion(queryClient, queryKey[1]);
   const query = queryClient
     .getQueryCache()
     .build<unknown, Error, unknown>(queryClient, { queryKey });
@@ -147,7 +174,8 @@ const beginRefresh = (
       operation.signal.throwIfAborted();
       if (
         operations.get(key) !== operation ||
-        queryClient.getQueryCache().get(query.queryHash) !== query
+        queryClient.getQueryCache().get(query.queryHash) !== query ||
+        getMailMutationVersion(queryClient, queryKey[1]) !== mutationVersion
       ) {
         throw new DOMException("Mail refresh superseded", "AbortError");
       }
@@ -196,42 +224,80 @@ const refreshMessagesPages = async (
   const refreshedPageParams: (string | undefined)[] = [];
   const oldHistoryId =
     options.preserveHistoryId ?? currentMessages?.pages[0]?.historyId;
+  const oldChangeVersion = currentMessages?.pages[0]?.changeVersion;
+  const preserveUnrefreshedPages = options.preserveUnrefreshedPages !== false;
+  // Sandbox lists return individual messages; every other list returns one row per thread.
+  const rowScope = isSandboxMailboxId(mailboxId) ? "message" : "thread";
   let pageToken: string | undefined;
+  // Intermediate publications hide the tail continuation until the refresh settles.
+  let withheldContinuation:
+    | { pageCount: number; pageParam: string | undefined; token: string }
+    | undefined;
+  const restoreWithheldContinuation = (
+    data: MessagesQueryData
+  ): MessagesQueryData => {
+    const lastPageIndex = data.pages.length - 1;
+    if (
+      withheldContinuation === undefined ||
+      data.pages.length !== withheldContinuation.pageCount ||
+      data.pageParams[lastPageIndex] !== withheldContinuation.pageParam ||
+      data.pages[lastPageIndex].nextPageToken !== undefined
+    ) {
+      return data;
+    }
+    const { token } = withheldContinuation;
+    return {
+      ...data,
+      pages: data.pages.map((page, index) =>
+        index === lastPageIndex ? { ...page, nextPageToken: token } : page
+      ),
+    };
+  };
 
   const publish = (complete: boolean) => {
     operation.assertCurrent();
     const pages = refreshedPages.map((page, index) => ({
       ...page,
-      ...(index === 0 && !complete ? { historyId: oldHistoryId } : {}),
-      ...(index === refreshedPages.length - 1 && !complete
-        ? { nextPageToken: undefined }
+      ...(index === 0 && !complete
+        ? { changeVersion: oldChangeVersion, historyId: oldHistoryId }
         : {}),
     }));
     if (options.preserveHistoryId !== undefined) {
       pages[0].historyId = options.preserveHistoryId;
+      pages[0].changeVersion = oldChangeVersion;
     }
-    const enriched = mergeRefreshedMailboxPagesIntoQueryData(
-      currentMessages,
-      pages,
-      refreshedPageParams
-    );
     updateMailQueryFromServer<MessagesQueryData>(
       queryClient,
       messagesQueryKey,
       (data) => {
         const merged = mergeRefreshedMailboxPagesIntoQueryData(
-          data,
-          enriched.pages,
-          refreshedPageParams
+          data === undefined ? data : restoreWithheldContinuation(data),
+          pages,
+          refreshedPageParams,
+          { preserveUnrefreshedPages, rowScope }
         );
-        return {
-          ...merged,
-          pages: merged.pages.map((page, index) =>
-            index === 0
-              ? { ...page, refreshing: complete ? undefined : true }
-              : page
-          ),
-        };
+        const lastPageIndex = merged.pages.length - 1;
+        const continuationToken = merged.pages[lastPageIndex]?.nextPageToken;
+        withheldContinuation =
+          complete ||
+          continuationToken === undefined ||
+          continuationToken === ""
+            ? undefined
+            : {
+                pageCount: merged.pages.length,
+                pageParam: merged.pageParams[lastPageIndex],
+                token: continuationToken,
+              };
+        const publishedPages: MessagesQueryData["pages"] = merged.pages.map(
+          (page, index) => ({
+            ...page,
+            ...(index === 0 ? { refreshing: complete ? undefined : true } : {}),
+            ...(!complete && index === lastPageIndex
+              ? { nextPageToken: undefined }
+              : {}),
+          })
+        );
+        return { ...merged, pages: publishedPages };
       }
     );
   };
@@ -251,15 +317,12 @@ const refreshMessagesPages = async (
         if (!data?.pages[0]?.refreshing) {
           return data;
         }
+        const restored = restoreWithheldContinuation(data);
         return {
-          ...data,
-          pages: data.pages.map((page, index) => ({
-            ...page,
-            ...(index === 0 ? { refreshing: undefined } : {}),
-            ...(index === data.pages.length - 1
-              ? { nextPageToken: pageToken }
-              : {}),
-          })),
+          ...restored,
+          pages: restored.pages.map((page, index) =>
+            index === 0 ? { ...page, refreshing: undefined } : page
+          ),
         };
       }
     );
@@ -267,13 +330,13 @@ const refreshMessagesPages = async (
   try {
     for (let pageIndex = 0; pageIndex < refreshedPageCount; pageIndex += 1) {
       operation.assertCurrent();
-      const refreshedPage = await fetchMessagesPage(
-        mailboxId,
+      const refreshedPage = await fetchMessagesPage({
         mailbox,
+        mailboxId,
         pageToken,
         searchQuery,
-        operation.signal
-      );
+        signal: operation.signal,
+      });
       operation.assertCurrent();
       if (pageIndex === 0) {
         await queryClient.cancelQueries({
@@ -288,6 +351,23 @@ const refreshMessagesPages = async (
       const complete = !pageToken || pageIndex + 1 === refreshedPageCount;
       publish(complete);
       if (complete) {
+        if (
+          options.maxPageCount !== 1 &&
+          isRetainedFilter(messagesQueryKey) &&
+          queryClient.getQueryCache().findAll({
+            exact: true,
+            queryKey: messagesQueryKey,
+            type: "active",
+          }).length > 0
+        ) {
+          void invalidateRetainedConversations(queryClient, mailboxId, "all", {
+            excludeThreadIds: new Set(
+              refreshedPages.flatMap((page) =>
+                page.messages.map((row) => row.threadId)
+              )
+            ),
+          });
+        }
         operation.restorePagination = undefined;
         break;
       }
@@ -373,22 +453,22 @@ export const refreshCachedMailboxQueries = async (
     (cachedQuery) => cachedQuery.mailbox === mailbox
   );
 
-  if (cachedQueries.length === 0) {
-    await refreshLoadedMessagesPages(queryClient, mailboxId, mailbox);
-    return;
-  }
-
-  await Promise.all(
-    cachedQueries.map(
-      async (cachedQuery) =>
-        await refreshLoadedMessagesPages(
-          queryClient,
-          mailboxId,
-          mailbox,
-          cachedQuery.searchQuery
-        )
-    )
-  );
+  await Promise.all([
+    queryClient.invalidateQueries({
+      queryKey: getSidebarMailCountQueryKey(mailboxId, mailbox),
+    }),
+    ...(cachedQueries.length === 0
+      ? [refreshLoadedMessagesPages(queryClient, mailboxId, mailbox)]
+      : cachedQueries.map(
+          async (cachedQuery) =>
+            await refreshLoadedMessagesPages(
+              queryClient,
+              mailboxId,
+              mailbox,
+              cachedQuery.searchQuery
+            )
+        )),
+  ]);
 };
 
 export const applyMailboxSyncDelta = async (
@@ -398,30 +478,38 @@ export const applyMailboxSyncDelta = async (
   updatedMessages: readonly MessageListItem[],
   removedMessageIds: readonly string[],
   signal?: AbortSignal,
-  refreshThreadIds: readonly string[] = []
+  refreshThreadIds: readonly string[] = [],
+  replacedThreadIds?: readonly string[],
+  checkpoint?: { changeVersion?: string; historyId: string }
 ) => {
   signal?.throwIfAborted();
-  const threadsNeedingRefresh = new Set<string>();
+  const threadsNeedingRefresh = new Set(refreshThreadIds);
   for (const [, thread] of queryClient.getQueriesData<ThreadMessagesResult>({
     predicate: ({ queryKey }) =>
       queryKey[0] === "message-thread" && queryKey[2] === mailboxId,
   })) {
     if (
       thread !== undefined &&
-      (refreshThreadIds.includes(thread.threadId) ||
-        thread.messages.some((message) =>
-          removedMessageIds.includes(message.id)
-        ))
+      thread.messages.some((message) => removedMessageIds.includes(message.id))
     ) {
       threadsNeedingRefresh.add(thread.threadId);
     }
   }
-  if (updatedMessages.length > 0 || removedMessageIds.length > 0) {
+  if (
+    updatedMessages.length > 0 ||
+    removedMessageIds.length > 0 ||
+    (replacedThreadIds?.length ?? 0) > 0
+  ) {
     updateMailQueryFromServer<MessagesQueryData>(
       queryClient,
       messagesQueryKey,
       (data) =>
-        applySyncDeltaToQueryData(data, updatedMessages, removedMessageIds)
+        applySyncDeltaToQueryData(
+          data,
+          updatedMessages,
+          removedMessageIds,
+          replacedThreadIds
+        )
     );
   }
 
@@ -430,7 +518,54 @@ export const applyMailboxSyncDelta = async (
     ReturnType<typeof getThreadQueryKey>
   >();
 
-  for (const updatedMessage of updatedMessages) {
+  const excludeThreadIds = isRetainedFilter(messagesQueryKey)
+    ? new Set(updatedMessages.map((row) => row.threadId))
+    : undefined;
+  const affectedRetainedThreads = new Set([
+    ...(replacedThreadIds ?? []),
+    ...refreshThreadIds,
+  ]);
+  if (removedMessageIds.length > 0) {
+    const removed = new Set(removedMessageIds);
+    for (const [, row] of queryClient.getQueriesData<MessageListItem | null>({
+      queryKey: ["mail-retained-conversation", mailboxId],
+    })) {
+      if (row && removed.has(row.id)) {
+        affectedRetainedThreads.add(row.threadId);
+      }
+    }
+  }
+  if (replacedThreadIds !== undefined) {
+    if (affectedRetainedThreads.size > 0) {
+      void invalidateRetainedConversations(
+        queryClient,
+        mailboxId,
+        affectedRetainedThreads,
+        { excludeThreadIds }
+      );
+    }
+  } else if (
+    isRetainedFilter(messagesQueryKey) &&
+    (removedMessageIds.length > 0 ||
+      refreshThreadIds.length > 0 ||
+      updatedMessages.length > 0)
+  ) {
+    void invalidateRetainedConversations(queryClient, mailboxId, "all", {
+      excludeThreadIds,
+    });
+  } else if (affectedRetainedThreads.size > 0) {
+    void invalidateRetainedConversations(
+      queryClient,
+      mailboxId,
+      affectedRetainedThreads,
+      { excludeThreadIds }
+    );
+  }
+
+  // A list anchor carries aggregate metadata. Refresh the full thread from its own read path.
+  for (const updatedMessage of replacedThreadIds === undefined
+    ? updatedMessages
+    : []) {
     const threadQueryKey = getThreadQueryKey(
       mailboxId,
       updatedMessage.threadId
@@ -456,21 +591,39 @@ export const applyMailboxSyncDelta = async (
     );
   }
 
-  await Promise.all([
-    persistQueryByKey(messagesQueryKey, queryClient),
-    ...Array.from(touchedThreadQueryKeys.values(), async (threadQueryKey) => {
+  await Promise.all(
+    Array.from(touchedThreadQueryKeys.values(), async (threadQueryKey) => {
       await persistQueryByKey(threadQueryKey, queryClient);
-    }),
-  ]);
+    })
+  );
   signal?.throwIfAborted();
   await Promise.all(
     [...threadsNeedingRefresh].map(async (threadId) => {
-      await queryClient.invalidateQueries(
-        { exact: true, queryKey: getThreadQueryKey(mailboxId, threadId) },
-        { cancelRefetch: true }
-      );
+      const filters = {
+        exact: true,
+        queryKey: getThreadQueryKey(mailboxId, threadId),
+      };
+      if (replacedThreadIds !== undefined) {
+        await queryClient.cancelQueries(filters);
+        signal?.throwIfAborted();
+      }
+      await queryClient.invalidateQueries(filters, { cancelRefetch: true });
     })
   );
+  signal?.throwIfAborted();
+  if (checkpoint !== undefined) {
+    updateMailQueryFromServer<MessagesQueryData>(
+      queryClient,
+      messagesQueryKey,
+      (data) =>
+        updateFirstPageHistoryId(
+          data,
+          checkpoint.historyId,
+          checkpoint.changeVersion
+        )
+    );
+  }
+  await persistQueryByKey(messagesQueryKey, queryClient);
 };
 
 const syncOwnedMessages = async (
@@ -494,13 +647,18 @@ const syncOwnedMessages = async (
     );
   }
 
-  if (mailbox === "drafts" || normalizeSearchQuery(searchQuery)) {
+  if (
+    mailbox === "drafts" ||
+    mailbox === "later" ||
+    normalizeSearchQuery(searchQuery)
+  ) {
     return await refreshMessagesPages(
       queryClient,
       mailboxId,
       mailbox,
       searchQuery,
       {
+        preserveUnrefreshedPages: false,
         signal,
       },
       operation
@@ -522,6 +680,7 @@ const syncOwnedMessages = async (
       mailbox,
       searchQuery,
       {
+        preserveUnrefreshedPages: false,
         refreshThreads: true,
         signal,
       },
@@ -530,13 +689,27 @@ const syncOwnedMessages = async (
   }
 
   operation.assertCurrent();
-  const syncDelta = await rpc.mail.syncMailbox(
+  const targetChangeVersion = liveMailboxChangeVersions
+    .get(queryClient)
+    ?.get(mailboxId);
+  const startChangeVersion = currentMessages.pages[0].changeVersion;
+  if (
+    targetChangeVersion !== undefined &&
+    startChangeVersion !== undefined &&
+    BigInt(targetChangeVersion) <= BigInt(startChangeVersion)
+  ) {
+    return currentMessages.pages[0];
+  }
+  const syncDelta = await requestMailboxDelta(
+    queryClient,
     {
       category: mailbox,
       mailboxId,
+      startChangeVersion: startChangeVersion ?? "0",
       startHistoryId,
+      targetChangeVersion,
     },
-    { signal }
+    signal
   );
 
   operation.assertCurrent();
@@ -547,6 +720,7 @@ const syncOwnedMessages = async (
       mailbox,
       searchQuery,
       {
+        preserveUnrefreshedPages: false,
         refreshThreads: true,
         signal,
       },
@@ -557,6 +731,7 @@ const syncOwnedMessages = async (
   if (
     syncDelta.updatedMessages.length > 0 ||
     syncDelta.removedMessageIds.length > 0 ||
+    Boolean(syncDelta.replacedThreadIds?.length) ||
     syncDelta.refreshFirstPage
   ) {
     await queryClient.cancelQueries({
@@ -566,6 +741,12 @@ const syncOwnedMessages = async (
     operation.assertCurrent();
   }
 
+  const { changeVersion, historyId } = syncDelta;
+  const checkpoint =
+    historyId &&
+    (historyId !== startHistoryId || changeVersion !== startChangeVersion)
+      ? { changeVersion, historyId }
+      : undefined;
   await applyMailboxSyncDelta(
     queryClient,
     mailboxId,
@@ -573,7 +754,9 @@ const syncOwnedMessages = async (
     syncDelta.updatedMessages,
     syncDelta.removedMessageIds,
     signal,
-    syncDelta.refreshThreadIds
+    syncDelta.refreshThreadIds,
+    syncDelta.replacedThreadIds,
+    syncDelta.refreshFirstPage ? undefined : checkpoint
   );
 
   if (syncDelta.refreshFirstPage) {
@@ -591,12 +774,16 @@ const syncOwnedMessages = async (
     );
   }
   operation.assertCurrent();
-  const { historyId } = syncDelta;
-  if (historyId && historyId !== startHistoryId) {
+  if (syncDelta.refreshFirstPage && checkpoint !== undefined) {
     updateMailQueryFromServer<MessagesQueryData>(
       queryClient,
       messagesQueryKey,
-      (data) => updateFirstPageHistoryId(data, historyId)
+      (data) =>
+        updateFirstPageHistoryId(
+          data,
+          checkpoint.historyId,
+          checkpoint.changeVersion
+        )
     );
     await persistQueryByKey(messagesQueryKey, queryClient);
   }
@@ -633,6 +820,36 @@ export const syncMessages = async (
   }
 };
 
+export const syncCachedMailboxWindows = async (
+  queryClient: QueryClient,
+  mailboxId: string
+) => {
+  const windows = getCachedMessagesQueries(queryClient, mailboxId).filter(
+    ({ data, mailbox, searchQuery }) =>
+      searchQuery === undefined &&
+      mailbox !== "later" &&
+      mailbox !== "drafts" &&
+      data?.pages[0]?.historyId !== undefined &&
+      queryClient.getQueryCache().findAll({
+        exact: true,
+        queryKey: getLiveSyncQueryKey(mailboxId, mailbox),
+        type: "active",
+      }).length === 0
+  );
+  await Promise.allSettled(
+    windows.map(async ({ mailbox }) => {
+      const page = await syncMessages(queryClient, mailboxId, mailbox);
+      if (
+        page !== undefined &&
+        queryClient.getQueryData(getMessagesQueryKey(mailboxId, mailbox)) !==
+          undefined
+      ) {
+        queryClient.setQueryData(getLiveSyncQueryKey(mailboxId, mailbox), page);
+      }
+    })
+  );
+};
+
 export const messagesQueryOptions = (
   mailboxId: string,
   mailbox: MailboxCategory,
@@ -654,10 +871,10 @@ export const messagesQueryOptions = (
           ],
         }
       : undefined;
-  const persister =
-    mailbox === "drafts" || normalizeSearchQuery(searchQuery)
-      ? undefined
-      : messagesQueryPersister;
+  const isSearch = normalizeSearchQuery(searchQuery) !== undefined;
+  const persister = isSearch ? undefined : messagesQueryPersister;
+  const refreshVolatileMailbox =
+    mailbox === "drafts" || mailbox === "later" ? "always" : false;
 
   return infiniteQueryOptions<
     ListMessagesPageResult,
@@ -673,21 +890,41 @@ export const messagesQueryOptions = (
     initialData,
     initialPageParam: undefined as string | undefined,
     meta: { ownsMailLiveSync: ownsLiveSync },
+    networkMode: persister === undefined ? "online" : "offlineFirst",
     persister,
-    queryFn: async ({ pageParam, signal }) =>
-      await fetchMessagesPage(
-        mailboxId,
+    queryFn: async ({ client, pageParam, queryKey, signal }) => {
+      const mutationVersion = getMailMutationVersion(client, mailboxId);
+      const page = await fetchMessagesPage({
         mailbox,
-        parsePageToken(pageParam),
+        mailboxId,
+        pageToken: parsePageToken(pageParam),
         searchQuery,
-        signal
-      ),
+        signal,
+      });
+      signal.throwIfAborted();
+      if (
+        pageParam === undefined &&
+        isRetainedFilter(queryKey) &&
+        getMailMutationVersion(client, mailboxId) === mutationVersion &&
+        client.getQueryCache().findAll({
+          exact: true,
+          queryKey,
+          type: "active",
+        }).length > 0
+      ) {
+        void invalidateRetainedConversations(client, mailboxId, "all", {
+          excludeThreadIds: new Set(page.messages.map((row) => row.threadId)),
+        });
+      }
+      return page;
+    },
     queryKey: getMessagesQueryKey(mailboxId, mailbox, searchQuery),
-    refetchOnMount: mailbox === "drafts" ? "always" : false,
-    refetchOnReconnect: mailbox === "drafts" ? "always" : false,
-    refetchOnWindowFocus: mailbox === "drafts" ? "always" : false,
+    refetchOnMount: (query) =>
+      isSearch ? query.getObserversCount() <= 1 : refreshVolatileMailbox,
+    refetchOnReconnect: refreshVolatileMailbox,
+    refetchOnWindowFocus: refreshVolatileMailbox,
     retry: shouldRetryOrpcError,
-    staleTime: GMAIL_QUERY_STALE_TIME_MS,
+    staleTime: isSearch ? 0 : GMAIL_QUERY_STALE_TIME_MS,
   });
 };
 
@@ -704,6 +941,7 @@ export const liveSyncQueryOptions = (
       queryClient.getQueryData<MessagesQueryData>(
         getMessagesQueryKey(mailboxId, mailbox, searchQuery)
       )?.pages[0],
+    initialDataUpdatedAt: 0,
     queryFn: async ({ signal }) =>
       await syncMessages(queryClient, mailboxId, mailbox, searchQuery, signal),
     queryKey: getLiveSyncQueryKey(mailboxId, mailbox, searchQuery),
@@ -713,5 +951,5 @@ export const liveSyncQueryOptions = (
     refetchOnReconnect: false,
     refetchOnWindowFocus: false,
     retry: shouldRetryOrpcError,
-    staleTime: 0,
+    staleTime: GMAIL_QUERY_STALE_TIME_MS,
   });

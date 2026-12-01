@@ -317,7 +317,9 @@ describe("managed per-message receive outcomes", () => {
       product: "pro",
     });
     state.classify.mockReset().mockResolvedValue(["label"]);
-    state.labels.mockReset().mockResolvedValue([]);
+    state.labels
+      .mockReset()
+      .mockResolvedValue({ assignments: [], changedMessageIds: new Set() });
   });
 
   test("does not manufacture a checkpoint for disabled, missing-owner, or entitlement gates", async () => {

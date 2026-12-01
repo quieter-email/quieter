@@ -4,17 +4,17 @@ import { Toggle as TogglePrimitive } from "@base-ui/react/toggle";
 import { ToggleGroup as ToggleGroupPrimitive } from "@base-ui/react/toggle-group";
 import { cva } from "class-variance-authority";
 import type { VariantProps } from "class-variance-authority";
-import { domMax, LazyMotion } from "motion/react";
+import { domMax, LazyMotion, m } from "motion/react";
 import { createContext, use, useId } from "react";
 import type { ComponentPropsWithoutRef } from "react";
 
 import { cn } from "../../lib/cn";
 import { SelectionIndicator } from "./selection-indicator";
 
-const ToggleSelectionContext = createContext<string | null>(null);
+const ToggleSelectionContext = createContext<string | undefined>(undefined);
 
 const toggleGroupVariants = cva(
-  "inline-flex items-center gap-1 rounded-lg border border-border bg-bg shadow-sm squircle",
+  "inline-flex items-center gap-1 rounded-lg border border-border bg-bg shadow-sm",
   {
     defaultVariants: { size: "default", variant: "default" },
     variants: {
@@ -29,7 +29,7 @@ const toggleGroupVariants = cva(
 );
 
 const toggleVariants = cva(
-  "relative isolate inline-flex shrink-0 items-center justify-center gap-2 bg-transparent font-medium whitespace-nowrap select-none squircle focus-visible:ring-1 focus-visible:ring-ring focus-visible:outline-hidden disabled:pointer-events-none disabled:opacity-50 [&_svg]:pointer-events-none [&_svg]:size-3.5 [&_svg]:shrink-0",
+  "relative isolate inline-flex shrink-0 items-center justify-center gap-2 bg-transparent font-medium whitespace-nowrap select-none focus-visible:ring-1 focus-visible:ring-ring focus-visible:outline-hidden disabled:pointer-events-none disabled:opacity-50 [&_svg]:pointer-events-none [&_svg]:size-3.5 [&_svg]:shrink-0",
   {
     defaultVariants: { size: "default", variant: "default" },
     variants: {
@@ -41,7 +41,7 @@ const toggleVariants = cva(
       variant: {
         default:
           "rounded-md text-muted-fg hover:text-fg active:text-fg data-pressed:text-fg",
-        pill: "rounded-full not-squircle border border-border px-3 text-caption text-muted-fg hover:text-fg data-pressed:border-primary data-pressed:text-primary-fg data-pressed:hover:text-primary-fg",
+        pill: "rounded-full border border-border px-3 text-caption text-muted-fg hover:text-fg data-pressed:border-primary data-pressed:text-primary-fg data-pressed:hover:text-primary-fg",
         secondary:
           "rounded-md text-muted-fg hover:text-fg active:text-fg data-pressed:text-secondary-fg",
       },
@@ -59,12 +59,15 @@ export const ToggleGroup = ({
   VariantProps<typeof toggleGroupVariants>) => {
   const id = useId();
   return (
-    <ToggleSelectionContext value={multiple ? null : id}>
-      <ToggleGroupPrimitive
-        className={cn(toggleGroupVariants({ size, variant }), className)}
-        {...props}
-        multiple={multiple}
-      />
+    <ToggleSelectionContext value={multiple ? undefined : id}>
+      <LazyMotion features={domMax}>
+        <ToggleGroupPrimitive
+          className={cn(toggleGroupVariants({ size, variant }), className)}
+          render={multiple ? undefined : <m.div layout layoutRoot />}
+          {...props}
+          multiple={multiple}
+        />
+      </LazyMotion>
     </ToggleSelectionContext>
   );
 };
@@ -76,27 +79,22 @@ export const Toggle = ({
   ...props
 }: ComponentPropsWithoutRef<typeof TogglePrimitive> &
   VariantProps<typeof toggleVariants>) => {
-  const id = useId();
-  const selectionId = use(ToggleSelectionContext) ?? id;
+  const selectionId = use(ToggleSelectionContext);
   return (
-    <LazyMotion features={domMax}>
-      <TogglePrimitive
-        className={cn(toggleVariants({ size, variant }), className)}
-        {...props}
-        render={(toggleProps, state) => (
-          <button {...toggleProps} type="button">
-            {state.pressed && (
-              <SelectionIndicator
-                layoutId={selectionId}
-                variant={
-                  variant === "pill" ? "primary" : (variant ?? "default")
-                }
-              />
-            )}
-            {toggleProps.children}
-          </button>
-        )}
-      />
-    </LazyMotion>
+    <TogglePrimitive
+      className={cn(toggleVariants({ size, variant }), className)}
+      {...props}
+      render={(toggleProps, state) => (
+        <button {...toggleProps} type="button">
+          {state.pressed && (
+            <SelectionIndicator
+              layoutId={selectionId}
+              variant={variant === "pill" ? "primary" : (variant ?? "default")}
+            />
+          )}
+          {toggleProps.children}
+        </button>
+      )}
+    />
   );
 };
