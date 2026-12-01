@@ -2,7 +2,7 @@ import { ORPCError } from "@orpc/server";
 import { normalizeComposeBodyHtml } from "@quieter/mail/compose/mime";
 import {
   composeDraftInputSchema,
-  composeMessageInputSchema,
+  composeMessageEnvelopeSchema,
 } from "@quieter/mail/compose/schema";
 import { z } from "zod";
 
@@ -18,7 +18,7 @@ export const scheduledSendPayloadSchema = composeDraftInputSchema.extend({
   inlineImages: z.array(storedInlineImageSchema),
 });
 export type ScheduledSendPayload = z.infer<typeof scheduledSendPayloadSchema>;
-type ComposeMessage = z.infer<typeof composeMessageInputSchema>;
+type ComposeMessage = z.infer<typeof composeMessageEnvelopeSchema>;
 
 export const captureScheduledSendPayload = async (
   message: ComposeMessage,
@@ -91,7 +91,7 @@ export const restoreScheduledSendPayload = (
   payload: ScheduledSendPayload,
   identity: { localId: string; sendOperationId: string }
 ): ComposeMessage =>
-  composeMessageInputSchema.parse({
+  composeMessageEnvelopeSchema.parse({
     ...payload,
     ...identity,
     attachments: payload.attachments.map(({ content, ...asset }) => ({

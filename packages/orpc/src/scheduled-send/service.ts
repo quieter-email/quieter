@@ -20,6 +20,7 @@ import { publishMailUpdate } from "../mail-updates";
 import { composeMailOperations } from "../mail/compose";
 import { withMailComposeLock } from "../mail/compose-lock";
 import { queriesMailOperations } from "../mail/queries";
+import { assertSnippetFieldsResolved } from "../mail/snippet-fields";
 import { assertAccessibleMailbox } from "../mailbox/service";
 import { readRawMailObject } from "../managed-mail/messages/raw-object";
 import { storeRawMailObject } from "../managed-mail/messages/raw-object-lifecycle";
@@ -328,6 +329,11 @@ const createScheduledSendWithinLock = async (
   };
   if (existing === undefined) {
     await assertScheduledSendAttemptActive(attempt, db, input.deliveryKind);
+    await assertSnippetFieldsResolved({
+      context: { userId: input.userId },
+      mailboxId: input.mailboxId,
+      message: input.message,
+    });
   }
   const payload = await captureScheduledSendPayload(
     input.message,
@@ -610,6 +616,15 @@ const createMailDelivery = async (
       throw error;
     }
     reportError(error, { operation: "scheduled-send-create" });
+    const data: unknown = error instanceof ORPCError ? error.data : undefined;
+    if (
+      typeof data === "object" &&
+      data !== null &&
+      "sendNotStarted" in data &&
+      data.sendNotStarted === true
+    ) {
+      throw error;
+    }
     throw new ORPCError("INTERNAL_SERVER_ERROR", {
       data: { deliveryUncertain: true },
       message:

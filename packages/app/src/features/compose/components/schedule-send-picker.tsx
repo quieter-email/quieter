@@ -21,7 +21,7 @@ import {
 import { Text } from "@quieter/ui/text";
 import { TimePicker } from "@quieter/ui/time-picker";
 import { ToolbarButton } from "@quieter/ui/toolbar";
-import { useState } from "react";
+import { useCallback, useRef, useState } from "react";
 
 import { CalendarTimeZonePicker } from "../../calendar/components/calendar-time-zone-picker";
 import { getReminderPresetTime } from "../../reminders/reminder-time";
@@ -209,6 +209,26 @@ export const ComposeScheduleSend = ({
   preview?: boolean;
 }) => {
   const [open, setOpen] = useState(false);
+  const scheduleAttemptRef = useRef(false);
+  const focusTargetRef = useRef<HTMLElement | null>(null);
+  // A rejected schedule focuses the field that needs attention while the popup still traps focus.
+  // Remember that field so closing returns focus there; the listener lives only as long as the popup.
+  const trackFocusTarget = useCallback((content: HTMLDivElement) => {
+    const recordFocus = ({ target }: FocusEvent) => {
+      if (
+        scheduleAttemptRef.current &&
+        target instanceof HTMLElement &&
+        !target.contains(content) &&
+        !content.contains(target)
+      ) {
+        focusTargetRef.current = target;
+      }
+    };
+    document.addEventListener("focusin", recordFocus);
+    return () => {
+      document.removeEventListener("focusin", recordFocus);
+    };
+  }, []);
   return (
     <Popover open={open} onOpenChange={setOpen}>
       <IconButtonTooltip label="Schedule send">
@@ -223,10 +243,16 @@ export const ComposeScheduleSend = ({
       <PopoverContent
         align="start"
         aria-label="Schedule send"
+        finalFocus={() => {
+          const target = focusTargetRef.current;
+          scheduleAttemptRef.current = false;
+          focusTargetRef.current = null;
+          return target?.isConnected === true ? target : true;
+        }}
         side="top"
         size="sm"
       >
-        <div className="space-y-4">
+        <div className="space-y-4" ref={trackFocusTarget}>
           <PopoverTitle>Schedule send</PopoverTitle>
           {preview ? (
             <Text as="p" size="caption" tone="muted">
@@ -239,6 +265,8 @@ export const ComposeScheduleSend = ({
               setOpen(false);
             }}
             onConfirm={async (value) => {
+              scheduleAttemptRef.current = true;
+              focusTargetRef.current = null;
               try {
                 await onSchedule(value);
               } finally {

@@ -313,6 +313,7 @@ const mount = async (
       mailboxId,
       normalizeHtml: (html) => html,
       onRestoreUndoneSend,
+      onUnresolvedSnippetFields: vi.fn<(fields: string[]) => void>(),
     });
     useLayoutEffect(() => {
       controller = value;
