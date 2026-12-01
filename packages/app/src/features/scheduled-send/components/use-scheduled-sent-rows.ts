@@ -76,21 +76,36 @@ export const useScheduledSentRows = (
     })),
   });
 
+  const initialLoadPending =
+    hasSources &&
+    (component === undefined ||
+      sources.some(
+        (source, index) =>
+          !source.demo &&
+          queries[index]?.isPending &&
+          !queries[index]?.isFetched &&
+          !queries[index]?.isPaused
+      ));
+  // Once the list has painted without scheduled rows, keep it visible even if
+  // a paused request resumes later. A different set of mailboxes starts over.
+  const sourcesKey = sources
+    .map((source) => `${source.mailboxId}:${source.demo ? "demo" : "live"}`)
+    .join("\u0000");
+  const [settledSourcesKey, setSettledSourcesKey] = useState<string | null>(
+    null
+  );
+  const initialLoadSettled = settledSourcesKey === sourcesKey;
+  if (hasSources && !initialLoadPending && !initialLoadSettled) {
+    setSettledSourcesKey(sourcesKey);
+  }
+
   if (hasSources && module?.kind === "error") {
     throw module.error;
   }
 
   return {
     component,
-    isPending:
-      hasSources &&
-      (component === undefined ||
-        sources.some(
-          (source, index) =>
-            !source.demo &&
-            queries[index]?.isPending &&
-            !queries[index].isFetched
-        )),
+    isPending: hasSources && initialLoadPending && !initialLoadSettled,
     queries,
   };
 };
