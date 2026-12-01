@@ -5,6 +5,7 @@ import type { VariantProps } from "class-variance-authority";
 import type { ComponentPropsWithoutRef } from "react";
 
 import { cn } from "../../lib/cn";
+import { popupSurfaceClassName } from "./popup-surface";
 
 export const surfaceVariants = cva("", {
   compoundVariants: [
@@ -32,14 +33,19 @@ export const surfaceVariants = cva("", {
     },
     padding: {
       comfortable: "p-6",
-      compact: "p-0.5",
+      compact: "p-2",
       default: "p-4",
       dense: "p-2",
       none: "p-0",
       snug: "p-3",
+      // Keeps floating tray controls concentric with its corners.
+      tray: "p-1",
     },
     variant: {
       detail: "rounded-md bg-detail",
+      // Control tray that floats over scrolling content, e.g. the mail
+      // selection actions. It shares the popup fill so it reads above the list.
+      floating: `${popupSurfaceClassName} flex min-w-0 items-center gap-1 rounded-section`,
       panel: "rounded-panel bg-panel",
       section: "rounded-section bg-section",
       selection: "rounded-md bg-selection",

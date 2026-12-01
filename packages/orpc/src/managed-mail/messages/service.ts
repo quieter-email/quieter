@@ -1,9 +1,8 @@
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 
 import { ORPCError } from "@orpc/server";
 import { db } from "@quieter/database/client";
 import {
-  mailbox,
   mailMessageImportance,
   managedMailAttachment,
   managedMailLabel,
@@ -16,6 +15,7 @@ import type {
   ManagedMailMailboxState,
 } from "@quieter/database/schema";
 import { parseDraftAnchorFromHeaderReader } from "@quieter/mail/compose/draft-anchor";
+import { matchesHistoryCorrespondent } from "@quieter/mail/correspondent-history";
 import type {
   MailCommand,
   MailMutationTarget,
@@ -40,16 +40,22 @@ import {
   isNotNull,
   isNull,
   lt,
+  ne,
+  not,
   or,
   sql,
 } from "drizzle-orm";
+import type { SQL } from "drizzle-orm";
 
 import { hydrateMailImportance } from "../../mail-importance";
+import { publishMailboxChange } from "../../mailbox-changes";
 import { getAuthorizedManagedMailbox } from "../../mailbox/access";
 import {
   getOrganizationMailDelivery,
   groupDeliveryStatusesByMessage,
 } from "../../organization-mail-delivery";
+import { mailSnoozeVisibilityCondition } from "../../snooze/queries";
+import { appendManagedMailboxContentChange } from "../changes";
 import { createManagedSearchCondition } from "../search/compiler";
 import { parseManagedSearchQuery } from "../search/normalization";
 
@@ -81,6 +87,29 @@ type ManagedMessagePresentationRecord = Pick<
   >;
 
 const MANAGED_MESSAGE_PAGE_SIZE = 15;
+
+const managedMessagePresentationSelection = {
+  bcc: managedMailMessage.bcc,
+  cc: managedMailMessage.cc,
+  createdAt: managedMailMessage.createdAt,
+  direction: managedMailMessage.direction,
+  from: managedMailMessage.from,
+  headers: managedMailMessage.headers,
+  id: managedMailMessage.id,
+  inReplyTo: managedMailMessage.inReplyTo,
+  isRead: managedMailMessage.isRead,
+  mailboxState: managedMailMessage.mailboxState,
+  messageHeaderId: managedMailMessage.messageHeaderId,
+  providerMessageId: managedMailMessage.providerMessageId,
+  references: managedMailMessage.references,
+  replyTo: managedMailMessage.replyTo,
+  sentAt: managedMailMessage.sentAt,
+  snippet: managedMailMessage.snippet,
+  subject: managedMailMessage.subject,
+  threadId: managedMailMessage.threadId,
+  to: managedMailMessage.to,
+  updatedAt: managedMailMessage.updatedAt,
+};
 
 const getManagedPrimarySystemLabelId = (message: {
   direction: "inbound" | "outbound";
@@ -133,7 +162,9 @@ const toMessageListItem = async (
     attachmentCount?: number;
     attachmentNames?: string[];
     labelIds?: string[];
+    sourceLabelIds?: string[];
     threadLabelIds?: string[];
+    threadInboxIncomingMessageIds?: string[];
     threadMessageCount?: number;
   } = {}
 ): Promise<MessageListItem> => ({
@@ -167,10 +198,22 @@ const toMessageListItem = async (
     headers: record.direction === "inbound" ? record.headers : [],
   }),
   snippet: record.snippet ?? undefined,
+  sourceRevision:
+    options.sourceLabelIds === undefined
+      ? undefined
+      : createHash("sha256")
+          .update(
+            JSON.stringify([
+              record.updatedAt.toISOString(),
+              options.sourceLabelIds.toSorted(),
+            ])
+          )
+          .digest("base64url"),
   subject: record.subject ?? undefined,
   threadAttachmentCount: options.attachmentCount,
   threadAttachmentNames: options.attachmentNames,
   threadId: record.threadId,
+  threadInboxIncomingMessageIds: options.threadInboxIncomingMessageIds,
   threadLabelIds: options.threadLabelIds,
   threadMessageCount: options.threadMessageCount,
   to: record.to ?? undefined,
@@ -188,7 +231,25 @@ const getCategoryCondition = (category: MailboxCategory) => {
     return and(
       eq(managedMailMessage.direction, "inbound"),
       eq(managedMailMessage.mailboxState, "done"),
+      not(
+        mailSnoozeVisibilityCondition({
+          kind: "owns-placement",
+          mailboxId: managedMailMessage.mailboxId,
+          threadId: managedMailMessage.threadId,
+        })
+      ),
       sql`not exists (select 1 from ${managedMailMessage} incoming where incoming."mailboxId" = ${managedMailMessage.mailboxId} and incoming."threadId" = ${managedMailMessage.threadId} and incoming.direction = 'inbound' and incoming."mailboxState" = 'active')`
+    );
+  }
+  if (category === "later") {
+    return and(
+      eq(managedMailMessage.direction, "inbound"),
+      inArray(managedMailMessage.mailboxState, ["active", "done"]),
+      mailSnoozeVisibilityCondition({
+        kind: "later",
+        mailboxId: managedMailMessage.mailboxId,
+        threadId: managedMailMessage.threadId,
+      })
     );
   }
   if (category === "inbox") {
@@ -259,55 +320,12 @@ const encodeManagedPageCursor = (record: { id: string; sentAt: Date }) =>
     JSON.stringify({ id: record.id, sentAt: record.sentAt.toISOString() })
   ).toString("base64url");
 
-export const listManagedMessages = async (input: {
-  category: MailboxCategory;
-  mailboxId: string;
-  maxResults?: number;
-  pageToken?: string;
-  query?: string;
-  userId: string;
-}): Promise<ListMessagesPageResult> => {
-  const selectedMailbox = await getAuthorizedManagedMailbox({
-    mailboxId: input.mailboxId,
-    userId: input.userId,
-  });
-
-  const categoryCondition = getCategoryCondition(input.category);
-  if (!categoryCondition) {
-    return { messages: [], resultSizeEstimate: 0 };
-  }
-
-  const search = parseManagedSearchQuery(input.query);
-  const searchCondition = createManagedSearchCondition(input.mailboxId, search);
-  const where = and(
-    eq(managedMailMessage.mailboxId, input.mailboxId),
-    categoryCondition,
-    searchCondition
-  );
-  const limit = Math.min(input.maxResults ?? MANAGED_MESSAGE_PAGE_SIZE, 100);
-  const matchedMessages = db
-    .selectDistinctOn([managedMailMessage.threadId], {
-      bcc: managedMailMessage.bcc,
-      cc: managedMailMessage.cc,
-      createdAt: managedMailMessage.createdAt,
-      direction: managedMailMessage.direction,
-      from: managedMailMessage.from,
-      headers: managedMailMessage.headers,
-      id: managedMailMessage.id,
-      inReplyTo: managedMailMessage.inReplyTo,
-      isRead: managedMailMessage.isRead,
-      mailboxState: managedMailMessage.mailboxState,
-      messageHeaderId: managedMailMessage.messageHeaderId,
-      providerMessageId: managedMailMessage.providerMessageId,
-      references: managedMailMessage.references,
-      replyTo: managedMailMessage.replyTo,
-      sentAt: managedMailMessage.sentAt,
-      snippet: managedMailMessage.snippet,
-      subject: managedMailMessage.subject,
-      threadId: managedMailMessage.threadId,
-      to: managedMailMessage.to,
-      updatedAt: managedMailMessage.updatedAt,
-    })
+const selectManagedThreadAnchors = (where: SQL | undefined) =>
+  db
+    .selectDistinctOn(
+      [managedMailMessage.threadId],
+      managedMessagePresentationSelection
+    )
     .from(managedMailMessage)
     .where(where)
     .orderBy(
@@ -316,6 +334,241 @@ export const listManagedMessages = async (input: {
       desc(managedMailMessage.id)
     )
     .as("matched_messages");
+
+const projectManagedThreadAnchors = async (
+  mailboxId: string,
+  pageRecords: ManagedMessagePresentationRecord[],
+  {
+    correspondentEmail,
+    preferredAnchorIds,
+    useThreadUnread = false,
+  }: {
+    correspondentEmail?: string;
+    preferredAnchorIds?: ReadonlyMap<string, string>;
+    useThreadUnread?: boolean;
+  }
+): Promise<MessageListItem[]> => {
+  const threadIds = pageRecords.map((record) => record.threadId);
+  if (threadIds.length === 0) {
+    return [];
+  }
+  const where = and(
+    eq(managedMailMessage.mailboxId, mailboxId),
+    inArray(managedMailMessage.threadId, threadIds)
+  );
+  const [aggregates, threadStates] = await Promise.all([
+    db
+      .select({
+        attachmentCount: countDistinct(managedMailAttachment.id),
+        attachments: sql<
+          Pick<typeof managedMailAttachment.$inferSelect, "id" | "fileName">[]
+        >`coalesce(jsonb_agg(distinct jsonb_build_object('id', ${managedMailAttachment.id}, 'fileName', ${managedMailAttachment.fileName})) filter (where ${isNotNull(managedMailAttachment.id)}), '[]'::jsonb)`,
+        labelIds: sql<
+          string[]
+        >`coalesce(jsonb_agg(distinct ${managedMailMessageLabel.labelId}) filter (where ${isNotNull(managedMailMessageLabel.labelId)}), '[]'::jsonb)`,
+        messageCount: countDistinct(managedMailMessage.id),
+        sourceLabels:
+          correspondentEmail === undefined
+            ? sql<[string, string][]>`'[]'::jsonb`
+            : sql<
+                [string, string][]
+              >`coalesce(jsonb_agg(distinct jsonb_build_array(${managedMailMessage.id}, ${managedMailMessageLabel.labelId})) filter (where ${isNotNull(managedMailMessageLabel.labelId)}), '[]'::jsonb)`,
+        threadId: managedMailMessage.threadId,
+      })
+      .from(managedMailMessage)
+      .leftJoin(
+        managedMailMessageLabel,
+        eq(managedMailMessage.id, managedMailMessageLabel.messageId)
+      )
+      .leftJoin(
+        managedMailAttachment,
+        and(
+          eq(managedMailMessage.id, managedMailAttachment.messageId),
+          or(
+            eq(managedMailAttachment.inline, false),
+            isNull(managedMailAttachment.contentId),
+            eq(managedMailAttachment.contentId, "")
+          )
+        )
+      )
+      .where(where)
+      .groupBy(managedMailMessage.threadId),
+    db
+      .select(managedMessagePresentationSelection)
+      .from(managedMailMessage)
+      .where(where),
+  ]);
+  const labelIdsByThreadId = new Map<string, string[]>();
+  const threadLabelIdsByThreadId = new Map<string, Set<string>>();
+  for (const aggregate of aggregates) {
+    labelIdsByThreadId.set(aggregate.threadId, aggregate.labelIds);
+    threadLabelIdsByThreadId.set(
+      aggregate.threadId,
+      new Set(aggregate.labelIds)
+    );
+  }
+  const inboxIncomingMessageIdsByThreadId = new Map<string, string[]>();
+  const unreadThreads = new Set<string>();
+  const preferredAnchorsByThreadId = new Map<
+    string,
+    ManagedMessagePresentationRecord
+  >();
+  for (const state of threadStates) {
+    if (state.mailboxState !== "draft") {
+      if (useThreadUnread && !state.isRead) {
+        unreadThreads.add(state.threadId);
+      }
+      if (preferredAnchorIds?.get(state.threadId) === state.id) {
+        preferredAnchorsByThreadId.set(state.threadId, state);
+      }
+    }
+    if (state.direction === "inbound" && state.mailboxState === "active") {
+      const messageIds =
+        inboxIncomingMessageIdsByThreadId.get(state.threadId) ?? [];
+      messageIds.push(state.id);
+      inboxIncomingMessageIdsByThreadId.set(state.threadId, messageIds);
+    }
+    const labelIds =
+      threadLabelIdsByThreadId.get(state.threadId) ?? new Set<string>();
+    for (const labelId of getManagedSystemLabelIds(state)) {
+      labelIds.add(labelId);
+    }
+    threadLabelIdsByThreadId.set(state.threadId, labelIds);
+  }
+  const messageCountByThreadId = new Map(
+    aggregates.map((record) => [record.threadId, record.messageCount])
+  );
+  const attachmentSummaryByThreadId = new Map(
+    aggregates.map((record) => [record.threadId, record])
+  );
+  const exactAnchorsByThreadId = new Map<
+    string,
+    ManagedMessagePresentationRecord
+  >();
+  if (correspondentEmail !== undefined) {
+    for (const record of threadStates) {
+      if (
+        !matchesHistoryCorrespondent(
+          {
+            bcc: record.bcc ?? undefined,
+            cc: record.cc ?? undefined,
+            from: record.from,
+            labelIds: getManagedMessageLabelIds(record),
+            to: record.to ?? undefined,
+          },
+          correspondentEmail
+        )
+      ) {
+        continue;
+      }
+      const anchor = exactAnchorsByThreadId.get(record.threadId);
+      if (
+        anchor === undefined ||
+        record.sentAt.getTime() > anchor.sentAt.getTime() ||
+        (record.sentAt.getTime() === anchor.sentAt.getTime() &&
+          record.id > anchor.id)
+      ) {
+        exactAnchorsByThreadId.set(record.threadId, record);
+      }
+    }
+  }
+  const anchors =
+    correspondentEmail === undefined
+      ? pageRecords.map(
+          (record) => preferredAnchorsByThreadId.get(record.threadId) ?? record
+        )
+      : pageRecords.flatMap((record) => {
+          const anchor = exactAnchorsByThreadId.get(record.threadId);
+          return anchor === undefined ? [] : [anchor];
+        });
+
+  return await hydrateMailImportance(
+    mailboxId,
+    await Promise.all(
+      anchors.map(async (record) => {
+        const row = await toMessageListItem(record, {
+          attachmentCount:
+            attachmentSummaryByThreadId.get(record.threadId)?.attachmentCount ??
+            0,
+          attachmentNames:
+            attachmentSummaryByThreadId
+              .get(record.threadId)
+              ?.attachments.map((attachment) => attachment.fileName) ?? [],
+          labelIds: labelIdsByThreadId.get(record.threadId) ?? [],
+          sourceLabelIds:
+            correspondentEmail === undefined
+              ? undefined
+              : (attachmentSummaryByThreadId
+                  .get(record.threadId)
+                  ?.sourceLabels.filter(([id]) => id === record.id)
+                  .map(([, labelId]) => labelId) ?? []),
+          threadInboxIncomingMessageIds:
+            inboxIncomingMessageIdsByThreadId.get(record.threadId) ?? [],
+          threadLabelIds: [
+            ...(threadLabelIdsByThreadId.get(record.threadId) ?? []),
+          ],
+          threadMessageCount: messageCountByThreadId.get(record.threadId) ?? 1,
+        });
+        return useThreadUnread
+          ? { ...row, isUnread: unreadThreads.has(record.threadId) }
+          : row;
+      })
+    )
+  );
+};
+
+export const listManagedMessages = async (input: {
+  category: MailboxCategory;
+  correspondentEmail?: string;
+  mailboxId: string;
+  maxResults?: number;
+  pageToken?: string;
+  query?: string;
+  scope?: "all_mail";
+  threadIds?: string[];
+  userId: string;
+}): Promise<ListMessagesPageResult> => {
+  const selectedMailbox = await getAuthorizedManagedMailbox({
+    mailboxId: input.mailboxId,
+    userId: input.userId,
+  });
+
+  const categoryCondition =
+    input.scope === "all_mail"
+      ? inArray(managedMailMessage.mailboxState, ["active", "done"])
+      : getCategoryCondition(input.category);
+  if (!categoryCondition) {
+    return { messages: [], resultSizeEstimate: 0 };
+  }
+
+  const search = parseManagedSearchQuery(input.query);
+  const searchCondition = createManagedSearchCondition(input.mailboxId, search);
+  const correspondentEmail = input.correspondentEmail?.trim().toLowerCase();
+  const correspondentCondition =
+    correspondentEmail === undefined
+      ? undefined
+      : createManagedSearchCondition(
+          input.mailboxId,
+          {
+            filters: (["from", "to", "cc", "bcc"] as const).map((type) => ({
+              type,
+              value: correspondentEmail,
+            })),
+            text: "",
+          },
+          { matchMode: "any" }
+        );
+  const where = and(
+    eq(managedMailMessage.mailboxId, input.mailboxId),
+    categoryCondition,
+    searchCondition,
+    correspondentCondition,
+    input.threadIds
+      ? inArray(managedMailMessage.threadId, input.threadIds)
+      : undefined
+  );
+  const limit = Math.min(input.maxResults ?? MANAGED_MESSAGE_PAGE_SIZE, 100);
+  const matchedMessages = selectManagedThreadAnchors(where);
   const cursor = parseManagedPageCursor(input.pageToken);
   const cursorCondition = cursor
     ? or(
@@ -334,113 +587,11 @@ export const listManagedMessages = async (input: {
     .limit(limit + 1);
   const hasNextPage = records.length > limit;
   const pageRecords = records.slice(0, limit);
-  const threadIds = pageRecords.map((record) => record.threadId);
-  const [aggregates, threadStates] =
-    threadIds.length === 0
-      ? [[], []]
-      : await Promise.all([
-          db
-            .select({
-              attachmentCount: countDistinct(managedMailAttachment.id),
-              attachments: sql<
-                Pick<
-                  typeof managedMailAttachment.$inferSelect,
-                  "id" | "fileName"
-                >[]
-              >`coalesce(jsonb_agg(distinct jsonb_build_object('id', ${managedMailAttachment.id}, 'fileName', ${managedMailAttachment.fileName})) filter (where ${isNotNull(managedMailAttachment.id)}), '[]'::jsonb)`,
-              labelIds: sql<
-                string[]
-              >`coalesce(jsonb_agg(distinct ${managedMailMessageLabel.labelId}) filter (where ${isNotNull(managedMailMessageLabel.labelId)}), '[]'::jsonb)`,
-              messageCount: countDistinct(managedMailMessage.id),
-              threadId: managedMailMessage.threadId,
-            })
-            .from(managedMailMessage)
-            .leftJoin(
-              managedMailMessageLabel,
-              eq(managedMailMessage.id, managedMailMessageLabel.messageId)
-            )
-            .leftJoin(
-              managedMailAttachment,
-              and(
-                eq(managedMailMessage.id, managedMailAttachment.messageId),
-                or(
-                  eq(managedMailAttachment.inline, false),
-                  isNull(managedMailAttachment.contentId),
-                  eq(managedMailAttachment.contentId, "")
-                )
-              )
-            )
-            .where(
-              and(
-                eq(managedMailMessage.mailboxId, input.mailboxId),
-                inArray(managedMailMessage.threadId, threadIds)
-              )
-            )
-            .groupBy(managedMailMessage.threadId),
-          db
-            .select({
-              direction: managedMailMessage.direction,
-              isRead: managedMailMessage.isRead,
-              mailboxState: managedMailMessage.mailboxState,
-              threadId: managedMailMessage.threadId,
-            })
-            .from(managedMailMessage)
-            .where(
-              and(
-                eq(managedMailMessage.mailboxId, input.mailboxId),
-                inArray(managedMailMessage.threadId, threadIds)
-              )
-            ),
-        ]);
-  const labelIdsByThreadId = new Map<string, string[]>();
-  const threadLabelIdsByThreadId = new Map<string, Set<string>>();
-  for (const aggregate of aggregates) {
-    labelIdsByThreadId.set(aggregate.threadId, aggregate.labelIds);
-    threadLabelIdsByThreadId.set(
-      aggregate.threadId,
-      new Set(aggregate.labelIds)
-    );
-  }
-  for (const state of threadStates) {
-    const labelIds =
-      threadLabelIdsByThreadId.get(state.threadId) ?? new Set<string>();
-    for (const labelId of getManagedSystemLabelIds(state)) {
-      labelIds.add(labelId);
-    }
-    threadLabelIdsByThreadId.set(state.threadId, labelIds);
-  }
-  const messageCountByThreadId = new Map(
-    aggregates.map((record) => [record.threadId, record.messageCount])
-  );
-  const attachmentSummaryByThreadId = new Map(
-    aggregates.map((record) => [record.threadId, record])
-  );
-
   return {
     historyId: String(selectedMailbox.contentRevision),
-    messages: await hydrateMailImportance(
-      input.mailboxId,
-      await Promise.all(
-        pageRecords.map(
-          async (record) =>
-            await toMessageListItem(record, {
-              attachmentCount:
-                attachmentSummaryByThreadId.get(record.threadId)
-                  ?.attachmentCount ?? 0,
-              attachmentNames:
-                attachmentSummaryByThreadId
-                  .get(record.threadId)
-                  ?.attachments.map((attachment) => attachment.fileName) ?? [],
-              labelIds: labelIdsByThreadId.get(record.threadId) ?? [],
-              threadLabelIds: [
-                ...(threadLabelIdsByThreadId.get(record.threadId) ?? []),
-              ],
-              threadMessageCount:
-                messageCountByThreadId.get(record.threadId) ?? 1,
-            })
-        )
-      )
-    ),
+    messages: await projectManagedThreadAnchors(input.mailboxId, pageRecords, {
+      correspondentEmail,
+    }),
     nextPageToken: (() => {
       const lastRecord = pageRecords.at(-1);
       return hasNextPage && lastRecord !== undefined
@@ -448,6 +599,34 @@ export const listManagedMessages = async (input: {
         : undefined;
     })(),
   };
+};
+
+export const listManagedConversationRows = async (input: {
+  mailboxId: string;
+  preferredAnchorIds?: ReadonlyMap<string, string>;
+  threadIds: readonly string[];
+  userId: string;
+}): Promise<MessageListItem[]> => {
+  await getAuthorizedManagedMailbox({
+    mailboxId: input.mailboxId,
+    userId: input.userId,
+  });
+  const threadIds = [...new Set(input.threadIds)];
+  if (threadIds.length === 0) {
+    return [];
+  }
+  const anchors = selectManagedThreadAnchors(
+    and(
+      eq(managedMailMessage.mailboxId, input.mailboxId),
+      inArray(managedMailMessage.threadId, threadIds),
+      ne(managedMailMessage.mailboxState, "draft")
+    )
+  );
+  const records = await db.select().from(anchors);
+  return await projectManagedThreadAnchors(input.mailboxId, records, {
+    preferredAnchorIds: input.preferredAnchorIds,
+    useThreadUnread: true,
+  });
 };
 
 export const getManagedThread = async (input: {
@@ -548,6 +727,7 @@ export const getManagedThread = async (input: {
           attachments: attachmentsByMessageId.get(record.id) ?? [],
           inlineImages: inlineImagesByMessageId.get(record.id) ?? [],
           labelIds: labelIdsByMessageId.get(record.id) ?? [],
+          sourceLabelIds: labelIdsByMessageId.get(record.id) ?? [],
           threadMessageCount: records.length,
         })
     )
@@ -555,10 +735,20 @@ export const getManagedThread = async (input: {
   const threadLabelIds = [
     ...new Set(messages.flatMap((message) => message.labelIds ?? [])),
   ];
+  const threadInboxIncomingMessageIds = records
+    .filter(
+      (record) =>
+        record.direction === "inbound" && record.mailboxState === "active"
+    )
+    .map((record) => record.id);
   return {
     messages: await hydrateMailImportance(
       input.mailboxId,
-      messages.map((message) => ({ ...message, threadLabelIds }))
+      messages.map((message) => ({
+        ...message,
+        threadInboxIncomingMessageIds,
+        threadLabelIds,
+      }))
     ),
     snippet: messages.at(-1)?.snippet,
     subject: messages.find((message) => !!message.subject)?.subject,
@@ -627,12 +817,17 @@ const updateManagedMessageState = async (input: {
     requiredRoles: ["manager", "responder"],
     userId: input.userId,
   });
-  const { record, customLabels } = await db.transaction(async (tx) => {
+  const {
+    committed: change,
+    record,
+    customLabels,
+  } = await db.transaction(async (tx) => {
     const [lockedRecord] = await tx
       .select({
         direction: managedMailMessage.direction,
         isRead: managedMailMessage.isRead,
         mailboxState: managedMailMessage.mailboxState,
+        threadId: managedMailMessage.threadId,
       })
       .from(managedMailMessage)
       .where(
@@ -655,20 +850,28 @@ const updateManagedMessageState = async (input: {
           eq(managedMailMessage.id, input.messageId)
         )
       );
-    await tx
-      .update(mailbox)
-      .set({
-        contentRevision: sql`${mailbox.contentRevision} + 1`,
-        updatedAt: new Date(),
-      })
-      .where(eq(mailbox.id, input.mailboxId));
+    const committed = await appendManagedMailboxContentChange(tx, {
+      changes: [
+        {
+          kind: "message.labels",
+          messageId: input.messageId,
+          threadId: lockedRecord.threadId,
+        },
+      ],
+      mailboxId: input.mailboxId,
+    });
     const selectedCustomLabels = await tx
       .select({ labelId: managedMailMessageLabel.labelId })
       .from(managedMailMessageLabel)
       .where(eq(managedMailMessageLabel.messageId, input.messageId));
-    return { customLabels: selectedCustomLabels, record: lockedRecord };
+    return {
+      committed,
+      customLabels: selectedCustomLabels,
+      record: lockedRecord,
+    };
   });
 
+  await publishMailboxChange(change);
   const updated = { ...record, ...input.changes };
   return {
     id: input.messageId,
@@ -703,7 +906,7 @@ export const applyManagedMessageChanges = async (input: {
     return { revision: null, targets: [] };
   }
 
-  return await db.transaction(async (tx) => {
+  const result = await db.transaction(async (tx) => {
     const records = await tx
       .select({
         id: managedMailMessage.id,
@@ -734,7 +937,7 @@ export const applyManagedMessageChanges = async (input: {
       threadId: target.threadId,
     }));
     if (appliedMessageIds.length === 0) {
-      return { revision: null, targets };
+      return { committed: null, targets };
     }
     const baseCondition = and(
       eq(managedMailMessage.mailboxId, input.mailboxId),
@@ -817,19 +1020,24 @@ export const applyManagedMessageChanges = async (input: {
       });
     }
 
-    const [updatedMailbox] = await tx
-      .update(mailbox)
-      .set({
-        contentRevision: sql`${mailbox.contentRevision} + 1`,
-        updatedAt: new Date(),
-      })
-      .where(eq(mailbox.id, input.mailboxId))
-      .returning({ contentRevision: mailbox.contentRevision });
-    return {
-      revision: updatedMailbox?.contentRevision ?? null,
-      targets,
-    };
+    const appliedIds = new Set(appliedMessageIds);
+    const committed = await appendManagedMailboxContentChange(tx, {
+      changes: records
+        .filter((record) => appliedIds.has(record.id))
+        .map(({ id, threadId }) => ({
+          kind: "message.labels",
+          messageId: id,
+          threadId,
+        })),
+      mailboxId: input.mailboxId,
+    });
+    return { committed, targets };
   });
+  await publishMailboxChange(result.committed);
+  return {
+    revision: result.committed?.contentRevision ?? null,
+    targets: result.targets,
+  };
 };
 
 const updateManagedThreadState = async (input: {
@@ -843,7 +1051,11 @@ const updateManagedThreadState = async (input: {
     requiredRoles: ["manager", "responder"],
     userId: input.userId,
   });
-  const { records, customLabels } = await db.transaction(async (tx) => {
+  const {
+    committed: change,
+    records,
+    customLabels,
+  } = await db.transaction(async (tx) => {
     const lockedRecords = await tx
       .select({
         direction: managedMailMessage.direction,
@@ -877,13 +1089,14 @@ const updateManagedThreadState = async (input: {
           )
         )
       );
-    await tx
-      .update(mailbox)
-      .set({
-        contentRevision: sql`${mailbox.contentRevision} + 1`,
-        updatedAt: new Date(),
-      })
-      .where(eq(mailbox.id, input.mailboxId));
+    const committed = await appendManagedMailboxContentChange(tx, {
+      changes: lockedRecords.map(({ id }) => ({
+        kind: "message.labels",
+        messageId: id,
+        threadId: input.threadId,
+      })),
+      mailboxId: input.mailboxId,
+    });
     const selectedCustomLabels = await tx
       .select({
         labelId: managedMailMessageLabel.labelId,
@@ -896,8 +1109,13 @@ const updateManagedThreadState = async (input: {
           lockedRecords.map((record) => record.id)
         )
       );
-    return { customLabels: selectedCustomLabels, records: lockedRecords };
+    return {
+      committed,
+      customLabels: selectedCustomLabels,
+      records: lockedRecords,
+    };
   });
+  await publishMailboxChange(change);
   const labelIdsByMessageId = new Map<string, string[]>();
   for (const assignment of customLabels) {
     const labelIds = labelIdsByMessageId.get(assignment.messageId) ?? [];

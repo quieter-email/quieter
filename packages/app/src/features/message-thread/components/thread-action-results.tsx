@@ -74,6 +74,7 @@ export const ThreadActionResults = ({
         ? 2500
         : false,
     refetchIntervalInBackground: false,
+    refetchOnWindowFocus: false,
   });
   const run = useMutation({
     ...orpc.mailAgent.run.mutationOptions(),

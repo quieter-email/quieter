@@ -1,11 +1,14 @@
 "use client";
 
 import { Menu as MenuPrimitive } from "@base-ui/react/menu";
-import { mergeProps } from "@base-ui/react/merge-props";
 import { cva } from "class-variance-authority";
 import type { VariantProps } from "class-variance-authority";
 import { createContext, useContext } from "react";
-import type { ComponentPropsWithoutRef, MouseEvent } from "react";
+import type {
+  ComponentProps,
+  ComponentPropsWithoutRef,
+  MouseEvent,
+} from "react";
 
 import { cn } from "../../lib/cn";
 import { CheckIcon, ChevronRightIcon, MinusIcon } from "./icons";
@@ -13,45 +16,73 @@ import {
   menuCompactItemClassName,
   menuCompactPopupClassName,
   menuItemClassName,
+  menuListPaddingClassName,
   menuPopupClassName,
   menuSeparatorClassName,
 } from "./menu-chrome";
-import { menuFocusProps } from "./menu-focus";
 import { anchoredTriggerClassName } from "./overlay-chrome";
+import { popupSideOffset } from "./popup-surface";
+import {
+  useAnchorTrigger,
+  useAnchorTriggerRef,
+  useStableAnchor,
+} from "./stable-anchor";
+import type { AnchorTrigger } from "./stable-anchor";
+
+const DropdownMenuAnchorContext = createContext<AnchorTrigger | null>(null);
 
 export const DropdownMenu = <Payload = unknown,>({
-  onItemHighlighted,
+  onOpenChange,
   ...props
-}: MenuPrimitive.Root.Props<Payload>) => (
-  <MenuPrimitive.Root
-    onItemHighlighted={(item, details) => {
-      item?.toggleAttribute(
-        "data-pointer-highlighted",
-        details.reason === "pointer"
-      );
-      onItemHighlighted?.(item, details);
-    }}
-    {...props}
-  />
-);
+}: MenuPrimitive.Root.Props<Payload>) => {
+  const [anchorTrigger, rememberTrigger] = useAnchorTrigger(props);
+
+  return (
+    <DropdownMenuAnchorContext.Provider value={anchorTrigger}>
+      <MenuPrimitive.Root
+        onOpenChange={(open, details) => {
+          onOpenChange?.(open, details);
+          rememberTrigger(open, details);
+        }}
+        {...props}
+      />
+    </DropdownMenuAnchorContext.Provider>
+  );
+};
 
 export const DropdownMenuSubmenu = ({
-  onItemHighlighted,
+  onOpenChange,
   ...props
-}: ComponentPropsWithoutRef<typeof MenuPrimitive.SubmenuRoot>) => (
-  <MenuPrimitive.SubmenuRoot
-    onItemHighlighted={(item, details) => {
-      item?.toggleAttribute(
-        "data-pointer-highlighted",
-        details.reason === "pointer"
-      );
-      onItemHighlighted?.(item, details);
-    }}
-    {...props}
-  />
-);
+}: MenuPrimitive.SubmenuRoot.Props) => {
+  const [anchorTrigger, rememberTrigger] = useAnchorTrigger(props);
+
+  return (
+    <DropdownMenuAnchorContext.Provider value={anchorTrigger}>
+      <MenuPrimitive.SubmenuRoot
+        onOpenChange={(open, details) => {
+          onOpenChange?.(open, details);
+          rememberTrigger(open, details);
+        }}
+        {...props}
+      />
+    </DropdownMenuAnchorContext.Provider>
+  );
+};
 
 export const DropdownMenuPortal = MenuPrimitive.Portal;
+
+// Mounts with the popup, so every open measures its anchor afresh.
+const DropdownMenuPositioner = ({
+  anchor,
+  ...props
+}: ComponentPropsWithoutRef<typeof MenuPrimitive.Positioner>) => {
+  const stableAnchor = useStableAnchor(
+    anchor,
+    useContext(DropdownMenuAnchorContext)
+  );
+
+  return <MenuPrimitive.Positioner anchor={stableAnchor} {...props} />;
+};
 
 type DropdownMenuDensity = "default" | "compact";
 
@@ -81,42 +112,55 @@ const dropdownMenuTriggerVariants = cva(anchoredTriggerClassName, {
   },
 });
 
-type DropdownMenuTriggerProps = ComponentPropsWithoutRef<
-  typeof MenuPrimitive.Trigger
-> &
+type DropdownMenuTriggerProps = ComponentProps<typeof MenuPrimitive.Trigger> &
   VariantProps<typeof dropdownMenuTriggerVariants>;
 
 export const DropdownMenuTrigger = ({
   appearance,
   chrome = "default",
   className,
+  ref,
   ...props
-}: DropdownMenuTriggerProps) => (
-  <MenuPrimitive.Trigger
-    className={cn(
-      dropdownMenuTriggerVariants({ appearance, chrome }),
-      className
-    )}
-    {...props}
-  />
-);
+}: DropdownMenuTriggerProps) => {
+  const triggerRef = useAnchorTriggerRef(
+    useContext(DropdownMenuAnchorContext),
+    ref
+  );
+
+  return (
+    <MenuPrimitive.Trigger
+      className={cn(
+        dropdownMenuTriggerVariants({ appearance, chrome }),
+        className
+      )}
+      ref={triggerRef}
+      {...props}
+    />
+  );
+};
 
 export const DropdownMenuContent = ({
   align = "center",
   alignOffset = 0,
   anchor,
   className,
+  scroll = "popup",
   side = "bottom",
-  sideOffset = 6,
+  sideOffset = popupSideOffset,
   size = "default",
   ...props
 }: ComponentPropsWithoutRef<typeof MenuPrimitive.Popup> &
   Pick<
     ComponentPropsWithoutRef<typeof MenuPrimitive.Positioner>,
     "align" | "alignOffset" | "anchor" | "side" | "sideOffset"
-  > & { size?: DropdownMenuDensity }) => (
+  > & {
+    // "viewport" hands scrolling and list padding to a DropdownMenuViewport
+    // child, so its scrollbar sits at the panel edge.
+    scroll?: "popup" | "viewport";
+    size?: DropdownMenuDensity;
+  }) => (
   <DropdownMenuPortal>
-    <MenuPrimitive.Positioner
+    <DropdownMenuPositioner
       align={align}
       alignOffset={alignOffset}
       anchor={anchor}
@@ -129,14 +173,33 @@ export const DropdownMenuContent = ({
           className={cn(
             menuPopupClassName,
             { [menuCompactPopupClassName]: size === "compact" },
+            { "flex flex-col overflow-hidden p-0": scroll === "viewport" },
             className
           )}
-          {...mergeProps<typeof MenuPrimitive.Popup>(menuFocusProps, props)}
+          {...props}
         />
       </DropdownMenuDensityContext.Provider>
-    </MenuPrimitive.Positioner>
+    </DropdownMenuPositioner>
   </DropdownMenuPortal>
 );
+
+export const DropdownMenuViewport = ({
+  className,
+  ...props
+}: ComponentProps<"div">) => {
+  const size = useContext(DropdownMenuDensityContext);
+
+  return (
+    <div
+      className={cn(
+        "min-h-0 overflow-x-hidden overflow-y-auto overscroll-contain",
+        size === "compact" ? "p-1" : menuListPaddingClassName,
+        className
+      )}
+      {...props}
+    />
+  );
+};
 
 export const DropdownMenuSubmenuContent = ({
   align = "start",
@@ -156,7 +219,7 @@ export const DropdownMenuSubmenuContent = ({
 
   return (
     <DropdownMenuPortal>
-      <MenuPrimitive.Positioner
+      <DropdownMenuPositioner
         align={align}
         alignOffset={alignOffset}
         className="z-50"
@@ -170,10 +233,10 @@ export const DropdownMenuSubmenuContent = ({
               { [menuCompactPopupClassName]: resolvedSize === "compact" },
               className
             )}
-            {...mergeProps<typeof MenuPrimitive.Popup>(menuFocusProps, props)}
+            {...props}
           />
         </DropdownMenuDensityContext.Provider>
-      </MenuPrimitive.Positioner>
+      </DropdownMenuPositioner>
     </DropdownMenuPortal>
   );
 };
@@ -201,7 +264,9 @@ export const DropdownMenuItem = ({
       className={cn(
         menuItemClassName,
         { [menuCompactItemClassName]: size === "compact" },
-        { "text-destructive": tone === "destructive" },
+        {
+          "text-destructive": tone === "destructive",
+        },
         className
       )}
       closeOnClick={closeOnSelect}
@@ -231,8 +296,12 @@ export const DropdownMenuCheckboxItem = ({
   return (
     <MenuPrimitive.CheckboxItem
       className={cn(
-        "relative flex min-h-7 cursor-default items-center gap-2 rounded-md py-1 pr-2.5 pl-8 text-body-sm text-fg transition-transform duration-100 ease-out select-none squircle focus-visible:ring-1 focus-visible:ring-ring focus-visible:outline-hidden focus-visible:ring-inset active:scale-[0.97] data-disabled:pointer-events-none data-disabled:opacity-50 data-highlighted:bg-muted data-pointer-highlighted:focus-visible:ring-0 data-pointer-highlighted:focus-visible:outline-none motion-reduce:transition-none motion-reduce:active:scale-100",
-        { "min-h-7 gap-1.5 py-1 pr-2 pl-7 text-caption": size === "compact" },
+        menuItemClassName,
+        "pl-8",
+        {
+          [menuCompactItemClassName]: size === "compact",
+          "pl-7": size === "compact",
+        },
         className
       )}
       closeOnClick={closeOnSelect}
@@ -261,23 +330,28 @@ export const DropdownMenuCheckboxItem = ({
 export const DropdownMenuSubmenuTrigger = ({
   children,
   className,
+  ref,
   ...props
-}: ComponentPropsWithoutRef<typeof MenuPrimitive.SubmenuTrigger>) => {
+}: ComponentProps<typeof MenuPrimitive.SubmenuTrigger>) => {
   const size = useContext(DropdownMenuDensityContext);
+  const triggerRef = useAnchorTriggerRef(
+    useContext(DropdownMenuAnchorContext),
+    ref
+  );
 
   return (
     <MenuPrimitive.SubmenuTrigger
       className={cn(
         menuItemClassName,
-        anchoredTriggerClassName,
-        "squircle",
+        "data-popup-open:bg-popover-highlight",
         { [menuCompactItemClassName]: size === "compact" },
         className
       )}
+      ref={triggerRef}
       {...props}
     >
-      <span className="min-w-0 flex-1">{children}</span>
-      <ChevronRightIcon className="size-4 shrink-0 text-muted-fg" />
+      {children}
+      <ChevronRightIcon className="ms-auto size-4 shrink-0 text-muted-fg" />
     </MenuPrimitive.SubmenuTrigger>
   );
 };
@@ -292,7 +366,7 @@ export const DropdownMenuSeparator = ({
     <MenuPrimitive.Separator
       className={cn(
         menuSeparatorClassName,
-        { "my-0.5": size === "compact" },
+        { "my-1": size === "compact" },
         className
       )}
       {...props}

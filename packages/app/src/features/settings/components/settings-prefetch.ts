@@ -6,6 +6,7 @@ import type { SettingsTab } from "@quieter/app/features/settings/domain/settings
 import { connectorsQueryOptions } from "@quieter/app/lib/connectors-query";
 import { mailboxesQueryOptions } from "@quieter/app/lib/mailboxes-query";
 import { orpc } from "@quieter/app/lib/orpc";
+import type { RouterInputs } from "@quieter/orpc";
 import type { QueryClient } from "@tanstack/react-query";
 
 export type MailboxSettingsPrefetchTarget = {
@@ -15,6 +16,34 @@ export type MailboxSettingsPrefetchTarget = {
   provider: string;
 };
 
+export const AI_SETTINGS_STALE_TIME = 60_000;
+
+export const personalMemoriesQueryOptions = ({
+  category,
+  query,
+}: Pick<RouterInputs["ai"]["memories"], "category" | "query">) =>
+  orpc.ai.memories.infiniteOptions({
+    getNextPageParam: (page) => page.nextCursor ?? undefined,
+    initialPageParam: undefined,
+    input: (cursor: string | undefined) => ({
+      category,
+      cursor,
+      limit: 20,
+      query,
+    }),
+  });
+
+export const prefetchSettingsOverview = async (queryClient: QueryClient) => {
+  await Promise.allSettled([
+    queryClient.query(mailboxesQueryOptions()),
+    queryClient.query(connectorsQueryOptions()),
+    queryClient.query(userBillingQueryOptions()),
+    queryClient.query(
+      orpc.ai.settings.queryOptions({ staleTime: AI_SETTINGS_STALE_TIME })
+    ),
+  ]);
+};
+
 export const prefetchSettingsTab = async (
   queryClient: QueryClient,
   tab: SettingsTab
@@ -22,7 +51,9 @@ export const prefetchSettingsTab = async (
   switch (tab) {
     case "ai": {
       await Promise.allSettled([
-        queryClient.query(orpc.ai.settings.queryOptions()),
+        queryClient.query(
+          orpc.ai.settings.queryOptions({ staleTime: AI_SETTINGS_STALE_TIME })
+        ),
       ]);
       return;
     }

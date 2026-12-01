@@ -1,46 +1,45 @@
 /* oxlint-disable eslint/no-await-in-loop -- Keep retries ordered and bound concurrent production probes. */
 import { setTimeout } from "node:timers/promises";
 
-export const checkDeployment = async (
-  origin: string,
-  buildId: string,
-  mailUpdatesUrl?: string
-) => {
-  const base = new URL(origin);
-  const options = {
-    cache: "no-store",
-    redirect: "error",
+import { z } from "zod";
+
+const fetchOptions = { cache: "no-store", redirect: "error" } as const;
+type ProbeHeaders = ConstructorParameters<typeof Headers>[0];
+
+const checkRenderedPage = async (input: {
+  base: URL;
+  pathname: string;
+  probeHeaders?: ProbeHeaders;
+  publicSite: boolean;
+}) => {
+  const { base, pathname, probeHeaders, publicSite } = input;
+  const htmlHeaders = new Headers(probeHeaders);
+  htmlHeaders.set("accept", "text/html");
+  const pageOptions = {
+    ...fetchOptions,
+    headers: htmlHeaders,
     signal: AbortSignal.timeout(15_000),
-  } as const;
-  const health = await fetch(new URL("/api/health", base), options);
-  const status: unknown = await health.json();
-  if (
-    !health.ok ||
-    typeof status !== "object" ||
-    status === null ||
-    !("buildId" in status) ||
-    status.buildId !== buildId ||
-    !("healthy" in status) ||
-    status.healthy !== true
-  ) {
-    throw new Error("The expected server release is not healthy.");
+  };
+  const pageUrl = new URL(pathname, base);
+  if (pathname === "/site-password") {
+    pageUrl.searchParams.set("returnTo", "/");
+    pageUrl.searchParams.set("sitePasswordError", "false");
   }
-  const marker = await fetch(new URL("/assets/build-id.txt", base), options);
-  const markerText = await marker.text();
-  if (!marker.ok || markerText.trim() !== buildId) {
-    throw new Error("Server and static assets belong to different releases.");
-  }
-  const page = await fetch(new URL("/about", base), {
-    ...options,
-    headers: { accept: "text/html" },
-  });
+  const requestedPage = await fetch(pageUrl, pageOptions);
+  const page =
+    pathname === "/site-password" &&
+    probeHeaders !== undefined &&
+    requestedPage.status === 404
+      ? await fetch(new URL("/about", base), pageOptions)
+      : requestedPage;
   const html = await page.text();
   if (
     !page.ok ||
+    (publicSite && page.headers.get("x-quieter-public-site") !== "1") ||
     page.headers.get("content-type")?.includes("text/html") !== true ||
     !/<h1[\s>]/iu.test(html)
   ) {
-    throw new Error("The public page did not render server-side.");
+    throw new Error(`The deployment did not render ${pathname} server-side.`);
   }
   const assets = new Set<string>();
   for (const match of html.matchAll(
@@ -59,13 +58,15 @@ export const checkDeployment = async (
   }
   for (const asset of assets) {
     const response = await fetch(asset, {
-      ...options,
+      ...fetchOptions,
+      headers: probeHeaders,
       signal: AbortSignal.timeout(15_000),
     });
     const body = await response.arrayBuffer();
     const contentType = response.headers.get("content-type") ?? "";
     if (
       !response.ok ||
+      (publicSite && response.headers.get("x-quieter-public-site") !== "1") ||
       !(asset.endsWith(".css")
         ? contentType.includes("text/css")
         : /javascript/u.test(contentType)) ||
@@ -76,9 +77,50 @@ export const checkDeployment = async (
       );
     }
   }
+};
+
+export const checkDeployment = async (
+  origin: string,
+  buildId: string,
+  mailUpdatesUrl?: string,
+  probeHeaders?: ProbeHeaders
+) => {
+  const base = new URL(origin);
+  const probeOptions = {
+    ...fetchOptions,
+    headers: probeHeaders,
+    signal: AbortSignal.timeout(15_000),
+  };
+  const health = await fetch(new URL("/api/health", base), probeOptions);
+  const status: unknown = await health.json();
+  if (
+    !health.ok ||
+    typeof status !== "object" ||
+    status === null ||
+    !("buildId" in status) ||
+    status.buildId !== buildId ||
+    !("healthy" in status) ||
+    status.healthy !== true
+  ) {
+    throw new Error("The expected server release is not healthy.");
+  }
+  const marker = await fetch(
+    new URL("/assets/build-id.txt", base),
+    probeOptions
+  );
+  const markerText = await marker.text();
+  if (!marker.ok || markerText.trim() !== buildId) {
+    throw new Error("Server and static assets belong to different releases.");
+  }
+  await checkRenderedPage({
+    base,
+    pathname: "/site-password",
+    probeHeaders,
+    publicSite: false,
+  });
   if (mailUpdatesUrl) {
     const response = await fetch(mailUpdatesUrl, {
-      ...options,
+      ...fetchOptions,
       signal: AbortSignal.timeout(15_000),
     });
     await response.arrayBuffer();
@@ -88,17 +130,11 @@ export const checkDeployment = async (
   }
 };
 
-if (import.meta.main) {
-  const [origin, buildId, mailUpdatesUrl] = process.argv.slice(2);
-  if (!origin || !buildId) {
-    throw new Error(
-      "Usage: check-deployment.ts <origin> <expected-build-id> [mail-updates-url]"
-    );
-  }
+const retry = async (check: () => Promise<void>) => {
   for (let attempt = 0; ; attempt += 1) {
     try {
-      await checkDeployment(origin, buildId, mailUpdatesUrl);
-      break;
+      await check();
+      return;
     } catch (error) {
       if (attempt === 3) {
         throw error;
@@ -106,7 +142,98 @@ if (import.meta.main) {
       await setTimeout(5000);
     }
   }
-  process.stdout.write(
-    `Verified server, database, SSR and assets${mailUpdatesUrl ? ", and mail updates endpoint" : ""} for ${buildId}.\n`
-  );
+};
+
+export const checkDeploymentWithRetry = async (
+  ...args: Parameters<typeof checkDeployment>
+) => {
+  await retry(async () => {
+    await checkDeployment(...args);
+  });
+};
+
+export const checkPublicSiteWithRetry = async (origin: string) => {
+  const base = new URL(origin);
+  await retry(async () => {
+    for (const pathname of ["/home", "/privacy"]) {
+      await checkRenderedPage({ base, pathname, publicSite: true });
+    }
+  });
+};
+
+const checkPublicApiWorkers = async (origin: string) => {
+  const request = async (pathname: string) =>
+    await fetch(new URL(pathname, origin), {
+      ...fetchOptions,
+      signal: AbortSignal.timeout(15_000),
+    });
+  const resource = new URL("/api/mcp", origin).href;
+  const metadataPath = "/.well-known/oauth-protected-resource/api/mcp";
+  const [rest, mcp] = await Promise.all([
+    request("/openapi.json"),
+    request("/api/mcp"),
+  ]);
+  if (
+    !rest.ok ||
+    rest.headers.get("x-quieter-public-api") !== "mail" ||
+    rest.headers.get("content-type")?.includes("application/json") !== true ||
+    !z
+      .object({
+        paths: z.object({ "/api/send": z.object({ post: z.object({}) }) }),
+      })
+      .safeParse(await rest.json()).success
+  ) {
+    throw new Error("The mail API Worker did not serve its OpenAPI document.");
+  }
+  const metadataUrl = /resource_metadata="(?<url>[^"]+)"/u.exec(
+    mcp.headers.get("www-authenticate") ?? ""
+  )?.groups?.url;
+  if (
+    mcp.status !== 401 ||
+    mcp.headers.get("x-quieter-public-api") !== "mcp" ||
+    metadataUrl !== new URL(metadataPath, origin).href
+  ) {
+    throw new Error("The MCP Worker advertised an unexpected OAuth challenge.");
+  }
+  await mcp.arrayBuffer();
+  const discovery = await request(metadataPath);
+  if (
+    !discovery.ok ||
+    discovery.headers.has("x-quieter-public-api") ||
+    !z
+      .object({
+        authorization_servers: z.tuple([
+          z.literal(new URL("/api/auth", origin).href),
+        ]),
+        resource: z.literal(resource),
+      })
+      .safeParse(await discovery.json()).success
+  ) {
+    throw new Error(
+      "The app did not serve the OAuth metadata advertised by MCP."
+    );
+  }
+};
+
+if (import.meta.main) {
+  const [origin, buildId, mailUpdatesUrl] = process.argv.slice(2);
+  if (!origin || !buildId) {
+    throw new Error(
+      "Usage: check-deployment.ts <origin> <expected-build-id> [mail-updates-url] | <origin> --public-site|--public-apis"
+    );
+  }
+  if (buildId === "--public-site") {
+    await checkPublicSiteWithRetry(origin);
+    process.stdout.write("Verified public site HTML and assets.\n");
+  } else if (buildId === "--public-apis") {
+    await retry(async () => {
+      await checkPublicApiWorkers(origin);
+    });
+    process.stdout.write("Verified mail API and MCP Worker routing.\n");
+  } else {
+    await checkDeploymentWithRetry(origin, buildId, mailUpdatesUrl);
+    process.stdout.write(
+      `Verified server, database, SSR and assets${mailUpdatesUrl ? ", and mail updates endpoint" : ""} for ${buildId}.\n`
+    );
+  }
 }

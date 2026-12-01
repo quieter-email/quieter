@@ -5,10 +5,16 @@ import path from "node:path";
 
 import { COMPATIBILITY_DATE } from "@quieter/cloudflare/compatibility-date";
 import { webReleasePlanSchema } from "@quieter/env/deployment";
+import { createSstCommandEnv } from "@quieter/env/sst";
 import { z } from "zod";
 
 import type { createAppDatabase } from "./database";
-import { cloudflareWorkerObservability } from "./runtime";
+import { createPublicApiWorkers } from "./public-api-workers";
+import { createPublicSite } from "./public-site";
+import {
+  cloudflareWorkerBuild,
+  cloudflareWorkerObservability,
+} from "./runtime";
 import {
   appOrigin,
   deploymentEnvironment,
@@ -16,8 +22,13 @@ import {
   production,
   stage,
 } from "./stage";
-import type { SstLinkable } from "./types";
-import { deriveWebReleaseScope, WEB_RELEASE_SLOTS } from "./web-release-scope";
+import type { SecretBindings, SecretResource, SstLinkable } from "./types";
+import { createNativeWeb } from "./web-native";
+import {
+  assertSstWebReleasePlan,
+  deriveWebReleaseScope,
+  WEB_RELEASE_SLOTS,
+} from "./web-release-scope";
 
 const webSitePath = "apps/web";
 
@@ -34,7 +45,7 @@ class WebTanStackStart extends sst.cloudflare.TanStackStart {
   // eslint-disable-next-line class-methods-use-this -- overrides an SST instance hook
   protected override buildPlan(outputPath: $util.Output<string>) {
     return outputPath.apply(async (directory) => {
-      const workerDirectory = ".cloudflare/output/v0/workers/default";
+      const workerDirectory = ".cloudflare/output/v1/workers/default";
       const config = z
         .object({ manifest: z.object({ mainModule: z.string().min(1) }) })
         .parse(
@@ -90,9 +101,19 @@ class WebTanStackStart extends sst.cloudflare.TanStackStart {
 export const createWeb = (
   appDatabase: ReturnType<typeof createAppDatabase>,
   webSecretBindings: SstLinkable[],
-  runtimeEnvironment: Record<string, $util.Input<string>> = {},
-  links: SstLinkable[] = []
+  runtimeEnvironment: Record<string, $util.Input<string>>,
+  links: SstLinkable[],
+  nativeBindings: {
+    secretBindings: SecretBindings;
+    signingSecret: SecretResource;
+    sentrySecret: SecretResource;
+  }
 ) => {
+  const commandEnv = createSstCommandEnv();
+  const nativeMode =
+    production && !$dev && commandEnv.QUIETER_NATIVE_WEB === "true";
+  const nativeBootstrap =
+    nativeMode && commandEnv.QUIETER_NATIVE_WEB_BOOTSTRAP === "true";
   const deployment =
     production && !$dev
       ? webReleasePlanSchema.parse(
@@ -101,10 +122,16 @@ export const createWeb = (
       : null;
   if (
     deployment !== null &&
-    deployment.manifest.current.buildId !==
-      getEnvironmentValue("QUIETER_BUILD_ID", "")
+    deployment.manifest.current.buildId !== commandEnv.QUIETER_BUILD_ID
   ) {
     throw new Error("The prepared web routing belongs to another build.");
+  }
+  if (deployment !== null) {
+    assertSstWebReleasePlan({
+      cutoverBuildId: commandEnv.QUIETER_ACTION_CUTOVER_BUILD_ID,
+      nativeMode,
+      plan: deployment,
+    });
   }
   const environment = {
     AWS_DEFAULT_REGION: getEnvironmentValue("AWS_REGION", "eu-central-1"),
@@ -154,11 +181,43 @@ export const createWeb = (
     VITE_SENTRY_DSN: getEnvironmentValue("VITE_SENTRY_DSN", ""),
     ...runtimeEnvironment,
   };
+  const nativeWeb = nativeMode
+    ? createNativeWeb({
+        accountId: commandEnv.CLOUDFLARE_DEFAULT_ACCOUNT_ID ?? "",
+        hyperdriveId: appDatabase.id,
+        linkPermissions: links,
+        runtimeEnvironment: environment,
+        ...nativeBindings,
+      })
+    : null;
+  const legacyWebEnvironment = {
+    ...environment,
+    QUIETER_BUILD_ID: commandEnv.QUIETER_BUILD_ID ?? `local-${stage}`,
+  };
   const releaseLinks = [...webSecretBindings, appDatabase, ...links];
+  const publicServices = $dev
+    ? null
+    : {
+        publicSite: createPublicSite().nodes.worker.scriptName,
+        ...createPublicApiWorkers({
+          appDatabase,
+          environment,
+          permissions: links,
+          secrets: nativeBindings.secretBindings,
+          sentrySecret: nativeBindings.sentrySecret,
+        }),
+      };
+  const reuseWebBuild = deployment !== null && deployment.updateSlot === null;
   let promotionManifest: $util.Input<string> | undefined;
   class RetainedWebTanStackStart extends WebTanStackStart {
     protected override buildPlan(outputPath: $util.Output<string>) {
-      const plan = super.buildPlan(outputPath);
+      // Both release slots are excluded when the live build is reused.
+      const plan = reuseWebBuild
+        ? $util.output({
+            assets: ".cloudflare/output/v1/workers/default/assets",
+            server: "../../packages/cloudflare/src/web-router.ts",
+          })
+        : super.buildPlan(outputPath);
       if (deployment !== null) {
         const scope = deriveWebReleaseScope(deployment);
         const promotionEtags: $util.Output<string>[] = [];
@@ -171,12 +230,13 @@ export const createWeb = (
                   path.join(directory, paths.assets)
                 ),
             },
+            build: cloudflareWorkerBuild,
             compatibility: {
               date: COMPATIBILITY_DATE,
               flags: ["nodejs_compat"],
             },
             dev: false,
-            environment,
+            environment: legacyWebEnvironment,
             handler: $util
               .all([outputPath, plan])
               .apply(([directory, paths]) =>
@@ -232,17 +292,19 @@ export const createWeb = (
         }
       : undefined
   );
-  return new RetainedWebTanStackStart("Web", {
-    buildCommand: production
-      ? `vp exec node ../../scripts/prepared-web-build.ts ${$cli.command}`
-      : "vp run build",
+  const legacyBuildCommand = production
+    ? `vp exec node ../../scripts/prepared-web-build.ts ${$cli.command}`
+    : "vp run build";
+  const web = new RetainedWebTanStackStart("Web", {
+    buildCommand: reuseWebBuild ? "true" : legacyBuildCommand,
     dev: { command: "vp run dev" },
     domain: webDomain,
-    environment,
+    environment: legacyWebEnvironment,
     link: releaseLinks,
     path: webSitePath,
     transform: {
       server(args) {
+        args.build = cloudflareWorkerBuild;
         args.compatibility = {
           date: COMPATIBILITY_DATE,
           flags: ["nodejs_compat"],
@@ -250,7 +312,31 @@ export const createWeb = (
         args.transform = {
           worker(workerArgs) {
             workerArgs.observability = cloudflareWorkerObservability;
-            if (deployment !== null) {
+            if (publicServices !== null) {
+              const siteBindings = [
+                {
+                  name: "PublicSite",
+                  service: publicServices.publicSite,
+                  type: "service" as const,
+                },
+                {
+                  name: "MailApi",
+                  service: publicServices.mailApi,
+                  type: "service" as const,
+                },
+                {
+                  name: "Mcp",
+                  service: publicServices.mcp,
+                  type: "service" as const,
+                },
+              ];
+              if (deployment === null) {
+                workerArgs.bindings = $util
+                  .output(workerArgs.bindings ?? [])
+                  .apply((bindings) => [...bindings, ...siteBindings]);
+                return;
+              }
+
               workerArgs.bindings = $util
                 .output(workerArgs.bindings ?? [])
                 .apply((bindings) => [
@@ -267,6 +353,26 @@ export const createWeb = (
                       type: "service" as const,
                     })
                   ),
+                  ...siteBindings,
+                  ...(nativeWeb === null || nativeBootstrap
+                    ? []
+                    : [
+                        {
+                          name: "WebApp",
+                          service: nativeWeb.scriptName,
+                          type: "service" as const,
+                        },
+                        {
+                          name: "WebAppScriptName",
+                          text: nativeWeb.scriptName,
+                          type: "plain_text" as const,
+                        },
+                        {
+                          name: "WebReleaseProbeToken",
+                          text: nativeWeb.probeToken,
+                          type: "secret_text" as const,
+                        },
+                      ]),
                 ]);
             }
           },
@@ -289,4 +395,11 @@ export const createWeb = (
       },
     },
   });
+  return {
+    mailApiWorker: publicServices?.mailApi,
+    mcpWorker: publicServices?.mcp,
+    nativeWebWorkerId: nativeWeb?.workerId,
+    publicSiteWorker: publicServices?.publicSite,
+    url: web.url,
+  };
 };

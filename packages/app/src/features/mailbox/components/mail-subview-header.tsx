@@ -7,7 +7,7 @@ import { cn } from "@quieter/ui/cn";
 import { Icon } from "@quieter/ui/icon";
 import { IconButtonTooltip } from "@quieter/ui/icon-button-tooltip";
 import { Text } from "@quieter/ui/text";
-import type { ReactNode } from "react";
+import type { ComponentProps, ReactNode } from "react";
 
 export const MailSubviewHeader = ({
   children,
@@ -15,6 +15,9 @@ export const MailSubviewHeader = ({
   closeAction,
   onOpenSidebar,
   title,
+  titleAccessory,
+  titleClassName,
+  titleSize = "lg",
 }: {
   children?: ReactNode;
   className?: string;
@@ -25,6 +28,9 @@ export const MailSubviewHeader = ({
   };
   onOpenSidebar?: () => void;
   title: string;
+  titleAccessory?: ReactNode;
+  titleClassName?: string;
+  titleSize?: ComponentProps<typeof Text>["size"];
 }) => {
   const handleClose = closeAction?.onClick;
   return (
@@ -44,30 +50,34 @@ export const MailSubviewHeader = ({
         </IconButtonTooltip>
       ) : null}
       {onOpenSidebar ? (
-        <IconButtonTooltip label="Open sidebar">
-          <Button
-            aria-label="Open sidebar"
-            className="lg:hidden"
-            onClick={onOpenSidebar}
-            size="icon"
-            type="button"
-            variant="toolbar"
-          >
-            <Icon aria-hidden icon={SidebarLeftIcon} />
-          </Button>
-        </IconButtonTooltip>
+        <div className="shrink-0 lg:hidden">
+          <IconButtonTooltip label="Open sidebar">
+            <Button
+              aria-label="Open sidebar"
+              onClick={onOpenSidebar}
+              size="icon"
+              type="button"
+              variant="toolbar"
+            >
+              <Icon aria-hidden icon={SidebarLeftIcon} />
+            </Button>
+          </IconButtonTooltip>
+        </div>
       ) : null}
-      <Text
-        as="h1"
-        className="min-w-0 flex-1"
-        size="lg"
-        truncate
-        weight="medium"
-      >
-        {title}
-      </Text>
+      <div className="flex min-w-0 flex-1 items-baseline gap-2">
+        <Text
+          as="h1"
+          className={titleClassName}
+          size={titleSize}
+          truncate
+          weight="medium"
+        >
+          {title}
+        </Text>
+        {titleAccessory}
+      </div>
       {children}
-      <AssistantSidebarTrigger />
+      <AssistantSidebarTrigger className="ms-auto data-[sidebar-open=true]:-ms-2" />
     </div>
   );
 };

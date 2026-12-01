@@ -10,6 +10,7 @@ export default defineConfig({
       "src/client.ts",
       "src/deployment.ts",
       "src/desktop.ts",
+      "src/http.ts",
       "src/local-doctor.ts",
       "src/public.ts",
       "src/server.ts",

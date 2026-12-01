@@ -31,7 +31,9 @@ type MessageDateSource = {
   internalDate?: string;
 };
 
-const getParsedMessageDate = (message: MessageDateSource) => {
+export const getParsedMessageDate = (
+  message: MessageDateSource
+): Date | null => {
   const source = message.internalDate ?? message.date;
   if (!source) {
     return null;
@@ -260,25 +262,43 @@ const updateThreadEntry = (
   }
 };
 
+// Reuse ThreadListEntry objects when a thread's immutable message references are unchanged
+// so memoized list rows skip re-rendering on single-thread mutations like mark-as-read.
+const threadEntryCache = new WeakMap<MessageListItem, ThreadListEntry>();
+
 export const buildThreadListEntries = (
   messages: readonly MessageListItem[]
 ): ThreadListEntry[] => {
-  const orderedThreads: ThreadListEntry[] = [];
-  const threadsById = new Map<string, ThreadListEntry>();
+  const groupsById = new Map<string, MessageListItem[]>();
+  const orderedGroups: MessageListItem[][] = [];
 
   for (const message of messages) {
-    const existingThread = threadsById.get(message.threadId);
-
-    if (!existingThread) {
-      const nextThread = createThreadEntry(message);
-
-      threadsById.set(message.threadId, nextThread);
-      orderedThreads.push(nextThread);
+    const existingGroup = groupsById.get(message.threadId);
+    if (existingGroup === undefined) {
+      const nextGroup = [message];
+      groupsById.set(message.threadId, nextGroup);
+      orderedGroups.push(nextGroup);
       continue;
     }
-
-    updateThreadEntry(existingThread, message);
+    existingGroup.push(message);
   }
 
-  return orderedThreads;
+  return orderedGroups.map((group) => {
+    const [anchor] = group;
+    const cached = threadEntryCache.get(anchor);
+    if (
+      cached !== undefined &&
+      cached.messages.length === group.length &&
+      cached.messages.every((entry, index) => entry === group[index])
+    ) {
+      return cached;
+    }
+
+    const nextThread = createThreadEntry(anchor);
+    for (let index = 1; index < group.length; index += 1) {
+      updateThreadEntry(nextThread, group[index]);
+    }
+    threadEntryCache.set(anchor, nextThread);
+    return nextThread;
+  });
 };
