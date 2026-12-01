@@ -1,5 +1,6 @@
 import { ORPCError } from "@orpc/server";
 import { db } from "@quieter/database/client";
+import { readMailDomainStatus } from "@quieter/database/mail-domain-state";
 import {
   account,
   mailbox,
@@ -105,7 +106,10 @@ const getSetupState = async (organizationId: string | null, userId: string) => {
       .select({
         domain: mailDomain.domain,
         id: mailDomain.id,
+        inboundStatus: mailDomain.inboundStatus,
         mode: mailDomain.mode,
+        outboundStatus: mailDomain.outboundStatus,
+        ownershipVerifiedAt: mailDomain.ownershipVerifiedAt,
         status: mailDomain.status,
       })
       .from(mailDomain)
@@ -113,7 +117,14 @@ const getSetupState = async (organizationId: string | null, userId: string) => {
       .orderBy(asc(mailDomain.createdAt)),
   ]);
 
-  return { domains, gmailMailboxes, managedMailboxes };
+  return {
+    domains: domains.map((domain) => ({
+      ...domain,
+      ...readMailDomainStatus(domain),
+    })),
+    gmailMailboxes,
+    managedMailboxes,
+  };
 };
 
 /**

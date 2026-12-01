@@ -272,6 +272,7 @@ export type MailDomainCheckResult = {
     message: string;
     ok: boolean;
     recordName?: string;
+    unavailable?: boolean;
     purpose:
       | "dkim"
       | "dmarc"
@@ -3336,6 +3337,7 @@ export const mailDomain = pgTable(
     createdAt: timestamp("createdAt").notNull(),
     domain: text("domain").notNull(),
     id: text("id").primaryKey(),
+    inboundStatus: text("inboundStatus").$type<MailDomainStatus>(),
     lastCheckResult: jsonb("lastCheckResult").$type<MailDomainCheckResult>(),
     mailFromDomain: text("mailFromDomain").notNull(),
     mode: text("mode")
@@ -3349,6 +3351,7 @@ export const mailDomain = pgTable(
     organizationId: text("organizationId")
       .notNull()
       .references(() => organization.id, { onDelete: "cascade" }),
+    outboundStatus: text("outboundStatus").$type<MailDomainStatus>(),
     ownershipVerifiedAt: timestamp("ownershipVerifiedAt"),
     requiredDnsRecords: jsonb("requiredDnsRecords")
       .$type<MailDomainDnsRecord[]>()
@@ -3377,6 +3380,12 @@ export const mailDomain = pgTable(
       ),
   ]
 );
+
+export const mailDomainCleanup = pgTable("mailDomainCleanup", {
+  domain: text("domain").primaryKey(),
+  notBefore: timestamp("notBefore").notNull(),
+  removedOwner: boolean("removedOwner").notNull(),
+});
 
 export const mailDomainConnectAttempt = pgTable(
   "mailDomainConnectAttempt",
@@ -4853,6 +4862,7 @@ export const tables = {
   mailAutoLabelFeedback,
   mailAutomationMemoryProfile,
   mailDomain,
+  mailDomainCleanup,
   mailDomainConnectAttempt,
   mailImportanceAttempt,
   mailMessageImportance,

@@ -23,7 +23,6 @@ import {
   isProviderLagCheck,
   organizationDomainConnectQueryOptions,
   organizationMailDomainQueryOptions,
-  resolveMailDomainVerified,
 } from "@quieter/app/features/settings/components/organization-settings/mail-domains";
 import { MutedActionButton } from "@quieter/app/features/settings/components/organization-settings/settings-row";
 import {
@@ -229,16 +228,22 @@ export const DomainDetailView = ({
     onSuccess: async (result) => {
       await invalidateDomain();
       if (result.status === "verified") {
-        toast.success("Domain verified.");
+        toast.success("Domain checks passed.");
+      } else {
+        toast.info("Review the domain checks for details.");
       }
     },
   });
   const updateModeMutation = useMutation({
     ...orpc.mailDomains.updateMode.mutationOptions(),
     mutationKey: ["mail-domains", organization.id, domainId, "mode"],
-    onSuccess: async () => {
+    onSuccess: async ({ mode }) => {
       await invalidateDomain();
-      toast.success("Mail mode updated.");
+      toast.success(
+        mode === "send_and_receive"
+          ? "Mail mode updated. Add and verify the incoming MX record."
+          : "Incoming mail disabled."
+      );
     },
   });
   const invalidateCatchAll = async () => {
@@ -335,8 +340,6 @@ export const DomainDetailView = ({
   const passingRecords = requiredDnsChecks.filter((check) => check.ok).length;
   const totalRecords = requiredDnsRecords.length;
   const remainingRecords = Math.max(0, totalRecords - passingRecords);
-  const dnsComplete = totalRecords > 0 && remainingRecords === 0;
-  const isVerified = dnsComplete || resolveMailDomainVerified(domain);
   const sendingChecks =
     domain.lastCheckResult?.checks.filter((check) =>
       isProviderLagCheck(check.purpose)
@@ -345,10 +348,11 @@ export const DomainDetailView = ({
     (check) => check.ok
   ).length;
   const sendingReady =
-    sendingChecks.length > 0 && verifiedSendingChecks === sendingChecks.length;
+    domain.outboundStatus === "verified" &&
+    (sendingChecks.length === 0 ||
+      verifiedSendingChecks === sendingChecks.length);
   const status = getDomainVerificationStatus({
-    domainStatus: domain.status,
-    isVerified,
+    domain,
     passingRecords,
     remainingRecords,
     sendingReady,
@@ -464,9 +468,8 @@ export const DomainDetailView = ({
         createCatchAllMutation={createCatchAllMutation}
         domainId={domainId}
         domainName={domain.domain}
-        incomingReady={
-          domain.mode === "send_and_receive" && domain.status === "verified"
-        }
+        incomingReady={domain.inboundStatus === "verified"}
+        canDisable={canManageDomains}
         manageReason={manageReason}
         organizationId={organization.id}
         setCatchAllMutation={setCatchAllMutation}

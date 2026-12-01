@@ -26,6 +26,7 @@ import { Button } from "@quieter/ui/button";
 import { cn } from "@quieter/ui/cn";
 import { Icon } from "@quieter/ui/icon";
 import { Surface, surfaceVariants } from "@quieter/ui/surface";
+import { Text } from "@quieter/ui/text";
 import { toast } from "@quieter/ui/toast";
 
 const dnsTableRow = "col-span-full grid grid-cols-subgrid items-center";
@@ -74,11 +75,14 @@ const getStatusIconTone = (tone: DomainStatusTone) => {
 };
 
 const getDnsRecordStatusMessage = (
-  check: { ok: boolean } | undefined,
+  check: DomainDnsCheck | undefined,
   required: boolean
 ) => {
   if (check?.ok === true) {
     return "Verified";
+  }
+  if (check?.unavailable === true) {
+    return "Retry";
   }
   if (required) {
     return check === undefined ? "Pending" : "Fix";
@@ -87,11 +91,14 @@ const getDnsRecordStatusMessage = (
 };
 
 const getDnsRecordStatusOk = (
-  check: { ok: boolean } | undefined,
+  check: DomainDnsCheck | undefined,
   required: boolean
 ): boolean | null => {
   if (check?.ok === true) {
     return true;
+  }
+  if (check?.unavailable === true) {
+    return null;
   }
   if (required) {
     return check?.ok ?? null;
@@ -113,6 +120,18 @@ type DomainDnsRecord = DomainDetail["requiredDnsRecords"][number];
 
 type DomainConnectAvailability =
   RouterOutputs["mailDomains"]["getDomainConnectAvailability"];
+
+const inboundStatusLabels = {
+  failed: "Needs attention",
+  pending_dns: "Pending MX",
+  verified: "Ready",
+} satisfies Record<NonNullable<DomainDetail["inboundStatus"]>, string>;
+
+const sendingStatusLabels = {
+  ...inboundStatusLabels,
+  pending_dns: "Pending setup",
+  verified: "Checking",
+};
 
 export const DomainStatusSummary = ({
   domain,
@@ -150,8 +169,16 @@ export const DomainStatusSummary = ({
       </SettingsRowText>
       {[
         ["DNS records", `${passingRecords}/${totalRecords}`],
-        ["Sending", sendingReady ? "Ready" : "Checking"],
-        ["Incoming mail", domain.mode === "send_only" ? "Off" : "Enabled"],
+        [
+          "Sending",
+          sendingReady ? "Ready" : sendingStatusLabels[domain.outboundStatus],
+        ],
+        [
+          "Incoming mail",
+          domain.inboundStatus === null
+            ? "Off"
+            : inboundStatusLabels[domain.inboundStatus],
+        ],
       ].map(([label, value]) => (
         <div key={label}>
           <p className={settingsSurfaceVariants({ variant: "value" })}>
@@ -325,9 +352,20 @@ export const DomainDnsSetupSection = ({
   startDomainConnectPending: boolean;
 }) => (
   <SettingsSection
-    description="Use one-click setup when your provider confirms support, or add every record manually."
+    description="Use one-click setup when your provider supports it, or add the required records manually."
     title="DNS setup"
   >
+    {domain.mode === "send_and_receive" ? (
+      <Surface>
+        <Text tone="muted">
+          Before switching incoming mail, plan where your existing addresses
+          will go and review your current MX records. Servers with a lower
+          priority number are tried first. Servers with the same priority may
+          split delivery. Remove the old records when you are ready to move
+          delivery.
+        </Text>
+      </Surface>
+    ) : null}
     <DomainConnectCard
       availability={availability}
       isPending={isDomainConnectPending}
@@ -339,5 +377,21 @@ export const DomainDnsSetupSection = ({
       dnsChecks={dnsChecks}
       records={domain.requiredDnsRecords}
     />
+    {domain.lastCheckResult?.checks
+      .filter(
+        (check) =>
+          !check.ok &&
+          (check.purpose === "inbound_mx" || check.purpose === "receipt_rule")
+      )
+      .map((check) => (
+        <Surface key={check.purpose}>
+          <Text tone="destructive">{check.message}</Text>
+          {check.found && check.found.length > 0 ? (
+            <Text tone="muted">
+              Published MX records {check.found.join(", ")}.
+            </Text>
+          ) : null}
+        </Surface>
+      ))}
   </SettingsSection>
 );

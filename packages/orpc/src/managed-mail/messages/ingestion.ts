@@ -2,6 +2,7 @@ import { createHash, randomUUID } from "node:crypto";
 
 import { db } from "@quieter/database/client";
 import type { DatabaseExecutor } from "@quieter/database/client";
+import { activeMailDomainReceiptRoute } from "@quieter/database/mail-domain-state";
 import {
   mailbox,
   mailDomain,
@@ -517,16 +518,28 @@ const isValidInboundRecipient = (recipient: string) => {
   );
 };
 
-const resolveInboundManagedTargets = async (recipients: string[]) => {
-  const exactTargets = await db
+const resolveInboundManagedTargets = async (
+  database: Pick<DatabaseExecutor, "select">,
+  recipients: string[],
+  acceptedAt?: Date
+) => {
+  const activeReceiptRoute = and(
+    activeMailDomainReceiptRoute,
+    acceptedAt === undefined
+      ? undefined
+      : or(
+          isNull(mailDomain.ownershipVerifiedAt),
+          lte(mailDomain.ownershipVerifiedAt, acceptedAt)
+        )
+  );
+  const exactTargets = await database
     .select({ emailAddress: mailbox.emailAddress, id: mailbox.id })
     .from(mailbox)
     .innerJoin(
       mailDomain,
       and(
         eq(mailDomain.organizationId, mailbox.organizationId),
-        eq(mailDomain.mode, "send_and_receive"),
-        eq(mailDomain.status, "verified"),
+        activeReceiptRoute,
         eq(
           sql<string>`lower(split_part(${mailbox.emailAddress}, '@', 2))`,
           mailDomain.domain
@@ -559,26 +572,21 @@ const resolveInboundManagedTargets = async (recipients: string[]) => {
     ),
   ];
   if (catchAllDomains.length === 0) {
-    return targets;
+    return { targets, unresolved: false };
   }
 
-  const catchAllTargets = await db
+  const catchAllTargets = await database
     .select({ domain: mailDomain.domain, id: mailbox.id })
     .from(mailDomain)
     .innerJoin(mailbox, eq(mailbox.id, mailDomain.catchAllMailboxId))
     .where(
       and(
-        eq(mailDomain.mode, "send_and_receive"),
-        eq(mailDomain.status, "verified"),
+        activeReceiptRoute,
         eq(mailbox.provider, "managed"),
         eq(mailbox.organizationId, mailDomain.organizationId),
         inArray(mailDomain.domain, catchAllDomains)
       )
     );
-  if (catchAllTargets.length === 0) {
-    return targets;
-  }
-
   const catchAllMailboxIdByDomain = new Map(
     catchAllTargets.map((target) => [target.domain, target.id])
   );
@@ -599,10 +607,31 @@ const resolveInboundManagedTargets = async (recipients: string[]) => {
     }
   }
 
-  return targets;
+  const unmatchedDomains = catchAllDomains.filter(
+    (domain) => !catchAllMailboxIdByDomain.has(domain)
+  );
+  if (acceptedAt === undefined || unmatchedDomains.length === 0) {
+    return { targets, unresolved: false };
+  }
+  const stableRoutes = await database
+    .select({ domain: mailDomain.domain })
+    .from(mailDomain)
+    .where(
+      and(
+        activeReceiptRoute,
+        inArray(mailDomain.domain, unmatchedDomains),
+        isNull(mailDomain.catchAllMailboxId),
+        lte(mailDomain.updatedAt, acceptedAt)
+      )
+    );
+  return {
+    targets,
+    unresolved: stableRoutes.length !== unmatchedDomains.length,
+  };
 };
 
 export const recordInboundManagedMessage = async (input: {
+  acceptedReceipt?: boolean;
   providerMessageId: string;
   rawMessage: Buffer | Uint8Array;
   rawObjectBucket?: string;
@@ -618,15 +647,34 @@ export const recordInboundManagedMessage = async (input: {
     ...new Set(
       input.recipients
         .map(normalizeEmailAddress)
-        .filter((value): value is string => !!value)
+        .filter(isValidInboundRecipient)
     ),
   ];
   if (recipients.length === 0) {
+    if (input.acceptedReceipt === true) {
+      throw new Error("The accepted message has no valid envelope recipients.");
+    }
     return [];
   }
 
-  const targets = await resolveInboundManagedTargets(recipients);
+  const { targets, unresolved } =
+    input.acceptedReceipt === true
+      ? await db.transaction(
+          async (tx) =>
+            await resolveInboundManagedTargets(
+              tx,
+              recipients,
+              input.receivedAt
+            ),
+          { accessMode: "read only", isolationLevel: "repeatable read" }
+        )
+      : await resolveInboundManagedTargets(db, recipients);
   if (targets.size === 0) {
+    if (unresolved) {
+      throw new Error(
+        "The accepted message has a recipient whose incoming route could not be determined."
+      );
+    }
     return [];
   }
 
@@ -664,9 +712,18 @@ export const recordInboundManagedMessage = async (input: {
   if (failed !== undefined) {
     throw failed.reason;
   }
-  return ingestResults.flatMap((result) =>
+  const mailboxIds = ingestResults.flatMap((result) =>
     result.status === "fulfilled" && result.value !== null ? [result.value] : []
   );
+  if (
+    unresolved ||
+    (input.acceptedReceipt === true && mailboxIds.length !== targets.size)
+  ) {
+    throw new Error(
+      "The accepted message has a recipient whose incoming route could not be determined."
+    );
+  }
+  return mailboxIds;
 };
 
 export const hasManagedMailObjectReference = async (input: {

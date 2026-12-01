@@ -15,10 +15,7 @@ import {
   getOrganizationApiKeysQueryKey,
   organizationApiKeysQueryOptions,
 } from "@quieter/app/features/settings/components/organization-settings/api-keys";
-import {
-  organizationMailDomainsQueryOptions,
-  resolveMailDomainVerified,
-} from "@quieter/app/features/settings/components/organization-settings/mail-domains";
+import { organizationMailDomainsQueryOptions } from "@quieter/app/features/settings/components/organization-settings/mail-domains";
 import type { OrganizationMailDomain } from "@quieter/app/features/settings/components/organization-settings/mail-domains";
 import { RegisterDomainDialog } from "@quieter/app/features/settings/components/organization-settings/register-domain-dialog";
 import {
@@ -578,8 +575,7 @@ export const FirstRunManagedMailSetup = ({
     enabled: organizationId.length > 0 && hasManagedAccess,
   });
   const verifiedDomains = (domainsData?.domains ?? []).filter(
-    (domain) =>
-      resolveMailDomainVerified(domain) && domain.mode === "send_and_receive"
+    (domain) => domain.inboundStatus === "verified"
   );
   const [selectedDomain, setSelectedDomain] = useState<string | undefined>();
   const domain = selectedDomain ?? verifiedDomains[0]?.domain ?? "";

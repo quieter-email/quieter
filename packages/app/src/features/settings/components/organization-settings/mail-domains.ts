@@ -71,30 +71,8 @@ export const isProviderLagCheck = (purpose: string) =>
 
 export const isOptionalDnsPurpose = (purpose: string) => purpose === "dmarc";
 
-/** Required DNS counts as verified. DMARC, provider sending, and inbound routing can lag. */
-export const resolveMailDomainVerified = (domain: {
-  lastCheckResult: OrganizationMailDomain["lastCheckResult"];
-  requiredDnsRecords: OrganizationMailDomain["requiredDnsRecords"];
-  status: OrganizationMailDomainStatus;
-}) => {
-  if (domain.status === "verified") {
-    return true;
-  }
-
-  const requiredRecords = domain.requiredDnsRecords.filter(
-    (record) => record.required && !isOptionalDnsPurpose(record.purpose)
-  );
-  if (requiredRecords.length === 0) {
-    return false;
-  }
-
-  const checks = domain.lastCheckResult?.checks ?? [];
-  return requiredRecords.every((record) =>
-    checks.some(
-      (check) =>
-        check.recordName === record.name &&
-        check.purpose === record.purpose &&
-        check.ok
-    )
-  );
-};
+export const resolveMailDomainVerified = (
+  domain: Pick<OrganizationMailDomain, "inboundStatus" | "outboundStatus">
+) =>
+  domain.outboundStatus === "verified" &&
+  (domain.inboundStatus === null || domain.inboundStatus === "verified");

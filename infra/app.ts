@@ -2,6 +2,7 @@ import { createAppDatabase } from "./database";
 import { createGmailResources } from "./gmail";
 import { createMailResources, mailReceiptRuleSetName } from "./mail";
 import { createMailDispatchWorker } from "./mail-dispatch";
+import { createMailDomainCleanup } from "./mail-domain-cleanup";
 import { createMailMaintenanceResources } from "./mail-maintenance";
 import { createMailUpdateResources } from "./mail-updates";
 import { createDeploymentContext } from "./runtime";
@@ -67,6 +68,7 @@ export const createInfrastructure = async (input: {
     });
   }
   const mail = await createMailResources(context, secretResources, updates.url);
+  await createMailDomainCleanup(context, secretResources);
   const web = createWeb(
     appDatabase,
     webSecretBindings,

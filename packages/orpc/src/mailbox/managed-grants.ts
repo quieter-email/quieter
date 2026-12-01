@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 
 import { ORPCError } from "@orpc/server";
 import { db } from "@quieter/database/client";
+import { inboundMailDomainReady } from "@quieter/database/mail-domain-state";
 import type {
   MailboxAccessMode,
   MailboxGrantRole,
@@ -145,6 +146,11 @@ export const createManagedMailbox = async (
   }
   const accessMode = input.accessMode ?? "shared";
   if (accessMode === "private") {
+    if (input.receiveWholeDomain === true) {
+      throw new ORPCError("BAD_REQUEST", {
+        message: "Whole-domain mail must go to a shared inbox.",
+      });
+    }
     if (!input.ownerUserId) {
       throw new ORPCError("BAD_REQUEST", {
         message: "Choose a team member who owns this private mailbox.",
@@ -192,8 +198,7 @@ export const createManagedMailbox = async (
         and(
           eq(mailDomain.domain, domain),
           eq(mailDomain.organizationId, input.organizationId),
-          eq(mailDomain.status, "verified"),
-          eq(mailDomain.mode, "send_and_receive")
+          inboundMailDomainReady
         )
       )
       .limit(1)
@@ -689,6 +694,17 @@ export const setManagedMailboxAccessMode = async (input: {
         },
         tx
       );
+      const [routedDomain] = await tx
+        .select({ id: mailDomain.id })
+        .from(mailDomain)
+        .where(eq(mailDomain.catchAllMailboxId, input.mailboxId))
+        .limit(1);
+      if (routedDomain !== undefined) {
+        throw new ORPCError("CONFLICT", {
+          message:
+            "Change or disable the whole-domain route before making this inbox private.",
+        });
+      }
       if (!ownerId) {
         throw new ORPCError("BAD_REQUEST", {
           message: "Choose a team member who owns this private mailbox.",

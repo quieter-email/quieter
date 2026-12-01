@@ -1,4 +1,5 @@
 import { db } from "@quieter/database/client";
+import { outboundMailDomainReady } from "@quieter/database/mail-domain-state";
 import { mailDomain } from "@quieter/database/schema";
 import { parseSendSender } from "@quieter/mail/send";
 import { and, eq } from "drizzle-orm";
@@ -38,7 +39,7 @@ export const assertOrganizationOwnsVerifiedSenderDomain = async (input: {
       and(
         eq(mailDomain.organizationId, input.organizationId),
         eq(mailDomain.domain, domain),
-        eq(mailDomain.status, "verified")
+        outboundMailDomainReady
       )
     )
     .limit(1);

@@ -124,6 +124,7 @@ export const ManagedMailboxAccessSection = ({
   const [isSelectingOwner, setIsSelectingOwner] = useState(false);
   const [selectedOwnerUserId, setSelectedOwnerUserId] = useState("");
   const isPrivate = details.mailbox.accessMode === "private";
+  const hasWholeDomainRoute = details.mailbox.catchAllDomain !== null;
   const trimmedOwnerName = details.mailbox.ownerName?.trim() ?? "";
   const ownerEmail = details.mailbox.ownerEmail ?? "";
   const ownerDisplayName =
@@ -219,7 +220,7 @@ export const ManagedMailboxAccessSection = ({
               </div>
             </>
           )}
-          {canMakePrivate && isSelectingOwner && (
+          {canMakePrivate && !hasWholeDomainRoute && isSelectingOwner && (
             <>
               <div
                 className={cn(
@@ -293,7 +294,7 @@ export const ManagedMailboxAccessSection = ({
               </div>
             </>
           )}
-          {canMakePrivate && !isSelectingOwner && (
+          {canMakePrivate && (hasWholeDomainRoute || !isSelectingOwner) && (
             <div
               className={cn(
                 settingsSurfaceVariants({ variant: "insetRow" }),
@@ -305,12 +306,13 @@ export const ManagedMailboxAccessSection = ({
                   {isPrivate ? "Transfer ownership" : "Make private mailbox"}
                 </span>
                 <span className="mt-0.5 block max-w-md text-caption/5 text-muted-fg">
-                  Choose one owner and remove all existing direct and division
-                  access.
+                  {hasWholeDomainRoute
+                    ? "Change or disable the whole-domain route in Domains first."
+                    : "Choose one owner and remove all existing direct and division access."}
                 </span>
               </span>
               <Button
-                disabled={isAccessModePending}
+                disabled={hasWholeDomainRoute || isAccessModePending}
                 onClick={() => {
                   setIsSelectingOwner(true);
                 }}
@@ -381,7 +383,7 @@ export const ManagedMailboxDetailSettings = ({
   const { catchAllDomain } = details.mailbox;
   const isDomainMailbox = emailAddress.startsWith("*@");
   let routingDescription = isDomainMailbox
-    ? "Whole-domain delivery is off."
+    ? "Whole-domain delivery is off. This inbox keeps its history. It can receive and send again when it is the whole-domain destination."
     : "Receives mail addressed to this inbox only.";
   if (catchAllDomain !== null) {
     routingDescription = `${isDomainMailbox ? "Receives" : "Also receives"} mail addressed to any address at ${catchAllDomain} unless another mailbox uses that address.`;

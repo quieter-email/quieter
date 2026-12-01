@@ -1,4 +1,5 @@
 import { db } from "@quieter/database/client";
+import { activeMailDomainReceiptRoute } from "@quieter/database/mail-domain-state";
 import {
   mailDomain,
   organization,
@@ -564,10 +565,7 @@ export const recordInboundOrganizationMailUsage = async (input: {
     })
     .from(mailDomain)
     .where(
-      and(
-        eq(mailDomain.status, "verified"),
-        inArray(mailDomain.domain, domains)
-      )
+      and(activeMailDomainReceiptRoute, inArray(mailDomain.domain, domains))
     );
   const organizationIds = new Set(domainRows.map((row) => row.organizationId));
 

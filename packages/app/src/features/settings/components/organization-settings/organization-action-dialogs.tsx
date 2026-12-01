@@ -286,6 +286,11 @@ export const DeleteOrganizationDialog = ({
             }}
           >
             <DialogBody spacing="3">
+              <Text tone="muted">
+                Move any custom-domain addresses you want to keep. Update your
+                DNS to point incoming mail to its new destination and confirm it
+                arrives there before deleting the team.
+              </Text>
               <p className="text-body text-muted-fg">
                 Type <span className="font-medium text-fg">delete team</span>
               </p>
