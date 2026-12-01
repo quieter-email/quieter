@@ -52,6 +52,7 @@ type AssistantSidebarProps = {
   onFocusRequestHandled?: (request: number) => void;
   onMinimize: () => void;
   onNewChat: () => void;
+  onRevealWorkspace?: () => void;
   onRenameChat: (chatId: string, title: string) => void;
   open: boolean;
 };
@@ -73,6 +74,7 @@ export const AssistantSidebar = ({
   onMinimize,
   onNewChat,
   onRenameChat,
+  onRevealWorkspace,
   open,
 }: AssistantSidebarProps) => {
   const reminders = useReminderList(mailboxId, "active", demo);
@@ -87,6 +89,18 @@ export const AssistantSidebar = ({
   );
   const [renameTitle, setRenameTitle] = useState("");
   const [historySearchOpen, setHistorySearchOpen] = useState(false);
+
+  const closeHistorySearch = () => {
+    setHistorySearchOpen(false);
+    window.requestAnimationFrame(() => {
+      const panel = panelRef.current;
+      (
+        panel?.querySelector<HTMLElement>(
+          '[data-assistant-composer] [contenteditable="true"]'
+        ) ?? panel
+      )?.focus({ preventScroll: true });
+    });
+  };
 
   const startRename = () => {
     if (activeChat === undefined) {
@@ -122,9 +136,13 @@ export const AssistantSidebar = ({
       notifyFocusRequestHandled(focusRequest);
     };
     const panel = panelRef.current;
-    if (tab === "reminders") {
+    if (tab === "reminders" || historySearchOpen) {
       const frame = window.requestAnimationFrame(() => {
-        panel?.focus({ preventScroll: true });
+        (
+          (tab === "chat"
+            ? panel?.querySelector<HTMLElement>("[data-history-search] input")
+            : null) ?? panel
+        )?.focus({ preventScroll: true });
         acknowledgeFocus();
       });
       return () => {
@@ -162,7 +180,7 @@ export const AssistantSidebar = ({
       window.cancelAnimationFrame(frame);
       observer.disconnect();
     };
-  }, [focusRequest, open, tab]);
+  }, [focusRequest, historySearchOpen, open, tab]);
 
   return (
     <aside
@@ -173,13 +191,6 @@ export const AssistantSidebar = ({
       id={id}
       inert={!open}
     >
-      <SemanticHistorySearch
-        key={mailboxId}
-        mailboxId={mailboxId}
-        onChatSelect={onChatSelect}
-        onOpenChange={setHistorySearchOpen}
-        open={open && historySearchOpen}
-      />
       <div
         className="absolute inset-0 p-(--workspace-gutter) xl:pl-0"
         data-assistant-surface
@@ -195,7 +206,11 @@ export const AssistantSidebar = ({
           onKeyDown={(event) => {
             if (event.key === "Escape" && !event.defaultPrevented) {
               event.preventDefault();
-              onMinimize();
+              if (tab === "chat" && historySearchOpen) {
+                closeHistorySearch();
+              } else {
+                onMinimize();
+              }
             }
           }}
           ref={panelRef}
@@ -240,7 +255,7 @@ export const AssistantSidebar = ({
               </IconButtonTooltip>
             </div>
           </WorkspaceHeader>
-          <div hidden={tab !== "chat"}>
+          <div hidden={tab !== "chat" || historySearchOpen}>
             <WorkspaceHeader className="mt-0">
               <div className="flex items-center gap-2">
                 <DropdownMenu key={open ? "visible" : "hidden"}>
@@ -373,12 +388,33 @@ export const AssistantSidebar = ({
               </div>
             </WorkspaceHeader>
           </div>
+          {historySearchOpen ? (
+            <div
+              className={cn("min-h-0 flex-1 flex-col", {
+                flex: tab === "chat",
+                hidden: tab !== "chat",
+              })}
+              inert={tab !== "chat"}
+            >
+              <SemanticHistorySearch
+                active={open && tab === "chat"}
+                key={mailboxId}
+                mailboxId={mailboxId}
+                onBack={closeHistorySearch}
+                onChatSelect={(chatId) => {
+                  onChatSelect(chatId);
+                  closeHistorySearch();
+                }}
+                onMailOpened={onRevealWorkspace}
+              />
+            </div>
+          ) : null}
           <div
             className={cn("min-h-0 flex-1 flex-col", {
-              flex: tab === "chat",
-              hidden: tab !== "chat",
+              flex: tab === "chat" && !historySearchOpen,
+              hidden: tab !== "chat" || historySearchOpen,
             })}
-            inert={tab !== "chat"}
+            inert={tab !== "chat" || historySearchOpen}
           >
             {children}
           </div>

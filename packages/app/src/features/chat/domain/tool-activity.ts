@@ -374,6 +374,7 @@ const mailReadActivitySchema = z.object({
       complete: z.boolean(),
     })
     .optional(),
+  mailLookbackDays: z.number().int().positive().optional(),
   messages: z.array(
     z.object({
       from: z.string().optional(),
@@ -600,7 +601,13 @@ const describeActivity = (
           ...(result.data.coverage?.complete === false
             ? ["Search coverage is incomplete."]
             : []),
-          ...(result.data.retainedOnly === true
+          ...(result.data.mailLookbackDays === undefined
+            ? []
+            : [
+                `Searched ${result.data.retainedOnly === true ? "retained " : ""}mail from the last ${result.data.mailLookbackDays} days.`,
+              ]),
+          ...(result.data.retainedOnly === true &&
+          result.data.mailLookbackDays === undefined
             ? ["Only retained mail was searched."]
             : []),
         ];
