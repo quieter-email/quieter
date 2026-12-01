@@ -120,7 +120,8 @@ const createForwardMessage = async (input: {
       : pickReplySenderAddress({
           cc: splitMailAddressList(input.message.cc ?? undefined),
           deliveredTo: getManagedDeliveredTo(input.message.headers),
-          from: "",
+          from: input.message.from,
+          isOutbound: input.message.direction === "outbound",
           mailboxAddress,
           senderDomain,
           to: splitMailAddressList(input.message.to ?? undefined),

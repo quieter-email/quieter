@@ -183,6 +183,7 @@ const toMessageListItem = async (
     record.direction === "inbound"
       ? getManagedDeliveredTo(record.headers)
       : undefined,
+  direction: record.direction,
   draftAnchor: parseDraftAnchorFromHeaderReader((name) =>
     getManagedHeader(record.headers, name)
   ),
@@ -200,7 +201,10 @@ const toMessageListItem = async (
   references: record.references ?? undefined,
   replyTo: record.replyTo ?? undefined,
   senderAvatarUrls: await getSenderAvatarUrls(record.from, {
-    headers: record.direction === "inbound" ? record.headers : [],
+    headers:
+      record.direction === "inbound"
+        ? record.headers.filter(({ source }) => source !== "envelope")
+        : [],
   }),
   snippet: record.snippet ?? undefined,
   sourceRevision:

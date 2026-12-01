@@ -323,8 +323,8 @@ export const sendPreparedMail = async (input: {
         .from(organization)
         .where(eq(organization.id, input.organizationId))
         .for("update");
-      await input.authorizeSender?.(fromAddress, transaction);
       try {
+        await input.authorizeSender?.(fromAddress, transaction);
         if (operation.snapshot !== null) {
           await assertOrganizationMailRecipientsNotSuppressed(
             {
@@ -339,7 +339,10 @@ export const sendPreparedMail = async (input: {
           );
         }
       } catch (error) {
-        if (!(error instanceof OrganizationMailSendError)) {
+        if (
+          !(error instanceof OrganizationMailSendError) &&
+          !(error instanceof ORPCError && error.code === "BAD_REQUEST")
+        ) {
           throw error;
         }
         const [rejected] = await transaction
@@ -383,7 +386,10 @@ export const sendPreparedMail = async (input: {
         .returning();
       return authorized;
     });
-    if (claimed instanceof OrganizationMailSendError) {
+    if (
+      claimed instanceof OrganizationMailSendError ||
+      claimed instanceof ORPCError
+    ) {
       throw claimed;
     }
     if (claimed === undefined || claimed.snapshot === null) {

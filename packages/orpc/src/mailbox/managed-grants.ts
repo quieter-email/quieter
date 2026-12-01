@@ -16,7 +16,7 @@ import {
   organizationDivision,
   user,
 } from "@quieter/database/schema";
-import { and, eq, isNull, sql } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import { z } from "zod";
 
 import { assertDomainBillingAccess } from "../mail-domain/billing";
@@ -183,7 +183,10 @@ export const createManagedMailbox = async (
       sql`select set_config('quieter.action_protocol', 'personal-actions-v1', true)`
     );
     const [receivingDomain] = await tx
-      .select({ id: mailDomain.id })
+      .select({
+        catchAllMailboxId: mailDomain.catchAllMailboxId,
+        id: mailDomain.id,
+      })
       .from(mailDomain)
       .where(
         and(
@@ -199,6 +202,15 @@ export const createManagedMailbox = async (
       throw new ORPCError("BAD_REQUEST", {
         message:
           "Mailboxes require a verified domain with incoming mail enabled.",
+      });
+    }
+    if (
+      input.receiveWholeDomain === true &&
+      receivingDomain.catchAllMailboxId !== null
+    ) {
+      throw new ORPCError("CONFLICT", {
+        message:
+          "Another mailbox already receives every address at this domain.",
       });
     }
 
@@ -246,20 +258,32 @@ export const createManagedMailbox = async (
       }
       managerMemberId = ownerMembership.id;
     }
-    await tx.insert(mailbox).values({
-      accessMode,
-      createdAt: now,
-      displayName: input.displayName ? input.displayName.trim() : null,
-      divisionId: ownerId === null ? (input.divisionId ?? null) : null,
-      emailAddress,
-      id: mailboxId,
-      includeApiSentMessages: input.includeApiSentMessages ?? false,
-      managedOwnerUserId: ownerId,
-      organizationId: input.organizationId,
-      provider: MAILBOX_PROVIDER_MANAGED,
-      status: "connected",
-      updatedAt: now,
-    });
+    const [createdMailbox] = await tx
+      .insert(mailbox)
+      .values({
+        accessMode,
+        createdAt: now,
+        displayName: input.displayName ? input.displayName.trim() : null,
+        divisionId: ownerId === null ? (input.divisionId ?? null) : null,
+        emailAddress,
+        id: mailboxId,
+        includeApiSentMessages: input.includeApiSentMessages ?? false,
+        managedOwnerUserId: ownerId,
+        organizationId: input.organizationId,
+        provider: MAILBOX_PROVIDER_MANAGED,
+        status: "connected",
+        updatedAt: now,
+      })
+      .onConflictDoNothing({ target: mailbox.emailAddress })
+      .returning({ id: mailbox.id });
+    if (createdMailbox === undefined) {
+      throw new ORPCError("CONFLICT", {
+        message:
+          parsed.data.domain === undefined
+            ? "A mailbox already uses this address."
+            : "A mailbox already exists for the whole domain. You can turn on catch-all delivery in the domain settings.",
+      });
+    }
     // Shared mailboxes start with their creator; private mailboxes start with
     // exactly one user, the assigned owner.
     await tx.insert(mailboxGrant).values({
@@ -272,25 +296,10 @@ export const createManagedMailbox = async (
       userId: ownerId ?? input.userId,
     });
     if (input.receiveWholeDomain === true) {
-      const [claimedDomain] = await tx
+      await tx
         .update(mailDomain)
         .set({ catchAllMailboxId: mailboxId, updatedAt: now })
-        .where(
-          and(
-            eq(mailDomain.id, receivingDomain.id),
-            eq(mailDomain.organizationId, input.organizationId),
-            eq(mailDomain.mode, "send_and_receive"),
-            eq(mailDomain.status, "verified"),
-            isNull(mailDomain.catchAllMailboxId)
-          )
-        )
-        .returning({ id: mailDomain.id });
-      if (claimedDomain === undefined) {
-        throw new ORPCError("CONFLICT", {
-          message:
-            "Incoming mail is no longer available for this domain, or another shared inbox already receives every address. Refresh and try again.",
-        });
-      }
+        .where(eq(mailDomain.id, receivingDomain.id));
     }
   });
   return { mailboxId };

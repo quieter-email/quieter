@@ -240,6 +240,7 @@ const composeFieldsSchema = foregroundComposeDraftSchema.pick({
   bcc: true,
   bodyText: true,
   cc: true,
+  senderAddress: true,
   subject: true,
   to: true,
 });

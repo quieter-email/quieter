@@ -1,16 +1,11 @@
-import { splitMailAddressList } from "@quieter/mail/compose/schema";
+import type { ManagedMailHeader } from "@quieter/database/schema";
 
 export const MANAGED_ENVELOPE_TO_HEADER = "x-quieter-envelope-to";
 
-export const getManagedDeliveredTo = (
-  headers: { name: string; value: string }[]
-): string[] => {
-  const envelope = headers.filter(
-    ({ name }) => name.toLowerCase() === MANAGED_ENVELOPE_TO_HEADER
-  );
-  const deliveryHeaders =
-    envelope.length > 0
-      ? envelope
-      : headers.filter(({ name }) => name.toLowerCase() === "delivered-to");
-  return deliveryHeaders.flatMap(({ value }) => splitMailAddressList(value));
-};
+export const getManagedDeliveredTo = (headers: ManagedMailHeader[]): string[] =>
+  headers
+    .filter(
+      ({ name, source }) =>
+        source === "envelope" && name === MANAGED_ENVELOPE_TO_HEADER
+    )
+    .map(({ value }) => value);

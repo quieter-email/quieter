@@ -19,34 +19,35 @@ describe(pickReplySenderAddress, () => {
           '"Williams, Alex" < Sales+FAQ@EXAMPLE.TEST >',
         ],
         from: "sender@example.test",
+        isOutbound: false,
         to: ["Support <support@example.test>"],
       })
     ).toBe("sales+faq@example.test");
   });
 
   test.each([
-    {
-      cc: ["cc@example.test"],
-      expected: "to@example.test",
-      to: ["TO@example.test"],
-    },
+    { cc: ["cc@example.test"], expected: "", to: ["TO@example.test"] },
     {
       cc: ["cc@example.test"],
       expected: "cc@example.test",
       to: ["malformed, to@example.test"],
     },
-    { cc: ["cc@sub.example.test"], expected: "sent@example.test", to: [] },
-  ])("falls back through To, Cc and the sender", ({ cc, expected, to }) => {
-    expect(
-      pickReplySenderAddress({
-        ...mailbox,
-        cc,
-        deliveredTo: [],
-        from: "Sent <sent@example.test>",
-        to,
-      })
-    ).toBe(expected);
-  });
+    { cc: ["cc@sub.example.test"], expected: "", to: [] },
+  ])(
+    "uses a unique same-domain recipient when delivery metadata is absent",
+    ({ cc, expected, to }) => {
+      expect(
+        pickReplySenderAddress({
+          ...mailbox,
+          cc,
+          deliveredTo: [],
+          from: "Sent <sent@example.test>",
+          isOutbound: false,
+          to,
+        })
+      ).toBe(expected);
+    }
+  );
 
   test.each([
     { address: "inbox@example.test", expected: "inbox@example.test" },
@@ -60,6 +61,7 @@ describe(pickReplySenderAddress, () => {
           cc: [],
           deliveredTo: [],
           from: "external@elsewhere.test",
+          isOutbound: false,
           mailboxAddress: address,
           to: ["*@example.test", "some*one@example.test"],
         })

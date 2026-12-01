@@ -3,6 +3,7 @@ import type {
   navigateInputSchema,
   navigateCalendarInputSchema,
   openInlineComposeInputSchema,
+  openComposeInputSchema,
 } from "@quieter/ai/chat-tools";
 import { createForegroundControl } from "@quieter/app/features/chat/domain/foreground-control";
 import { AgentWorkspaceContext } from "@quieter/app/features/chat/domain/workspace-context";
@@ -349,13 +350,7 @@ export type WorkspaceBridge = Omit<
     generation: number
   ) => Promise<void>;
   openCompose: (
-    input: {
-      to?: string;
-      cc?: string;
-      bcc?: string;
-      subject?: string;
-      bodyText?: string;
-    },
+    input: z.infer<typeof openComposeInputSchema>,
     generation: number
   ) => Promise<{ draftId: string; draftRevision: number }>;
   openInlineCompose: (
@@ -538,6 +533,7 @@ export const AgentWorkspaceProvider = ({
               cc: input.cc ?? "",
               to: input.to ?? "",
             },
+            senderAddress: input.senderAddress,
             subject: input.subject ?? "",
           },
           mailboxId

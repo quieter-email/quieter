@@ -21,7 +21,10 @@ import { composeMailOperations } from "../mail/compose";
 import { withMailComposeLock } from "../mail/compose-lock";
 import { queriesMailOperations } from "../mail/queries";
 import { assertSnippetFieldsResolved } from "../mail/snippet-fields";
-import { resolveComposeSenderAddress } from "../mailbox/sender";
+import {
+  resolveComposeSenderAddress,
+  resolveOptionalDraftSender,
+} from "../mailbox/sender";
 import { assertAccessibleMailbox } from "../mailbox/service";
 import { readRawMailObject } from "../managed-mail/messages/raw-object";
 import { storeRawMailObject } from "../managed-mail/messages/raw-object-lifecycle";
@@ -858,18 +861,10 @@ const restoreCancelledSend = async (
       });
       if (draft.senderAddress) {
         const mailbox = await assertCanSchedule(row);
-        try {
-          await resolveComposeSenderAddress({
-            mailbox,
-            mode: "draft",
-            senderAddress: draft.senderAddress,
-          });
-        } catch (error) {
-          if (!(error instanceof ORPCError) || error.code !== "BAD_REQUEST") {
-            throw error;
-          }
-          draft.senderAddress = undefined;
-        }
+        draft.senderAddress = await resolveOptionalDraftSender(
+          mailbox,
+          draft.senderAddress
+        );
       }
       const restored = await composeMailOperations.saveDraft({
         context: { userId: row.userId },

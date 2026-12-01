@@ -68,6 +68,7 @@ import {
   composeSendFormValuesSchema,
   getUnresolvedSnippetFields,
 } from "@quieter/mail/compose/schema";
+import { composeSenderAddressSchema } from "@quieter/mail/compose/sender";
 import { getAuthoredSnippetContent } from "@quieter/mail/compose/snippet-quotes";
 import type { FollowUpReminderIntent } from "@quieter/mail/reminders";
 import type { ScheduledSendTime } from "@quieter/mail/scheduled-send";
@@ -264,7 +265,10 @@ export const useComposeDialogController = ({
     if (
       senderDomain === null ||
       (senderDomain !== undefined &&
-        !(draft.senderAddress ?? "").toLowerCase().endsWith(`@${senderDomain}`))
+        (!composeSenderAddressSchema.safeParse(draft.senderAddress).success ||
+          !(draft.senderAddress ?? "")
+            .toLowerCase()
+            .endsWith(`@${senderDomain}`)))
     ) {
       draft.senderAddress = undefined;
     }
@@ -722,10 +726,21 @@ export const useComposeDialogController = ({
     ) {
       return;
     }
-    if (senderAddressRequired && values.senderAddress.trim() === "") {
-      toast.error("Choose which address to send from.");
-      onSenderAddressMissing?.();
-      return;
+    if (senderDomain !== null && senderDomain !== undefined) {
+      const address = values.senderAddress.trim();
+      if (address === "" && senderAddressRequired) {
+        toast.error("Choose which address to send from.");
+        onSenderAddressMissing?.();
+        return;
+      }
+      if (
+        address !== "" &&
+        !composeSenderAddressSchema.safeParse(address).success
+      ) {
+        toast.error("Enter a valid From address.");
+        onSenderAddressMissing?.();
+        return;
+      }
     }
 
     const anchor = activeDraftRef.current.draftAnchor;
@@ -2257,6 +2272,18 @@ export const useComposeDialogController = ({
         ) {
           throw new Error("The draft changed. Read it again before editing.");
         }
+        if (
+          values.senderAddress !== undefined &&
+          values.senderAddress !== "" &&
+          (senderDomain === null ||
+            senderDomain === undefined ||
+            !values.senderAddress.toLowerCase().endsWith(`@${senderDomain}`) ||
+            !composeSenderAddressSchema.safeParse(values.senderAddress).success)
+        ) {
+          throw new Error(
+            "Choose a From address that belongs to this mailbox's domain."
+          );
+        }
         let bodyHtml: string | undefined;
         if (values.bodyText !== undefined) {
           const currentBody = new DOMParser().parseFromString(
@@ -2290,7 +2317,13 @@ export const useComposeDialogController = ({
         }
         draftRevisionRef.current += 1;
         setDraft((current) => ({ ...current, assistantUnsaved: true }));
-        for (const field of ["to", "cc", "bcc", "subject"] as const) {
+        for (const field of [
+          "to",
+          "cc",
+          "bcc",
+          "subject",
+          "senderAddress",
+        ] as const) {
           const value = values[field];
           if (value !== undefined) {
             form.setFieldValue(field, value);
@@ -2333,7 +2366,14 @@ export const useComposeDialogController = ({
       subscription.unsubscribe();
       unregister();
     };
-  }, [agentWorkspace, editorReady, form, getTextFromHtml, mailboxId]);
+  }, [
+    agentWorkspace,
+    editorReady,
+    form,
+    getTextFromHtml,
+    mailboxId,
+    senderDomain,
+  ]);
 
   const handleDialogOpenChange = (open: boolean) => {
     if (open) {
@@ -2432,6 +2472,11 @@ export const useComposeDialogController = ({
       handleUserDraftChange();
       draftRevisionRef.current += 1;
       const { current } = activeDraftRef;
+      const senderAddress =
+        previous.sourceMessageId === next.draftAnchor?.sourceMessageId &&
+        form.state.values.senderAddress !== ""
+          ? form.state.values.senderAddress
+          : next.senderAddress;
       let { bodyHtml } = form.state.values;
       let { attachments } = current;
       let { inlineImages } = current;
@@ -2492,6 +2537,7 @@ export const useComposeDialogController = ({
         draftAnchor: next.draftAnchor,
         inlineImages,
         replyContext: next.replyContext,
+        senderAddress,
         updatedAt: next.updatedAt,
       });
       if (!current.draftId && quote) {
@@ -2501,6 +2547,7 @@ export const useComposeDialogController = ({
       form.setFieldValue("cc", next.recipients.cc);
       form.setFieldValue("bcc", next.recipients.bcc);
       form.setFieldValue("subject", next.subject);
+      form.setFieldValue("senderAddress", senderAddress ?? "");
       if (prepared) {
         form.setFieldValue("bodyHtml", bodyHtml);
         form.setFieldValue("bodyText", getTextFromHtml(bodyHtml));

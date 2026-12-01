@@ -115,9 +115,13 @@ export const AddMailboxSettingsView = ({
     ...orpc.mail.createManagedMailbox.mutationOptions(),
     mutationKey: ["mail", "create-managed-mailbox"],
     onSuccess: async ({ mailboxId }, input) => {
-      await queryClient.invalidateQueries({
-        queryKey: getMailboxesQueryKey(),
-      });
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: getMailboxesQueryKey() }),
+        queryClient.invalidateQueries({
+          queryKey: organizationMailDomainsQueryOptions(input.organizationId)
+            .queryKey,
+        }),
+      ]);
       toast.success(
         input.accessMode === "private"
           ? "Private mailbox created."
@@ -156,6 +160,7 @@ export const AddMailboxSettingsView = ({
   };
 
   const goBack = () => {
+    createManagedMailboxMutation.reset();
     workflowStore.setState((state) => ({
       ...state,
       isManagedFormVisible: false,
@@ -176,6 +181,7 @@ export const AddMailboxSettingsView = ({
                 if (value === null || value === teamId) {
                   return;
                 }
+                createManagedMailboxMutation.reset();
                 workflowStore.setState((state) => ({
                   ...state,
                   managedDivisionId: null,
@@ -403,9 +409,14 @@ export const AddMailboxSettingsView = ({
                       </Select>
                     ) : (
                       <FieldDescription>
-                        {areManagedDomainsLoading
-                          ? "Loading domains…"
-                          : `Every verified send-and-receive domain in ${team?.name ?? "this team"} already has a mailbox that receives every address.`}
+                        {areManagedDomainsLoading ? "Loading domains…" : null}
+                        {!areManagedDomainsLoading &&
+                        verifiedDomains.length === 0
+                          ? `Add and verify a send-and-receive domain in ${team?.name ?? "this team"} settings before creating a mailbox.`
+                          : null}
+                        {!areManagedDomainsLoading && verifiedDomains.length > 0
+                          ? `Every verified send-and-receive domain in ${team?.name ?? "this team"} already has a mailbox that receives every address.`
+                          : null}
                       </FieldDescription>
                     )}
                   </Field>
@@ -597,7 +608,9 @@ export const AddMailboxSettingsView = ({
                               ? managedOwnerUserId
                               : null,
                           receiveWholeDomain:
-                            isDomainMode || receiveWholeDomain,
+                            isDomainMode ||
+                            (receiveWholeDomain &&
+                              selectedDomainRecord?.catchAll === null),
                         },
                         {
                           onError: (error) => {

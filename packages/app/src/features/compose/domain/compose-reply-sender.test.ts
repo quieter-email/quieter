@@ -19,7 +19,11 @@ describe("catch-all reply sender", () => {
     const draft = buildComposeDraftFromMessageAction({
       action: "reply-all",
       currentUserEmail: "*@example.test",
-      message: source,
+      message: {
+        ...source,
+        deliveredTo: ["sales@example.test", "orders@example.test"],
+        to: `${source.to}, orders@example.test`,
+      },
       senderDomain: "example.test",
     });
 
@@ -29,6 +33,25 @@ describe("catch-all reply sender", () => {
     expect(
       `${draft.recipients.to} ${draft.recipients.cc}`.toLowerCase()
     ).not.toContain("sales@example.test");
+    expect(draft.recipients.cc).not.toContain("orders@example.test");
+  });
+
+  test("keeps the original From address when replying to sent mail", () => {
+    const draft = buildComposeDraftFromMessageAction({
+      action: "reply",
+      currentUserEmail: "*@example.test",
+      message: {
+        ...source,
+        direction: "outbound",
+        from: "Sales <sales@example.test>",
+        replyTo: "sales@example.test",
+        to: "Support <support@example.test>",
+      },
+      senderDomain: "example.test",
+    });
+
+    expect(draft.senderAddress).toBe("sales@example.test");
+    expect(draft.recipients.to).toContain("support@example.test");
   });
 
   test("leaves the sender unset for mailboxes without a sending domain", () => {

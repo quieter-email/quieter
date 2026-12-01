@@ -312,11 +312,10 @@ const ingestManagedMessageForMailbox = async (input: {
         from: input.parsed.from,
         fromNormalized: normalizeManagedSearchValue(input.parsed.from),
         headers: [
-          ...input.parsed.headers.filter(
-            ({ name }) => name.toLowerCase() !== MANAGED_ENVELOPE_TO_HEADER
-          ),
+          ...input.parsed.headers,
           ...input.recipients.map((value) => ({
             name: MANAGED_ENVELOPE_TO_HEADER,
+            source: "envelope" as const,
             value,
           })),
         ],
@@ -562,7 +561,10 @@ const resolveInboundManagedTargets = async (recipients: string[]) => {
     catchAllTargets.map((target) => [target.domain, target.id])
   );
   for (const recipient of recipients) {
-    if (exactlyMatchedRecipients.has(recipient)) {
+    if (
+      exactlyMatchedRecipients.has(recipient) ||
+      !isValidInboundRecipient(recipient)
+    ) {
       continue;
     }
     const catchAllMailboxId = catchAllMailboxIdByDomain.get(

@@ -5,7 +5,7 @@ import { createManagedMailboxInputSchema } from "../src/mailbox/managed-grants";
 import { resolveComposeSenderAddress } from "../src/mailbox/sender";
 
 const fixture = vi.hoisted(() => ({
-  catchAll: { address: "*@example.test", id: "catch-all", name: "Team inbox" },
+  catchAllMailboxId: "catch-all",
   query:
     vi.fn<(sql: string, params: unknown[]) => Promise<{ rows: unknown[][] }>>(),
   receivingDomain: { mode: "send_and_receive", status: "verified" },
@@ -31,16 +31,13 @@ vi.mock(import("../src/mail-domain/billing"), () => ({
 const mailbox = {
   emailAddress: "*@example.test",
   id: "catch-all",
+  organizationId: "team-id",
   provider: "managed" as const,
 };
 
 describe("managed mailbox catch-all", () => {
   beforeEach(() => {
-    fixture.catchAll = {
-      address: "*@example.test",
-      id: "catch-all",
-      name: "Team inbox",
-    };
+    fixture.catchAllMailboxId = "catch-all";
     fixture.receivingDomain = { mode: "send_and_receive", status: "verified" };
     fixture.query.mockImplementation(async (sql, params) => {
       await Promise.resolve();
@@ -48,9 +45,6 @@ describe("managed mailbox catch-all", () => {
         return {
           rows: [
             [
-              fixture.catchAll.address,
-              fixture.catchAll.id,
-              fixture.catchAll.name,
               "example.test",
               "domain-id",
               fixture.receivingDomain.mode,
@@ -62,7 +56,7 @@ describe("managed mailbox catch-all", () => {
       if (sql.startsWith('select "mailDomain"."domain"')) {
         return {
           rows:
-            params.includes(fixture.catchAll.id) &&
+            params.includes(fixture.catchAllMailboxId) &&
             params.includes(fixture.receivingDomain.mode) &&
             params.includes(fixture.receivingDomain.status)
               ? [["example.test"]]
@@ -71,13 +65,16 @@ describe("managed mailbox catch-all", () => {
       }
       if (sql.startsWith('select "id" from "mailbox"')) {
         return {
-          rows: params.includes("owned@example.test")
-            ? [["other-mailbox"]]
-            : [],
+          rows:
+            params.includes("owned@example.test") &&
+            params.includes(mailbox.organizationId) &&
+            params.includes("managed")
+              ? [["other-mailbox"]]
+              : [],
         };
       }
       if (sql.startsWith('update "mailDomain"')) {
-        fixture.catchAll.id = "";
+        fixture.catchAllMailboxId = "";
         return { rows: [] };
       }
       throw new Error(`Unexpected fixture query: ${sql}`);
@@ -198,22 +195,11 @@ describe("managed mailbox catch-all", () => {
   describe(setMailDomainCatchAll, () => {
     const domain = { domainId: "domain-id", organizationId: "team-id" };
 
-    test.each([null, "another-mailbox"])(
-      "preserves a wildcard mailbox when asked to set the catch-all to %s",
-      async (mailboxId) => {
-        await expect(
-          setMailDomainCatchAll({ ...domain, mailboxId })
-        ).rejects.toMatchObject({ code: "CONFLICT" });
-        expect(fixture.catchAll.id).toBe("catch-all");
-      }
-    );
-
-    test("clears the catch-all when the mailbox has a real address", async () => {
-      fixture.catchAll.address = "inbox@example.test";
+    test("disables catch-all delivery while preserving the mailbox", async () => {
       await expect(
         setMailDomainCatchAll({ ...domain, mailboxId: null })
       ).resolves.toMatchObject({ catchAll: null });
-      expect(fixture.catchAll.id).toBe("");
+      expect(fixture.catchAllMailboxId).toBe("");
     });
   });
 });

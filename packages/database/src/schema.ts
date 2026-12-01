@@ -184,6 +184,7 @@ export type ManagedMailRuleBackfillStatus =
 export type ManagedMailRuleMatchMode = "all" | "any";
 export type ManagedMailHeader = {
   name: string;
+  source?: "envelope";
   value: string;
 };
 export type OrganizationApiMailHeader = ManagedMailHeader;

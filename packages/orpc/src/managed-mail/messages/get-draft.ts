@@ -5,12 +5,13 @@ import {
   managedMailMessage,
 } from "@quieter/database/schema";
 import { parseDraftAnchorFromHeaderReader } from "@quieter/mail/compose/draft-anchor";
+import { composeSenderAddressSchema } from "@quieter/mail/compose/sender";
 import { extractMessageIds } from "@quieter/mail/message-id";
 import { parseRawMailSender } from "@quieter/mail/raw-message";
 import { and, eq } from "drizzle-orm";
 
 import { getAuthorizedManagedMailbox } from "../../mailbox/access";
-import { getMailboxSenderDomain } from "../../mailbox/sender";
+import { resolveOptionalDraftSender } from "../../mailbox/sender";
 
 export const getManagedDraft = async (input: {
   mailboxId: string;
@@ -54,8 +55,13 @@ export const getManagedDraft = async (input: {
         )?.value ?? ""
     ) ?? null;
   const sender = parseRawMailSender(message.from);
-  const senderAddress = sender?.address.toLowerCase();
-  const senderDomain = await getMailboxSenderDomain(input.mailboxId);
+  const savedSenderAddress = composeSenderAddressSchema.safeParse(
+    sender?.address.toLowerCase()
+  ).data;
+  const senderAddress = await resolveOptionalDraftSender(
+    selectedMailbox,
+    savedSenderAddress
+  );
   return {
     attachments: assets
       .filter((asset) => !asset.inline || !asset.contentId)
@@ -104,12 +110,7 @@ export const getManagedDraft = async (input: {
             threadId: message.threadId,
           }
         : null,
-    senderAddress:
-      senderAddress &&
-      !senderAddress.startsWith("*@") &&
-      (senderDomain !== null || senderAddress !== selectedMailbox.emailAddress)
-        ? senderAddress
-        : undefined,
+    senderAddress,
     senderName: sender?.name || undefined,
     subject: message.subject ?? "",
   };

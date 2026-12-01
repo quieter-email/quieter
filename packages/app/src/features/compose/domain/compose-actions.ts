@@ -17,7 +17,10 @@ import {
   splitMailAddressList,
 } from "@quieter/mail/compose/schema";
 import type { ComposeDraftAnchor } from "@quieter/mail/compose/schema";
-import { pickReplySenderAddress } from "@quieter/mail/compose/sender";
+import {
+  composeSenderAddressSchema,
+  pickReplySenderAddress,
+} from "@quieter/mail/compose/sender";
 import { extractMessageIds } from "@quieter/mail/message-id";
 
 type ComposeActionType = "reply" | "reply-all" | "forward";
@@ -35,12 +38,17 @@ const resolveReplySender = (
       cc: splitMailAddressList(message.cc),
       deliveredTo: message.deliveredTo ?? [],
       from: message.from ?? "",
+      isOutbound: message.direction === "outbound",
       mailboxAddress: currentUserEmail ?? "",
       senderDomain,
       to: splitMailAddressList(message.to),
     }) || undefined;
   return {
-    ownedAddresses: [currentUserEmail, senderAddress]
+    ownedAddresses: [
+      currentUserEmail,
+      senderAddress,
+      ...(message.deliveredTo ?? []),
+    ]
       .filter((address) => !!address)
       .join(", "),
     senderAddress,
@@ -233,6 +241,9 @@ export const buildComposeDraftFromSavedDraftMessage = (
   message: MessageListItem
 ): ComposeDraftState => {
   const draft = createEmptyComposeDraft();
+  const senderAddress = composeSenderAddressSchema.safeParse(
+    message.from ? extractMailAddress(message.from) : undefined
+  );
 
   return {
     ...draft,
@@ -269,7 +280,7 @@ export const buildComposeDraftFromSavedDraftMessage = (
     },
     replyContext: buildReplyContext(message, { useInReplyTo: true }),
     saveStatus: (message.draftId?.trim() ?? "") === "" ? "idle" : "saved",
-    senderAddress: message.from ? extractMailAddress(message.from) : undefined,
+    senderAddress: senderAddress.data,
     senderName: parseSender(message.from).name || undefined,
     subject: message.subject ?? "",
     updatedAt: Date.now(),

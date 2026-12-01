@@ -191,6 +191,15 @@ describe("durable managed mail action receive", () => {
     });
   });
 
+  test("ignores sender-provided delivery headers stored on older messages", () => {
+    expect(
+      getManagedDeliveredTo([
+        { name: "x-quieter-envelope-to", value: "forged@example.test" },
+        { name: "delivered-to", value: "forged@example.test" },
+      ])
+    ).toHaveLength(0);
+  });
+
   test("withholds receive acknowledgement until the durable inbox write completes", async () => {
     const started = Promise.withResolvers<boolean>();
     const durable = Promise.withResolvers<boolean>();
