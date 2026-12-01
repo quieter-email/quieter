@@ -31,6 +31,7 @@ import {
   appendComposeSignature,
   deleteComposeDraft,
   hasComposeDraftContent,
+  getComposeAttachmentBudgetError,
   normalizeComposeBodyHtml,
   prepareLoadedComposeDraft,
   clearComposeDraftRuntimeFiles,
@@ -578,8 +579,15 @@ const ReadyComposeSurface = ({
     audioRecorder.isRecording ||
     isTranscribingAudio;
   const missingFiles = state.draft.recoveryMissingFiles ?? [];
+  const attachmentBudgetError = getComposeAttachmentBudgetError([
+    ...state.draft.attachments,
+    ...state.draft.inlineImages,
+  ]);
   const canSubmitCompose =
-    ((canEditBody && !senderUnavailable && missingFiles.length === 0) ||
+    ((canEditBody &&
+      !senderUnavailable &&
+      missingFiles.length === 0 &&
+      attachmentBudgetError === null) ||
       (state.open &&
         state.draft.sendUncertain === true &&
         state.draft.saveStatus !== "sending" &&
@@ -1899,7 +1907,7 @@ const ReadyComposeSurface = ({
               but sending is disabled.
             </Text>
           ) : null}
-          {state.draft.errorMessage ? (
+          {attachmentBudgetError || state.draft.errorMessage ? (
             <Text
               as="div"
               aria-live="polite"
@@ -1909,7 +1917,7 @@ const ReadyComposeSurface = ({
             >
               <Icon className="mt-0.5 mr-2" icon={AlertCircleIcon} />
               <span className="min-w-0 wrap-break-word">
-                {state.draft.errorMessage}
+                {attachmentBudgetError ?? state.draft.errorMessage}
                 {missingFiles.length > 0 && canEditBody ? (
                   <Button
                     onClick={compose.handleRemoveMissingFiles}

@@ -32,6 +32,7 @@ import {
   deleteComposeDraft,
   removeComposeRuntimeFile,
   hasComposeDraftContent,
+  getComposeAttachmentBudgetError,
   haveComposeDraftPersistedFieldsChanged,
   prepareLoadedComposeDraft,
   saveComposeDraft,
@@ -778,6 +779,14 @@ export const useComposeDialogController = ({
       toast.error("Reattach or remove the missing files before sending.");
       return;
     }
+    const attachmentBudgetError = getComposeAttachmentBudgetError([
+      ...activeDraftRef.current.attachments,
+      ...activeDraftRef.current.inlineImages,
+    ]);
+    if (attachmentBudgetError !== null) {
+      toast.error(attachmentBudgetError);
+      return;
+    }
     const anchor = activeDraftRef.current.draftAnchor;
     let unresolvedFields: string[] = [];
     if (!anchor) {
@@ -1137,6 +1146,15 @@ export const useComposeDialogController = ({
     }
     if (mailboxId === null || mailboxId === "" || !persistDrafts) {
       return true;
+    }
+    if (
+      getComposeAttachmentBudgetError([
+        ...draft.attachments,
+        ...draft.inlineImages,
+      ]) !== null
+    ) {
+      recovery.checkpoint();
+      return false;
     }
     if (
       !hasComposeDraftContent(

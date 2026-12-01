@@ -699,11 +699,19 @@ const createComposeInlineImageFromFile = (
 export const createComposeInlineImagesFromFiles = (files: FileList | File[]) =>
   Array.from(files, (file) => createComposeInlineImageFromFile(file));
 
-export const assertAttachmentBudget = (assets: readonly { size: number }[]) => {
+export const getComposeAttachmentBudgetError = (
+  assets: readonly { size: number }[]
+) => {
   const totalSize = assets.reduce((sum, asset) => sum + asset.size, 0);
+  return totalSize > MAX_TOTAL_ATTACHMENT_BYTES
+    ? "Remove files to bring attachments under 24 MB."
+    : null;
+};
 
-  if (totalSize > MAX_TOTAL_ATTACHMENT_BYTES) {
-    throw new Error("Attachments exceed the 24MB compose limit.");
+export const assertAttachmentBudget = (assets: readonly { size: number }[]) => {
+  const error = getComposeAttachmentBudgetError(assets);
+  if (error !== null) {
+    throw new Error(error);
   }
 };
 
