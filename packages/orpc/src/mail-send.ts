@@ -25,14 +25,17 @@ import { reportError } from "@quieter/observability";
 import { and, asc, eq, inArray, lt } from "drizzle-orm";
 
 import { captureManagedMessageMemory } from "./ai-memory-capture";
-import { assertLocalMailSend } from "./local-managed-mail";
+import { resolveLocalMailTransport } from "./local-managed-mail";
 import { publishMailboxChange } from "./mailbox-changes";
 import { appendManagedMailboxContentChange } from "./managed-mail/changes";
 import { recordOutboundManagedMessageForSender } from "./managed-mail/messages/outbound";
 import { readRawMailObject } from "./managed-mail/messages/raw-object";
 import { storeRawMailObject } from "./managed-mail/messages/raw-object-lifecycle";
 import { recordOrganizationApiMailMessage } from "./organization-api-mail";
-import { assertOrganizationMailRecipientsNotSuppressed } from "./organization-mail-delivery";
+import {
+  assertOrganizationMailRecipientsNotSuppressed,
+  recordOrganizationMailFeedback,
+} from "./organization-mail-delivery";
 import {
   assertOrganizationOwnsVerifiedSenderDomain,
   OrganizationMailSendError,
@@ -218,15 +221,20 @@ export const sendPreparedMail = async (input: {
     input.snapshot.kind === "mailbox";
   if (
     operation !== undefined &&
-    operation.requestHash !== input.requestHash &&
-    !retryContentChanged
+    ((operation.snapshot !== null &&
+      operation.snapshot.kind !== input.snapshot.kind) ||
+      (operation.requestHash !== input.requestHash && !retryContentChanged))
   ) {
     throw new ORPCError("CONFLICT", {
-      data: { deliveryUncertain: true },
+      data: { deliveryUncertain: true, idempotencyConflict: true },
       message: "Idempotency key was already used with a different message.",
     });
   }
-  const isReplay = operation !== undefined;
+  let acceptedThisRequest = false;
+  const localTransport =
+    operation?.status === "accepted" || operation?.status === "completed"
+      ? false
+      : resolveLocalMailTransport(input.snapshot);
   if (
     operation === undefined ||
     operation.status === "rejected" ||
@@ -236,7 +244,6 @@ export const sendPreparedMail = async (input: {
       organizationId: input.organizationId,
       sender: input.snapshot.sender,
     });
-    assertLocalMailSend();
     await assertOrganizationMailRecipientsNotSuppressed({
       organizationId: input.organizationId,
       recipients: [
@@ -296,18 +303,24 @@ export const sendPreparedMail = async (input: {
         "This draft is being sent from another editor. Check Sent before recovering your changes as a new draft.",
     });
   }
-  if (operation.requestHash !== input.requestHash) {
+  if (
+    operation.requestHash !== input.requestHash ||
+    (operation.snapshot !== null &&
+      operation.snapshot.kind !== input.snapshot.kind)
+  ) {
     throw new ORPCError("CONFLICT", {
-      data: { deliveryUncertain: true },
+      data: { deliveryUncertain: true, idempotencyConflict: true },
       message: "Idempotency key was already used with a different message.",
     });
   }
   if (operation.status === "prepared") {
-    const region = serverEnv.AWS_REGION ?? serverEnv.AWS_DEFAULT_REGION;
-    if (region === undefined || region === "") {
-      throw new Error("Mail sending is not configured.");
+    if (!localTransport && sesClient === undefined) {
+      const region = serverEnv.AWS_REGION ?? serverEnv.AWS_DEFAULT_REGION;
+      if (region === undefined || region === "") {
+        throw new Error("Mail sending is not configured.");
+      }
+      sesClient = new SESv2Client({ maxAttempts: 1, region });
     }
-    sesClient ??= new SESv2Client({ maxAttempts: 1, region });
     const raw = await readRawMailObject({
       ...operation,
       s3Bucket: null,
@@ -401,27 +414,31 @@ export const sendPreparedMail = async (input: {
     const { snapshot } = claimed;
     let messageId: string | undefined;
     try {
-      const response = await sesClient.send(
-        new SendEmailCommand({
-          ConfigurationSetName: serverEnv.SES_CONFIGURATION_SET_NAME,
-          Content: { Raw: { Data: raw } },
-          Destination: {
-            BccAddresses: snapshot.bcc,
-            CcAddresses: snapshot.cc,
-            ToAddresses: snapshot.to,
-          },
-          EmailTags: [
-            ...snapshot.tags
-              .filter((tag) => tag.name !== "quieter_send_id")
-              .map((tag) => ({ Name: tag.name, Value: tag.value })),
-            { Name: "quieter_send_id", Value: claimed.id },
-          ],
-          FromEmailAddress: fromAddress,
-          ReplyToAddresses: snapshot.replyTo,
-        }),
-        { abortSignal: AbortSignal.timeout(60_000) }
-      );
-      messageId = response.MessageId;
+      if (localTransport) {
+        messageId = `fixture-${claimed.id}`;
+      } else {
+        const response = await sesClient?.send(
+          new SendEmailCommand({
+            ConfigurationSetName: serverEnv.SES_CONFIGURATION_SET_NAME,
+            Content: { Raw: { Data: raw } },
+            Destination: {
+              BccAddresses: snapshot.bcc,
+              CcAddresses: snapshot.cc,
+              ToAddresses: snapshot.to,
+            },
+            EmailTags: [
+              ...snapshot.tags
+                .filter((tag) => tag.name !== "quieter_send_id")
+                .map((tag) => ({ Name: tag.name, Value: tag.value })),
+              { Name: "quieter_send_id", Value: claimed.id },
+            ],
+            FromEmailAddress: fromAddress,
+            ReplyToAddresses: snapshot.replyTo,
+          }),
+          { abortSignal: AbortSignal.timeout(60_000) }
+        );
+        messageId = response?.MessageId;
+      }
     } catch (error) {
       const status =
         error instanceof SESv2ServiceException
@@ -507,6 +524,23 @@ export const sendPreparedMail = async (input: {
       });
     }
     operation = current;
+    acceptedThisRequest = true;
+    if (localTransport) {
+      await recordOrganizationMailFeedback({
+        eventType: "delivered",
+        occurredAt: new Date(),
+        provider: "local-fixture",
+        providerMessageId: messageId,
+        recipients: [
+          ...new Set([...snapshot.to, ...snapshot.cc, ...snapshot.bcc]),
+        ].map((emailAddress) => ({ emailAddress })),
+        sendOperationId: claimed.id,
+        sender: fromAddress,
+        sourceEventId: `${messageId}:delivered`,
+      }).catch((error: unknown) => {
+        reportError(error, { operation: "mail:local-feedback" });
+      });
+    }
   }
   if (
     (operation.status !== "accepted" && operation.status !== "completed") ||
@@ -525,7 +559,7 @@ export const sendPreparedMail = async (input: {
   return {
     ...operation.response,
     id: operation.id,
-    idempotent: isReplay,
+    idempotent: !acceptedThisRequest,
     threadId: operation.snapshot?.threadId ?? operation.id,
   };
 };

@@ -8,6 +8,7 @@ import type {
 import type { MailMutationResult } from "@quieter/mail/data-plane";
 import type {
   DeliveryEvent,
+  MailCorrelationMetadata,
   DeliveryStatus,
   RecipientSuppression,
 } from "@quieter/mail/delivery";
@@ -237,6 +238,7 @@ export type MailSendSnapshot = {
   headers: ManagedMailHeader[];
   kind: "api" | "mailbox";
   mailboxId?: string;
+  metadata?: MailCorrelationMetadata;
   replyTo: string[];
   sender: string;
   sentAt: string;
@@ -2852,6 +2854,7 @@ export const organizationApiMailMessage = pgTable(
       .default([]),
     id: text("id").primaryKey(),
     messageHeaderId: text("messageHeaderId"),
+    metadata: jsonb("metadata").$type<MailCorrelationMetadata>(),
     organizationId: text("organizationId")
       .notNull()
       .references(() => organization.id, { onDelete: "cascade" }),
@@ -4040,6 +4043,11 @@ export const organizationMailSendIdempotency = pgTable(
       table.organizationId,
       table.createdAt
     ),
+    index("organization_mail_send_transactional_provider_idx")
+      .on(table.organizationId, sql`(${table.response}->>'messageId')`)
+      .where(
+        sql`${table.snapshot}->>'kind' = 'api' and ${table.status} in ('accepted', 'completed')`
+      ),
     unique("organization_mail_send_idempotency_organization_key_unique").on(
       table.organizationId,
       table.idempotencyKey

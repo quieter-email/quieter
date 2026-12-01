@@ -148,6 +148,9 @@ export const withApiRateLimitHeaders = (
   result: { remaining: number; resetAt: Date },
   now = new Date()
 ) => {
+  if (response.headers.has("ratelimit-policy")) {
+    return response;
+  }
   const headers = new Headers(response.headers);
   const resetSeconds = Math.max(
     1,
@@ -173,21 +176,25 @@ export const withApiRateLimitHeaders = (
   });
 };
 
-export const tooManyApiRequests = (
-  limit: NonNullable<Awaited<ReturnType<typeof getRequestRateLimit>>>
-) =>
+export const tooManyApiRequests = (limit: {
+  policy: { limit: number; windowMs: number };
+  result: { remaining: number; resetAt: Date };
+}) =>
   withApiRateLimitHeaders(
-    new Response("Too many requests", {
-      headers: {
-        "Retry-After": String(
-          Math.max(
-            1,
-            Math.ceil((limit.result.resetAt.getTime() - Date.now()) / 1000)
-          )
-        ),
-      },
-      status: 429,
-    }),
+    Response.json(
+      { code: "rate_limited", error: "Too many requests. Try again shortly." },
+      {
+        headers: {
+          "Retry-After": String(
+            Math.max(
+              1,
+              Math.ceil((limit.result.resetAt.getTime() - Date.now()) / 1000)
+            )
+          ),
+        },
+        status: 429,
+      }
+    ),
     limit.policy,
     limit.result
   );

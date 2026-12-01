@@ -9,6 +9,7 @@ import {
   organizationMailDeliveryRecipient,
 } from "@quieter/database/schema";
 import { extractMailAddress } from "@quieter/mail/compose/schema";
+import type { MailCorrelationMetadata } from "@quieter/mail/delivery";
 import {
   MAILBOX_LABELS,
   parseOrganizationApiMailboxId,
@@ -292,6 +293,7 @@ export const recordOrganizationApiMailMessage = async (input: {
   cc?: string[];
   headers?: SendHeader[];
   messageHeaderId?: string;
+  metadata?: MailCorrelationMetadata;
   organizationId: string;
   providerMessageId: string;
   rawObject?: RawMailObjectReference | null;
@@ -333,6 +335,7 @@ export const recordOrganizationApiMailMessage = async (input: {
         headers: input.headers ?? [],
         id,
         messageHeaderId: input.messageHeaderId ?? null,
+        metadata: input.metadata ?? null,
         organizationId: input.organizationId,
         providerMessageId: input.providerMessageId,
         rawObjectBucket: input.rawObject?.bucket ?? null,
@@ -600,6 +603,7 @@ export const getOrganizationApiMailDelivery = async (input: {
   return await getOrganizationMailDelivery({
     organizationId,
     providerMessageId: record.providerMessageId,
+    transactionalOnly: true,
   });
 };
 

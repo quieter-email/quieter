@@ -4,46 +4,26 @@ import {
 } from "@quieter/env/http";
 import {
   rejectApiCompatibility,
+  sendIdempotencyKeySchema,
   stampApiCompatibility,
 } from "@quieter/mail/public-api";
-import { MAX_SEND_PAYLOAD_BYTES } from "@quieter/mail/send";
+import {
+  MAX_SEND_PAYLOAD_BYTES,
+  sendMessageInputSchema,
+} from "@quieter/mail/send";
 import { z } from "zod";
 
-import { getOrganizationApiKeyOrganizationId } from "../public-http/organization-api-auth";
+import { authorizeOrganizationApiKey } from "../public-http/organization-api-auth";
 import { reportServerError } from "../public-http/runtime";
 
-const mergeIdempotencyHeader = (json: unknown, headers: Headers) => {
-  const idempotencyKey = headers.get("idempotency-key")?.trim();
-
-  if (
-    idempotencyKey === null ||
-    idempotencyKey === undefined ||
-    idempotencyKey === "" ||
-    json === null ||
-    json === undefined ||
-    typeof json !== "object" ||
-    Array.isArray(json) ||
-    "idempotencyKey" in json
-  ) {
-    return json;
-  }
-
-  return {
-    ...json,
-    idempotencyKey,
-  };
-};
-
 const handleSend = async (request: Request): Promise<Response> => {
-  const organizationId = await getOrganizationApiKeyOrganizationId(request, {
+  const access = await authorizeOrganizationApiKey(request, {
     checkBilling: false,
   });
-  if (organizationId === null) {
-    return Response.json(
-      { code: "invalid_credential", error: "Unauthorized" },
-      { status: 401 }
-    );
+  if (access instanceof Response) {
+    return access;
   }
+  const { organizationId } = access;
 
   const organizationMail = await import("@quieter/orpc/organization-mail");
 
@@ -56,6 +36,7 @@ const handleSend = async (request: Request): Promise<Response> => {
     }
     return Response.json(
       {
+        code: error.status === 413 ? "payload_too_large" : "invalid_message",
         error:
           error.status === 413
             ? "Message payload is too large."
@@ -65,13 +46,12 @@ const handleSend = async (request: Request): Promise<Response> => {
     );
   }
 
-  const parsedMessage = organizationMail.sendMessageInputSchema.safeParse(
-    mergeIdempotencyHeader(json, request.headers)
-  );
+  const parsedMessage = sendMessageInputSchema.safeParse(json);
 
   if (!parsedMessage.success) {
     return Response.json(
       {
+        code: "invalid_message",
         error: "Invalid message payload",
         issues: z.treeifyError(parsedMessage.error),
       },
@@ -79,9 +59,31 @@ const handleSend = async (request: Request): Promise<Response> => {
     );
   }
 
+  const header = request.headers.get("idempotency-key");
+  if (header !== null) {
+    const key = sendIdempotencyKeySchema.safeParse(header);
+    if (
+      !key.success ||
+      (parsedMessage.data.idempotencyKey !== undefined &&
+        parsedMessage.data.idempotencyKey !== key.data)
+    ) {
+      return Response.json(
+        {
+          code: "invalid_message",
+          error:
+            "Provide a valid Idempotency-Key header matching the body key when both are supplied.",
+        },
+        { status: 400 }
+      );
+    }
+    parsedMessage.data.idempotencyKey = key.data;
+  }
+  const idempotencyKey =
+    parsedMessage.data.idempotencyKey ?? crypto.randomUUID();
+
   try {
     const result = await organizationMail.sendOrganizationMailMessage({
-      message: parsedMessage.data,
+      message: { ...parsedMessage.data, idempotencyKey },
       organizationId,
     });
 
@@ -91,14 +93,23 @@ const handleSend = async (request: Request): Promise<Response> => {
   } catch (error) {
     if (error instanceof organizationMail.OrganizationMailSendError) {
       return Response.json(
-        { code: error.reason, error: error.message },
+        {
+          code: error.code ?? "request_failed",
+          error: error.message,
+          idempotencyKey,
+          recipient: error.recipient,
+        },
         { status: error.status }
       );
     }
 
     reportServerError(error, "organization-mail-send");
     return Response.json(
-      { error: "Could not send the mail message." },
+      {
+        code: "request_failed",
+        error: "Could not send the mail message.",
+        idempotencyKey,
+      },
       { status: 500 }
     );
   }

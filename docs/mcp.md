@@ -25,7 +25,7 @@ Provider linking, passkeys, payment, and account security actions that require b
 
 ## Connect a transactional automation
 
-For an existing automation, configure the same endpoint with `Authorization: Bearer YOUR_API_KEY` and `Quieter-Version: 2026-10`. Team keys support `send_email`, `transactional_get_delivery`, and `transactional_list_suppressions`. Use a stable idempotency key for retries of the same send. The team API key authorizes direct transactional automation. Interactive agents should use OAuth so Quieter can return message previews.
+For an existing automation, configure the same endpoint with `Authorization: Bearer YOUR_API_KEY` and `Quieter-Version: 2026-10`. Team keys support `send_email`, `transactional_get_delivery`, `transactional_get_send_status`, and `transactional_list_suppressions`. Save an idempotency key before calling `send_email` and reuse that key and payload on retry. For an uncertain result, call `transactional_get_send_status` with the same key. Suppression reads accept an exact recipient or a page cursor. The team API key authorizes direct transactional automation. Interactive agents should use OAuth so Quieter can return message previews.
 
 ## Verify locally
 

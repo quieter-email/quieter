@@ -34,6 +34,7 @@ export const sendOrganizationMailMessage = async (input: {
   const { message, organizationId } = input;
   sendAttachmentListResourcesSchema.parse(message.attachments);
   const id = randomUUID();
+  const idempotencyKey = message.idempotencyKey ?? id;
   const sentAt = new Date();
   const messageHeaderId = `<${id}@${getSendEnvelopeAddress(message.from).split("@").at(1)}>`;
   const openTrackingEnabled = await resolveOrganizationMailOpenTracking({
@@ -49,11 +50,11 @@ export const sendOrganizationMailMessage = async (input: {
   try {
     const result = await sendPreparedMail({
       id,
-      idempotencyKey: message.idempotencyKey ?? id,
+      idempotencyKey,
       messageHeaderId,
       organizationId,
       raw: built.raw,
-      requestHash: hashRequest(message),
+      requestHash: hashRequest({ ...message, idempotencyKey }),
       snapshot: {
         attachments: parsed.attachments.map((attachment, partIndex) => ({
           ...attachment,
@@ -65,6 +66,7 @@ export const sendOrganizationMailMessage = async (input: {
         cc: built.cc,
         headers: parsed.headers,
         kind: "api",
+        metadata: message.metadata,
         rawSizeBytes: built.rawSizeBytes,
         replyTo: built.replyTo,
         sender: parsed.from,
@@ -75,18 +77,42 @@ export const sendOrganizationMailMessage = async (input: {
       },
     });
     return {
+      idempotencyKey,
       idempotent: result.idempotent,
       messageId: result.messageId,
       sent: result.sent,
     };
   } catch (error) {
     if (error instanceof ORPCError) {
-      const details = z.object({ reason: z.string() }).safeParse(error.data);
-      throw new OrganizationMailSendError(
-        error.message,
-        error.status,
-        details.data?.reason
-      );
+      const admission = z.object({ reason: z.string() }).safeParse(error.data);
+      if (admission.success) {
+        throw new OrganizationMailSendError(error.message, error.status, {
+          code: admission.data.reason,
+        });
+      }
+      if (error.code === "CONFLICT") {
+        const data: unknown = error.data;
+        const conflict =
+          typeof data === "object" &&
+          data !== null &&
+          "idempotencyConflict" in data &&
+          data.idempotencyConflict === true;
+        throw new OrganizationMailSendError(
+          conflict
+            ? error.message
+            : "The send may still be in progress. Look up its status with the same idempotency key before retrying.",
+          error.status,
+          { code: conflict ? "idempotency_conflict" : "send_uncertain" }
+        );
+      }
+      const codes: Record<number, string> = {
+        400: "invalid_message",
+        403: "send_forbidden",
+        502: "send_rejected",
+      };
+      throw new OrganizationMailSendError(error.message, error.status, {
+        code: codes[error.status] ?? "request_failed",
+      });
     }
     throw error;
   }

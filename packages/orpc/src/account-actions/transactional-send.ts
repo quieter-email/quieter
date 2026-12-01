@@ -1,5 +1,10 @@
+import { mailCorrelationMetadataSchema } from "@quieter/mail/delivery";
 import { otpTokenSchema } from "@quieter/mail/otp-token";
-import { MESSAGES_API_PATH, SEND_API_PATH } from "@quieter/mail/public-api";
+import {
+  MESSAGES_API_PATH,
+  SEND_API_PATH,
+  sendIdempotencyKeySchema,
+} from "@quieter/mail/public-api";
 import {
   MAX_SEND_ATTACHMENT_METADATA_LENGTH,
   MAX_SEND_ATTACHMENTS,
@@ -72,21 +77,14 @@ const sendEmailInputSchema = z.object({
     .string()
     .optional()
     .describe("HTML body. Required when an inline attachment is used."),
-  idempotencyKey: z
-    .string()
-    .min(1)
-    .max(255)
+  idempotencyKey: sendIdempotencyKeySchema.describe(
+    "Use a unique key for each intended message. Reuse the same key and payload on retry. Completed, prepared and rejected receipts are normally retained for seven days."
+  ),
+  metadata: mailCorrelationMetadataSchema
     .optional()
     .describe(
-      "Retry-safe key. Repeating a call with the same key and message returns the original send instead of sending again."
+      "Correlation metadata available in the delivery receipt. Up to 16 entries, with keys up to 64 and strings up to 512 characters."
     ),
-  metadata: z
-    .record(
-      z.string(),
-      z.union([z.string(), z.number(), z.boolean(), z.null()])
-    )
-    .optional()
-    .describe("Metadata stored alongside the message."),
   openTracking: z
     .boolean()
     .optional()
@@ -129,7 +127,7 @@ const defaultSendTransactionalMail: SendTransactionalMail = async (input) => {
   return await sendOrganizationMailMessage(input);
 };
 
-const sendToolDescription = `Send transactional email from a verified team domain. Runs the same checks as POST ${SEND_API_PATH}. The sender domain must be verified, suppressed recipients are rejected, the team's usage balance is charged, and completed replay protection lasts seven days. Returns the message identifier used to read delivery status. When a send outcome is uncertain, check delivery status before retrying. Reuse the original idempotency key and payload.`;
+const sendToolDescription = `Send transactional email from a verified team domain. Runs the same checks as POST ${SEND_API_PATH}. The sender domain must be verified, suppressed recipients are rejected, and the team's usage balance is charged. After an uncertain response, use transactional_get_send_status with the same idempotency key. A successful send returns the message identifier used to read delivery status. Completed replay protection lasts seven days. Reuse the original key and payload on retry.`;
 
 const sendToolName = "transactional_send_email";
 
@@ -201,7 +199,6 @@ export const registerTransactionalMailSendTool = (
 
   const accountSendInputSchema = sendEmailInputSchema
     .extend({
-      idempotencyKey: sendEmailInputSchema.shape.idempotencyKey.unwrap(),
       organizationId: transactionalOrganizationIdSchema,
     })
     .strict();

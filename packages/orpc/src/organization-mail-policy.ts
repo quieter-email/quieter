@@ -6,13 +6,19 @@ import { and, eq } from "drizzle-orm";
 
 export class OrganizationMailSendError extends Error {
   readonly status: number;
-  readonly reason?: string;
+  readonly code?: string;
+  readonly recipient?: string;
 
-  constructor(message: string, status: number, reason?: string) {
+  constructor(
+    message: string,
+    status: number,
+    details?: { code: string; recipient?: string }
+  ) {
     super(message);
     this.name = "OrganizationMailSendError";
     this.status = status;
-    this.reason = reason;
+    this.code = details?.code;
+    this.recipient = details?.recipient;
   }
 }
 
@@ -49,7 +55,8 @@ export const assertOrganizationOwnsVerifiedSenderDomain = async (input: {
   if (ownedDomain === undefined) {
     throw new OrganizationMailSendError(
       "Sender domain is not verified for this team.",
-      403
+      403,
+      { code: "sender_domain_unverified" }
     );
   }
 

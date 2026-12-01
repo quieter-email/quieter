@@ -341,3 +341,30 @@ Gmail local observation continues to use a separate development subscription and
 ## Transcription format verification
 
 Chat and compose share recording preparation. The configured `microsoft/mai-transcribe-1.5` endpoint accepted WAV, MP3, FLAC, and Ogg in a September 7, 2026 development probe. It returned HTTP 400 for WebM, M4A, and AAC, so those formats are decoded and sent as PCM WAV. Keep this conversion until a replacement model accepts the browser output. The probe used synthetic speech and the budget-limited development key, with $0.0024 reported usage across successful requests. Recordings are base64-encoded once, after preparation; size and duration limits apply to both composers.
+
+## Exercise the transactional Mail API locally
+
+Use a disposable loopback PostgreSQL database named `quieter_mail_api_fixture` with the project's required extensions. Apply `vp run db:migrate` to that database. Set `DATABASE_URL` to its loopback URL and `QUIETER_DEPLOYMENT_ENV=local`. Use the same values for the migration, seeding, and Worker.
+
+Set `QUIETER_LOCAL_MAIL_TRANSPORT=fixture` and `QUIETER_LOCAL_BILLING_BYPASS=false`. Build the environment package and seed the synthetic team:
+
+```bash
+vp run @quieter/env#build
+vp exec node packages/auth/scripts/seed-local-mail-api.ts
+vp run @quieter/web#dev
+```
+
+Give the web Worker a local `BETTER_AUTH_SECRET` and a matching `BETTER_AUTH_URL`. The usual local web runtime supplies the simulated R2 binding to the Mail API Worker. The fixture accepts only `@mail-api.example.test` envelope addresses. It uses the seeded team's ordinary entitlement and send checks, stores the raw message locally, and emits synthetic delivery feedback.
+
+```bash
+curl -X POST http://127.0.0.1:3000/api/send \
+  -H 'Authorization: Bearer quieter_fixture-local' \
+  -H 'Quieter-Version: 2026-10' \
+  -H 'Idempotency-Key: demo-1' \
+  -H 'Content-Type: application/json' \
+  --data '{"from":"sender@mail-api.example.test","to":"receiver@mail-api.example.test","subject":"Fixture","text":"Hello"}'
+```
+
+Expect HTTP 201. Read `/api/messages/{messageId}` with the same bearer and compatibility headers. Read `/api/send-status` with those headers and the original `Idempotency-Key`. Repeating the send with the same key and payload returns the original receipt with HTTP 200. To use the packed SDK, set `baseUrl` to the local web origin.
+
+The deployment routing check verifies discovery and authentication challenges. Use the fixture to exercise a successful send and receipt lookup.

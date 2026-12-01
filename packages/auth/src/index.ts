@@ -54,7 +54,11 @@ import {
   ensureUserOrganizationState,
   prepareAccountDeletion,
 } from "./organization";
-import { ORGANIZATION_API_KEY_CONFIG_ID } from "./organization-api-key";
+import {
+  ORGANIZATION_API_KEY_CONFIG_ID,
+  ORGANIZATION_API_KEY_MAX_EXPIRATION_DAYS,
+  ORGANIZATION_API_KEY_MIN_EXPIRATION_DAYS,
+} from "./organization-api-key";
 import {
   expectedSessionHeader,
   findExpectedSessionToken,
@@ -155,7 +159,13 @@ const trustedOrigins = [
 const organizationApiKeyPlugin = apiKey({
   configId: ORGANIZATION_API_KEY_CONFIG_ID,
   defaultPrefix: "quieter_",
+  keyExpiration: {
+    defaultExpiresIn: null,
+    maxExpiresIn: ORGANIZATION_API_KEY_MAX_EXPIRATION_DAYS,
+    minExpiresIn: ORGANIZATION_API_KEY_MIN_EXPIRATION_DAYS,
+  },
   maximumNameLength: 64,
+  rateLimit: { enabled: false },
   references: "organization",
   startingCharactersConfig: {
     charactersLength: 12,

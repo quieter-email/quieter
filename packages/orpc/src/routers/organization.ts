@@ -97,6 +97,7 @@ export const organizationRouter = {
       z.object({
         limit: z.number().int().min(1).max(500).optional(),
         organizationId: organizationIdSchema,
+        recipient: z.string().trim().pipe(z.email().max(320)).optional(),
       })
     )
     .handler(async ({ context, input }) => {

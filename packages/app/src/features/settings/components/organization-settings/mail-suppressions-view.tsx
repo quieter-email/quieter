@@ -67,6 +67,7 @@ export const MailSuppressionsView = ({
   const addressErrorId = useId();
   const [address, setAddress] = useState("");
   const [addressError, setAddressError] = useState<string | null>(null);
+  const [recipientFilter, setRecipientFilter] = useState<string>();
 
   const invalidate = async () => {
     await Promise.all([
@@ -109,7 +110,10 @@ export const MailSuppressionsView = ({
     isError: isSuppressionsError,
     isPending: isSuppressionsPending,
   } = useQuery({
-    ...organizationMailSuppressionsQueryOptions(organization.id),
+    ...organizationMailSuppressionsQueryOptions(
+      organization.id,
+      recipientFilter
+    ),
     enabled: canViewSuppressions,
   });
 
@@ -118,16 +122,21 @@ export const MailSuppressionsView = ({
     enabled: canViewSuppressions,
   });
 
-  const submitBlock = () => {
+  const submitRecipient = (action: "block" | "find") => {
     const parsed = z.email().safeParse(address.trim());
     if (!parsed.success) {
       setAddressError("Enter a valid email address.");
       return;
     }
     setAddressError(null);
+    const recipient = parsed.data.toLowerCase();
+    if (action === "find") {
+      setRecipientFilter(recipient);
+      return;
+    }
     blockMutation.mutate({
       organizationId: organization.id,
-      recipient: parsed.data.toLowerCase(),
+      recipient,
     });
   };
 
@@ -172,7 +181,7 @@ export const MailSuppressionsView = ({
               className={settingsSurfaceVariants({ variant: "form" })}
               onSubmit={(submitEvent) => {
                 submitEvent.preventDefault();
-                submitBlock();
+                submitRecipient("block");
               }}
             >
               <TextField className="min-w-0">
@@ -201,6 +210,16 @@ export const MailSuppressionsView = ({
                 )}
               </TextField>
               <Button
+                disabled={address.trim() === ""}
+                onClick={() => {
+                  submitRecipient("find");
+                }}
+                type="button"
+                variant="secondary"
+              >
+                Find
+              </Button>
+              <Button
                 disabled={blockMutation.isPending || address.trim() === ""}
                 type="submit"
               >
@@ -215,6 +234,23 @@ export const MailSuppressionsView = ({
           </div>
         </SettingsCard>
 
+        {recipientFilter !== undefined && (
+          <SettingsRow
+            action={
+              <Button
+                onClick={() => {
+                  setRecipientFilter(undefined);
+                }}
+                variant="secondary"
+              >
+                Show recent
+              </Button>
+            }
+            title="Exact email match"
+          >
+            {recipientFilter}
+          </SettingsRow>
+        )}
         {suppressionRows.length > 0 ? (
           <SettingsRows>
             {suppressionRows.map((suppression) => (

@@ -1,261 +1,95 @@
 import {
+  messageDeliverySchema,
+  recipientSuppressionListSchema,
+  recipientSuppressionQuerySchema,
+  sendMessageResultSchema,
+  sendOperationSchema,
+} from "@quieter/mail/delivery";
+import {
   API_COMPATIBILITY_DATE,
   API_VERSION_HEADER,
   MESSAGES_API_PATH,
+  publicMailApiErrorSchema,
   SEND_API_PATH,
+  sendIdempotencyKeySchema,
+  SEND_STATUS_API_PATH,
   SUPPRESSIONS_API_PATH,
 } from "@quieter/mail/public-api";
+import { sendMessageInputSchema } from "@quieter/mail/send";
+import { z } from "zod";
 
-const compatibilityDateParameter = {
-  description: `Required compatibility date. Send ${API_COMPATIBILITY_DATE}. A new date is published only when a breaking change replaces this one. Responses repeat the date in this header.`,
+const versionSchema = { const: API_COMPATIBILITY_DATE, type: "string" };
+const compatibility = { $ref: "#/components/parameters/QuieterVersion" };
+const security = [{ organizationApiKey: [] }];
+const idempotencyKey = {
+  description:
+    "Use a unique key for each intended message. Reuse it with the same payload on retry. Completed replay protection lasts seven days.",
   in: "header",
-  name: API_VERSION_HEADER,
-  required: true,
-  schema: {
-    const: API_COMPATIBILITY_DATE,
-    type: "string",
+  name: "Idempotency-Key",
+  schema: z.toJSONSchema(sendIdempotencyKeySchema, { io: "input" }),
+};
+
+const jsonContent = (schema: string) => ({
+  "application/json": {
+    schema: { $ref: `#/components/schemas/${schema}` },
   },
+});
+
+const versionHeader = {
+  [API_VERSION_HEADER]: { schema: versionSchema },
+};
+const jsonResponse = (description: string, schema = "ErrorResponse") => ({
+  content: jsonContent(schema),
+  description,
+  headers: versionHeader,
+});
+
+const commonErrors = {
+  "400": jsonResponse(
+    "Missing or unsupported compatibility date, or invalid request input."
+  ),
+  "401": jsonResponse("Missing, invalid, disabled, or expired team API key."),
+  "403": jsonResponse(
+    "The authenticated team does not have transactional API access."
+  ),
+  "429": {
+    ...jsonResponse(
+      "The team key or source address exceeded its request quota."
+    ),
+    headers: {
+      ...versionHeader,
+      "RateLimit-Limit": { schema: { type: "integer" } },
+      "RateLimit-Remaining": { schema: { type: "integer" } },
+      "RateLimit-Reset": { schema: { type: "integer" } },
+      "Retry-After": {
+        description: "Seconds until another request may be admitted.",
+        schema: { minimum: 1, type: "integer" },
+      },
+    },
+  },
+  "500": jsonResponse("The service could not complete the request."),
 };
 
 export const openApiDocument = {
   components: {
     parameters: {
-      QuieterVersion: compatibilityDateParameter,
+      QuieterVersion: {
+        description: `Send ${API_COMPATIBILITY_DATE}. Responses repeat the supported date in this header.`,
+        in: "header",
+        name: API_VERSION_HEADER,
+        required: true,
+        schema: versionSchema,
+      },
     },
     schemas: {
-      ErrorResponse: {
-        additionalProperties: false,
-        properties: {
-          code: { type: "string" },
-          error: {
-            type: "string",
-          },
-        },
-        required: ["error"],
-        type: "object",
-      },
-      MessageDeliveryResponse: {
-        additionalProperties: false,
-        properties: {
-          events: {
-            items: {
-              additionalProperties: false,
-              properties: {
-                diagnosticCode: { type: ["string", "null"] },
-                eventType: {
-                  enum: [
-                    "bounced",
-                    "complained",
-                    "delayed",
-                    "delivered",
-                    "rejected",
-                    "sent",
-                  ],
-                },
-                occurredAt: { format: "date-time", type: "string" },
-                providerStatus: { type: ["string", "null"] },
-                reason: { type: ["string", "null"] },
-                recipient: { format: "email", type: "string" },
-              },
-              required: ["eventType", "occurredAt", "recipient"],
-              type: "object",
-            },
-            type: "array",
-          },
-          messageId: { type: "string" },
-          recipients: {
-            items: {
-              additionalProperties: false,
-              properties: {
-                lastEventAt: { format: "date-time", type: "string" },
-                recipient: { format: "email", type: "string" },
-                status: {
-                  enum: [
-                    "bounced",
-                    "complained",
-                    "delayed",
-                    "delivered",
-                    "rejected",
-                    "sent",
-                  ],
-                },
-              },
-              required: ["lastEventAt", "recipient", "status"],
-              type: "object",
-            },
-            type: "array",
-          },
-        },
-        required: ["events", "messageId", "recipients"],
-        type: "object",
-      },
-      SendMessageRequest: {
-        additionalProperties: false,
-        properties: {
-          attachments: {
-            items: {
-              additionalProperties: false,
-              properties: {
-                content: {
-                  description: "Base64 encoded attachment bytes.",
-                  type: "string",
-                },
-                contentId: { type: "string" },
-                contentType: {
-                  default: "application/octet-stream",
-                  type: "string",
-                },
-                disposition: {
-                  default: "attachment",
-                  enum: ["attachment", "inline"],
-                  type: "string",
-                },
-                filename: { minLength: 1, type: "string" },
-              },
-              required: ["filename", "content"],
-              type: "object",
-            },
-            type: "array",
-          },
-          bcc: {
-            oneOf: [
-              { type: "string" },
-              { items: { type: "string" }, type: "array" },
-            ],
-          },
-          cc: {
-            oneOf: [
-              { type: "string" },
-              { items: { type: "string" }, type: "array" },
-            ],
-          },
-          from: {
-            description:
-              "Sender address. Display names are supported; the email domain must be verified for the team that owns the API key.",
-            examples: ["Demo <demo@quieter.email>"],
-            type: "string",
-          },
-          headers: {
-            description:
-              "Custom email headers. For topic-specific unsubscribe, set List-ID to a stable identifier for the topic and List-Unsubscribe to your recipient-specific unsubscribe URL in angle brackets. Your endpoint manages the subscription.",
-            examples: [
-              {
-                "List-ID": "<product-updates.example.com>",
-                "List-Unsubscribe":
-                  "<https://example.com/unsubscribe/product-updates/signed-token>",
-              },
-            ],
-            oneOf: [
-              { additionalProperties: { type: "string" }, type: "object" },
-              {
-                items: {
-                  additionalProperties: false,
-                  properties: {
-                    name: { type: "string" },
-                    value: { type: "string" },
-                  },
-                  required: ["name", "value"],
-                  type: "object",
-                },
-                type: "array",
-              },
-            ],
-          },
-          html: {
-            minLength: 1,
-            type: "string",
-          },
-          idempotencyKey: {
-            description: "Completed replay protection lasts seven days.",
-            type: "string",
-          },
-          metadata: {
-            additionalProperties: {
-              type: ["string", "number", "boolean", "null"],
-            },
-            type: "object",
-          },
-          replyTo: {
-            oneOf: [
-              { type: "string" },
-              { items: { type: "string" }, type: "array" },
-            ],
-          },
-          subject: {
-            minLength: 1,
-            type: "string",
-          },
-          tags: {
-            items: {
-              additionalProperties: false,
-              properties: {
-                name: { type: "string" },
-                value: { type: "string" },
-              },
-              required: ["name", "value"],
-              type: "object",
-            },
-            type: "array",
-          },
-          text: {
-            minLength: 1,
-            type: "string",
-          },
-          to: {
-            oneOf: [
-              { type: "string" },
-              { items: { type: "string" }, minItems: 1, type: "array" },
-            ],
-          },
-        },
-        required: ["from", "subject", "text", "to"],
-        type: "object",
-      },
-      SendMessageResponse: {
-        additionalProperties: false,
-        properties: {
-          idempotent: {
-            description:
-              "Present when an idempotency key returned a previous result.",
-            type: "boolean",
-          },
-          messageId: {
-            type: ["string", "null"],
-          },
-          sent: {
-            const: true,
-            type: "boolean",
-          },
-        },
-        required: ["messageId", "sent"],
-        type: "object",
-      },
-      SuppressionListResponse: {
-        additionalProperties: false,
-        properties: {
-          data: {
-            items: {
-              additionalProperties: false,
-              properties: {
-                createdAt: { format: "date-time", type: "string" },
-                reason: { enum: ["bounce", "complaint"] },
-                recipient: { format: "email", type: "string" },
-                sourceProviderMessageId: { type: "string" },
-              },
-              required: [
-                "createdAt",
-                "reason",
-                "recipient",
-                "sourceProviderMessageId",
-              ],
-              type: "object",
-            },
-            type: "array",
-          },
-        },
-        required: ["data"],
-        type: "object",
-      },
+      ErrorResponse: z.toJSONSchema(publicMailApiErrorSchema),
+      MessageDeliveryResponse: z.toJSONSchema(messageDeliverySchema),
+      SendMessageRequest: z.toJSONSchema(sendMessageInputSchema, {
+        io: "input",
+      }),
+      SendMessageResponse: z.toJSONSchema(sendMessageResultSchema),
+      SendOperationResponse: z.toJSONSchema(sendOperationSchema),
+      SuppressionListResponse: z.toJSONSchema(recipientSuppressionListSchema),
     },
     securitySchemes: {
       organizationApiKey: {
@@ -266,8 +100,8 @@ export const openApiDocument = {
     },
   },
   info: {
-    description: `REST API for sending mail from verified sender domains and reading delivery state and suppressions. Authenticate every request with a bearer team API key. Send ${API_VERSION_HEADER} set to ${API_COMPATIBILITY_DATE}. Responses repeat that date. A new date is published only when a breaking change replaces this behavior.`,
-    title: "quieter API",
+    description: `Transactional mail from verified team domains. Authenticate every request with a bearer team API key and send ${API_VERSION_HEADER} set to ${API_COMPATIBILITY_DATE}. The 120-request per minute key quota is shared by sends, reads, and team-key MCP, including rejected payloads. Sends and team-key MCP also share a 60-request per minute source-address quota.`,
+    title: "Quieter API",
     version: API_COMPATIBILITY_DATE,
   },
   openapi: "3.1.0",
@@ -275,10 +109,10 @@ export const openApiDocument = {
     [`${MESSAGES_API_PATH}/{messageId}`]: {
       get: {
         description:
-          "Returns recipient-level delivery state and event history for a sent message.",
+          "Returns a transactional receipt as soon as the send is accepted. A recipient can be queued while delivery feedback is pending. Open tracking is null until a load is recorded. Correlation metadata is returned when provided on send.",
         operationId: "getMessageDelivery",
         parameters: [
-          { $ref: "#/components/parameters/QuieterVersion" },
+          compatibility,
           {
             in: "path",
             name: "messageId",
@@ -287,192 +121,103 @@ export const openApiDocument = {
           },
         ],
         responses: {
-          "200": {
-            content: {
-              "application/json": {
-                schema: {
-                  $ref: "#/components/schemas/MessageDeliveryResponse",
-                },
-              },
-            },
-            description: "Current recipient delivery state and event history.",
-          },
-          "400": {
-            content: {
-              "application/json": {
-                schema: { $ref: "#/components/schemas/ErrorResponse" },
-              },
-            },
-            description: "Missing or unsupported compatibility date.",
-          },
-          "401": {
-            content: {
-              "application/json": {
-                schema: { $ref: "#/components/schemas/ErrorResponse" },
-              },
-            },
-            description:
-              "Missing or invalid team API key (invalid_credential).",
-          },
-          "404": {
-            content: {
-              "application/json": {
-                schema: { $ref: "#/components/schemas/ErrorResponse" },
-              },
-            },
-            description: "Message not found for this team.",
-          },
+          ...commonErrors,
+          "200": jsonResponse(
+            "Current recipient states and delivery events.",
+            "MessageDeliveryResponse"
+          ),
+          "404": jsonResponse(
+            "No transactional message with that ID exists for this team."
+          ),
         },
-        security: [{ organizationApiKey: [] }],
+        security,
         summary: "Get message delivery status",
       },
     },
     [SEND_API_PATH]: {
       post: {
         description:
-          "Sends a message from a verified sender domain owned by the team API key.",
+          "Send from a verified team domain. Provide your own idempotency key before the first attempt so you can recover after a timeout. The header and body key must match if both are supplied. Without either, the server assigns a new key and returns it on success. Use a single From address, optionally with a display name. The JSON body may be up to 25 MiB. Inline attachments require HTML. Supply either otpToken or one OTP-Token custom header. Structural email headers are prohibited. Open tracking follows the team's policy and applies to HTML only. Metadata is limited to 16 entries, with keys up to 64 and strings up to 512 characters.",
         operationId: "sendMessage",
-        parameters: [{ $ref: "#/components/parameters/QuieterVersion" }],
+        parameters: [compatibility, idempotencyKey],
         requestBody: {
-          content: {
-            "application/json": {
-              schema: { $ref: "#/components/schemas/SendMessageRequest" },
-            },
-          },
+          content: jsonContent("SendMessageRequest"),
           required: true,
         },
         responses: {
-          "200": {
-            content: {
-              "application/json": {
-                schema: { $ref: "#/components/schemas/SendMessageResponse" },
-              },
-            },
-            description:
-              "Idempotent replay returned a previously accepted message result.",
-          },
-          "201": {
-            content: {
-              "application/json": {
-                schema: { $ref: "#/components/schemas/SendMessageResponse" },
-              },
-            },
-            description: "Message accepted by the mail provider.",
-          },
-          "400": {
-            content: {
-              "application/json": {
-                schema: { $ref: "#/components/schemas/ErrorResponse" },
-              },
-            },
-            description:
-              "Invalid message payload, or a missing or unsupported compatibility date.",
-          },
-          "401": {
-            content: {
-              "application/json": {
-                schema: { $ref: "#/components/schemas/ErrorResponse" },
-              },
-            },
-            description: "Missing or invalid team API key.",
-          },
-          "403": {
-            content: {
-              "application/json": {
-                schema: { $ref: "#/components/schemas/ErrorResponse" },
-              },
-            },
-            description:
-              "The sender domain is unverified, the plan is paused (plan_paused), or the spending balance or limit is exhausted (insufficient_credit).",
-          },
-          "409": {
-            content: {
-              "application/json": {
-                schema: { $ref: "#/components/schemas/ErrorResponse" },
-              },
-            },
-            description:
-              "The idempotency key was used with a different message, the send outcome is uncertain, or pending usage is temporarily holding credits (billing_contention).",
-          },
-          "413": {
-            content: {
-              "application/json": {
-                schema: { $ref: "#/components/schemas/ErrorResponse" },
-              },
-            },
-            description: "Message payload is too large.",
-          },
-          "422": {
-            content: {
-              "application/json": {
-                schema: { $ref: "#/components/schemas/ErrorResponse" },
-              },
-            },
-            description: "One or more recipients are suppressed.",
-          },
-          "500": {
-            content: {
-              "application/json": {
-                schema: { $ref: "#/components/schemas/ErrorResponse" },
-              },
-            },
-            description: "The message could not be sent.",
-          },
+          ...commonErrors,
+          "200": jsonResponse(
+            "Replay of a previously accepted receipt.",
+            "SendMessageResponse"
+          ),
+          "201": jsonResponse(
+            "Newly accepted for delivery.",
+            "SendMessageResponse"
+          ),
+          "403": jsonResponse(
+            "Transactional access or sender verification failed, the plan is paused (plan_paused), or available credits are exhausted (insufficient_credit)."
+          ),
+          "409": jsonResponse(
+            "The key was used with a different payload, the send outcome is uncertain, or pending usage is temporarily holding credits (billing_contention). Use the same key to look up its status."
+          ),
+          "413": jsonResponse("The JSON payload exceeds 25 MiB."),
+          "422": jsonResponse(
+            "An attempted recipient is suppressed. The recipient field identifies the blocked address."
+          ),
+          "502": jsonResponse(
+            "The delivery provider rejected the submission. You may retry with the same key and payload."
+          ),
         },
-        security: [{ organizationApiKey: [] }],
+        security,
         summary: "Send a mail message",
+      },
+    },
+    [SEND_STATUS_API_PATH]: {
+      get: {
+        description:
+          "Use the original idempotency key to recover the outcome of an interrupted send. A pending or unknown send may still be accepted. A rejected send may be retried with the same key and payload. Completed, prepared, and rejected receipts expire after seven days from their last update. A 404 after that window cannot establish whether a message was sent.",
+        operationId: "getSendStatus",
+        parameters: [compatibility, { ...idempotencyKey, required: true }],
+        responses: {
+          ...commonErrors,
+          "200": jsonResponse(
+            "Current transactional send operation.",
+            "SendOperationResponse"
+          ),
+          "404": jsonResponse(
+            "No retained send operation exists for that key and team."
+          ),
+        },
+        security,
+        summary: "Look up a send by idempotency key",
       },
     },
     [SUPPRESSIONS_API_PATH]: {
       get: {
         description:
-          "Lists recipients suppressed after permanent bounces or complaints.",
+          "List active team suppressions, most recent first. Use an exact recipient address to find an older record. Pass nextCursor as cursor to read the next page.",
         operationId: "listRecipientSuppressions",
         parameters: [
-          { $ref: "#/components/parameters/QuieterVersion" },
-          {
-            in: "query",
-            name: "limit",
-            required: false,
-            schema: { maximum: 500, minimum: 1, type: "integer" },
-          },
+          compatibility,
+          ...Object.entries(recipientSuppressionQuerySchema.shape).map(
+            ([name, schema]) => ({
+              in: "query",
+              name,
+              schema: z.toJSONSchema(schema, { io: "input" }),
+            })
+          ),
         ],
         responses: {
-          "200": {
-            content: {
-              "application/json": {
-                schema: {
-                  $ref: "#/components/schemas/SuppressionListResponse",
-                },
-              },
-            },
-            description: "Active team recipient suppressions.",
-          },
-          "400": {
-            content: {
-              "application/json": {
-                schema: { $ref: "#/components/schemas/ErrorResponse" },
-              },
-            },
-            description: "Missing or unsupported compatibility date.",
-          },
-          "401": {
-            content: {
-              "application/json": {
-                schema: { $ref: "#/components/schemas/ErrorResponse" },
-              },
-            },
-            description: "Missing or invalid team API key.",
-          },
+          ...commonErrors,
+          "200": jsonResponse(
+            "A page of active team recipient suppressions.",
+            "SuppressionListResponse"
+          ),
         },
-        security: [{ organizationApiKey: [] }],
+        security,
         summary: "List recipient suppressions",
       },
     },
   },
-  servers: [
-    {
-      url: "https://quieter.email/",
-    },
-  ],
+  servers: [{ url: "/" }],
 };

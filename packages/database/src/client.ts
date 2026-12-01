@@ -15,7 +15,10 @@ import type { Notice } from "postgres";
 // Hyperdrive bindings inside Durable Objects. The package root cannot.
 import { Resource } from "sst/resource";
 
-import { assertLocalDevelopmentDatabaseUrl } from "../scripts/local-development.ts";
+import {
+  assertLocalDatabaseUrl,
+  assertLocalDevelopmentDatabaseUrl,
+} from "../scripts/local-development.ts";
 import { authRelations } from "./schema.ts";
 
 declare const __QUIETER_LOCAL_DEVELOPMENT__: boolean;
@@ -69,6 +72,10 @@ const getDatabaseUrl = () => {
 
 export const assertDatabaseConfigured = () => {
   getDatabaseUrl();
+};
+
+export const assertLocalMailApiFixtureDatabase = () => {
+  assertLocalDatabaseUrl(getDatabaseUrl(), "quieter_mail_api_fixture");
 };
 
 const isWorker =

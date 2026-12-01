@@ -1,5 +1,6 @@
 import { createHash, randomUUID } from "node:crypto";
 
+import { ORPCError } from "@orpc/server";
 import type { DatabaseExecutor } from "@quieter/database/client";
 import { db } from "@quieter/database/client";
 import {
@@ -26,7 +27,9 @@ import {
   extractMailAddress,
   splitMailAddressList,
 } from "@quieter/mail/compose/schema";
+import type { SendOperation } from "@quieter/mail/delivery";
 import { OPEN_TRACKING_PATH_PREFIX } from "@quieter/mail/public-api";
+import { getSendEnvelopeAddressList } from "@quieter/mail/send";
 import {
   appendOpenTrackingPixel,
   buildOpenTrackingToken,
@@ -49,6 +52,7 @@ import {
   sql,
 } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
+import { z } from "zod";
 
 import { recordGmailMailMarkerLoad } from "./gmail-open-tracking";
 import { OrganizationMailSendError } from "./organization-mail-policy";
@@ -144,10 +148,7 @@ const mergeDeliveryStatusSql = (statusColumn: unknown) => sql`case
   else ${excludedDeliveryRecipient.status}
 end`;
 
-const resolveOrganizationId = async (
-  providerMessageId: string,
-  transactionalOnly = false
-) => {
+const resolveOrganizationId = async (providerMessageId: string) => {
   const [apiMessage] = await db
     .select({ organizationId: organizationApiMailMessage.organizationId })
     .from(organizationApiMailMessage)
@@ -156,10 +157,6 @@ const resolveOrganizationId = async (
 
   if (apiMessage !== undefined) {
     return apiMessage.organizationId;
-  }
-
-  if (transactionalOnly) {
-    return null;
   }
 
   const [managedMessage] = await db
@@ -260,8 +257,9 @@ export const assertOrganizationMailRecipientsNotSuppressed = async (
 
   if (suppression !== undefined) {
     throw new OrganizationMailSendError(
-      "One or more recipients cannot receive mail from this team.",
-      422
+      `${suppression.recipient} is blocked from receiving mail from this team.`,
+      422,
+      { code: "recipient_suppressed", recipient: suppression.recipient }
     );
   }
 };
@@ -623,16 +621,137 @@ export const unsuppressOrganizationMailRecipient = async (input: {
   });
 };
 
+export const getTransactionalSendOperation = async (input: {
+  idempotencyKey: string;
+  organizationId: string;
+}): Promise<SendOperation | null> => {
+  const [operation] = await db
+    .select({
+      response: organizationMailSendIdempotency.response,
+      status: organizationMailSendIdempotency.status,
+    })
+    .from(organizationMailSendIdempotency)
+    .where(
+      and(
+        eq(
+          organizationMailSendIdempotency.organizationId,
+          input.organizationId
+        ),
+        eq(
+          organizationMailSendIdempotency.idempotencyKey,
+          input.idempotencyKey
+        ),
+        sql`${organizationMailSendIdempotency.snapshot}->>'kind' = 'api'`
+      )
+    )
+    .limit(1);
+  if (operation === undefined) {
+    return null;
+  }
+  switch (operation.status) {
+    case "accepted":
+    case "completed": {
+      const messageId = operation.response?.messageId;
+      return messageId
+        ? { messageId, status: "accepted" }
+        : { status: "unknown" };
+    }
+    case "rejected":
+    case "unknown": {
+      return { status: operation.status };
+    }
+    case "pending":
+    case "prepared":
+    case "submitting": {
+      return { status: "pending" };
+    }
+    default: {
+      const exhaustive: never = operation.status;
+      return exhaustive;
+    }
+  }
+};
+
+const getTransactionalDeliverySource = async (input: {
+  organizationId: string;
+  providerMessageId: string;
+}) => {
+  const [message] = await db
+    .select({
+      bcc: organizationApiMailMessage.bcc,
+      cc: organizationApiMailMessage.cc,
+      metadata: organizationApiMailMessage.metadata,
+      sentAt: organizationApiMailMessage.sentAt,
+      to: organizationApiMailMessage.to,
+    })
+    .from(organizationApiMailMessage)
+    .where(
+      and(
+        eq(organizationApiMailMessage.organizationId, input.organizationId),
+        eq(
+          organizationApiMailMessage.providerMessageId,
+          input.providerMessageId
+        )
+      )
+    )
+    .limit(1);
+  if (message !== undefined) {
+    return {
+      metadata: message.metadata ?? undefined,
+      recipients: getSendEnvelopeAddressList(
+        [message.to, message.cc, message.bcc].flatMap((addresses) =>
+          splitMailAddressList(addresses ?? "")
+        )
+      ),
+      sentAt: message.sentAt,
+    };
+  }
+  const [receipt] = await db
+    .select({ snapshot: organizationMailSendIdempotency.snapshot })
+    .from(organizationMailSendIdempotency)
+    .where(
+      and(
+        eq(
+          organizationMailSendIdempotency.organizationId,
+          input.organizationId
+        ),
+        eq(
+          sql<string>`${organizationMailSendIdempotency.response}->>'messageId'`,
+          input.providerMessageId
+        ),
+        sql`${organizationMailSendIdempotency.snapshot}->>'kind' = 'api' and ${organizationMailSendIdempotency.status} in ('accepted', 'completed')`
+      )
+    )
+    .limit(1);
+  const snapshot = receipt?.snapshot;
+  return snapshot === undefined || snapshot === null
+    ? null
+    : {
+        metadata: snapshot.metadata,
+        recipients: getSendEnvelopeAddressList([
+          ...snapshot.to,
+          ...snapshot.cc,
+          ...snapshot.bcc,
+        ]),
+        sentAt: new Date(snapshot.sentAt),
+      };
+};
+
 export const getOrganizationMailDelivery = async (input: {
   organizationId: string;
   providerMessageId: string;
   transactionalOnly?: boolean;
 }) => {
-  const organizationId = await resolveOrganizationId(
-    input.providerMessageId,
-    input.transactionalOnly
-  );
-  if (organizationId !== input.organizationId) {
+  const transactionalOnly = input.transactionalOnly === true;
+  const source = transactionalOnly
+    ? await getTransactionalDeliverySource(input)
+    : null;
+  if (
+    transactionalOnly
+      ? source === null
+      : (await resolveOrganizationId(input.providerMessageId)) !==
+        input.organizationId
+  ) {
     return null;
   }
 
@@ -698,26 +817,67 @@ export const getOrganizationMailDelivery = async (input: {
       .limit(1),
   ]);
 
+  const observedRecipients = new Set(
+    recipients.map(({ recipient }) => recipient)
+  );
+  const queuedRecipients =
+    source?.recipients
+      .filter((recipient) => !observedRecipients.has(recipient))
+      .map((recipient) => ({
+        lastEventAt: source.sentAt,
+        recipient,
+        status: "queued" as const,
+      })) ?? [];
   return {
     deliveryTrackingAvailable: true,
     events,
     messageId: input.providerMessageId,
+    metadata: source?.metadata,
     openTracking: openEvents[0] ?? null,
-    recipients,
+    recipients: [...recipients, ...queuedRecipients],
   };
 };
 
-export const listOrganizationMailRecipientSuppressions = async (input: {
+const suppressionCursorSchema = z.object({
+  createdAt: z.iso.datetime(),
+  recipient: z.email(),
+});
+
+export const listOrganizationMailRecipientSuppressionPage = async (input: {
+  cursor?: string;
   organizationId: string;
   limit?: number;
-}) =>
-  await db
+  recipient?: string;
+  transactionalSourceOnly?: boolean;
+}) => {
+  let cursor: z.output<typeof suppressionCursorSchema> | undefined;
+  if (input.cursor !== undefined) {
+    try {
+      cursor = suppressionCursorSchema.parse(
+        JSON.parse(Buffer.from(input.cursor, "base64url").toString("utf-8"))
+      );
+    } catch {
+      throw new ORPCError("BAD_REQUEST", {
+        message: "Invalid suppression cursor.",
+      });
+    }
+  }
+  const limit = input.limit ?? 100;
+  const table = organizationMailRecipientSuppression;
+  const rows = await db
     .select({
       createdAt: organizationMailRecipientSuppression.createdAt,
+      cursorDate: sql<string>`to_char(${table.createdAt}, 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"')`,
       reason: organizationMailRecipientSuppression.reason,
       recipient: organizationMailRecipientSuppression.recipient,
       sourceProviderMessageId:
-        organizationMailRecipientSuppression.sourceProviderMessageId,
+        input.transactionalSourceOnly === true
+          ? sql<string | null>`case when exists (
+          select 1 from ${organizationApiMailMessage}
+          where ${organizationApiMailMessage.organizationId} = ${table.organizationId}
+          and ${organizationApiMailMessage.providerMessageId} = ${table.sourceProviderMessageId}
+        ) then ${table.sourceProviderMessageId} else null end`
+          : table.sourceProviderMessageId,
     })
     .from(organizationMailRecipientSuppression)
     .where(
@@ -726,11 +886,47 @@ export const listOrganizationMailRecipientSuppressions = async (input: {
           organizationMailRecipientSuppression.organizationId,
           input.organizationId
         ),
-        isNull(organizationMailRecipientSuppression.revokedAt)
+        isNull(organizationMailRecipientSuppression.revokedAt),
+        input.recipient === undefined
+          ? undefined
+          : eq(table.recipient, normalizeRecipient(input.recipient)),
+        cursor === undefined
+          ? undefined
+          : or(
+              sql`${table.createdAt} < ${cursor.createdAt}::timestamp`,
+              and(
+                sql`${table.createdAt} = ${cursor.createdAt}::timestamp`,
+                lt(table.recipient, cursor.recipient)
+              )
+            )
       )
     )
-    .orderBy(desc(organizationMailRecipientSuppression.createdAt))
-    .limit(Math.min(Math.max(input.limit ?? 100, 1), 500));
+    .orderBy(desc(table.createdAt), desc(table.recipient))
+    .limit(limit + 1);
+  const data = rows.slice(0, limit);
+  const last = data.at(-1);
+  return {
+    data: data.map(({ cursorDate: _cursorDate, ...item }) => item),
+    nextCursor:
+      rows.length > limit && last !== undefined
+        ? Buffer.from(
+            JSON.stringify({
+              createdAt: last.cursorDate,
+              recipient: last.recipient,
+            })
+          ).toString("base64url")
+        : undefined,
+  };
+};
+
+export const listOrganizationMailRecipientSuppressions = async (input: {
+  organizationId: string;
+  limit?: number;
+  recipient?: string;
+}) => {
+  const { data } = await listOrganizationMailRecipientSuppressionPage(input);
+  return data;
+};
 
 export const listOrganizationMailSuppressionAudit = async (input: {
   organizationId: string;
