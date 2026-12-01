@@ -77,6 +77,7 @@ type MailSidebarProps = {
       id: string;
       emailAddress: string;
       displayName: string | null;
+      senderDomain: string | null;
       signatureHtml?: string | null;
       signatureText?: string | null;
       groupName: string;
