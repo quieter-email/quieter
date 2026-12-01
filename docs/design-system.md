@@ -1,6 +1,8 @@
 # Design system
 
-The product uses `@quieter/ui` for reusable appearance and app components for domain behavior. The live reference is `/design-system`. Start a local preview with `vp run dev`, then open that route. It uses sample data and does not require a connected mailbox.
+The product uses `@quieter/ui` for reusable appearance and app components for domain behavior. [Quieter UI](https://ui.quieter.email) is the public component catalog. It runs the same sample-data examples as `/design-system` in the app.
+
+To run the public catalog locally, use `vp run @quieter/ui-catalog#dev` and open the URL Vite prints. It requires no development secrets or connected mailbox. To build the static site locally, run `vp run @quieter/env#build`, `vp run @quieter/observability#build`, and `vp run @quieter/ui-catalog#build`.
 
 For design decisions, product patterns, implementation examples, and Paper review, use the [Quieter design skill](../.agents/skills/quieter-design/SKILL.md). This guide owns the maintained specifications; the skill explains their application and design rationale.
 
