@@ -14,7 +14,7 @@ import {
   SettingsRowText,
   SettingsSection,
 } from "@quieter/app/features/settings/components/settings-layout";
-import { SettingsPanelSkeleton } from "@quieter/app/features/settings/components/settings-loading-page";
+import { SettingsPanelLoading } from "@quieter/app/features/settings/components/settings-loading-page";
 import {
   getBillingStatusMessage,
   normalizeBillingProduct,
@@ -421,7 +421,7 @@ const AccountBillingContent = ({ account }: { account: AccountBilling }) => {
 export const AccountBillingPanel = () => {
   const billingQuery = useQuery(userBillingQueryOptions());
   if (billingQuery.isPending) {
-    return <SettingsPanelSkeleton label="Loading billing" />;
+    return <SettingsPanelLoading label="Loading billing" />;
   }
   if (billingQuery.isError) {
     return (

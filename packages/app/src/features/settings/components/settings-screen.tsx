@@ -10,7 +10,7 @@ import { SettingsPageHeader } from "@quieter/app/features/settings/components/se
 import {
   SettingsContentFrame,
   settingsFrameClassName,
-  SettingsPanelSkeleton,
+  SettingsPanelLoading,
 } from "@quieter/app/features/settings/components/settings-loading-page";
 import { settingsTabPanels } from "@quieter/app/features/settings/components/settings-panels";
 import { SettingsSearch } from "@quieter/app/features/settings/components/settings-search";
@@ -155,7 +155,7 @@ export const SettingsScreen = ({
                     {panelHasHeader && (
                       <SettingsPageHeader title={loadingTitle} />
                     )}
-                    <SettingsPanelSkeleton label={`Loading ${loadingTitle}`} />
+                    <SettingsPanelLoading label={`Loading ${loadingTitle}`} />
                   </>
                 }
               >

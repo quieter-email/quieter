@@ -1,7 +1,3 @@
-import { SidebarNavItem } from "@quieter/app/features/navigation/components/sidebar-nav-item";
-import { isDemoModeAvailable } from "@quieter/app/features/settings/domain/demo-mode-setting";
-import { TEAM_SETTINGS_NAV } from "@quieter/app/features/settings/domain/settings-destination";
-import { Skeleton } from "@quieter/ui/skeleton";
 import type { ReactNode } from "react";
 
 export const SETTINGS_PERSONAL_NAV = [
@@ -51,42 +47,4 @@ export const SettingsSidebarGroup = ({
     <p className="mb-1 px-3 text-caption font-medium text-muted-fg">{title}</p>
     {children}
   </div>
-);
-
-const SettingsSidebarRowSkeleton = () => (
-  <SidebarNavItem disabled nativeButton={false} render={<div />}>
-    <Skeleton className="size-3.5 shrink-0" />
-    <Skeleton className="h-2 w-24" />
-  </SidebarNavItem>
-);
-
-export const SettingsTeamNavLoading = () => (
-  <div aria-hidden>
-    {TEAM_SETTINGS_NAV.map(({ view }) => (
-      <div key={view}>
-        <SettingsSidebarRowSkeleton />
-        {view === "members" ? <SettingsSidebarRowSkeleton /> : null}
-      </div>
-    ))}
-  </div>
-);
-
-export const SettingsSidebarLoading = () => (
-  <SettingsSidebarLayout
-    header={<SettingsSidebarRowSkeleton />}
-    search={<Skeleton className="h-7 w-full" />}
-  >
-    <SettingsSidebarNavigation>
-      <SettingsSidebarGroup title="Personal">
-        {SETTINGS_PERSONAL_NAV.map(({ tab }) => (
-          <SettingsSidebarRowSkeleton key={tab} />
-        ))}
-        {isDemoModeAvailable() ? <SettingsSidebarRowSkeleton /> : null}
-      </SettingsSidebarGroup>
-      <SettingsSidebarGroup title="Team settings">
-        <Skeleton className="mb-2 h-7 w-full" />
-        <SettingsTeamNavLoading />
-      </SettingsSidebarGroup>
-    </SettingsSidebarNavigation>
-  </SettingsSidebarLayout>
 );

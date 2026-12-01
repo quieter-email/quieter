@@ -1,4 +1,4 @@
-import { SettingsLoadingPage } from "@quieter/app/features/settings/components/settings-loading-page";
+import { LoadingPage } from "@quieter/app/components/loading-page";
 import { settingsSearchSchema } from "@quieter/app/route-search";
 import { loadAuthorizedSessionUser } from "@quieter/app/session-user";
 import { createFileRoute, redirect } from "@tanstack/react-router";
@@ -6,11 +6,6 @@ import { zodValidator } from "@tanstack/zod-adapter";
 
 import { getSessionUser } from "#/lib/auth.functions";
 import { getGmailCallbackError } from "#/lib/gmail-callback-result.functions";
-
-const SettingsPendingPage = () => {
-  const { tab } = Route.useSearch();
-  return <SettingsLoadingPage tab={tab} />;
-};
 
 export const Route = createFileRoute("/_app/settings")({
   validateSearch: zodValidator(settingsSearchSchema),
@@ -62,5 +57,5 @@ export const Route = createFileRoute("/_app/settings")({
     };
   },
   pendingMs: 0,
-  pendingComponent: SettingsPendingPage,
+  pendingComponent: LoadingPage,
 });

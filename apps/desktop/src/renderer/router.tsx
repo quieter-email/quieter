@@ -1,6 +1,5 @@
 import { AppProviders } from "@quieter/app/components/app-providers";
 import { LoadingPage } from "@quieter/app/components/loading-page";
-import { SettingsLoadingPage } from "@quieter/app/features/settings/components/settings-loading-page";
 import { authClient } from "@quieter/app/lib/auth";
 import { toastError } from "@quieter/app/lib/error-toast";
 import { getSafeAuthReturnTo } from "@quieter/app/lib/return-to";
@@ -163,11 +162,6 @@ const inboxRoute = createRoute({
   pendingComponent: LoadingPage,
 });
 
-const SettingsPendingPage = () => {
-  const { tab } = settingsRoute.useSearch();
-  return <SettingsLoadingPage tab={tab} />;
-};
-
 const settingsRoute = createRoute({
   validateSearch: zodValidator(settingsSearchSchema),
   component: lazyRouteComponent(
@@ -193,7 +187,7 @@ const settingsRoute = createRoute({
   },
   path: "/settings",
   pendingMs: 0,
-  pendingComponent: SettingsPendingPage,
+  pendingComponent: LoadingPage,
 });
 
 const onboardingRoute = createRoute({
