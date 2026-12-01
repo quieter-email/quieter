@@ -6,13 +6,15 @@ import { ConnectorConnectionResult } from "@quieter/app/features/settings/compon
 import { GmailConnectionResult } from "@quieter/app/features/settings/components/gmail-connection-result";
 import { SettingsBreadcrumbs } from "@quieter/app/features/settings/components/settings-breadcrumbs";
 import { SettingsDataPrefetch } from "@quieter/app/features/settings/components/settings-data-prefetch";
-import {
-  SettingsLoadingState,
-  SettingsPageHeader,
-} from "@quieter/app/features/settings/components/settings-layout";
+import { SettingsPageHeader } from "@quieter/app/features/settings/components/settings-layout";
+import { SettingsPanelSkeleton } from "@quieter/app/features/settings/components/settings-loading-page";
 import { settingsTabPanels } from "@quieter/app/features/settings/components/settings-panels";
 import { SettingsSearch } from "@quieter/app/features/settings/components/settings-search";
 import { SettingsSidebar } from "@quieter/app/features/settings/components/settings-sidebar";
+import {
+  settingsTeamSection,
+  TEAM_SETTINGS_NAV,
+} from "@quieter/app/features/settings/domain/settings-destination";
 import { SETTINGS_TITLES } from "@quieter/app/features/settings/domain/settings-navigation";
 import { authClient } from "@quieter/app/lib/auth";
 import {
@@ -77,6 +79,15 @@ export const SettingsScreen = ({
   );
   const { Panel } = settingsTabPanels[tab];
   const title = SETTINGS_TITLES[tab];
+  const panelHasHeader =
+    tab === "organization" || tab === "mailboxes" || tab === "connectors";
+  const loadingTitle =
+    tab === "organization" && routeSearch.organizationId !== ""
+      ? (TEAM_SETTINGS_NAV.find(
+          ({ view }) =>
+            view === settingsTeamSection(routeSearch.organizationView)
+        )?.title ?? title)
+      : title;
   return (
     <SettingsSearch
       key={`${tab}-${routeSearch.organizationId}-${routeSearch.mailboxId}`}
@@ -125,17 +136,17 @@ export const SettingsScreen = ({
                   {!isMobileOpen && results}
                   <div hidden={searching} className="space-y-6">
                     <SettingsBreadcrumbs />
-                    {tab !== "organization" &&
-                      tab !== "mailboxes" &&
-                      tab !== "connectors" && (
-                        <SettingsPageHeader title={title} />
-                      )}
+                    {!panelHasHeader && <SettingsPageHeader title={title} />}
                     <Suspense
                       fallback={
-                        <SettingsLoadingState
-                          className="min-h-64"
-                          label={`Loading ${title ?? "settings"}`}
-                        />
+                        <>
+                          {panelHasHeader && (
+                            <SettingsPageHeader title={loadingTitle} />
+                          )}
+                          <SettingsPanelSkeleton
+                            label={`Loading ${loadingTitle}`}
+                          />
+                        </>
                       }
                     >
                       <Panel initialUser={initialUser} />

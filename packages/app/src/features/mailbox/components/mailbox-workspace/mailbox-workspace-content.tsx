@@ -58,6 +58,7 @@ import {
   DropdownMenuTrigger,
 } from "@quieter/ui/dropdown-menu";
 import { Icon } from "@quieter/ui/icon";
+import { Skeleton } from "@quieter/ui/skeleton";
 import { Text } from "@quieter/ui/text";
 import { WorkspaceDock } from "@quieter/ui/workspace-dock";
 import {
@@ -193,14 +194,12 @@ const ComposeWorkspaceLoading = ({
       closeAction={{ label: "Close composer", onClick: onClose }}
       onOpenSidebar={onOpenSidebar}
     />
-    <output
-      aria-label="Loading composer"
-      aria-live="polite"
-      className="mx-auto flex min-h-0 w-full max-w-3xl flex-1 flex-col items-center justify-center gap-3 p-6 text-body text-muted-fg sm:p-8"
-    >
-      <Icon aria-hidden size={20} animation="spin" icon={Loading03Icon} />
-      Loading composer…
-    </output>
+    <div className="mx-auto w-full max-w-3xl space-y-4 p-6 sm:p-8">
+      <output className="sr-only">Loading composer</output>
+      <Skeleton className="h-8 w-64 max-w-full" />
+      <Skeleton className="h-8 w-full" />
+      <Skeleton className="h-32 w-full" />
+    </div>
   </div>
 );
 
@@ -210,7 +209,32 @@ const preloadAssistantModules = () => {
 };
 
 const PanelLoading = ({ label }: { label: string }) => (
-  <p className="p-6 text-body-sm text-muted-fg">{`Loading ${label}…`}</p>
+  <output className="block p-6 text-body-sm text-muted-fg">
+    {`Loading ${label}…`}
+  </output>
+);
+
+const CalendarLoading = () => (
+  <WorkspaceSection
+    aria-label="Calendar workspace"
+    className="flex"
+    layout="cell"
+  >
+    <WorkspaceHeader>
+      <Text as="h1" size="lg" weight="medium">
+        Calendar
+      </Text>
+    </WorkspaceHeader>
+    <div className="m-2 mt-0 grid min-h-0 flex-1 grid-cols-7 gap-1 overflow-hidden">
+      <output className="sr-only">Loading calendar</output>
+      {["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"].map((day) => (
+        <div className="min-w-0 space-y-4 bg-section p-2" key={day}>
+          <Skeleton className="h-3 w-10 max-w-full" />
+          <Skeleton className="h-10 w-full" />
+        </div>
+      ))}
+    </div>
+  </WorkspaceSection>
 );
 
 const AssistantSidebarLoading = ({
@@ -275,14 +299,17 @@ const SubviewLoading = ({
     <WorkspaceHeader>
       <MailSubviewHeader onOpenSidebar={onOpenSidebar} title={title} />
     </WorkspaceHeader>
-    <output
-      aria-label={`Loading ${label}`}
-      aria-live="polite"
-      className="flex flex-1 items-center justify-center gap-3 text-body text-muted-fg"
-    >
-      <Icon aria-hidden size={20} animation="spin" icon={Loading03Icon} />
-      {`Loading ${label}…`}
-    </output>
+    <div className="space-y-4 p-4">
+      <output className="sr-only">{`Loading ${label}`}</output>
+      {["w-24", "w-44", "w-32", "w-40"].map((width) => (
+        <div className="space-y-2" key={width}>
+          <div className={width}>
+            <Skeleton className="h-3 w-full" />
+          </div>
+          <Skeleton className="h-2 w-72 max-w-full" />
+        </div>
+      ))}
+    </div>
   </WorkspaceSection>
 );
 
@@ -887,20 +914,11 @@ const MailboxWorkspaceContentInner = ({
   let mailboxContent: ReactNode;
   if (!selectedMailboxId && isMailboxesPending) {
     mailboxContent = (
-      <WorkspaceSection>
-        <MobileHeader
-          leading="sidebar"
-          onLeadingClick={onOpenSidebar}
-          title="Mail"
-        />
-        <output
-          aria-label="Loading mailboxes"
-          aria-live="polite"
-          className="flex min-h-0 flex-1 items-center justify-center gap-3 px-6 text-body-sm text-muted-fg"
-        >
-          Loading mailboxes…
-        </output>
-      </WorkspaceSection>
+      <SubviewLoading
+        label="mailboxes"
+        onOpenSidebar={onOpenSidebar}
+        title="Mail"
+      />
     );
   } else if (!selectedMailboxId && isMailboxesError) {
     mailboxContent = (
@@ -1438,7 +1456,7 @@ const MailboxWorkspaceContentInner = ({
               }
             >
               <Activity mode={calendarActive ? "visible" : "hidden"}>
-                <Suspense fallback={<PanelLoading label="calendar" />}>
+                <Suspense fallback={<CalendarLoading />}>
                   <CalendarWorkspace
                     isMobileSidebarOpen={layoutState.isMobileSidebarOpen}
                     onMobileSidebarOpenChange={onMobileOpenChange}

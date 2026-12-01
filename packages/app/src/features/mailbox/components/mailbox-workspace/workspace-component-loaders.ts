@@ -1,5 +1,3 @@
-import type { mailboxSearchSchema } from "@quieter/app/route-search";
-
 const createPreloadableWorkspaceLoader = <Module>(
   load: () => Promise<Module>
 ) => {
@@ -25,9 +23,6 @@ const createPreloadableWorkspaceLoader = <Module>(
   };
   return Object.assign(loadWorkspace, {
     getModule: () => module,
-    async preload() {
-      await loadWorkspace();
-    },
   });
 };
 
@@ -91,36 +86,3 @@ export const loadAssistantSidebar = createPreloadableWorkspaceLoader(
     return { default: Component };
   }
 );
-
-const workspaceLoaders = {
-  "all-inboxes": loadCombinedMailPanels,
-  calendar: loadCalendarWorkspace,
-  compose: loadComposeWorkspace,
-  labels: loadLabelsWorkspacePanel,
-  rules: loadMailboxOrganizer,
-  snippets: loadSnippetWorkspace,
-};
-
-export const preloadMailboxNavigation = ({
-  cause,
-  search,
-}: {
-  cause: "enter" | "stay" | "preload";
-  search: Pick<
-    ReturnType<typeof mailboxSearchSchema.parse>,
-    "mailbox" | "view" | "workspace"
-  >;
-}): Promise<void> | undefined => {
-  if (cause !== "stay" || typeof window === "undefined") {
-    return undefined;
-  }
-  const { mailbox, view, workspace } = search;
-  const destination =
-    workspace ??
-    (mailbox === "compose" || mailbox === "snippets" ? mailbox : view);
-  if (destination === undefined || destination === "inbox") {
-    return undefined;
-  }
-  const load = workspaceLoaders[destination];
-  return load.getModule() === undefined ? load.preload() : undefined;
-};

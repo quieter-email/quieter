@@ -101,16 +101,3 @@ export const settingsTabPanels = {
   reading: PreferencesSettingsPanel,
   shortcuts: PreferencesSettingsPanel,
 } satisfies Record<SettingsTab, typeof AccountSettingsPanel>;
-
-export const preloadSettingsNavigation = ({
-  cause,
-  search,
-}: {
-  cause: "enter" | "stay" | "preload";
-  search: { tab: SettingsTab };
-}): Promise<void> | undefined => {
-  if (cause !== "stay" || typeof window === "undefined") {
-    return undefined;
-  }
-  return settingsTabPanels[search.tab].preload();
-};

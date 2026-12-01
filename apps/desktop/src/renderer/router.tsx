@@ -1,7 +1,6 @@
 import { AppProviders } from "@quieter/app/components/app-providers";
 import { LoadingPage } from "@quieter/app/components/loading-page";
-import { preloadMailboxNavigation } from "@quieter/app/features/mailbox/components/mailbox-workspace/workspace-component-loaders";
-import { preloadSettingsNavigation } from "@quieter/app/features/settings/components/settings-panels";
+import { SettingsLoadingPage } from "@quieter/app/features/settings/components/settings-loading-page";
 import { authClient } from "@quieter/app/lib/auth";
 import {
   mailboxSearchSchema,
@@ -104,7 +103,6 @@ const inboxRoute = createRoute({
     "DesktopInboxRoute"
   ),
   getParentRoute: () => appRoute,
-  beforeLoad: preloadMailboxNavigation,
   loader: async ({ location }) => {
     const user = await loadAuthorizedSessionUser(loadUser);
     if (!user) {
@@ -119,12 +117,17 @@ const inboxRoute = createRoute({
     return { user };
   },
   path: "/",
+  pendingMs: 0,
   pendingComponent: LoadingPage,
 });
 
+const SettingsPendingPage = () => {
+  const { tab } = settingsRoute.useSearch();
+  return <SettingsLoadingPage tab={tab} />;
+};
+
 const settingsRoute = createRoute({
   validateSearch: zodValidator(settingsSearchSchema),
-  beforeLoad: preloadSettingsNavigation,
   component: lazyRouteComponent(
     async () =>
       await import("@quieter/app/features/settings/components/settings-route-component"),
@@ -144,7 +147,8 @@ const settingsRoute = createRoute({
     return { gmailError: null, user };
   },
   path: "/settings",
-  pendingComponent: LoadingPage,
+  pendingMs: 0,
+  pendingComponent: SettingsPendingPage,
 });
 
 const onboardingRoute = createRoute({
