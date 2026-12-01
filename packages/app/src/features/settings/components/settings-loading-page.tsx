@@ -7,7 +7,10 @@ import {
 } from "@quieter/ui/settings-layout";
 import { Skeleton } from "@quieter/ui/skeleton";
 import { WorkspaceSection } from "@quieter/ui/workspace-section";
+import { WorkspaceSidebarFrame } from "@quieter/ui/workspace-sidebar";
 import type { ReactNode } from "react";
+
+import { SettingsSidebarLoading } from "./settings-sidebar-layout";
 
 export const settingsFrameClassName =
   "pt-safe pr-safe pb-safe pl-safe relative isolate flex h-dvh min-h-0 overflow-hidden text-fg lg:p-0";
@@ -15,14 +18,16 @@ export const settingsFrameClassName =
 export const SettingsContentFrame = ({
   children,
   mobileMenu,
+  scrollKey,
 }: {
   children: ReactNode;
   mobileMenu: ReactNode;
+  scrollKey?: string;
 }) => (
   <main className="relative min-h-0 min-w-0 flex-1 overflow-hidden">
     <WorkspaceSection>
       <div className="px-4 pt-3 lg:hidden">{mobileMenu}</div>
-      <div className="min-h-0 flex-1 overflow-y-auto">
+      <div className="min-h-0 flex-1 overflow-y-auto" key={scrollKey}>
         <div className="mx-auto w-full max-w-180 space-y-6 px-5 py-8 md:px-8 md:py-14">
           {children}
         </div>
@@ -65,41 +70,9 @@ export const SettingsLoadingPage = ({
   tab?: SettingsTab;
 }) => (
   <div className={settingsFrameClassName}>
-    <aside aria-hidden className="hidden w-64 shrink-0 space-y-6 p-6 lg:block">
-      <p className="text-caption text-muted-fg">Back to mail</p>
-      <div className="space-y-3">
-        <p className="text-caption text-muted-fg">Personal</p>
-        {[
-          "Account",
-          "Billing",
-          "Preferences",
-          "Memories",
-          "Connected apps",
-        ].map((label) => (
-          <p className="text-body-sm" key={label}>
-            {label}
-          </p>
-        ))}
-      </div>
-      <div className="space-y-3">
-        <p className="text-caption text-muted-fg">Team settings</p>
-        <Skeleton className="h-9 w-full" />
-        {[
-          "General",
-          "Members & access",
-          "Mailboxes",
-          "Divisions",
-          "Domains",
-          "Delivery",
-          "Usage & limits",
-          "API keys",
-        ].map((label) => (
-          <p className="text-body-sm" key={label}>
-            {label}
-          </p>
-        ))}
-      </div>
-    </aside>
+    <WorkspaceSidebarFrame aria-hidden inert>
+      <SettingsSidebarLoading />
+    </WorkspaceSidebarFrame>
     <SettingsContentFrame
       mobileMenu={<Skeleton aria-hidden className="size-7" />}
     >

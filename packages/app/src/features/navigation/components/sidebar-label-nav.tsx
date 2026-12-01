@@ -19,7 +19,6 @@ import {
   parseStructuredSearchQuery,
 } from "@quieter/app/features/message-search/state/message-list-search-state";
 import { SidebarMailboxNavItem } from "@quieter/app/features/navigation/components/sidebar-nav-item";
-import { SidebarEntrance } from "@quieter/app/features/navigation/components/sidebar-surfaces";
 import type { MailboxCategory } from "@quieter/app/lib/mail";
 import { labelsQueryOptions } from "@quieter/app/lib/mail/labels-query";
 import { managedLabelCountsQueryOptions } from "@quieter/app/lib/managed-mailbox-organization-query";
@@ -27,6 +26,7 @@ import { mailboxSearchSchema } from "@quieter/app/route-search";
 import { Button } from "@quieter/ui/button";
 import { Icon } from "@quieter/ui/icon";
 import { IconButtonTooltip } from "@quieter/ui/icon-button-tooltip";
+import { Skeleton } from "@quieter/ui/skeleton";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { useSelector } from "@tanstack/react-store";
@@ -45,7 +45,6 @@ import {
 import type { SidebarLabelDialogState } from "./sidebar-label-actions";
 
 type SidebarLabelNavProps = {
-  animateEntrance: boolean;
   canManage: boolean;
   embedded: boolean;
   mailboxId: string | null;
@@ -58,24 +57,6 @@ type SidebarLabelNavProps = {
   searchQuery: string;
   selectedMailbox: MailboxCategory | null;
 };
-
-const SidebarLabelEntrance = ({
-  animateEntrance,
-  children,
-  index,
-}: {
-  animateEntrance: boolean;
-  children: ReactNode;
-  index: number;
-}) => (
-  <SidebarEntrance
-    animateEntrance={animateEntrance}
-    className="w-full"
-    index={index}
-  >
-    {children}
-  </SidebarEntrance>
-);
 
 const updateLabelFilter = (
   searchQuery: string,
@@ -102,8 +83,15 @@ const isNonemptyMailboxId = (
   mailboxId: string | null | undefined
 ): mailboxId is string => (mailboxId?.trim() ?? "") !== "";
 
+export const SidebarLabelLoading = () => (
+  <div className="flex h-7.5 items-center gap-3 px-3">
+    <output className="sr-only">Loading labels</output>
+    <Skeleton className="size-3.5" />
+    <Skeleton className="h-2.5 w-16" />
+  </div>
+);
+
 export const SidebarLabelNav = ({
-  animateEntrance,
   canManage,
   embedded,
   mailboxId,
@@ -116,7 +104,6 @@ export const SidebarLabelNav = ({
   searchQuery,
   selectedMailbox,
 }: SidebarLabelNavProps) => {
-  const shouldAnimateEntrance = animateEntrance;
   const queryClient = useQueryClient();
   const navigateSearch = useSidebarSearchNavigation();
   const replaceLabelFilters = useSidebarLabelFilterReplacement();
@@ -235,39 +222,23 @@ export const SidebarLabelNav = ({
 
   const renderLabelNavContent = (): ReactNode => {
     if (areLabelsPending) {
-      return (
-        <SidebarEntrance
-          animateEntrance={shouldAnimateEntrance}
-          className="px-2 py-1 text-caption text-muted-fg"
-          index={9}
-        >
-          Loading {labelNounPlural}…
-        </SidebarEntrance>
-      );
+      return <SidebarLabelLoading />;
     }
     if (labelsUnavailable) {
       return (
-        <SidebarEntrance
-          animateEntrance={shouldAnimateEntrance}
-          className="px-2 py-1 text-caption text-destructive"
-          index={9}
-        >
+        <div className="px-2 py-1 text-caption text-destructive">
           Could not load {labelNounPlural}.
-        </SidebarEntrance>
+        </div>
       );
     }
     if (visibleUserLabels.length === 0) {
       return (
-        <SidebarEntrance
-          animateEntrance={shouldAnimateEntrance}
-          className="px-2 py-1 text-caption text-muted-fg"
-          index={9}
-        >
+        <div className="flex min-h-7.5 items-center px-2 text-caption text-muted-fg">
           No {labelNounPlural} shown.
-        </SidebarEntrance>
+        </div>
       );
     }
-    return orderSidebarEntries(visibleUserLabels, order).map((label, index) => {
+    return orderSidebarEntries(visibleUserLabels, order).map((label) => {
       const isActive =
         selectedMailbox !== null &&
         (selectedLabelKeys.has(normalizeLabelSelectionKey(label.id)) ||
@@ -285,11 +256,7 @@ export const SidebarLabelNav = ({
       });
 
       return (
-        <SidebarLabelEntrance
-          key={label.id}
-          animateEntrance={shouldAnimateEntrance}
-          index={index + 9}
-        >
+        <div className="w-full" key={label.id}>
           <SidebarContextMenu
             actions={[
               {
@@ -381,18 +348,14 @@ export const SidebarLabelNav = ({
               ) : null}
             </SidebarMailboxNavItem>
           </SidebarContextMenu>
-        </SidebarLabelEntrance>
+        </div>
       );
     });
   };
 
   return (
     <section className="mt-4">
-      <SidebarEntrance
-        animateEntrance={shouldAnimateEntrance}
-        className="mb-1"
-        index={8}
-      >
+      <div className="mb-1">
         <SidebarContextMenu
           actions={
             canManage
@@ -450,7 +413,7 @@ export const SidebarLabelNav = ({
             )}
           </div>
         </SidebarContextMenu>
-      </SidebarEntrance>
+      </div>
 
       <nav aria-label={labelTitle} className="flex flex-col">
         {renderLabelNavContent()}

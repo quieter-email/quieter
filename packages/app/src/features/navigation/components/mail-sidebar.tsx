@@ -9,6 +9,7 @@ import {
   Sorting05Icon,
 } from "@hugeicons/core-free-icons";
 import { ShortcutHint } from "@quieter/app/features/hotkeys/components/shortcut-hint";
+import { MailSidebarNavigationSkeleton } from "@quieter/app/features/mailbox/components/mail-workspace-loading-page";
 import {
   loadMailboxOrganizer,
   loadSnippetWorkspace,
@@ -23,7 +24,6 @@ import {
   SidebarMailboxNav,
 } from "@quieter/app/features/navigation/components/sidebar-mailbox-nav";
 import { SidebarMailboxNavItem } from "@quieter/app/features/navigation/components/sidebar-nav-item";
-import { SidebarEntrance } from "@quieter/app/features/navigation/components/sidebar-surfaces";
 import {
   warmCalendarDestination,
   warmComposeDestination,
@@ -36,7 +36,7 @@ import { Icon } from "@quieter/ui/icon";
 import { IconButtonTooltip } from "@quieter/ui/icon-button-tooltip";
 import { WorkspaceSidebar } from "@quieter/ui/workspace-sidebar";
 import { useQueryClient } from "@tanstack/react-query";
-import { Fragment, useCallback, useEffect, useState } from "react";
+import { Fragment, useCallback, useState } from "react";
 import type { ReactNode } from "react";
 
 import {
@@ -109,17 +109,13 @@ type SidebarContentProps = Omit<
   MailSidebarProps,
   "isMobileOpen" | "onMobileOpenChange"
 > & {
-  animateEntrance: boolean;
   onRequestClose?: () => void;
   switcherSide?: "bottom" | "right";
 };
 
-let hasPlayedSidebarEntrance = false;
-
 const SidebarInboxSection = ({
   allInboxesActive = false,
   userId,
-  animateEntrance,
   embedded,
   groups,
   onComposeNewMail,
@@ -137,7 +133,6 @@ const SidebarInboxSection = ({
   setCustomizing,
 }: Pick<
   SidebarContentProps,
-  | "animateEntrance"
   | "allInboxesActive"
   | "userId"
   | "embedded"
@@ -278,11 +273,7 @@ const SidebarInboxSection = ({
   if (embedded !== true) {
     sections.push({
       content: (
-        <SidebarEntrance
-          animateEntrance={animateEntrance}
-          className="mb-2 w-full"
-          index={2}
-        >
+        <div className="mb-2 w-full">
           <SidebarMailboxNavItem
             mailboxSearch={{
               mailboxId: selectedMailboxId,
@@ -299,7 +290,7 @@ const SidebarInboxSection = ({
             <Icon aria-hidden tone="default" icon={Calendar03Icon} />
             Calendar
           </SidebarMailboxNavItem>
-        </SidebarEntrance>
+        </div>
       ),
       icon: Calendar03Icon,
       id: "calendar",
@@ -315,7 +306,6 @@ const SidebarInboxSection = ({
         countEntries={preferences.countEntries}
         onSetCounts={handleSetCounts}
         order={preferences.order[SIDEBAR_MAIL]}
-        animateEntrance={animateEntrance}
         embedded={embedded === true}
         mailboxId={selectedMailboxId}
         mailboxProvider={selectedMailboxProvider}
@@ -332,11 +322,7 @@ const SidebarInboxSection = ({
   if (embedded !== true && selectedMailboxId !== null) {
     sections.push({
       content: (
-        <SidebarEntrance
-          animateEntrance={animateEntrance}
-          className="mt-4 w-full"
-          index={10}
-        >
+        <div className="mt-4 w-full">
           <nav aria-label="Mail tools" className="flex flex-col">
             <p className="mb-1 px-3 text-caption font-medium text-muted-fg">
               Tools
@@ -348,7 +334,7 @@ const SidebarInboxSection = ({
               <Fragment key={item.id}>{item.content}</Fragment>
             ))}
           </nav>
-        </SidebarEntrance>
+        </div>
       ),
       id: SIDEBAR_TOOLS,
       items: toolItems,
@@ -375,7 +361,6 @@ const SidebarInboxSection = ({
         <SidebarLabelNav
           order={preferences.order[labelOrderKey]}
           onItemsChange={reportLabelItems}
-          animateEntrance={animateEntrance}
           canManage={
             embedded !== true &&
             (selectedMailboxProvider === "gmail" ||
@@ -403,11 +388,7 @@ const SidebarInboxSection = ({
 
   return (
     <>
-      <SidebarEntrance
-        animateEntrance={animateEntrance}
-        className="mt-3 p-1"
-        index={2}
-      >
+      <div className="mt-3 p-1">
         <Button
           aria-disabled={embedded === true || selectedMailboxProvider === "api"}
           // oxlint-disable-next-line shadcn/no-restyle -- Compose action stays full-width and left-aligned.
@@ -447,7 +428,7 @@ const SidebarInboxSection = ({
             <ShortcutHint className="ml-auto" shortcutId="compose" />
           ) : null}
         </Button>
-      </SidebarEntrance>
+      </div>
       <div className="mt-2 min-h-0 flex-1 overflow-y-auto p-1">
         {orderSidebarEntries(sections, preferences.order[SIDEBAR_SECTIONS]).map(
           (section) => (
@@ -488,29 +469,23 @@ const SidebarInboxSection = ({
 };
 
 const SidebarFooter = ({
-  animateEntrance,
   onRequestClose,
   onCustomize,
-}: Pick<SidebarContentProps, "animateEntrance" | "onRequestClose"> & {
+}: Pick<SidebarContentProps, "onRequestClose"> & {
   onCustomize: () => void;
 }) => (
-  <SidebarEntrance
-    animateEntrance={animateEntrance}
-    className="mt-auto p-1"
-    index={9}
-  >
+  <div className="mt-auto p-1">
     <SidebarFooterLinks
       onRequestClose={onRequestClose}
       onCustomize={onCustomize}
     />
-  </SidebarEntrance>
+  </div>
 );
 
 const SidebarContent = ({
   accountLabel,
-  allInboxesActive,
+  allInboxesActive = false,
   userId,
-  animateEntrance,
   embedded = false,
   groups,
   isLoadingMailboxes = false,
@@ -551,10 +526,7 @@ const SidebarContent = ({
     <SidebarContextActions.Provider value={handleCustomize}>
       <SidebarContextMenu className="relative z-10 flex min-h-0 flex-1 flex-col">
         <div className="flex min-h-0 flex-1 flex-col px-4 py-6">
-          <SidebarEntrance
-            animateEntrance={animateEntrance}
-            className="flex min-w-0 items-start gap-2 rounded-md px-1"
-          >
+          <div className="flex min-w-0 items-start gap-2 rounded-md px-1">
             <MailboxSwitcherDropdown
               accountLabel={accountLabel}
               allInboxesActive={allInboxesActive}
@@ -604,35 +576,39 @@ const SidebarContent = ({
                 </Button>
               </IconButtonTooltip>
             )}
-          </SidebarEntrance>
+          </div>
 
-          <SidebarInboxSection
-            customizing={customizing}
-            setCustomizing={setCustomizing}
-            userId={userId}
-            allInboxesActive={allInboxesActive}
-            animateEntrance={animateEntrance}
-            embedded={embedded}
-            groups={groups}
-            onComposeNewMail={onComposeNewMail}
-            onManageLabels={(sourceMailboxId) => {
-              onManageLabels(sourceMailboxId);
-              onRequestClose?.();
-            }}
-            onRequestClose={onRequestClose}
-            onSearch={onSearch}
-            onSelectMailbox={onSelectMailbox}
-            isSnippetMailbox={isSnippetMailbox}
-            searchQuery={searchQuery}
-            selectedMailbox={selectedMailbox}
-            selectedMailboxId={selectedMailboxId}
-            selectedMailboxProvider={selectedMailboxProvider}
-            selectedView={selectedView}
-          />
+          {isLoadingMailboxes &&
+          selectedMailboxId === null &&
+          !allInboxesActive ? (
+            <MailSidebarNavigationSkeleton />
+          ) : (
+            <SidebarInboxSection
+              customizing={customizing}
+              setCustomizing={setCustomizing}
+              userId={userId}
+              allInboxesActive={allInboxesActive}
+              embedded={embedded}
+              groups={groups}
+              onComposeNewMail={onComposeNewMail}
+              onManageLabels={(sourceMailboxId) => {
+                onManageLabels(sourceMailboxId);
+                onRequestClose?.();
+              }}
+              onRequestClose={onRequestClose}
+              onSearch={onSearch}
+              onSelectMailbox={onSelectMailbox}
+              isSnippetMailbox={isSnippetMailbox}
+              searchQuery={searchQuery}
+              selectedMailbox={selectedMailbox}
+              selectedMailboxId={selectedMailboxId}
+              selectedMailboxProvider={selectedMailboxProvider}
+              selectedView={selectedView}
+            />
+          )}
 
           {!embedded && (
             <SidebarFooter
-              animateEntrance={animateEntrance}
               onRequestClose={onRequestClose}
               onCustomize={handleCustomize}
             />
@@ -647,40 +623,19 @@ export const MailSidebar = ({
   isMobileOpen,
   onMobileOpenChange,
   ...sidebarProps
-}: MailSidebarProps) => {
-  const [animateEntrance, setAnimateEntrance] = useState(
-    () => !hasPlayedSidebarEntrance
-  );
+}: MailSidebarProps) => (
+  <WorkspaceSidebar
+    isMobileOpen={isMobileOpen}
+    onMobileOpenChange={onMobileOpenChange}
+    label="Mail sidebar"
+  >
+    {(close) => (
+      <SidebarContent
+        {...sidebarProps}
 
-  useEffect((): (() => void) | undefined => {
-    if (!animateEntrance) {
-      return undefined;
-    }
-
-    const timeout = window.setTimeout(() => {
-      hasPlayedSidebarEntrance = true;
-      setAnimateEntrance(false);
-    }, 750);
-    return () => {
-      window.clearTimeout(timeout);
-    };
-  }, [animateEntrance]);
-
-  return (
-    <WorkspaceSidebar
-      animateEntrance={animateEntrance}
-      isMobileOpen={isMobileOpen}
-      onMobileOpenChange={onMobileOpenChange}
-      label="Mail sidebar"
-    >
-      {(close) => (
-        <SidebarContent
-          {...sidebarProps}
-          animateEntrance={animateEntrance}
-          onRequestClose={close}
-          switcherSide={close ? "bottom" : undefined}
-        />
-      )}
-    </WorkspaceSidebar>
-  );
-};
+        onRequestClose={close}
+        switcherSide={close ? "bottom" : undefined}
+      />
+    )}
+  </WorkspaceSidebar>
+);

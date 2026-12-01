@@ -22,6 +22,7 @@ import { useState } from "react";
 export const SettingsSearch = ({
   children,
   onSelect,
+  scope,
 }: {
   children: (search: {
     input: ReactNode;
@@ -29,18 +30,19 @@ export const SettingsSearch = ({
     searching: boolean;
   }) => ReactNode;
   onSelect: () => void;
+  scope: string;
 }) => {
   const { organizationView } = settingsRouteApi.useSearch();
-  const [previousOrganizationView, setPreviousOrganizationView] =
-    useState(organizationView);
+  const searchScope = `${scope}:${organizationView}`;
+  const [previousSearchScope, setPreviousSearchScope] = useState(searchScope);
   const [query, setQuery] = useState("");
   const [includeOtherTeams, setIncludeOtherTeams] = useState(false);
   const [activeIndex, setActiveIndex] = useState(0);
   const navigate = useNavigate({ from: "/settings" });
   const { teamId, organizations } = useSettingsTeam();
   const { data } = useQuery(mailboxesQueryOptions());
-  if (previousOrganizationView !== organizationView) {
-    setPreviousOrganizationView(organizationView);
+  if (previousSearchScope !== searchScope) {
+    setPreviousSearchScope(searchScope);
     setQuery("");
     setIncludeOtherTeams(false);
     setActiveIndex(0);

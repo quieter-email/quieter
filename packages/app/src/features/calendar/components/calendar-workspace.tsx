@@ -1142,6 +1142,7 @@ const CalendarWorkspaceContent = ({
             ? { end: range.dates.at(-1) ?? date, start: range.dates[0] }
             : undefined
         }
+        isCalendarListPending={data.isCalendarListPending}
         isConfigured={data.googleConfigured}
         isMobileOpen={isMobileSidebarOpen}
         onConnect={(target) => {
