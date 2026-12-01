@@ -81,6 +81,7 @@ type RefreshLoadedMessagesPagesOptions = {
   maxPageCount?: number;
   preserveHistoryId?: string;
   preserveUnrefreshedPages?: boolean;
+  prioritizeOverLiveSync?: boolean;
   refreshThreads?: boolean;
   signal?: AbortSignal;
 };
@@ -134,6 +135,7 @@ export const fetchMessagesPage = async ({
 };
 
 type RefreshOperation = {
+  authoritativePages?: Promise<ListMessagesPageResult>;
   signal: AbortSignal;
   assertCurrent: () => void;
   finish: () => void;
@@ -431,7 +433,7 @@ export const refreshLoadedMessagesPages = async (
     options.signal
   );
   try {
-    return await refreshMessagesPages(
+    const refreshedPages = refreshMessagesPages(
       queryClient,
       mailboxId,
       mailbox,
@@ -439,6 +441,10 @@ export const refreshLoadedMessagesPages = async (
       options,
       operation
     );
+    if (options.prioritizeOverLiveSync === true) {
+      operation.authoritativePages = refreshedPages;
+    }
+    return await refreshedPages;
   } finally {
     operation.finish();
   }
@@ -801,11 +807,17 @@ export const syncMessages = async (
   searchQuery?: string | null,
   signal?: AbortSignal
 ) => {
-  const operation = beginRefresh(
-    queryClient,
-    getMessagesQueryKey(mailboxId, mailbox, searchQuery),
-    signal
-  );
+  const queryKey = getMessagesQueryKey(mailboxId, mailbox, searchQuery);
+  const operations = refreshOperations.get(queryClient);
+  const key = JSON.stringify(queryKey);
+  let activeRefresh = operations?.get(key);
+  while (activeRefresh?.authoritativePages !== undefined) {
+    await Promise.allSettled([activeRefresh.authoritativePages]);
+    signal?.throwIfAborted();
+    activeRefresh.signal.throwIfAborted();
+    activeRefresh = operations?.get(key);
+  }
+  const operation = beginRefresh(queryClient, queryKey, signal);
   try {
     return await syncOwnedMessages(
       queryClient,

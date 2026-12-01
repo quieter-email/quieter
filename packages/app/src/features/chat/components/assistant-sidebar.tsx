@@ -47,7 +47,7 @@ type AssistantSidebarProps = {
   focusRequest: number;
   id: string;
   mailboxId: string;
-  onChatSelect: (chatId: string) => void;
+  onChatSelect: (chatId: string, messageId?: string) => void;
   onDeleteChat: (chatId: string) => void;
   onFocusRequestHandled?: (request: number) => void;
   onMinimize: () => void;
@@ -399,8 +399,8 @@ export const AssistantSidebar = ({
                 key={mailboxId}
                 mailboxId={mailboxId}
                 onBack={closeHistorySearch}
-                onChatSelect={(chatId) => {
-                  onChatSelect(chatId);
+                onChatSelect={(chatId, messageId) => {
+                  onChatSelect(chatId, messageId);
                   closeHistorySearch();
                 }}
               />

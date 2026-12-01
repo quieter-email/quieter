@@ -51,9 +51,11 @@ const copyMessage = async (text: string) => {
 export const ChatEntry = ({
   animateOnMount,
   children,
+  messageId,
 }: {
   animateOnMount: boolean;
   children: ReactNode;
+  messageId?: string;
 }) => {
   // oxlint-disable-next-line react/hook-use-state -- Intentionally frozen at mount; there is no setter.
   const [entering] = useState(animateOnMount);
@@ -63,6 +65,7 @@ export const ChatEntry = ({
         "animate-in duration-(--app-motion-duration-enter) ease-(--app-motion-ease-out) fade-in slide-in-from-bottom-1 motion-reduce:animate-none":
           entering,
       })}
+      data-chat-message-id={messageId}
     >
       {children}
     </div>
@@ -257,7 +260,7 @@ export const ChatMessage = ({
 
   if (message.role === "user") {
     return (
-      <ChatEntry animateOnMount={entering}>
+      <ChatEntry animateOnMount={entering} messageId={message.id}>
         <UserMessage
           edit={edit}
           messageId={message.id}
@@ -297,7 +300,10 @@ export const ChatMessage = ({
   const suggestions = getMessageSuggestions(message.parts);
 
   return (
-    <article className="group/message w-full min-w-0 space-y-3 text-body text-fg">
+    <article
+      className="group/message w-full min-w-0 space-y-3 text-body text-fg"
+      data-chat-message-id={message.id}
+    >
       {segments.map((segment) => (
         <ChatEntry
           animateOnMount={isStreaming}

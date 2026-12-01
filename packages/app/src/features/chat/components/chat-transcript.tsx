@@ -7,6 +7,7 @@ import {
 } from "@quieter/app/features/chat/components/chat-message";
 import { hasAssistantContent } from "@quieter/app/features/chat/domain/chat-messages";
 import type { ChatToolApproval } from "@quieter/app/features/chat/domain/chat-tools";
+import type { ChatViewProps } from "@quieter/app/features/chat/types";
 import { Button } from "@quieter/ui/button";
 import { cn } from "@quieter/ui/cn";
 import { Icon } from "@quieter/ui/icon";
@@ -14,7 +15,7 @@ import { IconButtonTooltip } from "@quieter/ui/icon-button-tooltip";
 import { Text } from "@quieter/ui/text";
 import type { UIMessage } from "ai";
 import { useReducedMotion } from "motion/react";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { ComponentProps } from "react";
 
 type ChatTranscriptProps = {
@@ -29,6 +30,7 @@ type ChatTranscriptProps = {
   onRetry?: () => void;
   onSuggestion?: (text: string) => void;
   requestPending?: boolean;
+  revealMessage?: ChatViewProps["revealMessage"];
 };
 
 const SCROLL_THRESHOLD = 120;
@@ -45,6 +47,7 @@ export const ChatTranscript = ({
   onRetry,
   onSuggestion,
   requestPending = false,
+  revealMessage,
 }: ChatTranscriptProps) => {
   const viewportRef = useRef<HTMLDivElement | null>(null);
   const contentRef = useRef<HTMLDivElement | null>(null);
@@ -53,6 +56,8 @@ export const ChatTranscript = ({
     scrollHeight: number;
     scrollTop: number;
   } | null>(null);
+  const revealedMessage =
+    useRef<ChatTranscriptProps["revealMessage"]>(undefined);
   const reducedMotion = useReducedMotion();
   const [showLatest, setShowLatest] = useState(false);
   const lastMessage = messages.at(-1);
@@ -79,6 +84,34 @@ export const ChatTranscript = ({
     setShowLatest(false);
   };
 
+  useLayoutEffect(() => {
+    const viewport = viewportRef.current;
+    if (
+      revealMessage === undefined ||
+      revealMessage === revealedMessage.current ||
+      viewport === null ||
+      messages.length === 0
+    ) {
+      return;
+    }
+    const message = viewport.querySelector(
+      `[data-chat-message-id="${CSS.escape(revealMessage.messageId)}"]`
+    );
+    if (message === null) {
+      return;
+    }
+
+    viewport.scrollTop +=
+      message.getBoundingClientRect().top -
+      viewport.getBoundingClientRect().top;
+    previousViewport.current = {
+      clientHeight: viewport.clientHeight,
+      scrollHeight: viewport.scrollHeight,
+      scrollTop: viewport.scrollTop,
+    };
+    revealedMessage.current = revealMessage;
+  }, [messages, revealMessage]);
+
   useEffect(() => {
     const content = contentRef.current;
     const viewport = viewportRef.current;
@@ -98,6 +131,8 @@ export const ChatTranscript = ({
       };
       if (
         wasFollowing &&
+        (previous?.clientHeight !== viewport.clientHeight ||
+          previous.scrollHeight !== viewport.scrollHeight) &&
         viewport.querySelector("[data-chat-message-editor]:focus-within") ===
           null
       ) {
@@ -106,7 +141,9 @@ export const ChatTranscript = ({
     });
     observer.observe(content);
     observer.observe(viewport);
-    scrollToLatest("auto");
+    if (previousViewport.current === null) {
+      scrollToLatest("auto");
+    }
     return () => {
       observer.disconnect();
     };

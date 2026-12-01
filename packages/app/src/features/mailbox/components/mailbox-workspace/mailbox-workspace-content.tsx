@@ -641,6 +641,11 @@ const MailboxWorkspaceContentInner = ({
   const [assistantOpen, setAssistantOpen] = useState(false);
   const [assistantOpened, setAssistantOpened] = useState(false);
   const [assistantFocusRequest, setAssistantFocusRequest] = useState(0);
+  const [chatMessageReveal, setChatMessageReveal] = useState<{
+    chatId: string;
+    mailboxId: string;
+    messageId: string;
+  }>();
   const queryClient = useQueryClient();
   const sessionId =
     authClient.useSession().data?.session.id ?? initialSessionId;
@@ -1393,13 +1398,23 @@ const MailboxWorkspaceContentInner = ({
                           ...chat,
                           title: chat.title ?? "New chat",
                         }))}
-                        onChatSelect={(id) => {
+                        onChatSelect={(id, messageId) => {
                           agentWorkspace?.control.cancel();
+                          setChatMessageReveal(
+                            messageId === undefined
+                              ? undefined
+                              : {
+                                  chatId: id,
+                                  mailboxId: selectedMailboxId,
+                                  messageId,
+                                }
+                          );
                           onSelectChat(id);
                         }}
                         onFocusRequestHandled={handleAssistantFocusHandled}
                         onNewChat={() => {
                           agentWorkspace?.control.cancel();
+                          setChatMessageReveal(undefined);
                           onCreateChat();
                         }}
                         onDeleteChat={(deletedChatId) => {
@@ -1428,6 +1443,13 @@ const MailboxWorkspaceContentInner = ({
                               activeMailbox={activeMailbox ?? "inbox"}
                               query={searchQuery}
                               chatId={chatId}
+                              revealMessage={
+                                chatMessageReveal?.chatId === chatId &&
+                                chatMessageReveal.mailboxId ===
+                                  selectedMailboxId
+                                  ? chatMessageReveal
+                                  : undefined
+                              }
                               draftChatKey={draftChatKey}
                               mailboxId={selectedMailboxId}
                               mailboxOrganizationId={

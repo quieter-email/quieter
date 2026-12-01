@@ -1305,6 +1305,7 @@ export const MessageList = (props: MessageListProps) => {
         search={
           <MessageListSearch
             activeMailbox={props.activeMailbox}
+            activeMessageId={props.activeMessageId}
             focusSearchRef={focusSearchRef}
             isRefreshing={props.isRefreshing}
             mailboxId={props.mailboxId}

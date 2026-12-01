@@ -59,7 +59,6 @@ import { toast } from "@quieter/ui/toast";
 import { useHotkey } from "@tanstack/react-hotkeys";
 import { useMutation, useQueries, useQueryClient } from "@tanstack/react-query";
 import {
-  useEffect,
   useEffectEvent,
   useLayoutEffect,
   useId,
@@ -114,6 +113,7 @@ const resolveStateAction = <T>(action: SetStateAction<T>, current: T) => {
 
 export const useMessageListSearchController = ({
   activeMailbox,
+  activeMessageId,
   focusSearchRef,
   isRefreshing,
   mailboxId,
@@ -308,16 +308,17 @@ export const useMessageListSearchController = ({
     target instanceof Node &&
     ((fieldRef.current?.contains(target) ?? false) ||
       (target instanceof Element &&
-        !!target.closest("[data-search-dropdown-content]")));
+        target.closest<HTMLElement>("[data-search-dropdown-content]")?.dataset
+          .searchDropdownContent === dropdownId));
 
   const handleSearchFieldBlur = (event: ReactFocusEvent<HTMLElement>) => {
     if (isSearchSurfaceTarget(event.relatedTarget)) {
       return;
     }
 
+    draftRevision.current += 1;
     requestAnimationFrame(() => {
       if (!isSearchSurfaceTarget(document.activeElement)) {
-        draftRevision.current += 1;
         closeSearchOverlays();
       }
     });
@@ -1059,6 +1060,7 @@ export const useMessageListSearchController = ({
   const conversionScope = JSON.stringify([
     mailboxId,
     activeMailbox,
+    activeMessageId,
     committedSearchQuery,
   ]);
   const conversionScopeRef = useRef(conversionScope);
@@ -1231,20 +1233,21 @@ export const useMessageListSearchController = ({
     }
   );
 
-  useEffect((): (() => void) | undefined => {
-    if (!isDropdownOpen && activeDateFilterIndex === null) {
-      return undefined;
-    }
-
-    const handleOutsideSearchEvent = (event: PointerEvent | FocusEvent) => {
+  const handleOutsideSearchEvent = useEffectEvent(
+    (event: PointerEvent | FocusEvent) => {
       if (
         event.target instanceof Node &&
         !isSearchSurfaceTarget(event.target)
       ) {
-        closeSearchOverlays();
+        draftRevision.current += 1;
+        if (isDropdownOpen || activeDateFilterIndex !== null) {
+          closeSearchOverlays();
+        }
       }
-    };
+    }
+  );
 
+  useLayoutEffect(() => {
     document.addEventListener("pointerdown", handleOutsideSearchEvent, true);
     document.addEventListener("focusin", handleOutsideSearchEvent, true);
 
@@ -1256,7 +1259,7 @@ export const useMessageListSearchController = ({
       );
       document.removeEventListener("focusin", handleOutsideSearchEvent, true);
     };
-  }, [activeDateFilterIndex, isDropdownOpen]);
+  }, []);
 
   useLayoutEffect(() => {
     if (!pendingFocusRef.current) {

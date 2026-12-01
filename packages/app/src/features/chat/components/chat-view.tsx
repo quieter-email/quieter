@@ -1332,6 +1332,11 @@ const ChatSession = ({
               : undefined
           }
           messages={chat.messages}
+          revealMessage={
+            historyInitialized && props.visible !== false
+              ? props.revealMessage
+              : undefined
+          }
           isStreaming={streaming}
           newUserMessageId={newUserMessageId}
           requestPending={requestPending}
