@@ -1,8 +1,9 @@
 import { ORPCError } from "@orpc/server";
 import { db } from "@quieter/database/client";
+import type { DatabaseTransaction } from "@quieter/database/client";
 import { mailbox, mailDomain } from "@quieter/database/schema";
 import { composeSenderAddressSchema } from "@quieter/mail/compose/sender";
-import { and, eq, ne } from "drizzle-orm";
+import { and, eq, ne, sql } from "drizzle-orm";
 
 export const mailboxSenderDomainJoin = and(
   eq(mailDomain.catchAllMailboxId, mailbox.id),
@@ -28,16 +29,25 @@ export const getMailboxSenderDomain = async (
   return record?.domain ?? null;
 };
 
+export const lockMailboxAddress = async (
+  transaction: Pick<DatabaseTransaction, "execute">,
+  address: string
+) => {
+  await transaction.execute(
+    sql`select pg_advisory_xact_lock(hashtextextended(${JSON.stringify(["mailbox-address", address])}, 0))`
+  );
+};
+
 export const resolveComposeSenderAddress = async (
   input: {
     mailbox: Pick<
       typeof mailbox.$inferSelect,
-      "emailAddress" | "id" | "organizationId" | "provider"
+      "emailAddress" | "id" | "provider"
     >;
     senderAddress?: string;
     mode: "draft" | "send";
   },
-  database: Pick<typeof db, "select"> = db
+  transaction?: Pick<DatabaseTransaction, "execute" | "select">
 ): Promise<string> => {
   const address = input.senderAddress?.trim().toLowerCase() ?? "";
   const { emailAddress, id, provider } = input.mailbox;
@@ -54,6 +64,7 @@ export const resolveComposeSenderAddress = async (
     });
   }
 
+  const database = transaction ?? db;
   const domain =
     provider === "managed" ? await getMailboxSenderDomain(id, database) : null;
   if (domain === null) {
@@ -69,21 +80,17 @@ export const resolveComposeSenderAddress = async (
       message: `You can only send from addresses at ${domain}.`,
     });
   }
+  if (transaction !== undefined) {
+    await lockMailboxAddress(transaction, address);
+  }
   const [owner] = await database
     .select({ id: mailbox.id })
     .from(mailbox)
-    .where(
-      and(
-        eq(mailbox.emailAddress, address),
-        eq(mailbox.organizationId, input.mailbox.organizationId),
-        eq(mailbox.provider, "managed"),
-        ne(mailbox.id, id)
-      )
-    )
+    .where(and(eq(mailbox.emailAddress, address), ne(mailbox.id, id)))
     .limit(1);
   if (owner !== undefined) {
     throw new ORPCError("BAD_REQUEST", {
-      message: `${address} belongs to another mailbox. Choose a different address.`,
+      message: "This From address is unavailable. Choose a different address.",
     });
   }
   return address;

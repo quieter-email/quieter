@@ -1,3 +1,4 @@
+import { db } from "@quieter/database/client";
 import { beforeEach, describe, expect, test, vi } from "vite-plus/test";
 
 import { setMailDomainCatchAll } from "../src/mail-domain/catch-all";
@@ -6,6 +7,7 @@ import { resolveComposeSenderAddress } from "../src/mailbox/sender";
 
 const fixture = vi.hoisted(() => ({
   catchAllMailboxId: "catch-all",
+  privateAddressConnected: true,
   query:
     vi.fn<(sql: string, params: unknown[]) => Promise<{ rows: unknown[][] }>>(),
   receivingDomain: { mode: "send_and_receive", status: "verified" },
@@ -38,6 +40,7 @@ const mailbox = {
 describe("managed mailbox catch-all", () => {
   beforeEach(() => {
     fixture.catchAllMailboxId = "catch-all";
+    fixture.privateAddressConnected = true;
     fixture.receivingDomain = { mode: "send_and_receive", status: "verified" };
     fixture.query.mockImplementation(async (sql, params) => {
       await Promise.resolve();
@@ -63,14 +66,31 @@ describe("managed mailbox catch-all", () => {
               : [],
         };
       }
+      if (sql.startsWith("select pg_advisory_xact_lock")) {
+        return { rows: [] };
+      }
       if (sql.startsWith('select "id" from "mailbox"')) {
+        const reserved = [
+          {
+            address: "owned@example.test",
+            organizationId: mailbox.organizationId,
+            provider: "managed",
+          },
+          {
+            address: "private@example.test",
+            organizationId: "another-team",
+            provider: "gmail",
+          },
+        ].some(
+          ({ address, organizationId, provider }) =>
+            params.includes(address) &&
+            (provider !== "gmail" || fixture.privateAddressConnected) &&
+            (!sql.includes('"organizationId" =') ||
+              params.includes(organizationId)) &&
+            (!sql.includes('"provider" =') || params.includes(provider))
+        );
         return {
-          rows:
-            params.includes("owned@example.test") &&
-            params.includes(mailbox.organizationId) &&
-            params.includes("managed")
-              ? [["other-mailbox"]]
-              : [],
+          rows: reserved ? [["other-mailbox"]] : [],
         };
       }
       if (sql.startsWith('update "mailDomain"')) {
@@ -92,8 +112,28 @@ describe("managed mailbox catch-all", () => {
       ).resolves.toBe("sales+help@example.test");
     });
 
+    test("rejects a sender reserved after the draft was saved", async () => {
+      const senderAddress = "private@example.test";
+      fixture.privateAddressConnected = false;
+      await expect(
+        resolveComposeSenderAddress({ mailbox, mode: "draft", senderAddress })
+      ).resolves.toBe(senderAddress);
+
+      fixture.privateAddressConnected = true;
+      await expect(
+        db.transaction(
+          async (transaction) =>
+            await resolveComposeSenderAddress(
+              { mailbox, mode: "send", senderAddress },
+              transaction
+            )
+        )
+      ).rejects.toMatchObject({ code: "BAD_REQUEST" });
+    });
+
     test.each([
       "owned@example.test",
+      "private@example.test",
       "sales@elsewhere.test",
       "*@example.test",
       "someone*@example.test",

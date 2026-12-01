@@ -58,7 +58,7 @@ import {
   withGmailMailboxCapacity,
 } from "./gmail-capacity";
 import { signalGmailMailbox } from "./gmail-mailbox-signal";
-import { mailboxSenderDomainJoin } from "./sender";
+import { lockMailboxAddress, mailboxSenderDomainJoin } from "./sender";
 import type {
   MailboxGroup,
   MailboxGroupMetadata,
@@ -1072,6 +1072,7 @@ const persistGmailOAuthMailbox = async (input: {
           });
         }
       }
+      await lockMailboxAddress(database, input.emailAddress);
       const mailboxWrite = existingMailboxId
         ? database
             .update(mailbox)
