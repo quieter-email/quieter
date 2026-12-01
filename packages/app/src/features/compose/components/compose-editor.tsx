@@ -4,6 +4,7 @@ import {
   AiMicIcon,
   ArrowTurnBackwardIcon,
   ArrowTurnForwardIcon,
+  CalendarAdd01Icon,
   LeftToRightListBulletIcon,
   LeftToRightListNumberIcon,
   QuoteUpIcon,
@@ -23,13 +24,14 @@ import { ComposerDictationControl } from "@quieter/ui/composer-chrome";
 import {
   Dialog,
   DialogContent,
+  DialogDescription,
   DialogHeader,
   DialogTitle,
   DialogBody,
   DialogFooter,
   DialogCloseButton,
 } from "@quieter/ui/dialog";
-import { Field, FieldLabel } from "@quieter/ui/field";
+import { Field, FieldError, FieldLabel } from "@quieter/ui/field";
 import { Icon } from "@quieter/ui/icon";
 import { IconButtonTooltip } from "@quieter/ui/icon-button-tooltip";
 import { Input } from "@quieter/ui/input";
@@ -58,6 +60,7 @@ import {
   createContext,
   use,
   useEffect,
+  useId,
   useImperativeHandle,
   useMemo,
   useRef,
@@ -125,12 +128,14 @@ export type ComposeEditorHandle = {
   normalizeHtml: (html: string) => string;
   getTextFromHtml: (html: string) => string;
   insertHtml: (html: string) => void;
+  insertAuthoredHtml: (html: string) => boolean;
 };
 
 type ComposeEditorContextValue = {
   density: NonNullable<ComposeEditorProps["density"]>;
   disabled: boolean;
   editor: Editor | null;
+  openBookingLink: () => void;
   onCreateSnippet?: (text: string) => void;
   onRecordingStart?: () => void;
   onRecordingStop?: () => void;
@@ -180,8 +185,13 @@ export const ComposeEditor = ({
   ref,
 }: ComposeEditorProps) => {
   const imageInputRef = useRef<HTMLInputElement | null>(null);
-  const [linkRange, setLinkRange] = useState<Range | null>(null);
+  const linkInputId = useId();
+  const [link, setLink] = useState<{
+    kind: "booking" | "web";
+    range: Range;
+  } | null>(null);
   const [linkUrl, setLinkUrl] = useState("");
+  const [linkError, setLinkError] = useState("");
   const commandOptions = useRef({
     onCreateSnippet,
     onManageSnippets,
@@ -232,7 +242,8 @@ export const ComposeEditor = ({
             onInsertImage: () => imageInputRef.current?.click(),
             onInsertLink: (range) => {
               setLinkUrl("");
-              setLinkRange(range);
+              setLinkError("");
+              setLink({ kind: "web", range });
             },
             onManageSnippets: commandOptions.current.onManageSnippets,
             query,
@@ -298,6 +309,24 @@ export const ComposeEditor = ({
       });
       const size = "type" in content ? content.content.size : content.size;
       return content.textBetween(0, size, "\n\n");
+    },
+    insertAuthoredHtml: (nextHtml) => {
+      if (editor?.isEditable !== true) {
+        return false;
+      }
+      let position = editor.state.doc.content.size;
+      editor.state.doc.descendants((node, offset) => {
+        if (
+          node.type.name === "blockquote" ||
+          node.type.name === "composeSignature" ||
+          typeof node.attrs["data-compose-quote"] === "string"
+        ) {
+          position = Math.min(position, offset);
+          return false;
+        }
+        return true;
+      });
+      return editor.chain().focus().insertContentAt(position, nextHtml).run();
     },
     insertHtml: (nextHtml) => {
       editor?.chain().focus().insertContent(nextHtml).run();
@@ -374,6 +403,14 @@ export const ComposeEditor = ({
       onRecordingCancel,
       onRecordingStart,
       onRecordingStop,
+      openBookingLink: () => {
+        if (editor?.isEditable === true) {
+          const { from, to } = editor.state.selection;
+          setLinkUrl("");
+          setLinkError("");
+          setLink({ kind: "booking", range: { from, to } });
+        }
+      },
       recording,
       recordingAnalyser,
       recordingStarting,
@@ -392,9 +429,52 @@ export const ComposeEditor = ({
       recording,
       recordingStarting,
       recordingSupported,
+      setLink,
+      setLinkError,
+      setLinkUrl,
       transcribing,
     ]
   );
+
+  const bookingLink = link?.kind === "booking";
+  const insertLink = () => {
+    if (!link || editor?.isEditable !== true || !linkUrl.trim()) {
+      return;
+    }
+    const url = URL.parse(linkUrl.trim());
+    if (bookingLink) {
+      if (
+        !url ||
+        url.protocol !== "https:" ||
+        !(url.hostname === "cal.com" || url.hostname.endsWith(".cal.com")) ||
+        url.username ||
+        url.password ||
+        url.port ||
+        url.pathname === "/"
+      ) {
+        setLinkError("Enter an HTTPS booking link from Cal.com.");
+        return;
+      }
+    } else if (!url || !["https:", "http:", "mailto:"].includes(url.protocol)) {
+      toast.error("Use a web or email address for links.");
+      return;
+    }
+    const chain = editor.chain().focus();
+    const { from, to } = link.range;
+    const inserted =
+      bookingLink && from !== to
+        ? chain.setTextSelection(link.range).setLink({ href: url.href }).run()
+        : chain
+            .insertContentAt(link.range, {
+              marks: [{ attrs: { href: url.href }, type: "link" }],
+              text: bookingLink ? "Book a time" : url.href,
+              type: "text",
+            })
+            .run();
+    if (inserted) {
+      setLink(null);
+    }
+  };
 
   return (
     <ComposeEditorContext value={contextValue}>
@@ -424,61 +504,66 @@ export const ComposeEditor = ({
         type="file"
       />
       <Dialog
-        open={linkRange !== null}
+        open={link !== null}
         onOpenChange={(open) => {
           if (!open) {
-            setLinkRange(null);
+            setLink(null);
           }
         }}
       >
         <DialogContent>
           <DialogHeader>
-            <DialogTitle>Insert a link</DialogTitle>
+            <DialogTitle>
+              {bookingLink ? "Insert a booking link" : "Insert a link"}
+            </DialogTitle>
+            {bookingLink ? (
+              <DialogDescription>
+                Paste an existing Cal.com link so recipients can choose a time.
+              </DialogDescription>
+            ) : null}
           </DialogHeader>
           <DialogBody>
-            <Field>
-              <FieldLabel htmlFor="compose-link-url">Address</FieldLabel>
+            <Field invalid={linkError !== ""}>
+              <FieldLabel htmlFor={linkInputId}>
+                {bookingLink ? "Cal.com link" : "Address"}
+              </FieldLabel>
               <Input
-                id="compose-link-url"
+                aria-describedby={
+                  linkError ? `${linkInputId}-error` : undefined
+                }
+                aria-invalid={linkError !== ""}
+                id={linkInputId}
+                inputMode="url"
                 onChange={(event) => {
                   setLinkUrl(event.currentTarget.value);
+                  setLinkError("");
                 }}
-                placeholder="https://example.com"
+                onKeyDown={(event) => {
+                  if (event.key === "Enter") {
+                    event.preventDefault();
+                    event.stopPropagation();
+                    insertLink();
+                  }
+                }}
+                placeholder={
+                  bookingLink
+                    ? "https://cal.com/you/intro"
+                    : "https://example.com"
+                }
                 value={linkUrl}
               />
+              {linkError ? (
+                <FieldError id={`${linkInputId}-error`} match>
+                  {linkError}
+                </FieldError>
+              ) : null}
             </Field>
           </DialogBody>
           <DialogFooter>
             <DialogCloseButton>Cancel</DialogCloseButton>
             <Button
               disabled={!linkUrl.trim()}
-              onClick={() => {
-                try {
-                  const { href } = new URL(linkUrl.trim());
-                  if (
-                    !["https:", "http:", "mailto:"].includes(
-                      new URL(href).protocol
-                    )
-                  ) {
-                    toast.error("Use a web or email address for links.");
-                    return;
-                  }
-                  if (editor && linkRange) {
-                    editor
-                      .chain()
-                      .focus()
-                      .insertContentAt(linkRange, {
-                        marks: [{ attrs: { href }, type: "link" }],
-                        text: href,
-                        type: "text",
-                      })
-                      .run();
-                    setLinkRange(null);
-                  }
-                } catch {
-                  toast.error("Use a web or email address for links.");
-                }
-              }}
+              onClick={insertLink}
               type="button"
             >
               Insert
@@ -565,7 +650,8 @@ export const ComposeEditorToolbar = ({
   leading?: ReactNode;
   trailing?: ReactNode;
 }) => {
-  const { disabled, editor, onCreateSnippet } = useComposeEditor();
+  const { disabled, editor, onCreateSnippet, openBookingLink } =
+    useComposeEditor();
   const toolbarState = useEditorState({
     editor,
     selector: ({ editor: currentEditor }) => ({
@@ -780,6 +866,19 @@ export const ComposeEditorToolbar = ({
       </div>
       {trailing === undefined ? null : (
         <div className="-me-2.25 ml-auto flex min-w-0 items-center gap-1">
+          {chrome === "footer" ? (
+            <IconButtonTooltip label="Insert booking link">
+              <ToolbarButton
+                aria-label="Insert booking link"
+                disabled={disabled || editor === null}
+                onClick={openBookingLink}
+                type="button"
+                size="icon"
+              >
+                <Icon icon={CalendarAdd01Icon} />
+              </ToolbarButton>
+            </IconButtonTooltip>
+          ) : null}
           {trailing}
         </div>
       )}
