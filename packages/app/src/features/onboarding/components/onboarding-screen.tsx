@@ -782,21 +782,20 @@ export const OnboardingScreen = () => {
 
   const activeStep = step === 1 ? "onboarding-intents" : "onboarding-playbooks";
   const isSingleStep = selectedIntents.length === 0;
-  const steps = isSingleStep
-    ? (["About you"] as const)
-    : (["About you", "Setup"] as const);
+  const totalSteps = step === 1 && isSingleStep ? 1 : 2;
 
   return (
     <AuthLayout
+      align="start"
       title={step === 1 ? "Welcome to quieter" : "Set up what you need"}
     >
       <div className="mt-4 flex items-center justify-center gap-3">
-        <span className="text-caption text-muted-fg">
-          Step {step} of {steps.length}
+        <span className="text-caption text-muted-fg tabular-nums">
+          Step {step} of {totalSteps}
         </span>
         <FlowProgress
           label="Onboarding progress"
-          max={steps.length}
+          max={totalSteps}
           value={step}
         />
       </div>
@@ -968,11 +967,13 @@ export const OnboardingScreen = () => {
                   />
                 ) : null}
 
-                {hasAnySetup ? null : (
-                  <p className="text-center text-micro text-muted-fg">
-                    You can set up as many mailboxes as you want later on.
-                  </p>
-                )}
+                <p
+                  className={cn("text-center text-micro text-muted-fg", {
+                    invisible: hasAnySetup,
+                  })}
+                >
+                  You can set up as many mailboxes as you want later on.
+                </p>
 
                 <div>
                   <Button
@@ -1000,7 +1001,7 @@ export const OnboardingScreen = () => {
                     variant="ghost"
                   >
                     <Icon aria-hidden icon={ArrowLeft01Icon} />
-                    {steps[0]}
+                    About you
                   </Button>
                 </div>
               </div>
@@ -1008,7 +1009,7 @@ export const OnboardingScreen = () => {
           )}
         </m.div>
       </LazyMotion>
-      <div className="mt-4 flex justify-center">
+      <div className="mt-auto flex justify-center pt-4">
         <Button
           disabled={signOutMutation.isPending}
           onClick={() => {

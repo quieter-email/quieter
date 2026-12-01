@@ -695,12 +695,7 @@ const MessageViewContent = (props: MessageViewContentProps) => {
             )}
           </div>
           <AssistantSidebarTrigger
-            className={cn(
-              "data-[sidebar-open=false]:ms-2.25 data-[sidebar-open=true]:-ms-3",
-              {
-                "lg:hidden": !detailOnly,
-              }
-            )}
+            className={cn("ms-2.25", { "lg:hidden": !detailOnly })}
           />
         </div>
 

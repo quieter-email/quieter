@@ -617,7 +617,7 @@ export const MessageListSearchView = ({
             />
           </IconButtonTooltip>
         </div>
-        <AssistantSidebarTrigger className="data-[sidebar-open=true]:-ms-2" />
+        <AssistantSidebarTrigger />
       </div>
     </search>
   );

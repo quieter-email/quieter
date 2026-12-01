@@ -32,7 +32,11 @@ import { Text } from "@quieter/ui/text";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 
-const PendingInvitationsSection = () => {
+const PendingInvitationsSection = ({
+  areTeamsPending,
+}: {
+  areTeamsPending: boolean;
+}) => {
   const sessionState = authClient.useSession();
   const queryClient = useQueryClient();
   const [error, setError] = useState<string | null>(null);
@@ -121,6 +125,10 @@ const PendingInvitationsSection = () => {
       setPendingInvitationId(null);
     }
   };
+
+  if (areTeamsPending) {
+    return null;
+  }
 
   if (areUserInvitationsPending) {
     return (
@@ -257,7 +265,7 @@ export const OrganizationsListView = ({
         })()}
       </SettingsSection>
 
-      <PendingInvitationsSection />
+      <PendingInvitationsSection areTeamsPending={isPending} />
     </div>
   );
 };

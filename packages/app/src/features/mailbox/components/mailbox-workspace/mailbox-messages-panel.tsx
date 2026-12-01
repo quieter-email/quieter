@@ -32,26 +32,13 @@ import {
   WorkspaceSection,
 } from "@quieter/ui/workspace-section";
 import { useRouter } from "@tanstack/react-router";
-import {
-  lazy,
-  Suspense,
-  useEffect,
-  useLayoutEffect,
-  useMemo,
-  useState,
-} from "react";
+import { useEffect, useLayoutEffect, useMemo, useState } from "react";
 import type { ReactNode } from "react";
 
 export const messagePanelsClassName = cn(
   workspaceGutterClassName,
   "absolute inset-0 flex min-h-0 min-w-0 flex-col overflow-hidden lg:grid lg:grid-cols-[minmax(20rem,max(34%,405px))_minmax(0,1fr)] lg:grid-rows-[minmax(0,1fr)] lg:pl-(--workspace-gutter)"
 );
-
-const ScheduledSentRows = lazy(async () => {
-  const { ScheduledSentRows: Component } =
-    await import("@quieter/app/features/scheduled-send/components/scheduled-sent-rows");
-  return { default: Component };
-});
 
 type MailboxMessagesPanelProps = {
   detailOnly?: boolean;
@@ -312,21 +299,12 @@ export const MailboxMessagesPanel = ({
         >
           <MessageList
             headerAddon={headerAddon}
-            leadingRows={
+            scheduledSentSources={
               activeMailbox === "sent" &&
               mailboxProvider !== "api" &&
-              normalizedSearchQuery === "" ? (
-                <Suspense fallback={null}>
-                  <ScheduledSentRows
-                    sources={[
-                      {
-                        demo: isDemoMode || isManagedDemoMode,
-                        mailboxId,
-                      },
-                    ]}
-                  />
-                </Suspense>
-              ) : undefined
+              normalizedSearchQuery === ""
+                ? [{ demo: isDemoMode || isManagedDemoMode, mailboxId }]
+                : undefined
             }
             listNotices={
               mailboxProvider === "api" ? null : (

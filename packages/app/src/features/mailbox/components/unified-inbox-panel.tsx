@@ -45,20 +45,7 @@ import { IconButtonTooltip } from "@quieter/ui/icon-button-tooltip";
 import { Popover, PopoverContent, PopoverTrigger } from "@quieter/ui/popover";
 import { toast } from "@quieter/ui/toast";
 import { WorkspaceSection } from "@quieter/ui/workspace-section";
-import {
-  lazy,
-  Suspense,
-  useCallback,
-  useEffect,
-  useMemo,
-  useState,
-} from "react";
-
-const ScheduledSentRows = lazy(async () => {
-  const { ScheduledSentRows: Component } =
-    await import("@quieter/app/features/scheduled-send/components/scheduled-sent-rows");
-  return { default: Component };
-});
+import { useCallback, useEffect, useMemo, useState } from "react";
 
 type SourceState = {
   messages: MessageListItem[];
@@ -895,36 +882,30 @@ export const UnifiedInboxPanel = ({
                 connectedMailboxes.length === 0) ||
               hasUnsupportedSearch
             }
-            leadingRows={
-              activeMailbox === "sent" && normalizedSearch === "" ? (
-                <Suspense fallback={null}>
-                  <ScheduledSentRows
-                    sources={connectedMailboxes.map((mailbox) => {
-                      const color =
-                        preferences.colors[mailbox.id] ??
-                        defaultMailboxColor(mailbox.id);
-                      return {
-                        badge: (
-                          <ColorSwatch
-                            color={
-                              color.startsWith("#")
-                                ? color
-                                : `var(--q-${color})`
-                            }
-                            shape="square"
-                            size="sm"
-                          />
-                        ),
-                        demo:
-                          isGmailSandboxMailboxId(mailbox.id) ||
-                          isManagedSandboxMailboxId(mailbox.id),
-                        emailAddress: mailbox.emailAddress,
-                        mailboxId: mailbox.id,
-                      };
-                    })}
-                  />
-                </Suspense>
-              ) : undefined
+            scheduledSentSources={
+              activeMailbox === "sent" && normalizedSearch === ""
+                ? connectedMailboxes.map((mailbox) => {
+                    const color =
+                      preferences.colors[mailbox.id] ??
+                      defaultMailboxColor(mailbox.id);
+                    return {
+                      badge: (
+                        <ColorSwatch
+                          color={
+                            color.startsWith("#") ? color : `var(--q-${color})`
+                          }
+                          shape="square"
+                          size="sm"
+                        />
+                      ),
+                      demo:
+                        isGmailSandboxMailboxId(mailbox.id) ||
+                        isManagedSandboxMailboxId(mailbox.id),
+                      emailAddress: mailbox.emailAddress,
+                      mailboxId: mailbox.id,
+                    };
+                  })
+                : undefined
             }
             listNotices={listNotices}
             mailboxActions={adapter.mailboxActions}

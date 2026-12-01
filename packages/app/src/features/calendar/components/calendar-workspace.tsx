@@ -195,6 +195,9 @@ const CalendarWorkspaceContent = ({
     if (!element) {
       return undefined;
     }
+    // Measure before paint so the inspector and grid start at their final widths.
+    // oxlint-disable-next-line react/set-state-in-effect -- The available width comes from the mounted workspace.
+    setWide(element.getBoundingClientRect().width >= 720);
     const observer = new ResizeObserver(([entry]) => {
       setWide((entry?.contentRect.width ?? 0) >= 720);
     });
@@ -1244,15 +1247,12 @@ const CalendarWorkspaceContent = ({
                 </LazyMotion>
               </Text>
               {view === "week" || view === "day" ? (
-                <Text
-                  as="span"
+                <span
                   aria-label={`Week ${weekNumber}`}
-                  className="shrink-0"
-                  size="sm"
-                  tone="muted"
+                  className="w-8 shrink-0 text-body-sm text-muted-fg tabular-nums"
                 >
                   W{weekNumber}
-                </Text>
+                </span>
               ) : null}
             </div>
             <div
@@ -1416,11 +1416,7 @@ const CalendarWorkspaceContent = ({
                   <Icon aria-hidden icon={RefreshIcon} />
                 </Button>
               </IconButtonTooltip>
-              <AssistantSidebarTrigger
-                className="data-[sidebar-open=true]:-ms-2"
-                size="icon-sm"
-                variant="ghost"
-              />
+              <AssistantSidebarTrigger size="icon-sm" variant="ghost" />
               {!preview && !online ? (
                 <Pill size="xs" tone="orange">
                   Offline

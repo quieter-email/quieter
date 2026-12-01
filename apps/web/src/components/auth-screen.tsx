@@ -273,6 +273,7 @@ export const AuthCredentials = ({
             <TextField>
               <FieldLabel htmlFor="auth-email">Email address</FieldLabel>
               <TextFieldInput
+                aria-describedby="auth-email-error"
                 aria-invalid={field.state.meta.errors.length > 0}
                 autoCapitalize="none"
                 autoComplete="email"
@@ -288,14 +289,13 @@ export const AuthCredentials = ({
                 type="email"
                 value={field.state.value}
               />
-              {field.state.meta.errors.map((error) => (
-                <p
-                  className="text-caption text-destructive"
-                  key={error?.message}
-                >
-                  {error?.message ?? "An unknown error occurred."}
-                </p>
-              ))}
+              <p
+                aria-live="polite"
+                className="min-h-4.5 text-caption text-destructive"
+                id="auth-email-error"
+              >
+                {field.state.meta.errors[0]?.message}
+              </p>
             </TextField>
           )}
         </form.Field>

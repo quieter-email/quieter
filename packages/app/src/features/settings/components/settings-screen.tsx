@@ -7,7 +7,11 @@ import { GmailConnectionResult } from "@quieter/app/features/settings/components
 import { SettingsBreadcrumbs } from "@quieter/app/features/settings/components/settings-breadcrumbs";
 import { SettingsDataPrefetch } from "@quieter/app/features/settings/components/settings-data-prefetch";
 import { SettingsPageHeader } from "@quieter/app/features/settings/components/settings-layout";
-import { SettingsPanelSkeleton } from "@quieter/app/features/settings/components/settings-loading-page";
+import {
+  SettingsContentFrame,
+  settingsFrameClassName,
+  SettingsPanelSkeleton,
+} from "@quieter/app/features/settings/components/settings-loading-page";
 import { settingsTabPanels } from "@quieter/app/features/settings/components/settings-panels";
 import { SettingsSearch } from "@quieter/app/features/settings/components/settings-search";
 import { SettingsSidebar } from "@quieter/app/features/settings/components/settings-sidebar";
@@ -26,7 +30,6 @@ import { settingsRouteApi } from "@quieter/app/lib/route-apis";
 import { Button } from "@quieter/ui/button";
 import { Icon } from "@quieter/ui/icon";
 import { IconButtonTooltip } from "@quieter/ui/icon-button-tooltip";
-import { WorkspaceSection } from "@quieter/ui/workspace-section";
 import { WorkspaceSidebar } from "@quieter/ui/workspace-sidebar";
 import { useQueryClient } from "@tanstack/react-query";
 import { useRouter } from "@tanstack/react-router";
@@ -102,7 +105,7 @@ export const SettingsScreen = ({
       }}
     >
       {({ input, results, searching }) => (
-        <div className="pt-safe pr-safe pb-safe pl-safe relative isolate flex h-dvh min-h-0 overflow-hidden text-fg lg:p-0">
+        <div className={settingsFrameClassName}>
           <SettingsDataPrefetch tab={tab} />
           <BillingCheckoutResult />
           <ConnectorConnectionResult />
@@ -121,47 +124,40 @@ export const SettingsScreen = ({
               />
             )}
           </WorkspaceSidebar>
-          <main className="relative min-h-0 min-w-0 flex-1 overflow-hidden">
-            <WorkspaceSection>
-              <div className="px-4 pt-3 lg:hidden">
-                <IconButtonTooltip label="Open settings menu">
-                  <Button
-                    aria-label="Open settings menu"
-                    variant="ghost"
-                    size="icon-sm"
-                    onClick={() => {
-                      setIsMobileOpen(true);
-                    }}
-                  >
-                    <Icon icon={Menu01Icon} />
-                  </Button>
-                </IconButtonTooltip>
-              </div>
-              <div className="min-h-0 flex-1 overflow-y-auto">
-                <div className="mx-auto w-full max-w-180 space-y-6 px-5 py-8 md:px-8 md:py-14">
-                  {!isMobileOpen && results}
-                  <div hidden={searching} className="space-y-6">
-                    <SettingsBreadcrumbs />
-                    {!panelHasHeader && <SettingsPageHeader title={title} />}
-                    <Suspense
-                      fallback={
-                        <>
-                          {panelHasHeader && (
-                            <SettingsPageHeader title={loadingTitle} />
-                          )}
-                          <SettingsPanelSkeleton
-                            label={`Loading ${loadingTitle}`}
-                          />
-                        </>
-                      }
-                    >
-                      <Panel initialUser={initialUser} />
-                    </Suspense>
-                  </div>
-                </div>
-              </div>
-            </WorkspaceSection>
-          </main>
+          <SettingsContentFrame
+            mobileMenu={
+              <IconButtonTooltip label="Open settings menu">
+                <Button
+                  aria-label="Open settings menu"
+                  variant="ghost"
+                  size="icon-sm"
+                  onClick={() => {
+                    setIsMobileOpen(true);
+                  }}
+                >
+                  <Icon icon={Menu01Icon} />
+                </Button>
+              </IconButtonTooltip>
+            }
+          >
+            {!isMobileOpen && results}
+            <div hidden={searching} className="space-y-6">
+              <SettingsBreadcrumbs />
+              {!panelHasHeader && <SettingsPageHeader title={title} />}
+              <Suspense
+                fallback={
+                  <>
+                    {panelHasHeader && (
+                      <SettingsPageHeader title={loadingTitle} />
+                    )}
+                    <SettingsPanelSkeleton label={`Loading ${loadingTitle}`} />
+                  </>
+                }
+              >
+                <Panel initialUser={initialUser} />
+              </Suspense>
+            </div>
+          </SettingsContentFrame>
         </div>
       )}
     </SettingsSearch>

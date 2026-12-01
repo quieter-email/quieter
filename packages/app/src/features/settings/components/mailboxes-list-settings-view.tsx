@@ -142,7 +142,7 @@ export const MailboxesListSettingsView = ({
     isPending: areMailboxesPending,
     refetch: refetchMailboxes,
   } = useQuery(mailboxesQueryOptions());
-  const { teamId, team } = useSettingsTeam();
+  const { teamId } = useSettingsTeam();
   const groups = (mailboxesData?.groups ?? []).flatMap((group) => {
     const mailboxes = group.mailboxes.filter(
       (mailbox) => mailbox.organizationId === teamId
@@ -205,9 +205,7 @@ export const MailboxesListSettingsView = ({
         }
         title="Mailboxes"
       >
-        {team
-          ? `Mailboxes in ${team.name}. Private mailboxes remain private to their owner.`
-          : "Choose a team to manage mailboxes."}
+        Private mailboxes remain private to their owner.
       </SettingsPageHeader>
 
       <SettingsSection title="Your mailboxes">

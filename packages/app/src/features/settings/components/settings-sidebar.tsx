@@ -97,7 +97,8 @@ export const SettingsSidebar = ({
   const { tab, from, organizationView, organizationId } =
     settingsRouteApi.useSearch();
   const { organizations, organizationsState, team, teamId } = useSettingsTeam();
-  const session = authClient.useSession().data;
+  const { data: session, isPending: isSessionPending } =
+    authClient.useSession();
   const warmBackToMail = () => {
     void warmInboxDestination({
       from,
@@ -107,7 +108,7 @@ export const SettingsSidebar = ({
       userId: session?.user.id,
     });
   };
-  const { data: details } = useQuery({
+  const { data: details, isPending: areTeamDetailsPending } = useQuery({
     ...fullOrganizationQueryOptions(teamId),
     enabled: team !== undefined,
   });
@@ -300,7 +301,7 @@ export const SettingsSidebar = ({
                 Could not load teams.
               </p>
             )}
-            {team && (
+            {team && !isSessionPending && !areTeamDetailsPending && (
               <>
                 {TEAM_SETTINGS_NAV.flatMap((item) =>
                   (item.view === "delivery" || item.view === "suppressions") &&
