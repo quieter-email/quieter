@@ -5,6 +5,7 @@ import {
   Mail01Icon,
   Settings01Icon,
 } from "@hugeicons/core-free-icons";
+import { LoadingState } from "@quieter/app/components/loading-page";
 import { MobileHeader } from "@quieter/app/components/mobile-header";
 import { AgentWorkspaceProvider } from "@quieter/app/features/chat/components/agent-workspace";
 import {
@@ -58,7 +59,6 @@ import {
   DropdownMenuTrigger,
 } from "@quieter/ui/dropdown-menu";
 import { Icon } from "@quieter/ui/icon";
-import { Skeleton } from "@quieter/ui/skeleton";
 import { Text } from "@quieter/ui/text";
 import { WorkspaceDock } from "@quieter/ui/workspace-dock";
 import {
@@ -66,7 +66,6 @@ import {
   WorkspaceSection,
   workspaceGutterClassName,
 } from "@quieter/ui/workspace-section";
-import { WorkspaceSidebarFrame } from "@quieter/ui/workspace-sidebar";
 import { captureException } from "@sentry/react";
 import { useQueryClient } from "@tanstack/react-query";
 import { useLocation, useRouter } from "@tanstack/react-router";
@@ -86,10 +85,6 @@ import {
 } from "react";
 import type { ComponentProps, ComponentType, ReactNode } from "react";
 
-import {
-  getCalendarPreferencesKey,
-  readCalendarPreferences,
-} from "../../../calendar/domain/calendar-preferences";
 import { useCommandPalette } from "../../../hotkeys/components/command-palette-context";
 
 type WorkspaceModuleResource<Module> = (() => Promise<Module>) & {
@@ -201,12 +196,7 @@ const ComposeWorkspaceLoading = ({
       closeAction={{ label: "Close composer", onClick: onClose }}
       onOpenSidebar={onOpenSidebar}
     />
-    <div className="mx-auto w-full max-w-3xl space-y-4 p-6 sm:p-8">
-      <output className="sr-only">Loading composer</output>
-      <Skeleton className="h-8 w-64 max-w-full" />
-      <Skeleton className="h-8 w-full" />
-      <Skeleton className="h-32 w-full" />
-    </div>
+    <LoadingState label="Loading composer" />
   </div>
 );
 
@@ -221,69 +211,7 @@ const PanelLoading = ({ label }: { label: string }) => (
   </output>
 );
 
-const CalendarLoading = ({ userId }: { userId: string }) => {
-  const preview = usePreviewPersona();
-  const { sidebarCollapsed } = readCalendarPreferences(
-    getCalendarPreferencesKey(userId, preview)
-  );
-  return (
-    <div
-      className={cn(
-        workspaceGutterClassName,
-        "flex h-full min-h-0 min-w-0 flex-1 gap-(--workspace-gutter)"
-      )}
-    >
-      <WorkspaceSidebarFrame aria-hidden collapsed={sidebarCollapsed} inert>
-        <div className="flex min-h-0 flex-1 flex-col gap-5 px-4 py-6">
-          <div className="-my-px flex h-7.5 items-center px-4">
-            <Skeleton className="h-2.5 w-26" />
-          </div>
-          <div className="px-1">
-            <Skeleton className="h-8 w-full" />
-          </div>
-          <div className="-mx-2 min-h-0 flex-1 space-y-6 overflow-hidden">
-            <Skeleton className="h-70.5 w-full" />
-            <div className="px-3">
-              <Skeleton className="h-7 w-full" />
-            </div>
-          </div>
-          <div className="p-1">
-            <Skeleton className="h-7 w-22" />
-          </div>
-        </div>
-      </WorkspaceSidebarFrame>
-      <WorkspaceSection
-        aria-label="Calendar workspace"
-        className="flex"
-        layout="cell"
-      >
-        <div
-          aria-hidden
-          className="flex min-h-12 shrink-0 items-center gap-2 px-2 lg:hidden"
-        >
-          <Skeleton className="size-7" />
-          <Text size="body" weight="medium">
-            Calendar
-          </Text>
-        </div>
-        <WorkspaceHeader>
-          <Text className="hidden lg:block" as="h1" size="lg" weight="medium">
-            Calendar
-          </Text>
-        </WorkspaceHeader>
-        <div className="m-2 mt-0 grid min-h-0 flex-1 grid-cols-7 gap-1 overflow-hidden">
-          <output className="sr-only">Loading calendar</output>
-          {["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"].map((day) => (
-            <div className="min-w-0 space-y-4 bg-section p-2" key={day}>
-              <Skeleton className="h-3 w-10 max-w-full" />
-              <Skeleton className="h-10 w-full" />
-            </div>
-          ))}
-        </div>
-      </WorkspaceSection>
-    </div>
-  );
-};
+const CalendarLoading = () => <LoadingState label="Loading calendar" />;
 
 const AssistantSidebarLoading = ({
   onMinimize,
@@ -359,17 +287,7 @@ const SubviewLoading = ({
     <WorkspaceHeader>
       <MailSubviewHeader onOpenSidebar={onOpenSidebar} title={title} />
     </WorkspaceHeader>
-    <div className="space-y-4 p-4">
-      <output className="sr-only">{`Loading ${label}`}</output>
-      {["w-24", "w-44", "w-32", "w-40"].map((width) => (
-        <div className="space-y-2" key={width}>
-          <div className={width}>
-            <Skeleton className="h-3 w-full" />
-          </div>
-          <Skeleton className="h-2 w-72 max-w-full" />
-        </div>
-      ))}
-    </div>
+    <LoadingState label={`Loading ${label}`} />
   </WorkspaceSection>
 );
 
@@ -1452,7 +1370,7 @@ const MailboxWorkspaceContentInner = ({
               }
             >
               <Activity mode={calendarActive ? "visible" : "hidden"}>
-                <Suspense fallback={<CalendarLoading userId={userId} />}>
+                <Suspense fallback={<CalendarLoading />}>
                   <CalendarWorkspace
                     isMobileSidebarOpen={layoutState.isMobileSidebarOpen}
                     onMobileSidebarOpenChange={onMobileOpenChange}

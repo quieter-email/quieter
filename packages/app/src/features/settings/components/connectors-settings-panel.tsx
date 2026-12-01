@@ -10,7 +10,7 @@ import {
   SettingsRows,
   SettingsSection,
 } from "@quieter/app/features/settings/components/settings-layout";
-import { SettingsPanelSkeleton } from "@quieter/app/features/settings/components/settings-loading-page";
+import { SettingsPanelLoading } from "@quieter/app/features/settings/components/settings-loading-page";
 import { settingsDestinationSearch } from "@quieter/app/features/settings/domain/settings-destination";
 import { getConnectorIcon } from "@quieter/app/lib/connector-icons";
 import {
@@ -359,7 +359,7 @@ export const ConnectorsSettingsPanel = () => {
         />
       )}
       {isLoading && connectors.length === 0 && (
-        <SettingsPanelSkeleton label="Loading connected apps" />
+        <SettingsPanelLoading label="Loading connected apps" />
       )}
       {selectedConnector ? (
         <ConnectorDetail

@@ -58,7 +58,6 @@ import {
   SettingsSidebarGroup,
   SettingsSidebarLayout,
   SettingsSidebarNavigation,
-  SettingsTeamNavLoading,
 } from "./settings-sidebar-layout";
 
 const SETTINGS_ICONS: Record<string, typeof Settings01Icon> = {
@@ -299,7 +298,6 @@ export const SettingsSidebar = ({
                 Could not load teams.
               </p>
             )}
-            {isTeamNavPending && <SettingsTeamNavLoading />}
             {team && !isTeamNavPending && (
               <>
                 {TEAM_SETTINGS_NAV.filter((item) =>

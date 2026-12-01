@@ -1,16 +1,7 @@
-import { SETTINGS_TITLES } from "@quieter/app/features/settings/domain/settings-navigation";
-import type { SettingsTab } from "@quieter/app/features/settings/domain/settings-tab";
-import {
-  SettingsCard,
-  SettingsPageHeader,
-  settingsSurfaceVariants,
-} from "@quieter/ui/settings-layout";
+import { LoadingState } from "@quieter/app/components/loading-page";
 import { Skeleton } from "@quieter/ui/skeleton";
 import { WorkspaceSection } from "@quieter/ui/workspace-section";
-import { WorkspaceSidebarFrame } from "@quieter/ui/workspace-sidebar";
 import type { ReactNode } from "react";
-
-import { SettingsSidebarLoading } from "./settings-sidebar-layout";
 
 export const settingsFrameClassName =
   "pt-safe pr-safe pb-safe pl-safe relative isolate flex h-dvh min-h-0 overflow-hidden text-fg lg:p-0";
@@ -42,43 +33,6 @@ export const SettingsBreadcrumbSkeleton = () => (
   </div>
 );
 
-export const SettingsPanelSkeleton = ({ label }: { label: string }) => (
-  <div>
-    <output className="sr-only">{label}</output>
-    <SettingsCard>
-      {["w-24", "w-32", "w-20"].map((width) => (
-        <div
-          className={settingsSurfaceVariants({ variant: "rowShell" })}
-          key={width}
-        >
-          <div className="min-w-0 flex-1 space-y-2">
-            <div className={width}>
-              <Skeleton className="h-3 w-full" />
-            </div>
-            <Skeleton className="h-2 w-52 max-w-full" />
-          </div>
-          <Skeleton className="h-8 w-18 shrink-0" />
-        </div>
-      ))}
-    </SettingsCard>
-  </div>
-);
-
-export const SettingsLoadingPage = ({
-  tab = "overview",
-}: {
-  tab?: SettingsTab;
-}) => (
-  <div className={settingsFrameClassName}>
-    <WorkspaceSidebarFrame aria-hidden inert>
-      <SettingsSidebarLoading />
-    </WorkspaceSidebarFrame>
-    <SettingsContentFrame
-      mobileMenu={<Skeleton aria-hidden className="size-7" />}
-    >
-      <SettingsBreadcrumbSkeleton />
-      <SettingsPageHeader title={SETTINGS_TITLES[tab]} />
-      <SettingsPanelSkeleton label="Loading settings" />
-    </SettingsContentFrame>
-  </div>
+export const SettingsPanelLoading = ({ label }: { label: string }) => (
+  <LoadingState className="py-24" label={label} />
 );

@@ -8,8 +8,8 @@ import {
   SlidersHorizontalIcon,
   Sorting05Icon,
 } from "@hugeicons/core-free-icons";
+import { LoadingState } from "@quieter/app/components/loading-page";
 import { ShortcutHint } from "@quieter/app/features/hotkeys/components/shortcut-hint";
-import { MailSidebarNavigationSkeleton } from "@quieter/app/features/mailbox/components/mail-workspace-loading-page";
 import {
   loadMailboxOrganizer,
   loadSnippetWorkspace,
@@ -581,7 +581,7 @@ const SidebarContent = ({
           {isLoadingMailboxes &&
           selectedMailboxId === null &&
           !allInboxesActive ? (
-            <MailSidebarNavigationSkeleton />
+            <LoadingState label="Loading mailboxes" />
           ) : (
             <SidebarInboxSection
               customizing={customizing}
