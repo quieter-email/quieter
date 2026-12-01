@@ -1,6 +1,7 @@
 "use client";
 
 import { Clock01Icon } from "@hugeicons/core-free-icons";
+import { getFollowUpReminderTitle } from "@quieter/mail/reminders";
 import type { FollowUpReminderIntent } from "@quieter/mail/reminders";
 import { useDateTimePreferences } from "@quieter/ui/date-time-preferences";
 import { Icon } from "@quieter/ui/icon";
@@ -45,9 +46,8 @@ export const ComposeFollowUp = ({
               dueAt: getReminderPresetTime({ days: 7, timeZone }),
               requestId: crypto.randomUUID(),
               timeZone,
-              title: subject.trim()
-                ? `Follow up on ${subject.trim()}`.slice(0, 240)
-                : "Follow up on my message",
+              title: getFollowUpReminderTitle(subject),
+              titleMode: "subject",
             });
           }}
           size="icon"
@@ -58,6 +58,10 @@ export const ComposeFollowUp = ({
       </IconButtonTooltip>
     );
   }
+  const title =
+    value.titleMode === "subject"
+      ? getFollowUpReminderTitle(subject)
+      : value.title;
   return (
     <Popover
       open={editingId === value.requestId}
@@ -104,7 +108,7 @@ export const ComposeFollowUp = ({
               dueAt: value.dueAt,
               target: { kind: "standalone" },
               timeZone: value.timeZone,
-              title: value.title,
+              title,
             }}
             initialCondition={value.condition}
             key={value.requestId}
@@ -123,6 +127,9 @@ export const ComposeFollowUp = ({
                   requestId: value.requestId,
                   timeZone: values.timeZone,
                   title: values.title,
+                  ...(value.titleMode === "subject" && values.title === title
+                    ? { titleMode: value.titleMode }
+                    : {}),
                 });
                 setEditingId(null);
               }

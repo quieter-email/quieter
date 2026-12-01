@@ -43,6 +43,22 @@ const BULK_ACTION_CONCURRENCY = 3;
 const CONVERSATION_COMMAND_BATCH_SIZE = 25;
 const MAX_PLACEMENT_MESSAGES = 1000;
 
+export const getPlacementLimitReason = (
+  threads: readonly Pick<ThreadListEntry, "messages">[]
+) => {
+  const messageCount = threads.reduce(
+    (count, thread) => count + thread.messages.length,
+    0
+  );
+  if (
+    threads.length > MAX_PLACEMENT_MESSAGES ||
+    messageCount > MAX_PLACEMENT_MESSAGES
+  ) {
+    return `Select up to ${MAX_PLACEMENT_MESSAGES.toLocaleString()} messages per inbox for Done or Return to Inbox.`;
+  }
+  return null;
+};
+
 export type BulkConversationOutcome = {
   appliedThreadIds: string[];
   failed: number;
@@ -341,14 +357,10 @@ export const createMailboxActionHandlers = ({
         message: "You cannot change placement in this inbox.",
       });
     }
-    if (
-      targets.length > MAX_PLACEMENT_MESSAGES ||
-      targets.reduce((count, target) => count + target.messages.length, 0) >
-        MAX_PLACEMENT_MESSAGES
-    ) {
+    const placementLimitReason = getPlacementLimitReason(targets);
+    if (placementLimitReason !== null) {
       throw new ORPCError("BAD_REQUEST", {
-        message:
-          "Choose fewer conversations. A placement action can include up to 1,000 messages.",
+        message: placementLimitReason,
       });
     }
     if (targets.some((target) => isThreadActionPending(target.threadId))) {
