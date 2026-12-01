@@ -41,6 +41,7 @@ export const orpcActions = {
     ],
     learnFromMail: ["write", "Learn from selected messages in a mailbox."],
     memories: ["read", "Find personal AI memories."],
+    memory: "internal",
     resetPersonalization: [
       "bulk_delete",
       "Reset AI personalization and learning history.",
@@ -113,6 +114,7 @@ export const orpcActions = {
       "Disconnect a connected app account. Supply its connectionId. Omitting it disconnects every account for the provider.",
     ],
     list: ["read", "List supported apps and current connections."],
+    retryConnection: "internal",
     startConnection: [
       "write",
       "Get the Quieter settings URL to connect an app in the browser.",

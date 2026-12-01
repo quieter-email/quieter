@@ -33,6 +33,8 @@ import { Text } from "@quieter/ui/text";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 
+import { useInvitationClock } from "./use-invitation-clock";
+
 const PendingInvitationsSection = ({
   invitationId,
   onJoined,
@@ -109,6 +111,7 @@ const PendingInvitationsSection = ({
     .toSorted((left, right) =>
       left.organizationName.localeCompare(right.organizationName)
     );
+  const now = useInvitationClock(invitations);
 
   const handleInvitationAction = async (
     invitation: UserInvitation,
@@ -124,11 +127,6 @@ const PendingInvitationsSection = ({
       setPendingInvitationId(invitation.id);
 
       if (action === "accept") {
-        if (new Date(invitation.expiresAt).getTime() <= Date.now()) {
-          setError("This invitation has expired. Ask the sender to renew it.");
-          setPendingInvitationId(null);
-          return;
-        }
         await acceptInvitationMutation.mutateAsync(invitation.id);
         setPendingInvitationId(null);
         onJoined(invitation.organizationId);
@@ -192,7 +190,7 @@ const PendingInvitationsSection = ({
           (acceptInvitationMutation.isPending ||
             rejectInvitationMutation.isPending);
 
-        const isExpired = invitation.expired;
+        const isExpired = new Date(invitation.expiresAt).getTime() <= now;
         return (
           <SettingsRow
             action={
