@@ -17,6 +17,7 @@ export const parseConnectorWriteInput = <T>(
   const validated = schema.safeParse(args);
   if (!validated.success) {
     throw new ORPCError("BAD_REQUEST", {
+      data: "invalid_connector_input",
       message:
         "The action details are incomplete or invalid. Read the supported operation and try again.",
     });
@@ -36,7 +37,7 @@ const providerErrorMessages: Record<number, string> = {
 export const requestTaskProvider = async (input: {
   accessToken: string;
   baseUrl: string;
-  body?: Record<string, unknown>;
+  body?: Record<string, unknown> | URLSearchParams;
   method?: "GET" | "POST" | "PUT";
   path: string;
   signal?: AbortSignal;
@@ -46,14 +47,18 @@ export const requestTaskProvider = async (input: {
       ? [input.signal, AbortSignal.timeout(15_000)]
       : [AbortSignal.timeout(15_000)]
   );
+  const body =
+    input.body === undefined || input.body instanceof URLSearchParams
+      ? input.body
+      : JSON.stringify(input.body);
   const response = await fetch(new URL(input.path, input.baseUrl), {
-    body: input.body === undefined ? undefined : JSON.stringify(input.body),
+    body,
     headers: {
       Accept: "application/json",
       Authorization: `Bearer ${input.accessToken}`,
-      ...(input.body === undefined
-        ? {}
-        : { "Content-Type": "application/json" }),
+      ...(typeof body === "string"
+        ? { "Content-Type": "application/json" }
+        : {}),
     },
     method: input.method ?? "GET",
     redirect: "error",

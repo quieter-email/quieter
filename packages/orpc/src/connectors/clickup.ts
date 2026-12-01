@@ -27,7 +27,7 @@ const listListsInput = z
   );
 const listTasksInput = z.strictObject({
   listId: id,
-  page: z.number().int().min(0).max(100).optional(),
+  page: z.int().nonnegative().optional(),
 });
 const getTaskInput = z.strictObject({ taskId: id });
 const createTaskInput = z.strictObject({
@@ -252,10 +252,11 @@ export const callClickUpTool = async (input: {
         }
         case "list_tasks": {
           const args = listTasksInput.parse(input.arguments);
+          const page = args.page ?? 0;
           const query = new URLSearchParams({
             archived: "false",
             include_closed: "true",
-            page: String(args.page ?? 0),
+            page: String(page),
           });
           const value = tasksSchema.parse(
             await requestTaskProvider({
@@ -263,14 +264,18 @@ export const callClickUpTool = async (input: {
               path: `/api/v2/list/${args.listId}/task?${query}`,
             })
           );
+          const hasMore =
+            value.last_page === undefined
+              ? value.tasks.length === 100
+              : !value.last_page;
           return {
-            nextPage: (
-              value.last_page === undefined
-                ? value.tasks.length === 100
-                : !value.last_page
-            )
-              ? (args.page ?? 0) + 1
-              : undefined,
+            ...(hasMore &&
+              (Number.isSafeInteger(page + 1)
+                ? { nextPage: page + 1 }
+                : {
+                    continuationUnavailable:
+                      "This list reached the supported page limit.",
+                  })),
             tasks: value.tasks.map((task) => ({
               dueDate: task.due_date ?? undefined,
               id: task.id,

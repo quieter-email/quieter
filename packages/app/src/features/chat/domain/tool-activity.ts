@@ -534,11 +534,22 @@ const describeActivity = (
       };
     }
   }
+  const errorSchema =
+    name === "connector_write"
+      ? z.object({
+          error: z.string(),
+          status: z.enum(["error", "rejected", "unknown"]),
+        })
+      : calendarToolErrorSchema;
   const returnedError =
     part.state === "output-available"
-      ? calendarToolErrorSchema.safeParse(part.output)
+      ? errorSchema.safeParse(part.output)
       : null;
   if (part.state === "output-error" || returnedError?.success === true) {
+    const unconfirmed =
+      name === "connector_write" &&
+      (part.state === "output-error" ||
+        returnedError?.data?.status !== "rejected");
     let message = "The action could not be completed. Try again.";
     if (part.state === "output-error") {
       message = part.errorText;
@@ -551,7 +562,7 @@ const describeActivity = (
       kind: "failure",
       message,
       sources: [],
-      title: operation.failed,
+      title: unconfirmed ? "Couldn't confirm this change" : operation.failed,
     };
   }
   let phase: RoutineActivity["phase"] = "running";

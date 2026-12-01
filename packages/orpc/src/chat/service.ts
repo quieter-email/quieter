@@ -117,6 +117,10 @@ import {
   createConnectorChatTools,
 } from "./connector-tools";
 import {
+  claimConnectorWrite,
+  connectorWriteOutcome,
+} from "./connector-write-journal";
+import {
   CHAT_WRITE_UNCERTAIN,
   FOREGROUND_LEASE_MS,
   interruptedChatParts,
@@ -157,7 +161,6 @@ const MUTATING_CHAT_TOOLS = new Set<string>([
   "change_reminder",
 ]);
 const CHAT_CREATION_RECEIPTS = new Set([
-  "connector_write",
   "create_calendar_event",
   "create_reminder",
   "linear_write",
@@ -1692,6 +1695,7 @@ const createAiChatResponseInRequest = async (
     userId: input.userId,
   });
 
+  const connectorOperationIds = new Map<string, string>();
   const toolCatalog: ToolSet = {
     change_reminder: tool({
       description:
@@ -1878,7 +1882,11 @@ const createAiChatResponseInRequest = async (
       latestUserRequest,
       userId: input.userId,
     }),
-    ...createConnectorChatTools({ latestUserRequest, userId: input.userId }),
+    ...createConnectorChatTools({
+      latestUserRequest,
+      userId: input.userId,
+      writeOperationIds: connectorOperationIds,
+    }),
     ...createSchedulingTools({ userId: input.userId }),
     ...createCalendarChatTools(
       createCalendarToolsContext({
@@ -1916,6 +1924,15 @@ const createAiChatResponseInRequest = async (
       continue;
     }
     const action = hashRequest({ input: part.input, toolName });
+    if (toolName === "connector_write") {
+      const outcome = connectorWriteOutcome(part);
+      if (outcome === "unresolved") {
+        unconfirmedWrites.add(action);
+      } else if (outcome === "confirmed") {
+        creationReceipts.set(action, part.output);
+      }
+      continue;
+    }
     if (
       (part.state === "output-error" && part.attempted !== false) ||
       (typeof part.output === "object" &&
@@ -1974,13 +1991,27 @@ const createAiChatResponseInRequest = async (
       const parts = existingPart
         ? expectedParts.map((part) => (part === existingPart ? merged : part))
         : [...expectedParts, merged];
-      const saved = await replaceChatParts({
+      const replacement = {
         chatId: threadId,
         expectedParts,
         messageId: assistantMessageId,
         parts,
         userId: input.userId,
-      });
+      };
+      let saved: boolean;
+      if (claimWrite && outcome.type === "tool-connector_write") {
+        const claim = await claimConnectorWrite({
+          ...replacement,
+          mailboxId,
+          write: outcome,
+        });
+        if (claim === "unresolved") {
+          throw new ChatRequestError(409, CHAT_WRITE_UNCERTAIN);
+        }
+        saved = claim === "claimed";
+      } else {
+        saved = await replaceChatParts(replacement);
+      }
       if (saved) {
         persistedAssistantParts = parts;
         return;
@@ -2098,7 +2129,10 @@ const createAiChatResponseInRequest = async (
         throw new ChatRequestError(409, CHAT_WRITE_UNCERTAIN);
       }
       unconfirmedWrites.add(action);
+      const connectorOperationId =
+        toolName === "connector_write" ? crypto.randomUUID() : undefined;
       const part = {
+        ...(connectorOperationId === undefined ? {} : { connectorOperationId }),
         foreground: validated.foreground,
         input: toolInput,
         toolCallId: options.toolCallId,
@@ -2114,8 +2148,22 @@ const createAiChatResponseInRequest = async (
         throw error;
       }
       options.abortSignal?.throwIfAborted();
+      if (connectorOperationId !== undefined) {
+        connectorOperationIds.set(options.toolCallId, connectorOperationId);
+      }
       const output: unknown = await execute(toolInput, options);
-      await persistToolPart({ ...part, output, state: "output-available" });
+      const result = { ...part, output, state: "output-available" };
+      await persistToolPart(result);
+      if (toolName === "connector_write") {
+        const outcome = connectorWriteOutcome(result);
+        if (outcome !== "unresolved") {
+          unconfirmedWrites.delete(action);
+        }
+        if (outcome === "confirmed") {
+          creationReceipts.set(action, output);
+        }
+        return output;
+      }
       const outcome: unknown =
         typeof output === "object" && output !== null
           ? Reflect.get(output, "status")

@@ -26,14 +26,17 @@ export const matchesForegroundLease = (
   );
 };
 
-export const replaceChatParts = async (input: {
-  chatId: string;
-  expectedParts: ChatMessagePart[];
-  messageId: string;
-  parts: ChatMessagePart[];
-  userId: string;
-}) => {
-  const [updated] = await db
+export const replaceChatParts = async (
+  input: {
+    chatId: string;
+    expectedParts: ChatMessagePart[];
+    messageId: string;
+    parts: ChatMessagePart[];
+    userId: string;
+  },
+  client: Pick<typeof db, "update"> = db
+) => {
+  const [updated] = await client
     .update(chatMessage)
     .set({ parts: input.parts })
     .where(
@@ -67,6 +70,7 @@ export const cancelPendingChatParts = (parts: ChatMessagePart[]) => {
     changed = true;
     const { approval, ...withoutApproval } = part;
     const mayHaveRun =
+      part.type !== "tool-connector_write" &&
       part.state === "approval-responded" &&
       typeof approval === "object" &&
       approval !== null &&
@@ -74,6 +78,7 @@ export const cancelPendingChatParts = (parts: ChatMessagePart[]) => {
       approval.approved === true;
     return {
       ...withoutApproval,
+      ...(part.type === "tool-connector_write" ? { attempted: false } : {}),
       errorText: mayHaveRun
         ? CHAT_WRITE_UNCERTAIN
         : "This workspace action was cancelled before it ran.",
