@@ -667,6 +667,7 @@ export const UnifiedInboxPanel = ({
           demo:
             isGmailSandboxMailboxId(mailbox.id) ||
             isManagedSandboxMailboxId(mailbox.id),
+          label: mailbox.emailAddress,
           mailboxId: mailbox.id,
         }))}
       />

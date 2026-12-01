@@ -80,7 +80,7 @@ export const ReminderDueStrip = ({
 }: {
   mailboxId?: string;
   demo?: boolean;
-  scopes?: { mailboxId: string; demo: boolean }[];
+  scopes?: { mailboxId: string; demo: boolean; label: string }[];
 }) => {
   const sidebar = use(AssistantSidebarContext);
   const navigate = useMailboxSearchActions();
@@ -109,23 +109,44 @@ export const ReminderDueStrip = ({
   if (first === undefined || sidebar === null) {
     return null;
   }
+  const dueCounts = new Map<string, number>();
+  for (const reminder of due) {
+    dueCounts.set(
+      reminder.mailboxId,
+      (dueCounts.get(reminder.mailboxId) ?? 0) + 1
+    );
+  }
+  const destinations = scopes ?? [{ label: null, mailboxId: first.mailboxId }];
 
   return (
     <CardStack
       footer={
         due.length > 3 ? (
-          <Button
-            onClick={(event) => {
-              void sidebar.onOpenReminders(
-                event.currentTarget,
-                first.mailboxId
+          <div className="flex min-w-0 flex-wrap justify-center gap-1">
+            {destinations.map((destination) => {
+              const { label, mailboxId: id } = destination;
+              const count = dueCounts.get(id);
+              return count === undefined ? null : (
+                <Button
+                  className="max-w-full"
+                  key={id}
+                  onClick={(event) => {
+                    void sidebar.onOpenReminders(event.currentTarget, id);
+                  }}
+                  size="text"
+                  type="button"
+                  variant="ghost"
+                >
+                  <span className="truncate">
+                    {label ?? "View all reminders"}
+                  </span>
+                  {label !== null && (
+                    <span className="shrink-0">{count} due</span>
+                  )}
+                </Button>
               );
-            }}
-            size="text"
-            variant="ghost"
-          >
-            View all reminders
-          </Button>
+            })}
+          </div>
         ) : undefined
       }
       items={due.slice(0, 3).map((reminder) => ({

@@ -431,14 +431,15 @@ ${evidence.bodyText}`
         operation: "reminder-suggestion",
       });
     }
-    const deferred =
-      usage === undefined &&
-      error instanceof ORPCError &&
-      error.code === "FORBIDDEN";
     const retry =
       usage === undefined &&
       row.attempts < 3 &&
       (admissionBusy || !(error instanceof ORPCError && error.status < 500));
+    const deferred =
+      (admissionBusy && !retry) ||
+      (usage === undefined &&
+        error instanceof ORPCError &&
+        error.code === "FORBIDDEN");
     const retryStatus = retry ? "pending" : "none";
     await db
       .update(mailReminderSuggestion)
