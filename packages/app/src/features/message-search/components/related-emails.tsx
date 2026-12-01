@@ -2,9 +2,8 @@
 
 import { Cancel01Icon } from "@hugeicons/core-free-icons";
 import {
-  SemanticSearchCoverage,
-  SemanticSearchPayerNotice,
   SemanticSearchResults,
+  SemanticSearchStatus,
 } from "@quieter/app/features/semantic-search/semantic-search-results";
 import { useSemanticSearch } from "@quieter/app/features/semantic-search/use-semantic-search";
 import type { SubmittedSemanticSearch } from "@quieter/app/features/semantic-search/use-semantic-search";
@@ -14,7 +13,6 @@ import { Icon } from "@quieter/ui/icon";
 import { IconButtonTooltip } from "@quieter/ui/icon-button-tooltip";
 import { mailListRowParts } from "@quieter/ui/mail-list-row";
 import { Text } from "@quieter/ui/text";
-import { useState } from "react";
 
 // Starting from the empty-results action unmounts the focused button, so move
 // focus into the results instead of leaving it on the document body.
@@ -45,12 +43,11 @@ export const RelatedEmails = ({
   onRetry: () => void;
   submitted: SubmittedSemanticSearch;
 }) => {
-  const [approved, setApproved] = useState(false);
   const state = useSemanticSearch({
     active,
     kind: "mail",
     mailboxId,
-    submitted: approved && submitted.query !== "" ? submitted : null,
+    submitted: submitted.query === "" ? null : submitted,
   });
 
   return (
@@ -61,65 +58,44 @@ export const RelatedEmails = ({
       tabIndex={-1}
     >
       <div className="px-2 pb-2 @sm:px-4">
-        <div className="px-3">
-          <SemanticSearchCoverage
-            leading={
-              <Text as="h2" className="min-w-0" size="sm" truncate>
-                Related emails
-              </Text>
-            }
-            state={state}
-            trailing={
-              state.search.isFetching ? (
-                <Button
-                  className="shrink-0"
-                  onClick={() => {
-                    void state.cancelSearch();
-                    onClose();
-                  }}
-                  size="compact"
-                  type="button"
-                  variant="secondary"
-                >
-                  Cancel
-                </Button>
-              ) : (
-                <IconButtonTooltip label="Close related emails">
-                  <Button
-                    aria-label="Close related emails"
-                    className="-me-1.5 shrink-0"
-                    onClick={onClose}
-                    size="icon-xs"
-                    type="button"
-                    variant="ghost"
-                  >
-                    <Icon aria-hidden icon={Cancel01Icon} />
-                  </Button>
-                </IconButtonTooltip>
-              )
-            }
-          />
+        <div className="flex min-w-0 items-center gap-2 px-3">
+          <Text as="h2" className="min-w-0 flex-1" size="sm" truncate>
+            Related emails
+          </Text>
+          <SemanticSearchStatus state={state} />
+          {state.search.isFetching ? (
+            <Button
+              className="shrink-0"
+              onClick={() => {
+                void state.cancelSearch();
+                onClose();
+              }}
+              size="compact"
+              type="button"
+              variant="secondary"
+            >
+              Cancel
+            </Button>
+          ) : (
+            <IconButtonTooltip label="Close related emails">
+              <Button
+                aria-label="Close related emails"
+                className="-me-1.5 shrink-0"
+                onClick={onClose}
+                size="icon-xs"
+                type="button"
+                variant="ghost"
+              >
+                <Icon aria-hidden icon={Cancel01Icon} />
+              </Button>
+            </IconButtonTooltip>
+          )}
         </div>
       </div>
       <div className={cn(mailListRowParts.viewport, "px-2")}>
-        <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2">
-          <SemanticSearchPayerNotice payer={state.payer} />
-          {!approved && submitted.query !== "" ? (
-            <Button
-              disabled={state.payer.data === undefined}
-              onClick={() => {
-                setApproved(true);
-              }}
-              size="sm"
-              type="button"
-              variant="default"
-            >
-              Search once
-            </Button>
-          ) : null}
-        </div>
         <SemanticSearchResults
           activeKey={activeThreadId === null ? null : `mail:${activeThreadId}`}
+          idleHint="Search for what you remember to find related emails."
           onOpen={(item) => {
             if (item.kind === "mail") {
               onOpen(item.messageId, item.threadId);
