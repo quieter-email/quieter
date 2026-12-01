@@ -11,6 +11,8 @@ import {
 
 const TRACKING_PIXEL_SIZE = new Set(["0", "1"]);
 const TEXT_URL_REGEX = /\bhttps?:\/\/[^\s<>"']+/giu;
+const TEXT_LINK_REGEX =
+  /\bhttps?:\/\/[^\s<>"']+|[\w.%+-]+@[a-z\d-]+(?:\.[a-z\d-]+)*\.[a-z]{2,}/giu;
 const QUOTE_MARKER_REGEX = /^[ \t]*(?:>[ \t]?)+/gmu;
 
 export type ProcessedMailHtml = {
@@ -168,9 +170,17 @@ export const splitQuotedText = (
   ) {
     attributionStart -= 1;
   }
-  const splitAt = lines[attributionEnd - 1]?.trim().endsWith(":")
-    ? attributionStart
-    : quoteStart;
+  const attribution = lines
+    .slice(attributionStart, attributionEnd)
+    .join(" ")
+    .trim();
+  const splitAt =
+    attributionEnd - attributionStart <= 3 &&
+    attribution.endsWith(":") &&
+    (/<[^\s<>]+@[^\s<>]+>/u.test(attribution) ||
+      /\bwrote:$/iu.test(attribution))
+      ? attributionStart
+      : quoteStart;
   const body = lines.slice(0, splitAt).join("\n").trimEnd();
   if (body === "") {
     return { body: text };
@@ -193,18 +203,22 @@ export const linkifyText = (text: string): LinkifiedTextSegment[] => {
   const segments: LinkifiedTextSegment[] = [];
   let cursor = 0;
 
-  TEXT_URL_REGEX.lastIndex = 0;
-  for (const match of text.matchAll(TEXT_URL_REGEX)) {
+  for (const match of text.matchAll(TEXT_LINK_REGEX)) {
     const [matchedText] = match;
     const index = match.index ?? 0;
-    const url = matchedText.replace(/[.,;:!?]+$/u, "");
-    const trailing = matchedText.slice(url.length);
+    const isUrl = /^https?:/iu.test(matchedText);
+    const value = isUrl ? matchedText.replace(/[.,;:!?]+$/u, "") : matchedText;
+    const trailing = matchedText.slice(value.length);
 
     if (index > cursor) {
       segments.push({ kind: "text", value: text.slice(cursor, index) });
     }
 
-    segments.push({ href: url, kind: "link", value: url });
+    segments.push({
+      href: isUrl ? value : `mailto:${value}`,
+      kind: "link",
+      value,
+    });
     if (trailing) {
       segments.push({ kind: "text", value: trailing });
     }

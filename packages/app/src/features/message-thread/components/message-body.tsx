@@ -557,7 +557,7 @@ const LinkifiedText = ({ segments }: { segments: LinkifiedTextSegment[] }) =>
         href={segment.href}
         key={`link:${segment.href}`}
         rel="noopener noreferrer"
-        target="_blank"
+        target={segment.href.startsWith("mailto:") ? undefined : "_blank"}
       >
         {segment.value}
       </a>
