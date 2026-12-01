@@ -1,10 +1,6 @@
 "use client";
 
-import {
-  ArrowLeft01Icon,
-  ArrowRight01Icon,
-  Mail01Icon,
-} from "@hugeicons/core-free-icons";
+import { ArrowLeft01Icon, Mail01Icon } from "@hugeicons/core-free-icons";
 import { useAddMailboxSettingsStore } from "@quieter/app/features/settings/components/add-mailbox-settings-store";
 import {
   getSettingsReturnTo,
@@ -61,46 +57,35 @@ export const AddMailboxSettingsView = ({
 }) => {
   const queryClient = useQueryClient();
   const session = authClient.useSession().data;
-  const { organizations, teamId } = useSettingsTeam();
+  const { team, teamId } = useSettingsTeam();
   const workflowStore = useAddMailboxSettingsStore();
   const {
-    gmailOrganizationId,
-    isSharedDetailsVisible,
+    isManagedFormVisible,
     isStartingGmail,
-    mailboxType,
     managedAccessMode,
     managedOwnerUserId,
     managedDisplayName,
     managedDivisionId,
     managedDomain,
     managedLocalPart,
-    managedOrganizationId,
     receiveWholeDomain,
   } = useSelector(workflowStore, (state) => state);
-  const selectedManagedOrganizationId = managedOrganizationId || teamId || "";
-  const selectedManagedOrganization = organizations.find(
-    (organization) => organization.id === selectedManagedOrganizationId
-  );
-  const placementItems = organizations.map((organization) => ({
-    label: organization.name,
-    value: organization.id,
-  }));
-  const isSharedFlow = mailboxType === "shared";
+  const isManagedQueryEnabled = isManagedFormVisible && teamId !== "";
   const { data: managedDomainsData, isLoading: areManagedDomainsLoading } =
     useQuery({
-      ...organizationMailDomainsQueryOptions(selectedManagedOrganizationId),
-      enabled: isSharedFlow && selectedManagedOrganizationId.length > 0,
+      ...organizationMailDomainsQueryOptions(teamId),
+      enabled: isManagedQueryEnabled,
     });
   const {
     data: createManagedOrganization,
     isPending: isCreateManagedOrganizationPending,
   } = useQuery({
-    ...fullOrganizationQueryOptions(selectedManagedOrganizationId),
-    enabled: isSharedFlow && selectedManagedOrganizationId.length > 0,
+    ...fullOrganizationQueryOptions(teamId),
+    enabled: isManagedQueryEnabled,
   });
   const { data: managedDivisionsData } = useQuery({
-    ...organizationDivisionsQueryOptions(selectedManagedOrganizationId),
-    enabled: isSharedFlow && selectedManagedOrganizationId.length > 0,
+    ...organizationDivisionsQueryOptions(teamId),
+    enabled: isManagedQueryEnabled,
   });
   const verifiedDomains = (managedDomainsData?.domains ?? []).filter(
     (domain) =>
@@ -145,7 +130,7 @@ export const AddMailboxSettingsView = ({
     }));
     try {
       await openGoogleAccountLink({
-        organizationId: gmailOrganizationId || teamId,
+        organizationId: teamId,
         queryClient,
         returnTo: getSettingsReturnTo(),
       });
@@ -162,21 +147,12 @@ export const AddMailboxSettingsView = ({
     }
   };
 
-  const resetMailboxType = () => {
+  const goBack = () => {
     workflowStore.setState((state) => ({
       ...state,
-      isSharedDetailsVisible: false,
-      mailboxType: undefined,
+      isManagedFormVisible: false,
     }));
   };
-  const goBack = isSharedDetailsVisible
-    ? () => {
-        workflowStore.setState((state) => ({
-          ...state,
-          isSharedDetailsVisible: false,
-        }));
-      }
-    : resetMailboxType;
 
   return (
     <div className={settingsSurfaceVariants({ variant: "page" })}>
@@ -187,167 +163,35 @@ export const AddMailboxSettingsView = ({
 
       <div
         className={entranceMotionVariants({ effect: "slide" })}
-        key={
-          mailboxType === "shared" && isSharedDetailsVisible
-            ? "address"
-            : (mailboxType ?? "choose")
-        }
+        key={isManagedFormVisible ? "address" : "choose"}
       >
-        {mailboxType === undefined ? (
+        {isManagedFormVisible ? null : (
           <SettingsRows>
             <SettingsNavigationRow
-              description="Connect your Gmail inbox and Google Calendar with one account."
+              description="Connect your Gmail inbox and Google Calendar. They stay private to you."
+              disabled={isStartingGmail || teamId === ""}
               icon={<Icon aria-hidden icon={Mail01Icon} />}
               onClick={() => {
-                workflowStore.setState((state) => ({
-                  ...state,
-                  isSharedDetailsVisible: false,
-                  mailboxType: "gmail",
-                }));
+                runDetached(startGmailConnection);
               }}
-              title="Gmail"
+              title={isStartingGmail ? "Opening Google" : "Gmail"}
             />
             <SettingsNavigationRow
               description="Create a custom mailbox with your own domain."
+              disabled={teamId === ""}
               icon={<Icon aria-hidden icon={Mail01Icon} />}
               onClick={() => {
                 workflowStore.setState((state) => ({
                   ...state,
-                  isSharedDetailsVisible: false,
-                  mailboxType: "shared",
+                  isManagedFormVisible: true,
                 }));
               }}
               title="quieter managed mailbox"
             />
           </SettingsRows>
-        ) : null}
+        )}
 
-        {mailboxType === "gmail" ? (
-          <SettingsSection
-            description="Google will ask you to allow mail and calendar access. Your mailbox and calendars stay private to you."
-            title="Connect Gmail"
-          >
-            <SettingsCard>
-              <div className={settingsSurfaceVariants({ variant: "body" })}>
-                <Field>
-                  <FieldLabel htmlFor="gmail-team">Team</FieldLabel>
-                  <Select
-                    items={placementItems}
-                    onValueChange={(value) => {
-                      workflowStore.setState((state) => ({
-                        ...state,
-                        gmailOrganizationId: value ?? "",
-                      }));
-                    }}
-                    value={gmailOrganizationId || teamId}
-                  >
-                    <SelectTrigger
-                      aria-label="Gmail mailbox team"
-                      id="gmail-team"
-                    >
-                      <SelectValue placeholder="Select team" />
-                    </SelectTrigger>
-                    <SelectContent align="start">
-                      {organizations.map((organization) => (
-                        <SelectItem
-                          key={organization.id}
-                          value={organization.id}
-                        >
-                          {organization.name}
-                        </SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
-                </Field>
-              </div>
-              <SettingsInsetRow>
-                <ActionFooter>
-                  <Button onClick={goBack} variant="secondary">
-                    <Icon aria-hidden icon={ArrowLeft01Icon} />
-                    Back
-                  </Button>
-                  <Button
-                    disabled={isStartingGmail || organizations.length === 0}
-                    onClick={() => {
-                      runDetached(startGmailConnection);
-                    }}
-                    pending={isStartingGmail}
-                    pendingLabel="Opening Google"
-                  >
-                    <Icon aria-hidden icon={Mail01Icon} />
-                    Connect Gmail
-                  </Button>
-                </ActionFooter>
-              </SettingsInsetRow>
-            </SettingsCard>
-          </SettingsSection>
-        ) : null}
-
-        {mailboxType === "shared" && !isSharedDetailsVisible ? (
-          <SettingsSection title="Mailbox team">
-            <SettingsCard>
-              <div className={settingsSurfaceVariants({ variant: "body" })}>
-                <Field>
-                  <FieldLabel htmlFor="shared-team">Team</FieldLabel>
-                  <Select
-                    items={placementItems}
-                    onValueChange={(value) => {
-                      workflowStore.setState((state) => ({
-                        ...state,
-                        managedDivisionId: null,
-                        managedDomain: undefined,
-                        managedOrganizationId: value ?? "",
-                        managedOwnerUserId: "",
-                        receiveWholeDomain: false,
-                      }));
-                    }}
-                    value={selectedManagedOrganizationId || null}
-                  >
-                    <SelectTrigger aria-label="Mailbox team" id="shared-team">
-                      <SelectValue placeholder="Select team" />
-                    </SelectTrigger>
-                    <SelectContent align="start">
-                      {organizations.map((organization) => (
-                        <SelectItem
-                          key={organization.id}
-                          value={organization.id}
-                        >
-                          {organization.name}
-                        </SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
-                </Field>
-              </div>
-              <SettingsInsetRow>
-                <ActionFooter>
-                  <Button onClick={goBack} variant="secondary">
-                    <Icon aria-hidden icon={ArrowLeft01Icon} />
-                    Back
-                  </Button>
-                  <Button
-                    disabled={
-                      selectedManagedOrganizationId === "" ||
-                      isCreateManagedOrganizationPending ||
-                      !canCreateManagedMailbox
-                    }
-                    onClick={() => {
-                      workflowStore.setState((state) => ({
-                        ...state,
-                        isSharedDetailsVisible: true,
-                      }));
-                    }}
-                  >
-                    Continue
-                    <Icon aria-hidden icon={ArrowRight01Icon} />
-                  </Button>
-                </ActionFooter>
-              </SettingsInsetRow>
-            </SettingsCard>
-          </SettingsSection>
-        ) : null}
-
-        {mailboxType === "shared" && isSharedDetailsVisible ? (
+        {isManagedFormVisible ? (
           <SettingsSection title="Mailbox address">
             <SettingsCard>
               <div className={settingsSurfaceVariants({ variant: "body" })}>
@@ -493,8 +337,7 @@ export const AddMailboxSettingsView = ({
                   {verifiedDomains.length === 0 && !areManagedDomainsLoading ? (
                     <FieldDescription>
                       Add and verify a send-and-receive domain in{" "}
-                      {selectedManagedOrganization?.name ?? "team"} settings
-                      before creating a mailbox.
+                      {team?.name ?? "team"} settings before creating a mailbox.
                     </FieldDescription>
                   ) : null}
                 </Field>
@@ -563,6 +406,13 @@ export const AddMailboxSettingsView = ({
                   </label>
                 )}
 
+                {isCreateManagedOrganizationPending ||
+                canCreateManagedMailbox ? null : (
+                  <Text tone="muted">
+                    Only team owners and admins can create mailboxes.
+                  </Text>
+                )}
+
                 {createManagedMailboxMutation.isError ? (
                   <Text tone="destructive">
                     {createManagedMailboxMutation.error?.message ??
@@ -594,7 +444,7 @@ export const AddMailboxSettingsView = ({
                               ? null
                               : managedDivisionId,
                           emailAddress: `${trimmedLocalPart}@${selectedDomain}`,
-                          organizationId: selectedManagedOrganizationId,
+                          organizationId: teamId,
                           ownerUserId:
                             managedAccessMode === "private"
                               ? managedOwnerUserId
