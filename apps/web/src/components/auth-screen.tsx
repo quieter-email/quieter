@@ -122,23 +122,43 @@ export const AuthCredentials = ({
 
   const googleMutation = useMutation({
     mutationFn: async () => {
-      const response = await authClient.signIn.social({
-        callbackURL: callbackUrl,
-        errorCallbackURL: getErrorCallbackHref(),
-        fetchOptions: { query: electronQuery, timeout: 15_000 },
-        provider: "google",
-        // Unified flow: an unknown Google account creates one here rather than
-        // dead-ending on `signup_disabled`.
-        requestSignUp: true,
-      });
+      const response = await authClient.$fetch<{ url: string }>(
+        "/sign-in/google-mailbox",
+        {
+          body: { callbackURL: callbackUrl },
+          method: "POST",
+          query: electronQuery,
+          timeout: 15_000,
+        }
+      );
+      if (
+        response.error?.status === 503 &&
+        "code" in response.error &&
+        response.error.code === "GOOGLE_MAILBOX_UNAVAILABLE"
+      ) {
+        const identity = await authClient.signIn.social({
+          callbackURL: callbackUrl,
+          disableRedirect: true,
+          errorCallbackURL: getErrorCallbackHref(),
+          fetchOptions: { query: electronQuery, timeout: 15_000 },
+          provider: "google",
+          requestSignUp: true,
+        });
+        if (identity.error) {
+          throw new Error(
+            identity.error.message ?? "Could not start Google sign-in.",
+            { cause: identity.error }
+          );
+        }
+        return identity.data?.url;
+      }
       if (response.error) {
         throw new Error(
           response.error.message ?? "Could not start Google sign-in.",
           { cause: response.error }
         );
       }
-
-      return response;
+      return response.data?.url;
     },
     mutationKey: ["auth", "sign-in", "google"],
     onError: (error) => {
@@ -154,12 +174,11 @@ export const AuthCredentials = ({
     onMutate: () => {
       setErrors((prev) => ({ ...prev, google: undefined }));
     },
-    onSuccess: async (response) => {
+    onSuccess: async (redirectUrl) => {
       purgeAuthorizedSessionUser();
       queryClient.clear();
       await queryPersister.removeQueries();
 
-      const redirectUrl = response.data?.url;
       if (typeof redirectUrl === "string" && redirectUrl.length > 0) {
         globalThis.window.location.assign(redirectUrl);
       }
@@ -481,7 +500,10 @@ const PreviewPersonaPicker = ({ navigate }: { navigate: AuthNavigate }) => {
 export const AuthScreen = () => {
   const { error, returnTo } = authRouteApi.useSearch();
   const navigate = authRouteApi.useNavigate();
-  const authError = error ? AUTHENTICATION_ERROR_MESSAGE : null;
+  let authError = error ? AUTHENTICATION_ERROR_MESSAGE : null;
+  if (error === "google_account_mismatch") {
+    authError = "Use the Google account already linked to quieter.";
+  }
   const returnUrl = new URL(returnTo ?? "/", "https://quieter.local");
   const electronQuery =
     returnUrl.pathname === "/desktop/auth"

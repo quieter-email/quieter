@@ -41,6 +41,7 @@ const sitePasswordPaths = new Set([
   "/api/internal/scheduled-send",
   "/api/internal/mail-snooze",
   "/api/desktop/session",
+  "/api/gmail/callback",
   "/api/site-password",
   "/api/waitlist",
 ]);

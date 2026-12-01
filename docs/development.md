@@ -74,8 +74,8 @@ Local development requires only the values needed by the paths you exercise. Imp
 - `DATABASE_MIGRATION_URL`: the PlanetScale `quieter_dev` migrator role on direct port 5432; optional on loopback, where migration commands fall back to `DATABASE_URL`
 - Better Auth: application URL and secret
 - Auth email mode: `QUIETER_AUTH_MAIL_MODE=console` prints local auth links without managed mail
-- Google identity OAuth: sign-in only
-- Google Gmail OAuth: separate client for mailbox authorization
+- Google identity OAuth: identity-only sign-in
+- Google Gmail OAuth: mailbox authorization for Google sign-in and reconnect, with Google Calendar permissions on the same grant
 - Gmail credential encryption keys
 - OpenRouter: chat and mailbox AI features
 - SST: development Secret links and local process startup

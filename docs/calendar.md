@@ -18,7 +18,7 @@ Scheduling preferences stated in Calendar chat use the existing chat learning an
 
 ## OAuth configuration and local runtime
 
-Mail and Calendar use the existing Gmail OAuth client and PKCE flow. Google identity sign-in remains separate and cannot grant either capability. The runtime configuration uses these values:
+Google sign-in in the web app and desktop browser handoff uses the Gmail OAuth client and PKCE to request Mail and Calendar access in one consent flow. Quieter verifies Google's signed identity separately from mailbox access when it creates the session. The access and refresh tokens live in the encrypted Gmail credential. The identity-only OAuth client remains available for sign-in where Gmail OAuth is unconfigured. The runtime configuration uses these values:
 
 | Runtime value | SST Secret or purpose |
 | --- | --- |

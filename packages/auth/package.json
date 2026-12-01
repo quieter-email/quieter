@@ -7,6 +7,7 @@
     ".": "./src/index.ts",
     "./cookie-plugin": "./src/cookie-plugin.ts",
     "./desktop": "./src/desktop.ts",
+    "./google-identity": "./src/google-identity.ts",
     "./google-scopes": "./src/google-scopes.ts",
     "./mcp": "./src/mcp.ts",
     "./mcp-account-actions": "./src/mcp-account-actions.ts",

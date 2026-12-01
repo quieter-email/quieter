@@ -5,7 +5,7 @@ import { takeOverOrganizationBilling } from "@quieter/billing/account-settings";
 import { getOrganizationBillingEntitlement } from "@quieter/billing/entitlements";
 import { BILLING_FEATURES } from "@quieter/billing/plans";
 import { db } from "@quieter/database/client";
-import { tables } from "@quieter/database/schema";
+import { account, tables } from "@quieter/database/schema";
 import { serverEnv } from "@quieter/env/server";
 import { betterAuth } from "better-auth";
 import { drizzleAdapter } from "better-auth/adapters/drizzle";
@@ -26,13 +26,18 @@ import {
   memberAc,
   ownerAc,
 } from "better-auth/plugins/organization/access";
+import { and, eq, ne } from "drizzle-orm";
+import { z } from "zod";
 
-import { getAuthCookiePlugins } from "./cookie-plugin";
+import { getWebAuthPlugins } from "./cookie-plugin";
 import {
   DESKTOP_AUTH_CLIENT_ID,
   DESKTOP_AUTH_PROTOCOL_SCHEME,
 } from "./desktop";
-import { GOOGLE_AUTH_SCOPES } from "./google-scopes";
+import {
+  GOOGLE_AUTH_SCOPES,
+  GOOGLE_MAILBOX_SIGN_IN_CALLBACK,
+} from "./google-scopes";
 import { lazyAuth } from "./lazy-auth";
 import {
   applyMcpAccountPrincipal,
@@ -105,6 +110,18 @@ const handleApiKeyCreateGuard = async (body: unknown) => {
 };
 
 const appName = serverEnv.BETTER_AUTH_APP_NAME;
+const googleIdentityScopes = new Set<string>([
+  ...GOOGLE_AUTH_SCOPES,
+  "email",
+  "profile",
+]);
+const googleIdentityOAuthRequest = z.object({
+  additionalParams: z
+    .object({ include_granted_scopes: z.string().optional() })
+    .optional(),
+  provider: z.literal("google"),
+  scopes: z.array(z.string()).optional(),
+});
 const organizationAccessControl = createAccessControl({
   ...defaultStatements,
   apiKey: ["create", "read", "update", "delete"],
@@ -158,6 +175,32 @@ export const auth = lazyAuth(() =>
       schema: tables,
     }),
     databaseHooks: {
+      account: {
+        create: {
+          before: async (incoming) => {
+            if (incoming.providerId !== "google") {
+              return;
+            }
+            const [existingGoogleAccount] = await db
+              .select({ id: account.id })
+              .from(account)
+              .where(
+                and(
+                  eq(account.userId, incoming.userId),
+                  eq(account.providerId, "google"),
+                  ne(account.accountId, incoming.accountId)
+                )
+              )
+              .limit(1);
+            if (existingGoogleAccount !== undefined) {
+              throw new APIError("CONFLICT", {
+                code: "GOOGLE_ACCOUNT_MISMATCH",
+                message: "Use the Google account already linked to quieter.",
+              });
+            }
+          },
+        },
+      },
       user: {
         create: {
           after: async (createdUser) => {
@@ -200,6 +243,21 @@ export const auth = lazyAuth(() =>
       after: createAuthMiddleware(clearMcpAccountCookies),
       before: createAuthMiddleware(async (ctx) => {
         await applyMcpAccountPrincipal(ctx);
+        if (ctx.path === "/sign-in/social" || ctx.path === "/link-social") {
+          const googleRequest = googleIdentityOAuthRequest.safeParse(ctx.body);
+          if (
+            googleRequest.success &&
+            (googleRequest.data.scopes?.some(
+              (scope) => !googleIdentityScopes.has(scope)
+            ) === true ||
+              googleRequest.data.additionalParams?.include_granted_scopes !==
+                undefined)
+          ) {
+            throw new APIError("BAD_REQUEST", {
+              message: "Use the Gmail connection to request mailbox access.",
+            });
+          }
+        }
         const requiresSession =
           ctx.path === "/get-session" ||
           ctx.path.startsWith("/organization") ||
@@ -330,16 +388,21 @@ export const auth = lazyAuth(() =>
           });
         },
       }),
-      lastLoginMethod(),
+      lastLoginMethod({
+        customResolveMethod: ({ path }) =>
+          path === GOOGLE_MAILBOX_SIGN_IN_CALLBACK ? "google" : null,
+      }),
       // Install last so the adapter forwards cookies set by other plugins.
-      ...getAuthCookiePlugins(),
+      ...getWebAuthPlugins(),
     ] as const,
     secret: serverEnv.BETTER_AUTH_SECRET,
     socialProviders: {
       google: {
         clientId: serverEnv.GOOGLE_AUTH_CLIENT_ID ?? "",
         clientSecret: serverEnv.GOOGLE_AUTH_CLIENT_SECRET ?? "",
+        disableIdTokenSignIn: true,
         disableImplicitSignUp: true,
+        includeGrantedScopes: false,
         scope: [...GOOGLE_AUTH_SCOPES],
       },
     },
