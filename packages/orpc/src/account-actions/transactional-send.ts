@@ -129,7 +129,7 @@ const defaultSendTransactionalMail: SendTransactionalMail = async (input) => {
   return await sendOrganizationMailMessage(input);
 };
 
-const sendToolDescription = `Send transactional email from a verified team domain. Runs the same checks as POST ${SEND_API_PATH}. The sender domain must be verified, suppressed recipients are rejected, the team's usage balance is charged, and an idempotency key makes retries safe. Returns the message identifier used to read delivery status.`;
+const sendToolDescription = `Send transactional email from a verified team domain. Runs the same checks as POST ${SEND_API_PATH}. The sender domain must be verified, suppressed recipients are rejected, the team's usage balance is charged, and completed replay protection lasts seven days. Returns the message identifier used to read delivery status. When a send outcome is uncertain, check delivery status before retrying. Reuse the original idempotency key and payload.`;
 
 const sendToolName = "transactional_send_email";
 

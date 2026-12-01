@@ -8,6 +8,7 @@ import {
 } from "@quieter/mail/send";
 import type { SendMessageInput, SendMessageResult } from "@quieter/mail/send";
 import { buildSendMimeMessage } from "@quieter/mail/send-mime";
+import { z } from "zod";
 
 import { sendPreparedMail } from "./mail-send";
 import {
@@ -80,7 +81,12 @@ export const sendOrganizationMailMessage = async (input: {
     };
   } catch (error) {
     if (error instanceof ORPCError) {
-      throw new OrganizationMailSendError(error.message, error.status);
+      const details = z.object({ reason: z.string() }).safeParse(error.data);
+      throw new OrganizationMailSendError(
+        error.message,
+        error.status,
+        details.data?.reason
+      );
     }
     throw error;
   }

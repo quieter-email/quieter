@@ -10,6 +10,7 @@ const quieter = new Quieter({
 });
 
 const sent = await quieter.send({
+  idempotencyKey: "welcome-order-123",
   from: "Demo <demo@quieter.email>",
   to: ["to@example.com"],
   subject: "Hello World",
@@ -22,6 +23,8 @@ console.log(delivery.recipients);
 
 const suppressedRecipients = await quieter.listSuppressions();
 ```
+
+Save a unique idempotency key for each intended send. Reuse the original key and payload on retry. Completed replay protection lasts seven days. If the outcome is uncertain, check delivery status before retrying. After the replay window, an identical request can send and charge again.
 
 ## Compatibility date
 

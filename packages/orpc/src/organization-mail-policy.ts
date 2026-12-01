@@ -6,11 +6,13 @@ import { and, eq } from "drizzle-orm";
 
 export class OrganizationMailSendError extends Error {
   readonly status: number;
+  readonly reason?: string;
 
-  constructor(message: string, status: number) {
+  constructor(message: string, status: number, reason?: string) {
     super(message);
     this.name = "OrganizationMailSendError";
     this.status = status;
+    this.reason = reason;
   }
 }
 

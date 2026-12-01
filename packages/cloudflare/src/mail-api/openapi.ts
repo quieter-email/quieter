@@ -26,6 +26,7 @@ export const openApiDocument = {
       ErrorResponse: {
         additionalProperties: false,
         properties: {
+          code: { type: "string" },
           error: {
             type: "string",
           },
@@ -165,6 +166,7 @@ export const openApiDocument = {
             type: "string",
           },
           idempotencyKey: {
+            description: "Completed replay protection lasts seven days.",
             type: "string",
           },
           metadata: {
@@ -309,7 +311,8 @@ export const openApiDocument = {
                 schema: { $ref: "#/components/schemas/ErrorResponse" },
               },
             },
-            description: "Missing or invalid team API key.",
+            description:
+              "Missing or invalid team API key (invalid_credential).",
           },
           "404": {
             content: {
@@ -379,7 +382,8 @@ export const openApiDocument = {
                 schema: { $ref: "#/components/schemas/ErrorResponse" },
               },
             },
-            description: "Sender domain is not verified for this team.",
+            description:
+              "The sender domain is unverified, the plan is paused (plan_paused), or the spending balance or limit is exhausted (insufficient_credit).",
           },
           "409": {
             content: {
@@ -388,7 +392,7 @@ export const openApiDocument = {
               },
             },
             description:
-              "The idempotency key was already used with a different message.",
+              "The idempotency key was used with a different message, the send outcome is uncertain, or pending usage is temporarily holding credits (billing_contention).",
           },
           "413": {
             content: {

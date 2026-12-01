@@ -1,5 +1,6 @@
 export const getOrganizationApiKeyOrganizationId = async (
-  request: Request
+  request: Request,
+  options: { checkBilling?: boolean } = {}
 ): Promise<string | null> => {
   const authorization = request.headers.get("authorization")?.trim();
   if (
@@ -38,6 +39,9 @@ export const getOrganizationApiKeyOrganizationId = async (
     return null;
   }
 
+  if (options.checkBilling === false) {
+    return verifiedApiKey.key.referenceId;
+  }
   const hasAccess = await organizationHasBillingFeature({
     feature: "organizationApiKeys",
     organizationId: verifiedApiKey.key.referenceId,

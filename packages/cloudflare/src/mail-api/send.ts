@@ -35,9 +35,14 @@ const mergeIdempotencyHeader = (json: unknown, headers: Headers) => {
 };
 
 const handleSend = async (request: Request): Promise<Response> => {
-  const organizationId = await getOrganizationApiKeyOrganizationId(request);
+  const organizationId = await getOrganizationApiKeyOrganizationId(request, {
+    checkBilling: false,
+  });
   if (organizationId === null) {
-    return Response.json({ error: "Unauthorized" }, { status: 401 });
+    return Response.json(
+      { code: "invalid_credential", error: "Unauthorized" },
+      { status: 401 }
+    );
   }
 
   const organizationMail = await import("@quieter/orpc/organization-mail");
@@ -85,7 +90,10 @@ const handleSend = async (request: Request): Promise<Response> => {
     });
   } catch (error) {
     if (error instanceof organizationMail.OrganizationMailSendError) {
-      return Response.json({ error: error.message }, { status: error.status });
+      return Response.json(
+        { code: error.reason, error: error.message },
+        { status: error.status }
+      );
     }
 
     reportServerError(error, "organization-mail-send");
