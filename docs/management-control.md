@@ -2,7 +2,7 @@
 
 The management API controls the signed-in user's Quieter application resources. It is separate from transactional sending. A transactional organization API key proves permission to send from a verified domain. It does not identify an acting user or grant inbox, calendar, organization administration, or personal-context access.
 
-This document records the authority contract, shared wire contracts, and application capability inventory. The runtime contracts live in `packages/orpc/src/control/`. HTTP adapters, external credential issuance, management MCP, and the management SDK are subsequent deliverables. A registry entry describes an application operation. It does not prove that a public adapter implements it.
+This document records the authority contract, shared wire contracts, and application capability inventory. The runtime contracts live in `packages/orpc/src/control/`. Account MCP exposes the actions listed in its runtime catalog. The standalone management HTTP API and SDK are pending. See [Connect an MCP client](mcp.md) for available operations. A registry entry describes an application operation. It does not prove that a public adapter implements it.
 
 ## Credentials and scope
 

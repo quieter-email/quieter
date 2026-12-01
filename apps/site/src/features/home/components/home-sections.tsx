@@ -182,22 +182,22 @@ const apiCards = [
   {
     code: "https://quieter.email/api/mcp",
     points: [
-      "Sign in with OAuth from any MCP client",
-      "You approve every send before it leaves",
-      "Large deletions always ask first",
-      "Disconnect any client in one click",
+      "Connect from clients that support Streamable HTTP and OAuth",
+      "Review account sends by default",
+      "Allow direct sends explicitly or use a team key for automation",
+      "Disconnect clients from settings",
     ],
     title: "MCP server",
   },
   {
-    code: "npm install quieter",
+    code: "GET /openapi.json",
     points: [
-      "OpenAPI reference for every endpoint",
-      "Typed TypeScript and React SDK",
+      "OpenAPI reference for the transactional API",
+      "Send from verified team domains",
       "Team API keys you can rotate anytime",
       "Message status and blocked recipients on demand",
     ],
-    title: "REST API and SDK",
+    title: "Transactional REST API",
   },
 ];
 
@@ -597,11 +597,13 @@ const ApiChapter = () => (
     <Reveal className="home-api-heading">
       <p className="home-eyebrow text-muted-fg">API and MCP</p>
       <h2 className="home-api-title" id="home-api-title">
-        Everything you can click, your agents can call.
+        Connect your agents and send transactional email.
       </h2>
       <p className="home-api-description">
-        One MCP server spans Gmail, managed mail, and app actions with your
-        permissions. The API and SDK cover managed sending.
+        Use account MCP for supported Gmail, managed mail, and account actions
+        within your permissions. Provider connections and key management open in
+        Quieter. Use the REST API for transactional sending and delivery
+        receipts.
       </p>
     </Reveal>
     <Reveal className="home-bento-row home-bento-pair" stagger={0.08}>

@@ -109,7 +109,7 @@ jobs:
             exit 1
           fi
 
-          if npm view "quieter@$package_version" version >/dev/null 2>&1; then
+          if vp pm view "quieter@$package_version" version >/dev/null 2>&1; then
             echo "quieter@$package_version is already published." >&2
             exit 1
           fi
@@ -122,6 +122,17 @@ jobs:
       - name: Test
         run: vp test
 
-      - name: Publish
+      - name: Pack and verify the npm artifact
         working-directory: packages/sdk
-        run: npm publish --access public --provenance
+        run: |
+          set -euo pipefail
+          vp run build
+          vp pm pack --out "$RUNNER_TEMP/quieter-sdk.tgz"
+          mkdir "$RUNNER_TEMP/quieter-sdk-consumer"
+          cd "$RUNNER_TEMP/quieter-sdk-consumer"
+          node -e 'require("node:fs").writeFileSync("package.json", JSON.stringify({name:"quieter-sdk-consumer",private:true,type:"module"}))'
+          vp add "$RUNNER_TEMP/quieter-sdk.tgz"
+          vp exec node --input-type=module -e 'import { Quieter } from "quieter"; new Quieter({ apiKey: "fixture" });'
+
+      - name: Publish verified artifact
+        run: vp exec npm publish "$RUNNER_TEMP/quieter-sdk.tgz" --access public --provenance
