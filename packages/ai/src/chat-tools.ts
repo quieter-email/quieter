@@ -23,7 +23,7 @@ import {
   composeSenderNameSchema,
 } from "@quieter/mail/compose/schema";
 import { followUpReminderIntentSchema } from "@quieter/mail/reminders";
-import { tool } from "ai";
+import { isToolUIPart, tool } from "ai";
 import type { ToolSet, UIMessage } from "ai";
 import { z } from "zod";
 
@@ -331,11 +331,78 @@ export const calendarWriteInputSchemas = {
 } as const;
 export type CalendarWriteToolName = keyof typeof calendarWriteInputSchemas;
 export const calendarWriteToolNames = Object.keys(calendarWriteInputSchemas);
+export const quieterActionInputSchema = z.strictObject({
+  action: z.string().min(1),
+  input: z.record(z.string(), z.unknown()).default({}),
+});
+export const quieterChangeInputSchema = z.strictObject({
+  action: z.string().min(1),
+  reviewId: z.string().min(1),
+});
+export const quieterActionReviewSchema = z.strictObject({
+  action: z.string(),
+  description: z.string(),
+  digest: z.string(),
+  effect: z.enum(["write", "send", "delete", "bulk_delete", "automation"]),
+  preview: z.unknown(),
+  reviewId: z.string(),
+  status: z.literal("review_required"),
+});
+export type QuieterActionReview = z.infer<typeof quieterActionReviewSchema>;
+export const quieterChangeReceiptSchema = z.object({
+  action: z.string(),
+  mailboxId: z.string().optional(),
+  result: z.unknown(),
+  status: z.literal("applied"),
+});
+export const quieterActionErrorSchema = z.object({
+  error: z.string(),
+  status: z.literal("error"),
+});
+
+export const resolveQuieterActionReview = ({
+  input,
+  transcript,
+}: {
+  input: unknown;
+  transcript: UIMessage[];
+}): (QuieterActionReview & { input: Record<string, unknown> }) | undefined => {
+  const command = quieterChangeInputSchema.safeParse(input);
+  const part = transcript
+    .at(-1)
+    ?.parts.find(
+      (candidate) =>
+        candidate.type === "tool-quieter_preview_change" &&
+        isToolUIPart(candidate) &&
+        candidate.toolCallId === command.data?.reviewId &&
+        candidate.state === "output-available"
+    );
+  const review = quieterActionReviewSchema.safeParse(
+    part !== undefined &&
+      isToolUIPart(part) &&
+      part.state === "output-available"
+      ? part.output
+      : undefined
+  );
+  const prepared = quieterActionInputSchema.safeParse(
+    part !== undefined && isToolUIPart(part) ? part.input : undefined
+  );
+  return command.success &&
+    prepared.success &&
+    review.success &&
+    prepared.data.action === command.data.action &&
+    review.data.action === command.data.action &&
+    review.data.reviewId === command.data.reviewId
+    ? { ...review.data, input: prepared.data.input }
+    : undefined;
+};
+
 export const mutatingChatToolNames = [
   "connector_write",
   "linear_write",
   "modify_mail",
   "modify_mail_batch",
+  "quieter_change",
   "save_compose_draft",
   "send_mail",
   ...calendarWriteToolNames,
@@ -345,13 +412,17 @@ export const approvalRequiredToolNames = [
   "connector_write",
   "delete_calendar_event",
   "linear_write",
+  "quieter_change",
 ];
 
 export const requiresChatToolApproval = (input: {
   toolName: string;
   input: unknown;
 }) => {
-  if (input.toolName === "delete_calendar_event") {
+  if (
+    input.toolName === "delete_calendar_event" ||
+    input.toolName === "quieter_change"
+  ) {
     return true;
   }
   if (

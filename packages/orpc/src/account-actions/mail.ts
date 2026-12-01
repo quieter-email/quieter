@@ -47,6 +47,38 @@ const decodeAttachment = (attachment: z.infer<typeof attachmentSchema>) => {
   };
 };
 
+const preparedDraftPreviewSchema = z.looseObject({
+  attachments: z
+    .array(z.looseObject({ file: z.unknown().optional() }))
+    .optional(),
+  inlineImages: z
+    .array(z.looseObject({ file: z.unknown().optional() }))
+    .optional(),
+  updatedAt: z.number().optional(),
+});
+
+export const previewPreparedMailInput = (action: string, input: unknown) => {
+  const field = composeFields.get(action);
+  if (field === undefined) {
+    return input;
+  }
+  const fields = z.record(z.string(), z.unknown()).parse(input);
+  const {
+    attachments,
+    inlineImages,
+    updatedAt: _updatedAt,
+    ...message
+  } = preparedDraftPreviewSchema.parse(fields[field]);
+  return {
+    ...fields,
+    [field]: {
+      ...message,
+      attachments: attachments?.map(({ file: _file, ...rest }) => rest) ?? [],
+      inlineImages: inlineImages?.map(({ file: _file, ...rest }) => rest) ?? [],
+    },
+  };
+};
+
 export const prepareMailInput = (
   action: string,
   input: Record<string, unknown>
@@ -244,7 +276,8 @@ export const withMailLinks = (
 export const serializeMailAttachment = async (
   result: unknown,
   input: Record<string, unknown>,
-  webOrigin: string
+  webOrigin: string,
+  maxInlineBytes = Math.floor(MAX_SEND_PAYLOAD_BYTES * 0.75)
 ) => {
   const attachment = z
     .object({
@@ -255,7 +288,7 @@ export const serializeMailAttachment = async (
     .parse(result);
   const { attachmentId, file, size } = attachment;
   const metadata = { attachmentId, mimeType: file.type, name: file.name, size };
-  if (file.size > Math.floor(MAX_SEND_PAYLOAD_BYTES * 0.75)) {
+  if (file.size > maxInlineBytes) {
     const url = new URL("/", webOrigin);
     url.search = new URLSearchParams({
       mailboxId: String(input.mailboxId),

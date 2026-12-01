@@ -1,8 +1,13 @@
 import { createHmac, timingSafeEqual } from "node:crypto";
 
-import type { CallToolResult } from "@modelcontextprotocol/server";
 import { serverEnv } from "@quieter/env/server";
 import { z } from "zod";
+
+import type {
+  AccountActionApproval,
+  AccountChange,
+  ActionResult,
+} from "./contracts";
 
 export const mcpAuthorizationSchema = z.discriminatedUnion("intent", [
   z.object({ intent: z.literal("explicit") }),
@@ -30,14 +35,14 @@ const signApproval = (
     )
     .digest();
 
-export const requireMcpApproval = (input: {
+const requireMcpApproval = (input: {
   action: string;
   authorization?: z.infer<typeof mcpAuthorizationSchema>;
   effect: "send" | "delete" | "bulk_delete" | "automation";
   payload: unknown;
   preview?: unknown;
   principal: string;
-}): CallToolResult | null => {
+}): ActionResult | null => {
   if (
     (input.effect === "delete" && input.authorization?.intent === "explicit") ||
     (input.effect === "send" &&
@@ -92,4 +97,23 @@ export const requireMcpApproval = (input: {
     content: [{ text: JSON.stringify(structuredContent), type: "text" }],
     structuredContent,
   };
+};
+
+export const authorizeAccountChange = async (
+  access: AccountActionApproval,
+  change: AccountChange,
+  authorization?: z.output<typeof mcpAuthorizationSchema>
+): Promise<ActionResult | null> => {
+  if (access.confirmChange !== undefined) {
+    return await access.confirmChange(change);
+  }
+  if (change.effect === "write") {
+    return null;
+  }
+  return requireMcpApproval({
+    ...change,
+    authorization,
+    effect: change.effect,
+    principal: access.principal,
+  });
 };
