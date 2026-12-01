@@ -4539,6 +4539,8 @@ export const semanticIndexRequest = pgTable(
     lastError: text("lastError"),
     leaseExpiresAt: timestamp("leaseExpiresAt"),
     leaseToken: text("leaseToken"),
+    mailBackfillMessageIds: text("mailBackfillMessageIds").array(),
+    mailBackfillStartedAt: timestamp("mailBackfillStartedAt"),
     mailImportPageToken: text("mailImportPageToken"),
     mailImportPendingIds: jsonb("mailImportPendingIds")
       .$type<string[]>()
