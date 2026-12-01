@@ -45,7 +45,6 @@ import { toastError } from "@quieter/app/lib/error-toast";
 import { labelsQueryOptions } from "@quieter/app/lib/mail/labels-query";
 import { orpc } from "@quieter/app/lib/orpc";
 import { useElementVisible } from "@quieter/app/lib/use-element-visible";
-import { mailCategorySchema } from "@quieter/mail/data-plane";
 import { parseNaturalLanguageMailSearch } from "@quieter/mail/natural-language-search";
 import {
   hasGroupedMailSearch,
@@ -670,8 +669,6 @@ export const useMessageListSearchController = ({
     openDropdown(true);
   };
 
-  const folderOptions =
-    mailboxProvider === "api" ? [] : mailCategorySchema.options;
   const selectSearchFolder = (folder: typeof activeMailbox) => {
     closeSearchOverlays();
     if (folder !== activeMailbox) {
@@ -699,11 +696,13 @@ export const useMessageListSearchController = ({
     blurSearchField();
     onFindRelated(text);
   };
-  const hasSearchText = normalizeSearchText(currentState.text).length > 0;
   // The related row has no onSelect: activating it runs findRelated from the
   // keyboard handler, which keeps its ref reads out of render.
   const dropdownItems: { key: string; label: string; onSelect?: () => void }[] =
     [
+      ...(onFindRelated === undefined
+        ? []
+        : [{ key: "related", label: "Related emails" }]),
       ...availableFilterOptions.map((option) => ({
         key: `filter:${option.filter.type}:${option.filter.value}`,
         label: option.label,
@@ -720,23 +719,6 @@ export const useMessageListSearchController = ({
               toggleLabelToken(label.name);
             },
           }))),
-      ...(onFindRelated === undefined
-        ? []
-        : [
-            {
-              key: "related",
-              label: hasSearchText
-                ? "Find related emails"
-                : "Manage related email search",
-            },
-          ]),
-      ...folderOptions.map((folder) => ({
-        key: `folder:${folder}`,
-        label: `Search ${folder}`,
-        onSelect: () => {
-          selectSearchFolder(folder);
-        },
-      })),
     ];
   const highlightedDropdownItemKey =
     !isDropdownOpen ||
@@ -1332,7 +1314,6 @@ export const useMessageListSearchController = ({
     fieldRef,
     findRelated: onFindRelated === undefined ? null : findRelated,
     focusTextInput,
-    folderOptions,
     handleFilterSelection,
     handleSearchFieldBlur,
     handleSegmentInputKeyDown,

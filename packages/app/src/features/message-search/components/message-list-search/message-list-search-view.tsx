@@ -76,8 +76,6 @@ export const MessageListSearchView = ({
     datePopoverLeft,
     dismissSearch,
     dropdownId,
-    folderOptions,
-    activeMailbox,
     selectSearchFolder,
     sourceCount,
     conflictingFolder,
@@ -599,9 +597,6 @@ export const MessageListSearchView = ({
           )}
           <MessageListSearchDropdown
             dropdownId={dropdownId}
-            activeMailbox={activeMailbox}
-            folderOptions={folderOptions}
-            onSelectFolder={selectSearchFolder}
             draftSearchState={currentState}
             onFindRelated={findRelated}
             filterOptions={availableFilterOptions}
