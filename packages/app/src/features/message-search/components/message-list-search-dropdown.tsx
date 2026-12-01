@@ -581,6 +581,26 @@ export const MessageListSearchDropdown = ({
                     </AnimatePresence>
                     {labelsSubmenu}
                   </div>
+                  {onFindRelated !== null && (
+                    <SearchDropdownRow
+                      highlighted={highlightedItemKey === "related"}
+                      hint="Shift+Enter"
+                      icon={
+                        <Icon
+                          aria-hidden
+                          icon={MailSearch01Icon}
+                          size={14}
+                          tone="muted"
+                        />
+                      }
+                      label={
+                        draftSearchState.text.trim().length > 0
+                          ? "Find related emails"
+                          : "Manage related email search"
+                      }
+                      onClick={onFindRelated}
+                    />
+                  )}
                 </div>
               </div>
             </div>
