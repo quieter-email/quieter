@@ -949,7 +949,9 @@ export const ComposeEditorDictationButton = () => {
     recordingSupported,
     transcribing,
   } = useComposeEditor();
-  const label = recordingSupported ? "Dictate" : "Recording unavailable";
+  const label = recordingSupported
+    ? "Dictate (AI transcription and cleanup use credits)"
+    : "Recording unavailable";
 
   if (
     (recording || recordingStarting || transcribing) &&

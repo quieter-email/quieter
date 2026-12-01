@@ -423,6 +423,7 @@ export const chatRouter = {
         await findAuthorizedChat(input.chatId, input.mailboxId, context.userId);
       }
 
+      context.signal?.throwIfAborted();
       const { generateOpenRouterTranscription } =
         await import("@quieter/ai/openrouter-transcription");
       const transcriptionUsageId = `chat-transcription:${crypto.randomUUID()}`;
@@ -438,8 +439,10 @@ export const chatRouter = {
           audioBase64: input.audioBase64,
           billing: transcriptionBilling,
           format: input.format,
+          signal: context.signal,
         });
       } catch (error: unknown) {
+        context.signal?.throwIfAborted();
         if (
           error instanceof ORPCError &&
           error.status >= 400 &&
@@ -464,10 +467,11 @@ export const chatRouter = {
       }
 
       const responseText = await (async () => {
-        const { formatTranscribedText } =
-          await import("@quieter/ai/format-transcribed-text");
         let formatted: string;
         try {
+          context.signal?.throwIfAborted();
+          const { formatTranscribedText } =
+            await import("@quieter/ai/format-transcribed-text");
           const memoryContext =
             input.mode === "email"
               ? await loadAiAgentContext({
@@ -478,8 +482,10 @@ export const chatRouter = {
                   userId: context.userId,
                 })
               : null;
+          context.signal?.throwIfAborted();
           const formatUsageId = `chat-transcription-format:${crypto.randomUUID()}`;
           formatted = await formatTranscribedText({
+            abortSignal: context.signal,
             billing: { ...transcriptionBilling, groupId: formatUsageId },
             memoryContext:
               memoryContext === null
@@ -511,15 +517,13 @@ export const chatRouter = {
           });
         } catch (error) {
           if (
-            error instanceof ORPCError &&
-            error.status >= 400 &&
-            error.status < 500
+            context.signal?.aborted !== true &&
+            !(error instanceof ORPCError && error.status < 500)
           ) {
-            throw error;
+            reportError(new Error("Dictation cleanup failed."), {
+              operation: "chat:format-transcribed-text",
+            });
           }
-          reportError(new Error("Dictation cleanup failed."), {
-            operation: "chat:format-transcribed-text",
-          });
           return text;
         }
         if (!formatted.trim()) {
@@ -532,10 +536,9 @@ export const chatRouter = {
               mailboxId: input.mailboxId,
               userId: context.userId,
             });
-          } catch {
-            throw new ORPCError("INTERNAL_SERVER_ERROR", {
-              message: "Could not prepare that email. Please try again.",
-            });
+          } catch (error) {
+            reportError(error, { operation: "chat:record-dictated-mail-body" });
+            return text;
           }
         }
         return formatted;
@@ -553,6 +556,8 @@ export const chatRouter = {
           promptTokens: result.usage.promptTokens,
           usageKind: "aiChat",
           userId: context.userId,
+        }).catch((error: unknown) => {
+          reportError(error, { operation: "chat:report-transcription-usage" });
         });
       }
       return { text: responseText };
