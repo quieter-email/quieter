@@ -34,15 +34,7 @@ import {
   isManagedSandboxMailboxId,
 } from "@quieter/app/lib/sandbox-mailbox";
 import type { MailboxLabelColor } from "@quieter/mail/mailbox-organization";
-import {
-  hasGroupedMailSearch,
-  isMailSearchFilterSupported,
-  parseStructuredSearchQuery,
-} from "@quieter/mail/search";
-import {
-  getMailSearchExpressionFilters,
-  parseMailSearchExpression,
-} from "@quieter/mail/search-expression";
+import { getMailSearchIssue } from "@quieter/mail/search-expression";
 import { Button } from "@quieter/ui/button";
 import { Checkbox, CheckboxIndicator } from "@quieter/ui/checkbox";
 import { cn } from "@quieter/ui/cn";
@@ -224,7 +216,7 @@ export const UnifiedInboxPanel = ({
     accessibleIds,
     accessibleMailboxes,
     connectedMailboxes,
-    hasUnsupportedSearch,
+    searchIssue,
     queryMailboxes,
     reconnectMailboxes,
     selectedMailboxes,
@@ -244,38 +236,18 @@ export const UnifiedInboxPanel = ({
       (mailbox) => mailbox.connectionStatus === "needs_reconnect"
     );
     const trimmedSearch = searchQuery.trim();
-    let { filters } = parseStructuredSearchQuery(trimmedSearch);
-    let invalidGrouping = false;
-    if (hasGroupedMailSearch(trimmedSearch)) {
-      try {
-        filters = getMailSearchExpressionFilters(
-          parseMailSearchExpression(trimmedSearch)
-        );
-      } catch {
-        invalidGrouping =
-          activeMailbox === "important" ||
-          connected.some((mailbox) => mailbox.provider === "managed");
-      }
-    }
-    const unsupported =
-      invalidGrouping ||
-      filters.some((filter) =>
-        connected.some(
-          (mailbox) =>
-            !isMailSearchFilterSupported(
-              mailbox.provider,
-              filter,
-              activeMailbox
-            )
-        )
-      );
+    const issue = getMailSearchIssue(
+      trimmedSearch,
+      connected.map((mailbox) => mailbox.provider),
+      activeMailbox
+    );
     return {
       accessibleIds: ids,
       accessibleMailboxes: accessible,
       connectedMailboxes: connected,
-      hasUnsupportedSearch: unsupported,
-      queryMailboxes: unsupported ? [] : connected,
+      queryMailboxes: issue === null ? connected : [],
       reconnectMailboxes: reconnect,
+      searchIssue: issue,
       selectedMailboxes: selected,
       selectionScopeKey: JSON.stringify([
         userId,
@@ -671,15 +643,12 @@ export const UnifiedInboxPanel = ({
           mailboxId: mailbox.id,
         }))}
       />
-      {hasUnsupportedSearch && (
+      {searchIssue !== null && (
         <div
           className="flex items-center justify-between gap-3 rounded-md bg-muted px-3 py-2 text-body-sm"
           role="alert"
         >
-          <span>
-            This search expression is unavailable for the selected inboxes. Edit
-            the query or change your selected inboxes.
-          </span>
+          <span>{searchIssue}</span>
           <Button
             onClick={() => {
               onSearch("");
@@ -932,10 +901,10 @@ export const UnifiedInboxPanel = ({
               selectedMailboxes.length === 0 ||
               (reconnectMailboxes.length > 0 &&
                 connectedMailboxes.length === 0) ||
-              hasUnsupportedSearch
+              searchIssue !== null
             }
             leadingRows={
-              activeMailbox === "sent" ? (
+              activeMailbox === "sent" && searchIssue === null ? (
                 <Suspense fallback={null}>
                   <ScheduledSentRows
                     searchQuery={normalizedSearch}

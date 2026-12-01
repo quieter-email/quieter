@@ -9,12 +9,7 @@ import {
   computeEffectiveHiddenLabelIds,
   useSidebarLabelVisibility,
 } from "@quieter/app/features/message-labels/domain/sidebar-label-visibility";
-import { serializeStructuredSearchState } from "@quieter/app/features/message-search/components/message-list-search/message-list-search-utils";
-import {
-  getUserLabels,
-  normalizeLabelSelectionKey,
-  parseStructuredSearchQuery,
-} from "@quieter/app/features/message-search/state/message-list-search-state";
+import { getUserLabels } from "@quieter/app/features/message-search/state/message-list-search-state";
 import { SidebarMailboxNavItem } from "@quieter/app/features/navigation/components/sidebar-nav-item";
 import { SidebarEntrance } from "@quieter/app/features/navigation/components/sidebar-surfaces";
 import type { MailboxCategory } from "@quieter/app/lib/mail";
@@ -24,6 +19,7 @@ import { mailboxSearchSchema } from "@quieter/app/route-search";
 import { Button } from "@quieter/ui/button";
 import { Icon } from "@quieter/ui/icon";
 import { IconButtonTooltip } from "@quieter/ui/icon-button-tooltip";
+import { Text } from "@quieter/ui/text";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { useSelector } from "@tanstack/react-store";
@@ -31,6 +27,7 @@ import type { ReactNode } from "react";
 import { useEffect, useEffectEvent, useState } from "react";
 
 import { getLabelUpdates } from "../../message-labels/components/label-update-mutation";
+import { createSidebarLabelSearch } from "../domain/sidebar-label-search";
 import { orderSidebarEntries } from "../domain/sidebar-preferences";
 import type { SidebarEntry } from "../domain/sidebar-preferences";
 import { SidebarContextMenu } from "./sidebar-context-menu";
@@ -73,27 +70,6 @@ const SidebarLabelEntrance = ({
     {children}
   </SidebarEntrance>
 );
-
-const updateLabelFilter = (
-  searchQuery: string,
-  labelName: string,
-  enabled: boolean
-) => {
-  const state = parseStructuredSearchQuery(searchQuery);
-  const labelKey = normalizeLabelSelectionKey(labelName);
-  const filters = state.filters.filter(
-    (filter) =>
-      filter.type !== "label" ||
-      normalizeLabelSelectionKey(filter.value) !== labelKey
-  );
-
-  return serializeStructuredSearchState({
-    ...state,
-    filters: enabled
-      ? [...filters, { type: "label", value: labelName }]
-      : filters,
-  });
-};
 
 const isNonemptyMailboxId = (
   mailboxId: string | null | undefined
@@ -162,11 +138,7 @@ export const SidebarLabelNav = ({
   const visibleUserLabels = userLabels.filter(
     (label) => !effectiveHiddenLabelIds.has(label.id)
   );
-  const selectedLabelKeys = new Set(
-    parseStructuredSearchQuery(searchQuery).filters.flatMap((filter) =>
-      filter.type === "label" ? [normalizeLabelSelectionKey(filter.value)] : []
-    )
-  );
+  const labelSearch = createSidebarLabelSearch(searchQuery);
   const labelTitle = "Labels";
   const labelNounPlural = "labels";
   const showsLabelRows =
@@ -236,22 +208,23 @@ export const SidebarLabelNav = ({
       );
     }
     return orderSidebarEntries(visibleUserLabels, order).map((label, index) => {
-      const isActive =
-        selectedMailbox !== null &&
-        (selectedLabelKeys.has(normalizeLabelSelectionKey(label.id)) ||
-          selectedLabelKeys.has(normalizeLabelSelectionKey(label.name)));
-      const nextQuery = updateLabelFilter(
-        searchQuery,
-        selectedLabelKeys.has(normalizeLabelSelectionKey(label.id))
-          ? label.id
-          : label.name,
-        !isActive
-      );
-      const labelOnlyQuery = serializeStructuredSearchState({
-        filters: [{ type: "label", value: label.name }],
-        text: "",
-      });
-
+      const filter = labelSearch(label.name, [label.id]);
+      const isActive = selectedMailbox !== null && filter.state === "included";
+      const labelSearchPatch: MailboxSearchPatch = {
+        mailbox: selectedMailbox ?? "inbox",
+        mailboxId,
+        messageId: null,
+        view: "inbox",
+        workspace: null,
+      };
+      const runLabelSearch = (query: string) => {
+        if (embedded) {
+          onSearch(query);
+        } else {
+          navigateSearch({ ...labelSearchPatch, query });
+        }
+        onRequestClose?.();
+      };
       return (
         <SidebarLabelEntrance
           key={label.id}
@@ -260,24 +233,7 @@ export const SidebarLabelNav = ({
         >
           <SidebarContextMenu
             actions={[
-              {
-                label: "Search in label",
-                onSelect: () => {
-                  if (embedded) {
-                    onSearch(labelOnlyQuery);
-                  } else {
-                    navigateSearch({
-                      mailbox: selectedMailbox ?? "inbox",
-                      mailboxId,
-                      messageId: null,
-                      query: labelOnlyQuery,
-                      view: "inbox",
-                      workspace: null,
-                    });
-                  }
-                  onRequestClose?.();
-                },
-              },
+              ...filter.actions(runLabelSearch),
               ...(canManage && isNonemptyMailboxId(mailboxId)
                 ? [
                     {
@@ -320,18 +276,11 @@ export const SidebarLabelNav = ({
               mailboxSearch={
                 embedded
                   ? undefined
-                  : {
-                      mailbox: selectedMailbox ?? "inbox",
-                      mailboxId,
-                      messageId: null,
-                      query: nextQuery,
-                      view: "inbox",
-                      workspace: null,
-                    }
+                  : { ...labelSearchPatch, query: filter.includeQuery }
               }
               onClick={() => {
                 if (embedded) {
-                  onSearch(nextQuery);
+                  onSearch(filter.includeQuery);
                 }
                 onRequestClose?.();
               }}
@@ -342,6 +291,11 @@ export const SidebarLabelNav = ({
                 <MailboxLabelSwatch color={label.color} />
               </span>
               <span className="min-w-0 truncate">{label.name}</span>
+              {filter.state === "excluded" && selectedMailbox !== null && (
+                <Text as="span" size="micro" tone="muted">
+                  Excluded
+                </Text>
+              )}
               {mailboxProvider === "managed" ? (
                 <span className="ml-auto text-micro text-muted-fg tabular-nums">
                   {managedLabelCountById.get(label.id) ?? 0}

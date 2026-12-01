@@ -23,7 +23,6 @@ import {
   isCaretAtStart,
   isDateFilter,
   isFixedValueFilter,
-  mergeInterpretedFilters,
   serializeStructuredSearchState,
   shouldFocusFilterValueEnd,
   upsertFilter,
@@ -51,10 +50,7 @@ import {
   hasGroupedMailSearch,
   isMailSearchFilterSupported,
 } from "@quieter/mail/search";
-import {
-  getMailSearchExpressionFilters,
-  parseMailSearchExpression,
-} from "@quieter/mail/search-expression";
+import { getMailSearchIssue } from "@quieter/mail/search-expression";
 import { toast } from "@quieter/ui/toast";
 import { useHotkey } from "@tanstack/react-hotkeys";
 import { useMutation, useQueries, useQueryClient } from "@tanstack/react-query";
@@ -502,53 +498,47 @@ export const useMessageListSearchController = ({
     pendingFocusRef.current = nextFocus ?? { kind: "text", toEnd: true };
   };
 
+  const getDraftSearchIssue = (
+    state: StructuredSearchState,
+    query: string,
+    folder: typeof activeMailbox,
+    strict = false
+  ) => {
+    const unfinishedFilter = state.filters.find(
+      (filter) => !filter.value.trim()
+    );
+    return unfinishedFilter === undefined
+      ? getMailSearchIssue(query, searchProviders, folder, { strict })
+      : `Enter a value for the ${unfinishedFilter.type}: filter.`;
+  };
+
   const commitState = (
     nextState: StructuredSearchState,
     closeAfterCommit = false,
-    { refreshIfUnchanged = false }: { refreshIfUnchanged?: boolean } = {}
+    {
+      isConversion = false,
+      refreshIfUnchanged = false,
+    }: { isConversion?: boolean; refreshIfUnchanged?: boolean } = {}
   ) => {
     const normalizedQuery = serializeStructuredSearchState(nextState);
+    const issue = getDraftSearchIssue(
+      nextState,
+      normalizedQuery,
+      activeMailbox,
+      isConversion
+    );
+    if (issue !== null) {
+      toast.message(
+        isConversion
+          ? `${issue} Your original search is still in the search field.`
+          : issue
+      );
+      return;
+    }
     const normalizedState =
       mailboxProvider === "api" && searchMailboxes === undefined
         ? { filters: [], text: normalizedQuery }
         : parseStructuredSearchQuery(normalizedQuery);
-    if (mailboxProvider !== "api" || searchMailboxes !== undefined) {
-      let { filters } = normalizedState;
-      if (hasGroupedMailSearch(normalizedQuery)) {
-        try {
-          filters = getMailSearchExpressionFilters(
-            parseMailSearchExpression(normalizedQuery)
-          );
-        } catch (error) {
-          if (
-            searchProviders.includes("managed") ||
-            activeMailbox === "important"
-          ) {
-            toast.message(
-              error instanceof SyntaxError
-                ? error.message
-                : "Invalid search expression."
-            );
-            return;
-          }
-        }
-      }
-      if (
-        filters.some((filter) =>
-          searchProviders.some(
-            (provider) =>
-              !isMailSearchFilterSupported(provider, filter, activeMailbox)
-          )
-        )
-      ) {
-        toast.message(
-          searchMailboxes === undefined
-            ? "Some filters are unavailable in this folder."
-            : "Some filters are unavailable for the selected inboxes."
-        );
-        return;
-      }
-    }
     draftRevision.current += 1;
     setDraftState(
       normalizedQuery === searchQuery
@@ -674,11 +664,19 @@ export const useMessageListSearchController = ({
   const folderOptions =
     mailboxProvider === "api" ? [] : mailCategorySchema.options;
   const selectSearchFolder = (folder: typeof activeMailbox) => {
-    closeSearchOverlays();
-    if (folder !== activeMailbox) {
-      draftRevision.current += 1;
-      onSearchScopeChange(folder, serializeStructuredSearchState(currentState));
+    if (folder === activeMailbox) {
+      closeSearchOverlays();
+      return;
     }
+    draftRevision.current += 1;
+    const query = serializeStructuredSearchState(currentState);
+    const issue = getDraftSearchIssue(currentState, query, folder);
+    if (issue !== null) {
+      toast.message(issue);
+      return;
+    }
+    closeSearchOverlays();
+    onSearchScopeChange(folder, query);
   };
   const dropdownItems = [
     ...availableFilterOptions.map((option) => ({
@@ -1072,24 +1070,14 @@ export const useMessageListSearchController = ({
   }, [conversionScope]);
 
   const applyInterpretedState = (search: StructuredSearchState) => {
-    if (
-      search.filters.some((filter) =>
-        searchProviders.some(
-          (provider) =>
-            !isMailSearchFilterSupported(provider, filter, activeMailbox)
-        )
-      )
-    ) {
-      toast.message(
-        "That filter is unavailable in this search. Your words are still in the search field."
-      );
-      return;
-    }
-    const filters = mergeInterpretedFilters(
-      currentState.filters,
-      search.filters
+    commitState(
+      {
+        filters: [...currentState.filters, ...search.filters],
+        text: search.text,
+      },
+      true,
+      { isConversion: true }
     );
-    commitState({ filters, text: search.text }, true);
   };
 
   const interpretNaturalLanguage = () => {
@@ -1123,7 +1111,12 @@ export const useMessageListSearchController = ({
     }
     const revision = draftRevision.current;
     interpretMutation.mutate(
-      { availableLabels: labelNames, mailboxId, query },
+      {
+        availableLabels: labelNames,
+        category: activeMailbox,
+        mailboxId,
+        query,
+      },
       {
         onError: (error) => {
           if (
@@ -1136,10 +1129,12 @@ export const useMessageListSearchController = ({
             });
           }
         },
-        onSuccess: (result) => {
+        onSettled: () => {
           void queryClient.invalidateQueries({
             queryKey: USER_BILLING_QUERY_KEY,
           });
+        },
+        onSuccess: (result) => {
           if (
             draftRevision.current !== revision ||
             conversionScopeRef.current !== conversionScope
