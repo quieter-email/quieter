@@ -28,6 +28,8 @@ import type {
 } from "@quieter/app/features/message-list/components/message-list-types";
 import { useMessageListSelection } from "@quieter/app/features/message-list/components/use-message-list-selection";
 import { MessageListSearch } from "@quieter/app/features/message-search/components/message-list-search";
+import { RelatedEmails } from "@quieter/app/features/message-search/components/related-emails";
+import { isPlainTextMailSearch } from "@quieter/app/features/message-search/state/message-list-search-state";
 import { toastError } from "@quieter/app/lib/error-toast";
 import { buildThreadListEntries } from "@quieter/app/lib/gmail/thread-list";
 import type { ThreadListEntry } from "@quieter/app/lib/gmail/thread-list";
@@ -37,6 +39,7 @@ import { isSandboxMailboxId } from "@quieter/app/lib/sandbox-mailbox";
 import { useElementVisible } from "@quieter/app/lib/use-element-visible";
 import type { MailboxLabel } from "@quieter/mail/mailbox-organization";
 import { isMailSnoozeLiveStatus } from "@quieter/mail/snooze";
+import { Button } from "@quieter/ui/button";
 import { toast } from "@quieter/ui/toast";
 import { useHotkeys } from "@tanstack/react-hotkeys";
 import type { UseHotkeyDefinition } from "@tanstack/react-hotkeys";
@@ -634,6 +637,7 @@ const useMessageListInteractions = ({
   onFocusSearch,
   props,
   selection,
+  suspendListHotkeys,
   threadedMessages,
   userLabels,
 }: {
@@ -648,6 +652,7 @@ const useMessageListInteractions = ({
   onFocusSearch: () => void;
   props: MessageListProps;
   selection: MessageListSelection;
+  suspendListHotkeys: boolean;
   threadedMessages: ThreadListEntry[];
   userLabels: readonly MailboxLabel[];
 }) => {
@@ -791,9 +796,10 @@ const useMessageListInteractions = ({
   const actionHotkeysEnabled =
     actionMailboxProvider !== "api" &&
     !hasActiveMessage &&
+    !suspendListHotkeys &&
     props.activeMailbox !== "drafts";
   const listNavigationHotkeysEnabled =
-    threadedMessages.length > 0 && !hasActiveMessage;
+    threadedMessages.length > 0 && !hasActiveMessage && !suspendListHotkeys;
   const bulkActions = buildMessageListBulkActions({
     actionThreads,
     activeMailbox: props.activeMailbox,
@@ -1089,6 +1095,44 @@ export const MessageList = (props: MessageListProps) => {
   const userLabels = (labelCatalog ?? []).filter(
     (label) => label.type === "user"
   );
+  const [relatedSearch, setRelatedSearch] = useState<{
+    pendingFrom: string | null;
+    query: string;
+    request: number;
+    scope: string;
+  } | null>(null);
+  // Related emails come from one mailbox's prepared recent mail, so they are
+  // offered only for a single mailbox whose rows open through the list path.
+  const canFindRelated =
+    props.searchMailboxes === undefined &&
+    props.mailboxContextsByThreadId === undefined &&
+    props.mailboxProvider !== "api" &&
+    props.activeMailbox !== "drafts" &&
+    !isSandboxMailboxId(props.mailboxId) &&
+    props.mailboxId.trim() !== "";
+  // Related results belong to the submitted words in this mailbox and folder;
+  // changing any of them returns to the ordinary list.
+  const relatedScope = `${props.mailboxId}:${props.activeMailbox}`;
+  const committedQuery = props.searchQuery.trim();
+  const committedScope = `${relatedScope}:${committedQuery}`;
+  const activeRelatedSearch =
+    canFindRelated && relatedSearch?.scope === committedScope
+      ? relatedSearch
+      : null;
+  if (relatedSearch !== null) {
+    if (
+      !canFindRelated ||
+      (activeRelatedSearch === null &&
+        relatedSearch.pendingFrom !== committedScope)
+    ) {
+      setRelatedSearch(null);
+    } else if (
+      activeRelatedSearch !== null &&
+      relatedSearch.pendingFrom !== null
+    ) {
+      setRelatedSearch({ ...relatedSearch, pendingFrom: null });
+    }
+  }
   const listContainerRef = useRef<HTMLDivElement>(null);
   const focusSearchRef = useRef<(() => void) | null>(null);
   const isListVisible = useElementVisible(listContainerRef);
@@ -1117,9 +1161,27 @@ export const MessageList = (props: MessageListProps) => {
     },
     props,
     selection,
+    suspendListHotkeys: activeRelatedSearch !== null,
     threadedMessages,
     userLabels,
   });
+
+  const findRelated = (query: string) => {
+    handleClearSelection();
+    setRelatedSearch((previous) => ({
+      pendingFrom: query === committedQuery ? null : committedScope,
+      query,
+      request: (previous?.request ?? 0) + 1,
+      scope: `${relatedScope}:${query}`,
+    }));
+  };
+  const committedRelatedQuery =
+    canFindRelated &&
+    props.hasPendingSources !== true &&
+    !props.isRefreshing &&
+    isPlainTextMailSearch(committedQuery)
+      ? committedQuery
+      : "";
 
   const scrollPaneKey =
     props.selectionScopeKey ??
@@ -1139,9 +1201,13 @@ export const MessageList = (props: MessageListProps) => {
             isRefreshing={props.isRefreshing}
             mailboxId={props.mailboxId}
             mailboxProvider={props.mailboxProvider}
+            onFindRelated={canFindRelated ? findRelated : undefined}
             onRefresh={props.onRefresh}
             onScrollToTop={handleScrollListToTop}
-            onSearch={props.onSearch}
+            onSearch={(query) => {
+              setRelatedSearch(null);
+              props.onSearch(query);
+            }}
             searchQuery={props.searchQuery}
             searchMailboxes={props.searchMailboxes}
           />
@@ -1159,22 +1225,56 @@ export const MessageList = (props: MessageListProps) => {
         </div>
       )}
 
-      <div className="flex min-h-0 flex-1 flex-col" key={scrollPaneKey}>
-        <MessageListScrollPane
+      {activeRelatedSearch === null ? (
+        <div className="flex min-h-0 flex-1 flex-col" key={scrollPaneKey}>
+          <MessageListScrollPane
+            activeThreadId={rowActiveThreadId}
+            emptyAction={
+              committedRelatedQuery === "" ? null : (
+                <Button
+                  onClick={() => {
+                    findRelated(committedRelatedQuery);
+                  }}
+                  size="sm"
+                  type="button"
+                  variant="secondary"
+                >
+                  Find related emails
+                </Button>
+              )
+            }
+            gmailLabels={gmailLabels}
+            gmailLabelsByMailboxId={labelsByMailboxId}
+            list={props}
+            onKeyboardOpenMessage={props.onKeyboardOpenMessage}
+            onThreadSnooze={openThreadSnooze}
+            selection={selection}
+            showSelectionTray={isSelecting}
+            threadedMessages={threadedMessages}
+          />
+        </div>
+      ) : (
+        <RelatedEmails
+          active={isListVisible}
           activeThreadId={rowActiveThreadId}
-          gmailLabels={gmailLabels}
-          gmailLabelsByMailboxId={labelsByMailboxId}
-          list={props}
-          onKeyboardOpenMessage={props.onKeyboardOpenMessage}
-          onThreadSnooze={openThreadSnooze}
-          selection={selection}
-          showSelectionTray={isSelecting}
-          threadedMessages={threadedMessages}
+          mailboxId={props.mailboxId}
+          onClose={() => {
+            setRelatedSearch(null);
+          }}
+          onOpen={props.onActivateMessage}
+          onRetry={() => {
+            setRelatedSearch((previous) =>
+              previous === null
+                ? null
+                : { ...previous, request: previous.request + 1 }
+            );
+          }}
+          submitted={activeRelatedSearch}
         />
-      </div>
+      )}
 
       <MessageListSelectionTray>
-        {isSelecting ? (
+        {isSelecting && activeRelatedSearch === null ? (
           <MessageListSelectionToolbar
             actions={bulkActions}
             areTargetsReady={

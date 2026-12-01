@@ -4,22 +4,35 @@ import {
   isGmailServiceError,
   listGmailMessageIds,
 } from "@quieter/gmail";
+import {
+  SEMANTIC_MAIL_BACKFILL_MAX_MESSAGES,
+  SEMANTIC_MAIL_BACKFILL_MS,
+} from "@quieter/mail/search";
 
 import { runAuthorizedGmailMailbox } from "./gmail-mailbox-access";
 import { writeGmailCapturedMessage } from "./mail-capture";
 import { assertAccessibleMailbox } from "./mailbox/service";
 
-export const advanceSemanticMailImport = async (input: {
-  mailboxId: string;
+const BACKFILL_CURSOR_PREFIX = "backfill:";
+
+type SemanticMailImportPage = {
+  admittedCount: number;
   pageToken: string | null;
   pendingIds: string[];
-  signal?: AbortSignal;
-  userId: string;
-}): Promise<{
-  complete: boolean;
-  pageToken: string | null;
-  pendingIds: string[];
-}> => {
+};
+
+export const advanceSemanticMailImport = async (
+  input: SemanticMailImportPage & {
+    mailboxId: string;
+    reservePage: (page: {
+      pageToken: string;
+      pendingIds: string[];
+    }) => Promise<Pick<SemanticMailImportPage, "admittedCount" | "pendingIds">>;
+    signal?: AbortSignal;
+    startedAt: Date;
+    userId: string;
+  }
+): Promise<SemanticMailImportPage & { complete: boolean }> => {
   input.signal?.throwIfAborted();
   const mailbox = await assertAccessibleMailbox(input);
   if (mailbox.provider !== "gmail") {
@@ -27,38 +40,67 @@ export const advanceSemanticMailImport = async (input: {
       message: "This mailbox does not need a mail search import.",
     });
   }
+  if (
+    input.admittedCount >= SEMANTIC_MAIL_BACKFILL_MAX_MESSAGES &&
+    input.pendingIds.length === 0
+  ) {
+    return {
+      admittedCount: input.admittedCount,
+      complete: true,
+      pageToken: null,
+      pendingIds: [],
+    };
+  }
+  let checkpoint: SemanticMailImportPage = {
+    admittedCount: input.admittedCount,
+    pageToken: input.pageToken,
+    pendingIds: input.pendingIds,
+  };
   try {
     return await runAuthorizedGmailMailbox(input, async (accessToken) => {
-      let page: {
-        messageIds: string[];
-        nextPageToken?: string | null;
-      };
-      if (input.pendingIds.length > 0) {
-        page = {
-          messageIds: input.pendingIds,
-          nextPageToken: input.pageToken,
-        };
-      } else {
+      const startedAt = input.startedAt.getTime();
+      const cutoff = startedAt - SEMANTIC_MAIL_BACKFILL_MS;
+      // Old cursors belong to a different Gmail query.
+      const cursor =
+        checkpoint.pageToken?.startsWith(BACKFILL_CURSOR_PREFIX) === true
+          ? checkpoint.pageToken.slice(BACKFILL_CURSOR_PREFIX.length)
+          : null;
+      const resumingPage = cursor !== null && checkpoint.pendingIds.length > 0;
+      let messageIds = checkpoint.pendingIds;
+      let nextPageToken = cursor ?? "";
+      let { admittedCount } = checkpoint;
+      if (!resumingPage) {
         try {
-          page = await listGmailMessageIds(accessToken, {
+          const page = await listGmailMessageIds(accessToken, {
             includeSpamTrash: false,
             maxResults: 50,
-            pageToken: input.pageToken ?? undefined,
-            query: "-in:drafts -in:spam -in:trash",
+            pageToken: cursor || undefined,
+            query: `after:${Math.floor(cutoff / 1000) - 1} before:${Math.floor(startedAt / 1000) + 1} -in:drafts -in:spam -in:trash`,
             signal: input.signal,
           });
+          ({ messageIds } = page);
+          nextPageToken = page.nextPageToken ?? "";
         } catch (error) {
-          if (
-            input.pageToken &&
-            isGmailServiceError(error) &&
-            error.status === 400
-          ) {
-            return { complete: false, pageToken: null, pendingIds: [] };
+          if (cursor && isGmailServiceError(error) && error.status === 400) {
+            return {
+              admittedCount,
+              complete: false,
+              pageToken: null,
+              pendingIds: [],
+            };
           }
           throw error;
         }
+        if (messageIds.length > 0) {
+          const pageToken = `${BACKFILL_CURSOR_PREFIX}${nextPageToken}`;
+          const reservation = await input.reservePage({
+            pageToken,
+            pendingIds: messageIds,
+          });
+          checkpoint = { ...reservation, pageToken };
+          ({ admittedCount, pendingIds: messageIds } = checkpoint);
+        }
       }
-      const messageIds = [...new Set(page.messageIds)];
       const batch = messageIds.slice(0, 25);
       for (let offset = 0; offset < batch.length; offset += 5) {
         input.signal?.throwIfAborted();
@@ -81,16 +123,20 @@ export const advanceSemanticMailImport = async (input: {
         input.signal?.throwIfAborted();
         await assertAccessibleMailbox(input);
         for (const result of snapshots) {
+          const snapshot = result.status === "fulfilled" ? result.value : null;
+          const internalDate = snapshot?.internalDate ?? "";
           if (
-            result.status === "fulfilled" &&
-            result.value !== null &&
-            !result.value.labelIds.some((label) =>
+            snapshot !== null &&
+            /^[0-9]{1,15}$/u.test(internalDate) &&
+            Number(internalDate) >= cutoff &&
+            Number(internalDate) <= startedAt &&
+            !snapshot.labelIds.some((label) =>
               ["DRAFT", "SPAM", "TRASH"].includes(label)
             )
           ) {
             await writeGmailCapturedMessage({
               mailboxId: input.mailboxId,
-              snapshot: result.value,
+              snapshot,
               source: "search",
             });
           }
@@ -101,9 +147,16 @@ export const advanceSemanticMailImport = async (input: {
         }
       }
       const pendingIds = messageIds.slice(batch.length);
+      const complete =
+        pendingIds.length === 0 &&
+        (admittedCount >= SEMANTIC_MAIL_BACKFILL_MAX_MESSAGES ||
+          !nextPageToken);
       return {
-        complete: pendingIds.length === 0 && !page.nextPageToken,
-        pageToken: page.nextPageToken ?? null,
+        admittedCount,
+        complete,
+        pageToken: complete
+          ? null
+          : `${BACKFILL_CURSOR_PREFIX}${nextPageToken}`,
         pendingIds,
       };
     });

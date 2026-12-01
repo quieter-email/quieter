@@ -27,6 +27,7 @@ import {
 } from "@quieter/app/features/message-search/components/message-list-search/message-list-search-utils";
 import {
   getUserLabels,
+  isPlainTextMailSearch,
   normalizeSearchText,
   normalizeLabelSelectionKey,
   parseStructuredSearchFilterToken,
@@ -105,6 +106,7 @@ export const useMessageListSearchController = ({
   isRefreshing,
   mailboxId,
   mailboxProvider,
+  onFindRelated,
   onRefresh,
   onScrollToTop,
   onSearch,
@@ -850,6 +852,12 @@ export const useMessageListSearchController = ({
       return;
     }
 
+    if (event.key === "Enter" && event.shiftKey && onFindRelated) {
+      event.preventDefault();
+      findRelated();
+      return;
+    }
+
     if (event.key === "Enter") {
       event.preventDefault();
       commitOrActivateHighlightedDropdownItem();
@@ -957,6 +965,25 @@ export const useMessageListSearchController = ({
 
   const runSearch = () => {
     commitState(currentState, true, { refreshIfUnchanged: true });
+  };
+
+  const findRelated = () => {
+    if (onFindRelated === undefined) {
+      return;
+    }
+    const text = normalizeSearchText(currentState.text);
+    if (text.length === 0) {
+      return;
+    }
+    if (currentState.filters.length > 0 || !isPlainTextMailSearch(text)) {
+      toast.message("Remove filters to find related emails.");
+      return;
+    }
+    // Committing the same words keeps the field from re-submitting on blur and
+    // leaves the ordinary results behind the related ones.
+    commitState({ filters: [], text }, true);
+    blurSearchField();
+    onFindRelated(text);
   };
 
   const queryClient = useQueryClient();
@@ -1184,6 +1211,7 @@ export const useMessageListSearchController = ({
     datePopoverLeft,
     dismissSearch,
     fieldRef,
+    findRelated: onFindRelated === undefined ? null : findRelated,
     focusTextInput,
     handleFilterSelection,
     handleSearchFieldBlur,

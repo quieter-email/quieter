@@ -19,14 +19,23 @@ import {
   gmailCapturedMessage,
   managedMailMessage,
   semanticEmbedding,
+  semanticIndexRequest,
   semanticSearchLease,
 } from "@quieter/database/schema";
+import {
+  SEMANTIC_MAIL_BACKFILL_MAX_MESSAGES,
+  SEMANTIC_MAIL_BACKFILL_MS,
+} from "@quieter/mail/search";
 import { reportError } from "@quieter/observability";
 import { and, eq, gt, lt, sql } from "drizzle-orm";
 import { z } from "zod";
 
 import { normalizeCapturedMailMetadata } from "./mail-capture-normalization";
 import { assertAccessibleMailbox } from "./mailbox/service";
+import {
+  effectiveMailBackfillStart,
+  reserveMailBackfillMessages,
+} from "./semantic-index-request";
 import { semanticSourceQuery } from "./semantic-search-sources";
 import type { SemanticSearchScope } from "./semantic-search-sources";
 
@@ -34,6 +43,68 @@ export type SemanticSearchCoverage = {
   indexedSources: number;
   totalSources: number;
   complete: boolean;
+};
+
+const mailBackfillIdentity = (input: SemanticSearchScope) =>
+  and(
+    eq(semanticIndexRequest.kind, "mail"),
+    eq(semanticIndexRequest.mailboxId, input.mailboxId),
+    eq(semanticIndexRequest.userId, input.userId)
+  );
+
+const readMailBackfill = async (input: SemanticSearchScope) => {
+  if (input.kind !== "mail") {
+    return null;
+  }
+  const [request] = await db
+    .select({
+      admittedCount: sql<number>`coalesce(cardinality(${semanticIndexRequest.mailBackfillMessageIds}), 0)`,
+      startedAt: sql<Date>`${effectiveMailBackfillStart}`.mapWith(
+        semanticIndexRequest.requestedAt
+      ),
+    })
+    .from(semanticIndexRequest)
+    .where(mailBackfillIdentity(input));
+  return request ?? { admittedCount: 0, startedAt: new Date() };
+};
+
+type MailBackfill = NonNullable<Awaited<ReturnType<typeof readMailBackfill>>>;
+
+const mailBackfillCutoff = (backfill: MailBackfill | null) =>
+  new Date(
+    (backfill?.startedAt.getTime() ?? Date.now()) - SEMANTIC_MAIL_BACKFILL_MS
+  );
+
+const preparationSourceQuery = (
+  input: SemanticSearchScope,
+  sources: ReturnType<typeof semanticSourceQuery>,
+  provider: "gmail" | "managed",
+  backfill: MailBackfill | null
+) => {
+  if (backfill === null) {
+    return sql`select candidate.*, false as "newBackfillSource" from (${sources}) as candidate`;
+  }
+  const startedAt = backfill.startedAt.toISOString();
+  const boundary =
+    provider === "gmail"
+      ? sql`${startedAt}::timestamptz`
+      : sql`${startedAt}::timestamp`;
+  return sql`with admitted as (
+      select unnest(${semanticIndexRequest.mailBackfillMessageIds}) as id
+      from ${semanticIndexRequest} where ${mailBackfillIdentity(input)}
+    ), candidates as (
+      select candidate.*, candidate."updatedAt" <= ${boundary}
+        and not exists (select 1 from admitted where admitted.id = candidate.id)
+        and not exists (select 1 from ${semanticEmbedding} e
+          where e."sourceKey" = candidate."sourceKey" and e.model = ${SEARCH_EMBEDDING_MODEL_KEY}
+            and e."sourceRevision" = candidate."sourceRevision") as "newBackfillSource"
+      from (${sources}) as candidate
+    )
+    select * from candidates where not "newBackfillSource"
+    union all
+    (select * from candidates where "newBackfillSource"
+      order by "updatedAt" desc, "sourceKey"
+      limit ${Math.max(0, SEMANTIC_MAIL_BACKFILL_MAX_MESSAGES - backfill.admittedCount)})`;
 };
 
 export type SemanticSearchDiagnostics = {
@@ -71,6 +142,8 @@ type SemanticSearchInput = SemanticSearchScope & {
 const chunkSchema = z.object({
   chunkIndex: z.coerce.number().int().nonnegative(),
   content: z.string(),
+  messageId: z.string(),
+  newBackfillSource: z.boolean(),
   sourceKey: z.string(),
   sourceRevision: z.string(),
 });
@@ -124,8 +197,14 @@ export const readSemanticSearchCoverage = async (
   input: SemanticSearchScope
 ): Promise<SemanticSearchCoverage> => {
   const mailbox = await assertAccessibleMailbox(input);
+  const backfill = await readMailBackfill(input);
+  const sources = semanticSourceQuery(
+    input,
+    mailbox.provider,
+    mailBackfillCutoff(backfill)
+  );
   const coverage = await readCoverage(
-    semanticSourceQuery(input, mailbox.provider)
+    preparationSourceQuery(input, sources, mailbox.provider, backfill)
   );
   await assertAccessibleMailbox(input);
   return coverage;
@@ -136,7 +215,8 @@ const runSemanticPreparation = async (
     signal?: AbortSignal;
     onDiagnostics?: (diagnostics: SemanticSearchDiagnostics) => void;
     operation: { kind: "index" } | { kind: "search"; query: string };
-  }
+  },
+  requestedBackfill?: MailBackfill | null
 ) => {
   const diagnostics: SemanticSearchDiagnostics = { stages: {} };
   let activeStage: {
@@ -166,19 +246,47 @@ const runSemanticPreparation = async (
     recordStage("authorization");
     const mailbox = await assertAccessibleMailbox(input);
     recordStage(null);
-    const sourceQuery = semanticSourceQuery(input, mailbox.provider);
+    const initialBackfill =
+      requestedBackfill === undefined
+        ? await readMailBackfill(input)
+        : requestedBackfill;
+    const initialCutoff = mailBackfillCutoff(initialBackfill);
+    const initialSources = semanticSourceQuery(
+      input,
+      mailbox.provider,
+      initialCutoff
+    );
     const query =
       input.operation.kind === "search"
         ? input.operation.query.trim().slice(0, 2000).toWellFormed()
         : null;
     recordStage("initialCoverage");
-    const initialCoverage = await readCoverage(sourceQuery);
+    const initialCoverage = await readCoverage(
+      preparationSourceQuery(
+        input,
+        initialSources,
+        mailbox.provider,
+        initialBackfill
+      )
+    );
     recordStage(null);
     diagnostics.totalSources = initialCoverage.totalSources;
     diagnostics.indexedSources = initialCoverage.indexedSources;
+    const indexedMailOutsideBackfill =
+      query !== null &&
+      query !== "" &&
+      input.kind === "mail" &&
+      initialCoverage.totalSources === 0
+        ? await db.execute(
+            sql`select 1 from (${semanticSourceQuery(input, mailbox.provider, initialCutoff, { includeIndexedMail: true })}) as sources
+              where exists (select 1 from ${semanticEmbedding} e where e."sourceKey" = sources."sourceKey"
+                and e.model = ${SEARCH_EMBEDDING_MODEL_KEY} and e."sourceRevision" = sources."sourceRevision") limit 1`
+          )
+        : [];
     if (
       query === "" ||
-      initialCoverage.totalSources === 0 ||
+      (initialCoverage.totalSources === 0 &&
+        indexedMailOutsideBackfill.length === 0) ||
       (query === null && initialCoverage.complete)
     ) {
       return {
@@ -213,33 +321,66 @@ const runSemanticPreparation = async (
     }
     try {
       recordStage("pending");
-      if (ownsPreparation && input.kind === "mail") {
-        await normalizeCapturedMailMetadata(input);
+      const backfill = ownsPreparation
+        ? await readMailBackfill(input)
+        : initialBackfill;
+      const mailCutoff = mailBackfillCutoff(backfill);
+      const sourceQuery = semanticSourceQuery(
+        input,
+        mailbox.provider,
+        mailCutoff
+      );
+      const preparationSources = preparationSourceQuery(
+        input,
+        sourceQuery,
+        mailbox.provider,
+        backfill
+      );
+      if (ownsPreparation && backfill !== null) {
+        await normalizeCapturedMailMetadata({
+          ...input,
+          mailCutoff,
+          preparationSources,
+        });
       }
-      const pending = ownsPreparation
-        ? z
-            .array(chunkSchema)
-            .parse(
-              await db.execute(sql`with sources as (${sourceQuery})
-        select sources."sourceKey", sources."sourceRevision", chunks."chunkIndex",
+      const candidates = ownsPreparation
+        ? z.array(chunkSchema).parse(
+            await db.execute(sql`with sources as (${preparationSources})
+        select sources."sourceKey", sources."sourceRevision", sources."newBackfillSource", sources.id as "messageId", chunks."chunkIndex",
           substring(content from chunks."chunkIndex" * 2000 + 1 for 2000) as content
         from sources cross join lateral generate_series(0, ceil(char_length(content)::numeric / 2000)::integer - 1) as chunks("chunkIndex")
         where sources."sourceRevision" is not null and not exists (select 1 from ${semanticEmbedding} e
           where e."sourceKey" = sources."sourceKey" and e.model = ${SEARCH_EMBEDDING_MODEL_KEY}
             and e."sourceRevision" = sources."sourceRevision" and e."chunkIndex" = chunks."chunkIndex")
         order by sources."updatedAt" desc, sources."sourceKey", chunks."chunkIndex" limit 16`)
-            )
-            .toSorted(
-              (left, right) =>
-                left.sourceKey.localeCompare(right.sourceKey) ||
-                left.chunkIndex - right.chunkIndex
-            )
+          )
         : [];
+      const historicalMessageIds = candidates
+        .filter((chunk) => chunk.newBackfillSource)
+        .map((chunk) => chunk.messageId);
+      const admission =
+        backfill === null || historicalMessageIds.length === 0
+          ? null
+          : await reserveMailBackfillMessages({
+              ...input,
+              messageIds: historicalMessageIds,
+              operation: { kind: "index", startedAt: backfill.startedAt },
+            });
+      const admitted = new Set(admission?.messageIds);
+      const pending = candidates
+        .filter(
+          (chunk) => !chunk.newBackfillSource || admitted.has(chunk.messageId)
+        )
+        .toSorted(
+          (left, right) =>
+            left.sourceKey.localeCompare(right.sourceKey) ||
+            left.chunkIndex - right.chunkIndex
+        );
       recordStage(null);
       diagnostics.pendingChunks = pending.length;
       if (pending.length === 0 && query === null) {
         recordStage("finalCoverage");
-        const coverage = await readCoverage(sourceQuery);
+        const coverage = await readCoverage(preparationSources);
         recordStage(null);
         diagnostics.totalSources = coverage.totalSources;
         diagnostics.indexedSources = coverage.indexedSources;
@@ -442,7 +583,16 @@ const runSemanticPreparation = async (
       recordStage(null);
       diagnostics.semanticMatches = memoryMatches.length;
       recordStage("finalCoverage");
-      const coverage = await readCoverage(sourceQuery);
+      const finalBackfill =
+        backfill === null ? null : await readMailBackfill(input);
+      const coverage = await readCoverage(
+        preparationSourceQuery(
+          input,
+          sourceQuery,
+          mailbox.provider,
+          finalBackfill
+        )
+      );
       recordStage(null);
       diagnostics.totalSources = coverage.totalSources;
       diagnostics.indexedSources = coverage.indexedSources;
@@ -477,11 +627,14 @@ const runSemanticPreparation = async (
   }
 };
 
-export const prepareSemanticSearch = async (input: SemanticSearchInput) =>
-  await runSemanticPreparation({
-    ...input,
-    operation: { kind: "search", query: input.query },
-  });
+export const prepareSemanticSearch = async (
+  input: SemanticSearchInput,
+  backfill?: MailBackfill | null
+) =>
+  await runSemanticPreparation(
+    { ...input, operation: { kind: "search", query: input.query } },
+    backfill
+  );
 
 export const indexSemanticSources = async (
   input: SemanticSearchScope & {
@@ -499,9 +652,9 @@ export const indexSemanticSources = async (
 export const searchSemanticHistory = async (
   input: SemanticSearchInput & { kind: "chat" | "mail" }
 ) => {
-  const prepared = await prepareSemanticSearch(input);
   const mailbox = await assertAccessibleMailbox(input);
-  const sources = semanticSourceQuery(input, mailbox.provider);
+  const backfill = await readMailBackfill(input);
+  const prepared = await prepareSemanticSearch(input, backfill);
   const vector = prepared.queryVector;
   if (vector === null) {
     return {
@@ -510,6 +663,21 @@ export const searchSemanticHistory = async (
       retainedOnly: input.kind === "mail" && mailbox.provider === "gmail",
     };
   }
+  const activeBackfill =
+    backfill === null ? null : await readMailBackfill(input);
+  const sources = preparationSourceQuery(
+    input,
+    semanticSourceQuery(
+      input,
+      mailbox.provider,
+      mailBackfillCutoff(activeBackfill),
+      {
+        includeIndexedMail: true,
+      }
+    ),
+    mailbox.provider,
+    activeBackfill
+  );
   const terms = [...input.query.matchAll(/[\p{L}\p{N}]+/gu)]
     .slice(0, 32)
     .map(([term]) => JSON.stringify(term));
@@ -548,19 +716,20 @@ export const searchSemanticHistory = async (
       select "sourceKey", "chunkIndex", row_number() over (order by distance, "sourceKey") as rank
       from best_vectors where 1 - distance >= 0.3 order by distance, "sourceKey" limit 40
     ), combined as (
-      select "sourceKey", "chunkIndex", 1.0 / (60 + rank) as score from lexical
-      union all select "sourceKey", "chunkIndex", 1.0 / (60 + rank) as score from vectors
+      select "sourceKey", "chunkIndex", 1.0 / (60 + rank) as score, true as "hasTextMatch" from lexical
+      union all select "sourceKey", "chunkIndex", 1.0 / (60 + rank) as score, false as "hasTextMatch" from vectors
     ), ranked as (
-      select "sourceKey", sum(score) as score, (array_agg("chunkIndex" order by score desc, "chunkIndex"))[1] as "chunkIndex"
+      select "sourceKey", sum(score) as score, bool_or("hasTextMatch") as "hasTextMatch",
+        (array_agg("chunkIndex" order by score desc, "chunkIndex"))[1] as "chunkIndex"
       from combined group by "sourceKey"
     ), hits as (
-      select sources.*, ranked.score, substring(content from ranked."chunkIndex" * 2000 + 1 for 400) as snippet,
-        row_number() over (partition by coalesce("chatId", "threadId", id) order by ranked.score desc, sources."updatedAt" desc, sources.id) as "groupRank"
+      select sources.*, ranked.score, ranked."hasTextMatch", substring(content from ranked."chunkIndex" * 2000 + 1 for 400) as snippet,
+        row_number() over (partition by coalesce("chatId", "threadId", id) order by ranked.score desc, ranked."hasTextMatch" desc, sources."updatedAt" desc, sources.id) as "groupRank"
       from sources inner join ranked using ("sourceKey")
     )
     select case when kind = 'chat' then 'chat' else 'mail' end as kind,
       "chatId", id as "messageId", "threadId", title, snippet, "updatedAt"
-    from hits where "groupRank" = 1 order by score desc, "updatedAt" desc, "sourceKey" limit 30`);
+    from hits where "groupRank" = 1 order by score desc, "hasTextMatch" desc, "updatedAt" desc, "sourceKey" limit 30`);
   await assertAccessibleMailbox(input);
   return {
     coverage: prepared.coverage,

@@ -26,6 +26,7 @@ import {
   measureElement as measureVirtualElement,
   useVirtualizer,
 } from "@tanstack/react-virtual";
+import type { ReactNode } from "react";
 import {
   useCallback,
   useEffect,
@@ -52,6 +53,8 @@ const NO_LABELS: MailboxLabel[] = [];
 
 type MessageListScrollPaneProps = {
   activeThreadId: string | null;
+  /** Offered beneath the empty-results message once loading has settled. */
+  emptyAction?: ReactNode;
   gmailLabels: MailboxLabel[];
   gmailLabelsByMailboxId?: ReadonlyMap<string, MailboxLabel[]>;
   list: MessageListProps;
@@ -64,6 +67,7 @@ type MessageListScrollPaneProps = {
 
 export const MessageListScrollPane = ({
   activeThreadId,
+  emptyAction,
   gmailLabels,
   gmailLabelsByMailboxId,
   list,
@@ -954,11 +958,17 @@ export const MessageListScrollPane = ({
         !list.isError &&
         list.suppressEmptyState !== true &&
         leadingRowsHeight === 0 &&
-        threadedMessages.length === 0 && (
+        threadedMessages.length === 0 &&
+        (emptyAction === undefined || emptyAction === null ? (
           <p className="px-2 py-8 text-center text-body text-muted-fg">
             {emptyMessageLabel}
           </p>
-        )}
+        ) : (
+          <div className="flex flex-col items-center gap-3 px-4 py-8 text-center">
+            <p className="text-body text-muted-fg">{emptyMessageLabel}</p>
+            {emptyAction}
+          </div>
+        ))}
 
       {!list.isError &&
         threadedMessages.length > 0 &&

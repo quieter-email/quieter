@@ -326,11 +326,13 @@ export const ToolActivity = ({
                 />
                 <Text
                   as="span"
-                  className="min-w-0"
+                  className={cn("min-w-0", {
+                    "wrap-anywhere": step.context.length > 0,
+                  })}
                   size="caption"
                   title={[step.title, ...step.context].join("\n")}
                   tone="muted"
-                  truncate
+                  truncate={step.context.length === 0}
                 >
                   {step.title}
                   {step.context.length > 0 ? (

@@ -24,12 +24,16 @@ import { z } from "zod";
 import { mailboxAutomationFilter } from "./mailbox/automation-scope";
 import type { MailboxAutomationScope } from "./mailbox/automation-scope";
 import { assertAccessibleMailbox } from "./mailbox/service";
+import {
+  effectiveMailBackfillStart,
+  reserveMailBackfillMessages,
+} from "./semantic-index-request";
 import { advanceSemanticMailImport } from "./semantic-mail-import";
 import { indexSemanticSources } from "./semantic-search";
 
 export {
+  requestRecentMailSemanticIndex,
   requestSemanticIndex,
-  requestFullMailSemanticIndex,
 } from "./semantic-index-request";
 
 export const processPendingSemanticIndexes = async (
@@ -88,7 +92,11 @@ export const processPendingSemanticIndexes = async (
       : undefined
   );
   const pending = await db
-    .select()
+    .select({
+      kind: semanticIndexRequest.kind,
+      mailboxId: semanticIndexRequest.mailboxId,
+      userId: semanticIndexRequest.userId,
+    })
     .from(semanticIndexRequest)
     .where(eligible)
     .orderBy(
@@ -115,6 +123,8 @@ export const processPendingSemanticIndexes = async (
       .set({
         leaseExpiresAt: new Date(Date.now() + 120_000),
         leaseToken,
+        mailBackfillStartedAt:
+          request.kind === "mail" ? effectiveMailBackfillStart : undefined,
       })
       .where(and(identity, eligible))
       .returning({
@@ -137,10 +147,12 @@ export const processPendingSemanticIndexes = async (
       const signal = AbortSignal.timeout(
         Math.max(1, Math.min(30_000, deadline - Date.now()))
       );
-      let imported =
-        claimed.mailImportRequestedAt === null ||
-        claimed.mailImportedAt !== null;
-      if (request.kind === "mail" && !imported) {
+      const mailImportStartedAt =
+        request.kind === "mail" && claimed.mailImportedAt === null
+          ? claimed.mailImportRequestedAt
+          : null;
+      let imported = mailImportStartedAt === null;
+      if (mailImportStartedAt !== null) {
         await createMailboxAiBillingContext({
           externalId: `semantic-import:${crypto.randomUUID()}`,
           mailboxId: request.mailboxId,
@@ -148,10 +160,28 @@ export const processPendingSemanticIndexes = async (
           userId: request.userId,
         });
         const progress = await advanceSemanticMailImport({
+          admittedCount: claimed.mailBackfillMessageIds?.length ?? 0,
           mailboxId: request.mailboxId,
           pageToken: claimed.mailImportPageToken,
           pendingIds: claimed.mailImportPendingIds,
+          reservePage: async (page) => {
+            const reserved = await reserveMailBackfillMessages({
+              mailboxId: request.mailboxId,
+              messageIds: page.pendingIds,
+              operation: {
+                kind: "import",
+                leaseToken,
+                pageToken: page.pageToken,
+              },
+              userId: request.userId,
+            });
+            return {
+              admittedCount: reserved.admittedCount,
+              pendingIds: reserved.messageIds,
+            };
+          },
           signal,
+          startedAt: mailImportStartedAt,
           userId: request.userId,
         });
         const checkpoint = await db

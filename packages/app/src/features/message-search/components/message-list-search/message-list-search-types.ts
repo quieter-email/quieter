@@ -6,6 +6,8 @@ export type MessageListSearchProps = {
   mailboxId: string;
   mailboxProvider: "api" | "gmail" | "managed";
   onRefresh: () => void | Promise<void>;
+  /** Present only where related emails can be found for one mailbox. */
+  onFindRelated?: (query: string) => void;
   onScrollToTop: () => boolean | Promise<boolean>;
   onSearch: (query: string) => void;
   searchQuery: string;
