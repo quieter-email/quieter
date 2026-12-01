@@ -184,6 +184,7 @@ export const orpcActions = {
       "read",
       "Check mailbox indexing and capture status.",
     ],
+    getMailboxVerificationCodeExtraction: "internal",
     getManagedMailboxDetails: [
       "read",
       "Read a managed mailbox's settings and access.",
@@ -294,6 +295,7 @@ export const orpcActions = {
       "write",
       "Change automatic extraction of useful details from Gmail.",
     ],
+    setMailboxVerificationCodeExtraction: "internal",
     setManagedMailboxAccessMode: [
       "write",
       "Set how team members access a managed mailbox.",

@@ -32,6 +32,7 @@ import {
 } from "drizzle-orm";
 
 import { getMailAutomationAiBudgetStatus } from "./mail-automation/ai-budget";
+import { getMailboxVerificationCodeExtraction } from "./mail-automation/settings";
 import { appendMailboxChange, publishMailboxChange } from "./mailbox-changes";
 import { assertAccessibleMailbox } from "./mailbox/service";
 import {
@@ -41,6 +42,7 @@ import {
 import {
   shouldInspectIncomingVerificationCode,
   getVerificationCodeExpiry,
+  isVerificationCodeExtractionRelevant,
   validateVerificationCodeCandidate,
 } from "./verification-codes/validation";
 
@@ -469,12 +471,12 @@ export const processMailVerificationCode = async ({
         expiresAt: getVerificationCodeExpiry(message, new Date()),
         service: message.otpToken.origin,
       };
-    } else {
-      const budget = await getMailAutomationAiBudgetStatus({
-        organizationId,
-        userId,
-      });
-      if (!budget.allowed && budget.reason !== "plan_ineligible") {
+    } else if (isVerificationCodeExtractionRelevant(message)) {
+      const { enabled } = await getMailboxVerificationCodeExtraction(mailboxId);
+      const budget = enabled
+        ? await getMailAutomationAiBudgetStatus({ organizationId, userId })
+        : undefined;
+      if (budget && !budget.allowed && budget.reason !== "plan_ineligible") {
         const deferredAt = new Date();
         const retryAt = new Date(deferredAt.getTime() + RETRY_MAX_MS);
         await db
@@ -494,7 +496,7 @@ export const processMailVerificationCode = async ({
         return { reason: "budget", retryAt, status: "retry" };
       }
 
-      if (budget.allowed) {
+      if (budget?.allowed === true) {
         await assertWorkActive?.();
         const candidate = await extractMailVerificationCode({
           billing: await createMailboxAiBillingContext({

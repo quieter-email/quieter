@@ -1,6 +1,6 @@
 import { ORPCError } from "@orpc/server";
 import { db } from "@quieter/database/client";
-import { mailReminder } from "@quieter/database/schema";
+import { mailReminder, mailReminderJob } from "@quieter/database/schema";
 import {
   createReminderSchema,
   changeReminderSchema,
@@ -13,7 +13,17 @@ import type {
   Reminder,
   ReminderSource,
 } from "@quieter/mail/reminders";
-import { and, asc, eq, gte, inArray, isNotNull, sql } from "drizzle-orm";
+import {
+  and,
+  asc,
+  eq,
+  gte,
+  inArray,
+  isNotNull,
+  isNull,
+  notLike,
+  sql,
+} from "drizzle-orm";
 
 import { publishMailUpdate } from "../mail-updates";
 import { queriesMailOperations } from "../mail/queries";
@@ -175,10 +185,11 @@ export const changeReminder = async (
       updatedAt: new Date(),
       version: current.version + 1,
     };
+    let changedTarget = false;
     if (command.kind === "edit") {
       const changedSchedule =
         new Date(command.dueAt).getTime() !== current.dueAt.getTime();
-      const changedTarget =
+      changedTarget =
         command.target.kind !== current.target.kind ||
         (command.target.kind === "thread" &&
           current.target.kind === "thread" &&
@@ -230,6 +241,31 @@ export const changeReminder = async (
         status: command.kind === "complete" ? "completed" : "cancelled",
       });
     }
+    const changedEvaluation = changedTarget || current.status !== next.status;
+    if (changedEvaluation) {
+      next.evaluationVersion += 1;
+    } else if (
+      current.status === "active" &&
+      current.target.kind === "thread" &&
+      current.target.condition
+    ) {
+      // Older jobs used the edit version. Carry forward only jobs valid before this edit.
+      await tx
+        .update(mailReminderJob)
+        .set({ reminderVersion: next.version })
+        .where(
+          and(
+            eq(mailReminderJob.reminderId, current.id),
+            eq(mailReminderJob.kind, "evaluate"),
+            eq(mailReminderJob.reminderVersion, current.version),
+            isNull(mailReminderJob.completedAt),
+            notLike(
+              mailReminderJob.operationKey,
+              `${current.id}:evaluate:revision:%`
+            )
+          )
+        );
+    }
     const [updated] = await tx
       .update(mailReminder)
       .set(next)
@@ -238,23 +274,24 @@ export const changeReminder = async (
     if (updated === undefined) {
       throw new Error("Reminder change failed.");
     }
-    await enqueueReminderJob(
-      tx,
-      updated,
-      "schedule",
-      `schedule:edit:${updated.version}`
-    );
     if (
-      updated.status === "active" &&
-      updated.target.kind === "thread" &&
-      updated.target.condition
+      current.status !== updated.status ||
+      current.scheduleVersion !== updated.scheduleVersion
     ) {
       await enqueueReminderJob(
         tx,
         updated,
-        "evaluate",
-        `evaluate:${updated.version}:edit`
+        "schedule",
+        `schedule:edit:${updated.version}`
       );
+    }
+    if (
+      changedEvaluation &&
+      updated.status === "active" &&
+      updated.target.kind === "thread" &&
+      updated.target.condition
+    ) {
+      await enqueueReminderJob(tx, updated, "evaluate", "edit");
     }
     return updated;
   });
@@ -410,12 +447,7 @@ export const observeReminderMail = async (input: {
     ) {
       continue;
     }
-    await enqueueReminderJob(
-      db,
-      row,
-      "evaluate",
-      `evaluate:${row.version}:mail:${input.messageId}`
-    );
+    await enqueueReminderJob(db, row, "evaluate", `mail:${input.messageId}`);
     await requestReminderWake(row);
   }
   if (input.suggest !== false) {

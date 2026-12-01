@@ -30,9 +30,13 @@ export const enqueueReminderJob = async (
       eventId: crypto.randomUUID(),
       id: crypto.randomUUID(),
       kind,
-      operationKey: `${row.id}:${key}`,
+      operationKey:
+        kind === "evaluate"
+          ? `${row.id}:evaluate:revision:${row.evaluationVersion}:${key}`
+          : `${row.id}:${key}`,
       reminderId: row.id,
-      reminderVersion: row.version,
+      reminderVersion:
+        kind === "evaluate" ? row.evaluationVersion : row.version,
       scheduleVersion: row.scheduleVersion,
     })
     .onConflictDoNothing();
@@ -64,7 +68,7 @@ export const claimReminderJob = async (input: {
       )
       .orderBy(mailReminderJob.availableAt)
       .limit(1)
-      .for("update", { skipLocked: true });
+      .for("update", { of: mailReminder, skipLocked: true });
     if (job === undefined) {
       return null;
     }
@@ -76,7 +80,17 @@ export const claimReminderJob = async (input: {
         leaseToken: token,
         leaseUntil: new Date(Date.now() + 120_000),
       })
-      .where(eq(mailReminderJob.id, job.job.id))
+      .where(
+        and(
+          eq(mailReminderJob.id, job.job.id),
+          isNull(mailReminderJob.completedAt),
+          lte(mailReminderJob.availableAt, sql`now()`),
+          or(
+            isNull(mailReminderJob.leaseUntil),
+            lt(mailReminderJob.leaseUntil, sql`now()`)
+          )
+        )
+      )
       .returning();
     return claimed === undefined
       ? null
@@ -183,7 +197,7 @@ export const createReminderRecord = async (
     if (created !== undefined) {
       await enqueueReminderJob(tx, created, "schedule", "schedule:1");
       if (created.evaluationStatus === "pending") {
-        await enqueueReminderJob(tx, created, "evaluate", "evaluate:1:create");
+        await enqueueReminderJob(tx, created, "evaluate", "create");
       }
       return created;
     }

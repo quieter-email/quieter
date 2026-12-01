@@ -29,6 +29,7 @@ import {
   resolveDefaultMailboxId,
 } from "../../mailbox/preferences";
 import {
+  assertAccessibleMailbox,
   disconnectGmailMailbox,
   listAccessibleGmailUnreadCounts,
   listAccessibleMailboxState,
@@ -100,6 +101,14 @@ export const mailboxProcedures = {
         ...input,
         userId: context.userId,
       });
+    }),
+  getMailboxVerificationCodeExtraction: protectedProcedure
+    .input(z.object({ mailboxId: mailboxIdSchema }))
+    .handler(async ({ context, input }) => {
+      await assertAccessibleMailbox({ ...input, userId: context.userId });
+      const { getMailboxVerificationCodeExtraction } =
+        await import("../../mail-automation/settings");
+      return await getMailboxVerificationCodeExtraction(input.mailboxId);
     }),
   getManagedMailboxDetails: protectedProcedure
     .route({ method: "GET" })
@@ -303,6 +312,16 @@ export const mailboxProcedures = {
       const { setGmailUsefulDetails } =
         await import("../../gmail-useful-details/compatibility");
       return await setGmailUsefulDetails({ ...input, userId: context.userId });
+    }),
+  setMailboxVerificationCodeExtraction: protectedProcedure
+    .input(z.object({ enabled: z.boolean(), mailboxId: mailboxIdSchema }))
+    .handler(async ({ context, input }) => {
+      const { setMailboxVerificationCodeExtraction } =
+        await import("../../mail-automation/settings");
+      return await setMailboxVerificationCodeExtraction({
+        ...input,
+        userId: context.userId,
+      });
     }),
   setManagedMailboxAccessMode: protectedProcedure
     .input(
