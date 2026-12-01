@@ -679,31 +679,65 @@ export const useMessageListSearchController = ({
       onSearchScopeChange(folder, serializeStructuredSearchState(currentState));
     }
   };
-  const dropdownItems = [
-    ...availableFilterOptions.map((option) => ({
-      key: `filter:${option.filter.type}:${option.filter.value}`,
-      label: option.label,
-      onSelect: () => {
-        handleFilterSelection(option.filter);
-      },
-    })),
-    ...(userLabels.length === 0 && (isLabelsPending || labelsError)
-      ? []
-      : userLabels.map((label) => ({
-          key: `label:${normalizeLabelSelectionKey(label.name)}`,
-          label: label.name,
-          onSelect: () => {
-            toggleLabelToken(label.name);
-          },
-        }))),
-    ...folderOptions.map((folder) => ({
-      key: `folder:${folder}`,
-      label: `Search ${folder}`,
-      onSelect: () => {
-        selectSearchFolder(folder);
-      },
-    })),
-  ];
+  const findRelated = () => {
+    if (onFindRelated === undefined) {
+      return;
+    }
+    const text = normalizeSearchText(currentState.text);
+    if (text.length === 0) {
+      closeSearchOverlays();
+      onFindRelated("");
+      return;
+    }
+    if (currentState.filters.length > 0 || !isPlainTextMailSearch(text)) {
+      toast.message("Remove filters to find related emails.");
+      return;
+    }
+    // Committing the same words keeps the field from re-submitting on blur and
+    // leaves the ordinary results behind the related ones.
+    commitState({ filters: [], text }, true);
+    blurSearchField();
+    onFindRelated(text);
+  };
+  const hasSearchText = normalizeSearchText(currentState.text).length > 0;
+  // The related row has no onSelect: activating it runs findRelated from the
+  // keyboard handler, which keeps its ref reads out of render.
+  const dropdownItems: { key: string; label: string; onSelect?: () => void }[] =
+    [
+      ...availableFilterOptions.map((option) => ({
+        key: `filter:${option.filter.type}:${option.filter.value}`,
+        label: option.label,
+        onSelect: () => {
+          handleFilterSelection(option.filter);
+        },
+      })),
+      ...(userLabels.length === 0 && (isLabelsPending || labelsError)
+        ? []
+        : userLabels.map((label) => ({
+            key: `label:${normalizeLabelSelectionKey(label.name)}`,
+            label: label.name,
+            onSelect: () => {
+              toggleLabelToken(label.name);
+            },
+          }))),
+      ...(onFindRelated === undefined
+        ? []
+        : [
+            {
+              key: "related",
+              label: hasSearchText
+                ? "Find related emails"
+                : "Manage related email search",
+            },
+          ]),
+      ...folderOptions.map((folder) => ({
+        key: `folder:${folder}`,
+        label: `Search ${folder}`,
+        onSelect: () => {
+          selectSearchFolder(folder);
+        },
+      })),
+    ];
   const highlightedDropdownItemKey =
     !isDropdownOpen ||
     activeDateFilterIndex !== null ||
@@ -753,7 +787,11 @@ export const useMessageListSearchController = ({
       return false;
     }
 
-    item.onSelect();
+    if (item.onSelect === undefined) {
+      findRelated();
+    } else {
+      item.onSelect();
+    }
     return true;
   };
 
@@ -1028,27 +1066,6 @@ export const useMessageListSearchController = ({
 
   const runSearch = () => {
     commitState(currentState, true, { refreshIfUnchanged: true });
-  };
-
-  const findRelated = () => {
-    if (onFindRelated === undefined) {
-      return;
-    }
-    const text = normalizeSearchText(currentState.text);
-    if (text.length === 0) {
-      closeSearchOverlays();
-      onFindRelated("");
-      return;
-    }
-    if (currentState.filters.length > 0 || !isPlainTextMailSearch(text)) {
-      toast.message("Remove filters to find related emails.");
-      return;
-    }
-    // Committing the same words keeps the field from re-submitting on blur and
-    // leaves the ordinary results behind the related ones.
-    commitState({ filters: [], text }, true);
-    blurSearchField();
-    onFindRelated(text);
   };
 
   const queryClient = useQueryClient();
