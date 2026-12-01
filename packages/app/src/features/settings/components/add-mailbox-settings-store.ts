@@ -4,6 +4,7 @@ type AddMailboxSettingsState = {
   isManagedFormVisible: boolean;
   isStartingGmail: boolean;
   managedAccessMode: "private" | "shared";
+  managedAddressMode: "domain" | "single";
   managedOwnerUserId: string;
   managedDisplayName: string;
   managedDivisionId: string | null;
@@ -16,6 +17,7 @@ const initialAddMailboxSettingsState: AddMailboxSettingsState = {
   isManagedFormVisible: false,
   isStartingGmail: false,
   managedAccessMode: "shared",
+  managedAddressMode: "single",
   managedDisplayName: "",
   managedDivisionId: null,
   managedDomain: undefined,

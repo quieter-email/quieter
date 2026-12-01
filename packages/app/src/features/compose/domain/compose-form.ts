@@ -50,6 +50,7 @@ export const draftToComposeFormValues = (
   bodyHtml: getRenderableComposeBodyHtml(draft.bodyHtml, draft.bodyText),
   bodyText: draft.bodyText,
   cc: draft.recipients.cc,
+  senderAddress: draft.senderAddress ?? "",
   senderName: draft.senderName ?? "",
   subject: draft.subject,
   to: draft.recipients.to,
@@ -65,6 +66,7 @@ export const writeComposeFormValues = (
   form.setFieldValue("bcc", values.bcc);
   form.setFieldValue("subject", values.subject);
   form.setFieldValue("senderName", values.senderName);
+  form.setFieldValue("senderAddress", values.senderAddress);
   form.setFieldValue("bodyHtml", values.bodyHtml);
   form.setFieldValue("bodyText", values.bodyText);
 
@@ -80,6 +82,7 @@ export const composeFormValuesToDraft = (
     bodyHtml: values.bodyHtml,
     bodyText: values.bodyText,
     recipients: { bcc: values.bcc, cc: values.cc, to: values.to },
+    senderAddress: values.senderAddress,
     senderName: values.senderName,
     subject: values.subject,
   };

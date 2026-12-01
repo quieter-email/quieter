@@ -75,6 +75,7 @@ describe("compose attachments", () => {
       messageId: "saved-message",
       recipients: draft.recipients,
       replyContext: null,
+      senderAddress: undefined,
       subject: "",
     });
     draft = await saveComposeDraft("mailbox-two", draft);

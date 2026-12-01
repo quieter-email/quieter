@@ -12,13 +12,40 @@ import { parseSender } from "@quieter/app/lib/gmail/message-utils";
 import type { MessageListItem } from "@quieter/app/lib/mail";
 import { buildComposeMessageQuotes } from "@quieter/mail/compose/message-quote";
 import {
+  extractMailAddress,
   getMailAddressKey,
   splitMailAddressList,
 } from "@quieter/mail/compose/schema";
 import type { ComposeDraftAnchor } from "@quieter/mail/compose/schema";
+import { pickReplySenderAddress } from "@quieter/mail/compose/sender";
 import { extractMessageIds } from "@quieter/mail/message-id";
 
 type ComposeActionType = "reply" | "reply-all" | "forward";
+
+const resolveReplySender = (
+  message: MessageListItem,
+  currentUserEmail: string | null | undefined,
+  senderDomain: string | null
+) => {
+  if (senderDomain === null) {
+    return { ownedAddresses: currentUserEmail, senderAddress: undefined };
+  }
+  const senderAddress =
+    pickReplySenderAddress({
+      cc: splitMailAddressList(message.cc),
+      deliveredTo: message.deliveredTo ?? [],
+      from: message.from ?? "",
+      mailboxAddress: currentUserEmail ?? "",
+      senderDomain,
+      to: splitMailAddressList(message.to),
+    }) || undefined;
+  return {
+    ownedAddresses: [currentUserEmail, senderAddress]
+      .filter((address) => !!address)
+      .join(", "),
+    senderAddress,
+  };
+};
 
 const dedupeAddresses = (values: readonly string[]): string[] => {
   const seen = new Set<string>();
@@ -242,6 +269,7 @@ export const buildComposeDraftFromSavedDraftMessage = (
     },
     replyContext: buildReplyContext(message, { useInReplyTo: true }),
     saveStatus: (message.draftId?.trim() ?? "") === "" ? "idle" : "saved",
+    senderAddress: message.from ? extractMailAddress(message.from) : undefined,
     senderName: parseSender(message.from).name || undefined,
     subject: message.subject ?? "",
     updatedAt: Date.now(),
@@ -250,14 +278,16 @@ export const buildComposeDraftFromSavedDraftMessage = (
 
 export const hasDistinctReplyAllRecipients = (
   message: MessageListItem,
-  currentUserEmail: string | null | undefined
+  currentUserEmail: string | null | undefined,
+  senderDomain: string | null = null
 ) => {
-  const replyRecipients = getReplyRecipients(message, currentUserEmail, false);
-  const replyAllRecipients = getReplyRecipients(
+  const { ownedAddresses } = resolveReplySender(
     message,
     currentUserEmail,
-    true
+    senderDomain
   );
+  const replyRecipients = getReplyRecipients(message, ownedAddresses, false);
+  const replyAllRecipients = getReplyRecipients(message, ownedAddresses, true);
 
   return (
     normalizeRecipientField(replyRecipients.to) !==
@@ -275,13 +305,20 @@ export const buildComposeDraftFromMessageAction = ({
   currentUserEmail,
   existingDraftMessage,
   message,
+  senderDomain = null,
 }: {
   action: ComposeActionType;
   authoredBodyText?: string;
   currentUserEmail: string | null | undefined;
   existingDraftMessage?: MessageListItem | null;
   message: MessageListItem;
+  senderDomain?: string | null;
 }): ComposeActionDraft => {
+  const { ownedAddresses, senderAddress } = resolveReplySender(
+    message,
+    currentUserEmail,
+    senderDomain
+  );
   const quotedImages = (message.inlineImages ?? []).map((image) => ({
     contentId: image.contentId,
     gmailAttachmentId: image.attachmentId,
@@ -328,7 +365,7 @@ export const buildComposeDraftFromMessageAction = ({
             cc: "",
             to: "",
           }
-        : getReplyRecipients(message, currentUserEmail, action === "reply-all");
+        : getReplyRecipients(message, ownedAddresses, action === "reply-all");
 
     return {
       ...existingDraft,
@@ -349,6 +386,7 @@ export const buildComposeDraftFromMessageAction = ({
             : existingDraft.recipients.to,
       },
       replyContext: action === "forward" ? null : buildReplyContext(message),
+      senderAddress: existingDraft.senderAddress ?? senderAddress,
       updatedAt: Date.now(),
     };
   }
@@ -368,13 +406,14 @@ export const buildComposeDraftFromMessageAction = ({
       draftAnchor,
       inlineImages: quotedImages,
       replyContext: null,
+      senderAddress: draft.senderAddress ?? senderAddress,
       subject: withSubjectPrefix(message.subject, "Fwd:", /^fwd?:/iu),
     };
   }
 
   const recipients = getReplyRecipients(
     message,
-    currentUserEmail,
+    ownedAddresses,
     action === "reply-all"
   );
 
@@ -387,6 +426,7 @@ export const buildComposeDraftFromMessageAction = ({
     inlineImages: quotedImages,
     recipients,
     replyContext,
+    senderAddress: draft.senderAddress ?? senderAddress,
     subject: withSubjectPrefix(message.subject, "Re:", /^re:/iu),
   };
 };

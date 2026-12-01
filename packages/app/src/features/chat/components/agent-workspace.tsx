@@ -330,6 +330,7 @@ export type WorkspaceBridge = Omit<
       messageId?: string;
       sendOperationId?: string;
       sendUncertain?: boolean;
+      senderAddress: string;
       senderName: string;
       replyContext?: ComposeDraftState["replyContext"];
       to: string;
@@ -653,6 +654,7 @@ export const AgentWorkspaceProvider = ({
                   replyContext: draft.replyContext,
                   sendOperationId: draft.sendOperationId,
                   sendUncertain: draft.sendUncertain,
+                  senderAddress: draft.values.senderAddress,
                   senderName: draft.values.senderName,
                   subject: draft.values.subject,
                   to: draft.values.to,

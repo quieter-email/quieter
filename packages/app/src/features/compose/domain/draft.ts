@@ -60,6 +60,7 @@ export type ComposeDraftState = {
   scheduleAttempt?: ScheduledSendTime;
   holdAttempt?: boolean;
   heldDraftHasNewerEdits?: boolean;
+  senderAddress?: string;
   senderName?: string;
   errorMessage: string | null;
   lastSavedAt?: number;
@@ -208,6 +209,8 @@ export const haveComposeDraftPersistedFieldsChanged = (
     JSON.stringify(current.followUpReminder ?? null) ===
       JSON.stringify(next.followUpReminder ?? null) &&
     (current.senderName?.trim() ?? "") === (next.senderName?.trim() ?? "") &&
+    (current.senderAddress?.trim() ?? "") ===
+      (next.senderAddress?.trim() ?? "") &&
     current.bodyHtml === next.bodyHtml &&
     current.bodyText === next.bodyText &&
     areComposeAssetsEqual(current.attachments, next.attachments) &&

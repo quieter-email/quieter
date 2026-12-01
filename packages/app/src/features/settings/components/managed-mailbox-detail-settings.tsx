@@ -483,7 +483,7 @@ export const ManagedMailboxDetailSettings = ({
                 <span className="mt-0.5 block text-caption/5 text-muted-fg">
                   {details.mailbox.catchAllDomain === null
                     ? "Receives mail addressed to this inbox only."
-                    : `Also receives mail addressed to any address at ${details.mailbox.catchAllDomain}. Exact shared inboxes keep priority.`}
+                    : `${emailAddress.startsWith("*@") ? "Receives" : "Also receives"} mail addressed to any address at ${details.mailbox.catchAllDomain} unless another mailbox uses that address.`}
                 </span>
               </span>
               <span className="shrink-0 text-caption text-muted-fg">

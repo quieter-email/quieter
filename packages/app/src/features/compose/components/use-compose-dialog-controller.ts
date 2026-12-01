@@ -217,8 +217,11 @@ export const useComposeDialogController = ({
   onClose,
   onRecipientProblem,
   onRestoreUndoneSend,
+  onSenderAddressMissing,
   onUnresolvedSnippetFields,
   persistDrafts = true,
+  senderAddressRequired = false,
+  senderDomain,
   signature,
 }: {
   autosavePaused?: boolean;
@@ -234,9 +237,12 @@ export const useComposeDialogController = ({
   getTextFromHtml: (html: string) => string;
   onClose?: () => void;
   onRecipientProblem?: () => void;
+  onSenderAddressMissing?: () => void;
   onRestoreUndoneSend?: RestoreUndoneDraft;
   onUnresolvedSnippetFields: (fields: string[]) => void;
   persistDrafts?: boolean;
+  senderAddressRequired?: boolean;
+  senderDomain?: string | null;
   signature?: { html: string | null; text: string | null };
 }) => {
   const queryClient = useQueryClient();
@@ -255,6 +261,13 @@ export const useComposeDialogController = ({
       defaultSenderName === undefined
         ? undefined
         : (draft.senderName ?? defaultSenderName);
+    if (
+      senderDomain === null ||
+      (senderDomain !== undefined &&
+        !(draft.senderAddress ?? "").toLowerCase().endsWith(`@${senderDomain}`))
+    ) {
+      draft.senderAddress = undefined;
+    }
     if ((draft.draftId ?? "") === "" && draft.recoveryEditorId === undefined) {
       resolved = appendComposeSignature(
         draft,
@@ -707,6 +720,11 @@ export const useComposeDialogController = ({
       finishingRef.current ||
       activeDraftRef.current.saveStatus === "sending"
     ) {
+      return;
+    }
+    if (senderAddressRequired && values.senderAddress.trim() === "") {
+      toast.error("Choose which address to send from.");
+      onSenderAddressMissing?.();
       return;
     }
 
@@ -2204,6 +2222,7 @@ export const useComposeDialogController = ({
           "cc",
           "bcc",
           "senderName",
+          "senderAddress",
           "subject",
           "bodyText",
           "bodyHtml",

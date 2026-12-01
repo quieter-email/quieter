@@ -105,6 +105,7 @@ import {
 import { Field, FieldControl, FieldError, FieldLabel } from "@quieter/ui/field";
 import { Icon } from "@quieter/ui/icon";
 import { IconButtonTooltip } from "@quieter/ui/icon-button-tooltip";
+import { InputAddon, InputGroup } from "@quieter/ui/input-group";
 import { entranceMotionVariants } from "@quieter/ui/motion";
 import {
   Popover,
@@ -121,8 +122,10 @@ import {
   SelectValue,
 } from "@quieter/ui/select";
 import { Text } from "@quieter/ui/text";
+import { TextFieldInput } from "@quieter/ui/text-field";
 import { toast } from "@quieter/ui/toast";
 import { ToolbarButton } from "@quieter/ui/toolbar";
+import { useSelector } from "@tanstack/react-form";
 import { useHotkey } from "@tanstack/react-hotkeys";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
@@ -155,6 +158,7 @@ export type ComposeSenderMailbox = {
   provider?: MailboxProvider;
   emailAddress: string;
   displayName: string | null;
+  senderDomain?: string | null;
   signatureHtml?: string | null;
   signatureText?: string | null;
 };
@@ -401,7 +405,16 @@ const ReadyComposeSurface = ({
     senderMailboxes?.find((sender) => sender.id === mailboxId) ??
     senderMailbox ??
     undefined;
-  const senderEmail = currentSender?.emailAddress ?? fallbackSenderEmail;
+  const senderDomain =
+    currentSender?.capabilities.canSetSenderName === true
+      ? (currentSender.senderDomain ?? null)
+      : null;
+  let mailboxSenderEmail = fallbackSenderEmail;
+  if (currentSender) {
+    mailboxSenderEmail = currentSender.emailAddress.startsWith("*@")
+      ? undefined
+      : currentSender.emailAddress;
+  }
   const editableSender =
     currentSender?.capabilities.canSetSenderName === true
       ? resolveMailSender(currentSender)
@@ -443,6 +456,9 @@ const ReadyComposeSurface = ({
     onClose,
     onRecipientProblem: focusComposeRecipientField,
     onRestoreUndoneSend,
+    onSenderAddressMissing: () => {
+      setSenderDetailsOpen(true);
+    },
     onUnresolvedSnippetFields: (fields) => {
       if (composeEditorRef.current?.focusFirstSnippetField() !== true) {
         focusSnippetFieldWhenEditableRef.current = true;
@@ -452,6 +468,9 @@ const ReadyComposeSurface = ({
       );
     },
     persistDrafts,
+    senderAddressRequired:
+      senderDomain !== null && mailboxSenderEmail === undefined,
+    senderDomain: currentSender === undefined ? undefined : senderDomain,
     signature,
   });
   const changeAction = useEffectEvent((next: ComposeDraftState) => {
@@ -475,6 +494,11 @@ const ReadyComposeSurface = ({
     form,
     toggleRecipientVisibility,
   } = compose;
+  const chosenSenderAddress = useSelector(form.store, (formState) =>
+    formState.values.senderAddress.trim()
+  );
+  const senderEmail =
+    (senderDomain === null ? "" : chosenSenderAddress) || mailboxSenderEmail;
   const audioRecorder = useAudioRecorder();
   const audioSessionRef = useRef<AbortController | null>(null);
   const transcribeAudioMutation = useMutation({
@@ -987,7 +1011,7 @@ const ReadyComposeSurface = ({
                           ? form.state.values.senderName
                           : undefined
                       );
-                      values["sender.email"] = sender.address;
+                      values["sender.email"] = senderEmail ?? sender.address;
                       values["sender.name"] = sender.name;
                     }
                     const { to } = form.state.values;
@@ -1079,7 +1103,8 @@ const ReadyComposeSurface = ({
                                     onOpenChange={setSenderDetailsOpen}
                                     open={senderDetailsOpen}
                                   >
-                                    {canSwitchSender ? (
+                                    {canSwitchSender ||
+                                    senderDomain !== null ? (
                                       <PopoverTrigger
                                         aria-label={`Edit sender, ${senderName ? `${senderName}, ` : ""}${senderEmail ?? "choose an address"}`}
                                         disabled={senderDetailsDisabled}
@@ -1129,9 +1154,13 @@ const ReadyComposeSurface = ({
                                       </ComposerInputGroup>
                                     )}
                                     <PopoverContent
-                                      align={canSwitchSender ? "start" : "end"}
+                                      align={
+                                        canSwitchSender || senderDomain !== null
+                                          ? "start"
+                                          : "end"
+                                      }
                                       aria-label={
-                                        canSwitchSender
+                                        canSwitchSender || senderDomain !== null
                                           ? "Edit sender"
                                           : "Edit sender name"
                                       }
@@ -1218,6 +1247,63 @@ const ReadyComposeSurface = ({
                                             </Select>
                                           </Field>
                                         ) : null}
+                                        {senderDomain === null ? null : (
+                                          <form.Field name="senderAddress">
+                                            {(addressField) => (
+                                              <Field>
+                                                <FieldLabel htmlFor="compose-sender-address">
+                                                  From address
+                                                </FieldLabel>
+                                                <InputGroup>
+                                                  <TextFieldInput
+                                                    aria-label="Sending address"
+                                                    chrome="attached"
+                                                    disabled={!canEditBody}
+                                                    id="compose-sender-address"
+                                                    onBlur={
+                                                      addressField.handleBlur
+                                                    }
+                                                    onChange={(event) => {
+                                                      const localPart =
+                                                        event.currentTarget.value.replaceAll(
+                                                          /[@\s]/gu,
+                                                          ""
+                                                        );
+                                                      handleUserDraftChange();
+                                                      addressField.handleChange(
+                                                        localPart === ""
+                                                          ? ""
+                                                          : `${localPart}@${senderDomain}`
+                                                      );
+                                                    }}
+                                                    onKeyDown={(event) => {
+                                                      if (
+                                                        event.key === "Enter"
+                                                      ) {
+                                                        event.preventDefault();
+                                                        setSenderDetailsOpen(
+                                                          false
+                                                        );
+                                                      }
+                                                    }}
+                                                    placeholder={
+                                                      mailboxSenderEmail?.split(
+                                                        "@"
+                                                      )[0] ?? "hello"
+                                                    }
+                                                    value={addressField.state.value.replace(
+                                                      /@[^@]*$/u,
+                                                      ""
+                                                    )}
+                                                  />
+                                                  <InputAddon>
+                                                    @{senderDomain}
+                                                  </InputAddon>
+                                                </InputGroup>
+                                              </Field>
+                                            )}
+                                          </form.Field>
+                                        )}
                                         {editableSender ? (
                                           <Field invalid={!!error}>
                                             <FieldLabel>Sender name</FieldLabel>
