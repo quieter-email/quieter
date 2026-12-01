@@ -3,17 +3,11 @@
   "version": "10",
   "dialect": "postgres",
   "id": "7169a412-4f8d-42f3-9cbb-3671e8df0231",
-  "prevIds": [
-    "93827a6c-25f8-4a69-81fa-dde71187ee48"
-  ],
+  "prevIds": ["93827a6c-25f8-4a69-81fa-dde71187ee48"],
   "footprints": [
     {
       "statementType": "create_table",
-      "statementTarget": [
-        "table",
-        "public",
-        "calendarBookingLink"
-      ],
+      "statementTarget": ["table", "public", "calendarBookingLink"],
       "writes": [
         "s|tbl|public.calendarBookingLink",
         "n|tbl|public.calendarBookingLink",
@@ -24,17 +18,11 @@
         "n|rel|public.calendar_booking_link_token_unique",
         "n|rel|public.calendar_booking_link_owner_unique"
       ],
-      "reads": [
-        "n|sch|public"
-      ]
+      "reads": ["n|sch|public"]
     },
     {
       "statementType": "create_table",
-      "statementTarget": [
-        "table",
-        "public",
-        "calendarBookingReservation"
-      ],
+      "statementTarget": ["table", "public", "calendarBookingReservation"],
       "writes": [
         "s|tbl|public.calendarBookingReservation",
         "n|tbl|public.calendarBookingReservation",
@@ -44,9 +32,7 @@
         "n|rel|public.calendarBookingReservation_pkey",
         "n|rel|public.calendar_booking_reservation_request_unique"
       ],
-      "reads": [
-        "n|sch|public"
-      ]
+      "reads": ["n|sch|public"]
     },
     {
       "statementType": "create_index",
@@ -135,11 +121,7 @@
     },
     {
       "statementType": "create_fk",
-      "statementTarget": [
-        "table",
-        "public",
-        "calendarBookingLink"
-      ],
+      "statementTarget": ["table", "public", "calendarBookingLink"],
       "writes": [
         "s|fk|public.calendarBookingLink.calendarBookingLink_userId_user_id_fkey",
         "n|fk|public.calendarBookingLink.calendarBookingLink_userId_user_id_fkey",
@@ -158,11 +140,7 @@
     },
     {
       "statementType": "create_fk",
-      "statementTarget": [
-        "table",
-        "public",
-        "calendarBookingReservation"
-      ],
+      "statementTarget": ["table", "public", "calendarBookingReservation"],
       "writes": [
         "s|fk|public.calendarBookingReservation.calendarBookingReservation_userId_user_id_fkey",
         "n|fk|public.calendarBookingReservation.calendarBookingReservation_userId_user_id_fkey",
@@ -181,11 +159,7 @@
     },
     {
       "statementType": "create_fk",
-      "statementTarget": [
-        "table",
-        "public",
-        "calendarBookingReservation"
-      ],
+      "statementTarget": ["table", "public", "calendarBookingReservation"],
       "writes": [
         "s|fk|public.calendarBookingReservation.calendar_booking_reservation_link_owner_fk",
         "n|fk|public.calendarBookingReservation.calendar_booking_reservation_link_owner_fk",
@@ -774,14 +748,10 @@
         "table": "calendarBookingLink",
         "name": "calendarBookingLink_userId_user_id_fkey",
         "nameExplicit": false,
-        "columns": [
-          "userId"
-        ],
+        "columns": ["userId"],
         "schemaTo": "public",
         "tableTo": "user",
-        "columnsTo": [
-          "id"
-        ],
+        "columnsTo": ["id"],
         "onUpdate": "NO ACTION",
         "onDelete": "CASCADE",
         "entityType": "fks"
@@ -794,14 +764,10 @@
         "table": "calendarBookingReservation",
         "name": "calendarBookingReservation_userId_user_id_fkey",
         "nameExplicit": false,
-        "columns": [
-          "userId"
-        ],
+        "columns": ["userId"],
         "schemaTo": "public",
         "tableTo": "user",
-        "columnsTo": [
-          "id"
-        ],
+        "columnsTo": ["id"],
         "onUpdate": "NO ACTION",
         "onDelete": "CASCADE",
         "entityType": "fks"
@@ -814,16 +780,10 @@
         "table": "calendarBookingReservation",
         "name": "calendar_booking_reservation_link_owner_fk",
         "nameExplicit": true,
-        "columns": [
-          "linkId",
-          "userId"
-        ],
+        "columns": ["linkId", "userId"],
         "schemaTo": "public",
         "tableTo": "calendarBookingLink",
-        "columnsTo": [
-          "id",
-          "userId"
-        ],
+        "columnsTo": ["id", "userId"],
         "onUpdate": "NO ACTION",
         "onDelete": "NO ACTION",
         "entityType": "fks"
@@ -835,9 +795,7 @@
         "schema": "public",
         "table": "calendarBookingLink",
         "name": "calendarBookingLink_pkey",
-        "columns": [
-          "id"
-        ],
+        "columns": ["id"],
         "nameExplicit": false,
         "entityType": "pks"
       }
@@ -848,9 +806,7 @@
         "schema": "public",
         "table": "calendarBookingReservation",
         "name": "calendarBookingReservation_pkey",
-        "columns": [
-          "id"
-        ],
+        "columns": ["id"],
         "nameExplicit": false,
         "entityType": "pks"
       }
@@ -862,9 +818,7 @@
         "table": "calendarBookingLink",
         "name": "calendar_booking_link_token_unique",
         "nameExplicit": true,
-        "columns": [
-          "tokenHash"
-        ],
+        "columns": ["tokenHash"],
         "nullsNotDistinct": false,
         "entityType": "uniques"
       }
@@ -876,10 +830,7 @@
         "table": "calendarBookingLink",
         "name": "calendar_booking_link_owner_unique",
         "nameExplicit": true,
-        "columns": [
-          "id",
-          "userId"
-        ],
+        "columns": ["id", "userId"],
         "nullsNotDistinct": false,
         "entityType": "uniques"
       }
@@ -891,10 +842,7 @@
         "table": "calendarBookingReservation",
         "name": "calendar_booking_reservation_request_unique",
         "nameExplicit": true,
-        "columns": [
-          "linkId",
-          "requestId"
-        ],
+        "columns": ["linkId", "requestId"],
         "nullsNotDistinct": false,
         "entityType": "uniques"
       }
