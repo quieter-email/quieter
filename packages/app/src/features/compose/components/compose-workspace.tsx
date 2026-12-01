@@ -92,7 +92,6 @@ import {
   DialogBody,
   DialogCloseButton,
   DialogContent,
-  DialogDescription,
   DialogFooter,
   DialogHeader,
   DialogTitle,
@@ -122,6 +121,7 @@ import {
   SelectValue,
 } from "@quieter/ui/select";
 import { Text } from "@quieter/ui/text";
+import { toast } from "@quieter/ui/toast";
 import { ToolbarButton } from "@quieter/ui/toolbar";
 import { useHotkey } from "@tanstack/react-hotkeys";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -142,6 +142,7 @@ import {
 
 import { ComposeMeetingProposal } from "../../calendar/components/meeting-proposal-picker";
 import type { MeetingReplyTarget } from "../../calendar/domain/meeting-proposals";
+import { getSnippetFieldLabel } from "../domain/inline-snippet-fields";
 import { ComposeRecipientField } from "./compose-recipient-field";
 import { ComposeWorkspaceHeader } from "./compose-workspace-header";
 import { HeldSendNotice } from "./held-send-notice";
@@ -377,6 +378,7 @@ const ReadyComposeSurface = ({
   const userId = authClient.useSession().data?.user.id;
   const reducedMotion = useReducedMotion();
   const composeEditorRef = useRef<ComposeEditorHandle | null>(null);
+  const focusSnippetFieldWhenEditableRef = useRef(false);
   const [editorReady, setEditorReady] = useState(false);
   const mountedRef = useRef(false);
   useEffect(() => {
@@ -389,10 +391,6 @@ const ReadyComposeSurface = ({
   const [switchingSender, setSwitchingSender] = useState(false);
   const [senderDetailsOpen, setSenderDetailsOpen] = useState(false);
   const [slashMenuOpen, setSlashMenuOpen] = useState(false);
-  const [snippetReviewOpen, setSnippetReviewOpen] = useState(false);
-  const [unresolvedSnippetFields, setUnresolvedSnippetFields] = useState<
-    string[] | null
-  >(null);
   const attachmentInputRef = useRef<HTMLInputElement>(null);
   const dragDepthRef = useRef(0);
   const [isDraggingFiles, setIsDraggingFiles] = useState(false);
@@ -427,7 +425,7 @@ const ReadyComposeSurface = ({
     snippetStatus = "Loading snippets…";
   }
   const compose = useComposeDialogController({
-    autosavePaused: slashMenuOpen || snippetReviewOpen || switchingSender,
+    autosavePaused: slashMenuOpen || switchingSender,
     beforeNavigate,
     defaultSenderName: editableSender?.name,
     demoMode,
@@ -445,7 +443,14 @@ const ReadyComposeSurface = ({
     onClose,
     onRecipientProblem: focusComposeRecipientField,
     onRestoreUndoneSend,
-    onUnresolvedSnippetFields: setUnresolvedSnippetFields,
+    onUnresolvedSnippetFields: (fields) => {
+      if (composeEditorRef.current?.focusFirstSnippetField() !== true) {
+        focusSnippetFieldWhenEditableRef.current = true;
+      }
+      toast.error(
+        `Fill in ${fields.map(getSnippetFieldLabel).join(", ")} before sending.`
+      );
+    },
     persistDrafts,
     signature,
   });
@@ -515,6 +520,11 @@ const ReadyComposeSurface = ({
     if (canEditBody && focusEditorAfterRestoreRef.current) {
       focusEditorAfterRestoreRef.current = false;
       composeEditorRef.current?.focus();
+    }
+    // A rejected send re-enables the editor after the failure is handled.
+    if (canEditBody && focusSnippetFieldWhenEditableRef.current) {
+      focusSnippetFieldWhenEditableRef.current = false;
+      composeEditorRef.current?.focusFirstSnippetField();
     }
   }, [canEditBody]);
   const audioBusy =
@@ -995,19 +1005,7 @@ const ReadyComposeSurface = ({
                         values["recipient.name"] = recipient.name;
                       }
                     }
-                    return {
-                      mailboxId,
-                      scopeKey: JSON.stringify({
-                        bcc: form.state.values.bcc,
-                        cc: form.state.values.cc,
-                        localId: state.draft.localId,
-                        replyContext: state.draft.replyContext,
-                        senderName: form.state.values.senderName,
-                        subject: form.state.values.subject,
-                        to: form.state.values.to,
-                      }),
-                      values,
-                    };
+                    return values;
                   }}
                   html={field.state.value}
                   onBlur={() => {
@@ -1027,7 +1025,6 @@ const ReadyComposeSurface = ({
                   onInlineImageFiles={addInlineImageFiles}
                   onReadyChange={setEditorReady}
                   onSlashMenuOpenChange={setSlashMenuOpen}
-                  onSnippetReviewOpenChange={setSnippetReviewOpen}
                   snippets={snippetsQuery.data?.snippets}
                   snippetStatus={snippetStatus}
                   onCreateSnippet={
@@ -1812,37 +1809,6 @@ const ReadyComposeSurface = ({
           }}
         />
       ) : null}
-      <Dialog
-        open={unresolvedSnippetFields !== null}
-        onOpenChange={(open) => {
-          if (!open) {
-            setUnresolvedSnippetFields(null);
-          }
-        }}
-      >
-        <DialogContent
-          finalFocus={() => composeEditorRef.current?.getElement() ?? false}
-        >
-          <DialogHeader>
-            <DialogTitle>Complete snippet fields</DialogTitle>
-            <DialogDescription>
-              Replace the marked fields in your message before sending.
-            </DialogDescription>
-          </DialogHeader>
-          <DialogBody>
-            <Text className="break-words">
-              {unresolvedSnippetFields
-                ?.map((name) => `{{?${name}}}`)
-                .join(", ")}
-            </Text>
-          </DialogBody>
-          <DialogFooter>
-            <DialogCloseButton variant="default">
-              Review fields
-            </DialogCloseButton>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
     </>
   );
 };

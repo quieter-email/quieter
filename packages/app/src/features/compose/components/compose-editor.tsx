@@ -59,6 +59,7 @@ import { FileHandler } from "@tiptap/extension-file-handler";
 import { Link } from "@tiptap/extension-link";
 import { Placeholder } from "@tiptap/extension-placeholder";
 import { Underline } from "@tiptap/extension-underline";
+import { TextSelection } from "@tiptap/pm/state";
 import { EditorContent, useEditor, useEditorState } from "@tiptap/react";
 import { BubbleMenu } from "@tiptap/react/menus";
 import { StarterKit } from "@tiptap/starter-kit";
@@ -75,21 +76,11 @@ import {
 import type { ReactNode, Ref } from "react";
 
 import { ComposeImage } from "../domain/compose-image";
-import { InsertSnippetDialog } from "./insert-snippet-dialog";
-
-type ComposeSnippetContext = {
-  mailboxId: string | null;
-  scopeKey: string;
-  values: SnippetContextValues;
-};
-
-type SnippetReview = {
-  context: ComposeSnippetContext;
-  document: Editor["state"]["doc"];
-  editor: Editor;
-  range: Range;
-  source: string;
-};
+import {
+  isSnippetFieldSelected,
+  selectNextSnippetField,
+  SnippetFields,
+} from "../domain/inline-snippet-fields";
 
 const ComposeQuote = Extension.create({
   addGlobalAttributes() {
@@ -132,8 +123,7 @@ type ComposeEditorProps = {
   onCreateSnippet?: (text: string) => void;
   onManageSnippets?: () => void;
   onSlashMenuOpenChange?: (open: boolean) => void;
-  getSnippetContext?: () => ComposeSnippetContext;
-  onSnippetReviewOpenChange?: (open: boolean) => void;
+  getSnippetContext?: () => SnippetContextValues;
   onRecordingStart?: () => void;
   onRecordingStop?: () => void;
   onRecordingCancel?: () => void;
@@ -147,7 +137,7 @@ type ComposeEditorProps = {
 
 export type ComposeEditorHandle = {
   focus: () => void;
-  getElement: () => HTMLElement | null;
+  focusFirstSnippetField: () => boolean;
   getDocument: () => unknown;
   normalizeHtml: (html: string) => string;
   getTextFromHtml: (html: string) => string;
@@ -199,7 +189,6 @@ export const ComposeEditor = ({
   onManageSnippets,
   onSlashMenuOpenChange,
   getSnippetContext,
-  onSnippetReviewOpenChange,
   onRecordingStart,
   onRecordingStop,
   onRecordingCancel,
@@ -218,15 +207,11 @@ export const ComposeEditor = ({
   } | null>(null);
   const [linkUrl, setLinkUrl] = useState("");
   const [linkError, setLinkError] = useState("");
-  const [snippetReview, setSnippetReview] = useState<SnippetReview | null>(
-    null
-  );
   const commandOptions = useRef({
     getSnippetContext,
     onCreateSnippet,
     onManageSnippets,
     onSlashMenuOpenChange,
-    onSnippetReviewOpenChange,
     snippetStatus,
     snippets,
   });
@@ -236,13 +221,11 @@ export const ComposeEditor = ({
       onCreateSnippet,
       onManageSnippets,
       onSlashMenuOpenChange,
-      onSnippetReviewOpenChange,
       snippetStatus,
       snippets,
     };
   }, [
     getSnippetContext,
-    onSnippetReviewOpenChange,
     snippets,
     snippetStatus,
     onCreateSnippet,
@@ -268,6 +251,7 @@ export const ComposeEditor = ({
         underline: false,
       }),
       ComposeSignature,
+      SnippetFields,
       // oxlint-disable-next-line react/refs -- Tiptap invokes suggestion callbacks after render, when command options and input refs are current.
       SlashCommands.configure({
         getItems: (query, currentEditor) =>
@@ -281,24 +265,19 @@ export const ComposeEditor = ({
               setLink({ kind: "web", range });
             },
             onInsertSnippet: (targetEditor, range, source) => {
-              const context = commandOptions.current.getSnippetContext?.() ?? {
-                mailboxId: null,
-                scopeKey: "",
-                values: {},
-              };
-              const resolved = resolveSnippetVariables(source, context.values);
-              if (resolved.fields.length === 0) {
-                insertComposeSnippet(targetEditor, range, resolved.text);
-                return;
-              }
-              setSnippetReview({
-                context,
-                document: targetEditor.state.doc,
-                editor: targetEditor,
+              insertComposeSnippet(
+                targetEditor,
                 range,
-                source,
-              });
-              commandOptions.current.onSnippetReviewOpenChange?.(true);
+                resolveSnippetVariables(
+                  source,
+                  commandOptions.current.getSnippetContext?.() ?? {}
+                ).text
+              );
+              selectNextSnippetField(
+                targetEditor,
+                range.from,
+                targetEditor.state.selection.from
+              );
             },
             onManageSnippets: commandOptions.current.onManageSnippets,
             query,
@@ -350,9 +329,17 @@ export const ComposeEditor = ({
     focus: () => {
       editor?.commands.focus();
     },
+    focusFirstSnippetField: () => {
+      if (editor?.isEditable !== true) {
+        return false;
+      }
+      if (!selectNextSnippetField(editor, 0)) {
+        editor.commands.focus();
+      }
+      return true;
+    },
     getDocument: () =>
       editor ? { content: editor.getJSON(), version: 1 } : null,
-    getElement: () => editor?.view.dom ?? null,
     getTextFromHtml: (value) => {
       if (!editor) {
         return (
@@ -537,6 +524,18 @@ export const ComposeEditor = ({
           appendTo={() => window.document.body}
           className="z-50"
           options={{ offset: 6, placement: "top", shift: { padding: 8 } }}
+          // Matches the default visibility check, except that a selected snippet placeholder keeps nearby text visible.
+          shouldShow={({ element, from, state, to, view }) =>
+            (view.hasFocus() ||
+              element.contains(window.document.activeElement)) &&
+            editor.isEditable &&
+            !state.selection.empty &&
+            !(
+              state.selection instanceof TextSelection &&
+              state.doc.textBetween(from, to).length === 0
+            ) &&
+            !isSnippetFieldSelected(state)
+          }
           updateDelay={0}
         >
           {/* oxlint-disable-next-line no-use-before-define -- The toolbar renders after module initialization. */}
@@ -555,41 +554,6 @@ export const ComposeEditor = ({
         ref={imageInputRef}
         type="file"
       />
-      {snippetReview ? (
-        <InsertSnippetDialog
-          source={snippetReview.source}
-          context={snippetReview.context.values}
-          editorElement={snippetReview.editor.view.dom}
-          onCancel={() => {
-            setSnippetReview(null);
-            onSnippetReviewOpenChange?.(false);
-          }}
-          onInsert={(text) => {
-            const currentContext = getSnippetContext?.() ?? {
-              mailboxId: null,
-              scopeKey: "",
-              values: {},
-            };
-            if (
-              snippetReview.editor.isDestroyed ||
-              !snippetReview.editor.isEditable ||
-              !snippetReview.editor.state.doc.eq(snippetReview.document) ||
-              JSON.stringify(currentContext) !==
-                JSON.stringify(snippetReview.context)
-            ) {
-              return "This draft or its recipients changed. Cancel and insert the snippet again.";
-            }
-            insertComposeSnippet(
-              snippetReview.editor,
-              snippetReview.range,
-              text
-            );
-            setSnippetReview(null);
-            onSnippetReviewOpenChange?.(false);
-            return null;
-          }}
-        />
-      ) : null}
       <Dialog
         open={link !== null}
         onOpenChange={(open) => {
