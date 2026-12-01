@@ -32,6 +32,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 import type { PropsWithChildren } from "react";
 
+import { revokeMeetingProposals } from "../features/calendar/domain/meeting-proposals";
 import { AccountDateTimeProvider } from "../features/settings/components/account-date-time-provider";
 import { AuthorizedSessionContext } from "./authorized-session-context";
 
@@ -92,6 +93,7 @@ const SessionQueryProvider = ({
       queueMicrotask(() => {
         if (lifetime.current === generation) {
           disposeMailMutations(queryClient);
+          revokeMeetingProposals(userId);
           queryClient.clear();
         }
       });
