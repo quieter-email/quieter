@@ -450,6 +450,7 @@ export const organization = pgTable(
   "organization",
   {
     billingDeletionRequestedAt: timestamp("billingDeletionRequestedAt"),
+    billingOwnerChangedAt: timestamp("billingOwnerChangedAt"),
     billingOwnerUserId: text("billingOwnerUserId").references(() => user.id, {
       onDelete: "set null",
     }),
@@ -3704,6 +3705,9 @@ export const organizationMailUsageEvent = pgTable(
       table.organizationId,
       table.createdAt
     ),
+    index("organization_mail_usage_event_inbound_provider_idx")
+      .on(table.providerMessageId)
+      .where(sql`${table.direction} = 'inbound'`),
     unique("organization_mail_usage_event_dedupe_key_unique").on(
       table.dedupeKey
     ),
