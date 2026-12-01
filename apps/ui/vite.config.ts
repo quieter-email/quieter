@@ -1,0 +1,17 @@
+import tailwindcss from "@tailwindcss/vite";
+import react from "@vitejs/plugin-react";
+import { defineConfig } from "vite-plus";
+
+export default defineConfig({
+  envPrefix: [],
+  plugins: [react(), tailwindcss()],
+  resolve: {
+    dedupe: [
+      "@tanstack/react-query",
+      "@tanstack/react-router",
+      "motion",
+      "react",
+      "react-dom",
+    ],
+  },
+});
