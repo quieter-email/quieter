@@ -342,7 +342,7 @@ describe("booking read boundaries", () => {
       for (const [error, metadata] of mocks.report.mock.calls) {
         expect(error).toBeInstanceOf(Error);
         if (!(error instanceof Error)) {
-          throw new Error("Unexpected error report.");
+          throw new TypeError("Unexpected error report.");
         }
         expect(error.message).not.toMatch(/private|guest@example/u);
         expect(error.cause).toBeUndefined();

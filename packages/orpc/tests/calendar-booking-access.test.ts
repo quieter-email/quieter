@@ -322,7 +322,7 @@ describe("booking account scope", () => {
     for (const [error] of mocks.report.mock.calls) {
       expect(error).toBeInstanceOf(Error);
       if (!(error instanceof Error)) {
-        throw new Error("Unexpected report value.");
+        throw new TypeError("Unexpected report value.");
       }
       expect(error.message).not.toContain("provider-private-record");
       expect(error.cause).toBeUndefined();

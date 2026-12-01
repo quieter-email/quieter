@@ -565,7 +565,7 @@ describe("booking reservation SQL preparation", () => {
     for (const [error, metadata] of mocks.report.mock.calls) {
       expect(error).toBeInstanceOf(Error);
       if (!(error instanceof Error)) {
-        throw new Error("Unexpected error report.");
+        throw new TypeError("Unexpected error report.");
       }
       expect(error.message).not.toMatch(/private|Alex|Example/u);
       expect(error.cause).toBeUndefined();
