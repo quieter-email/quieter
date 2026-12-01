@@ -69,9 +69,11 @@ export const orpcActions = {
   },
   calendar: {
     accounts: ["read", "List connected calendar accounts."],
+    availability: "internal",
     calendars: ["read", "List calendars on a connected account."],
     colors: ["read", "List event colors for a calendar."],
     create: ["write", "Create an event on a calendar."],
+    createFromProposal: "internal",
     delete: ["delete", "Delete a specific calendar event."],
     event: ["read", "Read a calendar event."],
     events: ["read", "List events in a date range."],
