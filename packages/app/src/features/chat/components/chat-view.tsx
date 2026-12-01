@@ -15,9 +15,12 @@ import {
   isForegroundClientToolName,
   openPanelInputSchema,
   openPanelOutputSchema,
+  quieterActionErrorSchema,
+  quieterChangeReceiptSchema,
   isCalendarWriteToolName,
   calendarWriteInputSchemas,
   resolveCalendarWriteReview,
+  resolveQuieterActionReview,
   saveComposeDraftInputSchema,
   saveComposeDraftOutputSchema,
   sendMailOutputSchema,
@@ -41,6 +44,7 @@ import {
   getMailboxThreadQueriesKey,
   getThreadQueryKey,
 } from "@quieter/app/lib/mail/thread-query-keys";
+import { getMailboxesQueryKey } from "@quieter/app/lib/mailboxes-query";
 import { rpc } from "@quieter/app/lib/orpc";
 import { inboxRouteApi } from "@quieter/app/lib/route-apis";
 import { appFetch, getApiUrl } from "@quieter/app/runtime";
@@ -69,6 +73,7 @@ import type {
 } from "../domain/chat-queue";
 import {
   cancelForegroundMessages,
+  foregroundRequestMessage,
   needsForegroundContinuation,
 } from "../domain/foreground-messages";
 import { useChatDictation } from "../domain/use-chat-dictation";
@@ -276,7 +281,7 @@ const ChatSession = ({
                 : {}),
               foreground: { ...foreground, expiresAt: Date.now() + 120_000 },
               mailboxId: workspace.mailboxId,
-              message,
+              message: foregroundRequestMessage(message),
               threadId: edit?.chatId ?? threadId,
               trigger,
             },
@@ -322,6 +327,68 @@ const ChatSession = ({
           continue;
         }
         const toolName = part.type.replace("tool-", "");
+        if (toolName === "quieter_change") {
+          const receipt = quieterChangeReceiptSchema.safeParse(part.output);
+          if (receipt.success) {
+            appliedReceipts.current.add(part.toolCallId);
+            const { action, mailboxId } = receipt.data;
+            const [domain] = action.split(".");
+            if (domain !== undefined && action.includes(".")) {
+              void queryClient.invalidateQueries({ queryKey: [[domain]] });
+            }
+            if (mailboxId !== undefined) {
+              void refreshMailQueries([
+                getMessagesQueryKey(mailboxId, "inbox").slice(0, 2),
+                getMailboxThreadQueriesKey(mailboxId),
+                ["reminders", mailboxId],
+                ["reminder-suggestion", mailboxId],
+                getChatsQueryKey(mailboxId),
+              ]);
+            }
+            if (
+              userId !== undefined &&
+              (domain === "calendar" || domain === "connectors")
+            ) {
+              const mutation = calendarMutationResultSchema.safeParse(
+                receipt.data.result
+              );
+              if (mutation.success) {
+                void (async () => {
+                  try {
+                    await applyCalendarMutationReceipt(
+                      queryClient,
+                      userId,
+                      mutation.data
+                    );
+                  } catch (error) {
+                    toastError(error, {
+                      boundary: "assistant-calendar-refresh",
+                    });
+                  }
+                })();
+              } else {
+                void queryClient.invalidateQueries({
+                  queryKey: ["calendar", userId],
+                });
+              }
+            }
+            if (domain === "mail" || domain === "team") {
+              void queryClient.invalidateQueries({
+                queryKey: getMailboxesQueryKey(),
+              });
+            }
+          } else {
+            const failure = quieterActionErrorSchema.safeParse(part.output);
+            if (failure.success) {
+              appliedReceipts.current.add(part.toolCallId);
+              toastError(failure.data, {
+                fallback: failure.data.error,
+                report: false,
+              });
+            }
+          }
+          continue;
+        }
         if (toolName === "modify_mail" || toolName === "modify_mail_batch") {
           const changed =
             toolName === "modify_mail_batch"
@@ -720,13 +787,30 @@ const ChatSession = ({
         return [];
       }
       const toolName = part.type.replace("tool-", "");
+      const actionReview =
+        toolName === "quieter_change"
+          ? resolveQuieterActionReview({
+              input: part.input,
+              transcript: [message],
+            })
+          : undefined;
       return [
         {
+          actionReview,
           approve: () => {
             if (
               foregroundRef.current &&
               workspace.control.isCurrent(foregroundRef.current.generation)
             ) {
+              if (toolName === "quieter_change" && actionReview === undefined) {
+                void chat.addToolApprovalResponse({
+                  approved: false,
+                  id: part.approval.id,
+                  reason:
+                    "Preview this exact change before requesting approval again.",
+                });
+                return;
+              }
               if (isCalendarWriteToolName(toolName)) {
                 if (
                   resolveCalendarWriteReview({

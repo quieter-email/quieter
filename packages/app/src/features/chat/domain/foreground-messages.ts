@@ -2,6 +2,33 @@ import { isForegroundClientToolName } from "@quieter/ai/chat-tools";
 import { isToolUIPart } from "ai";
 import type { UIMessage } from "ai";
 
+export const foregroundRequestMessage = (message: UIMessage | undefined) => {
+  if (message?.role !== "assistant") {
+    return message;
+  }
+  const parts: Record<string, unknown>[] = [];
+  for (const part of message.parts) {
+    if (!isToolUIPart(part)) {
+      continue;
+    }
+    const identity = {
+      state: part.state,
+      toolCallId: part.toolCallId,
+      type: part.type,
+    };
+    if (part.state === "approval-responded") {
+      parts.push({ ...identity, approval: part.approval });
+    } else if (isForegroundClientToolName(part.type.slice("tool-".length))) {
+      if (part.state === "output-available") {
+        parts.push({ ...identity, output: part.output });
+      } else if (part.state === "output-error") {
+        parts.push({ ...identity, errorText: part.errorText });
+      }
+    }
+  }
+  return { id: message.id, parts, role: message.role };
+};
+
 export const needsForegroundContinuation = (messages: UIMessage[]) => {
   const message = messages.at(-1);
   if (message?.role !== "assistant") {

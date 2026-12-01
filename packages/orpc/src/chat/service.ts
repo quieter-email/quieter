@@ -123,6 +123,10 @@ import { loadChatEditHistory } from "./edit-history";
 import { createLinearChatTools } from "./linear-tools";
 import { createMailReadChatTools, mailReadToolsPrompt } from "./mail-tools";
 import {
+  createQuieterActionsChatTools,
+  quieterActionsPrompt,
+} from "./quieter-tools";
+import {
   chatReplyInterruption,
   filterChatToolInputDrafts,
 } from "./reply-stream";
@@ -148,6 +152,7 @@ const CHAT_CREATION_RECEIPTS = new Set([
   "create_calendar_event",
   "create_reminder",
   "linear_write",
+  "quieter_change",
   "send_mail",
 ]);
 const UNCERTAIN_ACTION_ERROR =
@@ -1078,6 +1083,7 @@ const prepareChatContext = async (input: {
 // The request coordinates authorization, persistence, tool availability, and
 // streaming in one boundary.
 type ChatResponseInput = {
+  accountActions?: { headers: Headers; origin: string };
   body: unknown;
   request: Pick<Request, "signal">;
   scheduleBackgroundTask?: (task: Promise<unknown>) => void;
@@ -1764,6 +1770,16 @@ const createAiChatResponseInRequest = async (
         userId: input.userId,
       })
     ),
+    ...(input.accountActions !== undefined && input.toolAccess !== "read"
+      ? createQuieterActionsChatTools({
+          ...input.accountActions,
+          mailboxId,
+          scheduleBackgroundTask: input.scheduleBackgroundTask,
+          threadId,
+          transcript,
+          userId: input.userId,
+        })
+      : {}),
   };
 
   const tools =
@@ -1967,6 +1983,9 @@ const createAiChatResponseInRequest = async (
     calendarToolsPrompt,
     linearToolsPrompt,
     connectorToolsPrompt,
+    input.accountActions !== undefined && input.toolAccess !== "read"
+      ? quieterActionsPrompt
+      : "",
   ].join("\n\n");
 
   const usageId = crypto.randomUUID();

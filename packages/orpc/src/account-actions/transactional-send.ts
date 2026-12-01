@@ -1,4 +1,3 @@
-import type { CallToolResult, McpServer } from "@modelcontextprotocol/server";
 import { otpTokenSchema } from "@quieter/mail/otp-token";
 import { MESSAGES_API_PATH, SEND_API_PATH } from "@quieter/mail/public-api";
 import {
@@ -9,17 +8,15 @@ import {
 import type { SendMessageInput, SendMessageResult } from "@quieter/mail/send";
 import { z } from "zod";
 
-import {
-  mcpAuthorizationSchema,
-  requireMcpApproval,
-} from "./mcp-approval.server";
+import { authorizeAccountChange, mcpAuthorizationSchema } from "./approval";
+import type { AccountActionRegistrar, ActionResult } from "./contracts";
 import {
   assertTransactionalTeamAccess,
   runTransactionalTool,
   transactionalOrganizationIdSchema,
   transactionalToolError,
-} from "./transactional-mcp-access.server";
-import type { TransactionalMailAccess } from "./transactional-mcp-access.server";
+} from "./transactional-access";
+import type { TransactionalMailAccess } from "./transactional-access";
 
 const addressListSchema = z
   .union([z.string(), z.array(z.string())])
@@ -128,8 +125,7 @@ export type SendTransactionalMail = (input: {
 }) => Promise<SendMessageResult>;
 
 const defaultSendTransactionalMail: SendTransactionalMail = async (input) => {
-  const { sendOrganizationMailMessage } =
-    await import("@quieter/orpc/organization-mail");
+  const { sendOrganizationMailMessage } = await import("../organization-mail");
   return await sendOrganizationMailMessage(input);
 };
 
@@ -147,7 +143,7 @@ const sendAnnotations = {
 const dispatchTransactionalMail = async (
   input: Parameters<SendTransactionalMail>[0],
   sendTransactionalMail: SendTransactionalMail
-): Promise<CallToolResult> => {
+): Promise<ActionResult> => {
   const result = await sendTransactionalMail(input);
   const structuredContent = sendEmailOutputSchema.parse({
     idempotent: result.idempotent === true,
@@ -167,12 +163,12 @@ const dispatchTransactionalMail = async (
 };
 
 export const registerTransactionalMailSendTool = (
-  server: McpServer,
+  registrar: AccountActionRegistrar,
   access: TransactionalMailAccess,
   sendTransactionalMail = defaultSendTransactionalMail
 ) => {
   if ("organizationId" in access) {
-    server.registerTool(
+    registrar.registerTool(
       "send_email",
       {
         annotations: sendAnnotations,
@@ -189,6 +185,7 @@ export const registerTransactionalMailSendTool = (
           );
         }
         return await runTransactionalTool(
+          access,
           "transactional-mail-mcp-send",
           "Could not send the mail message. Try again later.",
           async () =>
@@ -202,21 +199,33 @@ export const registerTransactionalMailSendTool = (
     return;
   }
 
-  server.registerTool(
+  const accountSendInputSchema = sendEmailInputSchema
+    .extend({
+      idempotencyKey: sendEmailInputSchema.shape.idempotencyKey.unwrap(),
+      organizationId: transactionalOrganizationIdSchema,
+    })
+    .strict();
+  const mcpSendInputSchema = accountSendInputSchema.extend({
+    authorization: mcpAuthorizationSchema.optional(),
+  });
+  const appConfirmation = access.confirmChange !== undefined;
+  registrar.registerTool(
     sendToolName,
     {
       annotations: sendAnnotations,
-      description: `${sendToolDescription} Omit authorization to get a preview, then show the user the exact message and use the returned authorization only after approval. Use send_without_review only when the user expressly waives review. Provide a new idempotency key for each intended send, and reuse the same key and arguments for approvals and retries.`,
-      inputSchema: sendEmailInputSchema
-        .extend({
-          authorization: mcpAuthorizationSchema.optional(),
-          idempotencyKey: sendEmailInputSchema.shape.idempotencyKey.unwrap(),
-          organizationId: transactionalOrganizationIdSchema,
-        })
-        .strict(),
+      description: appConfirmation
+        ? `${sendToolDescription} The app handles review and confirmation. Provide a new idempotency key for each intended send and reuse the same key on retries.`
+        : `${sendToolDescription} Omit authorization to get a preview, then show the user the exact message and use the returned authorization only after approval. Use send_without_review only when the user expressly waives review. Provide a new idempotency key for each intended send, and reuse the same key and arguments for approvals and retries.`,
+      inputSchema: appConfirmation
+        ? accountSendInputSchema
+        : mcpSendInputSchema,
       title: "Send transactional email",
     },
-    async ({ authorization, organizationId, ...args }) => {
+    async ({
+      authorization,
+      organizationId,
+      ...args
+    }: z.output<typeof mcpSendInputSchema>) => {
       const parsed = sendMessageInputSchema.safeParse(args);
       if (!parsed.success) {
         return transactionalToolError(
@@ -225,6 +234,7 @@ export const registerTransactionalMailSendTool = (
       }
       const message = parsed.data;
       return await runTransactionalTool(
+        access,
         "transactional-mail-mcp-send",
         "Could not send the mail message. Try again later.",
         async () => {
@@ -233,20 +243,24 @@ export const registerTransactionalMailSendTool = (
             requireApiKeys: true,
             userId: access.userId,
           });
-          const approval = requireMcpApproval({
-            action: sendToolName,
-            authorization,
-            effect: "send",
-            payload: { message, organizationId },
-            preview: {
-              ...message,
-              attachments: message.attachments.map(
-                ({ content: _content, ...metadata }) => metadata
-              ),
-              organizationId,
+          const approval = await authorizeAccountChange(
+            access,
+            {
+              action: sendToolName,
+              description:
+                "Send transactional email from a verified team domain.",
+              effect: "send",
+              payload: { message, organizationId },
+              preview: {
+                ...message,
+                attachments: message.attachments.map(
+                  ({ content: _content, ...metadata }) => metadata
+                ),
+                organizationId,
+              },
             },
-            principal: access.principal,
-          });
+            authorization
+          );
           if (approval !== null) {
             return approval;
           }

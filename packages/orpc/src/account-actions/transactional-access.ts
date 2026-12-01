@@ -1,12 +1,15 @@
-import type { CallToolResult } from "@modelcontextprotocol/server";
 import { ORPCError } from "@orpc/server";
+import { reportError } from "@quieter/observability";
 import { z } from "zod";
 
-import { reportServerError } from "../public-http/runtime";
+import type { AccountActionApproval, ActionResult } from "./contracts";
 
-export type TransactionalMailAccess =
+export type TransactionalMailAccess = (
   | { organizationId: string }
-  | { principal: string; userId: string };
+  | ({ userId: string } & AccountActionApproval)
+) & {
+  reportFailure?: (error: unknown, boundary: string) => void;
+};
 
 export const transactionalOrganizationIdSchema = z
   .string()
@@ -20,12 +23,12 @@ export const assertTransactionalTeamAccess = async (input: {
   userId: string;
 }) => {
   const { assertUserCanManageOrganizationSettings } =
-    await import("@quieter/orpc/mail-domain");
+    await import("../mail-domain/service");
   await assertUserCanManageOrganizationSettings(input);
 
   if (input.requireApiKeys) {
     const { organizationHasBillingFeature } =
-      await import("@quieter/orpc/organization-mail");
+      await import("../organization-mail");
     const hasAccess = await organizationHasBillingFeature({
       feature: "organizationApiKeys",
       organizationId: input.organizationId,
@@ -38,16 +41,17 @@ export const assertTransactionalTeamAccess = async (input: {
   }
 };
 
-export const transactionalToolError = (message: string): CallToolResult => ({
+export const transactionalToolError = (message: string): ActionResult => ({
   content: [{ text: message, type: "text" }],
   isError: true,
 });
 
 export const runTransactionalTool = async (
+  access: TransactionalMailAccess,
   boundary: string,
   failureMessage: string,
-  action: () => Promise<CallToolResult>
-): Promise<CallToolResult> => {
+  action: () => Promise<ActionResult>
+): Promise<ActionResult> => {
   try {
     return await action();
   } catch (error) {
@@ -63,7 +67,11 @@ export const runTransactionalTool = async (
     ) {
       return transactionalToolError(error.message);
     }
-    reportServerError(error, boundary);
+    if (access.reportFailure === undefined) {
+      reportError(error, { boundary });
+    } else {
+      access.reportFailure(error, boundary);
+    }
     return transactionalToolError(failureMessage);
   }
 };
