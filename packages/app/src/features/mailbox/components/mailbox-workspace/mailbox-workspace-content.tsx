@@ -1414,7 +1414,6 @@ const MailboxWorkspaceContentInner = ({
                         }}
                         onRenameChat={onRenameChat}
                         onMinimize={minimizeAssistant}
-                        onRevealWorkspace={revealWorkspace}
                       >
                         {assistantOpened ? (
                           <Suspense fallback={<PanelLoading label="chat" />}>

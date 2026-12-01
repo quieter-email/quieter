@@ -347,10 +347,10 @@ const operations: Record<
   },
   search_semantic_mail: {
     category: "search",
-    complete: "Searched your mail by meaning",
-    failed: "Couldn't search your mail",
-    pending: "Searching your mail by meaning…",
-    subject: "Mail search",
+    complete: "Found related emails",
+    failed: "Couldn't find related emails",
+    pending: "Finding related emails…",
+    subject: "Related emails",
   },
   send_mail: {
     category: "draft",
@@ -593,13 +593,13 @@ const describeActivity = (
         activity.phase = "complete";
         activity.title =
           name !== "read_mail_thread" && result.data.messages.length === 0
-            ? "No matching emails"
+            ? `No ${name === "search_semantic_mail" ? "related" : "matching"} emails`
             : operation.complete;
         activity.context = [
           ...(result.data.subject ? [result.data.subject] : []),
           ...(result.data.nextPageToken ? ["More matches are available."] : []),
           ...(result.data.coverage?.complete === false
-            ? ["Search coverage is incomplete."]
+            ? ["Some recent mail isn't ready to search yet."]
             : []),
           ...(result.data.mailLookbackDays === undefined
             ? []

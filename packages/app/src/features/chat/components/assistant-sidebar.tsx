@@ -52,7 +52,6 @@ type AssistantSidebarProps = {
   onFocusRequestHandled?: (request: number) => void;
   onMinimize: () => void;
   onNewChat: () => void;
-  onRevealWorkspace?: () => void;
   onRenameChat: (chatId: string, title: string) => void;
   open: boolean;
 };
@@ -74,7 +73,6 @@ export const AssistantSidebar = ({
   onMinimize,
   onNewChat,
   onRenameChat,
-  onRevealWorkspace,
   open,
 }: AssistantSidebarProps) => {
   const reminders = useReminderList(mailboxId, "active", demo);
@@ -287,7 +285,7 @@ export const AssistantSidebar = ({
                         setHistorySearchOpen(true);
                       }}
                     >
-                      Search conversations and mail
+                      Search conversations
                     </DropdownMenuItem>
                     <DropdownMenuSeparator />
                     <p className="px-2 py-1.5 text-caption text-muted-fg">
@@ -405,7 +403,6 @@ export const AssistantSidebar = ({
                   onChatSelect(chatId);
                   closeHistorySearch();
                 }}
-                onMailOpened={onRevealWorkspace}
               />
             </div>
           ) : null}

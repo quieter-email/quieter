@@ -2,6 +2,7 @@
 
 import {
   Cancel01Icon,
+  MailSearch01Icon,
   Refresh01Icon,
   Search01Icon,
   SparklesIcon,
@@ -74,6 +75,7 @@ export const MessageListSearchView = ({
     datePopoverLeft,
     dismissSearch,
     fieldRef,
+    findRelated,
     focusTextInput,
     handleFilterSelection,
     handleSearchFieldBlur,
@@ -437,6 +439,38 @@ export const MessageListSearchView = ({
                     </Button>
                   </IconButtonTooltip>
                 )}
+                {findRelated !== null &&
+                  currentState.text.trim().length > 0 && (
+                    <IconButtonTooltip
+                      key="find-related"
+                      label="Find related emails"
+                    >
+                      <Button
+                        aria-keyshortcuts="Shift+Enter"
+                        aria-label="Find related emails"
+                        onClick={(event) => {
+                          event.stopPropagation();
+                          findRelated();
+                        }}
+                        onMouseDown={(event) => {
+                          event.preventDefault();
+                        }}
+                        size="icon-xs"
+                        type="button"
+                        variant="ghost"
+                        render={
+                          <m.button
+                            initial={{ opacity: 0, scale: 0.9 }}
+                            animate={{ opacity: 1, scale: 1 }}
+                            exit={{ opacity: 0, scale: 0.9 }}
+                            transition={{ duration: 0.15 }}
+                          />
+                        }
+                      >
+                        <Icon icon={MailSearch01Icon} />
+                      </Button>
+                    </IconButtonTooltip>
+                  )}
               </AnimatePresence>
             </LazyMotion>
             <div className="relative grid size-6 shrink-0 place-items-center">
