@@ -53,7 +53,10 @@ import {
 } from "../mail-importance";
 import { readMailboxChanges } from "../mailbox-changes";
 import { assertAccessibleMailbox } from "../mailbox/service";
-import { getManagedMessageAttachment } from "../managed-mail/messages/attachments";
+import {
+  getManagedMessageAttachment,
+  getManagedMessageAttachments,
+} from "../managed-mail/messages/attachments";
 import { getManagedDraft } from "../managed-mail/messages/get-draft";
 import {
   getManagedMessageDelivery,
@@ -378,6 +381,35 @@ const replayGmailMailbox = async ({
   };
 };
 
+const getGmailAttachmentFile = async (
+  accessToken: string,
+  input: {
+    attachmentId: string;
+    fileName: string;
+    messageId: string;
+    mimeType: string;
+  },
+  signal?: AbortSignal
+) => {
+  const attachment = await getMessageAttachment(
+    accessToken,
+    input.messageId,
+    input.attachmentId,
+    signal
+  );
+  const bytes = attachment.data
+    ? Uint8Array.from(
+        atob(attachment.data.replaceAll("-", "+").replaceAll("_", "/")),
+        (char) => char.codePointAt(0) ?? 0
+      )
+    : new Uint8Array();
+  return {
+    attachmentId: input.attachmentId,
+    file: new File([bytes], input.fileName, { type: input.mimeType }),
+    size: attachment.size ?? bytes.byteLength,
+  };
+};
+
 export const queriesMailOperations = {
   getAttachment: async ({
     context,
@@ -399,30 +431,8 @@ export const queriesMailOperations = {
     return await callGmail(
       context,
       input.mailboxId,
-      async (accessToken, signal) => {
-        const attachment = await getMessageAttachment(
-          accessToken,
-          input.messageId,
-          input.attachmentId,
-          signal
-        );
-        const attachmentData = attachment.data;
-        const bytes = attachmentData
-          ? Uint8Array.from(
-              atob(attachmentData.replaceAll("-", "+").replaceAll("_", "/")),
-              (char) => char.codePointAt(0) ?? 0
-            )
-          : new Uint8Array();
-
-        return {
-          attachmentId: attachment.attachmentId ?? input.attachmentId,
-          file: new File([bytes], input.fileName, {
-            lastModified: Date.now(),
-            type: input.mimeType,
-          }),
-          size: attachment.size ?? bytes.byteLength,
-        };
-      }
+      async (accessToken, signal) =>
+        await getGmailAttachmentFile(accessToken, input, signal)
     );
   },
   getDraft: async ({
@@ -532,6 +542,59 @@ export const queriesMailOperations = {
               ? parsed.replyContext
               : null,
         };
+      }
+    );
+  },
+  getInlineAttachments: async ({
+    context,
+    input,
+  }: {
+    context: MailRequestContext;
+    input: MailInputs["getInlineAttachments"];
+  }) => {
+    const selectedMailbox = await assertAccessibleMailbox({
+      mailboxId: input.mailboxId,
+      userId: context.userId,
+    });
+    if (selectedMailbox.provider === "managed") {
+      return await getManagedMessageAttachments({
+        attachmentIds: input.attachments.map(
+          ({ attachmentId }) => attachmentId
+        ),
+        mailboxId: input.mailboxId,
+        messageId: input.messageId,
+        userId: context.userId,
+      });
+    }
+    return await callGmail(
+      context,
+      input.mailboxId,
+      async (accessToken, signal) => {
+        const files: Awaited<ReturnType<typeof getGmailAttachmentFile>>[] = [];
+        for (let offset = 0; offset < input.attachments.length; offset += 4) {
+          const batch = await Promise.all(
+            input.attachments
+              .slice(offset, offset + 4)
+              .map(async (attachment) => {
+                try {
+                  return [
+                    await getGmailAttachmentFile(
+                      accessToken,
+                      { ...attachment, messageId: input.messageId },
+                      signal
+                    ),
+                  ];
+                } catch (error) {
+                  if (isGmailServiceError(error) && error.status === 404) {
+                    return [];
+                  }
+                  throw error;
+                }
+              })
+          );
+          files.push(...batch.flat());
+        }
+        return files;
       }
     );
   },

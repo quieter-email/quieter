@@ -783,7 +783,7 @@ const recordAiCreditUsage = async (input: {
     .from(mailbox)
     .where(eq(mailbox.id, mailboxId))
     .limit(1);
-  if (mailboxRow === undefined) {
+  if (mailboxRow === undefined || mailboxRow.organizationId === null) {
     return;
   }
 
@@ -820,15 +820,9 @@ export const reportAiUsage = async (input: {
     cachedTokens?: number;
     cacheWriteTokens?: number;
   };
-  usageKind: Extract<
+  usageKind: Exclude<
     BillingUsageKind,
-    | "importance"
-    | "aiChat"
-    | "aiMemory"
-    | "mailAction"
-    | "autoLabel"
-    | "usefulDetails"
-    | "verificationCode"
+    "inboundMail" | "other" | "outboundMail"
   >;
   userId: string;
 }) => {

@@ -8,6 +8,10 @@ import {
   runDetached,
 } from "@quieter/app/features/settings/components/mailboxes-settings-shared";
 import {
+  fullOrganizationQueryOptions,
+  hasOrganizationRole,
+} from "@quieter/app/features/settings/components/organization-settings/domain";
+import {
   SettingsCard,
   SettingsErrorState,
   SettingsLoadingState,
@@ -19,7 +23,9 @@ import {
 } from "@quieter/app/features/settings/components/settings-layout";
 import { prefetchMailboxSettingsDetail } from "@quieter/app/features/settings/components/settings-prefetch";
 import { useSettingsTeam } from "@quieter/app/features/settings/components/use-settings-team";
+import { authClient } from "@quieter/app/lib/auth";
 import { mailboxesQueryOptions } from "@quieter/app/lib/mailboxes-query";
+import { orpc } from "@quieter/app/lib/orpc";
 import type { RouterOutputs } from "@quieter/orpc";
 import { Button } from "@quieter/ui/button";
 import { Icon } from "@quieter/ui/icon";
@@ -143,12 +149,35 @@ export const MailboxesListSettingsView = ({
     refetch: refetchMailboxes,
   } = useQuery(mailboxesQueryOptions());
   const { teamId, team } = useSettingsTeam();
-  const groups = (mailboxesData?.groups ?? []).flatMap((group) => {
-    const mailboxes = group.mailboxes.filter(
-      (mailbox) => mailbox.organizationId === teamId
-    );
-    return mailboxes.length > 0 ? [{ ...group, mailboxes }] : [];
+  const viewerId = authClient.useSession().data?.user.id;
+  const { data: fullTeam } = useQuery({
+    ...fullOrganizationQueryOptions(teamId),
+    enabled: team !== undefined,
   });
+  const viewer = fullTeam?.members.find(
+    (membership) => membership.userId === viewerId
+  );
+  const canAdminister =
+    hasOrganizationRole(viewer?.role ?? "", "owner") ||
+    hasOrganizationRole(viewer?.role ?? "", "admin");
+  const administration = useQuery({
+    ...orpc.mail.listManagedMailboxAdministration.queryOptions({
+      input: { organizationId: teamId },
+    }),
+    enabled: canAdminister,
+  });
+  const groups = (mailboxesData?.groups ?? []).filter(
+    (group) =>
+      (group.organizationId === teamId || group.kind === "unassigned") &&
+      group.mailboxes.length > 0
+  );
+  const accessibleIds = new Set(
+    groups.flatMap((group) => group.mailboxes.map((record) => record.id))
+  );
+  const adminOnly =
+    administration.data?.mailboxes.filter(
+      (record) => !accessibleIds.has(record.id)
+    ) ?? [];
   const defaultMailboxId = mailboxesData?.defaultMailboxId ?? null;
 
   const renderMailboxSection = () => {
@@ -213,6 +242,37 @@ export const MailboxesListSettingsView = ({
       <SettingsSection title="Your mailboxes">
         {renderMailboxSection()}
       </SettingsSection>
+      {canAdminister && (administration.isError || adminOnly.length > 0) && (
+        <SettingsSection
+          title="Team administration"
+          description="Configure inboxes and recover ownership. Opening an inbox requires its own access grant."
+        >
+          {administration.isError ? (
+            <SettingsErrorState
+              message="Could not load team inboxes."
+              onRetry={() => {
+                void administration.refetch();
+              }}
+            />
+          ) : (
+            <SettingsRows>
+              {adminOnly.map((record) => (
+                <SettingsNavigationRow
+                  description={record.emailAddress}
+                  key={record.id}
+                  onClick={() => {
+                    void onNavigateToMailbox(record.id);
+                  }}
+                  title={getMailboxDisplayTitle(
+                    record.displayName,
+                    record.emailAddress
+                  )}
+                />
+              ))}
+            </SettingsRows>
+          )}
+        </SettingsSection>
+      )}
     </div>
   );
 };

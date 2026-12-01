@@ -13,10 +13,9 @@ import {
 } from "@quieter/app/lib/preview-personas";
 import type { PreviewPersona } from "@quieter/app/lib/preview-personas";
 import { queryPersister } from "@quieter/app/lib/query-persister";
+import { getSafeAuthReturnTo } from "@quieter/app/lib/return-to";
 import { appFetch } from "@quieter/app/runtime";
 import { purgeAuthorizedSessionUser } from "@quieter/app/session-user";
-import { desktopAuthQuerySchema } from "@quieter/auth/desktop";
-import type { DesktopAuthQuery } from "@quieter/auth/desktop";
 import { Button } from "@quieter/ui/button";
 import { FieldLabel } from "@quieter/ui/field";
 import { Icon } from "@quieter/ui/icon";
@@ -27,28 +26,11 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { getRouteApi } from "@tanstack/react-router";
 import { domAnimation, LazyMotion, m } from "motion/react";
 import { useState } from "react";
-import type { ReactNode } from "react";
 import { z } from "zod";
 
 const authRouteApi = getRouteApi("/_app/auth");
 const AUTHENTICATION_ERROR_MESSAGE =
   "Unable to authenticate. Please check your credentials or try again.";
-
-const normalizeAuthReturnTo = (returnTo?: string) => {
-  if (!returnTo) {
-    return "/";
-  }
-
-  try {
-    const url = new URL(returnTo, "https://quieter.local");
-    if (url.origin !== "https://quieter.local") {
-      return "/";
-    }
-    return `${url.pathname}${url.search}${url.hash}`;
-  } catch {
-    return "/";
-  }
-};
 
 type AuthNavigate = ReturnType<(typeof authRouteApi)["useNavigate"]>;
 
@@ -84,32 +66,15 @@ const AuthLastUsedHint = () => (
   </LazyMotion>
 );
 
-export const AuthCredentials = ({
-  electronQuery,
-  returnTo,
-}: {
-  electronQuery?: DesktopAuthQuery;
-  returnTo?: string;
-}) => {
+export const AuthCredentials = ({ returnTo }: { returnTo?: string }) => {
   const queryClient = useQueryClient();
   const [errors, setErrors] = useState<{
     google?: string;
     passkey?: string;
-    terms?: string;
   }>({});
 
-  const callbackUrl = normalizeAuthReturnTo(returnTo);
-  const clearCachedAccountData = async () => {
-    purgeAuthorizedSessionUser();
-    queryClient.clear();
-    await queryPersister.removeQueries();
-  };
-
-  /**
-   * One flow, so any attempt may be the one that creates the account. The
-   * server blocks user creation without the acceptance cookie, so the box is
-   * required up front rather than behind a separate Sign up screen.
-   */
+  const [sentTo, setSentTo] = useState<string | null>(null);
+  const callbackUrl = getSafeAuthReturnTo(returnTo) ?? "/";
   const errorCallbackParams = new URLSearchParams();
   if (callbackUrl !== "/") {
     errorCallbackParams.set("returnTo", callbackUrl);
@@ -129,7 +94,6 @@ export const AuthCredentials = ({
               {
                 body: { callbackURL: callbackUrl },
                 method: "POST",
-                query: electronQuery,
                 timeout: 15_000,
               }
             )
@@ -137,7 +101,7 @@ export const AuthCredentials = ({
               callbackURL: callbackUrl,
               disableRedirect: true,
               errorCallbackURL: getErrorCallbackHref(),
-              fetchOptions: { query: electronQuery, timeout: 15_000 },
+              fetchOptions: { timeout: 15_000 },
               provider: "google",
               requestSignUp: true,
             });
@@ -176,9 +140,7 @@ export const AuthCredentials = ({
 
   const passkeyMutation = useMutation({
     mutationFn: async () => {
-      const response = await authClient.signIn.passkey({
-        fetchOptions: { query: electronQuery },
-      });
+      const response = await authClient.signIn.passkey();
       if (response.error) {
         throw new Error(
           response.error.message ?? "Could not sign in with a passkey.",
@@ -227,10 +189,9 @@ export const AuthCredentials = ({
             callbackURL: callbackUrl,
             email: normalizedEmail,
             errorCallbackURL: getErrorCallbackHref(),
-            fetchOptions: { query: electronQuery },
             // Always allowed: the response is identical whether or not an
             // account exists, so the form never reveals which addresses are
-            // registered. A display name is set later in Settings.
+            // registered. A display name is set during onboarding.
             newUserCallbackURL: callbackUrl,
           });
 
@@ -244,7 +205,7 @@ export const AuthCredentials = ({
             };
           }
 
-          await clearCachedAccountData();
+          setSentTo(normalizedEmail);
         } catch (error) {
           toastError(error, {
             boundary: "auth-magic-link",
@@ -304,39 +265,33 @@ export const AuthCredentials = ({
           selector={(state) => ({
             canSubmit: state.canSubmit,
             email: state.values.email,
-            isSubmitted: state.isSubmitted,
             isSubmitting: state.isSubmitting,
           })}
         >
-          {({ canSubmit, email, isSubmitted, isSubmitting }) => {
-            let submitContent: ReactNode = (
-              <>
-                <Icon icon={Mail01Icon} />
-                Continue with magic link
-              </>
-            );
-            if (isSubmitting) {
-              submitContent = "Sending…";
-            } else if (isSubmitted) {
-              submitContent = (
-                <>
-                  <Icon icon={Mail01Icon} />
-                  Magic link sent to {email.trim().toLowerCase()}
-                </>
-              );
-            }
-
-            return (
-              <Button disabled={!canSubmit} fullWidth type="submit">
-                {authClient.isLastUsedLoginMethod("magic-link") && (
-                  <AuthLastUsedHint />
-                )}
-                {submitContent}
-              </Button>
-            );
-          }}
+          {({ canSubmit, email, isSubmitting }) => (
+            <Button
+              disabled={!canSubmit}
+              fullWidth
+              pending={isSubmitting}
+              pendingLabel="Sending…"
+              type="submit"
+            >
+              {authClient.isLastUsedLoginMethod("magic-link") && (
+                <AuthLastUsedHint />
+              )}
+              <Icon icon={Mail01Icon} />
+              {sentTo === email.trim().toLowerCase()
+                ? "Resend magic link"
+                : "Continue with magic link"}
+            </Button>
+          )}
         </form.Subscribe>
 
+        {sentTo === null ? null : (
+          <output className="block text-body-sm text-muted-fg">
+            Magic link sent to {sentTo}.
+          </output>
+        )}
         <form.Subscribe selector={(state) => ({ errorMap: state.errorMap })}>
           {({ errorMap }) =>
             errorMap.onSubmit && (
@@ -354,6 +309,7 @@ export const AuthCredentials = ({
       <Separator className="mt-6 mb-3" />
 
       <Button
+        aria-describedby="auth-gmail-access"
         className="mt-3"
         disabled={googleMutation.isPending}
         onClick={() => {
@@ -363,7 +319,6 @@ export const AuthCredentials = ({
         type="button"
         variant="secondary"
       >
-        {authClient.isLastUsedLoginMethod("google") && <AuthLastUsedHint />}
         {googleMutation.isPending &&
         googleMutation.variables === "connect-gmail" ? (
           "Continuing…"
@@ -374,6 +329,11 @@ export const AuthCredentials = ({
           </>
         )}
       </Button>
+
+      <p className="mt-2 text-body-sm text-muted-fg" id="auth-gmail-access">
+        Connecting Gmail syncs your mailbox. Optional AI learning uses credits
+        and can be turned on in Settings after setup.
+      </p>
 
       <Button
         className="mt-3"
@@ -507,16 +467,13 @@ export const AuthScreen = () => {
   const { deviceCleanup, error, returnTo } = authRouteApi.useSearch();
   const navigate = authRouteApi.useNavigate();
   let authError = error ? AUTHENTICATION_ERROR_MESSAGE : null;
+  if (error === "INVALID_TOKEN") {
+    authError =
+      "This sign-in link has expired or was already used. Request a new link.";
+  }
   if (error === "google_account_mismatch") {
     authError = "Use the Google account already linked to quieter.";
   }
-  const returnUrl = new URL(returnTo ?? "/", "https://quieter.local");
-  const electronQuery =
-    returnUrl.pathname === "/desktop/auth"
-      ? desktopAuthQuerySchema.safeParse(
-          Object.fromEntries(returnUrl.searchParams)
-        ).data
-      : undefined;
 
   return (
     <AuthLayout title="Continue to quieter">
@@ -525,11 +482,7 @@ export const AuthScreen = () => {
           {deviceCleanupNotice}
         </output>
       ) : null}
-      <AuthCredentials
-        electronQuery={electronQuery}
-        key={returnTo ?? ""}
-        returnTo={returnTo}
-      />
+      <AuthCredentials key={returnTo ?? ""} returnTo={returnTo} />
 
       <PreviewPersonaPicker navigate={navigate} />
 

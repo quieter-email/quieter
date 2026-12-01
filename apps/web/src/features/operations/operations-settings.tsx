@@ -1,3 +1,4 @@
+import { ORPCError } from "@orpc/client";
 import { toastError } from "@quieter/app/lib/error-toast";
 import { orpc } from "@quieter/app/lib/orpc";
 import type { rpc } from "@quieter/app/lib/orpc";
@@ -15,11 +16,12 @@ import {
 import { Switch, SwitchThumb } from "@quieter/ui/switch";
 import { Text } from "@quieter/ui/text";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useState } from "react";
 
 const pulseClass =
   "animate-pulse rounded-md bg-muted motion-reduce:animate-none";
 
-type SettingsSnapshot = Awaited<ReturnType<typeof rpc.operations.settings>>;
+type HistoryPage = Awaited<ReturnType<typeof rpc.operations.waitlistHistory>>;
 
 const SettingsRowSkeleton = ({ label }: { label: string }) => (
   <output aria-label={label} className="flex w-full items-center gap-4">
@@ -61,10 +63,12 @@ const WaitlistControl = ({
   onChange,
   onRetry,
   pending,
+  hadSnapshot,
   waitlistOpen,
 }: {
   changing: boolean;
   failed: boolean;
+  hadSnapshot: boolean;
   onChange: (open: boolean) => void;
   onRetry: () => void;
   pending: boolean;
@@ -80,7 +84,11 @@ const WaitlistControl = ({
   if (failed || waitlistOpen === undefined) {
     return (
       <SettingsFailure
-        label="Couldn’t load the waitlist control."
+        label={
+          hadSnapshot
+            ? "Current intake status couldn’t be confirmed."
+            : "Couldn’t load the waitlist control."
+        }
         onRetry={onRetry}
       />
     );
@@ -115,7 +123,7 @@ const ChangeHistory = ({
   pending,
 }: {
   failed: boolean;
-  history: SettingsSnapshot["history"] | undefined;
+  history: HistoryPage["rows"] | undefined;
   onRetry: () => void;
   pending: boolean;
 }) => {
@@ -158,7 +166,14 @@ const ChangeHistory = ({
                 : "Waitlist set to paused"
             }
           >
-            {change.actorName ?? "Former administrator"}
+            {change.actorName === null || change.actorReference === null ? (
+              "Operator attribution unavailable"
+            ) : (
+              <>
+                {change.actorName}{" "}
+                <span className="font-mono">({change.actorReference})</span>
+              </>
+            )}
           </SettingsRowText>
           <time
             className="shrink-0 text-right text-caption text-muted-fg"
@@ -176,53 +191,102 @@ const ChangeHistory = ({
 };
 
 export const OperationsSettings = () => {
+  const [historyPages, setHistoryPages] = useState<number[]>([]);
   const queryClient = useQueryClient();
   const settingsOptions = orpc.operations.settings.queryOptions({ gcTime: 0 });
   const settings = useQuery(settingsOptions);
+  const history = useQuery(
+    orpc.operations.waitlistHistory.queryOptions({
+      gcTime: 0,
+      input: { before: historyPages.at(-1) },
+    })
+  );
   const setWaitlist = useMutation(
     orpc.operations.setWaitlistOpen.mutationOptions({
-      onError: (error) => {
+      onError: async (error) => {
         toastError(error, { boundary: "operations-waitlist" });
+        await settings.refetch();
+      },
+      onSettled: async () => {
+        await queryClient.invalidateQueries({
+          queryKey: orpc.operations.waitlistHistory.key(),
+        });
       },
       onSuccess: async (data) => {
         await queryClient.cancelQueries({ queryKey: settingsOptions.queryKey });
-        queryClient.setQueryData(settingsOptions.queryKey, data);
+        queryClient.setQueryData(settingsOptions.queryKey, (current) =>
+          (current?.revisionId ?? 0) > (data.revisionId ?? 0) ? current : data
+        );
       },
     })
   );
 
-  const pending = settings.isPending;
-  const failed = settings.isError && settings.data === undefined;
-  const history = settings.data?.history;
-  const waitlistOpen = settings.data?.waitlistOpen;
-  const retry = () => void settings.refetch();
+  const accessChanged = [settings.error, history.error, setWaitlist.error].some(
+    (error) =>
+      error instanceof ORPCError &&
+      (error.code === "FORBIDDEN" || error.code === "UNAUTHORIZED")
+  );
+  if (accessChanged) {
+    return <Text role="alert">Your access to Operations has changed.</Text>;
+  }
+  const nextBefore = history.data?.nextBefore;
   return (
     <div className="max-w-180 space-y-6">
-      <SettingsSectionLayout title="Waitlist">
+      <SettingsSectionLayout title="Waitlist intake">
         <SettingsCard>
           <WaitlistControl
-            changing={setWaitlist.isPending}
-            failed={failed}
+            changing={setWaitlist.isPending || settings.isFetching}
+            failed={settings.isError}
+            hadSnapshot={settings.data !== undefined}
             onChange={(open) => {
-              setWaitlist.mutate({ waitlistOpen: open });
+              if (settings.data !== undefined && !settings.isError) {
+                setWaitlist.mutate({
+                  revisionId: settings.data.revisionId,
+                  waitlistOpen: open,
+                });
+              }
             }}
-            onRetry={retry}
-            pending={pending}
-            waitlistOpen={waitlistOpen}
+            onRetry={() => void settings.refetch()}
+            pending={settings.isPending}
+            waitlistOpen={settings.data?.waitlistOpen}
           />
         </SettingsCard>
       </SettingsSectionLayout>
-      <SettingsSectionLayout
-        description="Recent changes to operational settings."
-        title="Change history"
-      >
+      <SettingsSectionLayout title="Change history">
         <SettingsCard>
           <ChangeHistory
-            failed={failed}
-            history={history}
-            onRetry={retry}
-            pending={pending}
+            failed={history.isError}
+            history={history.data?.rows}
+            onRetry={() => void history.refetch()}
+            pending={history.isPending}
           />
+          {historyPages.length > 0 ||
+          (nextBefore !== undefined && !history.isError) ? (
+            <SettingsInsetRow className="justify-end">
+              <Button
+                disabled={historyPages.length === 0}
+                onClick={() => {
+                  setHistoryPages((pages) => pages.slice(0, -1));
+                }}
+                size="sm"
+                variant="secondary"
+              >
+                Newer
+              </Button>
+              <Button
+                disabled={nextBefore === undefined || history.isError}
+                onClick={() => {
+                  if (nextBefore !== undefined) {
+                    setHistoryPages((pages) => [...pages, nextBefore]);
+                  }
+                }}
+                size="sm"
+                variant="secondary"
+              >
+                Older
+              </Button>
+            </SettingsInsetRow>
+          ) : null}
         </SettingsCard>
       </SettingsSectionLayout>
     </div>

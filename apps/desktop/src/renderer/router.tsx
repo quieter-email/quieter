@@ -2,6 +2,8 @@ import { AppProviders } from "@quieter/app/components/app-providers";
 import { LoadingPage } from "@quieter/app/components/loading-page";
 import { SettingsLoadingPage } from "@quieter/app/features/settings/components/settings-loading-page";
 import { authClient } from "@quieter/app/lib/auth";
+import { toastError } from "@quieter/app/lib/error-toast";
+import { getSafeAuthReturnTo } from "@quieter/app/lib/return-to";
 import {
   mailboxSearchSchema,
   onboardingSearchSchema,
@@ -21,11 +23,14 @@ import {
   Outlet,
   redirect,
   useMatches,
+  useNavigate,
 } from "@tanstack/react-router";
 import { zodValidator } from "@tanstack/zod-adapter";
+import { useEffect } from "react";
 import { z } from "zod";
 
 import { DesktopAuthScreen } from "./auth-screen";
+import { DesktopSetupEvents } from "./desktop-setup";
 import { DesktopErrorScreen, DesktopNotFoundScreen } from "./error-screen";
 
 const userSchema = z.object({
@@ -66,13 +71,39 @@ const DesktopAppLayout = () => {
 
   return (
     <AppProviders initialUser={initialUser}>
+      {initialUser && <DesktopSetupEvents userId={initialUser.id} />}
       <Outlet />
     </AppProviders>
   );
 };
 
+const DesktopRoot = () => {
+  const navigate = useNavigate();
+  useEffect(
+    () =>
+      window.quieterDesktop.reminderNotifications.onOpen((event) => {
+        void (async () => {
+          try {
+            await navigate({
+              search: {
+                mailbox: "inbox",
+                mailboxId: event.mailboxId,
+                reminderId: event.reminderId,
+              },
+              to: "/",
+            });
+          } catch (error) {
+            toastError(error, { boundary: "desktop-reminder-open" });
+          }
+        })();
+      }),
+    [navigate]
+  );
+  return <Outlet />;
+};
+
 const rootRoute = createRootRoute({
-  component: Outlet,
+  component: DesktopRoot,
   errorComponent: DesktopErrorScreen,
   notFoundComponent: DesktopNotFoundScreen,
 });
@@ -84,13 +115,24 @@ const appRoute = createRoute({
 });
 
 const authRoute = createRoute({
-  validateSearch: zodValidator(z.object({ returnTo: z.string().optional() })),
+  validateSearch: zodValidator(
+    z.object({
+      deviceCleanup: z.literal("unavailable").optional(),
+      returnTo: z.string().optional(),
+    })
+  ),
   component: DesktopAuthScreen,
   getParentRoute: () => appRoute,
-  loader: async () => {
+  loader: async ({ location }) => {
     const user = await loadFreshSessionUser(loadUser);
     if (user) {
-      throw redirect({ to: user.needsOnboarding ? "/onboarding" : "/" });
+      const returnTo = getSafeAuthReturnTo(
+        new URLSearchParams(location.searchStr).get("returnTo")
+      );
+      if (user.needsOnboarding) {
+        throw redirect({ search: { returnTo }, to: "/onboarding" });
+      }
+      throw redirect({ href: returnTo ?? "/" });
     }
   },
   path: "/auth",
@@ -134,15 +176,18 @@ const settingsRoute = createRoute({
     "SettingsRouteComponent"
   ),
   getParentRoute: () => appRoute,
-  loader: async () => {
+  loader: async ({ location }) => {
     const user = await loadAuthorizedSessionUser(loadUser, {
       revalidate: true,
     });
     if (!user) {
-      throw redirect({ to: "/auth" });
+      throw redirect({ search: { returnTo: location.href }, to: "/auth" });
     }
     if (user.needsOnboarding) {
-      throw redirect({ search: { returnTo: "/settings" }, to: "/onboarding" });
+      throw redirect({
+        search: { returnTo: location.href },
+        to: "/onboarding",
+      });
     }
     return { gmailError: null, user };
   },
@@ -159,15 +204,18 @@ const onboardingRoute = createRoute({
     "OnboardingScreen"
   ),
   getParentRoute: () => appRoute,
-  loader: async () => {
+  loader: async ({ location }) => {
     const user = await loadFreshSessionUser(loadUser);
+    const returnTo = getSafeAuthReturnTo(
+      new URLSearchParams(location.searchStr).get("returnTo")
+    );
     if (!user) {
-      throw redirect({ to: "/auth" });
+      throw redirect({ search: { returnTo: location.href }, to: "/auth" });
     }
     if (!user.needsOnboarding) {
-      throw redirect({ to: "/" });
+      throw redirect({ href: returnTo ?? "/" });
     }
-    return { user };
+    return { gmailError: null, user };
   },
   path: "/onboarding",
   pendingComponent: LoadingPage,

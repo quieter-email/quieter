@@ -40,6 +40,7 @@ const sitePasswordPaths = new Set([
   "/api/internal/gmail-credentials/rotate",
   "/api/internal/scheduled-send",
   "/api/internal/mail-snooze",
+  "/api/connectors/callback",
   "/api/desktop/session",
   "/api/gmail/callback",
   "/api/site-password",
@@ -65,7 +66,7 @@ const databaseMiddleware = createMiddleware().server(
 );
 
 let databaseHealthyUntil = 0;
-let databaseCheckRunning = false;
+let databaseCheck: Promise<boolean> | undefined;
 const deploymentHealthMiddleware = createMiddleware().server(
   async ({ next, request }) => {
     if (new URL(request.url).pathname !== "/api/health") {
@@ -79,18 +80,24 @@ const deploymentHealthMiddleware = createMiddleware().server(
       });
     }
     if (databaseHealthyUntil <= Date.now()) {
-      if (databaseCheckRunning) {
-        return new Response(null, { headers, status: 503 });
+      if (databaseCheck === undefined) {
+        databaseCheck = (async () => {
+          try {
+            await checkDeploymentDatabase();
+            databaseHealthyUntil = Date.now() + 30_000;
+            return true;
+          } catch (error) {
+            reportServerError(error, "deployment-health");
+            return false;
+          } finally {
+            databaseCheck = undefined;
+          }
+        })();
+        // Keep the initiating request's database I/O alive if its caller disconnects.
+        waitUntil(databaseCheck);
       }
-      databaseCheckRunning = true;
-      try {
-        await checkDeploymentDatabase();
-        databaseHealthyUntil = Date.now() + 30_000;
-      } catch (error) {
-        reportServerError(error, "deployment-health");
+      if (!(await databaseCheck)) {
         return new Response(null, { headers, status: 503 });
-      } finally {
-        databaseCheckRunning = false;
       }
     }
     return Response.json(
@@ -274,9 +281,25 @@ const sitePasswordMiddleware = createMiddleware().server(
     ) {
       return Response.redirect(getHomePageUrl(request), 302);
     }
+    if (
+      (requestMethod === "GET" || requestMethod === "HEAD") &&
+      normalizedPath === "/auth"
+    ) {
+      const passwordUrl = new URL(sitePasswordPagePath, requestUrl);
+      passwordUrl.searchParams.set("returnTo", `/auth${requestUrl.search}`);
+      return Response.redirect(passwordUrl, 302);
+    }
     const denial = previewGateDenial(request);
     if (denial !== null) {
       return denial;
+    }
+
+    if (
+      normalizedPath === "/settings" &&
+      requestUrl.searchParams.has("invitationId") &&
+      shouldRedirectToHomePage(request)
+    ) {
+      return redirectWithExpiredSitePasswordCookie(request);
     }
 
     if (sitePasswordCookie) {
@@ -285,7 +308,7 @@ const sitePasswordMiddleware = createMiddleware().server(
 
     if (shouldRedirectToHomePage(request)) {
       if (
-        normalizedPath === "/desktop/auth" ||
+        normalizedPath.startsWith("/desktop/") ||
         normalizedPath.startsWith("/oauth/")
       ) {
         const passwordUrl = new URL(sitePasswordPagePath, requestUrl);

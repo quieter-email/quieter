@@ -16,6 +16,7 @@ import { getProvisionalMessagesData } from "@quieter/app/lib/mail/inbox-query/pr
 import { getThreadWithDetailsOptions } from "@quieter/app/lib/mail/thread-query";
 import { getMailboxesQueryKey } from "@quieter/app/lib/mailboxes-query";
 import { isMailboxScopeRepairRequiredError } from "@quieter/app/lib/orpc-errors";
+import { getMailConversationFolder } from "@quieter/mail/messages";
 import type { RouterOutputs } from "@quieter/orpc";
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import type { QueryClient } from "@tanstack/react-query";
@@ -70,19 +71,35 @@ const shouldLoadSelectedThread = ({
   cachedSelectedMessage === undefined;
 
 const getSelectedMessage = ({
+  activeMailbox,
   cachedSelectedMessage,
   messageId,
   selectedThreadData,
 }: {
+  activeMailbox: MailboxCategory;
   cachedSelectedMessage: ListMessagesPageResult["messages"][number] | undefined;
   messageId: string | undefined;
   selectedThreadData:
     | { messages: ListMessagesPageResult["messages"][number][] }
     | undefined;
-}) =>
-  cachedSelectedMessage ??
-  selectedThreadData?.messages.find((message) => message.id === messageId) ??
-  null;
+}) => {
+  const members = selectedThreadData?.messages;
+  const folder =
+    activeMailbox === "spam" || activeMailbox === "trash"
+      ? activeMailbox
+      : "active";
+  return (
+    cachedSelectedMessage ??
+    members?.find((message) => message.id === messageId) ??
+    members?.findLast(
+      (message) => getMailConversationFolder(message) === folder
+    ) ??
+    members?.findLast(
+      (message) => getMailConversationFolder(message) !== undefined
+    ) ??
+    null
+  );
+};
 
 type MailboxesQueryData = RouterOutputs["mail"]["listMailboxes"];
 
@@ -284,6 +301,7 @@ export const useMailboxMessages = ({
   }, [activeMailbox, normalizedQuery, queryClient, selectedMailboxId]);
 
   const selectedMessage = getSelectedMessage({
+    activeMailbox,
     cachedSelectedMessage,
     messageId,
     selectedThreadData,

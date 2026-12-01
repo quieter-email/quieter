@@ -1,3 +1,4 @@
+import { retireChatRecovery } from "@quieter/app/features/chat/domain/chat-recovery";
 import { readUnifiedInboxPreferences } from "@quieter/app/features/mailbox/domain/unified-inbox";
 import {
   readDefaultView,
@@ -478,6 +479,11 @@ export const setQueryPersistenceUser = (
             event.data === persistenceSession
           ) {
             const previousClient = persistenceClient;
+            try {
+              retireChatRecovery(event.data);
+            } catch {
+              // This tab may be unable to access its browser storage.
+            }
             purgeAuthorizedSessionUser(persistenceSession);
             invalidateQuerySession(previousClient);
             updatePersistenceOwner(undefined);
@@ -536,7 +542,13 @@ export const captureQueryPersistenceCleanup = (expectedSessionId?: string) => {
       } catch {
         /* The browser may deny cross-tab messaging. */
       }
-      await clear?.();
+      try {
+        if (retiringSession !== undefined) {
+          retireChatRecovery(retiringSession);
+        }
+      } finally {
+        await clear?.();
+      }
     },
     {
       hasDurableCleanup: clear !== undefined,

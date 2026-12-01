@@ -25,6 +25,8 @@ export type CalendarEventRemindersProps = {
   onKindChange: (kind: CalendarEventForm["reminderKind"]) => void;
   onItemsChange: (items: CalendarEventForm["reminderItems"]) => void;
   disabled: boolean;
+  allowDefault: boolean;
+  singleNotification: boolean;
 };
 
 const reminderUnits = [
@@ -48,6 +50,7 @@ const reminderMinutes = (amount: string, unit: number): string => {
 
 const CalendarReminderRow = ({
   item,
+  singleNotification,
   index,
   disabled,
   onChange,
@@ -55,6 +58,7 @@ const CalendarReminderRow = ({
 }: {
   item: CalendarEventForm["reminderItems"][number];
   index: number;
+  singleNotification: boolean;
   disabled: boolean;
   onChange: (item: CalendarEventForm["reminderItems"][number]) => void;
   onRemove: () => void;
@@ -164,35 +168,37 @@ const CalendarReminderRow = ({
               </Select>
             </Field>
           </div>
-          <Field>
-            <FieldLabel htmlFor={`reminder-method-${item.id}`}>
-              Notify by
-            </FieldLabel>
-            <Select
-              disabled={disabled}
-              items={[
-                { label: "Notification", value: "notification" },
-                { label: "Email", value: "email" },
-              ]}
-              onValueChange={(value) => {
-                if (value === "notification" || value === "email") {
-                  onChange({ ...item, method: value });
-                }
-              }}
-              value={item.method}
-            >
-              <SelectTrigger
-                aria-label={`Reminder ${index + 1} method`}
-                id={`reminder-method-${item.id}`}
+          {singleNotification ? null : (
+            <Field>
+              <FieldLabel htmlFor={`reminder-method-${item.id}`}>
+                Notify by
+              </FieldLabel>
+              <Select
+                disabled={disabled}
+                items={[
+                  { label: "Notification", value: "notification" },
+                  { label: "Email", value: "email" },
+                ]}
+                onValueChange={(value) => {
+                  if (value === "notification" || value === "email") {
+                    onChange({ ...item, method: value });
+                  }
+                }}
+                value={item.method}
               >
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="notification">Notification</SelectItem>
-                <SelectItem value="email">Email</SelectItem>
-              </SelectContent>
-            </Select>
-          </Field>
+                <SelectTrigger
+                  aria-label={`Reminder ${index + 1} method`}
+                  id={`reminder-method-${item.id}`}
+                >
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="notification">Notification</SelectItem>
+                  <SelectItem value="email">Email</SelectItem>
+                </SelectContent>
+              </Select>
+            </Field>
+          )}
           <ActionFooter>
             <Button variant="destructive" onClick={onRemove}>
               Remove
@@ -212,6 +218,8 @@ const CalendarReminderRow = ({
 };
 
 export const CalendarEventReminders = ({
+  allowDefault,
+  singleNotification,
   kind,
   items,
   onKindChange,
@@ -228,7 +236,9 @@ export const CalendarEventReminders = ({
         <Select
           disabled={disabled}
           items={[
-            { label: "Default reminders", value: "default" },
+            ...(allowDefault
+              ? [{ label: "Default reminders", value: "default" }]
+              : []),
             { label: "No reminders", value: "none" },
             { label: "Custom reminders", value: "custom" },
           ]}
@@ -252,7 +262,9 @@ export const CalendarEventReminders = ({
             <SelectValue />
           </SelectTrigger>
           <SelectContent>
-            <SelectItem value="default">Default reminders</SelectItem>
+            {allowDefault ? (
+              <SelectItem value="default">Default reminders</SelectItem>
+            ) : null}
             <SelectItem value="none">No reminders</SelectItem>
             <SelectItem value="custom">Custom reminders</SelectItem>
           </SelectContent>
@@ -265,6 +277,7 @@ export const CalendarEventReminders = ({
           <div className={entranceMotionVariants()} key={item.id}>
             <CalendarReminderRow
               item={item}
+              singleNotification={singleNotification}
               index={index}
               disabled={disabled}
               onChange={(updated) => {
@@ -282,24 +295,26 @@ export const CalendarEventReminders = ({
             />
           </div>
         ))}
-        <Button
-          disabled={disabled || items.length >= 5}
-          onClick={() => {
-            onItemsChange([
-              ...items,
-              {
-                id: crypto.randomUUID(),
-                method: "notification",
-                minutesBefore: "30",
-              },
-            ]);
-          }}
-          size="sm"
-          type="button"
-          variant="ghost"
-        >
-          Add reminder
-        </Button>
+        {singleNotification ? null : (
+          <Button
+            disabled={disabled || items.length >= 5}
+            onClick={() => {
+              onItemsChange([
+                ...items,
+                {
+                  id: crypto.randomUUID(),
+                  method: "notification",
+                  minutesBefore: "30",
+                },
+              ]);
+            }}
+            size="sm"
+            type="button"
+            variant="ghost"
+          >
+            Add reminder
+          </Button>
+        )}
       </div>
     ) : null}
   </div>

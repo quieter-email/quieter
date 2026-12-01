@@ -413,7 +413,7 @@ export const listOrganizationApiMailMessages = async (input: {
   if (normalizedQuery) {
     queryCondition = ilike(
       organizationApiMailMessage.searchText,
-      `%${normalizedQuery}%`
+      `%${normalizedQuery.replaceAll(/[\\%_]/gu, "\\$&")}%`
     );
   }
   const where = and(
@@ -665,7 +665,7 @@ export const backfillApiMessagesForManagedMailbox = async (input: {
       and(eq(mailbox.id, input.mailboxId), eq(mailbox.provider, "managed"))
     )
     .limit(1);
-  if (targetMailbox === undefined) {
+  if (targetMailbox === undefined || targetMailbox.organizationId === null) {
     return;
   }
   if (!targetMailbox.includeApiSentMessages) {

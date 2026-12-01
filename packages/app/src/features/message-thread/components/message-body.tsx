@@ -16,14 +16,14 @@ import type { CalendarLink } from "@quieter/app/features/message-thread/domain/m
 import { useExternalImagesPreference } from "@quieter/app/features/settings/domain/external-images-setting";
 import { isExpectedClientError } from "@quieter/app/lib/client-error-reporting";
 import type { MessageListItem } from "@quieter/app/lib/mail";
-import { loadMessageAttachment } from "@quieter/app/lib/mail/attachments";
+import { loadInlineMessageAttachments } from "@quieter/app/lib/mail/attachments";
+import { isSandboxMailboxId } from "@quieter/app/lib/sandbox-mailbox";
 import { Button, buttonVariants } from "@quieter/ui/button";
 import { cn } from "@quieter/ui/cn";
 import { Icon } from "@quieter/ui/icon";
 import { surfaceVariants } from "@quieter/ui/surface";
 import * as Sentry from "@sentry/react";
-import { useQueries } from "@tanstack/react-query";
-import type { UseQueryResult } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
 
 export type MessageBodyLoadState =
@@ -60,11 +60,6 @@ const focusMailElement = (element: HTMLElement) => {
   }
   element.focus({ preventScroll: true });
 };
-
-const combineInlineImageQueries = (queries: UseQueryResult<File>[]) => ({
-  errors: queries.map((query) => query.error),
-  files: queries.map((query) => query.data),
-});
 
 const CalendarLinkActions = ({ links }: { links: CalendarLink[] }) => {
   if (links.length === 0) {
@@ -211,49 +206,60 @@ const HtmlMessageBodyContent = ({
       attachment ? [{ attachment, contentId }] : []
     );
   }, [inlineImages, processedMail.referencedContentIds]);
-  const inlineImageQueries = useQueries({
-    combine: combineInlineImageQueries,
-    queries: inlineAttachments.map(({ attachment }) => ({
-      queryFn: async ({ signal }: { signal: AbortSignal }) =>
-        await loadMessageAttachment({
-          attachment,
-          mailboxId,
-          messageId,
-          signal,
-        }),
-      queryKey: [
-        "message-attachment",
+  const queryClient = useQueryClient();
+  const { data: inlineImageFiles, error: inlineImageError } = useQuery({
+    enabled: inlineAttachments.length > 0 && !isSandboxMailboxId(mailboxId),
+    queryFn: async ({ signal }) =>
+      await loadInlineMessageAttachments({
+        attachments: inlineAttachments.map(({ attachment }) => attachment),
         mailboxId,
         messageId,
-        attachment.attachmentId,
-      ],
-      staleTime: Infinity,
-    })),
+        queryClient,
+        signal,
+      }),
+    queryKey: [
+      "message-inline-attachments",
+      mailboxId,
+      messageId,
+      inlineAttachments
+        .map(({ attachment }) => attachment.attachmentId)
+        .toSorted(),
+    ],
+    staleTime: Infinity,
   });
   const remoteImagesPresent =
     !shouldLoadImages && processedMail.hasBlockedImages;
 
   useEffect(() => {
-    for (const error of inlineImageQueries.errors) {
-      if (
-        error &&
-        !isExpectedClientError(error) &&
-        !(error instanceof ORPCError && error.status < 500) &&
-        error.name !== "AbortError" &&
-        !reportedInlineImageErrorsRef.current.has(error)
-      ) {
-        reportedInlineImageErrorsRef.current.add(error);
-        Sentry.captureException(
-          new Error("An inline message image could not be loaded."),
-          { tags: { boundary: "message-inline-image" } }
-        );
-      }
+    const error = inlineImageError;
+    if (
+      error &&
+      !isExpectedClientError(error) &&
+      !(error instanceof ORPCError && error.status < 500) &&
+      error.name !== "AbortError" &&
+      !reportedInlineImageErrorsRef.current.has(error)
+    ) {
+      reportedInlineImageErrorsRef.current.add(error);
+      Sentry.captureException(
+        new Error("An inline message image could not be loaded."),
+        { tags: { boundary: "message-inline-image" } }
+      );
     }
-  }, [inlineImageQueries.errors]);
+  }, [inlineImageError]);
 
-  const fallbackFiles = processedMail.requiresInlineImageRender
-    ? inlineImageQueries.files
-    : EMPTY_FILES;
+  const fallbackFiles = useMemo(
+    () =>
+      processedMail.requiresInlineImageRender
+        ? inlineAttachments.map(({ attachment }) =>
+            inlineImageFiles?.get(attachment.attachmentId)
+          )
+        : EMPTY_FILES,
+    [
+      inlineAttachments,
+      inlineImageFiles,
+      processedMail.requiresInlineImageRender,
+    ]
+  );
   const fallbackAttachments = processedMail.requiresInlineImageRender
     ? inlineAttachments
     : undefined;
@@ -360,8 +366,8 @@ const HtmlMessageBodyContent = ({
     }
 
     const activeFiles = new Map<string, File>();
-    for (const [index, { contentId }] of inlineAttachments.entries()) {
-      const file = inlineImageQueries.files[index];
+    for (const { attachment, contentId } of inlineAttachments) {
+      const file = inlineImageFiles?.get(attachment.attachmentId);
       if (file) {
         activeFiles.set(contentId, file);
       }
@@ -390,7 +396,7 @@ const HtmlMessageBodyContent = ({
         image.setAttribute("src", url);
       }
     }
-  }, [inlineAttachments, inlineImageQueries.files, processedMail]);
+  }, [inlineAttachments, inlineImageFiles, processedMail]);
 
   useEffect(
     () => () => {

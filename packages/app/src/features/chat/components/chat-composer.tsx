@@ -9,6 +9,7 @@ import {
   SparklesIcon,
   StopIcon,
 } from "@hugeicons/core-free-icons";
+import { CHAT_PROMPT_MAX_LENGTH } from "@quieter/ai/chat-context";
 import type { ChatModel } from "@quieter/ai/chat-models";
 import {
   ChatModelPicker,
@@ -42,6 +43,7 @@ import type {
   TokenFieldToken,
 } from "@quieter/ui/token-field";
 import { useQuery } from "@tanstack/react-query";
+import { useNavigate } from "@tanstack/react-router";
 import { useId, useRef, useState } from "react";
 import type { KeyboardEvent, ReactNode, RefObject, SubmitEvent } from "react";
 
@@ -128,6 +130,7 @@ export const ChatComposer = ({
   transcribing,
 }: ChatComposerProps) => {
   const listId = useId();
+  const overLimit = input.trim().length > CHAT_PROMPT_MAX_LENGTH;
   const [cursor, setCursor] = useState<CommandCursor | null>(null);
   const selectionRef = useRef<{ end: number; start: number } | undefined>(
     undefined
@@ -165,7 +168,13 @@ export const ChatComposer = ({
     commandStatus = "No matching models.";
   }
   const currentModel = getSelectedChatModel(model)?.value ?? "auto";
-  const { data: connectorData } = useQuery(connectorsQueryOptions());
+  const navigate = useNavigate();
+  const connectors = useQuery(connectorsQueryOptions());
+  const connectorData = connectors.data;
+  const needsReconnect =
+    connectorData?.connectors.some((connector) =>
+      connector.accounts.some((account) => account.status === "needs_reconnect")
+    ) ?? false;
   const connectedAccounts: TokenFieldToken[] =
     connectorData?.connectors.flatMap((connector) =>
       connector.accounts
@@ -228,7 +237,7 @@ export const ChatComposer = ({
     let replacement = "";
     if (item.kind === "search") {
       replacement = `/${item.command} `;
-    } else if (item.kind === "snippet") {
+    } else if (item.kind === "snippet" || item.kind === "memory") {
       replacement = item.text;
     }
     const position = command.from + replacement.length;
@@ -407,6 +416,8 @@ export const ChatComposer = ({
           }}
         >
           <TokenField
+            aria-describedby={overLimit ? `${listId}-limit` : undefined}
+            aria-invalid={overLimit}
             aria-activedescendant={
               menuVisible && commands.length > 0
                 ? `${listId}-${activeIndex}`
@@ -429,6 +440,17 @@ export const ChatComposer = ({
             trigger={null}
             value={input}
           />
+          {overLimit ? (
+            <Text
+              id={`${listId}-limit`}
+              aria-live="polite"
+              size="sm"
+              tone="destructive"
+            >
+              Shorten your message to {CHAT_PROMPT_MAX_LENGTH.toLocaleString()}{" "}
+              characters to send it.
+            </Text>
+          ) : null}
           {menuVisible ? (
             <div className="absolute start-0 bottom-full z-50 mb-1">
               <CommandMenu
@@ -452,6 +474,7 @@ export const ChatComposer = ({
                   }
                   const isSnippet =
                     item.kind === "snippet" ||
+                    item.kind === "memory" ||
                     (item.kind === "search" && item.command === "snippet");
                   return {
                     ...item,
@@ -490,39 +513,67 @@ export const ChatComposer = ({
                 data-assistant-panel
                 size="compact"
               >
-                {connectedAccounts.length === 0 ? (
-                  <p className="px-2 py-2 text-caption text-muted-fg">
-                    No connected accounts
-                  </p>
-                ) : (
-                  connectedAccounts.map((account) => (
-                    <DropdownMenuItem
-                      key={account.id}
-                      onSelect={() => {
-                        const { end, start } = selectionRef.current ?? {
-                          end: input.length,
-                          start: input.length,
-                        };
-                        const prefix = input.slice(0, start);
-                        const spacer =
-                          prefix.length > 0 && !/\s$/u.test(prefix) ? " " : "";
-                        requestAnimationFrame(() => {
-                          inputRef.current?.replaceRange(
-                            { end, start },
-                            `${spacer}${account.text} `
-                          );
-                        });
-                      }}
-                    >
-                      <img
-                        alt=""
-                        aria-hidden
-                        className={account.iconClassName}
-                        src={account.iconSrc}
-                      />
-                      <span className="truncate">{account.label}</span>
-                    </DropdownMenuItem>
-                  ))
+                {connectors.isPending && (
+                  <output className="block px-2 py-2 text-caption text-muted-fg">
+                    Loading connected accounts…
+                  </output>
+                )}
+                {connectors.isError && (
+                  <DropdownMenuItem
+                    onSelect={() => {
+                      void connectors.refetch();
+                    }}
+                  >
+                    Could not load accounts. Retry
+                  </DropdownMenuItem>
+                )}
+                {connectors.isSuccess && connectedAccounts.length === 0 && (
+                  <DropdownMenuItem
+                    onSelect={() => {
+                      void navigate({ href: "/settings?tab=connectors" });
+                    }}
+                  >
+                    {needsReconnect
+                      ? "Reconnect accounts in Settings"
+                      : "Connect an account in Settings"}
+                  </DropdownMenuItem>
+                )}
+                {connectedAccounts.length > 0 && (
+                  <>
+                    <p className="px-2 py-2 text-caption text-muted-fg">
+                      Select an account again in each request that uses it.
+                    </p>
+                    {connectedAccounts.map((account) => (
+                      <DropdownMenuItem
+                        key={account.id}
+                        onSelect={() => {
+                          const { end, start } = selectionRef.current ?? {
+                            end: input.length,
+                            start: input.length,
+                          };
+                          const prefix = input.slice(0, start);
+                          const spacer =
+                            prefix.length > 0 && !/\s$/u.test(prefix)
+                              ? " "
+                              : "";
+                          requestAnimationFrame(() => {
+                            inputRef.current?.replaceRange(
+                              { end, start },
+                              `${spacer}${account.text} `
+                            );
+                          });
+                        }}
+                      >
+                        <img
+                          alt=""
+                          aria-hidden
+                          className={account.iconClassName}
+                          src={account.iconSrc}
+                        />
+                        <span className="truncate">{account.label}</span>
+                      </DropdownMenuItem>
+                    ))}
+                  </>
                 )}
               </DropdownMenuContent>
             </DropdownMenu>
@@ -570,7 +621,7 @@ export const ChatComposer = ({
                   aria-label={submitLabel}
                   disabled={
                     disabled ||
-                    (sendDisabled && !commandOpen) ||
+                    ((sendDisabled || overLimit) && !commandOpen) ||
                     recording ||
                     audioBusy ||
                     !input.trim() ||

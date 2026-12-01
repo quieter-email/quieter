@@ -101,6 +101,9 @@ export const mailRouter = {
       async ({ context, input }) =>
         await getHeldSend({ ...input, userId: context.userId })
     ),
+  getInlineAttachments: protectedProcedure
+    .input(mailInputSchemas.getInlineAttachments)
+    .handler(queriesMailOperations.getInlineAttachments),
   getLabelOrganization: protectedProcedure
     .input(mailInputSchemas.listLabels)
     .handler(async ({ context, input }) => {

@@ -101,7 +101,7 @@ export const SettingsScreen = ({
         setIsMobileOpen(false);
       }}
     >
-      {({ input, results, searching }) => (
+      {({ clear, input, results, searching }) => (
         <div className="pt-safe pr-safe pb-safe pl-safe relative isolate flex h-dvh min-h-0 overflow-hidden text-fg lg:p-0">
           <SettingsDataPrefetch tab={tab} />
           <BillingCheckoutResult />
@@ -109,7 +109,12 @@ export const SettingsScreen = ({
           <GmailConnectionResult />
           <WorkspaceSidebar
             isMobileOpen={isMobileOpen}
-            onMobileOpenChange={setIsMobileOpen}
+            onMobileOpenChange={(open) => {
+              if (!open) {
+                clear();
+              }
+              setIsMobileOpen(open);
+            }}
             label="Settings sidebar"
           >
             {(close) => (

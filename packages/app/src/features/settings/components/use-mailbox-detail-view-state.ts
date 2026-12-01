@@ -24,7 +24,6 @@ const findMailboxGroup = (
 
 const useManagedMailboxManagerData = (
   organizationId: string,
-  mailboxId: string,
   enabled: boolean,
   viewerUserId: string | undefined
 ) => {
@@ -34,10 +33,6 @@ const useManagedMailboxManagerData = (
   });
   const { data: detailManagedDivisionsData } = useQuery({
     ...organizationDivisionsQueryOptions(organizationId),
-    enabled,
-  });
-  const managedMailboxQuery = useQuery({
-    ...managedMailboxSettingsQueryOptions(mailboxId),
     enabled,
   });
   const viewerMember = detailManagedOrganization?.members.find(
@@ -52,7 +47,6 @@ const useManagedMailboxManagerData = (
     canMakeMailboxPrivate,
     detailManagedDivisions: detailManagedDivisionsData?.divisions ?? [],
     detailManagedMembers: detailManagedOrganization?.members ?? [],
-    managedMailboxQuery,
   };
 };
 
@@ -73,25 +67,27 @@ export const useMailboxDetailViewState = (mailboxId: string) => {
   const mailboxes = groups.flatMap((group) => group.mailboxes);
   const selectedMailbox =
     mailboxes.find((mailbox) => mailbox.id === mailboxId) ?? null;
-  const isManagedManager =
-    selectedMailbox?.provider === "managed" &&
-    selectedMailbox.grantRole === "manager";
-  const managedOrganizationId =
-    selectedMailbox?.provider === "managed"
-      ? selectedMailbox.organizationId
-      : "";
+  const managedMailboxQuery = useQuery({
+    ...managedMailboxSettingsQueryOptions(mailboxId),
+    enabled:
+      !areMailboxesPending &&
+      (selectedMailbox === null || selectedMailbox.provider === "managed"),
+    refetchOnMount: "always",
+    retry: false,
+  });
+  const managedOrganizationId = managedMailboxQuery.isError
+    ? ""
+    : (managedMailboxQuery.data?.mailbox.organizationId ?? "");
   const {
     canMakeMailboxPrivate,
     detailManagedDivisions,
     detailManagedMembers,
-    managedMailboxQuery,
   } = useManagedMailboxManagerData(
     managedOrganizationId,
-    selectedMailbox?.id ?? "",
-    isManagedManager,
+    managedOrganizationId !== "",
     session?.user.id
   );
-  const mutations = useMailboxDetailMutations(selectedMailbox?.id);
+  const mutations = useMailboxDetailMutations(mailboxId);
   const detailGroup =
     selectedMailbox === null
       ? undefined

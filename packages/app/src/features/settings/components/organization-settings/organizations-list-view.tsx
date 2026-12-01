@@ -25,6 +25,7 @@ import {
 } from "@quieter/app/features/settings/components/settings-layout";
 import { prefetchOrganizationSettingsDetail } from "@quieter/app/features/settings/components/settings-prefetch";
 import { authClient } from "@quieter/app/lib/auth";
+import { getMailboxesQueryKey } from "@quieter/app/lib/mailboxes-query";
 import { Button } from "@quieter/ui/button";
 import { cn } from "@quieter/ui/cn";
 import { Icon } from "@quieter/ui/icon";
@@ -32,8 +33,15 @@ import { Text } from "@quieter/ui/text";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 
-const PendingInvitationsSection = () => {
+const PendingInvitationsSection = ({
+  invitationId,
+  onJoined,
+}: {
+  invitationId?: string;
+  onJoined: (organizationId: string) => void;
+}) => {
   const sessionState = authClient.useSession();
+  const organizationsState = authClient.useListOrganizations();
   const queryClient = useQueryClient();
   const [error, setError] = useState<string | null>(null);
   const [pendingInvitationId, setPendingInvitationId] = useState<string | null>(
@@ -51,9 +59,9 @@ const PendingInvitationsSection = () => {
     )
   );
   const acceptInvitationMutation = useMutation({
-    mutationFn: async (invitationId: string) => {
+    mutationFn: async (targetId: string) => {
       const response = await authClient.organization.acceptInvitation({
-        invitationId,
+        invitationId: targetId,
       });
       if (response.error) {
         throw new Error(
@@ -64,15 +72,19 @@ const PendingInvitationsSection = () => {
     },
     mutationKey: ["auth", "organization", "accept-invitation"],
     onSuccess: async () => {
-      await queryClient.invalidateQueries({
-        queryKey: getUserInvitationsQueryKey(userId),
-      });
+      await Promise.all([
+        organizationsState.refetch(),
+        queryClient.invalidateQueries({
+          queryKey: getUserInvitationsQueryKey(userId),
+        }),
+        queryClient.invalidateQueries({ queryKey: getMailboxesQueryKey() }),
+      ]);
     },
   });
   const rejectInvitationMutation = useMutation({
-    mutationFn: async (invitationId: string) => {
+    mutationFn: async (targetId: string) => {
       const response = await authClient.organization.rejectInvitation({
-        invitationId,
+        invitationId: targetId,
       });
       if (response.error) {
         throw new Error(
@@ -88,22 +100,38 @@ const PendingInvitationsSection = () => {
       });
     },
   });
-  const invitations = userInvitations.toSorted((left, right) =>
-    left.organizationName.localeCompare(right.organizationName)
-  );
+  const invitations = userInvitations
+    .filter(
+      (invitation) =>
+        invitation.status === "pending" &&
+        (invitationId === undefined || invitation.id === invitationId)
+    )
+    .toSorted((left, right) =>
+      left.organizationName.localeCompare(right.organizationName)
+    );
 
   const handleInvitationAction = async (
     invitation: UserInvitation,
     action: "accept" | "reject"
   ) => {
+    if (new Date(invitation.expiresAt).getTime() <= Date.now()) {
+      setError("This invitation has expired. Ask the team to send a new one.");
+      return;
+    }
     setError(null);
 
     try {
       setPendingInvitationId(invitation.id);
 
       if (action === "accept") {
+        if (new Date(invitation.expiresAt).getTime() <= Date.now()) {
+          setError("This invitation has expired. Ask the sender to renew it.");
+          setPendingInvitationId(null);
+          return;
+        }
         await acceptInvitationMutation.mutateAsync(invitation.id);
         setPendingInvitationId(null);
+        onJoined(invitation.organizationId);
         return;
       }
 
@@ -122,6 +150,17 @@ const PendingInvitationsSection = () => {
     }
   };
 
+  if (
+    !sessionState.isPending &&
+    sessionState.data?.user.emailVerified !== true
+  ) {
+    return invitationId === undefined ? null : (
+      <Text tone="muted">
+        Verify your email address to review this invitation.
+      </Text>
+    );
+  }
+
   if (areUserInvitationsPending) {
     return (
       <SettingsLoadingState className="min-h-15" label="Loading invitations" />
@@ -137,7 +176,12 @@ const PendingInvitationsSection = () => {
   }
 
   if (invitations.length === 0) {
-    return null;
+    return invitationId === undefined ? null : (
+      <Text tone="muted">
+        This invitation is unavailable. Sign in with the address it was sent to
+        or ask the sender for a new link.
+      </Text>
+    );
   }
 
   return (
@@ -148,45 +192,48 @@ const PendingInvitationsSection = () => {
           (acceptInvitationMutation.isPending ||
             rejectInvitationMutation.isPending);
 
+        const isExpired = invitation.expired;
         return (
           <SettingsRow
             action={
-              <div className="flex flex-wrap items-center gap-2">
-                <Button
-                  disabled={isPending}
-                  onClick={() => {
-                    runDetached(async () => {
-                      await handleInvitationAction(invitation, "accept");
-                    });
-                  }}
-                  size="sm"
-                >
-                  {isPending && acceptInvitationMutation.isPending && (
-                    <Icon aria-hidden animation="spin" icon={Loading03Icon} />
-                  )}
-                  Accept
-                </Button>
+              isExpired ? null : (
+                <div className="flex flex-wrap items-center gap-2">
+                  <Button
+                    disabled={isPending}
+                    onClick={() => {
+                      runDetached(async () => {
+                        await handleInvitationAction(invitation, "accept");
+                      });
+                    }}
+                    size="sm"
+                  >
+                    {isPending && acceptInvitationMutation.isPending && (
+                      <Icon aria-hidden animation="spin" icon={Loading03Icon} />
+                    )}
+                    Accept
+                  </Button>
 
-                <Button
-                  disabled={isPending}
-                  onClick={() => {
-                    runDetached(async () => {
-                      await handleInvitationAction(invitation, "reject");
-                    });
-                  }}
-                  size="sm"
-                  variant="outline"
-                >
-                  {isPending && rejectInvitationMutation.isPending && (
-                    <Icon aria-hidden animation="spin" icon={Loading03Icon} />
-                  )}
-                  Decline
-                </Button>
-              </div>
+                  <Button
+                    disabled={isPending}
+                    onClick={() => {
+                      runDetached(async () => {
+                        await handleInvitationAction(invitation, "reject");
+                      });
+                    }}
+                    size="sm"
+                    variant="outline"
+                  >
+                    {isPending && rejectInvitationMutation.isPending && (
+                      <Icon aria-hidden animation="spin" icon={Loading03Icon} />
+                    )}
+                    Decline
+                  </Button>
+                </div>
+              )
             }
             key={invitation.id}
             label={invitation.organizationName}
-            value={`${formatRoleLabel(invitation.role)} role / expires ${formatDate(invitation.expiresAt)}`}
+            value={`${formatRoleLabel(invitation.role)}, ${isExpired ? "expired" : "expires"} ${formatDate(invitation.expiresAt)}`}
           />
         );
       })}
@@ -206,11 +253,13 @@ const PendingInvitationsSection = () => {
 
 export const OrganizationsListView = ({
   error,
+  invitationId,
   isPending = false,
   onSelectOrganization,
   organizations,
 }: {
   error?: string;
+  invitationId?: string;
   isPending?: boolean;
   onSelectOrganization: (organizationId: string) => void;
   organizations: OrganizationSummary[];
@@ -220,6 +269,15 @@ export const OrganizationsListView = ({
   return (
     <div className={settingsSurfaceVariants({ variant: "page" })}>
       <SettingsPageHeader action={<OrganizationFormDialog />} title="Teams" />
+
+      {invitationId === undefined ? null : (
+        <SettingsSection title="Team invitation">
+          <PendingInvitationsSection
+            invitationId={invitationId}
+            onJoined={onSelectOrganization}
+          />
+        </SettingsSection>
+      )}
 
       <SettingsSection title="Your teams">
         {(() => {
@@ -257,7 +315,9 @@ export const OrganizationsListView = ({
         })()}
       </SettingsSection>
 
-      <PendingInvitationsSection />
+      {invitationId === undefined && (
+        <PendingInvitationsSection onJoined={onSelectOrganization} />
+      )}
     </div>
   );
 };

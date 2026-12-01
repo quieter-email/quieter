@@ -42,6 +42,8 @@
     "./router": "./src/routers/index.ts",
     "./chat": "./src/chat/service.ts",
     "./chat-errors": "./src/chat-errors.ts",
+    "./desktop-setup": "./src/connectors/desktop-setup.ts",
+    "./desktop-setup-contracts": "./src/connectors/desktop-setup-contracts.ts",
     "./connectors": "./src/connectors/service.ts",
     "./connector-contracts": "./src/connectors/contracts.ts",
     "./domain-connect": "./src/mail-domain/domain-connect-service.ts",

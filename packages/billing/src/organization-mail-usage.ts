@@ -482,6 +482,9 @@ export const recordInboundOrganizationMailUsage = async (input: {
           );
   const recipients = new Map<string, Set<string>>();
   for (const delivery of deliveries) {
+    if (delivery.organizationId === null) {
+      continue;
+    }
     const addresses =
       recipients.get(delivery.organizationId) ?? new Set<string>();
     for (const header of delivery.headers) {

@@ -121,9 +121,34 @@ const usageBreakdownConfig = [
     label: "AI memory",
   },
   {
+    className: "bg-q-blue",
+    kind: "dictation",
+    label: "Dictation",
+  },
+  {
+    className: "bg-q-cyan",
+    kind: "replySuggestion",
+    label: "Reply suggestions",
+  },
+  {
+    className: "bg-q-violet",
+    kind: "semanticSearch",
+    label: "History search",
+  },
+  {
+    className: "bg-q-indigo",
+    kind: "searchPreparation",
+    label: "Search preparation",
+  },
+  {
     className: "bg-q-yellow",
     kind: "importance",
     label: "Important mail",
+  },
+  {
+    className: "bg-q-blue",
+    kind: "reminderSuggestion",
+    label: "Reminder suggestions",
   },
   {
     className: "bg-q-yellow",

@@ -90,12 +90,24 @@ export const McpConsentScreen = () => {
       </p>
       <Surface className="mt-6">
         <div className="grid gap-3">
-          <Text size="sm">This app will be able to act as you in quieter:</Text>
+          <Text size="sm">
+            {consent.mailOnly
+              ? "This app is requesting mail access."
+              : "This app is requesting broader account access."}
+          </Text>
           <ul className="grid list-disc gap-1 pl-4 text-body-sm text-muted-fg">
             <li>Read, organize, and delete mail in your mailboxes</li>
             <li>Draft and send mail for you</li>
-            <li>Manage teams, member access, and calendars</li>
-            <li>View plan and usage details and open billing links</li>
+            {consent.mailOnly ? null : (
+              <>
+                <li>
+                  Manage teams, member access, connected apps, and calendars
+                </li>
+                <li>Use chats, reminders, automation, and account settings</li>
+                <li>Send transactional mail and manage delivery settings</li>
+                <li>View plan and usage details and open billing links</li>
+              </>
+            )}
           </ul>
           <Text size="sm" tone="muted">
             {consent.staysConnected

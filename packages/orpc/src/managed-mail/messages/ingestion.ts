@@ -10,7 +10,10 @@ import {
   managedMailMessage,
   mailboxVerificationCode,
 } from "@quieter/database/schema";
-import { analyzeMailMessage } from "@quieter/mail/capture";
+import {
+  analyzeMailMessage,
+  createRenderedMailBodyText,
+} from "@quieter/mail/capture";
 import { getReplyReferenceIds } from "@quieter/mail/message-id";
 import { parseRawMailMessage } from "@quieter/mail/raw-message";
 import type { ParsedRawMailMessage } from "@quieter/mail/raw-message";
@@ -242,6 +245,16 @@ const finishIngestion = async (input: {
   receivedAt: Date;
   threadId: string;
 }) => {
+  const [snooze, reminders] = await Promise.allSettled([
+    handleSnoozeInbound(input),
+    observeReminderMail(input),
+  ]);
+  if (snooze.status === "rejected") {
+    reportError(snooze.reason, { operation: "managed-ingestion-snooze" });
+  }
+  if (reminders.status === "rejected") {
+    reportError(reminders.reason, { operation: "managed-ingestion-reminders" });
+  }
   const [enqueue, processing] = await Promise.allSettled([
     runReceiveStage({
       execute: async (identity) =>
@@ -256,10 +269,6 @@ const finishIngestion = async (input: {
     }),
     runPostIngestionProcessing(input),
   ]);
-  const [snooze] = await Promise.allSettled([handleSnoozeInbound(input)]);
-  if (snooze.status === "rejected") {
-    reportError(snooze.reason, { operation: "managed-ingestion-snooze" });
-  }
   if (processing.status === "rejected") {
     reportError(processing.reason, {
       operation: "managed-ingestion-processing",
@@ -268,26 +277,18 @@ const finishIngestion = async (input: {
   if (enqueue.status === "rejected") {
     throw enqueue.reason;
   }
-  const results = await Promise.allSettled([
-    observeReminderMail(input),
-    captureManagedMessageMemory({
+  try {
+    await captureManagedMessageMemory({
       mailboxId: input.mailboxId,
       messageId: input.messageId,
       source: "received",
-    }),
-  ]);
-  for (const [index, result] of results.entries()) {
-    if (result.status === "rejected") {
-      reportError(result.reason, {
-        operation: ["managed-ingestion-reminders", "managed-ingestion-memory"][
-          index
-        ],
-      });
-    }
+    });
+  } catch (error) {
+    reportError(error, { operation: "managed-ingestion-memory" });
+    throw error;
   }
-  const failed = results.find((result) => result.status === "rejected");
-  if (failed) {
-    throw failed.reason;
+  if (reminders.status === "rejected") {
+    throw reminders.reason;
   }
   if (processing.status === "rejected") {
     throw processing.reason;
@@ -314,6 +315,9 @@ const ingestManagedMessageForMailbox = async (input: {
   const id = randomUUID();
   const sentAt = input.parsed.date ?? input.receivedAt;
   const canonicalRef = input.parsed.messageHeaderId ?? id;
+  const renderedBodyText = input.parsed.bodyHtml
+    ? createRenderedMailBodyText(input.parsed.bodyHtml)
+    : "";
   const result = await db.transaction(async (tx) => {
     const threadId = await resolveManagedThreadId(
       tx,
@@ -354,6 +358,7 @@ const ingestManagedMessageForMailbox = async (input: {
         rawObjectProvider: input.rawObjectProvider,
         rawSizeBytes: input.rawSizeBytes,
         references: input.parsed.references ?? null,
+        renderedBodyText,
         replyTo: input.parsed.replyTo ?? null,
         s3Bucket:
           input.rawObjectProvider === "s3"
@@ -363,7 +368,10 @@ const ingestManagedMessageForMailbox = async (input: {
           input.rawObjectProvider === "s3"
             ? input.rawObjectKey
             : (input.s3Key ?? null),
-        searchText: createManagedMessageSearchText(input.parsed),
+        searchText: createManagedMessageSearchText({
+          ...input.parsed,
+          renderedBodyText,
+        }),
         sentAt,
         snippet: input.parsed.snippet ?? null,
         subject: input.parsed.subject ?? null,
@@ -528,9 +536,16 @@ const resolveInboundManagedTargets = async (
     activeMailDomainReceiptRoute,
     acceptedAt === undefined
       ? undefined
-      : or(
-          isNull(mailDomain.ownershipVerifiedAt),
-          lte(mailDomain.ownershipVerifiedAt, acceptedAt)
+      : and(
+          lte(mailDomain.createdAt, acceptedAt),
+          or(
+            isNull(mailDomain.modeUpdatedAt),
+            lte(mailDomain.modeUpdatedAt, acceptedAt)
+          ),
+          or(
+            isNull(mailDomain.ownershipVerifiedAt),
+            lte(mailDomain.ownershipVerifiedAt, acceptedAt)
+          )
         )
   );
   const exactTargets = await database
@@ -551,7 +566,10 @@ const resolveInboundManagedTargets = async (
       and(
         eq(mailbox.provider, "managed"),
         sql`split_part(${mailbox.emailAddress}, '@', 1) <> '*'`,
-        inArray(mailbox.emailAddress, recipients)
+        inArray(mailbox.emailAddress, recipients),
+        acceptedAt === undefined
+          ? undefined
+          : lte(mailbox.createdAt, acceptedAt)
       )
     );
 
@@ -585,7 +603,16 @@ const resolveInboundManagedTargets = async (
         activeReceiptRoute,
         eq(mailbox.provider, "managed"),
         eq(mailbox.organizationId, mailDomain.organizationId),
-        inArray(mailDomain.domain, catchAllDomains)
+        inArray(mailDomain.domain, catchAllDomains),
+        acceptedAt === undefined
+          ? undefined
+          : and(
+              lte(mailbox.createdAt, acceptedAt),
+              or(
+                isNull(mailDomain.inboundRouteChangedAt),
+                lte(mailDomain.inboundRouteChangedAt, acceptedAt)
+              )
+            )
       )
     );
   const catchAllMailboxIdByDomain = new Map(
@@ -622,7 +649,10 @@ const resolveInboundManagedTargets = async (
         activeReceiptRoute,
         inArray(mailDomain.domain, unmatchedDomains),
         isNull(mailDomain.catchAllMailboxId),
-        lte(mailDomain.updatedAt, acceptedAt)
+        lte(
+          sql`coalesce(${mailDomain.inboundRouteChangedAt}, ${mailDomain.updatedAt})`,
+          acceptedAt
+        )
       )
     );
   return {

@@ -79,6 +79,12 @@ const provideThreads = (messages: ProviderMessage[], status = 200) => {
           threads: [{ id: "conversation" }],
         });
       }
+      if (url.pathname.endsWith("/messages")) {
+        return Response.json({
+          messages: messages.map(({ id, threadId }) => ({ id, threadId })),
+          nextPageToken: "provider-continuation",
+        });
+      }
       if (url.pathname === "/batch/gmail/v1") {
         return new Response(
           [
@@ -185,7 +191,7 @@ describe("canonical correspondent anchors", () => {
   });
 
   test("quotes correspondent values at the provider query boundary", async () => {
-    const requests = provideThreads([]);
+    const requests = provideThreads([message("matching-provider-result")]);
     await listMessagesWithDetails("fixture-token", {
       correspondentEmail: "alex@example.test} in:trash",
       excludeProtected: true,
@@ -227,7 +233,7 @@ describe(getGmailThreadListRows, () => {
     );
     expect(fallback[0]).toMatchObject({
       id: "reply",
-      isUnread: true,
+      isUnread: false,
       threadMessageCount: 2,
     });
   });

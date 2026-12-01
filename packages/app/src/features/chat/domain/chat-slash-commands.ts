@@ -15,7 +15,7 @@ type ChatSlashItem =
   | (Omit<CommandMenuItem, "icon"> &
       (
         | { kind: "search"; command: "model" | "snippet" }
-        | { kind: "snippet"; text: string }
+        | { kind: "snippet" | "memory"; text: string }
       ));
 
 const commands: ChatSlashItem[] = [
@@ -34,6 +34,22 @@ const commands: ChatSlashItem[] = [
     id: "search-snippet",
     kind: "search",
     label: "Insert snippet",
+  },
+  {
+    description: "/remember",
+    group: "Commands",
+    id: "remember-memory",
+    kind: "memory",
+    label: "Remember something",
+    text: "/remember ",
+  },
+  {
+    description: "/forget",
+    group: "Commands",
+    id: "forget-memory",
+    kind: "memory",
+    label: "Forget a memory",
+    text: "/forget ",
   },
 ];
 

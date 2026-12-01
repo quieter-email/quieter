@@ -45,7 +45,7 @@ type SstOutputs = {
   mailReceiptTopicArn?: string;
 };
 
-const MAIL_OBJECT_KEY_PREFIX = "mail/inbound/";
+const MAIL_OBJECT_KEY_PREFIX = "ses/landing/";
 const DEFAULT_RECEIPT_RULE_SET_NAME = "quieter-mail";
 
 let sesClient: SESClient | null = null;

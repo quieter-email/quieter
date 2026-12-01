@@ -35,7 +35,11 @@ export const verificationCodesQueryOptions = (
       for (const [, data] of cachedQueries) {
         for (const code of data?.items ?? []) {
           const id = scope.mode === "threads" ? code.threadId : code.messageId;
-          if (requestedIds.has(id) && !codes.has(id)) {
+          if (
+            requestedIds.has(id) &&
+            !codes.has(id) &&
+            new Date(code.expiresAt).getTime() > Date.now()
+          ) {
             codes.set(id, code);
           }
         }
@@ -50,6 +54,15 @@ export const verificationCodesQueryOptions = (
         { signal }
       ),
     queryKey: ["verification-codes", mailboxId, scope.mode, ids] as const,
+    refetchInterval: (query) => {
+      const now = Date.now();
+      const next = Math.min(
+        ...(query.state.data?.items ?? [])
+          .map(({ expiresAt }) => new Date(expiresAt).getTime())
+          .filter((expiry) => expiry > now)
+      );
+      return Number.isFinite(next) ? next - now + 20 : false;
+    },
     refetchOnWindowFocus: true,
   });
 };

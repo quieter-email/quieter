@@ -59,10 +59,13 @@ export const CalendarInvitationDialog = ({
     sourceMailbox?.provider === "gmail" && sourceMailbox.ownerUserId === userId
       ? sourceMailbox
       : undefined;
-  const connected =
+  const supportedAccounts =
     accounts.data?.accounts.filter(
-      (account) => account.status === "connected"
+      (account) => account.provider !== "microsoft_calendar"
     ) ?? [];
+  const connected = supportedAccounts.filter(
+    (account) => account.status === "connected"
+  );
   const calendarQueries = useQueries({
     queries: connected.map((account) =>
       calendarCalendarsQueryOptions(userId, account.id)
@@ -78,15 +81,14 @@ export const CalendarInvitationDialog = ({
     { kind: "add" | "retry" } | { accountId: string; kind: "connect" } | null
   >(null);
   const pending = pendingAction !== null;
-  const sourceAccount = accounts.data?.accounts.find(
+  const sourceAccount = supportedAccounts.find(
     (account) => account.mailboxId === mailboxId
   );
   const sourceUpgradeMailbox =
     sourceAccount?.status === "connected" ? undefined : sourceGmailMailbox;
-  const recoveryAccounts =
-    accounts.data?.accounts.filter(
-      (account) => account.status !== "connected"
-    ) ?? [];
+  const recoveryAccounts = supportedAccounts.filter(
+    (account) => account.status !== "connected"
+  );
   const selected =
     destinations.find(
       (calendar) =>
@@ -158,15 +160,21 @@ export const CalendarInvitationDialog = ({
         connectionId: result.connectionId,
         eventId: result.id,
       };
-      const [read] = await Promise.allSettled([rpc.calendar.event(ref)]);
-      const event = read.status === "fulfilled" ? read.value : undefined;
+      const { event } = result;
       await applyCalendarMutationReceipt(client, userId, {
         ...ref,
-        action: "created",
+        action: result.outcome === "imported" ? "created" : "updated",
         event,
         status: "success",
       });
-      toast.success(`Added ${result.summary} to your calendar.`, {
+      let message = `Added ${result.summary} to your calendar.`;
+      if (result.outcome === "already-present") {
+        message = `${result.summary} is already in your calendar.`;
+      } else if (result.outcome === "update-available") {
+        message =
+          "This invitation differs from the event in your calendar. Open the calendar to review it.";
+      }
+      toast[result.outcome === "imported" ? "success" : "info"](message, {
         description: (
           <Button
             fullWidth
@@ -223,7 +231,8 @@ export const CalendarInvitationDialog = ({
         <DialogHeader>
           <DialogTitle>Add invitation</DialogTitle>
           <DialogDescription>
-            Choose where to add {attachment.fileName}.
+            Choose a Gmail calendar for {attachment.fileName}. Floating times
+            use the destination calendar’s time zone.
           </DialogDescription>
         </DialogHeader>
         <DialogBody spacing="3">

@@ -228,7 +228,8 @@ export const MessageAttachments = ({
         attachment.attachmentId,
         attachment.fileName,
         attachment.mimeType,
-        controller.signal
+        controller.signal,
+        queryClient
       );
     } catch (error) {
       if (!controller.signal.aborted) {

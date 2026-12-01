@@ -30,21 +30,19 @@ export const useExternalImagesPreference = () => {
     },
     [key]
   );
-  const enabled = useSyncExternalStore(
-    subscribe,
-    () => {
-      try {
-        return key !== null && window.localStorage.getItem(key) === "true";
-      } catch {
-        return false;
-      }
-    },
-    () => false
-  );
+  const read = useCallback(() => {
+    try {
+      return key !== null && window.localStorage.getItem(key) === "true";
+    } catch {
+      return false;
+    }
+  }, [key]);
+  const enabled = useSyncExternalStore(subscribe, read, () => false);
 
   return {
     canSet: key !== null,
     enabled,
+    read,
     setEnabled: (next: boolean) => {
       if (key === null) {
         return;
@@ -56,5 +54,6 @@ export const useExternalImagesPreference = () => {
       }
       window.dispatchEvent(new Event(EXTERNAL_IMAGES_CHANGE_EVENT));
     },
+    subscribe,
   };
 };

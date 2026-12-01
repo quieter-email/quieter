@@ -5,8 +5,14 @@ import { takeOverOrganizationBilling } from "@quieter/billing/account-settings";
 import { getOrganizationBillingEntitlement } from "@quieter/billing/entitlements";
 import { BILLING_FEATURES } from "@quieter/billing/plans";
 import { db } from "@quieter/database/client";
-import { account, tables } from "@quieter/database/schema";
+import {
+  account,
+  invitation,
+  organization as organizationTable,
+  tables,
+} from "@quieter/database/schema";
 import { serverEnv } from "@quieter/env/server";
+import { reportError } from "@quieter/observability";
 import { betterAuth } from "better-auth";
 import { drizzleAdapter } from "better-auth/adapters/drizzle";
 import {
@@ -26,12 +32,13 @@ import {
   memberAc,
   ownerAc,
 } from "better-auth/plugins/organization/access";
-import { and, eq, ne } from "drizzle-orm";
+import { and, eq, lte, ne } from "drizzle-orm";
 import { z } from "zod";
 
-import { getWebAuthPlugins } from "./cookie-plugin";
+import { getWebAuthPluginRevision, getWebAuthPlugins } from "./cookie-plugin";
 import {
   DESKTOP_AUTH_CLIENT_ID,
+  DESKTOP_AUTH_CODE_LIFETIME_SECONDS,
   DESKTOP_AUTH_PROTOCOL_SCHEME,
 } from "./desktop";
 import {
@@ -51,6 +58,7 @@ import {
   assertOrganizationLifecycleOpen,
   cleanupMailboxesForDeletedOrganization,
   cleanupOrganizationsForDeletedUser,
+  detachGmailAfterTeamExit,
   ensureUserOrganizationState,
   prepareAccountDeletion,
 } from "./organization";
@@ -64,7 +72,6 @@ import {
   findExpectedSessionToken,
   sessionRetirement,
 } from "./session-retirement";
-import { readTermsAcceptedAtFromRequest } from "./terms-acceptance";
 
 const throwPlanRequiredError = (plan: string, description: string) => {
   throw new APIError("FORBIDDEN", {
@@ -173,311 +180,391 @@ const organizationApiKeyPlugin = apiKey({
   },
 });
 
-export const auth = lazyAuth(() =>
-  betterAuth({
-    account: {
-      updateAccountOnSignIn: true,
-    },
-    advanced: {
-      ipAddress: {
-        ipAddressHeaders: ["cf-connecting-ip"],
-      },
-    },
-    appName,
-    baseURL,
-    database: drizzleAdapter(db, {
-      provider: "pg",
-      schema: tables,
-    }),
-    databaseHooks: {
+export const auth = lazyAuth(
+  () =>
+    betterAuth({
       account: {
-        create: {
-          before: async (incoming) => {
-            if (incoming.providerId !== "google") {
-              return;
-            }
-            const [existingGoogleAccount] = await db
-              .select({ id: account.id })
-              .from(account)
-              .where(
-                and(
-                  eq(account.userId, incoming.userId),
-                  eq(account.providerId, "google"),
-                  ne(account.accountId, incoming.accountId)
+        updateAccountOnSignIn: true,
+      },
+      advanced: {
+        ipAddress: {
+          ipAddressHeaders: ["cf-connecting-ip"],
+        },
+      },
+      appName,
+      baseURL,
+      database: drizzleAdapter(db, {
+        provider: "pg",
+        schema: tables,
+      }),
+      databaseHooks: {
+        account: {
+          create: {
+            before: async (incoming) => {
+              if (incoming.providerId !== "google") {
+                return;
+              }
+              const [existingGoogleAccount] = await db
+                .select({ id: account.id })
+                .from(account)
+                .where(
+                  and(
+                    eq(account.userId, incoming.userId),
+                    eq(account.providerId, "google"),
+                    ne(account.accountId, incoming.accountId)
+                  )
                 )
-              )
-              .limit(1);
-            if (existingGoogleAccount !== undefined) {
-              throw new APIError("CONFLICT", {
-                code: "GOOGLE_ACCOUNT_MISMATCH",
-                message: "Use the Google account already linked to quieter.",
-              });
-            }
-          },
-        },
-      },
-      user: {
-        create: {
-          after: async (createdUser) => {
-            await ensureUserOrganizationState(createdUser);
-          },
-          /**
-           * Acceptance is recorded during onboarding, not at account creation,
-           * so the account may exist before it. The onboarding gate keeps the
-           * product unusable until `termsAcceptedAt` is set, and a stale
-           * acceptance cookie from a previous flow still counts.
-           */
-          // oxlint-disable-next-line require-await -- Better Auth requires an asynchronous hook.
-          before: async (createdUser, context) => ({
-            data: {
-              ...createdUser,
-              termsAcceptedAt:
-                readTermsAcceptedAtFromRequest(context?.request) ?? null,
-              timeFormat: "24h",
-              weekStartsOn: 1,
+                .limit(1);
+              if (existingGoogleAccount !== undefined) {
+                throw new APIError("CONFLICT", {
+                  code: "GOOGLE_ACCOUNT_MISMATCH",
+                  message: "Use the Google account already linked to quieter.",
+                });
+              }
             },
-          }),
-        },
-        delete: {
-          before: async (deletedUser) => {
-            await cleanupOrganizationsForDeletedUser(deletedUser.id);
           },
         },
-      },
-    },
-    emailVerification: {
-      sendVerificationEmail: async ({ user, url }) => {
-        const { sendVerificationEmail } = await import("./email");
-        await sendVerificationEmail({
-          email: user.email,
-          url,
-        });
-      },
-    },
-    hooks: {
-      after: createAuthMiddleware(async (ctx) => {
-        await clearMcpAccountCookies(ctx);
-        if (
-          ctx.path === "/delete-user" &&
-          ctx.headers?.has(expectedSessionHeader) === true
-        ) {
-          ctx.context.responseHeaders?.delete("set-cookie");
-        }
-      }),
-      before: createAuthMiddleware(async (ctx) => {
-        await applyMcpAccountPrincipal(ctx);
-        const expectedSessionId = ctx.headers?.get(expectedSessionHeader);
-        if (
-          ctx.path === "/delete-user" &&
-          expectedSessionId !== null &&
-          expectedSessionId !== undefined &&
-          !(await findExpectedSessionToken(ctx, expectedSessionId))
-        ) {
-          throw new APIError("UNAUTHORIZED", {
-            message: "Sign in again before deleting your account.",
-          });
-        }
-        if (ctx.path === "/sign-in/social" || ctx.path === "/link-social") {
-          const googleRequest = googleIdentityOAuthRequest.safeParse(ctx.body);
-          if (
-            googleRequest.success &&
-            (googleRequest.data.scopes?.some(
-              (scope) => !googleIdentityScopes.has(scope)
-            ) === true ||
-              googleRequest.data.additionalParams?.include_granted_scopes !==
-                undefined)
-          ) {
-            throw new APIError("BAD_REQUEST", {
-              message: "Use the Gmail connection to request mailbox access.",
-            });
-          }
-        }
-        const requiresSession =
-          ctx.path === "/get-session" ||
-          ctx.path.startsWith("/organization") ||
-          ctx.path === "/api-key/create";
-
-        if (!requiresSession) {
-          return;
-        }
-
-        const currentSession = await getSessionFromCtx(ctx, {
-          disableCookieCache: true,
-        }).catch(() => null);
-
-        if (
-          currentSession?.user === null ||
-          currentSession?.user === undefined ||
-          currentSession.session === null ||
-          currentSession.session === undefined
-        ) {
-          return;
-        }
-
-        const organizationId = getOrganizationIdFromBody(ctx.body);
-        if (
-          (ctx.path === "/organization/leave" ||
-            ctx.path === "/organization/delete") &&
-          organizationId !== null &&
-          organizationId !== undefined
-        ) {
-          await handleOrganizationMembershipGuard(
-            ctx.path,
-            currentSession.user,
-            organizationId
-          );
-        }
-
-        if (ctx.path === "/api-key/create") {
-          await handleApiKeyCreateGuard(ctx.body);
-        }
-
-        if (ctx.path === "/get-session") {
-          Object.assign(ctx, {
-            query: {
-              ...ctx.query,
-              disableCookieCache: true,
+        user: {
+          create: {
+            after: async (createdUser) => {
+              await ensureUserOrganizationState(createdUser);
             },
-          });
-        }
-      }),
-    },
-    plugins: [
-      electron({ clientID: DESKTOP_AUTH_CLIENT_ID }),
-      passkey(),
-      sessionRetirement,
-      organization({
-        ac: organizationAccessControl,
-        organizationHooks: {
-          afterCreateOrganization: async ({
-            organization: createdTeam,
-            user: creator,
-          }) => {
-            await takeOverOrganizationBilling({
-              organizationId: createdTeam.id,
-              userId: creator.id,
-            });
+            // oxlint-disable-next-line require-await -- Better Auth requires an asynchronous hook.
+            before: async (createdUser) => ({
+              data: {
+                ...createdUser,
+                timeFormat: "24h",
+                weekStartsOn: 1,
+              },
+            }),
           },
-          beforeAcceptInvitation: async ({
-            invitation: acceptedInvitation,
-            user: joiningUser,
-          }) => {
-            await assertOrganizationLifecycleOpen({
-              organizationId: acceptedInvitation.organizationId,
-              userId: joiningUser.id,
-            });
-          },
-          beforeAddMember: async ({ member: addedMember }) => {
-            await assertOrganizationLifecycleOpen({
-              organizationId: addedMember.organizationId,
-              userId: addedMember.userId,
-            });
-          },
-          beforeCreateOrganization: async ({ user: creator }) => {
-            await assertOrganizationLifecycleOpen({ userId: creator.id });
-          },
-          beforeDeleteOrganization: async ({
-            organization: deletedOrganization,
-          }: {
-            organization: { id: string };
-          }) => {
-            await cleanupMailboxesForDeletedOrganization(
-              deletedOrganization.id
-            );
-          },
-          beforeRemoveMember: async ({ member: removedMember }) => {
-            await assertCanChangeFundingMembership({
-              organizationId: removedMember.organizationId,
-              userId: removedMember.userId,
-            });
-            await assertCanRemoveOrganizationMember({
-              organizationId: removedMember.organizationId,
-              userId: removedMember.userId,
-            });
-          },
-          beforeUpdateMemberRole: async ({
-            member: changedMember,
-            newRole,
-          }) => {
-            if (!newRole.split(",").includes("owner")) {
-              await assertCanChangeFundingMembership({
-                organizationId: changedMember.organizationId,
-                userId: changedMember.userId,
-              });
-            }
+          delete: {
+            before: async (deletedUser) => {
+              await cleanupOrganizationsForDeletedUser(deletedUser.id);
+            },
           },
         },
-        roles: {
-          admin: adminRole,
-          member: memberRole,
-          owner: ownerRole,
-        },
-      }),
-      organizationApiKeyPlugin,
-      magicLink({
-        sendMagicLink: async ({ email, url }) => {
-          const { sendMagicLinkEmail } = await import("./email");
-          await sendMagicLinkEmail({
-            email,
+      },
+      emailVerification: {
+        sendVerificationEmail: async ({ user, url }) => {
+          const { sendVerificationEmail } = await import("./email");
+          await sendVerificationEmail({
+            email: user.email,
             url,
           });
         },
-      }),
-      lastLoginMethod({
-        customResolveMethod: ({ path }) =>
-          path === GOOGLE_MAILBOX_SIGN_IN_CALLBACK ? "google" : null,
-      }),
-      // Install last so the adapter forwards cookies set by other plugins.
-      ...getWebAuthPlugins(),
-    ] as const,
-    secret: serverEnv.BETTER_AUTH_SECRET,
-    socialProviders: {
-      google: {
-        clientId: serverEnv.GOOGLE_AUTH_CLIENT_ID ?? "",
-        clientSecret: serverEnv.GOOGLE_AUTH_CLIENT_SECRET ?? "",
-        disableIdTokenSignIn: true,
-        disableImplicitSignUp: true,
-        includeGrantedScopes: false,
-        scope: [...GOOGLE_AUTH_SCOPES],
       },
-    },
-    trustedOrigins,
-    user: {
-      additionalFields: {
-        defaultOrganizationProvisioned: {
-          input: false,
-          required: false,
-          type: "boolean",
-        },
-        onboardingCompletedAt: {
-          input: false,
-          required: false,
-          type: "date",
-        },
-        termsAcceptedAt: {
-          input: false,
-          required: false,
-          type: "date",
-        },
-        timeFormat: { input: false, required: false, type: "string" },
-        weekStartsOn: {
-          defaultValue: 1,
-          input: false,
-          required: false,
-          type: "number",
+      hooks: {
+        after: createAuthMiddleware(async (ctx) => {
+          await clearMcpAccountCookies(ctx);
+          if (
+            ctx.path === "/delete-user" &&
+            ctx.headers?.has(expectedSessionHeader) === true
+          ) {
+            ctx.context.responseHeaders?.delete("set-cookie");
+          }
+          if (ctx.path === "/organization/leave") {
+            const membership = z
+              .object({
+                organizationId: z.string(),
+                userId: z.string(),
+              })
+              .safeParse(ctx.context.returned);
+            if (membership.success) {
+              await detachGmailAfterTeamExit(membership.data);
+            }
+            return;
+          }
+          if (ctx.path !== "/organization/invite-member") {
+            return;
+          }
+          const created = z
+            .looseObject({
+              email: z.email(),
+              id: z.string(),
+              organizationId: z.string(),
+              status: z.literal("pending"),
+            })
+            .safeParse(ctx.context.returned);
+          if (!created.success) {
+            return;
+          }
+
+          // The plugin's delivery callback logs and swallows errors. Send after
+          // the endpoint commits so the inviter gets the actual delivery result.
+          const { email, id, organizationId } = created.data;
+          const [team] = await db
+            .select({ name: organizationTable.name })
+            .from(organizationTable)
+            .where(eq(organizationTable.id, organizationId));
+          if (team === undefined) {
+            throw new APIError("NOT_FOUND", { message: "Team unavailable." });
+          }
+          await db
+            .update(invitation)
+            .set({ status: "canceled" })
+            .where(
+              and(
+                eq(invitation.organizationId, organizationId),
+                eq(invitation.email, email),
+                eq(invitation.status, "pending"),
+                ne(invitation.id, id),
+                lte(invitation.expiresAt, new Date())
+              )
+            );
+          const url = new URL("/settings", baseURL);
+          url.searchParams.set("tab", "organization");
+          url.searchParams.set("invitationId", id);
+          let delivery: "sent" | "logged" | "failed" = "failed";
+          try {
+            const { sendOrganizationInvitationEmail } = await import("./email");
+            delivery = await sendOrganizationInvitationEmail({
+              email,
+              organizationName: team.name,
+              url: url.toString(),
+            });
+          } catch (error) {
+            reportError(error, {
+              boundary: "organization-invitation-delivery",
+            });
+          }
+          ctx.context.returned = { ...created.data, delivery };
+        }),
+        before: createAuthMiddleware(async (ctx) => {
+          await applyMcpAccountPrincipal(ctx);
+          const expectedSessionId = ctx.headers?.get(expectedSessionHeader);
+          if (
+            ctx.path === "/delete-user" &&
+            expectedSessionId !== null &&
+            expectedSessionId !== undefined &&
+            !(await findExpectedSessionToken(ctx, expectedSessionId))
+          ) {
+            throw new APIError("UNAUTHORIZED", {
+              message: "Sign in again before deleting your account.",
+            });
+          }
+          if (
+            ctx.path === "/electron/transfer-user" &&
+            expectedSessionId !== null &&
+            expectedSessionId !== undefined &&
+            !(await findExpectedSessionToken(ctx, expectedSessionId))
+          ) {
+            throw new APIError("UNAUTHORIZED", {
+              message: "Sign in again before opening quieter desktop.",
+            });
+          }
+          if (ctx.path === "/sign-in/social" || ctx.path === "/link-social") {
+            const googleRequest = googleIdentityOAuthRequest.safeParse(
+              ctx.body
+            );
+            if (
+              googleRequest.success &&
+              (googleRequest.data.scopes?.some(
+                (scope) => !googleIdentityScopes.has(scope)
+              ) === true ||
+                googleRequest.data.additionalParams?.include_granted_scopes !==
+                  undefined)
+            ) {
+              throw new APIError("BAD_REQUEST", {
+                message: "Use the Gmail connection to request mailbox access.",
+              });
+            }
+          }
+          const requiresSession =
+            ctx.path === "/get-session" ||
+            ctx.path.startsWith("/organization") ||
+            ctx.path === "/api-key/create";
+
+          if (!requiresSession) {
+            return;
+          }
+
+          const currentSession = await getSessionFromCtx(ctx, {
+            disableCookieCache: true,
+          }).catch(() => null);
+
+          if (
+            currentSession?.user === null ||
+            currentSession?.user === undefined ||
+            currentSession.session === null ||
+            currentSession.session === undefined
+          ) {
+            return;
+          }
+
+          const organizationId = getOrganizationIdFromBody(ctx.body);
+          if (
+            (ctx.path === "/organization/leave" ||
+              ctx.path === "/organization/delete") &&
+            organizationId !== null &&
+            organizationId !== undefined
+          ) {
+            await handleOrganizationMembershipGuard(
+              ctx.path,
+              currentSession.user,
+              organizationId
+            );
+          }
+
+          if (ctx.path === "/api-key/create") {
+            await handleApiKeyCreateGuard(ctx.body);
+          }
+
+          if (ctx.path === "/get-session") {
+            Object.assign(ctx, {
+              query: {
+                ...ctx.query,
+                disableCookieCache: true,
+              },
+            });
+          }
+        }),
+      },
+      plugins: [
+        electron({
+          clientID: DESKTOP_AUTH_CLIENT_ID,
+          codeExpiresIn: DESKTOP_AUTH_CODE_LIFETIME_SECONDS,
+        }),
+        passkey(),
+        sessionRetirement,
+        organization({
+          ac: organizationAccessControl,
+          organizationHooks: {
+            afterCreateOrganization: async ({
+              organization: createdTeam,
+              user: creator,
+            }) => {
+              await takeOverOrganizationBilling({
+                organizationId: createdTeam.id,
+                userId: creator.id,
+              });
+            },
+            afterRemoveMember: async ({ member: removedMember }) => {
+              await detachGmailAfterTeamExit(removedMember);
+            },
+            beforeAcceptInvitation: async ({
+              invitation: acceptedInvitation,
+              user: joiningUser,
+            }) => {
+              await assertOrganizationLifecycleOpen({
+                organizationId: acceptedInvitation.organizationId,
+                userId: joiningUser.id,
+              });
+            },
+            beforeAddMember: async ({ member: addedMember }) => {
+              await assertOrganizationLifecycleOpen({
+                organizationId: addedMember.organizationId,
+                userId: addedMember.userId,
+              });
+            },
+            beforeCreateOrganization: async ({ user: creator }) => {
+              await assertOrganizationLifecycleOpen({ userId: creator.id });
+            },
+            beforeDeleteOrganization: async ({
+              organization: deletedOrganization,
+            }: {
+              organization: { id: string };
+            }) => {
+              await cleanupMailboxesForDeletedOrganization(
+                deletedOrganization.id
+              );
+            },
+            beforeRemoveMember: async ({ member: removedMember }) => {
+              await assertCanChangeFundingMembership({
+                organizationId: removedMember.organizationId,
+                userId: removedMember.userId,
+              });
+              await assertCanRemoveOrganizationMember({
+                organizationId: removedMember.organizationId,
+                userId: removedMember.userId,
+              });
+            },
+            beforeUpdateMemberRole: async ({
+              member: changedMember,
+              newRole,
+            }) => {
+              if (!newRole.split(",").includes("owner")) {
+                await assertCanChangeFundingMembership({
+                  organizationId: changedMember.organizationId,
+                  userId: changedMember.userId,
+                });
+              }
+            },
+          },
+          requireEmailVerificationOnInvitation: true,
+          roles: {
+            admin: adminRole,
+            member: memberRole,
+            owner: ownerRole,
+          },
+        }),
+        organizationApiKeyPlugin,
+        magicLink({
+          sendMagicLink: async ({ email, url }) => {
+            const [{ sendMagicLinkEmail }, { createPreviewMagicLinkUrl }] =
+              await Promise.all([import("./email"), import("./site-password")]);
+            await sendMagicLinkEmail({
+              email,
+              url: createPreviewMagicLinkUrl(url),
+            });
+          },
+        }),
+        lastLoginMethod({
+          customResolveMethod: ({ path }) =>
+            path === GOOGLE_MAILBOX_SIGN_IN_CALLBACK ? "google" : null,
+        }),
+        // Install last so the adapter forwards cookies set by other plugins.
+        ...getWebAuthPlugins(),
+      ] as const,
+      secret: serverEnv.BETTER_AUTH_SECRET,
+      socialProviders: {
+        google: {
+          clientId: serverEnv.GOOGLE_AUTH_CLIENT_ID ?? "",
+          clientSecret: serverEnv.GOOGLE_AUTH_CLIENT_SECRET ?? "",
+          disableIdTokenSignIn: true,
+          disableImplicitSignUp: true,
+          includeGrantedScopes: false,
+          scope: [...GOOGLE_AUTH_SCOPES],
         },
       },
-      changeEmail: {
-        enabled: true,
-      },
-      deleteUser: {
-        beforeDelete: async (deletedUser) => {
-          await prepareAccountDeletion(deletedUser.id);
+      trustedOrigins,
+      user: {
+        additionalFields: {
+          defaultOrganizationProvisioned: {
+            input: false,
+            required: false,
+            type: "boolean",
+          },
+          onboardingCompletedAt: {
+            input: false,
+            required: false,
+            type: "date",
+          },
+          termsAcceptedAt: {
+            input: false,
+            required: false,
+            type: "date",
+          },
+          timeFormat: { input: false, required: false, type: "string" },
+          weekStartsOn: {
+            defaultValue: 1,
+            input: false,
+            required: false,
+            type: "number",
+          },
         },
-        enabled: true,
+        changeEmail: {
+          enabled: true,
+        },
+        deleteUser: {
+          beforeDelete: async (deletedUser) => {
+            await prepareAccountDeletion(deletedUser.id);
+          },
+          enabled: true,
+        },
       },
-    },
-  })
+    }),
+  getWebAuthPluginRevision
 );
 const organizationApiKeyApi = {
   verifyApiKey: organizationApiKeyPlugin.endpoints.verifyApiKey,

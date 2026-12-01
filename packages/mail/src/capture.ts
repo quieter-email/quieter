@@ -1,4 +1,4 @@
-import { convert } from "html-to-text";
+import { compile, convert } from "html-to-text";
 import { addressParser } from "postal-mime";
 import { z } from "zod";
 
@@ -7,6 +7,29 @@ import type { MessageAttachment, MessageHeader } from "./messages";
 
 export const MAIL_MESSAGE_ANALYSIS_VERSION = 2;
 export const MAIL_CAPTURE_BODY_LIMIT = 512_000;
+
+const readRenderedMailText = compile({
+  limits: {
+    maxChildNodes: 10_000,
+    maxDepth: 64,
+    maxInputLength: MAIL_CAPTURE_BODY_LIMIT,
+  },
+  selectors: [
+    { format: "skip", selector: "[hidden]" },
+    { format: "skip", selector: "[aria-hidden=true]" },
+    { format: "skip", selector: "head" },
+    { format: "skip", selector: "img" },
+    { options: { ignoreHref: true }, selector: "a" },
+  ],
+  wordwrap: false,
+});
+
+export const createRenderedMailBodyText = (html: string): string =>
+  readRenderedMailText(html.slice(0, MAIL_CAPTURE_BODY_LIMIT))
+    .replaceAll(/\s+/gu, " ")
+    .trim()
+    .slice(0, MAIL_CAPTURE_BODY_LIMIT)
+    .toWellFormed();
 export const MAIL_CAPTURE_HEADER_LIMIT = 128;
 export const MAIL_CAPTURE_HEADER_VALUE_LIMIT = 8192;
 const CANDIDATE_LIMIT = 32;

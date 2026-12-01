@@ -3,6 +3,7 @@
 import { Cancel01Icon } from "@hugeicons/core-free-icons";
 import {
   SemanticSearchCoverage,
+  SemanticSearchPayerNotice,
   SemanticSearchResults,
 } from "@quieter/app/features/semantic-search/semantic-search-results";
 import { useSemanticSearch } from "@quieter/app/features/semantic-search/use-semantic-search";
@@ -13,6 +14,7 @@ import { Icon } from "@quieter/ui/icon";
 import { IconButtonTooltip } from "@quieter/ui/icon-button-tooltip";
 import { mailListRowParts } from "@quieter/ui/mail-list-row";
 import { Text } from "@quieter/ui/text";
+import { useState } from "react";
 
 // Starting from the empty-results action unmounts the focused button, so move
 // focus into the results instead of leaving it on the document body.
@@ -43,11 +45,12 @@ export const RelatedEmails = ({
   onRetry: () => void;
   submitted: SubmittedSemanticSearch;
 }) => {
+  const [approved, setApproved] = useState(false);
   const state = useSemanticSearch({
     active,
     kind: "mail",
     mailboxId,
-    submitted,
+    submitted: approved && submitted.query !== "" ? submitted : null,
   });
 
   return (
@@ -70,7 +73,10 @@ export const RelatedEmails = ({
               state.search.isFetching ? (
                 <Button
                   className="shrink-0"
-                  onClick={onClose}
+                  onClick={() => {
+                    void state.cancelSearch();
+                    onClose();
+                  }}
                   size="compact"
                   type="button"
                   variant="secondary"
@@ -96,6 +102,22 @@ export const RelatedEmails = ({
         </div>
       </div>
       <div className={cn(mailListRowParts.viewport, "px-2")}>
+        <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2">
+          <SemanticSearchPayerNotice payer={state.payer} />
+          {!approved && submitted.query !== "" ? (
+            <Button
+              disabled={state.payer.data === undefined}
+              onClick={() => {
+                setApproved(true);
+              }}
+              size="sm"
+              type="button"
+              variant="default"
+            >
+              Search once
+            </Button>
+          ) : null}
+        </div>
         <SemanticSearchResults
           activeKey={activeThreadId === null ? null : `mail:${activeThreadId}`}
           onOpen={(item) => {

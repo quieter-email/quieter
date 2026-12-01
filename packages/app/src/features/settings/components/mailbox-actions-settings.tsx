@@ -225,9 +225,21 @@ const MailboxActionsForm = ({
       ? data.draft
       : null;
   const isCurrentActive = reviewed?.id === data.active?.id;
+  const connectedAccountIds = new Set(
+    data.accounts
+      .filter((account) => account.status === "connected")
+      .map((account) => account.connectionId)
+  );
+  const activeNeedsAccount =
+    data.active?.specification.connectors.some(
+      (connector) => !connectedAccountIds.has(connector.connectionId)
+    ) ?? false;
   const canActivate =
     reviewed !== null &&
     reviewed.canActivate &&
+    reviewed.specification.connectors.every((connector) =>
+      connectedAccountIds.has(connector.connectionId)
+    ) &&
     (reviewed.specification.review.assumptions.length === 0 ||
       acknowledgedRevisionId === reviewed.id) &&
     !(isCurrentActive && data.setting.enabled);
@@ -328,12 +340,19 @@ const MailboxActionsForm = ({
                 {data.active.blockingReasons[0]}
               </p>
             ) : null}
+            {activeNeedsAccount && !data.setting.enabled && (
+              <p className="text-caption text-warning">
+                An account in this action is unavailable. Edit the action,
+                replace its account mention, then review and activate it again.
+              </p>
+            )}
             <ActionFooter>
               <Button
                 disabled={
                   pending ||
                   (!data.setting.enabled &&
                     (!data.active.canActivate ||
+                      activeNeedsAccount ||
                       data.budgetBlockedReason !== null))
                 }
                 onClick={() => {
@@ -630,6 +649,7 @@ export const MailboxActionsSettings = ({
 
   return (
     <SettingsSection
+      anchor="actions"
       description="Only you can see these instructions, connected accounts, and results."
       title="Your action"
     >

@@ -1,8 +1,6 @@
 "use client";
 
-import type { mailboxSearchSchema } from "@quieter/app/route-search";
 import { useSyncExternalStore } from "react";
-import type { z } from "zod";
 
 export const DEFAULT_VIEW_OPTIONS = [
   { label: "Inbox", value: "inbox" },
@@ -87,10 +85,10 @@ export const resolveDefaultViewSearch = ({
 }: {
   search: string;
   view: DefaultView;
-}): Pick<
-  z.infer<typeof mailboxSearchSchema>,
-  "mailbox" | "workspace"
-> | null => {
+}): {
+  mailbox: Exclude<DefaultView, "calendar">;
+  workspace?: "calendar";
+} | null => {
   const parameters = new URLSearchParams(search);
   if (
     [...parameters].some(

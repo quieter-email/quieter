@@ -6,13 +6,20 @@ import { beforeEach, describe, expect, test, vi } from "vite-plus/test";
 
 import { operationsRouter } from "../src/routers/operations";
 
-const fixtures = vi.hoisted(() => ({
-  grants: new Set<string>(),
-  query:
-    vi.fn<
-      (sql: string, parameters: unknown[]) => Promise<{ rows: unknown[][] }>
-    >(),
-}));
+const fixtures = vi.hoisted(() => {
+  const settings: { revisionId: number | null; waitlistOpen: boolean } = {
+    revisionId: null,
+    waitlistOpen: true,
+  };
+  return {
+    grants: new Set<string>(),
+    query:
+      vi.fn<
+        (sql: string, parameters: unknown[]) => Promise<{ rows: unknown[][] }>
+      >(),
+    settings,
+  };
+});
 
 // oxlint-disable-next-line vitest/prefer-import-in-mock -- Drizzle's PostgreSQL proxy runs the real authorization query.
 vi.mock("@quieter/database/client", async (original) => {
@@ -46,7 +53,9 @@ vi.mock(import("@quieter/auth/session"), async (original) => ({
             emailVerified: true,
             id,
             name: id,
+            onboardingCompletedAt: createdAt,
             role: id === "team-admin" ? "admin" : "member",
+            termsAcceptedAt: createdAt,
             updatedAt: createdAt,
           },
         };
@@ -56,7 +65,8 @@ vi.mock(import("@quieter/auth/session"), async (original) => ({
 vi.mock(import("../src/operations-metrics"), () => ({
   getOperationsOverview: async () => ({
     asOf: "2026-11-11T00:00:00Z",
-    daily: [],
+    bucketSize: 1,
+    buckets: [],
     kpis: {
       activeSubscriptions: 0,
       aiUsageEvents: 0,
@@ -67,6 +77,16 @@ vi.mock(import("../src/operations-metrics"), () => ({
     mailboxMix: { gmail: 0, managedPrivate: 0, managedShared: 0 },
     subscriptionMix: { managed: 0, pro: 0 },
   }),
+}));
+
+vi.mock(import("../src/waitlist"), async (original) => ({
+  ...(await original()),
+  changeWaitlistSettings: async ({ waitlistOpen }) => {
+    fixtures.settings.revisionId = 1;
+    fixtures.settings.waitlistOpen = waitlistOpen;
+    return { revisionId: 1, waitlistOpen };
+  },
+  getWaitlistSettings: async () => fixtures.settings,
 }));
 
 const operationsFor = (id?: string, contentType = "application/json") => {
@@ -81,7 +101,8 @@ describe("platform operations access", () => {
   beforeEach(() => {
     fixtures.grants.clear();
     fixtures.grants.add("operator");
-    const revisions: unknown[][] = [];
+    fixtures.settings.revisionId = null;
+    fixtures.settings.waitlistOpen = true;
     fixtures.query.mockImplementation(async (sql, parameters) => {
       if (sql.includes('from "platformAdmin"')) {
         const [userId] = parameters;
@@ -90,19 +111,6 @@ describe("platform operations access", () => {
             .filter((grant) => userId === undefined || grant === userId)
             .map((grant) => [grant]),
         };
-      }
-      if (sql.startsWith('insert into "waitlistSettingRevision"')) {
-        const [actor, waitlistOpen] = parameters;
-        revisions.unshift([
-          actor,
-          "2026-11-11T00:00:00Z",
-          revisions.length + 1,
-          waitlistOpen,
-        ]);
-        return { rows: [] };
-      }
-      if (sql.includes('from "waitlistSettingRevision"')) {
-        return { rows: revisions };
       }
       throw new Error("Unexpected operations query.");
     });
@@ -118,26 +126,25 @@ describe("platform operations access", () => {
       expect(operations.overview({ days: 7 })).rejects.toMatchObject({ code }),
       expect(operations.settings()).rejects.toMatchObject({ code }),
       expect(
-        operations.setWaitlistOpen({ waitlistOpen: false })
+        operations.setWaitlistOpen({ revisionId: null, waitlistOpen: false })
       ).rejects.toMatchObject({ code }),
     ]);
     await expect(operationsFor("operator").settings()).resolves.toMatchObject({
-      history: [],
+      waitlistOpen: true,
     });
   });
 
   test("allows a platform grant and checks it again after revocation", async () => {
     const operations = operationsFor("operator");
     await expect(operations.overview({ days: 7 })).resolves.toHaveProperty(
-      "daily"
+      "buckets"
     );
     await expect(operations.overview({ days: "all" })).resolves.toHaveProperty(
-      "daily"
+      "buckets"
     );
     await expect(
-      operations.setWaitlistOpen({ waitlistOpen: false })
+      operations.setWaitlistOpen({ revisionId: null, waitlistOpen: false })
     ).resolves.toMatchObject({
-      history: [expect.objectContaining({ actorName: "operator" })],
       waitlistOpen: false,
     });
     await expect(operations.settings()).resolves.toMatchObject({
@@ -153,7 +160,7 @@ describe("platform operations access", () => {
         code: "FORBIDDEN",
       }),
       expect(
-        operations.setWaitlistOpen({ waitlistOpen: true })
+        operations.setWaitlistOpen({ revisionId: null, waitlistOpen: true })
       ).rejects.toMatchObject({ code: "FORBIDDEN" }),
     ]);
   });
@@ -161,8 +168,10 @@ describe("platform operations access", () => {
   test("requires JSON for authenticated waitlist changes", async () => {
     const operations = operationsFor("operator", "text/plain");
     await expect(
-      operations.setWaitlistOpen({ waitlistOpen: false })
+      operations.setWaitlistOpen({ revisionId: null, waitlistOpen: false })
     ).rejects.toMatchObject({ code: "UNSUPPORTED_MEDIA_TYPE" });
-    await expect(operations.settings()).resolves.toMatchObject({ history: [] });
+    await expect(operations.settings()).resolves.toMatchObject({
+      waitlistOpen: true,
+    });
   });
 });

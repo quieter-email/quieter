@@ -1,3 +1,4 @@
+import { TERMS_VERSION } from "@quieter/env/public";
 import { createFileRoute } from "@tanstack/react-router";
 
 import { LegalDocumentPage } from "#/features/legal/components/legal-document-page";
@@ -26,6 +27,7 @@ function TermsPage() {
     <LegalDocumentPage
       description="Terms governing your use of the quieter email service."
       title="Terms of Service"
+      updatedOn={TERMS_VERSION}
     >
       <p>
         By creating a quieter account, you agree to these Terms of Service and

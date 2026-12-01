@@ -10,6 +10,7 @@ import type {
   KeyboardShortcutId,
 } from "@quieter/app/features/hotkeys/domain/keyboard-shortcuts";
 import { SettingsCard } from "@quieter/app/features/settings/components/settings-layout";
+import { useCharacterShortcutsEnabled } from "@quieter/app/features/settings/domain/shortcut-hints-setting";
 import { cn } from "@quieter/ui/cn";
 import {
   FullPageDialog,
@@ -59,8 +60,8 @@ const SHORTCUT_VIEW_SECTIONS: readonly ShortcutViewSection[] = [
       { id: "go-sent", label: "Sent" },
       { id: "go-drafts", label: "Drafts" },
       { id: "go-unread", label: "Unread" },
-      { id: "go-spam", label: "Spam" },
-      { id: "go-trash", label: "Trash" },
+      { context: "Gmail or All inboxes", id: "go-spam", label: "Spam" },
+      { context: "Gmail or All inboxes", id: "go-trash", label: "Trash" },
     ],
     title: "Go to",
   },
@@ -94,8 +95,8 @@ const SHORTCUT_VIEW_SECTIONS: readonly ShortcutViewSection[] = [
         id: "list-done",
       },
       { context: "List and detail", id: "list-important" },
-      { context: "List and detail", id: "list-trash" },
-      { context: "List and detail", id: "list-spam" },
+      { context: "Gmail only, outside Trash", id: "list-trash" },
+      { context: "Gmail only, outside Spam", id: "list-spam" },
       { context: "List and detail", id: "list-mark-read" },
       { context: "List and detail", id: "list-mark-unread" },
     ],
@@ -115,38 +116,51 @@ const getShortcutById = (id: KeyboardShortcutId): KeyboardShortcut => {
   return shortcut;
 };
 
-const ShortcutKeys = ({ shortcut }: { shortcut: KeyboardShortcut }) => (
-  <div className="flex flex-wrap justify-end gap-1.5">
-    {getShortcutDisplay(shortcut).map((binding, bindingIndex, bindings) => {
-      const bindingKey = binding.join("-");
+const ShortcutKeys = ({ shortcut }: { shortcut: KeyboardShortcut }) => {
+  const characterShortcutsEnabled = useCharacterShortcutsEnabled();
+  const activeBindings = getShortcutDisplay(
+    shortcut,
+    undefined,
+    characterShortcutsEnabled
+  );
+  if (activeBindings.length === 0) {
+    return (
+      <span className="text-caption text-muted-fg">Off in Preferences</span>
+    );
+  }
+  return (
+    <div className="flex flex-wrap justify-end gap-1.5">
+      {activeBindings.map((binding, bindingIndex, bindings) => {
+        const bindingKey = binding.join("-");
 
-      return (
-        <div
-          className="flex items-center gap-1"
-          key={`${shortcut.id}-${bindingKey}`}
-        >
-          {binding.map((key, keyIndex) => (
-            <span
-              className="flex items-center gap-1"
-              key={`${shortcut.id}-${bindingKey}-${key}`}
-            >
-              {keyIndex > 0 && (
-                <span className="text-micro text-muted-fg">
-                  <span aria-hidden>→</span>
-                  <span className="sr-only">then</span>
-                </span>
-              )}
-              <Kbd>{key}</Kbd>
-            </span>
-          ))}
-          {bindingIndex < bindings.length - 1 && (
-            <span className="text-micro text-muted-fg">or</span>
-          )}
-        </div>
-      );
-    })}
-  </div>
-);
+        return (
+          <div
+            className="flex items-center gap-1"
+            key={`${shortcut.id}-${bindingKey}`}
+          >
+            {binding.map((key, keyIndex) => (
+              <span
+                className="flex items-center gap-1"
+                key={`${shortcut.id}-${bindingKey}-${key}`}
+              >
+                {keyIndex > 0 && (
+                  <span className="text-micro text-muted-fg">
+                    <span aria-hidden>→</span>
+                    <span className="sr-only">then</span>
+                  </span>
+                )}
+                <Kbd>{key}</Kbd>
+              </span>
+            ))}
+            {bindingIndex < bindings.length - 1 && (
+              <span className="text-micro text-muted-fg">or</span>
+            )}
+          </div>
+        );
+      })}
+    </div>
+  );
+};
 
 const ShortcutRow = ({ item }: { item: ShortcutViewItem }) => {
   const shortcut = getShortcutById(item.id);
@@ -181,7 +195,7 @@ export const KeyboardShortcutsDialog = ({
   open,
 }: KeyboardShortcutsDialogProps) => (
   <FullPageDialog onOpenChange={onOpenChange} open={open}>
-    <FullPageDialogContent data-keyboard-shortcuts-dialog>
+    <FullPageDialogContent>
       <FullPageDialogHeader>
         <IconButtonTooltip label="Close keyboard shortcuts">
           <FullPageDialogClose aria-label="Close keyboard shortcuts">

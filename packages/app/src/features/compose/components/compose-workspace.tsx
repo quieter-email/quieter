@@ -44,6 +44,10 @@ import type { ComposeDraftState } from "@quieter/app/features/compose/domain/dra
 import { findRecoverableComposeDraft } from "@quieter/app/features/compose/domain/draft-recovery";
 import { ShortcutHint } from "@quieter/app/features/hotkeys/components/shortcut-hint";
 import {
+  APP_SHORTCUT_EVENT_OPTIONS,
+  hasOpenBlockingOverlay,
+} from "@quieter/app/features/hotkeys/domain/hotkey-guards";
+import {
   appEaseOut,
   appMotionDuration,
   getAppPresenceMotion,
@@ -61,7 +65,6 @@ import { toastError } from "@quieter/app/lib/error-toast";
 import { deleteDemoDraft } from "@quieter/app/lib/gmail/demo-mail";
 import {
   MESSAGE_ATTACHMENT_DRAG_TYPE,
-  openAttachmentPreview,
   readMessageAttachmentDrop,
 } from "@quieter/app/lib/mail/attachments";
 import { refreshCachedMailboxQueries } from "@quieter/app/lib/mail/inbox-query/index";
@@ -151,6 +154,7 @@ import {
 import { ComposeMeetingProposal } from "../../calendar/components/meeting-proposal-picker";
 import type { MeetingReplyTarget } from "../../calendar/domain/meeting-proposals";
 import { getSnippetFieldLabel } from "../domain/inline-snippet-fields";
+import { ComposeAttachmentPreview } from "./compose-attachment-preview";
 import { ComposeRecipientField } from "./compose-recipient-field";
 import { ComposeWorkspaceHeader } from "./compose-workspace-header";
 import { HeldSendNotice } from "./held-send-notice";
@@ -631,14 +635,15 @@ const ReadyComposeSurface = ({
   const hasQuotedContent =
     isInline && state.draft.bodyHtml.includes("data-compose-quote");
 
-  const openComposeAttachment = async (
+  const [attachmentPreview, setAttachmentPreview] = useState<{
+    fileName: string;
+    loadFile: (signal: AbortSignal) => Promise<File>;
+  } | null>(null);
+  const openComposeAttachment = (
     attachment: ComposeDraftState["attachments"][number]
   ) => {
-    if (!mailboxId) {
-      return;
-    }
-    try {
-      await openAttachmentPreview({
+    if (mailboxId) {
+      setAttachmentPreview({
         fileName: attachment.name,
         loadFile: async (signal) => {
           const loaded = await loadComposeRuntimeFile(
@@ -649,12 +654,6 @@ const ReadyComposeSurface = ({
           );
           return loaded.file;
         },
-        queryClient,
-      });
-    } catch (error) {
-      toastError(error, {
-        boundary: "compose-attachment-preview",
-        fallback: "Could not open that attachment. Please try again.",
       });
     }
   };
@@ -851,6 +850,8 @@ const ReadyComposeSurface = ({
     (event) => {
       if (
         event.defaultPrevented ||
+        event.isComposing ||
+        hasOpenBlockingOverlay() ||
         document.querySelector('[role="listbox"][id^="compose-commands-"]')
       ) {
         return;
@@ -863,6 +864,8 @@ const ReadyComposeSurface = ({
         return;
       }
 
+      event.preventDefault();
+      event.stopPropagation();
       if (state.draft.sendUncertain === true) {
         void compose.checkSendDelivery();
       } else {
@@ -870,6 +873,7 @@ const ReadyComposeSurface = ({
       }
     },
     {
+      ...APP_SHORTCUT_EVENT_OPTIONS,
       enabled: canSubmitCompose && showSendButton,
       ignoreInputs: false,
     }
@@ -880,17 +884,20 @@ const ReadyComposeSurface = ({
     (event) => {
       if (
         event.defaultPrevented ||
+        event.isComposing ||
+        hasOpenBlockingOverlay() ||
         document.querySelector('[role="listbox"][id^="compose-commands-"]') ||
         snippetDraft !== null ||
-        switchingSender ||
-        (event.target instanceof Element &&
-          !!event.target.closest('[role="dialog"]'))
+        switchingSender
       ) {
         return;
       }
+      event.preventDefault();
+      event.stopPropagation();
       void closeComposeDialog();
     },
     {
+      ...APP_SHORTCUT_EVENT_OPTIONS,
       enabled: state.draft.saveStatus !== "sending" && !switchingSender,
       ignoreInputs: false,
     }
@@ -898,6 +905,14 @@ const ReadyComposeSurface = ({
 
   return (
     <>
+      {attachmentPreview && (
+        <ComposeAttachmentPreview
+          {...attachmentPreview}
+          onClose={() => {
+            setAttachmentPreview(null);
+          }}
+        />
+      )}
       {isInline ? null : (
         <ComposeWorkspaceHeader
           closeAction={{
@@ -1623,10 +1638,10 @@ const ReadyComposeSurface = ({
                               <DropdownMenuContent align="start" size="compact">
                                 <DropdownMenuItem
                                   onSelect={() => {
-                                    void openComposeAttachment(attachment);
+                                    openComposeAttachment(attachment);
                                   }}
                                 >
-                                  Open in new tab
+                                  Preview attachment
                                 </DropdownMenuItem>
                                 <DropdownMenuItem
                                   disabled={!canEditBody}

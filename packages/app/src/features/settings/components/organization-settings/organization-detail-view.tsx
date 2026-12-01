@@ -4,6 +4,7 @@ import { ApiKeysView } from "@quieter/app/features/settings/components/organizat
 import { DivisionsView } from "@quieter/app/features/settings/components/organization-settings/divisions-view";
 import {
   fullOrganizationQueryOptions,
+  canUpdateSettingsTeam,
   hasOrganizationPermission,
   normalizeOrganizationRole,
 } from "@quieter/app/features/settings/components/organization-settings/domain";
@@ -81,9 +82,7 @@ export const OrganizationDetailView = ({
   const canUpdateMemberRole = hasOrganizationPermission(activeRole, {
     member: ["update"],
   });
-  const canUpdateOrganization = hasOrganizationPermission(activeRole, {
-    organization: ["update"],
-  });
+  const canUpdateOrganization = canUpdateSettingsTeam(activeMember?.role);
   const teamBilling = getTeamBilling(billing, organization.id);
   const billingAccessUnknown =
     isBillingError || teamBilling?.isAvailable === false;

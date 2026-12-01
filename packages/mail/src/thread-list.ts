@@ -191,7 +191,9 @@ const createThreadEntry = (message: MessageListItem): ThreadListEntry => {
     subject: subject === undefined || subject === "" ? "(No subject)" : subject,
     threadId: message.threadId,
     threadLabelIds: getThreadLabelIds([message]),
-    unreadCount: isMessageUnread(message) ? 1 : 0,
+    unreadCount:
+      message.threadUnreadMessageIds?.length ??
+      Number(isMessageUnread(message)),
   };
 };
 
@@ -247,7 +249,10 @@ const updateThreadEntry = (
     existingThread.subject = subject;
   }
 
-  if (isMessageUnread(message)) {
+  if (
+    existingThread.anchorMessage.threadUnreadMessageIds === undefined &&
+    isMessageUnread(message)
+  ) {
     existingThread.unreadCount += 1;
   }
 

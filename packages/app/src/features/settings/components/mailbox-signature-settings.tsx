@@ -39,6 +39,7 @@ export const MailboxSignatureSettings = ({
   return (
     <SettingsSection
       description="Add a reusable footer to new messages, replies, and forwards from this mailbox."
+      anchor="signature"
       title="Signature"
     >
       <SettingsCard>

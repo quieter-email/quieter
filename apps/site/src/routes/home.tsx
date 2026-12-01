@@ -1,9 +1,43 @@
+import type { WaitlistOutcome } from "@quieter/app/lib/waitlist-outcome";
 import { createFileRoute } from "@tanstack/react-router";
 
 import { HomePage } from "#/features/home/components/home-page";
 
+type HomeSearch = {
+  retryAfter?: number;
+  source?: "closing" | "hero";
+  waitlist?: "closed" | "failed" | "invalid" | "joined" | "limited";
+};
+
+// oxlint-disable-next-line eslint/sort-keys -- Router infers search types before reading route consumers.
 export const Route = createFileRoute("/home")({
-  component: HomePage,
+  validateSearch: (search): HomeSearch => {
+    const { retryAfter, waitlist } = search;
+    const retrySeconds =
+      typeof retryAfter === "number" ||
+      (typeof retryAfter === "string" && /^\d+$/u.test(retryAfter))
+        ? Number(retryAfter)
+        : 0;
+    return {
+      retryAfter:
+        waitlist === "limited" &&
+        Number.isInteger(retrySeconds) &&
+        retrySeconds > 0 &&
+        retrySeconds <= 3600
+          ? retrySeconds
+          : undefined,
+      source: search.source === "closing" ? "closing" : "hero",
+      waitlist:
+        waitlist === "closed" ||
+        waitlist === "failed" ||
+        waitlist === "invalid" ||
+        waitlist === "joined" ||
+        waitlist === "limited"
+          ? waitlist
+          : undefined,
+    };
+  },
+  component: HomeRoutePage,
   head: () => ({
     links: [
       {
@@ -25,3 +59,22 @@ export const Route = createFileRoute("/home")({
     ],
   }),
 });
+
+function HomeRoutePage() {
+  const { retryAfter, source, waitlist } = Route.useSearch();
+  let outcome: WaitlistOutcome | undefined;
+  if (waitlist === "limited") {
+    outcome = {
+      retryAfter: retryAfter === undefined ? null : String(retryAfter),
+      status: "limited",
+    };
+  } else if (waitlist !== undefined) {
+    outcome = { status: waitlist === "joined" ? "accepted" : waitlist };
+  }
+  return (
+    <HomePage
+      closingOutcome={source === "closing" ? outcome : undefined}
+      heroOutcome={source === "closing" ? undefined : outcome}
+    />
+  );
+}

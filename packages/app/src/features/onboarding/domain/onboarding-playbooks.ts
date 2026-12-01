@@ -1,8 +1,9 @@
-import type { RouterOutputs } from "@quieter/orpc";
+import type { OrganizationMailDomain } from "@quieter/app/features/settings/components/organization-settings/mail-domains";
 
-export type OnboardingMailDomain = NonNullable<
-  RouterOutputs["onboarding"]["getState"]
->["domains"][number];
+export type OnboardingMailDomain = Pick<
+  OrganizationMailDomain,
+  "domain" | "id" | "inboundStatus" | "outboundStatus"
+>;
 
 export type MailDomainPartitions = {
   pendingReceiving: OnboardingMailDomain[];

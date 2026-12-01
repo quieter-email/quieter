@@ -13,6 +13,7 @@ import { authClient } from "@quieter/app/lib/auth";
 import { calendarAccountsQueryOptions } from "@quieter/app/lib/calendar-query";
 import { toastError } from "@quieter/app/lib/error-toast";
 import { openGoogleAccountLink } from "@quieter/app/lib/google-account-link";
+import { settingsRouteApi } from "@quieter/app/lib/route-apis";
 import { Button } from "@quieter/ui/button";
 import { cn } from "@quieter/ui/cn";
 import { Switch, SwitchThumb } from "@quieter/ui/switch";
@@ -31,6 +32,10 @@ export const GmailCalendarConnectionRow = ({
 }) => {
   const userId = authClient.useSession().data?.user.id;
   const queryClient = useQueryClient();
+  const calendarResult = settingsRouteApi.useSearch({
+    select: (search) =>
+      search.mailboxId === mailboxId ? search.gmail : undefined,
+  });
   const returnTo = useLocation({ select: (location) => location.href });
   const accounts = useQuery({
     ...calendarAccountsQueryOptions(userId ?? ""),
@@ -50,6 +55,7 @@ export const GmailCalendarConnectionRow = ({
     setPendingAction("connect");
     try {
       await openGoogleAccountLink({
+        capability: "calendar",
         loginHint: emailAddress,
         mailboxId,
         queryClient,
@@ -81,6 +87,12 @@ export const GmailCalendarConnectionRow = ({
       "Your calendars use this mailbox's Google connection and stay private to you.";
   } else if (accounts.isError) {
     description = "Calendar access could not be checked. Try again.";
+  } else if (calendarResult === "calendar_permission_required") {
+    description =
+      "Calendar access was not granted. Choose Enable calendar and allow calendar access to try again.";
+  } else if (calendarResult === "calendar_error") {
+    description =
+      "Calendar setup did not finish. Choose Enable calendar to try again.";
   }
 
   let action;
@@ -145,6 +157,7 @@ export const GmailMailboxDetailSections = ({
   <>
     <SettingsSection
       description="Organize new Inbox mail with your labels."
+      anchor="intelligence"
       title="Intelligence"
     >
       <SettingsCard>

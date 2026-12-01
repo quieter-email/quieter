@@ -328,6 +328,9 @@ export const createDemoActions = (
       );
     },
     canMarkRead: true,
+    canMoveToInbox: true,
+    canMoveToSpam: true,
+    canMoveToTrash: true,
     canSetImportance: true,
     canSetPlacement: true,
     deleteDraft: async (message) => {

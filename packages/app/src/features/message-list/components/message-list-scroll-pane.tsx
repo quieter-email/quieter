@@ -956,6 +956,7 @@ export const MessageListScrollPane = ({
 
       {!isLoadingEmptyMessages &&
         !list.isError &&
+        !list.hasNextPage &&
         list.suppressEmptyState !== true &&
         leadingRowsHeight === 0 &&
         threadedMessages.length === 0 &&
@@ -970,6 +971,17 @@ export const MessageListScrollPane = ({
           </div>
         ))}
 
+      {!list.isError &&
+        list.hasNextPage &&
+        threadedMessages.length === 0 &&
+        !isLoadingEmptyMessages && (
+          <p
+            aria-live="polite"
+            className="px-2 py-8 text-center text-body text-muted-fg"
+          >
+            Checking more messages…
+          </p>
+        )}
       {!list.isError &&
         threadedMessages.length > 0 &&
         list.isFetchingNextPage && (

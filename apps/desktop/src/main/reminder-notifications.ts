@@ -14,6 +14,7 @@ const savedNotifications = z.strictObject({
   delivered: z.array(z.string().regex(/^[\da-f]{64}$/u)).max(2000),
   enabledAccounts: z.array(z.string().regex(/^[\da-f]{64}$/u)).max(100),
 });
+const DELIVERY_RETRY_DELAY = 15_000;
 
 type NotificationSession = { userId: string; sessionId: string };
 type ShowResult = Awaited<ReturnType<ReminderNotifications["show"]>>;
@@ -22,8 +23,9 @@ export class ReminderNotificationService {
   private readonly options;
   private session: (NotificationSession & { accountKey: string }) | undefined;
   private generation = 0;
-  private blocked = false;
+  private retryTimer: ReturnType<typeof setTimeout> | undefined;
   private ready = false;
+  private pendingOpen: ReminderNotificationEvent | undefined;
   private enabledAccounts = new Set<string>();
   private delivered = new Set<string>();
   private readonly retained = new Map<string, Notification>();
@@ -33,7 +35,8 @@ export class ReminderNotificationService {
   constructor(options: {
     origin: string;
     getSession: () => Promise<NotificationSession | null>;
-    onOpen: (event: ReminderNotificationEvent) => void;
+    onOpen: () => void;
+    onStatusChange: (status: ReminderNotificationStatus) => void;
     onError: (error: unknown) => void;
   }) {
     this.options = options;
@@ -65,7 +68,9 @@ export class ReminderNotificationService {
   clearSession(): void {
     this.generation += 1;
     this.session = undefined;
-    this.blocked = false;
+    this.pendingOpen = undefined;
+    clearTimeout(this.retryTimer);
+    this.retryTimer = undefined;
     for (const settle of this.pending.values()) {
       settle("inactive");
     }
@@ -78,6 +83,7 @@ export class ReminderNotificationService {
     if (process.platform === "darwin" && Notification.isSupported()) {
       Notification.removeAll();
     }
+    this.options.onStatusChange(this.getStatus());
   }
 
   async setUser(userId: string | null): Promise<void> {
@@ -106,6 +112,7 @@ export class ReminderNotificationService {
           .update(JSON.stringify([this.options.origin, session.userId]))
           .digest("hex"),
       };
+      this.options.onStatusChange(this.getStatus());
     }
   }
 
@@ -113,19 +120,20 @@ export class ReminderNotificationService {
     if (!Notification.isSupported()) {
       return "unsupported";
     }
-    if (!this.ready || this.blocked) {
-      return "blocked";
+    if (!this.ready) {
+      return "storage-error";
     }
     const { session } = this;
-    return session && this.enabledAccounts.has(session.accountKey)
-      ? "enabled"
-      : "disabled";
+    if (!session || !this.enabledAccounts.has(session.accountKey)) {
+      return "disabled";
+    }
+    return this.retryTimer === undefined ? "enabled" : "blocked";
   }
 
   async setEnabled(enabled: boolean): Promise<ReminderNotificationStatus> {
     const { session } = this;
-    if (!session) {
-      return "disabled";
+    if (!session || !this.ready) {
+      return this.getStatus();
     }
     const { generation } = this;
     const current = await this.options.getSession();
@@ -144,32 +152,49 @@ export class ReminderNotificationService {
           this.enabledAccounts.values().next().value ?? ""
         );
       }
-      this.blocked = false;
+      clearTimeout(this.retryTimer);
+      this.retryTimer = undefined;
     } else {
       this.enabledAccounts.delete(account);
       this.clearSession();
       this.session = { ...current, accountKey: account };
     }
     await this.persist();
+    this.options.onStatusChange(this.getStatus());
     return this.getStatus();
   }
 
-  async show(event: ReminderNotificationEvent): Promise<ShowResult> {
+  takeOpen(): ReminderNotificationEvent | undefined {
+    const event = this.pendingOpen;
+    this.pendingOpen = undefined;
+    return event;
+  }
+
+  async showBatch(
+    events: readonly ReminderNotificationEvent[]
+  ): Promise<boolean> {
+    let activeSession: ReturnType<typeof this.options.getSession> | undefined;
+    const authorize = async () =>
+      await (activeSession ??= this.options.getSession());
+    for (const event of events) {
+      const result = await this.show(event, authorize);
+      if (result !== "shown" && result !== "duplicate") {
+        return false;
+      }
+    }
+    return true;
+  }
+
+  async show(
+    event: ReminderNotificationEvent,
+    authorize = this.options.getSession
+  ): Promise<ShowResult> {
     const status = this.getStatus();
     if (status !== "enabled") {
       return status;
     }
     const { session } = this;
     if (!session || this.pending.size >= 20) {
-      return "inactive";
-    }
-    const { generation } = this;
-    const current = await this.options.getSession();
-    if (
-      generation !== this.generation ||
-      current?.userId !== session.userId ||
-      current.sessionId !== session.sessionId
-    ) {
       return "inactive";
     }
     const key = createHash("sha256")
@@ -182,10 +207,29 @@ export class ReminderNotificationService {
         ])
       )
       .digest("hex");
-    if (this.delivered.has(key) || this.pending.has(key)) {
+    if (this.delivered.has(key)) {
       return "duplicate";
     }
-    if (this.pending.size >= 20) {
+    if (this.pending.has(key)) {
+      return "inactive";
+    }
+    const { generation } = this;
+    const current = await authorize();
+    if (
+      generation !== this.generation ||
+      current?.userId !== session.userId ||
+      current.sessionId !== session.sessionId
+    ) {
+      return "inactive";
+    }
+    if (this.delivered.has(key)) {
+      return "duplicate";
+    }
+    const currentStatus = this.getStatus();
+    if (currentStatus !== "enabled") {
+      return currentStatus;
+    }
+    if (this.pending.has(key) || this.pending.size >= 20) {
       return "inactive";
     }
     const notification = new Notification({
@@ -203,13 +247,14 @@ export class ReminderNotificationService {
       }
     }
     const { promise, resolve } = Promise.withResolvers<ShowResult>();
-    const timer = setTimeout(() => {
-      this.blocked = true;
+    const fail = () => {
+      this.pauseDelivery();
       notification.removeAllListeners();
       notification.close();
       this.retained.delete(key);
       this.pending.get(key)?.("blocked");
-    }, 15_000);
+    };
+    const timer = setTimeout(fail, 15_000);
     const settle = (result: ShowResult) => {
       clearTimeout(timer);
       this.pending.delete(key);
@@ -236,13 +281,7 @@ export class ReminderNotificationService {
       })();
       settle("shown");
     });
-    notification.once("failed", () => {
-      this.blocked = true;
-      notification.removeAllListeners();
-      notification.close();
-      this.retained.delete(key);
-      settle("blocked");
-    });
+    notification.once("failed", fail);
     notification.on("click", () => {
       void (async () => {
         try {
@@ -252,7 +291,8 @@ export class ReminderNotificationService {
             active?.userId === session.userId &&
             active.sessionId === session.sessionId
           ) {
-            this.options.onOpen(event);
+            this.pendingOpen = event;
+            this.options.onOpen();
           }
         } catch (error) {
           this.options.onError(error);
@@ -263,17 +303,24 @@ export class ReminderNotificationService {
       notification.show();
     } catch (error) {
       this.options.onError(error);
-      this.blocked = true;
-      notification.removeAllListeners();
-      notification.close();
-      this.retained.delete(key);
-      settle("blocked");
+      fail();
     }
     return await promise;
   }
 
   async flush(): Promise<void> {
     await this.write;
+  }
+
+  private pauseDelivery(): void {
+    if (this.retryTimer !== undefined) {
+      return;
+    }
+    this.retryTimer = setTimeout(() => {
+      this.retryTimer = undefined;
+      this.options.onStatusChange(this.getStatus());
+    }, DELIVERY_RETRY_DELAY);
+    this.options.onStatusChange(this.getStatus());
   }
 
   private async persist(): Promise<void> {
@@ -292,6 +339,12 @@ export class ReminderNotificationService {
       await rename(`${destination}.tmp`, destination);
     })();
     this.write = Promise.allSettled([operation]);
-    await operation;
+    try {
+      await operation;
+    } catch (error) {
+      this.ready = false;
+      this.options.onStatusChange(this.getStatus());
+      throw error;
+    }
   }
 }

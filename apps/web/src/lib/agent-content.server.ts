@@ -44,8 +44,10 @@ mail; suppressed recipients and domain verification are enforced.
   ${siteUrl}/openapi.json (base URL ${siteUrl}, endpoints ${SEND_API_PATH},
   ${MESSAGES_API_PATH}/{messageId}, ${SUPPRESSIONS_API_PATH})
 - MCP server: ${siteUrl}${MCP_API_PATH} over Streamable HTTP. Connect
-  with Quieter OAuth to use Gmail, managed mailboxes, transactional mail,
-  teams, calendar, settings, and billing. Start with \`quieter_find_actions\`
+  with Quieter OAuth. Request \`quieter:mail\` for Gmail and managed mailboxes
+  or register and request \`quieter:account\` for broader account access,
+  including transactional mail, teams, calendar, settings, and billing.
+  Start with \`quieter_find_actions\`
   for available actions and their input schemas. The resource
   \`quieter://guide/workflows\` covers mail links and approvals.
 - Transactional MCP automation can use a team API key on the same endpoint

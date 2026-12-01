@@ -30,7 +30,14 @@ export const getCalendarSchedule = ({
   let previewIssue: string | undefined;
   const records: (Pick<
     ScheduleItem,
-    "color" | "detail" | "id" | "occurrenceId" | "preview" | "title" | "tone"
+    | "color"
+    | "detail"
+    | "id"
+    | "occurrenceId"
+    | "preview"
+    | "readOnly"
+    | "title"
+    | "tone"
   > & { time: CalendarEventTime })[] = events.map((event) => {
     const calendar = calendars.find(
       (candidate) =>
@@ -41,6 +48,7 @@ export const getCalendarSchedule = ({
       color: event.colorOverride ?? calendar?.color ?? event.color,
       detail: event.location,
       id: getCalendarEventKey(event),
+      readOnly: !event.permissions.edit,
       time: event.time,
       title: event.title || "Untitled event",
       tone: event.status === "tentative" ? "warning" : "blue",

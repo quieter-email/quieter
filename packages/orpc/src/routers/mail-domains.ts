@@ -39,7 +39,7 @@ import {
   getEmailIdentity,
 } from "../mail-domain/service";
 import { verifyMailDomainSetup } from "../mail-domain/verification";
-import { protectedProcedure } from "./base";
+import { protectedProcedure, setupProcedure } from "./base";
 
 const mailDomainModeSchema = z.enum(["send_only", "send_and_receive"]);
 
@@ -133,7 +133,7 @@ export const mailDomainsRouter = {
       return await verifyMailDomainSetup(input);
     }),
 
-  createSetup: protectedProcedure
+  createSetup: setupProcedure
     .input(
       z.object({
         domain: z.string().trim().min(1),
@@ -306,7 +306,7 @@ export const mailDomainsRouter = {
         await getDomainConnectAvailability({ ...input, userId: context.userId })
     ),
 
-  list: protectedProcedure
+  list: setupProcedure
     .route({ method: "GET" })
     .input(
       z.object({

@@ -45,11 +45,16 @@ const MICROCENTS_PER_CENT = 1_000_000;
 export const BILLING_USAGE_KINDS = [
   "aiChat",
   "aiMemory",
+  "dictation",
+  "replySuggestion",
+  "semanticSearch",
+  "searchPreparation",
   "mailAction",
   "autoLabel",
   "importance",
   "usefulDetails",
   "verificationCode",
+  "reminderSuggestion",
   "inboundMail",
   "outboundMail",
   "other",
@@ -211,6 +216,11 @@ export const billingCreditUsageKind = sql<BillingUsageKind>`case
     when ${and(eq(billingCreditUsageEvent.category, "ai"), eq(sql`${billingCreditUsageEvent.metadata}->>'usageKind'`, "mailAction"))} then 'mailAction'
     when ${and(eq(billingCreditUsageEvent.category, "ai"), eq(sql`${billingCreditUsageEvent.metadata}->>'usageKind'`, "usefulDetails"))} then 'usefulDetails'
     when ${and(eq(billingCreditUsageEvent.category, "ai"), eq(sql`${billingCreditUsageEvent.metadata}->>'usageKind'`, "verificationCode"))} then 'verificationCode'
+    when ${and(eq(billingCreditUsageEvent.category, "ai"), eq(sql`${billingCreditUsageEvent.metadata}->>'usageKind'`, "reminderSuggestion"))} then 'reminderSuggestion'
+    when ${and(eq(billingCreditUsageEvent.category, "ai"), eq(sql`${billingCreditUsageEvent.metadata}->>'usageKind'`, "dictation"))} then 'dictation'
+    when ${and(eq(billingCreditUsageEvent.category, "ai"), eq(sql`${billingCreditUsageEvent.metadata}->>'usageKind'`, "replySuggestion"))} then 'replySuggestion'
+    when ${and(eq(billingCreditUsageEvent.category, "ai"), eq(sql`${billingCreditUsageEvent.metadata}->>'usageKind'`, "semanticSearch"))} then 'semanticSearch'
+    when ${and(eq(billingCreditUsageEvent.category, "ai"), eq(sql`${billingCreditUsageEvent.metadata}->>'usageKind'`, "searchPreparation"))} then 'searchPreparation'
     when ${eq(billingCreditUsageEvent.category, "ai")} then 'aiChat'
     else 'other'
   end`;

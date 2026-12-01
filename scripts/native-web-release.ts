@@ -11,6 +11,7 @@ import {
   DEPLOYMENT_BUILD_HEADER,
   DEPLOYMENT_PROBE_HEADER,
   DEPLOYMENT_STATUS_PATH,
+  DEPLOYMENT_STATUS_REASON_HEADER,
   DEPLOYMENT_VERSION_HEADER,
   deploymentManifestSchema,
   deploymentStatusSchema,
@@ -130,10 +131,16 @@ const readStatus = async () => {
     redirect: "error",
     signal: AbortSignal.timeout(15_000),
   });
+  const reason = response.headers.get(DEPLOYMENT_STATUS_REASON_HEADER);
   if (!response.ok) {
+    const detail =
+      reason === "active-unavailable" ? ", active release unavailable" : "";
     throw new Error(
-      `Cannot read production release status (HTTP ${response.status}).`
+      `Cannot read production release status (HTTP ${response.status}${detail}).`
     );
+  }
+  if (reason === "retained-unverified" || reason === "retained-unavailable") {
+    process.stderr.write(`Retained web release probe: ${reason}.\n`);
   }
   return deploymentStatusSchema.parse(await response.json());
 };
@@ -395,16 +402,25 @@ const publish = async () => {
   } catch (error) {
     const afterFailure = await getDeployment(worker);
     if (afterFailure?.id === staged.id) {
-      const retained = retainedVersion(previous);
-      await deployVersions(
-        [
-          { percentage: 100, version_id: active.current },
-          ...(retained
-            ? [{ percentage: 0, version_id: retained.retainedId }]
-            : []),
-        ],
-        `Discard failed candidate ${buildId}`
-      );
+      try {
+        const retained = retainedVersion(previous);
+        await deployVersions(
+          [
+            { percentage: 100, version_id: active.current },
+            ...(retained
+              ? [{ percentage: 0, version_id: retained.retainedId }]
+              : []),
+          ],
+          `Discard failed candidate ${buildId}`
+        );
+        await checkDeploymentWithRetry(origin, original.current.buildId);
+      } catch (recoveryError) {
+        throw new AggregateError(
+          [error, recoveryError],
+          "Candidate verification failed and the restored release could not be verified.",
+          { cause: recoveryError }
+        );
+      }
     }
     throw error;
   }

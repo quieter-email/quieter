@@ -1,3 +1,6 @@
+import { ORPCError } from "@orpc/server";
+import type { z } from "zod";
+
 import { ConnectorHttpError } from "./runtime";
 
 export type TaskToolDescriptor = {
@@ -5,6 +8,20 @@ export type TaskToolDescriptor = {
   effect: "read" | "write";
   inputSchema: unknown;
   name: string;
+};
+
+export const parseConnectorWriteInput = <T>(
+  schema: z.ZodType<T>,
+  args: unknown
+): T => {
+  const validated = schema.safeParse(args);
+  if (!validated.success) {
+    throw new ORPCError("BAD_REQUEST", {
+      message:
+        "The action details are incomplete or invalid. Read the supported operation and try again.",
+    });
+  }
+  return validated.data;
 };
 
 const MAX_RESPONSE_BYTES = 1_000_000;
@@ -39,6 +56,7 @@ export const requestTaskProvider = async (input: {
         : { "Content-Type": "application/json" }),
     },
     method: input.method ?? "GET",
+    redirect: "error",
     signal,
   });
 

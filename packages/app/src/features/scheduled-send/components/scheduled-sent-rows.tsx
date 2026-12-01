@@ -44,7 +44,6 @@ import {
   useQuery,
   useQueryClient,
 } from "@tanstack/react-query";
-import { useNavigate } from "@tanstack/react-router";
 import { m } from "motion/react";
 import { useEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
@@ -263,7 +262,7 @@ export const ScheduledSentRows = ({
   sources: readonly ScheduledSentSource[];
 }) => {
   const queryClient = useQueryClient();
-  const navigate = useNavigate();
+  const navigate = inboxRouteApi.useNavigate();
   const reviewId = inboxRouteApi.useSearch({
     select: (search) => search.scheduledSendId,
   });
@@ -284,7 +283,7 @@ export const ScheduledSentRows = ({
           ...previous,
           scheduledSendId: undefined,
         }),
-        to: "/",
+        to: ".",
       });
     }
   };

@@ -8,7 +8,7 @@ import { BILLING_PRODUCTS } from "@quieter/billing/plans";
 import { toast } from "@quieter/ui/toast";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
-import { useCallback, useEffect } from "react";
+import { useCallback, useEffect, useRef } from "react";
 
 export const BillingCheckoutResultNotice = ({
   billing,
@@ -20,6 +20,7 @@ export const BillingCheckoutResultNotice = ({
   onDismiss: () => void;
 }) => {
   const queryClient = useQueryClient();
+  const handled = useRef<string | null>(null);
   const { mutate: syncCheckout } = useMutation({
     ...orpc.billing.syncCheckout.mutationOptions(),
     onError: (error) => {
@@ -63,8 +64,14 @@ export const BillingCheckoutResultNotice = ({
 
   useEffect(() => {
     if (billing === undefined) {
+      handled.current = null;
       return;
     }
+    const result = `${billing}:${checkoutId ?? ""}`;
+    if (handled.current === result) {
+      return;
+    }
+    handled.current = result;
     if (billing === "success" && checkoutId) {
       syncCheckout({ checkoutId });
       return;

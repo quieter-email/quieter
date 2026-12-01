@@ -21,6 +21,7 @@ import {
 } from "@quieter/app/features/compose/domain/compose-commands";
 import { normalizeComposeBodyHtml } from "@quieter/app/features/compose/domain/draft";
 import { SlashCommands } from "@quieter/app/features/compose/domain/slash-commands";
+import { useExternalImagesPreference } from "@quieter/app/features/settings/domain/external-images-setting";
 import { resolveSnippetVariables } from "@quieter/mail/compose/schema";
 import type { SnippetContextValues } from "@quieter/mail/compose/schema";
 import type { VisualEmailDocument } from "@quieter/mail/visual-email";
@@ -232,6 +233,7 @@ export const ComposeEditor = ({
     onManageSnippets,
     onSlashMenuOpenChange,
   ]);
+  const externalImages = useExternalImagesPreference();
   const editor = useEditor({
     autofocus: false,
     content: document?.content ?? html.trim(),
@@ -299,6 +301,8 @@ export const ComposeEditor = ({
       ComposeImage.configure({
         allowBase64: true,
         inline: false,
+        readExternalImagesEnabled: externalImages.read,
+        subscribeToExternalImagesEnabled: externalImages.subscribe,
       }),
       FileHandler.configure({
         onDrop: (_editor, files) => {

@@ -117,7 +117,7 @@ export const deleteManagedMailbox = async (input: {
         );
       await tx
         .update(mailDomain)
-        .set({ updatedAt: new Date() })
+        .set({ inboundRouteChangedAt: now, updatedAt: now })
         .where(
           and(
             eq(mailDomain.organizationId, selectedMailbox.organizationId),

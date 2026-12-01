@@ -4,12 +4,14 @@ import type { SignOutCleanupCommand } from "../shared/bridge";
 import { registerSignOutCleanup } from "./sign-out-cleanup";
 
 const { recovery, queries } = vi.hoisted(() => ({
-  queries:
-    vi.fn<
-      () =>
-        | ((() => Promise<void>) & { isCurrent: () => Promise<boolean> })
-        | undefined
-    >(),
+  queries: vi.fn<
+    () =>
+      | ((() => Promise<void>) & {
+          hasDurableCleanup: boolean;
+          isCurrent: () => Promise<boolean>;
+        })
+      | undefined
+  >(),
   recovery: vi.fn<() => (() => Promise<void>) | undefined>(),
 }));
 vi.mock(
@@ -63,6 +65,7 @@ describe("renderer sign-out capture authority", () => {
     const clearRecovery = vi.fn<() => Promise<void>>().mockResolvedValue();
     queries.mockReturnValue(
       Object.assign(clearQueries, {
+        hasDurableCleanup: true,
         isCurrent: vi.fn<() => Promise<boolean>>().mockResolvedValue(true),
       })
     );
@@ -95,6 +98,7 @@ describe("renderer sign-out capture authority", () => {
       .mockRejectedValue(new Error("recovery storage denied"));
     queries.mockReturnValue(
       Object.assign(clearQueries, {
+        hasDurableCleanup: true,
         isCurrent: vi.fn<() => Promise<boolean>>().mockResolvedValue(true),
       })
     );
@@ -139,7 +143,9 @@ describe("renderer sign-out capture authority", () => {
       .mockReturnValueOnce(prepared.promise)
       .mockRejectedValueOnce(new Error("storage denied"))
       .mockResolvedValue(true);
-    queries.mockReturnValue(Object.assign(clearQueries, { isCurrent }));
+    queries.mockReturnValue(
+      Object.assign(clearQueries, { hasDurableCleanup: true, isCurrent })
+    );
     recovery.mockReturnValue(clearRecovery);
     const stop = registerSignOutCleanup();
     if (!receive) {

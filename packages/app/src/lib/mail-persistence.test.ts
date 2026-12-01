@@ -20,7 +20,10 @@ import {
 
 describe("mail content persistence", () => {
   beforeEach(() => {
-    vi.stubGlobal("window", { localStorage: { length: 0 } });
+    vi.stubGlobal("window", {
+      localStorage: { length: 0 },
+      sessionStorage: { removeItem: vi.fn<(key: string) => void>() },
+    });
   });
   afterEach(() => {
     setQueryPersistenceUser(undefined);

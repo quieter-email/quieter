@@ -4,7 +4,9 @@ For the shared Codex and Cursor engineering workflows, see [Pstack](pstack.md).
 
 Application credentials, agent access, and feature acceptance are separate checks. A local app can run while an agent has no access to its provider logs. Sentry and PostHog capture remain off locally by default; agents still need authenticated inspection access.
 
-Run `vp run agent:doctor` to check required Codex MCP configuration and saved OAuth status without printing headers, tokens, or command arguments. Exit code 1 means configuration or authentication is missing. Exit code 0 only means those inventory checks passed. It does not establish that the active task can discover tools or make authorized provider calls.
+Run `vp run agent:doctor` for a Codex MCP inventory. To require the connectors your task uses, pass their names, for example `vp run agent:doctor sentry cloudflare`. The doctor marks unselected connectors as skipped and keeps headers, tokens, and command arguments out of its output. Exit code 1 means a selected connector is missing, disabled, or missing saved OAuth. Exit code 0 covers the inventory check. Verify tool discovery and an authorized read in the active task separately.
+
+Use `cloudflare` for the combined Cloudflare API MCP. Use `vp run agent:doctor --help` to list supported names. Keep `aws-mcp` disabled unless the task needs AWS access.
 
 ## Readiness recorded September 5, 2026
 

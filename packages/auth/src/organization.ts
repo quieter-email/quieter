@@ -20,7 +20,7 @@ import {
 import { serverEnv } from "@quieter/env/server";
 import { reportError } from "@quieter/observability";
 import { APIError } from "better-auth/api";
-import { and, eq, isNull, ne, or, sql } from "drizzle-orm";
+import { and, eq, isNotNull, ne, or, sql } from "drizzle-orm";
 
 type AuthUser = typeof user.$inferSelect;
 
@@ -170,18 +170,23 @@ export const ensureUserOrganizationState = async (
         .where(eq(user.id, persistedUser.id));
     }
 
-    if (organizationIds[0] !== undefined) {
-      await transaction
-        .update(mailbox)
-        .set({ organizationId: organizationIds[0], updatedAt: new Date() })
-        .where(
-          and(
-            eq(mailbox.ownerUserId, persistedUser.id),
-            eq(mailbox.provider, "gmail"),
-            isNull(mailbox.organizationId)
-          )
-        );
-    }
+    await transaction
+      .update(mailbox)
+      .set({
+        divisionId: null,
+        organizationId: null,
+        updatedAt: new Date(),
+      })
+      .where(
+        and(
+          eq(mailbox.ownerUserId, persistedUser.id),
+          eq(mailbox.provider, "gmail"),
+          isNotNull(mailbox.organizationId),
+          sql`not exists (select 1 from ${member} where
+        ${member.organizationId} = ${mailbox.organizationId}
+        and ${member.userId} = ${persistedUser.id})`
+        )
+      );
     return { organizationIds };
   });
 
@@ -373,63 +378,30 @@ export const cleanupMailboxesForDeletedOrganization = async (
         }
       }
 
-      const gmailMailboxes = await transaction
-        .select({
-          id: mailbox.id,
-          ownerUserId: mailbox.ownerUserId,
+      if (options.deletingUserId !== undefined) {
+        await transaction
+          .delete(mailbox)
+          .where(
+            and(
+              eq(mailbox.organizationId, organizationId),
+              eq(mailbox.provider, "gmail"),
+              eq(mailbox.ownerUserId, options.deletingUserId)
+            )
+          );
+      }
+      await transaction
+        .update(mailbox)
+        .set({
+          divisionId: null,
+          organizationId: null,
+          updatedAt: new Date(),
         })
-        .from(mailbox)
         .where(
           and(
             eq(mailbox.organizationId, organizationId),
             eq(mailbox.provider, "gmail")
           )
-        )
-        .for("update");
-
-      for (const gmailMailbox of gmailMailboxes) {
-        if (gmailMailbox.ownerUserId === options.deletingUserId) {
-          await transaction
-            .delete(mailbox)
-            .where(eq(mailbox.id, gmailMailbox.id));
-          continue;
-        }
-        if (
-          gmailMailbox.ownerUserId === null ||
-          gmailMailbox.ownerUserId === undefined ||
-          gmailMailbox.ownerUserId === ""
-        ) {
-          continue;
-        }
-        const [targetMembership] = await transaction
-          .select({ organizationId: member.organizationId })
-          .from(member)
-          .where(
-            and(
-              eq(member.userId, gmailMailbox.ownerUserId),
-              ne(member.organizationId, organizationId)
-            )
-          )
-          .limit(1)
-          .for("share");
-
-        if (targetMembership === undefined) {
-          throw new Error("Every mailbox owner must retain another team.");
-        }
-
-        await transaction
-          .update(mailbox)
-          .set({
-            organizationId: targetMembership.organizationId,
-            updatedAt: new Date(),
-          })
-          .where(
-            and(
-              eq(mailbox.id, gmailMailbox.id),
-              eq(mailbox.organizationId, organizationId)
-            )
-          );
-      }
+        );
 
       if (objectsByKey.size > 0) {
         const now = new Date();
@@ -571,6 +543,29 @@ export const prepareAccountDeletion = async (userId: string) => {
       deletingUserId: userId,
     });
   }
+};
+
+export const detachGmailAfterTeamExit = async (input: {
+  organizationId: string;
+  userId: string;
+}) => {
+  await db
+    .update(mailbox)
+    .set({
+      divisionId: null,
+      organizationId: null,
+      updatedAt: new Date(),
+    })
+    .where(
+      and(
+        eq(mailbox.organizationId, input.organizationId),
+        eq(mailbox.provider, "gmail"),
+        eq(mailbox.ownerUserId, input.userId),
+        sql`not exists (select 1 from ${member} where
+      ${member.organizationId} = ${input.organizationId}
+      and ${member.userId} = ${input.userId})`
+      )
+    );
 };
 
 export const assertCanRemoveOrganizationMember = async (input: {

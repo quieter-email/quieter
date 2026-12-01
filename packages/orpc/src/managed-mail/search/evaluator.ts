@@ -154,7 +154,15 @@ const matchesFilter = (
       break;
     }
     case "content": {
-      matches = includesNormalized(message.bodyText, value);
+      matches =
+        includesNormalized(message.bodyText, value) ||
+        includesNormalized(
+          message.renderedBodyText ??
+            (message.analysis?.version === 2
+              ? message.analysis.htmlText
+              : null),
+          value
+        );
       break;
     }
     case "filename": {
@@ -221,6 +229,13 @@ export const matchesManagedMailRule = (input: {
   if (search.text) {
     results.push(
       includesNormalized(input.message.searchText, search.text) ||
+        (input.message.renderedBodyText === null &&
+          includesNormalized(
+            input.message.analysis?.version === 2
+              ? input.message.analysis.htmlText
+              : null,
+            search.text
+          )) ||
         input.attachments.some((attachment) =>
           includesNormalized(attachment.normalizedFileName, search.text)
         )

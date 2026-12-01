@@ -55,6 +55,10 @@ import { findMessagesInCachedMailboxQueries } from "@quieter/app/lib/mail/inbox-
 import { getThreadWithDetailsOptions } from "@quieter/app/lib/mail/thread-query";
 import { orpc } from "@quieter/app/lib/orpc";
 import { isSandboxMailboxId } from "@quieter/app/lib/sandbox-mailbox";
+import {
+  getMailConversationFolder,
+  isIncomingConversationMessage,
+} from "@quieter/mail/messages";
 import { isMailSnoozeLiveStatus } from "@quieter/mail/snooze";
 import type { MailSnoozeState } from "@quieter/mail/snooze";
 import { Button } from "@quieter/ui/button";
@@ -362,9 +366,12 @@ const MessageViewContent = (props: MessageViewContentProps) => {
     threadMessages.some((item) => item.isImportant === true);
   const threadActions = createMailboxThreadMessageActionHandlers({
     activeMailbox,
+    conversationFolder: getMailConversationFolder(currentMessage),
     mailboxActions,
     onBackToList,
-    supportsFolders: mailboxProvider === "gmail",
+    restoreTrashLabel:
+      mailboxProvider === "managed" ? "Restore from Trash" : undefined,
+    supportsFolders: canComposeFromMailbox,
     supportsLabels: true,
     supportsUnsubscribe: mailboxProvider === "gmail",
   });
@@ -398,13 +405,8 @@ const MessageViewContent = (props: MessageViewContentProps) => {
   const canSetThreadImportance =
     mailboxProvider !== "api" &&
     threadActions.onSetImportance !== undefined &&
-    visibleMessages.some(
-      (item) =>
-        !item.draftId &&
-        item.labelIds?.some(
-          (id) => id === MAILBOX_LABELS.sent || id === MAILBOX_LABELS.drafts
-        ) !== true
-    );
+    (message.threadHasIncoming ??
+      visibleMessages.some(isIncomingConversationMessage));
   const importanceLabel = threadIsImportant
     ? "Mark conversation as not important"
     : "Mark conversation as important";
@@ -465,6 +467,7 @@ const MessageViewContent = (props: MessageViewContentProps) => {
   useMessageViewHotkeys({
     activeMailbox,
     canComposeFromMailbox: canComposeFromMailbox && !isBodyRefreshPending,
+    conversationFolder: getMailConversationFolder(currentMessage),
     currentUserEmail,
     forwardDraftMessage,
     hotkeyMessage,
@@ -475,7 +478,6 @@ const MessageViewContent = (props: MessageViewContentProps) => {
     isInTrash,
     mailboxActions,
     mailboxId,
-    mailboxProvider,
     onBackToList,
     onComposeDraftRequested: openInlineCompose,
     onToggleImportance: toggleThreadImportance,
@@ -890,11 +892,9 @@ const MessageViewContent = (props: MessageViewContentProps) => {
                       ? mailboxActions.unsubscribeFromMessage
                       : undefined
                   }
-                  verificationCode={
-                    verificationCodes.find(
-                      (item) => item.messageId === threadMessage.id
-                    )?.code
-                  }
+                  verificationCode={verificationCodes.find(
+                    (item) => item.messageId === threadMessage.id
+                  )}
                 />
               ))
             ) : (

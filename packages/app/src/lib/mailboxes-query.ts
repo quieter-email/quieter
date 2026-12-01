@@ -74,8 +74,30 @@ export const gmailUnreadCountsQueryOptions = (enabled = true) =>
     enabled,
     networkMode: "offlineFirst",
     persister: queryPersister.persisterFn,
-    queryFn: async ({ signal }) =>
-      await rpc.mail.listGmailUnreadCounts(undefined, { signal }),
+    queryFn: async ({ client, signal }) => {
+      const counts = await rpc.mail.listGmailUnreadCounts(undefined, {
+        signal,
+      });
+      if (counts.every((record) => record.unreadNonSpamCount !== null)) {
+        return counts;
+      }
+      const previous = client.getQueryData<
+        RouterOutputs["mail"]["listGmailUnreadCounts"]
+      >(getGmailUnreadCountsQueryKey());
+      const previousCounts = new Map(
+        previous?.map(({ mailboxId, unreadNonSpamCount }) => [
+          mailboxId,
+          unreadNonSpamCount,
+        ])
+      );
+      return counts.map((record) => ({
+        ...record,
+        unreadNonSpamCount:
+          record.unreadNonSpamCount ??
+          previousCounts.get(record.mailboxId) ??
+          null,
+      }));
+    },
     queryKey: getGmailUnreadCountsQueryKey(),
     refetchInterval: MAILBOX_ACCOUNT_HEALTH_CHECK_INTERVAL_MS,
     refetchIntervalInBackground: false,

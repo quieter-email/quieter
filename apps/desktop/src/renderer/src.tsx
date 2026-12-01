@@ -13,6 +13,7 @@ import { useEffect } from "react";
 import { createRoot } from "react-dom/client";
 
 import { DESKTOP_TITLE_BAR_HEIGHT } from "../shared/bridge";
+import { openDesktopSetup } from "./desktop-setup";
 import { DesktopShell } from "./desktop-shell";
 import { router } from "./router";
 import { registerSignOutCleanup } from "./sign-out-cleanup";
@@ -33,9 +34,11 @@ Sentry.init({
 
 configureAppRuntime({
   apiBaseURL: window.quieterDesktop.apiBaseURL,
+  openDesktopSetup,
   openExternal: window.quieterDesktop.openExternal,
   platform: "desktop",
   reminderNotifications: window.quieterDesktop.reminderNotifications,
+  signOutDesktopSession: window.quieterDesktop.signOut,
 });
 configureAppAuthClient({ baseURL: window.quieterDesktop.apiBaseURL });
 document.documentElement.dataset.platform = window.quieterDesktop.platform;

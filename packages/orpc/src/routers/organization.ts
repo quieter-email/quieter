@@ -1,6 +1,7 @@
 import { z } from "zod";
 
 import { assertUserCanManageOrganizationSettings } from "../mail-domain/service";
+import { notifyMailboxAccess } from "../mail-updates";
 import {
   getOrganizationMailDeliveryMetrics,
   getOrganizationMailTrackingSettings,
@@ -15,7 +16,7 @@ import {
   createOrganizationDivision,
   deleteOrganizationDivision,
   listOrganizationDivisions,
-  setOrganizationDivisionMembers,
+  setOrganizationDivisionMember,
   updateOrganizationDivision,
 } from "../organization/divisions";
 import { protectedProcedure } from "./base";
@@ -38,10 +39,14 @@ export const organizationRouter = {
     ),
   deleteDivision: protectedProcedure
     .input(z.object({ divisionId: z.string().trim().min(1) }))
-    .handler(
-      async ({ context, input }) =>
-        await deleteOrganizationDivision({ ...input, userId: context.userId })
-    ),
+    .handler(async ({ context, input }) => {
+      const { affectedUserIds, ...result } = await deleteOrganizationDivision({
+        ...input,
+        userId: context.userId,
+      });
+      await notifyMailboxAccess(context, affectedUserIds);
+      return result;
+    }),
   getMailDeliveryMetrics: protectedProcedure
     .route({ method: "GET" })
     .input(
@@ -136,20 +141,23 @@ export const organizationRouter = {
       });
       return await reconcileOrganizationMailDeliveryRecipients(input);
     }),
-  setDivisionMembers: protectedProcedure
+  setDivisionMember: protectedProcedure
     .input(
       z.object({
         divisionId: z.string().trim().min(1),
-        memberIds: z.array(z.string().trim().min(1)).max(500),
+        included: z.boolean(),
+        memberId: z.string().trim().min(1),
       })
     )
-    .handler(
-      async ({ context, input }) =>
-        await setOrganizationDivisionMembers({
+    .handler(async ({ context, input }) => {
+      const { affectedUserIds, ...result } =
+        await setOrganizationDivisionMember({
           ...input,
           userId: context.userId,
-        })
-    ),
+        });
+      await notifyMailboxAccess(context, affectedUserIds);
+      return result;
+    }),
   setMailTrackingSettings: protectedProcedure
     .input(
       z.object({

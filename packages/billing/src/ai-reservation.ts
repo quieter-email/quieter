@@ -33,6 +33,7 @@ export type AiBillingContext =
       account: BillingAccount | null;
       admittedAt: Date;
       groupId: string;
+      includedOnly?: boolean;
       organizationId: string;
       usageKind: BillingUsageKind;
     };
@@ -40,6 +41,7 @@ export type AiBillingContext =
 export const createMailboxAiBillingContext = async (input: {
   externalId: string;
   mailboxId: string;
+  includedOnly?: boolean;
   usageKind: BillingUsageKind;
   userId: string;
 }): Promise<Extract<AiBillingContext, { kind: "team" }>> => {
@@ -51,6 +53,11 @@ export const createMailboxAiBillingContext = async (input: {
   if (row === undefined) {
     throw new ORPCError("FORBIDDEN", {
       message: "This mailbox is no longer available.",
+    });
+  }
+  if (row.organizationId === null) {
+    throw new ORPCError("FORBIDDEN", {
+      message: "Move this mailbox to a team to use AI features.",
     });
   }
   const entitlement = await hasUserBillingFeature({
@@ -70,6 +77,7 @@ export const createMailboxAiBillingContext = async (input: {
     account: entitlement.hasUnlimitedAccess ? null : entitlement.account,
     admittedAt: new Date(),
     groupId: input.externalId,
+    includedOnly: input.includedOnly,
     kind: "team",
     organizationId: row.organizationId,
     usageKind: input.usageKind,
@@ -139,6 +147,10 @@ export const reserveAiCreditUsage = async (
   return await db.transaction(async (tx) => {
     await lockBillingAccount(account, tx, { admission: true });
     const budget = await getBillingBudget(account, tx);
+    const authorizedCostMicroCents =
+      context.includedOnly === true
+        ? budget.includedRemainingMicroCents
+        : budget.authorizedCostMicroCents;
     const [openReservation] = await tx
       .select({
         id: aiCreditReservation.id,
@@ -159,20 +171,22 @@ export const reserveAiCreditUsage = async (
       .limit(1);
     if (
       openReservation !== undefined &&
-      (maximumCostMicroCents === undefined ||
-        budget.authorizedCostMicroCents === 0)
+      (maximumCostMicroCents === undefined || authorizedCostMicroCents === 0)
     ) {
       throw new AiCreditAdmissionBusyError();
     }
-    if (budget.authorizedCostMicroCents === 0) {
+    if (authorizedCostMicroCents === 0) {
       throw new ORPCError("FORBIDDEN", {
-        message: "AI features require available usage balance.",
+        message:
+          context.includedOnly === true
+            ? "Search requires available included AI balance."
+            : "AI features require available usage balance.",
       });
     }
     if (
       maximumCostMicroCents !== undefined &&
       maximumCostMicroCents >
-        (budget.authorizedCostMicroCents ??
+        (authorizedCostMicroCents ??
           Number.MAX_SAFE_INTEGER - budget.pendingMicroCents) &&
       openReservation !== undefined
     ) {
@@ -180,7 +194,7 @@ export const reserveAiCreditUsage = async (
     }
     const reservedCostMicroCents = Math.min(
       maximumCostMicroCents ?? Number.MAX_SAFE_INTEGER,
-      budget.authorizedCostMicroCents ??
+      authorizedCostMicroCents ??
         Number.MAX_SAFE_INTEGER - budget.pendingMicroCents
     );
     const id = crypto.randomUUID();
@@ -189,7 +203,7 @@ export const reserveAiCreditUsage = async (
         ...account,
         authorizedCostMicroCents:
           maximumCostMicroCents === undefined
-            ? budget.authorizedCostMicroCents
+            ? authorizedCostMicroCents
             : reservedCostMicroCents,
         currentPeriodEnd: account.currentPeriodEnd.toISOString(),
         currentPeriodStart: account.currentPeriodStart.toISOString(),

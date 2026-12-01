@@ -1,5 +1,7 @@
 import { z } from "zod";
 
+import type { MailCategory } from "./data-plane";
+
 export const SEMANTIC_MAIL_BACKFILL_DAYS = 90;
 export const SEMANTIC_MAIL_BACKFILL_MAX_MESSAGES = 10_000;
 export const SEMANTIC_MAIL_BACKFILL_MS =
@@ -53,8 +55,11 @@ const GMAIL_FILTER_TYPES = new Set<MailSearchFilterType>([
   "label",
   "newer_than",
   "older_than",
+  "subject",
   "to",
 ]);
+
+const API_FILTER_TYPES = new Set<MailSearchFilterType>();
 
 const MANAGED_FILTER_TYPES = new Set<MailSearchFilterType>(
   mailSearchFilterTypeSchema.options
@@ -73,25 +78,25 @@ const REPEATABLE_FILTER_TYPES = new Set<MailSearchFilterType>([
   "to",
 ]);
 
+const supportedFilterTypes = {
+  api: API_FILTER_TYPES,
+  gmail: GMAIL_FILTER_TYPES,
+  managed: MANAGED_FILTER_TYPES,
+} satisfies Record<MailboxProvider, Set<MailSearchFilterType>>;
+
 export const getSupportedMailSearchFilterTypes = (
   provider: MailboxProvider
-): Set<MailSearchFilterType> =>
-  provider === "managed" ? MANAGED_FILTER_TYPES : GMAIL_FILTER_TYPES;
+): ReadonlySet<MailSearchFilterType> => supportedFilterTypes[provider];
 
 export const isMailSearchFilterSupported = (
   provider: MailboxProvider,
-  filter: Pick<MailSearchFilter, "type" | "value">
-): boolean => {
-  if (!getSupportedMailSearchFilterTypes(provider).has(filter.type)) {
-    return false;
-  }
-
-  return !(
-    provider === "gmail" &&
-    filter.type === "is" &&
-    !["read", "unread"].includes(filter.value.toLocaleLowerCase())
-  );
-};
+  filter: Pick<MailSearchFilter, "type" | "value">,
+  category?: MailCategory
+): boolean =>
+  getSupportedMailSearchFilterTypes(provider).has(filter.type) ||
+  (provider === "gmail" &&
+    category === "important" &&
+    filter.type === "content");
 
 export const isRepeatableMailSearchFilter = (
   type: MailSearchFilterType
@@ -315,11 +320,15 @@ export const normalizeStructuredMailSearch = (
   return { filters, text: search.text.trim() };
 };
 
+export const hasGroupedMailSearch = (query: string): boolean => {
+  const unquoted = query.replaceAll(/"(?:\\.|[^"\\])*"/gu, "");
+  return /(?:^|\s)(?:OR|AND|NOT)(?:\s|$)|[(){}]/u.test(unquoted);
+};
+
 export const parseStructuredSearchQuery = (
   query: string
 ): StructuredMailSearch => {
-  const unquoted = query.replaceAll(/"(?:\\.|[^"\\])*"/gu, "");
-  if (/(?:^|\s)(?:OR|AND|NOT)(?:\s|$)|[(){}]/u.test(unquoted)) {
+  if (hasGroupedMailSearch(query)) {
     return { filters: [], text: query.trim() };
   }
   const filters: MailSearchFilter[] = [];

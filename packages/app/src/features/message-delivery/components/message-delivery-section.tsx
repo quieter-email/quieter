@@ -24,6 +24,7 @@ import {
   AccordionPanel,
   AccordionTrigger,
 } from "@quieter/ui/accordion";
+import { Button } from "@quieter/ui/button";
 import {
   Collapsible,
   CollapsiblePanel,
@@ -192,6 +193,8 @@ export const MessageDeliverySection = ({
     error: deliveryError,
     isError: isDeliveryError,
     isPending: isDeliveryPending,
+    isFetching,
+    refetch,
   } = useQuery(getMessageDeliveryOptions(mailboxId, messageId, enabled));
 
   if (!enabled || delivery === null) {
@@ -218,9 +221,19 @@ export const MessageDeliverySection = ({
       ) : null}
 
       {isDeliveryError ? (
-        <Text tone="destructive">
-          {deliveryError.message ?? "Could not load delivery status."}
-        </Text>
+        <div className="flex flex-wrap items-center gap-2">
+          <Text tone="destructive">
+            {deliveryError.message || "Could not load delivery status."}
+          </Text>
+          <Button
+            onClick={() => void refetch()}
+            pending={isFetching}
+            size="sm"
+            variant="secondary"
+          >
+            Retry
+          </Button>
+        </div>
       ) : null}
 
       {delivery === undefined ? null : (

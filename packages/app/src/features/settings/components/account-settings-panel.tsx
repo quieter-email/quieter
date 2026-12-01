@@ -13,8 +13,7 @@ import {
   authClient,
   captureBrowserSessionCleanup,
   deviceCleanupNotice,
-  signOut,
-  signOutWebSession,
+  signOutSession,
 } from "@quieter/app/lib/auth";
 import { toastError } from "@quieter/app/lib/error-toast";
 import { orpc, rpc } from "@quieter/app/lib/orpc";
@@ -41,10 +40,11 @@ import { TextField, TextFieldInput } from "@quieter/ui/text-field";
 import { revalidateLogic, useForm } from "@tanstack/react-form";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
-import { useContext, useState } from "react";
+import { useContext, useState, useSyncExternalStore } from "react";
 import { z } from "zod";
 
 import { AuthorizedSessionContext } from "../../../components/authorized-session-context";
+import { PublicSiteLink } from "../../../components/public-site-link";
 import { ConnectedAppsSettings } from "./connected-apps-settings";
 import {
   SettingsCard,
@@ -389,20 +389,21 @@ const AccountEmailSettings = ({ currentEmail }: { currentEmail: string }) => {
       </form>
       {changeEmailMutation.isSuccess && (
         <output className="mt-2 block text-caption text-muted-fg">
-          Check your email to confirm the change.
+          If the new address can be used, a confirmation email will arrive
+          there. Check spam, then submit the address again or try a different
+          address if nothing arrives.
         </output>
       )}
     </div>
   );
 };
 
-const PasskeySettings = ({
-  isPasskeysPending,
-  passkeys,
-}: {
-  isPasskeysPending: boolean;
-  passkeys: AuthPasskey[];
-}) => {
+const subscribeToPasskeySupport = () => () => {
+  // Browser support stays fixed during this page's lifetime.
+};
+
+const PasskeySettings = () => {
+  const passkeys = authClient.useListPasskeys();
   const [removingPasskeyId, setRemovingPasskeyId] = useState<string | null>(
     null
   );
@@ -470,11 +471,11 @@ const PasskeySettings = ({
     },
   });
 
-  const supportsPasskeys =
-    typeof window !== "undefined" &&
-    window.PublicKeyCredential !== undefined &&
-    window.isSecureContext !== undefined &&
-    window.isSecureContext;
+  const supportsPasskeys = useSyncExternalStore(
+    subscribeToPasskeySupport,
+    () => window.isSecureContext && window.PublicKeyCredential !== undefined,
+    () => true
+  );
   const form = useForm({
     defaultValues: {
       label: "",
@@ -526,7 +527,9 @@ const PasskeySettings = ({
     <>
       <SettingsFieldRow
         label="Passkeys"
-        value={null}
+        value={
+          supportsPasskeys ? null : "Passkeys are unavailable in this browser."
+        }
         action={
           <div className="w-full min-w-0 @md:w-72">
             <form
@@ -575,11 +578,30 @@ const PasskeySettings = ({
           <Text tone="destructive">{submitError}</Text>
         </div>
       )}
-      {renderPasskeyList(
-        isPasskeysPending,
-        passkeys,
-        removingPasskeyId,
-        handleRemovePasskeyClick
+      {passkeys.error ? (
+        <SettingsFieldRow
+          action={
+            <Button
+              onClick={() => {
+                void passkeys.refetch();
+              }}
+              size="sm"
+              type="button"
+              variant="outline"
+            >
+              Try again
+            </Button>
+          }
+          label="Saved passkeys"
+          value={<Text role="alert">Could not load passkeys.</Text>}
+        />
+      ) : (
+        renderPasskeyList(
+          passkeys.isPending,
+          passkeys.data ?? [],
+          removingPasskeyId,
+          handleRemovePasskeyClick
+        )
       )}
     </>
   );
@@ -587,6 +609,7 @@ const PasskeySettings = ({
 
 const DeleteAccountDialog = () => {
   const [submitError, setSubmitError] = useState<string | null>(null);
+  const [requiresSignIn, setRequiresSignIn] = useState(false);
   const [confirmationSessionId, setConfirmationSessionId] = useState<
     string | null
   >(null);
@@ -603,6 +626,20 @@ const DeleteAccountDialog = () => {
 
   const navigate = useNavigate();
   const session = useContext(AuthorizedSessionContext);
+  // oxlint-disable-next-line react-doctor/query-mutation-missing-invalidation -- Sign-out clears the captured session before navigation.
+  const reauthenticate = useMutation({
+    mutationFn: signOutSession,
+    onError: (error) => {
+      toastError(error, { boundary: "account-deletion-sign-in" });
+    },
+    onSuccess: async (deviceCleanup) => {
+      const search = new URLSearchParams({ returnTo: "/settings?tab=account" });
+      if (deviceCleanup === "unavailable") {
+        search.set("deviceCleanup", deviceCleanup);
+      }
+      await navigate({ href: `/auth?${search}` });
+    },
+  });
   // oxlint-disable-next-line react-doctor/query-mutation-missing-invalidation -- Account deletion clears only the captured session's queries.
   const deleteAccountMutation = useMutation({
     mutationFn: async (sessionId: string) => {
@@ -615,11 +652,7 @@ const DeleteAccountDialog = () => {
         {
           callbackURL: "/home",
         },
-        desktop
-          ? undefined
-          : {
-              headers: { "x-quieter-expected-session": sessionId },
-            }
+        { headers: { "x-quieter-expected-session": sessionId } }
       );
       if (response.error) {
         throw new Error(
@@ -665,6 +698,20 @@ const DeleteAccountDialog = () => {
       try {
         await deleteAccountMutation.mutateAsync(confirmationSessionId);
       } catch (mutationError) {
+        const cause =
+          mutationError instanceof Error ? mutationError.cause : null;
+        if (
+          cause !== null &&
+          typeof cause === "object" &&
+          "code" in cause &&
+          cause.code === "SESSION_EXPIRED"
+        ) {
+          setRequiresSignIn(true);
+          setSubmitError(
+            "Sign in again, then return here to confirm deletion."
+          );
+          return;
+        }
         setSubmitError(
           getMutationErrorMessage(
             mutationError,
@@ -686,6 +733,7 @@ const DeleteAccountDialog = () => {
   });
   const resetDialog = () => {
     setSubmitError(null);
+    setRequiresSignIn(false);
     form.reset({ confirmation: "" });
   };
 
@@ -730,6 +778,18 @@ const DeleteAccountDialog = () => {
               <Text tone="muted">
                 Deleting your account permanently removes its data. Billing and
                 paid services for the teams you fund stop when deletion begins.
+              </Text>
+              <Text tone="muted">
+                To request a copy of your data before deleting your account, see
+                our{" "}
+                <PublicSiteLink
+                  className="rounded-sm underline underline-offset-2 hover:text-fg focus-visible:ring-1 focus-visible:ring-ring focus-visible:outline-hidden"
+                  href="/privacy"
+                  target="_blank"
+                >
+                  Privacy Policy
+                </PublicSiteLink>
+                .
               </Text>
               {preflight.isFetching && (
                 <Text tone="muted">Checking whether deletion can proceed…</Text>
@@ -788,18 +848,33 @@ const DeleteAccountDialog = () => {
               <DialogCloseButton disabled={deleteAccountMutation.isPending}>
                 Cancel
               </DialogCloseButton>
-              <Button
-                disabled={deleteAccountMutation.isPending || !readyToDelete}
-                type="submit"
-                variant="destructive"
-              >
-                {deleteAccountMutation.isPending ? (
-                  <SpinnerIcon />
-                ) : (
-                  <Icon aria-hidden icon={Delete02Icon} />
-                )}
-                Delete
-              </Button>
+              {requiresSignIn ? (
+                <Button
+                  onClick={() => {
+                    if (confirmationSessionId !== null) {
+                      reauthenticate.mutate(confirmationSessionId);
+                    }
+                  }}
+                  pending={reauthenticate.isPending}
+                  pendingLabel="Signing out…"
+                  type="button"
+                >
+                  Sign in again
+                </Button>
+              ) : (
+                <Button
+                  disabled={deleteAccountMutation.isPending || !readyToDelete}
+                  type="submit"
+                  variant="destructive"
+                >
+                  {deleteAccountMutation.isPending ? (
+                    <SpinnerIcon />
+                  ) : (
+                    <Icon aria-hidden icon={Delete02Icon} />
+                  )}
+                  Delete
+                </Button>
+              )}
             </DialogFooter>
           </form>
         </DialogContent>
@@ -823,22 +898,14 @@ export const AccountSettingsPanel = ({
   const navigate = useNavigate();
   const session = useContext(AuthorizedSessionContext);
   const sessionState = authClient.useSession();
-  const passkeysState = authClient.useListPasskeys();
   const sessionUser = sessionState.data?.user;
   const user = {
     email: sessionUser?.email ?? initialUser.email,
     name: sessionUser?.name ?? initialUser.name,
   };
-  const passkeys = passkeysState.data ?? [];
   // oxlint-disable-next-line react-doctor/query-mutation-missing-invalidation -- Sign-out clears only the captured session's queries.
   const signOutMutation = useMutation({
-    mutationFn: async (sessionId: string) => {
-      if (appRuntime.platform === "desktop") {
-        await signOut();
-        return "complete" as const;
-      }
-      return await signOutWebSession(sessionId);
-    },
+    mutationFn: signOutSession,
     mutationKey: ["auth", "sign-out"],
     onSuccess: async (deviceCleanup) => {
       try {
@@ -920,10 +987,7 @@ export const AccountSettingsPanel = ({
               value="Use your browser to manage passkeys."
             />
           ) : (
-            <PasskeySettings
-              isPasskeysPending={passkeysState.isPending}
-              passkeys={passkeys}
-            />
+            <PasskeySettings />
           )}
 
           <SettingsFieldRow

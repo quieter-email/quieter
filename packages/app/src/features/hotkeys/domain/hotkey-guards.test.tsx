@@ -1,5 +1,8 @@
 // @vitest-environment jsdom
-import { shouldIgnoreAppShortcut } from "@quieter/app/features/hotkeys/domain/hotkey-guards";
+import {
+  APP_SHORTCUT_EVENT_OPTIONS,
+  claimAppShortcut,
+} from "@quieter/app/features/hotkeys/domain/hotkey-guards";
 import { useHotkey } from "@tanstack/react-hotkeys";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
@@ -11,11 +14,11 @@ const SingleKey = () => {
   useHotkey(
     "I",
     (event) => {
-      if (!shouldIgnoreAppShortcut(event)) {
+      if (claimAppShortcut(event)) {
         fired.push("single");
       }
     },
-    { ignoreInputs: true }
+    { ...APP_SHORTCUT_EVENT_OPTIONS, ignoreInputs: true }
   );
   return null;
 };
@@ -24,11 +27,11 @@ const GoSequence = () => {
   useHotkey(
     ["G", "I"],
     (event) => {
-      if (!shouldIgnoreAppShortcut(event)) {
+      if (claimAppShortcut(event)) {
         fired.push("sequence");
       }
     },
-    { ignoreInputs: true }
+    { ...APP_SHORTCUT_EVENT_OPTIONS, ignoreInputs: true }
   );
   return null;
 };
@@ -38,6 +41,7 @@ const press = (key: string) => {
     document.body.dispatchEvent(
       new KeyboardEvent(type, {
         bubbles: true,
+        cancelable: true,
         code: `Key${key}`,
         key: key.toLowerCase(),
       })

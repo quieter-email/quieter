@@ -91,8 +91,9 @@ export const changeUiReminder = async (
   if (command.kind === "edit") {
     Object.assign(reminder, {
       dueAt: command.dueAt,
-      firedAt: null,
-      scheduleVersion: current.scheduleVersion + 1,
+      ...(Date.parse(command.dueAt) === Date.parse(current.dueAt)
+        ? {}
+        : { firedAt: null, scheduleVersion: current.scheduleVersion + 1 }),
       target: command.target,
       timeZone: command.timeZone,
       title: command.title,

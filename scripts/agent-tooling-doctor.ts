@@ -1,16 +1,26 @@
 import { spawnSync } from "node:child_process";
 
-const required = new Map([
+const connectors = new Map([
   ["sentry", "oauth"],
   ["planetscale", "oauth"],
   ["cloudflare", "oauth"],
-  ["cloudflare-bindings", "oauth"],
-  ["cloudflare-builds", "oauth"],
-  ["cloudflare-observability", "oauth"],
   ["aws-mcp", "provider"],
   ["polar", "oauth"],
   ["polar_sandbox", "oauth"],
 ]);
+const required = new Set(process.argv.slice(2));
+if (required.has("--help") || required.has("-h")) {
+  process.stdout.write(
+    `Usage: vp run agent:doctor [${[...connectors.keys()].join(" | ")}] ...\nOnly explicitly selected connectors are required.\n`
+  );
+  // oxlint-disable-next-line unicorn/no-process-exit -- Help exits before reading inventory.
+  process.exit(0);
+}
+if ([...required].some((name) => !connectors.has(name))) {
+  throw new Error(
+    "Unknown connector. Run vp run agent:doctor --help for the supported names."
+  );
+}
 const result = spawnSync("codex", ["mcp", "list", "--json"], {
   encoding: "utf-8",
   timeout: 60_000,
@@ -51,7 +61,7 @@ for (const entry of entries) {
 }
 
 let failures = 0;
-for (const [name, authentication] of required) {
+for (const [name, authentication] of connectors) {
   const server = configured.get(name);
   let state = "MISSING";
   if (server) {
@@ -65,13 +75,15 @@ for (const [name, authentication] of required) {
       state = "AUTHENTICATION REQUIRED";
     }
   }
+  const selected = required.has(name);
   if (
-    server?.enabled !== true ||
-    (authentication === "oauth" && server.auth !== "o_auth")
+    selected &&
+    (server?.enabled !== true ||
+      (authentication === "oauth" && server.auth !== "o_auth"))
   ) {
     failures += 1;
   }
-  process.stdout.write(`${name}: ${state}\n`);
+  process.stdout.write(`${name}: ${selected ? state : `SKIPPED (${state})`}\n`);
 }
 process.stdout.write(
   "\nConfiguration checks only. Saved OAuth may have expired. This does not test tool discovery, provider permissions, PostHog's app connector, or application features. Complete the read probes in docs/agent-tooling.md.\n"

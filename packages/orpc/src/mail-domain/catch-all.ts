@@ -93,9 +93,14 @@ export const setMailDomainCatchAll = async (input: {
       };
     }
 
+    const now = new Date();
     await tx
       .update(mailDomain)
-      .set({ catchAllMailboxId: input.mailboxId, updatedAt: new Date() })
+      .set({
+        catchAllMailboxId: input.mailboxId,
+        inboundRouteChangedAt: now,
+        updatedAt: now,
+      })
       .where(eq(mailDomain.id, storedDomain.id));
     return { catchAll };
   });

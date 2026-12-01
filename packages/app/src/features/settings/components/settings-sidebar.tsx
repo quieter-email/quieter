@@ -19,15 +19,15 @@ import {
 } from "@hugeicons/core-free-icons";
 import { SidebarNavItem } from "@quieter/app/features/navigation/components/sidebar-nav-item";
 import {
+  canUpdateSettingsTeam,
   fullOrganizationQueryOptions,
-  hasOrganizationPermission,
-  normalizeOrganizationRole,
 } from "@quieter/app/features/settings/components/organization-settings/domain";
 import { OrganizationFormDialog } from "@quieter/app/features/settings/components/organization-settings/organization-form-dialog";
 import { prefetchSettingsTab } from "@quieter/app/features/settings/components/settings-prefetch";
 import { useSettingsTeam } from "@quieter/app/features/settings/components/use-settings-team";
 import { isDemoModeAvailable } from "@quieter/app/features/settings/domain/demo-mode-setting";
 import {
+  canAccessTeamSettingsView,
   settingsDestinationSearch,
   settingsTeamSection,
   TEAM_SETTINGS_NAV,
@@ -114,10 +114,7 @@ export const SettingsSidebar = ({
   const member = details?.members.find(
     (item) => item.userId === session?.user.id
   );
-  const canManage = hasOrganizationPermission(
-    member ? normalizeOrganizationRole(member.role) : null,
-    { organization: ["update"] }
-  );
+  const canManage = canUpdateSettingsTeam(member?.role);
   const navigationLink = (
     title: string,
     destination: SettingsDestination,
@@ -302,28 +299,25 @@ export const SettingsSidebar = ({
             )}
             {team && (
               <>
-                {TEAM_SETTINGS_NAV.flatMap((item) =>
-                  (item.view === "delivery" || item.view === "suppressions") &&
-                  !canManage ? (
-                    []
-                  ) : (
-                    <div key={item.view}>
-                      {navigationLink(
-                        item.title,
-                        { organizationView: item.view, tab: "organization" },
-                        tab === "organization" &&
-                          organizationId !== "" &&
-                          settingsTeamSection(organizationView) === item.view
+                {TEAM_SETTINGS_NAV.filter((item) =>
+                  canAccessTeamSettingsView(item.view, canManage)
+                ).map((item) => (
+                  <div key={item.view}>
+                    {navigationLink(
+                      item.title,
+                      { organizationView: item.view, tab: "organization" },
+                      tab === "organization" &&
+                        organizationId !== "" &&
+                        settingsTeamSection(organizationView) === item.view
+                    )}
+                    {item.view === "members" &&
+                      navigationLink(
+                        "Mailboxes",
+                        { tab: "mailboxes" },
+                        tab === "mailboxes"
                       )}
-                      {item.view === "members" &&
-                        navigationLink(
-                          "Mailboxes",
-                          { tab: "mailboxes" },
-                          tab === "mailboxes"
-                        )}
-                    </div>
-                  )
-                )}
+                  </div>
+                ))}
               </>
             )}
           </div>

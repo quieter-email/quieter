@@ -93,9 +93,11 @@ export const orpcActions = {
   },
   chat: {
     cancel: ["write", "Stop a running Quieter chat response."],
+    defaults: "internal",
     delete: ["delete", "Delete a Quieter chat."],
     get: ["read", "Read a Quieter chat and its messages."],
     list: ["read", "List Quieter chats."],
+    modelTokenRates: "internal",
     rename: ["write", "Rename a Quieter chat."],
     reply: [
       "write",
@@ -104,6 +106,8 @@ export const orpcActions = {
     transcribeAudio: ["read", "Transcribe a base64 audio recording."],
   },
   connectors: {
+    createDesktopSetup: "internal",
+    desktopSetupResult: "internal",
     disconnect: [
       "mail_change",
       "Disconnect a connected app account. Supply its connectionId. Omitting it disconnects every account for the provider.",
@@ -174,6 +178,7 @@ export const orpcActions = {
     ],
     getDraft: ["read", "Read a saved draft and attachment references."],
     getHeldSend: ["read", "Read a send that can still be undone."],
+    getInlineAttachments: "internal",
     getLabelOrganization: "internal",
     getMailCaptureStatus: [
       "read",
@@ -197,6 +202,10 @@ export const orpcActions = {
       "Read a conversation and its full message bodies. Use the mailboxId and threadId from listThreads.",
     ],
     listConversationRows: "internal",
+    listDomainCatchAllTargets: [
+      "read",
+      "List shared inboxes eligible for whole-domain routing.",
+    ],
     listGmailThreadUsefulDetails: [
       "read",
       "Read extracted details for a Gmail conversation.",
@@ -407,6 +416,9 @@ export const orpcActions = {
       "read",
       "Read platform waitlist settings. Requires platform admin.",
     ],
+    updateWaitlistNotice: "internal",
+    waitlistApplicants: "internal",
+    waitlistHistory: "internal",
   },
   organization: {
     createDivision: ["write", "Create a division within a team."],
@@ -429,7 +441,10 @@ export const orpcActions = {
       "write",
       "Refresh a team's transactional delivery status.",
     ],
-    setDivisionMembers: ["write", "Replace the members of a team division."],
+    setDivisionMember: [
+      "write",
+      "Add or remove one member of a team division.",
+    ],
     setMailTrackingSettings: ["write", "Update mail tracking for a team."],
     suppressMailRecipient: [
       "write",
@@ -481,7 +496,8 @@ export const orpcActions = {
   search: {
     history: ["read", "Search available mail history across a mailbox."],
     pause: ["write", "Pause mail history indexing."],
-    prepareMail: ["write", "Prepare a mailbox for history search."],
+    payer: "internal",
+    prepare: ["write", "Prepare a mailbox for history search."],
     status: ["read", "Check readiness for mail history search."],
   },
 } satisfies Actions;

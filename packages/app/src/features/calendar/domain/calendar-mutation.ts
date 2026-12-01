@@ -47,3 +47,10 @@ export const createCalendarEventDisplay = ({
     return { ...event, time: update.time };
   };
 };
+
+export const isCalendarVersionConflict = (error: unknown) =>
+  typeof error === "object" &&
+  error !== null &&
+  (("status" in error && (error.status === 409 || error.status === 412)) ||
+    ("code" in error &&
+      (error.code === "CONFLICT" || error.code === "PRECONDITION_FAILED")));

@@ -19,11 +19,13 @@ import {
   setManagedDemoModeEnabled,
   useManagedDemoModeEnabled,
 } from "@quieter/app/features/settings/domain/managed-demo-mode-setting";
+import { supportsCookiePreferences } from "@quieter/app/features/settings/domain/settings-destination";
 import {
+  setCharacterShortcutsEnabled,
   setShortcutHintsEnabled,
+  useCharacterShortcutsEnabled,
   useShortcutHintsEnabled,
 } from "@quieter/app/features/settings/domain/shortcut-hints-setting";
-import { appRuntime } from "@quieter/app/runtime";
 import { Button } from "@quieter/ui/button";
 import { Icon } from "@quieter/ui/icon";
 import {
@@ -50,6 +52,7 @@ import {
 export const PreferencesSettingsPanel = () => {
   const mailLayout = useMailLayout();
   const shortcutHintsEnabled = useShortcutHintsEnabled();
+  const characterShortcutsEnabled = useCharacterShortcutsEnabled();
   const externalImages = useExternalImagesPreference();
   const { openKeyboardShortcuts } = useKeyboardShortcuts();
   return (
@@ -59,8 +62,9 @@ export const PreferencesSettingsPanel = () => {
       <SendingSettings />
       <SettingsSection title="Appearance">
         <SettingsRows>
-          <SettingsRow action={<ThemePicker />} title="Theme" />
+          <SettingsRow action={<ThemePicker />} anchor="theme" title="Theme" />
           <SettingsRow
+            anchor="mail-layout"
             title="Mail layout"
             action={
               <Select
@@ -107,10 +111,28 @@ export const PreferencesSettingsPanel = () => {
                 <SwitchThumb />
               </Switch>
             }
+            anchor="show-shortcut-hints"
             title="Show shortcut hints"
           >
             Show keyboard shortcuts beside buttons and sidebar items on this
             device. Shortcuts still work when hints are hidden.
+          </SettingsRow>
+          <SettingsRow
+            action={
+              <Switch
+                aria-label="Character shortcuts"
+                checked={characterShortcutsEnabled}
+                onCheckedChange={setCharacterShortcutsEnabled}
+                size="sm"
+              >
+                <SwitchThumb />
+              </Switch>
+            }
+            anchor="character-shortcuts"
+            title="Character shortcuts"
+          >
+            Use letter, number, and punctuation shortcuts on this device.
+            Shortcuts that use Ctrl, Command, or Alt stay available.
           </SettingsRow>
           <SettingsRow
             action={
@@ -132,6 +154,7 @@ export const PreferencesSettingsPanel = () => {
                 />
               </Button>
             }
+            anchor="keyboard-shortcuts"
             title="Keyboard shortcuts"
           />
         </SettingsRows>
@@ -154,14 +177,16 @@ export const PreferencesSettingsPanel = () => {
                 <SwitchThumb />
               </Switch>
             }
+            anchor="allow-external-images"
             title="Allow external images"
           >
             Applies to your account on this device. When off, you can show
             remote images for an individual message.
           </SettingsRow>
-          {appRuntime.platform === "desktop" ? null : (
+          {supportsCookiePreferences() && (
             <SettingsRow
               action={<ConsentPreferencesLink variant="button" />}
+              anchor="cookie-and-analytics-preferences"
               title="Cookie and analytics preferences"
             >
               Choose which optional cookies and measurement tools quieter may

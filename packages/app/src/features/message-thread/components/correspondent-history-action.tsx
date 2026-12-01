@@ -830,6 +830,14 @@ const CorrespondentHistoryOwner = ({
         <MemoryEditor
           key={`${selected.scope.instanceId}:${editingMemory.id}:${editingMemory.version}`}
           memory={editingMemory}
+          onRefresh={async () => {
+            const result = await history.queries.memory.refetch({
+              throwOnError: true,
+            });
+            return result.data?.pages
+              .flatMap((page) => (page.section === "memory" ? page.items : []))
+              .find((memory) => memory.id === editingMemory.id);
+          }}
           onClose={() => {
             history.closeEditor(selected.scope, editingMemory.id);
           }}

@@ -17,7 +17,7 @@ import {
 import { createAuthClient } from "better-auth/react";
 import { z } from "zod";
 
-import { appFetch } from "../runtime";
+import { appFetch, appRuntime } from "../runtime";
 import { draftRecoveryJournal } from "./draft-recovery-journal";
 import { captureQueryPersistenceCleanup } from "./query-persister";
 
@@ -139,6 +139,17 @@ export const signOutWebSession = async (sessionId: string) => {
     throw new Error(message, { cause: { message, status: response.status } });
   }
   return await cleanup.finish();
+};
+
+export const signOutSession = async (sessionId: string) => {
+  if (appRuntime.platform === "desktop") {
+    if (appRuntime.signOutDesktopSession === undefined) {
+      throw new Error("Could not sign out. Please try again.");
+    }
+    await appRuntime.signOutDesktopSession(sessionId);
+    return "complete" as const;
+  }
+  return await signOutWebSession(sessionId);
 };
 
 export const signOut = async () => {

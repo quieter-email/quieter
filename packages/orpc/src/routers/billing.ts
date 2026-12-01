@@ -20,7 +20,11 @@ import { z } from "zod";
 
 import { getRequestHeaders } from "../context";
 import { assertUserOrganizationMember } from "../mail-domain/service";
-import { browserSessionProcedure, protectedProcedure } from "./base";
+import {
+  browserSessionProcedure,
+  protectedProcedure,
+  setupProcedure,
+} from "./base";
 
 export const billingRouter = {
   assistantAccess: protectedProcedure
@@ -35,7 +39,7 @@ export const billingRouter = {
       return { hasAccess: entitlement.hasAccess };
     }),
 
-  createCheckout: protectedProcedure
+  createCheckout: setupProcedure
     .input(
       z.object({
         organizationId: z.string().trim().min(1).optional(),
@@ -54,7 +58,7 @@ export const billingRouter = {
         })
     ),
 
-  createPortal: protectedProcedure
+  createPortal: setupProcedure
     .input(
       z.object({
         organizationId: z.string().trim().min(1).optional(),
@@ -89,7 +93,7 @@ export const billingRouter = {
       };
     }),
 
-  overview: protectedProcedure.handler(
+  overview: setupProcedure.handler(
     async ({ context }) =>
       await getBillingOverview({
         userId: context.userId,
@@ -100,7 +104,7 @@ export const billingRouter = {
     async ({ context }) => await resumeAccountBilling(context.userId)
   ),
 
-  syncCheckout: protectedProcedure
+  syncCheckout: setupProcedure
     .input(
       z.object({
         checkoutId: z.uuid(),

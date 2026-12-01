@@ -444,14 +444,11 @@ const AddMailboxTeamForm = ({
                         aria-label="Mailbox address"
                         chrome="attached"
                         id="local-part"
+                        aria-invalid={managedLocalPart.includes("@")}
                         onChange={(event) => {
                           workflowStore.setState((state) => ({
                             ...state,
-                            managedLocalPart:
-                              event.currentTarget.value.replaceAll(
-                                /[@\s]/gu,
-                                ""
-                              ),
+                            managedLocalPart: event.currentTarget.value.trim(),
                           }));
                         }}
                         placeholder="support"
@@ -496,6 +493,11 @@ const AddMailboxTeamForm = ({
                         </span>
                       )}
                     </InputGroup>
+                    <FieldDescription>
+                      {managedLocalPart.includes("@")
+                        ? "Enter only the part before @ and select the domain."
+                        : "Enter the part before @."}
+                    </FieldDescription>
                     {verifiedDomains.length === 0 &&
                     !areManagedDomainsLoading ? (
                       <FieldDescription>
@@ -605,7 +607,9 @@ const AddMailboxTeamForm = ({
                   </Button>
                   <Button
                     disabled={
-                      (!isDomainMode && trimmedLocalPart === "") ||
+                      (!isDomainMode &&
+                        (trimmedLocalPart === "" ||
+                          trimmedLocalPart.includes("@"))) ||
                       selectedDomain === "" ||
                       wholeDomainUnavailable ||
                       !canCreateManagedMailbox ||

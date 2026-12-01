@@ -931,7 +931,10 @@ const describeActivity = (
       const command = saveComposeDraftInputSchema.safeParse(part.input);
       if (result.success) {
         activity.phase = "complete";
-        activity.title = operation.complete;
+        activity.title =
+          result.data.status === "held"
+            ? "Email accepted for delivery"
+            : operation.complete;
         activity.context = command.success
           ? [command.data.draft.to, command.data.draft.subject].filter(
               (value): value is string =>

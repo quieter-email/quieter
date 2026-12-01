@@ -25,7 +25,10 @@ import { serverEnv } from "@quieter/env/server";
 import { and, eq } from "drizzle-orm";
 import type { z } from "zod";
 
-import type { GoogleCalendarEventDraft } from "../connectors/ical";
+import type {
+  GoogleCalendarEventDate,
+  GoogleCalendarEventDraft,
+} from "../connectors/ical";
 import {
   ConnectorHttpError,
   hasRequiredConnectorScopes,
@@ -62,6 +65,10 @@ import {
 } from "./microsoft";
 
 type UserRequest = {
+  accountLookup?: {
+    userId: string;
+    result: ReturnType<typeof listCalendarAccountsForUser>;
+  };
   retryUnauthorized?: boolean;
   signal?: AbortSignal;
   userId: string;
@@ -270,7 +277,10 @@ export const listCalendarAccountsForUser = async (
 export const getCalendarAccountForUser = async (
   input: UserRequest & { connectionId: string }
 ): Promise<CalendarAccount> => {
-  const { accounts } = await listCalendarAccountsForUser(input);
+  const { accounts } =
+    input.accountLookup?.userId === input.userId
+      ? await input.accountLookup.result
+      : await listCalendarAccountsForUser(input);
   const account =
     accounts.find((candidate) => candidate.mailboxId === input.connectionId) ??
     accounts.find((candidate) => candidate.id === input.connectionId);
@@ -703,7 +713,10 @@ export const resolveCalendarImportTargetForUser = async (
       connectionId: input.connectionId,
     };
   }
-  const { accounts } = await listCalendarAccountsForUser(input);
+  const result = await listCalendarAccountsForUser(input);
+  const accounts = result.accounts.filter(
+    (account) => account.provider !== "microsoft_calendar"
+  );
   const [account] = accounts;
   if (accounts.length !== 1 || account === undefined) {
     throw new ORPCError("BAD_REQUEST", {
@@ -726,11 +739,27 @@ export const importCalendarInvitationForUser = async (
   }
 ) =>
   await withCalendar(input, "event-write", async (context) => {
-    const event = await importGoogleEvent({
+    const resolveInvitationDate = (
+      date: GoogleCalendarEventDate
+    ): GoogleCalendarEventDate => {
+      if (!date.dateTime || date.timeZone || date.dateTime.endsWith("Z")) {
+        return date;
+      }
+      if (!context.calendar.timeZone) {
+        throw new ORPCError("BAD_REQUEST", {
+          message:
+            "This invitation has no time zone. Choose a calendar with a time zone to import it.",
+        });
+      }
+      return { ...date, timeZone: context.calendar.timeZone };
+    };
+    const { event, outcome } = await importGoogleEvent({
       ...context,
       event: {
         ...input.event,
+        end: resolveInvitationDate(input.event.end),
         iCalUID: input.event.iCalUID ?? input.fallbackUid,
+        start: resolveInvitationDate(input.event.start),
       },
     });
     return {
@@ -739,6 +768,7 @@ export const importCalendarInvitationForUser = async (
       event: await readCalendarEvent(context, event),
       htmlLink: event.htmlLink,
       id: event.id,
+      outcome,
       status: "success" as const,
       summary: event.summary ?? input.event.summary,
     };
@@ -797,6 +827,25 @@ export const listCalendarEventsForUser = async (
     listCalendarEventsForUserGoogle,
     listMicrosoftCalendarEventsForUser
   );
+
+export const createCalendarReadScope = (input: {
+  signal: AbortSignal;
+  userId: string;
+}) => {
+  const request = {
+    ...input,
+    accountLookup: {
+      result: listCalendarAccountsForUser(input),
+      userId: input.userId,
+    },
+  };
+  return {
+    listCalendars: async (connectionId: string) =>
+      await listCalendarsForUser({ ...request, connectionId }),
+    listEvents: async (range: z.infer<typeof calendarEventsInputSchema>) =>
+      await listCalendarEventsForUser({ ...range, ...request }),
+  };
+};
 
 export const getCalendarEventForUser = async (
   input: CalendarEventRef & UserRequest

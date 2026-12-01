@@ -1,5 +1,6 @@
 "use client";
 
+import { useId, useRef, useState } from "react";
 import type { CSSProperties } from "react";
 
 import { cn } from "../../lib/cn";
@@ -35,6 +36,10 @@ export const BarChart = ({
   label: string;
   series: BarChartSeries[];
 }) => {
+  const [activeIndex, setActiveIndex] = useState(0);
+  const triggers = useRef<(HTMLButtonElement | null)[]>([]);
+  const navigationHint = useId();
+  const tabIndex = Math.min(activeIndex, data.length - 1);
   const maximum = Math.max(
     0,
     ...data.flatMap((point) =>
@@ -86,55 +91,91 @@ export const BarChart = ({
             <div className="absolute inset-0 flex items-center justify-center text-caption text-muted-fg">
               {emptyMessage}
             </div>
-          ) : null}
-          <div className="relative grid h-full grid-cols-(--chart-columns) gap-1">
-            {data.map((point) => (
-              <Tooltip key={point.label}>
-                <TooltipTrigger
-                  aria-label={`${point.label}, ${series.map((item) => `${item.label} ${(point.values[item.key] ?? 0).toLocaleString(undefined, item.valueFormat)}`).join(", ")}`}
-                  className="flex h-full min-w-0 items-end justify-center gap-px rounded-sm px-0.5 hover:bg-fg/5 focus-visible:outline-1 focus-visible:outline-offset-2 focus-visible:outline-ring"
-                >
-                  {series.map((item) => {
-                    const value = point.values[item.key] ?? 0;
-                    return (
-                      <span
-                        aria-hidden="true"
-                        className="h-(--chart-height) w-full max-w-4 rounded-t-sm bg-(--chart-color)"
-                        key={item.key}
-                        style={
-                          {
-                            "--chart-color": item.color,
-                            "--chart-height": `${(value / ceiling) * 100}%`,
-                          } as ChartStyle
+          ) : (
+            <>
+              <p className="sr-only" id={navigationHint}>
+                Use the left and right arrow keys to explore dates.
+              </p>
+              <div className="relative grid h-full grid-cols-(--chart-columns) gap-1">
+                {data.map((point, index) => (
+                  <Tooltip key={point.label}>
+                    <TooltipTrigger
+                      aria-describedby={navigationHint}
+                      aria-label={`${point.label}, ${series.map((item) => `${item.label} ${(point.values[item.key] ?? 0).toLocaleString(undefined, item.valueFormat)}`).join(", ")}`}
+                      className="flex h-full min-w-0 items-end justify-center gap-px rounded-sm px-0.5 hover:bg-fg/5 focus-visible:outline-1 focus-visible:outline-offset-2 focus-visible:outline-ring"
+                      onFocus={() => {
+                        setActiveIndex(index);
+                      }}
+                      onKeyDown={(event) => {
+                        const destinations = {
+                          ArrowLeft: Math.max(0, index - 1),
+                          ArrowRight: Math.min(data.length - 1, index + 1),
+                          End: data.length - 1,
+                          Home: 0,
+                        };
+                        if (
+                          event.key === "ArrowLeft" ||
+                          event.key === "ArrowRight" ||
+                          event.key === "Home" ||
+                          event.key === "End"
+                        ) {
+                          event.preventDefault();
+                          triggers.current[destinations[event.key]]?.focus();
                         }
-                      />
-                    );
-                  })}
-                </TooltipTrigger>
-                <TooltipContent>
-                  <p className="mb-2 font-medium">{point.label}</p>
-                  <div className="flex min-w-32 flex-col gap-1.5">
-                    {series.map((item) => (
-                      <div className="flex items-center gap-2" key={item.key}>
-                        <span
-                          aria-hidden="true"
-                          className="size-2 rounded-xs bg-(--chart-color)"
-                          style={{ "--chart-color": item.color } as ChartStyle}
-                        />
-                        <span className="flex-1">{item.label}</span>
-                        <span className="tabular-nums">
-                          {(point.values[item.key] ?? 0).toLocaleString(
-                            undefined,
-                            item.valueFormat
-                          )}
-                        </span>
+                      }}
+                      ref={(trigger: HTMLButtonElement | null) => {
+                        triggers.current[index] = trigger;
+                      }}
+                      tabIndex={index === tabIndex ? 0 : -1}
+                    >
+                      {series.map((item) => {
+                        const value = point.values[item.key] ?? 0;
+                        return (
+                          <span
+                            aria-hidden="true"
+                            className="h-(--chart-height) w-full max-w-4 rounded-t-sm bg-(--chart-color)"
+                            key={item.key}
+                            style={
+                              {
+                                "--chart-color": item.color,
+                                "--chart-height": `${(value / ceiling) * 100}%`,
+                              } as ChartStyle
+                            }
+                          />
+                        );
+                      })}
+                    </TooltipTrigger>
+                    <TooltipContent>
+                      <p className="mb-2 font-medium">{point.label}</p>
+                      <div className="flex min-w-32 flex-col gap-1.5">
+                        {series.map((item) => (
+                          <div
+                            className="flex items-center gap-2"
+                            key={item.key}
+                          >
+                            <span
+                              aria-hidden="true"
+                              className="size-2 rounded-xs bg-(--chart-color)"
+                              style={
+                                { "--chart-color": item.color } as ChartStyle
+                              }
+                            />
+                            <span className="flex-1">{item.label}</span>
+                            <span className="tabular-nums">
+                              {(point.values[item.key] ?? 0).toLocaleString(
+                                undefined,
+                                item.valueFormat
+                              )}
+                            </span>
+                          </div>
+                        ))}
                       </div>
-                    ))}
-                  </div>
-                </TooltipContent>
-              </Tooltip>
-            ))}
-          </div>
+                    </TooltipContent>
+                  </Tooltip>
+                ))}
+              </div>
+            </>
+          )}
         </div>
       </div>
       <div

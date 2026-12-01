@@ -1250,7 +1250,7 @@ export const recordOrganizationMailOpenEvent = async (input: {
   providerMessageId: string;
 }) => {
   const target = await resolveOpenEventTarget(input.providerMessageId);
-  if (target === null) {
+  if (target === null || target.organizationId === null) {
     throw new OrganizationMailFeedbackMessageNotFoundError(
       input.providerMessageId
     );
@@ -1261,6 +1261,7 @@ export const recordOrganizationMailOpenEvent = async (input: {
     ...splitMailAddressList(target.bcc ?? undefined),
   ]);
   const attributedRecipient = recipients.length === 1 ? recipients[0] : null;
+  const { organizationId } = target;
   const now = input.occurredAt;
 
   return await db.transaction(async (transaction) => {
@@ -1279,7 +1280,7 @@ export const recordOrganizationMailOpenEvent = async (input: {
           eventType: "opened",
           id: randomUUID(),
           occurredAt: now,
-          organizationId: target.organizationId,
+          organizationId,
           provider: "quieter",
           providerMessageId: input.providerMessageId,
           recipient: attributedRecipient,
@@ -1297,7 +1298,7 @@ export const recordOrganizationMailOpenEvent = async (input: {
         firstOpenedAt: now,
         id: randomUUID(),
         lastOpenedAt: now,
-        organizationId: target.organizationId,
+        organizationId,
         providerMessageId: input.providerMessageId,
         recipient: attributedRecipient,
         reportedOpenCount: 1,

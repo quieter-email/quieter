@@ -7,6 +7,9 @@ import { and, eq } from "drizzle-orm";
 
 import { hashRequest } from "../request-hash";
 
+export const CHAT_WRITE_UNCERTAIN =
+  "The action could not be confirmed. Check the affected item before trying again.";
+
 export const FOREGROUND_LEASE_MS = 5 * 60_000;
 
 export const matchesForegroundLease = (
@@ -55,16 +58,25 @@ export const cancelPendingChatParts = (parts: ChatMessagePart[]) => {
   const cancelled = parts.map((part) => {
     if (
       (part.state !== "approval-requested" &&
+        part.state !== "approval-responded" &&
         part.state !== "input-available") ||
       !part.type.startsWith("tool-")
     ) {
       return part;
     }
     changed = true;
-    const { approval: _approval, ...withoutApproval } = part;
+    const { approval, ...withoutApproval } = part;
+    const mayHaveRun =
+      part.state === "approval-responded" &&
+      typeof approval === "object" &&
+      approval !== null &&
+      "approved" in approval &&
+      approval.approved === true;
     return {
       ...withoutApproval,
-      errorText: "This workspace action was cancelled before it ran.",
+      errorText: mayHaveRun
+        ? CHAT_WRITE_UNCERTAIN
+        : "This workspace action was cancelled before it ran.",
       state: "output-error",
     };
   });
@@ -75,9 +87,29 @@ export const cancelForegroundExchangeParts = (parts: ChatMessagePart[]) => {
   if (parts.some((part) => part.type === "data-foreground-cancelled")) {
     return parts;
   }
+  const pending = cancelPendingChatParts(parts);
+  if (
+    pending === parts &&
+    !parts.some(
+      (part) =>
+        part.type === "data-foreground" ||
+        part.type === "data-foreground-failed"
+    )
+  ) {
+    return parts;
+  }
   return [
-    ...cancelPendingChatParts(parts),
+    ...pending.filter(
+      (part) =>
+        part.type !== "data-foreground" &&
+        part.type !== "data-foreground-failed" &&
+        part.type !== "data-chat-interruption"
+    ),
     { type: "data-foreground-cancelled" },
+    {
+      data: "Reply stopped. Check any action without a confirmed result before trying again.",
+      type: "data-chat-interruption",
+    },
   ];
 };
 
@@ -143,18 +175,32 @@ export const normalizeExpiredChatParts = (
   parts: ChatMessagePart[],
   now = Date.now()
 ) => {
+  const expiredReservation = parts.some((part) => {
+    if (part.type !== "data-foreground") {
+      return false;
+    }
+    const foreground = foregroundSnapshotSchema.safeParse(part.foreground);
+    return !foreground.success || foreground.data.expiresAt <= now;
+  });
   const hasExpiredPendingPart = parts.some((part) => {
     if (
       (part.state !== "approval-requested" &&
+        part.state !== "approval-responded" &&
         part.state !== "input-available") ||
       !part.type.startsWith("tool-")
     ) {
       return false;
     }
-    const foreground = foregroundSnapshotSchema
-      .strip()
-      .safeParse(part.foreground);
+    const foreground = foregroundSnapshotSchema.safeParse(part.foreground);
     return !foreground.success || foreground.data.expiresAt <= now;
   });
-  return hasExpiredPendingPart ? cancelForegroundExchangeParts(parts) : parts;
+  if (!expiredReservation && !hasExpiredPendingPart) {
+    return parts;
+  }
+  return interruptedChatParts({
+    errorText: "The reply was interrupted.",
+    persistedParts: parts,
+    retryable: expiredReservation,
+    streamedParts: [],
+  });
 };

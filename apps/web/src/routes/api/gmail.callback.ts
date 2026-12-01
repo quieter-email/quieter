@@ -1,5 +1,7 @@
+import { ORPCError } from "@orpc/server";
 import { getSettingsReturnTo } from "@quieter/app/features/settings/components/mailboxes-settings-shared";
 import { GOOGLE_MAILBOX_SIGN_IN_CALLBACK } from "@quieter/auth/google-scopes";
+import type { ConnectionResult } from "@quieter/orpc/desktop-setup-contracts";
 import { createFileRoute } from "@tanstack/react-router";
 import { deleteCookie } from "@tanstack/react-start/server";
 
@@ -9,7 +11,13 @@ import { GOOGLE_MAILBOX_STATE_PREFIX } from "#/lib/google-mailbox-sign-in.server
 const redirectWithStatus = (
   requestUrl: string,
   returnTo: string,
-  status: "connected" | "error",
+  status:
+    | "already_connected"
+    | "calendar_connected"
+    | "calendar_error"
+    | "calendar_permission_required"
+    | "connected"
+    | "error",
   mailboxId?: string
 ) => {
   const redirectUrl = new URL(returnTo, requestUrl);
@@ -45,7 +53,18 @@ export const Route = createFileRoute("/api/gmail/callback")({
           return await auth.handler(new Request(url, request));
         }
 
+        const recordSetupResult = async (
+          returnTo: string,
+          result: ConnectionResult
+        ) => {
+          if (returnTo.startsWith("/desktop/setup?")) {
+            const { recordDesktopSetupResult } =
+              await import("@quieter/orpc/desktop-setup");
+            await recordDesktopSetupResult(request.headers, returnTo, result);
+          }
+        };
         let failureReturnTo = getSettingsReturnTo();
+        let failureStatus: "calendar_error" | "error" = "error";
         try {
           const { completeGmailOAuth, getGmailOAuthCallbackContext } =
             await import("@quieter/orpc/mailbox");
@@ -56,25 +75,52 @@ export const Route = createFileRoute("/api/gmail/callback")({
             });
             if (context !== null) {
               failureReturnTo = context.returnTo;
+              if (context.capability === "calendar") {
+                failureStatus = "calendar_error";
+              }
             }
           }
           if (!code || !state || url.searchParams.has("error")) {
-            return redirectWithStatus(request.url, failureReturnTo, "error");
+            if (url.searchParams.get("error") === "access_denied") {
+              reportGmailCallbackError(
+                new ORPCError("BAD_REQUEST", {
+                  message: "Gmail connection canceled.",
+                }),
+                request.url
+              );
+            }
+            await recordSetupResult(
+              failureReturnTo,
+              url.searchParams.get("error") === "access_denied"
+                ? "canceled"
+                : "error"
+            );
+            return redirectWithStatus(
+              request.url,
+              failureReturnTo,
+              failureStatus
+            );
           }
           const result = await completeGmailOAuth({
             code,
             headers: request.headers,
             state,
           });
+          await recordSetupResult(result.returnTo, "connected");
           return redirectWithStatus(
             request.url,
             result.returnTo,
-            "connected",
+            result.status,
             result.mailboxId
           );
         } catch (error) {
           reportGmailCallbackError(error, request.url);
-          return redirectWithStatus(request.url, failureReturnTo, "error");
+          await recordSetupResult(failureReturnTo, "error");
+          return redirectWithStatus(
+            request.url,
+            failureReturnTo,
+            failureStatus
+          );
         }
       },
     },
