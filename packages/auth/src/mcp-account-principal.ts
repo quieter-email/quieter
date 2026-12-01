@@ -8,12 +8,12 @@ import type {
 import { withRequestDatabaseClient } from "@quieter/database/client";
 import { APIError } from "better-auth/api";
 
-import type { McpAccount } from "./mcp";
+export type AccountActionActor = { id: string };
 
 type AccountAuthInvocation = {
   nonce: string;
   path: string;
-  principal: McpAccount;
+  principal: AccountActionActor;
 };
 
 const accountAuthInvocation = new AsyncLocalStorage<AccountAuthInvocation>();
@@ -73,7 +73,7 @@ export const clearMcpAccountCookies = async (ctx: HookEndpointContext) => {
 };
 
 export const runMcpAccountAuth = async <Result>(
-  principal: McpAccount,
+  principal: AccountActionActor,
   endpoint: { path: string },
   invoke: (headers: Headers) => Promise<Result>
 ) => {

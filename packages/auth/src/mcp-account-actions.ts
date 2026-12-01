@@ -5,8 +5,8 @@ import { z } from "zod";
 
 import { auth } from "./index";
 import { disconnectMcpClient, listMcpConnections } from "./mcp";
-import type { McpAccount } from "./mcp";
 import { loadMcpAccountUser, runMcpAccountAuth } from "./mcp-account-principal";
+import type { AccountActionActor } from "./mcp-account-principal";
 import { ORGANIZATION_API_KEY_CONFIG_ID } from "./organization-api-key";
 
 type AccountActionPolicy = "read" | "write" | "delete" | "bulk-delete";
@@ -15,10 +15,10 @@ const accountAction = <Schema extends z.ZodObject, Result>(
   schema: Schema,
   description: string,
   policy: AccountActionPolicy,
-  run: (principal: McpAccount, input: z.output<Schema>) => Result
+  run: (principal: AccountActionActor, input: z.output<Schema>) => Result
 ) => ({
   description,
-  handler: async (principal: McpAccount, rawInput: unknown) =>
+  handler: async (principal: AccountActionActor, rawInput: unknown) =>
     await run(principal, schema.parse(rawInput)),
   policy,
   schema,
@@ -45,7 +45,7 @@ const teamMemberInput = teamInput.extend({ memberId });
 const teamKeyInput = teamInput.extend({ keyId });
 
 const requireOtherMember = async (
-  principal: McpAccount,
+  principal: AccountActionActor,
   input: z.output<typeof teamMemberInput>
 ) => {
   const { members } = await runMcpAccountAuth(
@@ -71,7 +71,7 @@ const requireOtherMember = async (
 };
 
 const getTeamKey = async (
-  principal: McpAccount,
+  principal: AccountActionActor,
   input: z.output<typeof teamKeyInput>
 ) => {
   const key = await runMcpAccountAuth(
@@ -91,7 +91,7 @@ const getTeamKey = async (
   return key;
 };
 
-const revokeKey = async (principal: McpAccount, id: string) =>
+const revokeKey = async (principal: AccountActionActor, id: string) =>
   await runMcpAccountAuth(
     principal,
     auth.api.deleteApiKey,

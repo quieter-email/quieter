@@ -1,4 +1,3 @@
-import type { McpServer } from "@modelcontextprotocol/server";
 import { ORPCError } from "@orpc/server";
 import {
   messageDeliverySchema,
@@ -6,17 +5,15 @@ import {
 } from "@quieter/mail/delivery";
 import { z } from "zod";
 
-import {
-  mcpAuthorizationSchema,
-  requireMcpApproval,
-} from "./mcp-approval.server";
+import { authorizeAccountChange, mcpAuthorizationSchema } from "./approval";
+import type { AccountActionRegistrar } from "./contracts";
 import {
   assertTransactionalTeamAccess,
   runTransactionalTool,
   transactionalOrganizationIdSchema,
   transactionalToolError,
-} from "./transactional-mcp-access.server";
-import type { TransactionalMailAccess } from "./transactional-mcp-access.server";
+} from "./transactional-access";
+import type { TransactionalMailAccess } from "./transactional-access";
 
 const readAnnotations = {
   idempotentHint: true,
@@ -29,10 +26,11 @@ const suppressionRecipientSchema = z.strictObject({
   recipient: z.string().trim().pipe(z.email().max(320)),
 });
 
+const addSuppressionToolName = "transactional_add_suppression";
 const removeSuppressionToolName = "transactional_remove_suppression";
 
 export const registerTransactionalMailDeliveryTools = (
-  server: McpServer,
+  registrar: AccountActionRegistrar,
   access: TransactionalMailAccess
 ) => {
   const teamSchema = z.strictObject(
@@ -58,7 +56,7 @@ export const registerTransactionalMailDeliveryTools = (
     return args.organizationId;
   };
 
-  server.registerTool(
+  registrar.registerTool(
     "transactional_get_delivery",
     {
       annotations: readAnnotations,
@@ -75,12 +73,13 @@ export const registerTransactionalMailDeliveryTools = (
     },
     async (args) =>
       await runTransactionalTool(
+        access,
         "transactional-mail-mcp-delivery",
         "Could not load message delivery status.",
         async () => {
           const organizationId = await resolveReadTeam(args, true);
           const { getOrganizationMailDelivery } =
-            await import("@quieter/orpc/organization-mail-delivery");
+            await import("../organization-mail-delivery");
           const delivery = await getOrganizationMailDelivery({
             organizationId,
             providerMessageId: args.messageId,
@@ -98,7 +97,7 @@ export const registerTransactionalMailDeliveryTools = (
       )
   );
 
-  server.registerTool(
+  registrar.registerTool(
     "transactional_list_suppressions",
     {
       annotations: readAnnotations,
@@ -111,12 +110,13 @@ export const registerTransactionalMailDeliveryTools = (
     },
     async (args) =>
       await runTransactionalTool(
+        access,
         "transactional-mail-mcp-suppressions",
         "Could not load recipient suppressions.",
         async () => {
           const organizationId = await resolveReadTeam(args, false);
           const { listOrganizationMailRecipientSuppressions } =
-            await import("@quieter/orpc/organization-mail-delivery");
+            await import("../organization-mail-delivery");
           const suppressions = await listOrganizationMailRecipientSuppressions({
             limit: args.limit,
             organizationId,
@@ -136,8 +136,8 @@ export const registerTransactionalMailDeliveryTools = (
     return;
   }
 
-  server.registerTool(
-    "transactional_add_suppression",
+  registrar.registerTool(
+    addSuppressionToolName,
     {
       annotations: {
         destructiveHint: false,
@@ -152,6 +152,7 @@ export const registerTransactionalMailDeliveryTools = (
     },
     async (args) =>
       await runTransactionalTool(
+        access,
         "transactional-mail-mcp-add-suppression",
         "Could not add the recipient suppression.",
         async () => {
@@ -160,8 +161,18 @@ export const registerTransactionalMailDeliveryTools = (
             requireApiKeys: false,
             userId: access.userId,
           });
+          const approval = await authorizeAccountChange(access, {
+            action: addSuppressionToolName,
+            description:
+              "Block the team from sending outbound mail to one exact address.",
+            effect: "write",
+            payload: args,
+          });
+          if (approval !== null) {
+            return approval;
+          }
           const { suppressOrganizationMailRecipient } =
-            await import("@quieter/orpc/organization-mail-delivery");
+            await import("../organization-mail-delivery");
           const result = await suppressOrganizationMailRecipient({
             actorUserId: access.userId,
             ...args,
@@ -181,7 +192,11 @@ export const registerTransactionalMailDeliveryTools = (
       )
   );
 
-  server.registerTool(
+  const mcpRemoveSuppressionSchema = suppressionRecipientSchema.extend({
+    authorization: mcpAuthorizationSchema.optional(),
+  });
+  const appConfirmation = access.confirmChange !== undefined;
+  registrar.registerTool(
     removeSuppressionToolName,
     {
       annotations: {
@@ -190,15 +205,20 @@ export const registerTransactionalMailDeliveryTools = (
         openWorldHint: false,
         readOnlyHint: false,
       },
-      description:
-        "Remove a suppression for one exact address so the team can send it mail again. Use explicit authorization only when the user clearly requested this exact removal. Otherwise request approval first.",
-      inputSchema: suppressionRecipientSchema.extend({
-        authorization: mcpAuthorizationSchema.optional(),
-      }),
+      description: appConfirmation
+        ? "Remove a suppression for one exact address so the team can send it mail again. The app handles review and confirmation."
+        : "Remove a suppression for one exact address so the team can send it mail again. Use explicit authorization only when the user clearly requested this exact removal. Otherwise request approval first.",
+      inputSchema: appConfirmation
+        ? suppressionRecipientSchema
+        : mcpRemoveSuppressionSchema,
       title: "Remove a recipient suppression",
     },
-    async ({ authorization, ...target }) =>
+    async ({
+      authorization,
+      ...target
+    }: z.output<typeof mcpRemoveSuppressionSchema>) =>
       await runTransactionalTool(
+        access,
         "transactional-mail-mcp-remove-suppression",
         "Could not remove the recipient suppression.",
         async () => {
@@ -207,18 +227,22 @@ export const registerTransactionalMailDeliveryTools = (
             requireApiKeys: false,
             userId: access.userId,
           });
-          const approval = requireMcpApproval({
-            action: removeSuppressionToolName,
-            authorization,
-            effect: "delete",
-            payload: target,
-            principal: access.principal,
-          });
+          const approval = await authorizeAccountChange(
+            access,
+            {
+              action: removeSuppressionToolName,
+              description:
+                "Remove a suppression for one exact address so the team can send it mail again.",
+              effect: "delete",
+              payload: target,
+            },
+            authorization
+          );
           if (approval !== null) {
             return approval;
           }
           const { unsuppressOrganizationMailRecipient } =
-            await import("@quieter/orpc/organization-mail-delivery");
+            await import("../organization-mail-delivery");
           const result = await unsuppressOrganizationMailRecipient({
             actorUserId: access.userId,
             ...target,

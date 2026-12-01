@@ -82,7 +82,6 @@ export {
 const GMAIL_OAUTH_STATE_TTL_MS = 10 * 60 * 1000;
 const GOOGLE_AUTHORIZATION_URL = "https://accounts.google.com/o/oauth2/v2/auth";
 const GOOGLE_TOKEN_URL = "https://oauth2.googleapis.com/token";
-const GOOGLE_TOKEN_INFO_URL = "https://oauth2.googleapis.com/tokeninfo";
 
 export type { MailboxGroup, MailboxListItem } from "./types";
 
@@ -93,15 +92,6 @@ const googleTokenResponseSchema = z.object({
   refresh_token: z.string().min(1).optional(),
   scope: z.string().min(1),
   token_type: z.string().min(1),
-});
-
-const googleTokenInfoSchema = z.object({
-  aud: z.string().min(1),
-  email: z.email(),
-  email_verified: z.enum(["true", "false"]),
-  exp: z.coerce.number().int().positive(),
-  iss: z.enum(["accounts.google.com", "https://accounts.google.com"]),
-  sub: z.string().min(1),
 });
 
 const normalizeEmailAddress = (emailAddress: string) =>
@@ -773,6 +763,40 @@ export const assertAccessibleMailbox = async (input: {
   }
 };
 
+export const getGmailAuthorizationUrl = (input: {
+  codeVerifier: string;
+  loginHint?: string;
+  nonce?: string;
+  state: string;
+}) => {
+  const config = getGmailOAuthConfig();
+  const authorizationUrl = new URL(GOOGLE_AUTHORIZATION_URL);
+  authorizationUrl.searchParams.set("access_type", "offline");
+  authorizationUrl.searchParams.set("client_id", config.clientId);
+  authorizationUrl.searchParams.set(
+    "code_challenge",
+    createCodeChallenge(input.codeVerifier)
+  );
+  authorizationUrl.searchParams.set("code_challenge_method", "S256");
+  authorizationUrl.searchParams.set("include_granted_scopes", "true");
+  authorizationUrl.searchParams.set(
+    "prompt",
+    input.loginHint ? "consent" : "consent select_account"
+  );
+  authorizationUrl.searchParams.set("redirect_uri", config.redirectUri);
+  authorizationUrl.searchParams.set("response_type", "code");
+  authorizationUrl.searchParams.set("scope", GMAIL_SCOPES.join(" "));
+  authorizationUrl.searchParams.set("state", input.state);
+  if (input.loginHint) {
+    authorizationUrl.searchParams.set("login_hint", input.loginHint);
+  }
+  if (input.nonce) {
+    authorizationUrl.searchParams.set("nonce", input.nonce);
+  }
+
+  return authorizationUrl.toString();
+};
+
 export const startGmailOAuth = async (input: {
   loginHint?: string;
   mailboxId?: string;
@@ -848,29 +872,13 @@ export const startGmailOAuth = async (input: {
     userId: input.userId,
   });
 
-  const config = getGmailOAuthConfig();
-  const authorizationUrl = new URL(GOOGLE_AUTHORIZATION_URL);
-  authorizationUrl.searchParams.set("access_type", "offline");
-  authorizationUrl.searchParams.set("client_id", config.clientId);
-  authorizationUrl.searchParams.set(
-    "code_challenge",
-    createCodeChallenge(codeVerifier)
-  );
-  authorizationUrl.searchParams.set("code_challenge_method", "S256");
-  authorizationUrl.searchParams.set("include_granted_scopes", "true");
-  authorizationUrl.searchParams.set(
-    "prompt",
-    loginHint ? "consent" : "consent select_account"
-  );
-  authorizationUrl.searchParams.set("redirect_uri", config.redirectUri);
-  authorizationUrl.searchParams.set("response_type", "code");
-  authorizationUrl.searchParams.set("scope", GMAIL_SCOPES.join(" "));
-  authorizationUrl.searchParams.set("state", state);
-  if (loginHint) {
-    authorizationUrl.searchParams.set("login_hint", loginHint);
-  }
-
-  return { authorizationUrl: authorizationUrl.toString() };
+  return {
+    authorizationUrl: getGmailAuthorizationUrl({
+      codeVerifier,
+      loginHint: loginHint ?? undefined,
+      state,
+    }),
+  };
 };
 
 const exchangeGoogleAuthorizationCode = async (
@@ -897,24 +905,23 @@ const exchangeGoogleAuthorizationCode = async (
   return googleTokenResponseSchema.parse(await response.json());
 };
 
-const validateGoogleIdToken = async (idToken: string) => {
-  const config = getGmailOAuthConfig();
-  const response = await fetch(
-    `${GOOGLE_TOKEN_INFO_URL}?id_token=${encodeURIComponent(idToken)}`
+export const exchangeGmailOAuthGrant = async (input: {
+  code: string;
+  codeVerifier: string;
+  nonce?: string;
+}) => {
+  const { verifyGoogleIdentity } =
+    await import("@quieter/auth/google-identity");
+  const tokenResponse = await exchangeGoogleAuthorizationCode(
+    input.code,
+    input.codeVerifier
   );
-  if (!response.ok) {
-    throw new Error("Google returned an invalid identity token.");
-  }
-
-  const tokenInfo = googleTokenInfoSchema.parse(await response.json());
-  if (
-    tokenInfo.aud !== config.clientId ||
-    tokenInfo.email_verified !== "true" ||
-    tokenInfo.exp * 1000 <= Date.now()
-  ) {
-    throw new Error("Google returned an invalid identity token.");
-  }
-  return tokenInfo;
+  const tokenInfo = await verifyGoogleIdentity({
+    audience: getGmailOAuthConfig().clientId,
+    nonce: input.nonce,
+    token: tokenResponse.id_token,
+  });
+  return { tokenInfo, tokenResponse };
 };
 
 const loadGmailOAuthMailboxConflicts = async (input: {
@@ -927,10 +934,11 @@ const loadGmailOAuthMailboxConflicts = async (input: {
       ? db
           .select({
             emailAddress: mailbox.emailAddress,
+            encryptedRefreshToken: gmailCredential.encryptedRefreshToken,
             googleSubject: gmailCredential.googleSubject,
-            id: mailbox.id,
+            mailboxId: mailbox.id,
             ownerUserId: mailbox.ownerUserId,
-            refreshToken: gmailCredential.encryptedRefreshToken,
+            scopes: gmailCredential.scopes,
           })
           .from(mailbox)
           .innerJoin(gmailCredential, eq(gmailCredential.mailboxId, mailbox.id))
@@ -942,7 +950,9 @@ const loadGmailOAuthMailboxConflicts = async (input: {
       .select({
         encryptedRefreshToken: gmailCredential.encryptedRefreshToken,
         mailboxId: gmailCredential.mailboxId,
+        organizationId: mailbox.organizationId,
         ownerUserId: mailbox.ownerUserId,
+        scopes: gmailCredential.scopes,
       })
       .from(gmailCredential)
       .innerJoin(mailbox, eq(mailbox.id, gmailCredential.mailboxId))
@@ -953,8 +963,10 @@ const loadGmailOAuthMailboxConflicts = async (input: {
       .select({
         encryptedRefreshToken: gmailCredential.encryptedRefreshToken,
         googleSubject: gmailCredential.googleSubject,
-        id: mailbox.id,
+        mailboxId: mailbox.id,
+        organizationId: mailbox.organizationId,
         ownerUserId: mailbox.ownerUserId,
+        scopes: gmailCredential.scopes,
       })
       .from(mailbox)
       .leftJoin(gmailCredential, eq(gmailCredential.mailboxId, mailbox.id))
@@ -1015,14 +1027,19 @@ const assertGmailOAuthMailboxAvailability = (input: {
   }
 };
 
+type GmailOAuthRefreshToken =
+  | { kind: "new"; encrypted: string }
+  | { kind: "reuse"; encrypted: string; scopes: string };
+
 const persistGmailOAuthMailbox = async (input: {
-  encryptedRefreshToken: string;
   emailAddress: string;
   existingMailboxId: string | null;
   historyId: string;
   mailboxId: string;
   organizationId: string;
   ownerUserId: string;
+  preserveOrganization: boolean;
+  refreshToken: GmailOAuthRefreshToken;
   tokenInfo: { sub: string };
   tokenResponse: z.infer<typeof googleTokenResponseSchema>;
 }) => {
@@ -1030,11 +1047,31 @@ const persistGmailOAuthMailbox = async (input: {
     {
       mailboxId: input.existingMailboxId,
       organizationId: input.organizationId,
+      preserveOrganization: input.preserveOrganization,
       userId: input.ownerUserId,
     },
-    async (database) => {
+    async (database, existingStatus) => {
       const now = new Date();
-      const { existingMailboxId } = input;
+      const { existingMailboxId, refreshToken } = input;
+      if (refreshToken.kind === "reuse") {
+        const [currentCredential] = await database
+          .select({ mailboxId: gmailCredential.mailboxId })
+          .from(gmailCredential)
+          .where(
+            and(
+              eq(gmailCredential.mailboxId, input.mailboxId),
+              eq(gmailCredential.encryptedRefreshToken, refreshToken.encrypted),
+              eq(gmailCredential.scopes, refreshToken.scopes)
+            )
+          )
+          .for("update");
+        if (existingStatus !== "connected" || currentCredential === undefined) {
+          throw new ORPCError("CONFLICT", {
+            message:
+              "Gmail access changed while connecting. Reconnect Gmail to try again.",
+          });
+        }
+      }
       const mailboxWrite = existingMailboxId
         ? database
             .update(mailbox)
@@ -1095,7 +1132,7 @@ const persistGmailOAuthMailbox = async (input: {
           ),
           createdAt: now,
           encryptedAccessToken,
-          encryptedRefreshToken: input.encryptedRefreshToken,
+          encryptedRefreshToken: refreshToken.encrypted,
           googleSubject: input.tokenInfo.sub,
           mailboxId: input.mailboxId,
           scopes: input.tokenResponse.scope,
@@ -1107,7 +1144,7 @@ const persistGmailOAuthMailbox = async (input: {
               now.getTime() + input.tokenResponse.expires_in * 1000
             ),
             encryptedAccessToken,
-            encryptedRefreshToken: input.encryptedRefreshToken,
+            encryptedRefreshToken: refreshToken.encrypted,
             googleSubject: input.tokenInfo.sub,
             scopes: input.tokenResponse.scope,
             updatedAt: now,
@@ -1118,82 +1155,123 @@ const persistGmailOAuthMailbox = async (input: {
   );
 };
 
-const assertGoogleGmailScopes = (scope: string) => {
-  const grantedScopes = new Set(
-    scope.split(/\s+/u).filter((part) => part !== "")
-  );
-  if (
-    !REQUIRED_GMAIL_SCOPES.every((grantedScope) =>
-      grantedScopes.has(grantedScope)
-    )
-  ) {
-    throw new Error("Google did not grant all required Gmail permissions.");
+export const connectGmailOAuthGrant = async (
+  input: Awaited<ReturnType<typeof exchangeGmailOAuthGrant>> & {
+    target:
+      | { kind: "sign-in" }
+      | { kind: "connect"; mailboxId: string | null; organizationId: string };
+    userId: string;
   }
-};
-
-const exchangeAndValidateGmailOAuthGrant = async (input: {
-  code: string;
-  codeVerifier: string;
-}) => {
-  const tokenResponse = await exchangeGoogleAuthorizationCode(
-    input.code,
-    input.codeVerifier
-  );
-  const tokenInfo = await validateGoogleIdToken(tokenResponse.id_token);
+) => {
+  const { target, tokenInfo, tokenResponse, userId } = input;
+  const grantedScopes = new Set(tokenResponse.scope.trim().split(/\s+/u));
+  if (!REQUIRED_GMAIL_SCOPES.every((scope) => grantedScopes.has(scope))) {
+    throw new ORPCError("BAD_REQUEST", {
+      message: "Grant Gmail access to connect this mailbox.",
+    });
+  }
   const profile = await getGmailProfile(tokenResponse.access_token);
   const emailAddress = normalizeEmailAddress(profile.emailAddress);
-
   if (emailAddress !== normalizeEmailAddress(tokenInfo.email)) {
     throw new Error("The Google identity and Gmail mailbox do not match.");
   }
-
-  assertGoogleGmailScopes(tokenResponse.scope);
-
   if (!profile.historyId || !/^\d+$/u.test(profile.historyId)) {
     throw new Error("Mailbox has no reliable capture baseline.");
   }
-  return {
-    emailAddress,
-    historyId: profile.historyId,
-    tokenInfo,
-    tokenResponse,
-  };
-};
 
-const resolveGmailOAuthMailboxIdentity = (input: {
-  duplicateAddress: {
-    encryptedRefreshToken: string | null;
-    id: string;
-  } | null;
-  duplicateCredential: {
-    encryptedRefreshToken: string | null;
-    mailboxId: string;
-  } | null;
-  targetMailbox: {
-    id: string;
-    refreshToken: string | null;
-  } | null;
-  tokenRefreshToken: string | undefined;
-}) => {
-  const existingMailboxId =
-    input.targetMailbox?.id ??
-    input.duplicateCredential?.mailboxId ??
-    input.duplicateAddress?.id ??
-    null;
+  const targetMailboxId = target.kind === "connect" ? target.mailboxId : null;
+  const [targetMailbox, duplicateCredential, duplicateAddress] =
+    await loadGmailOAuthMailboxConflicts({
+      emailAddress,
+      mailboxId: targetMailboxId,
+      tokenSubject: tokenInfo.sub,
+    });
+  if (targetMailboxId !== null && targetMailbox === null) {
+    throw new ORPCError("BAD_REQUEST", {
+      message: "This Gmail mailbox is no longer available to reconnect.",
+    });
+  }
+  assertGmailOAuthMailboxAvailability({
+    duplicateAddress,
+    duplicateCredential,
+    emailAddress,
+    sessionUserId: userId,
+    targetMailbox,
+    tokenSubject: tokenInfo.sub,
+  });
+
+  const existing = targetMailbox ?? duplicateCredential ?? duplicateAddress;
+  const existingMailboxId = existing?.mailboxId ?? null;
   const mailboxId = existingMailboxId ?? randomUUID();
-  const encryptedRefreshToken =
-    input.tokenRefreshToken === undefined
-      ? (input.targetMailbox?.refreshToken ??
-        input.duplicateCredential?.encryptedRefreshToken ??
-        input.duplicateAddress?.encryptedRefreshToken)
-      : encryptSecret(input.tokenRefreshToken);
-  if (!encryptedRefreshToken) {
-    throw new Error(
-      "Google did not return an offline refresh token. Reconnect and grant access."
-    );
+  let refreshToken: GmailOAuthRefreshToken | null = null;
+  if (tokenResponse.refresh_token !== undefined) {
+    refreshToken = {
+      encrypted: encryptSecret(tokenResponse.refresh_token),
+      kind: "new",
+    };
+  } else if (existing?.encryptedRefreshToken && existing.scopes) {
+    const currentScopes = new Set(existing.scopes.trim().split(/\s+/u));
+    if (
+      currentScopes.size === grantedScopes.size &&
+      [...grantedScopes].every((scope) => currentScopes.has(scope))
+    ) {
+      refreshToken = {
+        encrypted: existing.encryptedRefreshToken,
+        kind: "reuse",
+        scopes: existing.scopes,
+      };
+    }
+  }
+  if (refreshToken === null) {
+    throw new ORPCError("BAD_REQUEST", {
+      message:
+        "Google did not grant ongoing access. Reconnect Gmail and grant access.",
+    });
   }
 
-  return { encryptedRefreshToken, existingMailboxId, mailboxId };
+  let organizationId =
+    target.kind === "connect"
+      ? target.organizationId
+      : (duplicateCredential?.organizationId ??
+        duplicateAddress?.organizationId);
+  if (!organizationId) {
+    const [team] = await listUserOrganizations(userId);
+    organizationId = team?.id;
+  }
+  if (!organizationId) {
+    throw new ORPCError("BAD_REQUEST", {
+      message: "Create a team before connecting Gmail.",
+    });
+  }
+
+  await persistGmailOAuthMailbox({
+    emailAddress,
+    existingMailboxId,
+    historyId: profile.historyId,
+    mailboxId,
+    organizationId,
+    ownerUserId: userId,
+    preserveOrganization: target.kind === "sign-in",
+    refreshToken,
+    tokenInfo,
+    tokenResponse,
+  });
+  await signalGmailMailbox({ kind: "sync", mailboxId });
+  try {
+    const { queueMailboxMemoryBootstrap } =
+      await import("../ai-memory-capture");
+    await queueMailboxMemoryBootstrap({ mailboxId, userId });
+  } catch (error) {
+    if (
+      !(error instanceof ORPCError) ||
+      (error.code !== "NOT_FOUND" && error.code !== "FORBIDDEN")
+    ) {
+      reportError(new Error("Recent mail learning could not be queued."), {
+        operation: "mailbox:queue-mail-memory",
+      });
+    }
+  }
+  return { mailboxId };
 };
 
 export const getGmailOAuthCallbackContext = async (input: {
@@ -1270,62 +1348,19 @@ export const completeGmailOAuth = async (input: {
     });
   }
 
-  const { emailAddress, historyId, tokenInfo, tokenResponse } =
-    await exchangeAndValidateGmailOAuthGrant({
-      code: input.code,
-      codeVerifier: oauthState.codeVerifier,
-    });
-
-  const [targetMailbox, duplicateCredential, duplicateAddress] =
-    await loadGmailOAuthMailboxConflicts({
-      emailAddress,
+  const grant = await exchangeGmailOAuthGrant({
+    code: input.code,
+    codeVerifier: oauthState.codeVerifier,
+  });
+  const { mailboxId } = await connectGmailOAuthGrant({
+    ...grant,
+    target: {
+      kind: "connect",
       mailboxId: oauthState.mailboxId,
-      tokenSubject: tokenInfo.sub,
-    });
-
-  assertGmailOAuthMailboxAvailability({
-    duplicateAddress,
-    duplicateCredential,
-    emailAddress,
-    sessionUserId: session.user.id,
-    targetMailbox,
-    tokenSubject: tokenInfo.sub,
+      organizationId,
+    },
+    userId: session.user.id,
   });
-
-  const { encryptedRefreshToken, existingMailboxId, mailboxId } =
-    resolveGmailOAuthMailboxIdentity({
-      duplicateAddress,
-      duplicateCredential,
-      targetMailbox,
-      tokenRefreshToken: tokenResponse.refresh_token,
-    });
-
-  await persistGmailOAuthMailbox({
-    emailAddress,
-    encryptedRefreshToken,
-    existingMailboxId,
-    historyId,
-    mailboxId,
-    organizationId,
-    ownerUserId: session.user.id,
-    tokenInfo,
-    tokenResponse,
-  });
-  await signalGmailMailbox({ kind: "sync", mailboxId });
-  try {
-    const { queueMailboxMemoryBootstrap } =
-      await import("../ai-memory-capture");
-    await queueMailboxMemoryBootstrap({ mailboxId, userId: session.user.id });
-  } catch (error) {
-    if (
-      !(error instanceof ORPCError) ||
-      (error.code !== "NOT_FOUND" && error.code !== "FORBIDDEN")
-    ) {
-      reportError(new Error("Recent mail learning could not be queued."), {
-        operation: "mailbox:queue-mail-memory",
-      });
-    }
-  }
 
   return {
     mailboxId,

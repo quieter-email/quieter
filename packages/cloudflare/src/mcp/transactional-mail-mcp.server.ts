@@ -10,14 +10,19 @@ import {
   stampApiCompatibility,
 } from "@quieter/mail/public-api";
 import { MAX_SEND_PAYLOAD_BYTES } from "@quieter/mail/send";
+import {
+  registerTransactionalMailDeliveryTools,
+  registerTransactionalMailSendTool,
+} from "@quieter/orpc/account-actions";
+import type {
+  SendTransactionalMail,
+  TransactionalMailAccess,
+} from "@quieter/orpc/account-actions";
 import { z } from "zod";
 
 import { getOrganizationApiKeyOrganizationId } from "../public-http/organization-api-auth";
 import { reportServerError } from "../public-http/runtime";
-import type { TransactionalMailAccess } from "./transactional-mcp-access.server";
-import { registerTransactionalMailDeliveryTools } from "./transactional-mcp-delivery.server";
-import { registerTransactionalMailSendTool } from "./transactional-mcp-send.server";
-import type { SendTransactionalMail } from "./transactional-mcp-send.server";
+import { mcpToolRegistrar } from "./tool-registrar";
 
 const serverInfo = {
   name: "quieter-transactional-mail",
@@ -33,8 +38,14 @@ export const registerTransactionalMailTools = (
   access: TransactionalMailAccess,
   sendTransactionalMail?: SendTransactionalMail
 ) => {
-  registerTransactionalMailSendTool(server, access, sendTransactionalMail);
-  registerTransactionalMailDeliveryTools(server, access);
+  const registrar = mcpToolRegistrar(server);
+  const reportingAccess = { ...access, reportFailure: reportServerError };
+  registerTransactionalMailSendTool(
+    registrar,
+    reportingAccess,
+    sendTransactionalMail
+  );
+  registerTransactionalMailDeliveryTools(registrar, reportingAccess);
 };
 
 export const buildTransactionalMailMcpServer = (input: {
