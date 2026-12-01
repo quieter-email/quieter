@@ -283,9 +283,15 @@ const ConnectorDetail = ({ connector }: { connector: Connector }) => {
               {disconnectTarget
                 ? getAccountLabel(disconnectTarget)
                 : "this account"}{" "}
-              from {connector.displayName} in Quieter? You can connect it again
-              later.
+              from {connector.displayName} in Quieter? Any action that uses this
+              account will pause. After reconnecting, open each affected action
+              in its mailbox settings, replace the account mention, and review
+              it before activating it again.
             </AlertDialogDescription>
+            <Text size="sm" tone="muted">
+              To remove the outside grant as well, revoke quieter in your{" "}
+              {connector.displayName} account settings.
+            </Text>
           </AlertDialogHeader>
           <AlertDialogFooter>
             <AlertDialogCloseButton disabled={disconnectMutation.isPending}>

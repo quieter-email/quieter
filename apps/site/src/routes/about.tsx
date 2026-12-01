@@ -39,8 +39,8 @@ function AboutPage() {
       <h2>What quieter does</h2>
       <ul>
         <li>
-          Connects to Gmail with two-way sync, so your existing mailbox stays
-          exactly where it is.
+          Connects to Gmail with two-way sync and keeps copies of the mail
+          needed for your inbox and search.
         </li>
         <li>
           Gives teams shared mailboxes on their own domain, such as support@,
@@ -51,17 +51,18 @@ function AboutPage() {
           API, with delivery tracking and suppression handling built in.
         </li>
         <li>
-          Offers AI drafts and context inside a single mailbox. AI assistance is
-          optional, per person, and you always send the result yourself.
+          Offers optional AI assistance in a mailbox. You can edit and send an
+          assistant draft yourself or approve the assistant to send the exact
+          message shown.
         </li>
       </ul>
 
       <h2>Principles</h2>
       <p>
-        quieter keeps provider details behind simple interfaces, treats your
-        mailbox as private to its owner unless you explicitly share it, and
-        avoids attention-grabbing patterns. The product is developed by Leander
-        Timon Riefel in Berlin, Germany.
+        quieter keeps provider details behind simple interfaces, keeps Gmail
+        private to the connected account, supports explicit access to managed
+        mailboxes, and avoids attention-grabbing patterns. The product is
+        developed by Leander Timon Riefel in Berlin, Germany.
       </p>
 
       <h2>Status</h2>

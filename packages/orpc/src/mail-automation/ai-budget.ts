@@ -37,7 +37,7 @@ export const resolveMailAutomationAiBudgetStatus = (input: {
   if (!input.hasAccess) {
     return {
       allowed: false,
-      message: `Gmail automation requires ${BILLING_FEATURES.gmailAutomation.requirementLabel}.`,
+      message: `AI automation requires ${BILLING_FEATURES.gmailAutomation.requirementLabel}.`,
       reason: "plan_ineligible",
     } as const;
   }

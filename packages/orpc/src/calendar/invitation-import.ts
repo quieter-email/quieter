@@ -3,7 +3,10 @@ import { createHash } from "node:crypto";
 import { ORPCError } from "@orpc/server";
 import { getMessageAttachment } from "@quieter/gmail";
 
-import { parseIcsToGoogleCalendarEvent } from "../connectors/ical";
+import {
+  parseIcsToGoogleCalendarEvent,
+  UnsupportedCalendarInvitationError,
+} from "../connectors/ical";
 import { runAuthorizedGmailMailbox } from "../gmail-mailbox-access";
 import { assertAccessibleMailbox } from "../mailbox/service";
 import { getManagedMessageAttachment } from "../managed-mail/messages/attachments";
@@ -51,9 +54,12 @@ export const importCalendarInvitationAttachmentForUser = async (input: {
   const parsedEvent = (() => {
     try {
       return parseIcsToGoogleCalendarEvent(invitation);
-    } catch {
+    } catch (error) {
       throw new ORPCError("BAD_REQUEST", {
-        message: "This calendar invitation could not be imported.",
+        message:
+          error instanceof UnsupportedCalendarInvitationError
+            ? error.message
+            : "This calendar invitation could not be imported.",
       });
     }
   })();

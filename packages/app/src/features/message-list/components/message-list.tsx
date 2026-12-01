@@ -13,8 +13,12 @@ import {
 } from "@hugeicons/core-free-icons";
 import {
   omitDisabledHotkeys,
-  shouldIgnoreAppShortcut,
+  APP_SHORTCUT_EVENT_OPTIONS,
+  claimAppShortcut,
 } from "@quieter/app/features/hotkeys/domain/hotkey-guards";
+import { isCharacterShortcut } from "@quieter/app/features/hotkeys/domain/keyboard-shortcuts";
+import type { BulkConversationOutcome } from "@quieter/app/features/mailbox/components/mailbox-action-handlers";
+import { useMailboxSearchActions } from "@quieter/app/features/mailbox/components/mailbox-workspace/use-mailbox-route-search";
 import { MessageListHeader } from "@quieter/app/features/message-list/components/message-list-header";
 import { MessageListScrollPane } from "@quieter/app/features/message-list/components/message-list-scroll-pane";
 import {
@@ -30,6 +34,7 @@ import { useMessageListSelection } from "@quieter/app/features/message-list/comp
 import { MessageListSearch } from "@quieter/app/features/message-search/components/message-list-search";
 import { RelatedEmails } from "@quieter/app/features/message-search/components/related-emails";
 import { isPlainTextMailSearch } from "@quieter/app/features/message-search/state/message-list-search-state";
+import { useCharacterShortcutsEnabled } from "@quieter/app/features/settings/domain/shortcut-hints-setting";
 import { toastError } from "@quieter/app/lib/error-toast";
 import { buildThreadListEntries } from "@quieter/app/lib/gmail/thread-list";
 import type { ThreadListEntry } from "@quieter/app/lib/gmail/thread-list";
@@ -38,13 +43,17 @@ import { labelsQueryOptions } from "@quieter/app/lib/mail/labels-query";
 import { isSandboxMailboxId } from "@quieter/app/lib/sandbox-mailbox";
 import { useElementVisible } from "@quieter/app/lib/use-element-visible";
 import type { MailboxLabel } from "@quieter/mail/mailbox-organization";
+import {
+  getMailConversationFolder,
+  isIncomingConversationMessage,
+} from "@quieter/mail/messages";
 import { isMailSnoozeLiveStatus } from "@quieter/mail/snooze";
 import { Button } from "@quieter/ui/button";
 import { toast } from "@quieter/ui/toast";
 import { useHotkeys } from "@tanstack/react-hotkeys";
-import type { UseHotkeyDefinition } from "@tanstack/react-hotkeys";
+import type { HotkeyChord } from "@tanstack/react-hotkeys";
 import { useQueries } from "@tanstack/react-query";
-import { useCallback, useMemo, useRef, useState } from "react";
+import { useCallback, useLayoutEffect, useMemo, useRef, useState } from "react";
 
 import { MailSnoozeDialog } from "../../mailbox/components/mail-snooze-dialog";
 import { getMailSnoozeAction } from "../../mailbox/domain/mail-snooze";
@@ -94,8 +103,12 @@ const threadActionSuccessMessage = {
     `${formatConversationCount(threads.length)} marked as Spam.`,
   markUnread: (threads: ThreadListEntry[]) =>
     `${formatConversationCount(threads.length)} marked as Unread.`,
+  moveToInbox: (threads: ThreadListEntry[]) =>
+    `${formatConversationCount(threads.length)} moved to Inbox.`,
   moveToTrash: (threads: ThreadListEntry[]) =>
     `${formatConversationCount(threads.length)} moved to Trash.`,
+  restoreFromTrash: (threads: ThreadListEntry[]) =>
+    `${formatConversationCount(threads.length)} restored from Trash.`,
   unmarkSpam: (threads: ThreadListEntry[]) =>
     `${formatConversationCount(threads.length)} removed from Spam.`,
 } as const;
@@ -114,13 +127,14 @@ type MessageListHotkeyContext = {
   activeMessageId: string | null | undefined;
   listNavigationHotkeysEnabled: boolean;
   mailboxActions: MessageListProps["mailboxActions"];
-  mailboxProvider: MessageListProps["mailboxProvider"];
   onDeactivateActiveMessage: MessageListProps["onDeactivateActiveMessage"];
   openAdjacentThread: (offset: 1 | -1) => void;
   openBulkLabels: () => void;
   openFocusedThread: () => void;
   runActionThreads: (
-    action: (threads: ThreadListEntry[]) => void | Promise<void>,
+    action: (
+      threads: ThreadListEntry[]
+    ) => Promise<BulkConversationOutcome | undefined> | Promise<void>,
     successMessage: (threads: ThreadListEntry[]) => string,
     options?: { closeActiveIfIncluded?: boolean }
   ) => Promise<void>;
@@ -130,10 +144,14 @@ type MessageListHotkeyContext = {
 
 const buildMessageListHotkeys = (
   context: MessageListHotkeyContext
-): UseHotkeyDefinition[] => [
+): {
+  callback: (event: KeyboardEvent) => void;
+  hotkey: HotkeyChord;
+  options: { enabled: boolean };
+}[] => [
   {
     callback: (event: KeyboardEvent) => {
-      if (shouldIgnoreAppShortcut(event)) {
+      if (!claimAppShortcut(event)) {
         return;
       }
       if ((context.activeMessageId?.trim() ?? "") !== "") {
@@ -147,7 +165,7 @@ const buildMessageListHotkeys = (
   },
   {
     callback: (event: KeyboardEvent) => {
-      if (shouldIgnoreAppShortcut(event)) {
+      if (!claimAppShortcut(event)) {
         return;
       }
       if ((context.activeMessageId?.trim() ?? "") !== "") {
@@ -161,7 +179,7 @@ const buildMessageListHotkeys = (
   },
   {
     callback: (event: KeyboardEvent) => {
-      if (shouldIgnoreAppShortcut(event)) {
+      if (!claimAppShortcut(event)) {
         return;
       }
       context.openFocusedThread();
@@ -178,26 +196,21 @@ const buildMessageListHotkeys = (
             )
           : null;
       if (
-        event.defaultPrevented ||
-        shouldIgnoreAppShortcut(event) ||
-        (control !== null && !control.matches("[data-message-row-trigger]"))
+        (control !== null && !control.matches("[data-message-row-trigger]")) ||
+        !claimAppShortcut(event)
       ) {
         return;
       }
-      event.preventDefault();
-      event.stopPropagation();
       context.openFocusedThread();
     },
     hotkey: "Enter",
     options: {
       enabled: context.listNavigationHotkeysEnabled,
-      preventDefault: false,
-      stopPropagation: false,
     },
   },
   {
     callback: (event: KeyboardEvent) => {
-      if (shouldIgnoreAppShortcut(event)) {
+      if (!claimAppShortcut(event)) {
         return;
       }
       context.selection.toggleFocusedThreadSelection();
@@ -207,7 +220,7 @@ const buildMessageListHotkeys = (
   },
   {
     callback: (event: KeyboardEvent) => {
-      if (shouldIgnoreAppShortcut(event)) {
+      if (!claimAppShortcut(event)) {
         return;
       }
       if ((context.activeMessageId?.trim() ?? "") !== "") {
@@ -226,7 +239,7 @@ const buildMessageListHotkeys = (
   },
   {
     callback: (event: KeyboardEvent) => {
-      if (shouldIgnoreAppShortcut(event)) {
+      if (!claimAppShortcut(event)) {
         return;
       }
       void context.runActionThreads(
@@ -239,13 +252,14 @@ const buildMessageListHotkeys = (
     options: {
       enabled:
         context.actionHotkeysEnabled &&
-        context.mailboxProvider === "gmail" &&
-        context.activeMailbox !== "trash",
+        context.bulkActions.some(
+          ({ id, disabled }) => id === "move-threads-trash" && disabled !== true
+        ),
     },
   },
   {
     callback: (event: KeyboardEvent) => {
-      if (shouldIgnoreAppShortcut(event)) {
+      if (!claimAppShortcut(event)) {
         return;
       }
       void context.runActionThreads(
@@ -258,14 +272,14 @@ const buildMessageListHotkeys = (
     options: {
       enabled:
         context.actionHotkeysEnabled &&
-        context.mailboxProvider === "gmail" &&
-        (context.activeMailbox === "inbox" ||
-          context.activeMailbox === "important"),
+        context.bulkActions.some(
+          ({ id, disabled }) => id === "mark-threads-spam" && disabled !== true
+        ),
     },
   },
   {
     callback: (event: KeyboardEvent) => {
-      if (shouldIgnoreAppShortcut(event)) {
+      if (!claimAppShortcut(event)) {
         return;
       }
       void context.runActionThreads(
@@ -278,7 +292,7 @@ const buildMessageListHotkeys = (
   },
   {
     callback: (event: KeyboardEvent) => {
-      if (shouldIgnoreAppShortcut(event)) {
+      if (!claimAppShortcut(event)) {
         return;
       }
       void context.runActionThreads(
@@ -291,7 +305,7 @@ const buildMessageListHotkeys = (
   },
   {
     callback: (event: KeyboardEvent) => {
-      if (shouldIgnoreAppShortcut(event)) {
+      if (!claimAppShortcut(event)) {
         return;
       }
       context.openBulkLabels();
@@ -303,7 +317,7 @@ const buildMessageListHotkeys = (
   },
   {
     callback: (event: KeyboardEvent) => {
-      if (shouldIgnoreAppShortcut(event)) {
+      if (!claimAppShortcut(event)) {
         return;
       }
       const action = context.bulkActions.find((entry) =>
@@ -325,7 +339,7 @@ const buildMessageListHotkeys = (
   },
   {
     callback: (event: KeyboardEvent) => {
-      if (shouldIgnoreAppShortcut(event)) {
+      if (!claimAppShortcut(event)) {
         return;
       }
       void context.bulkActions
@@ -375,6 +389,9 @@ const buildMessageListBulkActions = ({
   actionThreads,
   canSetImportance,
   canSetPlacement,
+  canMoveToInbox,
+  canMoveToSpam,
+  canMoveToTrash,
   sharedPlacement,
   canMarkRead,
   onSnooze,
@@ -382,6 +399,9 @@ const buildMessageListBulkActions = ({
   actionThreads: ThreadListEntry[];
   canSetImportance: boolean;
   canSetPlacement: boolean;
+  canMoveToInbox: boolean;
+  canMoveToSpam: boolean;
+  canMoveToTrash: boolean;
   isMessageActionPending: boolean;
   isThreadActionPending: boolean;
   sharedPlacement: boolean;
@@ -391,7 +411,9 @@ const buildMessageListBulkActions = ({
   mailboxActions: MessageListProps["mailboxActions"];
   mailboxProvider: MessageListProps["mailboxProvider"];
   runActionThreads: (
-    action: (threads: ThreadListEntry[]) => void | Promise<void>,
+    action: (
+      threads: ThreadListEntry[]
+    ) => Promise<BulkConversationOutcome | undefined> | Promise<void>,
     successMessage: (threads: ThreadListEntry[]) => string,
     options?: { closeActiveIfIncluded?: boolean }
   ) => Promise<void>;
@@ -519,19 +541,25 @@ const buildMessageListBulkActions = ({
       },
     });
   }
-  if (canSetImportance) {
-    const important =
-      actionThreads.length > 0 &&
-      actionThreads.every((thread) => thread.isImportant);
+  const eligibleImportanceThreads = actionThreads.filter(
+    ({ anchorMessage, messages }) =>
+      anchorMessage.threadHasIncoming ??
+      messages.some(isIncomingConversationMessage)
+  );
+  if (canSetImportance && eligibleImportanceThreads.length > 0) {
+    const important = eligibleImportanceThreads.every(
+      (thread) => thread.isImportant
+    );
     actions.push({
+      disabled: isThreadActionPending,
       icon: Flag01Icon,
       id: "toggle-importance",
       label: important ? "Mark as not important" : "Mark as important",
       onSelect: async () => {
         await runActionThreads(
-          async (threads) => {
-            await mailboxActions.setThreadsImportance(threads, !important);
-          },
+          async (threads) =>
+            (await mailboxActions.setThreadsImportance(threads, !important)) ??
+            undefined,
           (threads) =>
             `${formatConversationCount(threads.length)} marked as ${important ? "not important" : "important"}.`
         );
@@ -543,6 +571,7 @@ const buildMessageListBulkActions = ({
   if (canMarkRead) {
     actions.push(
       {
+        disabled: isThreadActionPending,
         icon: MailOpen02Icon,
         id: "mark-threads-read",
         label: "Mark as Read",
@@ -555,6 +584,7 @@ const buildMessageListBulkActions = ({
         promoted: true,
       },
       {
+        disabled: isThreadActionPending,
         icon: Mail01Icon,
         id: "mark-threads-unread",
         label: "Mark as Unread",
@@ -570,11 +600,16 @@ const buildMessageListBulkActions = ({
   }
 
   if (
-    mailboxProvider === "gmail" &&
-    (activeMailbox === "inbox" || activeMailbox === "important")
+    canMoveToSpam &&
+    (activeMailbox === "inbox" || activeMailbox === "important") &&
+    actionThreads.every(
+      ({ anchorMessage }) =>
+        getMailConversationFolder(anchorMessage) === "active"
+    )
   ) {
     actions.push({
       destructive: true,
+      disabled: isThreadActionPending,
       icon: Delete02Icon,
       id: "mark-threads-spam",
       label: "Mark as Spam",
@@ -588,15 +623,31 @@ const buildMessageListBulkActions = ({
     });
   }
 
-  if (mailboxProvider === "gmail" && activeMailbox === "spam") {
+  const allInFolder = (folder: "trash" | "spam") =>
+    actionThreads.length > 0 &&
+    actionThreads.every(
+      ({ anchorMessage }) => getMailConversationFolder(anchorMessage) === folder
+    );
+  const allInTrash = allInFolder("trash");
+  const allInSpam = allInFolder("spam");
+  if (canMoveToInbox && (allInTrash || allInSpam)) {
+    const managedLabel = allInTrash ? "Restore from Trash" : "Unmark as Spam";
+    const managedSuccess = allInTrash
+      ? threadActionSuccessMessage.restoreFromTrash
+      : threadActionSuccessMessage.unmarkSpam;
     actions.push({
-      icon: Mail01Icon,
-      id: "unmark-threads-spam",
-      label: "Unmark as Spam",
+      disabled: isThreadActionPending,
+      icon: InboxIcon,
+      id: allInTrash ? "restore-threads-trash" : "unmark-threads-spam",
+      label: mailboxProvider === "managed" ? managedLabel : "Move to Inbox",
       onSelect: async () => {
         await runActionThreads(
-          mailboxActions.unmarkThreadsAsSpam,
-          threadActionSuccessMessage.unmarkSpam,
+          allInTrash
+            ? mailboxActions.untrashThreads
+            : mailboxActions.unmarkThreadsAsSpam,
+          mailboxProvider === "managed"
+            ? managedSuccess
+            : threadActionSuccessMessage.moveToInbox,
           { closeActiveIfIncluded: true }
         );
       },
@@ -604,9 +655,10 @@ const buildMessageListBulkActions = ({
     });
   }
 
-  if (mailboxProvider === "gmail" && activeMailbox !== "trash") {
+  if (canMoveToTrash && activeMailbox !== "trash" && !allInTrash) {
     actions.push({
       destructive: true,
+      disabled: isThreadActionPending,
       icon: Delete01Icon,
       id: "move-threads-trash",
       label: "Move to Trash",
@@ -684,8 +736,20 @@ const useMessageListInteractions = ({
     props.activeMailbox !== "drafts" &&
     (labelCatalog === undefined || userLabels.length > 0);
 
+  const activeThreadRef = useRef(activeThreadId);
+  useLayoutEffect(() => {
+    activeThreadRef.current = activeThreadId;
+  }, [activeThreadId]);
+
+  const isStillActive = useCallback(
+    (threadId: string) => activeThreadRef.current === threadId,
+    []
+  );
+
   const runActionThreads = async (
-    action: (threads: ThreadListEntry[]) => void | Promise<void>,
+    action: (
+      threads: ThreadListEntry[]
+    ) => Promise<BulkConversationOutcome | undefined> | Promise<void>,
     successMessage: (threads: ThreadListEntry[]) => string,
     options?: { closeActiveIfIncluded?: boolean }
   ) => {
@@ -707,16 +771,34 @@ const useMessageListInteractions = ({
     }
 
     try {
-      const pending = action(threads);
+      const result = await action(threads);
+      const appliedIds =
+        result === undefined ? undefined : new Set(result.appliedThreadIds);
+      const applied =
+        appliedIds === undefined
+          ? threads
+          : threads.filter(({ threadId }) => appliedIds.has(threadId));
       if (
         options?.closeActiveIfIncluded === true &&
         activeThreadId !== null &&
-        threads.some((thread) => thread.threadId === activeThreadId)
+        isStillActive(activeThreadId) &&
+        applied.some((thread) => thread.threadId === activeThreadId)
       ) {
         props.onDeactivateActiveMessage();
       }
-      await pending;
-      toast.success(successMessage(threads));
+      if (applied.length > 0) {
+        toast.success(successMessage(applied));
+      }
+      if (result !== undefined && result.failed > 0) {
+        toast.error(
+          `Could not update ${formatConversationCount(result.failed)}.`
+        );
+      }
+      if (result !== undefined && result.uncertain > 0) {
+        toast.info(
+          `Still confirming ${formatConversationCount(result.uncertain)}. Refresh before trying again.`
+        );
+      }
     } catch (error) {
       toastError(error, {
         boundary: "bulk-actions",
@@ -751,7 +833,10 @@ const useMessageListInteractions = ({
         try {
           await (
             context?.mailboxActions ?? props.mailboxActions
-          ).markThreadAsRead(thread.threadId);
+          ).markThreadAsRead(
+            thread.threadId,
+            getMailConversationFolder(thread.anchorMessage)
+          );
         } catch (error) {
           toastError(error, { boundary: "message-read-state" });
         }
@@ -801,10 +886,26 @@ const useMessageListInteractions = ({
     props.activeMailbox !== "drafts";
   const listNavigationHotkeysEnabled =
     threadedMessages.length > 0 && !hasActiveMessage && !suspendListHotkeys;
+  const canMove = (
+    capability: "canMoveToInbox" | "canMoveToSpam" | "canMoveToTrash"
+  ) =>
+    props.mailboxActions[capability] &&
+    actionThreads.every(
+      ({ threadId }) =>
+        (
+          props.mailboxContextsByThreadId?.get(threadId)?.mailboxActions ??
+          props.mailboxActions
+        )[capability]
+    );
+  // The active-thread ref is only read after a deferred action settles.
+  // oxlint-disable-next-line react/refs
   const bulkActions = buildMessageListBulkActions({
     actionThreads,
     activeMailbox: props.activeMailbox,
     canMarkRead,
+    canMoveToInbox: canMove("canMoveToInbox"),
+    canMoveToSpam: canMove("canMoveToSpam"),
+    canMoveToTrash: canMove("canMoveToTrash"),
     canSetImportance:
       actionThreads.every(
         (thread) =>
@@ -840,8 +941,10 @@ const useMessageListInteractions = ({
     ),
   });
 
+  const characterShortcutsEnabled = useCharacterShortcutsEnabled();
   useHotkeys(
     omitDisabledHotkeys(
+      // oxlint-disable-next-line react/refs
       buildMessageListHotkeys({
         actionHotkeysEnabled,
         activeMailbox: props.activeMailbox,
@@ -851,7 +954,6 @@ const useMessageListInteractions = ({
         canOpenBulkLabels,
         listNavigationHotkeysEnabled,
         mailboxActions: props.mailboxActions,
-        mailboxProvider: actionMailboxProvider,
         onDeactivateActiveMessage: props.onDeactivateActiveMessage,
         openAdjacentThread,
         openBulkLabels,
@@ -860,8 +962,11 @@ const useMessageListInteractions = ({
         selection,
         threadedMessages,
       })
+    ).filter(
+      ({ hotkey }) => characterShortcutsEnabled || !isCharacterShortcut(hotkey)
     ),
     {
+      ...APP_SHORTCUT_EVENT_OPTIONS,
       ignoreInputs: true,
     }
   );
@@ -1123,6 +1228,7 @@ export const MessageList = (props: MessageListProps) => {
   // changing any of them returns to the ordinary list.
   const relatedScope = `${props.mailboxId}:${props.activeMailbox}`;
   const committedQuery = props.searchQuery.trim();
+  const setMailboxSearch = useMailboxSearchActions();
   const committedScope = `${relatedScope}:${committedQuery}`;
   const activeRelatedSearch =
     canFindRelated && relatedSearch?.scope === committedScope
@@ -1178,10 +1284,11 @@ export const MessageList = (props: MessageListProps) => {
   const findRelated = (query: string) => {
     handleClearSelection();
     setRelatedSearch((previous) => ({
-      pendingFrom: query === committedQuery ? null : committedScope,
+      pendingFrom:
+        query === "" || query === committedQuery ? null : committedScope,
       query,
       request: (previous?.request ?? 0) + 1,
-      scope: `${relatedScope}:${query}`,
+      scope: query === "" ? committedScope : `${relatedScope}:${query}`,
     }));
   };
   const committedRelatedQuery =
@@ -1206,6 +1313,7 @@ export const MessageList = (props: MessageListProps) => {
         onOpenSidebar={props.onOpenSidebar}
         search={
           <MessageListSearch
+            activeMailbox={props.activeMailbox}
             focusSearchRef={focusSearchRef}
             isRefreshing={props.isRefreshing}
             mailboxId={props.mailboxId}
@@ -1216,6 +1324,21 @@ export const MessageList = (props: MessageListProps) => {
             onSearch={(query) => {
               setRelatedSearch(null);
               props.onSearch(query);
+            }}
+            onSearchScopeChange={(mailbox, query) => {
+              void (async () => {
+                try {
+                  await setMailboxSearch(
+                    { mailbox, messageId: null, query, threadId: null },
+                    { replace: false }
+                  );
+                } catch (error) {
+                  toastError(error, {
+                    boundary: "search-scope",
+                    fallback: "Could not change the search folder.",
+                  });
+                }
+              })();
             }}
             searchQuery={props.searchQuery}
             searchMailboxes={props.searchMailboxes}
@@ -1259,6 +1382,7 @@ export const MessageList = (props: MessageListProps) => {
               !isPending && ScheduledSentRows && props.scheduledSentSources ? (
                 <ScheduledSentRows
                   queries={scheduledSentQueries}
+                  searchQuery={props.searchQuery}
                   sources={props.scheduledSentSources}
                 />
               ) : null
@@ -1275,6 +1399,7 @@ export const MessageList = (props: MessageListProps) => {
         <RelatedEmails
           active={isListVisible}
           activeThreadId={rowActiveThreadId}
+          key={activeRelatedSearch.scope}
           mailboxId={props.mailboxId}
           onClose={() => {
             setRelatedSearch(null);

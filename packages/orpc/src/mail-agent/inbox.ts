@@ -5,12 +5,14 @@ import { actionSpecificationSchema } from "@quieter/ai/action-specification";
 import { db } from "@quieter/database/client";
 import {
   mailbox,
+  mailboxAgentEffect,
   mailboxAgentRevision,
   mailboxAgentRun,
   mailboxPersonalAgentSetting,
 } from "@quieter/database/schema";
-import { and, eq, sql } from "drizzle-orm";
+import { and, eq, isNull, or, sql } from "drizzle-orm";
 
+import { getMailAutomationAiBudgetStatus } from "../mail-automation/ai-budget";
 import type { ReceiveStageOutcome } from "../mail-receive";
 import { publishMailUpdate } from "../mail-updates";
 import { assertPersonalAgentSettingAccess } from "./authority";
@@ -92,7 +94,17 @@ export const enqueueMailAgentMessage = async (
         return false;
       }
       try {
-        await assertPersonalAgentSettingAccess(active.setting, tx);
+        const access = await assertPersonalAgentSettingAccess(
+          active.setting,
+          tx
+        );
+        const budget = await getMailAutomationAiBudgetStatus({
+          organizationId: access.organizationId,
+          userId,
+        });
+        if (!budget.allowed) {
+          return false;
+        }
       } catch (error) {
         if (
           error instanceof ORPCError &&
@@ -109,7 +121,14 @@ export const enqueueMailAgentMessage = async (
           and(
             eq(mailboxAgentRun.mailboxId, input.mailboxId),
             eq(mailboxAgentRun.actorUserId, userId),
-            eq(mailboxAgentRun.messageId, input.messageId)
+            or(
+              eq(mailboxAgentRun.messageId, input.messageId),
+              and(
+                isNull(mailboxAgentRun.messageId),
+                eq(mailboxAgentRun.threadId, input.threadId),
+                sql`exists (select 1 from ${mailboxAgentEffect} where ${mailboxAgentEffect.runId} = ${mailboxAgentRun.id})`
+              )
+            )
           )
         )
         .limit(1);

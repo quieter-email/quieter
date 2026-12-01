@@ -19,7 +19,9 @@ import type { MailMetadataOperation } from "@quieter/app/lib/mail/inbox-query/in
 import { findMessagesInCachedMailboxQueries } from "@quieter/app/lib/mail/inbox-query/query-cache";
 import { getThreadQueryKey } from "@quieter/app/lib/mail/thread-query";
 import { mailboxesQueryOptions } from "@quieter/app/lib/mailboxes-query";
-import type { MailCommand } from "@quieter/mail/data-plane";
+import type { MailCommand, MailMutationTarget } from "@quieter/mail/data-plane";
+import { getMailConversationFolder } from "@quieter/mail/messages";
+import type { MailConversationFolder } from "@quieter/mail/messages";
 import type { MailSnoozeCommand, MailSnoozeState } from "@quieter/mail/snooze";
 import type { QueryClient } from "@tanstack/react-query";
 
@@ -37,6 +39,15 @@ type LabelChangeSet = {
 type ThreadLabelUpdate = LabelChangeSet & { threadId: string };
 
 const BULK_ACTION_CONCURRENCY = 3;
+
+const CONVERSATION_COMMAND_BATCH_SIZE = 25;
+const MAX_PLACEMENT_MESSAGES = 1000;
+
+export type BulkConversationOutcome = {
+  appliedThreadIds: string[];
+  failed: number;
+  uncertain: number;
+};
 
 type MailboxActionHandlerArgs = {
   activeMailbox: MailboxCategory;
@@ -198,27 +209,124 @@ export const createMailboxActionHandlers = ({
       operation
     );
   };
+  const selectedMailboxCapabilities = () =>
+    queryClient
+      .getQueryData(mailboxesQueryOptions().queryKey)
+      ?.groups.flatMap((group) => group.mailboxes)
+      .find((mailbox) => mailbox.id === mailboxId)?.capabilities;
+
+  const runConversationCommand = async (
+    targets: MailMutationTarget[],
+    command: MailCommand
+  ): Promise<BulkConversationOutcome> => {
+    const outcome: BulkConversationOutcome = {
+      appliedThreadIds: [],
+      failed: 0,
+      uncertain: 0,
+    };
+    const availableTargets = targets.filter(
+      ({ threadId }) => !isThreadActionPending(threadId)
+    );
+    outcome.uncertain = targets.length - availableTargets.length;
+    const threadIds = availableTargets.map(({ threadId }) => threadId);
+    setThreadActionsPending(threadIds, true);
+    let firstError: unknown;
+    try {
+      for (
+        let offset = 0;
+        offset < availableTargets.length;
+        offset += CONVERSATION_COMMAND_BATCH_SIZE
+      ) {
+        const batch = availableTargets.slice(
+          offset,
+          offset + CONVERSATION_COMMAND_BATCH_SIZE
+        );
+        try {
+          const result = await applyBulkChangesInMailbox(
+            queryClient,
+            mailboxId,
+            batch,
+            command,
+            { returnUnconfirmed: true }
+          );
+          const byThread = new Map(
+            result.targets.map((target) => [target.threadId, target])
+          );
+          for (const { threadId } of batch) {
+            const target = byThread.get(threadId);
+            if (
+              target?.status === "applied" &&
+              result.receipt?.status !== "pending"
+            ) {
+              outcome.appliedThreadIds.push(threadId);
+            } else if (
+              result.receipt?.status === "pending" ||
+              (target === undefined &&
+                result.receipt?.status === "uncertain") ||
+              (target?.uncertainMessageIds?.length ?? 0) > 0
+            ) {
+              outcome.uncertain += 1;
+            } else {
+              outcome.failed += 1;
+            }
+          }
+        } catch (error) {
+          firstError ??= error;
+          outcome.failed += batch.length;
+        }
+      }
+    } finally {
+      setThreadActionsPending(threadIds, false);
+    }
+    if (outcome.appliedThreadIds.length === 0 && firstError !== undefined) {
+      throw firstError instanceof Error
+        ? firstError
+        : new Error("Could not update messages.", { cause: firstError });
+    }
+    return outcome;
+  };
+
+  const defaultConversationFolder: MailConversationFolder =
+    activeMailbox === "spam" || activeMailbox === "trash"
+      ? activeMailbox
+      : "active";
+  const runSingleConversationCommand = async (
+    threadId: string,
+    command: MailCommand,
+    conversationFolder?: MailConversationFolder
+  ) => {
+    const outcome = await runConversationCommand(
+      [{ conversationFolder, messageIds: [], threadId }],
+      command
+    );
+    if (outcome.appliedThreadIds.length === 0) {
+      throw new ORPCError("CONFLICT", {
+        message:
+          outcome.uncertain > 0
+            ? "This action is still being confirmed. Refresh before trying again."
+            : "Could not update this conversation. Refresh and try again.",
+      });
+    }
+  };
+
   const runBulkMailboxCommand = async (
     threads: ThreadListEntry[],
-    command: MailCommand
-  ) => {
-    const result = await applyBulkChangesInMailbox(
-      queryClient,
-      mailboxId,
-      threads.map((thread) => ({
-        messageIds:
+    command: MailCommand,
+    folder?: MailConversationFolder
+  ) =>
+    await runConversationCommand(
+      threads.map(({ anchorMessage, threadId }) => ({
+        conversationFolder:
           command.kind === "set-importance"
-            ? []
-            : thread.messages.map((message) => message.id),
-        threadId: thread.threadId,
+            ? undefined
+            : (folder ??
+              getMailConversationFolder(anchorMessage) ??
+              defaultConversationFolder),
+        messageIds: [],
+        threadId,
       })),
       command
     );
-    const failed = result.targets.find((target) => target.status === "failed");
-    if (failed) {
-      throw new Error("Could not update some messages.");
-    }
-  };
 
   const setPlacement = async (
     targets: { threadId: string; messages: MessageListItem[] }[],
@@ -231,6 +339,16 @@ export const createMailboxActionHandlers = ({
     if (selectedMailbox?.capabilities.canSetPlacement !== true) {
       throw new ORPCError("FORBIDDEN", {
         message: "You cannot change placement in this inbox.",
+      });
+    }
+    if (
+      targets.length > MAX_PLACEMENT_MESSAGES ||
+      targets.reduce((count, target) => count + target.messages.length, 0) >
+        MAX_PLACEMENT_MESSAGES
+    ) {
+      throw new ORPCError("BAD_REQUEST", {
+        message:
+          "Choose fewer conversations. A placement action can include up to 1,000 messages.",
       });
     }
     if (targets.some((target) => isThreadActionPending(target.threadId))) {
@@ -489,31 +607,22 @@ export const createMailboxActionHandlers = ({
       await applySnooze(threads, command, attempt);
     },
     get canMarkRead() {
-      return (
-        queryClient
-          .getQueryData(mailboxesQueryOptions().queryKey)
-          ?.groups.flatMap((group) => group.mailboxes)
-          .find((mailbox) => mailbox.id === mailboxId)?.capabilities
-          .canMarkRead === true
-      );
+      return selectedMailboxCapabilities()?.canMarkRead === true;
+    },
+    get canMoveToInbox() {
+      return selectedMailboxCapabilities()?.canMoveToInbox === true;
+    },
+    get canMoveToSpam() {
+      return selectedMailboxCapabilities()?.canMoveToSpam === true;
+    },
+    get canMoveToTrash() {
+      return selectedMailboxCapabilities()?.canMoveToTrash === true;
     },
     get canSetImportance() {
-      return (
-        queryClient
-          .getQueryData(mailboxesQueryOptions().queryKey)
-          ?.groups.flatMap((group) => group.mailboxes)
-          .find((mailbox) => mailbox.id === mailboxId)?.capabilities
-          .canSetImportance === true
-      );
+      return selectedMailboxCapabilities()?.canSetImportance === true;
     },
     get canSetPlacement() {
-      return (
-        queryClient
-          .getQueryData(mailboxesQueryOptions().queryKey)
-          ?.groups.flatMap((group) => group.mailboxes)
-          .find((mailbox) => mailbox.id === mailboxId)?.capabilities
-          .canSetPlacement === true
-      );
+      return selectedMailboxCapabilities()?.canSetPlacement === true;
     },
     deleteDraft,
     deleteDrafts,
@@ -526,45 +635,72 @@ export const createMailboxActionHandlers = ({
     markMessageAsUnread: async (messageId: string) => {
       await runMailboxMessageAction(messageId, "unread");
     },
-    markThreadAsRead: async (threadId: string) => {
-      await runMailboxThreadAction(threadId, "read");
+    markThreadAsRead: async (
+      threadId: string,
+      folder: MailConversationFolder = defaultConversationFolder
+    ) => {
+      await runSingleConversationCommand(
+        threadId,
+        { kind: "set-read", read: true },
+        folder
+      );
     },
     markThreadAsSpam: async (threadId: string) => {
-      await runMailboxThreadAction(threadId, "spam");
+      await runSingleConversationCommand(
+        threadId,
+        { destination: "spam", kind: "move" },
+        "active"
+      );
     },
-    markThreadAsUnread: async (threadId: string) => {
-      await runMailboxThreadAction(threadId, "unread");
+    markThreadAsUnread: async (
+      threadId: string,
+      folder: MailConversationFolder = defaultConversationFolder
+    ) => {
+      await runSingleConversationCommand(
+        threadId,
+        { kind: "set-read", read: false },
+        folder
+      );
     },
     markThreadDone: async (threadId: string) => {
       await setSingleThreadPlacement(threadId, "done");
     },
-    markThreadsAsRead: async (threads: ThreadListEntry[]) => {
-      await runBulkMailboxCommand(threads, { kind: "set-read", read: true });
-    },
-    markThreadsAsSpam: async (threads: ThreadListEntry[]) => {
+    markThreadsAsRead: async (threads: ThreadListEntry[]) =>
+      await runBulkMailboxCommand(threads, {
+        kind: "set-read",
+        read: true,
+      }),
+    markThreadsAsSpam: async (threads: ThreadListEntry[]) =>
       await runBulkMailboxCommand(threads, {
         destination: "spam",
         kind: "move",
-      });
-    },
-    markThreadsAsUnread: async (threads: ThreadListEntry[]) => {
-      await runBulkMailboxCommand(threads, { kind: "set-read", read: false });
-    },
+      }),
+    markThreadsAsUnread: async (threads: ThreadListEntry[]) =>
+      await runBulkMailboxCommand(threads, {
+        kind: "set-read",
+        read: false,
+      }),
     markThreadsDone: async (threads: ThreadListEntry[]) => {
       await setPlacement(threads, "done");
     },
     moveMessageToTrash: async (messageId: string) => {
       await runMailboxMessageAction(messageId, "trash");
     },
-    moveThreadToTrash: async (threadId: string) => {
-      await runMailboxThreadAction(threadId, "trash");
+    moveThreadToTrash: async (
+      threadId: string,
+      folder: MailConversationFolder = defaultConversationFolder
+    ) => {
+      await runSingleConversationCommand(
+        threadId,
+        { destination: "trash", kind: "move" },
+        folder
+      );
     },
-    moveThreadsToTrash: async (threads: ThreadListEntry[]) => {
+    moveThreadsToTrash: async (threads: ThreadListEntry[]) =>
       await runBulkMailboxCommand(threads, {
         destination: "trash",
         kind: "move",
-      });
-    },
+      }),
     get placementScope(): "personal" | "shared" {
       return queryClient
         .getQueryData(mailboxesQueryOptions().queryKey)
@@ -580,42 +716,38 @@ export const createMailboxActionHandlers = ({
       await setPlacement(threads, "inbox");
     },
     setThreadImportance: async (threadId: string, important: boolean) => {
-      await runAction("thread", threadId, async () => {
-        const result = await applyBulkChangesInMailbox(
-          queryClient,
-          mailboxId,
-          [{ messageIds: [], threadId }],
-          { important, kind: "set-importance" }
-        );
-        const failed = result.targets.find(
-          (target) => target.status === "failed"
-        );
-        if (failed) {
-          throw new Error("Could not update this conversation.");
-        }
+      await runSingleConversationCommand(threadId, {
+        important,
+        kind: "set-importance",
       });
     },
     setThreadsImportance: async (
       threads: ThreadListEntry[],
       important: boolean
-    ) => {
+    ) =>
       await runBulkMailboxCommand(threads, {
         important,
         kind: "set-importance",
-      });
-    },
+      }),
     unmarkMessageAsSpam: async (messageId: string) => {
       await runMailboxMessageAction(messageId, "unspam");
     },
     unmarkThreadAsSpam: async (threadId: string) => {
-      await runMailboxThreadAction(threadId, "unspam");
+      await runSingleConversationCommand(
+        threadId,
+        { destination: "inbox", kind: "move" },
+        "spam"
+      );
     },
-    unmarkThreadsAsSpam: async (threads: ThreadListEntry[]) => {
-      await runBulkMailboxCommand(threads, {
-        destination: "inbox",
-        kind: "move",
-      });
-    },
+    unmarkThreadsAsSpam: async (threads: ThreadListEntry[]) =>
+      await runBulkMailboxCommand(
+        threads,
+        {
+          destination: "inbox",
+          kind: "move",
+        },
+        "spam"
+      ),
     unsubscribeFromMessage: async (messageId: string) => {
       if (isMessageActionPending(messageId)) {
         return false;
@@ -634,14 +766,21 @@ export const createMailboxActionHandlers = ({
       await runMailboxMessageAction(messageId, "untrash");
     },
     untrashThread: async (threadId: string) => {
-      await runMailboxThreadAction(threadId, "untrash");
+      await runSingleConversationCommand(
+        threadId,
+        { destination: "inbox", kind: "move" },
+        "trash"
+      );
     },
-    untrashThreads: async (threads: ThreadListEntry[]) => {
-      await runBulkMailboxCommand(threads, {
-        destination: "inbox",
-        kind: "move",
-      });
-    },
+    untrashThreads: async (threads: ThreadListEntry[]) =>
+      await runBulkMailboxCommand(
+        threads,
+        {
+          destination: "inbox",
+          kind: "move",
+        },
+        "trash"
+      ),
     updateMessageLabels: async (messageId: string, changes: LabelChangeSet) => {
       await runMailboxMessageAction(messageId, changes);
     },
@@ -649,13 +788,39 @@ export const createMailboxActionHandlers = ({
       await runMailboxThreadAction(threadId, changes);
     },
     updateThreadsLabels: async (updates: readonly ThreadLabelUpdate[]) => {
-      await Promise.all(
-        updates.map(async ({ threadId, ...changes }) => {
-          await runMailboxThreadAction(threadId, changes);
-        })
+      const byThread = new Map(
+        updates.map(({ threadId, ...changes }) => [threadId, changes])
       );
+      await runBulkAction({
+        action: async (threadId) => {
+          const changes = byThread.get(threadId);
+          if (changes !== undefined) {
+            await runMailboxThreadAction(threadId, changes);
+          }
+        },
+        ids: [...byThread.keys()],
+        isPending: isThreadActionPending,
+        setPending: setThreadActionsPending,
+      });
     },
   };
 };
 
-export type MailboxActions = ReturnType<typeof createMailboxActionHandlers>;
+type ProductionMailboxActions = ReturnType<typeof createMailboxActionHandlers>;
+type BulkConversationAction =
+  | "markThreadsAsRead"
+  | "markThreadsAsSpam"
+  | "markThreadsAsUnread"
+  | "moveThreadsToTrash"
+  | "setThreadsImportance"
+  | "unmarkThreadsAsSpam"
+  | "untrashThreads";
+
+export type MailboxActions = Omit<
+  ProductionMailboxActions,
+  BulkConversationAction
+> & {
+  [Action in BulkConversationAction]: (
+    ...args: Parameters<ProductionMailboxActions[Action]>
+  ) => Promise<BulkConversationOutcome> | Promise<void>;
+};

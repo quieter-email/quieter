@@ -1,0 +1,144 @@
+{
+  "type": "diff",
+  "version": "10",
+  "dialect": "postgres",
+  "id": "ffd38530-973b-4964-9b11-c2e6d65c8021",
+  "prevIds": ["a6e7eb71-5e87-4e46-8b1b-32900aee2c4e"],
+  "footprints": [
+    {
+      "statementType": "create_table",
+      "statementTarget": ["table", "public", "mailDomainCleanup"],
+      "writes": [
+        "s|tbl|public.mailDomainCleanup",
+        "n|tbl|public.mailDomainCleanup",
+        "e|tbl|public.mailDomainCleanup",
+        "n|rel|public.mailDomainCleanup",
+        "n|type|public.mailDomainCleanup",
+        "n|rel|public.mailDomainCleanup_pkey"
+      ],
+      "reads": ["n|sch|public"]
+    },
+    {
+      "statementType": "add_column",
+      "statementTarget": ["column", "public", "mailDomain", "inboundStatus"],
+      "writes": [
+        "s|col|public.mailDomain.inboundStatus",
+        "n|col|public.mailDomain.inboundStatus",
+        "e|col|public.mailDomain.inboundStatus"
+      ],
+      "reads": ["n|tbl|public.mailDomain", "n|sch|public"]
+    },
+    {
+      "statementType": "add_column",
+      "statementTarget": ["column", "public", "mailDomain", "outboundStatus"],
+      "writes": [
+        "s|col|public.mailDomain.outboundStatus",
+        "n|col|public.mailDomain.outboundStatus",
+        "e|col|public.mailDomain.outboundStatus"
+      ],
+      "reads": ["n|tbl|public.mailDomain", "n|sch|public"]
+    }
+  ],
+  "deltas": [
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "name": "mailDomainCleanup",
+        "isRlsEnabled": false,
+        "entityType": "tables"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "mailDomain",
+        "name": "inboundStatus",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "mailDomain",
+        "name": "outboundStatus",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "mailDomainCleanup",
+        "name": "domain",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "mailDomainCleanup",
+        "name": "notBefore",
+        "type": "timestamp",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "mailDomainCleanup",
+        "name": "removedOwner",
+        "type": "boolean",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "mailDomainCleanup",
+        "name": "mailDomainCleanup_pkey",
+        "columns": ["domain"],
+        "nameExplicit": false,
+        "entityType": "pks"
+      }
+    }
+  ]
+}

@@ -33,7 +33,7 @@ const getRateLimitPolicy = (pathname: string, headers: Headers) => {
     return { group: "auth", limit: 20, windowMs: 60_000 };
   }
   if (pathname === "/api/waitlist") {
-    return { group: "waitlist", limit: 5, windowMs: 60 * 60_000 };
+    return { group: "waitlist-ingress", limit: 60, windowMs: 60_000 };
   }
   if (
     pathname === SEND_API_PATH ||
@@ -92,6 +92,38 @@ const consumeFallbackRateLimit = (input: {
   };
 };
 
+const consumeRequestRateLimit = async (
+  request: Request,
+  policy: ReturnType<typeof getRateLimitPolicy>,
+  cost: number
+) => {
+  const clientAddress =
+    request.headers.get("cf-connecting-ip")?.trim() ||
+    (serverEnv.NODE_ENV === "development"
+      ? request.headers.get("x-forwarded-for")?.split(",")[0]?.trim()
+      : undefined) ||
+    "unknown";
+  const input = {
+    cost,
+    key: `${policy.group}:${clientAddress}`,
+    limit: policy.limit,
+    windowMs: policy.windowMs,
+  };
+  try {
+    return { policy, result: await consumeRateLimit(input) };
+  } catch (error) {
+    reportError(error, { boundary: "rate-limit" });
+    return { policy, result: consumeFallbackRateLimit(input) };
+  }
+};
+
+export const getWaitlistSubmissionRateLimit = async (request: Request) =>
+  await consumeRequestRateLimit(
+    request,
+    { group: "waitlist", limit: 5, windowMs: 60 * 60_000 },
+    1
+  );
+
 export const getRequestRateLimit = async (request: Request) => {
   const pathname = new URL(request.url).pathname.replace(/\/+$/u, "");
   if (
@@ -102,13 +134,6 @@ export const getRequestRateLimit = async (request: Request) => {
   ) {
     return null;
   }
-  const policy = getRateLimitPolicy(pathname, request.headers);
-  const clientAddress =
-    request.headers.get("cf-connecting-ip")?.trim() ||
-    (serverEnv.NODE_ENV === "development"
-      ? request.headers.get("x-forwarded-for")?.split(",")[0]?.trim()
-      : undefined) ||
-    "unknown";
   let cost = 1;
   if (
     pathname === `/api/orpc${ORPC_BATCH_ENDPOINT}` &&
@@ -127,18 +152,11 @@ export const getRequestRateLimit = async (request: Request) => {
       cost = count;
     }
   }
-  const input = {
-    cost,
-    key: `${policy.group}:${clientAddress}`,
-    limit: policy.limit,
-    windowMs: policy.windowMs,
-  };
-  try {
-    return { policy, result: await consumeRateLimit(input) };
-  } catch (error) {
-    reportError(error, { boundary: "rate-limit" });
-    return { policy, result: consumeFallbackRateLimit(input) };
-  }
+  return await consumeRequestRateLimit(
+    request,
+    getRateLimitPolicy(pathname, request.headers),
+    cost
+  );
 };
 
 // Attaches RFC 9331-style rate limit headers so API clients can self-throttle.
@@ -148,6 +166,9 @@ export const withApiRateLimitHeaders = (
   result: { remaining: number; resetAt: Date },
   now = new Date()
 ) => {
+  if (response.headers.has("ratelimit-policy")) {
+    return response;
+  }
   const headers = new Headers(response.headers);
   const resetSeconds = Math.max(
     1,
@@ -173,21 +194,25 @@ export const withApiRateLimitHeaders = (
   });
 };
 
-export const tooManyApiRequests = (
-  limit: NonNullable<Awaited<ReturnType<typeof getRequestRateLimit>>>
-) =>
+export const tooManyApiRequests = (limit: {
+  policy: { limit: number; windowMs: number };
+  result: { remaining: number; resetAt: Date };
+}) =>
   withApiRateLimitHeaders(
-    new Response("Too many requests", {
-      headers: {
-        "Retry-After": String(
-          Math.max(
-            1,
-            Math.ceil((limit.result.resetAt.getTime() - Date.now()) / 1000)
-          )
-        ),
-      },
-      status: 429,
-    }),
+    Response.json(
+      { code: "rate_limited", error: "Too many requests. Try again shortly." },
+      {
+        headers: {
+          "Retry-After": String(
+            Math.max(
+              1,
+              Math.ceil((limit.result.resetAt.getTime() - Date.now()) / 1000)
+            )
+          ),
+        },
+        status: 429,
+      }
+    ),
     limit.policy,
     limit.result
   );

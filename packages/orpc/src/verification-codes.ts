@@ -277,7 +277,8 @@ export const listVerificationCodes = async ({
             and(
               eq(mailboxVerificationCode.mailboxId, mailboxId),
               inArray(mailboxVerificationCode.threadId, ids),
-              isNotNull(mailboxVerificationCode.encryptedCode)
+              isNotNull(mailboxVerificationCode.encryptedCode),
+              gt(mailboxVerificationCode.expiresAt, sql`now()`)
             )
           )
           .orderBy(
@@ -295,7 +296,8 @@ export const listVerificationCodes = async ({
             and(
               eq(mailboxVerificationCode.mailboxId, mailboxId),
               inArray(mailboxVerificationCode.messageId, ids),
-              isNotNull(mailboxVerificationCode.encryptedCode)
+              isNotNull(mailboxVerificationCode.encryptedCode),
+              gt(mailboxVerificationCode.expiresAt, sql`now()`)
             )
           )
           .limit(100);

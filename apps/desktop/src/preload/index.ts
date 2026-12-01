@@ -61,16 +61,43 @@ contextBridge.exposeInMainWorld("quieterDesktop", {
         await ipcRenderer.invoke("quieter:reminder-notification-status")
       ),
     onOpen: (listener) => {
-      const receive = (_event: Electron.IpcRendererEvent, input: unknown) => {
-        const parsed = reminderNotificationEvent.safeParse(input);
-        if (parsed.success) {
-          listener(parsed.data);
-        }
+      let subscribed = true;
+      const receive = () => {
+        void (async () => {
+          try {
+            const input: unknown = await ipcRenderer.invoke(
+              "quieter:reminder-notification-take-open"
+            );
+            const parsed = reminderNotificationEvent.safeParse(input);
+            if (subscribed && parsed.success) {
+              listener(parsed.data);
+            }
+          } catch {
+            // A navigation can replace the subscribing renderer.
+          }
+        })();
       };
       ipcRenderer.on("quieter:reminder-notification-open", receive);
+      receive();
       return () => {
+        subscribed = false;
         ipcRenderer.removeListener(
           "quieter:reminder-notification-open",
+          receive
+        );
+      };
+    },
+    onStatusChange: (listener) => {
+      const receive = (_event: Electron.IpcRendererEvent, input: unknown) => {
+        const status = reminderNotificationStatus.safeParse(input);
+        if (status.success) {
+          listener(status.data);
+        }
+      };
+      ipcRenderer.on("quieter:reminder-notification-status", receive);
+      return () => {
+        ipcRenderer.removeListener(
+          "quieter:reminder-notification-status",
           receive
         );
       };
@@ -86,6 +113,11 @@ contextBridge.exposeInMainWorld("quieterDesktop", {
       reminderNotificationResult.parse(
         await ipcRenderer.invoke("quieter:reminder-notification-show", event)
       ),
+    showBatch: async (events) =>
+      (await ipcRenderer.invoke(
+        "quieter:reminder-notification-show-batch",
+        events
+      )) === true,
   },
   setReminderNotificationUser: async (userId) => {
     await ipcRenderer.invoke("quieter:reminder-notification-user", userId);
@@ -95,5 +127,8 @@ contextBridge.exposeInMainWorld("quieterDesktop", {
     foreground: string;
   }): Promise<void> => {
     await ipcRenderer.invoke("quieter:set-title-bar-colors", colors);
+  },
+  signOut: async (sessionId) => {
+    await ipcRenderer.invoke("better-auth:signOut", sessionId);
   },
 } satisfies DesktopBridge);

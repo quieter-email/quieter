@@ -7,7 +7,11 @@ import {
 import { render } from "@react-email/render";
 import type { ReactElement } from "react";
 
-import { MagicLinkEmail, VerificationEmail } from "./emails";
+import {
+  MagicLinkEmail,
+  OrganizationInvitationEmail,
+  VerificationEmail,
+} from "./emails";
 
 type AuthMailInput = {
   react: ReactElement;
@@ -73,7 +77,7 @@ export const sendAuthMail = async (input: AuthMailInput) => {
         "Set QUIETER_MAIL_API_KEY to send through the configured mail API.",
       ].join("\n\n")}\n`
     );
-    return;
+    return "logged" as const;
   }
 
   const apiKey = serverEnv.QUIETER_MAIL_API_KEY;
@@ -106,6 +110,7 @@ export const sendAuthMail = async (input: AuthMailInput) => {
       )}`
     );
   }
+  return "sent" as const;
 };
 
 export const sendVerificationEmail = async (input: {
@@ -131,3 +136,15 @@ export const sendMagicLinkEmail = async (input: {
     to: input.email,
   });
 };
+
+export const sendOrganizationInvitationEmail = async (input: {
+  email: string;
+  organizationName: string;
+  url: string;
+}) =>
+  await sendAuthMail({
+    react: OrganizationInvitationEmail(input),
+    subject: "You’ve been invited to join a team on quieter",
+    text: `Sign in with the email address that received this invitation to join ${input.organizationName}.\n\n${input.url}`,
+    to: input.email,
+  });

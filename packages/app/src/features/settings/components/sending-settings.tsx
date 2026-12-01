@@ -44,6 +44,7 @@ export const SendingSettings = () => {
                 <SwitchThumb />
               </Switch>
             }
+            anchor="undo-send"
             title="Undo Send"
           >
             Hold each message for 5 seconds after you send it, so you can undo

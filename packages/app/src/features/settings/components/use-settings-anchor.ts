@@ -1,16 +1,11 @@
+import type { SettingsSectionId } from "@quieter/app/features/settings/domain/settings-destination";
 import { settingsRouteApi } from "@quieter/app/lib/route-apis";
 import { useLayoutEffect, useRef } from "react";
 
-export const useSettingsAnchor = (title: string) => {
+export const useSettingsAnchor = (anchor: SettingsSectionId | undefined) => {
   const { section } = settingsRouteApi.useSearch();
   const ref = useRef<HTMLDivElement>(null);
-  const selected =
-    section !== "" &&
-    section ===
-      title
-        .toLowerCase()
-        .replaceAll(/[^a-z0-9]+/gu, "-")
-        .replaceAll(/^-|-$/gu, "");
+  const selected = anchor !== undefined && section === anchor;
   useLayoutEffect(() => {
     if (selected) {
       ref.current?.scrollIntoView({ block: "center" });

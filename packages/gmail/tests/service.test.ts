@@ -898,8 +898,10 @@ describe("Later canonical source projection", () => {
     };
     setFetch(async (input) => {
       const url = new URL(getRequestUrl(input));
-      if (url.pathname.endsWith("/threads")) {
-        return await resolveJson({ threads: [{ id: thread.id }] });
+      if (url.pathname.endsWith("/messages")) {
+        return await resolveJson({
+          messages: [{ id: "incoming", threadId: thread.id }],
+        });
       }
       return await resolveResponse(
         new Response(

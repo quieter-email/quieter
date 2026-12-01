@@ -109,7 +109,16 @@ describe("calendar event segmentation", () => {
         start: "2026-10-25T00:45:00Z",
         timeZone: "Europe/Berlin",
       })[0]
-    ).toMatchObject({ endMinute: 135, startMinute: 165 });
+    ).toMatchObject({
+      endMinute: 195,
+      repeatedHour: {
+        endMinute: 135,
+        endOffset: "+01:00",
+        startMinute: 165,
+        startOffset: "+02:00",
+      },
+      startMinute: 165,
+    });
   });
 });
 

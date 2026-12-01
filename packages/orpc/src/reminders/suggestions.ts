@@ -20,7 +20,7 @@ import {
   updateReminderPreferencesSchema,
 } from "@quieter/mail/reminders";
 import { reportError } from "@quieter/observability";
-import { and, eq, isNotNull, isNull, sql } from "drizzle-orm";
+import { and, eq, isNotNull, isNull, lte, sql } from "drizzle-orm";
 import { convert } from "html-to-text";
 
 import { assertCanUseAi } from "../ai-access";
@@ -38,7 +38,7 @@ import type { SuggestionRow } from "./suggestion-store";
 
 type Scope = { userId: string; mailboxId: string };
 type SuggestionResponse = {
-  status: "pending" | "none" | "ready";
+  status: "pending" | "deferred" | "none" | "ready";
   suggestion: ReminderSuggestion | null;
 };
 
@@ -56,13 +56,17 @@ export const getReminderPreferences = async (input: Scope) => {
     .limit(1);
   return {
     automatic: row?.automatic ?? false,
-    suggestions: row?.suggestions ?? true,
+    suggestions: row?.suggestionsOptedIn ?? false,
     timeZone: row?.timeZone ?? "UTC",
   };
 };
 
 export const updateReminderPreferences = async (
-  input: Scope & { automatic: boolean; suggestions: boolean; timeZone: string }
+  input: Scope & {
+    automatic?: boolean;
+    suggestions?: boolean;
+    timeZone?: string;
+  }
 ) => {
   const value = updateReminderPreferencesSchema.parse({
     automatic: input.automatic,
@@ -71,28 +75,48 @@ export const updateReminderPreferences = async (
     timeZone: input.timeZone,
   });
   await assertAccessibleMailbox(input);
-  await db
+  const now = new Date();
+  let automaticEnabledAt;
+  if (value.automatic === true) {
+    automaticEnabledAt = sql`case when ${mailReminderPreference.automatic} then coalesce(${mailReminderPreference.automaticEnabledAt}, ${mailReminderPreference.updatedAt}) else ${now} end`;
+  } else if (value.automatic === false) {
+    automaticEnabledAt = null;
+  }
+  const [row] = await db
     .insert(mailReminderPreference)
-    .values({ ...value, updatedAt: new Date(), userId: input.userId })
+    .values({
+      automatic: value.automatic ?? false,
+      automaticEnabledAt: value.automatic === true ? now : null,
+      mailboxId: value.mailboxId,
+      suggestionsOptedIn: value.suggestions ?? false,
+      timeZone: value.timeZone ?? "UTC",
+      updatedAt: now,
+      userId: input.userId,
+    })
     .onConflictDoUpdate({
       set: {
         automatic: value.automatic,
-        suggestions: value.suggestions,
+        automaticEnabledAt,
+        suggestionsOptedIn: value.suggestions,
         timeZone: value.timeZone,
-        updatedAt: new Date(),
+        updatedAt: now,
       },
       target: [mailReminderPreference.userId, mailReminderPreference.mailboxId],
-    });
+    })
+    .returning();
   return {
-    automatic: value.automatic,
-    suggestions: value.suggestions,
-    timeZone: value.timeZone,
+    automatic: row.automatic,
+    suggestions: row.suggestionsOptedIn,
+    timeZone: row.timeZone,
   };
 };
 
 const suggestionResponse = (row: SuggestionRow): SuggestionResponse => {
   if (row.status === "pending") {
     return { status: "pending", suggestion: null };
+  }
+  if (row.status === "deferred") {
+    return { status: "deferred", suggestion: null };
   }
   if (!row.result || row.status === "none") {
     return { status: "none", suggestion: null };
@@ -151,7 +175,7 @@ export const reportPendingReminderSuggestionUsage = async (
           cacheWriteTokens: row.usage.cacheWriteTokens,
           cachedTokens: row.usage.cachedTokens,
         },
-        usageKind: "mailAction",
+        usageKind: "reminderSuggestion",
         userId: row.userId,
       });
       await db
@@ -240,7 +264,7 @@ const processSuggestion = async (
     }
     let { result } = row;
     if (!result) {
-      if (row.automatic) {
+      {
         const budget = await getMailAutomationAiBudgetStatus({
           organizationId: access.organizationId,
           userId: row.userId,
@@ -302,6 +326,19 @@ const processSuggestion = async (
         subject: message.subject ?? thread.subject ?? "",
         to: message.to ?? "",
       };
+      if (
+        Date.parse(evidence.date) < Date.now() - 7 * 86_400_000 ||
+        !/(?:\b(?:today|tomorrow|tonight|deadline|due|by|until|before|monday|tuesday|wednesday|thursday|friday|saturday|sunday|january|february|march|april|may|june|july|august|september|october|november|december|next week)\b|\d{1,4}[-/.]\d{1,2}|\d{1,2}:\d{2})/iu.test(
+          `${evidence.subject}
+${evidence.bodyText}`
+        )
+      ) {
+        await db
+          .update(mailReminderSuggestion)
+          .set({ status: "none" })
+          .where(lease);
+        return;
+      }
       const fingerprint = [
         ...new Uint8Array(
           await crypto.subtle.digest(
@@ -324,7 +361,7 @@ const processSuggestion = async (
         billing: await createMailboxAiBillingContext({
           externalId: `reminder-suggestion:${row.id}`,
           mailboxId: row.mailboxId,
-          usageKind: "mailAction",
+          usageKind: "reminderSuggestion",
           userId: row.userId,
         }),
         message: evidence,
@@ -391,16 +428,21 @@ const processSuggestion = async (
         operation: "reminder-suggestion",
       });
     }
+    const deferred =
+      usage === undefined &&
+      error instanceof ORPCError &&
+      error.code === "FORBIDDEN";
     const retry =
       usage === undefined &&
       row.attempts < 3 &&
       (admissionBusy || !(error instanceof ORPCError && error.status < 500));
+    const retryStatus = retry ? "pending" : "none";
     await db
       .update(mailReminderSuggestion)
       .set({
-        availableAt: new Date(Date.now() + 30_000),
-        status: retry ? "pending" : "none",
-        ...(admissionBusy ? { fingerprint: null } : {}),
+        availableAt: new Date(Date.now() + (deferred ? 5 * 60_000 : 30_000)),
+        status: deferred ? "deferred" : retryStatus,
+        ...(admissionBusy || deferred ? { fingerprint: null } : {}),
         ...(usage ? { usage, usageModel: resolveBackgroundModel() } : {}),
       })
       .where(lease);
@@ -432,6 +474,44 @@ export const getReminderSuggestion = async (
   });
   if (row.threadId !== input.threadId) {
     return { status: "none", suggestion: null };
+  }
+  if (row.status === "deferred" && row.availableAt.getTime() <= Date.now()) {
+    const access = await assertAccessibleMailbox(input);
+    const budget = await getMailAutomationAiBudgetStatus({
+      organizationId: access.organizationId,
+      userId: input.userId,
+    });
+    let { allowed } = budget;
+    if (allowed) {
+      try {
+        await assertCanUseAi({
+          organizationId: access.organizationId,
+          userId: input.userId,
+        });
+      } catch (error) {
+        if (!(error instanceof ORPCError && error.code === "FORBIDDEN")) {
+          throw error;
+        }
+        allowed = false;
+      }
+    }
+    await db
+      .update(mailReminderSuggestion)
+      .set(
+        allowed
+          ? { attempts: 0, status: "pending" }
+          : { availableAt: new Date(Date.now() + 5 * 60_000) }
+      )
+      .where(
+        and(
+          eq(mailReminderSuggestion.id, row.id),
+          eq(mailReminderSuggestion.status, "deferred"),
+          lte(mailReminderSuggestion.availableAt, new Date())
+        )
+      );
+    if (allowed) {
+      row.status = "pending";
+    }
   }
   if (row.status === "pending") {
     const claimed = await claimReminderSuggestion({
@@ -474,6 +554,7 @@ export const acceptReminderSuggestion = async (
       current.status === "dismissed" ||
       current.status === "none" ||
       current.status === "pending" ||
+      current.status === "deferred" ||
       !current.result
     ) {
       throw new ORPCError("NOT_FOUND", {

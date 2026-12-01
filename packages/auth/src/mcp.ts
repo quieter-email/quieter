@@ -12,14 +12,25 @@ import { MCP_API_PATH } from "@quieter/mail/public-api";
 import { and, desc, eq, gt, isNotNull, isNull, or } from "drizzle-orm";
 
 export const MCP_ACCOUNT_SCOPE = "quieter:account";
+export const MCP_MAIL_SCOPE = "quieter:mail";
 export const MCP_OFFLINE_SCOPE = "offline_access";
 export const MCP_ACCESS_TOKEN_PREFIX = "qat_";
+
+export type McpScope = typeof MCP_ACCOUNT_SCOPE | typeof MCP_MAIL_SCOPE;
+
+export const resolveMcpScope = (scopes: string[]): McpScope | null => {
+  if (scopes.includes(MCP_ACCOUNT_SCOPE)) {
+    return MCP_ACCOUNT_SCOPE;
+  }
+  return scopes.includes(MCP_MAIL_SCOPE) ? MCP_MAIL_SCOPE : null;
+};
 
 export type McpAccount = {
   clientId: string;
   email: string;
   id: string;
   name: string;
+  scope: McpScope;
 };
 
 export type McpConnection = {
@@ -104,9 +115,13 @@ export const getMcpAccount = async (
 
   if (
     grant?.resources?.length !== 1 ||
-    grant.resources[0] !== mcpResourceUrl() ||
-    !grant.scopes.includes(MCP_ACCOUNT_SCOPE)
+    grant.resources[0] !== mcpResourceUrl()
   ) {
+    return null;
+  }
+
+  const scope = resolveMcpScope(grant.scopes);
+  if (scope === null) {
     return null;
   }
 
@@ -115,6 +130,7 @@ export const getMcpAccount = async (
     email: grant.email,
     id: grant.id,
     name: grant.name,
+    scope,
   };
 };
 

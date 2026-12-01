@@ -20,7 +20,7 @@ import type {
 } from "@quieter/orpc/account-actions";
 import { z } from "zod";
 
-import { getOrganizationApiKeyOrganizationId } from "../public-http/organization-api-auth";
+import { authorizeOrganizationApiKey } from "../public-http/organization-api-auth";
 import { reportServerError } from "../public-http/runtime";
 import { mcpToolRegistrar } from "./tool-registrar";
 
@@ -115,7 +115,7 @@ const corsHeaders = {
   "access-control-allow-headers": `authorization, content-type, mcp-protocol-version, mcp-session-id, mcp-method, mcp-name, ${API_VERSION_HEADER}`,
   "access-control-allow-methods": "GET, POST, DELETE, OPTIONS",
   "access-control-allow-origin": "*",
-  "access-control-expose-headers": `mcp-protocol-version, mcp-session-id, www-authenticate, ${API_VERSION_HEADER}`,
+  "access-control-expose-headers": `mcp-protocol-version, mcp-session-id, www-authenticate, retry-after, ratelimit, ratelimit-policy, ratelimit-limit, ratelimit-remaining, ratelimit-reset, ${API_VERSION_HEADER}`,
   "access-control-max-age": "86400",
 };
 
@@ -157,22 +157,12 @@ export const handleTransactionalMailMcpRequest = async (
     );
   }
 
-  const organizationId = await getOrganizationApiKeyOrganizationId(request);
-  if (organizationId === null) {
-    return withCompatibleCors(
-      Response.json(
-        { error: "Unauthorized" },
-        {
-          headers: {
-            "www-authenticate": 'Bearer realm="quieter-transactional-mail"',
-          },
-          status: 401,
-        }
-      )
-    );
-  }
-
   try {
+    const access = await authorizeOrganizationApiKey(request);
+    if (access instanceof Response) {
+      return withCompatibleCors(access);
+    }
+    const { organizationId } = access;
     const response = await transactionalMailMcpHandler.fetch(request, {
       authInfo: {
         clientId: organizationId,

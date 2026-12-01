@@ -1,8 +1,9 @@
 import type { MailboxLabel } from "@quieter/mail/mailbox-organization";
+import { useSyncExternalStore } from "react";
 
 export const MAX_VISIBLE_SIDEBAR_LABELS = 10;
 
-export const SIDEBAR_LABEL_VISIBILITY_EVENT =
+const SIDEBAR_LABEL_VISIBILITY_EVENT =
   "quieter:sidebar-label-visibility-change";
 
 export const computeEffectiveHiddenLabelIds = (
@@ -39,103 +40,101 @@ export const computeEffectiveHiddenLabelIds = (
   return effectiveHiddenLabelIds;
 };
 
-export const SIDEBAR_LABEL_VISIBILITY_STORAGE_KEY =
-  "quieter:sidebar-label-visibility";
+const SIDEBAR_LABEL_VISIBILITY_STORAGE_KEY = "quieter:sidebar-label-visibility";
 
-export type HiddenLabelState = {
-  mailboxId: string | null;
-  value: Set<string>;
-};
+type HiddenLabels = ReadonlyMap<string, readonly string[]>;
 
-export type HiddenLabelAction = {
-  mailboxId: string;
-  updater: (current: Set<string>) => Set<string>;
-};
+const emptyVisibility: HiddenLabels = new Map();
+let storedVisibility = emptyVisibility;
+let volatileVisibility = emptyVisibility;
+let visibility = emptyVisibility;
+let storedValue: string | null | undefined;
 
-const isNonemptyMailboxId = (
-  mailboxId: string | null | undefined
-): mailboxId is string => (mailboxId?.trim() ?? "") !== "";
-
-const parseHiddenLabelStorage = (
-  raw: string | null
-): Record<string, string[]> => {
+const parseHiddenLabelStorage = (raw: string | null): HiddenLabels => {
+  const entries = new Map<string, string[]>();
   if (raw === null) {
-    return {};
+    return entries;
   }
-
   try {
     const parsed: unknown = JSON.parse(raw);
-    if (typeof parsed !== "object" || parsed === null) {
-      return {};
-    }
-
-    const entries: Record<string, string[]> = {};
-    for (const [key, value] of Object.entries(parsed)) {
-      if (
-        Array.isArray(value) &&
-        value.every((item) => typeof item === "string")
-      ) {
-        entries[key] = value;
+    if (
+      typeof parsed === "object" &&
+      parsed !== null &&
+      !Array.isArray(parsed)
+    ) {
+      for (const [mailboxId, value] of Object.entries(parsed)) {
+        if (
+          Array.isArray(value) &&
+          value.every((item) => typeof item === "string")
+        ) {
+          entries.set(mailboxId, value);
+        }
       }
     }
-    return entries;
   } catch {
-    return {};
+    // Invalid stored preferences leave labels at their defaults.
   }
+  return entries;
 };
 
-export const readHiddenLabelIds = (mailboxId: string | null) => {
-  if (!isNonemptyMailboxId(mailboxId) || typeof window === "undefined") {
-    return new Set<string>();
+const readVisibility = () => {
+  try {
+    const raw = window.localStorage.getItem(
+      SIDEBAR_LABEL_VISIBILITY_STORAGE_KEY
+    );
+    if (raw !== storedValue) {
+      storedValue = raw;
+      storedVisibility = parseHiddenLabelStorage(raw);
+      visibility = new Map([...storedVisibility, ...volatileVisibility]);
+    }
+  } catch {
+    // Keep the last available preferences when browser storage is blocked.
   }
-
-  const parsed = parseHiddenLabelStorage(
-    window.localStorage.getItem(SIDEBAR_LABEL_VISIBILITY_STORAGE_KEY)
-  );
-  const storedIds = parsed[mailboxId];
-  return storedIds === undefined ? new Set<string>() : new Set(storedIds);
+  return visibility;
 };
+
+export const readHiddenLabelIds = (mailboxId: string) =>
+  new Set(readVisibility().get(mailboxId));
 
 export const writeHiddenLabelIds = (
   mailboxId: string,
   hiddenLabelIds: Set<string>
 ) => {
-  let parsed: Record<string, string[]> = {};
+  const ids = [...hiddenLabelIds];
+  const next = new Map([...readVisibility(), [mailboxId, ids]]);
   try {
-    const raw = window.localStorage.getItem(
-      SIDEBAR_LABEL_VISIBILITY_STORAGE_KEY
-    );
-    parsed = raw === null ? {} : parseHiddenLabelStorage(raw);
+    const raw = JSON.stringify(Object.fromEntries(next));
+    window.localStorage.setItem(SIDEBAR_LABEL_VISIBILITY_STORAGE_KEY, raw);
+    storedValue = raw;
+    storedVisibility = next;
+    volatileVisibility = emptyVisibility;
   } catch {
-    // Ignore corrupted sidebar label visibility storage.
+    volatileVisibility = new Map(volatileVisibility).set(mailboxId, ids);
   }
-
-  parsed[mailboxId] = [...hiddenLabelIds];
-  window.localStorage.setItem(
-    SIDEBAR_LABEL_VISIBILITY_STORAGE_KEY,
-    JSON.stringify(parsed)
-  );
+  visibility = next;
   window.dispatchEvent(new Event(SIDEBAR_LABEL_VISIBILITY_EVENT));
 };
 
-export const createHiddenLabelState = (
-  mailboxId: string | null
-): HiddenLabelState => ({
-  mailboxId,
-  value: readHiddenLabelIds(mailboxId),
-});
-
-export const reduceHiddenLabelState = (
-  current: HiddenLabelState,
-  { mailboxId, updater }: HiddenLabelAction
-): HiddenLabelState => {
-  const currentValue =
-    current.mailboxId === mailboxId
-      ? current.value
-      : readHiddenLabelIds(mailboxId);
-  const next = updater(new Set(currentValue));
-  return {
-    mailboxId,
-    value: next,
+const subscribeToVisibility = (onStoreChange: () => void) => {
+  const onStorage = (event: StorageEvent) => {
+    if (
+      event.key === SIDEBAR_LABEL_VISIBILITY_STORAGE_KEY ||
+      event.key === null
+    ) {
+      onStoreChange();
+    }
+  };
+  window.addEventListener(SIDEBAR_LABEL_VISIBILITY_EVENT, onStoreChange);
+  window.addEventListener("storage", onStorage);
+  return () => {
+    window.removeEventListener(SIDEBAR_LABEL_VISIBILITY_EVENT, onStoreChange);
+    window.removeEventListener("storage", onStorage);
   };
 };
+
+export const useSidebarLabelVisibility = () =>
+  useSyncExternalStore(
+    subscribeToVisibility,
+    readVisibility,
+    () => emptyVisibility
+  );

@@ -27,19 +27,30 @@ export const GmailConnectionResult = () => {
       return;
     }
 
-    if (gmail === "connected") {
-      toast.success("Gmail connected.");
+    if (
+      gmail === "calendar_permission_required" ||
+      gmail === "calendar_error"
+    ) {
+      return;
+    }
+    if (gmail === "error") {
+      toastError(gmailError, {
+        boundary: "gmail-connect",
+        fallback: "Gmail connection didn't finish. Choose Gmail to try again.",
+        report: false,
+      });
+    } else {
+      const messages = {
+        already_connected: "This Gmail account is already connected.",
+        calendar_connected: "Calendar connected.",
+        connected: "Gmail connected.",
+      };
+      toast.success(messages[gmail]);
       void queryClient.invalidateQueries({
         queryKey: getMailboxesQueryKey(),
       });
       void queryClient.invalidateQueries({
         queryKey: getCalendarQueryKey(userId),
-      });
-    } else {
-      toastError(gmailError, {
-        boundary: "gmail-connect",
-        fallback: "Gmail connection didn't finish. Choose Gmail to try again.",
-        report: false,
       });
     }
 

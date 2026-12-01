@@ -8,7 +8,7 @@ import type {
   QuieterSendResult,
 } from "./index";
 
-export { QuieterApiError } from "./index";
+export { QuieterApiError, QuieterTransportError } from "./index";
 export type {
   QuieterAddress,
   QuieterAttachment,
@@ -24,7 +24,10 @@ export type {
   QuieterRequestOptions,
   QuieterSendBaseInput,
   QuieterSendOptions,
+  QuieterSendOperation,
   QuieterSendResult,
+  QuieterSuppressionPage,
+  QuieterSuppressionPageOptions,
   QuieterTag,
 } from "./index";
 export type QuieterSendInput =

@@ -291,15 +291,27 @@ export const saveComposeDraftOutputSchema = z
 export const sendMailInputSchema = z
   .object({ draft: foregroundComposeDraftSchema })
   .strict();
-export const sendMailOutputSchema = z
-  .object({
-    draftId: z.string().trim().min(1).max(256),
-    draftRevision: z.number().int().nonnegative(),
-    id: z.string().trim().min(1).max(256),
-    status: z.literal("sent"),
-    threadId: z.string().trim().min(1).max(256).optional(),
-  })
-  .strict();
+const sendMailReceiptSchema = z.object({
+  draftId: z.string().trim().min(1).max(256),
+  draftRevision: z.number().int().nonnegative(),
+  id: z.string().trim().min(1).max(256),
+});
+
+export const sendMailOutputSchema = z.discriminatedUnion("status", [
+  sendMailReceiptSchema
+    .extend({
+      status: z.literal("sent"),
+      threadId: z.string().trim().min(1).max(256).optional(),
+    })
+    .strict(),
+  sendMailReceiptSchema
+    .extend({
+      sendOperationId: z.uuid(),
+      status: z.literal("held"),
+      undoUntil: z.iso.datetime(),
+    })
+    .strict(),
+]);
 
 export const calendarToolErrorSchema = z.object({
   error: z.string(),
@@ -415,6 +427,7 @@ export const approvalRequiredToolNames = [
   "delete_calendar_event",
   "linear_write",
   "quieter_change",
+  "send_mail",
 ];
 
 export const requiresChatToolApproval = (input: {
@@ -423,7 +436,8 @@ export const requiresChatToolApproval = (input: {
 }) => {
   if (
     input.toolName === "delete_calendar_event" ||
-    input.toolName === "quieter_change"
+    input.toolName === "quieter_change" ||
+    input.toolName === "send_mail"
   ) {
     return true;
   }
@@ -802,7 +816,7 @@ export const createForegroundServerTools = (
   }),
   send_mail: tool({
     description:
-      "Send the requested email using the exact current visible draft and revision. Read the workspace first. If it has attachments or inline images, ask the user to send it from the composer instead.",
+      "Request the user’s confirmation to send the exact current visible draft and revision. Read the workspace first. A held result means delivery is pending and can be undone. If it has attachments or inline images, ask the user to send it from the composer instead.",
     execute: async ({ draft }, { abortSignal, toolCallId }) =>
       await context.sendMail({ draft, toolCallId }, abortSignal),
     inputSchema: sendMailInputSchema,

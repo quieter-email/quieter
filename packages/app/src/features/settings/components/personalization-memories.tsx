@@ -465,6 +465,15 @@ export const PersonalizationMemories = ({
           onSaved={() => {
             setEditor(null);
           }}
+          onRefresh={async () => {
+            const result =
+              editor === "new"
+                ? undefined
+                : await memories.refetch({ throwOnError: true });
+            return result?.data?.pages
+              .flatMap((page) => page.items)
+              .find((memory) => editor !== "new" && memory.id === editor.id);
+          }}
         />
       )}
       <AlertDialog

@@ -5,6 +5,7 @@ import { db } from "@quieter/database/client";
 import { mailDomain, mailDomainConnectAttempt } from "@quieter/database/schema";
 import type { MailDomainMode } from "@quieter/database/schema";
 import { serverEnv } from "@quieter/env/server";
+import { reportError } from "@quieter/observability";
 import { and, eq, gt, isNull } from "drizzle-orm";
 
 import {
@@ -190,28 +191,9 @@ export const completeDomainConnect = async (input: {
     .where(eq(mailDomainConnectAttempt.id, input.state))
     .limit(1);
   const now = new Date();
-  if (
-    attempt === undefined ||
-    attempt.userId !== session.user.id ||
-    attempt.consumedAt !== null
-  ) {
+  if (attempt === undefined || attempt.userId !== session.user.id) {
     throw new ORPCError("BAD_REQUEST", {
-      message:
-        "This one-click DNS request is invalid or has already been used.",
-    });
-  }
-  if (attempt.expiresAt.getTime() <= now.getTime()) {
-    await db
-      .update(mailDomainConnectAttempt)
-      .set({ status: "expired", updatedAt: now })
-      .where(
-        and(
-          eq(mailDomainConnectAttempt.id, attempt.id),
-          isNull(mailDomainConnectAttempt.consumedAt)
-        )
-      );
-    throw new ORPCError("BAD_REQUEST", {
-      message: "This one-click DNS request has expired.",
+      message: "This one-click DNS request is invalid.",
     });
   }
 
@@ -223,11 +205,21 @@ export const completeDomainConnect = async (input: {
     domainId: attempt.domainId,
     organizationId: attempt.organizationId,
   });
-  if (domain.mode !== attempt.mode) {
-    throw new ORPCError("BAD_REQUEST", {
-      message:
-        "The domain mode changed during setup. Start one-click setup again.",
-    });
+  const returnTo = getDomainConnectReturnTo(attempt.organizationId, domain.id);
+  if (attempt.consumedAt !== null || domain.mode !== attempt.mode) {
+    return { result: "failed" as const, returnTo };
+  }
+  if (attempt.expiresAt.getTime() <= now.getTime()) {
+    await db
+      .update(mailDomainConnectAttempt)
+      .set({ status: "expired", updatedAt: now })
+      .where(
+        and(
+          eq(mailDomainConnectAttempt.id, attempt.id),
+          isNull(mailDomainConnectAttempt.consumedAt)
+        )
+      );
+    return { result: "failed" as const, returnTo };
   }
 
   let callbackStatus: "returned" | "canceled" | "failed";
@@ -259,29 +251,26 @@ export const completeDomainConnect = async (input: {
     )
     .returning({ id: mailDomainConnectAttempt.id });
   if (consumedAttempt === undefined) {
-    throw new ORPCError("BAD_REQUEST", {
-      message:
-        "This one-click DNS request is invalid or has already been used.",
-    });
+    return { result: "failed" as const, returnTo };
   }
-
-  const returnTo = getDomainConnectReturnTo(
-    attempt.organizationId,
-    attempt.domainId
-  );
-  if (input.error) {
+  if (input.error !== null) {
     return { result: callbackStatus, returnTo };
   }
 
-  const verification = await verifyMailDomainSetup({
-    domainId: attempt.domainId,
-    organizationId: attempt.organizationId,
-  });
-  return {
-    result:
-      verification.status === "verified"
-        ? ("verified" as const)
-        : ("needs_dns" as const),
-    returnTo,
-  };
+  try {
+    const verification = await verifyMailDomainSetup({
+      domainId: attempt.domainId,
+      organizationId: attempt.organizationId,
+    });
+    return {
+      result:
+        verification.status === "verified"
+          ? ("verified" as const)
+          : ("needs_dns" as const),
+      returnTo,
+    };
+  } catch (error) {
+    reportError(error, { boundary: "domain-connect-verification" });
+    return { result: "failed" as const, returnTo };
+  }
 };

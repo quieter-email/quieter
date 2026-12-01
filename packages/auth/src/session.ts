@@ -1,12 +1,17 @@
 import { db, withRequestDatabaseClient } from "@quieter/database/client";
-import { mailbox, tables } from "@quieter/database/schema";
+import { mailbox, member, tables } from "@quieter/database/schema";
 import { serverEnv } from "@quieter/env/server";
 import { betterAuth } from "better-auth";
 import { drizzleAdapter } from "better-auth/adapters/drizzle";
-import { and, eq, isNull } from "drizzle-orm";
+import { and, eq, isNotNull, notExists } from "drizzle-orm";
 
 import { lazyAuth } from "./lazy-auth";
 import { ensureUserOrganizationState } from "./organization";
+
+export const hasCompletedOnboarding = (user: {
+  onboardingCompletedAt?: Date | null;
+  termsAcceptedAt?: Date | null;
+}) => Boolean(user.onboardingCompletedAt) && Boolean(user.termsAcceptedAt);
 
 const sessionAuth = lazyAuth(() =>
   betterAuth({
@@ -54,7 +59,7 @@ export const getSessionWithOrganization = async (headers: Headers) =>
     if (!session?.user) {
       return session;
     }
-    const orphanedMailboxes =
+    const staleMailboxPlacements =
       session.user.defaultOrganizationProvisioned === true
         ? await db
             .select({ id: mailbox.id })
@@ -63,14 +68,25 @@ export const getSessionWithOrganization = async (headers: Headers) =>
               and(
                 eq(mailbox.ownerUserId, session.user.id),
                 eq(mailbox.provider, "gmail"),
-                isNull(mailbox.organizationId)
+                isNotNull(mailbox.organizationId),
+                notExists(
+                  db
+                    .select({ id: member.id })
+                    .from(member)
+                    .where(
+                      and(
+                        eq(member.organizationId, mailbox.organizationId),
+                        eq(member.userId, session.user.id)
+                      )
+                    )
+                )
               )
             )
             .limit(1)
         : [];
     if (
       session.user.defaultOrganizationProvisioned !== true ||
-      orphanedMailboxes.length > 0
+      staleMailboxPlacements.length > 0
     ) {
       await ensureUserOrganizationState(session.user);
       return {

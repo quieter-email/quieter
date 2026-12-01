@@ -1,13 +1,18 @@
+import type {
+  cleanupRateLimitBuckets,
+  consumeRateLimit,
+} from "@quieter/orpc/abuse-protection";
 import { beforeEach, describe, expect, test, vi } from "vite-plus/test";
 
-import { getOrganizationApiKeyOrganizationId } from "./organization-api-auth";
+import { authorizeOrganizationApiKey } from "./organization-api-auth";
 
 const mocks = vi.hoisted(() => ({
+  consumeRateLimit: vi.fn<typeof consumeRateLimit>(),
   hasBillingAccess: vi.fn<() => Promise<boolean>>(),
   verifyApiKey: vi.fn<
     () => Promise<{
       valid: boolean;
-      key: { configId: string; referenceId: string } | null;
+      key: { configId: string; id: string; referenceId: string } | null;
     }>
   >(),
 }));
@@ -18,15 +23,24 @@ vi.mock("@quieter/auth", () => ({
 }));
 // oxlint-disable-next-line vitest/prefer-import-in-mock -- Only the API authorization contract is needed here.
 vi.mock("@quieter/orpc/organization-mail", () => ({
-  ORGANIZATION_API_KEY_CONFIG_ID: "organization",
   organizationHasBillingFeature: mocks.hasBillingAccess,
+}));
+
+vi.mock(import("@quieter/orpc/abuse-protection"), () => ({
+  cleanupRateLimitBuckets: vi.fn<typeof cleanupRateLimitBuckets>(),
+  consumeRateLimit: mocks.consumeRateLimit,
 }));
 
 describe("organization API access", () => {
   beforeEach(() => {
     vi.resetAllMocks();
+    mocks.consumeRateLimit.mockResolvedValue({
+      allowed: true,
+      remaining: 1,
+      resetAt: new Date(),
+    });
     mocks.verifyApiKey.mockResolvedValue({
-      key: { configId: "organization", referenceId: "team-a" },
+      key: { configId: "organization", id: "key-a", referenceId: "team-a" },
       valid: true,
     });
   });
@@ -39,30 +53,30 @@ describe("organization API access", () => {
       "https://quieter.email/api/messages/message-a",
       { headers: { authorization: "Bearer test-key" } }
     );
-    await expect(
-      getOrganizationApiKeyOrganizationId(request)
-    ).resolves.toBeNull();
-    await expect(getOrganizationApiKeyOrganizationId(request)).resolves.toBe(
-      "team-a"
-    );
+    await expect(authorizeOrganizationApiKey(request)).resolves.toMatchObject({
+      status: 403,
+    });
+    await expect(authorizeOrganizationApiKey(request)).resolves.toMatchObject({
+      organizationId: "team-a",
+    });
   });
 
   test("does not look up billing for an invalid key", async () => {
     mocks.verifyApiKey.mockResolvedValue({ key: null, valid: false });
     await expect(
-      getOrganizationApiKeyOrganizationId(
+      authorizeOrganizationApiKey(
         new Request("https://quieter.email/api/send", {
           headers: { authorization: "Bearer test-key" },
         })
       )
-    ).resolves.toBeNull();
+    ).resolves.toMatchObject({ status: 401 });
     expect(mocks.hasBillingAccess).not.toHaveBeenCalled();
   });
 
   test("does not grant access when billing is unavailable", async () => {
     mocks.hasBillingAccess.mockRejectedValue(new Error("Billing unavailable"));
     await expect(
-      getOrganizationApiKeyOrganizationId(
+      authorizeOrganizationApiKey(
         new Request("https://quieter.email/api/send", {
           headers: { authorization: "Bearer test-key" },
         })

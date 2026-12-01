@@ -45,11 +45,16 @@ const MICROCENTS_PER_CENT = 1_000_000;
 export const BILLING_USAGE_KINDS = [
   "aiChat",
   "aiMemory",
+  "dictation",
+  "replySuggestion",
+  "semanticSearch",
+  "searchPreparation",
   "mailAction",
   "autoLabel",
   "importance",
   "usefulDetails",
   "verificationCode",
+  "reminderSuggestion",
   "inboundMail",
   "outboundMail",
   "other",
@@ -211,6 +216,11 @@ export const billingCreditUsageKind = sql<BillingUsageKind>`case
     when ${and(eq(billingCreditUsageEvent.category, "ai"), eq(sql`${billingCreditUsageEvent.metadata}->>'usageKind'`, "mailAction"))} then 'mailAction'
     when ${and(eq(billingCreditUsageEvent.category, "ai"), eq(sql`${billingCreditUsageEvent.metadata}->>'usageKind'`, "usefulDetails"))} then 'usefulDetails'
     when ${and(eq(billingCreditUsageEvent.category, "ai"), eq(sql`${billingCreditUsageEvent.metadata}->>'usageKind'`, "verificationCode"))} then 'verificationCode'
+    when ${and(eq(billingCreditUsageEvent.category, "ai"), eq(sql`${billingCreditUsageEvent.metadata}->>'usageKind'`, "reminderSuggestion"))} then 'reminderSuggestion'
+    when ${and(eq(billingCreditUsageEvent.category, "ai"), eq(sql`${billingCreditUsageEvent.metadata}->>'usageKind'`, "dictation"))} then 'dictation'
+    when ${and(eq(billingCreditUsageEvent.category, "ai"), eq(sql`${billingCreditUsageEvent.metadata}->>'usageKind'`, "replySuggestion"))} then 'replySuggestion'
+    when ${and(eq(billingCreditUsageEvent.category, "ai"), eq(sql`${billingCreditUsageEvent.metadata}->>'usageKind'`, "semanticSearch"))} then 'semanticSearch'
+    when ${and(eq(billingCreditUsageEvent.category, "ai"), eq(sql`${billingCreditUsageEvent.metadata}->>'usageKind'`, "searchPreparation"))} then 'searchPreparation'
     when ${eq(billingCreditUsageEvent.category, "ai")} then 'aiChat'
     else 'other'
   end`;
@@ -392,6 +402,8 @@ export const createPolarAccountUsageEvent = (input: {
   };
 };
 
+const billingReportBufferMs = 60_000;
+
 export const reportBillingCreditUsageEvent = async (eventId: string) => {
   const [row] = await db
     .select()
@@ -414,6 +426,22 @@ export const reportBillingCreditUsageEvent = async (eventId: string) => {
   ) {
     return { polarEventDeferredReason: null, polarEventReportedAt: null };
   }
+  let periodEnd: Date | null = null;
+  const defer = async (reason: "closed_period" | "unconfirmed_period") => {
+    await db
+      .update(billingCreditUsageEvent)
+      .set({
+        polarEventDeferredAt: new Date(),
+        polarEventDeferredReason: reason,
+      })
+      .where(
+        and(
+          eq(billingCreditUsageEvent.id, row.id),
+          isNull(billingCreditUsageEvent.polarEventReportedAt)
+        )
+      );
+    return { polarEventDeferredReason: reason, polarEventReportedAt: null };
+  };
   if (row.scope === "account") {
     const [subscription] =
       row.providerSubscriptionId === null
@@ -452,16 +480,12 @@ export const reportBillingCreditUsageEvent = async (eventId: string) => {
       row.createdAt < subscription.currentPeriodEnd &&
       (subscription.status === "active" || subscription.status === "trialing");
     if (closed || !confirmed) {
-      const reason = closed ? "closed_period" : "unconfirmed_period";
-      await db
-        .update(billingCreditUsageEvent)
-        .set({ polarEventDeferredAt: now, polarEventDeferredReason: reason })
-        .where(eq(billingCreditUsageEvent.id, row.id));
-      return { polarEventDeferredReason: reason, polarEventReportedAt: null };
+      return await defer(closed ? "closed_period" : "unconfirmed_period");
     }
+    periodEnd = subscription.currentPeriodEnd;
   } else {
     const [eligible] = await db
-      .select({ id: billingCreditUsageEvent.id })
+      .select({ periodEnd: billingSubscription.currentPeriodEnd })
       .from(billingCreditUsageEvent)
       .innerJoin(
         billingSubscription,
@@ -473,20 +497,15 @@ export const reportBillingCreditUsageEvent = async (eventId: string) => {
           gt(billingSubscription.currentPeriodEnd, now)
         )
       )
+      .orderBy(asc(billingSubscription.currentPeriodEnd))
       .limit(1);
     if (eligible === undefined) {
-      await db
-        .update(billingCreditUsageEvent)
-        .set({
-          polarEventDeferredAt: now,
-          polarEventDeferredReason: "closed_period",
-        })
-        .where(eq(billingCreditUsageEvent.id, row.id));
-      return {
-        polarEventDeferredReason: "closed_period",
-        polarEventReportedAt: null,
-      };
+      return await defer("closed_period");
     }
+    ({ periodEnd } = eligible);
+  }
+  if (periodEnd.getTime() <= Date.now() + billingReportBufferMs) {
+    return await defer("unconfirmed_period");
   }
   const externalCustomerId =
     row.externalCustomerId ??
@@ -495,6 +514,10 @@ export const reportBillingCreditUsageEvent = async (eventId: string) => {
       : null);
   if (externalCustomerId === null) {
     throw new Error("The usage reporting destination is unavailable.");
+  }
+  const { ingestPolarEvents } = await import("./polar.ts");
+  if (periodEnd.getTime() <= Date.now() + billingReportBufferMs) {
+    return await defer("unconfirmed_period");
   }
   const [attempt] = await db
     .update(billingCreditUsageEvent)
@@ -516,25 +539,33 @@ export const reportBillingCreditUsageEvent = async (eventId: string) => {
   if (attempt === undefined) {
     return { polarEventDeferredReason: null, polarEventReportedAt: null };
   }
-  const { ingestPolarEvents } = await import("./polar.ts");
-  await ingestPolarEvents([
-    row.scope === "account"
-      ? createPolarAccountUsageEvent({
-          billableCostMicroCents: row.billableCostMicroCents,
-          createdAt: row.createdAt,
-          eventId: row.id,
-          externalCustomerId,
-        })
-      : createPolarCreditUsageEvent({
-          account: { externalCustomerId },
-          billableCostMicroCents: row.billableCostMicroCents,
-          category: row.category,
-          costMicroCents: row.costMicroCents,
-          createdAt: row.createdAt,
-          eventId: row.id,
-          metadata: row.metadata ?? {},
-        }),
-  ]);
+  if (periodEnd.getTime() <= Date.now() + billingReportBufferMs) {
+    return await defer("unconfirmed_period");
+  }
+  const ingested = await ingestPolarEvents(
+    [
+      row.scope === "account"
+        ? createPolarAccountUsageEvent({
+            billableCostMicroCents: row.billableCostMicroCents,
+            createdAt: row.createdAt,
+            eventId: row.id,
+            externalCustomerId,
+          })
+        : createPolarCreditUsageEvent({
+            account: { externalCustomerId },
+            billableCostMicroCents: row.billableCostMicroCents,
+            category: row.category,
+            costMicroCents: row.costMicroCents,
+            createdAt: row.createdAt,
+            eventId: row.id,
+            metadata: row.metadata ?? {},
+          }),
+    ],
+    { notAfter: new Date(periodEnd.getTime() - billingReportBufferMs) }
+  );
+  if (!ingested) {
+    return await defer("unconfirmed_period");
+  }
   await db
     .update(billingCreditUsageEvent)
     .set({

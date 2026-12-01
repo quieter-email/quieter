@@ -1,6 +1,9 @@
 "use client";
 
-import { shouldIgnoreAppShortcut } from "@quieter/app/features/hotkeys/domain/hotkey-guards";
+import {
+  APP_SHORTCUT_EVENT_OPTIONS,
+  claimAppShortcut,
+} from "@quieter/app/features/hotkeys/domain/hotkey-guards";
 import type { ThreadPressGesture } from "@quieter/app/features/message-list/components/message-list-types";
 import { toastError } from "@quieter/app/lib/error-toast";
 import type { ThreadListEntry } from "@quieter/app/lib/gmail/thread-list";
@@ -580,7 +583,7 @@ export const useMessageListSelection = ({
   useHotkey(
     "Mod+A",
     (event) => {
-      if (shouldIgnoreAppShortcut(event)) {
+      if (!claimAppShortcut(event)) {
         return;
       }
       toggleAllLoadedThreads(true);
@@ -588,15 +591,14 @@ export const useMessageListSelection = ({
     {
       enabled: threadedMessages.length > 0,
       ignoreInputs: true,
-      preventDefault: true,
-      stopPropagation: true,
+      ...APP_SHORTCUT_EVENT_OPTIONS,
     }
   );
 
   useHotkey(
     "Escape",
     (event) => {
-      if (shouldIgnoreAppShortcut(event)) {
+      if (!claimAppShortcut(event)) {
         return;
       }
       clearSelection();
@@ -604,8 +606,7 @@ export const useMessageListSelection = ({
     {
       enabled: selectedThreadIds.size > 0,
       ignoreInputs: true,
-      preventDefault: true,
-      stopPropagation: true,
+      ...APP_SHORTCUT_EVENT_OPTIONS,
     }
   );
 

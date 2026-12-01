@@ -11,6 +11,7 @@ import {
   countScheduledSends,
   createScheduledSend,
   getScheduledSendByOperation,
+  getScheduledSendPreview,
   listScheduledSends,
   recoverScheduledSendAttempt,
   rescheduleSend,
@@ -47,6 +48,13 @@ export const scheduledSendsRouter = {
     .handler(
       async ({ context, input }) =>
         await listScheduledSends({ ...input, userId: context.userId })
+    ),
+  preview: protectedProcedure
+    .route({ method: "GET" })
+    .input(scheduledSendActionSchema)
+    .handler(
+      async ({ context, input }) =>
+        await getScheduledSendPreview({ ...input, userId: context.userId })
     ),
   recoverAttempt: protectedProcedure
     .input(scheduledSendOperationSchema)

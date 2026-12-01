@@ -9,6 +9,8 @@ import { getSessionUser } from "#/lib/auth.functions";
 export const Route = createFileRoute("/_app/desktop/auth")({
   validateSearch: (search) => ({
     desktopAuth: desktopAuthQuerySchema.safeParse(search).data ?? null,
+    deviceCleanup:
+      search.deviceCleanup === "unavailable" ? "unavailable" : undefined,
   }),
   ssr: "data-only",
   loader: async () => ({ user: await loadFreshSessionUser(getSessionUser) }),

@@ -8,7 +8,11 @@ import {
   member,
 } from "@quieter/database/schema";
 import { serverEnv } from "@quieter/env/server";
-import { mailConnectionSchema, signMailPayload } from "@quieter/mail/updates";
+import {
+  MAILBOX_ACCESS_UPDATE_SCOPE,
+  mailConnectionSchema,
+  signMailPayload,
+} from "@quieter/mail/updates";
 import type { MailUpdate } from "@quieter/mail/updates";
 import { reportError } from "@quieter/observability";
 import { and, eq, isNull } from "drizzle-orm";
@@ -30,9 +34,10 @@ export const listMailUpdateRecipients = async (
       ? [selected.ownerUserId]
       : [];
   }
-  if (selected.provider !== "managed") {
+  if (selected.provider !== "managed" || selected.organizationId === null) {
     return [];
   }
+  const { organizationId } = selected;
   const [direct, division, owners] = await Promise.all([
     database
       .select({ userId: member.userId })
@@ -42,7 +47,7 @@ export const listMailUpdateRecipients = async (
         and(
           eq(member.id, mailboxGrant.memberId),
           eq(member.userId, mailboxGrant.userId),
-          eq(member.organizationId, selected.organizationId)
+          eq(member.organizationId, organizationId)
         )
       )
       .where(eq(mailboxGrant.mailboxId, mailboxId)),
@@ -63,8 +68,8 @@ export const listMailUpdateRecipients = async (
         and(
           eq(mailbox.id, mailboxId),
           isNull(mailbox.managedOwnerUserId),
-          eq(member.organizationId, selected.organizationId),
-          eq(organizationDivision.organizationId, selected.organizationId)
+          eq(member.organizationId, organizationId),
+          eq(organizationDivision.organizationId, organizationId)
         )
       ),
     selected.managedOwnerUserId
@@ -74,7 +79,7 @@ export const listMailUpdateRecipients = async (
           .where(
             and(
               eq(member.userId, selected.managedOwnerUserId),
-              eq(member.organizationId, selected.organizationId)
+              eq(member.organizationId, organizationId)
             )
           )
       : Promise.resolve([]),
@@ -225,3 +230,21 @@ export const withMailUpdate =
     await publishMailUpdate({ mailboxId, type });
     return result;
   };
+
+export const notifyMailboxAccess = async (
+  context: { scheduleBackgroundTask?: (task: Promise<unknown>) => void },
+  recipientUserIds: readonly string[]
+) => {
+  if (recipientUserIds.length === 0) {
+    return;
+  }
+  const notification = publishMailUpdate(
+    { mailboxId: MAILBOX_ACCESS_UPDATE_SCOPE, type: "details.changed" },
+    { recipientUserIds }
+  );
+  if (context.scheduleBackgroundTask) {
+    context.scheduleBackgroundTask(notification);
+  } else {
+    await notification;
+  }
+};

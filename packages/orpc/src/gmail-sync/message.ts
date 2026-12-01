@@ -761,53 +761,91 @@ export const processGmailMessage = async ({
       attempt.autoLabel.outcome = "disabled";
       attempt.autoLabel.path = "disabled";
     }
-    const [verificationCode, autoLabel] = await Promise.allSettled([
-      shouldExtractCode
-        ? runReceiveStage({
-            execute: async (identity) =>
-              await processMailVerificationCode({
-                assertWorkActive,
-                loadMessage,
-                mailboxId: identity.mailboxId,
-                messageId: identity.messageId,
-                organizationId,
-                userId,
-              }),
-            identity: { mailboxId, messageId: gmailMessageId },
-            onAttempt: (stage) => {
-              verificationCodeMs = stage.elapsedMs;
-              if (stage.status === "failed") {
-                attempt.verificationCodeOutcome = "error";
-              }
-            },
-            stage: "verification_code",
-          })
-        : Promise.resolve({ status: "disabled" } as const),
-      shouldLabel
-        ? runReceiveStage({
-            execute: async (identity) =>
-              await processAutoLabelMessage({
-                accessToken,
-                assertWorkActive,
-                attempt: attempt.autoLabel,
-                getAutoLabelContext: automationRuntime.getAutoLabelContext,
-                getBudgetStatus: automationRuntime.getBudgetStatus,
-                gmailMessageId: identity.messageId,
-                loadMessage,
-                mailboxId: identity.mailboxId,
-                userId,
-              }),
-            identity: { mailboxId, messageId: gmailMessageId },
-            onAttempt: (stage) => {
-              autoLabelMs = stage.elapsedMs;
-              if (stage.status === "failed") {
-                attempt.autoLabel.outcome = "error";
-              }
-            },
-            stage: "auto_label",
-          })
-        : Promise.resolve({ status: "disabled" } as const),
-    ]);
+    const [verificationCode, autoLabel, observation] = await Promise.allSettled(
+      [
+        shouldExtractCode
+          ? runReceiveStage({
+              execute: async (identity) =>
+                await processMailVerificationCode({
+                  assertWorkActive,
+                  loadMessage,
+                  mailboxId: identity.mailboxId,
+                  messageId: identity.messageId,
+                  organizationId,
+                  userId,
+                }),
+              identity: { mailboxId, messageId: gmailMessageId },
+              onAttempt: (stage) => {
+                verificationCodeMs = stage.elapsedMs;
+                if (stage.status === "failed") {
+                  attempt.verificationCodeOutcome = "error";
+                }
+              },
+              stage: "verification_code",
+            })
+          : Promise.resolve({ status: "disabled" } as const),
+        shouldLabel
+          ? runReceiveStage({
+              execute: async (identity) =>
+                await processAutoLabelMessage({
+                  accessToken,
+                  assertWorkActive,
+                  attempt: attempt.autoLabel,
+                  getAutoLabelContext: automationRuntime.getAutoLabelContext,
+                  getBudgetStatus: automationRuntime.getBudgetStatus,
+                  gmailMessageId: identity.messageId,
+                  loadMessage,
+                  mailboxId: identity.mailboxId,
+                  userId,
+                }),
+              identity: { mailboxId, messageId: gmailMessageId },
+              onAttempt: (stage) => {
+                autoLabelMs = stage.elapsedMs;
+                if (stage.status === "failed") {
+                  attempt.autoLabel.outcome = "error";
+                }
+              },
+              stage: "auto_label",
+            })
+          : Promise.resolve({ status: "disabled" } as const),
+        loadMessage().then(async (message) => {
+          if (capturedSnapshot === undefined) {
+            return;
+          }
+          const snapshot = capturedSnapshot;
+          await writeGmailCapturedMessage({
+            mailboxId,
+            snapshot,
+            source: "history",
+          });
+          const receivedAt = Number(message?.internalDate);
+          await Promise.all([
+            handleSnoozeInbound({
+              mailboxId,
+              messageId: snapshot.id,
+              threadId: snapshot.threadId,
+            }),
+            message &&
+            !message.draftId &&
+            message.labelIds?.some((label) =>
+              AUTO_LABEL_EXCLUDED_LABELS.has(label)
+            ) !== true &&
+            Number.isFinite(receivedAt) &&
+            receivedAt > 0
+              ? observeReminderMail({
+                  mailboxId,
+                  messageId: message.id,
+                  receivedAt: new Date(receivedAt),
+                  suggest:
+                    triggerActions &&
+                    (!recovering || recoveredAge <= RECOVERY_ACTION_MAX_AGE_MS),
+                  threadId: message.threadId,
+                })
+              : undefined,
+          ]);
+        }),
+      ]
+    );
     const labelFinishedAt = performance.now();
     attempt.autoLabelMs = autoLabelMs;
     attempt.criticalMs = labelFinishedAt - startedAt;
@@ -819,6 +857,7 @@ export const processGmailMessage = async ({
       }
     }
     if (
+      observation.status === "fulfilled" &&
       verificationCode.status === "fulfilled" &&
       verificationCode.value.status !== "retry" &&
       autoLabel.status === "fulfilled" &&
@@ -833,20 +872,6 @@ export const processGmailMessage = async ({
 
     const followUpStartedAt = performance.now();
     const followUpOutcomes = await Promise.allSettled([
-      loadMessage().then(async () => {
-        if (capturedSnapshot !== undefined) {
-          await writeGmailCapturedMessage({
-            mailboxId,
-            snapshot: capturedSnapshot,
-            source: "history",
-          });
-          await handleSnoozeInbound({
-            mailboxId,
-            messageId: capturedSnapshot.id,
-            threadId: capturedSnapshot.threadId,
-          });
-        }
-      }),
       loadMessage().then(async (message) => {
         if (message) {
           await captureMailboxMessageMemory({
@@ -883,12 +908,6 @@ export const processGmailMessage = async ({
                 identity: { mailboxId, messageId: message.id },
                 stage: "personal_actions",
               });
-              await observeReminderMail({
-                mailboxId,
-                messageId: message.id,
-                receivedAt: new Date(receivedAt),
-                threadId: message.threadId,
-              });
             }
           })
         : undefined,
@@ -896,7 +915,12 @@ export const processGmailMessage = async ({
     attempt.followUpMs = performance.now() - followUpStartedAt;
     const failures = new Set<unknown>();
     let throttled: GmailServiceError | undefined;
-    for (const outcome of [verificationCode, autoLabel, ...followUpOutcomes]) {
+    for (const outcome of [
+      verificationCode,
+      autoLabel,
+      observation,
+      ...followUpOutcomes,
+    ]) {
       if (outcome?.status === "rejected") {
         const error: unknown = outcome.reason;
         failures.add(error);

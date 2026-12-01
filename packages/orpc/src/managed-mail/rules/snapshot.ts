@@ -4,6 +4,7 @@ import {
   managedMailboxRuleDefinitionSchema,
   managedMailboxRuleActionSchema,
 } from "@quieter/mail/mailbox-organization";
+import type { ManagedMailboxRuleDefinition } from "@quieter/mail/mailbox-organization";
 import { z } from "zod";
 
 import { hashRequest } from "../../request-hash";
@@ -11,12 +12,27 @@ import { hashRequest } from "../../request-hash";
 export const managedRuleSnapshotSchema =
   managedMailboxRuleDefinitionSchema.extend({
     actions: managedMailboxRuleActionSchema.array().max(20),
+    approvedMatchCount: z.number().int().nonnegative().optional(),
     id: z.string(),
     ownerUserId: z.string().nullable(),
     revision: z.string(),
+    scopeCutoff: z.iso.datetime().optional(),
   });
 
 export type ManagedRuleSnapshot = z.infer<typeof managedRuleSnapshotSchema>;
+
+export const getManagedRuleEffectRevision = (
+  definition: Pick<
+    ManagedMailboxRuleDefinition,
+    "actions" | "conditionGroups" | "labelIds" | "matchMode" | "search"
+  >
+) =>
+  hashRequest({
+    actions: getManagedMailboxRuleActions(definition),
+    conditionGroups: definition.conditionGroups ?? [],
+    matchMode: definition.matchMode,
+    search: definition.search,
+  });
 
 export const snapshotManagedRule = (
   rule: typeof managedMailRule.$inferSelect
@@ -31,12 +47,18 @@ export const snapshotManagedRule = (
     ...definition,
     id: rule.id,
     ownerUserId,
-    revision: hashRequest({
-      actions: definition.actions,
-      conditionGroups: definition.conditionGroups,
-      matchMode: definition.matchMode,
-      ownerUserId,
-      search: definition.search,
-    }),
+    revision: getManagedRuleEffectRevision(definition),
+  });
+};
+
+export const getManagedRuleEditRevision = (
+  rule: typeof managedMailRule.$inferSelect
+) => {
+  const snapshot = snapshotManagedRule(rule);
+  return hashRequest({
+    enabled: rule.enabled,
+    name: rule.name,
+    ownerUserId: snapshot.ownerUserId,
+    revision: snapshot.revision,
   });
 };

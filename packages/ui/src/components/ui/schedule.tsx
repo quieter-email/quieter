@@ -38,6 +38,13 @@ export type ScheduleItem = {
   id: string;
   occurrenceId?: string;
   preview?: true;
+  readOnly?: boolean;
+  repeatedHour?: {
+    startMinute: number;
+    endMinute: number;
+    startOffset: string;
+    endOffset: string;
+  };
   startMinute: number;
   title: string;
   tone?:
@@ -59,7 +66,6 @@ export type ScheduleProps = {
   items: ScheduleItem[];
   onDateChange?: (date: string) => void;
   onEventClick: (id: string) => void;
-  onEmptyClick?: () => void;
   onEventMove?: (input: {
     allDay: boolean;
     date: string;
@@ -206,7 +212,6 @@ export const Schedule = ({
   items,
   onDateChange,
   onEventClick,
-  onEmptyClick,
   onEventMove,
   onEventResize,
   onSlotCreate,
@@ -566,6 +571,18 @@ export const Schedule = ({
   ) => {
     const compact = presentation !== "timed";
     const duration = item.endMinute - item.startMinute;
+    const startLabel = item.repeatedHour
+      ? `${formatTimeMinute(item.repeatedHour.startMinute, timeFormat)} UTC${item.repeatedHour.startOffset}`
+      : formatTimeMinute(item.startMinute, timeFormat);
+    const endLabel = item.repeatedHour
+      ? `${formatTimeMinute(item.repeatedHour.endMinute, timeFormat)} UTC${item.repeatedHour.endOffset}`
+      : formatTimeMinute(item.endMinute, timeFormat);
+    const timeLabel = item.allDay ? "all day" : `${startLabel} to ${endLabel}`;
+    let actionLabel =
+      item.readOnly === true ? "Open event details." : "Open event to edit.";
+    if (item.preview) {
+      actionLabel = "Unsaved event preview.";
+    }
     // Calendar colors come from external calendars and cannot use fixed theme tokens.
     const externalColor =
       item.color && /^#(?:[\da-f]{3}|[\da-f]{6})$/iu.test(item.color)
@@ -578,7 +595,7 @@ export const Schedule = ({
       // Schedule targets need data-sized geometry, drag anchors and dense event typography.
       // Shared Button sizes cannot express this timed positioning or month-row interaction.
       <button
-        aria-label={`${item.title}, ${item.allDay ? "all day" : `${formatTimeMinute(item.startMinute, timeFormat)} to ${formatTimeMinute(item.endMinute, timeFormat)}`}. ${item.preview ? "Unsaved event preview." : "Open event to edit."}`}
+        aria-label={`${item.title}, ${timeLabel}. ${actionLabel}`}
         aria-pressed={item.preview ? undefined : selectedId === item.id}
         className={cn(
           // Mixing the calendar color toward the theme foreground keeps tinted text readable in light and dark themes.
@@ -614,14 +631,18 @@ export const Schedule = ({
         onLostPointerCapture={eventDrag.handleCancel}
         onPointerCancel={eventDrag.handleCancel}
         onPointerDown={(event) => {
-          if (presentation !== "agenda") {
+          if (
+            presentation !== "agenda" &&
+            item.readOnly !== true &&
+            !item.repeatedHour
+          ) {
             eventDrag.handlePointerDown(event, item, !compact && !item.allDay);
           }
         }}
         onPointerMove={eventDrag.handlePointerMove}
         onPointerUp={eventDrag.handlePointerUp}
         style={eventColorStyle}
-        title={`${item.title}${item.allDay ? "" : `, ${formatTimeMinute(item.startMinute, timeFormat)} – ${formatTimeMinute(item.endMinute, timeFormat)}`}${item.detail ? `, ${item.detail}` : ""}`}
+        title={`${item.title}${item.allDay ? "" : `, ${timeLabel}`}${item.detail ? `, ${item.detail}` : ""}`}
         type="button"
       >
         <span
@@ -631,16 +652,13 @@ export const Schedule = ({
           })}
         >
           {presentation === "compact" && !item.allDay ? (
-            <span className="mr-1 font-normal">
-              {formatTimeMinute(item.startMinute, timeFormat)}
-            </span>
+            <span className="mr-1 font-normal">{startLabel}</span>
           ) : null}
           {item.title}
         </span>
-        {!compact && !item.allDay && duration >= 45 ? (
+        {((!compact && duration >= 45) || item.repeatedHour) && !item.allDay ? (
           <span className="mt-0.5 w-full shrink-0 truncate text-caption opacity-75">
-            {formatTimeMinute(item.startMinute, timeFormat)} –{" "}
-            {formatTimeMinute(item.endMinute, timeFormat)}
+            {timeLabel}
           </span>
         ) : null}
         {!compact && duration >= 90 && item.detail ? (
@@ -685,7 +703,10 @@ export const Schedule = ({
             <p className="pt-1 text-caption text-muted-fg">
               {item.allDay
                 ? "All day"
-                : formatTimeMinute(item.startMinute, timeFormat)}
+                : formatTimeMinute(
+                    item.repeatedHour?.startMinute ?? item.startMinute,
+                    timeFormat
+                  )}
             </p>
             {renderEvent(item, "agenda")}
           </div>
@@ -782,14 +803,7 @@ export const Schedule = ({
                       role="presentation"
                       onClick={(event) => {
                         if (
-                          event.target instanceof Element &&
-                          !event.target.closest("button")
-                        ) {
-                          onEmptyClick?.();
-                        }
-                      }}
-                      onDoubleClick={(event) => {
-                        if (
+                          event.detail <= 1 &&
                           event.target instanceof Element &&
                           !event.target.closest("button")
                         ) {
@@ -801,14 +815,9 @@ export const Schedule = ({
                         <Button
                           aria-label={`Create event on ${dateFormatter.format(new Date(`${date}T12:00:00Z`))}`}
                           onClick={(event) => {
-                            if (event.detail === 0) {
+                            if (event.detail <= 1) {
                               onSlotCreate({ allDay: true, date, minute: 0 });
-                            } else if (event.detail === 1) {
-                              onEmptyClick?.();
                             }
-                          }}
-                          onDoubleClick={() => {
-                            onSlotCreate({ allDay: true, date, minute: 0 });
                           }}
                           size="compact"
                           variant={date === today ? "default" : dateVariant}
@@ -964,14 +973,9 @@ export const Schedule = ({
                 aria-label={`Create all-day event on ${date}`}
                 className="absolute inset-0 outline-none hover:bg-control-hover focus-visible:ring-1 focus-visible:ring-ring focus-visible:outline-hidden focus-visible:ring-inset"
                 onClick={(event) => {
-                  if (event.detail === 0) {
+                  if (event.detail <= 1) {
                     onSlotCreate({ allDay: true, date, minute: 0 });
-                  } else if (event.detail === 1) {
-                    onEmptyClick?.();
                   }
-                }}
-                onDoubleClick={() => {
-                  onSlotCreate({ allDay: true, date, minute: 0 });
                 }}
                 type="button"
               />
@@ -1028,35 +1032,12 @@ export const Schedule = ({
                 return;
               }
               const minute = Number(button.dataset.slotMinute);
-              if (event.detail === 0) {
-                onSlotCreate({ allDay: false, date, minute });
-              } else if (event.detail === 1 && !suppressSlotClickRef.current) {
-                onEmptyClick?.();
-              }
-            }}
-            onDoubleClick={(event) => {
-              const button = event.target;
               if (
-                !(button instanceof HTMLButtonElement) ||
-                !Object.hasOwn(button.dataset, "slotMinute")
+                event.detail <= 1 &&
+                (event.detail === 0 || !suppressSlotClickRef.current)
               ) {
-                return;
+                onSlotCreate({ allDay: false, date, minute });
               }
-              const minute = Number(button.dataset.slotMinute);
-              if (suppressSlotClickRef.current) {
-                return;
-              }
-              const clickedMinute =
-                getSlotMinute({
-                  boundary: "start",
-                  button,
-                  clientY: event.clientY,
-                }) ?? minute;
-              onSlotCreate({
-                allDay: false,
-                date,
-                minute: clickedMinute,
-              });
             }}
             onKeyDown={(event) => {
               const button = event.target;
@@ -1229,7 +1210,10 @@ export const Schedule = ({
                     style={eventStyle}
                   >
                     {renderEvent({ ...item, endMinute })}
-                    {onEventResize && !item.preview ? (
+                    {onEventResize &&
+                    !item.preview &&
+                    item.readOnly !== true &&
+                    !item.repeatedHour ? (
                       <IconButtonTooltip label="Resize event, or use arrow keys">
                         <button
                           aria-label={`Resize ${item.title}. Use up or down arrows to adjust by 15 minutes.`}

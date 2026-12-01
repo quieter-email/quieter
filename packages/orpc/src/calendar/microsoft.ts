@@ -30,7 +30,10 @@ import {
   requestMicrosoftGraph,
 } from "../connectors/microsoft-graph";
 import type { MicrosoftGraphAuth } from "../connectors/microsoft-graph";
-import { runAuthorizedConnector } from "../connectors/runtime";
+import {
+  ConnectorHttpError,
+  runAuthorizedConnector,
+} from "../connectors/runtime";
 import {
   fromMicrosoftRecurrence,
   microsoftRecurrenceSchema,
@@ -297,12 +300,17 @@ const withCalendar = async <T>(
     }
   );
 
-const readEvent = async (
+const readEventInZone = async (
   context: CalendarContext,
-  eventId: string
+  eventId: string,
+  responsePreference = prefer
 ): Promise<MicrosoftEvent> => {
   const path = `me/calendars/${encodeURIComponent(context.calendarId)}/events/${encodeURIComponent(eventId)}`;
-  const response = await requestMicrosoftGraph({ ...context, path, prefer });
+  const response = await requestMicrosoftGraph({
+    ...context,
+    path,
+    prefer: responsePreference,
+  });
   const event = eventSchema.parse(
     JSON.parse(await readBoundedMicrosoftContent(response, 1024 * 1024))
   );
@@ -311,23 +319,43 @@ const readEvent = async (
       message: "This event is no longer available. Refresh your calendar.",
     });
   }
-  if (
-    event.isAllDay &&
-    event.originalStartTimeZone &&
-    /^[\w /+().:-]+$/u.test(event.originalStartTimeZone)
-  ) {
-    // Date-only events must be read in their original zone to retain their dates.
-    const original = await requestMicrosoftGraph({
-      ...context,
-      path,
-      prefer: `outlook.timezone="${event.originalStartTimeZone}", outlook.body-content-type="text", IdType="ImmutableId"`,
-    });
-    return eventSchema.parse(
-      JSON.parse(await readBoundedMicrosoftContent(original, 1024 * 1024))
-    );
-  }
   return event;
 };
+
+const readOriginalAllDayDates = async (
+  context: CalendarContext,
+  event: MicrosoftEvent
+): Promise<MicrosoftEvent> => {
+  const zone = event.originalStartTimeZone;
+  const originalZone = resolveCalendarTimeZone(zone);
+  if (
+    !event.isAllDay ||
+    !zone ||
+    !/^[\w /+().:-]+$/u.test(zone) ||
+    (originalZone &&
+      originalZone === resolveCalendarTimeZone(event.start.timeZone) &&
+      originalZone === resolveCalendarTimeZone(event.end.timeZone))
+  ) {
+    return event;
+  }
+  const original = await readEventInZone(
+    context,
+    event.id,
+    `outlook.timezone="${zone}", outlook.body-content-type="text", IdType="ImmutableId"`
+  );
+  if (!original.isAllDay) {
+    throw new ORPCError("CONFLICT", {
+      message: "This event changed during refresh. Try again.",
+    });
+  }
+  return original;
+};
+
+const readEvent = async (context: CalendarContext, eventId: string) =>
+  await readOriginalAllDayDates(
+    context,
+    await readEventInZone(context, eventId)
+  );
 
 const eventChanges = (
   changes: CalendarEventPatch,
@@ -371,6 +399,11 @@ const eventChanges = (
   }
   if (changes.availability !== undefined) {
     body.showAs = changes.availability;
+  }
+  if (changes.visibility === "public") {
+    throw new ORPCError("BAD_REQUEST", {
+      message: "This calendar supports default or private visibility.",
+    });
   }
   if (changes.visibility !== undefined) {
     body.sensitivity = changes.visibility === "private" ? "private" : "normal";
@@ -521,17 +554,33 @@ export const listMicrosoftCalendarEventsForUser = async (
       schema: eventSchema,
     });
     const results: CalendarEvent[] = [];
-    for (const event of events) {
-      if (event.isCancelled !== true) {
-        const result = toEvent(
-          context,
-          event.isAllDay ? await readEvent(context, event.id) : event
-        );
+    const readListedEvent = async (event: MicrosoftEvent) => {
+      if (event.isCancelled === true) {
+        return null;
+      }
+      try {
+        return toEvent(context, await readOriginalAllDayDates(context, event));
+      } catch (error) {
         if (
-          !input.query ||
-          `${result.title}\n${result.description}\n${result.location}`
-            .toLowerCase()
-            .includes(input.query.toLowerCase())
+          (error instanceof ConnectorHttpError && error.status === 404) ||
+          (error instanceof ORPCError && error.code === "NOT_FOUND")
+        ) {
+          return null;
+        }
+        throw error;
+      }
+    };
+    for (let index = 0; index < events.length; index += 4) {
+      const batch = await Promise.all(
+        events.slice(index, index + 4).map(readListedEvent)
+      );
+      for (const result of batch) {
+        if (
+          result &&
+          (!input.query ||
+            `${result.title}\n${result.description}\n${result.location}`
+              .toLowerCase()
+              .includes(input.query.toLowerCase()))
         ) {
           results.push(result);
         }

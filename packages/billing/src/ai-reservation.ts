@@ -4,7 +4,18 @@ import { db } from "@quieter/database/client";
 import { aiCreditReservation, mailbox } from "@quieter/database/schema";
 import { serverEnv } from "@quieter/env/server";
 import { reportError } from "@quieter/observability";
-import { and, eq, inArray, isNotNull, isNull, sql, sum } from "drizzle-orm";
+import {
+  and,
+  eq,
+  gte,
+  inArray,
+  isNotNull,
+  isNull,
+  lt,
+  or,
+  sql,
+  sum,
+} from "drizzle-orm";
 import { z } from "zod";
 
 import { AiCreditAdmissionBusyError } from "./ai-credit-errors.ts";
@@ -22,6 +33,7 @@ export type AiBillingContext =
       account: BillingAccount | null;
       admittedAt: Date;
       groupId: string;
+      includedOnly?: boolean;
       organizationId: string;
       usageKind: BillingUsageKind;
     };
@@ -29,6 +41,7 @@ export type AiBillingContext =
 export const createMailboxAiBillingContext = async (input: {
   externalId: string;
   mailboxId: string;
+  includedOnly?: boolean;
   usageKind: BillingUsageKind;
   userId: string;
 }): Promise<Extract<AiBillingContext, { kind: "team" }>> => {
@@ -40,6 +53,11 @@ export const createMailboxAiBillingContext = async (input: {
   if (row === undefined) {
     throw new ORPCError("FORBIDDEN", {
       message: "This mailbox is no longer available.",
+    });
+  }
+  if (row.organizationId === null) {
+    throw new ORPCError("FORBIDDEN", {
+      message: "Move this mailbox to a team to use AI features.",
     });
   }
   const entitlement = await hasUserBillingFeature({
@@ -59,6 +77,7 @@ export const createMailboxAiBillingContext = async (input: {
     account: entitlement.hasUnlimitedAccess ? null : entitlement.account,
     admittedAt: new Date(),
     groupId: input.externalId,
+    includedOnly: input.includedOnly,
     kind: "team",
     organizationId: row.organizationId,
     usageKind: input.usageKind,
@@ -128,9 +147,12 @@ export const reserveAiCreditUsage = async (
   return await db.transaction(async (tx) => {
     await lockBillingAccount(account, tx, { admission: true });
     const budget = await getBillingBudget(account, tx);
+    const authorizedCostMicroCents =
+      context.includedOnly === true
+        ? budget.includedRemainingMicroCents
+        : budget.authorizedCostMicroCents;
     const [openReservation] = await tx
       .select({
-        createdAt: aiCreditReservation.createdAt,
         id: aiCreditReservation.id,
       })
       .from(aiCreditReservation)
@@ -140,29 +162,31 @@ export const reserveAiCreditUsage = async (
             account.billingOwnerUserId !== undefined
             ? eq(aiCreditReservation.billingUserId, account.billingOwnerUserId)
             : eq(aiCreditReservation.organizationId, account.organizationId),
-          eq(aiCreditReservation.status, "reserved")
+          eq(aiCreditReservation.status, "reserved"),
+          gte(aiCreditReservation.createdAt, account.currentPeriodStart),
+          lt(aiCreditReservation.createdAt, account.currentPeriodEnd)
         )
       )
       .orderBy(aiCreditReservation.createdAt)
       .limit(1);
     if (
       openReservation !== undefined &&
-      (maximumCostMicroCents === undefined ||
-        budget.authorizedCostMicroCents === 0 ||
-        openReservation.createdAt < account.currentPeriodStart ||
-        openReservation.createdAt >= account.currentPeriodEnd)
+      (maximumCostMicroCents === undefined || authorizedCostMicroCents === 0)
     ) {
       throw new AiCreditAdmissionBusyError();
     }
-    if (budget.authorizedCostMicroCents === 0) {
+    if (authorizedCostMicroCents === 0) {
       throw new ORPCError("FORBIDDEN", {
-        message: "AI features require available usage balance.",
+        message:
+          context.includedOnly === true
+            ? "Search requires available included AI balance."
+            : "AI features require available usage balance.",
       });
     }
     if (
       maximumCostMicroCents !== undefined &&
       maximumCostMicroCents >
-        (budget.authorizedCostMicroCents ??
+        (authorizedCostMicroCents ??
           Number.MAX_SAFE_INTEGER - budget.pendingMicroCents) &&
       openReservation !== undefined
     ) {
@@ -170,7 +194,7 @@ export const reserveAiCreditUsage = async (
     }
     const reservedCostMicroCents = Math.min(
       maximumCostMicroCents ?? Number.MAX_SAFE_INTEGER,
-      budget.authorizedCostMicroCents ??
+      authorizedCostMicroCents ??
         Number.MAX_SAFE_INTEGER - budget.pendingMicroCents
     );
     const id = crypto.randomUUID();
@@ -179,7 +203,7 @@ export const reserveAiCreditUsage = async (
         ...account,
         authorizedCostMicroCents:
           maximumCostMicroCents === undefined
-            ? budget.authorizedCostMicroCents
+            ? authorizedCostMicroCents
             : reservedCostMicroCents,
         currentPeriodEnd: account.currentPeriodEnd.toISOString(),
         currentPeriodStart: account.currentPeriodStart.toISOString(),
@@ -280,7 +304,15 @@ export const reconcileAiCreditReservations = async (
         and(
           eq(aiCreditReservation.status, "reserved"),
           isNull(aiCreditReservation.actualCostMicroCents),
-          isNotNull(aiCreditReservation.providerGenerationId)
+          isNotNull(aiCreditReservation.providerGenerationId),
+          lt(aiCreditReservation.createdAt, new Date(Date.now() - 60_000)),
+          or(
+            isNull(aiCreditReservation.lastReconciledAt),
+            lt(
+              aiCreditReservation.lastReconciledAt,
+              new Date(Date.now() - 5 * 60_000)
+            )
+          )
         )
       )
       .orderBy(
@@ -318,7 +350,7 @@ export const reconcileAiCreditReservations = async (
         url.searchParams.set("id", row.providerGenerationId);
         const response = await fetch(url, {
           headers: { Authorization: `Bearer ${apiKey}` },
-          signal: AbortSignal.timeout(10_000),
+          signal: AbortSignal.timeout(3000),
         });
         if (!response.ok) {
           continue;
@@ -365,38 +397,60 @@ export const reconcileAiCreditReservations = async (
           : eq(aiCreditReservation.id, input.reservationId)
       )
     )
+    .orderBy(
+      sql`${aiCreditReservation.lastReconciledAt} asc nulls first`,
+      aiCreditReservation.id
+    )
     .limit(input.limit ?? 100);
+  let settled = 0;
   for (const row of rows) {
-    if (row.account === null || row.actualCostMicroCents === null) {
-      throw new Error("The AI billing reservation is incomplete.");
-    }
-    const account: BillingAccount = {
-      ...row.account,
-      billingOwnerUserId:
-        row.account.billingOwnerUserId ?? row.billingUserId ?? undefined,
-      currentPeriodEnd: new Date(row.account.currentPeriodEnd),
-      currentPeriodStart: new Date(row.account.currentPeriodStart),
-    };
-    const usage = {
-      account,
-      aiReservationId: row.id,
-      category: "ai",
-      costMicroCents: row.actualCostMicroCents,
-      createdAt: row.createdAt,
-      dedupeKey: `ai:reservation:${row.id}`,
-      metadata: { usageKind: row.usageKind },
-    } satisfies Parameters<typeof recordBillingCreditUsage>[0];
-    if (input.reservationId === undefined) {
-      // Recovered usage must pass subscription eligibility in the reporting sync.
-      await db.transaction(
-        async (transaction) =>
-          await recordBillingCreditUsage(usage, transaction)
-      );
-    } else {
-      await recordBillingCreditUsage(usage);
+    try {
+      if (row.account === null || row.actualCostMicroCents === null) {
+        throw new Error("The AI billing reservation is incomplete.");
+      }
+      const account: BillingAccount = {
+        ...row.account,
+        billingOwnerUserId:
+          row.account.billingOwnerUserId ?? row.billingUserId ?? undefined,
+        currentPeriodEnd: new Date(row.account.currentPeriodEnd),
+        currentPeriodStart: new Date(row.account.currentPeriodStart),
+      };
+      const usage = {
+        account,
+        aiReservationId: row.id,
+        category: "ai",
+        costMicroCents: row.actualCostMicroCents,
+        createdAt: row.createdAt,
+        dedupeKey: `ai:reservation:${row.id}`,
+        metadata: { usageKind: row.usageKind },
+      } satisfies Parameters<typeof recordBillingCreditUsage>[0];
+      if (input.reservationId === undefined) {
+        // Recovered usage must pass subscription eligibility in the reporting sync.
+        await db.transaction(
+          async (transaction) =>
+            await recordBillingCreditUsage(usage, transaction)
+        );
+      } else {
+        await recordBillingCreditUsage(usage);
+      }
+      settled += 1;
+    } catch (error) {
+      if (input.reservationId !== undefined) {
+        throw error;
+      }
+      await db
+        .update(aiCreditReservation)
+        .set({ lastReconciledAt: new Date() })
+        .where(
+          and(
+            eq(aiCreditReservation.id, row.id),
+            eq(aiCreditReservation.status, "reserved")
+          )
+        );
+      reportError(error, { operation: "billing:settle-recovered-ai-usage" });
     }
   }
-  return rows.length;
+  return settled;
 };
 
 export const settleAiCreditUsage = async (input: {

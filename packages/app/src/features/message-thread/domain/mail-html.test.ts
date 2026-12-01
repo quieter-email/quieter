@@ -2,7 +2,9 @@
 import {
   clearMailHtmlCaches,
   getCalendarLink,
+  linkifyText,
   renderEmailHtml,
+  splitQuotedText,
 } from "@quieter/app/features/message-thread/domain/mail-html";
 import { describe, expect, test } from "vite-plus/test";
 
@@ -40,6 +42,87 @@ describe("email rendering", () => {
     expect(
       result.kind === "html" && result.mail.cloneDocument().querySelector("br")
     ).toBeInstanceOf(HTMLBRElement);
+  });
+
+  test("treats unstyled client wrappers as plain text but keeps presentational HTML", () => {
+    for (const [html, kind] of [
+      [
+        '<div dir="ltr">Hello<div class="gmail_signature" data-smartmail="gmail_signature">there</div></div>',
+        "text",
+      ],
+      ['<div dir="rtl">Hello there</div>', "html"],
+      ['<div style="color:red">Hello there</div>', "html"],
+      ["<b>Hello</b> there", "html"],
+    ]) {
+      expect(
+        renderEmailHtml({
+          html,
+          shouldLoadImages: false,
+          text: "Hello there",
+          theme: "light",
+        }).kind
+      ).toBe(kind);
+    }
+  });
+
+  test("treats a Gmail reply as plain text when its quote matches the text part", () => {
+    const html = `<div dir="ltr">Sounds good</div><br><div class="gmail_quote gmail_quote_container"><div dir="ltr" class="gmail_attr">On Mon, Dec 1, 2026 at 5:55 PM Sam &lt;<a href="mailto:sam@example.com" target="_blank">sam@example.com</a>&gt; wrote:<br></div><blockquote class="gmail_quote" style="margin:0px 0px 0px 0.8ex;border-left:1px solid rgb(204,204,204);padding-left:1ex"><div dir="ltr">Allo<blockquote class="gmail_quote" style="margin:0px">Older</blockquote></div></blockquote></div>`;
+    const text =
+      "Sounds good\r\n\r\nOn Mon, Dec 1, 2026 at 5:55 PM Sam <sam@example.com>\r\nwrote:\r\n\r\n> Allo\r\n>> Older\r\n>\r\n";
+    expect(
+      renderEmailHtml({ html, shouldLoadImages: false, text, theme: "light" })
+        .kind
+    ).toBe("text");
+    expect(
+      renderEmailHtml({
+        html: html.replace("Allo", "<b>Allo</b>"),
+        shouldLoadImages: false,
+        text,
+        theme: "light",
+      }).kind
+    ).toBe("html");
+    const split = splitQuotedText(text);
+    expect(split.body).toBe("Sounds good");
+    expect(split.quoted).toMatch(/^On Mon[\s\S]*wrote:\n\nAllo\n> Older$/u);
+  });
+
+  test("links web and email addresses in plain text", () => {
+    expect(
+      linkifyText("Mail sam@example.com. Or https://example.com/a.").filter(
+        (segment) => segment.kind === "link"
+      )
+    ).toMatchObject([
+      { href: "mailto:sam@example.com", value: "sam@example.com" },
+      { href: "https://example.com/a", value: "https://example.com/a" },
+    ]);
+  });
+
+  test("only collapses a trailing quote that follows a reply", () => {
+    expect(splitQuotedText("> only a quote\n> here").quoted).toBeUndefined();
+    expect(
+      splitQuotedText("> inline question\nMy answer\n\nThanks").quoted
+    ).toBeUndefined();
+    expect(splitQuotedText("Thanks!\n\n> earlier")).toMatchObject({
+      body: "Thanks!",
+      quoted: "earlier",
+    });
+    expect(
+      splitQuotedText("Hi Sam,\n\nJoin the call at noon:\n> Got a link?")
+    ).toMatchObject({
+      body: "Hi Sam,\n\nJoin the call at noon:",
+      quoted: "Got a link?",
+    });
+    expect(
+      splitQuotedText("Sure\n\nOn 12/1/26 5:55 PM, Sam wrote:\n> Lunch?")
+    ).toMatchObject({ body: "Sure" });
+    expect(
+      renderEmailHtml({
+        html: '<div>Thanks</div><div class="gmail_quote">earlier</div>',
+        shouldLoadImages: false,
+        text: "Thanks earlier",
+        theme: "light",
+      }).kind
+    ).toBe("html");
   });
 
   test("enforces resource, link, and CSS sanitization policies on repeated renders", () => {

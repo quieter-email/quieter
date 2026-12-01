@@ -6,7 +6,11 @@ export type {
   ActionResult,
   ConfirmAccountChange,
 } from "./contracts";
-export { mcpWorkflowGuide, workflowGuideUri } from "./guide";
+export {
+  mcpMailWorkflowGuide,
+  mcpWorkflowGuide,
+  workflowGuideUri,
+} from "./guide";
 export type { TransactionalMailAccess } from "./transactional-access";
 export { registerTransactionalMailDeliveryTools } from "./transactional-delivery";
 export { registerTransactionalMailSendTool } from "./transactional-send";

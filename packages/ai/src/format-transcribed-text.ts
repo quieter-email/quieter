@@ -5,12 +5,14 @@ import { runTextGeneration } from "./generation";
 import { resolveBackgroundModel } from "./model-config";
 
 export const formatTranscribedText = async ({
+  abortSignal,
   memoryContext,
   mode,
   billing,
   onUsage,
   transcript,
 }: {
+  abortSignal?: AbortSignal;
   memoryContext?: string | null;
   mode: "chat" | "email";
   billing: AiBillingContext;
@@ -18,6 +20,7 @@ export const formatTranscribedText = async ({
   transcript: string;
 }) => {
   const result = await runTextGeneration({
+    abortSignal,
     billing,
     maxOutputTokens: 700,
     maxRetries: 0,

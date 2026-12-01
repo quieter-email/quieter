@@ -1,13 +1,22 @@
-import type { SettingsDestination } from "@quieter/app/features/settings/domain/settings-destination";
+import type {
+  MailboxSettingsSection,
+  SettingsDestination,
+} from "@quieter/app/features/settings/domain/settings-destination";
 
 export type SettingsSearchEntry = SettingsDestination & {
   id: string;
   title: string;
   description: string;
   keywords: string;
-  scope: "personal" | "team" | "mailbox";
-  developmentOnly?: boolean;
-};
+} & (
+    | { scope: "personal"; developmentOnly?: boolean; webOnly?: boolean }
+    | { scope: "team"; developmentOnly?: never }
+    | {
+        scope: "mailbox";
+        developmentOnly?: never;
+        section: MailboxSettingsSection;
+      }
+  );
 
 export const SETTINGS_SEARCH_ENTRIES: readonly SettingsSearchEntry[] = [
   {
@@ -103,6 +112,16 @@ export const SETTINGS_SEARCH_ENTRIES: readonly SettingsSearchEntry[] = [
     title: "Show shortcut hints",
   },
   {
+    description: "Preferences / Appearance",
+    id: "character-shortcuts",
+    keywords:
+      "single key letter number punctuation hotkeys keyboard enable disable",
+    scope: "personal",
+    section: "character-shortcuts",
+    tab: "appearance",
+    title: "Character shortcuts",
+  },
+  {
     description: "Preferences / Keyboard shortcuts",
     id: "shortcuts",
     keywords: "hotkeys keyboard bindings",
@@ -119,6 +138,7 @@ export const SETTINGS_SEARCH_ENTRIES: readonly SettingsSearchEntry[] = [
     section: "cookie-and-analytics-preferences",
     tab: "privacy",
     title: "Cookie and analytics preferences",
+    webOnly: true,
   },
   {
     description: "Memories",
@@ -278,7 +298,7 @@ export const SETTINGS_SEARCH_ENTRIES: readonly SettingsSearchEntry[] = [
     scope: "mailbox",
     section: "actions",
     tab: "mailboxes",
-    title: "Actions",
+    title: "Your action",
   },
 ];
 

@@ -23,7 +23,12 @@ export const Route = createFileRoute("/_app/oauth/consent")({
         to: "/onboarding",
       });
     }
-    return { consent, email: user.email, userId: user.id };
+    return {
+      consent,
+      email: user.email,
+      sessionId: user.sessionId,
+      userId: user.id,
+    };
   },
   head: () => ({
     meta: [

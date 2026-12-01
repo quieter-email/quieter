@@ -10,8 +10,16 @@ import { IconButtonTooltip } from "@quieter/ui/icon-button-tooltip";
 import { Popover, PopoverContent, PopoverTrigger } from "@quieter/ui/popover";
 import { Switch, SwitchThumb } from "@quieter/ui/switch";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useEffect } from "react";
 
 import { reminderPreferencesOptions } from "./reminder-query";
+
+const notificationHelp = {
+  blocked:
+    "Could not show a notification. Check your system notification settings if this continues.",
+  "storage-error":
+    "Could not read or save your notification preferences. Check access to the app data folder, then reopen quieter.",
+};
 
 export const ReminderOptions = ({ mailboxId }: { mailboxId: string }) => {
   const queryClient = useQueryClient();
@@ -22,6 +30,13 @@ export const ReminderOptions = ({ mailboxId }: { mailboxId: string }) => {
       (await appRuntime.reminderNotifications?.getStatus()) ?? "unsupported",
     queryKey: ["reminder-notifications"],
   });
+  useEffect(
+    () =>
+      appRuntime.reminderNotifications?.onStatusChange((status) => {
+        queryClient.setQueryData(["reminder-notifications"], status);
+      }),
+    [queryClient]
+  );
   const notificationChange = useMutation({
     mutationFn: async (enabled: boolean) =>
       (await appRuntime.reminderNotifications?.setEnabled(enabled)) ??
@@ -153,16 +168,22 @@ export const ReminderOptions = ({ mailboxId }: { mailboxId: string }) => {
               <div className="space-y-1">
                 <p className="text-body-sm">Desktop notifications</p>
                 <p className="text-caption text-muted-fg">
-                  {notifications.data === "blocked"
-                    ? "Notifications are blocked in system settings."
+                  {notifications.data === "blocked" ||
+                  notifications.data === "storage-error"
+                    ? notificationHelp[notifications.data]
                     : "Show a private alert when a reminder is due."}
                 </p>
               </div>
               <Switch
                 aria-label="Desktop reminder notifications"
-                checked={notifications.data === "enabled"}
+                checked={
+                  notifications.data === "enabled" ||
+                  notifications.data === "blocked"
+                }
                 disabled={
-                  notifications.isPending || notificationChange.isPending
+                  notifications.isPending ||
+                  notificationChange.isPending ||
+                  notifications.data === "storage-error"
                 }
                 onCheckedChange={(enabled) => {
                   notificationChange.mutate(enabled);

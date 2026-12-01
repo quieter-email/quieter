@@ -92,9 +92,11 @@ export const checkDeployment = async (
     signal: AbortSignal.timeout(15_000),
   };
   const health = await fetch(new URL("/api/health", base), probeOptions);
-  const status: unknown = await health.json();
+  if (!health.ok) {
+    throw new Error(`The server health probe failed (HTTP ${health.status}).`);
+  }
+  const status: unknown = await health.json().catch(() => null);
   if (
-    !health.ok ||
     typeof status !== "object" ||
     status === null ||
     !("buildId" in status) ||

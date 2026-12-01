@@ -1,4 +1,7 @@
+import { mailCategorySchema } from "@quieter/mail/data-plane";
 import { z } from "zod";
+
+import { chatModelSchema } from "./chat-models";
 
 export const MAX_CHAT_CONTEXT_MESSAGES = 20;
 
@@ -18,3 +21,14 @@ export const chatMailContextSchema = z
   .strict();
 
 export type ChatMailContext = z.infer<typeof chatMailContextSchema>;
+
+export const CHAT_HISTORY_WINDOW_MESSAGES = 30;
+export const CHAT_LIST_PAGE_SIZE = 30;
+export const CHAT_PROMPT_MAX_LENGTH = 10_000;
+export const CHAT_RENAME_MAX_LENGTH = 120;
+
+export const chatReplySnapshotSchema = z.object({
+  category: mailCategorySchema,
+  context: chatMailContextSchema,
+  model: chatModelSchema,
+});

@@ -60,17 +60,28 @@ export const ingestPolarEvents = async (
     name: string;
     organizationId?: string;
     timestamp?: Date;
-  }[]
+  }[],
+  options: { notAfter?: Date } = {}
 ) => {
   const polar = await getPolarClient();
-  await polar.events.ingest({
-    events: events.map((event) => ({
-      external_customer_id: event.externalCustomerId,
-      external_id: event.externalId,
-      metadata: event.metadata,
-      name: event.name,
-      organization_id: event.organizationId,
-      timestamp: event.timestamp?.toISOString(),
-    })),
-  });
+  if (
+    options.notAfter !== undefined &&
+    options.notAfter.getTime() <= Date.now()
+  ) {
+    return false;
+  }
+  await polar.events.ingest(
+    {
+      events: events.map((event) => ({
+        external_customer_id: event.externalCustomerId,
+        external_id: event.externalId,
+        metadata: event.metadata,
+        name: event.name,
+        organization_id: event.organizationId,
+        timestamp: event.timestamp?.toISOString(),
+      })),
+    },
+    { timeout: 10 }
+  );
+  return true;
 };

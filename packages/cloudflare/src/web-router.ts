@@ -6,6 +6,7 @@ import {
   DEPLOYMENT_PROBE_HEADER,
   DEPLOYMENT_RELOAD_HEADER,
   DEPLOYMENT_STATUS_PATH,
+  DEPLOYMENT_STATUS_REASON_HEADER,
   DEPLOYMENT_VERSION_HEADER,
   deploymentStatusSchema,
   webReleaseProbeSchema,
@@ -189,48 +190,71 @@ const deploymentStatus = async (
     });
   }
   let { previous } = manifest;
+  let retainedStatus:
+    | "retained-unavailable"
+    | "retained-unverified"
+    | undefined;
   if (previous !== null && previous.expiresAt > Date.now()) {
-    const response = await forwardRelease(
-      new Request(request.url, {
-        redirect: "manual",
-        signal: AbortSignal.timeout(3000),
-      }),
-      env,
-      previous
-    );
-    if (
-      response.status === 409 &&
-      response.headers.get(DEPLOYMENT_RELOAD_HEADER) === "1"
-    ) {
-      previous = null;
-    } else {
+    try {
+      const response = await forwardRelease(
+        new Request(request.url, {
+          redirect: "manual",
+          signal: AbortSignal.timeout(3000),
+        }),
+        env,
+        previous
+      );
       if (
-        !response.ok ||
-        response.headers.get("content-type")?.includes("application/json") !==
+        response.status === 409 &&
+        response.headers.get(DEPLOYMENT_RELOAD_HEADER) === "1"
+      ) {
+        retainedStatus = "retained-unavailable";
+      } else if (
+        response.ok &&
+        response.headers.get("content-type")?.includes("application/json") ===
           true
       ) {
-        throw new Error(
-          "The retained web release did not return deployment status."
-        );
+        const status = deploymentStatusSchema.parse(await response.json());
+        if (
+          status.current.buildId !== previous.buildId ||
+          status.current.versionId !== previous.versionId
+        ) {
+          retainedStatus = "retained-unavailable";
+        }
+      } else {
+        retainedStatus = "retained-unverified";
       }
-      const status = deploymentStatusSchema.parse(await response.json());
-      if (
-        status.current.buildId !== previous.buildId ||
-        status.current.versionId !== previous.versionId
-      ) {
-        throw new Error("The retained web release returned a different build.");
-      }
+    } catch {
+      retainedStatus = "retained-unverified";
     }
   }
   const serverTime = Date.now();
-  if (previous !== null && previous.expiresAt <= serverTime) {
+  let unverifiedPreviousBuildId: string | undefined;
+  if (previous !== null && previous.expiresAt > serverTime) {
+    if (retainedStatus === "retained-unverified") {
+      unverifiedPreviousBuildId = previous.buildId;
+    }
+  } else {
     previous = null;
   }
   return new Response(
     request.method === "HEAD"
       ? null
-      : JSON.stringify({ ...manifest, previous, serverTime }),
-    { headers: { ...noStore, "content-type": "application/json" } }
+      : JSON.stringify({
+          current: manifest.current,
+          previous: retainedStatus === undefined ? previous : null,
+          serverTime,
+          unverifiedPreviousBuildId,
+        }),
+    {
+      headers: {
+        ...noStore,
+        "content-type": "application/json",
+        ...(retainedStatus === undefined
+          ? {}
+          : { [DEPLOYMENT_STATUS_REASON_HEADER]: retainedStatus }),
+      },
+    }
   );
 };
 
@@ -258,7 +282,13 @@ export default {
         return await deploymentStatus(request, env, manifest);
       }
     } catch {
-      return new Response(null, { headers: noStore, status: 503 });
+      return new Response(null, {
+        headers: {
+          ...noStore,
+          [DEPLOYMENT_STATUS_REASON_HEADER]: "active-unavailable",
+        },
+        status: 503,
+      });
     }
     if (url.pathname === "/assets/build-id.txt") {
       return new Response(

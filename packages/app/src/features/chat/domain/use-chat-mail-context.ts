@@ -8,10 +8,13 @@ import { useState } from "react";
 
 export const useChatMailContext = (
   mailboxId: string,
-  mailContext: ChatViewProps["mailContext"]
+  mailContext: ChatViewProps["mailContext"],
+  draft: { attached: ChatContextItem[]; dismissed: string[] }
 ) => {
-  const [attached, setAttached] = useState<ChatContextItem[]>([]);
-  const [dismissed, setDismissed] = useState<Set<string>>(() => new Set());
+  const [attached, setAttached] = useState(draft.attached);
+  const [dismissed, setDismissed] = useState<Set<string>>(
+    () => new Set(draft.dismissed)
+  );
   const { data: thread } = useQuery(
     getThreadWithDetailsOptions(
       mailboxId,
@@ -68,9 +71,11 @@ export const useChatMailContext = (
     ...(searchContext?.query ? { query: searchContext.query } : {}),
   };
   return {
+    attached,
     attachedMessageIds,
     context,
     contextItems,
+    dismissed,
     handleAttach: (item: ChatContextItem) => {
       if (
         attachedMessageIds.length < MAX_CHAT_CONTEXT_MESSAGES &&

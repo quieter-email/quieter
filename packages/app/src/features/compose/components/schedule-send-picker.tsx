@@ -204,11 +204,12 @@ export const ComposeScheduleSend = ({
   preview = false,
 }: {
   disabled: boolean;
-  onSchedule: (value: ScheduledSendTime) => Promise<void>;
+  onSchedule: (value: ScheduledSendTime) => Promise<boolean>;
   pending: boolean;
   preview?: boolean;
 }) => {
   const [open, setOpen] = useState(false);
+  const [lastAttempt, setLastAttempt] = useState<ScheduledSendTime>();
   const scheduleAttemptRef = useRef(false);
   const focusTargetRef = useRef<HTMLElement | null>(null);
   // A rejected schedule focuses the field that needs attention while the popup still traps focus.
@@ -260,6 +261,7 @@ export const ComposeScheduleSend = ({
             </Text>
           ) : null}
           <ScheduleSendEditor
+            initial={lastAttempt}
             key={String(open)}
             onCancel={() => {
               setOpen(false);
@@ -267,9 +269,8 @@ export const ComposeScheduleSend = ({
             onConfirm={async (value) => {
               scheduleAttemptRef.current = true;
               focusTargetRef.current = null;
-              try {
-                await onSchedule(value);
-              } finally {
+              setLastAttempt(value);
+              if (await onSchedule(value)) {
                 setOpen(false);
               }
             }}

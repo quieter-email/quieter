@@ -31,6 +31,7 @@ import {
   appendComposeSignature,
   deleteComposeDraft,
   hasComposeDraftContent,
+  getComposeAttachmentBudgetError,
   normalizeComposeBodyHtml,
   prepareLoadedComposeDraft,
   clearComposeDraftRuntimeFiles,
@@ -42,6 +43,10 @@ import {
 import type { ComposeDraftState } from "@quieter/app/features/compose/domain/draft";
 import { findRecoverableComposeDraft } from "@quieter/app/features/compose/domain/draft-recovery";
 import { ShortcutHint } from "@quieter/app/features/hotkeys/components/shortcut-hint";
+import {
+  APP_SHORTCUT_EVENT_OPTIONS,
+  hasOpenBlockingOverlay,
+} from "@quieter/app/features/hotkeys/domain/hotkey-guards";
 import {
   appEaseOut,
   appMotionDuration,
@@ -60,7 +65,6 @@ import { toastError } from "@quieter/app/lib/error-toast";
 import { deleteDemoDraft } from "@quieter/app/lib/gmail/demo-mail";
 import {
   MESSAGE_ATTACHMENT_DRAG_TYPE,
-  openAttachmentPreview,
   readMessageAttachmentDrop,
 } from "@quieter/app/lib/mail/attachments";
 import { refreshCachedMailboxQueries } from "@quieter/app/lib/mail/inbox-query/index";
@@ -131,6 +135,7 @@ import { ToolbarButton } from "@quieter/ui/toolbar";
 import { useSelector } from "@tanstack/react-form";
 import { useHotkey } from "@tanstack/react-hotkeys";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useNavigate } from "@tanstack/react-router";
 import {
   AnimatePresence,
   domAnimation,
@@ -149,6 +154,7 @@ import {
 import { ComposeMeetingProposal } from "../../calendar/components/meeting-proposal-picker";
 import type { MeetingReplyTarget } from "../../calendar/domain/meeting-proposals";
 import { getSnippetFieldLabel } from "../domain/inline-snippet-fields";
+import { ComposeAttachmentPreview } from "./compose-attachment-preview";
 import { ComposeRecipientField } from "./compose-recipient-field";
 import { ComposeWorkspaceHeader } from "./compose-workspace-header";
 import { HeldSendNotice } from "./held-send-notice";
@@ -441,6 +447,7 @@ const ReadyComposeSurface = ({
   } else if (snippetsQuery.isFetching) {
     snippetStatus = "Loading snippets…";
   }
+  const navigate = useNavigate();
   const compose = useComposeDialogController({
     autosavePaused: slashMenuOpen || switchingSender,
     beforeNavigate,
@@ -460,6 +467,18 @@ const ReadyComposeSurface = ({
     onClose,
     onRecipientProblem: focusComposeRecipientField,
     onRestoreUndoneSend,
+    onReviewScheduled: (targetMailboxId, scheduledSendId) => {
+      void navigate({
+        search: {
+          mailbox: "sent",
+          mailboxId: targetMailboxId,
+          query: "",
+          scheduledSendId,
+          view: "inbox",
+        },
+        to: "/",
+      });
+    },
     onSenderAddressMissing: () => {
       setSenderDetailsOpen(true);
     },
@@ -563,8 +582,16 @@ const ReadyComposeSurface = ({
     audioRecorder.isStarting ||
     audioRecorder.isRecording ||
     isTranscribingAudio;
+  const missingFiles = state.draft.recoveryMissingFiles ?? [];
+  const attachmentBudgetError = getComposeAttachmentBudgetError([
+    ...state.draft.attachments,
+    ...state.draft.inlineImages,
+  ]);
   const canSubmitCompose =
-    ((canEditBody && !senderUnavailable) ||
+    ((canEditBody &&
+      !senderUnavailable &&
+      missingFiles.length === 0 &&
+      attachmentBudgetError === null) ||
       (state.open &&
         state.draft.sendUncertain === true &&
         state.draft.saveStatus !== "sending" &&
@@ -606,30 +633,27 @@ const ReadyComposeSurface = ({
     !isInline || state.draft.draftAnchor?.seededBy === "forward";
   const [showQuotedContent, setShowQuotedContent] = useState(false);
   const hasQuotedContent =
-    isInline && state.draft.bodyHtml.includes("<blockquote");
+    isInline && state.draft.bodyHtml.includes("data-compose-quote");
 
-  const openComposeAttachment = async (
+  const [attachmentPreview, setAttachmentPreview] = useState<{
+    fileName: string;
+    loadFile: (signal: AbortSignal) => Promise<File>;
+  } | null>(null);
+  const openComposeAttachment = (
     attachment: ComposeDraftState["attachments"][number]
   ) => {
-    if (!mailboxId) {
-      return;
-    }
-    try {
-      await openAttachmentPreview({
+    if (mailboxId) {
+      setAttachmentPreview({
         fileName: attachment.name,
-        loadFile: async () => {
+        loadFile: async (signal) => {
           const loaded = await loadComposeRuntimeFile(
             attachment,
             mailboxId,
-            state.draft.messageId
+            state.draft.messageId,
+            signal
           );
           return loaded.file;
         },
-      });
-    } catch (error) {
-      toastError(error, {
-        boundary: "compose-attachment-preview",
-        fallback: "Could not open that attachment. Please try again.",
       });
     }
   };
@@ -826,6 +850,8 @@ const ReadyComposeSurface = ({
     (event) => {
       if (
         event.defaultPrevented ||
+        event.isComposing ||
+        hasOpenBlockingOverlay() ||
         document.querySelector('[role="listbox"][id^="compose-commands-"]')
       ) {
         return;
@@ -838,6 +864,8 @@ const ReadyComposeSurface = ({
         return;
       }
 
+      event.preventDefault();
+      event.stopPropagation();
       if (state.draft.sendUncertain === true) {
         void compose.checkSendDelivery();
       } else {
@@ -845,6 +873,7 @@ const ReadyComposeSurface = ({
       }
     },
     {
+      ...APP_SHORTCUT_EVENT_OPTIONS,
       enabled: canSubmitCompose && showSendButton,
       ignoreInputs: false,
     }
@@ -855,17 +884,20 @@ const ReadyComposeSurface = ({
     (event) => {
       if (
         event.defaultPrevented ||
+        event.isComposing ||
+        hasOpenBlockingOverlay() ||
         document.querySelector('[role="listbox"][id^="compose-commands-"]') ||
         snippetDraft !== null ||
-        switchingSender ||
-        (event.target instanceof Element &&
-          !!event.target.closest('[role="dialog"]'))
+        switchingSender
       ) {
         return;
       }
+      event.preventDefault();
+      event.stopPropagation();
       void closeComposeDialog();
     },
     {
+      ...APP_SHORTCUT_EVENT_OPTIONS,
       enabled: state.draft.saveStatus !== "sending" && !switchingSender,
       ignoreInputs: false,
     }
@@ -873,6 +905,14 @@ const ReadyComposeSurface = ({
 
   return (
     <>
+      {attachmentPreview && (
+        <ComposeAttachmentPreview
+          {...attachmentPreview}
+          onClose={() => {
+            setAttachmentPreview(null);
+          }}
+        />
+      )}
       {isInline ? null : (
         <ComposeWorkspaceHeader
           closeAction={{
@@ -1497,8 +1537,7 @@ const ReadyComposeSurface = ({
                     <ComposeEditorBody
                       chrome="seamless"
                       className={cn("flex-1", {
-                        // Collapsing hides the attribution, the quote, and the editor's empty trailing line with it.
-                        "[&_.ProseMirror>blockquote]:hidden [&_.ProseMirror>blockquote~p:last-child:has(>br.ProseMirror-trailingBreak:only-child)]:hidden [&_.ProseMirror>p[data-compose-quote]]:hidden":
+                        "[&_.ProseMirror>[data-compose-quote]]:hidden":
                           hasQuotedContent && !showQuotedContent,
                       })}
                       invalid={field.state.meta.errors.length > 0}
@@ -1599,10 +1638,10 @@ const ReadyComposeSurface = ({
                               <DropdownMenuContent align="start" size="compact">
                                 <DropdownMenuItem
                                   onSelect={() => {
-                                    void openComposeAttachment(attachment);
+                                    openComposeAttachment(attachment);
                                   }}
                                 >
-                                  Open in new tab
+                                  Preview attachment
                                 </DropdownMenuItem>
                                 <DropdownMenuItem
                                   disabled={!canEditBody}
@@ -1883,7 +1922,7 @@ const ReadyComposeSurface = ({
               but sending is disabled.
             </Text>
           ) : null}
-          {state.draft.errorMessage ? (
+          {attachmentBudgetError || state.draft.errorMessage ? (
             <Text
               as="div"
               aria-live="polite"
@@ -1893,7 +1932,17 @@ const ReadyComposeSurface = ({
             >
               <Icon className="mt-0.5 mr-2" icon={AlertCircleIcon} />
               <span className="min-w-0 wrap-break-word">
-                {state.draft.errorMessage}
+                {attachmentBudgetError ?? state.draft.errorMessage}
+                {missingFiles.length > 0 && canEditBody ? (
+                  <Button
+                    onClick={compose.handleRemoveMissingFiles}
+                    size="sm"
+                    type="button"
+                    variant="destructive"
+                  >
+                    Remove missing files
+                  </Button>
+                ) : null}
                 {compose.canSaveDraftCopy ? (
                   <Button
                     disabled={state.isFinishing}
@@ -1945,12 +1994,12 @@ export const ComposeSurface = (props: ComposeSurfaceProps) => {
   const needsRemoteLoading =
     !!mailboxId &&
     !!initialDraft &&
-    demoMode !== true &&
-    managedDemoMode !== true &&
-    (!!initialDraft.draftId ||
-      [...initialDraft.attachments, ...initialDraft.inlineImages].some(
-        (asset) => !!asset.gmailAttachmentId
-      ));
+    ((demoMode !== true &&
+      managedDemoMode !== true &&
+      !!initialDraft.draftId) ||
+      initialDraft.inlineImages.some((asset) => !!asset.gmailAttachmentId) ||
+      (initialDraft.recoveryEditorId !== undefined &&
+        initialDraft.inlineImages.length > 0));
   const needsRecoveryLoading =
     !!mailboxId &&
     !!userId &&
@@ -1986,6 +2035,7 @@ export const ComposeSurface = (props: ComposeSurfaceProps) => {
   } = useQuery({
     enabled: needsLoading && recoveredCopy === null,
     gcTime: 0,
+    networkMode: "always",
     queryFn: async ({ signal }) => {
       const seed = seedRef.current;
       if (!mailboxId) {
@@ -2026,6 +2076,9 @@ export const ComposeSurface = (props: ComposeSurfaceProps) => {
       }
       if (
         seed.draftId &&
+        demoMode !== true &&
+        managedDemoMode !== true &&
+        !(recovered && !navigator.onLine) &&
         draft.assistantUnsaved !== true &&
         props.initialDraftNeedsSave !== true
       ) {
@@ -2045,26 +2098,6 @@ export const ComposeSurface = (props: ComposeSurfaceProps) => {
           messageId: saved.messageId ?? undefined,
           saveStatus: "saved",
         };
-        if (
-          seed.draftAnchor &&
-          (seed.draftAnchor.seededBy !== saved.draftAnchor?.seededBy ||
-            seed.draftAnchor.sourceMessageId !==
-              saved.draftAnchor?.sourceMessageId)
-        ) {
-          draft = {
-            ...draft,
-            draftAnchor: seed.draftAnchor,
-            recipients: seed.recipients,
-            replyContext: seed.replyContext,
-            saveStatus: "idle",
-            senderAddress:
-              seed.draftAnchor.sourceMessageId ===
-              saved.draftAnchor?.sourceMessageId
-                ? (saved.senderAddress ?? seed.senderAddress)
-                : seed.senderAddress,
-            subject: seed.subject,
-          };
-        }
       }
       draft = (await findRecovery(draft)) ?? draft;
       if (draft.sendUncertain === true) {
@@ -2232,9 +2265,9 @@ export const ComposeWorkspace = ({
       for (const [sourceMailboxId, draft] of inactiveDrafts) {
         try {
           if (demoMode === true) {
-            deleteDemoDraft(draft);
+            await deleteDemoDraft(draft);
           } else if (managedDemoMode === true) {
-            deleteManagedDemoDraft(draft);
+            await deleteManagedDemoDraft(draft);
           } else {
             await deleteComposeDraft(sourceMailboxId, draft);
           }

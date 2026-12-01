@@ -4,7 +4,6 @@ import { GMAIL_MAILBOX_LIMITS } from "@quieter/billing/plans";
 import { db } from "@quieter/database/client";
 import type { DatabaseTransaction } from "@quieter/database/client";
 import { mailbox, member, organization } from "@quieter/database/schema";
-import type { MailboxConnectionStatus } from "@quieter/database/schema";
 import { and, count, eq, sql } from "drizzle-orm";
 
 export const getGmailMailboxCapacity = async (organizationId: string) => {
@@ -16,6 +15,13 @@ export const getGmailMailboxCapacity = async (organizationId: string) => {
   const [usage] = await db
     .select({ count: count() })
     .from(mailbox)
+    .innerJoin(
+      member,
+      and(
+        eq(member.organizationId, mailbox.organizationId),
+        eq(member.userId, mailbox.ownerUserId)
+      )
+    )
     .where(
       and(
         eq(mailbox.organizationId, organizationId),
@@ -30,20 +36,37 @@ export const withGmailMailboxCapacity = async <Result>(
     organizationId: string;
     userId: string;
     mailboxId: string | null;
-    preserveOrganization?: boolean;
   },
-  run: (
-    database: DatabaseTransaction,
-    existingStatus: MailboxConnectionStatus | undefined
-  ) => Promise<Result>
+  run: (database: DatabaseTransaction) => Promise<Result>
 ) => {
-  const { limit } = await getGmailMailboxCapacity(input.organizationId);
+  const [mailboxToReconnect] =
+    input.mailboxId === null
+      ? []
+      : await db
+          .select({ organizationId: mailbox.organizationId })
+          .from(mailbox)
+          .where(
+            and(
+              eq(mailbox.id, input.mailboxId),
+              eq(mailbox.ownerUserId, input.userId),
+              eq(mailbox.provider, "gmail")
+            )
+          )
+          .limit(1);
+  if (input.mailboxId !== null && mailboxToReconnect === undefined) {
+    throw new ORPCError("NOT_FOUND", { message: "Gmail mailbox not found." });
+  }
+  const capacity =
+    mailboxToReconnect?.organizationId === input.organizationId
+      ? null
+      : await getGmailMailboxCapacity(input.organizationId);
+  const limit = capacity?.limit ?? null;
   return await db.transaction(async (database) => {
     await database.execute(
       sql`select set_config('quieter.action_protocol', 'personal-actions-v1', true)`
     );
     const [team] = await database
-      .select({ id: organization.id })
+      .select({ closingAt: organization.billingDeletionRequestedAt })
       .from(organization)
       .where(eq(organization.id, input.organizationId))
       .for("update");
@@ -55,8 +78,13 @@ export const withGmailMailboxCapacity = async <Result>(
           eq(member.organizationId, input.organizationId),
           eq(member.userId, input.userId)
         )
-      );
-    if (team === undefined || membership === undefined) {
+      )
+      .for("key share");
+    if (
+      team === undefined ||
+      team.closingAt !== null ||
+      membership === undefined
+    ) {
       throw new ORPCError("FORBIDDEN", {
         message: "You no longer have access to this team.",
       });
@@ -69,7 +97,6 @@ export const withGmailMailboxCapacity = async <Result>(
               organizationId: mailbox.organizationId,
               ownerUserId: mailbox.ownerUserId,
               provider: mailbox.provider,
-              status: mailbox.status,
             })
             .from(mailbox)
             .where(eq(mailbox.id, input.mailboxId))
@@ -82,21 +109,23 @@ export const withGmailMailboxCapacity = async <Result>(
     ) {
       throw new ORPCError("NOT_FOUND", { message: "Gmail mailbox not found." });
     }
-    if (
-      input.preserveOrganization === true &&
-      existing !== undefined &&
-      existing.organizationId !== null &&
-      existing.organizationId !== input.organizationId
-    ) {
-      throw new ORPCError("CONFLICT", {
-        message:
-          "This mailbox moved to another team. Reconnect it from Settings.",
-      });
-    }
     if (existing?.organizationId !== input.organizationId) {
+      if (limit === null) {
+        throw new ORPCError("CONFLICT", {
+          message:
+            "This mailbox moved to another team. Reconnect it from Settings.",
+        });
+      }
       const [usage] = await database
         .select({ count: count() })
         .from(mailbox)
+        .innerJoin(
+          member,
+          and(
+            eq(member.organizationId, mailbox.organizationId),
+            eq(member.userId, mailbox.ownerUserId)
+          )
+        )
         .where(
           and(
             eq(mailbox.organizationId, input.organizationId),
@@ -109,6 +138,6 @@ export const withGmailMailboxCapacity = async <Result>(
         });
       }
     }
-    return await run(database, existing?.status);
+    return await run(database);
   });
 };

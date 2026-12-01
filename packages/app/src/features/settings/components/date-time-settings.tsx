@@ -49,6 +49,7 @@ export const DateTimeSettings = () => {
       ) : (
         <SettingsRows>
           <SettingsRow
+            anchor="time-format"
             title="Time format"
             action={
               <Select
@@ -82,6 +83,7 @@ export const DateTimeSettings = () => {
             }
           />
           <SettingsRow
+            anchor="start-of-week"
             title="Start of week"
             action={
               <Select

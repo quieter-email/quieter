@@ -13,6 +13,7 @@ import { db } from "@quieter/database/client";
 import { member } from "@quieter/database/schema";
 import type { MailDomainDnsRecord } from "@quieter/database/schema";
 import { serverEnv } from "@quieter/env/server";
+import { reportError } from "@quieter/observability";
 import { and, eq } from "drizzle-orm";
 import { z } from "zod";
 
@@ -44,7 +45,7 @@ type SstOutputs = {
   mailReceiptTopicArn?: string;
 };
 
-const MAIL_OBJECT_KEY_PREFIX = "mail/inbound/";
+const MAIL_OBJECT_KEY_PREFIX = "ses/landing/";
 const DEFAULT_RECEIPT_RULE_SET_NAME = "quieter-mail";
 
 let sesClient: SESClient | null = null;
@@ -403,13 +404,20 @@ export const ensureReceiptRule = async (domain: string) => {
 export const deleteMailDomainReceiptRule = async (domain: string) => {
   assertLocalMailDomain();
   try {
-    const config = await getReceiptRuleConfig();
+    const outputs =
+      serverEnv.MAIL_RECEIPT_RULE_SET_NAME === undefined
+        ? await loadSstOutputs()
+        : null;
+    const ruleSetName =
+      serverEnv.MAIL_RECEIPT_RULE_SET_NAME ??
+      outputs?.mailReceiptRuleSetName?.trim() ??
+      DEFAULT_RECEIPT_RULE_SET_NAME;
     const { DeleteReceiptRuleCommand } = await import("@aws-sdk/client-ses");
     const client = await getSesClient();
     await client.send(
       new DeleteReceiptRuleCommand({
         RuleName: createReceiptRuleName(domain),
-        RuleSetName: config.ruleSetName,
+        RuleSetName: ruleSetName,
       })
     );
     return true;
@@ -420,7 +428,9 @@ export const deleteMailDomainReceiptRule = async (domain: string) => {
 
 export const deleteMailDomainAwsResources = async (domain: string) => {
   assertLocalMailDomain();
-  let cleanupSucceeded = await deleteMailDomainReceiptRule(domain);
+  if (!(await deleteMailDomainReceiptRule(domain))) {
+    return false;
+  }
 
   try {
     const { DeleteEmailIdentityCommand } =
@@ -430,10 +440,10 @@ export const deleteMailDomainAwsResources = async (domain: string) => {
       new DeleteEmailIdentityCommand({ EmailIdentity: domain })
     );
   } catch (error) {
-    cleanupSucceeded &&= isAwsNotFoundError(error);
+    return isAwsNotFoundError(error);
   }
 
-  return cleanupSucceeded;
+  return true;
 };
 
 const checkCnameRecord = async (
@@ -495,12 +505,26 @@ const checkMxRecord = async (
     (mxRecord) => `${mxRecord.priority} ${normalizeDnsValue(mxRecord.exchange)}`
   );
   const ok = found.some((value) => expected.includes(value));
+  const competingRecords =
+    ok && record.purpose === "inbound_mx"
+      ? foundRecords.filter(
+          (entry) =>
+            entry.priority <= (record.priority ?? 10) &&
+            normalizeDnsValue(entry.exchange) !==
+              normalizeDnsValue(record.value)
+        )
+      : [];
 
+  let message = ok ? "MX record is present." : "MX record is missing.";
+  if (competingRecords.length > 0) {
+    message =
+      "Another MX server has equal or higher preference and can receive mail for this domain.";
+  }
   return {
     expected,
     found,
-    message: ok ? "MX record is present." : "MX record is missing.",
-    ok,
+    message,
+    ok: ok && competingRecords.length === 0,
     purpose: record.purpose,
     recordName: record.name,
   };
@@ -562,15 +586,26 @@ export const checkMailDomainDnsRecords = async (
 ): Promise<MailDomainCheck[]> =>
   await Promise.all(
     records.map(async (record) => {
-      if (record.type === "CNAME") {
-        return await checkCnameRecord(dns, record);
-      }
+      try {
+        if (record.type === "CNAME") {
+          return await checkCnameRecord(dns, record);
+        }
 
-      if (record.type === "MX") {
-        return await checkMxRecord(dns, record);
-      }
+        if (record.type === "MX") {
+          return await checkMxRecord(dns, record);
+        }
 
-      return await checkTxtRecord(dns, record);
+        return await checkTxtRecord(dns, record);
+      } catch (error) {
+        reportError(error, { boundary: "mail-domain-dns" });
+        return {
+          message: "This DNS record could not be checked. Try again.",
+          ok: false,
+          purpose: record.purpose,
+          recordName: record.name,
+          unavailable: true,
+        };
+      }
     })
   );
 

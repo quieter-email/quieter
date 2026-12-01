@@ -11,19 +11,28 @@ import {
   linkifyText,
   normalizeMailContentId,
   renderEmailHtml,
+  splitQuotedText,
 } from "@quieter/app/features/message-thread/domain/mail-html";
-import type { CalendarLink } from "@quieter/app/features/message-thread/domain/mail-html";
-import { useExternalImagesEnabled } from "@quieter/app/features/settings/domain/external-images-setting";
+import type {
+  CalendarLink,
+  LinkifiedTextSegment,
+} from "@quieter/app/features/message-thread/domain/mail-html";
+import { useExternalImagesPreference } from "@quieter/app/features/settings/domain/external-images-setting";
 import { isExpectedClientError } from "@quieter/app/lib/client-error-reporting";
 import type { MessageListItem } from "@quieter/app/lib/mail";
-import { loadMessageAttachment } from "@quieter/app/lib/mail/attachments";
+import { loadInlineMessageAttachments } from "@quieter/app/lib/mail/attachments";
+import { isSandboxMailboxId } from "@quieter/app/lib/sandbox-mailbox";
 import { Button, buttonVariants } from "@quieter/ui/button";
 import { cn } from "@quieter/ui/cn";
+import {
+  Collapsible,
+  CollapsiblePanel,
+  CollapsibleTrigger,
+} from "@quieter/ui/collapsible";
 import { Icon } from "@quieter/ui/icon";
 import { surfaceVariants } from "@quieter/ui/surface";
 import * as Sentry from "@sentry/react";
-import { useQueries } from "@tanstack/react-query";
-import type { UseQueryResult } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
 
 export type MessageBodyLoadState =
@@ -60,11 +69,6 @@ const focusMailElement = (element: HTMLElement) => {
   }
   element.focus({ preventScroll: true });
 };
-
-const combineInlineImageQueries = (queries: UseQueryResult<File>[]) => ({
-  errors: queries.map((query) => query.error),
-  files: queries.map((query) => query.data),
-});
 
 const CalendarLinkActions = ({ links }: { links: CalendarLink[] }) => {
   if (links.length === 0) {
@@ -211,49 +215,60 @@ const HtmlMessageBodyContent = ({
       attachment ? [{ attachment, contentId }] : []
     );
   }, [inlineImages, processedMail.referencedContentIds]);
-  const inlineImageQueries = useQueries({
-    combine: combineInlineImageQueries,
-    queries: inlineAttachments.map(({ attachment }) => ({
-      queryFn: async ({ signal }: { signal: AbortSignal }) =>
-        await loadMessageAttachment({
-          attachment,
-          mailboxId,
-          messageId,
-          signal,
-        }),
-      queryKey: [
-        "message-attachment",
+  const queryClient = useQueryClient();
+  const { data: inlineImageFiles, error: inlineImageError } = useQuery({
+    enabled: inlineAttachments.length > 0 && !isSandboxMailboxId(mailboxId),
+    queryFn: async ({ signal }) =>
+      await loadInlineMessageAttachments({
+        attachments: inlineAttachments.map(({ attachment }) => attachment),
         mailboxId,
         messageId,
-        attachment.attachmentId,
-      ],
-      staleTime: Infinity,
-    })),
+        queryClient,
+        signal,
+      }),
+    queryKey: [
+      "message-inline-attachments",
+      mailboxId,
+      messageId,
+      inlineAttachments
+        .map(({ attachment }) => attachment.attachmentId)
+        .toSorted(),
+    ],
+    staleTime: Infinity,
   });
   const remoteImagesPresent =
     !shouldLoadImages && processedMail.hasBlockedImages;
 
   useEffect(() => {
-    for (const error of inlineImageQueries.errors) {
-      if (
-        error &&
-        !isExpectedClientError(error) &&
-        !(error instanceof ORPCError && error.status < 500) &&
-        error.name !== "AbortError" &&
-        !reportedInlineImageErrorsRef.current.has(error)
-      ) {
-        reportedInlineImageErrorsRef.current.add(error);
-        Sentry.captureException(
-          new Error("An inline message image could not be loaded."),
-          { tags: { boundary: "message-inline-image" } }
-        );
-      }
+    const error = inlineImageError;
+    if (
+      error &&
+      !isExpectedClientError(error) &&
+      !(error instanceof ORPCError && error.status < 500) &&
+      error.name !== "AbortError" &&
+      !reportedInlineImageErrorsRef.current.has(error)
+    ) {
+      reportedInlineImageErrorsRef.current.add(error);
+      Sentry.captureException(
+        new Error("An inline message image could not be loaded."),
+        { tags: { boundary: "message-inline-image" } }
+      );
     }
-  }, [inlineImageQueries.errors]);
+  }, [inlineImageError]);
 
-  const fallbackFiles = processedMail.requiresInlineImageRender
-    ? inlineImageQueries.files
-    : EMPTY_FILES;
+  const fallbackFiles = useMemo(
+    () =>
+      processedMail.requiresInlineImageRender
+        ? inlineAttachments.map(({ attachment }) =>
+            inlineImageFiles?.get(attachment.attachmentId)
+          )
+        : EMPTY_FILES,
+    [
+      inlineAttachments,
+      inlineImageFiles,
+      processedMail.requiresInlineImageRender,
+    ]
+  );
   const fallbackAttachments = processedMail.requiresInlineImageRender
     ? inlineAttachments
     : undefined;
@@ -360,8 +375,8 @@ const HtmlMessageBodyContent = ({
     }
 
     const activeFiles = new Map<string, File>();
-    for (const [index, { contentId }] of inlineAttachments.entries()) {
-      const file = inlineImageQueries.files[index];
+    for (const { attachment, contentId } of inlineAttachments) {
+      const file = inlineImageFiles?.get(attachment.attachmentId);
       if (file) {
         activeFiles.set(contentId, file);
       }
@@ -390,7 +405,7 @@ const HtmlMessageBodyContent = ({
         image.setAttribute("src", url);
       }
     }
-  }, [inlineAttachments, inlineImageQueries.files, processedMail]);
+  }, [inlineAttachments, inlineImageFiles, processedMail]);
 
   useEffect(
     () => () => {
@@ -534,40 +549,60 @@ const HtmlMessageBodyContent = ({
   );
 };
 
+const LinkifiedText = ({ segments }: { segments: LinkifiedTextSegment[] }) =>
+  segments.map((segment) =>
+    segment.kind === "link" ? (
+      <a
+        className="rounded-sm text-primary underline decoration-border underline-offset-2 hover:decoration-current focus-visible:ring-1 focus-visible:ring-ring focus-visible:outline-hidden"
+        href={segment.href}
+        key={`link:${segment.href}`}
+        rel="noopener noreferrer"
+        target={segment.href.startsWith("mailto:") ? undefined : "_blank"}
+      >
+        {segment.value}
+      </a>
+    ) : (
+      <span key={`text:${segment.value}`}>{segment.value}</span>
+    )
+  );
+
 const PlainTextMessageBody = ({ text }: { text: string }) => {
-  const { calendarLinks, segments } = useMemo(() => {
-    const nextSegments = linkifyText(text);
+  const { body, calendarLinks, quoted } = useMemo(() => {
+    const split = splitQuotedText(text);
+    const bodySegments = linkifyText(split.body);
 
     return {
+      body: bodySegments,
       calendarLinks: getCalendarLinks(
-        nextSegments.flatMap((segment) =>
+        bodySegments.flatMap((segment) =>
           segment.kind === "link" ? [segment.href] : []
         )
       ),
-      segments: nextSegments,
+      quoted:
+        split.quoted === undefined ? undefined : linkifyText(split.quoted),
     };
   }, [text]);
 
   return (
     <>
       <CalendarLinkActions links={calendarLinks} />
-      <p className="bg-transparent py-4 font-sans text-body wrap-break-word whitespace-pre-wrap text-fg">
-        {segments.map((segment) =>
-          segment.kind === "link" ? (
-            <a
-              className="rounded-sm text-primary underline decoration-border underline-offset-2 hover:decoration-current focus-visible:ring-1 focus-visible:ring-ring focus-visible:outline-hidden"
-              href={segment.href}
-              key={`link:${segment.href}`}
-              rel="noopener noreferrer"
-              target="_blank"
-            >
-              {segment.value}
-            </a>
-          ) : (
-            <span key={`text:${segment.value}`}>{segment.value}</span>
-          )
+      <div className="py-4 font-sans text-body wrap-break-word whitespace-pre-wrap text-fg">
+        <p>
+          <LinkifiedText segments={body} />
+        </p>
+        {quoted === undefined ? null : (
+          <Collapsible className="mt-3">
+            <CollapsibleTrigger variant="text">
+              Show quoted text
+            </CollapsibleTrigger>
+            <CollapsiblePanel variant="transcript">
+              <p className="text-muted-fg">
+                <LinkifiedText segments={quoted} />
+              </p>
+            </CollapsiblePanel>
+          </Collapsible>
         )}
-      </p>
+      </div>
     </>
   );
 };
@@ -587,7 +622,7 @@ const EmailMessageBody = ({
   mailboxId: string;
   messageId: string;
 }) => {
-  const externalImagesEnabled = useExternalImagesEnabled();
+  const { enabled: externalImagesEnabled } = useExternalImagesPreference();
   const [temporaryImagesEnabled, setTemporaryImagesEnabled] = useState(false);
   const shouldLoadImages =
     (loadExternalImages ?? externalImagesEnabled) || temporaryImagesEnabled;

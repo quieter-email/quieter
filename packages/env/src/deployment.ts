@@ -3,6 +3,7 @@ import { z } from "zod";
 export const DEPLOYMENT_BUILD_HEADER = "x-quieter-build-id";
 export const DEPLOYMENT_RELOAD_HEADER = "x-quieter-reload";
 export const DEPLOYMENT_STATUS_PATH = "/assets/deployment.json";
+export const DEPLOYMENT_STATUS_REASON_HEADER = "x-quieter-deployment-status";
 export const DEPLOYMENT_ASSET_PREFIX = "/_releases/";
 export const DEPLOYMENT_PROBE_HEADER = "x-quieter-release-probe";
 export const DEPLOYMENT_VERSION_HEADER = "x-quieter-release-version";
@@ -40,6 +41,7 @@ export const deploymentManifestSchema = z
 
 export const deploymentStatusSchema = deploymentManifestSchema.safeExtend({
   serverTime: z.number().int().nonnegative(),
+  unverifiedPreviousBuildId: deploymentBuildSchema.shape.buildId.optional(),
 });
 
 export const nativeWebReleaseSchema = deploymentBuildSchema

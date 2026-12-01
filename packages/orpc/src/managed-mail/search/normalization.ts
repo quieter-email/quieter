@@ -9,15 +9,23 @@ export const normalizeManagedSearchValue = (value: string | null | undefined) =>
 
 export const createManagedMessageSearchText = (input: {
   bodyText?: string | null;
+  renderedBodyText?: string | null;
   snippet?: string | null;
   subject?: string | null;
 }) =>
-  [input.subject, input.snippet, input.bodyText]
-    .map((value) => value?.replaceAll(/\s+/gu, " ").trim())
-    .filter(Boolean)
-    .join(" ");
+  [
+    ...new Set(
+      [input.subject, input.snippet, input.bodyText, input.renderedBodyText]
+        .map((value) => value?.replaceAll(/\s+/gu, " ").trim())
+        .filter(Boolean)
+    ),
+  ].join(" ");
 
 export const parseAbsoluteDate = (value: string) => {
+  if (/^-?\d{1,12}$/u.test(value.trim())) {
+    const date = new Date(Number(value) * 1000);
+    return Number.isNaN(date.getTime()) ? null : date;
+  }
   const match =
     /^(?<year>\d{4})[/-](?<month>\d{1,2})[/-](?<day>\d{1,2})$/u.exec(
       value.trim()

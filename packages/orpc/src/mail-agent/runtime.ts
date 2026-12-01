@@ -23,7 +23,7 @@ import { pickReplySenderAddress } from "@quieter/mail/compose/sender";
 import { reportError } from "@quieter/observability";
 import { dynamicTool, isStepCount, Output, ToolLoopAgent } from "ai";
 import type { ToolSet } from "ai";
-import { and, desc, eq, gt, inArray, isNull, lt, or, sql } from "drizzle-orm";
+import { and, asc, eq, gt, inArray, isNull, lt, or, sql } from "drizzle-orm";
 import { convert } from "html-to-text";
 import { z } from "zod";
 
@@ -136,12 +136,7 @@ const modelInputSchema = (value: unknown): unknown => {
 };
 
 type ClaimedRun = typeof mailboxAgentRun.$inferSelect & { leaseToken: string };
-type CompletedEffect = Pick<
-  typeof mailboxAgentEffect.$inferSelect,
-  "inputDigest" | "result" | "toolId"
->;
 const maxAgentSteps = 8;
-const maxAgentWrites = 3;
 const runResultSchema = z.strictObject({
   matched: z.boolean(),
   summary: z.string().min(1).max(6000),
@@ -149,7 +144,11 @@ const runResultSchema = z.strictObject({
 
 const claimNextRun = async (
   scope: MailboxAutomationScope
-): Promise<ClaimedRun | null> =>
+): Promise<
+  | { kind: "claimed"; run: ClaimedRun }
+  | { kind: "needs_attention"; run: typeof mailboxAgentRun.$inferSelect }
+  | null
+> =>
   await db.transaction(async (tx) => {
     await tx.execute(
       sql`select set_config('quieter.action_protocol', 'personal-actions-v1', true)`
@@ -176,7 +175,7 @@ const claimNextRun = async (
           )
         )
       )
-      .orderBy(desc(mailboxAgentRun.createdAt))
+      .orderBy(asc(mailboxAgentRun.createdAt), asc(mailboxAgentRun.id))
       .limit(1)
       .for("update", { skipLocked: true });
     if (candidate === undefined) {
@@ -211,7 +210,7 @@ const claimNextRun = async (
           updatedAt: now,
         })
         .where(eq(mailboxAgentRun.id, candidate.id));
-      return null;
+      return { kind: "needs_attention", run: candidate };
     }
     const leaseToken = randomUUID();
     const [claimed] = await tx
@@ -225,7 +224,9 @@ const claimNextRun = async (
       })
       .where(eq(mailboxAgentRun.id, candidate.id))
       .returning();
-    return claimed === undefined ? null : { ...claimed, leaseToken };
+    return claimed === undefined
+      ? null
+      : { kind: "claimed", run: { ...claimed, leaseToken } };
   });
 
 const reportRunUsage = async (run: typeof mailboxAgentRun.$inferSelect) => {
@@ -263,16 +264,24 @@ const executeRun = async (
   };
   let providerStarted = false;
   let mutationUncertain = false;
-  let writes = 0;
   const usage: MailboxAgentUsage[] = run.usage ?? [];
   try {
     const authorized = await assertMailAgentRunAuthority(run);
+    const { messageId } = run;
+    if (messageId === null) {
+      throw new ORPCError("CONFLICT", {
+        message:
+          "This older run has no selected message. Choose an incoming message and start a new run.",
+      });
+    }
     const budget = await getMailAutomationAiBudgetStatus({
       organizationId: authorized.organizationId,
       userId: run.actorUserId,
     });
     if (!budget.allowed) {
-      throw new ORPCError("FORBIDDEN", { message: budget.message });
+      throw new ORPCError("FORBIDDEN", {
+        message: `${budget.message} Start this run manually when AI automation is available again.`,
+      });
     }
     const [revision] = await db
       .select()
@@ -354,39 +363,51 @@ const executeRun = async (
       }
       return access;
     };
-    const getThread = async () => {
-      await assertContextAuthority();
-      const thread = await queriesMailOperations.getThread({
-        context,
-        input: { mailboxId: run.mailboxId, threadId: run.threadId },
+    await assertContextAuthority();
+    const sourceThread = await queriesMailOperations.getThread({
+      context,
+      input: {
+        mailboxId: run.mailboxId,
+        prefetch: true,
+        threadId: run.threadId,
+      },
+    });
+    const sourceMessages = sourceThread.messages.filter(
+      (message) =>
+        !message.draftId && message.labelIds?.includes("DRAFT") !== true
+    );
+    const targetIndex = sourceMessages.findIndex(
+      (message) => message.id === messageId
+    );
+    const sourceTarget = sourceMessages[targetIndex];
+    if (
+      sourceThread.threadId !== run.threadId ||
+      sourceTarget === undefined ||
+      sourceTarget.direction === "outbound" ||
+      sourceTarget.labelIds?.includes("SENT") === true
+    ) {
+      throw new ORPCError("NOT_FOUND", {
+        message:
+          "The selected incoming message is no longer available in this conversation.",
       });
-      const messages = thread.messages.filter(
-        (message) =>
-          !message.draftId && message.labelIds?.includes("DRAFT") !== true
-      );
-      const incoming = messages.find((message) => message.id === run.messageId);
-      if (
-        thread.threadId !== run.threadId ||
-        (run.messageId !== null && incoming === undefined)
-      ) {
-        throw new ORPCError("NOT_FOUND", {
-          message:
-            "The incoming message is no longer available in this thread.",
-        });
-      }
-      let selected = messages.slice(-12);
-      if (incoming && !selected.some((message) => message.id === incoming.id)) {
-        selected = [incoming, ...selected.slice(-11)];
-      }
-      return {
-        messages: selected.map((message) => ({
-          bodyText: (
-            message.bodyText ||
-            (message.bodyHtml
-              ? convert(message.bodyHtml.slice(0, 30_000))
-              : "") ||
-            message.snippet ||
-            ""
+    }
+    const targetBody =
+      sourceTarget.bodyText ||
+      (sourceTarget.bodyHtml
+        ? convert(sourceTarget.bodyHtml)
+        : (sourceTarget.bodyText ?? sourceTarget.bodyHtml ?? null));
+    const thread = {
+      messages: sourceMessages
+        .slice(Math.max(0, targetIndex - 11), targetIndex + 1)
+        .map((message) => ({
+          bodyText: (message.id === messageId
+            ? (targetBody ?? message.snippet ?? "")
+            : message.bodyText ||
+              (message.bodyHtml
+                ? convert(message.bodyHtml.slice(0, 30_000))
+                : "") ||
+              message.snippet ||
+              ""
           ).slice(0, 6000),
           cc: message.cc,
           date: message.date,
@@ -399,16 +420,30 @@ const executeRun = async (
           subject: message.subject,
           to: message.to,
         })),
-        threadId: thread.threadId,
-      };
+      threadId: sourceThread.threadId,
     };
-    const thread = await getThread();
-    const target =
-      thread.messages.find((message) => message.id === run.messageId) ??
-      thread.messages.at(-1);
+    const target = thread.messages.at(-1);
+    const { eligibility } = specification;
     if (
-      specification.eligibility &&
-      !matchesAgentEligibility(specification.eligibility, target)
+      eligibility &&
+      eligibility.bodyIncludes.length > 0 &&
+      targetBody === null &&
+      matchesAgentEligibility(
+        { ...eligibility, bodyIncludes: [] },
+        sourceTarget
+      )
+    ) {
+      throw new ORPCError("CONFLICT", {
+        message:
+          "Only part of this message is available. The action could not check the approved body conditions.",
+      });
+    }
+    if (
+      eligibility &&
+      !matchesAgentEligibility(eligibility, {
+        ...sourceTarget,
+        bodyText: targetBody,
+      })
     ) {
       const [skipped] = await db
         .update(mailboxAgentRun)
@@ -431,6 +466,14 @@ const executeRun = async (
         .returning({ id: mailboxAgentRun.id });
       return { status: skipped === undefined ? "lost_ownership" : "skipped" };
     }
+    const resolvedConnectorEffects = connectorEffects.map((effect) => ({
+      ...effect,
+      args: resolveAgentEffectArguments({
+        message: target ?? {},
+        template: effect.template,
+        tool: effect.tool,
+      }),
+    }));
     const memoryQuery = target
       ? buildMailMemoryQuery({
           from: target.from,
@@ -482,13 +525,16 @@ const executeRun = async (
     const memory = compiled.tools.some((tool) => tool.toolId === "memory.read")
       ? await readPersonalContext()
       : null;
-    const creations = new Map<string, CompletedEffect>();
-    const currentEffects = new Map<string, CompletedEffect>();
-    let draftRevision:
-      | Pick<
-          Awaited<ReturnType<typeof composeMailOperations.saveDraft>>,
-          "baseRevision" | "draftId" | "messageId"
-        >
+    let draftWrites = 0;
+    let savedDraft:
+      | {
+          inputDigest: string;
+          result: { draftId: string; status: "draft_saved" };
+          revision: Pick<
+            Awaited<ReturnType<typeof composeMailOperations.saveDraft>>,
+            "baseRevision" | "draftId" | "messageId"
+          >;
+        }
       | undefined;
     const invokeTool = async (
       tool: AgentCatalogTool,
@@ -526,7 +572,7 @@ const executeRun = async (
           )
           .parse(args);
         if (tool.toolId === "mail.read_thread") {
-          return await getThread();
+          return thread;
         }
         if (tool.toolId === "memory.read") {
           const { query } = memoryLookupSchema.parse(readArgs);
@@ -620,16 +666,7 @@ const executeRun = async (
       }
       let effectiveArgs = args;
       if (tool.scope === "connector") {
-        if (
-          !specification.eligibility ||
-          !matchesAgentEligibility(specification.eligibility, target)
-        ) {
-          throw new ORPCError("FORBIDDEN", {
-            message:
-              "This message does not meet the approved action conditions.",
-          });
-        }
-        const effect = connectorEffects.find(
+        const effect = resolvedConnectorEffects.find(
           (candidate) =>
             candidate.tool.connectionId === tool.connectionId &&
             candidate.tool.toolId === tool.toolId
@@ -639,11 +676,7 @@ const executeRun = async (
             message: "This change was not approved.",
           });
         }
-        effectiveArgs = resolveAgentEffectArguments({
-          message: target ?? {},
-          template: effect.template,
-          tool,
-        });
+        effectiveArgs = effect.args;
       }
       if (tool.toolId === "mail.save_draft") {
         const draft = mailDraftSchema.parse(effectiveArgs);
@@ -676,30 +709,15 @@ const executeRun = async (
         effectiveArgs = { ...draft, to: expected.join(", ") };
       }
       const inputDigest = agentDigest(effectiveArgs);
+      if (
+        tool.toolId === "mail.save_draft" &&
+        savedDraft &&
+        (savedDraft.inputDigest === inputDigest || draftWrites >= 3)
+      ) {
+        return savedDraft.result;
+      }
       const scopedToolId = `${tool.connectionId ?? "mailbox"}:${tool.toolId}`;
-      const effectScope =
-        tool.connectionId === null
-          ? `mailbox:${run.mailboxId}`
-          : `connector:${tool.connectionId}`;
-      const createsResource =
-        tool.toolId === "calendar.create_event" ||
-        tool.toolId === "linear.create_issue" ||
-        tool.toolId === "linear.create_comment" ||
-        [
-          "todoist.create_task",
-          "clickup.create_task",
-          "notion.notion_create_page",
-          "notion.notion_append_blocks",
-        ].includes(tool.toolId) ||
-        (["linear.save_issue", "linear.save_comment"].includes(tool.toolId) &&
-          z.object({ id: z.string().optional() }).parse(effectiveArgs).id ===
-            undefined);
-      const creationKey = JSON.stringify([
-        effectScope,
-        scopedToolId,
-        inputDigest,
-      ]);
-      const effectClaim = await db.transaction(async (tx) => {
+      await db.transaction(async (tx) => {
         await tx.execute(
           sql`select set_config('quieter.action_protocol', 'personal-actions-v1', true)`
         );
@@ -725,22 +743,6 @@ const executeRun = async (
               "Personal context and connected account information cannot be saved into a shared inbox draft.",
           });
         }
-        const previous = createsResource
-          ? creations.get(creationKey)
-          : currentEffects.get(effectScope);
-        if (
-          previous?.toolId === scopedToolId &&
-          previous.inputDigest === inputDigest
-        ) {
-          return { kind: "reuse", result: previous.result } as const;
-        }
-        writes += 1;
-        if (writes > maxAgentWrites) {
-          throw new ORPCError("BAD_REQUEST", {
-            message:
-              "This action reached its change limit. Review the results before running it again.",
-          });
-        }
         await tx.insert(mailboxAgentEffect).values({
           createdAt: new Date(),
           id: randomUUID(),
@@ -752,11 +754,7 @@ const executeRun = async (
           toolId: scopedToolId,
           updatedAt: new Date(),
         });
-        return { kind: "claimed" } as const;
       });
-      if (effectClaim.kind === "reuse") {
-        return boundAgentToolOutput(effectClaim.result);
-      }
       try {
         let result: unknown;
         if (tool.toolId === "mail.save_draft") {
@@ -790,7 +788,7 @@ const executeRun = async (
             context,
             input: {
               draft: {
-                ...draftRevision,
+                ...savedDraft?.revision,
                 attachments: [],
                 bodyHtml: "",
                 bodyText: draft.bodyText,
@@ -812,12 +810,17 @@ const executeRun = async (
             privateContext:
               specification.connectors.length > 0 || personalContextUsed,
           });
-          draftRevision = {
-            baseRevision: saved.baseRevision,
-            draftId: saved.draftId,
-            messageId: saved.messageId,
+          draftWrites += 1;
+          savedDraft = {
+            inputDigest,
+            result: { draftId: saved.draftId, status: "draft_saved" },
+            revision: {
+              baseRevision: saved.baseRevision,
+              draftId: saved.draftId,
+              messageId: saved.messageId,
+            },
           };
-          result = { draftId: saved.draftId, status: "draft_saved" };
+          ({ result } = savedDraft);
           await db
             .update(mailboxAgentRun)
             .set({ draftId: saved.draftId, updatedAt: new Date() })
@@ -914,15 +917,6 @@ const executeRun = async (
               eq(mailboxAgentRun.leaseToken, run.leaseToken)
             )
           );
-        const completed = {
-          inputDigest,
-          result: boundedResult,
-          toolId: scopedToolId,
-        };
-        currentEffects.set(effectScope, completed);
-        if (createsResource) {
-          creations.set(creationKey, completed);
-        }
         return boundedResult;
       } catch (error) {
         mutationUncertain = true;
@@ -1004,7 +998,7 @@ const executeRun = async (
           );
         }
         await assertContextAuthority();
-        if (stepNumber >= maxAgentSteps - 1 || writes >= maxAgentWrites) {
+        if (stepNumber >= maxAgentSteps - 1) {
           return { toolChoice: "none" };
         }
         return {};
@@ -1115,9 +1109,9 @@ const executeRun = async (
     }
     const failure = cutoverError ?? error;
     const errorMessage =
-      failure instanceof ORPCError
+      failure instanceof ORPCError && failure.status < 500
         ? failure.message
-        : "This action could not finish. Please try again after reviewing any partial results.";
+        : "This action could not finish. Review any changes already made.";
     const [failed] = await db
       .update(mailboxAgentRun)
       .set({
@@ -1244,11 +1238,25 @@ export const drainMailAgentRuns = async (
           return;
         }
         claimed += 1;
-        const run = await claimNextRun(input);
-        if (run === null) {
+        const claim = await claimNextRun(input);
+        if (claim === null) {
           claimed -= 1;
           return;
         }
+        if (claim.kind === "needs_attention") {
+          const { run } = claim;
+          outcomes.needs_attention += 1;
+          await publishMailUpdate(
+            {
+              mailboxId: run.mailboxId,
+              threadIds: [run.threadId],
+              type: "details.changed",
+            },
+            { recipientUserIds: [run.actorUserId] }
+          );
+          continue;
+        }
+        const { run } = claim;
         const outcome =
           run.triggerKind === "mail_received" && run.messageId !== null
             ? await runReceiveStage({

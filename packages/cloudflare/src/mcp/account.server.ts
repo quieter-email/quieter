@@ -1,6 +1,8 @@
 import type { McpServer } from "@modelcontextprotocol/server";
+import { MCP_MAIL_SCOPE } from "@quieter/auth/mcp";
 import type { McpAccount } from "@quieter/auth/mcp";
 import {
+  mcpMailWorkflowGuide,
   mcpWorkflowGuide,
   registerAccountActionTools,
   workflowGuideUri,
@@ -21,6 +23,8 @@ export const registerAccountTools = (
 ) => {
   const { account, principal, request, scheduleBackgroundTask, webOrigin } =
     options;
+  const mailOnly = account.scope === MCP_MAIL_SCOPE;
+  const guide = mailOnly ? mcpMailWorkflowGuide : mcpWorkflowGuide;
   server.registerResource(
     "quieter-workflow-guide",
     workflowGuideUri,
@@ -30,9 +34,7 @@ export const registerAccountTools = (
       title: "Quieter workflow guide",
     },
     (uri) => ({
-      contents: [
-        { mimeType: "text/markdown", text: mcpWorkflowGuide, uri: uri.href },
-      ],
+      contents: [{ mimeType: "text/markdown", text: guide, uri: uri.href }],
     })
   );
   server.registerPrompt(
@@ -42,9 +44,7 @@ export const registerAccountTools = (
       title: "Quieter workflows",
     },
     () => ({
-      messages: [
-        { content: { text: mcpWorkflowGuide, type: "text" }, role: "user" },
-      ],
+      messages: [{ content: { text: guide, type: "text" }, role: "user" }],
     })
   );
   registerAccountActionTools(mcpToolRegistrar(server), {
@@ -55,6 +55,7 @@ export const registerAccountTools = (
         req: request,
         scheduleBackgroundTask,
       }),
+    mailOnly,
     principal,
     webOrigin,
   });

@@ -15,7 +15,10 @@ describe("query session invalidation", () => {
   });
 
   test("fences the captured owner before clearing and leaves a newer client intact", async () => {
-    vi.stubGlobal("window", { localStorage: { length: 0 } });
+    vi.stubGlobal("window", {
+      localStorage: { length: 0 },
+      sessionStorage: { removeItem: vi.fn<(key: string) => void>() },
+    });
     const oldClient = new QueryClient();
     const newClient = new QueryClient();
     const oldHistory = createRecentConversations();
@@ -64,6 +67,7 @@ describe("query session invalidation", () => {
         return channel;
       }),
       localStorage: { length: 0 },
+      sessionStorage: { removeItem: vi.fn<(key: string) => void>() },
     });
     const client = new QueryClient();
     setQueryPersistenceUser("remote-user", client, "remote-session");

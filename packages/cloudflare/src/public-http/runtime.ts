@@ -64,7 +64,10 @@ export const withPublicWorkerRequest = async (
   } catch (error) {
     reportServerError(error, "public-worker");
     return withDocumentSecurityHeaders(
-      Response.json({ error: "Request failed" }, { status: 500 })
+      Response.json(
+        { code: "request_failed", error: "Request failed" },
+        { status: 500 }
+      )
     );
   }
 };

@@ -454,7 +454,10 @@ export const getOrganizationSubscriptionRecord = async (
     : await getAccountSubscriptionRecord(ownerId, options);
 };
 
-export const getAccountBillingEntitlement = async (userId: string) => {
+export const getAccountBillingEntitlement = async (
+  userId: string,
+  getSubscription = getAccountSubscriptionRecord
+) => {
   if (isLocalDevelopmentBillingEntitlementEnabled()) {
     return localDevelopmentBillingEntitlement();
   }
@@ -480,7 +483,7 @@ export const getAccountBillingEntitlement = async (userId: string) => {
       product: "pro",
     } satisfies BillingEntitlement;
   }
-  const subscription = await getAccountSubscriptionRecord(userId);
+  const subscription = await getSubscription(userId);
   const account =
     subscription !== null && isActiveBillingSubscription(subscription)
       ? toBillingAccount(subscription, subscription.organizationId ?? "")
@@ -502,6 +505,7 @@ export const getOrganizationSubscription = async (organizationId: string) => {
 
 export const getOrganizationBillingEntitlement = async (input: {
   feature: BillingFeature;
+  getSubscription?: typeof getAccountSubscriptionRecord;
   organizationId: string;
   subscription?: SubscriptionRow | null;
 }): Promise<BillingEntitlement> => {
@@ -530,7 +534,9 @@ export const getOrganizationBillingEntitlement = async (input: {
   }
   const subscription =
     input.subscription === undefined
-      ? await getAccountSubscriptionRecord(billingOwnerId)
+      ? await (input.getSubscription ?? getAccountSubscriptionRecord)(
+          billingOwnerId
+        )
       : input.subscription;
   const account =
     subscription !== null &&

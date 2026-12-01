@@ -27,6 +27,7 @@ export const getAccountUsageSettings = async (
 };
 
 export const updateAccountUsageSettings = async (input: {
+  confirmUncapped?: true;
   monthlyOverageLimitMicroCents: number | null;
   overageEnabled: boolean;
   userId: string;
@@ -37,11 +38,26 @@ export const updateAccountUsageSettings = async (input: {
       .from(user)
       .where(eq(user.id, input.userId))
       .for("update");
+    const current = await getAccountUsageSettings(input.userId, transaction);
+    if (
+      input.overageEnabled &&
+      input.monthlyOverageLimitMicroCents === null &&
+      (!current.overageEnabled ||
+        current.monthlyOverageLimitMicroCents !== null) &&
+      input.confirmUncapped !== true
+    ) {
+      throw new ORPCError("BAD_REQUEST", {
+        message:
+          "Confirm that your account can incur overage without a monthly limit.",
+      });
+    }
     await transaction
       .insert(billingAccountSettings)
       .values({
-        ...input,
+        monthlyOverageLimitMicroCents: input.monthlyOverageLimitMicroCents,
+        overageEnabled: input.overageEnabled,
         updatedAt: new Date(),
+        userId: input.userId,
       })
       .onConflictDoUpdate({
         set: {
@@ -118,9 +134,17 @@ export const takeOverOrganizationBilling = async (input: {
         message: "Only a team owner can take over billing.",
       });
     }
+    if (team.billingOwnerUserId === input.userId) {
+      return { transferred: true };
+    }
+    const now = new Date();
     await transaction
       .update(organization)
-      .set({ billingOwnerUserId: input.userId, updatedAt: new Date() })
+      .set({
+        billingOwnerChangedAt: now,
+        billingOwnerUserId: input.userId,
+        updatedAt: now,
+      })
       .where(eq(organization.id, input.organizationId));
     return { transferred: true };
   });

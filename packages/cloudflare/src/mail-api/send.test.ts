@@ -9,11 +9,14 @@ import type { reportServerError } from "../public-http/runtime";
 import { handleSendRequest } from "./send";
 
 const mocks = vi.hoisted(() => ({
-  authenticate: vi.fn<(request: Request) => Promise<string | null>>(),
+  authenticate:
+    vi.fn<
+      (request: Request) => Promise<{ organizationId: string } | Response>
+    >(),
   send: vi.fn<typeof sendOrganizationMailMessage>(),
 }));
 vi.mock(import("../public-http/organization-api-auth"), () => ({
-  getOrganizationApiKeyOrganizationId: mocks.authenticate,
+  authorizeOrganizationApiKey: mocks.authenticate,
 }));
 vi.mock(import("../public-http/runtime"), () => ({
   reportServerError: vi.fn<typeof reportServerError>(),
@@ -45,7 +48,7 @@ const post = async (from: string, compatible = true) =>
 describe("transactional send REST sender boundary", () => {
   beforeEach(() => {
     vi.resetAllMocks();
-    mocks.authenticate.mockResolvedValue("team-a");
+    mocks.authenticate.mockResolvedValue({ organizationId: "team-a" });
     mocks.send.mockResolvedValue({ messageId: "synthetic", sent: true });
   });
 

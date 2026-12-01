@@ -364,7 +364,7 @@ describe("scheduled send execution", () => {
     expect(cancelUpdate).toBeDefined();
   });
 
-  test("reuses an intact original draft when canceling a failed preparation without creating a duplicate", async () => {
+  test("preserves the submitted snapshot when canceling a failed preparation", async () => {
     row.status = "failed";
     row.draftRemovedAt = null;
     fixture.readObject.mockResolvedValue(
@@ -390,8 +390,10 @@ describe("scheduled send execution", () => {
     });
     const result = await cancelScheduledSend(scope);
     expect(result.status).toBe("cancelled");
-    expect(result.draftId).toBe("original-draft");
-    expect(fixture.saveDraft).not.toHaveBeenCalled();
+    expect(result.draftId).toBe("restored-draft");
+    expect(fixture.saveDraft.mock.lastCall?.[0].input.draft.bodyText).toBe(
+      "Hello"
+    );
   });
 
   test("rejects attempt recovery for read-only mailbox readers", async () => {

@@ -121,10 +121,12 @@ export const useMessageListDeliveryStatuses = ({
         continue;
       }
       const sourceMailboxId = context?.mailboxId ?? mailboxId;
+      const sourceProvider = context?.mailboxProvider ?? mailboxProvider;
       if (
+        sourceProvider === "gmail" ||
         !supportsMessageDelivery({
           mailboxId: sourceMailboxId,
-          mailboxProvider: context?.mailboxProvider ?? mailboxProvider,
+          mailboxProvider: sourceProvider,
           message: thread.anchorMessage,
         })
       ) {

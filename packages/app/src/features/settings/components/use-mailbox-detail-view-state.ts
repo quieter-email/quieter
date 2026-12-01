@@ -25,7 +25,6 @@ const findMailboxGroup = (
 
 const useManagedMailboxManagerData = (
   organizationId: string,
-  mailboxId: string,
   enabled: boolean,
   viewerUserId: string | undefined
 ) => {
@@ -39,10 +38,6 @@ const useManagedMailboxManagerData = (
       ...organizationDivisionsQueryOptions(organizationId),
       enabled,
     });
-  const managedMailboxQuery = useQuery({
-    ...managedMailboxSettingsQueryOptions(mailboxId),
-    enabled,
-  });
   const viewerMember = detailManagedOrganization?.members.find(
     (member) => member.userId === viewerUserId
   );
@@ -56,11 +51,7 @@ const useManagedMailboxManagerData = (
     detailManagedDivisions: detailManagedDivisionsData?.divisions ?? [],
     detailManagedMembers: detailManagedOrganization?.members ?? [],
     isManagedDataPending:
-      enabled &&
-      (isOrganizationPending ||
-        areDivisionsPending ||
-        managedMailboxQuery.isPending),
-    managedMailboxQuery,
+      enabled && (isOrganizationPending || areDivisionsPending),
   };
 };
 
@@ -88,26 +79,35 @@ export const useMailboxDetailViewState = (mailboxId: string) => {
     ...orpc.mailAgent.get.queryOptions({ input: { mailboxId } }),
     enabled: hasActions,
   });
-  const isManagedManager =
+  const knownManagerOrganizationId =
     selectedMailbox?.provider === "managed" &&
-    selectedMailbox.grantRole === "manager";
-  const managedOrganizationId =
-    selectedMailbox?.provider === "managed"
+    selectedMailbox.grantRole === "manager"
       ? selectedMailbox.organizationId
       : "";
+  const shouldLoadManagedDetails =
+    !areMailboxesPending &&
+    (selectedMailbox === null || selectedMailbox.provider === "managed");
+  const managedMailboxQuery = useQuery({
+    ...managedMailboxSettingsQueryOptions(mailboxId),
+    enabled: shouldLoadManagedDetails,
+    refetchOnMount: "always",
+    retry: false,
+  });
+  const managedOrganizationId = managedMailboxQuery.isError
+    ? ""
+    : (managedMailboxQuery.data?.mailbox.organizationId ??
+      knownManagerOrganizationId);
   const {
     canMakeMailboxPrivate,
     detailManagedDivisions,
     detailManagedMembers,
     isManagedDataPending,
-    managedMailboxQuery,
   } = useManagedMailboxManagerData(
     managedOrganizationId,
-    selectedMailbox?.id ?? "",
-    isManagedManager,
+    managedOrganizationId !== "",
     session?.user.id
   );
-  const mutations = useMailboxDetailMutations(selectedMailbox?.id);
+  const mutations = useMailboxDetailMutations(mailboxId);
   const detailGroup =
     selectedMailbox === null
       ? undefined
@@ -125,6 +125,7 @@ export const useMailboxDetailViewState = (mailboxId: string) => {
       hasOrganizationAiAccess(billing, selectedMailbox.organizationId),
     isDetailPending:
       areMailboxesPending ||
+      (shouldLoadManagedDetails && managedMailboxQuery.isPending) ||
       isManagedDataPending ||
       (hasActions && actionsQuery.isPending && !actionsQuery.isFetched),
     managedMailboxQuery,

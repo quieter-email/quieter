@@ -74,7 +74,9 @@ vi.mock(import("@quieter/auth/session"), async (original) => ({
             emailVerified: true,
             id,
             name: id,
+            onboardingCompletedAt: createdAt,
             role: "member",
+            termsAcceptedAt: createdAt,
             updatedAt: createdAt,
           },
         };

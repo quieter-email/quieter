@@ -54,14 +54,17 @@ const mocks = vi.hoisted(() => ({
   reportServerError: vi.fn<
     (error: unknown, boundary: string) => ReturnType<typeof reportServerError>
   >(() => {}),
-  resolveOrganizationId: vi.fn<(request: Request) => Promise<string | null>>(),
+  resolveOrganizationId:
+    vi.fn<
+      (request: Request) => Promise<{ organizationId: string } | Response>
+    >(),
 }));
 
 vi.mock(import("../public-http/runtime"), () => ({
   reportServerError: mocks.reportServerError,
 }));
 vi.mock(import("../public-http/organization-api-auth"), () => ({
-  getOrganizationApiKeyOrganizationId: mocks.resolveOrganizationId,
+  authorizeOrganizationApiKey: mocks.resolveOrganizationId,
 }));
 
 const createTestHandler = (
@@ -135,6 +138,7 @@ describe("transactional mail MCP tools", () => {
       params: {
         arguments: {
           from,
+          idempotencyKey: "fixture-send",
           subject: "Hello",
           text: "Hello",
           to: "to@example.com",
@@ -177,6 +181,7 @@ describe("transactional mail MCP tools", () => {
           arguments: {
             attachments,
             from: "demo@example.com",
+            idempotencyKey: "fixture-send",
             subject: "Hello",
             text: "Hello",
             to: "to@example.com",
@@ -248,6 +253,7 @@ describe("transactional mail MCP tools", () => {
       params: {
         arguments: {
           from: "hello@acme.com",
+          idempotencyKey: "fixture-send",
           subject: "Your receipt",
           text: "Thanks for your order.",
           to: ["customer@example.com"],
@@ -277,6 +283,7 @@ describe("transactional mail MCP tools", () => {
       params: {
         arguments: {
           from: "hello@acme.com",
+          idempotencyKey: "fixture-send",
           subject: "Your receipt",
           text: "Thanks for your order.",
           to: ["customer@example.com"],
@@ -322,7 +329,12 @@ describe("transactional mail MCP endpoint", () => {
   });
 
   test("rejects requests without a team API key", async () => {
-    mocks.resolveOrganizationId.mockResolvedValue(null);
+    mocks.resolveOrganizationId.mockResolvedValue(
+      new Response(null, {
+        headers: { "www-authenticate": "Bearer" },
+        status: 401,
+      })
+    );
     const response = await handleTransactionalMailMcpRequest(
       mcpRequest({ id: 1, jsonrpc: "2.0", method: "tools/list", params: {} })
     );
@@ -332,7 +344,7 @@ describe("transactional mail MCP endpoint", () => {
   });
 
   test("rejects payloads above the send limit", async () => {
-    mocks.resolveOrganizationId.mockResolvedValue("team-a");
+    mocks.resolveOrganizationId.mockResolvedValue({ organizationId: "team-a" });
     const response = await handleTransactionalMailMcpRequest(
       new Request(`https://quieter.email${MCP_API_PATH}`, {
         body: "{}",
@@ -349,7 +361,7 @@ describe("transactional mail MCP endpoint", () => {
   });
 
   test("answers discovery for an authenticated team", async () => {
-    mocks.resolveOrganizationId.mockResolvedValue("team-a");
+    mocks.resolveOrganizationId.mockResolvedValue({ organizationId: "team-a" });
     const response = await handleTransactionalMailMcpRequest(
       mcpRequest({ id: 1, jsonrpc: "2.0", method: "tools/list", params: {} })
     );

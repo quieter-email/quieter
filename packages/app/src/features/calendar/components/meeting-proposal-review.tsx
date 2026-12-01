@@ -4,7 +4,15 @@ import { applyCalendarMutationReceipt } from "@quieter/app/lib/calendar-cache-li
 import { toastError } from "@quieter/app/lib/error-toast";
 import { mailboxesQueryOptions } from "@quieter/app/lib/mailboxes-query";
 import { rpc } from "@quieter/app/lib/orpc";
-import type { CalendarEvent, CalendarSummary } from "@quieter/calendar";
+import type {
+  CalendarAccount,
+  CalendarEvent,
+  CalendarSummary,
+} from "@quieter/calendar";
+import {
+  extractMailAddress,
+  splitMailAddressList,
+} from "@quieter/mail/compose/schema";
 import type { RouterInputs } from "@quieter/orpc";
 import { Button } from "@quieter/ui/button";
 import {
@@ -18,7 +26,7 @@ import {
 import { Text } from "@quieter/ui/text";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useCreateStore, useSelector } from "@tanstack/react-store";
-import { useEffect, useMemo, useRef } from "react";
+import { useEffect, useRef } from "react";
 
 import { createCalendarEventEditorStore } from "../domain/calendar-event-editor";
 import type { CalendarEditor } from "../domain/calendar-event-form";
@@ -29,39 +37,59 @@ import {
 import type { MeetingProposal } from "../domain/meeting-proposals";
 import { CalendarEventEditor } from "./calendar-event-editor";
 
-const ProposalEventReview = ({
+const createProposalDraft = ({
   calendar,
-  onClose,
   proposal,
   slot,
 }: {
   calendar: CalendarSummary;
-  onClose: () => void;
   proposal: MeetingProposal;
   slot: MeetingProposal["slots"][number];
 }) => {
+  const editor: CalendarEditor = {
+    kind: "create",
+    operationId: proposal.operationId,
+    ref: {
+      calendarId: calendar.calendarId,
+      connectionId: calendar.connectionId,
+    },
+    time: { ...slot, kind: "timed" },
+  };
+  const draftStore = createCalendarEventEditorStore(editor, slot.timeZone);
+  draftStore.setState((current) => ({
+    ...current,
+    initialValues: { ...current.initialValues, title: proposal.title },
+    values: { ...current.values, title: proposal.title },
+  }));
+  return { draftStore, editor, id: proposal.id, slot };
+};
+
+const ProposalEventReview = ({
+  accounts,
+  draft,
+  onClose,
+  onDiscard,
+  proposal,
+}: {
+  accounts: readonly CalendarAccount[];
+  draft: ReturnType<typeof createProposalDraft>;
+  onClose: () => void;
+  onDiscard: () => void;
+  proposal: MeetingProposal;
+}) => {
   const client = useQueryClient();
-  const editor = useMemo<CalendarEditor>(
-    () => ({
-      kind: "create",
-      operationId: proposal.operationId,
-      ref: {
-        calendarId: calendar.calendarId,
-        connectionId: calendar.connectionId,
-      },
-      time: { ...slot, kind: "timed" },
-    }),
-    [calendar.calendarId, calendar.connectionId, proposal.operationId, slot]
-  );
-  const store = useMemo(() => {
-    const created = createCalendarEventEditorStore(editor, slot.timeZone);
-    created.setState((current) => ({
-      ...current,
-      initialValues: { ...current.initialValues, title: proposal.title },
-      values: { ...current.values, title: proposal.title },
-    }));
-    return created;
-  }, [editor, proposal.title, slot.timeZone]);
+  const proposedGuests = [
+    ...new Set(
+      [proposal.target.recipients.to, proposal.target.recipients.cc]
+        .flatMap(splitMailAddressList)
+        .map((address) => extractMailAddress(address).toLowerCase())
+        .filter(
+          (email) =>
+            email !== "" && email !== proposal.target.senderEmail.toLowerCase()
+        )
+    ),
+  ].join(", ");
+  const { draftStore, editor, slot } = draft;
   const create = useMutation({
     mutationFn: async (input: RouterInputs["calendar"]["createFromProposal"]) =>
       await rpc.calendar.createFromProposal(input),
@@ -84,7 +112,7 @@ const ProposalEventReview = ({
           (entry) => entry.id !== proposal.id
         ),
       }));
-      onClose();
+      onDiscard();
     },
   });
   return (
@@ -101,10 +129,14 @@ const ProposalEventReview = ({
         </Text>
       ) : null}
       <CalendarEventEditor
+        accounts={accounts}
+        fixedProposalTime
+        proposedGuests={proposedGuests}
         calendars={proposal.calendars}
         editor={editor}
         events={[]}
         onClose={onClose}
+        onCancel={onDiscard}
         onReload={async (event) =>
           await rpc.calendar.event({
             calendarId: event.calendarId,
@@ -112,14 +144,17 @@ const ProposalEventReview = ({
             eventId: event.eventId,
           })
         }
-        onSave={async ({ draft, ref }): Promise<CalendarEvent | undefined> => {
+        onSave={async ({
+          draft: event,
+          ref,
+        }): Promise<CalendarEvent | undefined> => {
           let saved: CalendarEvent | undefined;
-          if (draft.time.kind === "timed") {
+          if (event.time.kind === "timed") {
             try {
               const receipt = await create.mutateAsync({
                 ...ref,
                 availability: proposal.availability,
-                event: { ...draft, time: draft.time },
+                event: { ...event, time: event.time },
                 mailboxId: proposal.target.mailboxId,
                 operationId: proposal.operationId,
               });
@@ -137,7 +172,7 @@ const ProposalEventReview = ({
         }}
         pending={create.isPending}
         preview={false}
-        store={store}
+        store={draftStore}
         timeZone={slot.timeZone}
         userId={proposal.userId}
       />
@@ -145,14 +180,20 @@ const ProposalEventReview = ({
   );
 };
 
-export const MeetingProposalReview = ({ userId }: { userId: string }) => {
+export const MeetingProposalReview = ({
+  accounts,
+  userId,
+}: {
+  accounts: readonly CalendarAccount[];
+  userId: string;
+}) => {
   const proposals = useSelector(meetingProposalStore, (state) =>
     state.userId === userId ? state.proposals : []
   );
   const store = useCreateStore<{
     access: "unverified" | "checking" | "ready" | "failed";
     open: boolean;
-    selection: { id: string; start: string } | null;
+    selection: ReturnType<typeof createProposalDraft> | null;
   }>({ access: "unverified", open: false, selection: null });
   const { access, open, selection } = useSelector(store, (current) => current);
   const accessRequest = useRef(0);
@@ -207,16 +248,14 @@ export const MeetingProposalReview = ({ userId }: { userId: string }) => {
     }
   }, [mailboxError, store, userId]);
   const proposal = visible.find((entry) => entry.id === selection?.id);
-  const slot = proposal?.slots.find(
-    (entry) => entry.start === selection?.start
-  );
-  const calendar = proposal?.calendars.find(
-    (entry) => entry.access === "owner" || entry.access === "write"
-  );
   const openReview = async () => {
     accessRequest.current += 1;
     const request = accessRequest.current;
-    store.setState(() => ({ access: "checking", open: true, selection: null }));
+    store.setState((current) => ({
+      ...current,
+      access: "checking",
+      open: true,
+    }));
     try {
       await mailboxes.refetch({ throwOnError: true });
       if (request === accessRequest.current) {
@@ -280,69 +319,93 @@ export const MeetingProposalReview = ({ userId }: { userId: string }) => {
               sending a reply. Sending does not create an event. Inserted
               wording follows ordinary draft recovery.
             </Text>
-            {proposal && !calendar ? (
-              <Text as="p" role="alert" size="sm">
-                An editable calendar must be included when checking availability
-                before creating an event.
-              </Text>
-            ) : null}
-            {proposal && slot && calendar ? (
+            {proposal && selection ? (
               <ProposalEventReview
-                calendar={calendar}
-                key={`${proposal.id}-${slot.start}`}
+                accounts={accounts}
+                draft={selection}
+                key={`${proposal.id}-${selection.slot.start}`}
                 onClose={() => {
                   store.setState((current) => ({ ...current, open: false }));
                 }}
+                onDiscard={() => {
+                  store.setState((current) => ({
+                    ...current,
+                    open: false,
+                    selection: null,
+                  }));
+                }}
                 proposal={proposal}
-                slot={slot}
               />
             ) : (
-              visible.map((entry) => (
-                <div className="space-y-2" key={entry.id}>
-                  <Text as="p" size="sm">
-                    {entry.title}, from {entry.target.senderEmail}
-                  </Text>
-                  {entry.slots.map((candidate) => (
+              visible.map((entry) => {
+                const calendar = entry.calendars.find(
+                  (candidate) =>
+                    (candidate.access === "write" ||
+                      candidate.access === "owner") &&
+                    accounts.some(
+                      (account) =>
+                        account.id === candidate.connectionId &&
+                        account.status === "connected"
+                    )
+                );
+                return (
+                  <div className="space-y-2" key={entry.id}>
+                    <Text as="p" size="sm">
+                      {entry.title}, from {entry.target.senderEmail}
+                    </Text>
+                    {calendar ? (
+                      entry.slots.map((candidate) => (
+                        <Button
+                          key={candidate.start}
+                          onClick={() => {
+                            store.setState((current) => ({
+                              ...current,
+                              selection: createProposalDraft({
+                                calendar,
+                                proposal: entry,
+                                slot: candidate,
+                              }),
+                            }));
+                          }}
+                          size="auto"
+                          type="button"
+                          variant="secondary"
+                        >
+                          {new Intl.DateTimeFormat(undefined, {
+                            dateStyle: "medium",
+                            timeStyle: "short",
+                            timeZone: candidate.timeZone,
+                          }).format(new Date(candidate.start))}
+                          , {candidate.timeZone}
+                        </Button>
+                      ))
+                    ) : (
+                      <Text as="p" role="alert" size="sm">
+                        Check availability with a connected, editable calendar
+                        before creating an event.
+                      </Text>
+                    )}
                     <Button
-                      key={candidate.start}
                       onClick={() => {
-                        store.setState((current) => ({
+                        meetingProposalStore.setState((current) => ({
                           ...current,
-                          selection: { id: entry.id, start: candidate.start },
+                          proposals: current.proposals.filter(
+                            (item) => item.id !== entry.id
+                          ),
                         }));
                       }}
-                      size="auto"
+                      size="sm"
                       type="button"
-                      variant="secondary"
+                      variant="destructive"
                     >
-                      {new Intl.DateTimeFormat(undefined, {
-                        dateStyle: "medium",
-                        timeStyle: "short",
-                        timeZone: candidate.timeZone,
-                      }).format(new Date(candidate.start))}
-                      , {candidate.timeZone}
+                      Remove proposal
                     </Button>
-                  ))}
-                  <Button
-                    onClick={() => {
-                      meetingProposalStore.setState((current) => ({
-                        ...current,
-                        proposals: current.proposals.filter(
-                          (item) => item.id !== entry.id
-                        ),
-                      }));
-                    }}
-                    size="sm"
-                    type="button"
-                    variant="destructive"
-                  >
-                    Remove proposal
-                  </Button>
-                </div>
-              ))
+                  </div>
+                );
+              })
             )}
           </DialogBody>
-          {proposal && slot && calendar ? null : (
+          {proposal && selection ? null : (
             <DialogFooter>
               <Button
                 onClick={() => {

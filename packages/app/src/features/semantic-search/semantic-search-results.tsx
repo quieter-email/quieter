@@ -21,6 +21,30 @@ import {
 import { Text } from "@quieter/ui/text";
 import type { ReactNode } from "react";
 
+export const SemanticSearchPayerNotice = ({
+  payer,
+}: {
+  payer: SemanticSearchState["payer"];
+}) => {
+  let notice = "Checking AI balance…";
+  if (payer.isError) {
+    notice = "AI balance information is unavailable.";
+  } else if (payer.data?.payer === "unlimited") {
+    notice = "Search is included with your plan.";
+  } else if (payer.data !== undefined) {
+    const balance =
+      payer.data.payer === "account"
+        ? "personal"
+        : (payer.data.teamName ?? "team");
+    notice = `Search can use included ${balance} AI balance.`;
+  }
+  return (
+    <Text size="caption" tone="muted">
+      {notice}
+    </Text>
+  );
+};
+
 export const SemanticSearchCoverage = ({
   leading,
   state,
@@ -38,8 +62,8 @@ export const SemanticSearchCoverage = ({
     kind,
     pausePreparation,
     preparation,
-    prepareMail,
-    search,
+    prepare,
+    payer,
   } = state;
   let coverageLabel = "";
   let coverageDetail = "";
@@ -79,17 +103,16 @@ export const SemanticSearchCoverage = ({
       }
     }
   }
-  const canPrepareMail =
-    kind === "mail" &&
-    preparation.data?.canImport === true &&
-    !preparation.data.importRequested &&
-    !preparation.data.backfillLimitReached;
-  const backfillLimitReached =
-    preparation.data?.backfillLimitReached ??
-    search.data?.preparation.backfillLimitReached;
+  const isPreparing = preparation.data?.active === true;
+  const canImport =
+    preparation.data?.canImport === true && !preparation.data.importComplete;
+  const canStart =
+    payer.data !== undefined &&
+    preparation.data !== undefined &&
+    (!isPreparing || (coverageReady && !isImportingMail));
+  const backfillLimitReached = preparation.data?.backfillLimitReached;
   const backfillLimit =
     SEMANTIC_MAIL_BACKFILL_MAX_MESSAGES.toLocaleString("en-US");
-  const isPreparing = preparation.data?.active === true;
 
   return (
     <Collapsible>
@@ -144,51 +167,64 @@ export const SemanticSearchCoverage = ({
                     : "Recent mail is being prepared. Results may be incomplete."}
                 </Text>
               ) : null}
-              {canPrepareMail ? (
+              {preparation.data?.paused === true ? (
                 <Text size="caption" tone="muted">
-                  Preparing recent mail uses your AI balance.
+                  Preparation is paused. Resume to continue from the saved
+                  checkpoint.
                 </Text>
               ) : null}
-              {isPreparing ? (
+              {payer.data === undefined ? null : (
                 <Text size="caption" tone="muted">
-                  Pausing lets the current batch finish.{" "}
-                  {kind === "mail"
-                    ? "Find related emails again to resume."
-                    : "Search again to resume."}
+                  Preparation runs in background batches and can use included AI
+                  balance. A batch that has started may finish after you pause.
                 </Text>
-              ) : null}
-              {canPrepareMail || isPreparing ? (
-                <div className="flex flex-wrap gap-2">
-                  {isPreparing ? (
-                    <Button
-                      disabled={pausePreparation.isPending}
-                      onClick={() => {
-                        pausePreparation.mutate();
-                      }}
-                      size="sm"
-                      type="button"
-                      variant="secondary"
-                    >
-                      Pause preparation
-                    </Button>
-                  ) : null}
-                  {canPrepareMail ? (
-                    <Button
-                      disabled={prepareMail.isPending || search.isFetching}
-                      onClick={() => {
-                        prepareMail.mutate();
-                      }}
-                      pending={prepareMail.isPending}
-                      pendingLabel="Starting"
-                      size="sm"
-                      type="button"
-                      variant="secondary"
-                    >
-                      Prepare recent mail
-                    </Button>
-                  ) : null}
-                </div>
-              ) : null}
+              )}
+              <div className="flex flex-wrap gap-2">
+                {isPreparing ? (
+                  <Button
+                    disabled={pausePreparation.isPending}
+                    onClick={() => {
+                      pausePreparation.mutate();
+                    }}
+                    size="sm"
+                    type="button"
+                    variant="secondary"
+                  >
+                    Pause preparation
+                  </Button>
+                ) : null}
+                {canStart ? (
+                  <Button
+                    disabled={prepare.isPending || pausePreparation.isPending}
+                    onClick={() => {
+                      prepare.mutate(false);
+                    }}
+                    size="sm"
+                    type="button"
+                    variant="secondary"
+                  >
+                    {preparation.data?.paused
+                      ? "Resume preparation"
+                      : "Prepare saved history"}
+                  </Button>
+                ) : null}
+                {canImport &&
+                !isImportingMail &&
+                payer.data !== undefined &&
+                preparation.data?.importRequested === false ? (
+                  <Button
+                    disabled={prepare.isPending || pausePreparation.isPending}
+                    onClick={() => {
+                      prepare.mutate(true);
+                    }}
+                    size="sm"
+                    type="button"
+                    variant="secondary"
+                  >
+                    Prepare recent mail
+                  </Button>
+                ) : null}
+              </div>
             </div>
           </CollapsiblePanel>
         )}
@@ -219,11 +255,12 @@ export const SemanticSearchResults = ({
     coverage.indexedSources > snapshot.indexedSources;
   const mayHaveMoreResults =
     snapshot?.complete === false || isImportingMail || hasNewMailToSearch;
-  let coverageNotice = "Some results may be missing while search is prepared.";
+  let coverageNotice =
+    "Some related results may be missing until search preparation is complete.";
   if (kind === "mail") {
     coverageNotice = hasNewMailToSearch
       ? "More recent emails are ready to search."
-      : "Some emails may be missing while recent mail is prepared.";
+      : "Some related emails may be missing until search preparation is complete.";
   }
   let announcement = "";
   if (search.isFetching) {
@@ -231,10 +268,13 @@ export const SemanticSearchResults = ({
   } else if (search.isError) {
     announcement = "Search could not finish.";
   } else if (search.data !== undefined) {
-    announcement =
-      search.data.items.length === 0
-        ? "No matches found."
+    if (search.data.items.length === 0) {
+      announcement = "No matches found.";
+    } else {
+      announcement = search.data.truncated
+        ? `Top ${search.data.items.length} results shown.`
         : `${search.data.items.length} results.`;
+    }
   }
 
   return (
@@ -269,6 +309,12 @@ export const SemanticSearchResults = ({
       ) : null}
       {search.data && !search.isFetching ? (
         <>
+          {search.data.truncated ? (
+            <Text className="mx-3 my-2" size="caption" tone="muted">
+              Showing the top {search.data.items.length} matches. Use more
+              specific terms to narrow your search.
+            </Text>
+          ) : null}
           {mayHaveMoreResults ? (
             <div className="flex items-center justify-between gap-3 px-3 py-2">
               <Text size="caption" tone="muted">

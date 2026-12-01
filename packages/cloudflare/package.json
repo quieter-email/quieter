@@ -20,6 +20,7 @@
     "@modelcontextprotocol/server": "^2.4.0",
     "@orpc/server": "catalog:",
     "@quieter/auth": "workspace:*",
+    "@quieter/billing": "workspace:*",
     "@quieter/database": "workspace:*",
     "@quieter/env": "workspace:*",
     "@quieter/mail": "workspace:*",

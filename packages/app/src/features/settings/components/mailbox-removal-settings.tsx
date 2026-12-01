@@ -96,11 +96,24 @@ export const MailboxRemovalSettings = ({
                 </p>
               </>
             ) : (
-              <p className="text-body text-muted-fg">
-                quieter will remove its saved credentials, mailbox data, and
-                calendar access. Your Google account, messages in Gmail, and
-                events in Google Calendar stay unchanged.
-              </p>
+              <>
+                <p className="text-body text-muted-fg">
+                  quieter will remove its saved credentials, mailbox data, and
+                  calendar access. Your messages and events stay in Google.
+                </p>
+                <p className="text-body text-muted-fg">
+                  To revoke the Google permission separately, open{" "}
+                  <a
+                    className="text-primary underline"
+                    href="https://myaccount.google.com/connections"
+                    rel="noreferrer"
+                    target="_blank"
+                  >
+                    Google account connections
+                  </a>
+                  .
+                </p>
+              </>
             )}
           </DialogBody>
           <DialogFooter>

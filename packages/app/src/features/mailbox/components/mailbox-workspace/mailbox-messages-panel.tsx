@@ -27,6 +27,7 @@ import { mailboxSearchSchema } from "@quieter/app/route-search";
 import { ActionFooter } from "@quieter/ui/action-footer";
 import { Button } from "@quieter/ui/button";
 import { cn } from "@quieter/ui/cn";
+import { toast } from "@quieter/ui/toast";
 import {
   workspaceGutterClassName,
   WorkspaceSection,
@@ -138,6 +139,23 @@ export const MailboxMessagesPanel = ({
     }
   }, [isMessageRouteOpen, selectedMessage, selectedThreadError]);
 
+  useEffect(() => {
+    if (
+      messageId !== null &&
+      selectedThreadError === null &&
+      selectedMessage !== null &&
+      selectedMessage.id !== messageId
+    ) {
+      toast.info(
+        "The linked message is unavailable. Showing the surviving conversation."
+      );
+      void setMailboxSearch(
+        { messageId: selectedMessage.id, threadId: selectedMessage.threadId },
+        { replace: true }
+      );
+    }
+  }, [messageId, selectedMessage, selectedThreadError, setMailboxSearch]);
+
   useLayoutEffect(() => {
     if (
       activeMailbox === "drafts" ||
@@ -248,13 +266,21 @@ export const MailboxMessagesPanel = ({
     setShouldFocusMessageView(true);
   };
 
+  const handleRefresh = async () => {
+    try {
+      await refreshMessages();
+    } catch (error) {
+      toastError(error, { boundary: "mailbox-refresh" });
+    }
+  };
+
   const applySearch = (nextQuery: string) => {
     const normalizedQuery = nextQuery.trim();
 
     if (normalizedQuery === normalizedSearchQuery) {
       resetListSelection();
       void setMailboxSearch({ messageId: null, threadId: null });
-      void refreshMessages();
+      void handleRefresh();
       return;
     }
 
@@ -273,6 +299,9 @@ export const MailboxMessagesPanel = ({
   };
 
   const backToList = () => {
+    if ((router.state.location.search.messageId ?? null) !== messageId) {
+      return;
+    }
     setShouldFocusMessageView(false);
     onFocusRequestComplete?.();
     resetListSelection();
@@ -280,10 +309,6 @@ export const MailboxMessagesPanel = ({
       { messageId: null, threadId: null },
       { replace: true }
     );
-  };
-
-  const handleRefresh = () => {
-    void refreshMessages();
   };
 
   return (
@@ -300,9 +325,7 @@ export const MailboxMessagesPanel = ({
           <MessageList
             headerAddon={headerAddon}
             scheduledSentSources={
-              activeMailbox === "sent" &&
-              mailboxProvider !== "api" &&
-              normalizedSearchQuery === ""
+              activeMailbox === "sent" && mailboxProvider !== "api"
                 ? [{ demo: isDemoMode || isManagedDemoMode, mailboxId }]
                 : undefined
             }
@@ -337,7 +360,9 @@ export const MailboxMessagesPanel = ({
             }}
             onOpenDraft={openDraft}
             onOpenSidebar={onOpenSidebar}
-            onRefresh={handleRefresh}
+            onRefresh={() => {
+              void handleRefresh();
+            }}
             onSearch={applySearch}
             pendingActions={pendingActions}
             searchQuery={normalizedSearchQuery}
@@ -365,7 +390,7 @@ export const MailboxMessagesPanel = ({
                 <Button
                   onClick={() => {
                     if (selectedThreadError === null) {
-                      void refreshMessages();
+                      void handleRefresh();
                     } else {
                       void refreshSelectedThread();
                     }

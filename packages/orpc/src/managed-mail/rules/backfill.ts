@@ -3,7 +3,6 @@ import { randomUUID } from "node:crypto";
 import { db } from "@quieter/database/client";
 import {
   managedMailMessage,
-  managedMailRule,
   managedMailRuleBackfill,
 } from "@quieter/database/schema";
 import { reportError } from "@quieter/observability";
@@ -21,7 +20,7 @@ import {
 } from "drizzle-orm";
 
 import { applyManagedRulesToMessage } from "./evaluator";
-import { managedRuleSnapshotSchema, snapshotManagedRule } from "./snapshot";
+import { managedRuleSnapshotSchema } from "./snapshot";
 
 export const processManagedRuleBackfills = async () => {
   const deadline = Date.now() + 25_000;
@@ -73,28 +72,29 @@ export const processManagedRuleBackfills = async () => {
     );
     let current = claimed;
     try {
-      let definition = managedRuleSnapshotSchema.safeParse(
+      const definition = managedRuleSnapshotSchema.safeParse(
         current.definition
       ).data;
       if (definition === undefined) {
-        const [rule] = await db
-          .select()
-          .from(managedMailRule)
-          .where(
-            and(
-              eq(managedMailRule.id, current.ruleId),
-              eq(managedMailRule.mailboxId, current.mailboxId)
-            )
-          );
-        if (rule === undefined) {
-          throw new Error("Rule not found.");
-        }
-        definition = snapshotManagedRule(rule);
-        await db
-          .update(managedMailRuleBackfill)
-          .set({ definition })
-          .where(owned);
+        throw new Error(
+          "The approved rule could not be loaded. Review a new historical run."
+        );
       }
+      if (
+        definition.approvedMatchCount === undefined &&
+        definition.actions.some(
+          (action) =>
+            action.kind === "forward" ||
+            (action.kind === "move" && action.destination !== "inbox")
+        )
+      ) {
+        throw new Error(
+          "Review and approve this historical run before processing more messages."
+        );
+      }
+      const cutoff = definition.scopeCutoff
+        ? new Date(definition.scopeCutoff)
+        : current.createdAt;
       while (Date.now() < deadline) {
         const [renewed] = await db
           .update(managedMailRuleBackfill)
@@ -119,7 +119,7 @@ export const processManagedRuleBackfills = async () => {
               current.cursor
                 ? gt(managedMailMessage.id, current.cursor)
                 : undefined,
-              lte(managedMailMessage.createdAt, current.createdAt)
+              lte(managedMailMessage.createdAt, cutoff)
             )
           )
           .orderBy(asc(managedMailMessage.id))
@@ -136,8 +136,12 @@ export const processManagedRuleBackfills = async () => {
           break;
         }
         const result = await applyManagedRulesToMessage({
+          allowMatch:
+            definition.approvedMatchCount === undefined ||
+            current.matchedCount < definition.approvedMatchCount,
           mailboxId: current.mailboxId,
           messageId: message.id,
+          now: cutoff,
           ruleId: current.ruleId,
           snapshot: definition,
         });

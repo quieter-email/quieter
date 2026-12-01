@@ -413,10 +413,12 @@ export const buildAiMemoryEditorInput = ({
 export const classifyAiMemoryEditIntent = async ({
   billing,
   onUsage,
+  signal,
   userMessage,
 }: {
   billing: AiBillingContext;
   onUsage?: (usage: AiUsageReport) => void;
+  signal?: AbortSignal;
   userMessage: string;
 }) => {
   const abortController = new AbortController();
@@ -425,7 +427,10 @@ export const classifyAiMemoryEditIntent = async ({
   }, AI_MEMORY_UPDATE_TIMEOUT_MS);
   try {
     const result = await runStructuredGeneration({
-      abortSignal: abortController.signal,
+      abortSignal:
+        signal === undefined
+          ? abortController.signal
+          : AbortSignal.any([signal, abortController.signal]),
       billing,
       maxOutputTokens: 256,
       model: resolveBackgroundModel(),
@@ -497,11 +502,13 @@ export const planAiMemoryDeletion = async ({
   currentMemories,
   billing,
   onUsage,
+  signal,
   userMessage,
 }: {
   currentMemories: AiMemoryEditorMemory[];
   billing: AiBillingContext;
   onUsage?: (usage: AiUsageReport) => void;
+  signal?: AbortSignal;
   userMessage: string;
 }) => {
   const abortController = new AbortController();
@@ -510,7 +517,10 @@ export const planAiMemoryDeletion = async ({
   }, AI_MEMORY_UPDATE_TIMEOUT_MS);
   try {
     const result = await runStructuredGeneration({
-      abortSignal: abortController.signal,
+      abortSignal:
+        signal === undefined
+          ? abortController.signal
+          : AbortSignal.any([signal, abortController.signal]),
       billing,
       maxOutputTokens: 2500,
       model: resolveBackgroundModel(),
@@ -569,6 +579,7 @@ export const planAiMemoryUpdate = async ({
   observations,
   billing,
   onUsage,
+  signal,
   request,
   source,
   userMessage,
@@ -580,6 +591,7 @@ export const planAiMemoryUpdate = async ({
   observations?: AiMemoryObservation[];
   billing: AiBillingContext;
   onUsage?: (usage: AiUsageReport) => void;
+  signal?: AbortSignal;
   request: string;
   source: "explicit" | "feedback" | "inferred";
   userMessage?: string | null;
@@ -609,7 +621,10 @@ export const planAiMemoryUpdate = async ({
 
   try {
     const result = await runStructuredGeneration({
-      abortSignal: abortController.signal,
+      abortSignal:
+        signal === undefined
+          ? abortController.signal
+          : AbortSignal.any([signal, abortController.signal]),
       billing,
       ...(automatic
         ? {

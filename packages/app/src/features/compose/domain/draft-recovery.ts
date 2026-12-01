@@ -1,10 +1,12 @@
 import type { ComposeDraftState } from "@quieter/app/features/compose/domain/draft";
 import {
   hasComposeDraftContent,
+  restoreComposeRecoveryFiles,
   saveComposeDraft,
 } from "@quieter/app/features/compose/domain/draft";
 import type {
   DraftRecoveryScope,
+  LocalDraftRecord,
   draftRecoveryJournal,
 } from "@quieter/app/lib/draft-recovery-journal";
 import {
@@ -68,7 +70,8 @@ export const restoreComposeDraft = (
   editorId: string,
   updatedAt = 0,
   savedDraft?: ComposeDraftState,
-  revision?: string
+  revision?: string,
+  files: Record<string, File> = {}
 ): ComposeDraftState => {
   const draft = recoverableDraftSchema.parse(JSON.parse(payload));
   if (
@@ -108,14 +111,17 @@ export const restoreComposeDraft = (
       return saved === undefined ? asset : { ...saved, id: asset.id };
     });
   }
+  const canRestore = (
+    asset:
+      | ComposeDraftState["attachments"][number]
+      | ComposeDraftState["inlineImages"][number]
+  ) => asset.gmailAttachmentId !== undefined || files[asset.id] instanceof File;
   const missing = [...draft.attachments, ...draft.inlineImages].filter(
-    (asset) => asset.gmailAttachmentId === undefined
+    (asset) => !canRestore(asset)
   );
   const recoveryMissingFiles = [
-    ...new Set([
-      ...(draft.recoveryMissingFiles ?? []),
-      ...missing.map((asset) => asset.name),
-    ]),
+    ...(draft.recoveryMissingFiles ?? []),
+    ...missing.map((asset) => asset.name),
   ];
   let errorMessage =
     draft.sendUncertain === true || draft.scheduleAttempt !== undefined
@@ -141,7 +147,7 @@ export const restoreComposeDraft = (
           element.includes(`data-compose-inline-id="${asset.id}"`) ||
           element.includes(`data-compose-inline-id='${asset.id}'`)
       );
-      return image?.gmailAttachmentId
+      return image && canRestore(image)
         ? element.replace(
             /\bsrc=["'][^"']*["']/iu,
             `src="cid:${image.contentId}"`
@@ -149,16 +155,13 @@ export const restoreComposeDraft = (
         : "";
     }
   );
+  restoreComposeRecoveryFiles(draft, files);
   return {
     ...draft,
-    attachments: draft.attachments.filter(
-      (asset) => asset.gmailAttachmentId !== undefined
-    ),
+    attachments: draft.attachments.filter(canRestore),
     bodyHtml,
     errorMessage,
-    inlineImages: draft.inlineImages.filter(
-      (asset) => asset.gmailAttachmentId !== undefined
-    ),
+    inlineImages: draft.inlineImages.filter(canRestore),
     recoveryEditorId: editorId,
     recoveryMissingFiles,
     recoveryRevision: revision,
@@ -177,23 +180,22 @@ export const findRecoverableComposeDraft = async (
   recovery: ReturnType<typeof draftRecoveryJournal.session>
 ): Promise<ComposeDraftState | null> => {
   const draftId = draft.draftId?.trim() ?? "";
-  const threadId =
-    draft.draftAnchor?.sourceThreadId ?? draft.replyContext?.threadId;
-  let threadRecovery: ComposeDraftState | null = null;
+  const anchor = draft.draftAnchor;
+  let sourceRecovery: LocalDraftRecord | null = null;
+  let identityRecovery: LocalDraftRecord | null = null;
   for (const record of await recovery.listRecoverable(scope)) {
-    if (record.updatedAt <= (draft.lastSavedAt ?? 0)) {
+    let recovered: z.infer<typeof recoverableDraftSchema>;
+    try {
+      recovered = recoverableDraftSchema.parse(JSON.parse(record.payload));
+    } catch {
       continue;
     }
-    let recovered: ComposeDraftState;
-    try {
-      recovered = restoreComposeDraft(
-        record.payload,
-        record.editorId,
-        record.updatedAt,
-        draft,
-        record.revision
-      );
-    } catch {
+    if (
+      record.updatedAt < (draft.lastSavedAt ?? 0) &&
+      (recovered.recoveryMissingFiles?.length ?? 0) === 0 &&
+      recovered.sendUncertain !== true &&
+      recovered.saveStatus !== "sending"
+    ) {
       continue;
     }
     const recoveredDraftId = recovered.draftId?.trim() ?? "";
@@ -204,34 +206,42 @@ export const findRecoverableComposeDraft = async (
     ) {
       continue;
     }
-    const recoveredThreadId =
-      recovered.draftAnchor?.sourceThreadId ?? recovered.replyContext?.threadId;
+    const recoveredAnchor = recovered.draftAnchor;
     const matchesIdentity =
       record.localId === draft.localId ||
       (draftId !== "" && recoveredDraftId === draftId);
-    const matchesThread =
+    const matchesSource =
       draft.assistantUnsaved !== true &&
       draftId === "" &&
-      (threadId?.trim() ?? "") !== "" &&
-      recoveredThreadId === threadId &&
-      (draft.draftAnchor?.seededBy === "forward") ===
-        (recovered.draftAnchor?.seededBy === "forward");
+      !!anchor &&
+      recoveredAnchor?.sourceThreadId === anchor.sourceThreadId &&
+      recoveredAnchor.sourceMessageId === anchor.sourceMessageId &&
+      recoveredAnchor.seededBy === anchor.seededBy;
     if (matchesIdentity) {
-      return {
-        ...recovered,
-        draftId: recovered.draftId ?? draft.draftId,
-        messageId: recovered.messageId ?? draft.messageId,
-      };
+      identityRecovery = record;
+      break;
     }
-    if (matchesThread && threadRecovery === null) {
-      threadRecovery = {
-        ...recovered,
-        draftId: recovered.draftId ?? draft.draftId,
-        messageId: recovered.messageId ?? draft.messageId,
-      };
+    if (matchesSource && sourceRecovery === null) {
+      sourceRecovery = record;
     }
   }
-  return threadRecovery;
+  const record = identityRecovery ?? sourceRecovery;
+  if (!record) {
+    return null;
+  }
+  const recovered = restoreComposeDraft(
+    record.payload,
+    record.editorId,
+    record.updatedAt,
+    draft,
+    record.revision,
+    record.files
+  );
+  return {
+    ...recovered,
+    draftId: recovered.draftId ?? draft.draftId,
+    messageId: recovered.messageId ?? draft.messageId,
+  };
 };
 
 export const syncUnlinkedBrowserDrafts = async (
@@ -249,17 +259,18 @@ export const syncUnlinkedBrowserDrafts = async (
     signal.throwIfAborted();
     let draft: ComposeDraftState;
     try {
+      if (recoverableDraftSchema.parse(JSON.parse(record.payload)).draftId) {
+        continue;
+      }
       draft = restoreComposeDraft(
         record.payload,
         record.editorId,
         record.updatedAt,
         undefined,
-        record.revision
+        record.revision,
+        record.files
       );
     } catch {
-      continue;
-    }
-    if (draft.draftId) {
       continue;
     }
     const requiresReview =
@@ -273,6 +284,7 @@ export const syncUnlinkedBrowserDrafts = async (
     }
     if (
       !requiresReview &&
+      navigator.onLine &&
       !draft.draftAnchor &&
       !draft.replyContext &&
       draft.attachments.length === 0 &&

@@ -36,7 +36,11 @@ import { getManagedDeliveredTo } from "../messages/delivery-address";
 import { readRawMailObject } from "../messages/raw-object";
 import { sendManagedMailboxMessage } from "../messages/send";
 import { matchesManagedMailRule } from "../search/evaluator";
-import { managedRuleSnapshotSchema, snapshotManagedRule } from "./snapshot";
+import {
+  getManagedRuleEffectRevision,
+  managedRuleSnapshotSchema,
+  snapshotManagedRule,
+} from "./snapshot";
 import type { ManagedRuleSnapshot } from "./snapshot";
 
 type ManagedMessageRecord = typeof managedMailMessage.$inferSelect;
@@ -67,6 +71,7 @@ const matchesRuleConditions = (input: {
   matchMode: "all" | "any";
   search: unknown;
   conditionGroups: unknown;
+  now?: Date;
 }) => {
   const search = structuredMailSearchSchema.parse(input.search);
   const mainMatch = matchesManagedMailRule({
@@ -75,6 +80,7 @@ const matchesRuleConditions = (input: {
     customLabelNames: input.customLabelNames,
     matchMode: input.matchMode,
     message: input.message,
+    now: input.now,
     search,
   });
   const groups = managedMailboxRuleConditionGroupSchema
@@ -93,6 +99,7 @@ const matchesRuleConditions = (input: {
         customLabelNames: input.customLabelNames,
         matchMode: group.matchMode,
         message: input.message,
+        now: input.now,
         search: group.search,
       })
     )
@@ -200,6 +207,8 @@ const prepareRuleRun = async (input: {
   mailboxId: string;
   messageId: string;
   reapply: boolean;
+  allowMatch?: boolean;
+  now?: Date;
   rule: ManagedRuleSnapshot;
 }) =>
   await db.transaction(async (tx) => {
@@ -216,21 +225,42 @@ const prepareRuleRun = async (input: {
     if (message === undefined || message.direction !== "inbound") {
       return null;
     }
-    const [existing] = await tx
+    const prior = await tx
       .select()
       .from(managedMailRuleRun)
       .where(
         and(
           eq(managedMailRuleRun.ruleId, input.rule.id),
-          eq(managedMailRuleRun.messageId, input.messageId),
-          input.reapply
-            ? eq(managedMailRuleRun.revision, input.rule.revision)
-            : undefined
+          eq(managedMailRuleRun.messageId, input.messageId)
         )
       )
-      .orderBy(asc(managedMailRuleRun.createdAt))
-      .limit(1);
+      .orderBy(asc(managedMailRuleRun.createdAt));
+    const existing = input.reapply
+      ? prior.find((candidate) => {
+          if (candidate.revision === input.rule.revision) {
+            return true;
+          }
+          const snapshot = managedRuleSnapshotSchema.safeParse(
+            candidate.definition
+          ).data;
+          return (
+            snapshot !== undefined &&
+            getManagedRuleEffectRevision(snapshot) ===
+              getManagedRuleEffectRevision(input.rule)
+          );
+        })
+      : prior[0];
     if (existing !== undefined) {
+      if (
+        existing.matched &&
+        input.allowMatch === false &&
+        !existing.completedAt
+      ) {
+        throw new ORPCError("CONFLICT", {
+          message:
+            "More messages matched than were approved. Preview the rule again.",
+        });
+      }
       return existing;
     }
 
@@ -252,7 +282,12 @@ const prepareRuleRun = async (input: {
             "An earlier rule attempt needs review before this message can be processed again.",
         });
       }
-      if (!input.reapply) {
+      if (
+        !input.reapply ||
+        actionResultsSchema
+          .parse(legacy.actionResults ?? [])
+          .some((result) => result.kind === "forward")
+      ) {
         return {
           legacyMatched: legacy.matched,
           legacyStop:
@@ -288,8 +323,15 @@ const prepareRuleRun = async (input: {
       customLabelNames: labels.map((label) => label.name),
       matchMode: input.rule.matchMode,
       message,
+      now: input.now,
       search: input.rule.search,
     });
+    if (matched && input.allowMatch === false) {
+      throw new ORPCError("CONFLICT", {
+        message:
+          "More messages matched than were approved. Preview the rule again.",
+      });
+    }
     const now = new Date();
     const [run] = await tx
       .insert(managedMailRuleRun)
@@ -508,6 +550,8 @@ export const applyManagedRulesToMessage = async (input: {
   messageId: string;
   ruleId?: string;
   snapshot?: ManagedRuleSnapshot;
+  allowMatch?: boolean;
+  now?: Date;
 }) => {
   let rules: ManagedRuleSnapshot[];
   if (input.snapshot === undefined) {
@@ -527,6 +571,7 @@ export const applyManagedRulesToMessage = async (input: {
     rules = [input.snapshot];
   }
   let matched = false;
+  let firstError: string | null = null;
   for (const rule of rules) {
     let run: typeof managedMailRuleRun.$inferSelect | undefined;
     try {
@@ -597,7 +642,9 @@ export const applyManagedRulesToMessage = async (input: {
       }
     } catch (error) {
       const message =
-        error instanceof Error ? error.message : "Rule execution failed.";
+        error instanceof ORPCError && error.status < 500
+          ? error.message
+          : "Rule execution failed. Review any changes already applied before retrying.";
       if (run !== undefined) {
         await db
           .update(managedMailRuleRun)
@@ -615,8 +662,8 @@ export const applyManagedRulesToMessage = async (input: {
       ) {
         reportError(error, { operation: "managed-mail:apply-rules" });
       }
-      return { error: message, matched };
+      firstError ??= message;
     }
   }
-  return { error: null, matched };
+  return { error: firstError, matched };
 };

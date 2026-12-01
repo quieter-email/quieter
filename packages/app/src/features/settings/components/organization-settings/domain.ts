@@ -13,6 +13,7 @@ export type OrganizationPermissions =
 export type UserInvitation = {
   createdAt: Date | string;
   email: string;
+  expired: boolean;
   expiresAt: Date | string;
   id: string;
   inviterId: string;
@@ -39,12 +40,19 @@ const organizationMemberSchema = z.object({
   }),
   userId: z.string(),
 });
-const organizationInvitationSchema = z.object({
-  email: z.string(),
-  id: z.string(),
-  role: z.string(),
-  status: z.string(),
-});
+const organizationInvitationSchema = z
+  .object({
+    createdAt: z.coerce.date(),
+    email: z.string(),
+    expiresAt: z.coerce.date(),
+    id: z.string(),
+    role: z.string(),
+    status: z.string(),
+  })
+  .transform((invite) => ({
+    ...invite,
+    expired: invite.expiresAt.getTime() <= Date.now(),
+  }));
 const fullOrganizationSchema = z.object({
   createdAt: z.coerce.date(),
   id: z.string(),
@@ -71,11 +79,6 @@ const splitOrganizationRoles = (value: string) =>
     return role ? [role] : [];
   });
 
-const isOrganizationRoleOption = (
-  value: string
-): value is OrganizationRoleOption =>
-  organizationRoleOptions.some((role) => role === value);
-
 export const formatRoleLabel = (value: string) =>
   splitOrganizationRoles(value)
     .map((part) => part.charAt(0).toUpperCase() + part.slice(1))
@@ -91,11 +94,10 @@ const dateFormatter = new Intl.DateTimeFormat("en", { dateStyle: "medium" });
 export const normalizeOrganizationRole = (
   value: string
 ): OrganizationRoleOption => {
-  const primaryRole = splitOrganizationRoles(value).find(
-    isOrganizationRoleOption
+  const roles = splitOrganizationRoles(value);
+  return (
+    organizationRoleOptions.find((role) => roles.includes(role)) ?? "member"
   );
-
-  return primaryRole ?? "member";
 };
 
 export const slugifyOrganizationName = (value: string) =>
@@ -122,21 +124,31 @@ export const hasOrganizationPermission = (
     ? authClient.organization.checkRolePermission({ permissions, role })
     : false;
 
+export const canUpdateSettingsTeam = (role: string | null | undefined) =>
+  hasOrganizationPermission(role ? normalizeOrganizationRole(role) : null, {
+    organization: ["update"],
+  });
+
 const invitationDateSchema = z.union([
   z.date(),
   z.string().refine((value) => !Number.isNaN(Date.parse(value))),
 ]);
-const userInvitationSchema = z.object({
-  createdAt: invitationDateSchema,
-  email: z.string(),
-  expiresAt: invitationDateSchema,
-  id: z.string(),
-  inviterId: z.string(),
-  organizationId: z.string(),
-  organizationName: z.string(),
-  role: z.string(),
-  status: z.enum(["pending", "accepted", "rejected", "canceled"]),
-});
+const userInvitationSchema = z
+  .object({
+    createdAt: invitationDateSchema,
+    email: z.string(),
+    expiresAt: invitationDateSchema,
+    id: z.string(),
+    inviterId: z.string(),
+    organizationId: z.string(),
+    organizationName: z.string(),
+    role: z.string(),
+    status: z.enum(["pending", "accepted", "rejected", "canceled"]),
+  })
+  .transform((invite) => ({
+    ...invite,
+    expired: new Date(invite.expiresAt).getTime() <= Date.now(),
+  }));
 
 const normalizeUserInvitations = (value: unknown): UserInvitation[] => {
   const rows =
@@ -164,6 +176,7 @@ export const userInvitationsQueryOptions = (userId: string, enabled = true) =>
     enabled,
     queryFn: loadUserInvitations,
     queryKey: getUserInvitationsQueryKey(userId),
+    refetchInterval: 30_000,
     staleTime: 30_000,
   });
 
@@ -183,6 +196,29 @@ const loadFullOrganization = async (
   return result.data !== null && result.data !== undefined
     ? fullOrganizationSchema.parse(result.data)
     : null;
+};
+
+export const sendOrganizationInvitation = async (input: {
+  email: string;
+  organizationId: string;
+  resend?: boolean;
+  role: OrganizationRoleOption | OrganizationRoleOption[];
+}) => {
+  const { data, error } = await authClient.organization.inviteMember(input);
+  if (error) {
+    throw new Error(error.message ?? "Could not invite member.");
+  }
+  const result = z
+    .object({
+      delivery: z.enum(["sent", "logged", "failed"]),
+    })
+    .safeParse(data);
+  if (result.data?.delivery === "failed" || !result.success) {
+    throw new Error(
+      "Invitation saved, but email delivery could not be confirmed. Send it again from Invitations."
+    );
+  }
+  return result.data.delivery;
 };
 
 export const fullOrganizationQueryOptions = (organizationId: string) =>

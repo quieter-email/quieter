@@ -8,10 +8,12 @@ import {
 import { useSyncExternalStore } from "react";
 
 type DeploymentUpdateStatus = "current" | "available" | "required";
+type DeploymentReachability = "current" | "retained" | "retired" | "unknown";
 
 let status: DeploymentUpdateStatus = "current";
-let retirementDeadline: number | null = null;
-let checking = false;
+let retirement: { currentBuild: string; deadline: number } | undefined;
+let check: Promise<DeploymentReachability> | undefined;
+let checkGeneration = 0;
 let pollTimer: number | undefined;
 const listeners = new Set<() => void>();
 
@@ -25,62 +27,75 @@ const setStatus = (next: DeploymentUpdateStatus) => {
   }
 };
 
-export const checkForDeploymentUpdate = async () => {
-  if (retirementDeadline !== null && performance.now() >= retirementDeadline) {
-    setStatus("required");
-  }
-  if (checking) {
-    return;
-  }
-  checking = true;
-  try {
-    const response = await fetch(DEPLOYMENT_STATUS_PATH, {
-      cache: "no-store",
-      signal: AbortSignal.timeout(5000),
-    });
-    if (
-      !response.ok ||
-      response.headers.get("content-type")?.includes("application/json") !==
-        true
-    ) {
-      return;
+export const checkForDeploymentUpdate =
+  async (): Promise<DeploymentReachability> => {
+    if (retirement !== undefined && performance.now() >= retirement.deadline) {
+      retirement = undefined;
+      setStatus("required");
     }
-    const result = deploymentStatusSchema.safeParse(await response.json());
-    if (!result.success) {
-      return;
+    if (check !== undefined) {
+      return await check;
     }
-    const deployment = result.data;
-    if (deployment.current.buildId === __QUIETER_BUILD_ID__) {
-      retirementDeadline = null;
-      setStatus("current");
-      return;
-    }
-    if (
-      deployment.previous?.buildId === __QUIETER_BUILD_ID__ &&
-      deployment.previous.expiresAt > deployment.serverTime
-    ) {
-      // Measure the grace period using the server clock, even if this device is wrong.
-      const deadline =
-        performance.now() +
-        deployment.previous.expiresAt -
-        deployment.serverTime;
-      retirementDeadline =
-        retirementDeadline === null
-          ? deadline
-          : Math.min(retirementDeadline, deadline);
-      if (status !== "required") {
-        setStatus("available");
+    const generation = checkGeneration;
+    check = (async (): Promise<DeploymentReachability> => {
+      try {
+        const response = await fetch(DEPLOYMENT_STATUS_PATH, {
+          cache: "no-store",
+          signal: AbortSignal.timeout(5000),
+        });
+        if (
+          !response.ok ||
+          response.headers.get("content-type")?.includes("application/json") !==
+            true
+        ) {
+          return "unknown";
+        }
+        const result = deploymentStatusSchema.safeParse(await response.json());
+        if (!result.success || checkGeneration !== generation) {
+          return "unknown";
+        }
+        const deployment = result.data;
+        const currentBuild = deployment.current.buildId;
+        if (currentBuild === __QUIETER_BUILD_ID__) {
+          retirement = undefined;
+          setStatus("current");
+          return "current";
+        }
+        if (
+          deployment.previous?.buildId === __QUIETER_BUILD_ID__ &&
+          deployment.previous.expiresAt > deployment.serverTime
+        ) {
+          // Use the server clock so the local clock cannot shorten the grace period.
+          const deadline =
+            performance.now() +
+            deployment.previous.expiresAt -
+            deployment.serverTime;
+          retirement = {
+            currentBuild,
+            deadline:
+              retirement?.currentBuild === currentBuild
+                ? Math.min(retirement.deadline, deadline)
+                : deadline,
+          };
+          setStatus("available");
+          return "retained";
+        }
+        if (deployment.unverifiedPreviousBuildId === __QUIETER_BUILD_ID__) {
+          return "unknown";
+        }
+        retirement = undefined;
+        setStatus("required");
+        return "retired";
+      } catch {
+        return "unknown";
+      } finally {
+        if (checkGeneration === generation) {
+          check = undefined;
+        }
       }
-      return;
-    }
-    retirementDeadline = null;
-    setStatus("required");
-  } catch {
-    // Offline requests do not establish that a release has changed or disappeared.
-  } finally {
-    checking = false;
-  }
-};
+    })();
+    return await check;
+  };
 
 export const deploymentFetch: typeof fetch = async (input, init) => {
   const url = new URL(
@@ -104,6 +119,9 @@ export const deploymentFetch: typeof fetch = async (input, init) => {
     response.status === 409 &&
     response.headers.get(DEPLOYMENT_RELOAD_HEADER) === "1"
   ) {
+    checkGeneration += 1;
+    check = undefined;
+    retirement = undefined;
     setStatus("required");
     await response.body?.cancel();
     throw Object.assign(new Error("Reload the site to continue."), {

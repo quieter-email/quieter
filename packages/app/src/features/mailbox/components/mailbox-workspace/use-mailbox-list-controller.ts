@@ -204,11 +204,12 @@ export const useMailboxListController = ({
     () => getMessagesQueryKey(mailboxId, activeMailbox, normalizedSearchQuery),
     [activeMailbox, mailboxId, normalizedSearchQuery]
   );
+  const [refreshRevision, setRefreshRevision] = useState(0);
   const { filteredPages, retainsFilteredRows } = useFilteredListPages({
     isRefreshing: data.isRefreshing,
     pages: data.hasMessagePages && !isPlaceholderData ? rawPages : undefined,
     queryKey,
-    scopeKey,
+    scopeKey: JSON.stringify([scopeKey, refreshRevision]),
   });
   const displayPages = useMemo(() => {
     if (retainsFilteredRows) {
@@ -280,7 +281,11 @@ export const useMailboxListController = ({
   }, [messageId]);
   const refreshMessages = useCallback(async () => {
     resetListSelection();
-    await refreshNativeMessages();
+    try {
+      await refreshNativeMessages();
+    } finally {
+      setRefreshRevision((revision) => revision + 1);
+    }
   }, [refreshNativeMessages, resetListSelection]);
 
   return {

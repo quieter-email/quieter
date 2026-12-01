@@ -25,6 +25,7 @@ import {
   shell,
 } from "electron";
 import type { IpcMainInvokeEvent } from "electron";
+import { z } from "zod";
 
 import {
   DESKTOP_APP_ORIGIN,
@@ -33,7 +34,7 @@ import {
   reminderNotificationsEnabled,
   reminderNotificationUser,
 } from "../shared/bridge";
-import { createAuthStorage } from "./auth-storage";
+import { createAuthStorage, UnreadableAuthStorageError } from "./auth-storage";
 import { ReminderNotificationService } from "./reminder-notifications";
 import {
   getAuthCallbackToken,
@@ -62,6 +63,12 @@ Sentry.init({
 });
 const developmentURL = app.isPackaged ? undefined : env.ELECTRON_RENDERER_URL;
 const directory = import.meta.dirname;
+const authStoragePrefix = `quieter.${new URL(env.DESKTOP_SERVER_URL).origin}`;
+const authSessionStorageKeys = [
+  `${authStoragePrefix}.cookie`,
+  `${authStoragePrefix}.local_cache`,
+];
+const expectedSessionHeader = "x-quieter-expected-session";
 let mainWindow: BrowserWindow | null = null;
 const credentials = createAuthStorage(() => {
   mainWindow?.webContents.send("better-auth:error", {
@@ -122,7 +129,7 @@ const authClient = createAuthClient({
       }),
       signInURL: new URL(DESKTOP_AUTH_BROWSER_PATH, env.DESKTOP_SERVER_URL),
       storage: credentials.storage,
-      storagePrefix: `quieter.${new URL(env.DESKTOP_SERVER_URL).origin}`,
+      storagePrefix: authStoragePrefix,
       userImageProxy: { enabled: false },
     }),
   ],
@@ -150,7 +157,7 @@ const reminderNotifications = new ReminderNotificationService({
       tags: { boundary: "desktop-reminder-notifications" },
     });
   },
-  onOpen: (event) => {
+  onOpen: () => {
     if (!mainWindow || reminderSignOut) {
       return;
     }
@@ -159,7 +166,15 @@ const reminderNotifications = new ReminderNotificationService({
     }
     mainWindow.show();
     mainWindow.focus();
-    mainWindow.webContents.send("quieter:reminder-notification-open", event);
+    mainWindow.webContents.send("quieter:reminder-notification-open");
+  },
+  onStatusChange: (status) => {
+    if (mainWindow && !mainWindow.webContents.isDestroyed()) {
+      mainWindow.webContents.send(
+        "quieter:reminder-notification-status",
+        status
+      );
+    }
   },
   origin: new URL(env.DESKTOP_SERVER_URL).origin,
 });
@@ -192,6 +207,10 @@ ipcMain.handle("quieter:reminder-notification-status", async (event) => {
   assertTrustedSender(event);
   return reminderNotifications.getStatus();
 });
+ipcMain.handle("quieter:reminder-notification-take-open", (event) => {
+  assertTrustedSender(event);
+  return reminderSignOut ? undefined : reminderNotifications.takeOpen();
+});
 ipcMain.handle(
   "quieter:reminder-notification-enabled",
   async (event, input: unknown) => {
@@ -211,6 +230,17 @@ ipcMain.handle(
     assertTrustedSender(event);
     return await reminderNotifications.show(
       reminderNotificationEvent.parse(input)
+    );
+  }
+);
+ipcMain.handle(
+  "quieter:reminder-notification-show-batch",
+  async (event, input: unknown) => {
+    assertTrustedSender(event);
+    await reminderSessionBinding;
+    assertTrustedSender(event);
+    return await reminderNotifications.showBatch(
+      z.array(reminderNotificationEvent).max(50).parse(input)
     );
   }
 );
@@ -249,8 +279,9 @@ ipcMain.handle("quieter:sign-out-cleanup-ack", (event, input: unknown) => {
   assertTrustedSender(event);
   signOutCleanup.acknowledge(input);
 });
-ipcMain.handle("better-auth:signOut", async (event) => {
+ipcMain.handle("better-auth:signOut", async (event, input: unknown) => {
   assertTrustedSender(event);
+  const sessionId = z.string().min(1).max(500).parse(input);
   if (reminderSignOut) {
     throw new Error("Sign-out is already in progress.");
   }
@@ -282,13 +313,41 @@ ipcMain.handle("better-auth:signOut", async (event) => {
         event.sender.send("quieter:sign-out-cleanup", command);
       },
       signOut: async () => {
-        const result = await authClient.signOut();
-        if (result.error) {
+        const cookie = authClient.getCookie();
+        const response = await fetch(
+          new URL("/api/auth/retire-session", env.DESKTOP_SERVER_URL),
+          {
+            body: JSON.stringify({ sessionId }),
+            headers: {
+              "content-type": "application/json",
+              cookie,
+              origin: `${DESKTOP_AUTH_PROTOCOL_SCHEME}:/`,
+            },
+            method: "POST",
+            redirect: "manual",
+            signal: AbortSignal.timeout(20_000),
+          }
+        );
+        const payload: unknown = await response.json().catch(() => null);
+        const result = z
+          .object({ success: z.literal(true) })
+          .safeParse(payload);
+        if (response.status === 409) {
           throw new Error(
-            result.error.message ??
-              "Sign-out could not be completed. Try again."
+            "Your session changed. Refresh the page and try again."
           );
         }
+        if (!response.ok || !result.success) {
+          throw new Error("Sign-out could not be completed. Try again.");
+        }
+        const currentCookie = authClient.getCookie();
+        if (currentCookie && currentCookie !== cookie) {
+          throw new Error(
+            "Your session changed. Refresh the page and try again."
+          );
+        }
+        // The SDK clears its encrypted cookie before sending its sign-out request.
+        credentials.removeItems(authSessionStorageKeys);
         signedOut = true;
       },
     });
@@ -406,6 +465,7 @@ const proxyRequest = async (
 ): Promise<Response> => {
   const origin = request.headers.get("origin");
   const headers = new Headers();
+  const deletesUser = target.pathname === "/api/auth/delete-user";
   if (origin && !isTrustedRendererURL(origin, developmentURL)) {
     return new Response(null, { status: 403 });
   }
@@ -416,7 +476,9 @@ const proxyRequest = async (
   }
   headers.set(
     "access-control-allow-headers",
-    "content-type, last-event-id, x-orpc-batch, x-orpc-source, x-quieter-orpc-batch-count"
+    deletesUser
+      ? `content-type, ${expectedSessionHeader}`
+      : "content-type, last-event-id, x-orpc-batch, x-orpc-source, x-quieter-orpc-batch-count"
   );
   headers.set("access-control-allow-methods", "GET, POST, OPTIONS");
   headers.set("cache-control", "no-store");
@@ -425,6 +487,60 @@ const proxyRequest = async (
   }
   if (request.method !== "GET" && request.method !== "POST") {
     return new Response(null, { headers, status: 405 });
+  }
+  if (deletesUser) {
+    if (request.method !== "POST") {
+      return new Response(null, { headers, status: 405 });
+    }
+    const expectedSession = z
+      .string()
+      .min(1)
+      .max(500)
+      .safeParse(request.headers.get(expectedSessionHeader));
+    if (!expectedSession.success) {
+      return Response.json(
+        { message: "Sign in again before deleting your account." },
+        { headers, status: 401 }
+      );
+    }
+    const body = await request.text();
+    const cookie = authClient.getCookie();
+    const response = await fetch(target, {
+      body,
+      headers: {
+        "content-type": "application/json",
+        cookie,
+        [expectedSessionHeader]: expectedSession.data,
+        origin: `${DESKTOP_AUTH_PROTOCOL_SCHEME}:/`,
+      },
+      method: "POST",
+      redirect: "manual",
+      signal: request.signal,
+    });
+    const payload: unknown = await response.json().catch(() => null);
+    if (response.ok) {
+      const deleted = z
+        .object({
+          message: z.literal("User deleted"),
+          success: z.literal(true),
+        })
+        .safeParse(payload);
+      if (!deleted.success) {
+        return Response.json(
+          { message: "Could not confirm account deletion." },
+          { headers, status: 502 }
+        );
+      }
+      if (authClient.getCookie() === cookie) {
+        credentials.removeItems(authSessionStorageKeys);
+        reminderNotifications.clearSession();
+      }
+      return Response.json(deleted.data, { headers, status: response.status });
+    }
+    return Response.json(sanitizeAuthResponse(payload), {
+      headers,
+      status: response.status >= 400 ? response.status : 502,
+    });
   }
   if (target.pathname.startsWith("/api/auth/")) {
     let status = 200;
@@ -569,13 +685,19 @@ const createWindow = async (): Promise<void> => {
     width: 1440,
   });
   const window = mainWindow;
+  window.on("close", (event) => {
+    if (process.platform === "darwin" && !quitting) {
+      event.preventDefault();
+      window.hide();
+    }
+  });
   window.once("ready-to-show", () => {
     window.show();
   });
   window.webContents.on(
     "did-start-navigation",
-    (_event, _url, _inPlace, isMainFrame) => {
-      if (isMainFrame) {
+    (_event, _url, inPlace, isMainFrame) => {
+      if (isMainFrame && !inPlace) {
         signOutCleanup.cancel();
         reminderNotifications.clearSession();
       }
@@ -623,7 +745,36 @@ const startApp = async (): Promise<void> => {
   try {
     await app.whenReady();
     app.setAppUserModelId(DESKTOP_AUTH_PROTOCOL_SCHEME);
-    await credentials.initialize();
+    try {
+      await credentials.initialize();
+    } catch (error) {
+      if (!(error instanceof UnreadableAuthStorageError)) {
+        throw error;
+      }
+      const { response } = await dialog.showMessageBox({
+        buttons: ["Quit", "Reset saved sign-in"],
+        cancelId: 0,
+        defaultId: 0,
+        detail:
+          "Reset the saved sign-in on this device to sign in again. Your account and mail are unaffected.",
+        message: "quieter could not read your saved sign-in.",
+        type: "warning",
+      });
+      if (response !== 1) {
+        app.quit();
+        return;
+      }
+      try {
+        await credentials.resetUnreadable();
+      } catch {
+        dialog.showErrorBox(
+          "Saved sign-in could not be reset",
+          "Check that quieter can write to its application data folder, then reopen the app and try again."
+        );
+        app.quit();
+        return;
+      }
+    }
     await reminderNotifications.initialize();
     // oxlint-disable promise/prefer-await-to-callbacks -- Electron's permission API requires callbacks.
     session.defaultSession.setPermissionRequestHandler(
@@ -720,7 +871,10 @@ if (hasInstanceLock) {
 }
 
 app.on("activate", () => {
-  if (initialized && !mainWindow) {
+  if (mainWindow) {
+    mainWindow.show();
+    mainWindow.focus();
+  } else if (initialized) {
     void createWindow();
   }
 });

@@ -27,7 +27,10 @@ import type {
   MailMutationTarget,
   MailThreadSummary,
 } from "@quieter/mail/data-plane";
-import { isMessageInMailbox } from "@quieter/mail/messages";
+import {
+  isMessageInMailbox,
+  getMailConversationFolder,
+} from "@quieter/mail/messages";
 import type {
   ListMessagesPageResult,
   MessageListItem,
@@ -285,7 +288,8 @@ const loadImportanceSources = async (
         eligible:
           message.direction === "inbound" &&
           ["active", "done"].includes(message.mailboxState),
-        incoming: message.direction === "inbound",
+        incoming:
+          message.direction === "inbound" && message.mailboxState !== "draft",
         message: {
           ...message,
           labelIds: [stateLabel, ...(message.isRead ? [] : ["UNREAD"])],
@@ -854,7 +858,7 @@ export const processPendingMailImportance = async (
       }
       const [owner] = await db
         .select({
-          organizationId: mailbox.organizationId,
+          organizationId: organization.id,
           userId: organization.billingOwnerUserId,
         })
         .from(mailbox)
@@ -1030,10 +1034,30 @@ const capturedImportanceSearch = (expression: MailSearchExpression): SQL => {
   } else if (filter.type === "has" && filter.value === "attachment") {
     condition = sql`jsonb_array_length(${gmailCapturedMessage.snapshot}->'attachments') > 0`;
   } else if (filter.type === "is") {
-    if (filter.value === "read" || filter.value === "unread") {
-      condition = sql`${gmailCapturedMessage.snapshot}->'labelIds' ? 'UNREAD'`;
-      if (filter.value === "read") {
-        condition = sql`not (${condition})`;
+    switch (filter.value) {
+      case "read":
+      case "unread": {
+        const unread = sql`${gmailCapturedMessage.snapshot}->'labelIds' ? 'UNREAD'`;
+        condition = filter.value === "read" ? sql`not (${unread})` : unread;
+        break;
+      }
+      case "outbound":
+      case "sent": {
+        condition = sql`${gmailCapturedMessage.snapshot}->'labelIds' ? 'SENT'`;
+        break;
+      }
+      case "inbound": {
+        condition = sql`not (${gmailCapturedMessage.snapshot}->'labelIds' ? 'SENT')`;
+        break;
+      }
+      case "inbox":
+      case "spam":
+      case "trash": {
+        condition = sql`${gmailCapturedMessage.snapshot}->'labelIds' ? ${filter.value.toUpperCase()}`;
+        break;
+      }
+      default: {
+        break;
       }
     }
   } else if (filter.type === "label") {
@@ -1165,9 +1189,7 @@ export const listCapturedImportantMessages = async (input: {
         from: message.from ?? undefined,
         id: row.messageId,
         internalDate: String(row.receivedAt.getTime()),
-        isUnread: members.some(
-          (member) => member.message.labelIds?.includes("UNREAD") === true
-        ),
+        isUnread: message.labelIds?.includes("UNREAD") === true,
         labelIds: message.labelIds,
         senderAvatarUrls: await getSenderAvatarUrls(message.from ?? undefined, {
           headers: message.headers ?? [],
@@ -1184,6 +1206,7 @@ export const listCapturedImportantMessages = async (input: {
               (attachment) => attachment.fileName
             ) ?? []
         ),
+        threadHasIncoming: true,
         threadId: row.threadId,
         threadIsImportant: true,
         threadLabelIds: [
@@ -1192,6 +1215,13 @@ export const listCapturedImportantMessages = async (input: {
           ),
         ],
         threadMessageCount: members.length,
+        threadUnreadMessageIds: members
+          .filter(
+            ({ message: member }) =>
+              getMailConversationFolder(member) === "active" &&
+              member.labelIds?.includes("UNREAD") === true
+          )
+          .map(({ message: member }) => member.id),
         to: message.to ?? undefined,
         unsubscribeKey: message.unsubscribeKey,
         unsubscribeMailto: message.unsubscribeMailto,

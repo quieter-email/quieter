@@ -8,6 +8,7 @@ import { createAiBillingMiddleware } from "./billing";
 import type { GenerationModel } from "./chat-models";
 import {
   chatModelSchema,
+  chatModels,
   memoryLearningModel,
   resolveModelFallbacks,
 } from "./chat-models";
@@ -15,6 +16,42 @@ import { openRouterStreamMiddleware } from "./openrouter-stream";
 
 let cachedProvider: ReturnType<typeof createOpenRouter> | null = null;
 const memoryLearningMaxPrice = { completion: 0.5, prompt: 0.1, request: 0 };
+
+const catalogTokenPriceSchema = z
+  .string()
+  .trim()
+  .min(1)
+  .transform(Number)
+  .pipe(z.number().nonnegative());
+const catalogPricingSchema = z.object({
+  completion: catalogTokenPriceSchema,
+  prompt: catalogTokenPriceSchema,
+});
+const modelCatalogSchema = z.object({
+  data: z.array(
+    z.object({
+      id: z.string(),
+      pricing: z.unknown(),
+    })
+  ),
+});
+
+export const getChatModelTokenRates = async () => {
+  const response = await fetch("https://openrouter.ai/api/v1/models?zdr=true", {
+    signal: AbortSignal.timeout(3000),
+  });
+  if (!response.ok) {
+    throw new Error("Could not load chat model rates.");
+  }
+  const { data } = modelCatalogSchema.parse(await response.json());
+  const prices = new Map(data.map(({ id, pricing }) => [id, pricing]));
+  return chatModels.flatMap(({ value }) => {
+    const price = catalogPricingSchema.safeParse(prices.get(value)).data;
+    return price === undefined
+      ? []
+      : [{ model: value, tokenPairRate: price.prompt + price.completion }];
+  });
+};
 
 const getOpenRouterProvider = () => {
   const apiKey = serverEnv.OPENROUTER_API_KEY;

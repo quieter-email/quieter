@@ -1,5 +1,6 @@
 "use client";
 
+import { ORPCError } from "@orpc/client";
 import { toastError } from "@quieter/app/lib/error-toast";
 import { orpc } from "@quieter/app/lib/orpc";
 import type { RouterOutputs } from "@quieter/orpc";
@@ -26,17 +27,36 @@ export const MemoryEditor = ({
   memory,
   onClose,
   onSaved,
+  onRefresh,
 }: {
   memory?: PersonalMemory;
   onClose: () => void;
   onSaved: () => void;
+  onRefresh: () => Promise<PersonalMemory | undefined>;
 }) => {
   const formId = useId();
   const queryClient = useQueryClient();
   const [content, setContent] = useState(memory?.content ?? "");
+  const [latestMemory, setLatestMemory] = useState(memory);
+  const [conflict, setConflict] = useState(false);
+  const [missing, setMissing] = useState(false);
   const save = useMutation(
     orpc.ai.saveMemory.mutationOptions({
-      onError(error) {
+      async onError(error) {
+        if (
+          memory !== undefined &&
+          error instanceof ORPCError &&
+          error.code === "CONFLICT"
+        ) {
+          setConflict(true);
+          try {
+            const latest = await onRefresh();
+            setLatestMemory(latest);
+            setMissing(latest === undefined);
+          } catch (refreshError) {
+            toastError(refreshError, { boundary: "memory-refresh" });
+          }
+        }
         toastError(error, {
           boundary: "ai-settings",
           fallback: "Could not save this memory. Please try again.",
@@ -71,12 +91,15 @@ export const MemoryEditor = ({
             id={formId}
             onSubmit={(event) => {
               event.preventDefault();
+              if (missing || save.isPending) {
+                return;
+              }
               save.mutate({
-                category: memory?.category ?? "preferences",
+                category: latestMemory?.category ?? "preferences",
                 content,
-                correspondents: memory?.correspondents ?? [],
-                memoryId: memory?.id,
-                version: memory?.version,
+                correspondents: latestMemory?.correspondents ?? [],
+                memoryId: latestMemory?.id,
+                version: latestMemory?.version,
               });
             }}
           >
@@ -93,9 +116,16 @@ export const MemoryEditor = ({
               value={content}
             />
           </form>
-          {memory ? (
+          {conflict ? (
+            <output className="mt-3 block text-body-sm text-muted-fg">
+              {missing
+                ? "This memory is gone or no longer in these results. Your edit is still available to copy."
+                : `Latest saved version: ${latestMemory?.content ?? ""}`}
+            </output>
+          ) : null}
+          {latestMemory ? (
             <div className="mt-3">
-              <MemoryProvenance details provenance={memory.provenance} />
+              <MemoryProvenance details provenance={latestMemory.provenance} />
             </div>
           ) : null}
         </DialogBody>
@@ -104,7 +134,7 @@ export const MemoryEditor = ({
             Cancel
           </DialogCloseButton>
           <Button
-            disabled={content.trim().length === 0 || save.isPending}
+            disabled={missing || content.trim().length === 0 || save.isPending}
             form={formId}
             pending={save.isPending}
             pendingLabel="Saving"

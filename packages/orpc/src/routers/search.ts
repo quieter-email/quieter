@@ -1,13 +1,14 @@
+import { createMailboxAiBillingContext } from "@quieter/billing/ai-reservation";
 import { db } from "@quieter/database/client";
-import { semanticIndexRequest } from "@quieter/database/schema";
+import { organization, semanticIndexRequest } from "@quieter/database/schema";
 import { SEMANTIC_MAIL_BACKFILL_MAX_MESSAGES } from "@quieter/mail/search";
 import { and, eq, sql } from "drizzle-orm";
 import { z } from "zod";
 
 import { assertAccessibleMailbox } from "../mailbox/service";
 import {
-  requestRecentMailSemanticIndex,
-  requestSemanticIndex,
+  getSearchPayer,
+  requestSearchPreparation,
 } from "../semantic-index-request";
 import {
   readSemanticSearchCoverage,
@@ -27,6 +28,7 @@ const readPreparation = async (input: {
       importRequestedAt: semanticIndexRequest.mailImportRequestedAt,
       importedAt: semanticIndexRequest.mailImportedAt,
       lastError: semanticIndexRequest.lastError,
+      payer: semanticIndexRequest.preparationPayer,
     })
     .from(semanticIndexRequest)
     .where(
@@ -39,11 +41,11 @@ const readPreparation = async (input: {
     .limit(1);
   const coverage = await readSemanticSearchCoverage(input);
   return {
-    active: index !== undefined,
+    active: index?.payer !== undefined && index.payer !== null,
     backfillLimitReached:
       input.kind === "mail" &&
       (index?.admittedCount ?? 0) >= SEMANTIC_MAIL_BACKFILL_MAX_MESSAGES,
-    canImport: selectedMailbox.provider === "gmail",
+    canImport: input.kind === "mail" && selectedMailbox.provider === "gmail",
     complete:
       index !== undefined &&
       coverage.complete &&
@@ -51,10 +53,16 @@ const readPreparation = async (input: {
     importComplete: index !== undefined && index.importedAt !== null,
     importRequested: index !== undefined && index.importRequestedAt !== null,
     indexedSources: coverage.indexedSources,
+    paused: index !== undefined && index.payer === null,
     totalSources: coverage.totalSources,
-    waiting: index !== undefined && index.lastError !== null,
+    waiting:
+      index?.payer !== undefined &&
+      index.payer !== null &&
+      index.lastError !== null,
   };
 };
+
+const searchPayerSchema = z.enum(["account", "team", "unlimited"]);
 
 export const searchRouter = {
   history: protectedProcedure
@@ -62,24 +70,18 @@ export const searchRouter = {
       z.object({
         kind: z.enum(["chat", "mail"]),
         mailboxId: mailboxIdSchema,
+        payer: searchPayerSchema,
         query: z.string().trim().min(1).max(2000),
       })
     )
-    .handler(async ({ context, input, signal }) => {
-      await requestSemanticIndex({ ...input, userId: context.userId });
-      const result = await searchSemanticHistory({
-        ...input,
-        signal,
-        userId: context.userId,
-      });
-      return {
-        ...result,
-        preparation: await readPreparation({
+    .handler(
+      async ({ context, input, signal }) =>
+        await searchSemanticHistory({
           ...input,
+          signal,
           userId: context.userId,
-        }),
-      };
-    }),
+        })
+    ),
   pause: protectedProcedure
     .input(
       z.object({ kind: z.enum(["chat", "mail"]), mailboxId: mailboxIdSchema })
@@ -87,7 +89,8 @@ export const searchRouter = {
     .handler(async ({ context, input }) => {
       await assertAccessibleMailbox({ ...input, userId: context.userId });
       await db
-        .delete(semanticIndexRequest)
+        .update(semanticIndexRequest)
+        .set({ leaseExpiresAt: null, leaseToken: null, preparationPayer: null })
         .where(
           and(
             eq(semanticIndexRequest.userId, context.userId),
@@ -97,10 +100,39 @@ export const searchRouter = {
         );
       return { paused: true };
     }),
-  prepareMail: protectedProcedure
+  payer: protectedProcedure
+    .route({ method: "GET" })
     .input(z.object({ mailboxId: mailboxIdSchema }))
     .handler(async ({ context, input }) => {
-      await requestRecentMailSemanticIndex({
+      await assertAccessibleMailbox({ ...input, userId: context.userId });
+      const billing = await createMailboxAiBillingContext({
+        externalId: "search-payer",
+        mailboxId: input.mailboxId,
+        usageKind: "semanticSearch",
+        userId: context.userId,
+      });
+      const payer = getSearchPayer(billing);
+      const [team] =
+        payer === "team"
+          ? await db
+              .select({ name: organization.name })
+              .from(organization)
+              .where(eq(organization.id, billing.organizationId))
+              .limit(1)
+          : [];
+      return { payer, teamName: team?.name };
+    }),
+  prepare: protectedProcedure
+    .input(
+      z.object({
+        importRecent: z.boolean().default(false),
+        kind: z.enum(["chat", "mail"]),
+        mailboxId: mailboxIdSchema,
+        payer: searchPayerSchema,
+      })
+    )
+    .handler(async ({ context, input }) => {
+      await requestSearchPreparation({
         ...input,
         userId: context.userId,
       });

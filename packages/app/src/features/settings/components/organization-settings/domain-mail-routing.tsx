@@ -16,6 +16,7 @@ import {
 } from "@quieter/app/features/settings/components/settings-layout";
 import { toastError } from "@quieter/app/lib/error-toast";
 import { orpc } from "@quieter/app/lib/orpc";
+import { settingsRouteApi } from "@quieter/app/lib/route-apis";
 import type { RouterInputs, RouterOutputs } from "@quieter/orpc";
 import { Button } from "@quieter/ui/button";
 import { cn } from "@quieter/ui/cn";
@@ -29,7 +30,14 @@ import {
   DialogTitle,
 } from "@quieter/ui/dialog";
 import { Icon } from "@quieter/ui/icon";
-import { Surface } from "@quieter/ui/surface";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@quieter/ui/select";
+import { Text } from "@quieter/ui/text";
 import { useQuery } from "@tanstack/react-query";
 import type { UseMutationResult } from "@tanstack/react-query";
 import { useState } from "react";
@@ -88,7 +96,7 @@ const getCatchAllActionReason = (
     return manageReason;
   }
   if (!incomingReady) {
-    return "Verify the domain with incoming mail enabled first.";
+    return "Verify incoming mail on this domain first.";
   }
   return null;
 };
@@ -176,7 +184,7 @@ export const DomainMailModeSection = ({
   >;
 }) => (
   <SettingsSection
-    description="Choose whether this domain can host shared inboxes. Outbound authentication remains required in either mode."
+    description="Choose whether to receive incoming mail on this domain. Switching on incoming mail keeps your current sending setup."
     title="Mail mode"
   >
     <SettingsCard>
@@ -228,165 +236,13 @@ export const DomainMailModeSection = ({
   </SettingsSection>
 );
 
-const getCatchAllDescription = (catchAll: DomainCatchAll) => {
-  if (catchAll === null) {
-    return "No whole-domain inbox yet, so mail to unknown recipients at this domain is not delivered.";
-  }
-  return "This mailbox receives mail for addresses without their own mailbox. Replies use the address the message was delivered to, and you can change it before sending.";
-};
-
-const DomainCatchAllAction = ({
-  actionReason,
-  catchAll,
-  domainId,
-  manageReason,
-  onChooseInbox,
-  organizationId,
-  setCatchAllMutation,
-}: {
-  actionReason: string | null;
-  catchAll: DomainCatchAll;
-  domainId: string;
-  manageReason: string | null;
-  onChooseInbox: () => void;
-  organizationId: string;
-  setCatchAllMutation: UseMutationResult<
-    RouterOutputs["mailDomains"]["setCatchAll"],
-    unknown,
-    RouterInputs["mailDomains"]["setCatchAll"]
-  >;
-}) => {
-  if (catchAll !== null) {
-    if (manageReason !== null) {
-      return (
-        <MutedActionButton
-          icon={<Icon aria-hidden icon={Globe02Icon} />}
-          label="Remove"
-          reason={manageReason}
-          variant="destructive"
-        />
-      );
-    }
-    return (
-      <Button
-        disabled={setCatchAllMutation.isPending}
-        onClick={() => {
-          setCatchAllMutation.mutate(
-            { domainId, mailboxId: null, organizationId },
-            {
-              onError: (mutationError) => {
-                toastError(mutationError, {
-                  boundary: "domain-settings",
-                  fallback: "Could not update the whole-domain inbox.",
-                });
-              },
-            }
-          );
-        }}
-        size="sm"
-        variant="destructive"
-      >
-        Remove
-      </Button>
-    );
-  }
-
-  const globeIcon = <Icon aria-hidden icon={Globe02Icon} />;
-  if (actionReason !== null) {
-    return (
-      <MutedActionButton
-        icon={globeIcon}
-        label="Choose inbox"
-        reason={actionReason}
-      />
-    );
-  }
-  return (
-    <Button onClick={onChooseInbox} size="sm" variant="outline">
-      Choose inbox
-    </Button>
-  );
-};
-
-type CatchAllCandidate =
-  RouterOutputs["mail"]["listManagedMailboxAdministration"]["mailboxes"][number];
-
-const DomainCatchAllPickerBody = ({
-  candidates,
-  domainId,
-  domainName,
-  isAdminPending,
-  onPicked,
-  organizationId,
-  setCatchAllMutation,
-}: {
-  candidates: CatchAllCandidate[];
-  domainId: string;
-  domainName: string;
-  isAdminPending: boolean;
-  onPicked: () => void;
-  organizationId: string;
-  setCatchAllMutation: UseMutationResult<
-    RouterOutputs["mailDomains"]["setCatchAll"],
-    unknown,
-    RouterInputs["mailDomains"]["setCatchAll"]
-  >;
-}) => {
-  if (isAdminPending) {
-    return <SettingsLoadingState label="Loading shared inboxes" />;
-  }
-  if (candidates.length === 0) {
-    return (
-      <Surface>
-        <p className="text-caption/5 text-muted-fg">
-          No shared inboxes on {domainName} yet.
-        </p>
-      </Surface>
-    );
-  }
-
-  return (
-    <div className="space-y-1">
-      {candidates.map((mailbox) => (
-        <Button
-          fullWidth
-          disabled={setCatchAllMutation.isPending}
-          key={mailbox.id}
-          onClick={() => {
-            setCatchAllMutation.mutate(
-              { domainId, mailboxId: mailbox.id, organizationId },
-              {
-                onError: (mutationError) => {
-                  toastError(mutationError, {
-                    boundary: "domain-settings",
-                    fallback: "Could not update the whole-domain inbox.",
-                  });
-                },
-                onSuccess: onPicked,
-              }
-            );
-          }}
-          size="auto"
-          type="button"
-          variant="outline"
-        >
-          <span className="flex min-w-0 flex-1 items-center justify-between gap-2">
-            <span className="min-w-0 truncate text-body text-fg">
-              {mailbox.emailAddress}
-            </span>
-            {mailbox.catchAllDomain === null ? null : (
-              <span className="shrink-0 text-caption text-muted-fg">
-                current
-              </span>
-            )}
-          </span>
-        </Button>
-      ))}
-    </div>
-  );
+type CatchAllDialog = {
+  action: "choose" | "create" | "disable";
+  previous: DomainCatchAll;
 };
 
 export const DomainCatchAllSection = ({
+  canDisable,
   catchAll,
   createCatchAllMutation,
   domainId,
@@ -396,6 +252,7 @@ export const DomainCatchAllSection = ({
   organizationId,
   setCatchAllMutation,
 }: {
+  canDisable: boolean;
   catchAll: DomainCatchAll;
   createCatchAllMutation: UseMutationResult<
     RouterOutputs["mail"]["createManagedMailbox"],
@@ -413,83 +270,151 @@ export const DomainCatchAllSection = ({
     RouterInputs["mailDomains"]["setCatchAll"]
   >;
 }) => {
-  const [pickerOpen, setPickerOpen] = useState(false);
-  const [isCreating, setIsCreating] = useState(false);
-  const isSubmitting = createCatchAllMutation.isPending;
-  const { data: adminData, isPending: isAdminPending } = useQuery({
+  const navigate = settingsRouteApi.useNavigate();
+  const [dialog, setDialog] = useState<CatchAllDialog | null>(null);
+  const [selectedMailboxId, setSelectedMailboxId] = useState<string | null>(
+    null
+  );
+  const {
+    data: adminData,
+    isError,
+    isPending,
+    refetch,
+  } = useQuery({
     ...orpc.mail.listManagedMailboxAdministration.queryOptions({
       input: { organizationId },
     }),
-    enabled: pickerOpen,
+    enabled: dialog?.action === "choose",
   });
-  const candidates = (adminData?.mailboxes ?? []).filter((mailbox) =>
-    mailbox.emailAddress.toLowerCase().endsWith(`@${domainName}`)
+  const candidates = (adminData?.mailboxes ?? []).filter(
+    (mailbox) =>
+      mailbox.accessMode === "shared" &&
+      mailbox.id !== dialog?.previous?.mailboxId &&
+      mailbox.emailAddress.toLowerCase().endsWith(`@${domainName}`)
   );
+  const target = candidates.find((mailbox) => mailbox.id === selectedMailboxId);
   const actionReason = getCatchAllActionReason(incomingReady, manageReason);
+  const chooseLabel = catchAll === null ? "Choose inbox" : "Change inbox";
+  const isSubmitting =
+    createCatchAllMutation.isPending || setCatchAllMutation.isPending;
+  const previous = dialog?.previous ?? null;
+  const previousIsWildcard = previous?.emailAddress.startsWith("*@") === true;
+  const dialogTitle = {
+    choose: chooseLabel,
+    create: "Create a whole-domain inbox",
+    disable: "Disable whole-domain delivery?",
+  };
+  const showPicker = dialog?.action === "choose" && !isPending && !isError;
+  let description =
+    "Mail to an address without its own mailbox goes undelivered.";
+  if (catchAll !== null) {
+    description = `Mail to addresses without their own mailbox goes to ${catchAll.emailAddress}.`;
+    if (catchAll.accessMode === "private") {
+      description +=
+        " This destination is a private mailbox. Change it to a shared inbox or disable whole-domain delivery.";
+    }
+  }
 
   return (
-    <SettingsSection
-      description="Optionally deliver mail addressed to any address at this domain into one shared inbox."
-      title="Whole-domain inbox"
-    >
+    <SettingsSection description={description} title="Whole-domain inbox">
       <SettingsCard>
-        <SettingsInsetRows>
-          <div
-            className={cn(
-              "flex flex-col gap-3 @md:flex-row @md:items-center @md:justify-between",
-              settingsSurfaceVariants({ variant: "padding" })
+        <div
+          className={cn(
+            "flex flex-wrap items-center justify-between gap-3",
+            settingsSurfaceVariants({ variant: "padding" })
+          )}
+        >
+          <Text weight="medium">{`*@${domainName}`}</Text>
+          <div className="flex flex-wrap gap-2">
+            {actionReason === null ? (
+              <Button
+                onClick={() => {
+                  setSelectedMailboxId(null);
+                  setDialog({ action: "choose", previous: catchAll });
+                }}
+                size="sm"
+                variant="outline"
+              >
+                {chooseLabel}
+              </Button>
+            ) : (
+              <MutedActionButton
+                icon={<Icon aria-hidden icon={Globe02Icon} />}
+                label={chooseLabel}
+                reason={actionReason}
+              />
             )}
-          >
-            <div className="min-w-0">
-              <p className="text-body font-medium text-fg">
-                {catchAll === null ? `*@${domainName}` : catchAll.pattern}
-              </p>
-              <p className="mt-1 text-caption/5 text-muted-fg">
-                {getCatchAllDescription(catchAll)}
-              </p>
-            </div>
-            <DomainCatchAllAction
-              actionReason={actionReason}
-              catchAll={catchAll}
-              domainId={domainId}
-              manageReason={manageReason}
-              onChooseInbox={() => {
-                setIsCreating(false);
-                setPickerOpen(true);
-              }}
-              organizationId={organizationId}
-              setCatchAllMutation={setCatchAllMutation}
-            />
+            {catchAll !== null && canDisable ? (
+              <Button
+                onClick={() => {
+                  setDialog({ action: "disable", previous: catchAll });
+                }}
+                size="sm"
+                variant="destructive"
+              >
+                Disable
+              </Button>
+            ) : null}
           </div>
-        </SettingsInsetRows>
+        </div>
       </SettingsCard>
 
       <Dialog
         onOpenChange={(open) => {
-          if (!isSubmitting) {
-            setPickerOpen(open);
+          if (!open && !isSubmitting) {
+            setDialog(null);
           }
         }}
-        open={pickerOpen}
+        open={dialog !== null}
       >
-        <DialogContent className="w-[min(92vw,28rem)]">
+        <DialogContent>
           <form
             onSubmit={(event) => {
               event.preventDefault();
-              if (!isCreating || actionReason !== null || isSubmitting) {
+              if (dialog === null || isSubmitting) {
                 return;
               }
-              createCatchAllMutation.mutate(
+              if (dialog.action === "create" && actionReason === null) {
+                createCatchAllMutation.mutate(
+                  {
+                    accessMode: "shared",
+                    displayName: domainName,
+                    domain: domainName,
+                    organizationId,
+                    receiveWholeDomain: true,
+                  },
+                  {
+                    onSuccess: () => {
+                      setDialog(null);
+                    },
+                  }
+                );
+                return;
+              }
+              if (
+                dialog.action === "disable"
+                  ? !canDisable
+                  : actionReason !== null || isError || target === undefined
+              ) {
+                return;
+              }
+              setCatchAllMutation.mutate(
                 {
-                  accessMode: "shared",
-                  displayName: domainName,
-                  domain: domainName,
+                  domainId,
+                  expectedMailboxId: previous?.mailboxId ?? null,
+                  mailboxId:
+                    dialog.action === "disable" ? null : (target?.id ?? null),
                   organizationId,
-                  receiveWholeDomain: true,
                 },
                 {
+                  onError: (error) => {
+                    toastError(error, {
+                      boundary: "domain-settings",
+                      fallback: "Could not update the whole-domain inbox.",
+                    });
+                  },
                   onSuccess: () => {
-                    setPickerOpen(false);
+                    setDialog(null);
                   },
                 }
               );
@@ -497,66 +422,158 @@ export const DomainCatchAllSection = ({
           >
             <DialogHeader>
               <DialogTitle>
-                {isCreating
-                  ? "Create a shared inbox"
-                  : `Whole-domain inbox for ${domainName}`}
+                {dialogTitle[dialog?.action ?? "choose"]}
               </DialogTitle>
               <DialogDescription>
-                {isCreating
-                  ? `The new inbox will receive mail addressed to any other recipient at ${domainName}.`
-                  : `Pick the shared inbox that receives mail addressed to any other recipient at ${domainName}.`}
+                {dialog?.action === "disable"
+                  ? "Mail to addresses without a mailbox will stop being delivered. Named inboxes keep receiving mail at their own addresses."
+                  : `Mail to addresses without a mailbox at ${domainName} goes to this shared inbox. People with sending access can send from addresses at this domain that have no mailbox of their own.`}
               </DialogDescription>
             </DialogHeader>
-            {isCreating ? null : (
-              <DialogBody spacing="3">
-                <DomainCatchAllPickerBody
-                  candidates={candidates}
-                  domainId={domainId}
-                  domainName={domainName}
-                  isAdminPending={isAdminPending}
-                  onPicked={() => {
-                    setPickerOpen(false);
-                  }}
-                  organizationId={organizationId}
-                  setCatchAllMutation={setCatchAllMutation}
-                />
-              </DialogBody>
-            )}
+            <DialogBody spacing="3">
+              {dialog?.action === "choose" && isPending ? (
+                <SettingsLoadingState label="Loading shared inboxes" />
+              ) : null}
+              {dialog?.action === "choose" && isError ? (
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <Text tone="destructive">Could not load shared inboxes.</Text>
+                  <Button
+                    onClick={() => {
+                      void refetch();
+                    }}
+                    size="sm"
+                    variant="secondary"
+                  >
+                    Retry
+                  </Button>
+                </div>
+              ) : null}
+              {showPicker && candidates.length === 0 ? (
+                <Text tone="muted">
+                  {previous === null
+                    ? "There are no shared inboxes to choose from yet."
+                    : "Create another shared inbox on this domain before changing the destination."}
+                </Text>
+              ) : null}
+              {showPicker && candidates.length > 0 ? (
+                <Select
+                  items={candidates.map((mailbox) => ({
+                    label: mailbox.emailAddress,
+                    value: mailbox.id,
+                  }))}
+                  onValueChange={setSelectedMailboxId}
+                  value={target?.id ?? null}
+                >
+                  <SelectTrigger aria-label="Shared inbox">
+                    <SelectValue placeholder="Choose a shared inbox" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {candidates.map((mailbox) => (
+                      <SelectItem key={mailbox.id} value={mailbox.id}>
+                        {mailbox.emailAddress}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              ) : null}
+              {dialog?.action === "choose" && target !== undefined ? (
+                <Text tone="muted">
+                  {target.directGrantCount} direct grants and{" "}
+                  {target.divisionGrantCount} access group grants. Existing
+                  access to the inbox stays in place.
+                </Text>
+              ) : null}
+              {previousIsWildcard ? (
+                <Text tone="muted">
+                  The old inbox keeps its history. It loses incoming delivery
+                  and the ability to send from this domain.
+                </Text>
+              ) : null}
+              {dialog?.action === "disable" ? null : (
+                <>
+                  <Text tone="muted">
+                    Each incoming message adds to metered usage. Incoming
+                    delivery continues if sending access ends, and team admins
+                    can disable whole-domain delivery at any time.
+                  </Text>
+                  <Button
+                    onClick={() => {
+                      void navigate({
+                        search: (previousSearch) => ({
+                          ...previousSearch,
+                          domainId: "",
+                          organizationView: "billing",
+                          section: "usage",
+                        }),
+                        to: ".",
+                      });
+                    }}
+                    size="sm"
+                    variant="outline"
+                  >
+                    View usage and limits
+                  </Button>
+                </>
+              )}
+            </DialogBody>
             <DialogFooter>
               <Button
                 disabled={isSubmitting}
                 onClick={() => {
-                  if (isCreating) {
-                    setIsCreating(false);
-                  } else {
-                    setPickerOpen(false);
-                  }
+                  setDialog(
+                    dialog?.action === "create"
+                      ? { action: "choose", previous }
+                      : null
+                  );
                 }}
                 variant="secondary"
               >
-                {isCreating ? "Back" : "Cancel"}
+                {dialog?.action === "create" ? "Back" : "Cancel"}
               </Button>
-              {isCreating ? (
+              {dialog?.action === "disable" ? (
+                <Button
+                  pending={isSubmitting}
+                  type="submit"
+                  variant="destructive"
+                >
+                  Disable delivery
+                </Button>
+              ) : null}
+              {dialog?.action === "create" ? (
                 <Button
                   disabled={actionReason !== null}
                   pending={isSubmitting}
-                  pendingLabel="Creating inbox"
                   type="submit"
                 >
                   Create shared inbox
                 </Button>
-              ) : (
-                <Button
-                  disabled={
-                    actionReason !== null || setCatchAllMutation.isPending
-                  }
-                  onClick={() => {
-                    setIsCreating(true);
-                  }}
-                >
-                  Create shared inbox
-                </Button>
-              )}
+              ) : null}
+              {dialog?.action === "choose" ? (
+                <>
+                  {previous === null ? (
+                    <Button
+                      disabled={actionReason !== null || isSubmitting}
+                      onClick={() => {
+                        setDialog({ action: "create", previous });
+                      }}
+                      variant="secondary"
+                    >
+                      Create inbox
+                    </Button>
+                  ) : null}
+                  <Button
+                    disabled={
+                      actionReason !== null || target === undefined || isError
+                    }
+                    pending={isSubmitting}
+                    type="submit"
+                  >
+                    {previous === null
+                      ? "Set destination"
+                      : "Change destination"}
+                  </Button>
+                </>
+              ) : null}
             </DialogFooter>
           </form>
         </DialogContent>

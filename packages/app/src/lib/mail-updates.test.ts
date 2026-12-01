@@ -35,6 +35,7 @@ vi.mock("@quieter/app/runtime", () => ({
   appRuntime: {
     reminderNotifications: {
       getStatus: mocks.notificationStatus,
+      onStatusChange: () => () => {},
       show: mocks.showNotification,
     },
   },

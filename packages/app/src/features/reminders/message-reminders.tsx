@@ -15,6 +15,7 @@ import {
 } from "@quieter/app/lib/sandbox-mailbox";
 import type { Reminder } from "@quieter/mail/reminders";
 import { Button } from "@quieter/ui/button";
+import { useDateTimePreferences } from "@quieter/ui/date-time-preferences";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -56,9 +57,11 @@ const ExistingMessageReminder = ({
 }) => {
   const sidebar = use(AssistantSidebarContext);
   const mutation = useReminderMutation({ demo, reminder });
+  const { timeFormat } = useDateTimePreferences();
   const date = new Intl.DateTimeFormat(undefined, {
     day: "numeric",
     hour: "numeric",
+    hour12: timeFormat === "12h",
     minute: "2-digit",
     month: "short",
     timeZone: reminder.timeZone,
@@ -233,6 +236,7 @@ export const MessageReminderSuggestion = ({
   message,
 }: MessageReminderProps) => {
   const queryClient = useQueryClient();
+  const { timeFormat } = useDateTimePreferences();
   const preferences = useQuery(reminderPreferencesOptions(mailboxId));
   const reminders = useReminderList(mailboxId, "active");
   const hasReminder =
@@ -344,6 +348,7 @@ export const MessageReminderSuggestion = ({
             {new Intl.DateTimeFormat(undefined, {
               day: "numeric",
               hour: "numeric",
+              hour12: timeFormat === "12h",
               minute: "2-digit",
               month: "short",
               timeZone: suggestion.timeZone,

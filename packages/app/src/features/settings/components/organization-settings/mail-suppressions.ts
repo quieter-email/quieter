@@ -12,15 +12,19 @@ export const getOrganizationMailSuppressionAuditQueryKey = (
 ) => ["organization", organizationId, "mail-suppression-audit"] as const;
 
 export const organizationMailSuppressionsQueryOptions = (
-  organizationId: string
+  organizationId: string,
+  recipient?: string
 ) =>
   queryOptions({
     queryFn: async ({ signal }) =>
       await rpc.organization.listMailRecipientSuppressions(
-        { limit: MAIL_SUPPRESSIONS_LIMIT, organizationId },
+        { limit: MAIL_SUPPRESSIONS_LIMIT, organizationId, recipient },
         { signal }
       ),
-    queryKey: getOrganizationMailSuppressionsQueryKey(organizationId),
+    queryKey: [
+      ...getOrganizationMailSuppressionsQueryKey(organizationId),
+      recipient ?? null,
+    ],
     staleTime: 30_000,
   });
 

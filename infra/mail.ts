@@ -3,7 +3,8 @@ import { requireSecretResource } from "./secrets";
 import { deploymentEnvironment } from "./stage";
 import type { SecretResources } from "./types";
 
-const mailObjectKeyPrefix = "mail/inbound/";
+const mailObjectKeyPrefix = "ses/landing/";
+const legacyMailObjectKeyPrefix = "mail/inbound/";
 export const mailReceiptRuleSetName = "quieter-mail";
 
 export const createMailResources = async (
@@ -30,7 +31,7 @@ export const createMailResources = async (
             variable: "aws:SourceArn",
           },
         ],
-        paths: [`${mailObjectKeyPrefix}*`],
+        paths: [`${legacyMailObjectKeyPrefix}*`, `${mailObjectKeyPrefix}*`],
         principals: [
           {
             identifiers: ["ses.amazonaws.com"],
@@ -49,7 +50,7 @@ export const createMailResources = async (
       rules: [
         {
           expiration: {
-            days: 1,
+            days: 45,
           },
           filter: {
             prefix: mailObjectKeyPrefix,
@@ -93,6 +94,9 @@ export const createMailResources = async (
             Action: ["s3:PutObject"],
             Effect: "Allow",
             Resource: [
+              mailBucket.arn.apply(
+                (arn) => `${arn}/${legacyMailObjectKeyPrefix}*`
+              ),
               mailBucket.arn.apply((arn) => `${arn}/${mailObjectKeyPrefix}*`),
             ],
           },
@@ -230,14 +234,93 @@ export const createMailResources = async (
   void mailOutboundFeedbackEventDestination;
   void mailOutboundFeedbackDeadLetterAlarm;
 
-  const mailReceiptProcessor = mailReceiptTopic.subscribe(
-    "MailReceiptProcessor",
+  const mailReceiptDeadLetterQueue = new sst.aws.Queue(
+    "MailReceiptDeadLetterQueue",
+    { transform: { queue: { messageRetentionSeconds: 14 * 24 * 60 * 60 } } }
+  );
+  const mailReceiptQueue = new sst.aws.Queue("MailReceiptQueue", {
+    dlq: { queue: mailReceiptDeadLetterQueue.arn, retry: 5 },
+    transform: { queue: { messageRetentionSeconds: 4 * 24 * 60 * 60 } },
+    visibilityTimeout: "6 minutes",
+  });
+  const receiptQueuePolicies = [
+    mailReceiptQueue,
+    mailReceiptDeadLetterQueue,
+  ].map(
+    (queue, index) =>
+      new aws.sqs.QueuePolicy(
+        index === 0
+          ? "MailReceiptQueuePolicy"
+          : "MailReceiptDeadLetterQueuePolicy",
+        {
+          policy: $jsonStringify({
+            Statement: [
+              {
+                Action: "sqs:SendMessage",
+                Condition: {
+                  ArnEquals: { "aws:SourceArn": mailReceiptTopic.arn },
+                  StringEquals: {
+                    "aws:SourceAccount": callerIdentity.accountId,
+                  },
+                },
+                Effect: "Allow",
+                Principal: { Service: "sns.amazonaws.com" },
+                Resource: queue.arn,
+              },
+            ],
+            Version: "2012-10-17",
+          }),
+          queueUrl: queue.url,
+        }
+      )
+  );
+  void new aws.sns.TopicSubscription(
+    "MailReceiptQueueSubscription",
+    {
+      endpoint: mailReceiptQueue.arn,
+      protocol: "sqs",
+      rawMessageDelivery: true,
+      redrivePolicy: $jsonStringify({
+        deadLetterTargetArn: mailReceiptDeadLetterQueue.arn,
+      }),
+      topic: mailReceiptTopic.arn,
+    },
+    { dependsOn: receiptQueuePolicies }
+  );
+  void new aws.cloudwatch.MetricAlarm("MailReceiptDeadLetterAlarm", {
+    alarmDescription:
+      "Accepted mail could not be delivered or processed after retries.",
+    comparisonOperator: "GreaterThanThreshold",
+    dimensions: { QueueName: mailReceiptDeadLetterQueue.nodes.queue.name },
+    evaluationPeriods: 1,
+    metricName: "ApproximateNumberOfMessagesVisible",
+    namespace: "AWS/SQS",
+    period: 300,
+    statistic: "Maximum",
+    threshold: 0,
+    treatMissingData: "notBreaching",
+  });
+  void new aws.cloudwatch.MetricAlarm("MailReceiptBacklogAlarm", {
+    alarmDescription:
+      "Accepted mail has been waiting more than 30 minutes for processing.",
+    comparisonOperator: "GreaterThanThreshold",
+    dimensions: { QueueName: mailReceiptQueue.nodes.queue.name },
+    evaluationPeriods: 1,
+    metricName: "ApproximateAgeOfOldestMessage",
+    namespace: "AWS/SQS",
+    period: 300,
+    statistic: "Maximum",
+    threshold: 30 * 60,
+    treatMissingData: "notBreaching",
+  });
+  const mailReceiptProcessor = mailReceiptQueue.subscribe(
     {
       environment: {
         DATABASE_URL: context.databaseUrl,
         MAIL_UPDATES_URL: liveSyncUrl,
         ...context.billingEnvironment,
         ...context.releaseEnvironment,
+        QUIETER_DEPLOYMENT_ENV: deploymentEnvironment,
         QUIETER_GMAIL_AI_AUTOMATION_ENABLED: context.mailAutomationAiEnabled,
         ...context.r2Environment,
         ...context.sentryEnvironment,
@@ -257,7 +340,8 @@ export const createMailResources = async (
         ).map((name) => requireSecretResource(secretResources, name)),
       ],
       timeout: "60 seconds",
-    }
+    },
+    { batch: { partialResponses: true, size: 1 } }
   );
 
   const mailIngressToken = requireSecretResource(

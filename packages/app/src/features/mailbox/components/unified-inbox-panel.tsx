@@ -9,6 +9,7 @@ import { useMailboxListController } from "@quieter/app/features/mailbox/componen
 import { createUnifiedInboxActions } from "@quieter/app/features/mailbox/components/unified-inbox-actions";
 import {
   buildUnifiedInboxEntries,
+  getUnifiedInboxPageBoundary,
   defaultMailboxColor,
   useUnifiedInboxPreferences,
   writeUnifiedInboxPreferences,
@@ -34,9 +35,14 @@ import {
 } from "@quieter/app/lib/sandbox-mailbox";
 import type { MailboxLabelColor } from "@quieter/mail/mailbox-organization";
 import {
+  hasGroupedMailSearch,
   isMailSearchFilterSupported,
   parseStructuredSearchQuery,
 } from "@quieter/mail/search";
+import {
+  getMailSearchExpressionFilters,
+  parseMailSearchExpression,
+} from "@quieter/mail/search-expression";
 import { Button } from "@quieter/ui/button";
 import { Checkbox, CheckboxIndicator } from "@quieter/ui/checkbox";
 import { cn } from "@quieter/ui/cn";
@@ -225,12 +231,31 @@ export const UnifiedInboxPanel = ({
       (mailbox) => mailbox.connectionStatus === "needs_reconnect"
     );
     const trimmedSearch = searchQuery.trim();
-    const unsupported = parseStructuredSearchQuery(trimmedSearch).filters.some(
-      (filter) =>
+    let { filters } = parseStructuredSearchQuery(trimmedSearch);
+    let invalidGrouping = false;
+    if (hasGroupedMailSearch(trimmedSearch)) {
+      try {
+        filters = getMailSearchExpressionFilters(
+          parseMailSearchExpression(trimmedSearch)
+        );
+      } catch {
+        invalidGrouping =
+          activeMailbox === "important" ||
+          connected.some((mailbox) => mailbox.provider === "managed");
+      }
+    }
+    const unsupported =
+      invalidGrouping ||
+      filters.some((filter) =>
         connected.some(
-          (mailbox) => !isMailSearchFilterSupported(mailbox.provider, filter)
+          (mailbox) =>
+            !isMailSearchFilterSupported(
+              mailbox.provider,
+              filter,
+              activeMailbox
+            )
         )
-    );
+      );
     return {
       accessibleIds: ids,
       accessibleMailboxes: accessible,
@@ -558,22 +583,35 @@ export const UnifiedInboxPanel = ({
         state !== undefined &&
         !state.isPending &&
         state.hasNextPage &&
-        !state.isFetchingNextPage &&
         state.error === null
     );
+    const { blockingSourceIds } = getUnifiedInboxPageBoundary(
+      sources.map(({ mailbox, state }) => ({
+        hasNextPage: true,
+        mailboxId: mailbox.id,
+        messages: state?.messages ?? [],
+        paginationMessages: state?.paginationMessages ?? [],
+      }))
+    );
+    const blockingIds = new Set(blockingSourceIds);
     const results = await Promise.allSettled(
-      sources.map(async ({ state }) => {
-        const page = await state?.fetchNextPage();
-        if (
-          page !== undefined &&
-          page.error !== null &&
-          page.error !== undefined
-        ) {
-          throw new Error("Could not load more messages.", {
-            cause: page.error,
-          });
-        }
-      })
+      sources
+        .filter(
+          ({ mailbox, state }) =>
+            blockingIds.has(mailbox.id) && !state?.isFetchingNextPage
+        )
+        .map(async ({ state }) => {
+          const page = await state?.fetchNextPage();
+          if (
+            page !== undefined &&
+            page.error !== null &&
+            page.error !== undefined
+          ) {
+            throw new Error("Could not load more messages.", {
+              cause: page.error,
+            });
+          }
+        })
     );
     for (const result of results) {
       if (result.status === "rejected") {
@@ -625,8 +663,8 @@ export const UnifiedInboxPanel = ({
           role="alert"
         >
           <span>
-            Some search filters are unavailable for the selected inboxes. Remove
-            those filters or change your selected inboxes.
+            This search expression is unavailable for the selected inboxes. Edit
+            the query or change your selected inboxes.
           </span>
           <Button
             onClick={() => {
@@ -883,7 +921,7 @@ export const UnifiedInboxPanel = ({
               hasUnsupportedSearch
             }
             scheduledSentSources={
-              activeMailbox === "sent" && normalizedSearch === ""
+              activeMailbox === "sent"
                 ? connectedMailboxes.map((mailbox) => {
                     const color =
                       preferences.colors[mailbox.id] ??

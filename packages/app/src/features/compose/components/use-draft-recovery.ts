@@ -1,4 +1,7 @@
-import { hasComposeDraftContent } from "@quieter/app/features/compose/domain/draft";
+import {
+  collectComposeRecoveryFiles,
+  hasComposeDraftContent,
+} from "@quieter/app/features/compose/domain/draft";
 import type { ComposeDraftState } from "@quieter/app/features/compose/domain/draft";
 import { authClient } from "@quieter/app/lib/auth";
 import { draftRecoveryJournal } from "@quieter/app/lib/draft-recovery-journal";
@@ -9,11 +12,13 @@ export const useDraftRecovery = ({
   mailboxId,
   enabled,
   getDraft,
+  isDirty,
   subscribe,
 }: {
   mailboxId: string | null;
   enabled: boolean;
   getDraft: () => ComposeDraftState;
+  isDirty: (draft: ComposeDraftState) => boolean;
   subscribe: (onChange: () => void) => { unsubscribe: () => void };
 }) => {
   const session = authClient.useSession().data;
@@ -55,59 +60,77 @@ export const useDraftRecovery = ({
     }
   };
 
-  const checkpoint = () => {
+  const persistCheckpoint = async (verify = false) => {
     if (
       !enabled ||
       completed.current ||
       mailboxId === null ||
       userId === undefined
     ) {
-      return;
+      return false;
     }
     const draft = getDraft();
-    if (
-      !retainingHeldEdits.current &&
-      draft.assistantUnsaved !== true &&
-      draft.sendUncertain !== true &&
-      draft.saveStatus !== "sending"
-    ) {
-      return;
-    }
-    checkpointed.current = true;
-    void (async () => {
-      try {
-        if (hasComposeDraftContent(draft) || !!draft.draftId) {
-          await recovery.save({
-            editorId: editorId.current,
-            localId: draft.localId,
-            mailboxId,
-            payload: JSON.stringify(draft),
-            updatedAt: Date.now(),
-            userId,
-          });
-        } else {
-          await recovery.remove({
-            editorId: editorId.current,
-            localId: draft.localId,
-            mailboxId,
-            userId,
-          });
+    const identity = {
+      editorId: editorId.current,
+      localId: draft.localId,
+      mailboxId,
+      userId,
+    };
+    try {
+      if (
+        !retainingHeldEdits.current &&
+        draft.assistantUnsaved !== true &&
+        draft.sendUncertain !== true &&
+        draft.saveStatus !== "sending" &&
+        !isDirty(draft)
+      ) {
+        if (checkpointed.current) {
+          checkpointed.current = false;
+          await recovery.remove(identity);
         }
-      } catch (error) {
-        reportCheckpointError(error);
+        return false;
       }
-    })();
+      if (!hasComposeDraftContent(draft) && !draft.draftId) {
+        await recovery.remove(identity);
+        return false;
+      }
+      const payload = JSON.stringify(draft);
+      checkpointed.current = true;
+      await recovery.save({
+        ...identity,
+        files: collectComposeRecoveryFiles(draft),
+        payload,
+        updatedAt: Date.now(),
+      });
+      if (!verify) {
+        return true;
+      }
+      const records = await recovery.list(identity);
+      return records.some(
+        (record) =>
+          record.localId === identity.localId &&
+          record.editorId === identity.editorId &&
+          record.payload === payload
+      );
+    } catch (error) {
+      reportCheckpointError(error);
+      return false;
+    }
+  };
+  const checkpoint = () => {
+    void persistCheckpoint();
   };
   const persist = useEffectEvent(() => {
     checkpoint();
   });
+  const observe = useEffectEvent(subscribe);
 
   useEffect((): (() => void) | undefined => {
     if (!enabled) {
       return undefined;
     }
     let timer: ReturnType<typeof setTimeout> | undefined;
-    const subscription = subscribe(() => {
+    const subscription = observe(() => {
       clearTimeout(timer);
       timer = setTimeout(() => {
         persist();
@@ -125,7 +148,7 @@ export const useDraftRecovery = ({
       document.removeEventListener("visibilitychange", flush);
       flush();
     };
-  }, [enabled, subscribe]);
+  }, [enabled]);
 
   const removeCheckpoints = async (
     draft: ComposeDraftState,
@@ -169,6 +192,7 @@ export const useDraftRecovery = ({
         completed.current = true;
       }
     },
+    keepLocally: async () => await persistCheckpoint(true),
     markSaved: async (draft: ComposeDraftState, isCurrent: () => boolean) => {
       if (checkpointed.current || draft.recoveryEditorId !== undefined) {
         checkpointed.current = false;
@@ -201,6 +225,7 @@ export const useDraftRecovery = ({
       await recovery.save({
         ...scope,
         ...identity,
+        files: collectComposeRecoveryFiles(draft),
         payload,
         updatedAt: Date.now(),
       });

@@ -21,19 +21,23 @@ export const showHeldSendToast = ({
   description,
   mailboxId,
   onRestore,
+  onReview,
   queryClient,
   remainingMs,
   sendOperationId,
+  status,
 }: {
   canUndo: boolean;
   description?: string;
   mailboxId: string;
   onRestore?: RestoreUndoneDraft;
+  onReview: (id: string) => void;
   queryClient: QueryClient;
   remainingMs: number;
   sendOperationId: string;
+  status: "accepted" | "held" | "dispatching";
 }) => {
-  if (!canUndo || remainingMs <= 0) {
+  if (status === "accepted") {
     toast.success("Message sent.", { description });
     return;
   }
@@ -50,12 +54,71 @@ export const showHeldSendToast = ({
       toastError(error, { boundary: "held-send-undo-refresh" });
     });
   };
+  let undoing = false;
+  const checkDelivery = async (checksLeft: number) => {
+    if (undoing) {
+      return;
+    }
+    try {
+      const current = await rpc.mail.getHeldSend({
+        mailboxId,
+        sendOperationId,
+      });
+      if (undoing || !current || current.status === "canceled") {
+        return;
+      }
+      if (current.status === "accepted") {
+        toast.success("Message sent.", { id });
+        await refresh("sent");
+        return;
+      }
+      const action = {
+        label: "Review message",
+        onClick: () => {
+          onReview(current.id);
+        },
+      };
+      if (current.status === "failed") {
+        toast.error("Message could not be sent.", {
+          action,
+          description: current.errorMessage ?? undefined,
+          duration: 0,
+          id,
+        });
+        await refresh("sent");
+        return;
+      }
+      if (checksLeft > 1) {
+        setTimeout(() => {
+          void checkDelivery(checksLeft - 1);
+        }, 2000);
+      } else {
+        toast.info("Delivery is still being confirmed.", { action, id });
+      }
+    } catch (error) {
+      if (!undoing) {
+        toastError(error, {
+          boundary: "held-send-status",
+          fallback:
+            "Could not check delivery. Open Sent to review your message.",
+        });
+      }
+    }
+  };
+  if (!canUndo || remainingMs <= 0) {
+    toast.info(status === "held" ? "Message queued." : "Sending message…", {
+      description,
+      id,
+    });
+    void checkDelivery(5);
+    return;
+  }
   // The toast timer pauses while hovered, but the server sends at the
   // deadline, so Undo must disappear on the server's clock.
   const expiry = setTimeout(() => {
     toast.dismiss(id);
+    void checkDelivery(5);
   }, remainingMs);
-  let undoing = false;
   const undo = async () => {
     if (undoing) {
       return;
@@ -74,6 +137,8 @@ export const showHeldSendToast = ({
         fallback: "Could not undo this send. Check Sent before sending again.",
       });
       await refresh("sent");
+      undoing = false;
+      void checkDelivery(5);
       return;
     }
     try {
@@ -111,7 +176,7 @@ export const showHeldSendToast = ({
       await refresh("drafts");
     }
   };
-  toast.success("Message sent.", {
+  toast.info("Message queued.", {
     action: {
       label: "Undo",
       onClick: () => {

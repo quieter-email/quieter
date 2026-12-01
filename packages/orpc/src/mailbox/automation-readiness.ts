@@ -79,6 +79,7 @@ const sources = {
     {
       eligible: sql`${mailbox.status} = 'connected'
         and ${mailbox.ownerUserId} is not null
+        and (${semanticIndexRequest.kind} = 'memory' or ${semanticIndexRequest.preparationPayer} is not null)
         and (${semanticIndexRequest.completedAt} is null or ${semanticIndexRequest.requestedAt} > ${semanticIndexRequest.completedAt})`,
       from: sql`${semanticIndexRequest}`,
       mailboxId: semanticIndexRequest.mailboxId,

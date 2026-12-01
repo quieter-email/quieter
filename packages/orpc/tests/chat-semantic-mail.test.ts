@@ -3,12 +3,7 @@ import { asSchema } from "ai";
 import { assert, beforeEach, describe, expect, test, vi } from "vite-plus/test";
 
 import { createSemanticMailChatTools } from "../src/chat/mail-tools";
-import { requestSemanticIndex } from "../src/semantic-index-request";
 import { searchSemanticHistory } from "../src/semantic-search";
-
-vi.mock(import("../src/semantic-index-request"), () => ({
-  requestSemanticIndex: vi.fn<typeof requestSemanticIndex>(),
-}));
 
 vi.mock(import("../src/semantic-search"), () => ({
   searchSemanticHistory: vi.fn<typeof searchSemanticHistory>(),
@@ -39,11 +34,11 @@ const invokeTool = async (
 describe("foreground semantic mail", () => {
   beforeEach(() => {
     vi.resetAllMocks();
-    vi.mocked(requestSemanticIndex).mockResolvedValue();
     vi.mocked(searchSemanticHistory).mockResolvedValue({
       coverage: { complete: false, indexedSources: 1, totalSources: 2 },
       items: [],
       retainedOnly: true,
+      truncated: false,
     });
   });
 
@@ -59,12 +54,11 @@ describe("foreground semantic mail", () => {
         invokeTool(tools, { [field]: "other-scope", query: "contract renewal" })
       ).rejects.toThrow(/unrecognized/iu);
 
-      expect(requestSemanticIndex).not.toHaveBeenCalled();
       expect(searchSemanticHistory).not.toHaveBeenCalled();
     }
   );
 
-  test("binds retained preparation and mail retrieval to the authenticated scope", async () => {
+  test("binds retained mail retrieval to the authenticated scope", async () => {
     vi.mocked(searchSemanticHistory).mockResolvedValue({
       coverage: { complete: false, indexedSources: 1, totalSources: 2 },
       items: [
@@ -86,6 +80,7 @@ describe("foreground semantic mail", () => {
         },
       ],
       retainedOnly: true,
+      truncated: false,
     });
     const tools = createSemanticMailChatTools({
       mailboxId: "authorized-mailbox",
@@ -99,11 +94,6 @@ describe("foreground semantic mail", () => {
       controller.signal
     );
 
-    expect(requestSemanticIndex).toHaveBeenCalledWith({
-      kind: "mail",
-      mailboxId: "authorized-mailbox",
-      userId: "acting-user",
-    });
     expect(searchSemanticHistory).toHaveBeenCalledWith({
       kind: "mail",
       mailboxId: "authorized-mailbox",
@@ -134,32 +124,13 @@ describe("foreground semantic mail", () => {
     expect(reference.hash).toBe("");
   });
 
-  test("does no preparation or retrieval for an already cancelled turn", async () => {
+  test("does no retrieval for an already cancelled turn", async () => {
     const tools = createSemanticMailChatTools({
       mailboxId: "authorized-mailbox",
       userId: "acting-user",
     });
     const controller = new AbortController();
     controller.abort();
-
-    await expect(
-      invokeTool(tools, { query: "contract renewal" }, controller.signal)
-    ).rejects.toMatchObject({ name: "AbortError" });
-
-    expect(requestSemanticIndex).not.toHaveBeenCalled();
-    expect(searchSemanticHistory).not.toHaveBeenCalled();
-  });
-
-  test("stops before retrieval when cancellation arrives during preparation", async () => {
-    const tools = createSemanticMailChatTools({
-      mailboxId: "authorized-mailbox",
-      userId: "acting-user",
-    });
-    const controller = new AbortController();
-    vi.mocked(requestSemanticIndex).mockImplementationOnce(async () => {
-      await Promise.resolve();
-      controller.abort();
-    });
 
     await expect(
       invokeTool(tools, { query: "contract renewal" }, controller.signal)
@@ -181,27 +152,13 @@ describe("foreground semantic mail", () => {
         coverage: { complete: true, indexedSources: 0, totalSources: 0 },
         items: [],
         retainedOnly: false,
+        truncated: false,
       };
     });
 
     await expect(
       invokeTool(tools, { query: "contract renewal" }, controller.signal)
     ).rejects.toMatchObject({ name: "AbortError" });
-  });
-
-  test("propagates denied preparation access without starting retrieval", async () => {
-    const tools = createSemanticMailChatTools({
-      mailboxId: "authorized-mailbox",
-      userId: "acting-user",
-    });
-    const denied = new ORPCError("FORBIDDEN");
-    vi.mocked(requestSemanticIndex).mockRejectedValueOnce(denied);
-
-    await expect(invokeTool(tools, { query: "contract renewal" })).rejects.toBe(
-      denied
-    );
-
-    expect(searchSemanticHistory).not.toHaveBeenCalled();
   });
 
   test("propagates revoked retrieval access and permits a later authorized retry", async () => {

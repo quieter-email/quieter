@@ -1,9 +1,6 @@
 import { ORPCError } from "@orpc/server";
 import { db } from "@quieter/database/client";
-import {
-  aiCreditReservation,
-  organizationMailSendIdempotency,
-} from "@quieter/database/schema";
+import { organizationMailSendIdempotency } from "@quieter/database/schema";
 import type {
   MailSendSnapshot,
   ManagedMailRawObjectProvider,
@@ -119,6 +116,7 @@ export const reserveOrganizationMailSend = async (input: {
     }
     if (!entitlement.hasAccess) {
       throw new ORPCError("FORBIDDEN", {
+        data: { reason: "plan_paused" },
         message: "Team mail requires Managed billing.",
       });
     }
@@ -132,34 +130,38 @@ export const reserveOrganizationMailSend = async (input: {
       const budget = await getBillingBudget(account, tx, {
         mailSendId: existing?.id,
       });
-      const [openAi] = await tx
-        .select({ id: aiCreditReservation.id })
-        .from(aiCreditReservation)
-        .where(
-          and(
-            account.scope === "account" &&
-              account.billingOwnerUserId !== undefined
-              ? eq(
-                  aiCreditReservation.billingUserId,
-                  account.billingOwnerUserId
-                )
-              : eq(aiCreditReservation.organizationId, account.organizationId),
-            eq(aiCreditReservation.status, "reserved")
-          )
-        )
-        .limit(1);
-      if (openAi !== undefined) {
-        throw new ORPCError("FORBIDDEN", {
-          message:
-            "Wait for the current AI request to finish before sending team mail.",
-        });
-      }
       const liability = calculateBillingLiability({
         ...budget,
+        authorizedCostMicroCents:
+          budget.authorizedCostMicroCents ??
+          Number.MAX_SAFE_INTEGER - budget.pendingMicroCents,
         costMicroCents: estimatedCostMicroCents,
       });
+      if (
+        liability.chargeableCostMicroCents < estimatedCostMicroCents &&
+        budget.pendingMicroCents > 0
+      ) {
+        const settledLiability = calculateBillingLiability({
+          ...budget,
+          authorizedCostMicroCents: null,
+          costMicroCents: estimatedCostMicroCents,
+          includedRemainingMicroCents:
+            budget.settledIncludedRemainingMicroCents,
+          overageRemainingMicroCents: budget.settledOverageRemainingMicroCents,
+        });
+        if (
+          settledLiability.chargeableCostMicroCents >= estimatedCostMicroCents
+        ) {
+          throw new ORPCError("CONFLICT", {
+            data: { reason: "billing_contention" },
+            message:
+              "Pending usage is holding the credits needed for this send. Retry with the same idempotency key.",
+          });
+        }
+      }
       if (liability.chargeableCostMicroCents < estimatedCostMicroCents) {
         throw new ORPCError("FORBIDDEN", {
+          data: { reason: "insufficient_credit" },
           message:
             "The usage balance or spending limit has been reached for this billing period.",
         });

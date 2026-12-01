@@ -201,8 +201,16 @@ export const getAuthorizedManagedMailbox = async (
     requiredRoles: input.requiredRoles,
   });
 
-  if (selectedMailbox !== null && effectiveRole !== null) {
-    return { ...selectedMailbox, role: effectiveRole };
+  if (
+    selectedMailbox !== null &&
+    selectedMailbox.organizationId !== null &&
+    effectiveRole !== null
+  ) {
+    return {
+      ...selectedMailbox,
+      organizationId: selectedMailbox.organizationId,
+      role: effectiveRole,
+    };
   }
 
   // The owner of a private managed mailbox keeps full access even without a
@@ -236,6 +244,7 @@ export const getAuthorizedManagedMailbox = async (
     .limit(1);
   if (
     ownedPrivateMailbox === undefined ||
+    ownedPrivateMailbox.organizationId === null ||
     resolveManagedMailboxAccess({
       directRoles: [],
       divisionRoles: [],
@@ -247,5 +256,9 @@ export const getAuthorizedManagedMailbox = async (
     throw new ORPCError("NOT_FOUND", { message: "Managed mailbox not found." });
   }
 
-  return { ...ownedPrivateMailbox, role: "manager" as const };
+  return {
+    ...ownedPrivateMailbox,
+    organizationId: ownedPrivateMailbox.organizationId,
+    role: "manager" as const,
+  };
 };

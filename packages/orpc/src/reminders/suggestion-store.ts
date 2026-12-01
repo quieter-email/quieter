@@ -76,7 +76,7 @@ export const enqueueAutomaticReminderSuggestions = async (input: {
       and(
         eq(mailReminderPreference.mailboxId, input.mailboxId),
         eq(mailReminderPreference.automatic, true),
-        lte(mailReminderPreference.updatedAt, input.receivedAt)
+        sql`coalesce(${mailReminderPreference.automaticEnabledAt}, ${mailReminderPreference.updatedAt}) <= ${input.receivedAt}`
       )
     );
   for (const preference of preferences) {

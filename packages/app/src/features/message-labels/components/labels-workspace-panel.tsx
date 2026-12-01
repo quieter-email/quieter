@@ -18,11 +18,9 @@ import { MailboxColorPicker } from "@quieter/app/features/message-labels/compone
 import { getAutoLabelPrompt } from "@quieter/app/features/message-labels/domain/auto-label-prompt";
 import {
   MAX_VISIBLE_SIDEBAR_LABELS,
-  SIDEBAR_LABEL_VISIBILITY_EVENT,
   computeEffectiveHiddenLabelIds,
-  createHiddenLabelState,
+  useSidebarLabelVisibility,
   readHiddenLabelIds,
-  reduceHiddenLabelState,
   writeHiddenLabelIds,
 } from "@quieter/app/features/message-labels/domain/sidebar-label-visibility";
 import { getUserLabels } from "@quieter/app/features/message-search/state/message-list-search-state";
@@ -96,7 +94,7 @@ import {
   m,
   useReducedMotion,
 } from "motion/react";
-import { Fragment, useEffect, useReducer, useState } from "react";
+import { Fragment, useState } from "react";
 import type { ReactNode } from "react";
 
 import { createLabelGroupTree } from "../domain/label-group-tree";
@@ -230,11 +228,7 @@ export const LabelsWorkspacePanel = ({
   const [automationLabelId, setAutomationLabelId] = useState<string | null>(
     null
   );
-  const [hiddenLabelState, updateHiddenLabelState] = useReducer(
-    reduceHiddenLabelState,
-    mailboxId,
-    createHiddenLabelState
-  );
+  const hiddenLabelVisibility = useSidebarLabelVisibility();
   const {
     data: labels,
     isError: areLabelsError,
@@ -245,28 +239,6 @@ export const LabelsWorkspacePanel = ({
     labelsQueryOptions(mailboxId ?? "", isNonemptyMailboxId(mailboxId))
   );
   const labelsUnavailable = areLabelsError && labels === undefined;
-
-  useEffect(() => {
-    const handleVisibilityChange = () => {
-      if (!isNonemptyMailboxId(mailboxId)) {
-        return;
-      }
-      updateHiddenLabelState({
-        mailboxId,
-        updater: () => readHiddenLabelIds(mailboxId),
-      });
-    };
-    window.addEventListener(
-      SIDEBAR_LABEL_VISIBILITY_EVENT,
-      handleVisibilityChange
-    );
-    return () => {
-      window.removeEventListener(
-        SIDEBAR_LABEL_VISIBILITY_EVENT,
-        handleVisibilityChange
-      );
-    };
-  }, [mailboxId]);
 
   const { data: managedLabelCounts = [] } = useQuery(
     managedLabelCountsQueryOptions(
@@ -296,10 +268,7 @@ export const LabelsWorkspacePanel = ({
     labelUpdates.project(labels ?? [], labelUpdateState)
   );
   const userLabels = orderMailboxLabels(sidebarLabels, organization.labelOrder);
-  const hiddenLabelIds =
-    hiddenLabelState.mailboxId === mailboxId
-      ? hiddenLabelState.value
-      : readHiddenLabelIds(mailboxId);
+  const hiddenLabelIds = new Set(hiddenLabelVisibility.get(mailboxId ?? ""));
   const effectiveHiddenLabelIds = computeEffectiveHiddenLabelIds(
     mailboxProvider,
     sidebarLabels,

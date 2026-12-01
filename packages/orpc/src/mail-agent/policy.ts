@@ -4,6 +4,30 @@ import { z } from "zod";
 
 import type { AgentCatalogTool } from "./catalog";
 
+const maxActionChanges = 3;
+
+export const getAgentChangeLimitReason = (
+  specification: ActionSpecification
+) => {
+  const writePermissions = new Set(
+    specification.permissions
+      .filter(
+        (permission) =>
+          permission.operation === "write" && permission.scope === "connector"
+      )
+      .map((permission) => permission.id)
+  );
+  const connectorWrites = specification.toolGrants.filter((grant) =>
+    writePermissions.has(grant.permissionId)
+  ).length;
+  const savesDraft = specification.toolGrants.some(
+    (grant) => grant.toolId === "mail.save_draft"
+  );
+  return connectorWrites + Number(savesDraft) > maxActionChanges
+    ? "An action can make up to three changes per message, including one reply draft. Review these instructions with fewer changes."
+    : null;
+};
+
 type PolicyMessage = {
   from?: string | null;
   subject?: string | null;
@@ -137,6 +161,10 @@ export const getAgentConnectorEffects = (
   specification: ActionSpecification,
   tools: AgentCatalogTool[]
 ) => {
+  const reason = getAgentChangeLimitReason(specification);
+  if (reason) {
+    throw new ORPCError("BAD_REQUEST", { message: reason });
+  }
   const writes = tools.filter(
     (tool) => tool.scope === "connector" && tool.operation === "write"
   );

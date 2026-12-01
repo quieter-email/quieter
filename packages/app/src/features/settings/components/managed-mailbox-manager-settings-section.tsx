@@ -27,6 +27,7 @@ export const ManagedMailboxManagerSettingsSection = ({
   emailAddress,
   hasAutomationAccess,
   includeApiMessagesSwitchId,
+  isContentManager,
   mailboxId,
   managedMailboxQuery,
   removeManagedMailboxDivisionGrantMutation,
@@ -47,6 +48,7 @@ export const ManagedMailboxManagerSettingsSection = ({
   emailAddress: string;
   hasAutomationAccess: boolean;
   includeApiMessagesSwitchId: string;
+  isContentManager: boolean;
   mailboxId: string;
   managedMailboxQuery: Pick<
     UseQueryResult<ManagedMailboxDetails>,
@@ -91,6 +93,7 @@ export const ManagedMailboxManagerSettingsSection = ({
       emailAddress={emailAddress}
       hasAutomationAccess={hasAutomationAccess}
       includeApiMessagesSwitchId={includeApiMessagesSwitchId}
+      isContentManager={isContentManager}
       isAccessModePending={setManagedMailboxAccessModeMutation.isPending}
       isUpdatePending={updateManagedMailboxMutation.isPending}
       mailboxId={mailboxId}

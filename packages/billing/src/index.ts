@@ -2,6 +2,7 @@ import { ORPCError } from "@orpc/server";
 import { PolarClientError } from "@polar-sh/sdk";
 import { db } from "@quieter/database/client";
 import {
+  aiCreditReservation,
   billingAccountSettings,
   billingSubscription,
   mailbox,
@@ -10,11 +11,13 @@ import {
   user,
 } from "@quieter/database/schema";
 import { serverEnv } from "@quieter/env/server";
-import { and, eq, inArray, isNotNull } from "drizzle-orm";
+import { reportError } from "@quieter/observability";
+import { and, count, eq, inArray, isNotNull } from "drizzle-orm";
 
 import { getAccountUsageSettings } from "./account-settings.ts";
 import { getAiUsageCostMicroCents } from "./ai-pricing.ts";
 import { hasAiCreditReservationGroup } from "./ai-reservation.ts";
+import { getBillingBudget } from "./budget.ts";
 import {
   BILLING_CHECKOUT_ATTEMPT_METADATA,
   BILLING_CHECKOUT_CLAIM_MS,
@@ -28,7 +31,6 @@ import {
   getAccountBillingEntitlement,
   getAccountSubscriptionRecord,
   getOrganizationBillingOwnerId,
-  getOrganizationSubscriptionRecord,
   hasUserBillingFeature,
   isActiveBillingSubscription,
   isLocalDevelopmentBillingEntitlementEnabled,
@@ -41,7 +43,6 @@ import {
   BILLING_METADATA_PRODUCT,
   BILLING_METADATA_SCOPE,
   BILLING_METADATA_USER_ID,
-  syncBillingSubscription,
 } from "./subscription-sync.ts";
 import {
   getCalendarUsagePeriod,
@@ -131,7 +132,7 @@ const getBaseUrl = (headers: Headers) => {
 const getSettingsUrl = (
   headers: Headers,
   input: {
-    billing?: "canceled" | "success";
+    billing?: "canceled" | "simulated" | "success";
     organizationId?: string;
   }
 ) => {
@@ -194,7 +195,7 @@ export const createBillingCheckout = async (input: {
   if (isLocalDevelopmentBillingEntitlementEnabled()) {
     return {
       checkoutUrl: getSettingsUrl(input.headers, {
-        billing: "success",
+        billing: "simulated",
         organizationId: input.organizationId,
       }),
     };
@@ -243,33 +244,19 @@ export const createBillingCheckout = async (input: {
   }
 
   if (activeSubscription) {
-    if (activeSubscription.plan !== input.product) {
-      if (
-        activeSubscription.cancelAtPeriodEnd ||
-        activeSubscription.status === "trialing"
-      ) {
-        throw new ORPCError("BAD_REQUEST", {
-          message:
-            "Open Manage billing to update your subscription before changing plans.",
-        });
-      }
-      const polarClient = await getPolarClient();
-      const updatedSubscription = await polarClient.subscriptions.update(
-        activeSubscription.providerSubscriptionId,
-        {
-          product_id: providerProductId,
-          proration_behavior: "invoice",
-        }
-      );
-      await syncBillingSubscription(updatedSubscription);
-    }
-
-    return { checkoutUrl: successUrl };
+    throw new ORPCError("BAD_REQUEST", {
+      message:
+        "You already have a plan. Open Manage billing to review a plan change.",
+    });
   }
 
   const recovery = await recoverBillingCheckout({ userId: input.userId });
   if (recovery.status === "completed") {
-    return { checkoutUrl: successUrl };
+    return {
+      checkoutUrl: recovery.checkoutId
+        ? `${successUrl}&checkoutId=${encodeURIComponent(recovery.checkoutId)}`
+        : getSettingsUrl(input.headers, {}),
+    };
   }
   if (recovery.status === "open" && recovery.product === input.product) {
     return { checkoutUrl: recovery.checkoutUrl };
@@ -467,10 +454,29 @@ export const createBillingPortal = async (input: {
   return { portalUrl: session.customer_portal_url };
 };
 
+const noBillingEntitlement = {
+  account: null,
+  hasAccess: false,
+  hasUnlimitedAccess: false,
+  product: null,
+};
+
+const serializeSubscription = (
+  subscription: Awaited<ReturnType<typeof getAccountSubscriptionRecord>>
+) =>
+  subscription === null
+    ? null
+    : {
+        cancelAtPeriodEnd: subscription.cancelAtPeriodEnd,
+        currentPeriodEnd: subscription.currentPeriodEnd,
+        status: subscription.status,
+      };
+
 const serializeEntitlement = async (
   entitlement: Awaited<ReturnType<typeof getOrganizationBillingEntitlement>>,
   requesterUserId: string,
-  organizationId?: string
+  organizationId: string | undefined,
+  getCreditUsage: typeof getBillingCreditUsage
 ) => {
   let period = entitlement.hasUnlimitedAccess ? getCalendarUsagePeriod() : null;
   let usage: Awaited<ReturnType<typeof getRecordedUsageOverview>> | null = null;
@@ -479,7 +485,7 @@ const serializeEntitlement = async (
       end: entitlement.account.currentPeriodEnd,
       start: entitlement.account.currentPeriodStart,
     };
-    usage = await getBillingCreditUsage(entitlement.account);
+    usage = await getCreditUsage(entitlement.account);
   } else if (entitlement.hasUnlimitedAccess && period !== null) {
     usage = await getRecordedUsageOverview(
       organizationId === undefined
@@ -502,6 +508,26 @@ const serializeEntitlement = async (
       ? (usage?.costMicroCents ?? 0)
       : (organizations[0]?.costMicroCents ?? 0);
 
+  const payerAccount =
+    organizationId === undefined &&
+    entitlement.account?.billingOwnerUserId === requesterUserId
+      ? entitlement.account
+      : null;
+  const [budget, [unresolvedAi]] =
+    payerAccount === null
+      ? [null, []]
+      : await Promise.all([
+          getBillingBudget(payerAccount, db),
+          db
+            .select({ count: count() })
+            .from(aiCreditReservation)
+            .where(
+              and(
+                eq(aiCreditReservation.billingUserId, requesterUserId),
+                eq(aiCreditReservation.status, "reserved")
+              )
+            ),
+        ]);
   return {
     creditAmountCents: entitlement.account?.creditAmountCents ?? null,
     currentPeriodEnd: period?.end ?? null,
@@ -520,6 +546,21 @@ const serializeEntitlement = async (
             kind: item.kind,
           })),
           costCents: costMicroCents / 1_000_000,
+          coveredCreditCents:
+            organizationId === undefined && budget !== null
+              ? Math.max(
+                  0,
+                  usage.chargeableCostMicroCents - usage.billableCostMicroCents
+                ) / 1_000_000
+              : null,
+          heldCreditCents:
+            budget === null
+              ? null
+              : (budget.settledIncludedRemainingMicroCents -
+                  budget.includedRemainingMicroCents) /
+                1_000_000,
+          heldUsageCents:
+            budget === null ? null : budget.pendingMicroCents / 1_000_000,
           organizations: organizations.map((item) => ({
             breakdown: item.breakdown.map((entry) => ({
               costCents: entry.costMicroCents / 1_000_000,
@@ -530,13 +571,10 @@ const serializeEntitlement = async (
             organizationName: item.organizationName,
           })),
           remainingCreditCents:
-            entitlement.account?.billingOwnerUserId === requesterUserId
-              ? Math.max(
-                  0,
-                  entitlement.account.creditAmountCents * 1_000_000 -
-                    usage.chargeableCostMicroCents
-                ) / 1_000_000
-              : null,
+            budget === null
+              ? null
+              : budget.includedRemainingMicroCents / 1_000_000,
+          unresolvedAiRequests: unresolvedAi?.count ?? 0,
         }
       : null,
   };
@@ -555,20 +593,41 @@ export const getBillingOverview = async (input: { userId: string }) => {
     .leftJoin(user, eq(user.id, organization.billingOwnerUserId))
     .where(eq(member.userId, input.userId))
     .orderBy(organization.name);
-  const teams = await Promise.all(
+  const subscriptions = new Map<
+    string,
+    ReturnType<typeof getAccountSubscriptionRecord>
+  >();
+  const ledgers = new Map<string, ReturnType<typeof getBillingCreditUsage>>();
+  const getSubscription = async (payerId: string) => {
+    const existing = subscriptions.get(payerId);
+    if (existing !== undefined) {
+      return await existing;
+    }
+    const pending = getAccountSubscriptionRecord(payerId);
+    subscriptions.set(payerId, pending);
+    return await pending;
+  };
+  const getCreditUsage: typeof getBillingCreditUsage = async (account) => {
+    const key = JSON.stringify([
+      account.billingOwnerUserId,
+      account.providerSubscriptionId,
+      account.currentPeriodStart,
+    ]);
+    const existing = ledgers.get(key);
+    if (existing !== undefined) {
+      return await existing;
+    }
+    const pending = getBillingCreditUsage(account);
+    ledgers.set(key, pending);
+    return await pending;
+  };
+  const teamsPromise = Promise.all(
     memberships.map(async (membership) => {
       const billingOwnerUserId = await getOrganizationBillingOwnerId(
         membership.organizationId
       );
       const isBillingOwner = billingOwnerUserId === input.userId;
-      const entitlement = await getOrganizationBillingEntitlement({
-        feature: "organizationMail",
-        organizationId: membership.organizationId,
-      });
-      const subscription = entitlement.hasUnlimitedAccess
-        ? null
-        : await getOrganizationSubscriptionRecord(membership.organizationId);
-      return {
+      const identity = {
         billingOwnerIsCurrentUser: isBillingOwner,
         billingOwnerName: membership.billingOwnerName ?? "The team owner",
         canManageBilling: isBillingOwner,
@@ -576,31 +635,85 @@ export const getBillingOverview = async (input: { userId: string }) => {
           membership.role.split(",").includes("owner") && !isBillingOwner,
         organizationId: membership.organizationId,
         organizationName: membership.organizationName,
-        ...(await serializeEntitlement(
-          entitlement,
-          input.userId,
-          membership.organizationId
-        )),
-        subscription:
-          subscription === null
-            ? null
-            : {
-                cancelAtPeriodEnd: subscription.cancelAtPeriodEnd,
-                currentPeriodEnd: subscription.currentPeriodEnd,
-                status: subscription.status,
-              },
       };
+      try {
+        const entitlement = await getOrganizationBillingEntitlement({
+          feature: "organizationMail",
+          getSubscription,
+          organizationId: membership.organizationId,
+        });
+        const subscription =
+          entitlement.hasUnlimitedAccess || billingOwnerUserId === null
+            ? null
+            : await getSubscription(billingOwnerUserId);
+        return {
+          ...identity,
+          ...(await serializeEntitlement(
+            entitlement,
+            input.userId,
+            membership.organizationId,
+            getCreditUsage
+          )),
+          isAvailable: true,
+          subscription: serializeSubscription(subscription),
+        };
+      } catch (error) {
+        reportError(error, { operation: "billing:read-team-overview" });
+        return {
+          ...identity,
+          ...(await serializeEntitlement(
+            noBillingEntitlement,
+            input.userId,
+            membership.organizationId,
+            getCreditUsage
+          )),
+          isAvailable: false,
+          subscription: null,
+        };
+      }
     })
   );
 
-  const entitlement = await getAccountBillingEntitlement(input.userId);
-  const subscription = entitlement.hasUnlimitedAccess
-    ? null
-    : await getAccountSubscriptionRecord(input.userId);
+  const loadAccount = async () => {
+    try {
+      const entitlement = await getAccountBillingEntitlement(
+        input.userId,
+        getSubscription
+      );
+      const subscription = entitlement.hasUnlimitedAccess
+        ? null
+        : await getSubscription(input.userId);
+      return {
+        ...(await serializeEntitlement(
+          entitlement,
+          input.userId,
+          undefined,
+          getCreditUsage
+        )),
+        isAvailable: true,
+        subscription: serializeSubscription(subscription),
+      };
+    } catch (error) {
+      reportError(error, { operation: "billing:read-account-overview" });
+      return {
+        ...(await serializeEntitlement(
+          noBillingEntitlement,
+          input.userId,
+          undefined,
+          getCreditUsage
+        )),
+        isAvailable: false,
+        subscription: null,
+      };
+    }
+  };
+  const accountPromise = loadAccount();
+
   const settings = await getAccountUsageSettings(input.userId);
   const [management] = await db
     .select({
       checkoutId: billingAccountSettings.checkoutId,
+      cleanupStartedAt: billingAccountSettings.deletionCleanupStartedAt,
       deletionRequestedAt: billingAccountSettings.deletionRequestedAt,
     })
     .from(billingAccountSettings)
@@ -617,22 +730,21 @@ export const getBillingOverview = async (input: { userId: string }) => {
       )
     )
     .limit(1);
+  const [accountDetails, teams] = await Promise.all([
+    accountPromise,
+    teamsPromise,
+  ]);
   const account = {
-    ...(await serializeEntitlement(entitlement, input.userId)),
+    ...accountDetails,
     canManageBilling: true,
+    canResumeBilling:
+      Boolean(management?.deletionRequestedAt) &&
+      management?.cleanupStartedAt === null,
     hasBillingCustomer:
       customer !== undefined || Boolean(management?.checkoutId),
     isClosing: Boolean(management?.deletionRequestedAt),
     managedUsageRates: getManagedUsageRates(),
     settings,
-    subscription:
-      subscription === null
-        ? null
-        : {
-            cancelAtPeriodEnd: subscription.cancelAtPeriodEnd,
-            currentPeriodEnd: subscription.currentPeriodEnd,
-            status: subscription.status,
-          },
   };
 
   return { account, teams };
@@ -643,7 +755,7 @@ export const syncBillingCheckout = async (input: {
   userId: string;
 }) => {
   if (isLocalDevelopmentBillingEntitlementEnabled()) {
-    return { synced: false };
+    return { product: null, status: "simulated" as const };
   }
 
   return await syncRecoveredBillingCheckout(input);
@@ -671,7 +783,7 @@ const recordAiCreditUsage = async (input: {
     .from(mailbox)
     .where(eq(mailbox.id, mailboxId))
     .limit(1);
-  if (mailboxRow === undefined) {
+  if (mailboxRow === undefined || mailboxRow.organizationId === null) {
     return;
   }
 
@@ -708,15 +820,9 @@ export const reportAiUsage = async (input: {
     cachedTokens?: number;
     cacheWriteTokens?: number;
   };
-  usageKind: Extract<
+  usageKind: Exclude<
     BillingUsageKind,
-    | "importance"
-    | "aiChat"
-    | "aiMemory"
-    | "mailAction"
-    | "autoLabel"
-    | "usefulDetails"
-    | "verificationCode"
+    "inboundMail" | "other" | "outboundMail"
   >;
   userId: string;
 }) => {

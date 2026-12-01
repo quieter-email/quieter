@@ -6,7 +6,6 @@ import {
   CheckmarkCircle02Icon,
   Globe02Icon,
   Key02Icon,
-  Loading03Icon,
   Mail01Icon,
 } from "@hugeicons/core-free-icons";
 import { AuthLayout } from "@quieter/app/components/auth-layout";
@@ -17,18 +16,20 @@ import {
   isOnboardingIntentId,
   loadStoredOnboardingIntents,
   ONBOARDING_INTENT_OPTIONS,
-  storeOnboardingIntents,
 } from "@quieter/app/features/onboarding/domain/onboarding-intents";
 import type { OnboardingIntentId } from "@quieter/app/features/onboarding/domain/onboarding-intents";
 import { partitionMailDomains } from "@quieter/app/features/onboarding/domain/onboarding-playbooks";
 import type { OnboardingMailDomain } from "@quieter/app/features/onboarding/domain/onboarding-playbooks";
+import { BillingCheckoutResultNotice } from "@quieter/app/features/settings/components/billing-checkout-result";
+import { hasOrganizationRole } from "@quieter/app/features/settings/components/organization-settings/domain";
+import { organizationMailDomainsQueryOptions } from "@quieter/app/features/settings/components/organization-settings/mail-domains";
 import { RegisterDomainDialog } from "@quieter/app/features/settings/components/organization-settings/register-domain-dialog";
 import {
   getTeamBilling,
   USER_BILLING_QUERY_KEY,
   userBillingQueryOptions,
 } from "@quieter/app/features/settings/domain/billing";
-import { signOut } from "@quieter/app/lib/auth";
+import { signOutSession } from "@quieter/app/lib/auth";
 import { toastError } from "@quieter/app/lib/error-toast";
 import { openGoogleAccountLink } from "@quieter/app/lib/google-account-link";
 import { getMailboxesQueryKey } from "@quieter/app/lib/mailboxes-query";
@@ -36,6 +37,7 @@ import { orpc } from "@quieter/app/lib/orpc";
 import { appRuntime, getApiUrl, openExternalUrl } from "@quieter/app/runtime";
 import { purgeAuthorizedSessionUser } from "@quieter/app/session-user";
 import { BILLING_FEATURES } from "@quieter/billing/plans";
+import { TERMS_VERSION } from "@quieter/env/public";
 import type { RouterOutputs } from "@quieter/orpc";
 import { Button } from "@quieter/ui/button";
 import { Checkbox, CheckboxIndicator } from "@quieter/ui/checkbox";
@@ -56,9 +58,15 @@ import {
 import { TextFieldInput } from "@quieter/ui/text-field";
 import { toast } from "@quieter/ui/toast";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { getRouteApi, Link, useNavigate } from "@tanstack/react-router";
+import { getRouteApi, useNavigate } from "@tanstack/react-router";
 import { domAnimation, LazyMotion, m, useReducedMotion } from "motion/react";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
+
+import {
+  loadOnboardingDraft,
+  storeOnboardingDraft,
+} from "../domain/onboarding-draft";
+import type { OnboardingDraft } from "../domain/onboarding-draft";
 
 const onboardingRouteApi = getRouteApi("/_app/onboarding");
 
@@ -164,13 +172,24 @@ const TermsConsent = ({
   </label>
 );
 
+type OnboardingBillingState = "checking" | "existing" | "ready" | "unavailable";
+
+const billingActionLabel: Record<OnboardingBillingState, string> = {
+  checking: "Checking billing…",
+  existing: "Manage billing",
+  ready: `Set up ${BILLING_FEATURES.organizationDomains.requirementLabel} account billing`,
+  unavailable: "Retry billing check",
+};
+
 const PlaybookBillingAction = ({
+  billingState,
   fixedMode,
   hasManagedBilling,
   isUpgrading,
   onUpgrade,
   organizationId,
 }: {
+  billingState: OnboardingBillingState;
   fixedMode: "send_and_receive" | "send_only";
   hasManagedBilling: boolean;
   isUpgrading: boolean;
@@ -188,7 +207,7 @@ const PlaybookBillingAction = ({
   if (!hasManagedBilling) {
     return (
       <Button
-        disabled={isUpgrading}
+        disabled={isUpgrading || billingState === "checking"}
         onClick={onUpgrade}
         pending={isUpgrading}
         pendingLabel="Opening checkout…"
@@ -196,8 +215,7 @@ const PlaybookBillingAction = ({
         type="button"
         variant="secondary"
       >
-        Set up {BILLING_FEATURES.organizationDomains.requirementLabel} account
-        billing
+        {billingActionLabel[billingState]}
       </Button>
     );
   }
@@ -210,24 +228,29 @@ const PlaybookBillingAction = ({
   );
 };
 
-const DomainStatusNote = ({ count }: { count: number }) => (
-  <p className="flex items-center gap-2 text-body-sm text-muted-fg">
-    <Icon
-      aria-hidden
-      size={14}
-      animation="spin"
-      tone="muted"
-      icon={Loading03Icon}
-    />
-    DNS setup in progress for {count} {count === 1 ? "domain" : "domains"}.
-    <Link
-      className="rounded-sm text-fg underline underline-offset-2 hover:text-fg focus-visible:ring-1 focus-visible:ring-ring focus-visible:outline-hidden"
-      search={{ organizationView: "domains", tab: "organization" }}
-      to="/settings"
+const DomainStatusNote = ({
+  count,
+  onContinue,
+  canFinish,
+}: {
+  count: number;
+  onContinue: () => void;
+  canFinish: boolean;
+}) => (
+  <div className="space-y-2">
+    <p className="flex items-center gap-2 text-body-sm text-muted-fg">
+      <Icon aria-hidden size={14} tone="muted" icon={Globe02Icon} />
+      DNS setup in progress for {count} {count === 1 ? "domain" : "domains"}.
+    </p>
+    <Button
+      disabled={!canFinish}
+      onClick={onContinue}
+      size="sm"
+      variant="secondary"
     >
-      Continue verification
-    </Link>
-  </p>
+      Finish and verify domains
+    </Button>
+  </div>
 );
 
 const GmailPlaybook = ({
@@ -266,7 +289,8 @@ const GmailPlaybook = ({
     return (
       <div className="space-y-2">
         <p className="text-body-sm text-muted-fg">
-          Connect a Gmail account to read and send from it.
+          Connect a Gmail account to sync your mail and send replies. Optional
+          AI learning uses credits and can be turned on in Settings after setup.
         </p>
         <Button
           disabled={isConnecting}
@@ -303,15 +327,21 @@ const GmailPlaybook = ({
 };
 
 const SendingPlaybook = ({
+  billingState,
+  canFinish,
   domains,
   hasManagedBilling,
   isUpgrading,
+  onContinueInSettings,
   onUpgrade,
   organizationId,
 }: {
+  billingState: OnboardingBillingState;
+  canFinish: boolean;
   domains: OnboardingMailDomain[];
   hasManagedBilling: boolean;
   isUpgrading: boolean;
+  onContinueInSettings: (view: "domains" | "api-keys") => void;
   onUpgrade: () => void;
   organizationId: string | null;
 }) => {
@@ -334,13 +364,16 @@ const SendingPlaybook = ({
           </p>
           <ul className="space-y-1 text-body-sm">
             <li>
-              <Link
-                className="rounded-sm text-fg underline underline-offset-2 hover:text-fg focus-visible:ring-1 focus-visible:ring-ring focus-visible:outline-hidden"
-                search={{ organizationView: "api-keys", tab: "organization" }}
-                to="/settings"
+              <Button
+                disabled={!canFinish}
+                onClick={() => {
+                  onContinueInSettings("api-keys");
+                }}
+                size="sm"
+                variant="secondary"
               >
-                Create an organization API key
-              </Link>
+                Finish and create an API key
+              </Button>
             </li>
             <li>
               <a
@@ -358,7 +391,15 @@ const SendingPlaybook = ({
     }
 
     if (pendingSending.length > 0) {
-      return <DomainStatusNote count={pendingSending.length} />;
+      return (
+        <DomainStatusNote
+          canFinish={canFinish}
+          count={pendingSending.length}
+          onContinue={() => {
+            onContinueInSettings("domains");
+          }}
+        />
+      );
     }
 
     return (
@@ -367,6 +408,7 @@ const SendingPlaybook = ({
           Verify a domain to authorize sending from it.
         </p>
         <PlaybookBillingAction
+          billingState={billingState}
           fixedMode="send_only"
           hasManagedBilling={hasManagedBilling}
           isUpgrading={isUpgrading}
@@ -390,20 +432,26 @@ const SendingPlaybook = ({
 };
 
 const CustomInboxPlaybook = ({
+  billingState,
+  canFinish,
   domains,
   hasManagedBilling,
   isUpgrading,
   managedMailboxes,
   onCreateMailbox,
+  onContinueInSettings,
   onUpgrade,
   organizationId,
   isCreating,
 }: {
+  billingState: OnboardingBillingState;
+  canFinish: boolean;
   domains: OnboardingMailDomain[];
   hasManagedBilling: boolean;
   isUpgrading: boolean;
   managedMailboxes: OnboardingState["managedMailboxes"];
   onCreateMailbox: (emailAddress: string) => void;
+  onContinueInSettings: (view: "domains" | "api-keys") => void;
   onUpgrade: () => void;
   organizationId: string | null;
   isCreating: boolean;
@@ -476,7 +524,15 @@ const CustomInboxPlaybook = ({
     }
 
     if (pendingReceiving.length > 0) {
-      return <DomainStatusNote count={pendingReceiving.length} />;
+      return (
+        <DomainStatusNote
+          canFinish={canFinish}
+          count={pendingReceiving.length}
+          onContinue={() => {
+            onContinueInSettings("domains");
+          }}
+        />
+      );
     }
 
     return (
@@ -485,6 +541,7 @@ const CustomInboxPlaybook = ({
           Verify a domain that can receive mail, then add shared inboxes on it.
         </p>
         <PlaybookBillingAction
+          billingState={billingState}
           fixedMode="send_and_receive"
           hasManagedBilling={hasManagedBilling}
           isUpgrading={isUpgrading}
@@ -508,68 +565,153 @@ const CustomInboxPlaybook = ({
 };
 
 export const OnboardingScreen = () => {
+  const loaderData = onboardingRouteApi.useLoaderData();
+  const { user } = loaderData;
+  const gmailError = "gmailError" in loaderData ? loaderData.gmailError : null;
   const {
+    billing,
+    checkoutId,
+    gmail,
     gmailLink,
-    intents: intentsParam,
+    intents,
     returnTo,
     step: stepParam,
   } = onboardingRouteApi.useSearch();
   const navigate = useNavigate();
   const routeNavigate = onboardingRouteApi.useNavigate();
   const queryClient = useQueryClient();
-  const [name, setName] = useState("");
-  const [teamName, setTeamName] = useState("");
+  const [draft, setDraft] = useState<OnboardingDraft>(() => {
+    const saved = loadOnboardingDraft(user.id);
+    let initialIntents = saved?.intents ?? [];
+    if (saved === undefined && intents !== undefined) {
+      initialIntents = intents.split(",").filter(isOnboardingIntentId);
+    } else if (saved === undefined) {
+      try {
+        initialIntents = loadStoredOnboardingIntents(
+          globalThis.localStorage,
+          user.email
+        );
+      } catch {
+        // Storage can be blocked in a browser profile.
+      }
+    }
+    return {
+      ...saved,
+      intents: [...new Set(initialIntents)],
+      returnTo: returnTo ?? saved?.returnTo,
+      step: stepParam ?? saved?.step ?? 1,
+      teamName: saved?.teamName ?? "",
+    };
+  });
+  const originalDestination = returnTo ?? draft.returnTo;
+  const updateDraft = (patch: Partial<OnboardingDraft>) => {
+    const next = { ...draft, returnTo: originalDestination, ...patch };
+    setDraft(next);
+    storeOnboardingDraft(user.id, next);
+  };
+  useEffect(() => {
+    storeOnboardingDraft(user.id, { ...draft, returnTo: originalDestination });
+  }, [draft, originalDestination, user.id]);
+
   const reducedMotion = useReducedMotion();
+  // oxlint-disable-next-line react-doctor/query-mutation-missing-invalidation -- Sign-out clears only the captured session's queries.
   const signOutMutation = useMutation({
-    mutationFn: signOut,
+    mutationFn: signOutSession,
     mutationKey: ["auth", "sign-out"],
-    onSuccess: async () => {
-      queryClient.clear();
-      // The public home page belongs to the site app outside this router.
+    onSuccess: async (deviceCleanup) => {
+      storeOnboardingDraft(user.id, null);
+      const destination = appRuntime.platform === "desktop" ? "/auth" : "/home";
       await navigate({
-        href: "/home",
+        href:
+          deviceCleanup === "unavailable"
+            ? "/auth?deviceCleanup=unavailable"
+            : destination,
         reloadDocument: appRuntime.platform !== "desktop",
       });
     },
   });
-  const [termsAccepted, setTermsAccepted] = useState(false);
   const [isConnectingGmail, setIsConnectingGmail] = useState(false);
-  const step: 1 | 2 = stepParam === 2 ? 2 : 1;
-  const selectedIntents = useMemo(
-    () =>
-      (intentsParam ?? "")
-        .split(",")
-        .filter((value): value is OnboardingIntentId =>
-          isOnboardingIntentId(value)
-        ),
-    [intentsParam]
+  const autoStartedGmailRef = useRef(false);
+  const handledGmail = useRef<typeof gmail>(undefined);
+  const stateQuery = useQuery(
+    orpc.onboarding.getState.queryOptions({
+      input: { organizationId: draft.organizationId },
+    })
   );
-  const setSelectedIntents = useCallback(
-    (next: OnboardingIntentId[]) => {
-      void routeNavigate({
-        replace: true,
-        search: (previous) => ({
-          ...previous,
-          intents: next.length > 0 ? next.join(",") : undefined,
-        }),
-        to: ".",
-      });
-    },
-    [routeNavigate]
-  );
-  const setStep = (next: 1 | 2) => {
+  const state = stateQuery.data;
+  const name = draft.name ?? state?.name ?? "";
+  const { intents: selectedIntents, teamName } = draft;
+  const step =
+    draft.step === 2 && name.trim() !== "" && selectedIntents.length > 0
+      ? 2
+      : 1;
+  const termsAccepted = draft.termsVersion === TERMS_VERSION;
+  const setTermsAccepted = (accepted: boolean) => {
+    updateDraft({ termsVersion: accepted ? TERMS_VERSION : undefined });
+  };
+  const organizationId = state?.organizationId ?? null;
+  const team = state?.organizations.find(({ id }) => id === organizationId);
+  const canManageTeam =
+    team !== undefined &&
+    (hasOrganizationRole(team.role, "owner") ||
+      hasOrganizationRole(team.role, "admin"));
+  const domainsQuery = useQuery({
+    ...organizationMailDomainsQueryOptions(organizationId ?? ""),
+    enabled:
+      organizationId !== null &&
+      step === 2 &&
+      (selectedIntents.includes("api") || selectedIntents.includes("custom")),
+  });
+  const domains = domainsQuery.data?.domains ?? [];
+  const finishDestination = useRef<string | undefined>(undefined);
+  const onDismissCheckout = useCallback(() => {
     void routeNavigate({
       replace: true,
-      search: (previous) => ({ ...previous, step: next }),
+      search: (previous) => ({
+        ...previous,
+        billing: undefined,
+        checkoutId: undefined,
+        step: undefined,
+      }),
       to: ".",
     });
-  };
-  const hydratedEmailRef = useRef<string | null>(null);
-  // Captured once so the ugly encoded value can leave the address bar.
-  const returnToRef = useRef<string | null>(null);
-  const autoStartedGmailRef = useRef(false);
+  }, [routeNavigate]);
 
-  const { data: state } = useQuery(orpc.onboarding.getState.queryOptions());
+  useEffect(() => {
+    if (handledGmail.current === gmail) {
+      return;
+    }
+    handledGmail.current = gmail;
+    if (gmail === undefined) {
+      return;
+    }
+    if (gmail === "error") {
+      toastError(gmailError, {
+        boundary: "gmail-connect",
+        fallback: "Gmail connection didn't finish. Try connecting again.",
+        report: false,
+      });
+    } else {
+      const messages = {
+        already_connected: "Gmail is already connected.",
+        calendar_connected: "Google Calendar connected.",
+        calendar_permission_required:
+          "Gmail connected. Calendar access is still optional.",
+        connected: "Gmail connected.",
+      };
+      toast.success(messages[gmail]);
+      void queryClient.invalidateQueries({
+        queryKey: orpc.onboarding.getState.key(),
+      });
+      void queryClient.invalidateQueries({ queryKey: getMailboxesQueryKey() });
+    }
+    void routeNavigate({
+      replace: true,
+      search: (previous) => ({ ...previous, gmail: undefined }),
+      to: ".",
+    });
+  }, [gmail, gmailError, queryClient, routeNavigate]);
+
   const completeMutation = useMutation({
     ...orpc.onboarding.complete.mutationOptions(),
     onError: (error) => {
@@ -581,7 +723,10 @@ export const OnboardingScreen = () => {
     onSuccess: async () => {
       purgeAuthorizedSessionUser();
       queryClient.clear();
-      await navigate({ href: returnToRef.current ?? "/" });
+      storeOnboardingDraft(user.id, null);
+      await navigate({
+        href: finishDestination.current ?? originalDestination ?? "/",
+      });
     },
   });
   const createMailboxMutation = useMutation({
@@ -603,46 +748,33 @@ export const OnboardingScreen = () => {
     },
   });
 
-  const email = state?.email;
-  useEffect(() => {
-    if (email === undefined || hydratedEmailRef.current === email) {
-      return;
-    }
-    hydratedEmailRef.current = email;
-    if (intentsParam !== undefined) {
-      return;
-    }
-    const stored = loadStoredOnboardingIntents(globalThis.localStorage, email);
-    if (stored.length > 0) {
-      setSelectedIntents(stored);
-    }
-  }, [email, intentsParam, setSelectedIntents]);
-
-  useEffect(() => {
-    if (returnTo === undefined) {
-      return;
-    }
-    returnToRef.current = returnTo;
-    void routeNavigate({
-      replace: true,
-      search: (previous) => ({ ...previous, returnTo: undefined }),
-      to: ".",
-    });
-  }, [returnTo, routeNavigate]);
-
-  useEffect(() => {
-    if (email === undefined || hydratedEmailRef.current !== email) {
-      return;
-    }
-    storeOnboardingIntents(globalThis.localStorage, email, selectedIntents);
-  }, [email, selectedIntents]);
-
   const googleEmail = state?.googleEmail ?? null;
-  const organizationId = state?.organizationId ?? null;
-  const { data: billingOverview } = useQuery(userBillingQueryOptions());
-  const hasManagedBilling =
-    organizationId !== null &&
-    getTeamBilling(billingOverview, organizationId)?.hasAccess === true;
+  const billingQuery = useQuery(userBillingQueryOptions());
+  const billingOverview = billingQuery.data;
+  const teamBilling =
+    organizationId === null
+      ? null
+      : getTeamBilling(billingOverview, organizationId);
+  const hasManagedBilling = teamBilling?.hasAccess === true;
+  let billingState: OnboardingBillingState = "unavailable";
+  if (billingQuery.isPending || billingQuery.isFetching) {
+    billingState = "checking";
+  } else if (
+    !billingQuery.isError &&
+    billingOverview?.account.isAvailable === true &&
+    teamBilling?.isAvailable === true
+  ) {
+    const hasExistingPlan = [
+      billingOverview.account.subscription,
+      teamBilling.subscription,
+    ].some(
+      (subscription) =>
+        subscription !== null &&
+        subscription.status !== "canceled" &&
+        subscription.status !== "expired"
+    );
+    billingState = hasExistingPlan ? "existing" : "ready";
+  }
   const checkoutMutation = useMutation({
     ...orpc.billing.createCheckout.mutationOptions(),
     onError: (error) => {
@@ -650,37 +782,60 @@ export const OnboardingScreen = () => {
         boundary: "billing",
         fallback: "Could not start checkout.",
       });
+      void queryClient.invalidateQueries({ queryKey: USER_BILLING_QUERY_KEY });
     },
     onSuccess: async (result) => {
       void queryClient.invalidateQueries({ queryKey: USER_BILLING_QUERY_KEY });
       await openExternalUrl(result.checkoutUrl);
     },
   });
+  const portalMutation = useMutation({
+    ...orpc.billing.createPortal.mutationOptions(),
+    onError: (error) => {
+      toastError(error, {
+        boundary: "billing",
+        fallback: "Could not open billing.",
+      });
+    },
+    onSuccess: async (result) => {
+      await openExternalUrl(result.portalUrl);
+    },
+  });
   const startManagedUpgrade = () => {
     if (organizationId === null) {
       return;
     }
-    if (
-      (billingOverview?.account.subscription ?? null) !== null ||
-      (getTeamBilling(billingOverview, organizationId)?.subscription ??
-        null) !== null
-    ) {
-      void navigate({ search: { tab: "billing" }, to: "/settings" });
-      return;
+    if (billingState === "unavailable") {
+      void billingQuery.refetch();
+    } else if (billingState === "existing") {
+      portalMutation.mutate({});
+    } else if (billingState === "ready") {
+      checkoutMutation.mutate({ organizationId, product: "managed" });
     }
-    checkoutMutation.mutate({ organizationId, product: "managed" });
   };
-  const isGmailConnected =
-    (state?.gmailMailboxes.length ?? 0) > 0 || gmailLink === "complete";
+  const isGmailConnected = (state?.gmailMailboxes.length ?? 0) > 0;
 
   const connectGmail = useCallback(async () => {
     setIsConnectingGmail(true);
+    const handoff = { ...draft, returnTo: originalDestination };
+    const saved = storeOnboardingDraft(user.id, handoff);
+    const search = new URLSearchParams({ step: String(handoff.step) });
+    if (!saved) {
+      search.set("intents", selectedIntents.join(","));
+      if (originalDestination !== undefined) {
+        search.set("returnTo", originalDestination);
+      }
+    }
     try {
       await openGoogleAccountLink({
         loginHint: googleEmail ?? undefined,
+        organizationId: organizationId ?? undefined,
         queryClient,
-        returnTo: "/onboarding?gmailLink=complete",
+        returnTo: `/onboarding?${search}`,
       });
+      if (appRuntime.platform === "desktop") {
+        setIsConnectingGmail(false);
+      }
     } catch (error) {
       setIsConnectingGmail(false);
       toastError(error, {
@@ -688,49 +843,86 @@ export const OnboardingScreen = () => {
         fallback: "Could not start the Gmail connection.",
       });
     }
-  }, [googleEmail, queryClient]);
+  }, [
+    draft,
+    googleEmail,
+    organizationId,
+    originalDestination,
+    queryClient,
+    selectedIntents,
+    user.id,
+  ]);
 
   useEffect(() => {
     if (
       gmailLink !== "start" ||
       autoStartedGmailRef.current ||
       isGmailConnected ||
-      organizationId === null
+      !state ||
+      (state.organizations.length > 1 && organizationId === null)
     ) {
       return;
     }
     autoStartedGmailRef.current = true;
     const run = async () => {
-      await navigate({
+      await routeNavigate({
         replace: true,
         search: (previous) => ({ ...previous, gmailLink: undefined }),
-        to: "/onboarding",
+        to: ".",
       });
       await connectGmail();
     };
     void run();
-  }, [connectGmail, gmailLink, isGmailConnected, navigate, organizationId]);
+  }, [
+    connectGmail,
+    gmailLink,
+    isGmailConnected,
+    organizationId,
+    routeNavigate,
+    state,
+  ]);
 
   const toggleIntent = (intent: OnboardingIntentId) => {
-    setSelectedIntents(
-      selectedIntents.includes(intent)
+    updateDraft({
+      intents: selectedIntents.includes(intent)
         ? selectedIntents.filter((value) => value !== intent)
-        : [...selectedIntents, intent]
-    );
+        : [...selectedIntents, intent],
+    });
   };
 
   const canContinue = name.trim().length > 0;
   const canFinish =
-    state !== null &&
     state !== undefined &&
+    state !== null &&
     canContinue &&
     (state.hasAcceptedTerms || termsAccepted) &&
     !completeMutation.isPending;
+  const finishSetup = (destination?: string) => {
+    if (!canFinish) {
+      return;
+    }
+    finishDestination.current = destination;
+    completeMutation.mutate({
+      acceptedTerms: true,
+      name: name.trim(),
+      team:
+        canManageTeam && teamName.trim() !== ""
+          ? { id: team.id, name: teamName.trim() }
+          : undefined,
+      termsVersion: TERMS_VERSION,
+    });
+  };
+  const continueInTeamSettings = (view: "domains" | "api-keys") => {
+    if (organizationId !== null) {
+      finishSetup(
+        `/settings?${new URLSearchParams({ organizationId, organizationView: view, tab: "organization" })}`
+      );
+    }
+  };
   const hasAnySetup =
     isGmailConnected ||
-    (state !== null &&
-      state !== undefined &&
-      (state.domains.length > 0 || state.managedMailboxes.length > 0));
+    domains.length > 0 ||
+    (state?.managedMailboxes.length ?? 0) > 0;
 
   const renderIntentPlaybooks = () =>
     ONBOARDING_INTENT_OPTIONS.filter((option) =>
@@ -741,7 +933,11 @@ export const OnboardingScreen = () => {
           <GmailPlaybook
             gmailMailboxes={state?.gmailMailboxes ?? []}
             googleEmail={googleEmail}
-            isConnecting={isConnectingGmail}
+            isConnecting={
+              isConnectingGmail ||
+              ((state?.organizations.length ?? 0) > 1 &&
+                organizationId === null)
+            }
             key={option.id}
             onConnect={() => {
               void connectGmail();
@@ -749,13 +945,48 @@ export const OnboardingScreen = () => {
           />
         );
       }
+      if (domainsQuery.isError) {
+        return (
+          <div className="space-y-2" key={option.id}>
+            <p className="text-body-sm text-destructive" role="alert">
+              Could not load team domains.
+            </p>
+            <Button
+              onClick={() => {
+                void domainsQuery.refetch();
+              }}
+              size="sm"
+              variant="secondary"
+            >
+              Retry
+            </Button>
+          </div>
+        );
+      }
+      if (domainsQuery.isLoading) {
+        return (
+          <output className="block text-body-sm text-muted-fg" key={option.id}>
+            Loading team domains…
+          </output>
+        );
+      }
+      if (team !== undefined && !canManageTeam) {
+        return (
+          <p className="text-body-sm text-muted-fg" key={option.id}>
+            Ask an admin of {team.name} to set up domains and inboxes.
+          </p>
+        );
+      }
       if (option.id === "api") {
         return (
           <SendingPlaybook
-            domains={state?.domains ?? []}
+            billingState={billingState}
+            canFinish={canFinish}
+            domains={domains}
             hasManagedBilling={hasManagedBilling}
-            isUpgrading={checkoutMutation.isPending}
+            isUpgrading={checkoutMutation.isPending || portalMutation.isPending}
             key={option.id}
+            onContinueInSettings={continueInTeamSettings}
             onUpgrade={startManagedUpgrade}
             organizationId={organizationId}
           />
@@ -763,10 +994,12 @@ export const OnboardingScreen = () => {
       }
       return (
         <CustomInboxPlaybook
-          domains={state?.domains ?? []}
+          billingState={billingState}
+          canFinish={canFinish}
+          domains={domains}
           hasManagedBilling={hasManagedBilling}
           isCreating={createMailboxMutation.isPending}
-          isUpgrading={checkoutMutation.isPending}
+          isUpgrading={checkoutMutation.isPending || portalMutation.isPending}
           key={option.id}
           managedMailboxes={state?.managedMailboxes ?? []}
           onCreateMailbox={(emailAddress) => {
@@ -774,6 +1007,7 @@ export const OnboardingScreen = () => {
               createMailboxMutation.mutate({ emailAddress, organizationId });
             }
           }}
+          onContinueInSettings={continueInTeamSettings}
           onUpgrade={startManagedUpgrade}
           organizationId={organizationId}
         />
@@ -784,11 +1018,44 @@ export const OnboardingScreen = () => {
   const isSingleStep = selectedIntents.length === 0;
   const totalSteps = step === 1 && isSingleStep ? 1 : 2;
 
+  if (!state || stateQuery.isError) {
+    return (
+      <AuthLayout title="Welcome to quieter">
+        <div className="mt-6 space-y-3">
+          {stateQuery.isPending ? (
+            <output className="block text-body-sm text-muted-fg">
+              Loading your setup…
+            </output>
+          ) : (
+            <>
+              <p className="text-body-sm text-destructive" role="alert">
+                Could not load your setup.
+              </p>
+              <Button
+                onClick={() => {
+                  void stateQuery.refetch();
+                }}
+                fullWidth
+              >
+                Retry
+              </Button>
+            </>
+          )}
+        </div>
+      </AuthLayout>
+    );
+  }
+
   return (
     <AuthLayout
       align="start"
       title={step === 1 ? "Welcome to quieter" : "Set up what you need"}
     >
+      <BillingCheckoutResultNotice
+        billing={billing}
+        checkoutId={checkoutId}
+        onDismiss={onDismissCheckout}
+      />
       <div className="mt-4 flex items-center justify-center gap-3">
         <span className="text-caption text-muted-fg tabular-nums">
           Step {step} of {totalSteps}
@@ -819,31 +1086,63 @@ export const OnboardingScreen = () => {
                   <Input
                     autoComplete="name"
                     id="onboarding-name"
+                    maxLength={120}
                     onChange={(event) => {
-                      setName(event.target.value);
+                      updateDraft({ name: event.target.value });
                     }}
                     placeholder="Your name"
                     value={name}
                   />
                 </Field>
-                <Field>
-                  <FieldLabel htmlFor="onboarding-team">
-                    Team{" "}
-                    <span className="text-micro font-normal text-muted-fg">
-                      Optional
-                    </span>
-                  </FieldLabel>
-                  <Input
-                    id="onboarding-team"
-                    onChange={(event) => {
-                      setTeamName(event.target.value);
-                    }}
-                    placeholder={
-                      name.trim() ? `${name.trim()}'s team` : "Your team"
-                    }
-                    value={teamName}
-                  />
-                </Field>
+                {(state?.organizations.length ?? 0) > 1 ? (
+                  <Field>
+                    <FieldLabel htmlFor="onboarding-team">
+                      Team for setup
+                    </FieldLabel>
+                    <Select
+                      items={state?.organizations.map(
+                        ({ id, name: label }) => ({ label, value: id })
+                      )}
+                      onValueChange={(id) => {
+                        updateDraft({
+                          organizationId: id ?? undefined,
+                          teamName: "",
+                        });
+                      }}
+                      value={organizationId}
+                    >
+                      <SelectTrigger id="onboarding-team">
+                        <SelectValue placeholder="Choose a team" />
+                      </SelectTrigger>
+                      <SelectContent>
+                        {state?.organizations.map(({ id, name: label }) => (
+                          <SelectItem key={id} value={id}>
+                            {label}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  </Field>
+                ) : null}
+                {canManageTeam ? (
+                  <Field>
+                    <FieldLabel htmlFor="onboarding-team-name">
+                      Team name{" "}
+                      <span className="text-micro font-normal text-muted-fg">
+                        Optional
+                      </span>
+                    </FieldLabel>
+                    <Input
+                      id="onboarding-team-name"
+                      maxLength={120}
+                      onChange={(event) => {
+                        updateDraft({ teamName: event.target.value });
+                      }}
+                      placeholder={team.name}
+                      value={teamName}
+                    />
+                  </Field>
+                ) : null}
               </m.div>
 
               <m.fieldset
@@ -908,7 +1207,7 @@ export const OnboardingScreen = () => {
                   reducedMotion,
                 })}
               >
-                {isSingleStep && state?.hasAcceptedTerms === false ? (
+                {isSingleStep && !state.hasAcceptedTerms ? (
                   <TermsConsent
                     accepted={termsAccepted}
                     onAcceptedChange={setTermsAccepted}
@@ -920,11 +1219,7 @@ export const OnboardingScreen = () => {
                       disabled={!canFinish}
                       fullWidth
                       onClick={() => {
-                        completeMutation.mutate({
-                          acceptedTerms: true,
-                          name: name.trim(),
-                          teamName: teamName.trim() || undefined,
-                        });
+                        finishSetup();
                       }}
                       pending={completeMutation.isPending}
                       pendingLabel="Setting up…"
@@ -936,7 +1231,7 @@ export const OnboardingScreen = () => {
                       disabled={!canContinue}
                       fullWidth
                       onClick={() => {
-                        setStep(2);
+                        updateDraft({ step: 2 });
                       }}
                     >
                       Continue
@@ -949,24 +1244,27 @@ export const OnboardingScreen = () => {
           ) : (
             <div>
               <div className="mt-6 space-y-4">
-                {selectedIntents.length > 0 ? (
-                  <>{renderIntentPlaybooks()}</>
-                ) : (
-                  <p className="text-center text-body-sm text-muted-fg">
-                    Nothing selected yet. Finish now, or go back and pick what
-                    you came for.
-                  </p>
-                )}
-              </div>
-
-              <div className="mt-6 space-y-4">
-                {state?.hasAcceptedTerms === false ? (
+                {state.hasAcceptedTerms ? null : (
                   <TermsConsent
                     accepted={termsAccepted}
                     onAcceptedChange={setTermsAccepted}
                   />
+                )}
+                {team !== undefined && state.organizations.length > 1 ? (
+                  <p className="text-body-sm text-muted-fg">
+                    Setting up {team.name}.
+                  </p>
                 ) : null}
+                {organizationId === null && state.organizations.length > 1 ? (
+                  <p className="text-body-sm text-muted-fg">
+                    Choose a team on the About you step to connect a mailbox or
+                    set up domains.
+                  </p>
+                ) : null}
+                {renderIntentPlaybooks()}
+              </div>
 
+              <div className="mt-6 space-y-4">
                 <p
                   className={cn("text-center text-micro text-muted-fg", {
                     invisible: hasAnySetup,
@@ -980,11 +1278,7 @@ export const OnboardingScreen = () => {
                     disabled={!canFinish}
                     fullWidth
                     onClick={() => {
-                      completeMutation.mutate({
-                        acceptedTerms: true,
-                        name: name.trim(),
-                        teamName: teamName.trim() || undefined,
-                      });
+                      finishSetup();
                     }}
                     pending={completeMutation.isPending}
                     pendingLabel="Setting up…"
@@ -995,7 +1289,7 @@ export const OnboardingScreen = () => {
                 <div className="flex justify-center">
                   <Button
                     onClick={() => {
-                      setStep(1);
+                      updateDraft({ step: 1 });
                     }}
                     size="sm"
                     variant="ghost"
@@ -1013,7 +1307,7 @@ export const OnboardingScreen = () => {
         <Button
           disabled={signOutMutation.isPending}
           onClick={() => {
-            signOutMutation.mutate(undefined, {
+            signOutMutation.mutate(user.sessionId, {
               onError: (error) => {
                 toastError(error, {
                   boundary: "onboarding-sign-out",

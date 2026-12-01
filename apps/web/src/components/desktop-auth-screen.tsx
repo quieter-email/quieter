@@ -1,15 +1,21 @@
 "use client";
 
 import { AuthLayout } from "@quieter/app/components/auth-layout";
-import { authClient } from "@quieter/app/lib/auth";
+import {
+  authClient,
+  deviceCleanupNotice,
+  signOutWebSession,
+} from "@quieter/app/lib/auth";
 import { toastError } from "@quieter/app/lib/error-toast";
 import {
   DESKTOP_AUTH_BROWSER_PATH,
   DESKTOP_AUTH_CALLBACK_PATH,
+  DESKTOP_AUTH_CODE_LIFETIME_SECONDS,
   DESKTOP_AUTH_PROTOCOL_SCHEME,
 } from "@quieter/auth/desktop";
 import { Button } from "@quieter/ui/button";
 import { FieldLabel } from "@quieter/ui/field";
+import { Text } from "@quieter/ui/text";
 import { TextField, TextFieldInput } from "@quieter/ui/text-field";
 import { useMutation } from "@tanstack/react-query";
 import { getRouteApi } from "@tanstack/react-router";
@@ -18,22 +24,37 @@ import { useEffect, useState } from "react";
 import { AuthCredentials } from "#/components/auth-screen";
 
 const routeApi = getRouteApi("/_app/desktop/auth");
+const desktopCallback = `${DESKTOP_AUTH_PROTOCOL_SCHEME}:/${DESKTOP_AUTH_CALLBACK_PATH}`;
+const restartInstruction =
+  "In quieter desktop, choose Start a new sign-in, then use the new browser tab.";
+
+type Handoff =
+  | { kind: "approval" }
+  | { code: string; expiresAt: number; kind: "issued" }
+  | { kind: "expired" };
 
 export const DesktopAuthScreen = () => {
-  const { desktopAuth } = routeApi.useSearch();
+  const { desktopAuth, deviceCleanup } = routeApi.useSearch();
   const { user } = routeApi.useLoaderData();
-  const [authorizationCode, setAuthorizationCode] = useState(() =>
-    desktopAuth === null ? null : authClient.electron.getAuthorizationCode()
-  );
+  const [handoff, setHandoff] = useState<Handoff>({ kind: "approval" });
   const [copied, setCopied] = useState(false);
+  const returnTo =
+    desktopAuth === null
+      ? DESKTOP_AUTH_BROWSER_PATH
+      : `${DESKTOP_AUTH_BROWSER_PATH}?${new URLSearchParams(desktopAuth)}`;
+
   // oxlint-disable-next-line react-doctor/query-mutation-missing-invalidation -- Transferring a browser session only updates the local handoff code.
   const transferMutation = useMutation({
     mutationFn: async () => {
-      if (desktopAuth === null) {
+      if (desktopAuth === null || user === null) {
         throw new Error("Open sign-in from the desktop app to continue.");
       }
+      const expiresAt = Date.now() + DESKTOP_AUTH_CODE_LIFETIME_SECONDS * 1000;
       const response = await authClient.electron.transferUser({
-        fetchOptions: { query: desktopAuth },
+        fetchOptions: {
+          headers: { "x-quieter-expected-session": user.sessionId },
+          query: desktopAuth,
+        },
       });
       if (response.error) {
         throw new Error(
@@ -42,42 +63,86 @@ export const DesktopAuthScreen = () => {
           { cause: response.error }
         );
       }
-      const code = authClient.electron.getAuthorizationCode();
-      if (!code) {
+      const identifier = response.data?.electron_authorization_code;
+      if (identifier === undefined || !/^[A-Za-z0-9]{32}$/u.test(identifier)) {
         throw new Error("The sign-in handoff could not be completed.");
       }
-      return code;
+      // Match the native exchange's token format and bind it to this tab's request.
+      const code = btoa(
+        JSON.stringify({ identifier, state: desktopAuth.state })
+      )
+        .replaceAll("+", "-")
+        .replaceAll("/", "_")
+        .replace(/[=]+$/u, "");
+      if (Date.now() >= expiresAt) {
+        setHandoff({ kind: "expired" });
+        return;
+      }
+      setHandoff({ code, expiresAt, kind: "issued" });
+      window.location.assign(`${desktopCallback}#token=${code}`);
     },
     mutationKey: ["auth", "desktop", "transfer"],
     onError: (error) => {
       toastError(error, { boundary: "desktop-auth-transfer" });
     },
-    onSuccess: setAuthorizationCode,
+  });
+  // oxlint-disable-next-line react-doctor/query-mutation-missing-invalidation -- Sign-out clears only the captured session's queries.
+  const switchAccount = useMutation({
+    mutationFn: signOutWebSession,
+    onError: (error) => {
+      toastError(error, { boundary: "desktop-auth-switch-account" });
+    },
+    onSuccess: (cleanup) => {
+      const target = new URL(returnTo, window.location.origin);
+      if (cleanup === "unavailable") {
+        target.searchParams.set("deviceCleanup", cleanup);
+      }
+      window.location.assign(target.href);
+    },
   });
 
   useEffect(() => {
-    const interval =
-      desktopAuth === null || authorizationCode === null
-        ? undefined
-        : authClient.ensureElectronRedirect();
-    return () => {
-      if (interval !== undefined) {
-        clearInterval(interval);
-      }
-    };
-  }, [authorizationCode, desktopAuth]);
+    let cleanup: (() => void) | undefined;
+    if (handoff.kind === "issued") {
+      const expire = () => {
+        if (Date.now() >= handoff.expiresAt) {
+          setHandoff({ kind: "expired" });
+        }
+      };
+      const timeout = window.setTimeout(
+        expire,
+        Math.max(0, handoff.expiresAt - Date.now())
+      );
+      document.addEventListener("visibilitychange", expire);
+      cleanup = () => {
+        window.clearTimeout(timeout);
+        document.removeEventListener("visibilitychange", expire);
+      };
+    }
+    return cleanup;
+  }, [handoff]);
 
-  const returnTo =
-    desktopAuth === null
-      ? DESKTOP_AUTH_BROWSER_PATH
-      : `${DESKTOP_AUTH_BROWSER_PATH}?${new URLSearchParams(desktopAuth)}`;
+  const openQuieter = () => {
+    if (handoff.kind !== "issued") {
+      return;
+    }
+    if (Date.now() >= handoff.expiresAt) {
+      setHandoff({ kind: "expired" });
+      return;
+    }
+    window.location.assign(`${desktopCallback}#token=${handoff.code}`);
+  };
 
-  const handleCopyAuthorizationCode = async () => {
-    if (authorizationCode === null) {
+  const copyAuthorizationCode = async () => {
+    if (handoff.kind !== "issued") {
+      return;
+    }
+    if (Date.now() >= handoff.expiresAt) {
+      setHandoff({ kind: "expired" });
       return;
     }
     try {
-      await navigator.clipboard.writeText(authorizationCode);
+      await navigator.clipboard.writeText(handoff.code);
       setCopied(true);
     } catch (error) {
       toastError(error, { boundary: "desktop-auth-copy" });
@@ -86,23 +151,25 @@ export const DesktopAuthScreen = () => {
 
   return (
     <AuthLayout title="Continue to quieter">
+      {deviceCleanup === "unavailable" ? (
+        <output className="mt-4 block text-body-sm text-muted-fg">
+          {deviceCleanupNotice}
+        </output>
+      ) : null}
       {desktopAuth === null && (
-        <p className="mt-6 text-body/6 text-muted-fg">
-          Open the quieter desktop app and choose Continue in browser to start a
-          new sign-in.
-        </p>
+        <Text className="mt-6" tone="muted">
+          Open the quieter desktop app and choose Continue in browser to sign
+          in.
+        </Text>
       )}
-      {desktopAuth !== null && authorizationCode !== null && (
-        <div className="mt-8 grid gap-6">
-          <Button
-            onClick={() => {
-              window.location.assign(
-                `${DESKTOP_AUTH_PROTOCOL_SCHEME}:/${DESKTOP_AUTH_CALLBACK_PATH}#token=${authorizationCode}`
-              );
-            }}
-            fullWidth
-            type="button"
-          >
+      {desktopAuth !== null && handoff.kind === "expired" && (
+        <output className="mt-8 block text-body-sm text-muted-fg">
+          This sign-in code has expired. {restartInstruction}
+        </output>
+      )}
+      {desktopAuth !== null && handoff.kind === "issued" && (
+        <div className="mt-8 grid gap-3">
+          <Button fullWidth onClick={openQuieter} type="button">
             Open quieter
           </Button>
           <TextField>
@@ -110,15 +177,16 @@ export const DesktopAuthScreen = () => {
               App did not open? Paste this code in quieter.
             </FieldLabel>
             <TextFieldInput
+              aria-describedby="desktop-sign-in-code-help"
               autoComplete="off"
               id="desktop-sign-in-code"
               readOnly
-              value={authorizationCode}
+              value={handoff.code}
             />
           </TextField>
           <Button
             onClick={() => {
-              void handleCopyAuthorizationCode();
+              void copyAuthorizationCode();
             }}
             fullWidth
             type="button"
@@ -126,29 +194,47 @@ export const DesktopAuthScreen = () => {
           >
             {copied ? "Copied" : "Copy sign-in code"}
           </Button>
+          <Text id="desktop-sign-in-code-help" size="sm" tone="muted">
+            This code works once and expires after{" "}
+            {DESKTOP_AUTH_CODE_LIFETIME_SECONDS / 60} minutes. If quieter
+            rejects it, start a new sign-in from the desktop app.
+          </Text>
         </div>
       )}
-      {desktopAuth !== null && authorizationCode === null && user !== null && (
+      {desktopAuth !== null && handoff.kind === "approval" && user !== null && (
         <div className="mt-8 grid gap-3">
           <Button
-            disabled={transferMutation.isPending}
+            disabled={switchAccount.isPending}
+            fullWidth
             onClick={() => {
               transferMutation.mutate();
             }}
-            fullWidth
+            pending={transferMutation.isPending}
+            pendingLabel="Opening quieter"
             type="button"
           >
-            {transferMutation.isPending
-              ? "Opening quieter…"
-              : `Continue as ${user.name || user.email}`}
+            Continue as {user.name || user.email}
           </Button>
-          <p className="text-caption/5 text-muted-fg">
+          <Button
+            disabled={transferMutation.isPending}
+            fullWidth
+            onClick={() => {
+              switchAccount.mutate(user.sessionId);
+            }}
+            pending={switchAccount.isPending}
+            pendingLabel="Switching account"
+            type="button"
+            variant="secondary"
+          >
+            Use another account
+          </Button>
+          <Text size="caption" tone="muted">
             Signed in as {user.email}.
-          </p>
+          </Text>
         </div>
       )}
-      {desktopAuth !== null && authorizationCode === null && user === null && (
-        <AuthCredentials electronQuery={desktopAuth} returnTo={returnTo} />
+      {desktopAuth !== null && handoff.kind === "approval" && user === null && (
+        <AuthCredentials returnTo={returnTo} />
       )}
     </AuthLayout>
   );

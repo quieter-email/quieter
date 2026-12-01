@@ -18,6 +18,8 @@ export const publicEnv = createEnv({
   },
 });
 
+export const TERMS_VERSION = "2026-06-29";
+
 export const PUBLIC_SITE_PATHS = [
   "/about",
   "/contact",

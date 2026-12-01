@@ -11,6 +11,9 @@ import {
 
 const TRACKING_PIXEL_SIZE = new Set(["0", "1"]);
 const TEXT_URL_REGEX = /\bhttps?:\/\/[^\s<>"']+/giu;
+const TEXT_LINK_REGEX =
+  /\bhttps?:\/\/[^\s<>"']+|[\w.%+-]+@[a-z\d-]+(?:\.[a-z\d-]+)*\.[a-z]{2,}/giu;
+const QUOTE_MARKER_REGEX = /^[ \t]*(?:>[ \t]?)+/gmu;
 
 export type ProcessedMailHtml = {
   calendarLinks: CalendarLink[];
@@ -76,55 +79,146 @@ const EMAIL_SANITIZE_CONFIG: Config = {
 const getPlainText = (root: Element): string | undefined => {
   for (const element of [root, ...root.querySelectorAll("*")]) {
     if (
-      !["HTML", "HEAD", "BODY", "DIV", "P", "SPAN", "BR", "A"].includes(
-        element.tagName
-      ) ||
+      ![
+        "HTML",
+        "HEAD",
+        "BODY",
+        "DIV",
+        "P",
+        "SPAN",
+        "BR",
+        "A",
+        "BLOCKQUOTE",
+      ].includes(element.tagName) ||
       [...element.attributes].some(
         (attribute) =>
-          element.tagName !== "A" ||
-          !["href", "target", "rel"].includes(attribute.name)
+          !(
+            ["class", "id", "lang"].includes(attribute.name) ||
+            attribute.name.startsWith("data-") ||
+            (attribute.name === "dir" &&
+              attribute.value.toLowerCase() === "ltr") ||
+            (element.tagName === "A" &&
+              ["href", "target", "rel"].includes(attribute.name)) ||
+            (element.tagName === "BLOCKQUOTE" &&
+              ["style", "type"].includes(attribute.name))
+          )
       )
     ) {
       return undefined;
     }
     if (
-      element.tagName === "A" &&
-      (!/^https?:\/\//iu.test(element.getAttribute("href") ?? "") ||
-        element.getAttribute("href") !== element.textContent?.trim())
+      element.classList.contains("gmail_quote") &&
+      element.tagName !== "BLOCKQUOTE" &&
+      element.querySelector("blockquote") === null
     ) {
       return undefined;
+    }
+    if (element.tagName === "A") {
+      const href = element.getAttribute("href") ?? "";
+      const label = element.textContent?.trim() ?? "";
+      if (
+        !(/^https?:\/\//iu.test(href) && href === label) &&
+        href !== `mailto:${label}`
+      ) {
+        return undefined;
+      }
     }
   }
   const body = (root.querySelector("body") ?? root).cloneNode(true);
   if (!(body instanceof Element)) {
     return undefined;
   }
-  for (const element of body.querySelectorAll("br, p, div")) {
+  for (const element of body.querySelectorAll("br, p, div, blockquote")) {
     if (element.tagName === "BR") {
       element.replaceWith("\n");
     } else {
+      element.prepend("\n");
       element.append("\n");
     }
   }
-  return body.textContent?.replaceAll(/\s+/gu, " ").trim();
+  return body.textContent
+    ?.replaceAll(QUOTE_MARKER_REGEX, "")
+    .replaceAll(/\s+/gu, " ")
+    .trim();
+};
+
+export const splitQuotedText = (
+  text: string
+): { body: string; quoted?: string } => {
+  const lines = text.replaceAll("\r\n", "\n").split("\n");
+  let quoteStart = lines.length;
+  for (let index = lines.length - 1; index >= 0; index -= 1) {
+    const line = lines[index] ?? "";
+    if (/^\s*>/u.test(line)) {
+      quoteStart = index;
+    } else if (line.trim() !== "") {
+      break;
+    }
+  }
+  if (quoteStart === lines.length) {
+    return { body: text };
+  }
+
+  let attributionEnd = quoteStart;
+  while (attributionEnd > 0 && lines[attributionEnd - 1]?.trim() === "") {
+    attributionEnd -= 1;
+  }
+  let attributionStart = attributionEnd;
+  while (
+    attributionStart > 0 &&
+    (lines[attributionStart - 1]?.trim() ?? "") !== ""
+  ) {
+    attributionStart -= 1;
+  }
+  const attribution = lines
+    .slice(attributionStart, attributionEnd)
+    .join(" ")
+    .trim();
+  const splitAt =
+    attributionEnd - attributionStart <= 3 &&
+    attribution.endsWith(":") &&
+    (/<[^\s<>]+@[^\s<>]+>/u.test(attribution) ||
+      /\bwrote:$/iu.test(attribution))
+      ? attributionStart
+      : quoteStart;
+  const body = lines.slice(0, splitAt).join("\n").trimEnd();
+  if (body === "") {
+    return { body: text };
+  }
+
+  return {
+    body,
+    quoted: [
+      ...lines.slice(splitAt, quoteStart),
+      ...lines
+        .slice(quoteStart)
+        .map((line) => line.replace(/^\s*>[ \t]?/u, "")),
+    ]
+      .join("\n")
+      .trim(),
+  };
 };
 
 export const linkifyText = (text: string): LinkifiedTextSegment[] => {
   const segments: LinkifiedTextSegment[] = [];
   let cursor = 0;
 
-  TEXT_URL_REGEX.lastIndex = 0;
-  for (const match of text.matchAll(TEXT_URL_REGEX)) {
+  for (const match of text.matchAll(TEXT_LINK_REGEX)) {
     const [matchedText] = match;
     const index = match.index ?? 0;
-    const url = matchedText.replace(/[.,;:!?]+$/u, "");
-    const trailing = matchedText.slice(url.length);
+    const isUrl = /^https?:/iu.test(matchedText);
+    const value = isUrl ? matchedText.replace(/[.,;:!?]+$/u, "") : matchedText;
+    const trailing = matchedText.slice(value.length);
 
     if (index > cursor) {
       segments.push({ kind: "text", value: text.slice(cursor, index) });
     }
 
-    segments.push({ href: url, kind: "link", value: url });
+    segments.push({
+      href: isUrl ? value : `mailto:${value}`,
+      kind: "link",
+      value,
+    });
     if (trailing) {
       segments.push({ kind: "text", value: trailing });
     }
@@ -806,7 +900,10 @@ export const renderEmailHtml = ({
   }
 
   const key = `${shouldLoadImages ? "1" : "0"}\0${html}`;
-  const normalizedText = text?.replaceAll(/\s+/gu, " ").trim();
+  const normalizedText = text
+    ?.replaceAll(QUOTE_MARKER_REGEX, "")
+    .replaceAll(/\s+/gu, " ")
+    .trim();
   let cached = readMailHtml(mailDocumentCache, key);
   let document: Document | undefined;
   if (cached === undefined) {

@@ -6,11 +6,8 @@ import type { MailboxSearchPatch } from "@quieter/app/features/mailbox/component
 import { loadLabelsWorkspacePanel } from "@quieter/app/features/mailbox/components/mailbox-workspace/workspace-component-loaders";
 import { MailboxLabelSwatch } from "@quieter/app/features/message-labels/components/mailbox-label-swatch";
 import {
-  SIDEBAR_LABEL_VISIBILITY_EVENT,
   computeEffectiveHiddenLabelIds,
-  createHiddenLabelState,
-  readHiddenLabelIds,
-  reduceHiddenLabelState,
+  useSidebarLabelVisibility,
 } from "@quieter/app/features/message-labels/domain/sidebar-label-visibility";
 import { serializeStructuredSearchState } from "@quieter/app/features/message-search/components/message-list-search/message-list-search-utils";
 import {
@@ -31,7 +28,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { useSelector } from "@tanstack/react-store";
 import type { ReactNode } from "react";
-import { useEffect, useEffectEvent, useReducer, useState } from "react";
+import { useEffect, useEffectEvent, useState } from "react";
 
 import { getLabelUpdates } from "../../message-labels/components/label-update-mutation";
 import { orderSidebarEntries } from "../domain/sidebar-preferences";
@@ -115,11 +112,7 @@ export const SidebarLabelNav = ({
   ) {
     setLabelDialog(null);
   }
-  const [hiddenLabelState, updateHiddenLabelState] = useReducer(
-    reduceHiddenLabelState,
-    mailboxId,
-    createHiddenLabelState
-  );
+  const hiddenLabelVisibility = useSidebarLabelVisibility();
   const {
     data: labels,
     isError: areLabelsError,
@@ -128,28 +121,6 @@ export const SidebarLabelNav = ({
     labelsQueryOptions(mailboxId ?? "", isNonemptyMailboxId(mailboxId))
   );
   const labelsUnavailable = areLabelsError && labels === undefined;
-
-  useEffect(() => {
-    const handleVisibilityChange = () => {
-      if (!isNonemptyMailboxId(mailboxId)) {
-        return;
-      }
-      updateHiddenLabelState({
-        mailboxId,
-        updater: () => readHiddenLabelIds(mailboxId),
-      });
-    };
-    window.addEventListener(
-      SIDEBAR_LABEL_VISIBILITY_EVENT,
-      handleVisibilityChange
-    );
-    return () => {
-      window.removeEventListener(
-        SIDEBAR_LABEL_VISIBILITY_EVENT,
-        handleVisibilityChange
-      );
-    };
-  }, [mailboxId]);
 
   const { data: managedLabelCounts = [] } = useQuery(
     managedLabelCountsQueryOptions(
@@ -169,10 +140,7 @@ export const SidebarLabelNav = ({
   const userLabels = getUserLabels(
     labelUpdates.project(labels ?? [], labelUpdateState)
   );
-  const hiddenLabelIds =
-    hiddenLabelState.mailboxId === mailboxId
-      ? hiddenLabelState.value
-      : readHiddenLabelIds(mailboxId);
+  const hiddenLabelIds = new Set(hiddenLabelVisibility.get(mailboxId ?? ""));
   const effectiveHiddenLabelIds = computeEffectiveHiddenLabelIds(
     mailboxProvider,
     userLabels,

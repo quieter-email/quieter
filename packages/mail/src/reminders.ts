@@ -29,6 +29,7 @@ const reminderFields = {
   title: z.string().trim().min(1).max(240),
 };
 export const createReminderSchema = z.strictObject({
+  ifNoActiveThreadReminder: z.boolean().optional(),
   mailboxId: z.string().min(1),
   requestId: z.uuid(),
   ...reminderFields,
@@ -51,8 +52,13 @@ export const changeReminderSchema = z.strictObject({
 });
 export const listRemindersSchema = z.strictObject({
   cursor: z.string().max(200).optional(),
+  firedSince: z.iso.datetime().optional(),
   mailboxId: z.string().min(1),
+  threadId: z.string().min(1).max(512).optional(),
   view: z.enum(["active", "history"]),
+});
+export const dueReminderSummarySchema = z.strictObject({
+  mailboxId: z.string().min(1),
 });
 export const getReminderSchema = z.strictObject({
   mailboxId: z.string().min(1),
@@ -77,10 +83,10 @@ export const reminderPreferencesInputSchema = z.strictObject({
   mailboxId: z.string().min(1),
 });
 export const updateReminderPreferencesSchema = z.strictObject({
-  automatic: z.boolean(),
+  automatic: z.boolean().optional(),
   mailboxId: z.string().min(1),
-  suggestions: z.boolean(),
-  timeZone: reminderTimeZoneSchema,
+  suggestions: z.boolean().optional(),
+  timeZone: reminderTimeZoneSchema.optional(),
 });
 export const reminderSuggestionSchema = z.strictObject({
   condition: z.string().min(1).max(2000).nullable(),
@@ -126,7 +132,12 @@ export const followUpReminderIntentSchema = z.strictObject({
   requestId: z.uuid(),
   timeZone: reminderTimeZoneSchema,
   title: reminderFields.title,
+  titleMode: z.literal("subject").optional(),
 });
+export const getFollowUpReminderTitle = (subject: string): string =>
+  subject.trim()
+    ? `Follow up on ${subject.trim()}`.slice(0, 240)
+    : "Follow up on my message";
 export const reminderWakeSchema = z.strictObject({
   expiresAt: z.number().int().positive(),
   mailboxId: z.string().min(1),

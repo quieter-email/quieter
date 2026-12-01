@@ -2,7 +2,11 @@
 
 import { asSettingsMutation } from "@quieter/app/features/settings/components/mailbox-detail-mutation-types";
 import { MailboxDetailSettingsContent } from "@quieter/app/features/settings/components/mailbox-detail-settings-content";
-import { runDetached } from "@quieter/app/features/settings/components/mailboxes-settings-shared";
+import {
+  getMailboxDisplayTitle,
+  runDetached,
+} from "@quieter/app/features/settings/components/mailboxes-settings-shared";
+import { ManagedMailboxManagerSettingsSection } from "@quieter/app/features/settings/components/managed-mailbox-manager-settings-section";
 import {
   SettingsCard,
   SettingsLoadingState,
@@ -40,6 +44,68 @@ export const MailboxDetailSettingsView = ({
     );
   }
 
+  const managedDetails = managedMailboxQuery.isError
+    ? undefined
+    : managedMailboxQuery.data;
+  const isContentManager =
+    selectedMailbox?.provider === "managed" &&
+    selectedMailbox.grantRole === "manager";
+  const managedSettings =
+    managedDetails !== undefined || isContentManager ? (
+      <ManagedMailboxManagerSettingsSection
+        canMakePrivate={canMakeMailboxPrivate}
+        detailManagedDivisions={detailManagedDivisions}
+        detailManagedMembers={detailManagedMembers}
+        emailAddress={
+          managedDetails?.mailbox.emailAddress ??
+          selectedMailbox?.emailAddress ??
+          ""
+        }
+        hasAutomationAccess={hasAutomationAccess}
+        includeApiMessagesSwitchId={`managed-api-messages-${mailboxId}`}
+        isContentManager={isContentManager}
+        mailboxId={mailboxId}
+        managedMailboxQuery={managedMailboxQuery}
+        removeManagedMailboxDivisionGrantMutation={asSettingsMutation(
+          mutations.removeManagedMailboxDivisionGrantMutation
+        )}
+        removeManagedMailboxGrantMutation={asSettingsMutation(
+          mutations.removeManagedMailboxGrantMutation
+        )}
+        setGmailAutoLabelingMutation={asSettingsMutation(
+          mutations.setGmailAutoLabelingMutation
+        )}
+        setManagedMailboxAccessModeMutation={asSettingsMutation(
+          mutations.setManagedMailboxAccessModeMutation
+        )}
+        setManagedMailboxDivisionGrantMutation={asSettingsMutation(
+          mutations.setManagedMailboxDivisionGrantMutation
+        )}
+        setManagedMailboxGrantMutation={asSettingsMutation(
+          mutations.setManagedMailboxGrantMutation
+        )}
+        updateManagedMailboxMutation={asSettingsMutation(
+          mutations.updateManagedMailboxMutation
+        )}
+      />
+    ) : null;
+
+  if (selectedMailbox === null && managedDetails !== undefined) {
+    return (
+      <div className={settingsSurfaceVariants({ variant: "page" })}>
+        <SettingsPageHeader
+          title={getMailboxDisplayTitle(
+            managedDetails.mailbox.displayName,
+            managedDetails.mailbox.emailAddress
+          )}
+        >
+          Team administration. You need a mailbox grant to open this inbox.
+        </SettingsPageHeader>
+        {managedSettings}
+      </div>
+    );
+  }
+
   if (selectedMailbox === null) {
     return (
       <div className={settingsSurfaceVariants({ variant: "page" })}>
@@ -73,20 +139,17 @@ export const MailboxDetailSettingsView = ({
   return (
     <MailboxDetailSettingsContent
       actionsQuery={actionsQuery}
-      canMakePrivate={canMakeMailboxPrivate}
       deleteManagedMailboxMutation={asSettingsMutation(
         mutations.deleteManagedMailboxMutation
       )}
       detailGroupName={detailGroup?.name}
-      detailManagedDivisions={detailManagedDivisions}
-      detailManagedMembers={detailManagedMembers}
       disconnectMailboxMutation={asSettingsMutation(
         mutations.disconnectMailboxMutation
       )}
       hasAutomationAccess={hasAutomationAccess}
       isStartingGmail={mutations.isStartingGmail}
-      managedMailboxQuery={managedMailboxQuery}
       mailbox={selectedMailbox}
+      managedSettings={managedSettings}
       moveGmailMailboxMutation={asSettingsMutation(
         mutations.moveGmailMailboxMutation
       )}
@@ -95,26 +158,8 @@ export const MailboxDetailSettingsView = ({
       }}
       organizations={organizations}
       placementItems={placementItems}
-      removeManagedMailboxDivisionGrantMutation={asSettingsMutation(
-        mutations.removeManagedMailboxDivisionGrantMutation
-      )}
-      removeManagedMailboxGrantMutation={asSettingsMutation(
-        mutations.removeManagedMailboxGrantMutation
-      )}
       setGmailAutoLabelingMutation={asSettingsMutation(
         mutations.setGmailAutoLabelingMutation
-      )}
-      setManagedMailboxAccessModeMutation={asSettingsMutation(
-        mutations.setManagedMailboxAccessModeMutation
-      )}
-      setManagedMailboxDivisionGrantMutation={asSettingsMutation(
-        mutations.setManagedMailboxDivisionGrantMutation
-      )}
-      setManagedMailboxGrantMutation={asSettingsMutation(
-        mutations.setManagedMailboxGrantMutation
-      )}
-      updateManagedMailboxMutation={asSettingsMutation(
-        mutations.updateManagedMailboxMutation
       )}
     />
   );
