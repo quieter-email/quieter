@@ -112,7 +112,7 @@ Seven unpublished migrations were consolidated into `20260907233131_melodic_blac
 
 ## Semantic search preparation
 
-Semantic history search and opted-in personal recall use the shared PostgreSQL chunk store. A source kind, actor and authorized billing mailbox identify each durable preparation request. The maintenance Worker resumes incomplete batches and periodically discovers new or edited sources. Failure backoff and leases survive repeated requests. Manual memory saves remain model-free. Opening a mailbox list, the related emails panel or conversation search starts preparation for that scope automatically, paid from included AI balance only. The UI shows a one-line indexing status and has no start or stop controls.
+Semantic history search and opted-in personal recall use the shared PostgreSQL chunk store. A source kind, actor and authorized billing mailbox identify each durable preparation request. The maintenance Worker resumes incomplete batches and periodically discovers new or edited sources. Failure backoff and leases survive repeated requests. Manual memory saves remain model-free. Opening a mailbox list, the related emails panel or conversation search starts preparation for that scope automatically, paid from included AI balance only. The UI shows a one-line indexing status. The panels have no start or stop controls; MCP and the in-app agent can still pause indexing.
 
 Gmail starts the bounded recent-mail scan together with automatic preparation. The importer uses canonical authorized Gmail reads and snapshot writes. Search imports do not enqueue importance analysis or memory learning, and never change Gmail labels, read state or drafts. Existing shared-mailbox ownership rules still govern any other processing.
 
