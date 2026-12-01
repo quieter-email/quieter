@@ -80,6 +80,18 @@ export const processManagedRuleBackfills = async () => {
           "The approved rule could not be loaded. Review a new historical run."
         );
       }
+      if (
+        definition.approvedMatchCount === undefined &&
+        definition.actions.some(
+          (action) =>
+            action.kind === "forward" ||
+            (action.kind === "move" && action.destination !== "inbox")
+        )
+      ) {
+        throw new Error(
+          "Review and approve this historical run before processing more messages."
+        );
+      }
       const cutoff = definition.scopeCutoff
         ? new Date(definition.scopeCutoff)
         : current.createdAt;

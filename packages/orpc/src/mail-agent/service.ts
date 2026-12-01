@@ -687,7 +687,14 @@ const getAgentRunHistory = async (input: {
   const scope = and(
     eq(mailboxAgentRun.mailboxId, input.mailboxId),
     eq(mailboxAgentRun.actorUserId, input.userId),
-    input.threadId ? eq(mailboxAgentRun.threadId, input.threadId) : undefined
+    input.threadId
+      ? or(
+          eq(mailboxAgentRun.threadId, input.threadId),
+          input.includeIds && input.includeIds.length > 0
+            ? inArray(mailboxAgentRun.id, input.includeIds)
+            : undefined
+        )
+      : undefined
   );
   const recent = db
     .select({ id: mailboxAgentRun.id })
@@ -757,11 +764,11 @@ const getPreviousManualActionRuns = async (
       and(
         eq(mailboxAgentRun.mailboxId, input.mailboxId),
         eq(mailboxAgentRun.actorUserId, input.userId),
-        eq(mailboxAgentRun.threadId, input.threadId),
         or(
           eq(mailboxAgentRun.messageId, input.messageId),
           and(
             isNull(mailboxAgentRun.messageId),
+            eq(mailboxAgentRun.threadId, input.threadId),
             or(
               agentRunHasEffect,
               inArray(mailboxAgentRun.status, ["queued", "running"])

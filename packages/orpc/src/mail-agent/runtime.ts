@@ -393,7 +393,9 @@ const executeRun = async (
     }
     const targetBody =
       sourceTarget.bodyText ||
-      (sourceTarget.bodyHtml ? convert(sourceTarget.bodyHtml) : null);
+      (sourceTarget.bodyHtml
+        ? convert(sourceTarget.bodyHtml)
+        : (sourceTarget.bodyText ?? sourceTarget.bodyHtml ?? null));
     const thread = {
       messages: sourceMessages
         .slice(Math.max(0, targetIndex - 11), targetIndex + 1)
@@ -523,7 +525,17 @@ const executeRun = async (
     const memory = compiled.tools.some((tool) => tool.toolId === "memory.read")
       ? await readPersonalContext()
       : null;
-    let savedDraft: { draftId: string; status: "draft_saved" } | null = null;
+    let draftWrites = 0;
+    let savedDraft:
+      | {
+          inputDigest: string;
+          result: { draftId: string; status: "draft_saved" };
+          revision: Pick<
+            Awaited<ReturnType<typeof composeMailOperations.saveDraft>>,
+            "baseRevision" | "draftId" | "messageId"
+          >;
+        }
+      | undefined;
     const invokeTool = async (
       tool: AgentCatalogTool,
       args: unknown,
@@ -667,9 +679,6 @@ const executeRun = async (
         effectiveArgs = effect.args;
       }
       if (tool.toolId === "mail.save_draft") {
-        if (savedDraft) {
-          return savedDraft;
-        }
         const draft = mailDraftSchema.parse(effectiveArgs);
         const expected = splitMailAddressList(
           target?.replyTo?.trim() || target?.from
@@ -700,6 +709,13 @@ const executeRun = async (
         effectiveArgs = { ...draft, to: expected.join(", ") };
       }
       const inputDigest = agentDigest(effectiveArgs);
+      if (
+        tool.toolId === "mail.save_draft" &&
+        savedDraft &&
+        (savedDraft.inputDigest === inputDigest || draftWrites >= 3)
+      ) {
+        return savedDraft.result;
+      }
       const scopedToolId = `${tool.connectionId ?? "mailbox"}:${tool.toolId}`;
       await db.transaction(async (tx) => {
         await tx.execute(
@@ -772,6 +788,7 @@ const executeRun = async (
             context,
             input: {
               draft: {
+                ...savedDraft?.revision,
                 attachments: [],
                 bodyHtml: "",
                 bodyText: draft.bodyText,
@@ -793,8 +810,17 @@ const executeRun = async (
             privateContext:
               specification.connectors.length > 0 || personalContextUsed,
           });
-          savedDraft = { draftId: saved.draftId, status: "draft_saved" };
-          result = savedDraft;
+          draftWrites += 1;
+          savedDraft = {
+            inputDigest,
+            result: { draftId: saved.draftId, status: "draft_saved" },
+            revision: {
+              baseRevision: saved.baseRevision,
+              draftId: saved.draftId,
+              messageId: saved.messageId,
+            },
+          };
+          ({ result } = savedDraft);
           await db
             .update(mailboxAgentRun)
             .set({ draftId: saved.draftId, updatedAt: new Date() })
