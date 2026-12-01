@@ -94,6 +94,14 @@ describe("email rendering", () => {
       body: "Thanks!",
       quoted: "earlier",
     });
+    expect(
+      renderEmailHtml({
+        html: '<div>Thanks</div><div class="gmail_quote">earlier</div>',
+        shouldLoadImages: false,
+        text: "Thanks earlier",
+        theme: "light",
+      }).kind
+    ).toBe("html");
   });
 
   test("enforces resource, link, and CSS sanitization policies on repeated renders", () => {

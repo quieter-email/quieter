@@ -104,6 +104,13 @@ const getPlainText = (root: Element): string | undefined => {
     ) {
       return undefined;
     }
+    if (
+      element.classList.contains("gmail_quote") &&
+      element.tagName !== "BLOCKQUOTE" &&
+      element.querySelector("blockquote") === null
+    ) {
+      return undefined;
+    }
     if (element.tagName === "A") {
       const href = element.getAttribute("href") ?? "";
       const label = element.textContent?.trim() ?? "";
