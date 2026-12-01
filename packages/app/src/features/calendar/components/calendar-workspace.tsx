@@ -1832,5 +1832,3 @@ export const CalendarWorkspace = (props: CalendarWorkspaceProps) => {
     />
   );
 };
-
-export { prefetchCalendarWorkspace } from "../domain/calendar-prefetch";

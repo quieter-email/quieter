@@ -1,4 +1,5 @@
 import { readUnifiedInboxPreferences } from "@quieter/app/features/mailbox/domain/unified-inbox";
+import { settingsTabPanels } from "@quieter/app/features/settings/components/settings-panels";
 import type { SettingsTab } from "@quieter/app/features/settings/domain/settings-tab";
 import { isSandboxMailboxId } from "@quieter/app/lib/sandbox-mailbox";
 import { mailboxSearchSchema } from "@quieter/app/route-search";
@@ -32,21 +33,21 @@ export const warmSettingsDestination = async ({
   signal?: AbortSignal;
   tab?: SettingsTab;
 }) => {
-  const {
-    loadPreferenceSettingsPanels,
-    loadSettingsTabPanel,
-    prefetchSettingsOverview,
-    prefetchSettingsTab,
-  } =
-    await import("@quieter/app/features/settings/components/settings-prefetch");
   if (signal?.aborted ?? false) {
     return;
   }
   await Promise.allSettled([
     loadRouteChunkByPath(router, "/settings"),
-    tab ? loadSettingsTabPanel(tab) : loadPreferenceSettingsPanels(),
-    isSandboxMode ? undefined : prefetchSettingsOverview(queryClient),
-    !isSandboxMode && tab ? prefetchSettingsTab(queryClient, tab) : undefined,
+    settingsTabPanels[tab ?? "overview"].preload(),
+    isSandboxMode
+      ? undefined
+      : (async () => {
+          const { prefetchSettingsOverview } =
+            await import("@quieter/app/features/settings/components/settings-prefetch");
+          if (signal?.aborted !== true) {
+            await prefetchSettingsOverview(queryClient);
+          }
+        })(),
   ]);
 };
 
@@ -61,10 +62,6 @@ export const warmComposeDestination = async ({
   queryClient: QueryClient;
   signal?: AbortSignal;
 }) => {
-  const [{ loadComposeWorkspace }, { orpc }] = await Promise.all([
-    import("@quieter/app/features/mailbox/components/mailbox-workspace/workspace-component-loaders"),
-    import("@quieter/app/lib/orpc"),
-  ]);
   if (signal?.aborted ?? false) {
     return;
   }
@@ -74,14 +71,25 @@ export const warmComposeDestination = async ({
     mailboxId.length > 0 &&
     !isSandboxMailboxId(mailboxId);
   await Promise.allSettled([
-    loadComposeWorkspace(),
+    (async () => {
+      const { loadComposeWorkspace } =
+        await import("@quieter/app/features/mailbox/components/mailbox-workspace/workspace-component-loaders");
+      if (signal?.aborted !== true) {
+        await loadComposeWorkspace();
+      }
+    })(),
     canWarmSnippets
-      ? queryClient.query(
-          orpc.mailSnippets.list.queryOptions({
-            input: { mailboxId },
-            staleTime: COMPOSE_SNIPPETS_STALE_MS,
-          })
-        )
+      ? (async () => {
+          const { orpc } = await import("@quieter/app/lib/orpc");
+          if (signal?.aborted !== true) {
+            await queryClient.query(
+              orpc.mailSnippets.list.queryOptions({
+                input: { mailboxId },
+                staleTime: COMPOSE_SNIPPETS_STALE_MS,
+              })
+            );
+          }
+        })()
       : undefined,
   ]);
 };
@@ -100,15 +108,7 @@ export const warmCalendarDestination = async ({
   queryClient: QueryClient;
   userId?: string | null;
 }) => {
-  const [workspace, accounts] = await Promise.allSettled([
-    import("@quieter/app/features/mailbox/components/mailbox-workspace/workspace-component-loaders"),
-    import("@quieter/app/lib/calendar-query"),
-  ]);
-  if (
-    eventScope?.signal.aborted === true ||
-    workspace.status === "rejected" ||
-    accounts.status === "rejected"
-  ) {
+  if (eventScope?.signal.aborted === true) {
     return;
   }
   const canWarmData =
@@ -116,17 +116,29 @@ export const warmCalendarDestination = async ({
     typeof userId === "string" &&
     userId.length > 0 &&
     userId !== "preview";
-  const { loadCalendarWorkspace } = workspace.value;
-  const { calendarAccountsQueryOptions } = accounts.value;
   await Promise.allSettled([
     (async () => {
-      const { prefetchCalendarWorkspace } = await loadCalendarWorkspace();
-      if (canWarmData && eventScope && !eventScope.signal.aborted) {
-        await prefetchCalendarWorkspace(queryClient, { ...eventScope, userId });
+      const { loadCalendarWorkspace } =
+        await import("@quieter/app/features/mailbox/components/mailbox-workspace/workspace-component-loaders");
+      if (eventScope?.signal.aborted !== true) {
+        await loadCalendarWorkspace();
       }
     })(),
-    canWarmData && eventScope === undefined
-      ? queryClient.query(calendarAccountsQueryOptions(userId))
+    canWarmData
+      ? (async () => {
+          if (eventScope === undefined) {
+            const { calendarAccountsQueryOptions } =
+              await import("@quieter/app/lib/calendar-query");
+            await queryClient.query(calendarAccountsQueryOptions(userId));
+          } else {
+            const { prefetchCalendarWorkspace } =
+              await import("../features/calendar/domain/calendar-prefetch");
+            await prefetchCalendarWorkspace(queryClient, {
+              ...eventScope,
+              userId,
+            });
+          }
+        })()
       : undefined,
   ]);
 };
@@ -147,7 +159,7 @@ export const warmInboxDestination = async ({
   userId?: string | null;
 }) => {
   const chunkPromise = Promise.allSettled([loadRouteChunkByPath(router, "/")]);
-  if (isSandboxMode || (signal?.aborted ?? false)) {
+  if (signal?.aborted ?? false) {
     await chunkPromise;
     return;
   }
@@ -177,33 +189,37 @@ export const warmInboxDestination = async ({
     ]);
     return;
   }
+  if (isSandboxMode) {
+    await chunkPromise;
+    return;
+  }
   const [
-    { gmailUnreadCountsQueryOptions, mailboxesQueryOptions },
+    { gmailUnreadCountsQueryOptions: unreadCountsOptions, mailboxesData },
     { labelsQueryOptions },
     { labelOrganizationQueryOptions },
     { managedLabelCountsQueryOptions },
     { messagesQueryOptions },
   ] = await Promise.all([
-    import("@quieter/app/lib/mailboxes-query"),
+    (async () => {
+      const { gmailUnreadCountsQueryOptions, mailboxesQueryOptions } =
+        await import("@quieter/app/lib/mailboxes-query");
+      const options = mailboxesQueryOptions();
+      const cached = queryClient.getQueryData(options.queryKey);
+      if (cached !== undefined || signal?.aborted === true) {
+        return { gmailUnreadCountsQueryOptions, mailboxesData: cached };
+      }
+      const [result] = await Promise.allSettled([queryClient.query(options)]);
+      return {
+        gmailUnreadCountsQueryOptions,
+        mailboxesData: result.status === "fulfilled" ? result.value : undefined,
+      };
+    })(),
     import("@quieter/app/lib/mail/labels-query"),
     import("@quieter/app/lib/mail/label-organization-query"),
     import("@quieter/app/lib/managed-mailbox-organization-query"),
     import("@quieter/app/lib/mail/inbox-query/sync"),
   ]);
-  if (signal?.aborted ?? false) {
-    return;
-  }
-  const mailboxesOptions = mailboxesQueryOptions();
-  let mailboxesData = queryClient.getQueryData(mailboxesOptions.queryKey);
-  if (!mailboxesData) {
-    try {
-      mailboxesData = await queryClient.query(mailboxesOptions);
-    } catch {
-      await chunkPromise;
-      return;
-    }
-  }
-  if (signal?.aborted ?? false) {
+  if (mailboxesData === undefined || signal?.aborted === true) {
     await chunkPromise;
     return;
   }
@@ -252,7 +268,7 @@ export const warmInboxDestination = async ({
       : route.mailbox;
   const tasks: Promise<unknown>[] = [chunkPromise];
   if (hasGmail) {
-    tasks.push(queryClient.query(gmailUnreadCountsQueryOptions()));
+    tasks.push(queryClient.query(unreadCountsOptions()));
   }
   for (const mailbox of targets) {
     if (mailbox.provider !== "api") {

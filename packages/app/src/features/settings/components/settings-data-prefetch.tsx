@@ -1,16 +1,18 @@
 "use client";
 
 import { fullOrganizationQueryOptions } from "@quieter/app/features/settings/components/organization-settings/domain";
-import { prefetchSettingsOverview } from "@quieter/app/features/settings/components/settings-prefetch";
+import {
+  personalMemoriesQueryOptions,
+  prefetchSettingsOverview,
+} from "@quieter/app/features/settings/components/settings-prefetch";
 import type { SettingsTab } from "@quieter/app/features/settings/domain/settings-tab";
 import { authClient } from "@quieter/app/lib/auth";
-import { usePrefetchQuery, useQueryClient } from "@tanstack/react-query";
+import {
+  usePrefetchInfiniteQuery,
+  usePrefetchQuery,
+  useQueryClient,
+} from "@tanstack/react-query";
 import { useEffect } from "react";
-
-const AccountDataPrefetch = () => {
-  authClient.useListPasskeys();
-  return null;
-};
 
 const OrganizationDetailPrefetch = ({
   organizationId,
@@ -34,14 +36,11 @@ const OrganizationDataPrefetch = () => {
 
 export const SettingsDataPrefetch = ({ tab }: { tab: SettingsTab }) => {
   const queryClient = useQueryClient();
+  authClient.useListPasskeys();
+  usePrefetchInfiniteQuery(personalMemoriesQueryOptions({ query: "" }));
   useEffect(() => {
     void prefetchSettingsOverview(queryClient);
   }, [queryClient]);
 
-  return (
-    <>
-      {tab === "overview" || tab === "account" ? <AccountDataPrefetch /> : null}
-      {tab === "organization" ? <OrganizationDataPrefetch /> : null}
-    </>
-  );
+  return tab === "organization" ? <OrganizationDataPrefetch /> : null;
 };

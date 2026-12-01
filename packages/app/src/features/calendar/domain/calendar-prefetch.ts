@@ -183,6 +183,13 @@ export const prefetchCalendarWorkspace = async (
   if (signal.aborted || !canPrefetchInBackground()) {
     return;
   }
+  const preferencesOptions = orpc.accountPreferences.get.queryOptions();
+  const preferencesReady =
+    queryClient.getQueryData(preferencesOptions.queryKey) === undefined
+      ? Promise.allSettled([
+          queryClient.query({ ...preferencesOptions, retry: false }),
+        ])
+      : undefined;
   let accounts: Awaited<
     ReturnType<typeof orpc.calendar.accounts.call>
   >["accounts"];
@@ -240,12 +247,7 @@ export const prefetchCalendarWorkspace = async (
   }).filter((calendar) => connected.has(calendar.connectionId));
   const timeZone =
     route.calendarTimeZone ?? Intl.DateTimeFormat().resolvedOptions().timeZone;
-  const preferencesOptions = orpc.accountPreferences.get.queryOptions();
-  if (queryClient.getQueryData(preferencesOptions.queryKey) === undefined) {
-    await Promise.allSettled([
-      queryClient.query({ ...preferencesOptions, retry: false }),
-    ]);
-  }
+  await preferencesReady;
   const { end, start } = getCalendarWorkspaceRange({
     date:
       route.calendarDate ??

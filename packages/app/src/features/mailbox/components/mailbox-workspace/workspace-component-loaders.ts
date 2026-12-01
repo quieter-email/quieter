@@ -1,23 +1,29 @@
-import { cn } from "@quieter/ui/cn";
-import { workspaceGutterClassName } from "@quieter/ui/workspace-section";
-
-// Lives here rather than in combined-mail-panels so the single-inbox path stays out of that chunk.
-export const messagePanelsClassName = cn(
-  workspaceGutterClassName,
-  "absolute inset-0 flex min-h-0 min-w-0 flex-col overflow-hidden lg:grid lg:grid-cols-[minmax(20rem,max(34%,405px))_minmax(0,1fr)] lg:grid-rows-[minmax(0,1fr)] lg:pl-(--workspace-gutter)"
-);
-
 const createPreloadableWorkspaceLoader = <Module>(
   load: () => Promise<Module>
 ) => {
+  let module: Module | undefined;
+  let pending: Promise<Module> | undefined;
+  const importModule = async () => {
+    try {
+      module = await load();
+      return module;
+    } catch (error) {
+      pending = undefined;
+      throw error;
+    }
+  };
   // oxlint-disable-next-line typescript/promise-function-async -- Return the observed promise itself, without creating another async promise.
   const loadWorkspace = () => {
-    const loading = load();
-    // Intent preloads may ignore this promise; mounted consumers still receive its rejection.
-    void Promise.allSettled([loading]);
-    return loading;
+    if (pending === undefined) {
+      pending = importModule();
+      // Intent preloads may ignore this promise; mounted consumers still receive its rejection.
+      void Promise.allSettled([pending]);
+    }
+    return pending;
   };
-  return loadWorkspace;
+  return Object.assign(loadWorkspace, {
+    getModule: () => module,
+  });
 };
 
 export const loadComposeWorkspace = createPreloadableWorkspaceLoader(
@@ -38,9 +44,9 @@ export const loadSnippetWorkspace = createPreloadableWorkspaceLoader(
 
 export const loadCalendarWorkspace = createPreloadableWorkspaceLoader(
   async () => {
-    const { CalendarWorkspace: Component, prefetchCalendarWorkspace } =
+    const { CalendarWorkspace: Component } =
       await import("@quieter/app/features/calendar/components/calendar-workspace");
-    return { default: Component, prefetchCalendarWorkspace };
+    return { default: Component };
   }
 );
 

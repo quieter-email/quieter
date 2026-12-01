@@ -16,7 +16,7 @@ import {
   RouterProvider,
 } from "@tanstack/react-router";
 import { act, useState } from "react";
-import type { ComponentProps, PropsWithChildren } from "react";
+import type { ComponentProps } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, describe, expect, test, vi } from "vite-plus/test";
 
@@ -52,9 +52,6 @@ vi.mock(import("@quieter/ui/action-footer"), () => ({
   ActionFooter: () => <div />,
 }));
 vi.mock(import("@quieter/ui/button"), () => ({ Button: () => <span /> }));
-vi.mock(import("@quieter/ui/workspace-section"), () => ({
-  WorkspaceSection: ({ children }: PropsWithChildren) => <div>{children}</div>,
-}));
 vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
 
 type DetailProps = ComponentProps<typeof MessageDetail>;

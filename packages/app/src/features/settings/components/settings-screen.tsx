@@ -6,26 +6,18 @@ import { ConnectorConnectionResult } from "@quieter/app/features/settings/compon
 import { GmailConnectionResult } from "@quieter/app/features/settings/components/gmail-connection-result";
 import { SettingsBreadcrumbs } from "@quieter/app/features/settings/components/settings-breadcrumbs";
 import { SettingsDataPrefetch } from "@quieter/app/features/settings/components/settings-data-prefetch";
-import {
-  SettingsLoadingState,
-  SettingsPageHeader,
-} from "@quieter/app/features/settings/components/settings-layout";
-import {
-  loadAccountBillingPanel,
-  loadAccountSettingsPanel,
-  loadAiSettingsPanel,
-  loadConnectorsSettingsPanel,
-  loadMailboxesSettingsPanel,
-  loadOrganizationSettingsPanel,
-  loadPreferenceSettingsPanels,
-} from "@quieter/app/features/settings/components/settings-prefetch";
+import { SettingsPageHeader } from "@quieter/app/features/settings/components/settings-layout";
+import { SettingsPanelSkeleton } from "@quieter/app/features/settings/components/settings-loading-page";
+import { settingsTabPanels } from "@quieter/app/features/settings/components/settings-panels";
 import { SettingsSearch } from "@quieter/app/features/settings/components/settings-search";
 import { SettingsSidebar } from "@quieter/app/features/settings/components/settings-sidebar";
-import { isDemoModeAvailable } from "@quieter/app/features/settings/domain/demo-mode-setting";
+import {
+  settingsTeamSection,
+  TEAM_SETTINGS_NAV,
+} from "@quieter/app/features/settings/domain/settings-destination";
 import { SETTINGS_TITLES } from "@quieter/app/features/settings/domain/settings-navigation";
 import { authClient } from "@quieter/app/lib/auth";
 import {
-  canPrefetchInBackground,
   scheduleBackgroundPrefetch,
   warmInboxDestination,
 } from "@quieter/app/lib/background-prefetch";
@@ -38,40 +30,9 @@ import { WorkspaceSection } from "@quieter/ui/workspace-section";
 import { WorkspaceSidebar } from "@quieter/ui/workspace-sidebar";
 import { useQueryClient } from "@tanstack/react-query";
 import { useRouter } from "@tanstack/react-router";
-import { lazy, Suspense, useEffect, useState } from "react";
+import { Suspense, useEffect, useState } from "react";
 import type { ReactNode } from "react";
 
-const AccountSettingsPanel = lazy(loadAccountSettingsPanel);
-const AccountBillingPanel = lazy(loadAccountBillingPanel);
-const AiSettingsPanel = lazy(loadAiSettingsPanel);
-const ConnectorsSettingsPanel = lazy(loadConnectorsSettingsPanel);
-const MailboxesSettingsPanel = lazy(loadMailboxesSettingsPanel);
-const OrganizationSettingsPanel = lazy(loadOrganizationSettingsPanel);
-
-const PreferencesSettingsPanel = lazy(
-  async () =>
-    await loadPreferenceSettingsPanels().then(
-      ({ PreferencesSettingsPanel: component }) => ({
-        default: component,
-      })
-    )
-);
-const DevelopmentSettingsPanel = lazy(
-  async () =>
-    await loadPreferenceSettingsPanels().then(
-      ({ DevelopmentSettingsPanel: component }) => ({
-        default: component,
-      })
-    )
-);
-const DevelopmentSettingsUnavailable = lazy(
-  async () =>
-    await loadPreferenceSettingsPanels().then(
-      ({ DevelopmentSettingsUnavailable: component }) => ({
-        default: component,
-      })
-    )
-);
 type SettingsUser = {
   email: string;
   emailVerified: boolean;
@@ -95,44 +56,38 @@ export const SettingsScreen = ({
   const routeSearch = settingsRouteApi.useSearch();
   const { from, tab } = routeSearch;
   const userId = session.data?.user.id ?? initialUser.id;
+  useEffect(() => {
+    void Promise.allSettled(
+      [...new Set(Object.values(settingsTabPanels))].map(async (panel) => {
+        await panel.preload();
+      })
+    );
+  }, []);
   useEffect(
     () =>
       scheduleBackgroundPrefetch(queryClient, async (signal) => {
-        await Promise.allSettled([
-          warmInboxDestination({
-            from,
-            isSandboxMode: preview !== null,
-            queryClient,
-            router,
-            signal,
-            userId,
-          }),
-          loadPreferenceSettingsPanels(),
-        ]);
-        for (const load of [
-          loadAccountSettingsPanel,
-          loadAccountBillingPanel,
-          loadMailboxesSettingsPanel,
-          loadOrganizationSettingsPanel,
-          loadConnectorsSettingsPanel,
-          loadAiSettingsPanel,
-        ]) {
-          if (signal.aborted || !canPrefetchInBackground()) {
-            return;
-          }
-          await Promise.allSettled([load()]);
-        }
+        await warmInboxDestination({
+          from,
+          isSandboxMode: preview !== null,
+          queryClient,
+          router,
+          signal,
+          userId,
+        });
       }),
     [from, preview, queryClient, router, userId]
   );
-  const preferences = [
-    "overview",
-    "appearance",
-    "reading",
-    "privacy",
-    "shortcuts",
-  ].includes(tab);
+  const { Panel } = settingsTabPanels[tab];
   const title = SETTINGS_TITLES[tab];
+  const panelHasHeader =
+    tab === "organization" || tab === "mailboxes" || tab === "connectors";
+  const loadingTitle =
+    tab === "organization" && routeSearch.organizationId !== ""
+      ? (TEAM_SETTINGS_NAV.find(
+          ({ view }) =>
+            view === settingsTeamSection(routeSearch.organizationView)
+        )?.title ?? title)
+      : title;
   return (
     <SettingsSearch
       key={`${tab}-${routeSearch.organizationId}-${routeSearch.mailboxId}`}
@@ -181,34 +136,20 @@ export const SettingsScreen = ({
                   {!isMobileOpen && results}
                   <div hidden={searching} className="space-y-6">
                     <SettingsBreadcrumbs />
-                    {tab !== "organization" &&
-                      tab !== "mailboxes" &&
-                      tab !== "connectors" && (
-                        <SettingsPageHeader title={title} />
-                      )}
+                    {!panelHasHeader && <SettingsPageHeader title={title} />}
                     <Suspense
                       fallback={
-                        <SettingsLoadingState
-                          className="min-h-64"
-                          label={`Loading ${title ?? "settings"}`}
-                        />
+                        <>
+                          {panelHasHeader && (
+                            <SettingsPageHeader title={loadingTitle} />
+                          )}
+                          <SettingsPanelSkeleton
+                            label={`Loading ${loadingTitle}`}
+                          />
+                        </>
                       }
                     >
-                      {preferences && <PreferencesSettingsPanel />}
-                      {tab === "ai" && <AiSettingsPanel />}
-                      {tab === "development" &&
-                        (isDemoModeAvailable() ? (
-                          <DevelopmentSettingsPanel />
-                        ) : (
-                          <DevelopmentSettingsUnavailable />
-                        ))}
-                      {tab === "account" && (
-                        <AccountSettingsPanel initialUser={initialUser} />
-                      )}
-                      {tab === "billing" && <AccountBillingPanel />}
-                      {tab === "mailboxes" && <MailboxesSettingsPanel />}
-                      {tab === "connectors" && <ConnectorsSettingsPanel />}
-                      {tab === "organization" && <OrganizationSettingsPanel />}
+                      <Panel initialUser={initialUser} />
                     </Suspense>
                   </div>
                 </div>

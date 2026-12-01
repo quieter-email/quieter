@@ -11,6 +11,7 @@ import {
   SettingsLoadingState,
   settingsSurfaceVariants,
 } from "@quieter/app/features/settings/components/settings-layout";
+import { personalMemoriesQueryOptions } from "@quieter/app/features/settings/components/settings-prefetch";
 import { toastError } from "@quieter/app/lib/error-toast";
 import { orpc } from "@quieter/app/lib/orpc";
 import { AI_MEMORY_BULK_DELETE_LIMIT } from "@quieter/orpc";
@@ -85,16 +86,7 @@ export const PersonalizationMemories = ({
     };
   }, [search]);
   const memories = useInfiniteQuery(
-    orpc.ai.memories.infiniteOptions({
-      getNextPageParam: (page) => page.nextCursor ?? undefined,
-      initialPageParam: undefined,
-      input: (cursor: string | undefined) => ({
-        category,
-        cursor,
-        limit: 20,
-        query,
-      }),
-    })
+    personalMemoriesQueryOptions({ category, query })
   );
   const items = memories.data?.pages.flatMap((page) => page.items) ?? [];
   const { fetchNextPage, hasNextPage, isFetchNextPageError, isFetching } =

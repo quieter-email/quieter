@@ -40,5 +40,6 @@ export const Route = createFileRoute("/_app/settings")({
       user,
     };
   },
+  pendingMs: 0,
   pendingComponent: SettingsPendingPage,
 });

@@ -1,5 +1,6 @@
 import { AppProviders } from "@quieter/app/components/app-providers";
 import { LoadingPage } from "@quieter/app/components/loading-page";
+import { SettingsLoadingPage } from "@quieter/app/features/settings/components/settings-loading-page";
 import { authClient } from "@quieter/app/lib/auth";
 import {
   mailboxSearchSchema,
@@ -116,8 +117,14 @@ const inboxRoute = createRoute({
     return { user };
   },
   path: "/",
+  pendingMs: 0,
   pendingComponent: LoadingPage,
 });
+
+const SettingsPendingPage = () => {
+  const { tab } = settingsRoute.useSearch();
+  return <SettingsLoadingPage tab={tab} />;
+};
 
 const settingsRoute = createRoute({
   validateSearch: zodValidator(settingsSearchSchema),
@@ -140,7 +147,8 @@ const settingsRoute = createRoute({
     return { gmailError: null, user };
   },
   path: "/settings",
-  pendingComponent: LoadingPage,
+  pendingMs: 0,
+  pendingComponent: SettingsPendingPage,
 });
 
 const onboardingRoute = createRoute({

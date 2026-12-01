@@ -19,7 +19,10 @@ import { syncUnlinkedBrowserDrafts } from "@quieter/app/features/compose/domain/
 import { useKeyboardShortcuts } from "@quieter/app/features/hotkeys/components/keyboard-shortcuts-context";
 import { MailSubviewHeader } from "@quieter/app/features/mailbox/components/mail-subview-header";
 import { FirstRunManagedMailSetup } from "@quieter/app/features/mailbox/components/mailbox-workspace/first-run-managed-mail-setup";
-import { MailboxMessagesPanel } from "@quieter/app/features/mailbox/components/mailbox-workspace/mailbox-messages-panel";
+import {
+  MailboxMessagesPanel,
+  messagePanelsClassName,
+} from "@quieter/app/features/mailbox/components/mailbox-workspace/mailbox-messages-panel";
 import { useMailboxSearchActions } from "@quieter/app/features/mailbox/components/mailbox-workspace/use-mailbox-route-search";
 import {
   loadAssistantSidebar,
@@ -30,7 +33,6 @@ import {
   loadMailboxChat,
   loadMailboxOrganizer,
   loadSnippetWorkspace,
-  messagePanelsClassName,
 } from "@quieter/app/features/mailbox/components/mailbox-workspace/workspace-component-loaders";
 import type { MailboxWorkspaceView } from "@quieter/app/features/mailbox/domain/mailbox-workspace-view";
 import { MailSidebar } from "@quieter/app/features/navigation/components/mail-sidebar";
@@ -56,6 +58,7 @@ import {
   DropdownMenuTrigger,
 } from "@quieter/ui/dropdown-menu";
 import { Icon } from "@quieter/ui/icon";
+import { Skeleton } from "@quieter/ui/skeleton";
 import { Text } from "@quieter/ui/text";
 import { WorkspaceDock } from "@quieter/ui/workspace-dock";
 import {
@@ -79,16 +82,32 @@ import {
   useRef,
   useState,
 } from "react";
-import type { ComponentProps, ReactNode } from "react";
+import type { ComponentProps, ComponentType, ReactNode } from "react";
 
 import { useCommandPalette } from "../../../hotkeys/components/command-palette-context";
 
-const AssistantSidebar = lazy(loadAssistantSidebar);
-const CalendarWorkspace = lazy(loadCalendarWorkspace);
-const CombinedMailPanels = lazy(loadCombinedMailPanels);
-const LabelsWorkspacePanel = lazy(loadLabelsWorkspacePanel);
-const MailboxChat = lazy(loadMailboxChat);
-const MailboxOrganizer = lazy(loadMailboxOrganizer);
+type WorkspaceModuleResource<Module> = (() => Promise<Module>) & {
+  getModule: () => Module | undefined;
+};
+
+const createWorkspaceComponent = <Props extends object>(
+  load: WorkspaceModuleResource<{ default: ComponentType<Props> }>
+) => {
+  const LazyComponent = lazy(load);
+  const fallback = { default: LazyComponent };
+  return function Workspace(props: Props) {
+    // oxlint-disable-next-line react/hook-use-state -- Keep the component type stable after a cold mount.
+    const [{ default: Component }] = useState(load.getModule() ?? fallback);
+    return <Component {...props} />;
+  };
+};
+
+const AssistantSidebar = createWorkspaceComponent(loadAssistantSidebar);
+const CalendarWorkspace = createWorkspaceComponent(loadCalendarWorkspace);
+const CombinedMailPanels = createWorkspaceComponent(loadCombinedMailPanels);
+const LabelsWorkspacePanel = createWorkspaceComponent(loadLabelsWorkspacePanel);
+const MailboxChat = createWorkspaceComponent(loadMailboxChat);
+const MailboxOrganizer = createWorkspaceComponent(loadMailboxOrganizer);
 
 type MailboxSidebarGroups = ComponentProps<typeof MailSidebar>["groups"];
 type MailboxSidebarChats = { id: string; title: string | null }[];
@@ -175,14 +194,12 @@ const ComposeWorkspaceLoading = ({
       closeAction={{ label: "Close composer", onClick: onClose }}
       onOpenSidebar={onOpenSidebar}
     />
-    <output
-      aria-label="Loading composer"
-      aria-live="polite"
-      className="mx-auto flex min-h-0 w-full max-w-3xl flex-1 flex-col items-center justify-center gap-3 p-6 text-body text-muted-fg sm:p-8"
-    >
-      <Icon aria-hidden size={20} animation="spin" icon={Loading03Icon} />
-      Loading composer…
-    </output>
+    <div className="mx-auto w-full max-w-3xl space-y-4 p-6 sm:p-8">
+      <output className="sr-only">Loading composer</output>
+      <Skeleton className="h-8 w-64 max-w-full" />
+      <Skeleton className="h-8 w-full" />
+      <Skeleton className="h-32 w-full" />
+    </div>
   </div>
 );
 
@@ -192,7 +209,32 @@ const preloadAssistantModules = () => {
 };
 
 const PanelLoading = ({ label }: { label: string }) => (
-  <p className="p-6 text-body-sm text-muted-fg">{`Loading ${label}…`}</p>
+  <output className="block p-6 text-body-sm text-muted-fg">
+    {`Loading ${label}…`}
+  </output>
+);
+
+const CalendarLoading = () => (
+  <WorkspaceSection
+    aria-label="Calendar workspace"
+    className="flex"
+    layout="cell"
+  >
+    <WorkspaceHeader>
+      <Text as="h1" size="lg" weight="medium">
+        Calendar
+      </Text>
+    </WorkspaceHeader>
+    <div className="m-2 mt-0 grid min-h-0 flex-1 grid-cols-7 gap-1 overflow-hidden">
+      <output className="sr-only">Loading calendar</output>
+      {["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"].map((day) => (
+        <div className="min-w-0 space-y-4 bg-section p-2" key={day}>
+          <Skeleton className="h-3 w-10 max-w-full" />
+          <Skeleton className="h-10 w-full" />
+        </div>
+      ))}
+    </div>
+  </WorkspaceSection>
 );
 
 const AssistantSidebarLoading = ({
@@ -257,42 +299,19 @@ const SubviewLoading = ({
     <WorkspaceHeader>
       <MailSubviewHeader onOpenSidebar={onOpenSidebar} title={title} />
     </WorkspaceHeader>
-    <output
-      aria-label={`Loading ${label}`}
-      aria-live="polite"
-      className="flex flex-1 items-center justify-center gap-3 text-body text-muted-fg"
-    >
-      <Icon aria-hidden size={20} animation="spin" icon={Loading03Icon} />
-      {`Loading ${label}…`}
-    </output>
+    <div className="space-y-4 p-4">
+      <output className="sr-only">{`Loading ${label}`}</output>
+      {["w-24", "w-44", "w-32", "w-40"].map((width) => (
+        <div className="space-y-2" key={width}>
+          <div className={width}>
+            <Skeleton className="h-3 w-full" />
+          </div>
+          <Skeleton className="h-2 w-72 max-w-full" />
+        </div>
+      ))}
+    </div>
   </WorkspaceSection>
 );
-
-type WorkspaceModuleResource<Module> = {
-  load: () => Promise<Module>;
-  readonly module: Module | undefined;
-};
-
-const createWorkspaceModuleResource = <Module,>(
-  load: () => Promise<Module>
-): WorkspaceModuleResource<Module> => {
-  let module: Module | undefined;
-  return {
-    async load() {
-      module = await load();
-      return module;
-    },
-    get module() {
-      return module;
-    },
-  };
-};
-
-const composeWorkspaceResource =
-  createWorkspaceModuleResource(loadComposeWorkspace);
-
-const snippetWorkspaceResource =
-  createWorkspaceModuleResource(loadSnippetWorkspace);
 
 // Keep module loading in state so Suspense cannot postpone a ready workspace.
 const useWorkspaceModule = <Module,>(
@@ -300,7 +319,10 @@ const useWorkspaceModule = <Module,>(
 ) => {
   const [loadState, setLoadState] = useState<
     { module: Module } | { error: unknown } | null
-  >(() => (resource.module === undefined ? null : { module: resource.module }));
+  >(() => {
+    const module = resource.getModule();
+    return module === undefined ? null : { module };
+  });
 
   useEffect((): (() => void) | undefined => {
     if (loadState !== null) {
@@ -309,7 +331,7 @@ const useWorkspaceModule = <Module,>(
     let active = true;
     const load = async () => {
       try {
-        const module = await resource.load();
+        const module = await resource();
         if (active) {
           setLoadState({ module });
         }
@@ -339,7 +361,7 @@ const ComposeWorkspace = (
     Awaited<ReturnType<typeof loadComposeWorkspace>>["default"]
   >
 ) => {
-  const module = useWorkspaceModule(composeWorkspaceResource);
+  const module = useWorkspaceModule(loadComposeWorkspace);
   if (module === null) {
     return (
       <ComposeWorkspaceLoading
@@ -357,7 +379,7 @@ const SnippetWorkspace = (
     Awaited<ReturnType<typeof loadSnippetWorkspace>>["default"]
   >
 ) => {
-  const module = useWorkspaceModule(snippetWorkspaceResource);
+  const module = useWorkspaceModule(loadSnippetWorkspace);
   if (module === null) {
     return (
       <SubviewLoading
@@ -892,20 +914,11 @@ const MailboxWorkspaceContentInner = ({
   let mailboxContent: ReactNode;
   if (!selectedMailboxId && isMailboxesPending) {
     mailboxContent = (
-      <WorkspaceSection>
-        <MobileHeader
-          leading="sidebar"
-          onLeadingClick={onOpenSidebar}
-          title="Mail"
-        />
-        <output
-          aria-label="Loading mailboxes"
-          aria-live="polite"
-          className="flex min-h-0 flex-1 items-center justify-center gap-3 px-6 text-body-sm text-muted-fg"
-        >
-          Loading mailboxes…
-        </output>
-      </WorkspaceSection>
+      <SubviewLoading
+        label="mailboxes"
+        onOpenSidebar={onOpenSidebar}
+        title="Mail"
+      />
     );
   } else if (!selectedMailboxId && isMailboxesError) {
     mailboxContent = (
@@ -1443,7 +1456,7 @@ const MailboxWorkspaceContentInner = ({
               }
             >
               <Activity mode={calendarActive ? "visible" : "hidden"}>
-                <Suspense fallback={<PanelLoading label="calendar" />}>
+                <Suspense fallback={<CalendarLoading />}>
                   <CalendarWorkspace
                     isMobileSidebarOpen={layoutState.isMobileSidebarOpen}
                     onMobileSidebarOpenChange={onMobileOpenChange}
