@@ -240,6 +240,9 @@ jobs:
       - name: Build public site Worker
         run: vp run @quieter/site#build
 
+      - name: Build UI catalog
+        run: vp run @quieter/ui-catalog#build
+
       # Cloudflare recovery and partial applies can change resources outside
       # the last successful SST state. Refresh before planning in those cases.
       - name: Check for recovery drift since last deploy
@@ -474,3 +477,22 @@ jobs:
             .sst/web-deployment.json
           if-no-files-found: ignore
           retention-days: 90
+
+      - name: Deploy UI catalog
+        working-directory: apps/ui
+        env:
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_DEFAULT_ACCOUNT_ID }}
+        run: vp exec cf deploy dist
+
+      - name: Verify the public catalog
+        timeout-minutes: 3
+        run: |
+          catalog_url=https://ui.quieter.email
+          catalog_html="$RUNNER_TEMP/ui-catalog.html"
+          curl_args=(--fail --silent --show-error --connect-timeout 5 --max-time 10
+            --retry 8 --retry-all-errors --retry-delay 5)
+          curl "${curl_args[@]}" --output "$catalog_html" "$catalog_url/"
+          grep -Fq '<title>Quieter UI</title>' "$catalog_html"
+          entry=$(sed -n 's/.*<script type="module"[^>]*src="\([^"]*\)".*/\1/p' "$catalog_html")
+          test -n "$entry"
+          curl "${curl_args[@]}" --output /dev/null "$catalog_url$entry"
