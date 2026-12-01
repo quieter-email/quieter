@@ -57,6 +57,7 @@ type ControlOperationDefinition = {
       effect: { kind: "read" };
       capability?: never;
       organizationManager?: never;
+      supportsApiMailbox?: true;
     }
   | {
       capability?: keyof MailboxCapabilities;
@@ -76,12 +77,14 @@ export const controlOperations = [
     effect: { kind: "read" },
     id: "mail.search",
     scope: "mail:read",
+    supportsApiMailbox: true,
     target: "mailbox",
   },
   {
     effect: { kind: "read" },
     id: "mail.read_thread",
     scope: "mail:read",
+    supportsApiMailbox: true,
     target: "mailbox",
   },
   {

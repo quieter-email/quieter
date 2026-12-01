@@ -6,7 +6,7 @@ This document records the authority contract, shared wire contracts, and applica
 
 ## Credentials and scope
 
-The initial server authority boundary accepts a current application session. It derives the actor and session identity server-side. It rejects requests with an Authorization credential, including a transactional key accompanied by a valid session cookie. An adapter must not reinterpret a failed bearer credential as session authentication.
+The initial server authority boundary accepts a current application session. It derives the actor and session identity server-side. It rejects requests carrying `Authorization`, `X-API-Key`, or `API-Key` headers, including when a valid session cookie is present.
 
 Delegated management bearer credentials are unsupported until a separate verified credential path exists. A JSON object containing a user identifier, role, or claimed scopes is never a credential. Transactional key verification must not construct a management identity. Reusing a key table or authentication library in a future implementation does not remove the need for a separate credential audience, verifier, and revocation path.
 
@@ -18,8 +18,8 @@ Targets have distinct meanings:
 | --- | --- |
 | Current user | Only the authenticated actor. There is no caller-selected user identifier. |
 | Organization | Current membership, with admin or owner authority for settings management. |
-| Mailbox | Explicit mailbox and organization, owned Gmail or a current managed-mail grant. The selected organization must match the mailbox's actual organization. |
-| Calendar account | Explicit connection owned by the authenticated actor. A mailbox grant does not grant access to another user's calendar account. |
+| Mailbox | Explicit mailbox and matching organization. Inbox access follows existing Gmail ownership and managed-mail grants. Searching or reading the team's API messages requires current organization membership. Automation follows the application's automation-specific mailbox access checks. |
+| Calendar account | Explicit connection owned by the authenticated actor. A connection that needs to be restored returns `REAUTHENTICATION_REQUIRED`. |
 
 Organization membership does not reveal private Gmail or private managed mailboxes. Managed direct and division grants retain their existing role rules. Division grants apply only to shared managed mailboxes. Private managed owners retain their established access. Credential delegation, when implemented, can narrow the actor's current permissions; it cannot add another user's authority.
 
@@ -33,7 +33,7 @@ The table distinguishes the first management milestone from the broader dashboar
 | --- | --- | --- |
 | Mailbox discovery, `routers/mail/mailboxes.ts` | Initial read contract | Preserve existing mailbox groups, preferences, default selection, connection state, and capability enrichment. Filter to granted targets without exposing inaccessible mailboxes. |
 | Mail list, provider search, thread read, `mail/queries.ts` | Initial read contract | Call complete application operations. Preserve managed and Gmail dispatch, importance and unsubscribe metadata, source references, revisions, and current coverage limits. No raw provider shortcuts. |
-| Calendar accounts, calendars, events, `calendar/service.ts` | Initial read contract | Only the actor's explicit accounts and supported existing reads. Reauthentication and unavailable sources remain visible. Availability proposals wait for the separately integrated service. |
+| Calendar accounts, calendars, events, `calendar/service.ts` | Initial read contract | Only the actor's explicit accounts and supported existing reads. Reauthentication and unavailable sources remain visible. Availability proposals and booking links are outside this contract. |
 | Read state, placement, labels, importance, `mail/mutations.ts` | Mutation authority contract | Provider-neutral supported actions only, with the existing mailbox capabilities and exact target. External execution requires the mutation protections below. Permanent deletion is not supported by current mailbox capabilities. |
 | Drafts and sends, `mail/compose.ts` | Later approved mutation contract | Keep draft preparation distinct from sending. Reuse compose locks, send safeguards, scheduled-send receipts, and truthful Undo Send cutoffs. No direct provider send path. |
 | Draft and message attachments, delivery status, inspector, `mail/queries.ts` | Additional coverage pending | Preserve attachment ownership and output sanitization. Do not expose raw provider credentials or database records. |

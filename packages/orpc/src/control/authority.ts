@@ -1,5 +1,10 @@
 import { ORPCError } from "@orpc/server";
+import { getMailboxCapabilities } from "@quieter/mail/data-plane";
 import type { MailboxCapabilities } from "@quieter/mail/data-plane";
+import {
+  isOrganizationApiMailboxId,
+  parseOrganizationApiMailboxId,
+} from "@quieter/mail/messages";
 
 import { controlOperations, controlTargetSchema } from "./registry";
 import type {
@@ -25,6 +30,10 @@ export type ControlAuthorizationServices = {
     organizationId: string;
     userId: string;
   }) => Promise<void>;
+  getAutomationMailboxOrganizationId?: (input: {
+    mailboxId: string;
+    userId: string;
+  }) => Promise<string>;
   getMailboxAccess: (input: { mailboxId: string; userId: string }) => Promise<{
     capabilities: MailboxCapabilities;
     organizationId: string;
@@ -36,10 +45,11 @@ const authorizationServices: ControlAuthorizationServices = {
   assertCalendarAccess: async (input) => {
     const { getCalendarAccountForUser } = await import("../calendar/service");
     const account = await getCalendarAccountForUser(input);
+    if (account.status === "needs-reconnect") {
+      throw new ORPCError("REAUTHENTICATION_REQUIRED", { status: 401 });
+    }
     if (account.status !== "connected") {
-      throw new ORPCError(
-        account.status === "needs-reconnect" ? "UNAUTHORIZED" : "FORBIDDEN"
-      );
+      throw new ORPCError("FORBIDDEN");
     }
   },
   assertOrganizationAccess: async ({ manage, ...input }) => {
@@ -53,7 +63,25 @@ const authorizationServices: ControlAuthorizationServices = {
       await assertUserOrganizationMember(input);
     }
   },
+  getAutomationMailboxOrganizationId: async (input) => {
+    const { assertAgentMailboxAccess } = await import("../mail-agent/access");
+    const mailbox = await assertAgentMailboxAccess(input);
+    return mailbox.organizationId;
+  },
   getMailboxAccess: async (input) => {
+    const organizationId = parseOrganizationApiMailboxId(input.mailboxId);
+    if (organizationId !== null) {
+      const { assertUserOrganizationMember } =
+        await import("../mail-domain/service");
+      await assertUserOrganizationMember({
+        organizationId,
+        userId: input.userId,
+      });
+      return {
+        capabilities: getMailboxCapabilities({ provider: "api" }),
+        organizationId,
+      };
+    }
     const { assertAccessibleMailbox } = await import("../mailbox/service");
     return await assertAccessibleMailbox(input);
   },
@@ -123,10 +151,22 @@ const authorizeTarget = async (input: {
   }
   switch (target.kind) {
     case "mailbox": {
-      const mailbox = await services.getMailboxAccess({
-        mailboxId: target.mailboxId,
-        userId,
-      });
+      if (
+        isOrganizationApiMailboxId(target.mailboxId) &&
+        !("supportsApiMailbox" in operation)
+      ) {
+        throw new ORPCError("NOT_FOUND");
+      }
+      const mailboxInput = { mailboxId: target.mailboxId, userId };
+      if (operation.id === "automation.read") {
+        const organizationId =
+          await services.getAutomationMailboxOrganizationId?.(mailboxInput);
+        if (organizationId !== target.organizationId) {
+          throw new ORPCError("NOT_FOUND");
+        }
+        break;
+      }
+      const mailbox = await services.getMailboxAccess(mailboxInput);
       if (
         mailbox.organizationId !== target.organizationId ||
         ("capability" in operation &&
