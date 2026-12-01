@@ -5,7 +5,7 @@ import { AuthLayout } from "@quieter/app/components/auth-layout";
 import { GoogleLogo } from "@quieter/app/components/google-logo";
 import { setDemoModeEnabled } from "@quieter/app/features/settings/domain/demo-mode-setting";
 import { setManagedDemoModeEnabled } from "@quieter/app/features/settings/domain/managed-demo-mode-setting";
-import { authClient } from "@quieter/app/lib/auth";
+import { authClient, deviceCleanupNotice } from "@quieter/app/lib/auth";
 import { toastError } from "@quieter/app/lib/error-toast";
 import {
   isPreviewPersonasAvailable,
@@ -504,7 +504,7 @@ const PreviewPersonaPicker = ({ navigate }: { navigate: AuthNavigate }) => {
 };
 
 export const AuthScreen = () => {
-  const { error, returnTo } = authRouteApi.useSearch();
+  const { deviceCleanup, error, returnTo } = authRouteApi.useSearch();
   const navigate = authRouteApi.useNavigate();
   let authError = error ? AUTHENTICATION_ERROR_MESSAGE : null;
   if (error === "google_account_mismatch") {
@@ -520,6 +520,11 @@ export const AuthScreen = () => {
 
   return (
     <AuthLayout title="Continue to quieter">
+      {deviceCleanup === "unavailable" ? (
+        <output className="mb-4 block text-body text-muted-fg">
+          {deviceCleanupNotice}
+        </output>
+      ) : null}
       <AuthCredentials
         electronQuery={electronQuery}
         key={returnTo ?? ""}

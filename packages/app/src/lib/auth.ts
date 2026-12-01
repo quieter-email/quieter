@@ -8,12 +8,14 @@ import {
   DESKTOP_AUTH_CLIENT_ID,
   DESKTOP_AUTH_PROTOCOL_SCHEME,
 } from "@quieter/auth/desktop";
+import * as Sentry from "@sentry/react";
 import {
   lastLoginMethodClient,
   magicLinkClient,
   organizationClient,
 } from "better-auth/client/plugins";
 import { createAuthClient } from "better-auth/react";
+import { z } from "zod";
 
 import { appFetch } from "../runtime";
 import { draftRecoveryJournal } from "./draft-recovery-journal";
@@ -71,6 +73,72 @@ export let authClient = createAppAuthClient();
 
 export const configureAppAuthClient = (options: { baseURL: string }) => {
   authClient = createAppAuthClient(options);
+};
+
+export const deviceCleanupNotice =
+  "Some data could not be removed from this device. Clear site data in your browser settings if this is a shared device.";
+
+export const captureBrowserSessionCleanup = (sessionId: string) => {
+  const clearQueries = captureQueryPersistenceCleanup(sessionId);
+  const clearRecovery = draftRecoveryJournal.captureCleanup(sessionId);
+  return {
+    finish: async (): Promise<"complete" | "unavailable"> => {
+      const deadline = Promise.withResolvers<null>();
+      const timer = setTimeout(() => {
+        deadline.resolve(null);
+      }, 3000);
+      const results = await Promise.race([
+        Promise.allSettled([clearQueries?.(), clearRecovery?.()]),
+        deadline.promise,
+      ]);
+      clearTimeout(timer);
+      if (results === null) {
+        return "unavailable";
+      }
+      const failures = results
+        .filter((result) => result.status === "rejected")
+        .map((result): unknown => result.reason);
+      if (failures.length > 0) {
+        Sentry.captureException(
+          new AggregateError(failures, "Device session cleanup failed."),
+          { tags: { boundary: "device-session-cleanup" } }
+        );
+      }
+      return clearQueries?.hasDurableCleanup === true &&
+        clearRecovery !== undefined &&
+        failures.length === 0
+        ? "complete"
+        : "unavailable";
+    },
+    isDurableAuthorityCurrent: async () =>
+      clearRecovery !== undefined &&
+      clearQueries !== undefined &&
+      (await clearQueries.isCurrent()),
+  };
+};
+
+export const signOutWebSession = async (sessionId: string) => {
+  const cleanup = captureBrowserSessionCleanup(sessionId);
+  const response = await appFetch("/api/auth/retire-session", {
+    body: JSON.stringify({ sessionId }),
+    credentials: "same-origin",
+    headers: { "content-type": "application/json" },
+    method: "POST",
+  });
+  let payload: unknown;
+  try {
+    payload = await response.json();
+  } catch {
+    payload = null;
+  }
+  const body = z
+    .object({ message: z.string().optional(), success: z.boolean().optional() })
+    .safeParse(payload);
+  if (!response.ok || body.data?.success !== true) {
+    const message = body.data?.message ?? "Could not sign out.";
+    throw new Error(message, { cause: { message, status: response.status } });
+  }
+  return await cleanup.finish();
 };
 
 export const signOut = async () => {

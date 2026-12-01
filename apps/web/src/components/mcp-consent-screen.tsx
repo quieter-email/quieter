@@ -1,7 +1,7 @@
 "use client";
 
 import { AuthLayout } from "@quieter/app/components/auth-layout";
-import { signOut } from "@quieter/app/lib/auth";
+import { signOutWebSession } from "@quieter/app/lib/auth";
 import { toastError } from "@quieter/app/lib/error-toast";
 import { appFetch } from "@quieter/app/runtime";
 import { ActionFooter } from "@quieter/ui/action-footer";
@@ -16,7 +16,7 @@ const routeApi = getRouteApi("/_app/oauth/consent");
 const consentResponseSchema = z.object({ url: z.string().min(1) });
 
 export const McpConsentScreen = () => {
-  const { consent, email, userId } = routeApi.useLoaderData();
+  const { consent, email, sessionId, userId } = routeApi.useLoaderData();
   const search = routeApi.useSearch();
   const loginHref = `/oauth/login?${new URLSearchParams(search)}`;
 
@@ -54,13 +54,17 @@ export const McpConsentScreen = () => {
   });
   // oxlint-disable-next-line react-doctor/query-mutation-missing-invalidation -- Signing out clears every cached query.
   const switchAccountMutation = useMutation({
-    mutationFn: signOut,
+    mutationFn: signOutWebSession,
     mutationKey: ["auth", "mcp", "switch-account"],
     onError: (error) => {
       toastError(error, { boundary: "mcp-switch-account" });
     },
-    onSuccess: () => {
-      window.location.assign(loginHref);
+    onSuccess: (deviceCleanup) => {
+      window.location.assign(
+        deviceCleanup === "unavailable"
+          ? `${loginHref}&deviceCleanup=unavailable`
+          : loginHref
+      );
     },
   });
 
@@ -134,7 +138,7 @@ export const McpConsentScreen = () => {
         disabled={isBusy}
         fullWidth
         onClick={() => {
-          switchAccountMutation.mutate();
+          switchAccountMutation.mutate(sessionId);
         }}
         type="button"
         variant="ghost"

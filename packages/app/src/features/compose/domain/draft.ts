@@ -597,6 +597,7 @@ export const loadComposeRuntimeFile = async <
           },
           { signal }
         );
+        signal?.throwIfAborted();
         if (!pending.removed) {
           rememberRuntimeFile(asset.id, file);
         }

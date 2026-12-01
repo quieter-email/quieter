@@ -494,39 +494,54 @@ export const setQueryPersistenceUser = (
   void mailCache.setUser(persistenceUser, sessionId);
 };
 
-export const captureQueryPersistenceCleanup = () => {
+export const captureQueryPersistenceCleanup = (expectedSessionId?: string) => {
   const previousSession = persistenceSession;
   const previousUser = persistenceUser;
-  const previousClient = persistenceClient;
-  const clear = mailCache.captureCleanup();
-  if (!clear) {
+  const matches =
+    expectedSessionId === undefined || expectedSessionId === previousSession;
+  const previousClient = matches ? persistenceClient : undefined;
+  const clear = matches
+    ? mailCache.captureCleanup(expectedSessionId)
+    : undefined;
+  const retiringSession = expectedSessionId ?? previousSession;
+  if (expectedSessionId === undefined && clear === undefined) {
     return undefined;
   }
   return Object.assign(
     async () => {
-      purgeAuthorizedSessionUser(previousSession);
-      invalidateQuerySession(previousClient);
       if (
+        matches &&
         persistenceSession === previousSession &&
         persistenceUser === previousUser &&
         persistenceClient === previousClient
       ) {
-        const currentClient = persistenceClient;
         updatePersistenceOwner(undefined);
-        currentClient?.clear();
+        mailCache.detach();
+        purgeAuthorizedSessionUser(retiringSession);
+        previousClient?.clear();
+      } else {
+        if (retiringSession !== undefined) {
+          purgeAuthorizedSessionUser(retiringSession);
+        }
+        if (persistenceClient !== previousClient) {
+          invalidateQuerySession(previousClient);
+          previousClient?.clear();
+        }
       }
-      previousClient?.clear();
-      await clear();
       try {
-        if (previousSession) {
+        if (retiringSession !== undefined) {
           // oxlint-disable-next-line unicorn/require-post-message-target-origin -- BroadcastChannel messages are restricted to the same origin and accept no targetOrigin.
-          logoutChannel?.postMessage(previousSession);
+          logoutChannel?.postMessage(retiringSession);
         }
       } catch {
         /* The browser may deny cross-tab messaging. */
       }
+      await clear?.();
     },
-    { isCurrent: clear.isCurrent }
+    {
+      hasDurableCleanup: clear !== undefined,
+      isCurrent: async () => clear !== undefined && (await clear.isCurrent()),
+    }
   );
 };
 

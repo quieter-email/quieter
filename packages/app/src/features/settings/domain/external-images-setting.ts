@@ -1,54 +1,60 @@
 "use client";
 
-import { useSyncExternalStore } from "react";
+import { useCallback, useContext, useSyncExternalStore } from "react";
+
+import { AuthorizedSessionContext } from "../../../components/authorized-session-context";
 
 const EXTERNAL_IMAGES_STORAGE_KEY = "quieter:external-images-enabled";
 const EXTERNAL_IMAGES_CHANGE_EVENT = "quieter:external-images-enabled-change";
 
-const DEFAULT_EXTERNAL_IMAGES_ENABLED = false;
+export const useExternalImagesPreference = () => {
+  const session = useContext(AuthorizedSessionContext);
+  const key =
+    session.kind === "authorized"
+      ? `${EXTERNAL_IMAGES_STORAGE_KEY}:${session.userId}`
+      : null;
+  const subscribe = useCallback(
+    (onStoreChange: () => void) => {
+      const handleStorage = (event: StorageEvent) => {
+        if (event.key === key || event.key === null) {
+          onStoreChange();
+        }
+      };
 
-export const readExternalImagesEnabled = () => {
-  if (typeof window === "undefined") {
-    return DEFAULT_EXTERNAL_IMAGES_ENABLED;
-  }
-  try {
-    return window.localStorage.getItem(EXTERNAL_IMAGES_STORAGE_KEY) === "true";
-  } catch {
-    return DEFAULT_EXTERNAL_IMAGES_ENABLED;
-  }
-};
-
-export const subscribeToExternalImagesEnabled = (onStoreChange: () => void) => {
-  const handleStorage = (event: StorageEvent) => {
-    if (event.key === EXTERNAL_IMAGES_STORAGE_KEY) {
-      onStoreChange();
-    }
-  };
-  const handleChange = () => {
-    onStoreChange();
-  };
-
-  window.addEventListener("storage", handleStorage);
-  window.addEventListener(EXTERNAL_IMAGES_CHANGE_EVENT, handleChange);
-
-  return () => {
-    window.removeEventListener("storage", handleStorage);
-    window.removeEventListener(EXTERNAL_IMAGES_CHANGE_EVENT, handleChange);
-  };
-};
-
-export const setExternalImagesEnabled = (enabled: boolean) => {
-  try {
-    window.localStorage.setItem(EXTERNAL_IMAGES_STORAGE_KEY, String(enabled));
-  } catch {
-    // Keep the conservative in-memory default when browser storage is unavailable.
-  }
-  window.dispatchEvent(new Event(EXTERNAL_IMAGES_CHANGE_EVENT));
-};
-
-export const useExternalImagesEnabled = () =>
-  useSyncExternalStore(
-    subscribeToExternalImagesEnabled,
-    readExternalImagesEnabled,
-    () => DEFAULT_EXTERNAL_IMAGES_ENABLED
+      window.addEventListener("storage", handleStorage);
+      window.addEventListener(EXTERNAL_IMAGES_CHANGE_EVENT, onStoreChange);
+      return () => {
+        window.removeEventListener("storage", handleStorage);
+        window.removeEventListener(EXTERNAL_IMAGES_CHANGE_EVENT, onStoreChange);
+      };
+    },
+    [key]
   );
+  const enabled = useSyncExternalStore(
+    subscribe,
+    () => {
+      try {
+        return key !== null && window.localStorage.getItem(key) === "true";
+      } catch {
+        return false;
+      }
+    },
+    () => false
+  );
+
+  return {
+    canSet: key !== null,
+    enabled,
+    setEnabled: (next: boolean) => {
+      if (key === null) {
+        return;
+      }
+      try {
+        window.localStorage.setItem(key, String(next));
+      } catch {
+        return;
+      }
+      window.dispatchEvent(new Event(EXTERNAL_IMAGES_CHANGE_EVENT));
+    },
+  };
+};

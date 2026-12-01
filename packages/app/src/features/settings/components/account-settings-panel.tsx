@@ -9,14 +9,18 @@ import {
 } from "@hugeicons/core-free-icons";
 import { setDemoModeEnabled } from "@quieter/app/features/settings/domain/demo-mode-setting";
 import { setManagedDemoModeEnabled } from "@quieter/app/features/settings/domain/managed-demo-mode-setting";
-import { authClient, signOut } from "@quieter/app/lib/auth";
-import { draftRecoveryJournal } from "@quieter/app/lib/draft-recovery-journal";
+import {
+  authClient,
+  captureBrowserSessionCleanup,
+  deviceCleanupNotice,
+  signOut,
+  signOutWebSession,
+} from "@quieter/app/lib/auth";
 import { toastError } from "@quieter/app/lib/error-toast";
 import {
   clearPreviewPersonaCookie,
   setPreviewPersona,
 } from "@quieter/app/lib/preview-personas";
-import { captureQueryPersistenceCleanup } from "@quieter/app/lib/query-persister";
 import { appRuntime, openExternalUrl } from "@quieter/app/runtime";
 import { Button } from "@quieter/ui/button";
 import { cn } from "@quieter/ui/cn";
@@ -36,9 +40,10 @@ import { TextField, TextFieldInput } from "@quieter/ui/text-field";
 import { revalidateLogic, useForm } from "@tanstack/react-form";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
-import { useState } from "react";
+import { useContext, useState } from "react";
 import { z } from "zod";
 
+import { AuthorizedSessionContext } from "../../../components/authorized-session-context";
 import { ConnectedAppsSettings } from "./connected-apps-settings";
 import {
   SettingsCard,
@@ -581,56 +586,55 @@ const PasskeySettings = ({
 
 const DeleteAccountDialog = () => {
   const [submitError, setSubmitError] = useState<string | null>(null);
-  const [open, setOpen] = useState(false);
-  const queryClient = useQueryClient();
+  const [confirmationSessionId, setConfirmationSessionId] = useState<
+    string | null
+  >(null);
   const navigate = useNavigate();
+  const session = useContext(AuthorizedSessionContext);
+  // oxlint-disable-next-line react-doctor/query-mutation-missing-invalidation -- Account deletion clears only the captured session's queries.
   const deleteAccountMutation = useMutation({
-    mutationFn: async () => {
-      const clearQueries = captureQueryPersistenceCleanup();
-      const clearRecovery = draftRecoveryJournal.captureCleanup();
-      if (
-        !(clearQueries && clearRecovery) ||
-        !(await clearQueries.isCurrent())
-      ) {
+    mutationFn: async (sessionId: string) => {
+      const cleanup = captureBrowserSessionCleanup(sessionId);
+      const desktop = appRuntime.platform === "desktop";
+      if (desktop && !(await cleanup.isDurableAuthorityCurrent())) {
         throw new Error("Your session is still loading. Please try again.");
       }
-      const response = await authClient.deleteUser({
-        callbackURL: "/home",
-      });
+      const response = await authClient.deleteUser(
+        {
+          callbackURL: "/home",
+        },
+        desktop
+          ? undefined
+          : {
+              headers: { "x-quieter-expected-session": sessionId },
+            }
+      );
       if (response.error) {
         throw new Error(
-          response.error.message ?? "Could not delete the account."
+          response.error.message ?? "Could not delete the account.",
+          { cause: response.error }
         );
       }
-      return { clearQueries, clearRecovery, response };
+      return await cleanup.finish();
     },
     mutationKey: ["auth", "delete-user"],
-    onSuccess: async ({ clearQueries, clearRecovery }) => {
-      try {
-        const results = await Promise.allSettled([
-          clearRecovery(),
-          Promise.resolve().then(async () => {
-            queryClient.clear();
-            await clearQueries();
-          }),
-        ]);
-        const failures = results
-          .filter((result) => result.status === "rejected")
-          .map((result): unknown => result.reason);
-        if (failures.length > 0) {
-          throw new AggregateError(failures, "Local account cleanup failed.");
-        }
-        await navigate({
-          href: "/home",
-          reloadDocument: appRuntime.platform !== "desktop",
+    onSuccess: async (deviceCleanup) => {
+      if (
+        deviceCleanup === "unavailable" &&
+        appRuntime.platform === "desktop"
+      ) {
+        toastError(new Error(deviceCleanupNotice), {
+          fallback: deviceCleanupNotice,
+          report: false,
         });
-      } catch (error) {
-        toastError(error, { boundary: "account-deletion-cleanup" });
-        throw new Error(
-          "Could not finish clearing local account data. Please try again.",
-          { cause: error }
-        );
       }
+      await navigate({
+        href:
+          deviceCleanup === "unavailable" && appRuntime.platform !== "desktop"
+            ? "/auth?deviceCleanup=unavailable"
+            : "/home",
+        reloadDocument: appRuntime.platform !== "desktop",
+      });
     },
   });
   const form = useForm({
@@ -639,9 +643,11 @@ const DeleteAccountDialog = () => {
     },
     onSubmit: async () => {
       setSubmitError(null);
-
+      if (confirmationSessionId === null) {
+        return;
+      }
       try {
-        await deleteAccountMutation.mutateAsync();
+        await deleteAccountMutation.mutateAsync(confirmationSessionId);
       } catch (mutationError) {
         setSubmitError(
           getMutationErrorMessage(
@@ -670,9 +676,13 @@ const DeleteAccountDialog = () => {
   return (
     <>
       <Button
+        disabled={session.kind !== "authorized"}
         onClick={() => {
+          if (session.kind !== "authorized") {
+            return;
+          }
           resetDialog();
-          setOpen(true);
+          setConfirmationSessionId(session.sessionId);
         }}
         size="sm"
         variant="destructive"
@@ -683,12 +693,12 @@ const DeleteAccountDialog = () => {
 
       <Dialog
         onOpenChange={(nextOpen) => {
-          setOpen(nextOpen);
           if (!nextOpen) {
+            setConfirmationSessionId(null);
             resetDialog();
           }
         }}
-        open={open}
+        open={confirmationSessionId !== null}
       >
         <DialogContent>
           <DialogHeader>
@@ -772,8 +782,8 @@ export const AccountSettingsPanel = ({
   initialUser,
 }: AccountSettingsPanelProps) => {
   const [sessionError, setSessionError] = useState<string | null>(null);
-  const queryClient = useQueryClient();
   const navigate = useNavigate();
+  const session = useContext(AuthorizedSessionContext);
   const sessionState = authClient.useSession();
   const passkeysState = authClient.useListPasskeys();
   const sessionUser = sessionState.data?.user;
@@ -782,30 +792,42 @@ export const AccountSettingsPanel = ({
     name: sessionUser?.name ?? initialUser.name,
   };
   const passkeys = passkeysState.data ?? [];
+  // oxlint-disable-next-line react-doctor/query-mutation-missing-invalidation -- Sign-out clears only the captured session's queries.
   const signOutMutation = useMutation({
-    mutationFn: signOut,
+    mutationFn: async (sessionId: string) => {
+      if (appRuntime.platform === "desktop") {
+        await signOut();
+        return "complete" as const;
+      }
+      return await signOutWebSession(sessionId);
+    },
     mutationKey: ["auth", "sign-out"],
-    onSuccess: async () => {
-      setPreviewPersona(null);
-      setDemoModeEnabled(false);
-      setManagedDemoModeEnabled(false);
+    onSuccess: async (deviceCleanup) => {
       try {
+        setPreviewPersona(null);
+        setDemoModeEnabled(false);
+        setManagedDemoModeEnabled(false);
         await clearPreviewPersonaCookie();
       } catch {
         // Best-effort cleanup; sign-out teardown must continue.
       }
-      queryClient.clear();
       await navigate({
-        href: "/home",
+        href:
+          deviceCleanup === "unavailable"
+            ? "/auth?deviceCleanup=unavailable"
+            : "/home",
         reloadDocument: appRuntime.platform !== "desktop",
       });
     },
   });
 
   const handleSignOut = async () => {
+    if (session.kind !== "authorized") {
+      return;
+    }
     setSessionError(null);
     try {
-      await signOutMutation.mutateAsync();
+      await signOutMutation.mutateAsync(session.sessionId);
     } catch (mutationError) {
       toastError(mutationError, { boundary: "account-sign-out" });
       setSessionError(
@@ -869,7 +891,9 @@ export const AccountSettingsPanel = ({
           <SettingsFieldRow
             action={
               <Button
-                disabled={signOutMutation.isPending}
+                disabled={
+                  signOutMutation.isPending || session.kind !== "authorized"
+                }
                 onClick={handleSignOutClick}
                 size="sm"
                 variant="outline"

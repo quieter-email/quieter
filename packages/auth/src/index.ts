@@ -55,6 +55,11 @@ import {
   prepareAccountDeletion,
 } from "./organization";
 import { ORGANIZATION_API_KEY_CONFIG_ID } from "./organization-api-key";
+import {
+  expectedSessionHeader,
+  findExpectedSessionToken,
+  sessionRetirement,
+} from "./session-retirement";
 import { readTermsAcceptedAtFromRequest } from "./terms-acceptance";
 
 const throwPlanRequiredError = (plan: string, description: string) => {
@@ -240,9 +245,28 @@ export const auth = lazyAuth(() =>
       },
     },
     hooks: {
-      after: createAuthMiddleware(clearMcpAccountCookies),
+      after: createAuthMiddleware(async (ctx) => {
+        await clearMcpAccountCookies(ctx);
+        if (
+          ctx.path === "/delete-user" &&
+          ctx.headers?.has(expectedSessionHeader) === true
+        ) {
+          ctx.context.responseHeaders?.delete("set-cookie");
+        }
+      }),
       before: createAuthMiddleware(async (ctx) => {
         await applyMcpAccountPrincipal(ctx);
+        const expectedSessionId = ctx.headers?.get(expectedSessionHeader);
+        if (
+          ctx.path === "/delete-user" &&
+          expectedSessionId !== null &&
+          expectedSessionId !== undefined &&
+          !(await findExpectedSessionToken(ctx, expectedSessionId))
+        ) {
+          throw new APIError("UNAUTHORIZED", {
+            message: "Sign in again before deleting your account.",
+          });
+        }
         if (ctx.path === "/sign-in/social" || ctx.path === "/link-social") {
           const googleRequest = googleIdentityOAuthRequest.safeParse(ctx.body);
           if (
@@ -311,6 +335,7 @@ export const auth = lazyAuth(() =>
     plugins: [
       electron({ clientID: DESKTOP_AUTH_CLIENT_ID }),
       passkey(),
+      sessionRetirement,
       organization({
         ac: organizationAccessControl,
         organizationHooks: {

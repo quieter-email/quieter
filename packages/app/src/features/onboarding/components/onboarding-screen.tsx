@@ -28,12 +28,12 @@ import {
   USER_BILLING_QUERY_KEY,
   userBillingQueryOptions,
 } from "@quieter/app/features/settings/domain/billing";
-import { signOut } from "@quieter/app/lib/auth";
+import { signOutWebSession } from "@quieter/app/lib/auth";
 import { toastError } from "@quieter/app/lib/error-toast";
 import { openGoogleAccountLink } from "@quieter/app/lib/google-account-link";
 import { getMailboxesQueryKey } from "@quieter/app/lib/mailboxes-query";
 import { orpc } from "@quieter/app/lib/orpc";
-import { appRuntime, getApiUrl, openExternalUrl } from "@quieter/app/runtime";
+import { getApiUrl, openExternalUrl } from "@quieter/app/runtime";
 import { purgeAuthorizedSessionUser } from "@quieter/app/session-user";
 import { BILLING_FEATURES } from "@quieter/billing/plans";
 import type { RouterOutputs } from "@quieter/orpc";
@@ -508,6 +508,7 @@ const CustomInboxPlaybook = ({
 };
 
 export const OnboardingScreen = () => {
+  const { user } = onboardingRouteApi.useLoaderData();
   const {
     gmailLink,
     intents: intentsParam,
@@ -520,15 +521,17 @@ export const OnboardingScreen = () => {
   const [name, setName] = useState("");
   const [teamName, setTeamName] = useState("");
   const reducedMotion = useReducedMotion();
+  // oxlint-disable-next-line react-doctor/query-mutation-missing-invalidation -- Sign-out clears only the captured session's queries.
   const signOutMutation = useMutation({
-    mutationFn: signOut,
+    mutationFn: signOutWebSession,
     mutationKey: ["auth", "sign-out"],
-    onSuccess: async () => {
-      queryClient.clear();
-      // The public home page belongs to the site app outside this router.
+    onSuccess: async (deviceCleanup) => {
       await navigate({
-        href: "/home",
-        reloadDocument: appRuntime.platform !== "desktop",
+        href:
+          deviceCleanup === "unavailable"
+            ? "/auth?deviceCleanup=unavailable"
+            : "/home",
+        reloadDocument: true,
       });
     },
   });
@@ -1012,7 +1015,7 @@ export const OnboardingScreen = () => {
         <Button
           disabled={signOutMutation.isPending}
           onClick={() => {
-            signOutMutation.mutate(undefined, {
+            signOutMutation.mutate(user.sessionId, {
               onError: (error) => {
                 toastError(error, {
                   boundary: "onboarding-sign-out",

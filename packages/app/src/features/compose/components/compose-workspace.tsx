@@ -617,14 +617,16 @@ const ReadyComposeSurface = ({
     try {
       await openAttachmentPreview({
         fileName: attachment.name,
-        loadFile: async () => {
+        loadFile: async (signal) => {
           const loaded = await loadComposeRuntimeFile(
             attachment,
             mailboxId,
-            state.draft.messageId
+            state.draft.messageId,
+            signal
           );
           return loaded.file;
         },
+        queryClient,
       });
     } catch (error) {
       toastError(error, {

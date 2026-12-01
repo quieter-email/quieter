@@ -13,7 +13,7 @@ import {
   renderEmailHtml,
 } from "@quieter/app/features/message-thread/domain/mail-html";
 import type { CalendarLink } from "@quieter/app/features/message-thread/domain/mail-html";
-import { useExternalImagesEnabled } from "@quieter/app/features/settings/domain/external-images-setting";
+import { useExternalImagesPreference } from "@quieter/app/features/settings/domain/external-images-setting";
 import { isExpectedClientError } from "@quieter/app/lib/client-error-reporting";
 import type { MessageListItem } from "@quieter/app/lib/mail";
 import { loadMessageAttachment } from "@quieter/app/lib/mail/attachments";
@@ -587,7 +587,7 @@ const EmailMessageBody = ({
   mailboxId: string;
   messageId: string;
 }) => {
-  const externalImagesEnabled = useExternalImagesEnabled();
+  const { enabled: externalImagesEnabled } = useExternalImagesPreference();
   const [temporaryImagesEnabled, setTemporaryImagesEnabled] = useState(false);
   const shouldLoadImages =
     (loadExternalImages ?? externalImagesEnabled) || temporaryImagesEnabled;

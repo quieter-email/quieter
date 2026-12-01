@@ -21,9 +21,11 @@ import {
   startMessageAttachmentDrag,
 } from "@quieter/app/lib/mail/attachments";
 import { getErrorMessage } from "@quieter/app/lib/orpc-errors";
+import { subscribeQuerySessionInvalidation } from "@quieter/app/lib/query-persister";
 import { Button } from "@quieter/ui/button";
 import { cn } from "@quieter/ui/cn";
 import { Icon } from "@quieter/ui/icon";
+import { useQueryClient } from "@tanstack/react-query";
 import { Fragment, useState } from "react";
 
 import { CalendarInvitationDialog } from "./calendar-invitation-dialog";
@@ -198,10 +200,12 @@ export const MessageAttachments = ({
   mailboxId,
 }: MessageAttachmentsProps) => {
   const userId = authClient.useSession().data?.user.id;
+  const queryClient = useQueryClient();
   const [calendarAttachment, setCalendarAttachment] =
     useState<ThreadAttachment | null>(null);
-  const [activeDownloadAttachmentKey, setActiveDownloadAttachmentKey] =
-    useState<string | null>(null);
+  const [activeDownloads, setActiveDownloads] = useState<Set<string>>(
+    () => new Set()
+  );
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
   if (attachments.length === 0) {
@@ -210,30 +214,37 @@ export const MessageAttachments = ({
 
   const handleDownload = async (attachment: ThreadAttachment) => {
     const attachmentKey = `${attachment.messageId}:${attachment.attachmentId}`;
-    setActiveDownloadAttachmentKey(attachmentKey);
+    setActiveDownloads((active) => new Set(active).add(attachmentKey));
     setErrorMessage(null);
+    const controller = new AbortController();
+    const unsubscribe = subscribeQuerySessionInvalidation(queryClient, () => {
+      controller.abort();
+    });
 
-    const [downloadResult] = await Promise.allSettled([
-      downloadAttachmentFromServer(
+    try {
+      await downloadAttachmentFromServer(
         mailboxId,
         attachment.messageId,
         attachment.attachmentId,
         attachment.fileName,
-        attachment.mimeType
-      ),
-    ]);
-    if (downloadResult.status === "rejected") {
-      toastError(downloadResult.reason, { boundary: "attachment-download" });
-      setErrorMessage(
-        getErrorMessage(
-          downloadResult.reason,
-          `Could not download ${attachment.fileName}.`
-        )
+        attachment.mimeType,
+        controller.signal
       );
+    } catch (error) {
+      if (!controller.signal.aborted) {
+        toastError(error, { boundary: "attachment-download" });
+        setErrorMessage(
+          getErrorMessage(error, `Could not download ${attachment.fileName}.`)
+        );
+      }
+    } finally {
+      unsubscribe();
+      setActiveDownloads((active) => {
+        const remaining = new Set(active);
+        remaining.delete(attachmentKey);
+        return remaining;
+      });
     }
-    setActiveDownloadAttachmentKey((current) =>
-      current === attachmentKey ? null : current
-    );
   };
 
   return (
@@ -254,8 +265,7 @@ export const MessageAttachments = ({
       <div className="flex min-w-0 flex-wrap items-center gap-1">
         {attachments.map((attachment) => {
           const attachmentKey = `${attachment.messageId}:${attachment.attachmentId}`;
-          const isDownloadPending =
-            activeDownloadAttachmentKey === attachmentKey;
+          const isDownloadPending = activeDownloads.has(attachmentKey);
           const isCalendarInvite = isCalendarAttachment(attachment);
           const sizeLabel =
             attachment.size > 0 ? formatAttachmentSize(attachment.size) : null;

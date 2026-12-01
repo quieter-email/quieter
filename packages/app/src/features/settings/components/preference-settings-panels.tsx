@@ -9,10 +9,7 @@ import {
   setDemoModeEnabled,
   useDemoModeEnabled,
 } from "@quieter/app/features/settings/domain/demo-mode-setting";
-import {
-  setExternalImagesEnabled,
-  useExternalImagesEnabled,
-} from "@quieter/app/features/settings/domain/external-images-setting";
+import { useExternalImagesPreference } from "@quieter/app/features/settings/domain/external-images-setting";
 import {
   MAIL_LAYOUT_OPTIONS,
   setMailLayout,
@@ -53,7 +50,7 @@ import {
 export const PreferencesSettingsPanel = () => {
   const mailLayout = useMailLayout();
   const shortcutHintsEnabled = useShortcutHintsEnabled();
-  const externalImagesEnabled = useExternalImagesEnabled();
+  const externalImages = useExternalImagesPreference();
   const { openKeyboardShortcuts } = useKeyboardShortcuts();
   return (
     <div className={settingsSurfaceVariants({ variant: "page" })}>
@@ -145,19 +142,22 @@ export const PreferencesSettingsPanel = () => {
             action={
               <Switch
                 aria-label="Allow external images"
-                checked={externalImagesEnabled}
+                checked={externalImages.enabled}
                 className="shrink-0"
+                disabled={!externalImages.canSet}
                 size="sm"
                 id="external-images-toggle"
-                onCheckedChange={setExternalImagesEnabled}
+                onCheckedChange={(enabled) => {
+                  externalImages.setEnabled(enabled);
+                }}
               >
                 <SwitchThumb />
               </Switch>
             }
             title="Allow external images"
           >
-            When disabled, remote images stay hidden until you allow them for
-            the open message.
+            Applies to your account on this device. When off, you can show
+            remote images for an individual message.
           </SettingsRow>
           {appRuntime.platform === "desktop" ? null : (
             <SettingsRow

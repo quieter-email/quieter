@@ -83,6 +83,7 @@ export const downloadAttachmentFromServer = async (
     messageId,
     signal,
   });
+  signal?.throwIfAborted();
   const objectUrl = URL.createObjectURL(file);
   const anchor = document.createElement("a");
 

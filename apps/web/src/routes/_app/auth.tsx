@@ -10,6 +10,7 @@ import { getSessionUser } from "#/lib/auth.functions";
 export const Route = createFileRoute("/_app/auth")({
   validateSearch: zodValidator(
     z.object({
+      deviceCleanup: z.literal("unavailable").optional(),
       error: z.string().optional(),
       returnTo: z
         .string()
