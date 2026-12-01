@@ -10,6 +10,7 @@ import {
   recordOrganizationMailUsage,
 } from "@quieter/billing/organization-mail-usage";
 import { db } from "@quieter/database/client";
+import type { DatabaseTransaction } from "@quieter/database/client";
 import { retryIdempotentDatabaseQuery } from "@quieter/database/retry";
 import {
   managedMailMessage,
@@ -185,6 +186,10 @@ const completeMailSend = async (operation: MailSend) => {
 };
 
 export const sendPreparedMail = async (input: {
+  authorizeSender?: (
+    address: string,
+    transaction: DatabaseTransaction
+  ) => Promise<void>;
   id: string;
   idempotencyKey: string;
   messageHeaderId: string;
@@ -319,6 +324,7 @@ export const sendPreparedMail = async (input: {
         .where(eq(organization.id, input.organizationId))
         .for("update");
       try {
+        await input.authorizeSender?.(fromAddress, transaction);
         if (operation.snapshot !== null) {
           await assertOrganizationMailRecipientsNotSuppressed(
             {
@@ -333,7 +339,10 @@ export const sendPreparedMail = async (input: {
           );
         }
       } catch (error) {
-        if (!(error instanceof OrganizationMailSendError)) {
+        if (
+          !(error instanceof OrganizationMailSendError) &&
+          !(error instanceof ORPCError && error.code === "BAD_REQUEST")
+        ) {
           throw error;
         }
         const [rejected] = await transaction
@@ -377,7 +386,10 @@ export const sendPreparedMail = async (input: {
         .returning();
       return authorized;
     });
-    if (claimed instanceof OrganizationMailSendError) {
+    if (
+      claimed instanceof OrganizationMailSendError ||
+      claimed instanceof ORPCError
+    ) {
       throw claimed;
     }
     if (claimed === undefined || claimed.snapshot === null) {

@@ -28,14 +28,11 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@quieter/ui/dialog";
-import { Field, FieldLabel } from "@quieter/ui/field";
 import { Icon } from "@quieter/ui/icon";
-import { InputAddon, InputGroup } from "@quieter/ui/input-group";
 import { Surface } from "@quieter/ui/surface";
-import { TextFieldInput } from "@quieter/ui/text-field";
 import { useQuery } from "@tanstack/react-query";
 import type { UseMutationResult } from "@tanstack/react-query";
-import { useEffect, useRef, useState } from "react";
+import { useState } from "react";
 
 const getDeliveryRecordMessage = (
   ready: boolean,
@@ -235,7 +232,7 @@ const getCatchAllDescription = (catchAll: DomainCatchAll) => {
   if (catchAll === null) {
     return "No whole-domain inbox yet, so mail to unknown recipients at this domain is not delivered.";
   }
-  return `Every unmatched recipient arrives in ${catchAll.emailAddress}. Exact shared inboxes keep priority, and replies send from that inbox's own address.`;
+  return "This mailbox receives mail for addresses without their own mailbox. Replies use the address the message was delivered to, and you can change it before sending.";
 };
 
 const DomainCatchAllAction = ({
@@ -417,17 +414,8 @@ export const DomainCatchAllSection = ({
   >;
 }) => {
   const [pickerOpen, setPickerOpen] = useState(false);
-  const [step, setStep] = useState<
-    { kind: "pick" } | { kind: "create"; localPart: string }
-  >({ kind: "pick" });
-  const isCreating = step.kind === "create";
+  const [isCreating, setIsCreating] = useState(false);
   const isSubmitting = createCatchAllMutation.isPending;
-  const addressRef = useRef<HTMLInputElement>(null);
-  useEffect(() => {
-    if (isCreating) {
-      addressRef.current?.focus();
-    }
-  }, [isCreating]);
   const { data: adminData, isPending: isAdminPending } = useQuery({
     ...orpc.mail.listManagedMailboxAdministration.queryOptions({
       input: { organizationId },
@@ -466,7 +454,7 @@ export const DomainCatchAllSection = ({
               domainId={domainId}
               manageReason={manageReason}
               onChooseInbox={() => {
-                setStep({ kind: "pick" });
+                setIsCreating(false);
                 setPickerOpen(true);
               }}
               organizationId={organizationId}
@@ -488,17 +476,14 @@ export const DomainCatchAllSection = ({
           <form
             onSubmit={(event) => {
               event.preventDefault();
-              if (
-                step.kind !== "create" ||
-                actionReason !== null ||
-                isSubmitting
-              ) {
+              if (!isCreating || actionReason !== null || isSubmitting) {
                 return;
               }
               createCatchAllMutation.mutate(
                 {
                   accessMode: "shared",
-                  emailAddress: `${step.localPart}@${domainName}`,
+                  displayName: domainName,
+                  domain: domainName,
                   organizationId,
                   receiveWholeDomain: true,
                 },
@@ -522,62 +507,27 @@ export const DomainCatchAllSection = ({
                   : `Pick the shared inbox that receives mail addressed to any other recipient at ${domainName}.`}
               </DialogDescription>
             </DialogHeader>
-            <DialogBody spacing="3">
-              {step.kind === "create" ? (
-                <Field>
-                  <FieldLabel htmlFor="catch-all-address">
-                    Email address
-                  </FieldLabel>
-                  <InputGroup>
-                    <TextFieldInput
-                      autoCapitalize="none"
-                      chrome="attached"
-                      disabled={isSubmitting}
-                      id="catch-all-address"
-                      onChange={(event) => {
-                        setStep({
-                          kind: "create",
-                          localPart: event.currentTarget.value,
-                        });
-                      }}
-                      pattern="[^@\s]+"
-                      placeholder="inbox"
-                      ref={addressRef}
-                      required
-                      spellCheck={false}
-                      value={step.localPart}
-                    />
-                    <div className="mr-2.5 max-w-1/2 shrink-0 truncate">
-                      <InputAddon>@{domainName}</InputAddon>
-                    </div>
-                  </InputGroup>
-                </Field>
-              ) : (
-                <>
-                  <p className="text-caption/5 text-muted-fg">
-                    Exact shared inboxes always keep priority, and replies send
-                    from the chosen inbox&rsquo;s own address.
-                  </p>
-                  <DomainCatchAllPickerBody
-                    candidates={candidates}
-                    domainId={domainId}
-                    domainName={domainName}
-                    isAdminPending={isAdminPending}
-                    onPicked={() => {
-                      setPickerOpen(false);
-                    }}
-                    organizationId={organizationId}
-                    setCatchAllMutation={setCatchAllMutation}
-                  />
-                </>
-              )}
-            </DialogBody>
+            {isCreating ? null : (
+              <DialogBody spacing="3">
+                <DomainCatchAllPickerBody
+                  candidates={candidates}
+                  domainId={domainId}
+                  domainName={domainName}
+                  isAdminPending={isAdminPending}
+                  onPicked={() => {
+                    setPickerOpen(false);
+                  }}
+                  organizationId={organizationId}
+                  setCatchAllMutation={setCatchAllMutation}
+                />
+              </DialogBody>
+            )}
             <DialogFooter>
               <Button
                 disabled={isSubmitting}
                 onClick={() => {
                   if (isCreating) {
-                    setStep({ kind: "pick" });
+                    setIsCreating(false);
                   } else {
                     setPickerOpen(false);
                   }
@@ -586,11 +536,9 @@ export const DomainCatchAllSection = ({
               >
                 {isCreating ? "Back" : "Cancel"}
               </Button>
-              {step.kind === "create" ? (
+              {isCreating ? (
                 <Button
-                  disabled={
-                    actionReason !== null || step.localPart.trim() === ""
-                  }
+                  disabled={actionReason !== null}
                   pending={isSubmitting}
                   pendingLabel="Creating inbox"
                   type="submit"
@@ -603,7 +551,7 @@ export const DomainCatchAllSection = ({
                     actionReason !== null || setCatchAllMutation.isPending
                   }
                   onClick={() => {
-                    setStep({ kind: "create", localPart: "" });
+                    setIsCreating(true);
                   }}
                 >
                   Create shared inbox

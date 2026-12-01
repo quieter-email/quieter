@@ -378,6 +378,14 @@ export const ManagedMailboxDetailSettings = ({
   const [displayNameDraft, setDisplayNameDraft] = useState<string | null>(null);
   const autoLabelSwitchId = `managed-auto-label-${mailboxId}`;
   const isPrivate = details.mailbox.accessMode === "private";
+  const { catchAllDomain } = details.mailbox;
+  const isDomainMailbox = emailAddress.startsWith("*@");
+  let routingDescription = isDomainMailbox
+    ? "Whole-domain delivery is off."
+    : "Receives mail addressed to this inbox only.";
+  if (catchAllDomain !== null) {
+    routingDescription = `${isDomainMailbox ? "Receives" : "Also receives"} mail addressed to any address at ${catchAllDomain} unless another mailbox uses that address.`;
+  }
 
   return (
     <>
@@ -481,9 +489,7 @@ export const ManagedMailboxDetailSettings = ({
                   Whole-domain delivery
                 </span>
                 <span className="mt-0.5 block text-caption/5 text-muted-fg">
-                  {details.mailbox.catchAllDomain === null
-                    ? "Receives mail addressed to this inbox only."
-                    : `Also receives mail addressed to any address at ${details.mailbox.catchAllDomain}. Exact shared inboxes keep priority.`}
+                  {routingDescription}
                 </span>
               </span>
               <span className="shrink-0 text-caption text-muted-fg">

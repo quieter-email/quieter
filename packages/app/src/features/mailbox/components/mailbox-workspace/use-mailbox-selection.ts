@@ -78,6 +78,7 @@ const toMailboxGroup = (
     groupName: mailbox.groupName,
     id: mailbox.id,
     provider: mailbox.provider,
+    senderDomain: "senderDomain" in mailbox ? mailbox.senderDomain : null,
     signatureHtml: getSignatureHtml(mailbox),
     signatureText: getSignatureText(mailbox),
     unreadNonSpamCount:

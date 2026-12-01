@@ -293,6 +293,7 @@ const canonicalDraft = (): RouterOutputs["mail"]["getDraft"] => ({
   messageId: "restored-message",
   recipients: { bcc: "", cc: "", to: "reader@example.com" },
   replyContext: null,
+  senderAddress: undefined,
   senderName: "Sender",
   subject: "Canonical",
 });
@@ -385,6 +386,7 @@ describe("compose controller", () => {
                 references: draft.replyContext.references ?? [],
               }
             : null,
+          senderAddress: undefined,
           subject: draft.subject,
         } satisfies RouterOutputs["mail"]["saveDraft"])
     );

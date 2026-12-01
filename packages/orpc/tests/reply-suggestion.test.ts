@@ -99,6 +99,7 @@ describe("reply suggestion authorization and draft preparation", () => {
     mocks.access.mockResolvedValue({
       capabilities: getMailboxCapabilities({ provider: "gmail" }),
       contentRevision: 0,
+      emailAddress: "mailbox@example.test",
       id: "mailbox-1",
       organizationId: "team-1",
       provider: "gmail",
@@ -157,6 +158,7 @@ describe("reply suggestion authorization and draft preparation", () => {
         role: "reader",
       }),
       contentRevision: 0,
+      emailAddress: "mailbox@example.test",
       id: "mailbox-1",
       organizationId: "team-1",
       provider: "managed",

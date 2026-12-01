@@ -57,6 +57,7 @@ export const recoverableDraftSchema = z.object({
   scheduleAttempt: scheduledSendTimeSchema.optional(),
   sendOperationId: z.uuid().optional(),
   sendUncertain: z.boolean().optional(),
+  senderAddress: z.string().optional(),
   senderName: composeSenderNameSchema.optional(),
   subject: z.string(),
   updatedAt: z.number(),

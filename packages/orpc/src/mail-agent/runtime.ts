@@ -19,6 +19,7 @@ import {
   extractMailAddress,
   splitMailAddressList,
 } from "@quieter/mail/compose/schema";
+import { pickReplySenderAddress } from "@quieter/mail/compose/sender";
 import { reportError } from "@quieter/observability";
 import { dynamicTool, isStepCount, Output, ToolLoopAgent } from "ai";
 import type { ToolSet } from "ai";
@@ -51,6 +52,10 @@ import { composeMailOperations } from "../mail/compose";
 import { queriesMailOperations } from "../mail/queries";
 import { mailboxAutomationFilter } from "../mailbox/automation-scope";
 import type { MailboxAutomationScope } from "../mailbox/automation-scope";
+import {
+  getMailboxSenderDomain,
+  resolveOptionalDraftSender,
+} from "../mailbox/sender";
 import { assertAgentMailboxAccess } from "./access";
 import { assertMailAgentRunAuthority } from "./authority";
 import {
@@ -385,8 +390,10 @@ const executeRun = async (
           ).slice(0, 6000),
           cc: message.cc,
           date: message.date,
+          deliveredTo: message.deliveredTo,
           from: message.from,
           id: message.id,
+          isOutbound: message.direction === "outbound",
           messageHeaderId: message.messageHeaderId,
           replyTo: message.replyTo,
           subject: message.subject,
@@ -759,7 +766,26 @@ const executeRun = async (
             mailboxId: run.mailboxId,
             userId: run.actorUserId,
           });
-          await assertContextAuthority();
+          const mailbox = await assertContextAuthority();
+          const senderDomain =
+            mailbox.provider === "managed" && target !== undefined
+              ? await getMailboxSenderDomain(run.mailboxId)
+              : null;
+          const senderAddress =
+            senderDomain !== null && target
+              ? await resolveOptionalDraftSender(
+                  { ...mailbox, id: run.mailboxId },
+                  pickReplySenderAddress({
+                    cc: splitMailAddressList(target.cc),
+                    deliveredTo: target.deliveredTo ?? [],
+                    from: target.from ?? "",
+                    isOutbound: target.isOutbound,
+                    mailboxAddress: mailbox.emailAddress,
+                    senderDomain,
+                    to: splitMailAddressList(target.to),
+                  })
+                )
+              : undefined;
           const saved = await composeMailOperations.saveDraft({
             context,
             input: {
@@ -777,6 +803,7 @@ const executeRun = async (
                   threadId: run.threadId,
                 },
                 saveStatus: "saved",
+                senderAddress,
                 subject: draft.subject,
                 updatedAt: Date.now(),
               },

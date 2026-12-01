@@ -230,8 +230,10 @@ vi.mock("../src/mail-agent/access", () => ({
     }
     return {
       canSaveDraft: true,
+      emailAddress: "reader@example.test",
       memberId: null,
       organizationId: "organization",
+      provider: "gmail",
       shared: state.shared,
     };
   },

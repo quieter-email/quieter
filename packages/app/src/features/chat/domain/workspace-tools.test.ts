@@ -63,6 +63,7 @@ const createCompose = () => {
     bodyHtml: "<p>Initial</p>",
     bodyText: "Initial",
     cc: "",
+    senderAddress: "",
     senderName: "Support",
     subject: "Initial subject",
     to: "person@example.test",

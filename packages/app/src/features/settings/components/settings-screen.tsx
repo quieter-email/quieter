@@ -81,6 +81,8 @@ export const SettingsScreen = ({
   const title = SETTINGS_TITLES[tab];
   const panelHasHeader =
     tab === "organization" || tab === "mailboxes" || tab === "connectors";
+  const isAddingMailbox =
+    tab === "mailboxes" && routeSearch.mailboxView === "add";
   const loadingTitle =
     tab === "organization" && routeSearch.organizationId !== ""
       ? (TEAM_SETTINGS_NAV.find(
@@ -90,7 +92,11 @@ export const SettingsScreen = ({
       : title;
   return (
     <SettingsSearch
-      key={`${tab}-${routeSearch.organizationId}-${routeSearch.mailboxId}`}
+      key={
+        isAddingMailbox
+          ? "add-mailbox"
+          : `${tab}-${routeSearch.organizationId}-${routeSearch.mailboxId}`
+      }
       onSelect={() => {
         setIsMobileOpen(false);
       }}

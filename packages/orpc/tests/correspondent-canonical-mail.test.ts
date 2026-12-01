@@ -167,6 +167,7 @@ describe("canonical mail boundaries", () => {
     fixtures.authorize.mockResolvedValue({
       capabilities: getMailboxCapabilities({ provider: "gmail" }),
       contentRevision: 12,
+      emailAddress: "mailbox@example.test",
       id: mailboxId,
       organizationId: "organization",
       provider: "gmail",

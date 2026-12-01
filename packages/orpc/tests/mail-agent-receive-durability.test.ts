@@ -15,6 +15,7 @@ import type {
 } from "../src/managed-mail/automation";
 import type { appendManagedMailboxContentChange } from "../src/managed-mail/changes";
 import type { inheritManagedThreadLabels } from "../src/managed-mail/labels/repository";
+import { getManagedDeliveredTo } from "../src/managed-mail/messages/delivery-address";
 import { recordInboundManagedMessage } from "../src/managed-mail/messages/ingestion";
 import type { applyManagedRulesToMessage } from "../src/managed-mail/rules/evaluator";
 import type { observeReminderMail } from "../src/reminders/service";
@@ -26,12 +27,19 @@ import type {
 
 type IncomingRecord = Pick<
   typeof managedMailMessage.$inferSelect,
-  "createdAt" | "id" | "mailboxId" | "providerMessageId" | "threadId"
+  | "createdAt"
+  | "headers"
+  | "id"
+  | "mailboxId"
+  | "providerMessageId"
+  | "threadId"
 >;
 
 const fixtures = vi.hoisted(() => {
+  const catchAllTargets: { domain: string; id: string }[] = [];
   const messages: IncomingRecord[] = [];
   return {
+    catchAllTargets,
     enqueue: vi.fn<typeof enqueueMailAgentMessage>(),
     memory: vi.fn<typeof captureManagedMessageMemory>(),
     messages,
@@ -51,7 +59,8 @@ vi.mock("@quieter/database/client", async () => {
             if (
               fixtures.messages.some(
                 (message) =>
-                  message.providerMessageId === value.providerMessageId
+                  message.providerMessageId === value.providerMessageId &&
+                  message.mailboxId === value.mailboxId
               )
             ) {
               return [];
@@ -64,10 +73,15 @@ vi.mock("@quieter/database/client", async () => {
     }),
     select: () => ({
       from: (table: Parameters<typeof getTableName>[0]) => {
-        const rows =
-          getTableName(table) === "mailbox"
-            ? [{ emailAddress: "team@example.test", id: "mailbox" }]
+        const tableName = getTableName(table);
+        const routedRows =
+          tableName === "mailDomain"
+            ? fixtures.catchAllTargets
             : fixtures.messages;
+        const rows =
+          tableName === "mailbox"
+            ? [{ emailAddress: "team@example.test", id: "mailbox" }]
+            : routedRows;
         const query = {
           for: () => query,
           innerJoin: () => query,
@@ -150,6 +164,7 @@ const input = {
 
 describe("durable managed mail action receive", () => {
   beforeEach(() => {
+    fixtures.catchAllTargets.length = 0;
     fixtures.messages.length = 0;
     fixtures.snooze.mockReset().mockResolvedValue();
     fixtures.memory.mockReset().mockResolvedValue(null);
@@ -182,6 +197,38 @@ describe("durable managed mail action receive", () => {
     expect(acknowledged).toBeFalsy();
     release.resolve(true);
     await expect(receipt).resolves.toContain("mailbox");
+  });
+
+  test("keeps the actual delivery recipients scoped to each mailbox", async () => {
+    fixtures.catchAllTargets.push({ domain: "example.test", id: "catch-all" });
+
+    await recordInboundManagedMessage({
+      ...input,
+      rawMessage: Buffer.from(
+        "From: sender@example.test\r\nTo: team@example.test\r\nX-Quieter-Envelope-To: forged@example.test\r\n\r\nHello"
+      ),
+      recipients: ["team@example.test", "orders@example.test"],
+    });
+
+    const deliveryByMailbox = Object.fromEntries(
+      fixtures.messages.map(({ headers, mailboxId }) => [
+        mailboxId,
+        getManagedDeliveredTo(headers),
+      ])
+    );
+    expect(deliveryByMailbox).toStrictEqual({
+      "catch-all": ["orders@example.test"],
+      mailbox: ["team@example.test"],
+    });
+  });
+
+  test("ignores sender-provided delivery headers stored on older messages", () => {
+    expect(
+      getManagedDeliveredTo([
+        { name: "x-quieter-envelope-to", value: "forged@example.test" },
+        { name: "delivered-to", value: "forged@example.test" },
+      ])
+    ).toHaveLength(0);
   });
 
   test("withholds receive acknowledgement until the durable inbox write completes", async () => {

@@ -127,6 +127,7 @@ describe("scheduled send execution", () => {
     fixture.access.mockResolvedValue({
       capabilities: getMailboxCapabilities({ provider: "gmail" }),
       contentRevision: 0,
+      emailAddress: "mailbox@example.test",
       id: "mailbox",
       organizationId: "org",
       provider: "gmail",
@@ -400,6 +401,7 @@ describe("scheduled send execution", () => {
         role: "reader",
       }),
       contentRevision: 0,
+      emailAddress: "mailbox@example.test",
       id: "mailbox",
       organizationId: "org",
       provider: "managed",
@@ -522,6 +524,7 @@ describe("scheduled send execution", () => {
         role: "responder",
       }),
       contentRevision: 0,
+      emailAddress: "mailbox@example.test",
       id: scope.mailboxId,
       organizationId: "org",
       provider: "managed",

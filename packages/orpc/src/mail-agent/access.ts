@@ -17,6 +17,7 @@ export const assertAgentMailboxAccess = async (
   const [record] = await database
     .select({
       accessMode: mailbox.accessMode,
+      emailAddress: mailbox.emailAddress,
       managedOwnerUserId: mailbox.managedOwnerUserId,
       organizationId: mailbox.organizationId,
       ownerUserId: mailbox.ownerUserId,
@@ -83,6 +84,7 @@ export const assertAgentMailboxAccess = async (
       : [];
   return {
     canSaveDraft: authorized === null || authorized.role !== "reader",
+    emailAddress: record.emailAddress,
     memberId: membership?.id ?? null,
     organizationId: record.organizationId,
     provider: record.provider,

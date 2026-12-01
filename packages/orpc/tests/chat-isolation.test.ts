@@ -34,6 +34,7 @@ vi.mock(import("../src/mailbox/service"), async () => {
       .mockResolvedValue({
         capabilities: getMailboxCapabilities({ provider: "gmail" }),
         contentRevision: 0,
+        emailAddress: "mailbox@example.test",
         id: "mailbox",
         organizationId: "team",
         provider: "gmail",

@@ -12,6 +12,7 @@ import {
 import { deleteManagedMailbox } from "../../mailbox/deletion";
 import {
   createManagedMailbox,
+  createManagedMailboxInputSchema,
   getManagedMailboxDetails,
   listManagedMailboxAdministration,
   removeManagedMailboxDivisionGrant,
@@ -67,18 +68,7 @@ const notifyMailboxAccess = async (
 
 export const mailboxProcedures = {
   createManagedMailbox: protectedProcedure
-    .input(
-      z.object({
-        accessMode: z.enum(["private", "shared"]).optional(),
-        displayName: z.string().trim().max(120).nullable().optional(),
-        divisionId: z.string().trim().min(1).nullable().optional(),
-        emailAddress: z.email(),
-        includeApiSentMessages: z.boolean().optional(),
-        organizationId: z.string().trim().min(1),
-        ownerUserId: z.string().trim().min(1).nullish(),
-        receiveWholeDomain: z.boolean().optional(),
-      })
-    )
+    .input(createManagedMailboxInputSchema)
     .handler(
       async ({ context, input }) =>
         await createManagedMailbox({ ...input, userId: context.userId })

@@ -64,6 +64,7 @@ export const useMessageViewHotkeys = ({
   onTogglePlacement,
   placementIcon,
   placementLabel,
+  senderDomain,
 }: {
   activeMailbox: MailboxCategory;
   canComposeFromMailbox: boolean;
@@ -84,6 +85,7 @@ export const useMessageViewHotkeys = ({
   onTogglePlacement?: () => void;
   placementIcon?: IconSvgElement;
   placementLabel?: string;
+  senderDomain: string | null;
 }) => {
   const requestComposeAction = (action: "reply" | "reply-all" | "forward") => {
     if (!canComposeFromMailbox || onComposeDraftRequested === undefined) {
@@ -95,6 +97,7 @@ export const useMessageViewHotkeys = ({
         currentUserEmail,
         existingDraftMessage: hotkeyLinkedDraftMessage,
         message: hotkeyMessage,
+        senderDomain,
       })
     );
   };
@@ -135,7 +138,11 @@ export const useMessageViewHotkeys = ({
     {
       enabled:
         canCompose &&
-        hasDistinctReplyAllRecipients(hotkeyMessage, currentUserEmail),
+        hasDistinctReplyAllRecipients(
+          hotkeyMessage,
+          currentUserEmail,
+          senderDomain
+        ),
       execute: () => {
         requestComposeAction("reply-all");
       },

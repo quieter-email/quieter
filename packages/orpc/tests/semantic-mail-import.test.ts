@@ -66,6 +66,7 @@ describe("explicit semantic mail import", () => {
     vi.mocked(assertAccessibleMailbox).mockResolvedValue({
       capabilities: getMailboxCapabilities({ provider: "gmail" }),
       contentRevision: 1,
+      emailAddress: "mailbox@example.test",
       id: input.mailboxId,
       organizationId: "organization",
       provider: "gmail",

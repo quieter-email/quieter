@@ -27,6 +27,7 @@ import {
 import { callGmail } from "../gmail-request";
 import type { MailRequestContext } from "../gmail-request";
 import { assertOwnedGmailMailbox } from "../mailbox/access";
+import { resolveComposeSenderAddress } from "../mailbox/sender";
 import { assertAccessibleMailbox } from "../mailbox/service";
 import {
   saveManagedDraft,
@@ -263,6 +264,13 @@ export const composeMailOperations = {
         message: "You do not have permission to send from this mailbox.",
       });
     }
+    if (selectedMailbox.provider === "gmail") {
+      await resolveComposeSenderAddress({
+        mailbox: selectedMailbox,
+        mode: "draft",
+        senderAddress: input.draft.senderAddress,
+      });
+    }
     const sourceDraftId = await resolveComposeSourceDraftId({
       ...input.draft,
       mailboxId: input.mailboxId,
@@ -291,7 +299,7 @@ export const composeMailOperations = {
             userId: context.userId,
           });
           await captureMailboxDraftMemory({
-            draft: input.draft,
+            draft: saved,
             draftId: saved.draftId,
             mailboxId: input.mailboxId,
             userId: context.userId,
@@ -328,6 +336,7 @@ export const composeMailOperations = {
             });
             return {
               ...saved,
+              senderAddress: undefined,
               ...(input.draft.followUpReminder === undefined
                 ? {}
                 : { followUpReminder: input.draft.followUpReminder }),
@@ -353,6 +362,13 @@ export const composeMailOperations = {
     if (!selectedMailbox.capabilities.canSend) {
       throw new ORPCError("FORBIDDEN", {
         message: "You do not have permission to send from this mailbox.",
+      });
+    }
+    if (selectedMailbox.provider === "gmail") {
+      await resolveComposeSenderAddress({
+        mailbox: selectedMailbox,
+        mode: "send",
+        senderAddress: input.message.senderAddress,
       });
     }
     const sourceDraftId = await resolveComposeSourceDraftId({

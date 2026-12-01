@@ -14,7 +14,11 @@ import {
   managedMailRuleApplication,
   managedMailRuleRun,
 } from "@quieter/database/schema";
-import { composeMessageEnvelopeSchema } from "@quieter/mail/compose/schema";
+import {
+  composeMessageEnvelopeSchema,
+  splitMailAddressList,
+} from "@quieter/mail/compose/schema";
+import { pickReplySenderAddress } from "@quieter/mail/compose/sender";
 import { managedMailboxRuleConditionGroupSchema } from "@quieter/mail/mailbox-organization";
 import type { ManagedMailboxRuleAction } from "@quieter/mail/mailbox-organization";
 import { parseRawMailAttachments } from "@quieter/mail/raw-message";
@@ -25,8 +29,10 @@ import { and, asc, eq, inArray, isNull, sql } from "drizzle-orm";
 import { z } from "zod";
 
 import { publishMailboxChange } from "../../mailbox-changes";
+import { getMailboxSenderDomain } from "../../mailbox/sender";
 import { appendManagedMailboxContentChange } from "../changes";
 import { updateManagedMessageLabelAssignments } from "../labels/repository";
+import { getManagedDeliveredTo } from "../messages/delivery-address";
 import { readRawMailObject } from "../messages/raw-object";
 import { sendManagedMailboxMessage } from "../messages/send";
 import { matchesManagedMailRule } from "../search/evaluator";
@@ -99,6 +105,27 @@ const createForwardMessage = async (input: {
   message: ManagedMessageRecord;
   ruleId: string;
 }) => {
+  const [selectedMailbox] = await db
+    .select({ emailAddress: mailbox.emailAddress })
+    .from(mailbox)
+    .where(eq(mailbox.id, input.message.mailboxId))
+    .limit(1);
+  const mailboxAddress = selectedMailbox?.emailAddress ?? "";
+  const senderDomain = mailboxAddress.startsWith("*@")
+    ? await getMailboxSenderDomain(input.message.mailboxId)
+    : null;
+  const senderAddress =
+    senderDomain === null
+      ? undefined
+      : pickReplySenderAddress({
+          cc: splitMailAddressList(input.message.cc ?? undefined),
+          deliveredTo: getManagedDeliveredTo(input.message.headers),
+          from: input.message.from,
+          isOutbound: input.message.direction === "outbound",
+          mailboxAddress,
+          senderDomain,
+          to: splitMailAddressList(input.message.to ?? undefined),
+        });
   const subject = input.message.subject?.trim() || "(No subject)";
   const text = (input.message.bodyText ?? input.message.snippet ?? "").trim();
   const [escapedFrom, escapedSubject, escapedText] = [
@@ -161,6 +188,7 @@ const createForwardMessage = async (input: {
     recipients: { bcc: "", cc: "", to: input.action.recipients.join(", ") },
     replyContext: null,
     saveStatus: "idle",
+    senderAddress,
     subject: subject.toLowerCase().startsWith("fwd:")
       ? subject
       : `Fwd: ${subject}`,

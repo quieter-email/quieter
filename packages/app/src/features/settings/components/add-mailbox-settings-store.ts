@@ -1,31 +1,27 @@
 import { useCreateStore } from "@tanstack/react-store";
 
 type AddMailboxSettingsState = {
-  gmailOrganizationId: string;
-  isSharedDetailsVisible: boolean;
+  isManagedFormVisible: boolean;
   isStartingGmail: boolean;
-  mailboxType: "gmail" | "shared" | undefined;
   managedAccessMode: "private" | "shared";
+  managedAddressMode: "domain" | "single";
   managedOwnerUserId: string;
   managedDisplayName: string;
   managedDivisionId: string | null;
   managedDomain: string | undefined;
   managedLocalPart: string;
-  managedOrganizationId: string;
   receiveWholeDomain: boolean;
 };
 
 const initialAddMailboxSettingsState: AddMailboxSettingsState = {
-  gmailOrganizationId: "",
-  isSharedDetailsVisible: false,
+  isManagedFormVisible: false,
   isStartingGmail: false,
-  mailboxType: undefined,
   managedAccessMode: "shared",
+  managedAddressMode: "single",
   managedDisplayName: "",
   managedDivisionId: null,
   managedDomain: undefined,
   managedLocalPart: "",
-  managedOrganizationId: "",
   managedOwnerUserId: "",
   receiveWholeDomain: false,
 };

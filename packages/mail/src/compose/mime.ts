@@ -60,6 +60,7 @@ export const buildMimeMessage = async (
     includeQuieterDraftHeaders?: boolean;
     messageId?: string;
     omitBccHeader?: boolean;
+    replyTo?: string;
     sealedDraftRecipients?: string;
     sentAt?: Date;
   }
@@ -147,6 +148,7 @@ export const buildMimeMessage = async (
     messageId: options?.messageId,
     newline: "\r\n",
     references,
+    replyTo: options?.replyTo,
     subject: draft.subject,
     text: draft.bodyText,
     to: omitRecipients ? undefined : splitMailAddressList(draft.recipients.to),

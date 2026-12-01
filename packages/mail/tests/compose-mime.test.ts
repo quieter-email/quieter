@@ -3,6 +3,8 @@ import { describe, expect, test } from "vite-plus/test";
 
 import { buildMimeMessage } from "../src/compose/mime";
 import { composeDraftInputSchema } from "../src/compose/schema";
+import { resolveMailSender } from "../src/compose/sender";
+import { assertRawMailSender, parseRawMailMessage } from "../src/raw-message";
 
 const draft = {
   attachments: [],
@@ -21,6 +23,39 @@ const draft = {
 };
 
 describe(buildMimeMessage, () => {
+  test("uses the chosen mailbox address for sender identity and replies", async () => {
+    const address = "sales@example.test";
+    const message = await buildMimeMessage(draft, {
+      from: resolveMailSender(
+        { displayName: "Team", emailAddress: "*@example.test" },
+        undefined,
+        address
+      ),
+      messageId: "<outbound@example.test>",
+      replyTo: address,
+    });
+    const parsed = await parseRawMailMessage(message);
+    await expect(assertRawMailSender(message, parsed.from)).resolves.toBe(
+      address
+    );
+    expect(parsed).toMatchObject({
+      messageHeaderId: "<outbound@example.test>",
+      replyTo: address,
+    });
+  });
+
+  test("keeps an unset sender readable in a wildcard mailbox draft", async () => {
+    const message = await buildMimeMessage(draft, {
+      from: resolveMailSender({
+        displayName: null,
+        emailAddress: "*@example.test",
+      }),
+    });
+    await expect(parseRawMailMessage(message)).resolves.toMatchObject({
+      from: "*@example.test",
+    });
+  });
+
   test("rejects structural and oversized custom headers", () => {
     for (const header of [
       { name: "sUbJeCt", value: "override" },

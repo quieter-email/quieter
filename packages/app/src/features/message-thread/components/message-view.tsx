@@ -164,6 +164,7 @@ const MessageViewContent = (props: MessageViewContentProps) => {
     viewRef,
     visibleMessages,
   } = props;
+  const senderDomain = composeSenderMailbox?.senderDomain ?? null;
   const [threadScope, setThreadScope] = useState({
     threadId: message.threadId,
   });
@@ -335,6 +336,7 @@ const MessageViewContent = (props: MessageViewContentProps) => {
               authoredBodyText: suggestion.bodyText,
               currentUserEmail,
               message: hotkeyMessage,
+              senderDomain,
             }),
             assistantUnsaved: true,
           });
@@ -438,7 +440,8 @@ const MessageViewContent = (props: MessageViewContentProps) => {
   const showInlineCompose = canComposeFromMailbox && activeMailbox !== "drafts";
   const showReplyAll = hasDistinctReplyAllRecipients(
     hotkeyMessage,
-    currentUserEmail
+    currentUserEmail,
+    senderDomain
   );
   useMessageViewHotkeys({
     activeMailbox,
@@ -460,6 +463,7 @@ const MessageViewContent = (props: MessageViewContentProps) => {
     onTogglePlacement: toggleThreadPlacement,
     placementIcon: returnThreadToInbox ? InboxIcon : CheckmarkCircle02Icon,
     placementLabel,
+    senderDomain,
   });
   const openSnooze = () => {
     if (snoozeAction !== null) {
@@ -521,6 +525,7 @@ const MessageViewContent = (props: MessageViewContentProps) => {
         currentUserEmail,
         existingDraftMessage,
         message: source,
+        senderDomain,
       });
       openInlineCompose(
         existingDraftMessage ? draft : { ...draft, assistantUnsaved: true }
@@ -987,6 +992,7 @@ const MessageViewContent = (props: MessageViewContentProps) => {
                                       existingDraftMessage:
                                         hotkeyLinkedDraftMessage,
                                       message: hotkeyMessage,
+                                      senderDomain,
                                     })
                               );
                             }}
@@ -1033,6 +1039,7 @@ const MessageViewContent = (props: MessageViewContentProps) => {
                                       existingDraftMessage:
                                         hotkeyLinkedDraftMessage,
                                       message: hotkeyMessage,
+                                      senderDomain,
                                     })
                                   );
                                 }}
@@ -1092,6 +1099,7 @@ const MessageViewContent = (props: MessageViewContentProps) => {
                                     currentUserEmail,
                                     existingDraftMessage: null,
                                     message: hotkeyMessage,
+                                    senderDomain,
                                   })
                                 );
                               }}

@@ -58,6 +58,7 @@ import { mailSnoozeVisibilityCondition } from "../../snooze/queries";
 import { appendManagedMailboxContentChange } from "../changes";
 import { createManagedSearchCondition } from "../search/compiler";
 import { parseManagedSearchQuery } from "../search/normalization";
+import { getManagedDeliveredTo } from "./delivery-address";
 
 type ManagedMessagePresentationRecord = Pick<
   typeof managedMailMessage.$inferSelect,
@@ -178,6 +179,11 @@ const toMessageListItem = async (
   bodyText: record.bodyText ?? undefined,
   cc: record.cc ?? undefined,
   date: record.sentAt.toISOString(),
+  deliveredTo:
+    record.direction === "inbound"
+      ? getManagedDeliveredTo(record.headers)
+      : undefined,
+  direction: record.direction,
   draftAnchor: parseDraftAnchorFromHeaderReader((name) =>
     getManagedHeader(record.headers, name)
   ),
@@ -195,7 +201,10 @@ const toMessageListItem = async (
   references: record.references ?? undefined,
   replyTo: record.replyTo ?? undefined,
   senderAvatarUrls: await getSenderAvatarUrls(record.from, {
-    headers: record.direction === "inbound" ? record.headers : [],
+    headers:
+      record.direction === "inbound"
+        ? record.headers.filter(({ source }) => source !== "envelope")
+        : [],
   }),
   snippet: record.snippet ?? undefined,
   sourceRevision:

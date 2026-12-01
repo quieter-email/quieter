@@ -60,6 +60,8 @@ export type MessageListItem = {
   from?: string;
   to?: string;
   cc?: string;
+  deliveredTo?: string[];
+  direction?: "inbound" | "outbound";
   bcc?: string;
   inReplyTo?: string;
   replyTo?: string;

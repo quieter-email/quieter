@@ -76,6 +76,7 @@ describe("queriesMailOperations Later short-circuits and scan bounds", () => {
         categories: ["inbox", "done", "later"],
       },
       contentRevision: 7,
+      emailAddress: "mailbox@example.test",
       id: "mbx-1",
       organizationId: "org-1",
       provider: "gmail",
