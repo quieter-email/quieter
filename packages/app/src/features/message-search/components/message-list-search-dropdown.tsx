@@ -13,7 +13,6 @@ import type {
   SearchFilterChip,
   StructuredSearchState,
 } from "@quieter/app/features/message-search/state/message-list-search-state";
-import type { MailCategory } from "@quieter/mail/data-plane";
 import type { MailboxLabel } from "@quieter/mail/mailbox-organization";
 import { ActionFooter } from "@quieter/ui/action-footer";
 import { Button } from "@quieter/ui/button";
@@ -118,9 +117,6 @@ const initialLabelsSubmenuLayout: LabelsSubmenuLayout = {
 };
 
 export const MessageListSearchDropdown = ({
-  activeMailbox,
-  folderOptions,
-  onSelectFolder,
   draftSearchState,
   dropdownId,
   filterOptions,
@@ -134,9 +130,6 @@ export const MessageListSearchDropdown = ({
   onToggleLabel,
   userLabels,
 }: {
-  activeMailbox: MailCategory;
-  folderOptions: readonly MailCategory[];
-  onSelectFolder: (folder: MailCategory) => void;
   draftSearchState: StructuredSearchState;
   dropdownId: string;
   filterOptions: typeof searchFilterOptions;
@@ -459,6 +452,22 @@ export const MessageListSearchDropdown = ({
               ref={scrollContainerRef}
             >
               <div className="flex flex-col gap-2.5">
+                {onFindRelated !== null && (
+                  <SearchDropdownRow
+                    highlighted={highlightedItemKey === "related"}
+                    hint="Shift+Enter"
+                    icon={
+                      <Icon
+                        aria-hidden
+                        icon={MailSearch01Icon}
+                        size={14}
+                        tone="muted"
+                      />
+                    }
+                    label="Related emails"
+                    onClick={onFindRelated}
+                  />
+                )}
                 {searchFilterSections.map((section) => (
                   <div className="flex flex-col gap-0.5" key={section.label}>
                     <PopupMenuGroupLabel>{section.label}</PopupMenuGroupLabel>
@@ -572,45 +581,8 @@ export const MessageListSearchDropdown = ({
                     </AnimatePresence>
                     {labelsSubmenu}
                   </div>
-                  {onFindRelated !== null && (
-                    <SearchDropdownRow
-                      highlighted={highlightedItemKey === "related"}
-                      hint="Shift+Enter"
-                      icon={
-                        <Icon
-                          aria-hidden
-                          icon={MailSearch01Icon}
-                          size={14}
-                          tone="muted"
-                        />
-                      }
-                      label={
-                        draftSearchState.text.trim().length > 0
-                          ? "Find related emails"
-                          : "Manage related email search"
-                      }
-                      onClick={onFindRelated}
-                    />
-                  )}
                 </div>
               </div>
-              {folderOptions.length > 0 && (
-                <div className="flex flex-col gap-0.5 pt-2">
-                  <PopupMenuGroupLabel>Search folder</PopupMenuGroupLabel>
-                  {folderOptions.map((folder) => (
-                    <SearchDropdownRow
-                      active={folder === activeMailbox}
-                      highlighted={highlightedItemKey === `folder:${folder}`}
-                      icon={null}
-                      key={folder}
-                      label={folder.charAt(0).toUpperCase() + folder.slice(1)}
-                      onClick={() => {
-                        onSelectFolder(folder);
-                      }}
-                    />
-                  ))}
-                </div>
-              )}
             </div>
 
             <ActionFooter className="mt-1 shrink-0 lg:hidden">
