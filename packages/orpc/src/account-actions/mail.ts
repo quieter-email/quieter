@@ -177,19 +177,28 @@ export const getMailDeleteEffect = (action: string, input: unknown) => {
 
 export const backfillScopeSchema = z.object({
   mailboxId: z.string(),
+  retryBackfillId: z.string().optional(),
   ruleId: z.string(),
 });
-export const managedRulesSchema = z.array(
-  managedMailboxRuleDefinitionSchema.extend({
-    id: z.string(),
-    revision: z.string(),
-  })
-);
+export const managedRuleBackfillPreviewSchema = z.object({
+  count: z.number().int().nonnegative(),
+  definition: managedMailboxRuleDefinitionSchema,
+  estimatedEffectCount: z.number(),
+  estimatedForwardCount: z.number(),
+  revision: z.string(),
+  threadCount: z.number(),
+});
 const ruleInputSchema = z.object({
   definition: managedMailboxRuleDefinitionSchema,
 });
 
 export const getMailChangePolicy = (action: string, input: unknown) => {
+  if (action === "mailAgent.run") {
+    const { repeatRunId } = z
+      .object({ repeatRunId: z.string().optional() })
+      .parse(input);
+    return repeatRunId ? "automation" : "write";
+  }
   if (
     action === "mail.createManagedRule" ||
     action === "mail.updateManagedRule" ||
@@ -201,7 +210,7 @@ export const getMailChangePolicy = (action: string, input: unknown) => {
       definition.actions?.some(
         (ruleAction) =>
           ruleAction.kind === "forward" ||
-          (ruleAction.kind === "move" && ruleAction.destination === "trash") ||
+          (ruleAction.kind === "move" && ruleAction.destination !== "inbox") ||
           (ruleAction.kind === "set-labels" &&
             ruleAction.addIds.includes("TRASH"))
       );

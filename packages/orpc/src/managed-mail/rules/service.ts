@@ -7,6 +7,7 @@ import {
   managedMailMessage,
   managedMailRule,
   managedMailRuleBackfill,
+  managedMailRuleRun,
 } from "@quieter/database/schema";
 import {
   getManagedMailboxRuleActions,
@@ -16,7 +17,20 @@ import type {
   ManagedMailboxRuleAction,
   ManagedMailboxRuleDefinition,
 } from "@quieter/mail/mailbox-organization";
-import { and, asc, countDistinct, desc, eq, inArray } from "drizzle-orm";
+import {
+  and,
+  asc,
+  count,
+  countDistinct,
+  desc,
+  eq,
+  gt,
+  inArray,
+  isNotNull,
+  lte,
+  or,
+  sql,
+} from "drizzle-orm";
 
 import { getAuthorizedManagedMailbox } from "../../mailbox/access";
 import { resolveManagedSearchLabels } from "../labels/references";
@@ -25,7 +39,12 @@ import { throwMailboxOrganizationNameConflict } from "../organization/name-confl
 import { normalizeManagedOrganizationName } from "../organization/normalize-name";
 import { createManagedSearchCondition } from "../search/compiler";
 import { assertManagedRuleSearch } from "../search/normalization";
-import { managedRuleSnapshotSchema, snapshotManagedRule } from "./snapshot";
+import {
+  getManagedRuleEditRevision,
+  getManagedRuleEffectRevision,
+  managedRuleSnapshotSchema,
+  snapshotManagedRule,
+} from "./snapshot";
 
 const assertRuleActions = (definition: {
   actions?: unknown;
@@ -135,6 +154,7 @@ const toRuleResponse = (record: typeof managedMailRule.$inferSelect) => ({
     labelIds: record.labelIds,
   }),
   conditionGroups: record.conditionGroups ?? [],
+  revision: getManagedRuleEditRevision(record),
 });
 
 export const listManagedRules = async (input: {
@@ -147,10 +167,7 @@ export const listManagedRules = async (input: {
     .from(managedMailRule)
     .where(eq(managedMailRule.mailboxId, input.mailboxId))
     .orderBy(asc(managedMailRule.priority), asc(managedMailRule.name));
-  return records.map((record) => ({
-    ...toRuleResponse(record),
-    revision: snapshotManagedRule(record).revision,
-  }));
+  return records.map(toRuleResponse);
 };
 
 export const createManagedRule = async (input: {
@@ -198,8 +215,41 @@ export const createManagedRule = async (input: {
   });
 };
 
+const readRule = async (
+  database: DatabaseExecutor,
+  input: { mailboxId: string; ruleId: string },
+  lock = false
+) => {
+  const query = database
+    .select()
+    .from(managedMailRule)
+    .where(
+      and(
+        eq(managedMailRule.id, input.ruleId),
+        eq(managedMailRule.mailboxId, input.mailboxId)
+      )
+    );
+  const [rule] = await (lock ? query.for("update") : query);
+  if (rule === undefined) {
+    throw new ORPCError("NOT_FOUND", { message: "Rule not found." });
+  }
+  return rule;
+};
+
+const assertRuleRevision = (
+  rule: typeof managedMailRule.$inferSelect,
+  expectedRevision: string
+) => {
+  if (getManagedRuleEditRevision(rule) !== expectedRevision) {
+    throw new ORPCError("CONFLICT", {
+      message: "This rule changed. Reopen it and review the current settings.",
+    });
+  }
+};
+
 export const updateManagedRule = async (input: {
   definition: ManagedMailboxRuleDefinition;
+  expectedRevision: string;
   mailboxId: string;
   ruleId: string;
   userId: string;
@@ -210,6 +260,8 @@ export const updateManagedRule = async (input: {
     userId: input.userId,
   });
   return await db.transaction(async (tx) => {
+    const current = await readRule(tx, input, true);
+    assertRuleRevision(current, input.expectedRevision);
     const definition = await assertRuleDefinition(
       input.mailboxId,
       selectedMailbox.emailAddress,
@@ -229,7 +281,11 @@ export const updateManagedRule = async (input: {
         normalizedName: normalizeManagedOrganizationName(definition.name),
         search: definition.search,
         updatedAt: new Date(),
-        updatedByUserId: input.userId,
+        updatedByUserId:
+          getManagedRuleEffectRevision(definition) ===
+          snapshotManagedRule(current).revision
+            ? current.updatedByUserId
+            : input.userId,
       })
       .where(
         and(
@@ -246,25 +302,57 @@ export const updateManagedRule = async (input: {
   });
 };
 
-export const deleteManagedRule = async (input: {
+export const setManagedRuleEnabled = async (input: {
+  enabled: boolean;
+  expectedRevision: string;
   mailboxId: string;
   ruleId: string;
   userId: string;
 }) => {
-  await getAuthorizedManagedMailbox({
-    mailboxId: input.mailboxId,
-    requiredRoles: ["manager"],
-    userId: input.userId,
+  await getAuthorizedManagedMailbox({ ...input, requiredRoles: ["manager"] });
+  return await db.transaction(async (tx) => {
+    const current = await readRule(tx, input, true);
+    assertRuleRevision(current, input.expectedRevision);
+    if (input.enabled && current.disabledReason !== null) {
+      throw new ORPCError("CONFLICT", { message: current.disabledReason });
+    }
+    const [record] = await tx
+      .update(managedMailRule)
+      .set({ enabled: input.enabled, updatedAt: new Date() })
+      .where(eq(managedMailRule.id, current.id))
+      .returning();
+    return toRuleResponse(record);
   });
-  await db
-    .delete(managedMailRule)
-    .where(
-      and(
-        eq(managedMailRule.id, input.ruleId),
-        eq(managedMailRule.mailboxId, input.mailboxId)
+};
+
+export const deleteManagedRule = async (input: {
+  expectedRevision: string;
+  mailboxId: string;
+  ruleId: string;
+  userId: string;
+}) => {
+  await getAuthorizedManagedMailbox({ ...input, requiredRoles: ["manager"] });
+  return await db.transaction(async (tx) => {
+    const rule = await readRule(tx, input, true);
+    assertRuleRevision(rule, input.expectedRevision);
+    const [active] = await tx
+      .select({ id: managedMailRuleBackfill.id })
+      .from(managedMailRuleBackfill)
+      .where(
+        and(
+          eq(managedMailRuleBackfill.ruleId, rule.id),
+          inArray(managedMailRuleBackfill.status, ["pending", "running"])
+        )
       )
-    );
-  return { id: input.ruleId };
+      .limit(1);
+    if (active !== undefined) {
+      throw new ORPCError("CONFLICT", {
+        message: "Cancel the historical run before deleting this rule.",
+      });
+    }
+    await tx.delete(managedMailRule).where(eq(managedMailRule.id, rule.id));
+    return { id: rule.id };
+  });
 };
 
 export const reorderManagedRules = async (input: {
@@ -300,11 +388,76 @@ export const reorderManagedRules = async (input: {
     for (const [priority, ruleId] of input.ruleIds.entries()) {
       await tx
         .update(managedMailRule)
-        .set({ priority, updatedAt: new Date(), updatedByUserId: input.userId })
+        .set({ priority })
         .where(eq(managedMailRule.id, ruleId));
     }
   });
   return { ruleIds: input.ruleIds };
+};
+
+const getRulePreview = async (
+  database: DatabaseExecutor,
+  mailboxId: string,
+  definition: ManagedMailboxRuleDefinition,
+  now: Date,
+  cursor?: string | null
+) => {
+  const searchCondition = createManagedSearchCondition(
+    mailboxId,
+    definition.search,
+    { fullText: false, matchMode: definition.matchMode, now }
+  );
+  const conditionGroupConditions =
+    definition.conditionGroups?.map((group) =>
+      createManagedSearchCondition(mailboxId, group.search, {
+        fullText: false,
+        matchMode: group.matchMode,
+        now,
+      })
+    ) ?? [];
+  const where = and(
+    eq(managedMailMessage.mailboxId, mailboxId),
+    eq(managedMailMessage.direction, "inbound"),
+    lte(managedMailMessage.createdAt, now),
+    cursor ? gt(managedMailMessage.id, cursor) : undefined,
+    searchCondition ?? sql`false`,
+    ...conditionGroupConditions.map((condition) => condition ?? sql`false`)
+  );
+  const [countRows, samples] = await Promise.all([
+    database
+      .select({
+        count: count(),
+        threadCount: countDistinct(managedMailMessage.threadId),
+      })
+      .from(managedMailMessage)
+      .where(where),
+    database
+      .select({
+        date: managedMailMessage.sentAt,
+        from: managedMailMessage.from,
+        id: managedMailMessage.id,
+        subject: managedMailMessage.subject,
+        threadId: managedMailMessage.threadId,
+      })
+      .from(managedMailMessage)
+      .where(where)
+      .orderBy(desc(managedMailMessage.sentAt))
+      .limit(5),
+  ]);
+  const matchedCount = countRows[0]?.count ?? 0;
+  const actions = definition.actions ?? [];
+  return {
+    actions,
+    count: matchedCount,
+    estimatedEffectCount:
+      matchedCount *
+      actions.filter((action) => action.kind !== "stop-processing").length,
+    estimatedForwardCount:
+      matchedCount *
+      actions.filter((action) => action.kind === "forward").length,
+    samples,
+    threadCount: countRows[0]?.threadCount ?? 0,
+  };
 };
 
 export const previewManagedRule = async (input: {
@@ -322,52 +475,85 @@ export const previewManagedRule = async (input: {
     selectedMailbox.emailAddress,
     input.definition
   );
-  const now = new Date();
-  const searchCondition = createManagedSearchCondition(
-    input.mailboxId,
-    definition.search,
-    { fullText: false, matchMode: definition.matchMode, now }
-  );
-  const conditionGroupConditions =
-    definition.conditionGroups?.map((group) =>
-      createManagedSearchCondition(input.mailboxId, group.search, {
-        fullText: false,
-        matchMode: group.matchMode,
-        now,
-      })
-    ) ?? [];
-  const where = and(
-    eq(managedMailMessage.mailboxId, input.mailboxId),
-    eq(managedMailMessage.direction, "inbound"),
-    searchCondition,
-    ...conditionGroupConditions
-  );
-  const [countRows, samples] = await Promise.all([
-    db
-      .select({ count: countDistinct(managedMailMessage.threadId) })
-      .from(managedMailMessage)
-      .where(where),
-    db
-      .select({
-        date: managedMailMessage.sentAt,
-        from: managedMailMessage.from,
-        id: managedMailMessage.id,
-        subject: managedMailMessage.subject,
-        threadId: managedMailMessage.threadId,
-      })
-      .from(managedMailMessage)
-      .where(where)
-      .orderBy(desc(managedMailMessage.sentAt))
-      .limit(5),
-  ]);
+  return await getRulePreview(db, input.mailboxId, definition, new Date());
+};
+
+const assertRuleEnabled = (rule: typeof managedMailRule.$inferSelect) => {
+  if (!rule.enabled) {
+    throw new ORPCError("BAD_REQUEST", {
+      message: "Enable this rule before applying it to existing messages.",
+    });
+  }
+};
+
+const getBackfillScope = (
+  job: typeof managedMailRuleBackfill.$inferSelect | undefined,
+  definition: ReturnType<typeof snapshotManagedRule>
+) => {
+  const snapshot = managedRuleSnapshotSchema.safeParse(job?.definition).data;
+  if (
+    job === undefined ||
+    snapshot === undefined ||
+    getManagedRuleEffectRevision(snapshot) !== definition.revision ||
+    snapshot.ownerUserId !== definition.ownerUserId
+  ) {
+    throw new ORPCError("CONFLICT", {
+      message:
+        "This historical run can no longer resume with the current rule. Review a new run instead.",
+    });
+  }
   return {
-    count: countRows[0]?.count ?? 0,
-    samples,
+    cutoff: snapshot.scopeCutoff
+      ? new Date(snapshot.scopeCutoff)
+      : job.createdAt,
+    snapshot,
+  };
+};
+
+export const previewManagedRuleBackfill = async (input: {
+  mailboxId: string;
+  retryBackfillId?: string;
+  ruleId: string;
+  userId: string;
+}) => {
+  await getAuthorizedManagedMailbox({ ...input, requiredRoles: ["manager"] });
+  const rule = await readRule(db, input);
+  assertRuleEnabled(rule);
+  const definition = snapshotManagedRule(rule);
+  const [retry] = input.retryBackfillId
+    ? await db
+        .select()
+        .from(managedMailRuleBackfill)
+        .where(
+          and(
+            eq(managedMailRuleBackfill.id, input.retryBackfillId),
+            eq(managedMailRuleBackfill.ruleId, rule.id),
+            eq(managedMailRuleBackfill.status, "failed")
+          )
+        )
+    : [];
+  const cutoff = input.retryBackfillId
+    ? getBackfillScope(retry, definition).cutoff
+    : new Date();
+  return {
+    ...(await getRulePreview(
+      db,
+      input.mailboxId,
+      definition,
+      cutoff,
+      retry?.cursor
+    )),
+    cutoff,
+    definition,
+    revision: getManagedRuleEditRevision(rule),
   };
 };
 
 export const startManagedRuleBackfill = async (input: {
-  expectedRevision?: string;
+  cutoff?: Date;
+  expectedCount: number;
+  expectedRevision: string;
+  retryBackfillId?: string;
   mailboxId: string;
   ruleId: string;
   userId: string;
@@ -378,24 +564,10 @@ export const startManagedRuleBackfill = async (input: {
     userId: input.userId,
   });
   return await db.transaction(async (tx) => {
-    const [rule] = await tx
-      .select()
-      .from(managedMailRule)
-      .where(
-        and(
-          eq(managedMailRule.id, input.ruleId),
-          eq(managedMailRule.mailboxId, input.mailboxId)
-        )
-      )
-      .for("update");
-    if (rule === undefined) {
-      throw new ORPCError("NOT_FOUND", { message: "Rule not found." });
-    }
-    if (!rule.enabled) {
-      throw new ORPCError("BAD_REQUEST", {
-        message: "Enable this rule before applying it to existing messages.",
-      });
-    }
+    const rule = await readRule(tx, input, true);
+    assertRuleRevision(rule, input.expectedRevision);
+    assertRuleEnabled(rule);
+    const definition = snapshotManagedRule(rule);
     const jobs = await tx
       .select()
       .from(managedMailRuleBackfill)
@@ -410,32 +582,68 @@ export const startManagedRuleBackfill = async (input: {
         )
       )
       .orderBy(desc(managedMailRuleBackfill.createdAt));
-    if (jobs.some((job) => job.status !== "failed")) {
-      throw new ORPCError("CONFLICT", {
-        message: "This rule already has an active backfill.",
-      });
-    }
-    const definition = snapshotManagedRule(rule);
-    if (
-      input.expectedRevision !== undefined &&
-      input.expectedRevision !== definition.revision
-    ) {
+    const matchingDefinition = (
+      job: typeof managedMailRuleBackfill.$inferSelect
+    ) => {
+      const previous = managedRuleSnapshotSchema.safeParse(job.definition).data;
+      return (
+        previous !== undefined &&
+        getManagedRuleEffectRevision(previous) === definition.revision &&
+        previous.ownerUserId === definition.ownerUserId
+      );
+    };
+    const active = jobs.find((job) => job.status !== "failed");
+    if (active) {
+      if (matchingDefinition(active)) {
+        return active;
+      }
       throw new ORPCError("CONFLICT", {
         message:
-          "The rule changed. Read it again before applying it to existing messages.",
+          "This rule has a historical run using earlier settings. Cancel it or wait for it to finish.",
       });
     }
     const now = new Date();
-    const retry = jobs.find(
-      (job) =>
-        managedRuleSnapshotSchema.safeParse(job.definition).data?.revision ===
-        definition.revision
+    const retry = jobs.find((job) => job.id === input.retryBackfillId);
+    const scope = input.retryBackfillId
+      ? getBackfillScope(retry, definition)
+      : null;
+    const cutoff = scope?.cutoff ?? input.cutoff ?? now;
+    if (
+      cutoff > now ||
+      cutoff.getTime() !== (input.cutoff ?? cutoff).getTime()
+    ) {
+      throw new ORPCError("CONFLICT", {
+        message:
+          "The historical scope changed. Preview the rule again before applying it.",
+      });
+    }
+    const preview = await getRulePreview(
+      tx,
+      input.mailboxId,
+      definition,
+      cutoff,
+      retry?.cursor
     );
-    if (retry !== undefined) {
+    if (preview.count !== input.expectedCount) {
+      throw new ORPCError("CONFLICT", {
+        message:
+          "The number of matching messages changed. Preview the rule again before applying it.",
+      });
+    }
+    if (retry === undefined && preview.count === 0) {
+      throw new ORPCError("BAD_REQUEST", {
+        message: "There are no matching messages to process.",
+      });
+    }
+    if (retry !== undefined && scope !== null) {
       const [backfill] = await tx
         .update(managedMailRuleBackfill)
         .set({
           completedAt: null,
+          definition: {
+            ...scope.snapshot,
+            approvedMatchCount: retry.matchedCount + input.expectedCount,
+          },
           lastError: null,
           leaseId: null,
           leasedUntil: null,
@@ -450,7 +658,11 @@ export const startManagedRuleBackfill = async (input: {
       .insert(managedMailRuleBackfill)
       .values({
         createdAt: now,
-        definition,
+        definition: {
+          ...definition,
+          approvedMatchCount: input.expectedCount,
+          scopeCutoff: cutoff.toISOString(),
+        },
         id: randomUUID(),
         mailboxId: input.mailboxId,
         ruleId: input.ruleId,
@@ -461,6 +673,70 @@ export const startManagedRuleBackfill = async (input: {
     return backfill;
   });
 };
+export const listManagedRuleBackfills = async (input: {
+  mailboxId: string;
+  userId: string;
+}) => {
+  await getAuthorizedManagedMailbox({ ...input, requiredRoles: ["manager"] });
+  const recent = db
+    .select({ id: managedMailRuleBackfill.id })
+    .from(managedMailRuleBackfill)
+    .where(eq(managedMailRuleBackfill.mailboxId, input.mailboxId))
+    .orderBy(desc(managedMailRuleBackfill.createdAt))
+    .limit(12);
+  const [jobs, ruleFailures] = await Promise.all([
+    db
+      .select({ job: managedMailRuleBackfill, ruleName: managedMailRule.name })
+      .from(managedMailRuleBackfill)
+      .innerJoin(
+        managedMailRule,
+        eq(managedMailRule.id, managedMailRuleBackfill.ruleId)
+      )
+      .where(
+        and(
+          eq(managedMailRuleBackfill.mailboxId, input.mailboxId),
+          or(
+            inArray(managedMailRuleBackfill.status, [
+              "pending",
+              "running",
+              "failed",
+            ]),
+            inArray(managedMailRuleBackfill.id, recent)
+          )
+        )
+      )
+      .orderBy(desc(managedMailRuleBackfill.createdAt)),
+    db
+      .select({
+        error: managedMailRuleRun.error,
+        id: managedMailRuleRun.id,
+        ruleName: managedMailRule.name,
+      })
+      .from(managedMailRuleRun)
+      .innerJoin(
+        managedMailRule,
+        eq(managedMailRule.id, managedMailRuleRun.ruleId)
+      )
+      .where(
+        and(
+          eq(managedMailRuleRun.mailboxId, input.mailboxId),
+          isNotNull(managedMailRuleRun.error)
+        )
+      )
+      .orderBy(desc(managedMailRuleRun.updatedAt))
+      .limit(12),
+  ]);
+  return {
+    jobs: jobs.map(({ job, ruleName }) => ({
+      ...job,
+      ruleName:
+        managedRuleSnapshotSchema.safeParse(job.definition).data?.name ??
+        ruleName,
+    })),
+    ruleFailures,
+  };
+};
+
 export const getManagedRuleBackfill = async (input: {
   backfillId: string;
   mailboxId: string;

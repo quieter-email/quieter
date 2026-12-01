@@ -17,7 +17,7 @@ import {
   backfillScopeSchema,
   composeFields,
   getMailChangePolicy,
-  managedRulesSchema,
+  managedRuleBackfillPreviewSchema,
   prepareMailInput,
   previewPreparedMailInput,
   serializeMailAttachment,
@@ -358,24 +358,30 @@ export const registerAccountActionTools = (
       const prepared = prepareMailInput(args.action, args.input);
       let { input, preview } = prepared;
       let approvalPayload: unknown = args.input;
-      let parsed = parseActionInput(operation.schema, input);
+      let parsed =
+        args.action === "mail.startManagedRuleBackfill"
+          ? backfillScopeSchema.parse(input)
+          : parseActionInput(operation.schema, input);
       let preparedReview = parsed;
       const context =
         typeof options.context === "function"
           ? options.context()
           : options.context;
       if (args.action === "mail.startManagedRuleBackfill") {
-        const { mailboxId, ruleId } = backfillScopeSchema.parse(parsed);
-        const listRules = await resolveOrpcAction("mail.listManagedRules");
-        const rules = managedRulesSchema.parse(
-          await listRules.run({ mailboxId }, context)
+        const scope = backfillScopeSchema.parse(parsed);
+        const previewRule = await resolveOrpcAction(
+          "mail.previewManagedRuleBackfill"
         );
-        const definition = rules.find((rule) => rule.id === ruleId);
-        if (definition === undefined) {
-          return errorResult("Rule not found.");
-        }
-        input = { ...input, expectedRevision: definition.revision };
-        preview = { ...input, definition };
+        const estimate = managedRuleBackfillPreviewSchema.parse(
+          await previewRule.run(scope, context)
+        );
+        const { definition } = estimate;
+        input = {
+          ...input,
+          expectedCount: estimate.count,
+          expectedRevision: estimate.revision,
+        };
+        preview = { ...input, ...estimate };
         approvalPayload = preview;
         parsed = preview;
         if (usesAppConfirmation) {
@@ -383,6 +389,7 @@ export const registerAccountActionTools = (
             ...z
               .record(z.string(), z.unknown())
               .parse(parseActionInput(operation.schema, input)),
+            ...estimate,
             definition,
           };
         }

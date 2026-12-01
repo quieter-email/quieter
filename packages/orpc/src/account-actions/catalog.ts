@@ -218,6 +218,7 @@ export const orpcActions = {
       "read",
       "List managed mailboxes you can administer.",
     ],
+    listManagedRuleBackfills: "internal",
     listManagedRules: ["read", "List rules for a managed mailbox."],
     listMessageDeliveryStatuses: [
       "read",
@@ -246,6 +247,7 @@ export const orpcActions = {
       "read",
       "Preview which messages match a managed rule.",
     ],
+    previewManagedRuleBackfill: "internal",
     previewUnsubscribe: [
       "read",
       "Read the exact unsubscribe email a mailing list requests.",
@@ -292,6 +294,7 @@ export const orpcActions = {
       "Set a division's managed mailbox access.",
     ],
     setManagedMailboxGrant: ["write", "Set a member's managed mailbox access."],
+    setManagedRuleEnabled: "internal",
     startGmailConnection: [
       "write",
       "Create a browser URL for the user to connect Gmail.",
@@ -338,15 +341,24 @@ export const orpcActions = {
     ],
   },
   mailAgent: {
-    activate: ["write", "Enable the incoming-mail agent for a mailbox."],
-    get: ["read", "Read incoming-mail agent settings."],
-    pause: ["write", "Pause a mailbox's incoming-mail agent."],
-    review: ["write", "Record feedback on the incoming-mail agent's result."],
-    run: ["write", "Run the incoming-mail agent on selected mail."],
-    threadResults: [
-      "read",
-      "Read incoming-mail agent results for a conversation.",
+    activate: [
+      "write",
+      "Activate a reviewed personal Action for incoming mail or manual runs.",
     ],
+    discardReview: "internal",
+    get: ["read", "Read personal Action settings and current readiness."],
+    history: "internal",
+    pause: ["write", "Pause a mailbox's personal Action."],
+    remove: "internal",
+    review: [
+      "write",
+      "Use the mailbox's AI balance to review instructions and save a draft Action specification.",
+    ],
+    run: [
+      "mail_change",
+      "Queue a manual run of a reviewed Action for a selected incoming message.",
+    ],
+    threadResults: ["read", "Read personal Action results for a conversation."],
   },
   mailDomains: {
     checkSetup: [

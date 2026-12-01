@@ -12,6 +12,8 @@ import type {
   RuleActionKind,
   MailboxOrganizerContentProps,
 } from "@quieter/app/features/navigation/components/mailbox-organizer-types";
+import { toastError } from "@quieter/app/lib/error-toast";
+import { orpc } from "@quieter/app/lib/orpc";
 import {
   getManagedMailboxRuleActions,
   managedMailboxRuleConditionGroupSchema,
@@ -28,6 +30,17 @@ import type { RouterOutputs } from "@quieter/orpc";
 import { ActionFooter } from "@quieter/ui/action-footer";
 import { Button } from "@quieter/ui/button";
 import { Checkbox, CheckboxIndicator } from "@quieter/ui/checkbox";
+import {
+  Dialog,
+  DialogBody,
+  DialogCloseButton,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+  DialogTrigger,
+} from "@quieter/ui/dialog";
 import { Field, FieldDescription, FieldLabel } from "@quieter/ui/field";
 import { Icon } from "@quieter/ui/icon";
 import { IconButtonTooltip } from "@quieter/ui/icon-button-tooltip";
@@ -38,12 +51,13 @@ import {
   SettingsSectionLayout,
   settingsSurfaceVariants,
 } from "@quieter/ui/settings-layout";
-import { Surface } from "@quieter/ui/surface";
 import { Switch, SwitchThumb } from "@quieter/ui/switch";
 import { Text } from "@quieter/ui/text";
 import { toast } from "@quieter/ui/toast";
 import { Toggle, ToggleGroup } from "@quieter/ui/toggle";
+import { useQuery } from "@tanstack/react-query";
 import { domMax, LazyMotion, m } from "motion/react";
+import { useState } from "react";
 
 const getPrimaryRuleAction = (actions: readonly ManagedMailboxRuleAction[]) =>
   actions.find((action) => action.kind !== "stop-processing") ?? actions[0];
@@ -65,7 +79,7 @@ const getRuleActionLabel = (actions: readonly ManagedMailboxRuleAction[]) => {
       : `Move to ${action.destination[0]?.toUpperCase()}${action.destination.slice(1)}`;
   }
   if (action.kind === "forward") {
-    return `Forward to ${action.recipients.join(", ")}`;
+    return `Forward to ${action.recipients.join(", ")} ${action.includeAttachments ? "with attachments" : "without attachments"}`;
   }
   return "Stop processing";
 };
@@ -91,11 +105,13 @@ type RuleInputValidityParams = {
   name: string;
   query: string;
   selectedLabelIds: string[];
+  hasLabelRemovals: boolean;
 };
 
 const hasValidRuleInput = ({
   actionKind,
   forwardRecipients,
+  hasLabelRemovals,
   name,
   query,
   selectedLabelIds,
@@ -103,7 +119,11 @@ const hasValidRuleInput = ({
   if (name.trim().length === 0 || query.trim().length === 0) {
     return false;
   }
-  if (actionKind === "set-labels" && selectedLabelIds.length === 0) {
+  if (
+    actionKind === "set-labels" &&
+    selectedLabelIds.length === 0 &&
+    !hasLabelRemovals
+  ) {
     return false;
   }
   if (actionKind === "forward" && forwardRecipients.trim().length === 0) {
@@ -306,9 +326,40 @@ const ManagedRuleLabelsEditor = (props: MailboxOrganizerContentProps) => {
   ) : null;
 };
 
+const RulePreviewSummary = ({
+  preview,
+}: {
+  preview: RouterOutputs["mail"]["previewManagedRule"];
+}) => (
+  <div className="space-y-2">
+    <Text as="p" tone="muted">
+      {preview.count} matching {preview.count === 1 ? "message" : "messages"} in{" "}
+      {preview.threadCount}{" "}
+      {preview.threadCount === 1 ? "conversation" : "conversations"}. Up to{" "}
+      {preview.estimatedEffectCount} changes
+      {preview.estimatedForwardCount > 0
+        ? `, including up to ${preview.estimatedForwardCount} forwards`
+        : ""}
+      .
+    </Text>
+    {preview.samples.length > 0 && (
+      <ul className="space-y-1">
+        {preview.samples.map((sample) => (
+          <li key={sample.id}>
+            <Text as="p" size="sm" tone="muted">
+              {sample.subject || "(No subject)"} from {sample.from}
+            </Text>
+          </li>
+        ))}
+      </ul>
+    )}
+  </div>
+);
+
 const ManagedRulePreviewActions = (props: MailboxOrganizerContentProps) => {
   const {
     createRuleMutation,
+    editingRule,
     editingRuleId,
     editingRuleUpdatePending,
     preview,
@@ -324,6 +375,10 @@ const ManagedRulePreviewActions = (props: MailboxOrganizerContentProps) => {
   const validRuleInput = hasValidRuleInput({
     actionKind: ruleActionKind,
     forwardRecipients: ruleForwardRecipients,
+    hasLabelRemovals:
+      editingRule?.actions.some(
+        (action) => action.kind === "set-labels" && action.removeIds.length > 0
+      ) ?? false,
     name: ruleName,
     query: ruleQuery,
     selectedLabelIds: selectedRuleLabelIds,
@@ -331,12 +386,7 @@ const ManagedRulePreviewActions = (props: MailboxOrganizerContentProps) => {
 
   return (
     <>
-      {preview ? (
-        <p className="text-body text-muted-fg">
-          {preview.count} matching conversation
-          {preview.count === 1 ? "" : "s"}
-        </p>
-      ) : null}
+      {preview && <RulePreviewSummary preview={preview} />}
       <ActionFooter>
         <Button
           disabled={!validRuleInput || previewRuleMutation.isPending}
@@ -376,6 +426,7 @@ const ManagedRulePreviewActions = (props: MailboxOrganizerContentProps) => {
 
 const ManagedRuleBuilder = (props: MailboxOrganizerContentProps) => {
   const {
+    editingRule,
     editingRuleId,
     ruleMatchMode,
     ruleName,
@@ -442,6 +493,47 @@ const ManagedRuleBuilder = (props: MailboxOrganizerContentProps) => {
           </ToggleGroup>
           <ManagedRuleActionEditor {...props} />
           <ManagedRuleLabelsEditor {...props} />
+          {editingRule &&
+            (editingRule.actions.length > 1 ||
+              editingRule.conditionGroups.length > 0 ||
+              editingRule.actions.some(
+                (action) =>
+                  action.kind === "set-labels" && action.removeIds.length > 0
+              )) && (
+              <div className="space-y-1">
+                <Text as="p" size="sm" weight="medium">
+                  Saved actions and additional conditions
+                </Text>
+                {editingRule.actions.map((action, index) => (
+                  <Text
+                    as="p"
+                    size="sm"
+                    tone="muted"
+                    // oxlint-disable-next-line react/no-array-index-key -- Saved effects may repeat and their order is significant.
+                    key={`${JSON.stringify(action)}:${index}`}
+                  >
+                    {getRuleActionLabel([action])}
+                    {action.kind === "set-labels" && action.removeIds.length > 0
+                      ? `. Removes ${action.removeIds.map((id) => props.labelsData?.find((label) => label.id === id)?.name ?? id).join(", ")}`
+                      : ""}
+                  </Text>
+                ))}
+                {getRuleConditionGroups(editingRule.conditionGroups)?.map(
+                  (group, index) => (
+                    <Text
+                      as="p"
+                      size="sm"
+                      tone="muted"
+                      // oxlint-disable-next-line react/no-array-index-key -- Saved groups may contain identical filters.
+                      key={`${JSON.stringify(group)}:${index}`}
+                    >
+                      Match {group.matchMode} of{" "}
+                      {serializeStructuredSearchState(group.search)}
+                    </Text>
+                  )
+                )}
+              </div>
+            )}
           <ManagedRulePreviewActions {...props} />
         </div>
       </SettingsCard>
@@ -457,9 +549,150 @@ type ManagedRuleRowProps = MailboxOrganizerContentProps & {
   rules: ManagedRule[];
 };
 
+const ManagedRuleBackfillApproval = ({
+  mailboxId,
+  ruleId,
+  ruleName,
+  enabled,
+  retryBackfillId,
+  backfillMutation,
+  invalidateBackfills,
+}: MailboxOrganizerContentProps & {
+  ruleId: string;
+  ruleName: string;
+  enabled: boolean;
+  retryBackfillId?: string;
+}) => {
+  const [open, setOpen] = useState(false);
+  const preview = useQuery({
+    ...orpc.mail.previewManagedRuleBackfill.queryOptions({
+      input: { mailboxId, retryBackfillId, ruleId },
+    }),
+    enabled: open,
+    refetchOnWindowFocus: false,
+    staleTime: 0,
+  });
+  const result = preview.data;
+  const apply = async () => {
+    if (!result) {
+      return;
+    }
+    try {
+      await backfillMutation.mutateAsync({
+        cutoff: result.cutoff,
+        expectedCount: result.count,
+        expectedRevision: result.revision,
+        mailboxId,
+        retryBackfillId,
+        ruleId,
+      });
+      setOpen(false);
+      await invalidateBackfills();
+    } catch (error) {
+      toastError(error, { boundary: "mailbox-organizer" });
+      await preview.refetch();
+    }
+  };
+
+  return (
+    <Dialog open={open} onOpenChange={setOpen}>
+      {retryBackfillId ? (
+        <DialogTrigger
+          render={<Button disabled={!enabled} size="sm" variant="secondary" />}
+        >
+          Resume
+        </DialogTrigger>
+      ) : (
+        <IconButtonTooltip label={`Apply ${ruleName} to existing mail`}>
+          <DialogTrigger
+            render={
+              <Button
+                aria-label={`Apply ${ruleName} to existing mail`}
+                disabled={!enabled}
+                size="icon-sm"
+                type="button"
+                variant="ghost"
+              />
+            }
+          >
+            <Icon aria-hidden icon={ArrowRight01Icon} />
+          </DialogTrigger>
+        </IconButtonTooltip>
+      )}
+      <DialogContent>
+        <DialogHeader>
+          <DialogTitle>
+            {retryBackfillId
+              ? "Resume historical run"
+              : "Apply rule to existing mail"}
+          </DialogTitle>
+          <DialogDescription>
+            {result?.definition.name ?? ruleName}. Review the estimated scope
+            before continuing.
+          </DialogDescription>
+        </DialogHeader>
+        <DialogBody spacing="3">
+          {preview.isFetching && (
+            <Text as="p" tone="muted">
+              Checking existing mail…
+            </Text>
+          )}
+          {preview.isError && (
+            <Text as="p" tone="muted">
+              Could not preview this rule.
+            </Text>
+          )}
+          {result && !preview.isFetching && !preview.isError && (
+            <>
+              <RulePreviewSummary preview={result} />
+              <ul className="space-y-1">
+                {result.actions.map((action, index) => (
+                  // oxlint-disable-next-line react/no-array-index-key -- The approval lists each occurrence of a repeated effect.
+                  <li key={`${JSON.stringify(action)}:${index}`}>
+                    <Text as="p">{getRuleActionLabel([action])}</Text>
+                  </li>
+                ))}
+              </ul>
+              <Text as="p" size="sm" tone="muted">
+                Cancelling stops future processing. Changes already made and
+                messages already being processed may still take effect.
+              </Text>
+            </>
+          )}
+        </DialogBody>
+        <DialogFooter>
+          <DialogCloseButton disabled={backfillMutation.isPending}>
+            Cancel
+          </DialogCloseButton>
+          <Button
+            disabled={
+              !result ||
+              preview.isFetching ||
+              preview.isError ||
+              (result.count === 0 && retryBackfillId === undefined)
+            }
+            onClick={() => void apply()}
+            pending={backfillMutation.isPending}
+            type="button"
+            variant={
+              result?.actions.some(
+                (action) =>
+                  action.kind === "move" && action.destination === "trash"
+              ) === true
+                ? "destructive"
+                : "default"
+            }
+          >
+            {retryBackfillId ? "Resume run" : "Apply to existing mail"}
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  );
+};
+
 const ManagedRuleRow = (props: ManagedRuleRowProps) => {
   const {
-    backfillMutation,
     deleteRuleMutation,
     isRowActionPending,
     mailboxId,
@@ -471,9 +704,8 @@ const ManagedRuleRow = (props: ManagedRuleRowProps) => {
     runOptimisticRuleUpdate,
     runRuleReorder,
     runRuleRowAction,
-    setActiveBackfillId,
-    setEditingRuleId,
-    setPreview,
+    setEditingRule,
+    setSavedPreview,
     setRuleActionKind,
     setRuleForwardIncludesAttachments,
     setRuleForwardRecipients,
@@ -484,11 +716,13 @@ const ManagedRuleRow = (props: ManagedRuleRowProps) => {
     setRuleReadState,
     setRuleStopsProcessing,
     setSelectedRuleLabelIds,
-    updateRuleMutation,
+    setRuleEnabledMutation,
+    ruleRevisionRef,
     index,
     rule,
     rules,
   } = props;
+  const [deleteOpen, setDeleteOpen] = useState(false);
 
   return (
     <m.div
@@ -519,39 +753,20 @@ const ManagedRuleRow = (props: ManagedRuleRowProps) => {
         <Switch
           aria-label={`${rule.enabled ? "Disable" : "Enable"} ${rule.name}`}
           checked={rule.enabled}
-          disabled={rule.disabledReason !== null}
+          disabled={
+            rule.disabledReason !== null ||
+            isRowActionPending(rule.id, "update")
+          }
           className="shrink-0"
           size="sm"
           onCheckedChange={(enabled) => {
-            const conditionGroups = getRuleConditionGroups(
-              rule.conditionGroups
-            );
-            if (
-              hasInvalidRuleConditionGroups(
-                rule.conditionGroups,
-                conditionGroups
-              )
-            ) {
-              toast.error("This rule has invalid condition groups.");
-              return;
-            }
             void runOptimisticRuleUpdate(
               rule.id,
               enabled,
               async () =>
-                await updateRuleMutation.mutateAsync({
-                  definition: {
-                    actions: getManagedMailboxRuleActions({
-                      actions: rule.actions,
-                      labelIds: rule.labelIds,
-                    }),
-                    conditionGroups,
-                    enabled,
-                    labelIds: rule.labelIds,
-                    matchMode: rule.matchMode,
-                    name: rule.name,
-                    search: structuredMailSearchSchema.parse(rule.search),
-                  },
+                await setRuleEnabledMutation.mutateAsync({
+                  enabled,
+                  expectedRevision: rule.revision,
                   mailboxId,
                   ruleId: rule.id,
                 })
@@ -576,7 +791,8 @@ const ManagedRuleRow = (props: ManagedRuleRowProps) => {
                 toast.error("This rule has invalid condition groups.");
                 return;
               }
-              setEditingRuleId(rule.id);
+              setEditingRule(rule);
+              ruleRevisionRef.current = rule.revision;
               setRuleName(rule.name);
               setRuleQueryDraft(
                 serializeStructuredSearchState(
@@ -614,7 +830,7 @@ const ManagedRuleRow = (props: ManagedRuleRowProps) => {
                   (candidate) => candidate.kind === "stop-processing"
                 )
               );
-              setPreview(null);
+              setSavedPreview(null);
             }}
             size="icon-sm"
             type="button"
@@ -681,59 +897,68 @@ const ManagedRuleRow = (props: ManagedRuleRowProps) => {
             <Icon aria-hidden icon={ArrowDown01Icon} />
           </Button>
         </IconButtonTooltip>
-        <IconButtonTooltip label={`Apply ${rule.name} to existing mail`}>
-          <Button
-            aria-label={`Apply ${rule.name} to existing mail`}
-            disabled={isRowActionPending(rule.id, "backfill")}
-            pending={isRowActionPending(rule.id, "backfill")}
-            pendingLabel="Running…"
-            onClick={() => {
-              void runRuleRowAction(
-                rule.id,
-                "backfill",
-                async () =>
-                  await backfillMutation.mutateAsync({
-                    mailboxId,
-                    ruleId: rule.id,
-                  }),
-                "Could not start the historical rule run.",
-                (backfill) => {
-                  setActiveBackfillId(backfill.id);
-                  toast.success("Historical rule run started.");
+        <ManagedRuleBackfillApproval
+          {...props}
+          ruleId={rule.id}
+          ruleName={rule.name}
+          enabled={rule.enabled}
+        />
+        <Dialog open={deleteOpen} onOpenChange={setDeleteOpen}>
+          <IconButtonTooltip label={`Delete ${rule.name}`}>
+            <DialogTrigger
+              render={
+                <Button
+                  aria-label={`Delete ${rule.name}`}
+                  size="icon-sm"
+                  type="button"
+                  variant="destructive"
+                />
+              }
+            >
+              <Icon aria-hidden icon={Delete01Icon} />
+            </DialogTrigger>
+          </IconButtonTooltip>
+          <DialogContent>
+            <DialogHeader>
+              <DialogTitle>Delete {rule.name}?</DialogTitle>
+              <DialogDescription>
+                This removes the rule and its run history. Changes already made
+                will stay in place.
+              </DialogDescription>
+            </DialogHeader>
+            <DialogFooter>
+              <DialogCloseButton
+                disabled={isRowActionPending(rule.id, "delete")}
+              >
+                Cancel
+              </DialogCloseButton>
+              <Button
+                onClick={() =>
+                  void runRuleRowAction(
+                    rule.id,
+                    "delete",
+                    async () =>
+                      await deleteRuleMutation.mutateAsync({
+                        expectedRevision: rule.revision,
+                        mailboxId,
+                        ruleId: rule.id,
+                      }),
+                    "Could not delete rule.",
+                    () => {
+                      setDeleteOpen(false);
+                      void props.invalidateBackfills();
+                    }
+                  )
                 }
-              );
-            }}
-            size="icon-sm"
-            type="button"
-            variant="ghost"
-          >
-            <Icon aria-hidden icon={ArrowRight01Icon} />
-          </Button>
-        </IconButtonTooltip>
-        <IconButtonTooltip label={`Delete ${rule.name}`}>
-          <Button
-            aria-label={`Delete ${rule.name}`}
-            disabled={isRowActionPending(rule.id, "delete")}
-            pending={isRowActionPending(rule.id, "delete")}
-            onClick={() => {
-              void runRuleRowAction(
-                rule.id,
-                "delete",
-                async () =>
-                  await deleteRuleMutation.mutateAsync({
-                    mailboxId,
-                    ruleId: rule.id,
-                  }),
-                "Could not delete rule."
-              );
-            }}
-            size="icon-sm"
-            type="button"
-            variant="destructive"
-          >
-            <Icon aria-hidden icon={Delete01Icon} />
-          </Button>
-        </IconButtonTooltip>
+                pending={isRowActionPending(rule.id, "delete")}
+                type="button"
+                variant="destructive"
+              >
+                Delete rule
+              </Button>
+            </DialogFooter>
+          </DialogContent>
+        </Dialog>
       </div>
     </m.div>
   );
@@ -794,46 +1019,94 @@ const ManagedRulesList = (props: MailboxOrganizerContentProps) => {
 };
 
 const ManagedRuleBackfill = (props: MailboxOrganizerContentProps) => {
-  const { backfillData, cancelBackfill, cancelBackfillMutation } = props;
+  const { backfillQuery, cancelBackfill, cancelBackfillMutation } = props;
+  const { data } = backfillQuery;
+  if (!data && !backfillQuery.isError) {
+    return null;
+  }
 
-  return backfillData ? (
-    <Surface className="mt-4">
-      <div className="flex items-center justify-between gap-3 text-body">
-        <div>
-          <p className="font-medium">Historical rule run</p>
-          {backfillData.status === "failed" && (
-            <p className="text-caption text-muted-fg">
-              Processing stopped before the failed message. Run this rule again
-              to retry.
-            </p>
-          )}
-          <p className="text-caption text-muted-fg">
-            {backfillData.processedCount} processed {backfillData.matchedCount}{" "}
-            matched
-          </p>
-        </div>
-        {["pending", "running"].includes(backfillData.status) ? (
-          <Button
-            disabled={cancelBackfillMutation.isPending}
-            pending={cancelBackfillMutation.isPending}
-            pendingLabel="Cancelling…"
-            onClick={() => {
-              void cancelBackfill(backfillData.id);
-            }}
-            size="sm"
-            type="button"
-            variant="secondary"
+  return (
+    <SettingsSectionLayout
+      title="Rule history"
+      description="Cancelling a run stops future messages. Changes already made or in progress may still take effect."
+    >
+      {backfillQuery.isError && (
+        <Button
+          onClick={() => void backfillQuery.refetch()}
+          size="sm"
+          variant="secondary"
+        >
+          Retry loading history
+        </Button>
+      )}
+      {data?.jobs.length === 0 && data.ruleFailures.length === 0 && (
+        <Text as="p" tone="muted">
+          No historical runs or rule failures yet.
+        </Text>
+      )}
+      {data?.jobs.map((job) => {
+        const rule = props.rulesData?.find(
+          (candidate) => candidate.id === job.ruleId
+        );
+        return (
+          <div
+            className={settingsSurfaceVariants({ variant: "insetStackedRow" })}
+            key={job.id}
           >
-            Cancel
-          </Button>
-        ) : (
-          <span className="text-caption text-muted-fg capitalize">
-            {backfillData.status}
-          </span>
-        )}
-      </div>
-    </Surface>
-  ) : null;
+            <div className="min-w-0 flex-1">
+              <Text as="p" weight="medium">
+                {job.ruleName}
+              </Text>
+              <Text as="p" size="sm" tone="muted">
+                <span className="capitalize">{job.status}</span>.{" "}
+                {job.processedCount} processed, {job.matchedCount} matched.
+              </Text>
+              {job.lastError && (
+                <Text as="p" size="sm" tone="muted">
+                  {job.lastError}
+                </Text>
+              )}
+            </div>
+            {(job.status === "pending" || job.status === "running") && (
+              <Button
+                disabled={cancelBackfillMutation.isPending}
+                onClick={() => void cancelBackfill(job.id)}
+                size="sm"
+                type="button"
+                variant="secondary"
+              >
+                Cancel
+              </Button>
+            )}
+            {job.status === "failed" && rule && (
+              <ManagedRuleBackfillApproval
+                {...props}
+                enabled={rule.enabled}
+                retryBackfillId={job.id}
+                ruleId={rule.id}
+                ruleName={rule.name}
+              />
+            )}
+          </div>
+        );
+      })}
+      {data?.ruleFailures.map((failure) => (
+        <div
+          className={settingsSurfaceVariants({ variant: "insetStackedRow" })}
+          key={failure.id}
+        >
+          <div>
+            <Text as="p" weight="medium">
+              {failure.ruleName} needs attention
+            </Text>
+            <Text as="p" size="sm" tone="muted">
+              {failure.error}
+            </Text>
+          </div>
+        </div>
+      ))}
+    </SettingsSectionLayout>
+  );
 };
 
 export const ManagedMailboxRulesPanel = (

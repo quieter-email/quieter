@@ -50,12 +50,16 @@ const createManagedRuleDefinition = ({
   selectedLabelIds,
   stopProcessing,
 }: CreateManagedRuleDefinitionInput) => {
+  const existingPrimary = existingActions.find(
+    (action) => action.kind !== "stop-processing"
+  );
   let primaryAction: ManagedMailboxRuleAction;
   if (actionKind === "set-labels") {
     primaryAction = {
       addIds: selectedLabelIds,
       kind: "set-labels",
-      removeIds: [],
+      removeIds:
+        existingPrimary?.kind === "set-labels" ? existingPrimary.removeIds : [],
     };
   } else if (actionKind === "set-read") {
     primaryAction = { kind: "set-read", read: readState };
@@ -116,11 +120,13 @@ export const useManagedMailboxRuleActions = ({
     cancelBackfillMutation,
     createRuleMutation,
     editingRuleId,
+    invalidateBackfills,
     invalidateRules,
     previewRuleMutation,
     ruleActionKind,
     ruleConditionGroupsRef,
     ruleEnabledRef,
+    ruleRevisionRef,
     ruleForwardIncludesAttachments,
     ruleForwardRecipients,
     ruleMatchMode,
@@ -131,8 +137,9 @@ export const useManagedMailboxRuleActions = ({
     ruleQuery,
     ruleActionsRef,
     selectedRuleLabelIds,
-    setEditingRuleId,
-    setPreview,
+    savedPreview,
+    setEditingRule,
+    setSavedPreview,
     setRuleActionKind,
     setRuleForwardIncludesAttachments,
     setRuleForwardRecipients,
@@ -190,16 +197,25 @@ export const useManagedMailboxRuleActions = ({
     );
 
     try {
-      await operation();
+      await runRowAction(ruleId, "update", operation);
     } catch (error) {
-      queryClient.setQueryData(rulesKey, previous);
+      const previousRule = previous?.find((entry) => entry.id === ruleId);
+      queryClient.setQueryData<RouterOutputs["mail"]["listManagedRules"]>(
+        rulesKey,
+        (current) =>
+          current?.map((entry) =>
+            entry.id === ruleId && previousRule?.revision === entry.revision
+              ? previousRule
+              : entry
+          )
+      );
       toastError(error, {
         boundary: "mailbox-organizer",
         fallback: "Could not update rule.",
       });
-      return;
+    } finally {
+      await invalidateRules();
     }
-    await invalidateRules();
   };
 
   const runRuleReorder = async <T,>(
@@ -233,13 +249,30 @@ export const useManagedMailboxRuleActions = ({
       stopProcessing: ruleStopsProcessing,
     });
 
+  const previewDraft = JSON.stringify([
+    mailboxId,
+    editingRuleId,
+    ruleActionKind,
+    ruleForwardIncludesAttachments,
+    ruleForwardRecipients,
+    ruleMatchMode,
+    ruleMoveDestination,
+    ruleName.trim(),
+    parseStructuredSearchQuery(ruleQuery),
+    ruleReadState,
+    selectedRuleLabelIds,
+    ruleStopsProcessing,
+  ]);
+  const preview =
+    savedPreview?.draft === previewDraft ? savedPreview.result : null;
+
   const previewRule = async () => {
     try {
       const result = await previewRuleMutation.mutateAsync({
         definition: createRuleDefinition(),
         mailboxId,
       });
-      setPreview(result);
+      setSavedPreview({ draft: previewDraft, result });
     } catch (error) {
       toastError(error, {
         boundary: "mailbox-organizer",
@@ -252,7 +285,11 @@ export const useManagedMailboxRuleActions = ({
     const name = ruleName.trim();
     const query = ruleQuery.trim();
     const labelsInvalid =
-      ruleActionKind === "set-labels" && selectedRuleLabelIds.length === 0;
+      ruleActionKind === "set-labels" &&
+      selectedRuleLabelIds.length === 0 &&
+      !ruleActionsRef.current.some(
+        (action) => action.kind === "set-labels" && action.removeIds.length > 0
+      );
     const recipientsInvalid =
       ruleActionKind === "forward" && ruleForwardRecipients.trim().length === 0;
     if (
@@ -271,6 +308,7 @@ export const useManagedMailboxRuleActions = ({
           async () =>
             await updateRuleMutation.mutateAsync({
               definition: createRuleDefinition(),
+              expectedRevision: ruleRevisionRef.current,
               mailboxId,
               ruleId: editingRuleId,
             })
@@ -287,6 +325,7 @@ export const useManagedMailboxRuleActions = ({
       ruleConditionGroupsRef.current = null;
       ruleActionsRef.current = [];
       ruleEnabledRef.current = true;
+      ruleRevisionRef.current = "";
       setRuleActionKind("set-labels");
       setRuleReadState(true);
       setRuleMoveDestination("inbox");
@@ -294,8 +333,8 @@ export const useManagedMailboxRuleActions = ({
       setRuleForwardIncludesAttachments(false);
       setRuleStopsProcessing(false);
       setSelectedRuleLabelIds([]);
-      setEditingRuleId(null);
-      setPreview(null);
+      setEditingRule(null);
+      setSavedPreview(null);
       await invalidateRules();
     } catch (error) {
       toastError(error, {
@@ -308,6 +347,7 @@ export const useManagedMailboxRuleActions = ({
   const cancelBackfill = async (backfillId: string) => {
     try {
       await cancelBackfillMutation.mutateAsync({ backfillId, mailboxId });
+      await invalidateBackfills();
     } catch (error) {
       toastError(error, {
         boundary: "mailbox-organizer",
@@ -319,6 +359,7 @@ export const useManagedMailboxRuleActions = ({
   return {
     cancelBackfill,
     createRuleDefinition,
+    preview,
     previewRule,
     runOptimisticRuleUpdate,
     runRuleReorder,

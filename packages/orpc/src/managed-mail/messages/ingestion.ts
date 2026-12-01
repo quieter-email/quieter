@@ -140,19 +140,18 @@ const runPostIngestionProcessing = async (input: {
     messageId: input.messageId,
     threadId: input.threadId,
   });
-  const rules = await runReceiveStage({
-    execute: async (identity) => {
-      const result = await applyManagedRulesToMessage(identity);
-      return result.error === null
-        ? { ...result, status: "complete" }
-        : { ...result, status: "needs_attention" };
-    },
-    identity: { mailboxId: input.mailboxId, messageId: input.messageId },
-    stage: "managed_rules",
-  });
-  if (rules.error !== null) {
-    throw new Error(rules.error);
-  }
+  const rules = await Promise.allSettled([
+    runReceiveStage({
+      execute: async (identity) => {
+        const result = await applyManagedRulesToMessage(identity);
+        return result.error === null
+          ? { ...result, status: "complete" }
+          : { ...result, status: "needs_attention" };
+      },
+      identity: { mailboxId: input.mailboxId, messageId: input.messageId },
+      stage: "managed_rules",
+    }),
+  ]);
   const results = await Promise.allSettled([
     processManagedVerificationCode(input),
     processPendingMailImportance({ limit: 1, mailboxId: input.mailboxId }),
@@ -161,7 +160,9 @@ const runPostIngestionProcessing = async (input: {
       messageId: input.messageId,
     }),
   ]);
-  const failed = results.find((result) => result.status === "rejected");
+  const failed = [...rules, ...results].find(
+    (result) => result.status === "rejected"
+  );
   if (failed) {
     throw failed.reason;
   }
