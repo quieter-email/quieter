@@ -60,6 +60,11 @@ export const CalendarEventGuests = ({
             onChange={(event) => {
               onChange(event.target.value);
             }}
+            onKeyDown={(event) => {
+              if (event.key === "Enter" && !event.nativeEvent.isComposing) {
+                event.preventDefault();
+              }
+            }}
             placeholder="Guest emails, separated by commas"
             value={value}
           />
