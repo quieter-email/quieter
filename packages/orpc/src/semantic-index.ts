@@ -28,8 +28,8 @@ import { advanceSemanticMailImport } from "./semantic-mail-import";
 import { indexSemanticSources } from "./semantic-search";
 
 export {
+  requestRecentMailSemanticIndex,
   requestSemanticIndex,
-  requestFullMailSemanticIndex,
 } from "./semantic-index-request";
 
 export const processPendingSemanticIndexes = async (

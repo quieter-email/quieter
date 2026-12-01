@@ -21,6 +21,7 @@ import {
   semanticEmbedding,
   semanticSearchLease,
 } from "@quieter/database/schema";
+import { SEMANTIC_MAIL_LOOKBACK_MS } from "@quieter/mail/search";
 import { reportError } from "@quieter/observability";
 import { and, eq, gt, lt, sql } from "drizzle-orm";
 import { z } from "zod";
@@ -125,7 +126,11 @@ export const readSemanticSearchCoverage = async (
 ): Promise<SemanticSearchCoverage> => {
   const mailbox = await assertAccessibleMailbox(input);
   const coverage = await readCoverage(
-    semanticSourceQuery(input, mailbox.provider)
+    semanticSourceQuery(
+      input,
+      mailbox.provider,
+      new Date(Date.now() - SEMANTIC_MAIL_LOOKBACK_MS)
+    )
   );
   await assertAccessibleMailbox(input);
   return coverage;
@@ -136,7 +141,8 @@ const runSemanticPreparation = async (
     signal?: AbortSignal;
     onDiagnostics?: (diagnostics: SemanticSearchDiagnostics) => void;
     operation: { kind: "index" } | { kind: "search"; query: string };
-  }
+  },
+  mailCutoff = new Date(Date.now() - SEMANTIC_MAIL_LOOKBACK_MS)
 ) => {
   const diagnostics: SemanticSearchDiagnostics = { stages: {} };
   let activeStage: {
@@ -166,7 +172,11 @@ const runSemanticPreparation = async (
     recordStage("authorization");
     const mailbox = await assertAccessibleMailbox(input);
     recordStage(null);
-    const sourceQuery = semanticSourceQuery(input, mailbox.provider);
+    const sourceQuery = semanticSourceQuery(
+      input,
+      mailbox.provider,
+      mailCutoff
+    );
     const query =
       input.operation.kind === "search"
         ? input.operation.query.trim().slice(0, 2000).toWellFormed()
@@ -214,7 +224,7 @@ const runSemanticPreparation = async (
     try {
       recordStage("pending");
       if (ownsPreparation && input.kind === "mail") {
-        await normalizeCapturedMailMetadata(input);
+        await normalizeCapturedMailMetadata({ ...input, mailCutoff });
       }
       const pending = ownsPreparation
         ? z
@@ -477,11 +487,14 @@ const runSemanticPreparation = async (
   }
 };
 
-export const prepareSemanticSearch = async (input: SemanticSearchInput) =>
-  await runSemanticPreparation({
-    ...input,
-    operation: { kind: "search", query: input.query },
-  });
+export const prepareSemanticSearch = async (
+  input: SemanticSearchInput,
+  mailCutoff?: Date
+) =>
+  await runSemanticPreparation(
+    { ...input, operation: { kind: "search", query: input.query } },
+    mailCutoff
+  );
 
 export const indexSemanticSources = async (
   input: SemanticSearchScope & {
@@ -499,9 +512,10 @@ export const indexSemanticSources = async (
 export const searchSemanticHistory = async (
   input: SemanticSearchInput & { kind: "chat" | "mail" }
 ) => {
-  const prepared = await prepareSemanticSearch(input);
+  const mailCutoff = new Date(Date.now() - SEMANTIC_MAIL_LOOKBACK_MS);
+  const prepared = await prepareSemanticSearch(input, mailCutoff);
   const mailbox = await assertAccessibleMailbox(input);
-  const sources = semanticSourceQuery(input, mailbox.provider);
+  const sources = semanticSourceQuery(input, mailbox.provider, mailCutoff);
   const vector = prepared.queryVector;
   if (vector === null) {
     return {
@@ -548,19 +562,20 @@ export const searchSemanticHistory = async (
       select "sourceKey", "chunkIndex", row_number() over (order by distance, "sourceKey") as rank
       from best_vectors where 1 - distance >= 0.3 order by distance, "sourceKey" limit 40
     ), combined as (
-      select "sourceKey", "chunkIndex", 1.0 / (60 + rank) as score from lexical
-      union all select "sourceKey", "chunkIndex", 1.0 / (60 + rank) as score from vectors
+      select "sourceKey", "chunkIndex", 1.0 / (60 + rank) as score, true as "hasTextMatch" from lexical
+      union all select "sourceKey", "chunkIndex", 1.0 / (60 + rank) as score, false as "hasTextMatch" from vectors
     ), ranked as (
-      select "sourceKey", sum(score) as score, (array_agg("chunkIndex" order by score desc, "chunkIndex"))[1] as "chunkIndex"
+      select "sourceKey", sum(score) as score, bool_or("hasTextMatch") as "hasTextMatch",
+        (array_agg("chunkIndex" order by score desc, "chunkIndex"))[1] as "chunkIndex"
       from combined group by "sourceKey"
     ), hits as (
-      select sources.*, ranked.score, substring(content from ranked."chunkIndex" * 2000 + 1 for 400) as snippet,
-        row_number() over (partition by coalesce("chatId", "threadId", id) order by ranked.score desc, sources."updatedAt" desc, sources.id) as "groupRank"
+      select sources.*, ranked.score, ranked."hasTextMatch", substring(content from ranked."chunkIndex" * 2000 + 1 for 400) as snippet,
+        row_number() over (partition by coalesce("chatId", "threadId", id) order by ranked.score desc, ranked."hasTextMatch" desc, sources."updatedAt" desc, sources.id) as "groupRank"
       from sources inner join ranked using ("sourceKey")
     )
     select case when kind = 'chat' then 'chat' else 'mail' end as kind,
       "chatId", id as "messageId", "threadId", title, snippet, "updatedAt"
-    from hits where "groupRank" = 1 order by score desc, "updatedAt" desc, "sourceKey" limit 30`);
+    from hits where "groupRank" = 1 order by score desc, "hasTextMatch" desc, "updatedAt" desc, "sourceKey" limit 30`);
   await assertAccessibleMailbox(input);
   return {
     coverage: prepared.coverage,

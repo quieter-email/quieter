@@ -5,12 +5,14 @@ import {
   semanticEmbedding,
 } from "@quieter/database/schema";
 import { analyzeMailMessage } from "@quieter/mail/capture";
-import { and, asc, desc, eq, inArray, isNull, or, sql } from "drizzle-orm";
+import { and, asc, desc, eq, gte, inArray, isNull, or, sql } from "drizzle-orm";
 
 import { hydrateGmailCapturedSnapshot } from "./gmail-captured-body";
 import { assertAccessibleMailbox } from "./mailbox/service";
+import { semanticGmailMessageTimeMs } from "./semantic-search-sources";
 
 export const normalizeCapturedMailMetadata = async (input: {
+  mailCutoff: Date;
   mailboxId: string;
   userId: string;
   signal?: AbortSignal;
@@ -32,6 +34,7 @@ export const normalizeCapturedMailMetadata = async (input: {
         and(
           eq(gmailCapturedMessage.mailboxId, input.mailboxId),
           isNull(gmailCapturedMessage.deletedAt),
+          sql`${semanticGmailMessageTimeMs} >= ${input.mailCutoff.getTime()}`,
           sql`not (coalesce(${gmailCapturedMessage.snapshot}->'labelIds', '[]'::jsonb) ?| array['DRAFT', 'SPAM', 'TRASH'])`,
           sql`${gmailCapturedMessage.analysis}->>'version' = '1'`
         )
@@ -89,6 +92,7 @@ export const normalizeCapturedMailMetadata = async (input: {
     .where(
       and(
         eq(managedMailMessage.mailboxId, input.mailboxId),
+        gte(managedMailMessage.sentAt, input.mailCutoff),
         inArray(managedMailMessage.mailboxState, ["active", "done"]),
         or(
           isNull(managedMailMessage.analysis),
@@ -110,6 +114,7 @@ export const normalizeCapturedMailMetadata = async (input: {
           and(
             eq(managedMailMessage.mailboxId, input.mailboxId),
             eq(managedMailMessage.id, row.id),
+            gte(managedMailMessage.sentAt, input.mailCutoff),
             inArray(managedMailMessage.mailboxState, ["active", "done"]),
             sql`${managedMailMessage.subject} is not distinct from ${row.subject}`,
             sql`${managedMailMessage.bodyText} is not distinct from ${row.bodyText}`,

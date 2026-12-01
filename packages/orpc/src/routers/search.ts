@@ -5,8 +5,8 @@ import { z } from "zod";
 
 import { assertAccessibleMailbox } from "../mailbox/service";
 import {
+  requestRecentMailSemanticIndex,
   requestSemanticIndex,
-  requestFullMailSemanticIndex,
 } from "../semantic-index-request";
 import {
   readSemanticSearchCoverage,
@@ -95,7 +95,10 @@ export const searchRouter = {
   prepareMail: protectedProcedure
     .input(z.object({ mailboxId: mailboxIdSchema }))
     .handler(async ({ context, input }) => {
-      await requestFullMailSemanticIndex({ ...input, userId: context.userId });
+      await requestRecentMailSemanticIndex({
+        ...input,
+        userId: context.userId,
+      });
       return { requested: true };
     }),
   status: protectedProcedure

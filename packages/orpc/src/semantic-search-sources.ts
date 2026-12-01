@@ -6,7 +6,7 @@ import {
   managedMailMessage,
 } from "@quieter/database/schema";
 import { MAIL_MESSAGE_ANALYSIS_VERSION } from "@quieter/mail/capture";
-import { sql } from "drizzle-orm";
+import { gte, sql } from "drizzle-orm";
 import type { SQL } from "drizzle-orm";
 
 import { gmailCapturedBodyText } from "./gmail-captured-body";
@@ -17,9 +17,15 @@ export type SemanticSearchScope = {
   userId: string;
 };
 
+const gmailInternalDate = sql`(${gmailCapturedMessage.snapshot}->>'internalDate')`;
+export const semanticGmailMessageTimeMs = sql`case
+  when ${gmailInternalDate} ~ '^[0-9]{1,15}$' then ${gmailInternalDate}::bigint
+end`;
+
 export const semanticSourceQuery = (
   input: SemanticSearchScope,
-  provider: "gmail" | "managed"
+  provider: "gmail" | "managed",
+  mailCutoff: Date
 ) => {
   let projected: SQL;
   if (input.kind === "memory") {
@@ -54,13 +60,14 @@ export const semanticSourceQuery = (
               coalesce(${gmailCapturedMessage.analysis}->>'subject', 'Message') as title, 0 as version,
               coalesce(${gmailCapturedMessage.analysis}->>'version' = ${String(MAIL_MESSAGE_ANALYSIS_VERSION)}, false) as "metadataReady",
               ${gmailCapturedMessage.snapshot}->>'threadId' as "threadId", null::text as "chatId",
-              coalesce(to_timestamp(nullif(${gmailCapturedMessage.snapshot}->>'internalDate', '')::numeric / 1000), ${gmailCapturedMessage.capturedAt}) as "updatedAt",
+              to_timestamp(${semanticGmailMessageTimeMs} / 1000.0) as "updatedAt",
               null::text as "memoryId", null::text as "chatMessageId",
               ${gmailCapturedMessage.mailboxId} as "gmailMailboxId", ${gmailCapturedMessage.messageId} as "gmailMessageId",
               null::text as "managedMessageId"
             from ${gmailCapturedMessage}
             where ${gmailCapturedMessage.mailboxId} = ${input.mailboxId}
               and ${gmailCapturedMessage.deletedAt} is null and ${gmailCapturedMessage.snapshot} is not null
+              and ${semanticGmailMessageTimeMs} >= ${mailCutoff.getTime()}
               and not (coalesce(${gmailCapturedMessage.snapshot}->'labelIds', '[]'::jsonb) ?| array['DRAFT', 'SPAM', 'TRASH'])`;
   } else {
     projected = sql`select 'managed'::text as kind, ${managedMailMessage.id} as id,
@@ -73,6 +80,7 @@ export const semanticSourceQuery = (
               ${managedMailMessage.id} as "managedMessageId"
             from ${managedMailMessage}
             where ${managedMailMessage.mailboxId} = ${input.mailboxId}
+              and ${gte(managedMailMessage.sentAt, mailCutoff)}
               and ${managedMailMessage.mailboxState} in ('active', 'done')`;
   }
   const whitespacePattern =

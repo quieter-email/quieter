@@ -42,7 +42,7 @@ const snapshot: CapturedMailSnapshot = {
   bodyText: "A synthetic imported message.",
   headers: [],
   id: "message",
-  internalDate: "1",
+  internalDate: String(Date.now()),
   labelIds: [],
   providerRevision: "2",
   threadId: "thread",
@@ -106,14 +106,20 @@ describe("explicit semantic mail import", () => {
   });
 
   test("a resumed page does not list again and retains its next-page cursor", async () => {
+    vi.mocked(listGmailMessageIds).mockResolvedValueOnce({
+      messageIds: [],
+      nextPageToken: "next-page",
+    });
+    const checkpoint = await advanceSemanticMailImport(input);
+    vi.mocked(listGmailMessageIds).mockClear();
     const result = await advanceSemanticMailImport({
       ...input,
-      pageToken: "next-page",
+      pageToken: checkpoint.pageToken,
       pendingIds: [snapshot.id],
     });
     expect(result).toMatchObject({
       complete: false,
-      pageToken: "next-page",
+      pageToken: checkpoint.pageToken,
       pendingIds: [],
     });
     expect(listGmailMessageIds).not.toHaveBeenCalled();
@@ -151,12 +157,17 @@ describe("explicit semantic mail import", () => {
   });
 
   test("an expired provider page can restart without skipping retained messages", async () => {
+    vi.mocked(listGmailMessageIds).mockResolvedValueOnce({
+      messageIds: [],
+      nextPageToken: "expired-page",
+    });
+    const checkpoint = await advanceSemanticMailImport(input);
     vi.mocked(listGmailMessageIds).mockRejectedValueOnce(
       Object.assign(new Error("Invalid page token"), { status: 400 })
     );
     const restarted = await advanceSemanticMailImport({
       ...input,
-      pageToken: "expired-page",
+      pageToken: checkpoint.pageToken,
     });
     expect(restarted).toMatchObject({
       complete: false,

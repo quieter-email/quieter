@@ -1,5 +1,9 @@
 import { z } from "zod";
 
+export const SEMANTIC_MAIL_LOOKBACK_DAYS = 90;
+export const SEMANTIC_MAIL_LOOKBACK_MS =
+  SEMANTIC_MAIL_LOOKBACK_DAYS * 86_400_000;
+
 export const mailSearchFilterTypeSchema = z.enum([
   "after",
   "bcc",

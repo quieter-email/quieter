@@ -99,7 +99,7 @@ export const requestSemanticIndex = async (
   }
 };
 
-export const requestFullMailSemanticIndex = async (
+export const requestRecentMailSemanticIndex = async (
   input: Omit<SemanticIndexScope, "kind">
 ) => {
   const selectedMailbox = await assertAccessibleMailbox(input);
