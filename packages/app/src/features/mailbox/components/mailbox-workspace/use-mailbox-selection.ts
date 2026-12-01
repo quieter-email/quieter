@@ -68,6 +68,7 @@ const toMailboxGroup = (
   id: group.id,
   kind: group.kind,
   mailboxes: group.mailboxes.map((mailbox) => ({
+    accessMode: "accessMode" in mailbox ? mailbox.accessMode : null,
     capabilities: mailbox.capabilities,
     connectionStatus: mailbox.connectionStatus,
     displayName: mailbox.displayName,
@@ -154,8 +155,12 @@ export const useMailboxSelection = ({
     isManagedDemoMode,
     isEmptyPreviewPersona
   );
-  const { data: queriedMailboxesData, isPending: isMailboxesPending } =
-    useQuery(mailboxesQueryOptions(!isSandboxMode));
+  const {
+    data: queriedMailboxesData,
+    isError: isMailboxesError,
+    isPending: isMailboxesPending,
+    refetch: refetchMailboxes,
+  } = useQuery(mailboxesQueryOptions(!isSandboxMode));
   const selectionQueryKey = getMailboxSelectionQueryKey({
     isDemoMode,
     isEmptyPreviewPersona,
@@ -271,9 +276,12 @@ export const useMailboxSelection = ({
     mailboxGroups,
     mailboxes,
     mailboxesQuery: {
+      hasData: isSandboxMode ? true : queriedMailboxesData !== undefined,
+      isError: isSandboxMode ? false : isMailboxesError,
       isPending: isSandboxMode
         ? areSandboxMailboxesPending
         : isMailboxesPending,
+      refetch: refetchMailboxes,
     },
     selectedMailboxId,
     selectedMailboxNeedsReconnect,

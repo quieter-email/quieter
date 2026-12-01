@@ -9,7 +9,10 @@ import {
   organizationMailDeliveryRecipient,
 } from "@quieter/database/schema";
 import { extractMailAddress } from "@quieter/mail/compose/schema";
-import { MAILBOX_LABELS } from "@quieter/mail/messages";
+import {
+  MAILBOX_LABELS,
+  parseOrganizationApiMailboxId,
+} from "@quieter/mail/messages";
 import type {
   ListMessagesPageResult,
   MessageInspectorResult,
@@ -49,23 +52,9 @@ import {
   groupDeliveryStatusesByMessage,
 } from "./organization-mail-delivery";
 
-const API_MAILBOX_ID_PREFIX = "api:";
 const API_MESSAGE_PAGE_SIZE = 50;
 const API_MESSAGE_BACKFILL_LIMIT = 500;
 const MAILBOX_EMAIL_UNIQUE_CONSTRAINT = "mailbox_email_address_unique";
-
-export const getOrganizationApiMailboxId = (organizationId: string) =>
-  `${API_MAILBOX_ID_PREFIX}${organizationId}`;
-
-export const parseOrganizationApiMailboxId = (mailboxId: string) => {
-  const normalized = mailboxId.trim();
-  return normalized.startsWith(API_MAILBOX_ID_PREFIX)
-    ? normalized.slice(API_MAILBOX_ID_PREFIX.length)
-    : null;
-};
-
-export const isOrganizationApiMailboxId = (mailboxId: string) =>
-  parseOrganizationApiMailboxId(mailboxId) !== null;
 
 const normalizeEmailAddress = (value: string) => value.trim().toLowerCase();
 

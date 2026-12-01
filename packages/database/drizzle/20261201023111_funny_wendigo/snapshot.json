@@ -1,0 +1,983 @@
+{
+  "type": "diff",
+  "version": "10",
+  "dialect": "postgres",
+  "id": "7169a412-4f8d-42f3-9cbb-3671e8df0231",
+  "prevIds": [
+    "93827a6c-25f8-4a69-81fa-dde71187ee48"
+  ],
+  "footprints": [
+    {
+      "statementType": "create_table",
+      "statementTarget": [
+        "table",
+        "public",
+        "calendarBookingLink"
+      ],
+      "writes": [
+        "s|tbl|public.calendarBookingLink",
+        "n|tbl|public.calendarBookingLink",
+        "e|tbl|public.calendarBookingLink",
+        "n|rel|public.calendarBookingLink",
+        "n|type|public.calendarBookingLink",
+        "n|rel|public.calendarBookingLink_pkey",
+        "n|rel|public.calendar_booking_link_token_unique",
+        "n|rel|public.calendar_booking_link_owner_unique"
+      ],
+      "reads": [
+        "n|sch|public"
+      ]
+    },
+    {
+      "statementType": "create_table",
+      "statementTarget": [
+        "table",
+        "public",
+        "calendarBookingReservation"
+      ],
+      "writes": [
+        "s|tbl|public.calendarBookingReservation",
+        "n|tbl|public.calendarBookingReservation",
+        "e|tbl|public.calendarBookingReservation",
+        "n|rel|public.calendarBookingReservation",
+        "n|type|public.calendarBookingReservation",
+        "n|rel|public.calendarBookingReservation_pkey",
+        "n|rel|public.calendar_booking_reservation_request_unique"
+      ],
+      "reads": [
+        "n|sch|public"
+      ]
+    },
+    {
+      "statementType": "create_index",
+      "statementTarget": [
+        "index",
+        "public",
+        "calendarBookingLink",
+        "calendar_booking_link_owner_created_idx"
+      ],
+      "writes": [
+        "s|idx|public.calendar_booking_link_owner_created_idx",
+        "n|idx|public.calendar_booking_link_owner_created_idx",
+        "e|idx|public.calendar_booking_link_owner_created_idx",
+        "n|rel|public.calendar_booking_link_owner_created_idx"
+      ],
+      "reads": [
+        "n|tbl|public.calendarBookingLink",
+        "n|sch|public",
+        "n|col|public.calendarBookingLink.userId",
+        "n|col|public.calendarBookingLink.createdAt"
+      ]
+    },
+    {
+      "statementType": "create_index",
+      "statementTarget": [
+        "index",
+        "public",
+        "calendarBookingLink",
+        "calendar_booking_link_expiry_idx"
+      ],
+      "writes": [
+        "s|idx|public.calendar_booking_link_expiry_idx",
+        "n|idx|public.calendar_booking_link_expiry_idx",
+        "e|idx|public.calendar_booking_link_expiry_idx",
+        "n|rel|public.calendar_booking_link_expiry_idx"
+      ],
+      "reads": [
+        "n|tbl|public.calendarBookingLink",
+        "n|sch|public",
+        "n|col|public.calendarBookingLink.expiresAt"
+      ]
+    },
+    {
+      "statementType": "create_index",
+      "statementTarget": [
+        "index",
+        "public",
+        "calendarBookingReservation",
+        "calendar_booking_reservation_owner_busy_idx"
+      ],
+      "writes": [
+        "s|idx|public.calendar_booking_reservation_owner_busy_idx",
+        "n|idx|public.calendar_booking_reservation_owner_busy_idx",
+        "e|idx|public.calendar_booking_reservation_owner_busy_idx",
+        "n|rel|public.calendar_booking_reservation_owner_busy_idx"
+      ],
+      "reads": [
+        "n|tbl|public.calendarBookingReservation",
+        "n|sch|public",
+        "n|col|public.calendarBookingReservation.userId",
+        "n|col|public.calendarBookingReservation.status",
+        "n|col|public.calendarBookingReservation.busyStart",
+        "n|col|public.calendarBookingReservation.busyEnd"
+      ]
+    },
+    {
+      "statementType": "create_index",
+      "statementTarget": [
+        "index",
+        "public",
+        "calendarBookingReservation",
+        "calendar_booking_reservation_link_created_idx"
+      ],
+      "writes": [
+        "s|idx|public.calendar_booking_reservation_link_created_idx",
+        "n|idx|public.calendar_booking_reservation_link_created_idx",
+        "e|idx|public.calendar_booking_reservation_link_created_idx",
+        "n|rel|public.calendar_booking_reservation_link_created_idx"
+      ],
+      "reads": [
+        "n|tbl|public.calendarBookingReservation",
+        "n|sch|public",
+        "n|col|public.calendarBookingReservation.linkId",
+        "n|col|public.calendarBookingReservation.createdAt"
+      ]
+    },
+    {
+      "statementType": "create_fk",
+      "statementTarget": [
+        "table",
+        "public",
+        "calendarBookingLink"
+      ],
+      "writes": [
+        "s|fk|public.calendarBookingLink.calendarBookingLink_userId_user_id_fkey",
+        "n|fk|public.calendarBookingLink.calendarBookingLink_userId_user_id_fkey",
+        "e|fk|public.calendarBookingLink.calendarBookingLink_userId_user_id_fkey",
+        "n|con|public.calendarBookingLink.calendarBookingLink_userId_user_id_fkey"
+      ],
+      "reads": [
+        "n|tbl|public.calendarBookingLink",
+        "n|sch|public",
+        "n|tbl|public.user",
+        "n|sch|public",
+        "n|col|public.calendarBookingLink.userId",
+        "n|col|public.user.id",
+        "e|uniqueness|public.user.id"
+      ]
+    },
+    {
+      "statementType": "create_fk",
+      "statementTarget": [
+        "table",
+        "public",
+        "calendarBookingReservation"
+      ],
+      "writes": [
+        "s|fk|public.calendarBookingReservation.calendarBookingReservation_userId_user_id_fkey",
+        "n|fk|public.calendarBookingReservation.calendarBookingReservation_userId_user_id_fkey",
+        "e|fk|public.calendarBookingReservation.calendarBookingReservation_userId_user_id_fkey",
+        "n|con|public.calendarBookingReservation.calendarBookingReservation_userId_user_id_fkey"
+      ],
+      "reads": [
+        "n|tbl|public.calendarBookingReservation",
+        "n|sch|public",
+        "n|tbl|public.user",
+        "n|sch|public",
+        "n|col|public.calendarBookingReservation.userId",
+        "n|col|public.user.id",
+        "e|uniqueness|public.user.id"
+      ]
+    },
+    {
+      "statementType": "create_fk",
+      "statementTarget": [
+        "table",
+        "public",
+        "calendarBookingReservation"
+      ],
+      "writes": [
+        "s|fk|public.calendarBookingReservation.calendar_booking_reservation_link_owner_fk",
+        "n|fk|public.calendarBookingReservation.calendar_booking_reservation_link_owner_fk",
+        "e|fk|public.calendarBookingReservation.calendar_booking_reservation_link_owner_fk",
+        "n|con|public.calendarBookingReservation.calendar_booking_reservation_link_owner_fk"
+      ],
+      "reads": [
+        "n|tbl|public.calendarBookingReservation",
+        "n|sch|public",
+        "n|tbl|public.calendarBookingLink",
+        "n|sch|public",
+        "n|col|public.calendarBookingReservation.linkId",
+        "n|col|public.calendarBookingReservation.userId",
+        "n|col|public.calendarBookingLink.id",
+        "n|col|public.calendarBookingLink.userId",
+        "e|uniqueness|public.calendarBookingLink.id.userId"
+      ]
+    }
+  ],
+  "deltas": [
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "name": "calendarBookingLink",
+        "isRlsEnabled": false,
+        "entityType": "tables"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "name": "calendarBookingReservation",
+        "isRlsEnabled": false,
+        "entityType": "tables"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "calendarBookingLink",
+        "name": "createdAt",
+        "type": "timestamp with time zone",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "calendarBookingLink",
+        "name": "expiresAt",
+        "type": "timestamp with time zone",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "calendarBookingLink",
+        "name": "id",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "calendarBookingLink",
+        "name": "revokedAt",
+        "type": "timestamp with time zone",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "calendarBookingLink",
+        "name": "scope",
+        "type": "jsonb",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "calendarBookingLink",
+        "name": "title",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "calendarBookingLink",
+        "name": "tokenHash",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "calendarBookingLink",
+        "name": "updatedAt",
+        "type": "timestamp with time zone",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "calendarBookingLink",
+        "name": "userId",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "calendarBookingReservation",
+        "name": "busyEnd",
+        "type": "timestamp with time zone",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "calendarBookingReservation",
+        "name": "busyStart",
+        "type": "timestamp with time zone",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "calendarBookingReservation",
+        "name": "confirmedAt",
+        "type": "timestamp with time zone",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "calendarBookingReservation",
+        "name": "createdAt",
+        "type": "timestamp with time zone",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "calendarBookingReservation",
+        "name": "effectStartedAt",
+        "type": "timestamp with time zone",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "calendarBookingReservation",
+        "name": "end",
+        "type": "timestamp with time zone",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "calendarBookingReservation",
+        "name": "eventId",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "calendarBookingReservation",
+        "name": "id",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "calendarBookingReservation",
+        "name": "leaseToken",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "calendarBookingReservation",
+        "name": "leaseUntil",
+        "type": "timestamp with time zone",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "calendarBookingReservation",
+        "name": "linkId",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "calendarBookingReservation",
+        "name": "requestHash",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "calendarBookingReservation",
+        "name": "requestId",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "calendarBookingReservation",
+        "name": "start",
+        "type": "timestamp with time zone",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "calendarBookingReservation",
+        "name": "status",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "calendarBookingReservation",
+        "name": "updatedAt",
+        "type": "timestamp with time zone",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "calendarBookingReservation",
+        "name": "userId",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "calendarBookingLink",
+        "name": "calendar_booking_link_owner_created_idx",
+        "nameExplicit": true,
+        "columns": [
+          {
+            "value": "userId",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          },
+          {
+            "value": "createdAt",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          }
+        ],
+        "isUnique": false,
+        "where": null,
+        "with": "",
+        "method": "btree",
+        "entityType": "indexes"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "calendarBookingLink",
+        "name": "calendar_booking_link_expiry_idx",
+        "nameExplicit": true,
+        "columns": [
+          {
+            "value": "expiresAt",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          }
+        ],
+        "isUnique": false,
+        "where": null,
+        "with": "",
+        "method": "btree",
+        "entityType": "indexes"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "calendarBookingReservation",
+        "name": "calendar_booking_reservation_owner_busy_idx",
+        "nameExplicit": true,
+        "columns": [
+          {
+            "value": "userId",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          },
+          {
+            "value": "status",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          },
+          {
+            "value": "busyStart",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          },
+          {
+            "value": "busyEnd",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          }
+        ],
+        "isUnique": false,
+        "where": null,
+        "with": "",
+        "method": "btree",
+        "entityType": "indexes"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "calendarBookingReservation",
+        "name": "calendar_booking_reservation_link_created_idx",
+        "nameExplicit": true,
+        "columns": [
+          {
+            "value": "linkId",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          },
+          {
+            "value": "createdAt",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          }
+        ],
+        "isUnique": false,
+        "where": null,
+        "with": "",
+        "method": "btree",
+        "entityType": "indexes"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "calendarBookingLink",
+        "name": "calendarBookingLink_userId_user_id_fkey",
+        "nameExplicit": false,
+        "columns": [
+          "userId"
+        ],
+        "schemaTo": "public",
+        "tableTo": "user",
+        "columnsTo": [
+          "id"
+        ],
+        "onUpdate": "NO ACTION",
+        "onDelete": "CASCADE",
+        "entityType": "fks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "calendarBookingReservation",
+        "name": "calendarBookingReservation_userId_user_id_fkey",
+        "nameExplicit": false,
+        "columns": [
+          "userId"
+        ],
+        "schemaTo": "public",
+        "tableTo": "user",
+        "columnsTo": [
+          "id"
+        ],
+        "onUpdate": "NO ACTION",
+        "onDelete": "CASCADE",
+        "entityType": "fks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "calendarBookingReservation",
+        "name": "calendar_booking_reservation_link_owner_fk",
+        "nameExplicit": true,
+        "columns": [
+          "linkId",
+          "userId"
+        ],
+        "schemaTo": "public",
+        "tableTo": "calendarBookingLink",
+        "columnsTo": [
+          "id",
+          "userId"
+        ],
+        "onUpdate": "NO ACTION",
+        "onDelete": "NO ACTION",
+        "entityType": "fks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "calendarBookingLink",
+        "name": "calendarBookingLink_pkey",
+        "columns": [
+          "id"
+        ],
+        "nameExplicit": false,
+        "entityType": "pks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "calendarBookingReservation",
+        "name": "calendarBookingReservation_pkey",
+        "columns": [
+          "id"
+        ],
+        "nameExplicit": false,
+        "entityType": "pks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "calendarBookingLink",
+        "name": "calendar_booking_link_token_unique",
+        "nameExplicit": true,
+        "columns": [
+          "tokenHash"
+        ],
+        "nullsNotDistinct": false,
+        "entityType": "uniques"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "calendarBookingLink",
+        "name": "calendar_booking_link_owner_unique",
+        "nameExplicit": true,
+        "columns": [
+          "id",
+          "userId"
+        ],
+        "nullsNotDistinct": false,
+        "entityType": "uniques"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "calendarBookingReservation",
+        "name": "calendar_booking_reservation_request_unique",
+        "nameExplicit": true,
+        "columns": [
+          "linkId",
+          "requestId"
+        ],
+        "nullsNotDistinct": false,
+        "entityType": "uniques"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "calendarBookingLink",
+        "name": "calendar_booking_link_token_hash_check",
+        "value": "\"tokenHash\" ~ '^[a-f0-9]{64}$'",
+        "entityType": "checks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "calendarBookingLink",
+        "name": "calendar_booking_link_scope_check",
+        "value": "jsonb_typeof(\"scope\") = 'object'",
+        "entityType": "checks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "calendarBookingLink",
+        "name": "calendar_booking_link_title_check",
+        "value": "length(btrim(\"title\")) > 0 and length(\"title\") <= 120",
+        "entityType": "checks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "calendarBookingLink",
+        "name": "calendar_booking_link_time_check",
+        "value": "\"expiresAt\" > \"createdAt\"\n        and \"updatedAt\" >= \"createdAt\"\n        and (\"revokedAt\" is null or \"revokedAt\" >= \"createdAt\")",
+        "entityType": "checks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "calendarBookingReservation",
+        "name": "calendar_booking_reservation_request_check",
+        "value": "\"requestHash\" ~ '^[a-f0-9]{64}$'\n        and length(btrim(\"requestId\")) > 0\n        and length(\"requestId\") <= 255",
+        "entityType": "checks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "calendarBookingReservation",
+        "name": "calendar_booking_reservation_bounds_check",
+        "value": "\"start\" < \"end\"\n        and \"busyStart\" <= \"start\"\n        and \"busyEnd\" >= \"end\"",
+        "entityType": "checks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "calendarBookingReservation",
+        "name": "calendar_booking_reservation_time_check",
+        "value": "\"updatedAt\" >= \"createdAt\"\n        and (\"leaseUntil\" is null or \"leaseUntil\" > \"createdAt\")\n        and (\"effectStartedAt\" is null or \"effectStartedAt\" >= \"createdAt\")\n        and (\"confirmedAt\" is null or \"confirmedAt\" >= \"effectStartedAt\")",
+        "entityType": "checks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "calendarBookingReservation",
+        "name": "calendar_booking_reservation_state_check",
+        "value": "(\n        \"status\" = 'reserved'\n        and \"leaseToken\" is not null and length(btrim(\"leaseToken\")) > 0\n        and \"leaseUntil\" is not null\n        and \"effectStartedAt\" is null and \"confirmedAt\" is null\n        and \"eventId\" is null\n      ) or (\n        \"status\" in ('creating', 'uncertain')\n        and \"leaseToken\" is null and \"leaseUntil\" is null\n        and \"effectStartedAt\" is not null and \"confirmedAt\" is null\n      ) or (\n        \"status\" = 'confirmed'\n        and \"leaseToken\" is null and \"leaseUntil\" is null\n        and \"effectStartedAt\" is not null and \"confirmedAt\" is not null\n        and \"eventId\" is not null and length(btrim(\"eventId\")) > 0\n      ) or (\n        \"status\" in ('failed', 'cancelled')\n        and \"leaseToken\" is null and \"leaseUntil\" is null\n        and \"effectStartedAt\" is null and \"confirmedAt\" is null\n        and \"eventId\" is null\n      )",
+        "entityType": "checks"
+      }
+    }
+  ]
+}

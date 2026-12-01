@@ -4,7 +4,9 @@
 
 Canvas holds navigation. Main workspaces use Panel. Desktop workspace geometry comes from `WorkspaceSection`. Below the desktop breakpoint, panels become edge to edge, with no outer border, radius, shadow, or gutter. Do not keep a desktop shell squeezed into a narrow viewport.
 
-Use `WorkspaceHeader` for the inset Section tray. Its controls use appropriate shared toolbar chrome. Keep its 2px margin distinct from 14px content padding and the panel's transparent structural border.
+Use `WorkspaceHeader` for the inset Section tray. Its controls use appropriate shared toolbar chrome. A transparent icon button that starts or ends a tray, card row, composer toolbar or sidebar heading takes a negative margin equal to its icon inset (for example `-me-2.25` on a 32px button, `-me-1.75` on a 28px one), so its icon, not its hit area, sits on the content edge. Keep its 8px margin distinct from 14px content padding and the panel's transparent structural border. Single-row trays share a 60px minimum height whatever control size they hold. Content below the tray starts on its 16px content edge, including the reading pane's message, body and inline reply.
+
+Stacked shade layers meet 8px apart. The first layer in a column keeps its 8px margin on every side; layers after it drop their top margin and keep their side and bottom margins only, as event-editor sections and footers do. Where a row of layers sits under a header tray, offset the row rather than each layer. A hidden header control must leave no flex gap: hide its wrapper, or cancel the gap on `WorkspaceHeaderActionSlot` as the assistant trigger does.
 
 Adjacent panels align along their actual outer edges. Layout wrappers and docked chat use the shared `workspaceGutterClassName` and `--workspace-gutter`. Do not add another gap after a panel's existing margin. A trailing sidebar must not gain a double gutter.
 
@@ -84,7 +86,7 @@ Calendar is provider-neutral. Preserve connection, reconnect, visibility, color,
 
 ## Calendar schedule layers
 
-The weekday row and all-day row form one nested header group. They use the appropriate Detail layer with a small inset and an inner contour derived from the surrounding Section. A full-width different-colored rectangle with only bottom rounding is not the approved treatment.
+The weekday row and all-day row form one nested header group. They use the appropriate Detail layer with an 8px inset and the inset Detail radius (`rounded-section` minus 2px). A full-width different-colored rectangle with only bottom rounding is not the approved treatment.
 
 The timed body remains visually connected to its header. Preserve column alignment, the time gutter, hour scale, all-day cells, scroll synchronization, sticky behavior, and current-time feedback. Calendar grid lines communicate time/date structure and can remain subtle. Border reduction does not remove all structure.
 
@@ -116,4 +118,4 @@ Animate changes that clarify state or position. Do not add constant motion to me
 
 Use the same Section group logic and balanced row padding as settings. Keep descriptions, group labels, and shortcut notation aligned. Use shared `Kbd` instead of a local keycap recipe. Include the top and bottom edge clearance when checking spacing.
 
-The menu remains usable with keyboard navigation and at narrow widths. Help text wraps where needed. Do not apply a 2px layer inset as the row's text padding, and do not make every shortcut into a tall independent card.
+The menu remains usable with keyboard navigation and at narrow widths. Help text wraps where needed. Do not apply the 8px layer inset as the row's text padding, and do not make every shortcut into a tall independent card.

@@ -1,5 +1,6 @@
 "use client";
 
+import { ORPCError } from "@orpc/client";
 import { EmptyMessageState } from "@quieter/app/components/empty-message-state";
 import type { ComposeSenderMailbox } from "@quieter/app/features/compose/components/compose-workspace";
 import { buildComposeDraftFromSavedDraftMessage } from "@quieter/app/features/compose/domain/compose-actions";
@@ -7,6 +8,8 @@ import type { ComposeDraftState } from "@quieter/app/features/compose/domain/dra
 import { MailboxIdleState } from "@quieter/app/features/mailbox/components/mailbox-idle-state";
 import { useMailboxListController } from "@quieter/app/features/mailbox/components/mailbox-workspace/use-mailbox-list-controller";
 import {
+  applyMailboxSearchPatch,
+  getLabelSearchPatch,
   useMailboxMessageId,
   useMailboxSearchActions,
   useMailboxThreadId,
@@ -14,19 +17,37 @@ import {
 import { useRecordRecentConversation } from "@quieter/app/features/mailbox/components/recent-conversations-provider";
 import { MessageList } from "@quieter/app/features/message-list/components/message-list";
 import { MessageDetail } from "@quieter/app/features/message-thread/components/message-detail";
+import type { MessageViewProps } from "@quieter/app/features/message-thread/components/message-view-types";
 import { ReminderDueStrip } from "@quieter/app/features/reminders/reminder-due-strip";
 import type { MailLayout } from "@quieter/app/features/settings/domain/mail-layout-setting";
 import { toastError } from "@quieter/app/lib/error-toast";
 import { buildThreadListEntries } from "@quieter/app/lib/gmail/thread-list";
 import type { MailboxCategory, MessageListItem } from "@quieter/app/lib/mail";
+import { mailboxSearchSchema } from "@quieter/app/route-search";
 import { ActionFooter } from "@quieter/ui/action-footer";
 import { Button } from "@quieter/ui/button";
 import { cn } from "@quieter/ui/cn";
 import { WorkspaceSection } from "@quieter/ui/workspace-section";
-import { useEffect, useLayoutEffect, useMemo, useState } from "react";
+import { useRouter } from "@tanstack/react-router";
+import {
+  lazy,
+  Suspense,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useState,
+} from "react";
+import type { ReactNode } from "react";
+
+const ScheduledSentRows = lazy(async () => {
+  const { ScheduledSentRows: Component } =
+    await import("@quieter/app/features/scheduled-send/components/scheduled-sent-rows");
+  return { default: Component };
+});
 
 type MailboxMessagesPanelProps = {
   detailOnly?: boolean;
+  headerAddon?: ReactNode;
   mailLayout: MailLayout;
   activeMailbox: MailboxCategory;
   currentUserEmail: string | null;
@@ -48,6 +69,7 @@ type MailboxMessagesPanelProps = {
 
 export const MailboxMessagesPanel = ({
   detailOnly = false,
+  headerAddon,
   mailLayout,
   activeMailbox,
   currentUserEmail,
@@ -71,6 +93,7 @@ export const MailboxMessagesPanel = ({
   const messageId = useMailboxMessageId() ?? null;
   const threadId = useMailboxThreadId() ?? null;
   const setMailboxSearch = useMailboxSearchActions();
+  const router = useRouter();
   const normalizedSearchQuery = searchQuery.trim();
   const isMessageRouteOpen =
     activeMailbox !== "drafts" && (messageId?.trim() ?? "") !== "";
@@ -105,15 +128,20 @@ export const MailboxMessagesPanel = ({
     [flattenedMessages]
   );
   const threadLoadFailed =
-    selectedThreadError !== null && selectedMessage === null;
+    selectedMessage === null &&
+    (selectedThreadError !== null || (!messagesPending && listState.isError));
   useEffect(() => {
-    if (isMessageRouteOpen && threadLoadFailed) {
+    if (
+      isMessageRouteOpen &&
+      selectedThreadError !== null &&
+      selectedMessage === null
+    ) {
       toastError(selectedThreadError, {
         boundary: "selected-conversation",
         fallback: "Could not open conversation. Please try again.",
       });
     }
-  }, [isMessageRouteOpen, selectedThreadError, threadLoadFailed]);
+  }, [isMessageRouteOpen, selectedMessage, selectedThreadError]);
 
   useLayoutEffect(() => {
     if (
@@ -172,6 +200,59 @@ export const MailboxMessagesPanel = ({
     );
   };
 
+  const openConversation: NonNullable<
+    MessageViewProps["onOpenConversation"]
+  > = async (target, { signal }) => {
+    const currentLocation = router.state.location;
+    const currentSearch = mailboxSearchSchema.parse(currentLocation.search);
+    const patch = {
+      calendarConnectionId: null,
+      calendarDate: null,
+      calendarEventId: null,
+      calendarId: null,
+      calendarTimeZone: null,
+      calendarView: null,
+      chatId: target.mailboxId === mailboxId ? undefined : null,
+      compose: null,
+      mailboxId: target.mailboxId,
+      mailto: null,
+      messageId: target.messageId,
+      query: null,
+      reminderId: null,
+      threadId: target.threadId,
+      workspace: null,
+    };
+    const expectedSearch = applyMailboxSearchPatch(currentSearch, patch);
+    const replace =
+      currentSearch.query === "" &&
+      currentSearch.mailboxId === target.mailboxId &&
+      currentSearch.messageId === target.messageId &&
+      currentSearch.threadId === target.threadId;
+    await setMailboxSearch(patch, { replace, signal });
+    signal.throwIfAborted();
+    const settledLocation = router.state.location;
+    const settledSearch = mailboxSearchSchema.parse(settledLocation.search);
+    const fields = new Set([
+      ...Object.keys(expectedSearch),
+      ...Object.keys(settledSearch),
+    ]);
+    if (
+      settledLocation.pathname !== currentLocation.pathname ||
+      [...fields].some(
+        (field) =>
+          Reflect.get(expectedSearch, field) !==
+          Reflect.get(settledSearch, field)
+      )
+    ) {
+      throw new ORPCError("CONFLICT", {
+        message:
+          "The conversation did not open. Finish your draft or try again.",
+      });
+    }
+    activateListMessage(target.messageId);
+    setShouldFocusMessageView(true);
+  };
+
   const applySearch = (nextQuery: string) => {
     const normalizedQuery = nextQuery.trim();
 
@@ -185,9 +266,21 @@ export const MailboxMessagesPanel = ({
     onSearchQueryChange(normalizedQuery);
   };
 
+  const filterByLabel: NonNullable<MessageViewProps["onFilterByLabel"]> = (
+    label
+  ) => {
+    setShouldFocusMessageView(false);
+    onFocusRequestComplete?.();
+    resetListSelection();
+    void setMailboxSearch(
+      getLabelSearchPatch(mailboxId, label.name, activeMailbox)
+    );
+  };
+
   const backToList = () => {
     setShouldFocusMessageView(false);
     onFocusRequestComplete?.();
+    resetListSelection();
     void setMailboxSearch(
       { messageId: null, threadId: null },
       { replace: true }
@@ -210,6 +303,23 @@ export const MailboxMessagesPanel = ({
           layout="cell"
         >
           <MessageList
+            headerAddon={headerAddon}
+            leadingRows={
+              activeMailbox === "sent" &&
+              mailboxProvider !== "api" &&
+              normalizedSearchQuery === "" ? (
+                <Suspense fallback={null}>
+                  <ScheduledSentRows
+                    sources={[
+                      {
+                        demo: isDemoMode || isManagedDemoMode,
+                        mailboxId,
+                      },
+                    ]}
+                  />
+                </Suspense>
+              ) : undefined
+            }
             listNotices={
               mailboxProvider === "api" ? null : (
                 <ReminderDueStrip
@@ -221,6 +331,7 @@ export const MailboxMessagesPanel = ({
             wideCompactRows={onePanelDesktop}
             activeMailbox={activeMailbox}
             activeMessageId={messageId}
+            activeThreadId={threadId}
             mailboxId={mailboxId}
             mailboxProvider={mailboxProvider}
             error={listState.error}
@@ -233,6 +344,7 @@ export const MailboxMessagesPanel = ({
             messages={listState.messages}
             onActivateMessage={activateMessage}
             onDeactivateActiveMessage={backToList}
+            onFilterByLabel={filterByLabel}
             onLoadMore={loadMoreMessages}
             onKeyboardOpenMessage={() => {
               setShouldFocusMessageView(true);
@@ -266,7 +378,11 @@ export const MailboxMessagesPanel = ({
                 </Button>
                 <Button
                   onClick={() => {
-                    void refreshSelectedThread();
+                    if (selectedThreadError === null) {
+                      void refreshMessages();
+                    } else {
+                      void refreshSelectedThread();
+                    }
                   }}
                 >
                   Try again
@@ -278,6 +394,7 @@ export const MailboxMessagesPanel = ({
         {isMessageRouteOpen && !threadLoadFailed ? (
           <MessageDetail
             onConversationOpened={recordOpened}
+            onOpenConversation={openConversation}
             showDesktopBack={onePanelDesktop}
             activeMailbox={activeMailbox}
             detailOnly={detailOnly}
@@ -295,6 +412,7 @@ export const MailboxMessagesPanel = ({
             pendingActions={pendingActions}
             isPending={messagesPending}
             onBackToList={backToList}
+            onFilterByLabel={filterByLabel}
             onAutoFocusComplete={() => {
               setShouldFocusMessageView(false);
               onFocusRequestComplete?.();

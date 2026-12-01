@@ -1,19 +1,8 @@
 "use client";
 
-import {
-  buildComposeDraftFromMessageAction,
-  findLinkedDraftForMessage,
-  hasDistinctReplyAllRecipients,
-} from "@quieter/app/features/compose/domain/compose-actions";
-import type { ComposeDraftState } from "@quieter/app/features/compose/domain/draft";
-import {
-  omitDisabledHotkeys,
-  shouldIgnoreAppShortcut,
-} from "@quieter/app/features/hotkeys/domain/hotkey-guards";
-import type {
-  MailboxActions,
-  MailboxPendingActions,
-} from "@quieter/app/features/mailbox/components/mailbox-action-handlers";
+import { findLinkedDraftForMessage } from "@quieter/app/features/compose/domain/compose-actions";
+import type { MailboxPendingActions } from "@quieter/app/features/mailbox/components/mailbox-action-handlers";
+import type { MessageBodyLoadState } from "@quieter/app/features/message-thread/components/message-body";
 import { ApiSourceAction } from "@quieter/app/features/message-thread/components/message-inspector-panel";
 import type { MessageViewProps } from "@quieter/app/features/message-thread/components/message-view-types";
 import { toastError } from "@quieter/app/lib/error-toast";
@@ -23,7 +12,7 @@ import {
   isMessageUnread,
   MAILBOX_LABELS,
 } from "@quieter/app/lib/mail";
-import type { MailboxCategory, MessageListItem } from "@quieter/app/lib/mail";
+import type { MessageListItem } from "@quieter/app/lib/mail";
 import {
   mergeMessagePreservingLoadedDetails,
   upsertMessageInThreadData,
@@ -38,7 +27,6 @@ import { getMailboxesQueryKey } from "@quieter/app/lib/mailboxes-query";
 import { orpc } from "@quieter/app/lib/orpc";
 import { isSandboxMailboxId } from "@quieter/app/lib/sandbox-mailbox";
 import { toast } from "@quieter/ui/toast";
-import { useHotkeys } from "@tanstack/react-hotkeys";
 import {
   useMutation,
   useQueries,
@@ -83,21 +71,6 @@ const resolveThreadSubject = (
   return "(No subject)";
 };
 
-const runHotkeyThreadAction = async (
-  action: () => void | Promise<void>,
-  successMessage: string
-) => {
-  try {
-    await action();
-    toast.success(successMessage);
-  } catch (error) {
-    toastError(error, {
-      boundary: "message-actions",
-      fallback: "Could not update message.",
-    });
-  }
-};
-
 export const useMessageViewData = ({
   onConversationOpened,
   mailboxId,
@@ -112,25 +85,41 @@ export const useMessageViewData = ({
   pendingActions: MailboxPendingActions;
 }) => {
   const queryClient = useQueryClient();
-  const { data: gmailLabels = [] } = useQuery(
-    labelsQueryOptions(mailboxId, mailboxProvider !== "api")
-  );
+  const {
+    data: rawGmailLabels,
+    isError: isLabelsError,
+    isPaused: areLabelsPaused,
+    isPending: isLabelsPending,
+  } = useQuery(labelsQueryOptions(mailboxId, mailboxProvider !== "api"));
+  const gmailLabels = rawGmailLabels ?? [];
+  const areLabelsPending = isLabelsPending && rawGmailLabels === undefined;
+  const areLabelsError = isLabelsError && rawGmailLabels === undefined;
   const includeDraftsInThreadCount =
     (mailboxProvider !== "gmail" && !isSandboxMailboxId(mailboxId)) ||
     isDraftMessage(message);
+  const expectedMessage = {
+    id: message.id,
+    includeDrafts: includeDraftsInThreadCount,
+    threadMessageCount: message.threadMessageCount,
+  };
   const {
     data: threadData,
-    isSuccess: isThreadSuccess,
-    isPlaceholderData: isThreadPlaceholder,
+    error: threadError,
+    isError: isThreadError,
     isFetching: isThreadFetching,
+    isPaused: isThreadPaused,
     isPending: isThreadPending,
+    isPlaceholderData: isThreadPlaceholder,
+    isSuccess: isThreadSuccess,
+    refetch: refetchThread,
   } = useQuery({
     // react-doctor-disable-next-line react-doctor/no-event-handler
-    ...getThreadWithDetailsOptions(mailboxId, message.threadId, true, {
-      id: message.id,
-      includeDrafts: includeDraftsInThreadCount,
-      threadMessageCount: message.threadMessageCount,
-    }),
+    ...getThreadWithDetailsOptions(
+      mailboxId,
+      message.threadId,
+      true,
+      expectedMessage
+    ),
     placeholderData: {
       messages: [message],
       snippet: message.snippet,
@@ -152,7 +141,7 @@ export const useMessageViewData = ({
   });
   useEffect(() => {
     let cancelled = false;
-    const expectedMessage = {
+    const expectedThreadMessage = {
       id: message.id,
       includeDrafts: includeDraftsInThreadCount,
       threadMessageCount: message.threadMessageCount,
@@ -161,12 +150,12 @@ export const useMessageViewData = ({
       mailboxId,
       message.threadId,
       true,
-      expectedMessage
+      expectedThreadMessage
     );
     if (
       shouldRefreshThreadContent(
         queryClient.getQueryData(options.queryKey),
-        expectedMessage
+        expectedThreadMessage
       )
     ) {
       void Promise.allSettled([
@@ -174,7 +163,7 @@ export const useMessageViewData = ({
           const thread = await queryClient.query(options);
           if (
             !cancelled &&
-            shouldRefreshThreadContent(thread, expectedMessage)
+            shouldRefreshThreadContent(thread, expectedThreadMessage)
           ) {
             await queryClient.query({ ...options, staleTime: 0 });
           }
@@ -211,12 +200,11 @@ export const useMessageViewData = ({
   const selectedThreadMessage = threadData?.messages.find(
     (entry) => entry.id === message.id
   );
-  const threadMessages = upsertMessageInThreadData(
-    threadData,
-    selectedThreadMessage
-      ? mergeMessagePreservingLoadedDetails(message, selectedThreadMessage)
-      : message
-  )?.messages ?? [message];
+  const currentMessage = selectedThreadMessage
+    ? mergeMessagePreservingLoadedDetails(message, selectedThreadMessage)
+    : message;
+  const threadMessages = upsertMessageInThreadData(threadData, currentMessage)
+    ?.messages ?? [currentMessage];
   const threadLabelIds = getThreadLabelIds(threadMessages);
   const messages = threadMessages.filter(
     (threadMessage) => !isDraftMessage(threadMessage)
@@ -242,40 +230,86 @@ export const useMessageViewData = ({
   const verificationCodes = codeQueries.flatMap(
     (query) => query.data?.items ?? []
   );
-  const messagesMissingLoadedBody =
-    getMessagesMissingLoadedBody(visibleMessages);
-  const hasMissingLoadedBody = messagesMissingLoadedBody.length > 0;
+  const openedPrefetchedThread =
+    mailboxProvider !== "api" && threadData?.prefetched === true;
+  const hasCompleteCachedThread =
+    !isThreadPending &&
+    !isThreadPlaceholder &&
+    !shouldRefreshThreadContent(threadData, expectedMessage);
+  const hasReadySingleMessage =
+    !isDraftMessage(message) &&
+    hasRenderableMessageBody(message) &&
+    (message.threadMessageCount ?? 1) <= 1 &&
+    (threadData?.messages.every((entry) => entry.id === message.id) ?? true);
+  const hasReadyThreadContent =
+    hasCompleteCachedThread || hasReadySingleMessage;
   const isBodyRefreshPending =
-    isThreadPending || isThreadFetching || hasMissingLoadedBody;
+    !hasReadyThreadContent && (isThreadPending || isThreadFetching);
+  const isThreadLoadError =
+    !hasCompleteCachedThread && isThreadError && !isThreadFetching;
+  const isThreadLoadPaused =
+    !hasReadyThreadContent && isThreadPaused && !isThreadLoadError;
+  let bodyLoadState: MessageBodyLoadState = { kind: "ready" };
+  if (isThreadLoadError) {
+    bodyLoadState = { error: threadError, kind: "error" };
+  } else if (isThreadLoadPaused) {
+    bodyLoadState = { kind: "paused" };
+  } else if (isBodyRefreshPending) {
+    bodyLoadState = { kind: "loading" };
+  }
+  useEffect((): (() => void) | undefined => {
+    if (!openedPrefetchedThread) {
+      return undefined;
+    }
+    const timer = setTimeout(() => {
+      void Promise.allSettled([
+        queryClient.query({
+          ...getThreadWithDetailsOptions(mailboxId, message.threadId),
+          staleTime: 0,
+        }),
+      ]);
+    }, 350);
+    return () => {
+      clearTimeout(timer);
+    };
+  }, [mailboxId, message.threadId, openedPrefetchedThread, queryClient]);
   const subject = resolveThreadSubject(
     visibleMessages,
     threadData?.subject,
     message.subject
   );
-  const lastRecordedRef = useRef<string | null>(null);
+  const activationRef = useRef<{
+    key: string;
+    recorded: boolean;
+  } | null>(null);
   useEffect(() => {
-    const selected = threadData?.messages.find(
-      (entry) =>
-        entry.id === message.id &&
-        entry.threadId === message.threadId &&
-        !isDraftMessage(entry)
-    );
     const selectionKey = JSON.stringify([
       mailboxId,
       message.threadId,
       message.id,
     ]);
+    if (activationRef.current?.key !== selectionKey) {
+      activationRef.current = { key: selectionKey, recorded: false };
+    }
     if (
+      activationRef.current.recorded ||
       !onConversationOpened ||
       !isThreadSuccess ||
       isThreadPlaceholder ||
-      threadData?.threadId !== message.threadId ||
-      !selected ||
-      lastRecordedRef.current === selectionKey
+      threadData?.threadId !== message.threadId
     ) {
       return;
     }
-    lastRecordedRef.current = selectionKey;
+    const selected = threadData.messages.find(
+      (entry) =>
+        entry.id === message.id &&
+        entry.threadId === message.threadId &&
+        !isDraftMessage(entry)
+    );
+    if (selected === undefined) {
+      return;
+    }
+    activationRef.current.recorded = true;
     onConversationOpened({
       mailboxId,
       message: {
@@ -304,12 +338,9 @@ export const useMessageViewData = ({
       messageId: threadMessage.id,
     }))
   );
-  const isActionPending =
-    pendingActions.isMessageActionPending(message.id) ||
-    visibleMessages.some((entry) =>
-      pendingActions.isMessageActionPending(entry.id)
-    ) ||
-    pendingActions.isThreadActionPending(message.threadId);
+  const isThreadActionPending = pendingActions.isThreadActionPending(
+    message.threadId
+  );
   const hotkeyMessage = visibleMessages.at(-1) ?? message;
   const hotkeyLinkedDraftMessage =
     findLinkedDraftForMessage(threadMessages, hotkeyMessage) ?? undefined;
@@ -330,13 +361,19 @@ export const useMessageViewData = ({
   return {
     apiSource,
     apiSourceAction,
+    areLabelsError,
+    areLabelsPaused,
+    areLabelsPending,
+    bodyLoadState,
     canComposeFromMailbox,
+    currentMessage,
     gmailLabels,
     hotkeyLinkedDraftMessage,
     hotkeyMessage,
-    isActionPending,
     isBodyRefreshPending,
     isSingleMessageThread,
+    isThreadActionPending,
+    refetchThread,
     subject,
     threadAttachments,
     threadIsUnread,
@@ -347,171 +384,13 @@ export const useMessageViewData = ({
   };
 };
 
-export const useMessageViewHotkeys = ({
-  activeMailbox,
-  canComposeFromMailbox,
-  currentUserEmail,
-  hotkeyLinkedDraftMessage,
-  hotkeyMessage,
-  isActionPending,
-  mailboxActions,
-  mailboxProvider,
-  onBackToList,
-  onComposeDraftRequested,
-}: {
-  activeMailbox: MailboxCategory;
-  canComposeFromMailbox: boolean;
-  currentUserEmail?: string | null;
-  hotkeyLinkedDraftMessage: MessageListItem | undefined;
-  hotkeyMessage: MessageListItem;
-  isActionPending: boolean;
-  mailboxActions: MailboxActions;
-  mailboxProvider: MessageViewProps["mailboxProvider"];
-  onBackToList?: () => void;
-  onComposeDraftRequested?: (draft: ComposeDraftState) => void;
-}) => {
-  const requestComposeAction = (action: "reply" | "reply-all" | "forward") => {
-    if (!canComposeFromMailbox || onComposeDraftRequested === undefined) {
-      return;
-    }
-
-    onComposeDraftRequested(
-      buildComposeDraftFromMessageAction({
-        action,
-        currentUserEmail,
-        existingDraftMessage: hotkeyLinkedDraftMessage,
-        message: hotkeyMessage,
-      })
-    );
-  };
-  useHotkeys(
-    omitDisabledHotkeys([
-      {
-        callback: (event) => {
-          if (shouldIgnoreAppShortcut(event)) {
-            return;
-          }
-          requestComposeAction("reply");
-        },
-        hotkey: "R",
-        options: {
-          enabled:
-            canComposeFromMailbox &&
-            onComposeDraftRequested !== undefined &&
-            activeMailbox !== "drafts",
-        },
-      },
-      {
-        callback: (event) => {
-          if (shouldIgnoreAppShortcut(event)) {
-            return;
-          }
-          requestComposeAction("reply-all");
-        },
-        hotkey: "A",
-        options: {
-          enabled:
-            onComposeDraftRequested !== undefined &&
-            canComposeFromMailbox &&
-            activeMailbox !== "drafts" &&
-            hasDistinctReplyAllRecipients(hotkeyMessage, currentUserEmail),
-        },
-      },
-      {
-        callback: (event) => {
-          if (shouldIgnoreAppShortcut(event)) {
-            return;
-          }
-          requestComposeAction("forward");
-        },
-        hotkey: "F",
-        options: {
-          enabled:
-            canComposeFromMailbox &&
-            onComposeDraftRequested !== undefined &&
-            activeMailbox !== "drafts",
-        },
-      },
-      {
-        callback: (event) => {
-          if (shouldIgnoreAppShortcut(event)) {
-            return;
-          }
-          void runHotkeyThreadAction(async () => {
-            await mailboxActions.moveThreadToTrash(hotkeyMessage.threadId);
-            onBackToList?.();
-          }, "Conversation moved to Trash.");
-        },
-        hotkey: "Shift+3",
-        options: {
-          enabled:
-            !isActionPending &&
-            activeMailbox !== "drafts" &&
-            activeMailbox !== "trash",
-        },
-      },
-      {
-        callback: (event) => {
-          if (shouldIgnoreAppShortcut(event)) {
-            return;
-          }
-          void runHotkeyThreadAction(async () => {
-            await mailboxActions.markThreadAsSpam(hotkeyMessage.threadId);
-            onBackToList?.();
-          }, "Conversation marked as Spam.");
-        },
-        hotkey: "Shift+1",
-        options: {
-          enabled:
-            !isActionPending &&
-            mailboxProvider === "gmail" &&
-            activeMailbox !== "drafts" &&
-            activeMailbox === "inbox",
-        },
-      },
-      {
-        callback: (event) => {
-          if (shouldIgnoreAppShortcut(event)) {
-            return;
-          }
-          void runHotkeyThreadAction(async () => {
-            await mailboxActions.markThreadAsRead(hotkeyMessage.threadId);
-          }, "Conversation marked as Read.");
-        },
-        hotkey: "Shift+I",
-        options: {
-          enabled:
-            !isActionPending &&
-            mailboxActions.canMarkRead &&
-            activeMailbox !== "drafts",
-        },
-      },
-      {
-        callback: (event) => {
-          if (shouldIgnoreAppShortcut(event)) {
-            return;
-          }
-          void runHotkeyThreadAction(async () => {
-            await mailboxActions.markThreadAsUnread(hotkeyMessage.threadId);
-          }, "Conversation marked as Unread.");
-        },
-        hotkey: "Shift+U",
-        options: {
-          enabled:
-            !isActionPending &&
-            mailboxActions.canMarkRead &&
-            activeMailbox !== "drafts",
-        },
-      },
-    ]),
-    { ignoreInputs: true }
-  );
-};
-
 export const useMessageViewFocus = ({
   focusOnOpen,
+  messageId,
   onAutoFocusComplete,
-}: Pick<MessageViewProps, "focusOnOpen" | "onAutoFocusComplete">) => {
+}: Pick<MessageViewProps, "focusOnOpen" | "onAutoFocusComplete"> & {
+  messageId: string;
+}) => {
   const viewRef = useRef<HTMLElement>(null);
   const onAutoFocusCompleteRef = useRef(onAutoFocusComplete);
 
@@ -542,7 +421,7 @@ export const useMessageViewFocus = ({
     return () => {
       cancelAnimationFrame(frameId);
     };
-  }, [focusOnOpen]);
+  }, [focusOnOpen, messageId]);
 
   return viewRef;
 };

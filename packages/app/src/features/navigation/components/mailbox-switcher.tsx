@@ -4,6 +4,7 @@ import { CollisionPriority, CollisionType, Modifier } from "@dnd-kit/abstract";
 import type { CollisionDetector } from "@dnd-kit/abstract";
 import {
   Accessibility,
+  Cursor,
   defaultPreset,
   PointerActivationConstraints,
   PointerSensor,
@@ -19,38 +20,56 @@ import {
 } from "@dnd-kit/react";
 import type { DragDropEventHandlers } from "@dnd-kit/react";
 import {
+  ArrowDown01Icon,
   ArrowRight01Icon,
   Loading03Icon,
   Mail01Icon,
   Settings01Icon,
+  Tick01Icon,
 } from "@hugeicons/core-free-icons";
 import {
   appEaseOut,
   appMotionDuration,
 } from "@quieter/app/features/motion/app-motion";
+import { warmSettingsDestination } from "@quieter/app/lib/background-prefetch";
+import { usePreviewPersona } from "@quieter/app/lib/preview-personas";
 import { Button, LinkButton } from "@quieter/ui/button";
 import { cn } from "@quieter/ui/cn";
 import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
+  DropdownMenuSeparator,
   DropdownMenuTrigger,
+  DropdownMenuViewport,
 } from "@quieter/ui/dropdown-menu";
 import { Icon } from "@quieter/ui/icon";
 import { IconButtonTooltip } from "@quieter/ui/icon-button-tooltip";
 import { Input } from "@quieter/ui/input";
-import { AnimatePresence, m, useReducedMotion, useSpring } from "motion/react";
-import type { MotionValue } from "motion/react";
-import { useRef, useState } from "react";
+import {
+  reorderAnimation,
+  reorderTransition,
+} from "@quieter/ui/reorder-motion";
+import { useQueryClient } from "@tanstack/react-query";
+import { Link, useRouter } from "@tanstack/react-router";
+import {
+  AnimatePresence,
+  animate,
+  m,
+  useMotionValue,
+  useReducedMotion,
+} from "motion/react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import type {
   KeyboardEvent as ReactKeyboardEvent,
   ReactNode,
   Ref,
+  RefObject,
 } from "react";
 import { createPortal } from "react-dom";
 
 type MailboxSwitcherMailbox = {
-  accessMode?: "private" | "shared" | null;
+  accessMode: "private" | "shared" | null;
   connectionStatus: "connected" | "needs_reconnect";
   displayName: string | null;
   divisionName?: string | null;
@@ -75,16 +94,17 @@ export type MailboxSwitcherOrder = {
 };
 
 type MailboxSummaryProps = {
-  action?: ReactNode;
   className?: string;
   mailbox: MailboxSwitcherMailbox;
 };
 
 type MailboxSwitcherDropdownProps = {
+  accountLabel?: string;
   allInboxesActive?: boolean;
   onSelectAllInboxes?: () => void;
   embedded?: boolean;
   groups: MailboxSwitcherGroup[];
+  isLoading?: boolean;
   onReorderMailboxSwitcher: (order: MailboxSwitcherOrder) => void;
   onReconnectMailbox: (
     mailbox: Pick<MailboxSwitcherMailbox, "emailAddress" | "id">
@@ -93,6 +113,7 @@ type MailboxSwitcherDropdownProps = {
   reconnectingMailboxId: string | null;
   selectedMailboxId: string | null;
   side?: "bottom" | "right";
+  unifiedInboxExcludedIds: readonly string[];
 };
 
 const getMailboxSwitcherSummary = (
@@ -103,18 +124,13 @@ const getMailboxSwitcherSummary = (
     mailboxes.find((mailbox) => mailbox.id === selectedMailboxId) ??
     mailboxes[0] ??
     null;
-  const selectedDisplayName = selectedMailbox?.displayName?.trim() ?? null;
+  const selectedDisplayName = selectedMailbox?.displayName?.trim();
   const primaryLabel =
     selectedDisplayName || (selectedMailbox?.emailAddress ?? "no mailbox");
   const secondaryLabel =
-    selectedMailbox === null
-      ? "No team"
-      : [
-          selectedDisplayName ? selectedMailbox.emailAddress : null,
-          selectedMailbox.groupName,
-        ]
-          .filter((value): value is string => value !== null)
-          .join(" / ");
+    (selectedDisplayName
+      ? selectedMailbox?.emailAddress
+      : selectedMailbox?.groupName) ?? "No team";
 
   return { primaryLabel, secondaryLabel, selectedMailbox };
 };
@@ -149,7 +165,20 @@ type SwitcherDragData = {
   mailboxId?: string;
   index: number;
   label: string;
-  offset: MotionValue<number>;
+  moveOffset: (offset: number | "hold") => void;
+};
+
+type ReorderSnapshot = {
+  nextOrderKey: string;
+  orderKey: string;
+  restore?: () => void;
+  timeout: number;
+  tops: Map<string, number>;
+};
+
+type ReorderSettle = {
+  orderKey: string;
+  snapshot: RefObject<ReorderSnapshot | null>;
 };
 
 const SWITCHER_SENSORS = [
@@ -162,31 +191,59 @@ const SWITCHER_SENSORS = [
 ];
 
 // Read live bounds because team headers move while their mailbox lists collapse.
-const switcherCollision: CollisionDetector = ({ droppable, dragOperation }) => {
+// Clamp the pointer into the visible list so drags past an edge keep the nearest row.
+const getSwitcherCollision = (
+  droppable: Parameters<CollisionDetector>[0]["droppable"],
+  pointerY: number
+) => {
   const element = "element" in droppable ? droppable.element : null;
-  if (!(element instanceof HTMLElement)) {
+  const list =
+    element instanceof HTMLElement
+      ? element.closest("[data-mailbox-switcher-list]")
+      : null;
+  if (!(element instanceof HTMLElement) || !list) {
     return null;
   }
+  const panel = list.getBoundingClientRect();
   const rect = element.getBoundingClientRect();
-  const { x, y } = dragOperation.position.current;
-  const panel = element
-    .closest("[data-mailbox-switcher-list]")
-    ?.getBoundingClientRect();
-  if (
-    !panel ||
-    x < panel.left ||
-    x > panel.right ||
-    y < panel.top ||
-    y > panel.bottom
-  ) {
+  if (rect.bottom <= panel.top || rect.top >= panel.bottom) {
     return null;
   }
+  const y = Math.min(Math.max(pointerY, panel.top), panel.bottom);
   return {
     id: droppable.id,
     priority: CollisionPriority.Normal,
     type: CollisionType.Collision,
     value: -Math.abs(y - (rect.top + rect.height / 2)),
   };
+};
+
+const getSwitcherDropTarget = (
+  manager: DragDropManager<SwitcherDragData>,
+  source: Draggable<SwitcherDragData>,
+  event: Event | undefined
+) => {
+  if (!(event instanceof PointerEvent)) {
+    const [collision] = manager.collisionObserver.computeCollisions();
+    return collision === undefined
+      ? undefined
+      : manager.registry.droppables.get(collision.id);
+  }
+
+  // Pointer moves are processed on the next frame, which can be after release.
+  let nearestValue = -Infinity;
+  let target;
+  for (const row of manager.registry.droppables) {
+    if (row.disabled || !row.accepts(source)) {
+      continue;
+    }
+    const collision = getSwitcherCollision(row, event.clientY);
+    if (collision !== null && collision.value > nearestValue) {
+      nearestValue = collision.value;
+      target = row;
+    }
+  }
+  return target;
 };
 
 // Move only the row contents so collision targets stay stable while the preview changes.
@@ -221,7 +278,7 @@ const updateDragPreview = (manager: DragDropManager<SwitcherDragData>) => {
         offset = sourceRect.height + 4;
       }
     }
-    row.data.offset.set(offset);
+    row.data.moveOffset(offset);
   }
 };
 
@@ -261,27 +318,66 @@ const getMailboxSwitcherOrder = (
   ),
 });
 
+const hasUnreadMail = (mailbox: MailboxSwitcherMailbox) =>
+  mailbox.connectionStatus === "connected" &&
+  mailbox.provider !== "api" &&
+  mailbox.unreadNonSpamCount > 0;
+
 const formatUnreadCount = (count: number) =>
-  count > 99 ? "99+" : String(Math.max(0, count));
+  count > 99 ? "99+" : String(count);
 
 const ReorderRow = ({
   children,
   data,
   disabled,
+  settle,
 }: {
   children: (handleRef: Ref<HTMLButtonElement>) => ReactNode;
-  data: Omit<SwitcherDragData, "offset">;
+  data: Omit<SwitcherDragData, "moveOffset">;
   disabled: boolean;
+  settle: ReorderSettle;
 }) => {
   const elementRef = useRef<HTMLDivElement>(null);
   const reducedMotion = useReducedMotion();
-  const offset = useSpring(0, {
-    bounce: 0,
-    duration: reducedMotion === true ? 0 : 0.2,
-  });
-  const dragData = { ...data, offset };
+  const offset = useMotionValue(0);
+  const offsetTarget = useRef(0);
+  const moveOffset = (value: number | "hold") => {
+    if (value === "hold") {
+      offset.stop();
+      offsetTarget.current = offset.get();
+      return;
+    }
+    if (offsetTarget.current === value) {
+      return;
+    }
+    offsetTarget.current = value;
+    if (reducedMotion === true) {
+      offset.jump(value);
+    } else {
+      animate(offset, value, reorderTransition);
+    }
+  };
+  const dragData = { ...data, moveOffset };
   const handleRef = useRef<HTMLButtonElement>(null);
   const id = JSON.stringify([data.groupId, data.mailboxId ?? null]);
+  // Start the committed order from where the row was drawn, then ease it home.
+  useLayoutEffect(() => {
+    const snapshot = settle.snapshot.current;
+    const before = snapshot?.tops.get(id);
+    const element = elementRef.current;
+    if (
+      !snapshot ||
+      snapshot.nextOrderKey !== settle.orderKey ||
+      before === undefined ||
+      !element
+    ) {
+      return;
+    }
+    snapshot.tops.delete(id);
+    offsetTarget.current = before - element.getBoundingClientRect().top;
+    offset.jump(offsetTarget.current);
+    moveOffset(0);
+  });
   const type = data.mailboxId ? `mailboxes:${data.groupId}` : "teams";
   const { isDragSource } = useDraggable<SwitcherDragData>({
     data: dragData,
@@ -295,7 +391,8 @@ const ReorderRow = ({
   });
   useDroppable({
     accept: type,
-    collisionDetector: switcherCollision,
+    collisionDetector: ({ droppable, dragOperation }) =>
+      getSwitcherCollision(droppable, dragOperation.position.current.y),
     data: dragData,
     disabled,
     element: elementRef,
@@ -340,29 +437,15 @@ const MailboxMenuItem = ({
   onSelect: () => void;
   handleRef: Ref<HTMLButtonElement>;
 }) => (
-  <div
-    className={cn(
-      "group/item flex items-center rounded-md squircle focus-within:bg-control-hover hover:bg-control-hover",
-      {
-        "bg-muted": isActive,
-      }
-    )}
-  >
+  <div className="flex items-center gap-1">
     <DropdownMenuItem
       nativeButton
-      render={
-        <Button
-          focusRing="inset"
-          ref={handleRef}
-          type="button"
-          variant="ghost"
-        />
-      }
+      // oxlint-disable-next-line jsx-a11y/control-has-associated-label -- The menu supplies the mailbox summary as button content.
+      render={<button ref={handleRef} type="button" />}
       aria-current={isActive ? "page" : undefined}
       aria-describedby="mailbox-order-help"
       aria-keyshortcuts="Alt+ArrowUp Alt+ArrowDown"
-      // oxlint-disable-next-line shadcn/no-restyle -- Compact full-row mailbox selection and drag surface.
-      className="h-auto min-h-12 min-w-0 flex-1 touch-pan-y justify-start px-2.5 py-2 text-left hover:bg-transparent active:scale-100 aria-[current=page]:bg-transparent"
+      className="min-w-0 flex-1 touch-pan-y"
       data-mailbox-switcher-navigation-item
       onSelect={(event) => {
         if (!event.defaultPrevented) {
@@ -370,10 +453,13 @@ const MailboxMenuItem = ({
         }
       }}
     >
+      <span aria-hidden className="flex size-4 shrink-0 items-center">
+        {isActive && <Icon icon={Tick01Icon} size={14} />}
+      </span>
       {children}
     </DropdownMenuItem>
     {action !== null && action !== undefined && action !== false && (
-      <div className="flex shrink-0 items-center gap-1 pr-2.5">{action}</div>
+      <div className="shrink-0 pe-2.5">{action}</div>
     )}
   </div>
 );
@@ -388,52 +474,50 @@ const MailboxInboxStatus = ({
   }
 
   if (mailbox.provider === "api") {
-    return <span className="text-caption text-muted-fg">Send only</span>;
+    return (
+      <span className="shrink-0 text-caption text-muted-fg">Send only</span>
+    );
   }
 
-  if (mailbox.unreadNonSpamCount === 0) {
+  if (!hasUnreadMail(mailbox)) {
     return null;
   }
 
   return (
-    <span className="text-caption text-muted-fg">
-      {formatUnreadCount(mailbox.unreadNonSpamCount)}
+    <span className="shrink-0 text-right text-caption text-fg tabular-nums">
+      <span aria-hidden>{formatUnreadCount(mailbox.unreadNonSpamCount)}</span>
+      <span className="sr-only">{mailbox.unreadNonSpamCount} unread</span>
     </span>
   );
 };
 
-const MailboxSummary = ({
-  action,
-  className,
-  mailbox,
-}: MailboxSummaryProps) => {
+const MailboxSummary = ({ className, mailbox }: MailboxSummaryProps) => {
   const trimmedDisplayName = mailbox.displayName?.trim();
   const displayName =
     trimmedDisplayName === undefined || trimmedDisplayName === ""
       ? null
       : trimmedDisplayName;
   return (
-    <div
-      className={cn("flex min-w-0 items-center gap-2 rounded-md", className)}
-    >
-      <div className="min-w-0 flex-1">
-        <p className="truncate text-body/5 text-fg">
+    <span className={cn("flex min-h-8 min-w-0 items-center gap-2", className)}>
+      <span className="min-w-0 flex-1">
+        <span className="block truncate text-body-sm/4 text-fg">
           {displayName ?? mailbox.emailAddress}
-        </p>
-        {displayName !== null && (
-          <p className="truncate text-caption/4 text-muted-fg">
-            {mailbox.emailAddress}
-          </p>
-        )}
-      </div>
-      {mailbox.provider === "managed" && (
-        <span className="shrink-0 text-caption text-muted-fg">
-          {mailbox.accessMode === "private" ? "Private" : "Shared"}
         </span>
-      )}
-      {action}
+        {displayName !== null && (
+          <span className="block truncate text-caption/4 text-muted-fg">
+            {mailbox.emailAddress}
+          </span>
+        )}
+      </span>
+      {mailbox.provider === "managed" &&
+        (mailbox.accessMode === "private" ||
+          mailbox.accessMode === "shared") && (
+          <span className="shrink-0 text-caption text-muted-fg">
+            {mailbox.accessMode === "private" ? "Private" : "Shared"}
+          </span>
+        )}
       <MailboxInboxStatus mailbox={mailbox} />
-    </div>
+    </span>
   );
 };
 
@@ -444,6 +528,7 @@ const MailboxTeam = ({
   embedded,
   group,
   index,
+  settle,
   sortingTeams,
   onToggle,
   onRestored,
@@ -454,6 +539,7 @@ const MailboxTeam = ({
   embedded: boolean;
   group: MailboxSwitcherGroup;
   index: number;
+  settle: ReorderSettle;
   sortingTeams: boolean;
   onToggle: (id: string) => void;
   onRestored: () => void;
@@ -466,18 +552,20 @@ const MailboxTeam = ({
       <ReorderRow
         data={{ groupId: group.id, index, label: group.name }}
         disabled={disabled}
+        settle={settle}
       >
         {(handleRef) => (
-          <div className="group/header flex min-h-7 items-center rounded-md squircle focus-within:bg-control-hover hover:bg-control-hover">
+          <div className="flex items-center gap-1">
             <DropdownMenuItem
               closeOnSelect={false}
               nativeButton
-              render={<Button ref={handleRef} variant="ghost" />}
+              // oxlint-disable-next-line jsx-a11y/control-has-associated-label -- The menu supplies the group name as button content.
+              render={<button ref={handleRef} type="button" />}
               aria-describedby={disabled ? undefined : "mailbox-order-help"}
               aria-expanded={!closed}
               aria-keyshortcuts="Alt+ArrowUp Alt+ArrowDown"
-              // oxlint-disable-next-line shadcn/no-restyle -- Team header preserves the compact selector hierarchy.
-              className="h-auto min-h-7 min-w-0 flex-1 touch-pan-y justify-start gap-2 px-2 py-1 text-left hover:bg-transparent active:scale-100"
+              // oxlint-disable-next-line shadcn/no-restyle -- Keep the drag handle at its measured size while pressed.
+              className="min-w-0 flex-1 touch-pan-y active:scale-100"
               data-mailbox-switcher-navigation-item
               onSelect={(event) => {
                 if (!event.defaultPrevented) {
@@ -487,7 +575,7 @@ const MailboxTeam = ({
             >
               <m.span
                 animate={{ rotate: closed ? 0 : 90 }}
-                className="flex size-3 shrink-0 items-center justify-center text-muted-fg"
+                className="flex size-4 shrink-0 items-center justify-center text-muted-fg"
                 initial={false}
                 transition={{
                   duration: reducedMotion === true ? 0 : 0.2,
@@ -496,16 +584,26 @@ const MailboxTeam = ({
               >
                 <Icon aria-hidden size={12} icon={ArrowRight01Icon} />
               </m.span>
-              <span className="min-w-0 flex-1 truncate text-caption text-muted-fg">
+              <span className="min-w-0 truncate text-caption text-muted-fg">
                 {group.name}
               </span>
+              {collapsed &&
+                !sortingTeams &&
+                group.mailboxes.some(hasUnreadMail) && (
+                  <>
+                    <span
+                      aria-hidden
+                      className="size-1.5 shrink-0 rounded-full bg-primary"
+                    />
+                    <span className="sr-only">Unread mail</span>
+                  </>
+                )}
             </DropdownMenuItem>
             {group.kind === "organization" && !embedded && (
               <IconButtonTooltip label={`Open ${group.name} settings`}>
                 <LinkButton
                   aria-label={`Open ${group.name} settings`}
-                  // oxlint-disable-next-line shadcn/no-restyle -- Compact settings action reveals on hover and focus.
-                  className="mr-0.5 size-7 opacity-0 group-focus-within/header:opacity-100 group-hover/header:opacity-100 focus-visible:opacity-100"
+                  className="mr-0.5"
                   data-mailbox-switcher-navigation-action
                   search={{
                     from: "/",
@@ -550,7 +648,7 @@ const MailboxTeam = ({
           opacity: { duration: reducedMotion === true ? 0 : 0.16 },
         }}
       >
-        <div className="space-y-1 pt-1">{children}</div>
+        <div className="space-y-0.5">{children}</div>
       </m.div>
     </section>
   );
@@ -572,20 +670,52 @@ const getFocusedNavigationItem = (
 };
 
 export const MailboxSwitcherDropdown = ({
+  accountLabel,
   allInboxesActive = false,
   onSelectAllInboxes,
   embedded = false,
   groups,
+  isLoading = false,
   onReorderMailboxSwitcher,
   onReconnectMailbox,
   onSelectMailboxId,
   reconnectingMailboxId,
   selectedMailboxId,
   side = "right",
+  unifiedInboxExcludedIds,
 }: MailboxSwitcherDropdownProps) => {
+  const queryClient = useQueryClient();
+  const router = useRouter();
   const mailboxes = groups.flatMap((group) => group.mailboxes);
   const { primaryLabel, secondaryLabel, selectedMailbox } =
     getMailboxSwitcherSummary(mailboxes, selectedMailboxId);
+  const loadingEmpty = isLoading && mailboxes.length === 0;
+  const selectionLabel = allInboxesActive ? "All inboxes" : primaryLabel;
+  const selectionDescription = allInboxesActive
+    ? "Your selected inboxes, together"
+    : secondaryLabel;
+  const currentLabel = loadingEmpty
+    ? (accountLabel ?? "Mailboxes")
+    : selectionLabel;
+  const currentSecondaryLabel = loadingEmpty
+    ? "Loading mailboxes…"
+    : selectionDescription;
+  const preview = usePreviewPersona();
+  const warmMailboxSettings = () => {
+    void warmSettingsDestination({
+      isSandboxMode: preview !== null,
+      queryClient,
+      router,
+      tab: "mailboxes",
+    });
+  };
+  const hasOtherUnread = mailboxes.some(
+    (mailbox) =>
+      hasUnreadMail(mailbox) &&
+      (allInboxesActive
+        ? unifiedInboxExcludedIds.includes(mailbox.id)
+        : mailbox.id !== selectedMailbox?.id)
+  );
   const [collapsedGroupIds, setCollapsedGroupIds] = useState<
     ReadonlySet<string>
   >(() => new Set());
@@ -594,6 +724,62 @@ export const MailboxSwitcherDropdown = ({
   const [draggingTeam, setDraggingTeam] = useState(false);
   const [dragPanelHeight, setDragPanelHeight] = useState<number>();
   const listRef = useRef<HTMLDivElement>(null);
+  const footerRef = useRef<HTMLDivElement>(null);
+  const orderKey = JSON.stringify(getMailboxSwitcherOrder(groups));
+  const reorderSnapshotRef = useRef<ReorderSnapshot | null>(null);
+  const settle = { orderKey, snapshot: reorderSnapshotRef };
+  useEffect(
+    () => () => {
+      window.clearTimeout(reorderSnapshotRef.current?.timeout);
+    },
+    []
+  );
+  useLayoutEffect(() => {
+    const snapshot = reorderSnapshotRef.current;
+    if (snapshot && snapshot.orderKey !== orderKey) {
+      window.clearTimeout(snapshot.timeout);
+      reorderSnapshotRef.current = null;
+      if (snapshot.nextOrderKey !== orderKey) {
+        snapshot.restore?.();
+      }
+    }
+  });
+  const reorder = (
+    nextGroups: MailboxSwitcherGroup[],
+    restore?: () => void
+  ) => {
+    const nextOrder = getMailboxSwitcherOrder(nextGroups);
+    const previous = reorderSnapshotRef.current;
+    window.clearTimeout(previous?.timeout);
+    if (restore === undefined) {
+      previous?.restore?.();
+    }
+    const rows =
+      listRef.current?.querySelectorAll<HTMLElement>(
+        "[data-mailbox-switcher-navigation-row]"
+      ) ?? [];
+    reorderSnapshotRef.current = {
+      nextOrderKey: JSON.stringify(nextOrder),
+      orderKey,
+      restore,
+      timeout: window.setTimeout(() => {
+        reorderSnapshotRef.current = null;
+        restore?.();
+      }, reorderAnimation.duration),
+      tops: new Map(
+        [...rows]
+          .filter((row) => !row.closest("[inert]"))
+          .map((row): [string, number] => [
+            JSON.stringify([
+              row.dataset.mailboxSwitcherGroup,
+              row.dataset.mailboxSwitcherMailbox ?? null,
+            ]),
+            (row.firstElementChild ?? row).getBoundingClientRect().top,
+          ])
+      ),
+    };
+    onReorderMailboxSwitcher(nextOrder);
+  };
   const dragManagerRef = useRef<DragDropManager<SwitcherDragData> | null>(null);
   const handleEscapeCapture = (event: ReactKeyboardEvent<HTMLElement>) => {
     if (event.key !== "Escape" || !dragManagerRef.current) {
@@ -612,8 +798,9 @@ export const MailboxSwitcherDropdown = ({
   const normalizedSearchQuery = searchQuery.trim().toLowerCase();
   const isFiltering = normalizedSearchQuery.length > 0;
   const canReorderGroups = !isFiltering && groups.length > 1;
-  const handleArrowNavigation = (event: ReactKeyboardEvent<HTMLDivElement>) => {
-    if (!(event.target instanceof HTMLElement)) {
+  const handleArrowNavigation = (event: ReactKeyboardEvent<HTMLElement>) => {
+    const list = listRef.current;
+    if (!(event.target instanceof HTMLElement) || list === null) {
       return;
     }
 
@@ -658,14 +845,12 @@ export const MailboxSwitcherDropdown = ({
               }
             : candidate
         );
-        onReorderMailboxSwitcher(getMailboxSwitcherOrder(nextGroups));
+        reorder(nextGroups);
         setOrderAnnouncement(
           `Mailbox moved to position ${toIndex + 1} of ${items.length} in ${group.name}.`
         );
       } else {
-        onReorderMailboxSwitcher(
-          getMailboxSwitcherOrder(moveItem(groups, fromIndex, toIndex))
-        );
+        reorder(moveItem(groups, fromIndex, toIndex));
         setOrderAnnouncement(
           `${group.name} moved to position ${toIndex + 1} of ${groups.length}.`
         );
@@ -713,16 +898,18 @@ export const MailboxSwitcherDropdown = ({
       return;
     }
 
-    const items = [
-      ...event.currentTarget.querySelectorAll<HTMLElement>(
-        "[data-mailbox-switcher-navigation-item]"
-      ),
-    ].filter(
-      (item) =>
-        !item.matches(":disabled") &&
-        !item.closest("[inert]") &&
-        item.checkVisibility()
-    );
+    const items = [list, footerRef.current]
+      .flatMap((container) => [
+        ...(container?.querySelectorAll<HTMLElement>(
+          "[data-mailbox-switcher-navigation-item]"
+        ) ?? []),
+      ])
+      .filter(
+        (item) =>
+          !item.matches(":disabled") &&
+          !item.closest("[inert]") &&
+          item.checkVisibility()
+      );
     if (target instanceof HTMLInputElement) {
       event.preventDefault();
       event.stopPropagation();
@@ -771,9 +958,6 @@ export const MailboxSwitcherDropdown = ({
     event,
     manager
   ) => {
-    for (const row of manager.registry.droppables) {
-      row.data.offset.jump(0);
-    }
     dragManagerRef.current = null;
     setIsDragging(false);
     setDraggingTeam(false);
@@ -784,11 +968,15 @@ export const MailboxSwitcherDropdown = ({
       setDragPanelHeight(undefined);
     }
     const { source } = event.operation;
-    const [collision] = manager.collisionObserver.computeCollisions();
     const target =
-      collision === undefined
-        ? null
-        : manager.registry.droppables.get(collision.id);
+      !event.canceled && source
+        ? getSwitcherDropTarget(manager, source, event.nativeEvent)
+        : undefined;
+    const restore = () => {
+      for (const row of manager.registry.droppables) {
+        row.data.moveOffset(0);
+      }
+    };
     if (
       event.canceled ||
       !source ||
@@ -796,6 +984,7 @@ export const MailboxSwitcherDropdown = ({
       source.id === target.id ||
       source.type !== target.type
     ) {
+      restore();
       return;
     }
     const from = source.data;
@@ -810,7 +999,10 @@ export const MailboxSwitcherDropdown = ({
             : group
         )
       : moveItem(groups, from.index, to.index);
-    onReorderMailboxSwitcher(getMailboxSwitcherOrder(nextGroups));
+    for (const row of manager.registry.droppables) {
+      row.data.moveOffset("hold");
+    }
+    reorder(nextGroups, restore);
     setOrderAnnouncement(`${from.label} moved to position ${to.index + 1}.`);
   };
 
@@ -824,6 +1016,8 @@ export const MailboxSwitcherDropdown = ({
         }
         setIsOpen(open);
         if (!open) {
+          window.clearTimeout(reorderSnapshotRef.current?.timeout);
+          reorderSnapshotRef.current = null;
           setDraggingTeam(false);
           setDragPanelHeight(undefined);
           setSearchQuery("");
@@ -831,18 +1025,19 @@ export const MailboxSwitcherDropdown = ({
       }}
       open={isOpen}
     >
-      <div className="relative min-w-0 flex-1 rounded-md squircle hover:bg-control-hover">
+      <div className="relative min-w-0 flex-1 rounded-md hover:bg-control-hover">
         <DropdownMenuTrigger
+          disabled={loadingEmpty}
           onKeyDownCapture={handleEscapeCapture}
-          aria-label="Switch mailbox"
+          aria-label={`Switch mailbox, ${currentLabel}${hasOtherUnread ? ", unread mail in other mailboxes" : ""}`}
           render={<Button size="auto" variant="ghost" />}
           nativeButton
           // oxlint-disable-next-line shadcn/no-restyle -- Switcher trigger keeps its nav metrics.
-          className="relative z-10 w-full min-w-0 rounded-md px-3 py-2 text-left squircle hover:bg-transparent hover:text-fg active:scale-100"
+          className="relative z-10 w-full min-w-0 rounded-md px-3 py-2 text-left hover:bg-transparent hover:text-fg active:scale-100"
         >
           <AnimatePresence initial={false} mode="popLayout">
             <m.div
-              key={`${selectedMailbox?.id ?? "empty"}:${primaryLabel}:${secondaryLabel}`}
+              key={`${selectedMailbox?.id ?? (loadingEmpty ? "loading" : "empty")}:${currentLabel}:${currentSecondaryLabel}`}
               animate={{ opacity: 1 }}
               className="min-w-0 flex-1"
               exit={{ opacity: 0 }}
@@ -853,29 +1048,34 @@ export const MailboxSwitcherDropdown = ({
               }}
             >
               <p className="truncate text-body-sm/5 font-medium text-fg">
-                {allInboxesActive ? "All inboxes" : primaryLabel}
+                {currentLabel}
               </p>
               <p className="mt-1 truncate text-caption text-muted-fg">
-                {allInboxesActive
-                  ? "Your selected inboxes, together"
-                  : secondaryLabel}
+                {currentSecondaryLabel}
               </p>
             </m.div>
           </AnimatePresence>
+          {hasOtherUnread && (
+            <span
+              aria-hidden
+              className="size-1.5 shrink-0 rounded-full bg-primary"
+            />
+          )}
+          <Icon aria-hidden icon={ArrowDown01Icon} tone="muted" />
         </DropdownMenuTrigger>
       </div>
 
       <DropdownMenuContent
         onKeyDownCapture={handleEscapeCapture}
         align="start"
-        // oxlint-disable-next-line shadcn/no-restyle -- Switcher popover keeps its compact panel.
-        className="w-[min(20rem,calc(100vw-2rem))] p-1"
+        // oxlint-disable-next-line shadcn/no-restyle -- Bound the search field and mailbox list together.
+        className="max-h-[min(26rem,calc(100dvh-1rem))] w-[min(20rem,calc(100vw-2rem))]"
+        scroll="viewport"
         side={side}
-        sideOffset={10}
       >
         <DragDropProvider<SwitcherDragData>
           plugins={defaultPreset.plugins.filter(
-            (plugin) => plugin !== Accessibility
+            (plugin) => plugin !== Accessibility && plugin !== Cursor
           )}
           onDragMove={(_event, manager) => {
             updateDragPreview(manager);
@@ -885,196 +1085,210 @@ export const MailboxSwitcherDropdown = ({
           }}
           onDragEnd={handleDragEnd}
           onDragStart={(event, manager) => {
+            const previous = reorderSnapshotRef.current;
+            if (previous) {
+              window.clearTimeout(previous.timeout);
+              reorderSnapshotRef.current = null;
+              previous.restore?.();
+            }
             dragManagerRef.current = manager;
             setIsDragging(true);
             setDragPanelHeight(listRef.current?.getBoundingClientRect().height);
             setDraggingTeam(event.operation.source?.type === "teams");
           }}
         >
-          <div
-            className="flex max-h-96 flex-col gap-1 overflow-y-auto p-1"
+          {groups.length > 0 && (mailboxes.length >= 8 || isFiltering) && (
+            <div className="shrink-0 px-1.5 pt-1.5 pb-1">
+              <Input
+                aria-label="Search mailboxes"
+                onChange={(event) => {
+                  setSearchQuery(event.currentTarget.value);
+                }}
+                onKeyDown={handleArrowNavigation}
+                placeholder="Search mailboxes"
+                ref={searchRef}
+                value={searchQuery}
+              />
+            </div>
+          )}
+          <DropdownMenuViewport
             data-mailbox-switcher-list
             onKeyDown={handleArrowNavigation}
             ref={listRef}
             // oxlint-disable-next-line shadcn/no-inline-styles -- Freeze measured panel height while dragging to keep the popover anchored.
             style={{ minHeight: dragPanelHeight }}
           >
-            {groups.length > 0 ? (
-              <>
-                {onSelectAllInboxes &&
-                mailboxes.some((mailbox) => mailbox.provider !== "api") ? (
-                  <DropdownMenuItem
-                    nativeButton
-                    render={<Button variant="ghost" />}
-                    aria-current={allInboxesActive ? "page" : undefined}
-                    className="w-full justify-start"
-                    data-mailbox-switcher-navigation-item
-                    onSelect={onSelectAllInboxes}
-                  >
-                    <Icon aria-hidden icon={Mail01Icon} />
-                    All inboxes
-                  </DropdownMenuItem>
-                ) : null}
-                {(mailboxes.length >= 8 || isFiltering) && (
-                  <div className="sticky top-0 z-10 bg-popover">
-                    <Input
-                      aria-label="Search mailboxes"
-                      onChange={(event) => {
-                        setSearchQuery(event.currentTarget.value);
-                      }}
-                      placeholder="Search mailboxes"
-                      ref={searchRef}
-                      value={searchQuery}
-                    />
-                  </div>
-                )}
-                {(isFiltering ? filteredGroups : groups).map(
-                  (group, groupIndex) => {
-                    const isCollapsed =
-                      !isFiltering && collapsedGroupIds.has(group.id);
-                    const canReorderMailboxes =
-                      !isFiltering && group.mailboxes.length > 1;
-
-                    return (
-                      <MailboxTeam
-                        collapsed={isCollapsed}
-                        disabled={!canReorderGroups}
-                        embedded={embedded}
-                        group={group}
-                        index={groupIndex}
-                        key={group.id}
-                        onRestored={() => {
-                          setDragPanelHeight(undefined);
-                        }}
-                        onToggle={toggleGroup}
-                        sortingTeams={draggingTeam}
-                      >
-                        {group.mailboxes.length > 0 ? (
-                          group.mailboxes.map((mailbox, mailboxIndex) => {
-                            const isActive =
-                              !allInboxesActive &&
-                              mailbox.id === selectedMailboxId;
-                            const needsReconnect =
-                              mailbox.connectionStatus === "needs_reconnect";
-                            const isReconnecting =
-                              reconnectingMailboxId === mailbox.id;
-
-                            return (
-                              <ReorderRow
-                                disabled={
-                                  !canReorderMailboxes ||
-                                  isCollapsed ||
-                                  draggingTeam
-                                }
-                                data={{
-                                  groupId: group.id,
-                                  index: mailboxIndex,
-                                  label:
-                                    mailbox.displayName ?? mailbox.emailAddress,
-                                  mailboxId: mailbox.id,
-                                }}
-                                key={mailbox.id}
-                              >
-                                {(handleRef) => (
-                                  <MailboxMenuItem
-                                    handleRef={handleRef}
-                                    action={
-                                      needsReconnect ? (
-                                        <Button
-                                          aria-label={`Reconnect ${mailbox.emailAddress} through Google`}
-                                          data-mailbox-switcher-navigation-action
-                                          disabled={isReconnecting}
-                                          onClick={(event) => {
-                                            event.stopPropagation();
-                                            onReconnectMailbox(mailbox);
-                                          }}
-                                          size="xs"
-                                          variant="destructive"
-                                        >
-                                          <Icon
-                                            aria-hidden
-                                            size={14}
-                                            animation={
-                                              isReconnecting
-                                                ? "spin"
-                                                : undefined
-                                            }
-                                            icon={
-                                              isReconnecting
-                                                ? Loading03Icon
-                                                : Mail01Icon
-                                            }
-                                          />
-                                          Reconnect
-                                        </Button>
-                                      ) : undefined
-                                    }
-                                    isActive={isActive}
-                                    onSelect={() => {
-                                      onSelectMailboxId(mailbox.id);
-                                    }}
-                                  >
-                                    <MailboxSummary
-                                      className="w-full"
-                                      mailbox={mailbox}
-                                    />
-                                  </MailboxMenuItem>
-                                )}
-                              </ReorderRow>
-                            );
-                          })
-                        ) : (
-                          <p className="px-2 py-1 text-body text-muted-fg">
-                            No Mailbox
-                          </p>
-                        )}
-                      </MailboxTeam>
-                    );
-                  }
-                )}
-                <p className="sr-only" id="mailbox-order-help">
-                  Alt + Up or Down to reorder the focused team or mailbox.
-                </p>
-                {isFiltering && filteredGroups.length === 0 && (
-                  <p className="px-2 py-3 text-body-sm text-muted-fg">
-                    No matching mailboxes
-                  </p>
-                )}
-                <output aria-live="polite" className="sr-only">
-                  {orderAnnouncement}
-                </output>
-                {!embedded && (
-                  <div className="mt-1">
+            <div className="flex flex-col gap-2.5">
+              {groups.length > 0 ? (
+                <>
+                  {onSelectAllInboxes &&
+                  mailboxes.some((mailbox) => mailbox.provider !== "api") ? (
                     <DropdownMenuItem
-                      nativeButton
-                      render={
-                        <LinkButton
-                          search={{
-                            from: "/",
-                            mailboxId: "",
-                            tab: "mailboxes",
-                          }}
-                          size="sm"
-                          to="/settings"
-                          variant="ghost"
-                        />
-                      }
-                      // oxlint-disable-next-line shadcn/no-restyle -- Manage row keeps its compact nav metrics.
-                      className="h-auto min-h-7 w-full justify-between px-2.5 py-1 squircle"
+                      aria-current={allInboxesActive ? "page" : undefined}
                       data-mailbox-switcher-navigation-item
+                      onSelect={onSelectAllInboxes}
                     >
-                      Manage mailboxes
-                      <Icon aria-hidden icon={Settings01Icon} />
+                      <Icon
+                        aria-hidden
+                        icon={allInboxesActive ? Tick01Icon : Mail01Icon}
+                      />
+                      All inboxes
                     </DropdownMenuItem>
-                  </div>
-                )}
-              </>
-            ) : (
-              <div className="rounded-md px-2.5 py-2 text-body text-muted-fg">
-                No Mailbox
-              </div>
-            )}
-          </div>
+                  ) : null}
+                  {(isFiltering ? filteredGroups : groups).map(
+                    (group, groupIndex) => {
+                      const isCollapsed =
+                        !isFiltering && collapsedGroupIds.has(group.id);
+                      const canReorderMailboxes =
+                        !isFiltering && group.mailboxes.length > 1;
+
+                      return (
+                        <MailboxTeam
+                          collapsed={isCollapsed}
+                          disabled={!canReorderGroups}
+                          embedded={embedded}
+                          group={group}
+                          index={groupIndex}
+                          key={group.id}
+                          onRestored={() => {
+                            setDragPanelHeight(undefined);
+                          }}
+                          onToggle={toggleGroup}
+                          settle={settle}
+                          sortingTeams={draggingTeam}
+                        >
+                          {group.mailboxes.length > 0 ? (
+                            group.mailboxes.map((mailbox, mailboxIndex) => {
+                              const isActive =
+                                !allInboxesActive &&
+                                mailbox.id === selectedMailboxId;
+                              const needsReconnect =
+                                mailbox.connectionStatus === "needs_reconnect";
+                              const isReconnecting =
+                                reconnectingMailboxId === mailbox.id;
+
+                              return (
+                                <ReorderRow
+                                  disabled={
+                                    !canReorderMailboxes ||
+                                    isCollapsed ||
+                                    draggingTeam
+                                  }
+                                  data={{
+                                    groupId: group.id,
+                                    index: mailboxIndex,
+                                    label:
+                                      mailbox.displayName ??
+                                      mailbox.emailAddress,
+                                    mailboxId: mailbox.id,
+                                  }}
+                                  key={mailbox.id}
+                                  settle={settle}
+                                >
+                                  {(handleRef) => (
+                                    <MailboxMenuItem
+                                      handleRef={handleRef}
+                                      action={
+                                        needsReconnect ? (
+                                          <Button
+                                            aria-label={`Reconnect ${mailbox.emailAddress} through Google`}
+                                            data-mailbox-switcher-navigation-action
+                                            disabled={isReconnecting}
+                                            onClick={(event) => {
+                                              event.stopPropagation();
+                                              onReconnectMailbox(mailbox);
+                                            }}
+                                            size="xs"
+                                            variant="destructive"
+                                          >
+                                            <Icon
+                                              aria-hidden
+                                              size={14}
+                                              animation={
+                                                isReconnecting
+                                                  ? "spin"
+                                                  : undefined
+                                              }
+                                              icon={
+                                                isReconnecting
+                                                  ? Loading03Icon
+                                                  : Mail01Icon
+                                              }
+                                            />
+                                            Reconnect
+                                          </Button>
+                                        ) : undefined
+                                      }
+                                      isActive={isActive}
+                                      onSelect={() => {
+                                        onSelectMailboxId(mailbox.id);
+                                      }}
+                                    >
+                                      <MailboxSummary
+                                        className="w-full"
+                                        mailbox={mailbox}
+                                      />
+                                    </MailboxMenuItem>
+                                  )}
+                                </ReorderRow>
+                              );
+                            })
+                          ) : (
+                            <p className="py-1 ps-8.5 text-caption text-muted-fg">
+                              No Mailbox
+                            </p>
+                          )}
+                        </MailboxTeam>
+                      );
+                    }
+                  )}
+                  <p className="sr-only" id="mailbox-order-help">
+                    Alt + Up or Down to reorder the focused team or mailbox.
+                  </p>
+                  {isFiltering && filteredGroups.length === 0 && (
+                    <p className="px-2 py-3 text-body-sm text-muted-fg">
+                      No matching mailboxes
+                    </p>
+                  )}
+                  <output aria-live="polite" className="sr-only">
+                    {orderAnnouncement}
+                  </output>
+                </>
+              ) : (
+                <div className="rounded-md px-2.5 py-2 text-body text-muted-fg">
+                  No Mailbox
+                </div>
+              )}
+            </div>
+          </DropdownMenuViewport>
+          {groups.length > 0 && !embedded && (
+            <div
+              className="shrink-0 px-1.5 pb-1.5"
+              onKeyDown={handleArrowNavigation}
+              ref={footerRef}
+            >
+              <DropdownMenuSeparator />
+              <DropdownMenuItem
+                onFocus={warmMailboxSettings}
+                onMouseEnter={warmMailboxSettings}
+                onPointerDown={warmMailboxSettings}
+                render={
+                  <Link
+                    search={{
+                      from: "/",
+                      mailboxId: "",
+                      tab: "mailboxes",
+                    }}
+                    to="/settings"
+                  />
+                }
+                data-mailbox-switcher-navigation-item
+              >
+                <Icon aria-hidden icon={Settings01Icon} tone="muted" />
+                <span className="text-muted-fg">Mailbox settings</span>
+              </DropdownMenuItem>
+            </div>
+          )}
           {isOpen &&
             createPortal(
               <DragOverlay<SwitcherDragData, Draggable<SwitcherDragData>>
@@ -1090,19 +1304,19 @@ export const MailboxSwitcherDropdown = ({
                   return mailbox ? (
                     <div
                       aria-hidden
-                      className={cn("px-2.5 py-2", {
-                        "pr-10": mailbox.provider !== "api",
-                      })}
+                      className="flex min-h-10 items-center py-1 ps-8.5 pe-2.5"
                     >
-                      <MailboxSummary mailbox={mailbox} />
+                      <MailboxSummary className="w-full" mailbox={mailbox} />
                     </div>
                   ) : (
                     <div
                       aria-hidden
-                      className="flex min-h-7 items-center gap-2 px-2 py-1 text-caption text-muted-fg"
+                      className="flex min-h-7 items-center gap-2 px-2.5 py-1 text-caption text-muted-fg"
                     >
-                      <Icon size={12} icon={ArrowRight01Icon} />
-                      {group?.name}
+                      <span className="flex size-4 shrink-0 items-center justify-center">
+                        <Icon size={12} icon={ArrowRight01Icon} />
+                      </span>
+                      <span className="min-w-0 truncate">{group?.name}</span>
                     </div>
                   );
                 }}

@@ -18,7 +18,7 @@ Use the relevant sections for a focused change. Use all sections and an explicit
 
 - Is the layer inset separate from internal content padding?
 - Do equivalent sibling Sections share edge alignment, inset, and radius?
-- Are full-width nested contours derived from the real parent edge distance?
+- Do inset layers use the 8px inset and their role radius rather than subtracting padding from the outer radius?
 - Do control-sized children retain their appropriate smaller shape?
 - Are top-left, top-right, bottom-left, and bottom-right painted consistently?
 - Do gradients, selection, focus, and hover follow the same owner shape?
@@ -43,7 +43,7 @@ Use the relevant sections for a focused change. Use all sections and an explicit
 - Do completing footer actions fill the row, share width, and follow the established order?
 - Are irreversible actions destructive while neutral disconnect/cancel actions remain neutral?
 - Do long labels and values wrap or truncate according to their role without clipping actions?
-- Are true circles opted out of squircle shaping on every painted layer?
+- Do circular elements retain `rounded-full` on every painted layer?
 
 ## Product-specific checks
 

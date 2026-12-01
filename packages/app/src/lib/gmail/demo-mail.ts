@@ -1,8 +1,12 @@
 import {
   createDemoActions,
   createDemoComposeActions,
+  reconcileDemoSnoozes,
 } from "@quieter/app/lib/demo-mail/actions";
-import type { DemoMessageStore } from "@quieter/app/lib/demo-mail/actions";
+import type {
+  DemoSnoozeSchedule,
+  DemoSnoozeStore,
+} from "@quieter/app/lib/demo-mail/actions";
 import { createDemoMessage as createMessage } from "@quieter/app/lib/demo-mail/fixtures";
 import {
   getDemoMailThread,
@@ -19,12 +23,18 @@ import type {
 } from "@quieter/app/lib/mail";
 import { getMailboxThreadQueriesKey } from "@quieter/app/lib/mail/thread-query-keys";
 import { getMailboxesQueryKey } from "@quieter/app/lib/mailboxes-query";
+import {
+  DEMO_MAILBOX_ID,
+  LANDING_DEMO_MAILBOX_ID,
+} from "@quieter/app/lib/sandbox-mailbox";
 import { getMailboxCapabilities } from "@quieter/mail/data-plane";
 import type { MailboxLabelColor } from "@quieter/mail/mailbox-organization";
 import type { QueryClient } from "@tanstack/react-query";
 
-export const DEMO_MAILBOX_ID = "demo:mailbox";
-export const LANDING_DEMO_MAILBOX_ID = "landing:mailbox";
+export {
+  DEMO_MAILBOX_ID,
+  LANDING_DEMO_MAILBOX_ID,
+} from "@quieter/app/lib/sandbox-mailbox";
 
 const DEMO_EMAIL_ADDRESS = "inbox@quieter.com";
 
@@ -32,6 +42,7 @@ const DEMO_MAIL_STORAGE_KEY = "quieter:demo-mail-state";
 const DEMO_MAIL_STATE_VERSION = 6;
 
 type DemoMailState = {
+  snoozes?: Partial<Record<string, DemoSnoozeSchedule>>;
   version: number;
   messages: MessageListItem[];
 };
@@ -314,6 +325,7 @@ const createInitialDemoState = (): DemoMailState => ({
       date: daysAgo(0.8),
       from: DEMO_EMAIL_ADDRESS,
       labelIds: [MAILBOX_LABELS.sent],
+      scheduledSend: { sendAt: daysAgo(0.8), timeZone: "UTC" },
       snippet:
         "Thanks, I pushed the final assets into the shared folder and noted the two places that still need legal copy.",
       subject: "Re: Launch checklist",
@@ -472,6 +484,10 @@ const invalidateSandboxMail = async (
       queryKey: getMailboxThreadQueriesKey(mailboxId),
       refetchType: "all",
     }),
+    queryClient.invalidateQueries({
+      queryKey: ["mail-retained-conversation", mailboxId],
+      refetchType: "all",
+    }),
     ...(mailboxId === DEMO_MAILBOX_ID
       ? [queryClient.invalidateQueries({ queryKey: getMailboxesQueryKey() })]
       : []),
@@ -609,11 +625,21 @@ export const getDemoMessageInspector = (
   };
 };
 
-const createDemoStore = (mailboxId: string): DemoMessageStore => ({
+const createDemoStore = (mailboxId: string): DemoSnoozeStore => ({
+  mailboxId,
   updateMessages: (update) => {
     updateSandboxState(mailboxId, (state) => ({
       ...state,
-      messages: update(state.messages),
+      ...reconcileDemoSnoozes({
+        messages: update(state.messages),
+        snoozes: state.snoozes ?? {},
+      }),
+    }));
+  },
+  updateSnoozes: (update) => {
+    updateSandboxState(mailboxId, (state) => ({
+      ...state,
+      ...update({ messages: state.messages, snoozes: state.snoozes ?? {} }),
     }));
   },
 });

@@ -1,22 +1,14 @@
 "use client";
 
-import { Loading03Icon } from "@hugeicons/core-free-icons";
 import { EmptyMessageState } from "@quieter/app/components/empty-message-state";
 import type {
   MailboxActions,
   MailboxPendingActions,
 } from "@quieter/app/features/mailbox/components/mailbox-action-handlers";
-import { MessageDetailLoadingSkeleton } from "@quieter/app/features/message-thread/components/message-detail-loading";
 import { MessageView } from "@quieter/app/features/message-thread/components/message-view";
 import type { MessageViewProps } from "@quieter/app/features/message-thread/components/message-view-types";
-import {
-  appEaseOut,
-  appMotionDuration,
-} from "@quieter/app/features/motion/app-motion";
 import type { MailboxCategory, MessageListItem } from "@quieter/app/lib/mail";
-import { Icon } from "@quieter/ui/icon";
-import { m, useReducedMotion } from "motion/react";
-import { Suspense, useLayoutEffect, useRef } from "react";
+import { useLayoutEffect, useRef } from "react";
 import type { ReactNode } from "react";
 
 type MessageDetailProps = {
@@ -35,7 +27,9 @@ type MessageDetailProps = {
   mailboxId: string;
   mailboxProvider: "api" | "gmail" | "managed";
   onConversationOpened?: MessageViewProps["onConversationOpened"];
+  onOpenConversation?: MessageViewProps["onOpenConversation"];
   onBackToList?: () => void;
+  onFilterByLabel?: MessageViewProps["onFilterByLabel"];
   onAutoFocusComplete?: () => void;
   onManageSnippets?: () => void;
   pendingActions: MailboxPendingActions;
@@ -56,7 +50,9 @@ export const MessageDetail = ({
   isPending,
   mailboxActions,
   onConversationOpened,
+  onOpenConversation,
   onBackToList,
+  onFilterByLabel,
   onAutoFocusComplete,
   onManageSnippets,
   pendingActions,
@@ -64,11 +60,7 @@ export const MessageDetail = ({
   mailboxId,
   mailboxProvider,
 }: MessageDetailProps) => {
-  const reducedMotion = useReducedMotion();
   const detailRef = useRef<HTMLElement>(null);
-  const viewportRef = useRef<HTMLDivElement | null>(null);
-  const contentRef = useRef<HTMLDivElement | null>(null);
-  const gutterRef = useRef<HTMLDivElement | null>(null);
   useLayoutEffect(() => {
     if (focusOnOpen === true) {
       detailRef.current?.focus({ preventScroll: true });
@@ -88,44 +80,35 @@ export const MessageDetail = ({
     isPending === true &&
     (selectedMessage === null || selectedMessage === undefined)
   ) {
-    messageContent = <MessageDetailLoadingSkeleton />;
+    messageContent = (
+      <EmptyMessageState description={null} title="Loading conversation…" />
+    );
   } else if (selectedMessage !== null && selectedMessage !== undefined) {
     messageContent = (
-      <Suspense
-        fallback={
-          <div className="grid h-full place-items-center text-body text-muted-fg">
-            <Icon animation="spin" tone="muted" icon={Loading03Icon} />
-          </div>
-        }
-      >
-        <MessageView
-          activeMailbox={activeMailbox}
-          detailOnly={detailOnly}
-          showDesktopBack={showDesktopBack}
-          composeDemoMode={composeDemoMode}
-          composeManagedDemoMode={composeManagedDemoMode}
-          composePersistDrafts={composePersistDrafts}
-          composeSenderMailbox={composeSenderMailbox}
-          composeSignature={composeSignature}
-          focusOnOpen={focusOnOpen}
-          currentUserEmail={currentUserEmail}
-          mailboxActions={mailboxActions}
-          mailboxId={mailboxId}
-          mailboxProvider={mailboxProvider}
-          message={selectedMessage}
-          navigationScope={{
-            contentRef,
-            gutterRef,
-            interactionRef: detailRef,
-            viewportRef,
-          }}
-          onConversationOpened={onConversationOpened}
-          onBackToList={onBackToList}
-          onAutoFocusComplete={onAutoFocusComplete}
-          onManageSnippets={onManageSnippets}
-          pendingActions={pendingActions}
-        />
-      </Suspense>
+      <MessageView
+        activeMailbox={activeMailbox}
+        detailOnly={detailOnly}
+        showDesktopBack={showDesktopBack}
+        composeDemoMode={composeDemoMode}
+        composeManagedDemoMode={composeManagedDemoMode}
+        composePersistDrafts={composePersistDrafts}
+        composeSenderMailbox={composeSenderMailbox}
+        composeSignature={composeSignature}
+        focusOnOpen={focusOnOpen}
+        currentUserEmail={currentUserEmail}
+        mailboxActions={mailboxActions}
+        mailboxId={mailboxId}
+        mailboxProvider={mailboxProvider}
+        message={selectedMessage}
+        navigationInteractionRef={detailRef}
+        onConversationOpened={onConversationOpened}
+        onOpenConversation={onOpenConversation}
+        onBackToList={onBackToList}
+        onFilterByLabel={onFilterByLabel}
+        onAutoFocusComplete={onAutoFocusComplete}
+        onManageSnippets={onManageSnippets}
+        pendingActions={pendingActions}
+      />
     );
   } else {
     messageContent = emptyState;
@@ -137,33 +120,9 @@ export const MessageDetail = ({
       ref={detailRef}
       tabIndex={focusOnOpen === true ? -1 : undefined}
     >
-      <m.div
-        animate={{
-          filter: "blur(0px)",
-          opacity: 1,
-          transform: "translate3d(0, 0, 0)",
-        }}
-        className="flex min-h-0 min-w-0 flex-1 flex-col"
-        initial={
-          reducedMotion === true
-            ? { opacity: 0 }
-            : {
-                filter: "blur(4px)",
-                opacity: 0.55,
-                transform: "translate3d(8px, 0, 0)",
-              }
-        }
-        key={`${mailboxId}:${selectedMessage?.id ?? (isPending === true ? "loading" : "empty")}`}
-        transition={{
-          duration:
-            reducedMotion === true
-              ? appMotionDuration.feedback
-              : appMotionDuration.layout,
-          ease: appEaseOut,
-        }}
-      >
+      <div className="flex min-h-0 min-w-0 flex-1 flex-col" key={mailboxId}>
         {messageContent}
-      </m.div>
+      </div>
     </section>
   );
 };

@@ -1,19 +1,28 @@
 "use client";
 
 import {
+  AlarmClockIcon,
   CheckmarkCircle02Icon,
+  Clock01Icon,
+  Delete01Icon,
   Delete02Icon,
   FileAttachmentIcon,
+  InboxIcon,
   LayoutRightIcon,
   Mail01Icon,
+  MailReply02Icon,
   MoreVerticalIcon,
   Refresh01Icon,
   Search01Icon,
+  SlidersHorizontalIcon,
   Tick01Icon,
+  UserSwitchIcon,
 } from "@hugeicons/core-free-icons";
+import type { ChatModel } from "@quieter/ai/chat-models";
 import { EmptyMessageState } from "@quieter/app/components/empty-message-state";
 import { MobileHeader } from "@quieter/app/components/mobile-header";
 import { ChatMessage } from "@quieter/app/features/chat/components/chat-message";
+import { ChatModelPicker } from "@quieter/app/features/chat/components/chat-model-picker";
 import { MailboxColorPicker } from "@quieter/app/features/message-labels/components/mailbox-color-picker";
 import { ReminderEditor } from "@quieter/app/features/reminders/reminder-editor";
 import { ManagedUsageSummary } from "@quieter/app/features/settings/components/organization-settings/organization-mail-usage-settings";
@@ -37,8 +46,9 @@ import {
   AlertDialogTitle,
   AlertDialogTrigger,
 } from "@quieter/ui/alert-dialog";
-import { Autocomplete } from "@quieter/ui/autocomplete";
+import { Autocomplete, AutocompleteField } from "@quieter/ui/autocomplete";
 import { Button, LinkButton } from "@quieter/ui/button";
+import { Calendar } from "@quieter/ui/calendar";
 import { CardStack } from "@quieter/ui/card-stack";
 import { Checkbox, CheckboxIndicator } from "@quieter/ui/checkbox";
 import { cn } from "@quieter/ui/cn";
@@ -48,13 +58,23 @@ import {
   CollapsibleTrigger,
 } from "@quieter/ui/collapsible";
 import { useColorMode } from "@quieter/ui/color-mode";
+import { CommandMenu } from "@quieter/ui/command-menu";
 import {
   ComposerActionBar,
   ComposerDictationControl,
   ComposerContextChip,
+  ComposerInputGroup,
   PromptComposerFrame,
 } from "@quieter/ui/composer-chrome";
 import { CompositionChart } from "@quieter/ui/composition-chart";
+import {
+  ContextMenu,
+  ContextMenuCheckboxItem,
+  ContextMenuContent,
+  ContextMenuItem,
+  ContextMenuSeparator,
+  ContextMenuTrigger,
+} from "@quieter/ui/context-menu";
 import { DatePicker } from "@quieter/ui/date-picker";
 import {
   Dialog,
@@ -85,10 +105,12 @@ import {
   DropdownMenuSubmenuContent,
   DropdownMenuSubmenuTrigger,
   DropdownMenuTrigger,
+  DropdownMenuViewport,
 } from "@quieter/ui/dropdown-menu";
 import { Field, FieldDescription, FieldLabel } from "@quieter/ui/field";
 import { Icon } from "@quieter/ui/icon";
 import { IconButtonTooltip } from "@quieter/ui/icon-button-tooltip";
+import { ChevronRightIcon } from "@quieter/ui/icons";
 import { Input } from "@quieter/ui/input";
 import { InputAddon, InputGroup } from "@quieter/ui/input-group";
 import { Kbd } from "@quieter/ui/kbd";
@@ -98,7 +120,7 @@ import {
   mailListRowFrameVariants,
 } from "@quieter/ui/mail-list-row";
 import { entranceMotionVariants } from "@quieter/ui/motion";
-import { Pill } from "@quieter/ui/pill";
+import { Pill, PillButton } from "@quieter/ui/pill";
 import type { PillTone } from "@quieter/ui/pill";
 import {
   Popover,
@@ -120,6 +142,8 @@ import { SenderAvatar } from "@quieter/ui/sender-avatar";
 import {
   SettingsCard,
   SettingsFieldRow,
+  SettingsInsetRow,
+  SettingsInsetRows,
   SettingsNavigationRow,
   SettingsPageHeader,
   SettingsSectionLayout,
@@ -473,6 +497,7 @@ const ScheduleShowcase = () => {
           }}
           selectedDate={view === "day" ? "2026-10-23" : "2026-10-22"}
           selectedId={showPreview ? creationPreview.id : selectedId}
+          timeZoneLabel="UTC"
           today="2026-10-23"
           view={view}
         />
@@ -615,6 +640,9 @@ export const DesignSystemShowcase = () => {
   const [entrancePreview, setEntrancePreview] = useState(0);
   const [successPulse, setSuccessPulse] = useState(false);
   const [checked, setChecked] = useState(true);
+  const [commandIndex, setCommandIndex] = useState(0);
+  const [chatModel, setChatModel] = useState<ChatModel | "auto">("auto");
+  const [assistantMessage, setAssistantMessage] = useState("");
   const [tokenFieldValue, setTokenFieldValue] = useState(
     "When it's a bug, use @Tracker to file it."
   );
@@ -630,6 +658,9 @@ export const DesignSystemShowcase = () => {
   const [cardStackPinned, setCardStackPinned] = useState(false);
   const [showPromptContext, setShowPromptContext] = useState(true);
   const [location, setLocation] = useState("");
+  const [recipient, setRecipient] = useState("");
+  const [showRecipientChip, setShowRecipientChip] = useState(true);
+  const [suggestionsOpen, setSuggestionsOpen] = useState(false);
   const [date, setDate] = useState("2026-10-27");
   const [time, setTime] = useState("14:35");
   const [reminderEditorOpen, setReminderEditorOpen] = useState(false);
@@ -665,6 +696,81 @@ export const DesignSystemShowcase = () => {
         </header>
 
         <Section
+          description="The command palette lists grouped actions with leading icons, compact keycaps and reasons for unavailable actions. Editor suggestions use the popup chrome of the same component."
+          title="Command menu"
+        >
+          <div className="overflow-hidden rounded-panel border border-fg/10 bg-panel">
+            <CommandMenu
+              activeIndex={commandIndex}
+              chrome="dialog"
+              id="showcase-commands"
+              items={[
+                {
+                  group: "Conversation actions",
+                  icon: <Icon icon={MailReply02Icon} />,
+                  id: "reply",
+                  label: "Reply",
+                  shortcut: (
+                    <Kbd aria-hidden size="sm">
+                      R
+                    </Kbd>
+                  ),
+                },
+                {
+                  disabledReason: "Wait for the current action to finish.",
+                  group: "Conversation actions",
+                  icon: <Icon icon={CheckmarkCircle02Icon} />,
+                  id: "done",
+                  label: "Mark conversation Done",
+                  shortcut: (
+                    <Kbd aria-hidden size="sm">
+                      E
+                    </Kbd>
+                  ),
+                },
+                {
+                  group: "Conversation actions",
+                  icon: <Icon icon={Delete01Icon} />,
+                  id: "trash",
+                  label: "Move to Trash",
+                  shortcut: (
+                    <Kbd aria-hidden size="sm">
+                      #
+                    </Kbd>
+                  ),
+                  tone: "destructive",
+                },
+                {
+                  group: "Views",
+                  icon: <Icon icon={InboxIcon} />,
+                  id: "inbox",
+                  label: "Go to Inbox",
+                  shortcut: (
+                    <span aria-hidden className="flex items-center gap-1">
+                      <Kbd size="sm">G</Kbd>
+                      <span className="text-micro text-muted-fg">→</span>
+                      <Kbd size="sm">I</Kbd>
+                    </span>
+                  ),
+                },
+                {
+                  description: "alex@example.com",
+                  group: "Accounts",
+                  icon: <Icon icon={UserSwitchIcon} />,
+                  id: "switch",
+                  label: "Switch to Work",
+                },
+              ]}
+              onHighlight={setCommandIndex}
+              onSelect={() => {
+                toast("Example command selected");
+              }}
+              selectionHint="select"
+            />
+          </div>
+        </Section>
+
+        <Section
           description="A quiet map for long threads. Move toward the marks to feel the pull, then get closer to preview a message."
           title="Thread navigator"
         >
@@ -678,10 +784,7 @@ export const DesignSystemShowcase = () => {
           <div className="grid grid-cols-2 gap-3 @md:grid-cols-3">
             {surfaceTokens.map((token) => (
               <div
-                className={cn(
-                  "rounded-md border border-border p-4 squircle",
-                  token.cls
-                )}
+                className={cn("rounded-md border border-border p-4", token.cls)}
                 key={token.name}
               >
                 <p className="text-body-sm font-medium text-fg">{token.name}</p>
@@ -720,6 +823,16 @@ export const DesignSystemShowcase = () => {
               </Surface>
             </Surface>
           </Surface>
+          <div className="flex">
+            <Surface padding="tray" variant="floating">
+              <Text className="ms-2 me-1.5" size="sm" weight="medium">
+                3 selected
+              </Text>
+              <Button chrome="toolbar" size="sm" variant="outline">
+                Actions
+              </Button>
+            </Surface>
+          </div>
           <Surface variant="selection">
             <Text size="sm" weight="medium">
               Selected item
@@ -743,7 +856,7 @@ export const DesignSystemShowcase = () => {
                 </Button>
               </div>
             </WorkspaceHeader>
-            <div className="p-0.5">
+            <div className="px-2 pb-2">
               <Surface padding="compact">
                 <div className="p-4">
                   <Text weight="medium">Section</Text>
@@ -832,10 +945,10 @@ export const DesignSystemShowcase = () => {
 
         <Section title="Borders">
           <div className="flex flex-wrap gap-3">
-            <div className="rounded-md border border-border px-4 py-3 text-body-sm squircle">
+            <div className="rounded-md border border-border px-4 py-3 text-body-sm">
               border
             </div>
-            <div className="rounded-md border border-border-strong px-4 py-3 text-body-sm squircle">
+            <div className="rounded-md border border-border-strong px-4 py-3 text-body-sm">
               border-strong
             </div>
           </div>
@@ -970,10 +1083,10 @@ export const DesignSystemShowcase = () => {
         </Section>
 
         <Section
-          description="Stacked rows keep two lines. Adaptive rows place the sender, subject, and metadata on one line when their list container is wide enough."
+          description="Stacked rows keep two lines, or three with a compact footer. Adaptive rows place the sender, subject, and metadata on one line when their list container is wide enough."
           title="Mail list rows"
         >
-          <div className="@container space-y-3">
+          <div className="@container space-y-px">
             <div
               className={mailListRowFrameVariants({
                 accent: "yellow",
@@ -981,19 +1094,16 @@ export const DesignSystemShowcase = () => {
               })}
             >
               <MailListRowDetails
+                inset="balanced"
                 layout="stacked"
                 metadata={
-                  <Pill size="xs" tone="neutral">
-                    <span className="inline-flex items-center gap-1 tabular-nums">
-                      <Icon aria-hidden icon={FileAttachmentIcon} size={12} />2
-                    </span>
-                  </Pill>
+                  <MailListRowMetadata attachmentCount={2} messageCount={1} />
                 }
                 sender="Nora Patel"
                 senderEmail="nora@example.test"
                 subject="The updated project files are ready for your review"
                 subjectTrailing={
-                  <Pill size="xs" tone="blue">
+                  <Pill chrome="outline" shape="round" size="xs" tone="blue">
                     Work
                   </Pill>
                 }
@@ -1008,28 +1118,31 @@ export const DesignSystemShowcase = () => {
               })}
             >
               <MailListRowDetails
+                actions={
+                  <IconButtonTooltip label="Mark conversation Done">
+                    <Button
+                      aria-label="Mark conversation Done"
+                      fullWidth
+                      size="xs"
+                      type="button"
+                      variant="row-action"
+                    >
+                      <Icon aria-hidden icon={CheckmarkCircle02Icon} />
+                      <span className="hidden @3xl:inline">Done</span>
+                    </Button>
+                  </IconButtonTooltip>
+                }
                 active
+                inset="balanced"
                 metadata={
-                  <>
-                    <MailListRowMetadata
-                      attachmentCount={2}
-                      attachmentNames={["Project brief.pdf", "Budget.xlsx"]}
-                      layout="adaptive"
-                      messageCount={4}
-                    />
-                    <IconButtonTooltip label="Mark conversation Done">
-                      <Button
-                        aria-label="Mark conversation Done"
-                        type="button"
-                        variant="pill"
-                      >
-                        <Icon aria-hidden icon={CheckmarkCircle02Icon} />
-                      </Button>
-                    </IconButtonTooltip>
-                  </>
+                  <MailListRowMetadata
+                    attachmentCount={2}
+                    messageCount={4}
+                    title="Project brief.pdf, Budget.xlsx"
+                  />
                 }
                 badge={
-                  <Pill size="xs" tone="purple">
+                  <Pill shape="round" size="xs" tone="purple">
                     Team
                   </Pill>
                 }
@@ -1040,14 +1153,29 @@ export const DesignSystemShowcase = () => {
                 subject="A longer subject stays on one line and truncates when the list gets narrower"
                 subjectTrailing={
                   <>
-                    <Pill size="xs" tone="blue">
+                    <Pill
+                      chrome="outline"
+                      shape="round"
+                      size="adaptive"
+                      tone="blue"
+                    >
                       Work
                     </Pill>
-                    <Pill size="xs" tone="purple">
+                    <Pill
+                      chrome="outline"
+                      shape="round"
+                      size="adaptive"
+                      tone="purple"
+                    >
                       Projects
                     </Pill>
-                    <Pill size="xs" tone="green">
-                      Follow up
+                    <Pill
+                      chrome="none"
+                      shape="round"
+                      size="adaptive"
+                      tone="neutral"
+                    >
+                      +1
                     </Pill>
                   </>
                 }
@@ -1061,11 +1189,31 @@ export const DesignSystemShowcase = () => {
                 senderEmail="nora@example.test"
                 subject="Optional labels and counts keep the same column positions"
                 subjectTrailing={
-                  <Pill size="xs" tone="blue">
+                  <Pill chrome="outline" shape="round" size="xs" tone="blue">
                     Work
                   </Pill>
                 }
                 timestamp="10:42"
+              />
+            </div>
+            <div className={mailListRowFrameVariants({ lines: "three" })}>
+              <MailListRowDetails
+                footer={
+                  <>
+                    <Icon
+                      aria-hidden
+                      icon={Clock01Icon}
+                      size={12}
+                      tone="muted"
+                    />
+                    <span className="truncate">Dec 4, 2026, 9:00 AM</span>
+                  </>
+                }
+                sender="Alex Morgan"
+                senderEmail="alex@example.test"
+                senderPrefix="To "
+                subject="Scheduled rows add a compact send time line"
+                timestamp="Dec 4"
               />
             </div>
           </div>
@@ -1091,6 +1239,26 @@ export const DesignSystemShowcase = () => {
             Try success pulse
           </Button>
         </Section>
+        <Section title="Toasts">
+          <Row label="Undo action">
+            <Button
+              onClick={() => {
+                toast.success("Message sent.", {
+                  action: {
+                    label: "Undo",
+                    onClick: () => {
+                      toast.success("Send undone.");
+                    },
+                  },
+                });
+              }}
+              type="button"
+              variant="secondary"
+            >
+              Show Undo toast
+            </Button>
+          </Row>
+        </Section>
         <Section title="Buttons">
           <Row label="Variants">
             <Button type="button">Primary</Button>
@@ -1102,9 +1270,6 @@ export const DesignSystemShowcase = () => {
             </Button>
             <Button type="button" variant="ghost">
               Ghost
-            </Button>
-            <Button type="button" variant="pill">
-              Pill
             </Button>
             <Button type="button" variant="destructive">
               Destructive
@@ -1136,6 +1301,13 @@ export const DesignSystemShowcase = () => {
             <IconButtonTooltip label="Mail">
               <Button aria-label="Mail" size="icon" variant="ghost">
                 <Icon aria-hidden icon={Mail01Icon} />
+              </Button>
+            </IconButtonTooltip>
+          </Row>
+          <Row label="Icon, dense row">
+            <IconButtonTooltip label="Expand group">
+              <Button aria-label="Expand group" size="icon-2xs" variant="ghost">
+                <ChevronRightIcon viewBox="-4 -4 24 24" />
               </Button>
             </IconButtonTooltip>
           </Row>
@@ -1260,6 +1432,7 @@ export const DesignSystemShowcase = () => {
               </DropdownMenuTrigger>
               <DropdownMenuContent align="start">
                 <DropdownMenuItem>Mark as read</DropdownMenuItem>
+                <DropdownMenuItem>Archive</DropdownMenuItem>
                 <DropdownMenuCheckboxItem defaultChecked>
                   Show previews
                 </DropdownMenuCheckboxItem>
@@ -1274,6 +1447,47 @@ export const DesignSystemShowcase = () => {
                 </DropdownMenuSubmenu>
               </DropdownMenuContent>
             </DropdownMenu>
+          </Row>
+          <Row label="Scrolling menu">
+            <DropdownMenu>
+              <DropdownMenuTrigger render={<Button variant="outline" />}>
+                Open long menu
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="start" scroll="viewport">
+                <DropdownMenuViewport className="max-h-48">
+                  {[
+                    "Inbox",
+                    "Starred",
+                    "Snoozed",
+                    "Sent",
+                    "Drafts",
+                    "Scheduled",
+                    "Archive",
+                    "Spam",
+                    "Trash",
+                  ].map((label) => (
+                    <DropdownMenuItem key={label}>{label}</DropdownMenuItem>
+                  ))}
+                </DropdownMenuViewport>
+              </DropdownMenuContent>
+            </DropdownMenu>
+          </Row>
+          <Row label="Context menu">
+            <ContextMenu>
+              <ContextMenuTrigger render={<Button variant="outline" />}>
+                Right-click here
+              </ContextMenuTrigger>
+              <ContextMenuContent align="start">
+                <ContextMenuCheckboxItem closeOnSelect defaultChecked>
+                  Show count
+                </ContextMenuCheckboxItem>
+                <ContextMenuSeparator />
+                <ContextMenuItem>
+                  <Icon aria-hidden icon={SlidersHorizontalIcon} />
+                  Customize sidebar
+                </ContextMenuItem>
+              </ContextMenuContent>
+            </ContextMenu>
           </Row>
           <Row label="Content entrances">
             <Button
@@ -1386,6 +1600,53 @@ export const DesignSystemShowcase = () => {
               placeholder="Add a location"
             />
           </Row>
+          <Row label="Autocomplete field">
+            <Field>
+              <FieldLabel className="sr-only">Example recipient</FieldLabel>
+              <ComposerInputGroup>
+                {showRecipientChip ? (
+                  <ComposerContextChip
+                    description="alex@example.com"
+                    label="Alex"
+                    onRemove={() => {
+                      setShowRecipientChip(false);
+                    }}
+                    surface="field"
+                  />
+                ) : null}
+                <AutocompleteField
+                  chrome="composer-token"
+                  onDismiss={() => {
+                    setSuggestionsOpen(false);
+                  }}
+                  onSuggestionSelect={(email) => {
+                    setRecipient(email);
+                    setSuggestionsOpen(false);
+                    return email.length;
+                  }}
+                  onValueChange={(nextValue) => {
+                    setRecipient(nextValue);
+                    setSuggestionsOpen(nextValue.trim().length > 1);
+                  }}
+                  open={suggestionsOpen}
+                  placeholder="Try ma"
+                  suggestions={[
+                    {
+                      description: "maya@example.com",
+                      label: "Maya Chen",
+                      value: "maya@example.com",
+                    },
+                    { label: "mail@example.com", value: "mail@example.com" },
+                  ].filter(({ label, value }) =>
+                    `${label} ${value}`
+                      .toLowerCase()
+                      .includes(recipient.trim().toLowerCase())
+                  )}
+                  value={recipient}
+                />
+              </ComposerInputGroup>
+            </Field>
+          </Row>
           <Row label="Date and time">
             <div className="flex gap-2">
               <DatePicker
@@ -1416,6 +1677,18 @@ export const DesignSystemShowcase = () => {
               />
             </div>
           </Row>
+          <Row label="Mini calendar, visible week">
+            <Calendar
+              defaultMonth={new Date(2026, 10, 18)}
+              highlightedRange={{
+                from: new Date(2026, 10, 16),
+                to: new Date(2026, 10, 22),
+              }}
+              mode="single"
+              navPlacement="end"
+              selected={new Date(2026, 10, 18)}
+            />
+          </Row>
           <Row label="Input">
             <Input
               aria-label="Default input"
@@ -1440,6 +1713,7 @@ export const DesignSystemShowcase = () => {
                   onClick={() => {
                     setInlineNameDraft(inlineName);
                   }}
+                  size="text"
                   variant="inline-edit"
                 >
                   <span className="truncate">{inlineName}</span>
@@ -1447,7 +1721,7 @@ export const DesignSystemShowcase = () => {
               ) : (
                 <Input
                   aria-label="Example name"
-                  chrome="inline"
+                  chrome="ghost"
                   onBlur={() => {
                     setInlineName(inlineNameDraft.trim() || inlineName);
                     setInlineNameDraft(null);
@@ -1466,9 +1740,26 @@ export const DesignSystemShowcase = () => {
                     }
                   }}
                   ref={focusNameInput}
+                  size="sm"
                   value={inlineNameDraft}
                 />
               )}
+            </div>
+          </Row>
+          <Row label="Inline field, resting and editing">
+            <div className="flex w-64 flex-col gap-1">
+              <Button
+                className="w-full"
+                size="inline-field"
+                variant="inline-edit"
+              >
+                <span className="truncate">Project updates</span>
+              </Button>
+              <Input
+                aria-label="Example field name"
+                defaultValue="Project updates"
+                size="sm"
+              />
             </div>
           </Row>
           <Row label="Color picker">
@@ -1481,6 +1772,12 @@ export const DesignSystemShowcase = () => {
               label="Edit example color"
               onChange={setLabelColor}
               trigger="swatch"
+              value={labelColor}
+            />
+            <MailboxColorPicker
+              label="Example group color"
+              onChange={setLabelColor}
+              swatchShape="circle"
               value={labelColor}
             />
           </Row>
@@ -1555,6 +1852,40 @@ export const DesignSystemShowcase = () => {
               </Select>
             </InputGroup>
           </Row>
+          <Row label="Two-line selection">
+            <div className="w-64 max-w-full">
+              <Select
+                defaultValue="alice@example.test"
+                items={[
+                  { label: "Alice Moreno", value: "alice@example.test" },
+                  { label: "Dana Rios", value: "dana@example.test" },
+                ]}
+              >
+                <SelectTrigger aria-label="Contact" size="auto">
+                  <SelectValue>
+                    {(address: string) => (
+                      <span className="flex flex-col items-start">
+                        {address === "alice@example.test"
+                          ? "Alice Moreno"
+                          : "Dana Rios"}
+                        <Text as="span" size="caption" tone="muted">
+                          {address}
+                        </Text>
+                      </span>
+                    )}
+                  </SelectValue>
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectList>
+                    <SelectItem value="alice@example.test">
+                      Alice Moreno
+                    </SelectItem>
+                    <SelectItem value="dana@example.test">Dana Rios</SelectItem>
+                  </SelectList>
+                </SelectContent>
+              </Select>
+            </div>
+          </Row>
           <Row label="Searchable choice">
             <CalendarTimeZonePicker
               aria-label="Sample time zone"
@@ -1595,6 +1926,15 @@ export const DesignSystemShowcase = () => {
               aria-label="Message"
               className="w-64"
               placeholder="Placeholder"
+            />
+          </Row>
+          <Row label="Inline textarea">
+            <Textarea
+              aria-label="Inline prompt"
+              className="w-64"
+              placeholder="Describe which emails belong here"
+              rows={1}
+              variant="inline"
             />
           </Row>
           <Row label="Growing textarea">
@@ -1647,10 +1987,14 @@ export const DesignSystemShowcase = () => {
                   />
                 </div>
               ) : null}
-              <Textarea
+              <TokenField
                 aria-label="Example assistant message"
+                onChange={setAssistantMessage}
                 placeholder="Ask about your mail…"
-                variant="prompt"
+                size="composer"
+                tokens={showcaseTokens}
+                trigger={null}
+                value={assistantMessage}
               />
               <div className="flex items-center justify-between gap-2">
                 <Button
@@ -1707,6 +2051,11 @@ export const DesignSystemShowcase = () => {
           </Row>
           <Row label="Switch, sm">
             <Switch checked={checked} onCheckedChange={setChecked} size="sm">
+              <SwitchThumb />
+            </Switch>
+          </Row>
+          <Row label="Switch, xs">
+            <Switch checked={checked} onCheckedChange={setChecked} size="xs">
               <SwitchThumb />
             </Switch>
           </Row>
@@ -1847,6 +2196,9 @@ export const DesignSystemShowcase = () => {
               <Input defaultValue="Review the proposal" />
             </Field>
           </Row>
+          <Row label="Anchored command search">
+            <ChatModelPicker model={chatModel} onModelChange={setChatModel} />
+          </Row>
           <Row label="Scrollable anchored editor">
             <Popover
               open={reminderEditorOpen}
@@ -1878,6 +2230,29 @@ export const DesignSystemShowcase = () => {
                     submitLabel="Save"
                   />
                 </div>
+              </PopoverContent>
+            </Popover>
+          </Row>
+          <Row label="Hover action strip">
+            <Popover>
+              <PopoverTrigger
+                aria-label="Mark conversation Done"
+                delay={500}
+                openOnHover
+                render={
+                  <Button chrome="toolbar" size="icon-sm" variant="ghost" />
+                }
+              >
+                <Icon aria-hidden icon={CheckmarkCircle02Icon} />
+              </PopoverTrigger>
+              <PopoverContent align="end" size="compact">
+                <span className="ps-2 text-caption text-muted-fg">
+                  Mark conversation Done
+                </span>
+                <Button size="xs" variant="secondary">
+                  <Icon aria-hidden icon={AlarmClockIcon} />
+                  Snooze
+                </Button>
               </PopoverContent>
             </Popover>
           </Row>
@@ -1917,6 +2292,13 @@ export const DesignSystemShowcase = () => {
               <Kbd>Ctrl</Kbd>
               <span className="text-micro text-muted-fg">+</span>
               <Kbd>K</Kbd>
+            </div>
+          </Row>
+          <Row label="Compact keycaps">
+            <div className="flex items-center gap-1">
+              <Kbd size="sm">G</Kbd>
+              <span className="text-micro text-muted-fg">→</span>
+              <Kbd size="sm">I</Kbd>
             </div>
           </Row>
           <Row label="Inline shortcut hints">
@@ -1987,6 +2369,37 @@ export const DesignSystemShowcase = () => {
               Compact
             </Pill>
           </Row>
+          <Row label="Row shape">
+            <Pill shape="round" size="xs" tone="green">
+              Delivered
+            </Pill>
+            <Pill shape="round" size="xs" tone="neutral">
+              2
+            </Pill>
+          </Row>
+          <Row label="Chrome">
+            <Pill tone="purple">Soft</Pill>
+            <Pill chrome="outline" shape="round" size="xs" tone="purple">
+              Outline
+            </Pill>
+            <Pill chrome="none" shape="round" size="xs" tone="neutral">
+              +2
+            </Pill>
+          </Row>
+          <Row label="Interactive">
+            <Popover>
+              <PopoverTrigger
+                render={
+                  <PillButton chrome="outline" shape="round" tone="purple" />
+                }
+              >
+                Product
+              </PopoverTrigger>
+              <PopoverContent>
+                <PopoverTitle>Product label</PopoverTitle>
+              </PopoverContent>
+            </Popover>
+          </Row>
         </Section>
 
         <Section
@@ -2019,6 +2432,23 @@ export const DesignSystemShowcase = () => {
                   }}
                   title="Mailbox access"
                 />
+              </SettingsCard>
+            </SettingsSectionLayout>
+            <SettingsSectionLayout title="Compact rows">
+              <SettingsCard>
+                <SettingsInsetRows density="compact">
+                  <SettingsInsetRow>
+                    <Text className="flex-1">Product updates</Text>
+                    <Switch
+                      aria-label="Product updates"
+                      checked={checked}
+                      onCheckedChange={setChecked}
+                      size="sm"
+                    >
+                      <SwitchThumb />
+                    </Switch>
+                  </SettingsInsetRow>
+                </SettingsInsetRows>
               </SettingsCard>
             </SettingsSectionLayout>
           </div>
@@ -2065,7 +2495,7 @@ export const DesignSystemShowcase = () => {
         </Section>
 
         <Section title="Mobile header">
-          <div className="overflow-hidden rounded-md border border-border squircle">
+          <div className="overflow-hidden rounded-md border border-border">
             <MobileHeader
               className="flex"
               leading="sidebar"
@@ -2091,7 +2521,7 @@ export const DesignSystemShowcase = () => {
           description="One mark, one statement, one optional next action. Holds still under reduced motion."
           title="Empty state"
         >
-          <div className="flex min-h-64 rounded-md border border-border squircle">
+          <div className="flex min-h-64 rounded-md border border-border">
             <EmptyMessageState
               action={
                 <Button size="sm" type="button" variant="outline">

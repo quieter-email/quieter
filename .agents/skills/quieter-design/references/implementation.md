@@ -26,7 +26,7 @@ For static nested information, compose the existing surfaces:
 </Surface>
 ```
 
-The outer 2px layer inset and inner 16px content padding have separate owners. Do not put another padded card around this combination just to get the same effect.
+The outer 8px layer inset and inner 16px content padding have separate owners. Do not put another padded card around this combination just to get the same effect.
 
 For a finishing row, put actions directly in the shared layout:
 
@@ -48,7 +48,7 @@ Use flex and grid for ordinary controls, fields, rows, and text. Align through s
 
 Measured positioning is valid for floating windows, dragging, virtualized rows, calendar events, popover anchors, and graphics. Keep the measurement, clipping, and resize lifecycle at the owner. Do not spread derived positions across unrelated callers.
 
-When a toolbar clips, inspect intrinsic width, flex shrink, `min-w-0`, wrapping policy, outer margins, parent padding, and the clip boundary. When corners do not match, inspect every painted layer, including overlays, gradients, pseudo-elements, borders, and corner-shape inheritance.
+When a toolbar clips, inspect intrinsic width, flex shrink, `min-w-0`, wrapping policy, outer margins, parent padding, and the clip boundary. When corners do not match, inspect every painted layer, including overlays, gradients, pseudo-elements, borders, and radius inheritance.
 
 Use `overflow-hidden` where a shell actually owns rounded clipping. Do not indiscriminately clip popup content, focus rings, draggable affordances, or an editor's interactive tools. A screenshot that hides the overflow does not prove the layout is fixed.
 

@@ -40,6 +40,184 @@ export const mailboxLabelSchema = z.object({
 
 export type MailboxLabel = z.infer<typeof mailboxLabelSchema>;
 
+const labelGroupFields = {
+  color: mailboxLabelColorSchema,
+  name: z.string().trim().min(1).max(100),
+};
+
+const labelIdSchema = z.string().trim().min(1).max(512);
+
+export const labelOrganizationSchema = z.object({
+  groupOrder: z.array(z.uuid()).optional(),
+  groups: z.array(
+    z.object({
+      ...labelGroupFields,
+      id: z.uuid(),
+      parentId: z.uuid().nullable(),
+    })
+  ),
+  labelGroups: z.record(z.string(), z.uuid()),
+  labelOrder: z.array(labelIdSchema).optional(),
+});
+
+export type LabelOrganization = z.infer<typeof labelOrganizationSchema>;
+
+const topLevelGroupFields = {
+  ...labelGroupFields,
+  parentId: z.null().optional(),
+};
+
+export const labelOrganizationActionSchema = z.discriminatedUnion("kind", [
+  z.object({ ...topLevelGroupFields, kind: z.literal("create-group") }),
+  z.object({
+    ...topLevelGroupFields,
+    groupId: z.uuid(),
+    kind: z.literal("update-group"),
+  }),
+  z.object({ groupId: z.uuid(), kind: z.literal("delete-group") }),
+  z.object({
+    beforeGroupId: z.uuid().nullable(),
+    groupId: z.uuid(),
+    kind: z.literal("move-group"),
+  }),
+  z.object({
+    beforeLabelId: labelIdSchema.nullable().optional(),
+    groupId: z.uuid().nullable(),
+    kind: z.literal("move-label"),
+    labelId: labelIdSchema,
+    labelOrder: z.array(labelIdSchema).max(10_000).optional(),
+  }),
+]);
+
+export type LabelOrganizationAction = z.infer<
+  typeof labelOrganizationActionSchema
+>;
+
+export const emptyLabelOrganization: LabelOrganization = {
+  groups: [],
+  labelGroups: {},
+};
+
+export const flattenLabelOrganization = (
+  organization: LabelOrganization
+): LabelOrganization => ({
+  ...organization,
+  groups: organization.groups.map((group) => ({ ...group, parentId: null })),
+});
+
+export const orderMailboxLabels = <TLabel extends Pick<MailboxLabel, "id">>(
+  labels: readonly TLabel[],
+  labelOrder: readonly string[] = []
+): TLabel[] => {
+  const ranks = new Map(labelOrder.map((id, rank) => [id, rank]));
+  return labels.toSorted(
+    (left, right) =>
+      (ranks.get(left.id) ?? labelOrder.length) -
+      (ranks.get(right.id) ?? labelOrder.length)
+  );
+};
+
+export const orderLabelGroups = (
+  organization: LabelOrganization | undefined
+): LabelOrganization["groups"] =>
+  orderMailboxLabels(
+    (organization?.groups ?? []).toSorted((first, second) =>
+      first.name.localeCompare(second.name)
+    ),
+    organization?.groupOrder
+  );
+
+export const applyLabelOrganizationAction = (
+  organization: LabelOrganization,
+  action: LabelOrganizationAction,
+  newGroupId: string
+): LabelOrganization | string => {
+  const flatOrganization = flattenLabelOrganization(organization);
+  const groups = new Map(
+    flatOrganization.groups.map((group) => [group.id, group])
+  );
+  const labelGroups = new Map(Object.entries(organization.labelGroups));
+  let { groupOrder, labelOrder } = organization;
+  if (action.kind === "move-group") {
+    const { beforeGroupId, groupId } = action;
+    if (
+      !groups.has(groupId) ||
+      (beforeGroupId !== null && !groups.has(beforeGroupId))
+    ) {
+      return "Label group not found.";
+    }
+    if (beforeGroupId === groupId) {
+      return flatOrganization;
+    }
+    groupOrder = orderLabelGroups(flatOrganization)
+      .map(({ id }) => id)
+      .filter((id) => id !== groupId);
+    const index =
+      beforeGroupId === null
+        ? groupOrder.length
+        : groupOrder.indexOf(beforeGroupId);
+    groupOrder.splice(index, 0, groupId);
+  } else if (action.kind === "move-label") {
+    const beforeLabelId = action.beforeLabelId ?? null;
+    if (beforeLabelId === action.labelId) {
+      return flatOrganization;
+    }
+    if (
+      beforeLabelId !== null &&
+      (labelGroups.get(beforeLabelId) ?? null) !== action.groupId
+    ) {
+      return "The destination label is in another group.";
+    }
+    if (action.groupId === null) {
+      labelGroups.delete(action.labelId);
+    } else if (groups.has(action.groupId)) {
+      labelGroups.set(action.labelId, action.groupId);
+    } else {
+      return "Label group not found.";
+    }
+    if (
+      action.labelOrder !== undefined ||
+      beforeLabelId !== null ||
+      labelOrder !== undefined
+    ) {
+      const order = new Set([
+        ...(labelOrder ?? []),
+        ...(action.labelOrder ?? []),
+      ]);
+      order.delete(action.labelId);
+      if (beforeLabelId === null) {
+        labelOrder = [...order, action.labelId];
+      } else {
+        order.add(beforeLabelId);
+        labelOrder = [...order];
+        labelOrder.splice(labelOrder.indexOf(beforeLabelId), 0, action.labelId);
+      }
+    }
+  } else if (action.kind === "delete-group") {
+    if (groups.delete(action.groupId)) {
+      groupOrder = groupOrder?.filter((groupId) => groupId !== action.groupId);
+      for (const [labelId, groupId] of labelGroups) {
+        if (groupId === action.groupId) {
+          labelGroups.delete(labelId);
+        }
+      }
+    }
+  } else {
+    const id = action.kind === "create-group" ? newGroupId : action.groupId;
+    if (action.kind === "update-group" && !groups.has(id)) {
+      return "Label group not found.";
+    }
+    const { color, name } = action;
+    groups.set(id, { color, id, name, parentId: null });
+  }
+  return {
+    groupOrder,
+    groups: [...groups.values()],
+    labelGroups: Object.fromEntries(labelGroups),
+    labelOrder,
+  };
+};
+
 export const managedMailboxRuleActionSchema = z.discriminatedUnion("kind", [
   z.object({
     kind: z.literal("set-read"),

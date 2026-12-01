@@ -24,7 +24,10 @@ vi.mock("@quieter/app/features/reminders/reminder-query", () => ({
 }));
 // oxlint-disable-next-line vitest/prefer-import-in-mock -- These mocks intentionally replace only the transport contracts used here.
 vi.mock("@quieter/app/lib/orpc", () => ({
-  orpc: { mailAgent: { threadResults: { key: () => ["thread-results"] } } },
+  orpc: {
+    mailAgent: { threadResults: { key: () => ["thread-results"] } },
+    scheduledSends: { list: { key: () => ["scheduled-sends"] } },
+  },
   rpc: { mail: { createUpdateConnection: mocks.createConnection } },
 }));
 // oxlint-disable-next-line vitest/prefer-import-in-mock -- These mocks intentionally replace only the transport contracts used here.
@@ -190,5 +193,37 @@ describe("mail update delivery", () => {
     await vi.advanceTimersByTimeAsync(200);
     expect(mocks.createConnection).toHaveBeenCalledOnce();
     expect(fetchRows).not.toHaveBeenCalled();
+  });
+
+  test("backs off 60s recovery polling while the live WebSocket stays healthy and polls when disconnected", async () => {
+    const socket = await start();
+    await vi.advanceTimersByTimeAsync(30_000);
+    socket.dispatchEvent(
+      new MessageEvent("message", { data: '{"action":"pong"}' })
+    );
+    await vi.advanceTimersByTimeAsync(35_000);
+    expect(fetchRows).not.toHaveBeenCalled();
+
+    // Scoped push events for another mailbox must not postpone the 5-minute full safety-net recovery.
+    for (let minute = 0; minute < 5; minute += 1) {
+      await vi.advanceTimersByTimeAsync(55_000);
+      socket.dispatchEvent(
+        new MessageEvent("message", {
+          data: JSON.stringify({
+            eventId: crypto.randomUUID(),
+            mailboxId: "other-mailbox",
+            type: "mailbox.changed",
+          }),
+        })
+      );
+      await vi.advanceTimersByTimeAsync(5000);
+    }
+    expect(fetchRows).toHaveBeenCalledOnce();
+    fetchRows.mockClear();
+
+    socket.dispatchEvent(new Event("close"));
+    mocks.createConnection.mockRejectedValue(new Error("offline"));
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(fetchRows).toHaveBeenCalledOnce();
   });
 });
