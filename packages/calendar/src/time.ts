@@ -85,6 +85,37 @@ export const getZonedDateTimeFields = ({
   };
 };
 
+export const getNextZonedDateBoundary = ({
+  now,
+  timeZone,
+}: {
+  now: number;
+  timeZone: string;
+}): number => {
+  const local =
+    Temporal.Instant.fromEpochMilliseconds(now).toZonedDateTimeISO(timeZone);
+  const date = local.toPlainDate();
+  const tomorrow = date.add({ days: 1 });
+  let boundary = tomorrow.toZonedDateTime(timeZone);
+  if (boundary.epochMilliseconds <= now) {
+    boundary = tomorrow.toPlainDateTime().toZonedDateTime(timeZone, {
+      disambiguation: "later",
+    });
+  }
+  // An offset change can roll the date back after midnight.
+  if (local.offsetNanoseconds !== boundary.offsetNanoseconds) {
+    const transition = local.getTimeZoneTransition("next");
+    if (
+      transition &&
+      transition.epochMilliseconds < boundary.epochMilliseconds &&
+      !transition.toPlainDate().equals(date)
+    ) {
+      return transition.epochMilliseconds;
+    }
+  }
+  return boundary.epochMilliseconds;
+};
+
 export const calendarWallTimeToInstant = ({
   date,
   disambiguation = "reject",

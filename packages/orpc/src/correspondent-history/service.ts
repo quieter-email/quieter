@@ -6,7 +6,7 @@ import { loadAiAgentContext } from "../ai-memory-context";
 import type { MailRequestContext } from "../gmail-request";
 import { queriesMailOperations } from "../mail/queries";
 import { assertAccessibleMailbox } from "../mailbox/service";
-import { listReminders } from "../reminders/service";
+import { listCommitmentCandidates } from "../reminders/service";
 import { correspondentCursorSchema } from "./contracts";
 import type {
   CorrespondentCursor,
@@ -183,11 +183,10 @@ export const listCorrespondentHistory = async ({
       };
     }
     case "commitments": {
-      const page = await listReminders({
+      const page = await listCommitmentCandidates({
         cursor: cursor?.section === "commitments" ? cursor.position : undefined,
         mailboxId: input.mailboxId,
         userId: context.userId,
-        view: "active",
       });
       await assertHistoryAccess({ context, mailboxId: input.mailboxId });
       const items: Extract<
@@ -195,14 +194,21 @@ export const listCorrespondentHistory = async ({
         { section: "commitments" }
       >["items"] = [];
       const threads = new Map<string, ThreadMessagesResult | null>();
-      const processed = page.items.slice(0, 5);
-      for (const reminder of processed) {
+      let scanned = 0;
+      for (const reminder of page.items) {
         context.signal?.throwIfAborted();
+        if (items.length === 5) {
+          break;
+        }
         if (reminder.target.kind !== "thread") {
+          scanned += 1;
           continue;
         }
         const { threadId, anchorMessageId } = reminder.target;
         if (!threads.has(threadId)) {
+          if (threads.size === 12) {
+            break;
+          }
           try {
             threads.set(
               threadId,
@@ -220,6 +226,7 @@ export const listCorrespondentHistory = async ({
             threads.set(threadId, null);
           }
         }
+        scanned += 1;
         const thread = threads.get(threadId);
         const anchor =
           thread?.threadId === threadId
@@ -247,18 +254,18 @@ export const listCorrespondentHistory = async ({
             : null,
         });
       }
-      const nextPosition =
-        page.items.length > processed.length
-          ? (processed.at(-1)?.id ?? null)
-          : page.nextCursor;
+      const lastScanned =
+        page.hasMore || scanned < page.items.length
+          ? page.items[scanned - 1]
+          : undefined;
       await assertHistoryAccess({ context, mailboxId: input.mailboxId });
       return {
         ...selection,
         items,
-        nextCursor: nextPosition
+        nextCursor: lastScanned
           ? encodeCursor({
               ...cursorScope,
-              position: nextPosition,
+              position: { dueAt: lastScanned.dueAt, id: lastScanned.id },
               section: "commitments",
             })
           : null,

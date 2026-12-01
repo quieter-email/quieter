@@ -1,4 +1,6 @@
+import { ORPCError } from "@orpc/client";
 import { rpc } from "@quieter/app/lib/orpc";
+import { getNextZonedDateBoundary } from "@quieter/calendar/time";
 import type {
   ChangeReminder,
   CreateReminder,
@@ -79,8 +81,13 @@ export const changeUiReminder = async (
   }
   const existing = demoReminderSession.get(input.mailboxId) ?? [];
   const current = existing.find((item) => item.id === input.reminderId);
-  if (current === undefined || current.version !== input.expectedVersion) {
-    throw new Error("The reminder changed. Refresh and try again.");
+  if (current === undefined) {
+    throw new ORPCError("NOT_FOUND", { message: "Reminder not found." });
+  }
+  if (current.version !== input.expectedVersion) {
+    throw new ORPCError("CONFLICT", {
+      message: "This reminder changed. Refresh it and try again.",
+    });
   }
   const { command } = input;
   const reminder: Reminder = {
@@ -125,7 +132,9 @@ export const changeUiReminder = async (
 };
 
 export const useReminderClock = (
-  items: readonly Pick<Reminder, "dueAt">[] | undefined
+  items:
+    | readonly (Pick<Reminder, "dueAt"> & Partial<Pick<Reminder, "timeZone">>)[]
+    | undefined
 ) => {
   const [now, setNow] = useState(Date.now);
   const boundaries = [
@@ -138,27 +147,47 @@ export const useReminderClock = (
   ]
     .toSorted((left, right) => left - right)
     .join(",");
+  const timeZones = [
+    ...new Set(items?.flatMap(({ timeZone }) => (timeZone ? [timeZone] : []))),
+  ]
+    .toSorted()
+    .join(",");
   useEffect(() => {
     const deadlines =
       boundaries === "" ? [] : boundaries.split(",").map(Number);
+    const zones = timeZones === "" ? [] : timeZones.split(",");
     let timer: ReturnType<typeof setTimeout> | undefined;
     const refresh = () => {
+      clearTimeout(timer);
       const current = Date.now();
       setNow(current);
-      const next = deadlines.find((instant) => instant > current);
-      if (next !== undefined) {
+      let next = deadlines.find((deadline) => deadline > current) ?? Infinity;
+      for (const timeZone of zones) {
+        next = Math.min(
+          next,
+          getNextZonedDateBoundary({ now: current, timeZone })
+        );
+      }
+      if (Number.isFinite(next)) {
         timer = setTimeout(
           refresh,
           Math.min(next - current + 20, 2_147_483_647)
         );
       }
     };
+    const onVisibilityChange = () => {
+      if (document.visibilityState === "visible") {
+        refresh();
+      }
+    };
     const frame = requestAnimationFrame(refresh);
+    document.addEventListener("visibilitychange", onVisibilityChange);
     return () => {
       cancelAnimationFrame(frame);
       clearTimeout(timer);
+      document.removeEventListener("visibilitychange", onVisibilityChange);
     };
-  }, [boundaries]);
+  }, [boundaries, timeZones]);
   return now;
 };
 

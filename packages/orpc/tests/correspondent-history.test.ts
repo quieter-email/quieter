@@ -21,7 +21,7 @@ import {
 } from "../src/correspondent-history/service";
 import type { queriesMailOperations } from "../src/mail/queries";
 import type { assertAccessibleMailbox } from "../src/mailbox/service";
-import type { listReminders } from "../src/reminders/service";
+import type { listCommitmentCandidates } from "../src/reminders/service";
 import { correspondentHistoryRouter } from "../src/routers/correspondent-history";
 
 const mocks = vi.hoisted(() => ({
@@ -31,7 +31,7 @@ const mocks = vi.hoisted(() => ({
     vi.fn<
       (input: AiCorrespondentMemoryInput) => Promise<AiCorrespondentMemoryPage>
     >(),
-  reminders: vi.fn<typeof listReminders>(),
+  reminders: vi.fn<typeof listCommitmentCandidates>(),
   thread: vi.fn<(typeof queriesMailOperations)["getThread"]>(),
 }));
 
@@ -49,7 +49,7 @@ vi.mock(import("../src/mail/queries"), async (original) => {
   };
 });
 vi.mock(import("../src/reminders/service"), () => ({
-  listReminders: mocks.reminders,
+  listCommitmentCandidates: mocks.reminders,
 }));
 vi.mock(import("@quieter/auth/session"), async (original) => ({
   ...(await original()),
@@ -202,8 +202,8 @@ describe("correspondent history access and continuation", () => {
       total: 1,
     });
     mocks.reminders.mockResolvedValue({
+      hasMore: false,
       items: [reminder(1)],
-      nextCursor: null,
     });
     mocks.thread.mockResolvedValue({
       messages: [message()],
@@ -511,7 +511,7 @@ describe("correspondent history access and continuation", () => {
       });
       mocks.reminders.mockImplementation(async () => {
         revoked = true;
-        return { items: [reminder(1)], nextCursor: null };
+        return { hasMore: false, items: [reminder(1)] };
       });
       await expect(
         listCorrespondentHistory({ context, input: { ...selection, section } })
@@ -588,44 +588,50 @@ describe("correspondent history access and continuation", () => {
     });
   });
 
-  test("advances through sparse reminders and finds a suspended commitment beyond the first reminder page", async () => {
-    const later = reminder(53, { status: "suspended" });
+  test("finds a suspended commitment on the first page after unrelated linked reminders", async () => {
+    const later = reminder(9, { status: "suspended" });
     const reminders = [
-      ...Array.from({ length: 52 }, (_, index) =>
+      ...Array.from({ length: 8 }, (_, index) =>
         reminder(index + 1, {
-          target: { kind: "standalone" },
-          title: "correspondent@example.test",
+          target: {
+            anchorMessageId: `message-${index}`,
+            condition: null,
+            kind: "thread",
+            threadId: `thread-${index}`,
+          },
         })
       ),
       later,
     ];
-    mocks.reminders.mockImplementation(async (input) => {
-      const offset =
-        input.cursor === undefined
-          ? 0
-          : reminders.findIndex((item) => item.id === input.cursor) + 1;
-      const items = reminders.slice(offset, offset + 50);
+    mocks.reminders.mockResolvedValue({ hasMore: false, items: reminders });
+    mocks.thread.mockImplementation(async ({ input }) => {
+      const suffix = input.threadId.slice("thread-".length);
       return {
-        items,
-        nextCursor:
-          offset + items.length < reminders.length
-            ? (items.at(-1)?.id ?? null)
-            : null,
+        messages: [
+          message({
+            from:
+              input.threadId === source.threadId
+                ? selection.correspondentEmail
+                : "someone-else@example.test",
+            id: `message-${suffix}`,
+            threadId: input.threadId,
+          }),
+        ],
+        threadId: input.threadId,
       };
     });
     const first = await listCorrespondentHistory({
       context,
       input: { ...selection, section: "commitments" },
     });
-    expect(first.items).toHaveLength(0);
-    expect(first.nextCursor).toBeTypeOf("string");
-    const remaining = await collectCommitments(first.nextCursor ?? "");
-    expect(remaining).toMatchObject([{ id: later.id, status: "suspended" }]);
+    expect(first).toMatchObject({
+      items: [{ reminder: { id: later.id, status: "suspended" }, source }],
+      nextCursor: null,
+    });
     expect(mocks.reminders).toHaveBeenCalledWith(
       expect.objectContaining({
         mailboxId: selection.mailboxId,
         userId: context.userId,
-        view: "active",
       })
     );
   });
@@ -646,8 +652,8 @@ describe("correspondent history access and continuation", () => {
     const second = reminder(2, { status: "suspended" });
     const third = reminder(3);
     mocks.reminders.mockResolvedValue({
+      hasMore: false,
       items: [first, second, third],
-      nextCursor: null,
     });
     mocks.thread.mockResolvedValue({
       messages: [unrelatedAnchor, message()],
@@ -671,8 +677,8 @@ describe("correspondent history access and continuation", () => {
     });
   });
 
-  test("bounds current-thread reads and retains the unprocessed reminder continuation", async () => {
-    const reminders = Array.from({ length: 20 }, (_, index) =>
+  test("bounds empty scans and continues even if the last scanned reminder is removed", async () => {
+    let reminders = Array.from({ length: 19 }, (_, index) =>
       reminder(index + 1, {
         target: {
           anchorMessageId: `message-${index}`,
@@ -682,12 +688,21 @@ describe("correspondent history access and continuation", () => {
         },
       })
     );
-    mocks.reminders.mockResolvedValue({
-      items: reminders,
-      nextCursor: "next-reminder-page",
-    });
+    const match = reminder(20);
+    reminders.push(match);
+    mocks.reminders.mockImplementation(async ({ cursor }) => ({
+      hasMore: false,
+      items:
+        typeof cursor === "object"
+          ? reminders.filter(
+              (item) =>
+                item.dueAt > cursor.dueAt ||
+                (item.dueAt === cursor.dueAt && item.id > cursor.id)
+            )
+          : reminders,
+    }));
     mocks.thread.mockImplementation(async ({ input }) => ({
-      messages: [],
+      messages: input.threadId === source.threadId ? [message()] : [],
       threadId: input.threadId,
     }));
     const page = await listCorrespondentHistory({
@@ -697,17 +712,13 @@ describe("correspondent history access and continuation", () => {
     expect(page.items).toHaveLength(0);
     expect(mocks.thread.mock.calls.length).toBeLessThan(reminders.length);
     expect(page.nextCursor).toBeTypeOf("string");
-    await listCorrespondentHistory({
-      context,
-      input: {
-        ...selection,
-        cursor: page.nextCursor ?? undefined,
-        section: "commitments",
-      },
-    });
-    expect(reminders.map((item) => item.id)).toContain(
-      mocks.reminders.mock.calls.at(-1)?.[0].cursor
+    const lastScanned = mocks.thread.mock.calls.at(-1)?.[0].input.threadId;
+    reminders = reminders.filter(
+      (item) =>
+        item.target.kind !== "thread" || item.target.threadId !== lastScanned
     );
+    const remaining = await collectCommitments(page.nextCursor ?? "");
+    expect(remaining).toMatchObject([{ id: match.id }]);
   });
 
   test("skips deleted reminder sources but fails closed when access is revoked during that read", async () => {

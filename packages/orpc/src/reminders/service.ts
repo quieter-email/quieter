@@ -13,7 +13,7 @@ import type {
   Reminder,
   ReminderSource,
 } from "@quieter/mail/reminders";
-import { and, asc, eq, gte, inArray, sql } from "drizzle-orm";
+import { and, asc, eq, gte, inArray, isNotNull, sql } from "drizzle-orm";
 
 import { publishMailUpdate } from "../mail-updates";
 import { queriesMailOperations } from "../mail/queries";
@@ -319,6 +319,41 @@ export const listReminders = async (input: {
     items,
     nextCursor: rows.length > 50 ? (items.at(-1)?.id ?? null) : null,
     ...(notificationCheckpoint === undefined ? {} : { notificationCheckpoint }),
+  };
+};
+
+export const listCommitmentCandidates = async ({
+  cursor,
+  mailboxId,
+  userId,
+}: {
+  cursor?: string | Pick<Reminder, "dueAt" | "id">;
+  mailboxId: string;
+  userId: string;
+}) => {
+  await assertAccessibleMailbox({ mailboxId, userId });
+  const limit = 32;
+  const after =
+    typeof cursor === "string"
+      ? sql`(select "dueAt", "id" from ${mailReminder} where "id" = ${cursor} and "userId" = ${userId} and "mailboxId" = ${mailboxId})`
+      : cursor && sql`(${cursor.dueAt}::timestamptz, ${cursor.id})`;
+  const rows = await db
+    .select()
+    .from(mailReminder)
+    .where(
+      and(
+        eq(mailReminder.mailboxId, mailboxId),
+        eq(mailReminder.userId, userId),
+        inArray(mailReminder.status, ["active", "suspended"]),
+        isNotNull(mailReminder.threadId),
+        after && sql`(${mailReminder.dueAt}, ${mailReminder.id}) > ${after}`
+      )
+    )
+    .orderBy(asc(mailReminder.dueAt), asc(mailReminder.id))
+    .limit(limit + 1);
+  return {
+    hasMore: rows.length > limit,
+    items: rows.slice(0, limit).map(reminderDto),
   };
 };
 
