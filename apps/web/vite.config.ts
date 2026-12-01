@@ -5,17 +5,48 @@ import {
   assertLocalDevelopmentDatabaseUrl,
   assertLocalDevelopmentDatabaseUrls,
 } from "@quieter/database/local-development";
+import { isPublicSitePath } from "@quieter/env/public";
 import babel from "@rolldown/plugin-babel";
 import { sentryTanstackStart } from "@sentry/tanstackstart-react/vite";
 import tailwindcss from "@tailwindcss/vite";
 import { tanstackStart } from "@tanstack/react-start/plugin/vite";
 import viteReact, { reactCompilerPreset } from "@vitejs/plugin-react";
+import { bindings } from "cf/config";
 import { wgslVitePlugin } from "vgpu/client";
 import type { Plugin, Environment } from "vite-plus";
 import { defineConfig, lazyPlugins, loadEnv } from "vite-plus";
 import { unstable_readConfig } from "wrangler";
 
 const workspaceRoot = fileURLToPath(new URL("../..", import.meta.url));
+
+const localApiWorkers = [
+  {
+    binding: "MailApi",
+    handler: "mail-api-worker.ts",
+    name: "quieter-local-mail-api",
+  },
+  { binding: "Mcp", handler: "mcp-worker.ts", name: "quieter-local-mcp" },
+] as const;
+
+const openLocalPublicSite = (): Plugin => ({
+  configureServer(server) {
+    server.middlewares.use((request, response, next) => {
+      const url = new URL(request.url ?? "/", "http://127.0.0.1:3000");
+      if (
+        (request.method === "GET" || request.method === "HEAD") &&
+        isPublicSitePath(url.pathname)
+      ) {
+        url.hostname =
+          request.headers.host === "localhost:3000" ? "localhost" : "127.0.0.1";
+        url.port = "3001";
+        response.writeHead(307, { Location: url.href }).end();
+      } else {
+        next();
+      }
+    });
+  },
+  name: "open-local-public-site",
+});
 
 /**
  * Cloudflare's Worker env defaults include the "browser" resolve condition. Vite merges
@@ -110,12 +141,12 @@ export default defineConfig(({ command, mode }) => {
       sourcemaps: {
         assets:
           outputDirectory === "client"
-            ? ["./.cloudflare/output/v0/workers/default/assets/**/*.js"]
-            : ["./.cloudflare/output/v0/workers/default/bundle/**/*.js"],
+            ? ["./.cloudflare/output/v1/workers/default/assets/**/*.js"]
+            : ["./.cloudflare/output/v1/workers/default/bundle/**/*.js"],
         // SST still needs server maps when packaging the Worker.
         filesToDeleteAfterUpload:
           outputDirectory === "client"
-            ? ["./.cloudflare/output/v0/workers/default/assets/**/*.map"]
+            ? ["./.cloudflare/output/v1/workers/default/assets/**/*.map"]
             : [],
       },
       telemetry: false,
@@ -158,9 +189,38 @@ export default defineConfig(({ command, mode }) => {
     plugins: lazyPlugins(() => [
       wgslVitePlugin(),
       cloudflare({
+        auxiliaryWorkers: isDev
+          ? localApiWorkers.map(({ handler, name }) => ({
+              config: ({ entryWorkerConfig }) => ({
+                compatibilityDate: entryWorkerConfig.compatibilityDate,
+                compatibilityFlags: entryWorkerConfig.compatibilityFlags,
+                entrypoint: `${workspaceRoot}/packages/cloudflare/src/${handler}`,
+                env: Object.fromEntries(
+                  Object.entries(entryWorkerConfig.env ?? {}).filter(
+                    ([binding]) =>
+                      !localApiWorkers.some(
+                        (worker) => worker.binding === binding
+                      )
+                  )
+                ),
+                name,
+              }),
+              devOnly: true,
+            }))
+          : [],
         // SST checks this file for its generated config; cf loads the adapter separately.
-        config: (worker) => {
+        config: (loadedConfig) => {
+          const { worker } = loadedConfig;
           if (isDev) {
+            worker.env = {
+              ...worker.env,
+              ...Object.fromEntries(
+                localApiWorkers.map(({ binding, name }) => [
+                  binding,
+                  bindings.worker({ worker: name }),
+                ])
+              ),
+            };
             const localValues = loadEnv(mode, workspaceRoot, "");
             for (const [name, binding] of Object.entries(worker.env ?? {})) {
               if (binding.type !== "hyperdrive") {
@@ -197,12 +257,13 @@ export default defineConfig(({ command, mode }) => {
               );
             }
           }
+          return loadedConfig;
         },
         persistState: { path: `${workspaceRoot}/.wrangler/state` },
         remoteBindings: false,
         viteEnvironment: { name: "ssr" },
       }),
-      ...(isDev ? [validateLocalDevelopment()] : []),
+      ...(isDev ? [validateLocalDevelopment(), openLocalPublicSite()] : []),
       preferNodeAwsSdkResolution(),
       tanstackStart({
         router: { routeFileIgnorePattern: "\\.(test|spec)\\.[jt]sx?$" },

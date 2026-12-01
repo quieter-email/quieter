@@ -7,12 +7,10 @@ import {
 } from "@hugeicons/core-free-icons";
 import { ORPCError } from "@orpc/client";
 import {
-  applyEmailPreferences,
   getCalendarLinks,
-  isPlainTextEmailHtml,
   linkifyText,
   normalizeMailContentId,
-  preprocessEmailHtml,
+  renderEmailHtml,
 } from "@quieter/app/features/message-thread/domain/mail-html";
 import type { CalendarLink } from "@quieter/app/features/message-thread/domain/mail-html";
 import { useExternalImagesEnabled } from "@quieter/app/features/settings/domain/external-images-setting";
@@ -28,14 +26,21 @@ import { useQueries } from "@tanstack/react-query";
 import type { UseQueryResult } from "@tanstack/react-query";
 import { useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
 
+export type MessageBodyLoadState =
+  | { kind: "ready" }
+  | { kind: "loading" }
+  | { kind: "paused" }
+  | { kind: "error"; error: unknown };
+
 type MessageBodyProps = {
+  bodyLoadState?: MessageBodyLoadState;
+  loadExternalImages?: boolean;
   mailboxId: string;
   message: Pick<
     MessageListItem,
     "id" | "bodyHtml" | "bodyText" | "inlineImages"
   >;
-  isLoading?: boolean;
-  loadExternalImages?: boolean;
+  onRetry?: () => void;
 };
 
 const REMOTE_IMAGE_REGEX = /^https?:\/\//iu;
@@ -105,33 +110,85 @@ const CalendarLinkActions = ({ links }: { links: CalendarLink[] }) => {
   );
 };
 
+const EMPTY_FILES: (File | undefined)[] = [];
+const customPropertyCache = new Map<string, string[]>();
+
+const getCssScopeKey = (host: HTMLElement): string => {
+  const root = document.documentElement;
+  const parts = [
+    root.className,
+    root.dataset.theme ?? "",
+    root.dataset.colorTheme ?? "",
+    root.getAttribute("style") ?? "",
+  ];
+  for (
+    let ancestor = host.parentElement;
+    ancestor !== null && ancestor !== root;
+    ancestor = ancestor.parentElement
+  ) {
+    const className =
+      typeof ancestor.className === "string" ? ancestor.className : "";
+    const style = ancestor.getAttribute("style") ?? "";
+    const theme =
+      ancestor instanceof HTMLElement
+        ? `${ancestor.dataset.theme ?? ""}:${ancestor.dataset.colorTheme ?? ""}`
+        : "";
+    if (className !== "" || style !== "" || theme !== ":") {
+      parts.push(ancestor.tagName, className, style, theme);
+    }
+  }
+  return parts.join("\0");
+};
+
+const getInheritedCustomProperties = (host: HTMLElement): string[] => {
+  const scopeKey = getCssScopeKey(host);
+  const cached = customPropertyCache.get(scopeKey);
+  if (cached !== undefined) {
+    return cached;
+  }
+  // Read from host's parent so existing inline `initial` resets on `host` cannot poison the cache.
+  const source = host.parentElement ?? document.documentElement;
+  const names = [...getComputedStyle(source)].filter((property) =>
+    property.startsWith("--")
+  );
+  if (customPropertyCache.size >= 16) {
+    const oldest = customPropertyCache.keys().next().value;
+    if (oldest !== undefined) {
+      customPropertyCache.delete(oldest);
+    }
+  }
+  customPropertyCache.set(scopeKey, names);
+  return names;
+};
+
 const HtmlMessageBodyContent = ({
   html,
   inlineImages,
-  loadExternalImages,
   mailboxId,
   messageId,
+  onShowImages,
+  processedMail,
+  shouldLoadImages,
 }: {
   html: string;
   inlineImages: MessageListItem["inlineImages"];
-  loadExternalImages?: boolean;
   mailboxId: string;
   messageId: string;
+  onShowImages: () => void;
+  processedMail: Extract<
+    ReturnType<typeof renderEmailHtml>,
+    { kind: "html" }
+  >["mail"];
+  shouldLoadImages: boolean;
 }) => {
-  const externalImagesEnabled = useExternalImagesEnabled();
-  const [cspViolation, setCspViolation] = useState(false);
-  const [temporaryImagesEnabled, setTemporaryImagesEnabled] = useState(false);
+  const [cspViolationHtml, setCspViolationHtml] = useState<string | null>(null);
+  const cspViolation = cspViolationHtml === html;
   const hostRef = useRef<HTMLDivElement | null>(null);
+  const hostPropertiesRef = useRef<string[]>([]);
   const shadowRootRef = useRef<ShadowRoot | null>(null);
+  const mountedHtmlRef = useRef<string | null>(null);
+  const inlineUrlsRef = useRef(new Map<string, { file: File; url: string }>());
   const reportedInlineImageErrorsRef = useRef(new WeakSet<Error>());
-  // react-doctor-disable-next-line react-doctor/no-event-handler
-  const shouldLoadImages =
-    (loadExternalImages ?? externalImagesEnabled) || temporaryImagesEnabled;
-  const preprocessedHtml = useMemo(() => preprocessEmailHtml(html), [html]);
-  const processedMail = useMemo(
-    () => applyEmailPreferences(preprocessedHtml, shouldLoadImages, "light"),
-    [preprocessedHtml, shouldLoadImages]
-  );
   const inlineAttachments = useMemo(() => {
     const referencedContentIds = new Set(processedMail.referencedContentIds);
     const attachments = new Map<
@@ -194,18 +251,29 @@ const HtmlMessageBodyContent = ({
     }
   }, [inlineImageQueries.errors]);
 
+  const fallbackFiles = processedMail.requiresInlineImageRender
+    ? inlineImageQueries.files
+    : EMPTY_FILES;
+  const fallbackAttachments = processedMail.requiresInlineImageRender
+    ? inlineAttachments
+    : undefined;
+
   useEffect(() => {
     const host = hostRef.current;
     if (!host) {
       return;
     }
 
-    // `all` leaves custom properties inherited from the app intact.
-    const inheritedCustomProperties = [...getComputedStyle(host)].filter(
-      (property) => property.startsWith("--")
-    );
-    for (const property of inheritedCustomProperties) {
-      host.style.setProperty(property, "initial");
+    // `all` leaves custom properties inherited from the app and ancestor layout containers intact.
+    const propertyNames = getInheritedCustomProperties(host);
+    if (hostPropertiesRef.current !== propertyNames) {
+      for (const property of hostPropertiesRef.current) {
+        host.style.removeProperty(property);
+      }
+      for (const property of propertyNames) {
+        host.style.setProperty(property, "initial");
+      }
+      hostPropertiesRef.current = propertyNames;
     }
 
     let shadowRoot = shadowRootRef.current;
@@ -214,7 +282,11 @@ const HtmlMessageBodyContent = ({
       shadowRootRef.current = shadowRoot;
     }
 
-    const previousElements = [...shadowRoot.querySelectorAll("*")];
+    const previousElements =
+      mountedHtmlRef.current === html
+        ? [...shadowRoot.querySelectorAll("*")]
+        : [];
+    mountedHtmlRef.current = html;
     const detailsStates = previousElements.flatMap((element, index) =>
       element instanceof HTMLDetailsElement
         ? [{ index, open: element.open }]
@@ -224,31 +296,32 @@ const HtmlMessageBodyContent = ({
       ? previousElements.indexOf(shadowRoot.activeElement)
       : -1;
     const inlineImageUrls = new Map<string, string>();
-    for (const [index, { contentId }] of inlineAttachments.entries()) {
-      const file = inlineImageQueries.files[index];
+    for (const [index, { contentId }] of fallbackAttachments?.entries() ?? []) {
+      const file = fallbackFiles[index];
       if (file) {
         inlineImageUrls.set(contentId, URL.createObjectURL(file));
       }
     }
 
-    const resolvedMail =
-      inlineImageUrls.size === 0
-        ? processedMail
-        : applyEmailPreferences(
-            preprocessedHtml,
-            shouldLoadImages,
-            "light",
-            inlineImageUrls
-          );
-    const parsedDocument = new DOMParser().parseFromString(
-      resolvedMail.processedHtml,
-      "text/html"
-    );
-    const nextDocument = document.importNode(
-      parsedDocument.documentElement,
-      true
-    );
-    const nextElements = [nextDocument, ...nextDocument.querySelectorAll("*")];
+    let nextDocument: HTMLElement;
+    if (inlineImageUrls.size > 0) {
+      const resolved = renderEmailHtml({
+        html,
+        inlineImageUrls,
+        shouldLoadImages,
+        theme: "light",
+      });
+      nextDocument =
+        resolved.kind === "html"
+          ? resolved.mail.cloneDocument()
+          : processedMail.cloneDocument();
+    } else {
+      nextDocument = processedMail.cloneDocument();
+    }
+    const nextElements =
+      detailsStates.length > 0 || focusedElementIndex >= 0
+        ? [nextDocument, ...nextDocument.querySelectorAll("*")]
+        : [];
     for (const { index, open } of detailsStates) {
       const element = nextElements[index];
       if (element instanceof HTMLDetailsElement) {
@@ -268,12 +341,66 @@ const HtmlMessageBodyContent = ({
       }
     };
   }, [
-    inlineAttachments,
-    inlineImageQueries.files,
-    preprocessedHtml,
+    fallbackAttachments,
+    fallbackFiles,
+    html,
     processedMail,
     shouldLoadImages,
   ]);
+
+  useEffect(() => {
+    const root = shadowRootRef.current;
+    const existingUrls = inlineUrlsRef.current;
+    if (!root || processedMail.requiresInlineImageRender) {
+      for (const { url } of existingUrls.values()) {
+        URL.revokeObjectURL(url);
+      }
+      existingUrls.clear();
+      return;
+    }
+
+    const activeFiles = new Map<string, File>();
+    for (const [index, { contentId }] of inlineAttachments.entries()) {
+      const file = inlineImageQueries.files[index];
+      if (file) {
+        activeFiles.set(contentId, file);
+      }
+    }
+
+    for (const [contentId, entry] of existingUrls) {
+      if (activeFiles.get(contentId) !== entry.file) {
+        URL.revokeObjectURL(entry.url);
+        existingUrls.delete(contentId);
+      }
+    }
+
+    for (const [contentId, file] of activeFiles) {
+      if (!existingUrls.has(contentId)) {
+        existingUrls.set(contentId, { file, url: URL.createObjectURL(file) });
+      }
+    }
+
+    for (const image of root.querySelectorAll<HTMLImageElement>(
+      "img[data-quieter-cid]"
+    )) {
+      const url = existingUrls.get(image.dataset.quieterCid ?? "")?.url;
+      if (url === undefined) {
+        image.removeAttribute("src");
+      } else if (image.getAttribute("src") !== url) {
+        image.setAttribute("src", url);
+      }
+    }
+  }, [inlineAttachments, inlineImageQueries.files, processedMail]);
+
+  useEffect(
+    () => () => {
+      for (const { url } of inlineUrlsRef.current.values()) {
+        URL.revokeObjectURL(url);
+      }
+      inlineUrlsRef.current.clear();
+    },
+    []
+  );
 
   const handleImageError = useEffectEvent((event: Event) => {
     const { target } = event;
@@ -285,7 +412,7 @@ const HtmlMessageBodyContent = ({
       !shouldLoadImages &&
       REMOTE_IMAGE_REGEX.test(target.currentSrc || target.src)
     ) {
-      setCspViolation(true);
+      setCspViolationHtml(html);
     }
   });
 
@@ -380,9 +507,7 @@ const HtmlMessageBodyContent = ({
             </div>
             <Button
               className="w-fit shrink-0 sm:ml-auto"
-              onClick={() => {
-                setTemporaryImagesEnabled(true);
-              }}
+              onClick={onShowImages}
               size="sm"
               type="button"
               variant="default"
@@ -409,17 +534,6 @@ const HtmlMessageBodyContent = ({
   );
 };
 
-const MessageBodyLoadingSkeleton = () => (
-  <output aria-label="Loading message content" className="block space-y-3 p-4">
-    <div aria-hidden="true" className="animate-pulse space-y-3">
-      <div className="h-3.5 w-full rounded-md bg-muted" />
-      <div className="h-3.5 w-11/12 rounded-md bg-muted" />
-      <div className="h-3.5 w-4/5 rounded-md bg-muted" />
-      <div className="h-3.5 w-2/3 rounded-md bg-muted" />
-    </div>
-  </output>
-);
-
 const PlainTextMessageBody = ({ text }: { text: string }) => {
   const { calendarLinks, segments } = useMemo(() => {
     const nextSegments = linkifyText(text);
@@ -437,7 +551,7 @@ const PlainTextMessageBody = ({ text }: { text: string }) => {
   return (
     <>
       <CalendarLinkActions links={calendarLinks} />
-      <p className="bg-transparent p-4 font-sans text-body wrap-break-word whitespace-pre-wrap text-fg">
+      <p className="bg-transparent py-4 font-sans text-body wrap-break-word whitespace-pre-wrap text-fg">
         {segments.map((segment) =>
           segment.kind === "link" ? (
             <a
@@ -458,38 +572,110 @@ const PlainTextMessageBody = ({ text }: { text: string }) => {
   );
 };
 
+const EmailMessageBody = ({
+  html,
+  text,
+  inlineImages,
+  loadExternalImages,
+  mailboxId,
+  messageId,
+}: {
+  html: string;
+  text?: string;
+  inlineImages: MessageListItem["inlineImages"];
+  loadExternalImages?: boolean;
+  mailboxId: string;
+  messageId: string;
+}) => {
+  const externalImagesEnabled = useExternalImagesEnabled();
+  const [temporaryImagesEnabled, setTemporaryImagesEnabled] = useState(false);
+  const shouldLoadImages =
+    (loadExternalImages ?? externalImagesEnabled) || temporaryImagesEnabled;
+  const rendered = useMemo(
+    () => renderEmailHtml({ html, shouldLoadImages, text, theme: "light" }),
+    [html, text, shouldLoadImages]
+  );
+  if (rendered.kind === "text") {
+    return <PlainTextMessageBody text={text || "No content."} />;
+  }
+  return (
+    <HtmlMessageBodyContent
+      html={html}
+      inlineImages={inlineImages}
+      mailboxId={mailboxId}
+      messageId={messageId}
+      onShowImages={() => {
+        setTemporaryImagesEnabled(true);
+      }}
+      processedMail={rendered.mail}
+      shouldLoadImages={shouldLoadImages}
+    />
+  );
+};
+
 export const MessageBody = ({
-  isLoading,
+  bodyLoadState,
   loadExternalImages,
   mailboxId,
   message,
+  onRetry,
 }: MessageBodyProps) => {
   const fallbackText = message.bodyText?.trim();
   const htmlBody = message.bodyHtml?.trim();
-  const isTextOnly = useMemo(
-    () =>
-      !!htmlBody &&
-      !!fallbackText &&
-      isPlainTextEmailHtml({ html: htmlBody, text: fallbackText }),
-    [fallbackText, htmlBody]
-  );
-
-  if (!htmlBody && !fallbackText && isLoading === true) {
-    return <MessageBodyLoadingSkeleton />;
+  if (!htmlBody && !fallbackText) {
+    if (bodyLoadState?.kind === "error") {
+      return (
+        <div
+          className="flex flex-wrap items-center justify-between gap-3 py-4 text-body-sm"
+          role="alert"
+        >
+          <p className="text-destructive">
+            {bodyLoadState.error instanceof Error
+              ? bodyLoadState.error.message
+              : "Could not load message content."}
+          </p>
+          {onRetry === undefined ? null : (
+            <Button
+              onClick={onRetry}
+              size="sm"
+              type="button"
+              variant="secondary"
+            >
+              Try again
+            </Button>
+          )}
+        </div>
+      );
+    }
+    if (bodyLoadState?.kind === "paused") {
+      return (
+        <p aria-live="polite" className="py-4 text-body-sm text-muted-fg">
+          Waiting for a connection to load this message…
+        </p>
+      );
+    }
+    if (bodyLoadState?.kind === "loading") {
+      return (
+        <p aria-live="polite" className="py-4 text-body-sm text-muted-fg">
+          Loading message…
+        </p>
+      );
+    }
   }
 
-  if (!htmlBody || isTextOnly) {
+  if (!htmlBody) {
     return <PlainTextMessageBody text={fallbackText || "No content."} />;
   }
 
   return (
-    <HtmlMessageBodyContent
+    <EmailMessageBody
       html={htmlBody}
       inlineImages={message.inlineImages}
-      key={JSON.stringify([mailboxId, message.id, htmlBody])}
+      key={`${mailboxId}:${message.id}`}
       loadExternalImages={loadExternalImages}
       mailboxId={mailboxId}
       messageId={message.id}
+      text={fallbackText}
     />
   );
 };

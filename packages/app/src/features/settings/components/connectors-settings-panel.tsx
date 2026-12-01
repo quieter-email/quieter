@@ -4,13 +4,13 @@ import { Loading03Icon, MoreHorizontalIcon } from "@hugeicons/core-free-icons";
 import { runDetached } from "@quieter/app/features/settings/components/mailboxes-settings-shared";
 import {
   SettingsErrorState,
-  SettingsLoadingState,
   SettingsNavigationRow,
   SettingsPageHeader,
   SettingsRow,
   SettingsRows,
   SettingsSection,
 } from "@quieter/app/features/settings/components/settings-layout";
+import { SettingsPanelSkeleton } from "@quieter/app/features/settings/components/settings-loading-page";
 import { settingsDestinationSearch } from "@quieter/app/features/settings/domain/settings-destination";
 import { getConnectorIcon } from "@quieter/app/lib/connector-icons";
 import {
@@ -353,7 +353,7 @@ export const ConnectorsSettingsPanel = () => {
         />
       )}
       {isLoading && connectors.length === 0 && (
-        <SettingsLoadingState label="Loading connected apps" />
+        <SettingsPanelSkeleton label="Loading connected apps" />
       )}
       {selectedConnector ? (
         <ConnectorDetail

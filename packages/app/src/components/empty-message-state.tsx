@@ -1,8 +1,11 @@
 "use client";
 
 import { VerticalSlot } from "@quieter/app/components/vertical-slot";
-import { m, useReducedMotion } from "motion/react";
+import { m } from "motion/react";
+import { useSyncExternalStore } from "react";
 import type { ReactNode } from "react";
+
+const REDUCED_MOTION_QUERY = "(prefers-reduced-motion: reduce)";
 
 const waveDots = Array.from({ length: 20 }, (_, index) => ({
   column: index % 10,
@@ -23,7 +26,18 @@ export const EmptyMessageState = ({
   description?: string | null;
   title?: string | null;
 }) => {
-  const reducedMotion = useReducedMotion();
+  // The server snapshot keeps the animated markup until hydration finishes.
+  const reducedMotion = useSyncExternalStore(
+    (onStoreChange) => {
+      const media = window.matchMedia(REDUCED_MOTION_QUERY);
+      media.addEventListener("change", onStoreChange);
+      return () => {
+        media.removeEventListener("change", onStoreChange);
+      };
+    },
+    () => window.matchMedia(REDUCED_MOTION_QUERY).matches,
+    () => false
+  );
 
   return (
     <div className="flex flex-1 items-center justify-center">
@@ -33,7 +47,7 @@ export const EmptyMessageState = ({
           className="mx-auto mb-6 grid w-max grid-cols-10 gap-1.5"
         >
           {waveDots.map(({ column, id }) =>
-            reducedMotion === true ? (
+            reducedMotion ? (
               <span
                 className="inline-block size-1.5 bg-muted-fg opacity-30"
                 key={id}

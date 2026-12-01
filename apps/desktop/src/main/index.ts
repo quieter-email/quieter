@@ -416,7 +416,7 @@ const proxyRequest = async (
   }
   headers.set(
     "access-control-allow-headers",
-    "content-type, last-event-id, x-orpc-batch, x-orpc-source"
+    "content-type, last-event-id, x-orpc-batch, x-orpc-source, x-quieter-orpc-batch-count"
   );
   headers.set("access-control-allow-methods", "GET, POST, OPTIONS");
   headers.set("cache-control", "no-store");
@@ -455,6 +455,7 @@ const proxyRequest = async (
     "last-event-id",
     "x-orpc-batch",
     "x-orpc-source",
+    "x-quieter-orpc-batch-count",
   ]) {
     const value = request.headers.get(name);
     if (value) {

@@ -9,12 +9,17 @@ import {
 } from "@quieter/app/lib/mail-mutations";
 import {
   applyBulkChangesInMailbox,
+  applySnoozeInMailbox,
   updateMessageInMailbox,
   updateThreadInMailbox,
 } from "@quieter/app/lib/mail/inbox-query/actions";
 import type { MessagesQueryData } from "@quieter/app/lib/mail/inbox-query/data";
-import { getMessagesQueryKey } from "@quieter/app/lib/mail/inbox-query/keys";
+import {
+  getMessagesQueryKey,
+  getRetainedConversationQueryKey,
+} from "@quieter/app/lib/mail/inbox-query/keys";
 import { getThreadQueryKey } from "@quieter/app/lib/mail/thread-query";
+import { getGmailUnreadCountsQueryKey } from "@quieter/app/lib/mailboxes-query";
 import { rpc } from "@quieter/app/lib/orpc";
 import type { MailCommand } from "@quieter/mail/data-plane";
 import { QueryClient, QueryObserver } from "@tanstack/react-query";
@@ -25,6 +30,7 @@ vi.mock("@quieter/app/lib/orpc", () => ({
   rpc: {
     mail: {
       applyChanges: vi.fn<typeof rpc.mail.applyChanges>(),
+      applySnooze: vi.fn<typeof rpc.mail.applySnooze>(),
       markMessageAsRead: vi.fn<typeof rpc.mail.markMessageAsRead>(),
       markMessageAsUnread: vi.fn<typeof rpc.mail.markMessageAsUnread>(),
       markThreadAsRead: vi.fn<typeof rpc.mail.markThreadAsRead>(),
@@ -205,6 +211,75 @@ describe("mail metadata cache updates", () => {
     );
     queryClient.clear();
   });
+
+  test.each([
+    { source: "later", status: "active" },
+    { source: "done", status: "failed" },
+  ] as const)(
+    "reading a $status Snooze preserves its source-owned $source membership",
+    async ({ source, status }) => {
+      const queryClient = new QueryClient();
+      const message: MessageListItem = {
+        bodyHtml: "<p>Retained snoozed history</p>",
+        id: "snoozed",
+        isUnread: true,
+        labelIds: ["UNREAD"],
+        snooze: {
+          id: crypto.randomUUID(),
+          mailboxId: "mailbox",
+          returnAt: new Date(Date.now() + 86_400_000).toISOString(),
+          status,
+          threadId: "conversation",
+          timeZone: "UTC",
+          version: 1,
+        },
+        threadId: "conversation",
+      };
+      for (const mailbox of ["done", "later"] as const) {
+        queryClient.setQueryData<MessagesQueryData>(
+          getMessagesQueryKey("mailbox", mailbox),
+          {
+            pageParams: [undefined],
+            pages: [{ messages: mailbox === source ? [message] : [] }],
+          }
+        );
+      }
+      vi.mocked(rpc.mail.markMessageAsRead).mockResolvedValue({
+        id: message.id,
+        isUnread: false,
+        labelIds: [],
+      });
+      await updateMessageInMailbox(
+        {
+          mailbox: source,
+          mailboxId: "mailbox",
+          messageId: message.id,
+          queryClient,
+          searchQuery: undefined,
+        },
+        "read"
+      );
+      const updated = queryClient.getQueryData<MessagesQueryData>(
+        getMessagesQueryKey("mailbox", source)
+      );
+      const updatedMessage = updated?.pages[0].messages.find(
+        (item) => item.id === message.id
+      );
+      expect(updatedMessage).toMatchObject({
+        bodyHtml: "<p>Retained snoozed history</p>",
+        id: message.id,
+        isUnread: false,
+        snooze: { status },
+      });
+      const otherMailbox = source === "later" ? "done" : "later";
+      expect(
+        queryClient.getQueryData<MessagesQueryData>(
+          getMessagesQueryKey("mailbox", otherMailbox)
+        )?.pages[0].messages
+      ).toHaveLength(0);
+      queryClient.clear();
+    }
+  );
 
   test("reading one message updates unread views, retains loaded bodies and leaves its sibling and other mailbox alone", async () => {
     const {
@@ -425,6 +500,154 @@ describe("mail metadata cache updates", () => {
     queryClient.clear();
   });
 
+  test("an authoritative Snooze leaves the Inbox at once, serializes a read and keeps incoming mail", async () => {
+    const { queryClient, inboxKey, threadKey } = setup();
+    const response =
+      Promise.withResolvers<Awaited<ReturnType<typeof rpc.mail.applySnooze>>>();
+    const started = Promise.withResolvers<null>();
+    const readResponse =
+      Promise.withResolvers<
+        Awaited<ReturnType<typeof rpc.mail.markMessageAsRead>>
+      >();
+    vi.mocked(rpc.mail.applySnooze).mockImplementation(async () => {
+      started.resolve(null);
+      return await response.promise;
+    });
+    let snoozeCompleted = false;
+    let readSawCompletion = false;
+    vi.mocked(rpc.mail.markMessageAsRead).mockImplementation(async () => {
+      readSawCompletion = snoozeCompleted;
+      return await readResponse.promise;
+    });
+    const snooze = applySnoozeInMailbox(
+      queryClient,
+      "mailbox",
+      [{ expectedVersion: null, messageIds: ["a"], threadId: "thread" }],
+      {
+        kind: "snooze",
+        returnAt: new Date(Date.now() + 86_400_000).toISOString(),
+        timeZone: "UTC",
+      }
+    );
+    await started.promise;
+    const beforeRead = queryClient
+      .getQueryData<MessagesQueryData>(inboxKey)
+      ?.pages[0].messages.find((message) => message.id === "a");
+    updateMailQueryFromServer<MessagesQueryData>(
+      queryClient,
+      inboxKey,
+      (current) =>
+        current === undefined
+          ? current
+          : {
+              ...current,
+              pages: current.pages.map((page, index) =>
+                index === 0
+                  ? {
+                      ...page,
+                      messages: [
+                        ...page.messages,
+                        {
+                          id: "incoming",
+                          labelIds: ["INBOX"],
+                          threadId: "new-thread",
+                        },
+                      ],
+                    }
+                  : page
+              ),
+            }
+    );
+    const read = updateMessageInMailbox(
+      {
+        mailbox: "inbox",
+        mailboxId: "mailbox",
+        messageId: "a",
+        queryClient,
+        searchQuery: undefined,
+      },
+      "read"
+    );
+    await Promise.resolve();
+    snoozeCompleted = true;
+    response.resolve({ targets: [{ status: "applied", threadId: "thread" }] });
+    readResponse.resolve({ id: "a", isUnread: false, labelIds: [] });
+    await Promise.all([snooze, read]);
+    expect(beforeRead).toBeUndefined();
+    expect(readSawCompletion).toBeTruthy();
+    const messageIds = queryClient
+      .getQueryData<MessagesQueryData>(inboxKey)
+      ?.pages[0].messages.map((message) => message.id);
+    expect(messageIds).not.toContain("a");
+    expect(messageIds).toContain("incoming");
+    expect(
+      queryClient
+        .getQueryData<ThreadMessagesResult>(threadKey)
+        ?.messages.find((message) => message.id === "a")
+    ).toMatchObject({ bodyHtml: "<p>a</p>", isUnread: false });
+    queryClient.clear();
+  });
+
+  test("a Snooze restores failed conversations to the Inbox and refreshes unread counts", async () => {
+    const queryClient = new QueryClient();
+    const messages: MessageListItem[] = ["kept", "snoozed"].map((id) => ({
+      id,
+      labelIds: ["INBOX", "UNREAD"],
+      threadId: id,
+    }));
+    const inboxKey = getMessagesQueryKey("mailbox", "inbox");
+    const unreadKey = getMessagesQueryKey("mailbox", "unread");
+    const otherMailboxKey = getMessagesQueryKey("other-mailbox", "inbox");
+    for (const key of [inboxKey, unreadKey, otherMailboxKey]) {
+      queryClient.setQueryData<MessagesQueryData>(key, {
+        pageParams: [undefined],
+        pages: [{ messages }],
+      });
+    }
+    queryClient.setQueryData(getGmailUnreadCountsQueryKey(), {});
+    const response =
+      Promise.withResolvers<Awaited<ReturnType<typeof rpc.mail.applySnooze>>>();
+    vi.mocked(rpc.mail.applySnooze).mockReturnValue(response.promise);
+    const snooze = applySnoozeInMailbox(
+      queryClient,
+      "mailbox",
+      messages.map((message) => ({
+        expectedVersion: null,
+        messageIds: [message.id],
+        threadId: message.threadId,
+      })),
+      {
+        kind: "snooze",
+        returnAt: new Date(Date.now() + 86_400_000).toISOString(),
+        timeZone: "UTC",
+      }
+    );
+    const inboxIds = () =>
+      queryClient
+        .getQueryData<MessagesQueryData>(inboxKey)
+        ?.pages[0].messages.map((message) => message.id);
+    await vi.waitFor(() => {
+      expect(inboxIds()).toHaveLength(0);
+    });
+    response.resolve({
+      targets: [
+        { status: "failed", threadId: "kept" },
+        { status: "applied", threadId: "snoozed" },
+      ],
+    });
+    await snooze;
+    expect(inboxIds()).toStrictEqual(["kept"]);
+    for (const key of [unreadKey, otherMailboxKey]) {
+      expect(
+        queryClient.getQueryData<MessagesQueryData>(key)?.pages[0].messages
+      ).toHaveLength(2);
+    }
+    expect(
+      queryClient.getQueryState(getGmailUnreadCountsQueryKey())?.isInvalidated
+    ).toBeTruthy();
+    queryClient.clear();
+  });
+
   test("coalesces unsent changes and preserves incoming mail when an earlier write fails", async () => {
     const { queryClient, inboxKey } = setup();
     const first = Promise.withResolvers<{
@@ -604,5 +827,100 @@ describe("mail metadata cache updates", () => {
       queryClient.getQueryData<ThreadMessagesResult>(threadKey)?.messages[0]
         .labelIds
     ).toContain("work");
+  });
+
+  test("updates an already-retained filtered row immediately when trashed or bulk-spammed", async () => {
+    const queryClient = new QueryClient();
+    const unreadKey = getMessagesQueryKey("mailbox", "unread");
+    const retainedKey = getRetainedConversationQueryKey("mailbox", "thread");
+    const threadKey = getThreadQueryKey("mailbox", "thread");
+    const row: MessageListItem = {
+      id: "a",
+      isUnread: true,
+      labelIds: ["INBOX", "UNREAD"],
+      threadId: "thread",
+      threadLabelIds: ["INBOX", "UNREAD"],
+    };
+    queryClient.setQueryData<MessagesQueryData>(unreadKey, {
+      pageParams: [undefined],
+      pages: [{ messages: [row] }],
+    });
+    queryClient.setQueryData<ThreadMessagesResult>(threadKey, {
+      messages: [row],
+      threadId: "thread",
+    });
+    const unsubscribe = new QueryObserver(queryClient, {
+      initialData: { pageParams: [undefined], pages: [{ messages: [row] }] },
+      queryKey: unreadKey,
+      staleTime: Infinity,
+    }).subscribe(() => {});
+
+    try {
+      vi.mocked(rpc.mail.markThreadAsRead).mockResolvedValueOnce({
+        messages: [{ id: "a", isUnread: false, labelIds: ["INBOX"] }],
+        threadId: "thread",
+      });
+      await updateThreadInMailbox(
+        { mailboxId: "mailbox", queryClient, threadId: "thread" },
+        "read"
+      );
+      expect(
+        queryClient.getQueryData<MessagesQueryData>(unreadKey)?.pages[0]
+          .messages
+      ).toHaveLength(0);
+      expect(
+        queryClient.getQueryData<MessageListItem>(retainedKey)?.labelIds
+      ).toContain("INBOX");
+
+      const trashWrite = Promise.withResolvers<{
+        messages: { id: string; isUnread: boolean; labelIds: string[] }[];
+        threadId: string;
+      }>();
+      vi.mocked(rpc.mail.moveThreadToTrash).mockImplementationOnce(
+        async () => await trashWrite.promise
+      );
+      const trashAction = updateThreadInMailbox(
+        { mailboxId: "mailbox", queryClient, threadId: "thread" },
+        "trash"
+      );
+      expect(
+        queryClient.getQueryData<MessageListItem>(retainedKey)?.labelIds
+      ).toContain("TRASH");
+      expect(
+        queryClient.getQueryData<MessageListItem>(retainedKey)?.threadLabelIds
+      ).toContain("TRASH");
+
+      trashWrite.resolve({
+        messages: [{ id: "a", isUnread: false, labelIds: ["TRASH"] }],
+        threadId: "thread",
+      });
+      await trashAction;
+      expect(
+        queryClient.getQueryData<MessageListItem>(retainedKey)?.labelIds
+      ).toContain("TRASH");
+
+      vi.mocked(rpc.mail.applyChanges).mockResolvedValueOnce({
+        targets: [
+          {
+            messageIds: ["a"],
+            status: "applied",
+            threadId: "thread",
+          },
+        ],
+      });
+      await applyBulkChangesInMailbox(
+        queryClient,
+        "mailbox",
+        [{ messageIds: ["a"], threadId: "thread" }],
+        { destination: "spam", kind: "move" }
+      );
+      const spammedRetained =
+        queryClient.getQueryData<MessageListItem>(retainedKey);
+      expect(spammedRetained?.labelIds).toContain("SPAM");
+      expect(spammedRetained?.threadLabelIds).toContain("SPAM");
+    } finally {
+      unsubscribe();
+      disposeMailMutations(queryClient);
+    }
   });
 });

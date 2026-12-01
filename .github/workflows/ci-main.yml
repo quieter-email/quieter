@@ -123,6 +123,9 @@ jobs:
             --out ci-build-worker.wrangler.jsonc
           vp run @quieter/web#build
 
+      - name: Build public site worker
+        run: vp run @quieter/site#build
+
   migration-integration:
     name: Migration integration tests
     runs-on: ubuntu-24.04

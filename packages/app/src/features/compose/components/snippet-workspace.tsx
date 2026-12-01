@@ -33,6 +33,7 @@ import {
 import { Icon } from "@quieter/ui/icon";
 import { Input } from "@quieter/ui/input";
 import { InputAddon, InputGroup } from "@quieter/ui/input-group";
+import { Skeleton } from "@quieter/ui/skeleton";
 import { Text } from "@quieter/ui/text";
 import { toast } from "@quieter/ui/toast";
 import {
@@ -138,9 +139,11 @@ export const SnippetWorkspace = ({
   let snippetQueryState: ReactNode = null;
   if (isSnippetsPending) {
     snippetQueryState = (
-      <div className="flex items-center justify-center gap-2 px-3 py-10 text-caption text-muted-fg">
-        <Icon size={14} animation="spin" icon={Loading03Icon} />
-        Loading snippets
+      <div className="space-y-4 p-4">
+        <output className="sr-only">Loading snippets</output>
+        <Skeleton className="h-3 w-48 max-w-full" />
+        <Skeleton className="h-3 w-64 max-w-full" />
+        <Skeleton className="h-3 w-36 max-w-full" />
       </div>
     );
   } else if (isSnippetsError) {
@@ -211,8 +214,8 @@ export const SnippetWorkspace = ({
             </InputGroup>
           </label>
         </WorkspaceHeader>
-        <div className="min-h-0 flex-1 overflow-y-auto p-0.5">
-          <div className="flex flex-col gap-0.5">
+        <div className="min-h-0 flex-1 overflow-y-auto px-2 pb-2">
+          <div className="flex flex-col gap-2">
             {filteredSnippets.map((snippet) => (
               <Button
                 aria-label={`Edit snippet ${snippet.name}`}

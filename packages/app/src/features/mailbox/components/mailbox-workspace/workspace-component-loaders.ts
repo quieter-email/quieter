@@ -1,21 +1,30 @@
 const createPreloadableWorkspaceLoader = <Module>(
   load: () => Promise<Module>
 ) => {
+  let module: Module | undefined;
+  let pending: Promise<Module> | undefined;
+  const importModule = async () => {
+    try {
+      module = await load();
+      return module;
+    } catch (error) {
+      pending = undefined;
+      throw error;
+    }
+  };
   // oxlint-disable-next-line typescript/promise-function-async -- Return the observed promise itself, without creating another async promise.
   const loadWorkspace = () => {
-    const loading = load();
-    // Intent preloads may ignore this promise; mounted consumers still receive its rejection.
-    void Promise.allSettled([loading]);
-    return loading;
+    if (pending === undefined) {
+      pending = importModule();
+      // Intent preloads may ignore this promise; mounted consumers still receive its rejection.
+      void Promise.allSettled([pending]);
+    }
+    return pending;
   };
-  return loadWorkspace;
+  return Object.assign(loadWorkspace, {
+    getModule: () => module,
+  });
 };
-
-export const loadChatView = createPreloadableWorkspaceLoader(async () => {
-  const { ChatView: Component } =
-    await import("@quieter/app/features/chat/components/chat-view");
-  return { default: Component };
-});
 
 export const loadComposeWorkspace = createPreloadableWorkspaceLoader(
   async () => {
@@ -37,6 +46,43 @@ export const loadCalendarWorkspace = createPreloadableWorkspaceLoader(
   async () => {
     const { CalendarWorkspace: Component } =
       await import("@quieter/app/features/calendar/components/calendar-workspace");
+    return { default: Component };
+  }
+);
+
+export const loadLabelsWorkspacePanel = createPreloadableWorkspaceLoader(
+  async () => {
+    const { LabelsWorkspacePanel: Component } =
+      await import("@quieter/app/features/message-labels/components/labels-workspace-panel");
+    return { default: Component };
+  }
+);
+
+export const loadMailboxOrganizer = createPreloadableWorkspaceLoader(
+  async () => {
+    const { MailboxOrganizer: Component } =
+      await import("@quieter/app/features/navigation/components/mailbox-organizer");
+    return { default: Component };
+  }
+);
+
+export const loadCombinedMailPanels = createPreloadableWorkspaceLoader(
+  async () => {
+    const { CombinedMailPanels: Component } =
+      await import("./combined-mail-panels");
+    return { default: Component };
+  }
+);
+
+export const loadMailboxChat = createPreloadableWorkspaceLoader(async () => {
+  const { MailboxChat: Component } = await import("./mailbox-chat");
+  return { default: Component };
+});
+
+export const loadAssistantSidebar = createPreloadableWorkspaceLoader(
+  async () => {
+    const { AssistantSidebar: Component } =
+      await import("@quieter/app/features/chat/components/assistant-sidebar");
     return { default: Component };
   }
 );

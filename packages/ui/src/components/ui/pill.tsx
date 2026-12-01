@@ -2,23 +2,43 @@
 
 import { cva } from "class-variance-authority";
 import type { VariantProps } from "class-variance-authority";
-import type { ComponentPropsWithoutRef, CSSProperties } from "react";
+import type { ComponentPropsWithoutRef, CSSProperties, Ref } from "react";
 
 import { cn } from "../../lib/cn";
 
 export const pillVariants = cva(
-  "squircle inline-flex shrink-0 items-center justify-center rounded-sm font-medium whitespace-nowrap",
+  "inline-flex shrink-0 items-center justify-center font-medium whitespace-nowrap",
   {
+    // Compound classes follow every variant, so tailwind-merge lets them drop
+    // the tone's fill. `outline` tints an inset ring from the text color and
+    // keeps the soft size; `none` leaves only the colored text.
+    compoundVariants: [
+      { chrome: "none", className: "bg-transparent dark:bg-transparent" },
+      {
+        chrome: "outline",
+        className:
+          "bg-transparent ring-1 ring-current/30 ring-inset dark:bg-transparent",
+      },
+    ],
     defaultVariants: {
+      chrome: "soft",
+      shape: "square",
       size: "sm",
       tone: "gray",
     },
     variants: {
+      chrome: { none: "", outline: "", soft: "" },
+      shape: {
+        round: "rounded-full",
+        square: "rounded-sm",
+      },
       // Padding, not a fixed height: the label should sit in the pill rather
       // than fill it, and the box grows from the type instead of cropping it.
       // The leading rides on the size token because tailwind-merge drops a
       // standalone `leading-*` that a font size later in the merge overrides.
       size: {
+        adaptive:
+          "px-2 py-1 text-micro/none @3xl:px-2.5 @3xl:text-caption/none",
         sm: "px-2.5 py-1.5 text-micro/none",
         xs: "px-2 py-1 text-micro/none",
       },
@@ -40,14 +60,22 @@ export const pillVariants = cva(
   }
 );
 
+const customColorClassName = {
+  none: "text-fg",
+  outline: "q-custom-color-outline",
+  soft: "q-custom-color-surface text-fg",
+} as const;
+
 export type PillTone = NonNullable<VariantProps<typeof pillVariants>["tone"]>;
 
 type PillProps = ComponentPropsWithoutRef<"span"> &
   VariantProps<typeof pillVariants> & { customColor?: string };
 
 export const Pill = ({
+  chrome = "soft",
   className,
   customColor,
+  shape = "square",
   size = "sm",
   tone = "gray",
   style,
@@ -58,11 +86,48 @@ export const Pill = ({
   return (
     <span
       className={cn(
-        pillVariants({ size, tone }),
-        { "q-custom-color-surface text-fg": !!customColor },
+        pillVariants({ chrome, shape, size, tone }),
+        customColor ? customColorClassName[chrome ?? "soft"] : undefined,
         className
       )}
       style={pillStyle}
+      {...props}
+    />
+  );
+};
+
+/**
+ * A pill that opens or edits what it shows, e.g. a conversation label. The
+ * hover tint layers over the tone fill, so custom label colors keep their hue.
+ */
+export const PillButton = ({
+  chrome = "soft",
+  className,
+  customColor,
+  ref,
+  shape = "square",
+  size = "sm",
+  tone = "gray",
+  style,
+  ...props
+}: Omit<ComponentPropsWithoutRef<"button">, "type"> &
+  VariantProps<typeof pillVariants> & {
+    customColor?: string;
+    ref?: Ref<HTMLButtonElement>;
+  }) => {
+  const pillStyle: CSSProperties & { "--selected-color": string | undefined } =
+    { "--selected-color": customColor, ...style };
+  return (
+    <button
+      className={cn(
+        pillVariants({ chrome, shape, size, tone }),
+        "cursor-default bg-linear-to-r from-fg/0 to-fg/0 transition-transform duration-100 ease-(--app-motion-ease-out) select-none hover:from-fg/8 hover:to-fg/8 focus-visible:ring-1 focus-visible:ring-ring focus-visible:outline-hidden active:scale-[0.97] aria-expanded:from-fg/8 aria-expanded:to-fg/8 motion-reduce:transition-none motion-reduce:active:scale-100",
+        customColor ? customColorClassName[chrome ?? "soft"] : undefined,
+        className
+      )}
+      ref={ref}
+      style={pillStyle}
+      type="button"
       {...props}
     />
   );
