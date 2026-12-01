@@ -41,6 +41,7 @@ import {
   getChatsQueryKey,
   olderChatQueryOptions,
 } from "@quieter/app/lib/chat-query";
+import { CONNECTORS_QUERY_KEY } from "@quieter/app/lib/connectors-query";
 import { toastError } from "@quieter/app/lib/error-toast";
 import { getMessagesQueryKey } from "@quieter/app/lib/mail/inbox-query/index";
 import {
@@ -389,6 +390,24 @@ const ChatSession = ({
           continue;
         }
         const toolName = part.type.replace("tool-", "");
+        if (
+          [
+            "connector_read",
+            "connector_write",
+            "linear_list_tools",
+            "linear_read",
+            "linear_write",
+          ].includes(toolName) &&
+          typeof part.output === "object" &&
+          part.output !== null &&
+          "reconnect" in part.output &&
+          part.output.reconnect === true
+        ) {
+          appliedReceipts.current.add(part.toolCallId);
+          void queryClient.invalidateQueries({
+            queryKey: CONNECTORS_QUERY_KEY,
+          });
+        }
         if (toolName === "quieter_change") {
           const receipt = quieterChangeReceiptSchema.safeParse(part.output);
           if (receipt.success) {

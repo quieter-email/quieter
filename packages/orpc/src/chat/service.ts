@@ -122,6 +122,7 @@ import {
 } from "./connector-write-journal";
 import {
   CHAT_WRITE_UNCERTAIN,
+  CONNECTOR_WRITE_PART_TYPES,
   FOREGROUND_LEASE_MS,
   interruptedChatParts,
   matchesForegroundLease,
@@ -163,7 +164,6 @@ const MUTATING_CHAT_TOOLS = new Set<string>([
 const CHAT_CREATION_RECEIPTS = new Set([
   "create_calendar_event",
   "create_reminder",
-  "linear_write",
   "quieter_change",
   "send_mail",
 ]);
@@ -1924,7 +1924,7 @@ const createAiChatResponseInRequest = async (
       continue;
     }
     const action = hashRequest({ input: part.input, toolName });
-    if (toolName === "connector_write") {
+    if (CONNECTOR_WRITE_PART_TYPES.has(part.type)) {
       const outcome = connectorWriteOutcome(part);
       if (outcome === "unresolved") {
         unconfirmedWrites.add(action);
@@ -1999,7 +1999,7 @@ const createAiChatResponseInRequest = async (
         userId: input.userId,
       };
       let saved: boolean;
-      if (claimWrite && outcome.type === "tool-connector_write") {
+      if (claimWrite && CONNECTOR_WRITE_PART_TYPES.has(outcome.type)) {
         const claim = await claimConnectorWrite({
           ...replacement,
           mailboxId,
@@ -2154,7 +2154,7 @@ const createAiChatResponseInRequest = async (
       const output: unknown = await execute(toolInput, options);
       const result = { ...part, output, state: "output-available" };
       await persistToolPart(result);
-      if (toolName === "connector_write") {
+      if (CONNECTOR_WRITE_PART_TYPES.has(result.type)) {
         const outcome = connectorWriteOutcome(result);
         if (outcome !== "unresolved") {
           unconfirmedWrites.delete(action);

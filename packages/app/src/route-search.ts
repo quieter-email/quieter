@@ -3,7 +3,10 @@ import {
   calendarTimeZoneSchema,
   calendarViewSchema,
 } from "@quieter/calendar";
-import { connectorProviderSchema } from "@quieter/orpc/connector-contracts";
+import {
+  connectorOAuthRetryTicketSchema,
+  connectorProviderSchema,
+} from "@quieter/orpc/connector-contracts";
 import { connectionResult } from "@quieter/orpc/desktop-setup-contracts";
 import { z } from "zod";
 
@@ -93,6 +96,10 @@ const searchQueryParam = () =>
 
 // oxlint-disable-next-line unicorn/no-useless-undefined -- Invalid callback values are omitted from the parsed URL.
 const connectorOAuthOutcome = connectionResult.optional().catch(undefined);
+const connectorOAuthRetry = connectorOAuthRetryTicketSchema
+  .optional()
+  // oxlint-disable-next-line unicorn/no-useless-undefined -- Invalid callback values are omitted from the parsed URL.
+  .catch(undefined);
 
 export const mailboxSearchSchema = z.object({
   calendarConnectionId: optionalMinLengthSearchString(),
@@ -107,6 +114,7 @@ export const mailboxSearchSchema = z.object({
   chatId: optionalMinLengthSearchString(),
   compose: optionalLiteralSearchValue("mailto"),
   connector: connectorOAuthOutcome,
+  connectorRetry: connectorOAuthRetry,
   gmail: z.enum(["already_connected", "connected", "error"]).optional(),
   gmailLink: optionalLiteralSearchValue("complete"),
   mailbox: mailboxSearchCategory(),
@@ -136,6 +144,7 @@ export const settingsSearchSchema = z.object({
   connector: connectorOAuthOutcome,
   // oxlint-disable-next-line unicorn/no-useless-undefined -- Invalid provider links open the connected apps overview.
   connectorProvider: connectorProviderSchema.optional().catch(undefined),
+  connectorRetry: connectorOAuthRetry,
   domainConnect: z
     .enum(["canceled", "error", "needs_dns", "verified"])
     .optional(),

@@ -34,7 +34,7 @@ export const claimConnectorWrite = async (
 ) => {
   const action = hashRequest({ input: input.write.input });
   const candidate = JSON.stringify([
-    { input: input.write.input, type: "tool-connector_write" },
+    { input: input.write.input, type: input.write.type },
   ]);
   return await db.transaction(async (transaction) => {
     await transaction.execute(
@@ -68,7 +68,7 @@ export const claimConnectorWrite = async (
       rows.some(({ parts }) =>
         parts.some(
           (part) =>
-            part.type === "tool-connector_write" &&
+            part.type === input.write.type &&
             // Edit forks retain the transcript but strip the original journal lease.
             part.foreground !== undefined &&
             connectorWriteOutcome(part) === "unresolved" &&

@@ -10,6 +10,11 @@ import { hashRequest } from "../request-hash";
 export const CHAT_WRITE_UNCERTAIN =
   "The action could not be confirmed. Check the affected item before trying again.";
 
+export const CONNECTOR_WRITE_PART_TYPES = new Set([
+  "tool-connector_write",
+  "tool-linear_write",
+]);
+
 export const FOREGROUND_LEASE_MS = 5 * 60_000;
 
 export const matchesForegroundLease = (
@@ -69,8 +74,9 @@ export const cancelPendingChatParts = (parts: ChatMessagePart[]) => {
     }
     changed = true;
     const { approval, ...withoutApproval } = part;
+    const journaled = CONNECTOR_WRITE_PART_TYPES.has(part.type);
     const mayHaveRun =
-      part.type !== "tool-connector_write" &&
+      !journaled &&
       part.state === "approval-responded" &&
       typeof approval === "object" &&
       approval !== null &&
@@ -78,7 +84,7 @@ export const cancelPendingChatParts = (parts: ChatMessagePart[]) => {
       approval.approved === true;
     return {
       ...withoutApproval,
-      ...(part.type === "tool-connector_write" ? { attempted: false } : {}),
+      ...(journaled ? { attempted: false } : {}),
       errorText: mayHaveRun
         ? CHAT_WRITE_UNCERTAIN
         : "This workspace action was cancelled before it ran.",

@@ -19,14 +19,8 @@ import {
 } from "@quieter/app/features/mailbox/components/mailbox-workspace/use-mailbox-route-search";
 import { getAppPresenceMotion } from "@quieter/app/features/motion/app-motion";
 import { scheduleBackgroundPrefetch } from "@quieter/app/lib/background-prefetch";
-import {
-  calendarEventQueryOptions,
-  getCalendarQueryKey,
-} from "@quieter/app/lib/calendar-query";
-import {
-  connectionResultMessage,
-  openConnectorLink,
-} from "@quieter/app/lib/connectors-query";
+import { calendarEventQueryOptions } from "@quieter/app/lib/calendar-query";
+import { openConnectorLink } from "@quieter/app/lib/connectors-query";
 import { toastError } from "@quieter/app/lib/error-toast";
 import { openGoogleAccountLink } from "@quieter/app/lib/google-account-link";
 import { usePreviewPersona } from "@quieter/app/lib/preview-personas";
@@ -44,7 +38,6 @@ import {
   getZonedDateTimeFields,
   moveCalendarEventTime,
 } from "@quieter/calendar/time";
-import { connectionResult } from "@quieter/orpc/desktop-setup-contracts";
 import { ActionFooter } from "@quieter/ui/action-footer";
 import {
   AlertDialog,
@@ -180,25 +173,6 @@ const CalendarWorkspaceContent = ({
   const route = useMailboxRouteSearch();
   const { setMailboxSearch } = route;
   const queryClient = useQueryClient();
-  useEffect(() => {
-    const url = new URL(window.location.href);
-    const result = connectionResult.safeParse(
-      url.searchParams.get("connector")
-    );
-    if (!result.success) {
-      return;
-    }
-    url.searchParams.delete("connector");
-    window.history.replaceState(window.history.state, "", url);
-    if (result.data === "connected" || result.data === "refreshed") {
-      void queryClient.invalidateQueries({
-        queryKey: getCalendarQueryKey(userId),
-      });
-      toast.success(connectionResultMessage[result.data]);
-    } else {
-      toast.error(connectionResultMessage[result.data]);
-    }
-  }, [queryClient, userId]);
   const agentWorkspace = useAgentWorkspace();
   const online = useSyncExternalStore(
     subscribeToOnline,

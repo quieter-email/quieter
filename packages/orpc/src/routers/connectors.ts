@@ -1,10 +1,12 @@
 import { z } from "zod";
 
+import { connectorOAuthRetryTicketSchema } from "../connectors/contracts";
 import { desktopSetupOperation } from "../connectors/desktop-setup-contracts";
 import {
   connectorProviderSchema,
   disconnectConnector,
   listConnectors,
+  retryConnectorOAuth,
   startConnectorOAuth,
 } from "../connectors/service";
 import { getRequestHeaders } from "../context";
@@ -45,6 +47,17 @@ export const connectorsRouter = {
   list: protectedProcedure
     .route({ method: "GET" })
     .handler(async ({ context }) => await listConnectors(context.userId)),
+
+  retryConnection: protectedProcedure
+    .input(z.object({ ticket: connectorOAuthRetryTicketSchema }))
+    .handler(
+      async ({ context, input }) =>
+        await retryConnectorOAuth({
+          headers: getRequestHeaders(context),
+          ticket: input.ticket,
+          userId: context.userId,
+        })
+    ),
 
   startConnection: protectedProcedure
     .input(

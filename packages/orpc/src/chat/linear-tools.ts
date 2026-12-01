@@ -31,7 +31,11 @@ export const hasLinearConnectorMention = (text: string) =>
   LINEAR_MENTION_PATTERN.test(text);
 
 const linearListToolsResultSchema = z.union([
-  z.object({ error: z.string(), status: z.literal("error") }),
+  z.object({
+    error: z.string(),
+    reconnect: z.literal(true).optional(),
+    status: z.literal("error"),
+  }),
   z.object({
     connection: z.object({
       account: z.string().nullable(),
@@ -54,7 +58,8 @@ const linearToolCallResultSchema = z.object({
   durationMs: z.number().optional(),
   error: z.string().optional(),
   output: z.unknown().optional(),
-  status: z.enum(["error", "success"]),
+  reconnect: z.literal(true).optional(),
+  status: z.enum(["error", "rejected", "success"]),
   toolName: z.string().optional(),
 });
 
@@ -67,7 +72,11 @@ const boundLinearToolInputSchema = linearToolCallInputSchema.extend({
 
 const getLinearToolError = (operation: string, error: unknown) => {
   if (error instanceof ORPCError && error.status < 500) {
-    return { error: error.message, status: "error" as const };
+    return {
+      error: error.message,
+      ...(error.data === "needs_reconnect" ? { reconnect: true as const } : {}),
+      status: "error" as const,
+    };
   }
   reportError(error, { operation: `chat:linear-${operation}` });
   return {
@@ -176,6 +185,16 @@ export const createLinearChatTools = (input: {
         }
       );
     } catch (error) {
+      if (
+        inputCall.mode === "write" &&
+        error instanceof ORPCError &&
+        error.status < 500
+      ) {
+        return {
+          ...getLinearToolError("call-tool", error),
+          status: "rejected" as const,
+        };
+      }
       return getLinearToolError("call-tool", error);
     }
   };

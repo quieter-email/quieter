@@ -5,9 +5,11 @@ import { db } from "@quieter/database/client";
 import {
   connectorCredential,
   connectorOAuthState,
+  verification,
 } from "@quieter/database/schema";
 import { requireServerEnv } from "@quieter/env/server";
-import { and, eq, gt, lt, sql } from "drizzle-orm";
+import { and, eq, gt, like, lt, sql } from "drizzle-orm";
+import { z } from "zod";
 
 import { pausePersonalAgentConnections } from "../mail-agent/authority";
 import {
@@ -83,6 +85,13 @@ const normalizeReturnTo = (returnTo: string | undefined) => {
   const returnUrl = new URL(normalized, origin);
   if (returnUrl.origin !== origin || returnUrl.pathname.startsWith("//")) {
     return "/settings";
+  }
+  if (
+    returnUrl.searchParams.has("connector") ||
+    returnUrl.searchParams.has("connectorRetry")
+  ) {
+    returnUrl.searchParams.delete("connector");
+    returnUrl.searchParams.delete("connectorRetry");
   }
   return `${returnUrl.pathname}${returnUrl.search}${returnUrl.hash}`;
 };
@@ -229,87 +238,147 @@ export const startConnectorOAuth = async (input: {
   return { authorizationUrl: authorizationUrl.toString() };
 };
 
-const getConnectorOAuthStateFilter = async (input: {
+export const claimConnectorOAuthCallback = async (input: {
   headers: Headers;
   state: string;
 }) => {
   const { auth } = await import("@quieter/auth");
-  const session = await auth.api.getSession({ headers: input.headers });
+  const session = await auth.api.getSession({
+    headers: input.headers,
+    query: { disableCookieCache: true },
+  });
   if (!session?.user || session.session === undefined) {
     return null;
   }
-  return {
-    match: and(
-      eq(
-        connectorOAuthState.id,
-        createHash("sha256").update(input.state).digest("hex")
-      ),
-      eq(connectorOAuthState.userId, session.user.id),
-      eq(
-        connectorOAuthState.sessionHash,
-        createHash("sha256").update(session.session.id).digest("hex")
+  const sessionHash = createHash("sha256")
+    .update(session.session.id)
+    .digest("hex");
+  const [attempt] = await db
+    .delete(connectorOAuthState)
+    .where(
+      and(
+        eq(
+          connectorOAuthState.id,
+          createHash("sha256").update(input.state).digest("hex")
+        ),
+        eq(connectorOAuthState.userId, session.user.id),
+        eq(connectorOAuthState.sessionHash, sessionHash)
       )
-    ),
-    userId: session.user.id,
-  };
-};
-
-export const getConnectorOAuthCallbackContext = async (input: {
-  consume: boolean;
-  headers: Headers;
-  state: string;
-}) => {
-  const authorized = await getConnectorOAuthStateFilter(input);
-  if (authorized === null) {
-    return null;
-  }
-  const fields = {
-    expiresAt: connectorOAuthState.expiresAt,
-    returnTo: connectorOAuthState.returnTo,
-  };
-  const [context] = input.consume
-    ? await db
-        .delete(connectorOAuthState)
-        .where(authorized.match)
-        .returning(fields)
-    : await db
-        .select(fields)
-        .from(connectorOAuthState)
-        .where(authorized.match)
-        .limit(1);
-  return context === undefined
+    )
+    .returning();
+  const provider = connectorProviderSchema.safeParse(attempt?.provider);
+  return attempt === undefined || !provider.success
     ? null
     : {
-        expired: context.expiresAt <= new Date(),
-        returnTo: normalizeReturnTo(context.returnTo),
+        ...attempt,
+        provider: provider.data,
+        returnTo: normalizeReturnTo(attempt.returnTo),
+        sessionHash,
       };
 };
 
-export const completeConnectorOAuth = async (input: {
-  code: string;
+type ConnectorOAuthAttempt = NonNullable<
+  Awaited<ReturnType<typeof claimConnectorOAuthCallback>>
+>;
+
+const RETRY_PREFIX = "quieter-connector-retry:";
+const connectorOAuthRetryTarget = z.strictObject({
+  connectionId: z.string().min(1).nullable(),
+  provider: connectorProviderSchema,
+  returnTo: z.string(),
+});
+
+export const createConnectorOAuthRetry = async (
+  attempt: ConnectorOAuthAttempt
+) => {
+  const path = new URL(attempt.returnTo, "https://quieter.invalid").pathname;
+  if (path !== "/" && path !== "/settings") {
+    return null;
+  }
+  const ticket = randomBytes(32).toString("base64url");
+  const now = new Date();
+  const id = RETRY_PREFIX + createHash("sha256").update(ticket).digest("hex");
+  await db
+    .delete(verification)
+    .where(
+      and(
+        like(verification.id, `${RETRY_PREFIX}%`),
+        lt(verification.expiresAt, now)
+      )
+    );
+  await db.insert(verification).values({
+    createdAt: now,
+    expiresAt: new Date(now.getTime() + 10 * 60 * 1000),
+    id,
+    identifier: `${RETRY_PREFIX}${attempt.userId}:${attempt.sessionHash}`,
+    updatedAt: now,
+    value: JSON.stringify({
+      connectionId: attempt.connectionId,
+      provider: attempt.provider,
+      returnTo: attempt.returnTo,
+    } satisfies z.infer<typeof connectorOAuthRetryTarget>),
+  });
+  return ticket;
+};
+
+export const retryConnectorOAuth = async (input: {
   headers: Headers;
-  state: string;
+  ticket: string;
+  userId: string;
 }) => {
-  const authorized = await getConnectorOAuthStateFilter(input);
-  if (authorized === null) {
-    throw new ORPCError("UNAUTHORIZED", {
-      message: "Sign in before connecting this account.",
+  const { auth } = await import("@quieter/auth");
+  const session = await auth.api.getSession({
+    headers: input.headers,
+    query: { disableCookieCache: true },
+  });
+  if (session?.user.id !== input.userId || session.session === undefined) {
+    throw new ORPCError("UNAUTHORIZED");
+  }
+  const sessionHash = createHash("sha256")
+    .update(session.session.id)
+    .digest("hex");
+  const [record] = await db
+    .delete(verification)
+    .where(
+      and(
+        eq(
+          verification.id,
+          RETRY_PREFIX + createHash("sha256").update(input.ticket).digest("hex")
+        ),
+        eq(
+          verification.identifier,
+          `${RETRY_PREFIX}${input.userId}:${sessionHash}`
+        ),
+        gt(verification.expiresAt, new Date())
+      )
+    )
+    .returning({ value: verification.value });
+  if (record === undefined) {
+    throw new ORPCError("BAD_REQUEST", {
+      message: "This setup retry expired. Start account setup again.",
     });
   }
-  const [oauthState] = await db
-    .delete(connectorOAuthState)
-    .where(and(authorized.match, gt(connectorOAuthState.expiresAt, new Date())))
-    .returning();
-  const parsedProvider = connectorProviderSchema.safeParse(
-    oauthState?.provider
-  );
-  if (oauthState === undefined || !parsedProvider.success) {
+  const target = connectorOAuthRetryTarget.parse(JSON.parse(record.value));
+  return await startConnectorOAuth({
+    ...target,
+    connectionId: target.connectionId ?? undefined,
+    headers: input.headers,
+    userId: input.userId,
+  });
+};
+
+export const completeConnectorOAuth = async (input: {
+  attempt: ConnectorOAuthAttempt;
+  code: string;
+}) => {
+  const oauthState = input.attempt;
+  if (oauthState.expiresAt <= new Date()) {
     throw new ORPCError("BAD_REQUEST", {
       data: "expired",
       message: "This connector request is invalid or expired.",
     });
   }
-  const provider = parsedProvider.data;
+  const { provider } = oauthState;
   const { token, body } = await requestConnectorToken(provider, {
     code: input.code,
     codeVerifier: oauthState.codeVerifier,
@@ -377,7 +446,7 @@ export const completeConnectorOAuth = async (input: {
         id,
         provider,
         providerAccountId,
-        userId: authorized.userId,
+        userId: oauthState.userId,
       })
       .onConflictDoUpdate({
         set: values,
@@ -399,7 +468,7 @@ export const completeConnectorOAuth = async (input: {
       .set(values)
       .where(
         and(
-          eq(connectorCredential.userId, authorized.userId),
+          eq(connectorCredential.userId, oauthState.userId),
           eq(connectorCredential.provider, provider),
           eq(connectorCredential.providerAccountId, providerAccountId),
           eq(connectorCredential.id, oauthState.connectionId)
