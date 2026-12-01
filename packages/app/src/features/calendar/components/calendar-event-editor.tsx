@@ -145,11 +145,11 @@ export const CalendarEventEditor = ({
   const [mergeChoices, setMergeChoices] = useState<
     Record<string, CalendarMergeChoice>
   >({});
-  const proposalStart =
+  const proposalTime =
     fixedProposalTime &&
     editor.kind === "create" &&
     editor.time.kind === "timed"
-      ? editor.time.start
+      ? editor.time
       : undefined;
   const selectedCalendar = calendars.find(
     (calendar) => getCalendarRefKey(calendar) === form.calendarKey
@@ -157,8 +157,8 @@ export const CalendarEventEditor = ({
   const isOutlook =
     accounts.find((account) => account.id === selectedCalendar?.connectionId)
       ?.provider === "microsoft_calendar";
-  const isOutlookMeeting =
-    isOutlook && Boolean(baseEvent?.meetingUrl || baseEvent?.meetingPending);
+  const meetingDetailsLocked =
+    baseEvent?.permissions.editMeetingDetails === false;
   const usesSilentGuestWrites =
     !isOutlook &&
     (form.attendees.trim() !== "" ||
@@ -253,7 +253,7 @@ export const CalendarEventEditor = ({
     }
     let draft: CalendarEventDraft;
     try {
-      draft = parseCalendarEventForm(form, state.baseEvent);
+      draft = parseCalendarEventForm(form, state.baseEvent, proposalTime);
     } catch (error) {
       let message = "Check the event details.";
       if (error instanceof z.ZodError) {
@@ -537,16 +537,17 @@ export const CalendarEventEditor = ({
                   ) : null}
                 </Field>
               ) : null}
-              {proposalStart ? (
-                <FieldDescription className="ml-8.5">
+              {proposalTime ? (
+                <Text className="ml-8.5" tone="muted">
                   {new Intl.DateTimeFormat(undefined, {
                     dateStyle: "medium",
                     timeStyle: "short",
-                    timeZone,
-                  }).format(new Date(proposalStart))}
+                    timeZone: proposalTime.timeZone,
+                  }).format(new Date(proposalTime.start))}
                   {", "}
-                  {timeZone}. The agreed time and duration are fixed.
-                </FieldDescription>
+                  {proposalTime.timeZone}. The agreed time and duration are
+                  fixed.
+                </Text>
               ) : (
                 <div className="space-y-1">
                   <label
@@ -776,9 +777,9 @@ export const CalendarEventEditor = ({
                 </div>
               ) : null}
               {isOutlook ? (
-                <FieldDescription className="ml-8.5">
+                <Text className="ml-8.5" tone="muted">
                   Use Outlook to add guests and send invitations.
-                </FieldDescription>
+                </Text>
               ) : (
                 <CalendarEventGuests
                   attendees={baseEvent?.attendees}
@@ -801,9 +802,9 @@ export const CalendarEventEditor = ({
                 />
               )}
               {usesSilentGuestWrites ? (
-                <FieldDescription className="ml-8.5">
+                <Text className="ml-8.5" tone="muted">
                   Saving here skips guest invitations and updates.
-                </FieldDescription>
+                </Text>
               ) : null}
               {baseEvent?.organizer &&
               !baseEvent.attendees.some((guest) => guest.organizer) ? (
@@ -870,7 +871,7 @@ export const CalendarEventEditor = ({
                   <Textarea
                     variant="compact-prompt"
                     rows={1}
-                    disabled={isOutlookMeeting}
+                    disabled={meetingDetailsLocked}
                     id="calendar-event-description"
                     maxLength={50_000}
                     onChange={(event) => {
@@ -885,9 +886,14 @@ export const CalendarEventEditor = ({
                     placeholder="Add description"
                     value={form.description}
                   />
-                  {isOutlookMeeting ? (
+                  {meetingDetailsLocked ? (
                     <FieldDescription>
                       Use Outlook to change the description or meeting link.
+                    </FieldDescription>
+                  ) : null}
+                  {baseEvent?.meetingPending === true ? (
+                    <FieldDescription>
+                      The meeting link is unavailable.
                     </FieldDescription>
                   ) : null}
                 </Field>
@@ -992,7 +998,7 @@ export const CalendarEventEditor = ({
               onDefaultCalendarChange ? (
                 <div className="ml-8.5">
                   {defaultCalendarKey === form.calendarKey ? (
-                    <FieldDescription>Default for new events</FieldDescription>
+                    <Text tone="muted">Default for new events</Text>
                   ) : (
                     <Button
                       size="sm"

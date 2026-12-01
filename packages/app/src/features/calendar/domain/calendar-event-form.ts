@@ -193,9 +193,10 @@ const calendarTimesEqual = (
 
 export const parseCalendarEventForm = (
   form: CalendarEventForm,
-  original?: CalendarEvent
+  original?: CalendarEvent,
+  fixedTime?: Extract<CalendarEventTime, { kind: "timed" }>
 ): CalendarEventDraft => {
-  const time = parseCalendarEventFormTime(form, original);
+  const time = fixedTime ?? parseCalendarEventFormTime(form, original);
   if (
     form.recurrence.length > 0 &&
     (!original ||

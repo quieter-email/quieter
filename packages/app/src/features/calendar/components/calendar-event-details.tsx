@@ -29,7 +29,6 @@ const responseDescriptions = {
 
 export const CalendarEventDetails = ({
   calendarName,
-  editInOutlook,
   event,
   onClose,
   onDelete,
@@ -38,7 +37,6 @@ export const CalendarEventDetails = ({
   timeZone,
 }: {
   calendarName: string;
-  editInOutlook: boolean;
   event: CalendarEvent;
   onClose: () => void;
   onDelete: () => void;
@@ -92,7 +90,7 @@ export const CalendarEventDetails = ({
               </Text>
               {event.permissions.edit ? null : (
                 <p className="text-caption text-muted-fg">
-                  {editInOutlook
+                  {event.permissions.editInProvider === true
                     ? "Open this meeting in Outlook to make changes or cancel it."
                     : "This event is read only."}
                 </p>
@@ -135,6 +133,11 @@ export const CalendarEventDetails = ({
                 <Pill size="xs" tone="neutral">
                   Repeating event
                 </Pill>
+              ) : null}
+              {event.meetingPending ? (
+                <p className="text-caption text-muted-fg">
+                  The meeting link is unavailable.
+                </p>
               ) : null}
             </div>
           </div>

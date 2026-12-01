@@ -1088,11 +1088,6 @@ const CalendarWorkspaceContent = ({
           )?.name ?? "Calendar"
         }
         event={selectedEvent}
-        editInOutlook={
-          selectedAccount?.provider === "microsoft_calendar" &&
-          selectedEvent.organizer?.self === true &&
-          selectedEvent.attendees.length > 0
-        }
         onClose={closeEvent}
         onDelete={() => {
           requestDelete(selectedEvent);
