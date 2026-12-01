@@ -18,17 +18,17 @@ const deliverySeries = [
 export const MailDeliveryMetrics = ({
   metrics,
   range,
-  to,
 }: {
-  metrics: Awaited<ReturnType<typeof rpc.organization.getMailDeliveryMetrics>>;
+  metrics:
+    | Awaited<ReturnType<typeof rpc.organization.getMailDeliveryMetrics>>
+    | undefined;
   range: MailDeliveryMetricsRange;
-  to: Date;
 }) => {
   const days = range === "7d" ? 7 : 30;
-  const today = new Date(to);
+  const today = new Date(metrics?.to ?? 0);
   today.setUTCHours(0, 0, 0, 0);
   const dailyEvents = new Map(
-    metrics.dailyEvents.map((day) => [day.date, day.eventsByType])
+    metrics?.dailyEvents.map((day) => [day.date, day.eventsByType])
   );
   const data = Array.from({ length: days }, (_, index) => {
     const date = new Date(today);
@@ -57,22 +57,22 @@ export const MailDeliveryMetrics = ({
     {
       hint: "Each message counts once per recipient when accepted for sending.",
       label: "Sent",
-      value: metrics.eventsByType.sent ?? 0,
+      value: metrics?.eventsByType.sent ?? 0,
     },
     {
       hint: "The recipient's mail server accepted the message. This does not confirm it reached their inbox.",
       label: "Delivered",
-      value: metrics.eventsByType.delivered ?? 0,
+      value: metrics?.eventsByType.delivered ?? 0,
     },
     {
       hint: "Messages with a permanent delivery failure, counted once per recipient.",
       label: "Bounced",
-      value: metrics.eventsByType.bounced ?? 0,
+      value: metrics?.eventsByType.bounced ?? 0,
     },
     {
       hint: "Messages whose tracking image loaded. Privacy tools and bots can inflate or hide opens. An open never proves someone read a message.",
       label: "Opened",
-      value: metrics.openedMessages,
+      value: metrics?.openedMessages ?? 0,
     },
   ];
 
@@ -115,7 +115,7 @@ export const MailDeliveryMetrics = ({
             <Surface chrome="inset" variant="detail">
               <div className="flex flex-wrap items-baseline justify-between gap-2">
                 <h2 className="text-body-sm text-fg">Daily activity</h2>
-                <span className="text-micro text-muted-fg">
+                <span className="min-w-0 flex-1 text-right text-micro text-muted-fg tabular-nums">
                   {data[0]?.shortLabel} to {data.at(-1)?.shortLabel}, UTC
                 </span>
               </div>
@@ -134,12 +134,12 @@ export const MailDeliveryMetrics = ({
             {
               hint: "Recipients who reported spam. Future sends to them are blocked automatically.",
               label: "Complaints",
-              value: metrics.eventsByType.complained ?? 0,
+              value: metrics?.eventsByType.complained ?? 0,
             },
             {
               hint: "Recipients who opted out. Future sends to them are blocked automatically.",
               label: "Unsubscribes",
-              value: metrics.eventsByType.unsubscribed ?? 0,
+              value: metrics?.eventsByType.unsubscribed ?? 0,
             },
           ].map((stat) => (
             <div

@@ -57,6 +57,8 @@ type MessageListScrollPaneProps = {
   emptyAction?: ReactNode;
   gmailLabels: MailboxLabel[];
   gmailLabelsByMailboxId?: ReadonlyMap<string, MailboxLabel[]>;
+  isPending: boolean;
+  leadingRows?: ReactNode;
   list: MessageListProps;
   onKeyboardOpenMessage?: () => void;
   onThreadSnooze: (thread: ThreadListEntry) => void;
@@ -70,6 +72,8 @@ export const MessageListScrollPane = ({
   emptyAction,
   gmailLabels,
   gmailLabelsByMailboxId,
+  isPending,
+  leadingRows,
   list,
   onKeyboardOpenMessage,
   onThreadSnooze,
@@ -78,8 +82,7 @@ export const MessageListScrollPane = ({
   threadedMessages,
 }: MessageListScrollPaneProps) => {
   const queryClient = useQueryClient();
-  const isLoadingEmptyMessages =
-    threadedMessages.length === 0 && list.isPending;
+  const isLoadingEmptyMessages = threadedMessages.length === 0 && isPending;
   const preloaderRef = useRef<ReturnType<typeof attachThreadPreloader> | null>(
     null
   );
@@ -188,8 +191,7 @@ export const MessageListScrollPane = ({
 
   const leadingRowsRef = useRef<HTMLDivElement>(null);
   const [leadingRowsHeight, setLeadingRowsHeight] = useState(0);
-  const hasLeadingRows =
-    list.leadingRows !== undefined && list.leadingRows !== null;
+  const hasLeadingRows = leadingRows !== undefined && leadingRows !== null;
   useLayoutEffect((): (() => void) | undefined => {
     const element = leadingRowsRef.current;
     if (!element) {
@@ -540,7 +542,7 @@ export const MessageListScrollPane = ({
       !list.hasNextPage ||
       list.isError ||
       list.isFetchingNextPage ||
-      list.isPending
+      isPending
     ) {
       return undefined;
     }
@@ -550,7 +552,7 @@ export const MessageListScrollPane = ({
       hasNextPage: list.hasNextPage,
       isError: list.isError,
       isFetchingNextPage: list.isFetchingNextPage,
-      isPending: list.isPending,
+      isPending,
       onLoadMore: list.onLoadMore,
     });
     return undefined;
@@ -558,7 +560,7 @@ export const MessageListScrollPane = ({
     list.hasNextPage,
     list.isError,
     list.isFetchingNextPage,
-    list.isPending,
+    isPending,
     list.onLoadMore,
     selection.scrollRef,
     threadedMessages.length,
@@ -772,14 +774,14 @@ export const MessageListScrollPane = ({
           hasNextPage: list.hasNextPage,
           isError: list.isError,
           isFetchingNextPage: list.isFetchingNextPage,
-          isPending: list.isPending,
+          isPending,
           onLoadMore: list.onLoadMore,
         });
       }}
       ref={selection.scrollRef}
       tabIndex={-1}
     >
-      {hasLeadingRows && <div ref={leadingRowsRef}>{list.leadingRows}</div>}
+      {hasLeadingRows && <div ref={leadingRowsRef}>{leadingRows}</div>}
 
       {isLoadingEmptyMessages && (
         <p

@@ -15,6 +15,8 @@ import type {
 import type { MailboxLabel } from "@quieter/mail/mailbox-organization";
 import type { ReactNode } from "react";
 
+import type { ScheduledSentSource } from "../../scheduled-send/components/use-scheduled-sent-rows";
+
 export type ThreadPressGesture = {
   additive: boolean;
   range: boolean;
@@ -52,8 +54,7 @@ export type MessageListProps = {
   mailboxContextsByThreadId?: ReadonlyMap<string, MessageListMailboxContext>;
   messages: ListMessagesPageResult[];
   listNotices?: ReactNode;
-  /** Rows shown before conversations in the same scroll area, outside selection and thread actions. */
-  leadingRows?: ReactNode;
+  scheduledSentSources?: readonly ScheduledSentSource[];
   onActivateMessage: (messageId: string, threadId?: string | null) => void;
   /** Plain row click on the already-open thread closes the reading pane (same as back). */
   onDeactivateActiveMessage: () => void;

@@ -1,6 +1,7 @@
 "use client";
 
 import { Brand } from "@quieter/ui/brand";
+import { cn } from "@quieter/ui/cn";
 import { Text } from "@quieter/ui/text";
 import type { ReactNode } from "react";
 
@@ -8,9 +9,11 @@ import { AtmosphericBackground } from "./atmospheric-background";
 import { PublicSiteLink } from "./public-site-link";
 
 export const AuthLayout = ({
+  align = "center",
   children,
   title,
 }: {
+  align?: "center" | "start";
   children: ReactNode;
   title: string;
 }) => (
@@ -20,8 +23,20 @@ export const AuthLayout = ({
       aria-hidden
       className="auth-background-shade pointer-events-none absolute inset-0"
     />
-    <div className="relative z-10 flex min-h-dvh flex-col items-center justify-center px-6 py-16">
-      <div className="w-full max-w-[22rem]">
+    <div
+      className={cn(
+        "relative z-10 flex min-h-dvh flex-col items-center px-6 py-16",
+        {
+          "justify-center": align === "center",
+          "justify-start pt-20 md:pt-24": align === "start",
+        }
+      )}
+    >
+      <div
+        className={cn("w-full max-w-[22rem]", {
+          "flex flex-1 flex-col": align === "start",
+        })}
+      >
         <Brand
           // oxlint-disable-next-line shadcn/no-restyle -- Auth keeps the shared brand size centered above the form.
           className="mx-auto mb-8 h-6 w-24 text-fg"
