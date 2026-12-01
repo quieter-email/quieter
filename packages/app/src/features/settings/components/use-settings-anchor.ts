@@ -1,5 +1,5 @@
 import { settingsRouteApi } from "@quieter/app/lib/route-apis";
-import { useEffect, useRef } from "react";
+import { useLayoutEffect, useRef } from "react";
 
 export const useSettingsAnchor = (title: string) => {
   const { section } = settingsRouteApi.useSearch();
@@ -11,7 +11,7 @@ export const useSettingsAnchor = (title: string) => {
         .toLowerCase()
         .replaceAll(/[^a-z0-9]+/gu, "-")
         .replaceAll(/^-|-$/gu, "");
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (selected) {
       ref.current?.scrollIntoView({ block: "center" });
     }

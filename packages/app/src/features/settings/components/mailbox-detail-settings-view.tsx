@@ -20,12 +20,13 @@ export const MailboxDetailSettingsView = ({
 }) => {
   const navigate = useNavigate({ from: "/settings" });
   const {
-    areMailboxesPending,
+    actionsQuery,
     canMakeMailboxPrivate,
     detailGroup,
     detailManagedDivisions,
     detailManagedMembers,
     hasAutomationAccess,
+    isDetailPending,
     managedMailboxQuery,
     mutations,
     organizations,
@@ -33,7 +34,7 @@ export const MailboxDetailSettingsView = ({
     selectedMailbox,
   } = useMailboxDetailViewState(mailboxId);
 
-  if (areMailboxesPending) {
+  if (isDetailPending) {
     return (
       <SettingsLoadingState className="min-h-64" label="Loading mailbox" />
     );
@@ -71,6 +72,7 @@ export const MailboxDetailSettingsView = ({
 
   return (
     <MailboxDetailSettingsContent
+      actionsQuery={actionsQuery}
       canMakePrivate={canMakeMailboxPrivate}
       deleteManagedMailboxMutation={asSettingsMutation(
         mutations.deleteManagedMailboxMutation

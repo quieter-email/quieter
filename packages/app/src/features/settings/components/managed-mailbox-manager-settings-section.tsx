@@ -12,7 +12,6 @@ import { ManagedMailboxDetailSettings } from "@quieter/app/features/settings/com
 import {
   SettingsCard,
   settingsSurfaceVariants,
-  SettingsLoadingState,
 } from "@quieter/app/features/settings/components/settings-layout";
 import { toastError } from "@quieter/app/lib/error-toast";
 import type { RouterOutputs } from "@quieter/orpc";
@@ -51,7 +50,7 @@ export const ManagedMailboxManagerSettingsSection = ({
   mailboxId: string;
   managedMailboxQuery: Pick<
     UseQueryResult<ManagedMailboxDetails>,
-    "data" | "error" | "isPending"
+    "data" | "error"
   >;
   removeManagedMailboxDivisionGrantMutation: SettingsMutation<{
     divisionId: string;
@@ -67,15 +66,6 @@ export const ManagedMailboxManagerSettingsSection = ({
   setManagedMailboxGrantMutation: SettingsMutation<ManagedMailboxGrantInput>;
   updateManagedMailboxMutation: SettingsMutation<ManagedMailboxUpdateInput>;
 }) => {
-  if (managedMailboxQuery.isPending) {
-    return (
-      <SettingsLoadingState
-        className="min-h-48"
-        label="Loading inbox settings"
-      />
-    );
-  }
-
   if (managedMailboxQuery.data === undefined) {
     return (
       <SettingsCard>

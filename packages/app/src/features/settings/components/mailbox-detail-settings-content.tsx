@@ -32,6 +32,7 @@ import type { RouterOutputs } from "@quieter/orpc";
 import { Button } from "@quieter/ui/button";
 import { Icon } from "@quieter/ui/icon";
 import { useNavigate } from "@tanstack/react-router";
+import type { ComponentProps } from "react";
 
 type Mailbox =
   RouterOutputs["mail"]["listMailboxes"]["groups"][number]["mailboxes"][number];
@@ -39,10 +40,10 @@ type Mailbox =
 type ManagedMailboxQuery = {
   data: RouterOutputs["mail"]["getManagedMailboxDetails"] | undefined;
   error: Error | null;
-  isPending: boolean;
 };
 
 export const MailboxDetailSettingsContent = ({
+  actionsQuery,
   canMakePrivate,
   deleteManagedMailboxMutation,
   detailGroupName,
@@ -65,6 +66,7 @@ export const MailboxDetailSettingsContent = ({
   setManagedMailboxGrantMutation,
   updateManagedMailboxMutation,
 }: {
+  actionsQuery: ComponentProps<typeof MailboxActionsSettings>["query"];
   canMakePrivate: boolean;
   deleteManagedMailboxMutation: SettingsMutation<{ mailboxId: string }>;
   detailGroupName: string | undefined;
@@ -156,6 +158,7 @@ export const MailboxDetailSettingsContent = ({
         <MailboxActionsSettings
           key={`actions-${mailbox.id}`}
           mailboxId={mailbox.id}
+          query={actionsQuery}
         />
       )}
 
