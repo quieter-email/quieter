@@ -642,21 +642,27 @@ const describeActivity = (
           name !== "read_mail_thread" && result.data.messages.length === 0
             ? `No ${name === "search_semantic_mail" ? "related" : "matching"} emails`
             : operation.complete;
+        let scopeContext: string[] = [];
+        if (result.data.mailLookbackDays !== undefined) {
+          scopeContext = [
+            `Searched ${result.data.retainedOnly === true ? "retained " : ""}mail from the last ${result.data.mailLookbackDays} days.`,
+          ];
+        } else if (name === "search_semantic_mail") {
+          scopeContext = [
+            result.data.retainedOnly === true
+              ? "Searched saved mail, including older emails already prepared for search."
+              : "Older emails already prepared for search can appear in the results.",
+          ];
+        } else if (result.data.retainedOnly === true) {
+          scopeContext = ["Only retained mail was searched."];
+        }
         activity.context = [
           ...(result.data.subject ? [result.data.subject] : []),
           ...(result.data.nextPageToken ? ["More matches are available."] : []),
           ...(result.data.coverage?.complete === false
             ? ["Some recent mail isn't ready to search yet."]
             : []),
-          ...(result.data.mailLookbackDays === undefined
-            ? []
-            : [
-                `Searched ${result.data.retainedOnly === true ? "retained " : ""}mail from the last ${result.data.mailLookbackDays} days.`,
-              ]),
-          ...(result.data.retainedOnly === true &&
-          result.data.mailLookbackDays === undefined
-            ? ["Only retained mail was searched."]
-            : []),
+          ...scopeContext,
         ];
         activity.sources = mailSources(result.data.messages);
       }

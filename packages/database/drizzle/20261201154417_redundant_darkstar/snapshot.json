@@ -1,0 +1,73 @@
+{
+  "type": "diff",
+  "version": "10",
+  "dialect": "postgres",
+  "id": "a6e7eb71-5e87-4e46-8b1b-32900aee2c4e",
+  "prevIds": ["7169a412-4f8d-42f3-9cbb-3671e8df0231"],
+  "footprints": [
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "semanticIndexRequest",
+        "mailBackfillMessageIds"
+      ],
+      "writes": [
+        "s|col|public.semanticIndexRequest.mailBackfillMessageIds",
+        "n|col|public.semanticIndexRequest.mailBackfillMessageIds",
+        "e|col|public.semanticIndexRequest.mailBackfillMessageIds"
+      ],
+      "reads": ["n|tbl|public.semanticIndexRequest", "n|sch|public"]
+    },
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "semanticIndexRequest",
+        "mailBackfillStartedAt"
+      ],
+      "writes": [
+        "s|col|public.semanticIndexRequest.mailBackfillStartedAt",
+        "n|col|public.semanticIndexRequest.mailBackfillStartedAt",
+        "e|col|public.semanticIndexRequest.mailBackfillStartedAt"
+      ],
+      "reads": ["n|tbl|public.semanticIndexRequest", "n|sch|public"]
+    }
+  ],
+  "deltas": [
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "semanticIndexRequest",
+        "name": "mailBackfillMessageIds",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 1,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "semanticIndexRequest",
+        "name": "mailBackfillStartedAt",
+        "type": "timestamp",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    }
+  ]
+}

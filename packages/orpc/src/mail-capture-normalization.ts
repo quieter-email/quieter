@@ -6,6 +6,7 @@ import {
 } from "@quieter/database/schema";
 import { analyzeMailMessage } from "@quieter/mail/capture";
 import { and, asc, desc, eq, gte, inArray, isNull, or, sql } from "drizzle-orm";
+import type { SQL } from "drizzle-orm";
 
 import { hydrateGmailCapturedSnapshot } from "./gmail-captured-body";
 import { assertAccessibleMailbox } from "./mailbox/service";
@@ -14,6 +15,7 @@ import { semanticGmailMessageTimeMs } from "./semantic-search-sources";
 export const normalizeCapturedMailMetadata = async (input: {
   mailCutoff: Date;
   mailboxId: string;
+  preparationSources: SQL;
   userId: string;
   signal?: AbortSignal;
 }) => {
@@ -35,6 +37,7 @@ export const normalizeCapturedMailMetadata = async (input: {
           eq(gmailCapturedMessage.mailboxId, input.mailboxId),
           isNull(gmailCapturedMessage.deletedAt),
           sql`${semanticGmailMessageTimeMs} >= ${input.mailCutoff.getTime()}`,
+          sql`${gmailCapturedMessage.messageId} in (select id from (${input.preparationSources}) as sources)`,
           sql`not (coalesce(${gmailCapturedMessage.snapshot}->'labelIds', '[]'::jsonb) ?| array['DRAFT', 'SPAM', 'TRASH'])`,
           sql`${gmailCapturedMessage.analysis}->>'version' = '1'`
         )
@@ -93,6 +96,7 @@ export const normalizeCapturedMailMetadata = async (input: {
       and(
         eq(managedMailMessage.mailboxId, input.mailboxId),
         gte(managedMailMessage.sentAt, input.mailCutoff),
+        sql`${managedMailMessage.id} in (select id from (${input.preparationSources}) as sources)`,
         inArray(managedMailMessage.mailboxState, ["active", "done"]),
         or(
           isNull(managedMailMessage.analysis),

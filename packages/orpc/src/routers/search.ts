@@ -1,6 +1,7 @@
 import { db } from "@quieter/database/client";
 import { semanticIndexRequest } from "@quieter/database/schema";
-import { and, eq } from "drizzle-orm";
+import { SEMANTIC_MAIL_BACKFILL_MAX_MESSAGES } from "@quieter/mail/search";
+import { and, eq, sql } from "drizzle-orm";
 import { z } from "zod";
 
 import { assertAccessibleMailbox } from "../mailbox/service";
@@ -22,6 +23,7 @@ const readPreparation = async (input: {
   const selectedMailbox = await assertAccessibleMailbox(input);
   const [index] = await db
     .select({
+      admittedCount: sql<number>`coalesce(cardinality(${semanticIndexRequest.mailBackfillMessageIds}), 0)`,
       importRequestedAt: semanticIndexRequest.mailImportRequestedAt,
       importedAt: semanticIndexRequest.mailImportedAt,
       lastError: semanticIndexRequest.lastError,
@@ -38,6 +40,9 @@ const readPreparation = async (input: {
   const coverage = await readSemanticSearchCoverage(input);
   return {
     active: index !== undefined,
+    backfillLimitReached:
+      input.kind === "mail" &&
+      (index?.admittedCount ?? 0) >= SEMANTIC_MAIL_BACKFILL_MAX_MESSAGES,
     canImport: selectedMailbox.provider === "gmail",
     complete:
       index !== undefined &&

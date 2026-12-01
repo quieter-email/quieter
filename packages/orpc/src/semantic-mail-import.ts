@@ -5,27 +5,34 @@ import {
   listGmailMessageIds,
 } from "@quieter/gmail";
 import {
-  SEMANTIC_MAIL_LOOKBACK_DAYS,
-  SEMANTIC_MAIL_LOOKBACK_MS,
+  SEMANTIC_MAIL_BACKFILL_MAX_MESSAGES,
+  SEMANTIC_MAIL_BACKFILL_MS,
 } from "@quieter/mail/search";
 
 import { runAuthorizedGmailMailbox } from "./gmail-mailbox-access";
 import { writeGmailCapturedMessage } from "./mail-capture";
 import { assertAccessibleMailbox } from "./mailbox/service";
 
-const RECENT_MAIL_CURSOR_PREFIX = "recent:";
+const BACKFILL_CURSOR_PREFIX = "backfill:";
 
-export const advanceSemanticMailImport = async (input: {
-  mailboxId: string;
+type SemanticMailImportPage = {
+  admittedCount: number;
   pageToken: string | null;
   pendingIds: string[];
-  signal?: AbortSignal;
-  userId: string;
-}): Promise<{
-  complete: boolean;
-  pageToken: string | null;
-  pendingIds: string[];
-}> => {
+};
+
+export const advanceSemanticMailImport = async (
+  input: SemanticMailImportPage & {
+    mailboxId: string;
+    reservePage: (page: {
+      pageToken: string;
+      pendingIds: string[];
+    }) => Promise<Pick<SemanticMailImportPage, "admittedCount" | "pendingIds">>;
+    signal?: AbortSignal;
+    startedAt: Date;
+    userId: string;
+  }
+): Promise<SemanticMailImportPage & { complete: boolean }> => {
   input.signal?.throwIfAborted();
   const mailbox = await assertAccessibleMailbox(input);
   if (mailbox.provider !== "gmail") {
@@ -33,40 +40,67 @@ export const advanceSemanticMailImport = async (input: {
       message: "This mailbox does not need a mail search import.",
     });
   }
+  if (
+    input.admittedCount >= SEMANTIC_MAIL_BACKFILL_MAX_MESSAGES &&
+    input.pendingIds.length === 0
+  ) {
+    return {
+      admittedCount: input.admittedCount,
+      complete: true,
+      pageToken: null,
+      pendingIds: [],
+    };
+  }
+  let checkpoint: SemanticMailImportPage = {
+    admittedCount: input.admittedCount,
+    pageToken: input.pageToken,
+    pendingIds: input.pendingIds,
+  };
   try {
     return await runAuthorizedGmailMailbox(input, async (accessToken) => {
-      const cutoff = Date.now() - SEMANTIC_MAIL_LOOKBACK_MS;
-      // Old cursors belong to the unbounded Gmail query.
+      const startedAt = input.startedAt.getTime();
+      const cutoff = startedAt - SEMANTIC_MAIL_BACKFILL_MS;
+      // Old cursors belong to a different Gmail query.
       const cursor =
-        input.pageToken?.startsWith(RECENT_MAIL_CURSOR_PREFIX) === true
-          ? input.pageToken.slice(RECENT_MAIL_CURSOR_PREFIX.length)
+        checkpoint.pageToken?.startsWith(BACKFILL_CURSOR_PREFIX) === true
+          ? checkpoint.pageToken.slice(BACKFILL_CURSOR_PREFIX.length)
           : null;
-      let page: {
-        messageIds: string[];
-        nextPageToken?: string | null;
-      };
-      if (cursor !== null && input.pendingIds.length > 0) {
-        page = {
-          messageIds: input.pendingIds,
-          nextPageToken: cursor,
-        };
-      } else {
+      const resumingPage = cursor !== null && checkpoint.pendingIds.length > 0;
+      let messageIds = checkpoint.pendingIds;
+      let nextPageToken = cursor ?? "";
+      let { admittedCount } = checkpoint;
+      if (!resumingPage) {
         try {
-          page = await listGmailMessageIds(accessToken, {
+          const page = await listGmailMessageIds(accessToken, {
             includeSpamTrash: false,
             maxResults: 50,
             pageToken: cursor || undefined,
-            query: `newer_than:${SEMANTIC_MAIL_LOOKBACK_DAYS}d -in:drafts -in:spam -in:trash`,
+            query: `after:${Math.floor(cutoff / 1000) - 1} before:${Math.floor(startedAt / 1000) + 1} -in:drafts -in:spam -in:trash`,
             signal: input.signal,
           });
+          ({ messageIds } = page);
+          nextPageToken = page.nextPageToken ?? "";
         } catch (error) {
           if (cursor && isGmailServiceError(error) && error.status === 400) {
-            return { complete: false, pageToken: null, pendingIds: [] };
+            return {
+              admittedCount,
+              complete: false,
+              pageToken: null,
+              pendingIds: [],
+            };
           }
           throw error;
         }
+        if (messageIds.length > 0) {
+          const pageToken = `${BACKFILL_CURSOR_PREFIX}${nextPageToken}`;
+          const reservation = await input.reservePage({
+            pageToken,
+            pendingIds: messageIds,
+          });
+          checkpoint = { ...reservation, pageToken };
+          ({ admittedCount, pendingIds: messageIds } = checkpoint);
+        }
       }
-      const messageIds = [...new Set(page.messageIds)];
       const batch = messageIds.slice(0, 25);
       for (let offset = 0; offset < batch.length; offset += 5) {
         input.signal?.throwIfAborted();
@@ -95,6 +129,7 @@ export const advanceSemanticMailImport = async (input: {
             snapshot !== null &&
             /^[0-9]{1,15}$/u.test(internalDate) &&
             Number(internalDate) >= cutoff &&
+            Number(internalDate) <= startedAt &&
             !snapshot.labelIds.some((label) =>
               ["DRAFT", "SPAM", "TRASH"].includes(label)
             )
@@ -112,12 +147,16 @@ export const advanceSemanticMailImport = async (input: {
         }
       }
       const pendingIds = messageIds.slice(batch.length);
-      const complete = pendingIds.length === 0 && !page.nextPageToken;
+      const complete =
+        pendingIds.length === 0 &&
+        (admittedCount >= SEMANTIC_MAIL_BACKFILL_MAX_MESSAGES ||
+          !nextPageToken);
       return {
+        admittedCount,
         complete,
         pageToken: complete
           ? null
-          : `${RECENT_MAIL_CURSOR_PREFIX}${page.nextPageToken ?? ""}`,
+          : `${BACKFILL_CURSOR_PREFIX}${nextPageToken}`,
         pendingIds,
       };
     });

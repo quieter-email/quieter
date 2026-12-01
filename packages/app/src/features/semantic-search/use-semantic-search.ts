@@ -102,8 +102,7 @@ export const useSemanticSearch = ({
     !preparation.data.importComplete;
   const isLimitedToSavedMail =
     kind === "mail" &&
-    (preparation.data?.canImport ?? search.data?.retainedOnly) === true &&
-    preparation.data?.importComplete !== true;
+    (preparation.data?.canImport ?? search.data?.retainedOnly) === true;
 
   return {
     coverage,

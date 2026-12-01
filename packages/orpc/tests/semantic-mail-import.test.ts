@@ -2,7 +2,8 @@ import { ORPCError } from "@orpc/server";
 import { getGmailCapturedSnapshot, listGmailMessageIds } from "@quieter/gmail";
 import type { CapturedMailSnapshot } from "@quieter/mail/capture";
 import { getMailboxCapabilities } from "@quieter/mail/data-plane";
-import { beforeEach, describe, expect, test, vi } from "vite-plus/test";
+import { SEMANTIC_MAIL_BACKFILL_MAX_MESSAGES } from "@quieter/mail/search";
+import { assert, beforeEach, describe, expect, test, vi } from "vite-plus/test";
 
 import { writeGmailCapturedMessage } from "../src/mail-capture";
 import { assertAccessibleMailbox } from "../src/mailbox/service";
@@ -31,9 +32,13 @@ vi.mock(import("../src/mailbox/service"), () => ({
 }));
 
 const input = {
+  admittedCount: 0,
   mailboxId: "private",
   pageToken: null,
   pendingIds: [],
+  reservePage:
+    vi.fn<Parameters<typeof advanceSemanticMailImport>[0]["reservePage"]>(),
+  startedAt: new Date(),
   userId: "actor",
 };
 const snapshot: CapturedMailSnapshot = {
@@ -42,7 +47,7 @@ const snapshot: CapturedMailSnapshot = {
   bodyText: "A synthetic imported message.",
   headers: [],
   id: "message",
-  internalDate: String(Date.now()),
+  internalDate: String(input.startedAt.getTime()),
   labelIds: [],
   providerRevision: "2",
   threadId: "thread",
@@ -73,6 +78,10 @@ describe("explicit semantic mail import", () => {
     vi.mocked(getGmailCapturedSnapshot).mockReset();
     vi.mocked(getGmailCapturedSnapshot).mockResolvedValue(snapshot);
     vi.mocked(writeGmailCapturedMessage).mockResolvedValue();
+    input.reservePage.mockImplementation(
+      async ({ pendingIds }) =>
+        await Promise.resolve({ admittedCount: pendingIds.length, pendingIds })
+    );
   });
 
   test("denied access cannot read the provider or retain messages", async () => {
@@ -105,40 +114,64 @@ describe("explicit semantic mail import", () => {
     expect(writeGmailCapturedMessage).not.toHaveBeenCalled();
   });
 
-  test("a resumed page does not list again and retains its next-page cursor", async () => {
+  test("finishes an already reserved page at the cap without reading more pages", async () => {
+    const remaining = SEMANTIC_MAIL_BACKFILL_MAX_MESSAGES - 1;
     vi.mocked(listGmailMessageIds).mockResolvedValueOnce({
-      messageIds: [],
+      messageIds: [snapshot.id, "beyond-cap"],
       nextPageToken: "next-page",
     });
-    const checkpoint = await advanceSemanticMailImport(input);
+    input.reservePage.mockResolvedValueOnce({
+      admittedCount: SEMANTIC_MAIL_BACKFILL_MAX_MESSAGES,
+      pendingIds: [snapshot.id],
+    });
+    await advanceSemanticMailImport({ ...input, admittedCount: remaining });
+    const [checkpoint] = input.reservePage.mock.lastCall ?? [];
+    assert(checkpoint !== undefined);
     vi.mocked(listGmailMessageIds).mockClear();
+    vi.mocked(writeGmailCapturedMessage).mockClear();
     const result = await advanceSemanticMailImport({
       ...input,
+      admittedCount: SEMANTIC_MAIL_BACKFILL_MAX_MESSAGES,
       pageToken: checkpoint.pageToken,
       pendingIds: [snapshot.id],
     });
     expect(result).toMatchObject({
-      complete: false,
-      pageToken: checkpoint.pageToken,
+      complete: true,
+      pageToken: null,
       pendingIds: [],
     });
     expect(listGmailMessageIds).not.toHaveBeenCalled();
-    expect(writeGmailCapturedMessage).toHaveBeenCalledWith({
+    expect(writeGmailCapturedMessage).toHaveBeenCalledExactlyOnceWith({
       mailboxId: input.mailboxId,
       snapshot,
       source: "search",
     });
   });
 
-  test("missing messages and messages moved out of the corpus do not block completion", async () => {
+  test("skips missing messages, messages moved out of the corpus, and messages outside the original window", async () => {
     vi.mocked(listGmailMessageIds).mockResolvedValue({
-      messageIds: ["deleted", "moved", snapshot.id],
+      messageIds: ["deleted", "moved", "older", "newer", snapshot.id],
       nextPageToken: undefined,
     });
     vi.mocked(getGmailCapturedSnapshot).mockImplementation(
       async (_token, messageId) => {
         if (messageId === "deleted") {
           throw Object.assign(new Error("Missing message"), { status: 404 });
+        }
+        const time = input.startedAt.getTime();
+        if (messageId === "older") {
+          return await Promise.resolve({
+            ...snapshot,
+            id: messageId,
+            internalDate: String(time - 120 * 86_400_000),
+          });
+        }
+        if (messageId === "newer") {
+          return await Promise.resolve({
+            ...snapshot,
+            id: messageId,
+            internalDate: String(time + 1000),
+          });
         }
         return await Promise.resolve(
           messageId === "moved"

@@ -8,7 +8,10 @@ import {
   formatMessageDate,
   formatMessageListDate,
 } from "@quieter/app/lib/gmail/message-utils";
-import { SEMANTIC_MAIL_LOOKBACK_DAYS } from "@quieter/mail/search";
+import {
+  SEMANTIC_MAIL_BACKFILL_DAYS,
+  SEMANTIC_MAIL_BACKFILL_MAX_MESSAGES,
+} from "@quieter/mail/search";
 import { Button } from "@quieter/ui/button";
 import {
   Collapsible,
@@ -42,18 +45,25 @@ export const SemanticSearchCoverage = ({
   let coverageDetail = "";
   if (coverage !== undefined) {
     if (coverage.totalSources === 0) {
-      coverageLabel = kind === "mail" ? "No recent mail" : "Nothing to search";
+      coverageLabel =
+        kind === "mail" ? "No mail to prepare" : "Nothing to search";
       coverageDetail =
         kind === "mail"
-          ? "There are no recent emails ready to search yet."
+          ? "There are no emails in this preparation window."
           : "There are no saved conversations to search yet.";
     } else {
-      coverageLabel = coverageReady
-        ? "All ready"
-        : `${coverage.indexedSources} of ${coverage.totalSources} ready`;
-      coverageDetail = `${coverage.indexedSources} of ${coverage.totalSources} ${
-        kind === "mail" ? "recent emails" : "saved messages"
-      } are ready to search.${
+      if (coverageReady) {
+        coverageLabel = kind === "mail" ? "Preparation complete" : "All ready";
+      } else {
+        coverageLabel = `${coverage.indexedSources} of ${coverage.totalSources} ready`;
+      }
+      let sourceLabel = "saved messages";
+      if (kind === "mail") {
+        sourceLabel = isLimitedToSavedMail
+          ? "saved emails in this preparation window"
+          : "emails in this preparation window";
+      }
+      coverageDetail = `${coverage.indexedSources} of ${coverage.totalSources} ${sourceLabel} are ready to search.${
         !coverageReady && preparation.data?.active === true
           ? " The rest keeps preparing in the background."
           : ""
@@ -63,16 +73,22 @@ export const SemanticSearchCoverage = ({
       if (isImportingMail) {
         coverageLabel = "Preparing mail";
       } else if (coverage.totalSources === 0) {
-        coverageLabel = "No saved mail";
+        coverageLabel = "No saved mail to prepare";
       } else if (coverageReady) {
-        coverageLabel = "Saved mail ready";
+        coverageLabel = "Saved mail prepared";
       }
     }
   }
   const canPrepareMail =
     kind === "mail" &&
     preparation.data?.canImport === true &&
-    !preparation.data.importRequested;
+    !preparation.data.importRequested &&
+    !preparation.data.backfillLimitReached;
+  const backfillLimitReached =
+    preparation.data?.backfillLimitReached ??
+    search.data?.preparation.backfillLimitReached;
+  const backfillLimit =
+    SEMANTIC_MAIL_BACKFILL_MAX_MESSAGES.toLocaleString("en-US");
   const isPreparing = preparation.data?.active === true;
 
   return (
@@ -94,9 +110,10 @@ export const SemanticSearchCoverage = ({
         </div>
         {kind === "mail" ? (
           <Text size="caption" tone="muted">
-            {isLimitedToSavedMail ? "Searches saved mail" : "Covers mail"} from
-            the last {SEMANTIC_MAIL_LOOKBACK_DAYS} days. Run a regular search
-            for older mail.
+            {isLimitedToSavedMail
+              ? "Searches saved mail, including older emails already prepared for search."
+              : "Includes older emails already prepared for search."}{" "}
+            Regular search can find other messages.
           </Text>
         ) : null}
         {coverage === undefined ? null : (
@@ -105,6 +122,13 @@ export const SemanticSearchCoverage = ({
               <Text size="caption" tone="muted">
                 {coverageDetail}
               </Text>
+              {kind === "mail" ? (
+                <Text size="caption" tone="muted">
+                  {backfillLimitReached === true
+                    ? `This backfill reached its ${backfillLimit}-email limit.`
+                    : `Backfills prepare up to ${backfillLimit} emails from the ${SEMANTIC_MAIL_BACKFILL_DAYS} days before they start.`}
+                </Text>
+              ) : null}
               {preparation.data?.waiting === true ? (
                 <Text size="caption" tone="muted">
                   Preparation is waiting for access or available usage. It will
@@ -116,14 +140,13 @@ export const SemanticSearchCoverage = ({
               preparation.data.importRequested ? (
                 <Text size="caption" tone="muted">
                   {preparation.data.importComplete
-                    ? "Recent mail is prepared."
+                    ? "Gmail backfill finished."
                     : "Recent mail is being prepared. Results may be incomplete."}
                 </Text>
               ) : null}
               {canPrepareMail ? (
                 <Text size="caption" tone="muted">
-                  Preparing mail from the last {SEMANTIC_MAIL_LOOKBACK_DAYS}{" "}
-                  days uses your AI balance.
+                  Preparing recent mail uses your AI balance.
                 </Text>
               ) : null}
               {isPreparing ? (
