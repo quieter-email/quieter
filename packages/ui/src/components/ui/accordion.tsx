@@ -69,14 +69,17 @@ export const AccordionTrigger = ({
 );
 
 export const AccordionPanel = ({
+  children,
   className,
   ...props
 }: ComponentPropsWithoutRef<typeof AccordionPrimitive.Panel>) => (
   <AccordionPrimitive.Panel
     className={cn(
-      "overflow-hidden border-t border-transparent px-4 py-3 text-body text-muted-fg transition-opacity duration-(--app-motion-duration-feedback) ease-(--app-motion-ease-out) data-ending-style:opacity-0 data-starting-style:opacity-0",
+      "h-(--accordion-panel-height) overflow-hidden text-body text-muted-fg transition-[height,opacity] duration-(--app-motion-duration-layout) ease-(--app-motion-ease-out) data-ending-style:h-0 data-ending-style:opacity-0 data-starting-style:h-0 data-starting-style:opacity-0 motion-reduce:transition-none",
       className
     )}
     {...props}
-  />
+  >
+    <div className="border-t border-transparent px-4 py-3">{children}</div>
+  </AccordionPrimitive.Panel>
 );
