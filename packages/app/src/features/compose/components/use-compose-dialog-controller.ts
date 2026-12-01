@@ -51,6 +51,7 @@ import {
   refreshCachedMailboxQueries,
   removeDraftMessageFromCaches,
 } from "@quieter/app/lib/mail/inbox-query/index";
+import { getSandboxThread } from "@quieter/app/lib/mail/thread-query";
 import { getThreadQueryKey } from "@quieter/app/lib/mail/thread-query-keys";
 import {
   deleteManagedDemoDraft,
@@ -65,7 +66,9 @@ import {
 import {
   composeDraftFormValuesSchema,
   composeSendFormValuesSchema,
+  getUnresolvedSnippetFields,
 } from "@quieter/mail/compose/schema";
+import { getAuthoredSnippetContent } from "@quieter/mail/compose/snippet-quotes";
 import type { FollowUpReminderIntent } from "@quieter/mail/reminders";
 import type { ScheduledSendTime } from "@quieter/mail/scheduled-send";
 import type { RouterOutputs } from "@quieter/orpc";
@@ -214,6 +217,7 @@ export const useComposeDialogController = ({
   onClose,
   onRecipientProblem,
   onRestoreUndoneSend,
+  onUnresolvedSnippetFields,
   persistDrafts = true,
   signature,
 }: {
@@ -231,6 +235,7 @@ export const useComposeDialogController = ({
   onClose?: () => void;
   onRecipientProblem?: () => void;
   onRestoreUndoneSend?: RestoreUndoneDraft;
+  onUnresolvedSnippetFields: (fields: string[]) => void;
   persistDrafts?: boolean;
   signature?: { html: string | null; text: string | null };
 }) => {
@@ -546,6 +551,33 @@ export const useComposeDialogController = ({
   };
 
   const handleSendFailure = (error: unknown) => {
+    const data: unknown =
+      error instanceof ORPCError && error.code === "BAD_REQUEST"
+        ? error.data
+        : undefined;
+    if (
+      typeof data === "object" &&
+      data !== null &&
+      "unresolvedSnippetFields" in data
+    ) {
+      const { unresolvedSnippetFields } = data;
+      if (
+        Array.isArray(unresolvedSnippetFields) &&
+        unresolvedSnippetFields.length > 0 &&
+        unresolvedSnippetFields.every((field) => typeof field === "string")
+      ) {
+        setDraft((draft) => ({
+          ...draft,
+          holdAttempt: undefined,
+          saveStatus: "idle",
+          scheduleAttempt: undefined,
+        }));
+        // oxlint-disable-next-line no-use-before-define -- Submission runs after recovery initializes.
+        recovery.checkpoint();
+        onUnresolvedSnippetFields(unresolvedSnippetFields);
+        return;
+      }
+    }
     const isRecipientProblem = isSuppressedRecipientError(error);
     const deliveryUncertain =
       typeof error === "object" &&
@@ -675,6 +707,31 @@ export const useComposeDialogController = ({
       finishingRef.current ||
       activeDraftRef.current.saveStatus === "sending"
     ) {
+      return;
+    }
+
+    const anchor = activeDraftRef.current.draftAnchor;
+    let unresolvedFields: string[] = [];
+    if (!anchor) {
+      unresolvedFields = getUnresolvedSnippetFields(values);
+    } else if (demoMode || managedDemoMode) {
+      const source = getSandboxThread(
+        mailboxId,
+        anchor.sourceThreadId
+      )?.messages.find((candidate) => candidate.id === anchor.sourceMessageId);
+      if (source) {
+        const { authoredBodyHtml, authoredBodyText } =
+          getAuthoredSnippetContent({ ...values, draftAnchor: anchor }, source);
+        unresolvedFields = getUnresolvedSnippetFields({
+          bodyHtml: authoredBodyHtml,
+          bodyText: authoredBodyText,
+        });
+      } else {
+        unresolvedFields = getUnresolvedSnippetFields(values);
+      }
+    }
+    if (unresolvedFields.length > 0) {
+      onUnresolvedSnippetFields(unresolvedFields);
       return;
     }
 

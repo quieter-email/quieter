@@ -14,9 +14,15 @@ import {
   TextStrikethroughIcon,
   TextUnderlineIcon,
 } from "@hugeicons/core-free-icons";
-import { buildComposeCommands } from "@quieter/app/features/compose/domain/compose-commands";
+import { getComposeTextFromHtml } from "@quieter/app/features/compose/domain/compose-action-quote";
+import {
+  buildComposeCommands,
+  insertComposeSnippet,
+} from "@quieter/app/features/compose/domain/compose-commands";
 import { normalizeComposeBodyHtml } from "@quieter/app/features/compose/domain/draft";
 import { SlashCommands } from "@quieter/app/features/compose/domain/slash-commands";
+import { resolveSnippetVariables } from "@quieter/mail/compose/schema";
+import type { SnippetContextValues } from "@quieter/mail/compose/schema";
 import type { VisualEmailDocument } from "@quieter/mail/visual-email";
 import { Button } from "@quieter/ui/button";
 import { cn } from "@quieter/ui/cn";
@@ -53,6 +59,7 @@ import { FileHandler } from "@tiptap/extension-file-handler";
 import { Link } from "@tiptap/extension-link";
 import { Placeholder } from "@tiptap/extension-placeholder";
 import { Underline } from "@tiptap/extension-underline";
+import { TextSelection } from "@tiptap/pm/state";
 import { EditorContent, useEditor, useEditorState } from "@tiptap/react";
 import { BubbleMenu } from "@tiptap/react/menus";
 import { StarterKit } from "@tiptap/starter-kit";
@@ -69,6 +76,11 @@ import {
 import type { ReactNode, Ref } from "react";
 
 import { ComposeImage } from "../domain/compose-image";
+import {
+  isSnippetFieldSelected,
+  selectNextSnippetField,
+  SnippetFields,
+} from "../domain/inline-snippet-fields";
 
 const ComposeQuote = Extension.create({
   addGlobalAttributes() {
@@ -111,6 +123,7 @@ type ComposeEditorProps = {
   onCreateSnippet?: (text: string) => void;
   onManageSnippets?: () => void;
   onSlashMenuOpenChange?: (open: boolean) => void;
+  getSnippetContext?: () => SnippetContextValues;
   onRecordingStart?: () => void;
   onRecordingStop?: () => void;
   onRecordingCancel?: () => void;
@@ -124,6 +137,7 @@ type ComposeEditorProps = {
 
 export type ComposeEditorHandle = {
   focus: () => void;
+  focusFirstSnippetField: () => boolean;
   getDocument: () => unknown;
   normalizeHtml: (html: string) => string;
   getTextFromHtml: (html: string) => string;
@@ -174,6 +188,7 @@ export const ComposeEditor = ({
   onCreateSnippet,
   onManageSnippets,
   onSlashMenuOpenChange,
+  getSnippetContext,
   onRecordingStart,
   onRecordingStop,
   onRecordingCancel,
@@ -193,6 +208,7 @@ export const ComposeEditor = ({
   const [linkUrl, setLinkUrl] = useState("");
   const [linkError, setLinkError] = useState("");
   const commandOptions = useRef({
+    getSnippetContext,
     onCreateSnippet,
     onManageSnippets,
     onSlashMenuOpenChange,
@@ -201,6 +217,7 @@ export const ComposeEditor = ({
   });
   useEffect(() => {
     commandOptions.current = {
+      getSnippetContext,
       onCreateSnippet,
       onManageSnippets,
       onSlashMenuOpenChange,
@@ -208,6 +225,7 @@ export const ComposeEditor = ({
       snippets,
     };
   }, [
+    getSnippetContext,
     snippets,
     snippetStatus,
     onCreateSnippet,
@@ -233,6 +251,7 @@ export const ComposeEditor = ({
         underline: false,
       }),
       ComposeSignature,
+      SnippetFields,
       // oxlint-disable-next-line react/refs -- Tiptap invokes suggestion callbacks after render, when command options and input refs are current.
       SlashCommands.configure({
         getItems: (query, currentEditor) =>
@@ -244,6 +263,21 @@ export const ComposeEditor = ({
               setLinkUrl("");
               setLinkError("");
               setLink({ kind: "web", range });
+            },
+            onInsertSnippet: (targetEditor, range, source) => {
+              insertComposeSnippet(
+                targetEditor,
+                range,
+                resolveSnippetVariables(
+                  source,
+                  commandOptions.current.getSnippetContext?.() ?? {}
+                ).text
+              );
+              selectNextSnippetField(
+                targetEditor,
+                range.from,
+                targetEditor.state.selection.from
+              );
             },
             onManageSnippets: commandOptions.current.onManageSnippets,
             query,
@@ -295,6 +329,15 @@ export const ComposeEditor = ({
     focus: () => {
       editor?.commands.focus();
     },
+    focusFirstSnippetField: () => {
+      if (editor?.isEditable !== true) {
+        return false;
+      }
+      if (!selectNextSnippetField(editor, 0)) {
+        editor.commands.focus();
+      }
+      return true;
+    },
     getDocument: () =>
       editor ? { content: editor.getJSON(), version: 1 } : null,
     getTextFromHtml: (value) => {
@@ -304,11 +347,7 @@ export const ComposeEditor = ({
             .textContent ?? ""
         );
       }
-      const content = createNodeFromContent(value, editor.schema, {
-        slice: false,
-      });
-      const size = "type" in content ? content.content.size : content.size;
-      return content.textBetween(0, size, "\n\n");
+      return getComposeTextFromHtml(value, editor.schema);
     },
     insertAuthoredHtml: (nextHtml) => {
       if (editor?.isEditable !== true) {
@@ -485,6 +524,18 @@ export const ComposeEditor = ({
           appendTo={() => window.document.body}
           className="z-50"
           options={{ offset: 6, placement: "top", shift: { padding: 8 } }}
+          // Matches the default visibility check, except that a selected snippet placeholder keeps nearby text visible.
+          shouldShow={({ element, from, state, to, view }) =>
+            (view.hasFocus() ||
+              element.contains(window.document.activeElement)) &&
+            editor.isEditable &&
+            !state.selection.empty &&
+            !(
+              state.selection instanceof TextSelection &&
+              state.doc.textBetween(from, to).length === 0
+            ) &&
+            !isSnippetFieldSelected(state)
+          }
           updateDelay={0}
         >
           {/* oxlint-disable-next-line no-use-before-define -- The toolbar renders after module initialization. */}

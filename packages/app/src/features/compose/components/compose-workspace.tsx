@@ -66,9 +66,16 @@ import {
 import { refreshCachedMailboxQueries } from "@quieter/app/lib/mail/inbox-query/index";
 import { deleteManagedDemoDraft } from "@quieter/app/lib/managed-mail/demo-managed-mail";
 import { orpc, rpc } from "@quieter/app/lib/orpc";
+import {
+  extractMailAddress,
+  findInvalidMailAddresses,
+  splitMailAddressList,
+} from "@quieter/mail/compose/schema";
+import type { SnippetContextValues } from "@quieter/mail/compose/schema";
 import { resolveMailSender } from "@quieter/mail/compose/sender";
 import type { MailboxCapabilities } from "@quieter/mail/data-plane";
 import type { MailboxProvider } from "@quieter/mail/search";
+import { parseSender } from "@quieter/mail/thread-list";
 import type { RouterInputs } from "@quieter/orpc";
 import { ActionFooter } from "@quieter/ui/action-footer";
 import { Button } from "@quieter/ui/button";
@@ -114,6 +121,7 @@ import {
   SelectValue,
 } from "@quieter/ui/select";
 import { Text } from "@quieter/ui/text";
+import { toast } from "@quieter/ui/toast";
 import { ToolbarButton } from "@quieter/ui/toolbar";
 import { useHotkey } from "@tanstack/react-hotkeys";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -134,6 +142,7 @@ import {
 
 import { ComposeMeetingProposal } from "../../calendar/components/meeting-proposal-picker";
 import type { MeetingReplyTarget } from "../../calendar/domain/meeting-proposals";
+import { getSnippetFieldLabel } from "../domain/inline-snippet-fields";
 import { ComposeRecipientField } from "./compose-recipient-field";
 import { ComposeWorkspaceHeader } from "./compose-workspace-header";
 import { HeldSendNotice } from "./held-send-notice";
@@ -369,6 +378,7 @@ const ReadyComposeSurface = ({
   const userId = authClient.useSession().data?.user.id;
   const reducedMotion = useReducedMotion();
   const composeEditorRef = useRef<ComposeEditorHandle | null>(null);
+  const focusSnippetFieldWhenEditableRef = useRef(false);
   const [editorReady, setEditorReady] = useState(false);
   const mountedRef = useRef(false);
   useEffect(() => {
@@ -433,6 +443,14 @@ const ReadyComposeSurface = ({
     onClose,
     onRecipientProblem: focusComposeRecipientField,
     onRestoreUndoneSend,
+    onUnresolvedSnippetFields: (fields) => {
+      if (composeEditorRef.current?.focusFirstSnippetField() !== true) {
+        focusSnippetFieldWhenEditableRef.current = true;
+      }
+      toast.error(
+        `Fill in ${fields.map(getSnippetFieldLabel).join(", ")} before sending.`
+      );
+    },
     persistDrafts,
     signature,
   });
@@ -502,6 +520,11 @@ const ReadyComposeSurface = ({
     if (canEditBody && focusEditorAfterRestoreRef.current) {
       focusEditorAfterRestoreRef.current = false;
       composeEditorRef.current?.focus();
+    }
+    // A rejected send re-enables the editor after the failure is handled.
+    if (canEditBody && focusSnippetFieldWhenEditableRef.current) {
+      focusSnippetFieldWhenEditableRef.current = false;
+      composeEditorRef.current?.focusFirstSnippetField();
     }
   }, [canEditBody]);
   const audioBusy =
@@ -955,6 +978,35 @@ const ReadyComposeSurface = ({
                 <ComposeEditor
                   density={isInline ? "compact" : "comfortable"}
                   disabled={!canEditBody}
+                  getSnippetContext={() => {
+                    const values: SnippetContextValues = {};
+                    if (currentSender) {
+                      const sender = resolveMailSender(
+                        currentSender,
+                        currentSender.capabilities.canSetSenderName
+                          ? form.state.values.senderName
+                          : undefined
+                      );
+                      values["sender.email"] = sender.address;
+                      values["sender.name"] = sender.name;
+                    }
+                    const { to } = form.state.values;
+                    const recipients = splitMailAddressList(to);
+                    if (
+                      recipients.length === 1 &&
+                      findInvalidMailAddresses(to).length === 0
+                    ) {
+                      const recipient = parseSender(recipients[0]);
+                      values["recipient.email"] = recipient.email;
+                      if (
+                        recipient.name &&
+                        recipients[0] !== extractMailAddress(recipients[0])
+                      ) {
+                        values["recipient.name"] = recipient.name;
+                      }
+                    }
+                    return values;
+                  }}
                   html={field.state.value}
                   onBlur={() => {
                     field.handleBlur();

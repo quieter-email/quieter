@@ -900,6 +900,17 @@ export const scheduleComposeMessage = async (
     if (
       typeof error === "object" &&
       error !== null &&
+      "data" in error &&
+      typeof error.data === "object" &&
+      error.data !== null &&
+      "sendNotStarted" in error.data &&
+      error.data.sendNotStarted === true
+    ) {
+      throw error;
+    }
+    if (
+      typeof error === "object" &&
+      error !== null &&
       "status" in error &&
       typeof error.status === "number" &&
       error.status >= 400 &&

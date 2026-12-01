@@ -21,6 +21,7 @@ import { labelsMailOperations } from "../mail/labels";
 import { mutationsMailOperations } from "../mail/mutations";
 import { queriesMailOperations } from "../mail/queries";
 import { listRecipientSuggestions } from "../mail/recipient-suggestions";
+import { assertSnippetFieldsResolved } from "../mail/snippet-fields";
 import {
   createHeldSend,
   getHeldSend,
@@ -56,6 +57,7 @@ const dispatchOrdinaryMail = async ({
     .where(eq(user.id, context.userId))
     .limit(1);
   if (preferences?.undoSendEnabled === false) {
+    await assertSnippetFieldsResolved({ context, mailboxId, message });
     const sendOperationId = message.sendOperationId ?? message.localId;
     const sent = await withMailUpdate(
       composeMailOperations.sendMessage,
