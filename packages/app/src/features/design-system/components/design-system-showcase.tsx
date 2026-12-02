@@ -2246,6 +2246,18 @@ export const DesignSystemShowcase = ({
             Selection stays distinct from its parent surface.
           </Text>
         </Surface>
+        <div className="flex flex-col items-end gap-1">
+          {(["first", "middle", "last"] as const).map((bubbleStack) => (
+            <Surface
+              bubbleStack={bubbleStack}
+              chrome="bubble"
+              key={bubbleStack}
+              padding="snug"
+            >
+              <Text size="sm">Stacked bubble, {bubbleStack}</Text>
+            </Surface>
+          ))}
+        </div>
         <WorkspaceSection layout="surface">
           <WorkspaceHeader>
             <div className="flex items-center gap-3">

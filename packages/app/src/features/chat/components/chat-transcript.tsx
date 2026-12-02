@@ -5,7 +5,10 @@ import {
   ChatEntry,
   ChatMessage,
 } from "@quieter/app/features/chat/components/chat-message";
-import { hasAssistantContent } from "@quieter/app/features/chat/domain/chat-messages";
+import {
+  getMessageText,
+  hasAssistantContent,
+} from "@quieter/app/features/chat/domain/chat-messages";
 import type { ChatToolApproval } from "@quieter/app/features/chat/domain/chat-tools";
 import { Button } from "@quieter/ui/button";
 import { cn } from "@quieter/ui/cn";
@@ -32,6 +35,16 @@ type ChatTranscriptProps = {
 };
 
 const SCROLL_THRESHOLD = 120;
+
+const getBubbleStack = (index: number, length: number) => {
+  if (length === 1) {
+    return "single";
+  }
+  if (index === 0) {
+    return "first";
+  }
+  return index === length - 1 ? "last" : "middle";
+};
 
 export const ChatTranscript = ({
   approvals,
@@ -64,6 +77,43 @@ export const ChatTranscript = ({
       lastMessage?.role === "assistant" &&
       hasAssistantContent(lastMessage.parts)
     );
+
+  const runs: UIMessage[][] = [];
+  for (const message of messages) {
+    if (
+      message.role === "system" ||
+      (message.role === "user" && getMessageText(message.parts) === "")
+    ) {
+      continue;
+    }
+    const run = runs.at(-1);
+    if (message.role === "user" && run?.[0]?.role === "user") {
+      run.push(message);
+    } else {
+      runs.push([message]);
+    }
+  }
+  const renderMessage = (
+    message: UIMessage,
+    bubbleStack: ComponentProps<typeof ChatMessage>["bubbleStack"]
+  ) => (
+    <ChatMessage
+      approvals={approvals}
+      bubbleStack={bubbleStack}
+      edit={edit}
+      entering={message.id === newUserMessageId}
+      isStreaming={isStreaming && message === lastMessage}
+      key={message.id}
+      message={message}
+      onSuggestion={
+        message === lastMessage &&
+        message.id === completedAssistantMessageId &&
+        !isStreaming
+          ? onSuggestion
+          : undefined
+      }
+    />
+  );
 
   const scrollToLatest = (behavior: ScrollBehavior) => {
     const viewport = viewportRef.current;
@@ -144,23 +194,17 @@ export const ChatTranscript = ({
         ref={viewportRef}
       >
         <div className="flex w-full flex-col gap-4 p-4" ref={contentRef}>
-          {messages.map((message) => (
-            <ChatMessage
-              approvals={approvals}
-              edit={edit}
-              entering={message.id === newUserMessageId}
-              isStreaming={isStreaming && message === lastMessage}
-              key={message.id}
-              message={message}
-              onSuggestion={
-                message === lastMessage &&
-                message.id === completedAssistantMessageId &&
-                !isStreaming
-                  ? onSuggestion
-                  : undefined
-              }
-            />
-          ))}
+          {runs.map((run) =>
+            run[0]?.role === "user" ? (
+              <div className="flex flex-col gap-1" key={run[0].id}>
+                {run.map((message, index) =>
+                  renderMessage(message, getBubbleStack(index, run.length))
+                )}
+              </div>
+            ) : (
+              run.map((message) => renderMessage(message, "single"))
+            )
+          )}
           {awaitingResponse ? (
             <ChatEntry animateOnMount>
               <output className="status-shimmer flex w-fit">
