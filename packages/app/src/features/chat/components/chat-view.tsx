@@ -67,6 +67,7 @@ import { Button } from "@quieter/ui/button";
 import type { TokenFieldHandle } from "@quieter/ui/token-field";
 import {
   useInfiniteQuery,
+  useMutation,
   useQuery,
   useQueryClient,
 } from "@tanstack/react-query";
@@ -855,6 +856,73 @@ const ChatSession = ({
   const olderHistory = useInfiniteQuery(
     olderChatQueryOptions(props.mailboxId, props.chatId, firstOlderPosition)
   );
+  const connectorRetry = useMutation({
+    mutationFn: async (
+      target: Parameters<typeof rpc.chat.retryConnectorWrite>[0]
+    ) => await rpc.chat.retryConnectorWrite(target),
+    onError: (error) => {
+      toastError(error, { boundary: "chat-connector-retry" });
+    },
+    onSuccess: (output, target) => {
+      setMessages((messages) =>
+        messages.map((message) =>
+          message.id === target.messageId
+            ? {
+                ...message,
+                parts: message.parts.map((part) => {
+                  if (
+                    !isToolUIPart(part) ||
+                    part.toolCallId !== target.toolCallId
+                  ) {
+                    return part;
+                  }
+                  if (part.state === "output-available") {
+                    return { ...part, output };
+                  }
+                  if (part.state !== "output-error") {
+                    return part;
+                  }
+                  const { errorText: _errorText, ...tool } = part;
+                  return { ...tool, output, state: "output-available" };
+                }),
+              }
+            : message
+        )
+      );
+      const { queryKey } = olderChatQueryOptions(
+        target.mailboxId,
+        target.chatId,
+        firstOlderPosition
+      );
+      queryClient.setQueryData(queryKey, (older) =>
+        older === undefined
+          ? undefined
+          : {
+              ...older,
+              pages: older.pages.map((page) => ({
+                ...page,
+                messages: page.messages.map((message) =>
+                  message.id === target.messageId
+                    ? {
+                        ...message,
+                        parts: message.parts.map((part) =>
+                          part.toolCallId === target.toolCallId
+                            ? {
+                                ...part,
+                                errorText: undefined,
+                                output,
+                                state: "output-available",
+                              }
+                            : part
+                        ),
+                      }
+                    : message
+                ),
+              })),
+            }
+      );
+    },
+  });
   const olderMessages = useMemo(
     () =>
       cancelForegroundMessages(
@@ -1576,6 +1644,26 @@ const ChatSession = ({
           }
           onSuggestion={sendOrQueue}
           onRetry={retry}
+          retryConnectorWrite={
+            streaming || requestPending || props.chatId === null
+              ? undefined
+              : {
+                  pendingToolCallId: connectorRetry.isPending
+                    ? connectorRetry.variables.toolCallId
+                    : undefined,
+                  run: (messageId, toolCallId) => {
+                    if (props.chatId === null || connectorRetry.isPending) {
+                      return;
+                    }
+                    connectorRetry.mutate({
+                      chatId: props.chatId,
+                      mailboxId: props.mailboxId,
+                      messageId,
+                      toolCallId,
+                    });
+                  },
+                }
+          }
         />
       ) : null}
       {accessDenied ? (

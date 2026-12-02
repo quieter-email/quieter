@@ -104,6 +104,7 @@ export const orpcActions = {
       "write",
       "Ask Quieter about a mailbox. Use a new messageId UUID for each turn and the same chatId to continue a chat.",
     ],
+    retryConnectorWrite: "internal",
     transcribeAudio: ["read", "Transcribe a base64 audio recording."],
   },
   connectors: {

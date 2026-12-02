@@ -72,6 +72,7 @@ export type ExceptionalActivity =
       id: string;
       kind: "failure";
       message: string;
+      retryTodoist?: boolean;
       sources: MailSource[];
       title: string;
     }
@@ -548,6 +549,7 @@ const describeActivity = (
   if (part.state === "output-error" || returnedError?.success === true) {
     const unconfirmed =
       name === "connector_write" &&
+      !("attempted" in part && part.attempted === false) &&
       (part.state === "output-error" ||
         returnedError?.data?.status !== "rejected");
     let message = "The action could not be completed. Try again.";
@@ -561,6 +563,12 @@ const describeActivity = (
       id: part.toolCallId,
       kind: "failure",
       message,
+      retryTodoist:
+        unconfirmed &&
+        typeof part.input === "object" &&
+        part.input !== null &&
+        "provider" in part.input &&
+        part.input.provider === "todoist",
       sources: [],
       title: unconfirmed ? "Couldn't confirm this change" : operation.failed,
     };

@@ -33,6 +33,7 @@ import { assertCanUseAi } from "../ai-access";
 import { recordAiGeneratedMailBody } from "../ai-mail-authorship";
 import { loadAiAgentContext, serializeAiAgentContext } from "../ai-memory";
 import { decodeChatStreamError } from "../chat-errors";
+import { retryTodoistConnectorWrite } from "../chat/connector-write-journal";
 import {
   cancelForegroundExchangeParts,
   FOREGROUND_LEASE_MS,
@@ -41,7 +42,11 @@ import {
 } from "../chat/continuation";
 import { createAiChatResponse } from "../chat/service";
 import { assertAccessibleMailbox } from "../mailbox/service";
-import { mailboxIdSchema, protectedProcedure } from "./base";
+import {
+  browserSessionProcedure,
+  mailboxIdSchema,
+  protectedProcedure,
+} from "./base";
 
 const chatIdSchema = z.string().trim().min(1).max(128);
 const chatTitleSchema = z.string().trim().min(1).max(CHAT_RENAME_MAX_LENGTH);
@@ -170,11 +175,9 @@ export const chatRouter = {
         return { cancelled: true };
       });
     }),
-
   defaults: protectedProcedure
     .route({ method: "GET" })
     .handler(() => ({ model: resolveChatModel() })),
-
   delete: protectedProcedure
     .input(z.object({ chatId: chatIdSchema, mailboxId: mailboxIdSchema }))
     .handler(async ({ context, input }) => {
@@ -194,7 +197,6 @@ export const chatRouter = {
         );
       return { deleted: true, id: authorizedChat.id };
     }),
-
   get: protectedProcedure
     .route({ method: "GET" })
     .input(
@@ -257,7 +259,6 @@ export const chatRouter = {
         updatedAt: authorizedChat.updatedAt,
       };
     }),
-
   list: protectedProcedure
     .route({ method: "GET" })
     .input(
@@ -308,11 +309,9 @@ export const chatRouter = {
         .orderBy(desc(chat.updatedAt), desc(chat.id))
         .limit(CHAT_LIST_PAGE_SIZE);
     }),
-
   modelTokenRates: protectedProcedure
     .route({ method: "GET" })
     .handler(getChatModelTokenRates),
-
   rename: protectedProcedure
     .input(
       z.object({
@@ -344,7 +343,6 @@ export const chatRouter = {
       }
       return updatedChat;
     }),
-
   reply: protectedProcedure
     .input(
       z.object({
@@ -429,7 +427,26 @@ export const chatRouter = {
         throw error;
       }
     }),
-
+  retryConnectorWrite: browserSessionProcedure
+    .input(
+      z.object({
+        chatId: chatIdSchema,
+        mailboxId: mailboxIdSchema,
+        messageId: chatIdSchema,
+        toolCallId: z.string().min(1).max(256),
+      })
+    )
+    .handler(async ({ context, input, signal }) => {
+      await assertAccessibleMailbox({
+        mailboxId: input.mailboxId,
+        userId: context.userId,
+      });
+      return await retryTodoistConnectorWrite({
+        ...input,
+        signal,
+        userId: context.userId,
+      });
+    }),
   transcribeAudio: protectedProcedure
     .input(chatAudioTranscriptionSchema)
     .handler(async ({ context, input, signal }) => {

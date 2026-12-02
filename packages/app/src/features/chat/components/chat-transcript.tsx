@@ -41,6 +41,9 @@ type ChatTranscriptProps = {
   onRetry?: () => void;
   onSuggestion?: (text: string) => void;
   requestPending?: boolean;
+  retryConnectorWrite?: ComponentProps<
+    typeof ChatMessage
+  >["retryConnectorWrite"];
   revealMessage?: ChatViewProps["revealMessage"];
 };
 
@@ -71,6 +74,7 @@ export const ChatTranscript = ({
   onRetry,
   onSuggestion,
   requestPending = false,
+  retryConnectorWrite,
   revealMessage,
 }: ChatTranscriptProps) => {
   const viewportRef = useRef<HTMLDivElement | null>(null);
@@ -137,6 +141,7 @@ export const ChatTranscript = ({
       key={message.id}
       message={message}
       onQuote={olderMessageIds.has(message.id) ? onQuote : undefined}
+      retryConnectorWrite={retryConnectorWrite}
       onSuggestion={
         message === lastMessage &&
         message.id === completedAssistantMessageId &&

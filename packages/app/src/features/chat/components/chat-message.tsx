@@ -248,6 +248,7 @@ export const ChatMessage = ({
   isStreaming,
   message,
   onQuote,
+  retryConnectorWrite,
   onSuggestion,
 }: {
   approvals: ChatToolApproval[];
@@ -257,6 +258,10 @@ export const ChatMessage = ({
   isStreaming: boolean;
   message: UIMessage;
   onQuote?: (text: string) => void;
+  retryConnectorWrite?: {
+    pendingToolCallId: string | undefined;
+    run: (messageId: string, toolCallId: string) => void;
+  };
   onSuggestion?: (text: string) => void;
 }) => {
   const text = getMessageText(message.parts);
@@ -330,7 +335,31 @@ export const ChatMessage = ({
               <MarkdownContent markdown={segment.text} />
             </Suspense>
           ) : (
-            <ToolActivity activity={segment} isStreaming={isStreaming} />
+            <>
+              <ToolActivity activity={segment} isStreaming={isStreaming} />
+              {segment.kind === "failure" &&
+                segment.retryTodoist === true &&
+                retryConnectorWrite !== undefined && (
+                  <ActionFooter className="mt-2">
+                    <Button
+                      disabled={
+                        retryConnectorWrite.pendingToolCallId !== undefined
+                      }
+                      onClick={() => {
+                        retryConnectorWrite.run(message.id, segment.id);
+                      }}
+                      pending={
+                        retryConnectorWrite.pendingToolCallId === segment.id
+                      }
+                      pendingLabel="Retrying…"
+                      size="xs"
+                      type="button"
+                    >
+                      Retry original change
+                    </Button>
+                  </ActionFooter>
+                )}
+            </>
           )}
         </ChatEntry>
       ))}
