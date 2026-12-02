@@ -12,21 +12,11 @@ import type { ReactNode } from "react";
 
 import { HomeAtmosphericBackground } from "./lazy-webgl-backgrounds";
 import {
-  focusConversation,
-  PreviewAssistant,
-} from "./product-preview/assistant-preview";
-import {
-  CalendarPreview,
-  ComposePreview,
-  ReminderPreview,
-  SearchPreview,
-} from "./product-preview/feature-previews";
-import {
   DeliveryPreview,
   KeyValueListPreview,
   SendCodePreview,
 } from "./product-preview/managed-previews";
-import { ScaledPreview } from "./product-preview/scaled-preview";
+import { ProductPreview } from "./product-preview/product-preview";
 import { ResponsiveCopy } from "./responsive-copy";
 import { Reveal, RevealChild } from "./reveal";
 import { WaitlistForm } from "./waitlist-form";
@@ -443,12 +433,7 @@ const GmailChapter = () => (
             description="A question in plain words, an answer from every account, and the exact emails it came from."
             title="Ask your mailbox"
           />
-          <div aria-hidden className="home-stage home-ask-stage" inert>
-            <PreviewAssistant
-              conversation={focusConversation}
-              showMentionTrigger={false}
-            />
-          </div>
+          <ProductPreview className="home-stage home-ask-stage" name="ask" />
         </RevealChild>
         <div className="home-bento-column">
           <RevealChild className="home-tile home-find-tile">
@@ -461,22 +446,20 @@ const GmailChapter = () => (
               }
               title="Find it in seconds"
             />
-            <ScaledPreview
-              baseWidth={397}
+            <ProductPreview
               className="home-stage home-find-stage"
-              initialScale={1}
-            >
-              <SearchPreview />
-            </ScaledPreview>
+              name="find"
+            />
           </RevealChild>
           <RevealChild className="home-tile home-reminder-tile">
             <TileHeading
               description="Snooze mail, or get nudged when nobody replies."
               title="Back when you need it"
             />
-            <div aria-hidden className="home-stage home-reminder-stage" inert>
-              <ReminderPreview />
-            </div>
+            <ProductPreview
+              className="home-stage home-reminder-stage"
+              name="reminder"
+            />
           </RevealChild>
         </div>
       </Reveal>
@@ -494,18 +477,20 @@ const GmailChapter = () => (
             description="Snippets behind a slash, dictation, signatures, and sending at the right time."
             title="Write it once"
           />
-          <div aria-hidden className="home-stage home-compose-stage" inert>
-            <ComposePreview />
-          </div>
+          <ProductPreview
+            className="home-stage home-compose-stage"
+            name="compose"
+          />
         </RevealChild>
         <RevealChild className="home-tile home-stage-tile">
           <TileHeading
             description="Google and Outlook calendars. Add invitations straight from email."
             title="Your calendar, beside your mail"
           />
-          <div aria-hidden className="home-stage home-calendar-stage" inert>
-            <CalendarPreview />
-          </div>
+          <ProductPreview
+            className="home-stage home-calendar-stage"
+            name="calendar"
+          />
         </RevealChild>
       </Reveal>
       <Reveal className="home-tile home-assistant-strip">
