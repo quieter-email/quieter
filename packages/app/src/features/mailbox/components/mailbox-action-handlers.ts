@@ -489,11 +489,11 @@ export const createMailboxActionHandlers = ({
       attempt.reopen = true;
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: ["messages", mailboxId] }),
-        ...threadIds.map(async (threadId) =>
-          queryClient.invalidateQueries({
+        ...threadIds.map(async (threadId) => {
+          await queryClient.invalidateQueries({
             queryKey: getThreadQueryKey(mailboxId, threadId),
-          })
-        ),
+          });
+        }),
       ]);
     };
     const resume = async (pending: PendingMailSnoozeRequest) => {
