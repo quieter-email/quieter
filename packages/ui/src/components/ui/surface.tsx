@@ -14,17 +14,28 @@ export const surfaceVariants = cva("", {
       chrome: "bubble",
       className: "rounded-section",
     },
+    // Consecutive end-aligned bubbles tighten the corners where they meet.
+    { bubbleStack: "first", chrome: "bubble", className: "rounded-br-sm" },
+    { bubbleStack: "middle", chrome: "bubble", className: "rounded-r-sm" },
+    { bubbleStack: "last", chrome: "bubble", className: "rounded-tr-sm" },
     {
       chrome: "inset",
       className: "rounded-[calc(var(--radius-section)_-_var(--spacing)*0.5)]",
     },
   ],
   defaultVariants: {
+    bubbleStack: "single",
     chrome: "default",
     padding: "default",
     variant: "section",
   },
   variants: {
+    bubbleStack: {
+      first: null,
+      last: null,
+      middle: null,
+      single: null,
+    },
     chrome: {
       bubble: null,
       compact: null,
@@ -54,6 +65,7 @@ export const surfaceVariants = cva("", {
 });
 
 export const Surface = ({
+  bubbleStack,
   className,
   chrome,
   padding,
@@ -61,7 +73,10 @@ export const Surface = ({
   ...props
 }: ComponentPropsWithoutRef<"div"> & VariantProps<typeof surfaceVariants>) => (
   <div
-    className={cn(surfaceVariants({ chrome, padding, variant }), className)}
+    className={cn(
+      surfaceVariants({ bubbleStack, chrome, padding, variant }),
+      className
+    )}
     {...props}
   />
 );

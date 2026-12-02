@@ -27,7 +27,7 @@ import { Textarea } from "@quieter/ui/textarea";
 import { toast } from "@quieter/ui/toast";
 import type { UIMessage } from "ai";
 import { lazy, Suspense, useCallback, useRef, useState } from "react";
-import type { KeyboardEvent, ReactNode } from "react";
+import type { ComponentProps, KeyboardEvent, ReactNode } from "react";
 
 export const preloadChatMarkdown = async () => {
   const { MarkdownContent } = await import("./markdown-content");
@@ -96,12 +96,16 @@ const QuoteMessage = ({
   </IconButtonTooltip>
 );
 
+type BubbleStack = ComponentProps<typeof Surface>["bubbleStack"];
+
 const UserMessage = ({
+  bubbleStack,
   edit,
   messageId,
   onQuote,
   text,
 }: {
+  bubbleStack: BubbleStack;
   edit?: MessageEdit;
   messageId: string;
   onQuote?: (text: string) => void;
@@ -161,6 +165,7 @@ const UserMessage = ({
         </div>
       ) : null}
       <Surface
+        bubbleStack={bubbleStack}
         chrome="bubble"
         className={cn({
           "max-w-2/3": !editing,
@@ -234,6 +239,7 @@ const UserMessage = ({
 
 export const ChatMessage = ({
   approvals,
+  bubbleStack = "single",
   edit,
   entering = false,
   isStreaming,
@@ -242,6 +248,7 @@ export const ChatMessage = ({
   onSuggestion,
 }: {
   approvals: ChatToolApproval[];
+  bubbleStack?: BubbleStack;
   edit?: MessageEdit;
   entering?: boolean;
   isStreaming: boolean;
@@ -259,6 +266,7 @@ export const ChatMessage = ({
     return (
       <ChatEntry animateOnMount={entering}>
         <UserMessage
+          bubbleStack={bubbleStack}
           edit={edit}
           messageId={message.id}
           onQuote={onQuote}
