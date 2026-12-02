@@ -54,6 +54,7 @@ type DropSettle = {
   source: DOMRect;
   sticky: boolean;
   target: Omit<DropTarget, "zone">;
+  timed: boolean;
 };
 
 const getEventSegments = (items: ScheduleItem[], item: ScheduleItem) =>
@@ -72,6 +73,7 @@ const getSegmentPositions = (segments: ScheduleItem[]) =>
     .toSorted();
 
 export const useScheduleEventDrag = ({
+  axes,
   hourHeight,
   items,
   onEventMove,
@@ -79,6 +81,7 @@ export const useScheduleEventDrag = ({
   scrollRef,
   timeFormat,
 }: {
+  axes: ScheduleProps["axes"];
   hourHeight: number;
   items: ScheduleItem[];
   onEventMove: ScheduleProps["onEventMove"];
@@ -154,6 +157,8 @@ export const useScheduleEventDrag = ({
       ?.closest<HTMLElement>("[data-schedule-drop-date]");
     let target: DropTarget | null = null;
     if (zone && scroller.contains(zone) && zone.dataset.scheduleDropDate) {
+      const date = zone.dataset.scheduleDropDate;
+      const axis = axes?.get(date);
       const kind = zone.dataset.scheduleDropKind;
       const allDay =
         kind === "all-day" || (kind === "date" && drag.item.allDay);
@@ -162,7 +167,7 @@ export const useScheduleEventDrag = ({
           ? Math.max(
               0,
               Math.min(
-                1425,
+                Math.ceil((axis?.length ?? 1440) / 15) * 15 - 15,
                 Math.round(
                   (((drag.y - zone.getBoundingClientRect().top) * 60) /
                     hourHeight -
@@ -171,11 +176,12 @@ export const useScheduleEventDrag = ({
                 ) * 15
               )
             )
-          : drag.item.startMinute;
+          : (axes?.get(drag.item.date)?.clockTimeAt(drag.item.startMinute)
+              .minute ?? drag.item.startMinute);
       if (kind === "time" || kind === "all-day" || kind === "date") {
         target = {
           allDay,
-          date: zone.dataset.scheduleDropDate,
+          date,
           minute: allDay ? 0 : minute,
           zone,
         };
@@ -195,7 +201,12 @@ export const useScheduleEventDrag = ({
       drag.marker.hidden = false;
       drag.marker.style.transform = `translateY(${(target.minute * hourHeight) / 60}px)`;
       if (drag.marker.firstElementChild) {
-        const label = formatTimeMinute(target.minute, timeFormat);
+        const clock = axes?.get(target.date)?.clockTimeAt(target.minute);
+        const label = formatTimeMinute(
+          clock?.minute ?? target.minute,
+          timeFormat,
+          clock?.offset
+        );
         if (drag.marker.firstElementChild.textContent !== label) {
           drag.marker.firstElementChild.textContent = label;
         }
@@ -245,7 +256,7 @@ export const useScheduleEventDrag = ({
       window.removeEventListener("blur", cancel);
       cancel();
     };
-  }, [cancel, clearSettle, rangeKey, scrollRef]);
+  }, [axes, cancel, clearSettle, rangeKey, scrollRef]);
 
   useLayoutEffect(() => {
     const settle = settleRef.current;
@@ -272,7 +283,7 @@ export const useScheduleEventDrag = ({
         (segment) =>
           segment.date === target.date &&
           segment.allDay === target.allDay &&
-          (target.allDay ||
+          (!settle.timed ||
             segment.startMinute === target.minute ||
             settle.segments.length > 1)
       )
@@ -465,11 +476,17 @@ export const useScheduleEventDrag = ({
       const target = settled?.phase === "dragging" ? settled.target : null;
       suppressClickRef.current = drag.phase === "dragging";
       const scroller = scrollRef.current;
+      const timed = target?.zone.dataset.scheduleDropKind === "time";
+      const sourceMinute =
+        timed || drag.item.allDay
+          ? drag.item.startMinute
+          : (axes?.get(drag.item.date)?.clockTimeAt(drag.item.startMinute)
+              .minute ?? drag.item.startMinute);
       const moving =
         target !== null &&
         (target.allDay !== drag.item.allDay ||
           target.date !== drag.item.date ||
-          target.minute !== drag.item.startMinute);
+          target.minute !== sourceMinute);
       if (target && moving && settled?.phase === "dragging" && scroller) {
         clearSettle();
         const settle: DropSettle = {
@@ -491,6 +508,7 @@ export const useScheduleEventDrag = ({
             date: target.date,
             minute: target.minute,
           },
+          timed,
         };
         settleRef.current = settle;
       }
@@ -501,7 +519,7 @@ export const useScheduleEventDrag = ({
           date: target.date,
           id: drag.item.id,
           minute: target.minute,
-          source: { date: drag.item.date, minute: drag.item.startMinute },
+          source: { date: drag.item.date, minute: sourceMinute },
         });
       }
     },

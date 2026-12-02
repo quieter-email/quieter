@@ -20,6 +20,7 @@ import type {
   CalendarRef,
   CalendarSummary,
 } from "@quieter/calendar";
+import { getCalendarEventClockTimes } from "@quieter/calendar/time";
 import { ActionFooter } from "@quieter/ui/action-footer";
 import { Button } from "@quieter/ui/button";
 import { Checkbox, CheckboxIndicator } from "@quieter/ui/checkbox";
@@ -63,6 +64,7 @@ import type {
 } from "../domain/calendar-event-editor";
 import {
   createCalendarEventForm,
+  getCalendarEventFormTimeSeed,
   getCalendarRefKey,
   parseCalendarEventForm,
 } from "../domain/calendar-event-form";
@@ -140,6 +142,16 @@ export const CalendarEventEditor = ({
   const state = useSelector(store, (current) => current);
   const form = state.values;
   const { baseEvent } = state;
+  const initialTime = editor.kind === "create" ? editor.time : baseEvent?.time;
+  const timeSeed = getCalendarEventFormTimeSeed(form, initialTime);
+  const clockTimes =
+    timeSeed && initialTime?.kind === "timed"
+      ? getCalendarEventClockTimes(initialTime, form.timeZone)
+      : undefined;
+  const startOffset = timeSeed?.start
+    ? clockTimes?.startTime.offset
+    : undefined;
+  const endOffset = timeSeed?.end ? clockTimes?.endTime.offset : undefined;
   const self = baseEvent?.attendees.find((attendee) => attendee.self);
   const dirty = isCalendarEditorDirty(state);
   const [mergeChoices, setMergeChoices] = useState<
@@ -253,7 +265,11 @@ export const CalendarEventEditor = ({
     }
     let draft: CalendarEventDraft;
     try {
-      draft = parseCalendarEventForm(form, state.baseEvent, proposalTime);
+      draft = parseCalendarEventForm(form, state.baseEvent, {
+        fixedTime: proposalTime,
+        initialTime:
+          editor.kind === "create" && form.allDay ? undefined : initialTime,
+      });
     } catch (error) {
       let message = "Check the event details.";
       if (error instanceof z.ZodError) {
@@ -661,6 +677,11 @@ export const CalendarEventEditor = ({
                             disabled={pending}
                             value={form.startTime}
                           />
+                          {startOffset ? (
+                            <FieldDescription className="ml-2.5">
+                              UTC{startOffset}
+                            </FieldDescription>
+                          ) : null}
                         </Field>
                         <Icon
                           className="mt-2.5"
@@ -691,6 +712,11 @@ export const CalendarEventEditor = ({
                             disabled={pending}
                             value={form.endTime}
                           />
+                          {endOffset ? (
+                            <FieldDescription className="ml-2.5">
+                              UTC{endOffset}
+                            </FieldDescription>
+                          ) : null}
                         </Field>
                       </>
                     )}

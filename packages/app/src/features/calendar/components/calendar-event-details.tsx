@@ -2,6 +2,7 @@
 
 import { Cancel01Icon } from "@hugeicons/core-free-icons";
 import type { CalendarEvent } from "@quieter/calendar";
+import { getCalendarEventClockTimes } from "@quieter/calendar/time";
 import { ActionFooter } from "@quieter/ui/action-footer";
 import { Button } from "@quieter/ui/button";
 import { useDateTimePreferences } from "@quieter/ui/date-time-preferences";
@@ -58,6 +59,10 @@ export const CalendarEventDetails = ({
     minute: "2-digit",
     timeZone,
   });
+  const clocks =
+    event.time.kind === "timed"
+      ? getCalendarEventClockTimes(event.time, timeZone)
+      : undefined;
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       <WorkspaceHeader>
@@ -101,8 +106,14 @@ export const CalendarEventDetails = ({
                 <>
                   <p>{dateFormatter.format(new Date(event.time.start))}</p>
                   <p>
-                    {timeFormatter.format(new Date(event.time.start))} to{" "}
-                    {timeFormatter.format(new Date(event.time.end))}
+                    {timeFormatter.format(new Date(event.time.start))}
+                    {clocks?.startTime.offset
+                      ? ` UTC${clocks.startTime.offset}`
+                      : ""}{" "}
+                    to {timeFormatter.format(new Date(event.time.end))}
+                    {clocks?.endTime.offset
+                      ? ` UTC${clocks.endTime.offset}`
+                      : ""}
                   </p>
                   {dateFormatter.format(new Date(event.time.start)) ===
                   dateFormatter.format(new Date(event.time.end)) ? null : (
