@@ -70,7 +70,7 @@ export const UnifiedSidebarLabelNav = ({
   const replaceLabelFilters = useSidebarLabelFilterReplacement();
   const [labelDialog, setLabelDialog] =
     useState<SidebarLabelDialogState | null>(null);
-  const hiddenLabelVisibility = useSidebarLabelVisibility();
+  const sidebarLabelVisibility = useSidebarLabelVisibility();
   const mailboxes = groups
     .flatMap((group) => group.mailboxes)
     .filter(
@@ -119,7 +119,7 @@ export const UnifiedSidebarLabelNav = ({
     const hiddenIds = computeEffectiveHiddenLabelIds(
       mailbox.provider === "managed" ? "managed" : "gmail",
       userLabels,
-      new Set(hiddenLabelVisibility.get(mailbox.id))
+      sidebarLabelVisibility.get(mailbox.id)
     );
     for (const label of userLabels) {
       const nameKey = normalizeLabelSelectionKey(label.name);

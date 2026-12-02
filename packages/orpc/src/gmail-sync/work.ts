@@ -101,7 +101,7 @@ export const createGmailAutomationRuntime = (input: {
       context ??= (async () => {
         const labels = await syncGmailLabels(
           input.mailboxId,
-          await listLabels(input.accessToken)
+          async (signal) => await listLabels(input.accessToken, signal)
         );
         const candidates = labels
           .filter(

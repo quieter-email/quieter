@@ -19,6 +19,7 @@ import { publishMailboxChange } from "../mailbox-changes";
 import { getAuthorizedManagedMailbox } from "../mailbox/access";
 import { assertAccessibleMailbox } from "../mailbox/service";
 import { appendManagedMailboxContentChange } from "../managed-mail/changes";
+import { lockMailboxLabelOrganization } from "./label-organization-repository";
 
 type MailboxActor = { mailboxId: string; userId: string };
 
@@ -43,6 +44,7 @@ export const updateLabelOrganization = async (
     await getAuthorizedManagedMailbox({ ...actor, requiredRoles: ["manager"] });
   }
   const result = await db.transaction(async (tx) => {
+    await lockMailboxLabelOrganization(tx, actor.mailboxId);
     let scopedAction = action;
     if (action.kind === "move-label") {
       const requestedIds = new Set([

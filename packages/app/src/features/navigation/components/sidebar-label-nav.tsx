@@ -88,7 +88,7 @@ export const SidebarLabelNav = ({
   ) {
     setLabelDialog(null);
   }
-  const hiddenLabelVisibility = useSidebarLabelVisibility();
+  const sidebarLabelVisibility = useSidebarLabelVisibility();
   const {
     data: labels,
     isError: areLabelsError,
@@ -116,11 +116,10 @@ export const SidebarLabelNav = ({
   const userLabels = getUserLabels(
     labelUpdates.project(labels ?? [], labelUpdateState)
   );
-  const hiddenLabelIds = new Set(hiddenLabelVisibility.get(mailboxId ?? ""));
   const effectiveHiddenLabelIds = computeEffectiveHiddenLabelIds(
     mailboxProvider,
     userLabels,
-    hiddenLabelIds
+    sidebarLabelVisibility.get(mailboxId ?? "")
   );
   const visibleUserLabels = userLabels.filter(
     (label) => !effectiveHiddenLabelIds.has(label.id)

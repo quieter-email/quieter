@@ -19,9 +19,8 @@ import { getAutoLabelPrompt } from "@quieter/app/features/message-labels/domain/
 import {
   MAX_VISIBLE_SIDEBAR_LABELS,
   computeEffectiveHiddenLabelIds,
+  updateSidebarLabelVisibility,
   useSidebarLabelVisibility,
-  readHiddenLabelIds,
-  writeHiddenLabelIds,
 } from "@quieter/app/features/message-labels/domain/sidebar-label-visibility";
 import { getUserLabels } from "@quieter/app/features/message-search/state/message-list-search-state";
 import {
@@ -228,7 +227,7 @@ export const LabelsWorkspacePanel = ({
   const [automationLabelId, setAutomationLabelId] = useState<string | null>(
     null
   );
-  const hiddenLabelVisibility = useSidebarLabelVisibility();
+  const sidebarLabelVisibility = useSidebarLabelVisibility();
   const {
     data: labels,
     isError: areLabelsError,
@@ -268,11 +267,10 @@ export const LabelsWorkspacePanel = ({
     labelUpdates.project(labels ?? [], labelUpdateState)
   );
   const userLabels = orderMailboxLabels(sidebarLabels, organization.labelOrder);
-  const hiddenLabelIds = new Set(hiddenLabelVisibility.get(mailboxId ?? ""));
   const effectiveHiddenLabelIds = computeEffectiveHiddenLabelIds(
     mailboxProvider,
     sidebarLabels,
-    hiddenLabelIds
+    sidebarLabelVisibility.get(mailboxId ?? "")
   );
   const visibleLabelCount = sidebarLabels.filter(
     (label) => !effectiveHiddenLabelIds.has(label.id)
@@ -370,15 +368,6 @@ export const LabelsWorkspacePanel = ({
       label,
     ]);
   }
-
-  const setMailboxHiddenLabelIds = (
-    updater: (current: Set<string>) => Set<string>
-  ) => {
-    if (!isNonemptyMailboxId(mailboxId)) {
-      return;
-    }
-    writeHiddenLabelIds(mailboxId, updater(readHiddenLabelIds(mailboxId)));
-  };
 
   const invalidateLabels = async () => {
     if (!isNonemptyMailboxId(mailboxId)) {
@@ -483,11 +472,11 @@ export const LabelsWorkspacePanel = ({
         });
         labelId = label.id;
       }
-      if (visibleLabelCount >= MAX_VISIBLE_SIDEBAR_LABELS) {
-        setMailboxHiddenLabelIds((current) => {
-          current.add(labelId);
-          return current;
-        });
+      if (
+        mailboxProvider === "gmail" &&
+        visibleLabelCount >= MAX_VISIBLE_SIDEBAR_LABELS
+      ) {
+        updateSidebarLabelVisibility(mailboxId, labelId, "hide");
       }
       await invalidateLabels();
     } catch (error) {
@@ -594,20 +583,11 @@ export const LabelsWorkspacePanel = ({
       return;
     }
 
-    setMailboxHiddenLabelIds((current) => {
-      const isShown = !effectiveHiddenLabelIds.has(label.id);
-      if (isShown) {
-        current.add(label.id);
-      } else {
-        if (visibleLabelCount >= MAX_VISIBLE_SIDEBAR_LABELS) {
-          toast.error("Hide one label before showing another.");
-          return current;
-        }
-
-        current.delete(label.id);
-      }
-      return current;
-    });
+    updateSidebarLabelVisibility(
+      mailboxId,
+      label.id,
+      effectiveHiddenLabelIds.has(label.id) ? "show" : "hide"
+    );
   };
 
   const moveLabel = async (
