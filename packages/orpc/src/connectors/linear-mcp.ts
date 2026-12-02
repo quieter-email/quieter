@@ -65,10 +65,10 @@ const createBoundedFetch = (signal?: AbortSignal): typeof fetch =>
     },
     { preconnect: workersFetch.preconnect }
   );
-const withLinearMcpClient = async <TValue>(
-  input: { accessToken: string; signal?: AbortSignal },
-  run: (client: MCPClient) => Promise<TValue>
-) => {
+const openLinearMcpConnection = async (input: {
+  accessToken: string;
+  signal?: AbortSignal;
+}) => {
   const client = await createMCPClient({
     maxRetries: 0,
     transport: {
@@ -78,11 +78,92 @@ const withLinearMcpClient = async <TValue>(
       url: LINEAR_MCP_URL,
     },
   });
+  let tools: ReturnType<MCPClient["listTools"]> | undefined;
+  return {
+    client,
+    listTools: async (signal?: AbortSignal, refresh = false) => {
+      signal?.throwIfAborted();
+      const request =
+        !refresh && tools !== undefined
+          ? tools
+          : client.listTools({ options: { signal } });
+      tools = request;
+      try {
+        return await request;
+      } catch (error) {
+        if (tools === request) {
+          tools = undefined;
+        }
+        throw error;
+      }
+    },
+  };
+};
+
+type LinearMcpConnection = Awaited<ReturnType<typeof openLinearMcpConnection>>;
+
+export const createLinearMcpScope = (signal: AbortSignal) => {
+  const connections = new Map<string, Promise<LinearMcpConnection>>();
+  let closed = false;
+  return {
+    close: async () => {
+      closed = true;
+      const active = [...connections.values()];
+      connections.clear();
+      await Promise.allSettled(
+        active.map(async (connection) => {
+          const { client } = await connection;
+          await client.close();
+        })
+      );
+    },
+    get: async (connectionId: string, accessToken: string) => {
+      signal.throwIfAborted();
+      if (closed) {
+        throw new Error("This connected account session has ended.");
+      }
+      const key = JSON.stringify([connectionId, accessToken]);
+      const existing = connections.get(key);
+      if (existing !== undefined) {
+        return await existing;
+      }
+      const connection = openLinearMcpConnection({ accessToken, signal });
+      connections.set(key, connection);
+      try {
+        return await connection;
+      } catch (error) {
+        if (connections.get(key) === connection) {
+          connections.delete(key);
+        }
+        throw error;
+      }
+    },
+  };
+};
+
+export type LinearMcpScope = ReturnType<typeof createLinearMcpScope>;
+
+const withLinearMcpClient = async <TValue>(
+  input: {
+    accessToken: string;
+    connectionId?: string;
+    scope?: LinearMcpScope;
+    signal?: AbortSignal;
+  },
+  run: (connection: LinearMcpConnection) => Promise<TValue>
+) => {
+  input.signal?.throwIfAborted();
+  if (input.scope !== undefined && input.connectionId !== undefined) {
+    return await run(
+      await input.scope.get(input.connectionId, input.accessToken)
+    );
+  }
+  const connection = await openLinearMcpConnection(input);
 
   try {
-    return await run(client);
+    return await run(connection);
   } finally {
-    await client.close();
+    await connection.client.close();
   }
 };
 
@@ -132,6 +213,7 @@ const callTool = async (input: {
   call: LinearMcpToolCallInput;
   client: MCPClient;
   maxOutputBytes: number;
+  signal?: AbortSignal;
 }): Promise<LinearMcpToolCallResult> => {
   const startedAt = Date.now();
   const base = {
@@ -158,6 +240,7 @@ const callTool = async (input: {
     const output: unknown = await input.client.callTool({
       arguments: input.call.arguments ?? {},
       name: input.call.toolName,
+      options: { signal: input.signal },
     });
     // MCP reports in-band tool failures through isError instead of the
     // transport rejecting, so a resolved result can still be an error.
@@ -210,24 +293,29 @@ const callTool = async (input: {
 
 export const listLinearMcpToolsForUser = async (input: {
   connectionId?: string;
+  refresh?: boolean;
+  scope?: LinearMcpScope;
   signal?: AbortSignal;
   userId: string;
 }): Promise<LinearMcpToolDescriptor[]> =>
   await runAuthorizedConnector(
     { ...input, provider: "linear" },
     async (accessToken, signal) =>
-      await withLinearMcpClient({ accessToken, signal }, async (client) => {
-        const { tools } = await client.listTools();
-        return tools.map((tool) => ({
-          ...(tool.description === undefined
-            ? {}
-            : { description: tool.description }),
-          ...(tool.inputSchema === undefined
-            ? {}
-            : { inputSchema: tool.inputSchema }),
-          name: tool.name,
-        }));
-      })
+      await withLinearMcpClient(
+        { ...input, accessToken, signal },
+        async (connection) => {
+          const { tools } = await connection.listTools(signal, input.refresh);
+          return tools.map((tool) => ({
+            ...(tool.description === undefined
+              ? {}
+              : { description: tool.description }),
+            ...(tool.inputSchema === undefined
+              ? {}
+              : { inputSchema: tool.inputSchema }),
+            name: tool.name,
+          }));
+        }
+      )
   );
 
 export const runLinearMcpToolCallsForUser = async (input: {
@@ -235,8 +323,10 @@ export const runLinearMcpToolCallsForUser = async (input: {
   connectionId?: string;
   maxCalls?: number;
   maxOutputBytes?: number;
+  scope?: LinearMcpScope;
   signal?: AbortSignal;
   userId: string;
+  writeCatalogAlreadyReviewed?: boolean;
 }): Promise<LinearMcpToolCallResult[]> => {
   const calls = input.calls.slice(0, input.maxCalls ?? DEFAULT_MAX_CALLS);
   const includesWrite = calls.some((call) =>
@@ -249,29 +339,38 @@ export const runLinearMcpToolCallsForUser = async (input: {
       replayAfterRefresh: includesWrite ? false : undefined,
     },
     async (accessToken, signal) =>
-      await withLinearMcpClient({ accessToken, signal }, async (client) => {
-        const { tools } = await client.listTools();
-        const results: LinearMcpToolCallResult[] = [];
-        for (const call of calls) {
-          const descriptor = tools.find((tool) => tool.name === call.toolName);
-          if (!descriptor) {
-            throw new Error(
-              "The connected action is no longer available. Review it again."
-            );
-          }
-          const schema = z.fromJSONSchema(
-            z.record(z.string(), z.unknown()).parse(descriptor.inputSchema)
+      await withLinearMcpClient(
+        { ...input, accessToken, signal },
+        async (connection) => {
+          const { tools } = await connection.listTools(
+            signal,
+            includesWrite && input.writeCatalogAlreadyReviewed !== true
           );
-          schema.parse(call.arguments ?? {});
-          // oxlint-disable-next-line eslint/no-await-in-loop -- Tool calls may depend on earlier results or mutate the same workspace.
-          const result = await callTool({
-            call,
-            client,
-            maxOutputBytes: input.maxOutputBytes ?? DEFAULT_MAX_OUTPUT_BYTES,
-          });
-          results.push(result);
+          const results: LinearMcpToolCallResult[] = [];
+          for (const call of calls) {
+            const descriptor = tools.find(
+              (tool) => tool.name === call.toolName
+            );
+            if (!descriptor) {
+              throw new Error(
+                "The connected action is no longer available. Review it again."
+              );
+            }
+            const schema = z.fromJSONSchema(
+              z.record(z.string(), z.unknown()).parse(descriptor.inputSchema)
+            );
+            schema.parse(call.arguments ?? {});
+            // oxlint-disable-next-line eslint/no-await-in-loop -- Tool calls may depend on earlier results or mutate the same workspace.
+            const result = await callTool({
+              call,
+              client: connection.client,
+              maxOutputBytes: input.maxOutputBytes ?? DEFAULT_MAX_OUTPUT_BYTES,
+              signal,
+            });
+            results.push(result);
+          }
+          return results;
         }
-        return results;
-      })
+      )
   );
 };

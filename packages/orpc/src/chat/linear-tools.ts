@@ -10,6 +10,7 @@ import {
   listLinearMcpToolsForUser,
   runLinearMcpToolCallsForUser,
 } from "../connectors/linear-mcp";
+import type { LinearMcpScope } from "../connectors/linear-mcp";
 import {
   getConnectorConnectionForUser,
   getLinearConnectionForUser,
@@ -88,6 +89,7 @@ const getLinearToolError = (operation: string, error: unknown) => {
 
 export const createLinearChatTools = (input: {
   latestUserRequest: string;
+  scope?: LinearMcpScope;
   userId: string;
 }): ToolSet => {
   const connectionIds = new Set(
@@ -175,6 +177,7 @@ export const createLinearChatTools = (input: {
         ],
         connectionId: connection.connectionId,
         maxCalls: 1,
+        ...(input.scope === undefined ? {} : { scope: input.scope }),
         signal: inputCall.signal,
         userId: input.userId,
       });
@@ -216,6 +219,7 @@ export const createLinearChatTools = (input: {
             status: "success" as const,
             tools: await listLinearMcpToolsForUser({
               connectionId: connection.connectionId,
+              ...(input.scope === undefined ? {} : { scope: input.scope }),
               signal: abortSignal,
               userId: input.userId,
             }),

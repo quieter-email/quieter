@@ -90,6 +90,7 @@ import {
   serializeAiAgentContext,
 } from "../ai-memory";
 import { decodeChatStreamError, encodeChatExpectedError } from "../chat-errors";
+import { createLinearMcpScope } from "../connectors/linear-mcp";
 import {
   getMailboxOverviewForUser,
   listGmailLabelsForUser,
@@ -1080,6 +1081,7 @@ const createAiChatResponseInRequest = async (
     input.request.signal,
     responseAbort.signal,
   ]);
+  const linearScope = createLinearMcpScope(exchangeSignal);
   let validated: ValidatedChatRequest;
   try {
     validated = validateChatRequest(input.body);
@@ -1880,6 +1882,7 @@ const createAiChatResponseInRequest = async (
     ...createSemanticMailChatTools({ mailboxId, userId: input.userId }),
     ...createLinearChatTools({
       latestUserRequest,
+      scope: linearScope,
       userId: input.userId,
     }),
     ...createConnectorChatTools({
@@ -2571,6 +2574,7 @@ const createAiChatResponseInRequest = async (
         try {
           await reader.cancel(reason);
         } finally {
+          await linearScope.close();
           input.finishBackgroundTasks();
         }
       },
@@ -2581,6 +2585,7 @@ const createAiChatResponseInRequest = async (
             return;
           }
           if (next.done) {
+            await linearScope.close();
             input.finishBackgroundTasks();
             controller.close();
           } else {
@@ -2588,6 +2593,7 @@ const createAiChatResponseInRequest = async (
           }
         } catch (error) {
           if (!consumerCancelled) {
+            await linearScope.close();
             streamErrorText ??= resolveChatStreamErrorMessage(error);
             await persistInterruption();
             input.finishBackgroundTasks();
