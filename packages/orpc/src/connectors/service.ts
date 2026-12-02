@@ -1,16 +1,20 @@
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 
 import { ORPCError } from "@orpc/server";
+import { actionSpecificationSchema } from "@quieter/ai/action-specification";
 import { db } from "@quieter/database/client";
 import {
   connectorCredential,
   connectorOAuthState,
+  mailboxAgentRevision,
+  mailboxPersonalAgentSetting,
   verification,
 } from "@quieter/database/schema";
 import { requireServerEnv } from "@quieter/env/server";
-import { and, eq, gt, like, lt, sql } from "drizzle-orm";
+import { and, eq, gt, like, lt, or, sql } from "drizzle-orm";
 import { z } from "zod";
 
+import { assertAgentMailboxAccess } from "../mail-agent/access";
 import { pausePersonalAgentConnections } from "../mail-agent/authority";
 import {
   CONNECTOR_PROVIDERS,
@@ -484,6 +488,110 @@ export const completeConnectorOAuth = async (input: {
     result = "refreshed";
   }
   return { provider, result, returnTo: normalizeReturnTo(oauthState.returnTo) };
+};
+
+export const readConnectorAccountAccess = async (input: {
+  connectionId: string;
+  provider: ConnectorProvider;
+  signal?: AbortSignal;
+  userId: string;
+}) => {
+  const [credential] = await db
+    .select({ scopes: connectorCredential.scopes })
+    .from(connectorCredential)
+    .where(
+      and(
+        eq(connectorCredential.id, input.connectionId),
+        eq(connectorCredential.provider, input.provider),
+        eq(connectorCredential.userId, input.userId)
+      )
+    )
+    .limit(1);
+  if (credential === undefined) {
+    throw new ORPCError("NOT_FOUND", {
+      message: "Connected account not found.",
+    });
+  }
+  const scopes = [
+    ...new Set(
+      credential.scopes.split(/[\s,]+/u).filter((scope) => scope !== "")
+    ),
+  ];
+  if (input.provider === "clickup") {
+    const { listClickUpWorkspacesForUser } = await import("./clickup");
+    return { scopes, workspaces: await listClickUpWorkspacesForUser(input) };
+  }
+  return { scopes, workspaces: null };
+};
+
+export const listConnectorActionDependencies = async (input: {
+  connectionId: string;
+  provider: ConnectorProvider;
+  userId: string;
+}) => {
+  await getConnectorConnectionForUser(input);
+  const revisions = await db
+    .select({
+      mailboxId: mailboxPersonalAgentSetting.mailboxId,
+      specification: mailboxAgentRevision.specification,
+    })
+    .from(mailboxPersonalAgentSetting)
+    .innerJoin(
+      mailboxAgentRevision,
+      and(
+        eq(
+          mailboxAgentRevision.mailboxId,
+          mailboxPersonalAgentSetting.mailboxId
+        ),
+        eq(mailboxAgentRevision.createdByUserId, input.userId),
+        or(
+          eq(
+            mailboxAgentRevision.id,
+            mailboxPersonalAgentSetting.activeRevisionId
+          ),
+          eq(
+            mailboxAgentRevision.id,
+            mailboxPersonalAgentSetting.draftRevisionId
+          )
+        )
+      )
+    )
+    .where(eq(mailboxPersonalAgentSetting.userId, input.userId));
+  const mailboxIds = new Set<string>();
+  for (const revision of revisions) {
+    const specification = actionSpecificationSchema.safeParse(
+      revision.specification
+    );
+    if (
+      specification.success &&
+      specification.data.connectors.some(
+        ({ connectionId }) => connectionId === input.connectionId
+      )
+    ) {
+      mailboxIds.add(revision.mailboxId);
+    }
+  }
+  const mailboxes = await Promise.all(
+    [...mailboxIds].map(async (mailboxId) => {
+      try {
+        const { emailAddress } = await assertAgentMailboxAccess({
+          mailboxId,
+          userId: input.userId,
+        });
+        return { emailAddress, mailboxId };
+      } catch (error) {
+        if (error instanceof ORPCError && error.code === "NOT_FOUND") {
+          return null;
+        }
+        throw error;
+      }
+    })
+  );
+  return mailboxes
+    .filter((item) => item !== null)
+    .toSorted((left, right) =>
+      left.emailAddress.localeCompare(right.emailAddress)
+    );
 };
 
 export const disconnectConnector = async (input: {

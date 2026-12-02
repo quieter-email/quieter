@@ -107,6 +107,8 @@ export const orpcActions = {
     transcribeAudio: ["read", "Transcribe a base64 audio recording."],
   },
   connectors: {
+    accountAccess: "internal",
+    actionDependencies: "internal",
     createDesktopSetup: "internal",
     desktopSetupResult: "internal",
     disconnect: [

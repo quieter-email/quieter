@@ -5,7 +5,9 @@ import { desktopSetupOperation } from "../connectors/desktop-setup-contracts";
 import {
   connectorProviderSchema,
   disconnectConnector,
+  listConnectorActionDependencies,
   listConnectors,
+  readConnectorAccountAccess,
   retryConnectorOAuth,
   startConnectorOAuth,
 } from "../connectors/service";
@@ -13,6 +15,37 @@ import { getRequestHeaders } from "../context";
 import { protectedProcedure } from "./base";
 
 export const connectorsRouter = {
+  accountAccess: protectedProcedure
+    .route({ method: "GET" })
+    .input(
+      z.object({
+        connectionId: z.string().trim().min(1),
+        provider: connectorProviderSchema,
+      })
+    )
+    .handler(
+      async ({ context, input, signal }) =>
+        await readConnectorAccountAccess({
+          ...input,
+          signal,
+          userId: context.userId,
+        })
+    ),
+  actionDependencies: protectedProcedure
+    .route({ method: "GET" })
+    .input(
+      z.object({
+        connectionId: z.string().trim().min(1),
+        provider: connectorProviderSchema,
+      })
+    )
+    .handler(
+      async ({ context, input }) =>
+        await listConnectorActionDependencies({
+          ...input,
+          userId: context.userId,
+        })
+    ),
   createDesktopSetup: protectedProcedure
     .input(desktopSetupOperation)
     .handler(async ({ context, input }) => {
