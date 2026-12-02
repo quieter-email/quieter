@@ -2,7 +2,7 @@
 
 import { toastError } from "@quieter/app/lib/error-toast";
 import { rpc } from "@quieter/app/lib/orpc";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 
 export type SemanticSearchKind = "chat" | "mail";
 export type SemanticSearchItem = Awaited<
@@ -19,6 +19,71 @@ export const useSemanticSearchPayer = (mailboxId: string, active: boolean) =>
     retry: false,
   });
 
+// Search preparation starts on its own: once a scope has a payer, background
+// batches keep it current. The start is a query so every observer of the
+// same mailbox shares one request.
+export const useSemanticSearchPreparation = ({
+  active,
+  kind,
+  mailboxId,
+  poll,
+}: {
+  active: boolean;
+  kind: SemanticSearchKind;
+  mailboxId: string;
+  poll: boolean;
+}) => {
+  const queryClient = useQueryClient();
+  const payer = useSemanticSearchPayer(mailboxId, active);
+  const statusKey = ["mailbox", mailboxId, "semantic-index-status", kind];
+  const preparation = useQuery({
+    enabled: active && mailboxId !== "",
+    queryFn: async ({ signal }) =>
+      await rpc.search.status({ kind, mailboxId }, { signal }),
+    queryKey: statusKey,
+    refetchInterval: (query) =>
+      poll &&
+      active &&
+      query.state.data?.active === true &&
+      !query.state.data.complete
+        ? 5000
+        : false,
+    retry: false,
+  });
+  const status = preparation.data;
+  useQuery({
+    enabled:
+      active &&
+      payer.data !== undefined &&
+      status !== undefined &&
+      !status.active &&
+      !status.complete,
+    queryFn: async () => {
+      if (payer.data === undefined || status === undefined) {
+        throw new Error("Search preparation is not ready.");
+      }
+      await rpc.search.prepare({
+        importRecent: status.canImport,
+        kind,
+        mailboxId,
+        payer: payer.data.payer,
+      });
+      await queryClient.invalidateQueries({ exact: true, queryKey: statusKey });
+      return true;
+    },
+    queryKey: [
+      "mailbox",
+      mailboxId,
+      "semantic-index-start",
+      kind,
+      payer.data?.payer,
+    ],
+    retry: false,
+    staleTime: "static",
+  });
+  return { payer, preparation };
+};
+
 export const useSemanticSearch = ({
   active,
   kind,
@@ -31,7 +96,12 @@ export const useSemanticSearch = ({
   submitted: SubmittedSemanticSearch | null;
 }) => {
   const queryClient = useQueryClient();
-  const payer = useSemanticSearchPayer(mailboxId, active);
+  const { payer, preparation } = useSemanticSearchPreparation({
+    active,
+    kind,
+    mailboxId,
+    poll: true,
+  });
   const searchKey = [
     "mailbox",
     mailboxId,
@@ -70,66 +140,11 @@ export const useSemanticSearch = ({
     retry: false,
     staleTime: "static",
   });
-  const preparation = useQuery({
-    enabled: active,
-    queryFn: async ({ signal }) =>
-      await rpc.search.status({ kind, mailboxId }, { signal }),
-    queryKey: ["mailbox", mailboxId, "semantic-index-status", kind],
-    refetchInterval: (query) =>
-      active && query.state.data?.active === true && !query.state.data.complete
-        ? 5000
-        : false,
-    retry: false,
-  });
-  const prepare = useMutation({
-    mutationFn: async (importRecent: boolean) => {
-      if (payer.data === undefined) {
-        throw new Error("Review the AI balance first.");
-      }
-      return await rpc.search.prepare({
-        importRecent,
-        kind,
-        mailboxId,
-        payer: payer.data.payer,
-      });
-    },
-    onError: (error) => {
-      toastError(error, {
-        boundary: "semantic-mail-prepare",
-        fallback: "Could not start search preparation. Try again.",
-      });
-    },
-    onSuccess: async () => {
-      await preparation.refetch();
-    },
-  });
-  const pausePreparation = useMutation({
-    mutationFn: async () => await rpc.search.pause({ kind, mailboxId }),
-    onError: (error) => {
-      toastError(error, {
-        boundary: "semantic-index-pause",
-        fallback: "Could not stop preparation. Try again.",
-      });
-    },
-    onSuccess: async () => {
-      await preparation.refetch();
-    },
-  });
   const coverage =
     preparation.data !== undefined &&
     preparation.dataUpdatedAt > search.dataUpdatedAt
       ? preparation.data
       : search.data?.coverage;
-  const isImportingMail =
-    kind === "mail" &&
-    preparation.data?.canImport === true &&
-    preparation.data.active &&
-    preparation.data.importRequested &&
-    !preparation.data.importComplete;
-  const isLimitedToSavedMail =
-    kind === "mail" &&
-    (preparation.data?.canImport ?? search.data?.retainedOnly) === true;
-
   return {
     cancelSearch: async () => {
       await queryClient.cancelQueries({ exact: true, queryKey: searchKey });
@@ -138,13 +153,9 @@ export const useSemanticSearch = ({
     coverageReady:
       coverage !== undefined &&
       coverage.indexedSources >= coverage.totalSources,
-    isImportingMail,
-    isLimitedToSavedMail,
     kind,
-    pausePreparation,
     payer,
     preparation,
-    prepare,
     search,
   };
 };

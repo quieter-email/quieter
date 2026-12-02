@@ -2,7 +2,6 @@
 
 import {
   Cancel01Icon,
-  MailSearch01Icon,
   Refresh01Icon,
   Search01Icon,
   SparklesIcon,
@@ -77,8 +76,6 @@ export const MessageListSearchView = ({
     datePopoverLeft,
     dismissSearch,
     dropdownId,
-    folderOptions,
-    activeMailbox,
     selectSearchFolder,
     sourceCount,
     conflictingFolder,
@@ -461,45 +458,6 @@ export const MessageListSearchView = ({
                     </Button>
                   </IconButtonTooltip>
                 )}
-                {findRelated !== null && (
-                  <IconButtonTooltip
-                    key="find-related"
-                    label={
-                      hasSearch
-                        ? "Find related emails"
-                        : "Manage related email search"
-                    }
-                  >
-                    <Button
-                      aria-keyshortcuts="Shift+Enter"
-                      aria-label={
-                        hasSearch
-                          ? "Find related emails"
-                          : "Manage related email search"
-                      }
-                      onClick={(event) => {
-                        event.stopPropagation();
-                        findRelated();
-                      }}
-                      onMouseDown={(event) => {
-                        event.preventDefault();
-                      }}
-                      size="icon-xs"
-                      type="button"
-                      variant="ghost"
-                      render={
-                        <m.button
-                          initial={{ opacity: 0, scale: 0.9 }}
-                          animate={{ opacity: 1, scale: 1 }}
-                          exit={{ opacity: 0, scale: 0.9 }}
-                          transition={{ duration: 0.15 }}
-                        />
-                      }
-                    >
-                      <Icon icon={MailSearch01Icon} />
-                    </Button>
-                  </IconButtonTooltip>
-                )}
               </AnimatePresence>
             </LazyMotion>
             <div className="relative grid size-6 shrink-0 place-items-center">
@@ -639,10 +597,8 @@ export const MessageListSearchView = ({
           )}
           <MessageListSearchDropdown
             dropdownId={dropdownId}
-            activeMailbox={activeMailbox}
-            folderOptions={folderOptions}
-            onSelectFolder={selectSearchFolder}
             draftSearchState={currentState}
+            onFindRelated={findRelated}
             filterOptions={availableFilterOptions}
             highlightedItemKey={highlightedDropdownItemKey}
             isLoadingLabels={isLoadingLabels}
@@ -682,7 +638,7 @@ export const MessageListSearchView = ({
             />
           </IconButtonTooltip>
         </div>
-        <AssistantSidebarTrigger className="data-[sidebar-open=true]:-ms-2" />
+        <AssistantSidebarTrigger />
       </div>
     </search>
   );

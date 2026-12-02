@@ -44,6 +44,7 @@ import {
   useSidebarSearchNavigation,
 } from "./sidebar-label-actions";
 import type { SidebarLabelDialogState } from "./sidebar-label-actions";
+import { SidebarLabelLoading } from "./sidebar-label-nav";
 
 export const UnifiedSidebarLabelNav = ({
   groups,
@@ -360,11 +361,7 @@ export const UnifiedSidebarLabelNav = ({
             </SidebarContextMenu>
           );
         })}
-        {loadingCount > 0 && (
-          <p className="px-2 py-1 text-caption text-muted-fg">
-            Loading labels…
-          </p>
-        )}
+        {loadingCount > 0 && <SidebarLabelLoading />}
         {errorCount > 0 && (
           <div className="flex items-center justify-between gap-2 px-2 py-1 text-caption text-destructive">
             <span>
@@ -392,7 +389,7 @@ export const UnifiedSidebarLabelNav = ({
           labels.length === 0 &&
           loadingCount === 0 &&
           errorCount === 0 && (
-            <p className="px-2 py-1 text-caption text-muted-fg">
+            <p className="flex min-h-7.5 items-center px-2 text-caption text-muted-fg">
               No labels shown.
             </p>
           )}

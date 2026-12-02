@@ -2,9 +2,8 @@
 
 import { ArrowLeft01Icon, Search01Icon } from "@hugeicons/core-free-icons";
 import {
-  SemanticSearchCoverage,
-  SemanticSearchPayerNotice,
   SemanticSearchResults,
+  SemanticSearchStatus,
 } from "@quieter/app/features/semantic-search/semantic-search-results";
 import { useSemanticSearch } from "@quieter/app/features/semantic-search/use-semantic-search";
 import type { SubmittedSemanticSearch } from "@quieter/app/features/semantic-search/use-semantic-search";
@@ -126,12 +125,9 @@ export const SemanticHistorySearch = ({
             </InputGroup>
           </form>
         </search>
-        <div className="mt-2">
-          <SemanticSearchPayerNotice payer={state.payer} />
-        </div>
         {state.coverage === undefined ? null : (
-          <div className="mt-3">
-            <SemanticSearchCoverage state={state} />
+          <div className="mt-2">
+            <SemanticSearchStatus state={state} />
           </div>
         )}
       </WorkspaceHeader>

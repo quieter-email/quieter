@@ -35,6 +35,7 @@ import { useMessageListSelection } from "@quieter/app/features/message-list/comp
 import { MessageListSearch } from "@quieter/app/features/message-search/components/message-list-search";
 import { RelatedEmails } from "@quieter/app/features/message-search/components/related-emails";
 import { isPlainTextMailSearch } from "@quieter/app/features/message-search/state/message-list-search-state";
+import { useSemanticSearchPreparation } from "@quieter/app/features/semantic-search/use-semantic-search";
 import { useCharacterShortcutsEnabled } from "@quieter/app/features/settings/domain/shortcut-hints-setting";
 import { toastError } from "@quieter/app/lib/error-toast";
 import { buildThreadListEntries } from "@quieter/app/lib/gmail/thread-list";
@@ -59,6 +60,7 @@ import { useCallback, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { MailSnoozeDialog } from "../../mailbox/components/mail-snooze-dialog";
 import { getMailSnoozeAction } from "../../mailbox/domain/mail-snooze";
 import type { MailSnoozeAction } from "../../mailbox/domain/mail-snooze";
+import { useScheduledSentRows } from "../../scheduled-send/components/use-scheduled-sent-rows";
 import { useMessageListCommands } from "./use-message-list-commands";
 
 const buildDraftListEntry = (
@@ -1138,9 +1140,17 @@ export const MessageList = (props: MessageListProps) => {
     ])
   );
   const gmailLabels = labelsByMailboxId.get(props.mailboxId) ?? NO_LABELS;
+  const {
+    component: ScheduledSentRows,
+    isPending: scheduledSentPending,
+    queries: scheduledSentQueries,
+  } = useScheduledSentRows(props.scheduledSentSources);
+  const hasScheduledSent = (props.scheduledSentSources?.length ?? 0) > 0;
+  const isPending = props.isPending || scheduledSentPending;
+  const hideSentRows = hasScheduledSent && isPending;
   const flattenedMessages = useMemo(
-    () => props.messages.flatMap((page) => page.messages),
-    [props.messages]
+    () => (hideSentRows ? [] : props.messages.flatMap((page) => page.messages)),
+    [props.messages, hideSentRows]
   );
   const hasMailboxContexts = props.mailboxContextsByThreadId !== undefined;
   const threadedMessages = useMemo(
@@ -1168,7 +1178,7 @@ export const MessageList = (props: MessageListProps) => {
   const selection = useMessageListSelection({
     activeMailbox: props.activeMailbox,
     activeThreadId,
-    isPending: props.isPending,
+    isPending,
     mailboxId: props.mailboxId,
     onActivateMessage: props.onActivateMessage,
     onDeactivateActiveMessage: props.onDeactivateActiveMessage,
@@ -1240,6 +1250,12 @@ export const MessageList = (props: MessageListProps) => {
     props.activeMailbox !== "drafts" &&
     !isSandboxMailboxId(props.mailboxId) &&
     props.mailboxId.trim() !== "";
+  useSemanticSearchPreparation({
+    active: canFindRelated,
+    kind: "mail",
+    mailboxId: props.mailboxId,
+    poll: false,
+  });
   // Related results belong to the submitted words in this mailbox and folder;
   // changing any of them returns to the ordinary list.
   const relatedScope = `${props.mailboxId}:${props.activeMailbox}`;
@@ -1394,6 +1410,16 @@ export const MessageList = (props: MessageListProps) => {
             }
             gmailLabels={gmailLabels}
             gmailLabelsByMailboxId={labelsByMailboxId}
+            isPending={isPending}
+            leadingRows={
+              !isPending && ScheduledSentRows && props.scheduledSentSources ? (
+                <ScheduledSentRows
+                  queries={scheduledSentQueries}
+                  searchQuery={props.searchQuery}
+                  sources={props.scheduledSentSources}
+                />
+              ) : null
+            }
             list={props}
             onKeyboardOpenMessage={props.onKeyboardOpenMessage}
             onThreadSnooze={openThreadSnooze}

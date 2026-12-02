@@ -6,7 +6,9 @@ import { useQuery } from "@tanstack/react-query";
 export const useSettingsTeam = () => {
   const { organizationId, mailboxId, from } = settingsRouteApi.useSearch();
   const organizationsState = useOrderedOrganizations();
-  const { data } = useQuery(mailboxesQueryOptions());
+  const { data, isPending: areMailboxesPending } = useQuery(
+    mailboxesQueryOptions()
+  );
   const organizations = organizationsState.data ?? [];
   const mailbox = data?.groups
     .flatMap((group) => group.mailboxes)
@@ -24,6 +26,9 @@ export const useSettingsTeam = () => {
     organizations[0]?.id ||
     "";
   return {
+    isTeamPending:
+      (organizationsState.isPending && organizations.length === 0) ||
+      (areMailboxesPending && (mailboxId !== "" || organizationId === "")),
     organizations,
     organizationsState,
     team: organizations.find((organization) => organization.id === selectedId),

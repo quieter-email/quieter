@@ -15,7 +15,6 @@ import type { IconSvgElement } from "@hugeicons/react";
 import { ShortcutHint } from "@quieter/app/features/hotkeys/components/shortcut-hint";
 import type { KeyboardShortcutId } from "@quieter/app/features/hotkeys/domain/keyboard-shortcuts";
 import { SidebarMailboxNavItem } from "@quieter/app/features/navigation/components/sidebar-nav-item";
-import { SidebarEntrance } from "@quieter/app/features/navigation/components/sidebar-surfaces";
 import type { MailboxCategory } from "@quieter/app/lib/mail";
 import { Icon } from "@quieter/ui/icon";
 
@@ -68,7 +67,7 @@ type SidebarMailboxNavProps = {
   countEntries: readonly string[];
   onSetCounts: (ids: readonly string[], enabled: boolean) => void;
   order?: readonly string[];
-  animateEntrance: boolean;
+
   embedded: boolean;
   mailboxId: string | null;
   mailboxProvider: "api" | "gmail" | "managed" | null;
@@ -84,7 +83,7 @@ export const SidebarMailboxNav = ({
   countEntries,
   onSetCounts,
   order,
-  animateEntrance,
+
   embedded,
   mailboxId,
   mailboxProvider,
@@ -109,11 +108,7 @@ export const SidebarMailboxNav = ({
 
   return (
     <nav aria-label="Mailboxes" className="flex flex-col">
-      <SidebarEntrance
-        animateEntrance={animateEntrance}
-        className="mt-2 mb-1"
-        index={3}
-      >
+      <div className="mt-2 mb-1">
         <SidebarContextMenu
           actions={[
             ...(enabledCounts.length < countableIds.length
@@ -140,18 +135,17 @@ export const SidebarMailboxNav = ({
         >
           <p className="px-3 text-caption font-medium text-muted-fg">Mail</p>
         </SidebarContextMenu>
-      </SidebarEntrance>
-      {orderSidebarEntries(mailboxItems, order).map((item, index) => {
+      </div>
+      {orderSidebarEntries(mailboxItems, order).map((item) => {
         const showCount = enabledCounts.includes(item.id);
         const count = counts.get(item.id);
         const isActive = selectedMailbox === item.id;
 
         return (
-          <SidebarEntrance
+          <div
             key={item.id}
-            animateEntrance={animateEntrance}
+
             className="w-full"
-            index={index + 3}
           >
             <SidebarContextMenu
               actions={
@@ -209,7 +203,7 @@ export const SidebarMailboxNav = ({
                 </span>
               </SidebarMailboxNavItem>
             </SidebarContextMenu>
-          </SidebarEntrance>
+          </div>
         );
       })}
     </nav>

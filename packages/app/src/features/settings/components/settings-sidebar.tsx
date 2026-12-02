@@ -53,6 +53,13 @@ import { Link, useRouter } from "@tanstack/react-router";
 import { useState } from "react";
 import type { ReactNode } from "react";
 
+import {
+  SETTINGS_PERSONAL_NAV,
+  SettingsSidebarGroup,
+  SettingsSidebarLayout,
+  SettingsSidebarNavigation,
+} from "./settings-sidebar-layout";
+
 const SETTINGS_ICONS: Record<string, typeof Settings01Icon> = {
   "API keys": Key01Icon,
   Account: UserIcon,
@@ -71,14 +78,6 @@ const SETTINGS_ICONS: Record<string, typeof Settings01Icon> = {
   "Usage & limits": CreditCardIcon,
 };
 
-const PERSONAL_ITEMS = [
-  { tab: "account", title: "Account" },
-  { tab: "billing", title: "Billing" },
-  { tab: "appearance", title: "Preferences" },
-  { tab: "ai", title: "Memories" },
-  { tab: "connectors", title: "Connected apps" },
-] as const;
-
 export const SettingsSidebar = ({
   internalNavigation,
   onRequestClose,
@@ -96,8 +95,10 @@ export const SettingsSidebar = ({
   const [isCreateTeamOpen, setIsCreateTeamOpen] = useState(false);
   const { tab, from, organizationView, organizationId } =
     settingsRouteApi.useSearch();
-  const { organizations, organizationsState, team, teamId } = useSettingsTeam();
-  const session = authClient.useSession().data;
+  const { isTeamPending, organizations, organizationsState, team, teamId } =
+    useSettingsTeam();
+  const { data: session, isPending: isSessionPending } =
+    authClient.useSession();
   const warmBackToMail = () => {
     void warmInboxDestination({
       from,
@@ -107,7 +108,7 @@ export const SettingsSidebar = ({
       userId: session?.user.id,
     });
   };
-  const { data: details } = useQuery({
+  const { data: details, isPending: areTeamDetailsPending } = useQuery({
     ...fullOrganizationQueryOptions(teamId),
     enabled: team !== undefined,
   });
@@ -115,6 +116,10 @@ export const SettingsSidebar = ({
     (item) => item.userId === session?.user.id
   );
   const canManage = canUpdateSettingsTeam(member?.role);
+  const isTeamNavPending =
+    isTeamPending ||
+    (team !== undefined &&
+      ((isSessionPending && !session) || areTeamDetailsPending));
   const navigationLink = (
     title: string,
     destination: SettingsDestination,
@@ -154,43 +159,43 @@ export const SettingsSidebar = ({
     );
   };
   return (
-    <div className="relative z-10 flex min-h-0 flex-1 flex-col overflow-y-auto px-4 py-6">
-      <div className="-mt-px mb-2.75 flex items-center justify-between px-1">
-        <SidebarNavItem
-          nativeButton={false}
-          onFocus={warmBackToMail}
-          onMouseEnter={warmBackToMail}
-          onPointerDown={warmBackToMail}
-          // oxlint-disable-next-line jsx-a11y/prefer-tag-over-role -- The shared Button renders an anchor through its render slot.
-          role="link"
-          render={<Link to={from} />}
-        >
-          <Icon icon={ArrowLeft01Icon} />
-          Back to mail
-        </SidebarNavItem>
-        {onRequestClose && (
-          <IconButtonTooltip label="Close settings menu">
-            <Button
-              aria-label="Close settings menu"
-              size="icon-sm"
-              variant="ghost"
-              onClick={onRequestClose}
-            >
-              <Icon icon={Cancel01Icon} />
-            </Button>
-          </IconButtonTooltip>
-        )}
-      </div>
-      <div className="mb-4 px-1">{searchInput}</div>
+    <SettingsSidebarLayout
+      header={
+        <>
+          <SidebarNavItem
+            nativeButton={false}
+            onFocus={warmBackToMail}
+            onMouseEnter={warmBackToMail}
+            onPointerDown={warmBackToMail}
+            // oxlint-disable-next-line jsx-a11y/prefer-tag-over-role -- The shared Button renders an anchor through its render slot.
+            role="link"
+            render={<Link to={from} />}
+          >
+            <Icon icon={ArrowLeft01Icon} />
+            Back to mail
+          </SidebarNavItem>
+          {onRequestClose && (
+            <IconButtonTooltip label="Close settings menu">
+              <Button
+                aria-label="Close settings menu"
+                size="icon-sm"
+                variant="ghost"
+                onClick={onRequestClose}
+              >
+                <Icon icon={Cancel01Icon} />
+              </Button>
+            </IconButtonTooltip>
+          )}
+        </>
+      }
+      search={searchInput}
+    >
       {searchResults !== undefined && searchResults !== null ? (
         <div className="px-1">{searchResults}</div>
       ) : (
-        <nav aria-label="Settings" className="space-y-4 p-1">
-          <div className="space-y-0">
-            <p className="mb-1 px-3 text-caption font-medium text-muted-fg">
-              Personal
-            </p>
-            {PERSONAL_ITEMS.map((item) =>
+        <SettingsSidebarNavigation>
+          <SettingsSidebarGroup title="Personal">
+            {SETTINGS_PERSONAL_NAV.map((item) =>
               navigationLink(
                 item.title,
                 { tab: item.tab },
@@ -208,11 +213,8 @@ export const SettingsSidebar = ({
                 tab === "development"
               )}
             {internalNavigation}
-          </div>
-          <div className="space-y-0">
-            <p className="mb-1 px-3 text-caption font-medium text-muted-fg">
-              Team settings
-            </p>
+          </SettingsSidebarGroup>
+          <SettingsSidebarGroup title="Team settings">
             <DropdownMenu>
               <DropdownMenuTrigger
                 aria-label="Team settings"
@@ -222,10 +224,9 @@ export const SettingsSidebar = ({
               >
                 <Icon icon={UserGroupIcon} size={14} />
                 <span className="min-w-0 flex-1 truncate text-left">
-                  {team?.name ??
-                    (organizationsState.isPending
-                      ? "Loading teams"
-                      : "Choose a team")}
+                  {isTeamPending
+                    ? "Loading teams"
+                    : (team?.name ?? "Choose a team")}
                 </span>
                 <Icon icon={ArrowDown01Icon} size={14} tone="muted" />
               </DropdownMenuTrigger>
@@ -297,7 +298,7 @@ export const SettingsSidebar = ({
                 Could not load teams.
               </p>
             )}
-            {team && (
+            {team && !isTeamNavPending && (
               <>
                 {TEAM_SETTINGS_NAV.filter((item) =>
                   canAccessTeamSettingsView(item.view, canManage)
@@ -320,9 +321,9 @@ export const SettingsSidebar = ({
                 ))}
               </>
             )}
-          </div>
-        </nav>
+          </SettingsSidebarGroup>
+        </SettingsSidebarNavigation>
       )}
-    </div>
+    </SettingsSidebarLayout>
   );
 };

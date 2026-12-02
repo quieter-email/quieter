@@ -1,8 +1,7 @@
 @import "tailwindcss";
 @import "./typeset.css";
 @import "./brand-palettes.generated.css";
-@import "@fontsource-variable/geist";
-@import "@fontsource-variable/geist-mono";
+@import "./fonts.css";
 @import "tw-animate-css";
 @plugin "@tailwindcss/typography";
 @source "./**/*.{ts,tsx}";

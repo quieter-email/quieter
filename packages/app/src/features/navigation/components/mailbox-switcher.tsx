@@ -28,10 +28,7 @@ import {
   Tick01Icon,
 } from "@hugeicons/core-free-icons";
 import { loadCombinedMailPanels } from "@quieter/app/features/mailbox/components/mailbox-workspace/workspace-component-loaders";
-import {
-  appEaseOut,
-  appMotionDuration,
-} from "@quieter/app/features/motion/app-motion";
+import { appEaseOut } from "@quieter/app/features/motion/app-motion";
 import { warmSettingsDestination } from "@quieter/app/lib/background-prefetch";
 import { usePreviewPersona } from "@quieter/app/lib/preview-personas";
 import { Button, LinkButton } from "@quieter/ui/button";
@@ -53,13 +50,7 @@ import {
 } from "@quieter/ui/reorder-motion";
 import { useQueryClient } from "@tanstack/react-query";
 import { Link, useRouter } from "@tanstack/react-router";
-import {
-  AnimatePresence,
-  animate,
-  m,
-  useMotionValue,
-  useReducedMotion,
-} from "motion/react";
+import { animate, m, useMotionValue, useReducedMotion } from "motion/react";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import type {
   KeyboardEvent as ReactKeyboardEvent,
@@ -1036,26 +1027,14 @@ export const MailboxSwitcherDropdown = ({
           // oxlint-disable-next-line shadcn/no-restyle -- Switcher trigger keeps its nav metrics.
           className="relative z-10 w-full min-w-0 rounded-md px-3 py-2 text-left hover:bg-transparent hover:text-fg active:scale-100"
         >
-          <AnimatePresence initial={false} mode="popLayout">
-            <m.div
-              key={`${selectedMailbox?.id ?? (loadingEmpty ? "loading" : "empty")}:${currentLabel}:${currentSecondaryLabel}`}
-              animate={{ opacity: 1 }}
-              className="min-w-0 flex-1"
-              exit={{ opacity: 0 }}
-              initial={{ opacity: 0 }}
-              transition={{
-                duration: appMotionDuration.feedback,
-                ease: appEaseOut,
-              }}
-            >
-              <p className="truncate text-body-sm/5 font-medium text-fg">
-                {currentLabel}
-              </p>
-              <p className="mt-1 truncate text-caption text-muted-fg">
-                {currentSecondaryLabel}
-              </p>
-            </m.div>
-          </AnimatePresence>
+          <div className="min-w-0 flex-1">
+            <p className="truncate text-body-sm/5 font-medium text-fg">
+              {currentLabel}
+            </p>
+            <p className="mt-1 truncate text-caption text-muted-fg">
+              {currentSecondaryLabel}
+            </p>
+          </div>
           {hasOtherUnread && (
             <span
               aria-hidden

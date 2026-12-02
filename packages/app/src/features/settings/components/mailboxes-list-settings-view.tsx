@@ -234,9 +234,7 @@ export const MailboxesListSettingsView = ({
         }
         title="Mailboxes"
       >
-        {team
-          ? `Mailboxes in ${team.name}. Private mailboxes remain private to their owner.`
-          : "Choose a team to manage mailboxes."}
+        Private mailboxes remain private to their owner.
       </SettingsPageHeader>
 
       <SettingsSection title="Your mailboxes">

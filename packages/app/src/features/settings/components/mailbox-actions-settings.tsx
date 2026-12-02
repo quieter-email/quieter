@@ -35,6 +35,7 @@ import { Pill } from "@quieter/ui/pill";
 import { TokenField } from "@quieter/ui/token-field";
 import type { TokenFieldToken } from "@quieter/ui/token-field";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import type { UseQueryResult } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 import { useId, useState } from "react";
 
@@ -638,14 +639,15 @@ const MailboxActionsForm = ({
 
 export const MailboxActionsSettings = ({
   mailboxId,
+  query,
 }: {
   mailboxId: string;
+  query: UseQueryResult<ActionsSettings>;
 }) => {
   const queryClient = useQueryClient();
   const queryOptions = orpc.mailAgent.get.queryOptions({
     input: { mailboxId },
   });
-  const query = useQuery(queryOptions);
 
   return (
     <SettingsSection

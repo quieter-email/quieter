@@ -30,6 +30,7 @@ import {
   PopoverTitle,
   PopoverTrigger,
 } from "@quieter/ui/popover";
+import { Skeleton } from "@quieter/ui/skeleton";
 import { WorkspaceSidebar } from "@quieter/ui/workspace-sidebar";
 import { Link, useLocation } from "@tanstack/react-router";
 import { useState } from "react";
@@ -72,6 +73,7 @@ type CalendarSidebarProps = {
   date: string;
   hiddenCalendarKeys: string[];
   highlightedDates?: { end: string; start: string };
+  isCalendarListPending: boolean;
   isConfigured: boolean;
   isMobileOpen: boolean;
   onConnect: (target: CalendarConnectionTarget) => void;
@@ -201,6 +203,7 @@ const CalendarSidebarContent = ({
   date,
   hiddenCalendarKeys,
   highlightedDates,
+  isCalendarListPending,
   isConfigured,
   onConnect,
   onCreate,
@@ -319,14 +322,22 @@ const CalendarSidebarContent = ({
               render={<Button fullWidth size="sm" variant="secondary" />}
             >
               Calendars
-              <span className="min-w-0 flex-1 text-right text-caption text-muted-fg">
-                {
-                  calendars.filter(
-                    (calendar) =>
-                      !hiddenCalendarKeys.includes(getCalendarRefKey(calendar))
-                  ).length
-                }{" "}
-                shown
+              <span className="flex h-lh min-w-0 flex-1 items-center justify-end text-caption text-muted-fg tabular-nums">
+                {isCalendarListPending ? (
+                  <>
+                    <Skeleton className="h-2.5 w-12" />
+                    <span className="sr-only">Loading calendars</span>
+                  </>
+                ) : (
+                  `${
+                    calendars.filter(
+                      (calendar) =>
+                        !hiddenCalendarKeys.includes(
+                          getCalendarRefKey(calendar)
+                        )
+                    ).length
+                  } shown`
+                )}
               </span>
               <Icon aria-hidden icon={ArrowDown01Icon} />
             </PopoverTrigger>

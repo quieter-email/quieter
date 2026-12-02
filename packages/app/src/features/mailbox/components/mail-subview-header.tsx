@@ -77,7 +77,7 @@ export const MailSubviewHeader = ({
         {titleAccessory}
       </div>
       {children}
-      <AssistantSidebarTrigger className="ms-auto data-[sidebar-open=true]:-ms-2" />
+      <AssistantSidebarTrigger className="ms-auto" />
     </div>
   );
 };

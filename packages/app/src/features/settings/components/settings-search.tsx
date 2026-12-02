@@ -32,6 +32,7 @@ import { useId, useRef, useState } from "react";
 export const SettingsSearch = ({
   children,
   onSelect,
+  scope,
 }: {
   children: (search: {
     clear: () => void;
@@ -40,10 +41,11 @@ export const SettingsSearch = ({
     searching: boolean;
   }) => ReactNode;
   onSelect: () => void;
+  scope: string;
 }) => {
   const { organizationView } = settingsRouteApi.useSearch();
-  const [previousOrganizationView, setPreviousOrganizationView] =
-    useState(organizationView);
+  const searchScope = `${scope}:${organizationView}`;
+  const [previousSearchScope, setPreviousSearchScope] = useState(searchScope);
   const [query, setQuery] = useState("");
   const [includeOtherTeams, setIncludeOtherTeams] = useState(false);
   const [activeId, setActiveId] = useState<string | null>(null);
@@ -53,8 +55,8 @@ export const SettingsSearch = ({
   const { teamId, organizations } = useSettingsTeam();
   const { data } = useQuery(mailboxesQueryOptions());
   const userId = authClient.useSession().data?.user.id;
-  if (previousOrganizationView !== organizationView) {
-    setPreviousOrganizationView(organizationView);
+  if (previousSearchScope !== searchScope) {
+    setPreviousSearchScope(searchScope);
     setQuery("");
     setIncludeOtherTeams(false);
     setActiveId(null);
@@ -85,7 +87,6 @@ export const SettingsSearch = ({
             if (
               !canAccessTeamSettingsView(
                 entry.organizationView,
-
                 details?.isSuccess && canUpdateSettingsTeam(member?.role)
               )
             ) {

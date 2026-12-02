@@ -6,6 +6,7 @@ import {
   Loading03Icon,
   Search01Icon,
 } from "@hugeicons/core-free-icons";
+import { LoadingState } from "@quieter/app/components/loading-page";
 import { SnippetFields } from "@quieter/app/features/compose/components/snippet-fields";
 import { MailSubviewHeader } from "@quieter/app/features/mailbox/components/mail-subview-header";
 import { toastError } from "@quieter/app/lib/error-toast";
@@ -33,7 +34,6 @@ import {
 import { Icon } from "@quieter/ui/icon";
 import { Input } from "@quieter/ui/input";
 import { InputAddon, InputGroup } from "@quieter/ui/input-group";
-import { Skeleton } from "@quieter/ui/skeleton";
 import { Text } from "@quieter/ui/text";
 import { toast } from "@quieter/ui/toast";
 import {
@@ -139,12 +139,7 @@ export const SnippetWorkspace = ({
   let snippetQueryState: ReactNode = null;
   if (isSnippetsPending) {
     snippetQueryState = (
-      <div className="space-y-4 p-4">
-        <output className="sr-only">Loading snippets</output>
-        <Skeleton className="h-3 w-48 max-w-full" />
-        <Skeleton className="h-3 w-64 max-w-full" />
-        <Skeleton className="h-3 w-36 max-w-full" />
-      </div>
+      <LoadingState className="py-10" label="Loading snippets" />
     );
   } else if (isSnippetsError) {
     snippetQueryState = (

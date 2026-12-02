@@ -484,6 +484,13 @@ export const useCalendarData = ({
         group.keys.every((key) => hiddenCalendarKeys.includes(key))
       )
       .map((group) => getCalendarRefKey(group.calendar)),
+    isCalendarListPending:
+      !preview &&
+      (accountsQuery.isPending ||
+        calendarQueries.some(
+          (query, index) =>
+            accounts[index]?.status === "connected" && query.isPending
+        )),
     isConfigured: preview !== null || accountsQuery.data?.isConfigured === true,
     isLoading:
       !preview &&

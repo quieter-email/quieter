@@ -5,6 +5,7 @@ import {
   Mail01Icon,
   Settings01Icon,
 } from "@hugeicons/core-free-icons";
+import { LoadingState } from "@quieter/app/components/loading-page";
 import { MobileHeader } from "@quieter/app/components/mobile-header";
 import { AgentWorkspaceProvider } from "@quieter/app/features/chat/components/agent-workspace";
 import {
@@ -59,12 +60,12 @@ import {
   DropdownMenuTrigger,
 } from "@quieter/ui/dropdown-menu";
 import { Icon } from "@quieter/ui/icon";
-import { Skeleton } from "@quieter/ui/skeleton";
 import { Text } from "@quieter/ui/text";
 import { WorkspaceDock } from "@quieter/ui/workspace-dock";
 import {
   WorkspaceHeader,
   WorkspaceSection,
+  workspaceGutterClassName,
 } from "@quieter/ui/workspace-section";
 import { captureException } from "@sentry/react";
 import { useQueryClient } from "@tanstack/react-query";
@@ -195,12 +196,7 @@ const ComposeWorkspaceLoading = ({
       closeAction={{ label: "Close composer", onClick: onClose }}
       onOpenSidebar={onOpenSidebar}
     />
-    <div className="mx-auto w-full max-w-3xl space-y-4 p-6 sm:p-8">
-      <output className="sr-only">Loading composer</output>
-      <Skeleton className="h-8 w-64 max-w-full" />
-      <Skeleton className="h-8 w-full" />
-      <Skeleton className="h-32 w-full" />
-    </div>
+    <LoadingState label="Loading composer" />
   </div>
 );
 
@@ -215,28 +211,7 @@ const PanelLoading = ({ label }: { label: string }) => (
   </output>
 );
 
-const CalendarLoading = () => (
-  <WorkspaceSection
-    aria-label="Calendar workspace"
-    className="flex"
-    layout="cell"
-  >
-    <WorkspaceHeader>
-      <Text as="h1" size="lg" weight="medium">
-        Calendar
-      </Text>
-    </WorkspaceHeader>
-    <div className="m-2 mt-0 grid min-h-0 flex-1 grid-cols-7 gap-1 overflow-hidden">
-      <output className="sr-only">Loading calendar</output>
-      {["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"].map((day) => (
-        <div className="min-w-0 space-y-4 bg-section p-2" key={day}>
-          <Skeleton className="h-3 w-10 max-w-full" />
-          <Skeleton className="h-10 w-full" />
-        </div>
-      ))}
-    </div>
-  </WorkspaceSection>
-);
+const CalendarLoading = () => <LoadingState label="Loading calendar" />;
 
 const AssistantSidebarLoading = ({
   onMinimize,
@@ -267,26 +242,34 @@ const AssistantSidebarLoading = ({
   return (
     <aside
       aria-label="Assistant"
-      className="flex h-full min-h-0 flex-col bg-panel"
+      className={cn(workspaceGutterClassName, "relative h-full w-full")}
     >
-      <WorkspaceHeader>
-        <div className="flex w-full items-center justify-between gap-2">
-          <Text as="h2" size="sm" weight="medium">
-            Assistant
-          </Text>
-          <Button onClick={onMinimize} size="xs" type="button" variant="ghost">
-            Close
-          </Button>
-        </div>
-      </WorkspaceHeader>
-      <output
-        aria-label="Loading assistant"
-        aria-live="polite"
-        className="flex flex-1 items-center justify-center gap-3 p-6 text-body-sm text-muted-fg"
-      >
-        <Icon aria-hidden size={18} animation="spin" icon={Loading03Icon} />
-        Loading assistant…
-      </output>
+      <div className="absolute inset-0 p-(--workspace-gutter) xl:pl-0">
+        <WorkspaceSection className="h-full" layout="surface">
+          <WorkspaceHeader>
+            <div className="flex w-full items-center justify-between gap-2">
+              <Text as="h2" size="sm" weight="medium">
+                Assistant
+              </Text>
+              <Button
+                onClick={onMinimize}
+                size="xs"
+                type="button"
+                variant="ghost"
+              >
+                Close
+              </Button>
+            </div>
+          </WorkspaceHeader>
+          <output
+            aria-label="Loading assistant"
+            className="flex flex-1 items-center justify-center gap-3 p-6 text-body-sm text-muted-fg"
+          >
+            <Icon aria-hidden size={18} animation="spin" icon={Loading03Icon} />
+            Loading assistant…
+          </output>
+        </WorkspaceSection>
+      </div>
     </aside>
   );
 };
@@ -304,17 +287,7 @@ const SubviewLoading = ({
     <WorkspaceHeader>
       <MailSubviewHeader onOpenSidebar={onOpenSidebar} title={title} />
     </WorkspaceHeader>
-    <div className="space-y-4 p-4">
-      <output className="sr-only">{`Loading ${label}`}</output>
-      {["w-24", "w-44", "w-32", "w-40"].map((width) => (
-        <div className="space-y-2" key={width}>
-          <div className={width}>
-            <Skeleton className="h-3 w-full" />
-          </div>
-          <Skeleton className="h-2 w-72 max-w-full" />
-        </div>
-      ))}
-    </div>
+    <LoadingState label={`Loading ${label}`} />
   </WorkspaceSection>
 );
 
@@ -1308,77 +1281,22 @@ const MailboxWorkspaceContentInner = ({
     ]
   );
 
+  const assistantLoading = assistantOpen ? (
+    <AssistantSidebarLoading onMinimize={minimizeAssistant} open />
+  ) : null;
+  const pendingMailboxAssistant = isMailboxesPending ? assistantLoading : null;
+
   return (
     <LazyMotion features={domAnimation}>
       <AssistantSidebarContext value={assistantContext}>
         <main className="pt-safe pr-safe pb-safe pl-safe relative isolate flex h-dvh min-h-0 flex-col overflow-hidden text-fg lg:p-0">
           <div className="relative z-10 flex min-h-0 flex-1 overflow-hidden">
-            <Activity mode={calendarActive ? "hidden" : "visible"}>
-              {selectedMailboxId || isMailboxesPending || isMailboxesError ? (
-                <MailSidebar
-                  accountLabel={accountLabel}
-                  userId={userId}
-                  allInboxesActive={allInboxesActive}
-                  groups={mailboxGroups}
-                  isLoadingMailboxes={isMailboxesPending}
-                  onComposeNewMail={onComposeNewMail}
-                  onMobileOpenChange={onMobileOpenChange}
-                  onReorderMailboxSwitcher={onReorderMailboxSwitcher}
-                  onReconnectMailbox={onReconnectMailbox}
-                  onSearch={onSearch}
-                  onManageLabels={(sourceMailboxId) => {
-                    if (sourceMailboxId) {
-                      void setMailboxSearch({
-                        chatId:
-                          sourceMailboxId === selectedMailboxId
-                            ? undefined
-                            : null,
-                        mailbox: "inbox",
-                        mailboxId: sourceMailboxId,
-                        messageId: null,
-                        query: null,
-                        threadId: null,
-                        view: "labels",
-                        workspace: null,
-                      });
-                    } else {
-                      onSelectView("labels");
-                    }
-                  }}
-                  onSelectMailbox={onSelectMailbox}
-                  onSelectMailboxId={onSelectMailboxId}
-                  onSelectView={onSelectView}
-                  reconnectingMailboxId={reconnectingMailboxId}
-                  searchQuery={searchQuery}
-                  selectedMailbox={mailViewActive ? activeMailbox : null}
-                  isSnippetMailbox={isSnippetMailbox}
-                  selectedMailboxId={selectedMailboxId}
-                  selectedMailboxProvider={selectedMailboxProvider}
-                  selectedView={
-                    isComposeMailbox || isSnippetMailbox
-                      ? undefined
-                      : selectedView
-                  }
-                  isMobileOpen={layoutState.isMobileSidebarOpen}
-                />
-              ) : null}
-            </Activity>
-
             <WorkspaceDock
               contentInert={assistantNarrow}
               open={assistantOpen}
               sidebar={
                 selectedMailboxId && selectedMailboxProvider !== "api" ? (
-                  <Suspense
-                    fallback={
-                      assistantOpen ? (
-                        <AssistantSidebarLoading
-                          onMinimize={minimizeAssistant}
-                          open={assistantOpen}
-                        />
-                      ) : null
-                    }
-                  >
+                  <Suspense fallback={assistantLoading}>
                     {assistantMounted ? (
                       <AssistantSidebar
                         tab={assistantTab}
@@ -1467,7 +1385,9 @@ const MailboxWorkspaceContentInner = ({
                       </AssistantSidebar>
                     ) : null}
                   </Suspense>
-                ) : null
+                ) : (
+                  pendingMailboxAssistant
+                )
               }
             >
               <Activity mode={calendarActive ? "visible" : "hidden"}>
@@ -1480,25 +1400,77 @@ const MailboxWorkspaceContentInner = ({
                 </Suspense>
               </Activity>
               <Activity mode={calendarActive ? "hidden" : "visible"}>
-                <div className="flex min-h-0 flex-1 flex-col">
-                  {pendingMailLink ? (
-                    <div className="mx-3 mt-3 flex flex-wrap items-center justify-between gap-2 rounded-section bg-section p-3">
-                      <output className="text-body text-muted-fg">
-                        Your draft is waiting. Connect a mailbox with send
-                        access to open it.
-                      </output>
-                      <LinkButton
-                        search={{ from: returnTo, tab: "mailboxes" }}
-                        size="sm"
-                        to="/settings"
-                        variant="secondary"
-                      >
-                        Mailbox settings
-                      </LinkButton>
-                    </div>
+                <div className="relative flex min-h-0 flex-1">
+                  {selectedMailboxId ||
+                  isMailboxesPending ||
+                  isMailboxesError ? (
+                    <MailSidebar
+                      accountLabel={accountLabel}
+                      userId={userId}
+                      allInboxesActive={allInboxesActive}
+                      groups={mailboxGroups}
+                      isLoadingMailboxes={isMailboxesPending}
+                      onComposeNewMail={onComposeNewMail}
+                      onMobileOpenChange={onMobileOpenChange}
+                      onReorderMailboxSwitcher={onReorderMailboxSwitcher}
+                      onReconnectMailbox={onReconnectMailbox}
+                      onSearch={onSearch}
+                      onManageLabels={(sourceMailboxId) => {
+                        if (sourceMailboxId) {
+                          void setMailboxSearch({
+                            chatId:
+                              sourceMailboxId === selectedMailboxId
+                                ? undefined
+                                : null,
+                            mailbox: "inbox",
+                            mailboxId: sourceMailboxId,
+                            messageId: null,
+                            query: null,
+                            threadId: null,
+                            view: "labels",
+                            workspace: null,
+                          });
+                        } else {
+                          onSelectView("labels");
+                        }
+                      }}
+                      onSelectMailbox={onSelectMailbox}
+                      onSelectMailboxId={onSelectMailboxId}
+                      onSelectView={onSelectView}
+                      reconnectingMailboxId={reconnectingMailboxId}
+                      searchQuery={searchQuery}
+                      selectedMailbox={mailViewActive ? activeMailbox : null}
+                      isSnippetMailbox={isSnippetMailbox}
+                      selectedMailboxId={selectedMailboxId}
+                      selectedMailboxProvider={selectedMailboxProvider}
+                      selectedView={
+                        isComposeMailbox || isSnippetMailbox
+                          ? undefined
+                          : selectedView
+                      }
+                      isMobileOpen={layoutState.isMobileSidebarOpen}
+                    />
                   ) : null}
-                  <div className="relative min-h-0 flex-1">
-                    {mailboxContent}
+                  <div className="flex min-h-0 min-w-0 flex-1 flex-col">
+                    {pendingMailLink ? (
+                      <div className="mx-3 mt-3 flex flex-wrap items-center justify-between gap-2 rounded-section bg-section p-3">
+                        <output className="text-body text-muted-fg">
+                          Your draft is waiting. Connect a mailbox with send
+                          access to open it.
+                        </output>
+                        <LinkButton
+                          search={{ from: returnTo, tab: "mailboxes" }}
+                          size="sm"
+                          to="/settings"
+                          variant="secondary"
+                        >
+                          Mailbox settings
+                        </LinkButton>
+                      </div>
+                    ) : null}
+                    <div className="relative min-h-0 flex-1">
+                      {mailboxContent}
+                    </div>
                   </div>
                 </div>
               </Activity>

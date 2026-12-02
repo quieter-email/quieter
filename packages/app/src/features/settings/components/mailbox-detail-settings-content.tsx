@@ -28,12 +28,13 @@ import type { RouterOutputs } from "@quieter/orpc";
 import { Button } from "@quieter/ui/button";
 import { Icon } from "@quieter/ui/icon";
 import { useNavigate } from "@tanstack/react-router";
-import type { ReactNode } from "react";
+import type { ComponentProps, ReactNode } from "react";
 
 type Mailbox =
   RouterOutputs["mail"]["listMailboxes"]["groups"][number]["mailboxes"][number];
 
 export const MailboxDetailSettingsContent = ({
+  actionsQuery,
   deleteManagedMailboxMutation,
   detailGroupName,
   disconnectMailboxMutation,
@@ -47,6 +48,7 @@ export const MailboxDetailSettingsContent = ({
   placementItems,
   setGmailAutoLabelingMutation,
 }: {
+  actionsQuery: ComponentProps<typeof MailboxActionsSettings>["query"];
   deleteManagedMailboxMutation: SettingsMutation<{ mailboxId: string }>;
   detailGroupName: string | undefined;
   disconnectMailboxMutation: SettingsMutation<{ mailboxId: string }>;
@@ -118,6 +120,7 @@ export const MailboxDetailSettingsContent = ({
         <MailboxActionsSettings
           key={`actions-${mailbox.id}`}
           mailboxId={mailbox.id}
+          query={actionsQuery}
         />
       )}
 

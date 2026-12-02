@@ -26,7 +26,10 @@ export const Route = createFileRoute("/home")({
         retrySeconds <= 3600
           ? retrySeconds
           : undefined,
-      source: search.source === "closing" ? "closing" : "hero",
+      source:
+        search.source === "closing" || search.source === "hero"
+          ? search.source
+          : undefined,
       waitlist:
         waitlist === "closed" ||
         waitlist === "failed" ||

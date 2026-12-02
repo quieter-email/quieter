@@ -11,6 +11,7 @@ import {
 } from "@quieter/app/features/settings/domain/billing";
 import { authClient } from "@quieter/app/lib/auth";
 import { mailboxesQueryOptions } from "@quieter/app/lib/mailboxes-query";
+import { orpc } from "@quieter/app/lib/orpc";
 import { useOrderedOrganizations } from "@quieter/app/lib/use-ordered-organizations";
 import { useQuery } from "@tanstack/react-query";
 
@@ -27,14 +28,16 @@ const useManagedMailboxManagerData = (
   enabled: boolean,
   viewerUserId: string | undefined
 ) => {
-  const { data: detailManagedOrganization } = useQuery({
-    ...fullOrganizationQueryOptions(organizationId),
-    enabled,
-  });
-  const { data: detailManagedDivisionsData } = useQuery({
-    ...organizationDivisionsQueryOptions(organizationId),
-    enabled,
-  });
+  const { data: detailManagedOrganization, isPending: isOrganizationPending } =
+    useQuery({
+      ...fullOrganizationQueryOptions(organizationId),
+      enabled,
+    });
+  const { data: detailManagedDivisionsData, isPending: areDivisionsPending } =
+    useQuery({
+      ...organizationDivisionsQueryOptions(organizationId),
+      enabled,
+    });
   const viewerMember = detailManagedOrganization?.members.find(
     (member) => member.userId === viewerUserId
   );
@@ -47,6 +50,8 @@ const useManagedMailboxManagerData = (
     canMakeMailboxPrivate,
     detailManagedDivisions: detailManagedDivisionsData?.divisions ?? [],
     detailManagedMembers: detailManagedOrganization?.members ?? [],
+    isManagedDataPending:
+      enabled && (isOrganizationPending || areDivisionsPending),
   };
 };
 
@@ -67,21 +72,36 @@ export const useMailboxDetailViewState = (mailboxId: string) => {
   const mailboxes = groups.flatMap((group) => group.mailboxes);
   const selectedMailbox =
     mailboxes.find((mailbox) => mailbox.id === mailboxId) ?? null;
+  const hasActions =
+    selectedMailbox?.provider === "gmail" ||
+    selectedMailbox?.provider === "managed";
+  const actionsQuery = useQuery({
+    ...orpc.mailAgent.get.queryOptions({ input: { mailboxId } }),
+    enabled: hasActions,
+  });
+  const knownManagerOrganizationId =
+    selectedMailbox?.provider === "managed" &&
+    selectedMailbox.grantRole === "manager"
+      ? selectedMailbox.organizationId
+      : "";
+  const shouldLoadManagedDetails =
+    !areMailboxesPending &&
+    (selectedMailbox === null || selectedMailbox.provider === "managed");
   const managedMailboxQuery = useQuery({
     ...managedMailboxSettingsQueryOptions(mailboxId),
-    enabled:
-      !areMailboxesPending &&
-      (selectedMailbox === null || selectedMailbox.provider === "managed"),
+    enabled: shouldLoadManagedDetails,
     refetchOnMount: "always",
     retry: false,
   });
   const managedOrganizationId = managedMailboxQuery.isError
     ? ""
-    : (managedMailboxQuery.data?.mailbox.organizationId ?? "");
+    : (managedMailboxQuery.data?.mailbox.organizationId ??
+      knownManagerOrganizationId);
   const {
     canMakeMailboxPrivate,
     detailManagedDivisions,
     detailManagedMembers,
+    isManagedDataPending,
   } = useManagedMailboxManagerData(
     managedOrganizationId,
     managedOrganizationId !== "",
@@ -94,7 +114,7 @@ export const useMailboxDetailViewState = (mailboxId: string) => {
       : findMailboxGroup(groups, selectedMailbox.id);
 
   return {
-    areMailboxesPending,
+    actionsQuery,
     canMakeMailboxPrivate,
     detailGroup,
     detailManagedDivisions,
@@ -103,6 +123,11 @@ export const useMailboxDetailViewState = (mailboxId: string) => {
       isBillingSuccess &&
       selectedMailbox !== null &&
       hasOrganizationAiAccess(billing, selectedMailbox.organizationId),
+    isDetailPending:
+      areMailboxesPending ||
+      (shouldLoadManagedDetails && managedMailboxQuery.isPending) ||
+      isManagedDataPending ||
+      (hasActions && actionsQuery.isPending && !actionsQuery.isFetched),
     managedMailboxQuery,
     mutations,
     organizations,

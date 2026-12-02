@@ -70,11 +70,7 @@ export const MailDeliveryView = ({
     enabled: canManage,
   });
 
-  const {
-    data: metrics,
-    isPending: isMetricsPending,
-    isError: isMetricsError,
-  } = useQuery({
+  const { data: metrics, isError: isMetricsError } = useQuery({
     ...mailDeliveryMetricsQueryOptions(organization.id, range, mailboxId),
     enabled: canManage,
   });
@@ -183,25 +179,7 @@ export const MailDeliveryView = ({
     );
   }
 
-  let metricsSection: ReactNode;
-  if (!canManage) {
-    metricsSection = null;
-  } else if (isMetricsError) {
-    metricsSection = (
-      <div className={settingsSurfaceVariants({ variant: "padding" })}>
-        <Text role="alert" tone="destructive">
-          Could not load delivery metrics.
-        </Text>
-      </div>
-    );
-  } else if (isMetricsPending || metrics === undefined) {
-    metricsSection = <SettingsLoadingState label="Loading metrics" />;
-  } else {
-    metricsSection = (
-      <MailDeliveryMetrics metrics={metrics} range={range} to={metrics.to} />
-    );
-  }
-
+  const showMetrics = metrics !== undefined && !isMetricsError;
   const mailboxOptions = [
     { label: "All team mail", value: "" },
     ...managedMailboxes.map((mailbox) => ({
@@ -268,7 +246,7 @@ export const MailDeliveryView = ({
               >
                 <SelectTrigger
                   aria-label="Time range"
-                  className="w-auto"
+                  className="w-30"
                   size="sm"
                 >
                   <SelectValue />
@@ -285,7 +263,27 @@ export const MailDeliveryView = ({
               </Select>
             </div>
           </div>
-          {metricsSection}
+          <div className="grid">
+            <div
+              className={cn("col-start-1 row-start-1", {
+                invisible: !showMetrics,
+              })}
+              inert={!showMetrics}
+            >
+              <MailDeliveryMetrics metrics={metrics} range={range} />
+            </div>
+            {!showMetrics && (
+              <div className="col-start-1 row-start-1 grid place-items-center">
+                {isMetricsError ? (
+                  <Text role="alert" tone="destructive">
+                    Could not load delivery metrics.
+                  </Text>
+                ) : (
+                  <SettingsLoadingState label="Loading metrics" />
+                )}
+              </div>
+            )}
+          </div>
         </section>
       ) : null}
 

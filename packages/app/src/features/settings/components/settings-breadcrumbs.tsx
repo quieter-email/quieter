@@ -15,6 +15,8 @@ import { Breadcrumbs } from "@quieter/ui/breadcrumbs";
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 
+import { SettingsBreadcrumbSkeleton } from "./settings-loading-page";
+
 type SettingsSearch = ReturnType<typeof settingsRouteApi.useSearch>;
 type Crumb = {
   id: string;
@@ -33,16 +35,27 @@ export const SettingsBreadcrumbs = () => {
     domainId,
     section,
   } = settingsRouteApi.useSearch();
-  const { team, teamId } = useSettingsTeam();
-  const { data: mailboxes } = useQuery(mailboxesQueryOptions());
-  const { data: domain } = useQuery({
+  const { organizationsState, team, teamId } = useSettingsTeam();
+  const { data: mailboxes, isPending: areMailboxesPending } = useQuery(
+    mailboxesQueryOptions()
+  );
+  const isDomainDetail =
+    tab === "organization" &&
+    organizationView === "domains" &&
+    domainId !== "" &&
+    organizationId !== "";
+  const { data: domain, isPending: isDomainPending } = useQuery({
     ...organizationMailDomainQueryOptions(organizationId, domainId),
-    enabled:
-      tab === "organization" &&
-      organizationView === "domains" &&
-      domainId !== "" &&
-      organizationId !== "",
+    enabled: isDomainDetail,
   });
+  const isTeamDetail = tab === "organization" && organizationId !== "";
+  if (
+    ((tab === "mailboxes" || isTeamDetail) && organizationsState.isPending) ||
+    (tab === "mailboxes" && areMailboxesPending) ||
+    (isDomainDetail && isDomainPending)
+  ) {
+    return <SettingsBreadcrumbSkeleton />;
+  }
   const baseSearch = {
     connectorProvider: undefined,
     domainId: "",
@@ -167,12 +180,15 @@ export const SettingsBreadcrumbs = () => {
 
   return (
     <Breadcrumbs
+      className="[&_ol]:flex-nowrap"
       items={crumbs.map((crumb, index) => {
         if (crumb.id === "settings" || index === crumbs.length - 1) {
           return {
             content: (
               <span
                 aria-current={index === crumbs.length - 1 ? "page" : undefined}
+                className="truncate"
+                title={crumb.label}
               >
                 {crumb.label}
               </span>
@@ -183,11 +199,13 @@ export const SettingsBreadcrumbs = () => {
         return {
           content: (
             <Link
+              className="truncate"
               search={(previous) => ({
                 ...previous,
                 ...baseSearch,
                 ...crumb.search,
               })}
+              title={crumb.label}
               to="/settings"
             >
               {crumb.label}

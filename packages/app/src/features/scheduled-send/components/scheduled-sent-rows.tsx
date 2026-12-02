@@ -38,25 +38,14 @@ import { Pill } from "@quieter/ui/pill";
 import { SenderAvatar } from "@quieter/ui/sender-avatar";
 import { Text } from "@quieter/ui/text";
 import { toast } from "@quieter/ui/toast";
-import {
-  useMutation,
-  useQueries,
-  useQuery,
-  useQueryClient,
-} from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import type { UseQueryResult } from "@tanstack/react-query";
 import { m } from "motion/react";
 import { useEffect, useRef, useState } from "react";
-import type { ReactNode } from "react";
 
 import { getDemoScheduledMessages } from "../domain/demo-scheduled-messages";
 import type { ScheduledMessage } from "../domain/demo-scheduled-messages";
-
-export type ScheduledSentSource = {
-  badge?: ReactNode;
-  demo: boolean;
-  emailAddress?: string;
-  mailboxId: string;
-};
+import type { ScheduledSentSource } from "./use-scheduled-sent-rows";
 
 type ScheduledEntry = {
   message: ScheduledMessage;
@@ -255,9 +244,11 @@ const ScheduledSentRow = ({
 };
 
 export const ScheduledSentRows = ({
+  queries,
   searchQuery = "",
   sources,
 }: {
+  queries: readonly UseQueryResult<ScheduledMessage[]>[];
   searchQuery?: string;
   sources: readonly ScheduledSentSource[];
 }) => {
@@ -287,24 +278,6 @@ export const ScheduledSentRows = ({
       });
     }
   };
-  const queries = useQueries({
-    queries: sources.map((source) => ({
-      ...orpc.scheduledSends.list.queryOptions({
-        input: { mailboxId: source.mailboxId },
-      }),
-      enabled: !source.demo,
-      refetchInterval: (query: { state: { data?: ScheduledMessage[] } }) =>
-        query.state.data?.some(
-          (message) =>
-            message.deliveryKind === "undo" &&
-            (message.status === "preparing" ||
-              message.status === "scheduled" ||
-              message.status === "sending")
-        ) === true
-          ? 1000
-          : 15_000,
-    })),
-  });
   const entries = sources
     .flatMap((source, index): ScheduledEntry[] => {
       if (source.demo) {

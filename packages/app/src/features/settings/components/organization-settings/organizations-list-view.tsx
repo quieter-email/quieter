@@ -36,9 +36,11 @@ import { useState } from "react";
 import { useInvitationClock } from "./use-invitation-clock";
 
 const PendingInvitationsSection = ({
+  areTeamsPending = false,
   invitationId,
   onJoined,
 }: {
+  areTeamsPending?: boolean;
   invitationId?: string;
   onJoined: (organizationId: string) => void;
 }) => {
@@ -147,6 +149,10 @@ const PendingInvitationsSection = ({
       setPendingInvitationId(null);
     }
   };
+
+  if (areTeamsPending) {
+    return null;
+  }
 
   if (
     !sessionState.isPending &&
@@ -314,7 +320,10 @@ export const OrganizationsListView = ({
       </SettingsSection>
 
       {invitationId === undefined && (
-        <PendingInvitationsSection onJoined={onSelectOrganization} />
+        <PendingInvitationsSection
+          areTeamsPending={isPending}
+          onJoined={onSelectOrganization}
+        />
       )}
     </div>
   );

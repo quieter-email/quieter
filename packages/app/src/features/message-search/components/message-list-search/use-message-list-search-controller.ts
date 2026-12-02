@@ -44,7 +44,6 @@ import { toastError } from "@quieter/app/lib/error-toast";
 import { labelsQueryOptions } from "@quieter/app/lib/mail/labels-query";
 import { orpc } from "@quieter/app/lib/orpc";
 import { useElementVisible } from "@quieter/app/lib/use-element-visible";
-import { mailCategorySchema } from "@quieter/mail/data-plane";
 import { parseNaturalLanguageMailSearch } from "@quieter/mail/natural-language-search";
 import {
   hasGroupedMailSearch,
@@ -661,8 +660,6 @@ export const useMessageListSearchController = ({
     openDropdown(true);
   };
 
-  const folderOptions =
-    mailboxProvider === "api" ? [] : mailCategorySchema.options;
   const selectSearchFolder = (folder: typeof activeMailbox) => {
     if (folder === activeMailbox) {
       closeSearchOverlays();
@@ -678,31 +675,50 @@ export const useMessageListSearchController = ({
     closeSearchOverlays();
     onSearchScopeChange(folder, query);
   };
-  const dropdownItems = [
-    ...availableFilterOptions.map((option) => ({
-      key: `filter:${option.filter.type}:${option.filter.value}`,
-      label: option.label,
-      onSelect: () => {
-        handleFilterSelection(option.filter);
-      },
-    })),
-    ...(userLabels.length === 0 && (isLabelsPending || labelsError)
-      ? []
-      : userLabels.map((label) => ({
-          key: `label:${normalizeLabelSelectionKey(label.name)}`,
-          label: label.name,
-          onSelect: () => {
-            toggleLabelToken(label.name);
-          },
-        }))),
-    ...folderOptions.map((folder) => ({
-      key: `folder:${folder}`,
-      label: `Search ${folder}`,
-      onSelect: () => {
-        selectSearchFolder(folder);
-      },
-    })),
-  ];
+  const findRelated = () => {
+    if (onFindRelated === undefined) {
+      return;
+    }
+    const text = normalizeSearchText(currentState.text);
+    if (text.length === 0) {
+      closeSearchOverlays();
+      onFindRelated("");
+      return;
+    }
+    if (currentState.filters.length > 0 || !isPlainTextMailSearch(text)) {
+      toast.message("Remove filters to find related emails.");
+      return;
+    }
+    // Committing the same words keeps the field from re-submitting on blur and
+    // leaves the ordinary results behind the related ones.
+    commitState({ filters: [], text }, true);
+    blurSearchField();
+    onFindRelated(text);
+  };
+  // The related row has no onSelect: activating it runs findRelated from the
+  // keyboard handler, which keeps its ref reads out of render.
+  const dropdownItems: { key: string; label: string; onSelect?: () => void }[] =
+    [
+      ...(onFindRelated === undefined
+        ? []
+        : [{ key: "related", label: "Related emails" }]),
+      ...availableFilterOptions.map((option) => ({
+        key: `filter:${option.filter.type}:${option.filter.value}`,
+        label: option.label,
+        onSelect: () => {
+          handleFilterSelection(option.filter);
+        },
+      })),
+      ...(userLabels.length === 0 && (isLabelsPending || labelsError)
+        ? []
+        : userLabels.map((label) => ({
+            key: `label:${normalizeLabelSelectionKey(label.name)}`,
+            label: label.name,
+            onSelect: () => {
+              toggleLabelToken(label.name);
+            },
+          }))),
+    ];
   const highlightedDropdownItemKey =
     !isDropdownOpen ||
     activeDateFilterIndex !== null ||
@@ -752,7 +768,11 @@ export const useMessageListSearchController = ({
       return false;
     }
 
-    item.onSelect();
+    if (item.onSelect === undefined) {
+      findRelated();
+    } else {
+      item.onSelect();
+    }
     return true;
   };
 
@@ -1029,27 +1049,6 @@ export const useMessageListSearchController = ({
     commitState(currentState, true, { refreshIfUnchanged: true });
   };
 
-  const findRelated = () => {
-    if (onFindRelated === undefined) {
-      return;
-    }
-    const text = normalizeSearchText(currentState.text);
-    if (text.length === 0) {
-      closeSearchOverlays();
-      onFindRelated("");
-      return;
-    }
-    if (currentState.filters.length > 0 || !isPlainTextMailSearch(text)) {
-      toast.message("Remove filters to find related emails.");
-      return;
-    }
-    // Committing the same words keeps the field from re-submitting on blur and
-    // leaves the ordinary results behind the related ones.
-    commitState({ filters: [], text }, true);
-    blurSearchField();
-    onFindRelated(text);
-  };
-
   const queryClient = useQueryClient();
   const interpretMutation = useMutation(
     orpc.ai.interpretSearchQuery.mutationOptions()
@@ -1313,7 +1312,6 @@ export const useMessageListSearchController = ({
     fieldRef,
     findRelated: onFindRelated === undefined ? null : findRelated,
     focusTextInput,
-    folderOptions,
     handleFilterSelection,
     handleSearchFieldBlur,
     handleSegmentInputKeyDown,

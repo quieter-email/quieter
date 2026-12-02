@@ -4,17 +4,36 @@ import { Dialog as DialogPrimitive } from "@base-ui/react/dialog";
 import { cn } from "@quieter/ui/cn";
 import { domMax, LazyMotion } from "motion/react";
 import { useEffect, useEffectEvent } from "react";
-import type { ReactNode } from "react";
+import type { ComponentPropsWithoutRef, ReactNode } from "react";
 
-import { entranceMotionVariants } from "./motion";
-
-export const workspaceSidebarEntranceClassName = cn(
-  entranceMotionVariants({ effect: "fade" }),
-  "duration-500 ease-linear motion-reduce:delay-0! motion-reduce:duration-150"
+export const WorkspaceSidebarFrame = ({
+  children,
+  className,
+  collapsed = false,
+  inert,
+  "aria-hidden": ariaHidden,
+  ...props
+}: ComponentPropsWithoutRef<"aside"> & { collapsed?: boolean }) => (
+  <aside
+    {...props}
+    aria-hidden={collapsed || ariaHidden}
+    className={cn(
+      "relative hidden h-full shrink-0 overflow-hidden bg-transparent text-fg transition-[width,opacity] duration-(--app-motion-duration-layout) ease-(--app-motion-ease-out) motion-reduce:transition-none lg:flex lg:flex-col",
+      {
+        "pointer-events-none w-0 opacity-0": collapsed,
+        "w-64": !collapsed,
+      },
+      className
+    )}
+    inert={collapsed || inert}
+  >
+    <div className="relative flex h-full w-64 shrink-0 flex-col">
+      {children}
+    </div>
+  </aside>
 );
 
 type WorkspaceSidebarProps = {
-  animateEntrance?: boolean;
   children: (close?: () => void) => ReactNode;
   collapsed?: boolean;
   isMobileOpen: boolean;
@@ -23,7 +42,6 @@ type WorkspaceSidebarProps = {
 };
 
 export const WorkspaceSidebar = ({
-  animateEntrance = false,
   children,
   collapsed = false,
   isMobileOpen,
@@ -52,23 +70,9 @@ export const WorkspaceSidebar = ({
 
   return (
     <LazyMotion features={domMax}>
-      <aside
-        aria-hidden={collapsed || undefined}
-        className={cn(
-          "relative hidden h-full shrink-0 overflow-hidden bg-transparent text-fg transition-[width,opacity] duration-(--app-motion-duration-layout) ease-(--app-motion-ease-out) motion-reduce:transition-none lg:flex lg:flex-col",
-          {
-            "origin-left transition-[scale] duration-500 ease-(--app-motion-ease-out) motion-safe:starting:scale-[0.97]":
-              animateEntrance,
-            "pointer-events-none w-0 opacity-0": collapsed,
-            "w-64": !collapsed,
-          }
-        )}
-        inert={collapsed}
-      >
-        <div className="relative flex h-full w-64 shrink-0 flex-col">
-          {children()}
-        </div>
-      </aside>
+      <WorkspaceSidebarFrame collapsed={collapsed}>
+        {children()}
+      </WorkspaceSidebarFrame>
       <DialogPrimitive.Root
         modal
         open={isMobileOpen}
