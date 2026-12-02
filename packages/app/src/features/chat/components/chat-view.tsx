@@ -889,37 +889,39 @@ const ChatSession = ({
             : message
         )
       );
-      const { queryKey } = olderChatQueryOptions(
+      const confirmPage = (page: Awaited<ReturnType<typeof rpc.chat.get>>) => ({
+        ...page,
+        messages: page.messages.map((message) =>
+          message.id === target.messageId
+            ? {
+                ...message,
+                parts: message.parts.map((part) =>
+                  part.toolCallId === target.toolCallId
+                    ? {
+                        ...part,
+                        errorText: undefined,
+                        output,
+                        state: "output-available",
+                      }
+                    : part
+                ),
+              }
+            : message
+        ),
+      });
+      const detail = chatQueryOptions(target.mailboxId, target.chatId);
+      queryClient.setQueryData(detail.queryKey, (page) =>
+        page === undefined ? undefined : confirmPage(page)
+      );
+      const older = olderChatQueryOptions(
         target.mailboxId,
         target.chatId,
         firstOlderPosition
       );
-      queryClient.setQueryData(queryKey, (older) =>
-        older === undefined
+      queryClient.setQueryData(older.queryKey, (cached) =>
+        cached === undefined
           ? undefined
-          : {
-              ...older,
-              pages: older.pages.map((page) => ({
-                ...page,
-                messages: page.messages.map((message) =>
-                  message.id === target.messageId
-                    ? {
-                        ...message,
-                        parts: message.parts.map((part) =>
-                          part.toolCallId === target.toolCallId
-                            ? {
-                                ...part,
-                                errorText: undefined,
-                                output,
-                                state: "output-available",
-                              }
-                            : part
-                        ),
-                      }
-                    : message
-                ),
-              })),
-            }
+          : { ...cached, pages: cached.pages.map(confirmPage) }
       );
     },
   });
