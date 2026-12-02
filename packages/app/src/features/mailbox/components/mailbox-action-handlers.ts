@@ -432,8 +432,12 @@ export const createMailboxActionHandlers = ({
       expectedVersion?: number | null;
     }[],
     command: MailSnoozeCommand,
-    attempt: MailSnoozeAttempt = new Map()
+    activeAttempt?: MailSnoozeAttempt
   ) => {
+    const attempt: MailSnoozeAttempt = activeAttempt ?? {
+      pending: new Map(),
+      reopen: false,
+    };
     const mailbox = queryClient
       .getQueryData(mailboxesQueryOptions().queryKey)
       ?.groups.flatMap((group) => group.mailboxes)
@@ -452,83 +456,105 @@ export const createMailboxActionHandlers = ({
     if (targets.length === 0) {
       return;
     }
-    const threadIds = targets.map((target) => target.threadId);
-    let pending: PendingMailSnoozeRequest[] = [
-      {
-        openThreadIds: new Set(threadIds),
-        requestId: crypto.randomUUID(),
-        targets: targets.map((target) => {
-          const states = [
-            target.snooze,
-            ...target.messages.map((message) => message.snooze),
-          ].filter((state): state is MailSnoozeState => state !== undefined);
-          const state = states
-            .toSorted((left, right) => right.version - left.version)
-            .at(0);
-          return {
-            expectedVersion:
-              target.expectedVersion === undefined
-                ? (state?.version ?? null)
-                : target.expectedVersion,
-            messageIds:
-              command.kind === "snooze"
-                ? getUniqueIds(
-                    target.messages.flatMap((message) => [
-                      message.id,
-                      ...(message.threadInboxIncomingMessageIds ?? []),
-                    ])
-                  )
-                : [],
-            threadId: target.threadId,
-          };
-        }),
-      },
-    ];
-    const resume = async () => {
+    const request: PendingMailSnoozeRequest = {
+      openThreadIds: new Set(targets.map((target) => target.threadId)),
+      requestId: crypto.randomUUID(),
+      targets: targets.map((target) => {
+        const states = [
+          target.snooze,
+          ...target.messages.map((message) => message.snooze),
+        ].filter((state): state is MailSnoozeState => state !== undefined);
+        const state = states
+          .toSorted((left, right) => right.version - left.version)
+          .at(0);
+        return {
+          expectedVersion:
+            target.expectedVersion === undefined
+              ? (state?.version ?? null)
+              : target.expectedVersion,
+          messageIds:
+            command.kind === "snooze"
+              ? getUniqueIds(
+                  target.messages.flatMap((message) => [
+                    message.id,
+                    ...(message.threadInboxIncomingMessageIds ?? []),
+                  ])
+                )
+              : [],
+          threadId: target.threadId,
+        };
+      }),
+    };
+    const refresh = async (threadIds: string[]) => {
+      attempt.reopen = true;
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ["messages", mailboxId] }),
+        ...threadIds.map(async (threadId) =>
+          queryClient.invalidateQueries({
+            queryKey: getThreadQueryKey(mailboxId, threadId),
+          })
+        ),
+      ]);
+    };
+    const resume = async (pending: PendingMailSnoozeRequest) => {
+      const threadIds = [...pending.openThreadIds];
       setThreadActionsPending(threadIds, true);
-      let failure: Error | undefined;
       try {
-        const remaining: PendingMailSnoozeRequest[] = [];
-        for (const request of pending) {
-          try {
-            const settled = settleMailSnoozeRequest(
-              request,
-              await applySnoozeInMailbox(
-                queryClient,
-                mailboxId,
-                request.targets,
-                command,
-                request.requestId
-              )
-            );
-            remaining.push(...settled.pending);
-            if (settled.failure) {
-              failure ??= new ORPCError("CONFLICT", {
-                message:
-                  settled.failure.message ??
-                  "Some conversations could not be updated. Refresh before trying again.",
-              });
-            }
-          } catch (error) {
-            // The response may be lost after the server accepted the request.
-            remaining.push(request);
-            failure ??=
-              error instanceof Error
-                ? error
-                : new Error("Mailbox action failed.", { cause: error });
+        const result = await applySnoozeInMailbox(
+          queryClient,
+          mailboxId,
+          pending.targets,
+          command,
+          pending.requestId,
+          pending.openThreadIds
+        ).catch(async (error: unknown) => {
+          if (
+            !attempt.pending.has(mailboxId) &&
+            error instanceof ORPCError &&
+            typeof error.code === "string" &&
+            [
+              "BAD_REQUEST",
+              "CONFLICT",
+              "FORBIDDEN",
+              "NOT_FOUND",
+              "RATE_LIMITED",
+              "UNAUTHORIZED",
+            ].includes(error.code)
+          ) {
+            await refresh(threadIds);
+          } else {
+            attempt.pending.set(mailboxId, async () => {
+              await resume(pending);
+            });
           }
+          throw error;
+        });
+        const settled = settleMailSnoozeRequest(pending, result);
+        const next = settled.pending;
+        if (next === undefined) {
+          attempt.pending.delete(mailboxId);
+        } else {
+          attempt.pending.set(mailboxId, async () => {
+            await resume(next);
+          });
         }
-        pending = remaining;
+        if (settled.refreshThreadIds.length > 0) {
+          await refresh(settled.refreshThreadIds);
+        }
+        if (settled.failure) {
+          throw new ORPCError("CONFLICT", {
+            message:
+              settled.failure.message ??
+              (next === undefined
+                ? "Some conversations could not be updated."
+                : "Some changes are still being confirmed."),
+          });
+        }
       } finally {
         setThreadActionsPending(threadIds, false);
       }
-      if (failure) {
-        throw failure;
-      }
-      attempt.delete(mailboxId);
     };
-    attempt.set(mailboxId, resume);
-    await resume();
+    await resume(request);
   };
 
   const deleteDraft = async (message: MessageListItem) => {

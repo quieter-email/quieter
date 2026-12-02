@@ -52,15 +52,32 @@ export const createUiReminder = async (
   if (!demo) {
     return await rpc.reminders.create(input);
   }
-  const existing = demoReminderSession.get(input.mailboxId) ?? [];
+  const { ifNoActiveThreadReminder, requestId, ...values } = input;
+  const { mailboxId, target } = values;
+  const existing = demoReminderSession.get(mailboxId) ?? [];
+  const replay = existing.find((item) => item.id === requestId);
+  if (replay !== undefined) {
+    return replay;
+  }
+  if (ifNoActiveThreadReminder === true && target.kind === "thread") {
+    const active = existing.find(
+      (item) =>
+        item.status === "active" &&
+        item.target.kind === "thread" &&
+        item.target.threadId === target.threadId
+    );
+    if (active !== undefined) {
+      return active;
+    }
+  }
   const now = new Date().toISOString();
   const reminder: Reminder = {
-    ...input,
+    ...values,
     createdAt: now,
     evaluationStatus: "none",
     evaluationSummary: null,
     firedAt: null,
-    id: input.requestId,
+    id: requestId,
     resolution: null,
     scheduleVersion: 1,
     source: null,
@@ -68,7 +85,7 @@ export const createUiReminder = async (
     updatedAt: now,
     version: 1,
   };
-  demoReminderSession.set(input.mailboxId, [...existing, reminder]);
+  demoReminderSession.set(mailboxId, [...existing, reminder]);
   return reminder;
 };
 

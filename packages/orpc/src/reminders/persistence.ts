@@ -8,7 +8,7 @@ import {
   mailReminderSuggestion,
 } from "@quieter/database/schema";
 import type { CreateReminder, ReminderSource } from "@quieter/mail/reminders";
-import { and, eq, isNull, lt, lte, or, sql } from "drizzle-orm";
+import { and, asc, eq, isNull, lt, lte, or, sql } from "drizzle-orm";
 
 import { mailboxAutomationFilter } from "../mailbox/automation-scope";
 import type { MailboxAutomationScope } from "../mailbox/automation-scope";
@@ -129,6 +129,43 @@ export const createReminderRecord = async (
   }
 ) =>
   await db.transaction(async (tx) => {
+    const owner = and(
+      eq(mailReminder.mailboxId, input.mailboxId),
+      eq(mailReminder.userId, input.userId)
+    );
+    const sameRequest = eq(mailReminder.requestId, input.requestId);
+    if (
+      input.ifNoActiveThreadReminder === true &&
+      input.target.kind === "thread"
+    ) {
+      await tx.execute(
+        sql`select pg_advisory_xact_lock(hashtextextended(${JSON.stringify(["quick-thread-reminder", input.userId, input.mailboxId, input.target.threadId])}, 0))`
+      );
+      const [existing] = await tx
+        .select()
+        .from(mailReminder)
+        .where(
+          and(
+            owner,
+            or(
+              sameRequest,
+              and(
+                eq(mailReminder.threadId, input.target.threadId),
+                eq(mailReminder.status, "active")
+              )
+            )
+          )
+        )
+        .orderBy(
+          sql`(${sameRequest}) desc`,
+          asc(mailReminder.dueAt),
+          asc(mailReminder.id)
+        )
+        .limit(1);
+      if (existing !== undefined) {
+        return existing;
+      }
+    }
     if (input.source?.kind === "automatic") {
       const [preference] = await tx
         .select()
@@ -204,13 +241,7 @@ export const createReminderRecord = async (
     const [duplicate] = await tx
       .select()
       .from(mailReminder)
-      .where(
-        and(
-          eq(mailReminder.mailboxId, input.mailboxId),
-          eq(mailReminder.userId, input.userId),
-          eq(mailReminder.requestId, input.requestId)
-        )
-      )
+      .where(and(owner, sameRequest))
       .limit(1);
     if (duplicate === undefined) {
       throw new Error("Reminder creation failed.");

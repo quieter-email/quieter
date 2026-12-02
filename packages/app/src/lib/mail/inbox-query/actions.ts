@@ -69,7 +69,8 @@ export const applySnoozeInMailbox = async (
   mailboxId: string,
   targets: MailSnoozeApplyInput["targets"],
   command: MailSnoozeCommand,
-  requestId: string = crypto.randomUUID()
+  requestId: string = crypto.randomUUID(),
+  openThreadIds?: ReadonlySet<string>
 ) => {
   let result: Awaited<ReturnType<typeof rpc.mail.applySnooze>> | undefined;
   const leaveInbox = (matches: (message: MessageListItem) => boolean) => {
@@ -135,17 +136,23 @@ export const applySnoozeInMailbox = async (
       }
     );
   };
+  // The server hashes the original batch. Optimistic changes only cover unresolved targets.
+  const openTargets = openThreadIds
+    ? targets.filter((target) => openThreadIds.has(target.threadId))
+    : targets;
   const requestedMessageIds = new Set(
-    targets.flatMap((target) => target.messageIds)
+    openTargets.flatMap((target) => target.messageIds)
   );
-  const requestedThreadIds = new Set(targets.map((target) => target.threadId));
+  const requestedThreadIds = new Set(
+    openTargets.map((target) => target.threadId)
+  );
   await runMailMutation(queryClient, {
     apply: () => {
       if (command.kind === "snooze") {
         leaveInbox((message) => requestedThreadIds.has(message.threadId));
       }
       if (command.kind === "reschedule" || command.kind === "cancel") {
-        for (const target of targets) {
+        for (const target of openTargets) {
           applySchedule(target.threadId, (state) => {
             if (!state || state.version !== target.expectedVersion) {
               return state;
@@ -171,7 +178,11 @@ export const applySnoozeInMailbox = async (
       result = confirmed;
       return () => {
         for (const target of confirmed.targets) {
-          if (target.status !== "applied" || target.replayed === true) {
+          if (
+            target.status !== "applied" ||
+            target.replayed === true ||
+            !requestedThreadIds.has(target.threadId)
+          ) {
             continue;
           }
           const { snooze } = target;
@@ -209,7 +220,7 @@ export const applySnoozeInMailbox = async (
       };
     },
     mailboxId,
-    targets: targets.map((target) => target.threadId),
+    targets: [...requestedThreadIds],
   });
   if (!result) {
     throw new Error("The conversation update did not complete.");

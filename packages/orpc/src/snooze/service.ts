@@ -180,23 +180,28 @@ const replaySnoozeOperations = async (input: {
       const schedule = schedules.find(
         (item) => item.threadId === target.threadId
       );
+      const applied = operation?.status === "applied";
+      const uncertain =
+        operation?.status === "pending" || operation?.status === "uncertain";
       return {
-        code:
-          operation?.status === "applied"
-            ? undefined
-            : (operation?.code ?? "snooze_unconfirmed"),
-        message:
-          operation?.status === "applied"
-            ? undefined
-            : (operation?.message ??
-              "This action is still being confirmed. Refresh before trying again."),
+        code: applied
+          ? undefined
+          : (operation?.code ??
+            (uncertain ? "snooze_unconfirmed" : "CONFLICT")),
+        confirmation: uncertain ? "uncertain" : "definitive",
+        message: applied
+          ? undefined
+          : (operation?.message ??
+            (uncertain
+              ? "This action is still being confirmed."
+              : "This conversation was not updated. Refresh it before trying again.")),
         operationId: operation?.id,
         replayed: true,
         snooze:
           schedule === undefined
             ? undefined
             : serializeMailSnoozeState(schedule),
-        status: operation?.status === "applied" ? "applied" : "failed",
+        status: applied ? "applied" : "failed",
         threadId: target.threadId,
       };
     }),
@@ -679,6 +684,7 @@ export const applyMailSnooze = async ({
     );
     if (operation === undefined) {
       targets.push({
+        confirmation: "definitive",
         status: "failed",
         threadId: target.threadId,
         ...rejected.get(target.threadId),
@@ -853,6 +859,10 @@ export const applyMailSnooze = async ({
     targets.push({
       code:
         journal.status === "applied" ? undefined : (journal.code ?? undefined),
+      confirmation:
+        journal.status === "pending" || journal.status === "uncertain"
+          ? "uncertain"
+          : "definitive",
       message:
         journal.status === "applied"
           ? undefined

@@ -259,6 +259,12 @@ export const RemindersPanel = ({
       return await createUiReminder(
         {
           ...values,
+          ifNoActiveThreadReminder:
+            screen.kind === "new" &&
+            screen.initial.target.kind === "thread" &&
+            values.target.kind === "thread"
+              ? true
+              : undefined,
           mailboxId,
           requestId:
             screen.kind === "new" ? screen.requestId : crypto.randomUUID(),

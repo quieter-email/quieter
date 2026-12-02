@@ -89,6 +89,7 @@ export const createReminder = async (
 ): Promise<Reminder> => {
   const value = createReminderSchema.parse({
     dueAt: input.dueAt,
+    ifNoActiveThreadReminder: input.ifNoActiveThreadReminder,
     mailboxId: input.mailboxId,
     requestId: input.requestId,
     target: input.target,
@@ -133,6 +134,9 @@ export const createReminder = async (
     suggestionLeaseToken: input.suggestionLeaseToken,
     userId: input.userId,
   });
+  if (row.requestId !== value.requestId) {
+    return reminderDto(row);
+  }
   await requestReminderWake(input);
   await publishMailUpdate(
     {
