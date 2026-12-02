@@ -258,5 +258,3 @@ An attempted event may already have been accepted even if local acknowledgment f
 gh workflow run billing-operations.yml --ref main -f action=inspect -f user_id=synthetic-user -f event_id=synthetic-event
 gh workflow run billing-operations.yml --ref main -f action=write-off-deferred -f user_id=synthetic-user -f event_id=synthetic-event -f reason=incident:authorized-customer-liability
 ```
-
-Use the protected `inspect-audit-summary` action to count legacy account closures eligible for resume, linked team flags, and outstanding deferred usage. Supply `audit_recipient_certificate` as a base64-encoded public PEM certificate. The job runs a read-only transaction and prints an encrypted CMS report. Decode the report from base64 and decrypt it with the certificate's private key. The report contains counts and deferral categories only. Inspect any affected account or event through the exact-account procedure before deciding how to resolve it.
