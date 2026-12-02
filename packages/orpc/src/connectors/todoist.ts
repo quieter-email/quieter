@@ -170,16 +170,29 @@ export const callTodoistTool = async (input: {
       ) => {
         const uuid = input.operationId ?? crypto.randomUUID();
         const tempId = type === "item_add" ? uuid : undefined;
+        const command = {
+          accessToken,
+          baseUrl: TODOIST_API_URL,
+          body: new URLSearchParams({
+            commands: JSON.stringify([{ args, temp_id: tempId, type, uuid }]),
+          }),
+          method: "POST",
+          path: "/api/v1/sync",
+          signal,
+        } satisfies Parameters<typeof requestTaskProvider>[0];
         const result = syncResultSchema.parse(
-          await requestTaskProvider({
-            accessToken,
-            baseUrl: TODOIST_API_URL,
-            body: new URLSearchParams({
-              commands: JSON.stringify([{ args, temp_id: tempId, type, uuid }]),
-            }),
-            method: "POST",
-            path: "/api/v1/sync",
-            signal,
+          await requestTaskProvider(command).catch(async (error: unknown) => {
+            const transient =
+              (error instanceof ConnectorHttpError &&
+                (error.status === 408 || error.status >= 500)) ||
+              (error instanceof DOMException &&
+                error.name === "TimeoutError") ||
+              error instanceof TypeError;
+            if (!transient || signal?.aborted === true) {
+              throw error;
+            }
+            // The same Sync UUID can recover a lost response without applying a successful command twice.
+            return await requestTaskProvider(command);
           })
         );
         const status = result.sync_status[uuid];
