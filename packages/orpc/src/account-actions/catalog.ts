@@ -472,6 +472,7 @@ export const orpcActions = {
     change: ["write", "Complete, reschedule, or change a reminder."],
     create: ["write", "Set a reminder for a date or conversation."],
     dismissSuggestion: ["write", "Dismiss a follow-up reminder suggestion."],
+    dueSummary: "internal",
     get: ["read", "Read one reminder."],
     list: ["read", "List reminders in a mailbox."],
     preferences: ["read", "Read reminder preferences."],

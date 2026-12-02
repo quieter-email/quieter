@@ -30,12 +30,11 @@ export const cacheReminder = ({
   for (const [key] of client.getQueriesData<ReminderPage>({
     queryKey: ["reminders", reminder.mailboxId, mode],
   })) {
-    if (key[2] !== mode || (key[3] !== "active" && key[3] !== "history")) {
+    if (key[3] !== "active") {
       continue;
     }
-    const active =
+    const belongs =
       reminder.status === "active" || reminder.status === "suspended";
-    const belongs = key[3] === "active" ? active : !active;
     client.setQueryData<ReminderPage>(key, (page) => {
       if (!page) {
         return page;
@@ -151,7 +150,7 @@ export const useReminderMutation = ({
       for (const [key, page] of client.getQueriesData<ReminderPage>({
         queryKey: ["reminders", reminder.mailboxId, mode],
       })) {
-        if (key[2] !== mode || (key[3] !== "active" && key[3] !== "history")) {
+        if (key[3] !== "active") {
           continue;
         }
         const row = page?.items.find((item) => item.id === reminder.id);

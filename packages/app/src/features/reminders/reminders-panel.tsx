@@ -16,7 +16,12 @@ import { Checkbox, CheckboxIndicator } from "@quieter/ui/checkbox";
 import { Icon } from "@quieter/ui/icon";
 import { Tabs, TabsList, TabsTab } from "@quieter/ui/tabs";
 import { Text } from "@quieter/ui/text";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import {
+  useInfiniteQuery,
+  useMutation,
+  useQuery,
+  useQueryClient,
+} from "@tanstack/react-query";
 import { useState } from "react";
 
 import { ReminderActions } from "./reminder-actions";
@@ -30,7 +35,9 @@ import {
   changeUiReminder,
   createUiReminder,
   demoReminderSession,
-  useReminderList,
+  reminderHistoryOptions,
+  reminderListOptions,
+  useReminderClock,
 } from "./reminder-query";
 import { ReminderRowTime } from "./reminder-row-time";
 import { getReminderPresetTime } from "./reminder-time";
@@ -167,7 +174,16 @@ export const RemindersPanel = ({
       requestId: request.id,
     };
   });
-  const reminders = useReminderList(mailboxId, view, demo);
+  const showList = mailboxId !== "" && screen.kind === "list";
+  const upcoming = useQuery({
+    ...reminderListOptions(mailboxId, "active", demo),
+    enabled: showList && view === "active",
+  });
+  const history = useInfiniteQuery({
+    ...reminderHistoryOptions(mailboxId, demo),
+    enabled: showList && view === "history",
+  });
+  const reminders = view === "active" ? upcoming : history;
   let selectedId: string | null = null;
   if (screen.kind === "detail") {
     selectedId = screen.reminderId;
@@ -296,12 +312,16 @@ export const RemindersPanel = ({
       });
     },
   });
-  const items = (reminders.data?.items ?? []).filter((item) =>
+  const items =
     view === "active"
-      ? item.status === "active" || item.status === "suspended"
-      : item.status === "completed" || item.status === "cancelled"
-  );
-  const today = new Date(reminders.now).toISOString();
+      ? (upcoming.data?.items ?? []).filter(
+          (item) => item.status === "active" || item.status === "suspended"
+        )
+      : (history.data?.pages.flatMap((page) => page.items) ?? []);
+  const now = useReminderClock(items);
+  const today = new Date(now).toISOString();
+  const listError =
+    view === "active" ? upcoming.isError : history.isLoadingError;
   const groups =
     view === "history"
       ? [{ items, title: "History" }]
@@ -309,8 +329,7 @@ export const RemindersPanel = ({
           {
             items: items.filter(
               (item) =>
-                item.status === "active" &&
-                Date.parse(item.dueAt) <= reminders.now
+                item.status === "active" && Date.parse(item.dueAt) <= now
             ),
             title: "Due now",
           },
@@ -318,7 +337,7 @@ export const RemindersPanel = ({
             items: items.filter(
               (item) =>
                 item.status === "active" &&
-                Date.parse(item.dueAt) > reminders.now &&
+                Date.parse(item.dueAt) > now &&
                 getZonedDateTimeFields({
                   instant: item.dueAt,
                   timeZone: item.timeZone,
@@ -334,7 +353,7 @@ export const RemindersPanel = ({
             items: items.filter(
               (item) =>
                 item.status === "active" &&
-                Date.parse(item.dueAt) > reminders.now &&
+                Date.parse(item.dueAt) > now &&
                 getZonedDateTimeFields({
                   instant: item.dueAt,
                   timeZone: item.timeZone,
@@ -385,6 +404,12 @@ export const RemindersPanel = ({
       editFeedback =
         "This reminder changed. Review your updated draft before saving.";
     }
+  }
+  let loadMoreLabel = "Load more";
+  if (history.isFetchingNextPage) {
+    loadMoreLabel = "Loading more...";
+  } else if (history.isFetchNextPageError) {
+    loadMoreLabel = "Try loading more again";
   }
   return (
     <section aria-label="Reminders" className="flex min-h-0 flex-1 flex-col">
@@ -534,7 +559,7 @@ export const RemindersPanel = ({
                 Loading reminders...
               </output>
             ) : null}
-            {reminders.isError ? (
+            {listError ? (
               <div className="space-y-3 py-6" role="alert">
                 <p className="text-body-sm">Could not load reminders.</p>
                 <Button
@@ -547,9 +572,7 @@ export const RemindersPanel = ({
                 </Button>
               </div>
             ) : null}
-            {!reminders.isPending &&
-            !reminders.isError &&
-            items.length === 0 ? (
+            {!reminders.isPending && !listError && items.length === 0 ? (
               <div className="space-y-2 py-8">
                 <Icon icon={Clock01Icon} tone="muted" />
                 <p className="text-body-sm">
@@ -559,7 +582,7 @@ export const RemindersPanel = ({
                 </p>
               </div>
             ) : null}
-            {!reminders.isPending && !reminders.isError
+            {!reminders.isPending && !listError
               ? groups
                   .filter((group) => group.items.length > 0)
                   .map((group) => (
@@ -580,7 +603,7 @@ export const RemindersPanel = ({
                             <ReminderItem
                               demo={demo}
                               key={reminder.id}
-                              now={reminders.now}
+                              now={now}
                               onDetails={() => {
                                 open(reminder);
                               }}
@@ -597,6 +620,19 @@ export const RemindersPanel = ({
                     </div>
                   ))
               : null}
+            {view === "history" && history.hasNextPage ? (
+              <Button
+                className="mt-4"
+                disabled={history.isFetching}
+                onClick={() => {
+                  void history.fetchNextPage({ cancelRefetch: false });
+                }}
+                size="sm"
+                variant="secondary"
+              >
+                {loadMoreLabel}
+              </Button>
+            ) : null}
           </>
         ) : null}
       </div>

@@ -6,6 +6,9 @@ import {
   changeReminderSchema,
   listRemindersSchema,
   getReminderSchema,
+  REMINDER_DUE_SUMMARY_LIMIT,
+  REMINDER_DUE_WINDOW_MS,
+  REMINDER_LIST_PAGE_SIZE,
 } from "@quieter/mail/reminders";
 import type {
   CreateReminder,
@@ -16,11 +19,14 @@ import type {
 import {
   and,
   asc,
+  count,
   eq,
+  gt,
   gte,
   inArray,
   isNotNull,
   isNull,
+  lte,
   notLike,
   sql,
 } from "drizzle-orm";
@@ -312,6 +318,54 @@ export const changeReminder = async (
   return reminderDto(row);
 };
 
+export const getDueReminderSummary = async (input: {
+  userId: string;
+  mailboxId: string;
+}) => {
+  await assertAccessibleMailbox(input);
+  const cutoff = new Date(Date.now() + REMINDER_DUE_WINDOW_MS);
+  const active = and(
+    eq(mailReminder.userId, input.userId),
+    eq(mailReminder.mailboxId, input.mailboxId),
+    eq(mailReminder.status, "active")
+  );
+  const due = and(active, lte(mailReminder.dueAt, cutoff));
+  const totals = db
+    .select({ totalCount: count().as("total_count") })
+    .from(mailReminder)
+    .where(due)
+    .as("totals");
+  const preview = db
+    .select()
+    .from(mailReminder)
+    .where(due)
+    .orderBy(asc(mailReminder.dueAt), asc(mailReminder.id))
+    .limit(REMINDER_DUE_SUMMARY_LIMIT)
+    .as("preview");
+  const next = db
+    .select({ dueAt: mailReminder.dueAt })
+    .from(mailReminder)
+    .where(and(active, gt(mailReminder.dueAt, cutoff)))
+    .orderBy(asc(mailReminder.dueAt))
+    .limit(1)
+    .as("next");
+  const rows = await db
+    .select()
+    .from(totals)
+    .leftJoin(preview, sql`true`)
+    .leftJoin(next, sql`true`)
+    .orderBy(asc(preview.dueAt), asc(preview.id));
+  const nextDueAt = rows[0]?.next?.dueAt;
+  return {
+    items: rows.flatMap((row) =>
+      row.preview === null ? [] : [reminderDto(row.preview)]
+    ),
+    nextEntryInMs:
+      nextDueAt === undefined ? null : nextDueAt.getTime() - cutoff.getTime(),
+    totalCount: rows[0]?.totals.totalCount ?? 0,
+  };
+};
+
 export const listReminders = async (input: {
   userId: string;
   mailboxId: string;
@@ -354,11 +408,12 @@ export const listReminders = async (input: {
       )
     )
     .orderBy(asc(mailReminder.dueAt), asc(mailReminder.id))
-    .limit(51);
-  const items = rows.slice(0, 50).map(reminderDto);
+    .limit(REMINDER_LIST_PAGE_SIZE + 1);
+  const items = rows.slice(0, REMINDER_LIST_PAGE_SIZE).map(reminderDto);
   return {
     items,
-    nextCursor: rows.length > 50 ? (items.at(-1)?.id ?? null) : null,
+    nextCursor:
+      rows.length > REMINDER_LIST_PAGE_SIZE ? (items.at(-1)?.id ?? null) : null,
     ...(notificationCheckpoint === undefined ? {} : { notificationCheckpoint }),
   };
 };
