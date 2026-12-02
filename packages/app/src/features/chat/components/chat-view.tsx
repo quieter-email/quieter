@@ -9,7 +9,6 @@ import {
   CHAT_PROMPT_MAX_LENGTH,
   chatReplySnapshotSchema,
 } from "@quieter/ai/chat-context";
-import type { ChatMailContext } from "@quieter/ai/chat-context";
 import type { ChatModel } from "@quieter/ai/chat-models";
 import {
   requiresChatToolApproval,
@@ -55,6 +54,16 @@ import { appFetch, getApiUrl } from "@quieter/app/runtime";
 import { calendarMutationResultSchema } from "@quieter/calendar";
 import { reminderSchema } from "@quieter/mail/reminders";
 import { decodeChatStreamError } from "@quieter/orpc/chat-errors";
+import {
+  AlertDialog,
+  AlertDialogCloseButton,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@quieter/ui/alert-dialog";
+import { Button } from "@quieter/ui/button";
 import type { TokenFieldHandle } from "@quieter/ui/token-field";
 import {
   useInfiniteQuery,
@@ -74,6 +83,7 @@ import {
   useState,
 } from "react";
 
+import { getSelectedChatModel } from "../domain/chat-model-options";
 import { emptyChatQueue, updateChatQueue } from "../domain/chat-queue";
 import type {
   ChatQueues,
@@ -106,6 +116,17 @@ type ChatEdit = {
   messageId: string;
   originalMessages: UIMessage[];
   source: { chatId: string; messageId: string };
+};
+
+type ChatRequestContext = Pick<
+  QueuedChatMessage,
+  "category" | "context" | "model"
+>;
+type ChatRetry = {
+  kind: "retry";
+  messageId: string;
+  request?: ChatRequestContext;
+  text: string;
 };
 
 const ChatSession = ({
@@ -158,6 +179,10 @@ const ChatSession = ({
   const [savedDraft] = useState(() => readChatDraft(sessionId, queueKey));
   const [input, setInput] = useState(savedDraft.text);
   const [model, setModel] = useState<ChatModel | "auto">(savedDraft.model);
+  const [retryReview, setRetryReview] = useState<{
+    contextLabels: string[];
+    retry: ChatRetry & { request: ChatRequestContext };
+  } | null>(null);
   const [newUserMessageId, setNewUserMessageId] = useState<string | null>(null);
   const mailContext = useChatMailContext(
     workspace.mailboxId,
@@ -218,9 +243,8 @@ const ChatSession = ({
   const foregroundRef = useRef<ForegroundSnapshot | null>(null);
   const editRef = useRef<ChatEdit | null>(null);
   const requestContextRef = useRef<{
-    category?: QueuedChatMessage["category"];
-    context: ChatMailContext;
-    model?: ChatModel;
+    messageId: string;
+    request: ChatRequestContext;
   } | null>(null);
   const mountedRef = useRef(true);
   const appliedReceipts = useRef(new Set<string>());
@@ -338,7 +362,7 @@ const ChatSession = ({
           return {
             body: {
               category: latestRef.current.props.activeMailbox,
-              ...requestContextRef.current,
+              ...requestContextRef.current?.request,
               ...(edit !== null && message?.id === edit.messageId
                 ? { editSource: edit.source }
                 : {}),
@@ -1170,9 +1194,22 @@ const ChatSession = ({
     busy ||
     canceling;
   const queueing = turnActive || busy || canceling || queue.items.length > 0;
+  const readRetryRequest = (messageId: string) => {
+    const saved = chatReplySnapshotSchema.safeParse(
+      savedHistory?.messages
+        .find(({ id }) => id === messageId)
+        ?.parts.find((part) => part.type === "data-chat-request")?.data
+    );
+    if (saved.success) {
+      return saved.data;
+    }
+    const local = requestContextRef.current;
+    return local?.messageId === messageId ? local.request : undefined;
+  };
   const submit = async (
     resubmit?:
-      | { kind: "edit" | "retry"; messageId: string; text: string }
+      | { kind: "edit"; messageId: string; text: string }
+      | ChatRetry
       | { kind: "queued"; message: QueuedChatMessage },
     suggestion?: string
   ) => {
@@ -1215,28 +1252,28 @@ const ChatSession = ({
     const generation = workspace.control.begin();
     try {
       const snapshot = workspace.read();
-      const restored =
-        resubmit?.kind === "retry"
-          ? chatReplySnapshotSchema.safeParse(
-              savedHistory?.messages
-                .find(({ id }) => id === resubmit.messageId)
-                ?.parts.find((part) => part.type === "data-chat-request")?.data
-            ).data
-          : undefined;
-      let request = null;
-      if (resubmit?.kind === "queued") {
-        request = resubmit.message;
-      } else if (resubmit?.kind === "retry") {
-        request = restored ?? requestContextRef.current;
-      }
-      const context = request?.context ?? mailContext.context;
-      requestContextRef.current = {
-        category: request?.category ?? props.activeMailbox,
-        context,
-        model:
-          request?.model ??
-          (resubmit?.kind === "queued" || model === "auto" ? undefined : model),
+      let messageId = edit?.messageId ?? crypto.randomUUID();
+      let request: ChatRequestContext = {
+        category: props.activeMailbox,
+        context: mailContext.context,
+        model: model === "auto" ? undefined : model,
       };
+      if (resubmit?.kind === "queued") {
+        const { category, context, model: queuedModel } = resubmit.message;
+        messageId = resubmit.message.id;
+        request = { category, context, model: queuedModel };
+      } else if (resubmit?.kind === "retry") {
+        ({ messageId } = resubmit);
+        const recovered = readRetryRequest(messageId) ?? resubmit.request;
+        if (recovered === undefined) {
+          throw new Error(
+            "Review the current model and context before retrying."
+          );
+        }
+        request = recovered;
+      }
+      const { context } = request;
+      requestContextRef.current = { messageId, request };
       foregroundRef.current = foregroundSnapshotSchema.parse({
         calendar: snapshot.calendar,
         capabilities:
@@ -1283,11 +1320,6 @@ const ChatSession = ({
           role: "user",
         });
       } else {
-        const messageId =
-          edit?.messageId ??
-          (resubmit?.kind === "queued"
-            ? resubmit.message.id
-            : crypto.randomUUID());
         setNewUserMessageId(messageId);
         await chat.sendMessage({
           id: messageId,
@@ -1399,10 +1431,25 @@ const ChatSession = ({
     };
   } else if (canRetry && lastUserMessage !== undefined) {
     retry = () => {
-      void submit({
+      const next: ChatRetry = {
         kind: "retry",
         messageId: lastUserMessage.id,
         text: lastUserText,
+      };
+      if (readRetryRequest(next.messageId) !== undefined) {
+        void submit(next);
+        return;
+      }
+      setRetryReview({
+        contextLabels: mailContext.contextItems.map(({ label }) => label),
+        retry: {
+          ...next,
+          request: {
+            category: props.activeMailbox,
+            context: mailContext.context,
+            model: model === "auto" ? undefined : model,
+          },
+        },
       });
     };
   }
@@ -1412,6 +1459,52 @@ const ChatSession = ({
       className="flex min-h-0 flex-1 flex-col"
       data-assistant-loading={streaming || busy || openingEdit ? "" : undefined}
     >
+      <AlertDialog
+        onOpenChange={(open) => {
+          if (!open) {
+            setRetryReview(null);
+          }
+        }}
+        open={retryReview !== null}
+      >
+        {retryReview && (
+          <AlertDialogContent>
+            <AlertDialogHeader>
+              <AlertDialogTitle>Review retry</AlertDialogTitle>
+              <AlertDialogDescription>
+                The original model and context are unavailable. Retry with this
+                conversation’s current selection.
+              </AlertDialogDescription>
+            </AlertDialogHeader>
+            <ul className="space-y-1 px-4 text-body-sm text-muted-fg">
+              <li>
+                Model{" "}
+                {retryReview.retry.request.model === undefined
+                  ? "Auto"
+                  : (getSelectedChatModel(retryReview.retry.request.model)
+                      ?.label ?? "selected model")}
+              </li>
+              <li>
+                {retryReview.contextLabels.length > 0
+                  ? retryReview.contextLabels.join(", ")
+                  : "No attached mail context"}
+              </li>
+            </ul>
+            <AlertDialogFooter>
+              <AlertDialogCloseButton>Cancel</AlertDialogCloseButton>
+              <Button
+                disabled={submissionBlocked}
+                onClick={() => {
+                  setRetryReview(null);
+                  void submit(retryReview.retry);
+                }}
+              >
+                Retry
+              </Button>
+            </AlertDialogFooter>
+          </AlertDialogContent>
+        )}
+      </AlertDialog>
       {props.chatId !== null && !historyInitialized && !historyUnavailable ? (
         <output className="p-4 text-body-sm text-muted-fg">
           Loading conversation…
@@ -1454,6 +1547,33 @@ const ChatSession = ({
           requestPending={requestPending}
           approvals={approvals}
           errorMessage={transcriptError}
+          onQuote={
+            composerDisabled
+              ? undefined
+              : (text) => {
+                  const quote = text
+                    .trim()
+                    .split(/\r?\n/u)
+                    .map((line) => `> ${line}`)
+                    .join("\n");
+                  const nextDraft = [input.trimEnd(), quote]
+                    .filter(Boolean)
+                    .join("\n\n");
+                  if (nextDraft.length + 2 > CHAT_PROMPT_MAX_LENGTH) {
+                    toastError(
+                      new Error("Chat quote exceeds the draft limit."),
+                      {
+                        fallback:
+                          "This quote is too long for the draft. Copy a shorter passage.",
+                        report: false,
+                      }
+                    );
+                    return;
+                  }
+                  setInput(`${nextDraft}\n\n`);
+                  inputRef.current?.focus();
+                }
+          }
           onSuggestion={sendOrQueue}
           onRetry={retry}
         />

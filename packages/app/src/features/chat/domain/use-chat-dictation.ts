@@ -7,6 +7,7 @@ import {
 import { toastError } from "@quieter/app/lib/error-toast";
 import { orpc, rpc } from "@quieter/app/lib/orpc";
 import type { RouterInputs } from "@quieter/orpc";
+import { toast } from "@quieter/ui/toast";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import {
   useCallback,
@@ -19,6 +20,7 @@ import {
 type DictationSession = {
   controller: AbortController;
   phase: "starting" | "recording" | "transcribing";
+  requestDispatched: boolean;
 };
 
 export const useChatDictation = ({
@@ -54,7 +56,7 @@ export const useChatDictation = ({
       mailboxId,
       chatId,
     ],
-    onSuccess: async () => {
+    onSettled: async () => {
       await queryClient.invalidateQueries({ queryKey: USER_BILLING_QUERY_KEY });
     },
   });
@@ -74,15 +76,23 @@ export const useChatDictation = ({
     };
   }, []);
 
-  const cancel = useCallback(() => {
-    const { current } = session;
-    session.current = null;
-    current?.controller.abort();
-    cancelRecording();
-    if (mounted.current) {
-      setPhase("idle");
-    }
-  }, [cancelRecording]);
+  const cancel = useCallback(
+    (showCreditNotice = false) => {
+      const { current } = session;
+      session.current = null;
+      current?.controller.abort();
+      cancelRecording();
+      if (mounted.current) {
+        setPhase("idle");
+        if (showCreditNotice && current?.requestDispatched === true) {
+          toast.info(
+            "Transcript canceled. Processing that already started can use credits."
+          );
+        }
+      }
+    },
+    [cancelRecording]
+  );
   useLayoutEffect(
     () => () => {
       cancel();
@@ -110,6 +120,7 @@ export const useChatDictation = ({
       if (!mounted.current || current.controller.signal.aborted) {
         return;
       }
+      current.requestDispatched = true;
       const result = await mutateAsync({
         input: {
           ...recording,
@@ -169,6 +180,7 @@ export const useChatDictation = ({
     const current: DictationSession = {
       controller: new AbortController(),
       phase: "starting",
+      requestDispatched: false,
     };
     session.current = current;
     setPhase("starting");
@@ -193,7 +205,9 @@ export const useChatDictation = ({
 
   return {
     analyser,
-    cancel,
+    cancel: () => {
+      cancel(true);
+    },
     isRecording,
     isStarting: phase === "starting",
     isSupported,

@@ -1,6 +1,7 @@
 "use client";
 
 import { Alert02Icon, ArrowDown01Icon } from "@hugeicons/core-free-icons";
+import { CHAT_HISTORY_WINDOW_MESSAGES } from "@quieter/ai/chat-context";
 import {
   ChatEntry,
   ChatMessage,
@@ -33,6 +34,7 @@ type ChatTranscriptProps = {
     onLoad: () => void;
     status: "error" | "loading" | "ready";
   };
+  onQuote?: (text: string) => void;
   onRetry?: () => void;
   onSuggestion?: (text: string) => void;
   requestPending?: boolean;
@@ -52,6 +54,7 @@ export const ChatTranscript = ({
   missingReveal = false,
   newUserMessageId = null,
   olderMessages,
+  onQuote,
   onRetry,
   onSuggestion,
   requestPending = false,
@@ -69,6 +72,10 @@ export const ChatTranscript = ({
   const reducedMotion = useReducedMotion();
   const [showLatest, setShowLatest] = useState(false);
   const lastMessage = messages.at(-1);
+  const firstRecentMessage = Math.max(
+    0,
+    messages.length - CHAT_HISTORY_WINDOW_MESSAGES
+  );
   const hasError = errorMessage !== undefined && errorMessage !== "";
   let olderMessagesLabel = "Load older messages";
   if (olderMessages?.status === "loading") {
@@ -223,7 +230,7 @@ export const ChatTranscript = ({
               Could not find the matching message.
             </output>
           ) : null}
-          {messages.map((message) => (
+          {messages.map((message, index) => (
             <ChatMessage
               approvals={approvals}
               edit={edit}
@@ -231,6 +238,7 @@ export const ChatTranscript = ({
               isStreaming={isStreaming && message === lastMessage}
               key={message.id}
               message={message}
+              onQuote={index < firstRecentMessage ? onQuote : undefined}
               onSuggestion={
                 message === lastMessage &&
                 message.id === completedAssistantMessageId &&
@@ -240,6 +248,12 @@ export const ChatTranscript = ({
               }
             />
           ))}
+          {firstRecentMessage > 0 && (
+            <Text size="caption" tone="muted">
+              Replies use up to {CHAT_HISTORY_WINDOW_MESSAGES} recent messages.
+              Quote an older message to add its text to your draft.
+            </Text>
+          )}
           {awaitingResponse ? (
             <ChatEntry animateOnMount>
               <output className="status-shimmer flex w-fit">
