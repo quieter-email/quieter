@@ -7,6 +7,7 @@ import { reportError } from "@quieter/observability";
 import { and, eq, ne, sql } from "drizzle-orm";
 import { z } from "zod";
 
+import { ConnectorHttpError } from "../connectors/runtime";
 import { callRegisteredConnectorTool } from "../connectors/tool-registry";
 import { hashRequest } from "../request-hash";
 import { replaceChatParts } from "./continuation";
@@ -209,6 +210,23 @@ export const retryTodoistConnectorWrite = async (input: {
   } catch (error) {
     if (error instanceof ORPCError && error.status < 500) {
       retryError = error;
+    } else if (
+      error instanceof ConnectorHttpError &&
+      error.status >= 400 &&
+      error.status < 500 &&
+      error.status !== 408 &&
+      error.status !== 499
+    ) {
+      // Rejection of the retry does not establish what happened to the original write.
+      retryError =
+        error.status === 429
+          ? new ORPCError("TOO_MANY_REQUESTS", {
+              message: "The connected account is busy. Wait before retrying.",
+            })
+          : new ORPCError("CONFLICT", {
+              message:
+                "The connected account rejected this retry. Check whether the original change took effect.",
+            });
     } else if (input.signal?.aborted !== true) {
       reportError(error, { operation: "chat:retry-todoist-write" });
     }
