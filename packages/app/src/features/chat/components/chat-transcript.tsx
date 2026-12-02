@@ -6,7 +6,10 @@ import {
   ChatEntry,
   ChatMessage,
 } from "@quieter/app/features/chat/components/chat-message";
-import { hasAssistantContent } from "@quieter/app/features/chat/domain/chat-messages";
+import {
+  getMessageText,
+  hasAssistantContent,
+} from "@quieter/app/features/chat/domain/chat-messages";
 import type { ChatToolApproval } from "@quieter/app/features/chat/domain/chat-tools";
 import type { ChatViewProps } from "@quieter/app/features/chat/types";
 import { Button } from "@quieter/ui/button";
@@ -43,6 +46,16 @@ type ChatTranscriptProps = {
 
 const SCROLL_THRESHOLD = 120;
 
+const getBubbleStack = (index: number, length: number) => {
+  if (length === 1) {
+    return "single";
+  }
+  if (index === 0) {
+    return "first";
+  }
+  return index === length - 1 ? "last" : "middle";
+};
+
 export const ChatTranscript = ({
   approvals,
   completedAssistantMessageId = null,
@@ -76,6 +89,9 @@ export const ChatTranscript = ({
     0,
     messages.length - CHAT_HISTORY_WINDOW_MESSAGES
   );
+  const olderMessageIds = new Set(
+    messages.slice(0, firstRecentMessage).map(({ id }) => id)
+  );
   const hasError = errorMessage !== undefined && errorMessage !== "";
   let olderMessagesLabel = "Load older messages";
   if (olderMessages?.status === "loading") {
@@ -92,6 +108,44 @@ export const ChatTranscript = ({
       lastMessage?.role === "assistant" &&
       hasAssistantContent(lastMessage.parts)
     );
+
+  const runs: UIMessage[][] = [];
+  for (const message of messages) {
+    if (
+      message.role === "system" ||
+      (message.role === "user" && getMessageText(message.parts) === "")
+    ) {
+      continue;
+    }
+    const run = runs.at(-1);
+    if (message.role === "user" && run?.[0]?.role === "user") {
+      run.push(message);
+    } else {
+      runs.push([message]);
+    }
+  }
+  const renderMessage = (
+    message: UIMessage,
+    bubbleStack: ComponentProps<typeof ChatMessage>["bubbleStack"]
+  ) => (
+    <ChatMessage
+      approvals={approvals}
+      bubbleStack={bubbleStack}
+      edit={edit}
+      entering={message.id === newUserMessageId}
+      isStreaming={isStreaming && message === lastMessage}
+      key={message.id}
+      message={message}
+      onQuote={olderMessageIds.has(message.id) ? onQuote : undefined}
+      onSuggestion={
+        message === lastMessage &&
+        message.id === completedAssistantMessageId &&
+        !isStreaming
+          ? onSuggestion
+          : undefined
+      }
+    />
+  );
 
   const scrollToLatest = (behavior: ScrollBehavior) => {
     const viewport = viewportRef.current;
@@ -230,24 +284,17 @@ export const ChatTranscript = ({
               Could not find the matching message.
             </output>
           ) : null}
-          {messages.map((message, index) => (
-            <ChatMessage
-              approvals={approvals}
-              edit={edit}
-              entering={message.id === newUserMessageId}
-              isStreaming={isStreaming && message === lastMessage}
-              key={message.id}
-              message={message}
-              onQuote={index < firstRecentMessage ? onQuote : undefined}
-              onSuggestion={
-                message === lastMessage &&
-                message.id === completedAssistantMessageId &&
-                !isStreaming
-                  ? onSuggestion
-                  : undefined
-              }
-            />
-          ))}
+          {runs.map((run) =>
+            run[0]?.role === "user" ? (
+              <div className="flex flex-col gap-1" key={run[0].id}>
+                {run.map((message, index) =>
+                  renderMessage(message, getBubbleStack(index, run.length))
+                )}
+              </div>
+            ) : (
+              run.map((message) => renderMessage(message, "single"))
+            )
+          )}
           {firstRecentMessage > 0 && (
             <Text size="caption" tone="muted">
               Replies use up to {CHAT_HISTORY_WINDOW_MESSAGES} recent messages.
