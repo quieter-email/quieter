@@ -16,7 +16,6 @@ import {
 import { FieldControl } from "@quieter/ui/field";
 import { Icon } from "@quieter/ui/icon";
 import { IconButtonTooltip } from "@quieter/ui/icon-button-tooltip";
-import { Input } from "@quieter/ui/input";
 import { Text } from "@quieter/ui/text";
 import type { KeyboardEvent } from "react";
 import { useState } from "react";
@@ -245,10 +244,11 @@ export const ActionRestrictionsEditor = ({
                 {condition.label}
               </Text>
               {condition.id === "semantic" ? (
-                <Input
+                <FieldControl
                   aria-label="Kind of mail"
                   // oxlint-disable-next-line jsx-a11y/no-autofocus -- Only the field the reader just added takes focus.
                   autoFocus={lastAdded === "semantic"}
+                  chrome="composer"
                   disabled={disabled}
                   maxLength={320}
                   onChange={(event) => {

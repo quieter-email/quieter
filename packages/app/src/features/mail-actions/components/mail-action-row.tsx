@@ -266,7 +266,7 @@ const MailActionStatus = ({
             }}
             pending={retry.isPending}
             pendingLabel="Retrying…"
-            size="compact"
+            size="xs"
             type="button"
             variant="secondary"
           >
@@ -275,7 +275,7 @@ const MailActionStatus = ({
         ) : null}
         <Button
           onClick={openConversation}
-          size="compact"
+          size="xs"
           type="button"
           variant="ghost"
         >
