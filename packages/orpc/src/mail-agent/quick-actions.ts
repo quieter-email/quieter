@@ -23,7 +23,9 @@ import { and, desc, eq, isNull, sql } from "drizzle-orm";
 import type { z } from "zod";
 
 import { getMailAutomationAiBudgetStatus } from "../mail-automation/ai-budget";
+import { enqueueMailDispatch } from "../mail-dispatch";
 import { publishMailUpdate } from "../mail-updates";
+import { signalGmailMailbox } from "../mailbox/gmail-mailbox-signal";
 import { assertAgentMailboxAccess } from "./access";
 import { assertPersonalAgentSettingAccess } from "./authority";
 import { compileAgentManifest, loadAgentCatalog } from "./catalog";
@@ -663,8 +665,8 @@ export const retryMailActionRun = async (input: ActionInput<"retry">) => {
     throw new ORPCError("FORBIDDEN", { message: budget.message });
   }
   const run = await db.transaction(async (tx) => {
-    await tx
-      .select({ id: mailbox.id })
+    const [lockedMailbox] = await tx
+      .select({ provider: mailbox.provider, status: mailbox.status })
       .from(mailbox)
       .where(eq(mailbox.id, input.mailboxId))
       .for("update");
@@ -740,6 +742,16 @@ export const retryMailActionRun = async (input: ActionInput<"retry">) => {
           "This run can no longer be retried. Open the conversation to review its result.",
       });
     }
+    if (
+      lockedMailbox?.provider === "gmail" &&
+      lockedMailbox.status === "connected"
+    ) {
+      await enqueueMailDispatch(tx, {
+        kind: "gmail",
+        mailboxId: input.mailboxId,
+        tasks: ["actions"],
+      });
+    }
     return queued;
   });
   await publishMailUpdate(
@@ -750,5 +762,8 @@ export const retryMailActionRun = async (input: ActionInput<"retry">) => {
     },
     { recipientUserIds: [input.userId] }
   );
+  if (authorized.provider === "gmail") {
+    await signalGmailMailbox({ kind: "actions", mailboxId: input.mailboxId });
+  }
   return { runId: run.id };
 };

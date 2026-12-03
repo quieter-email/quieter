@@ -462,18 +462,12 @@ const ConnectorDetail = ({ connector }: { connector: Connector }) => {
                             setDisconnectTarget(null);
                           }}
                           search={{
-                            ...settingsDestinationSearch(
-                              {
-                                mailboxId,
-                                section: "actions",
-                                tab: "mailboxes",
-                              },
-                              organizationId
-                            ),
-                            from,
+                            mailbox: "inbox",
+                            mailboxId,
+                            view: "actions",
                           }}
                           size="sm"
-                          to="/settings"
+                          to="/"
                           variant="secondary"
                         >
                           {emailAddress}

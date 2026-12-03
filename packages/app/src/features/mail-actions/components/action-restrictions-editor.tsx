@@ -22,6 +22,11 @@ import { useState } from "react";
 import { z } from "zod";
 
 type Condition = "body" | "semantic" | "sender" | "subject";
+type SenderDraft = {
+  errorId?: string;
+  onChange: (value: string) => void;
+  value: string;
+};
 
 const conditions = [
   { addLabel: "Sender", id: "sender", label: "From" },
@@ -44,6 +49,7 @@ const TermsField = ({
   mailboxId,
   onChange,
   placeholder,
+  senderDraft,
   terms,
 }: {
   disabled: boolean;
@@ -54,10 +60,13 @@ const TermsField = ({
   mailboxId: string | null;
   onChange: (terms: string[]) => void;
   placeholder: string;
+  senderDraft?: SenderDraft;
   terms: readonly string[];
 }) => {
-  const [input, setInput] = useState("");
+  const [phrase, setPhrase] = useState("");
   const [open, setOpen] = useState(false);
+  const input = senderDraft?.value ?? phrase;
+  const setInput = senderDraft?.onChange ?? setPhrase;
   const scope = useRecipientSuggestionScope({
     enabled: mailboxId !== null && !disabled,
     mailboxId,
@@ -76,10 +85,6 @@ const TermsField = ({
       label: name ?? email,
       value: email,
     }));
-  const invalid =
-    mailboxId !== null &&
-    query.length > 0 &&
-    !z.email().safeParse(extractMailAddress(query)).success;
   const commit = (value: string) => {
     const next = (
       mailboxId === null ? value.trim() : extractMailAddress(value.trim())
@@ -110,7 +115,8 @@ const TermsField = ({
     }
   };
   const inputProps = {
-    "aria-invalid": invalid || undefined,
+    "aria-describedby": senderDraft?.errorId,
+    "aria-invalid": senderDraft?.errorId ? true : undefined,
     "aria-label": label,
     autoFocus: focusOnMount,
     disabled: disabled || terms.length >= limit,
@@ -152,9 +158,7 @@ const TermsField = ({
           className="min-w-32 flex-1"
           onBlur={() => {
             setOpen(false);
-            if (!invalid) {
-              commit(input);
-            }
+            commit(input);
           }}
           onDismiss={() => {
             setOpen(false);
@@ -188,11 +192,13 @@ export const ActionRestrictionsEditor = ({
   disabled = false,
   mailboxId,
   onChange,
+  senderDraft,
   value,
 }: {
   disabled?: boolean;
   mailboxId: string;
   onChange: (value: ActionRestrictions) => void;
+  senderDraft: SenderDraft;
   value: ActionRestrictions;
 }) => {
   const [added, setAdded] = useState<ReadonlySet<Condition>>(() => new Set());
@@ -201,7 +207,7 @@ export const ActionRestrictionsEditor = ({
   const hasValue: Record<Condition, boolean> = {
     body: value.bodyIncludes.length > 0,
     semantic: value.semantic.trim().length > 0,
-    sender: value.senderAddresses.length > 0,
+    sender: value.senderAddresses.length > 0 || senderDraft.value.length > 0,
     subject: value.subjectIncludes.length > 0,
   };
   const shown = conditions.filter(
@@ -211,6 +217,9 @@ export const ActionRestrictionsEditor = ({
     (condition) => !hasValue[condition.id] && !added.has(condition.id)
   );
   const remove = (condition: Condition) => {
+    if (condition === "sender") {
+      senderDraft.onChange("");
+    }
     setAdded((current) => {
       const next = new Set(current);
       next.delete(condition);
@@ -282,6 +291,9 @@ export const ActionRestrictionsEditor = ({
                     condition.id === "sender"
                       ? "Name or address"
                       : "Type a phrase, then press Enter"
+                  }
+                  senderDraft={
+                    condition.id === "sender" ? senderDraft : undefined
                   }
                   terms={
                     {

@@ -5,6 +5,7 @@ import { ActionRestrictionsEditor } from "@quieter/app/features/mail-actions/com
 import { describeActionRestrictions } from "@quieter/app/features/mail-actions/domain/action-restrictions";
 import type { ActionRestrictions } from "@quieter/app/features/mail-actions/domain/action-restrictions";
 import { useDictation } from "@quieter/app/lib/use-dictation";
+import { extractMailAddress } from "@quieter/mail/compose/schema";
 import { Button } from "@quieter/ui/button";
 import {
   ComposerDictationControl,
@@ -16,6 +17,7 @@ import { PillButton } from "@quieter/ui/pill";
 import { Text } from "@quieter/ui/text";
 import { Textarea } from "@quieter/ui/textarea";
 import { useId, useRef, useState } from "react";
+import { z } from "zod";
 
 const MAX_INSTRUCTION_LENGTH = 4000;
 
@@ -52,9 +54,11 @@ export const ActionComposer = ({
   pending: boolean;
 }) => {
   const restrictionsId = useId();
+  const senderErrorId = useId();
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const [instruction, setInstruction] = useState(initialInstruction);
   const [restrictions, setRestrictions] = useState(initialRestrictions);
+  const [senderInput, setSenderInput] = useState("");
   const [restrictionsOpen, setRestrictionsOpen] = useState(
     initialRestrictionsOpen
   );
@@ -77,23 +81,40 @@ export const ActionComposer = ({
   const trimmed = instruction.trim();
   const busy = pending || dictating;
   const submitLabel = mode === "add" ? "Add" : "Save";
-  const summary = describeActionRestrictions(restrictions);
+  const sender = extractMailAddress(senderInput).trim().toLowerCase();
+  const invalidSender =
+    Boolean(senderInput.trim()) && !z.email().safeParse(sender).success;
+  const senderAddresses =
+    sender &&
+    !invalidSender &&
+    !restrictions.senderAddresses.some(
+      (address) => address.toLowerCase() === sender
+    )
+      ? [...restrictions.senderAddresses, sender]
+      : restrictions.senderAddresses;
+  const submittedRestrictions = {
+    ...restrictions,
+    semantic: restrictions.semantic.trim(),
+    senderAddresses,
+  };
+  const summary = describeActionRestrictions(submittedRestrictions);
   const dictationLabel = dictation.isSupported
     ? "Dictate"
     : "Dictation is unavailable in this browser";
 
   const submit = async () => {
-    if (!trimmed || busy) {
+    if (!trimmed || busy || invalidSender) {
       return;
     }
     const reset = await onSubmit({
       instruction: trimmed,
-      restrictions: { ...restrictions, semantic: restrictions.semantic.trim() },
+      restrictions: submittedRestrictions,
     });
     if (reset) {
       setInstruction(initialInstruction);
       setRestrictions(initialRestrictions);
       setRestrictionsOpen(false);
+      setSenderInput("");
     }
   };
 
@@ -139,9 +160,24 @@ export const ActionComposer = ({
               disabled={pending}
               mailboxId={mailboxId}
               onChange={setRestrictions}
+              senderDraft={{
+                errorId: invalidSender ? senderErrorId : undefined,
+                onChange: setSenderInput,
+                value: senderInput,
+              }}
               value={restrictions}
             />
           </div>
+        ) : null}
+        {invalidSender ? (
+          <Text
+            id={senderErrorId}
+            role="alert"
+            size="caption"
+            tone="destructive"
+          >
+            Enter a valid sender address or remove the sender condition.
+          </Text>
         ) : null}
         <div className="flex min-w-0 flex-wrap items-center justify-between gap-2 pb-0.5">
           <div className="flex min-w-0 items-center gap-1.5">
@@ -212,7 +248,7 @@ export const ActionComposer = ({
               </Button>
             ) : null}
             <Button
-              disabled={!trimmed || dictating}
+              disabled={!trimmed || dictating || invalidSender}
               pending={pending}
               pendingLabel={mode === "add" ? "Adding…" : "Saving…"}
               size="sm"
