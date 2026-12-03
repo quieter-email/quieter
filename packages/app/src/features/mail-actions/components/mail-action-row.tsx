@@ -212,7 +212,7 @@ const MailActionStatus = ({
   const { status } = action;
   if (status === null || status.status === "skipped") {
     return action.enabled ? (
-      <Text as="span" size="caption" tone="muted">
+      <Text as="span" className="shrink-0" size="caption" tone="muted">
         Waiting for new mail
       </Text>
     ) : null;
@@ -233,7 +233,7 @@ const MailActionStatus = ({
   };
   if (status.status === "queued" || status.status === "running") {
     return (
-      <span className="inline-flex items-center gap-1">
+      <span className="inline-flex shrink-0 items-center gap-1">
         <Icon
           aria-hidden
           animation="spin"
@@ -249,7 +249,7 @@ const MailActionStatus = ({
   }
   if (status.status === "needs_attention") {
     return (
-      <span className="inline-flex min-w-0 flex-wrap items-center gap-1.5">
+      <span className="inline-flex min-w-0 flex-wrap items-center gap-1.5 @md:shrink-0">
         <Pill size="xs" tone="orange">
           <Icon aria-hidden icon={Alert02Icon} size={12} />
           Needs attention
@@ -284,17 +284,17 @@ const MailActionStatus = ({
       </span>
     );
   }
+  const ran = `Ran ${formatRunTime(status.createdAt)}`;
   return (
     <Button
+      aria-label={`${ran}. View the latest conversation`}
       onClick={openConversation}
       size="text"
       title="View the latest conversation"
       type="button"
-      variant="link"
+      variant="ghost"
     >
-      <Text as="span" size="caption" tone="muted">
-        Ran {formatRunTime(status.createdAt)}
-      </Text>
+      {ran}
     </Button>
   );
 };
@@ -413,7 +413,7 @@ export const MailActionRow = ({
       aria-busy={action.titlePending || undefined}
       className="flex min-w-0 items-center gap-3 rounded-xl px-3 py-2.5 transition-colors hover:bg-muted"
     >
-      <div className="min-w-0 flex-1 space-y-1">
+      <div className="@container min-w-0 flex-1 space-y-1">
         <div className="flex min-w-0 items-center gap-2">
           <Text
             as="h3"
@@ -442,12 +442,12 @@ export const MailActionRow = ({
             {action.instruction}
           </Text>
         )}
-        <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
+        <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 @md:flex-nowrap">
           {canManage ? (
             <PillButton
               aria-label={`${label} runs on ${summary}. Change conditions`}
               // oxlint-disable-next-line shadcn/no-restyle -- Truncation is layout: a long condition summary must not widen the row.
-              className="max-w-full min-w-0"
+              className="max-w-full min-w-0 shrink"
               onClick={() => {
                 openEditor("conditions");
               }}
@@ -460,7 +460,7 @@ export const MailActionRow = ({
           ) : (
             <Pill
               // oxlint-disable-next-line shadcn/no-restyle -- Truncation is layout: a long condition summary must not widen the row.
-              className="max-w-full min-w-0"
+              className="max-w-full min-w-0 shrink"
               size="xs"
               title={summary}
               tone="neutral"
@@ -475,7 +475,7 @@ export const MailActionRow = ({
               mailboxId={mailboxId}
             />
           ) : (
-            <Text as="span" size="caption" tone="muted">
+            <Text as="span" className="shrink-0" size="caption" tone="muted">
               Paused
             </Text>
           )}
