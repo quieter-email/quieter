@@ -281,11 +281,8 @@ export const useMailboxListController = ({
   }, [messageId]);
   const refreshMessages = useCallback(async () => {
     resetListSelection();
-    try {
-      await refreshNativeMessages();
-    } finally {
-      setRefreshRevision((revision) => revision + 1);
-    }
+    await refreshNativeMessages();
+    setRefreshRevision((revision) => revision + 1);
   }, [refreshNativeMessages, resetListSelection]);
 
   return {

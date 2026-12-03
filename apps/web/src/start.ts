@@ -294,20 +294,13 @@ const sitePasswordMiddleware = createMiddleware().server(
       return denial;
     }
 
-    if (
-      normalizedPath === "/settings" &&
-      requestUrl.searchParams.has("invitationId") &&
-      shouldRedirectToHomePage(request)
-    ) {
-      return redirectWithExpiredSitePasswordCookie(request);
-    }
-
     if (sitePasswordCookie) {
       return redirectWithExpiredSitePasswordCookie(request);
     }
 
     if (shouldRedirectToHomePage(request)) {
       if (
+        normalizedPath === "/settings" ||
         normalizedPath.startsWith("/desktop/") ||
         normalizedPath.startsWith("/oauth/")
       ) {

@@ -14,6 +14,10 @@ export const CONNECTOR_PROVIDERS = [
 
 export const connectorProviderSchema = z.enum(CONNECTOR_PROVIDERS);
 
+export const connectorOAuthRetryTicketSchema = z
+  .string()
+  .regex(/^[A-Za-z0-9_-]{43}$/u);
+
 export type ConnectorProvider = z.infer<typeof connectorProviderSchema>;
 
 export const connectorDisplayNames: Record<ConnectorProvider, string> = {

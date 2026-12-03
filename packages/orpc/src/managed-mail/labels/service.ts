@@ -14,6 +14,10 @@ import type { MailboxLabel } from "@quieter/mail/mailbox-organization";
 import { MAILBOX_LABELS } from "@quieter/mail/messages";
 import { and, asc, countDistinct, eq, inArray } from "drizzle-orm";
 
+import {
+  lockMailboxLabelOrganization,
+  pruneMailboxLabelOrganization,
+} from "../../mail/label-organization-repository";
 import { publishMailboxChange } from "../../mailbox-changes";
 import { getAuthorizedManagedMailbox } from "../../mailbox/access";
 import { appendManagedMailboxContentChange } from "../changes";
@@ -292,21 +296,28 @@ export const deleteManagedLabel = async (input: {
     userId: input.userId,
   });
   const committed = await db.transaction(async (tx) => {
+    await lockMailboxLabelOrganization(tx, input.mailboxId);
+    const mailboxScope = eq(managedMailLabel.mailboxId, input.mailboxId);
     const [label] = await tx
       .select()
       .from(managedMailLabel)
-      .where(
-        and(
-          eq(managedMailLabel.id, input.labelId),
-          eq(managedMailLabel.mailboxId, input.mailboxId)
-        )
-      )
+      .where(and(eq(managedMailLabel.id, input.labelId), mailboxScope))
       .for("update");
     if (label === undefined) {
       throw new ORPCError("NOT_FOUND", { message: "Label not found." });
     }
     await updateManagedLabelReferences(tx, label, true);
-    await tx.delete(managedMailLabel).where(eq(managedMailLabel.id, label.id));
+    await tx
+      .delete(managedMailLabel)
+      .where(and(eq(managedMailLabel.id, label.id), mailboxScope));
+    const remaining = await tx
+      .select({ id: managedMailLabel.id })
+      .from(managedMailLabel)
+      .where(mailboxScope);
+    const remainingIds = new Set(remaining.map(({ id }) => id));
+    await pruneMailboxLabelOrganization(tx, input.mailboxId, (id) =>
+      remainingIds.has(id)
+    );
     return await appendManagedMailboxContentChange(tx, {
       changes: [{ kind: "mailbox.reconcile" }],
       mailboxId: input.mailboxId,

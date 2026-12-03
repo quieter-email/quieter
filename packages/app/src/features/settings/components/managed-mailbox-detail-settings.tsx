@@ -27,6 +27,8 @@ import { Switch, SwitchThumb } from "@quieter/ui/switch";
 import { TextFieldInput } from "@quieter/ui/text-field";
 import { useState } from "react";
 
+import { MailboxVerificationCodeSettings } from "./mailbox-verification-code-settings";
+
 type ManagedMailboxDetails = RouterOutputs["mail"]["getManagedMailboxDetails"];
 
 type OrganizationMember = {
@@ -46,6 +48,7 @@ const ManagedMailboxIntelligenceRow = ({
   disabled,
   emailAddress,
   hasAutomationAccess,
+  mailboxId,
   onAutoLabelChange,
 }: {
   autoLabelEnabled: boolean;
@@ -53,6 +56,7 @@ const ManagedMailboxIntelligenceRow = ({
   disabled: boolean;
   emailAddress: string;
   hasAutomationAccess: boolean;
+  mailboxId: string;
   onAutoLabelChange: (enabled: boolean) => void;
 }) => (
   <SettingsSection
@@ -88,6 +92,11 @@ const ManagedMailboxIntelligenceRow = ({
             <SwitchThumb />
           </Switch>
         </label>
+        <MailboxVerificationCodeSettings
+          key={mailboxId}
+          hasAutomationAccess={hasAutomationAccess}
+          mailboxId={mailboxId}
+        />
       </SettingsInsetRows>
     </SettingsCard>
   </SettingsSection>
@@ -532,6 +541,7 @@ export const ManagedMailboxDetailSettings = ({
           disabled={!hasAutomationAccess}
           emailAddress={emailAddress}
           hasAutomationAccess={hasAutomationAccess}
+          mailboxId={mailboxId}
           onAutoLabelChange={onAutoLabelChange}
         />
       )}

@@ -45,6 +45,7 @@ import { useMailLayout } from "@quieter/app/features/settings/domain/mail-layout
 import { authClient } from "@quieter/app/lib/auth";
 import { warmSettingsDestination } from "@quieter/app/lib/background-prefetch";
 import { chatQueryOptions } from "@quieter/app/lib/chat-query";
+import type { ChatListHistory } from "@quieter/app/lib/chat-query";
 import { draftRecoveryJournal } from "@quieter/app/lib/draft-recovery-journal";
 import type { MailboxCategory } from "@quieter/app/lib/mail";
 import { refreshCachedMailboxQueries } from "@quieter/app/lib/mail/inbox-query/index";
@@ -111,7 +112,6 @@ const MailboxChat = createWorkspaceComponent(loadMailboxChat);
 const MailboxOrganizer = createWorkspaceComponent(loadMailboxOrganizer);
 
 type MailboxSidebarGroups = ComponentProps<typeof MailSidebar>["groups"];
-type MailboxSidebarChats = { id: string; title: string | null }[];
 
 type MailboxWorkspaceLayoutState = {
   isMobileSidebarOpen: boolean;
@@ -123,7 +123,7 @@ type MailboxWorkspaceContentProps = {
   sessionId?: string;
   activeMailbox: MailboxCategory | null;
   chatId: string | null;
-  chats: MailboxSidebarChats;
+  chatHistory: ChatListHistory;
   composeSession: {
     key: number;
     draft: ComposeDraftState | null;
@@ -156,8 +156,8 @@ type MailboxWorkspaceContentProps = {
   onReorderMailboxSwitcher: (order: MailboxSwitcherOrder) => void;
   onSearch: (query: string) => void;
   onCreateChat: () => void;
-  onDeleteChat: (chatId: string) => void;
-  onRenameChat: (chatId: string, title: string) => void;
+  onDeleteChat: (chatId: string) => Promise<void>;
+  onRenameChat: (chatId: string, title: string) => Promise<void>;
   onReconnectMailbox: (mailbox: { emailAddress: string; id: string }) => void;
   onSelectChat: (chatId: string) => void;
   onSelectMailbox: (mailbox: MailboxCategory) => void;
@@ -526,7 +526,7 @@ const MailboxWorkspaceContentInner = ({
   sessionId: initialSessionId,
   activeMailbox,
   chatId,
-  chats,
+  chatHistory,
   composeSession,
   currentUserEmail,
   draftChatKey,
@@ -614,6 +614,11 @@ const MailboxWorkspaceContentInner = ({
   const [assistantOpen, setAssistantOpen] = useState(false);
   const [assistantOpened, setAssistantOpened] = useState(false);
   const [assistantFocusRequest, setAssistantFocusRequest] = useState(0);
+  const [chatMessageReveal, setChatMessageReveal] = useState<{
+    chatId: string;
+    mailboxId: string;
+    messageId: string;
+  }>();
   const queryClient = useQueryClient();
   const sessionId =
     authClient.useSession().data?.session.id ?? initialSessionId;
@@ -1307,22 +1312,31 @@ const MailboxWorkspaceContentInner = ({
                         focusRequest={assistantFocusRequest}
                         open={assistantOpen}
                         activeChatId={chatId}
-                        chats={chats.map((chat) => ({
-                          ...chat,
-                          title: chat.title ?? "New chat",
-                        }))}
-                        onChatSelect={(id) => {
-                          agentWorkspace?.control.cancel();
-                          onSelectChat(id);
+                        history={chatHistory}
+                        onChatSelect={(id, messageId) => {
+                          setChatMessageReveal(
+                            messageId === undefined
+                              ? undefined
+                              : {
+                                  chatId: id,
+                                  mailboxId: selectedMailboxId,
+                                  messageId,
+                                }
+                          );
+                          if (id !== chatId) {
+                            agentWorkspace?.control.cancel();
+                            onSelectChat(id);
+                          }
                         }}
                         onFocusRequestHandled={handleAssistantFocusHandled}
                         onNewChat={() => {
                           agentWorkspace?.control.cancel();
+                          setChatMessageReveal(undefined);
                           onCreateChat();
                         }}
-                        onDeleteChat={(deletedChatId) => {
+                        onDeleteChat={async (deletedChatId) => {
                           agentWorkspace?.control.cancel();
-                          onDeleteChat(deletedChatId);
+                          await onDeleteChat(deletedChatId);
                         }}
                         onRenameChat={onRenameChat}
                         onMinimize={minimizeAssistant}
@@ -1346,6 +1360,13 @@ const MailboxWorkspaceContentInner = ({
                               activeMailbox={activeMailbox ?? "inbox"}
                               query={searchQuery}
                               chatId={chatId}
+                              revealMessage={
+                                chatMessageReveal?.chatId === chatId &&
+                                chatMessageReveal.mailboxId ===
+                                  selectedMailboxId
+                                  ? chatMessageReveal
+                                  : undefined
+                              }
                               draftChatKey={draftChatKey}
                               mailboxId={selectedMailboxId}
                               mailboxOrganizationId={

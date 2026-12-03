@@ -3,6 +3,7 @@ import type { RefObject } from "react";
 
 export type MessageListSearchProps = {
   activeMailbox: MailCategory;
+  activeMessageId: string | null | undefined;
   focusSearchRef?: RefObject<(() => void) | null>;
   isRefreshing: boolean;
   mailboxId: string;

@@ -95,6 +95,7 @@
 
 ## Finish
 
+- When addressing code review, verify each note against the change and fix every valid finding, including nitpicks. Recheck the affected behavior and explain any note that does not apply.
 - Scale verification to the actual change. For straightforward edits, read the relevant code, make the change, and inspect the diff. Use a targeted check only when it resolves a concrete uncertainty. Keep this work quick.
 - Copy changes, CSS/token/spacing adjustments, component prop changes, and small wiring fixes using existing primitives are routine edits. Do not classify them as complex merely because they touch React, shared components, accessibility, or multiple files.
 - Reserve the full validation suite for genuinely complex changes: substantial new behavior, state or data-flow redesigns, migrations, security or isolation logic, infrastructure changes, or broad refactors with uncertain interactions. For these changes, run:

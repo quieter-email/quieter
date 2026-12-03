@@ -1,10 +1,16 @@
 import type { MailboxGrantRole } from "@quieter/app/features/mailbox/components/mailbox-access-pill";
+import { getSafeAuthReturnTo } from "@quieter/app/lib/return-to";
 
-export const getSettingsReturnTo = (mailboxId = "") => {
-  if (mailboxId === "") {
-    return "/settings?tab=mailboxes";
+export const getSettingsReturnTo = (mailboxId = "", from?: string) => {
+  const search = new URLSearchParams({ tab: "mailboxes" });
+  if (mailboxId !== "") {
+    search.set("mailboxId", mailboxId);
   }
-  return `/settings?tab=mailboxes&mailboxId=${encodeURIComponent(mailboxId)}`;
+  const destination = getSafeAuthReturnTo(from);
+  if (destination !== undefined && destination !== "/") {
+    search.set("from", destination);
+  }
+  return `/settings?${search}`;
 };
 
 export const parseMailboxGrantRole = (

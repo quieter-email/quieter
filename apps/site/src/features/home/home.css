@@ -50,21 +50,6 @@
   }
 }
 
-/* Product previews render at app size and scale to their frame. */
-.home-scaled-preview {
-  position: relative;
-  overflow: hidden;
-  pointer-events: none;
-  user-select: none;
-}
-.home-scaled-preview-content {
-  position: absolute;
-  top: 0;
-  left: 0;
-  transform: scale(var(--preview-scale));
-  transform-origin: top left;
-}
-
 /* Hero */
 .home-hero {
   --home-hero-preview-width: min(1184px, calc(100vw - 96px));
@@ -163,22 +148,27 @@
   flex: 1;
   flex-direction: column;
 }
-.home-hero-preview-desktop {
-  display: none;
-}
-.home-hero-preview-mobile {
+.home-hero-preview-frame {
+  position: relative;
+  display: block;
   min-height: 0;
   flex: 1;
+  overflow: hidden;
   margin-inline: 16px;
+  pointer-events: none;
+  user-select: none;
   border-radius: var(--radius-panel) var(--radius-panel) 0 0;
   background: var(--panel);
   box-shadow:
     0 -20px 60px color-mix(in oklab, black 50%, transparent),
     0 0 0 1px color-mix(in oklab, var(--fg) 6%, transparent);
 }
-.home-hero-preview-mobile .home-scaled-preview-content {
-  width: 397px;
-  height: 884px;
+.home-hero-preview-frame img {
+  position: absolute;
+  inset: 0 auto auto 0;
+  display: block;
+  width: 100%;
+  height: auto;
 }
 
 /* Sections */
@@ -320,19 +310,22 @@
   line-height: 20px;
 }
 
-/* Stages clip product UI that keeps its app size and bleeds past the tile. */
 .home-stage {
   position: relative;
+  display: block;
   min-height: 0;
   flex: 1;
   overflow: hidden;
   pointer-events: none;
   user-select: none;
 }
-.home-stage > * {
+.home-stage img {
   position: absolute;
-  top: 0;
-  left: 0;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: top left;
 }
 
 /* Two ways in */
@@ -412,35 +405,6 @@
 .home-ask-tile > .home-tile-heading {
   padding-inline: 24px;
 }
-.home-ask-stage > * {
-  position: static;
-  height: 100%;
-}
-.home-ask-stage .typeset ol {
-  margin-block-start: 12px;
-  padding-inline-start: 0;
-  list-style: none;
-  counter-reset: ask-item;
-}
-.home-ask-stage .typeset ol > li {
-  position: relative;
-  margin-block-start: 10px;
-  padding-inline-start: 24px;
-  counter-increment: ask-item;
-}
-.home-ask-stage .typeset ol > li:first-child {
-  margin-block-start: 0;
-}
-.home-ask-stage .typeset ol > li::before {
-  position: absolute;
-  left: 0;
-  color: var(--muted-fg);
-  content: counter(ask-item) ".";
-  font-variant-numeric: tabular-nums;
-}
-.home-ask-stage .typeset ol + p {
-  margin-block-start: 12px;
-}
 .home-find-tile {
   height: 340px;
   gap: 20px;
@@ -450,19 +414,12 @@
 .home-reminder-tile > .home-tile-heading {
   padding-inline: 24px;
 }
-.home-find-stage > * {
-  width: 397px;
-}
 .home-reminder-tile {
   height: 430px;
   gap: 12px;
   padding: 24px 0 0;
 }
 
-.home-reminder-stage > * {
-  position: static;
-  padding: 0 16px;
-}
 .home-stage-tile {
   gap: 20px;
   padding: 24px 0 0 24px;
@@ -479,16 +436,6 @@
 .home-compose-stage {
   border-top-left-radius: var(--radius-xl);
   background: var(--canvas);
-}
-.home-compose-stage > * {
-  top: 16px;
-  left: 16px;
-  width: 880px;
-  height: 400px;
-}
-.home-calendar-stage > * {
-  width: 1168px;
-  height: 884px;
 }
 .home-assistant-strip {
   gap: 20px;
@@ -900,19 +847,14 @@
     flex: none;
     margin: 21px auto calc(var(--home-hero-preview-overlap) * -1);
   }
-  .home-hero-preview-desktop {
-    display: block;
-  }
-  .home-hero-preview-desktop .home-scaled-preview {
+  .home-hero-preview-frame {
     aspect-ratio: 1440 / 900;
+    margin-inline: 0;
     border-radius: var(--radius-panel);
     background: var(--canvas);
     box-shadow:
       0 40px 120px color-mix(in oklab, black 60%, transparent),
       0 0 0 1px color-mix(in oklab, var(--fg) 7%, transparent);
-  }
-  .home-hero-preview-mobile {
-    display: none;
   }
   .home-reminder-stage {
     width: 100%;
@@ -922,14 +864,6 @@
   .home-compose-stage {
     border-radius: 0;
     background: none;
-  }
-  .home-compose-stage > * {
-    top: 0;
-    left: 0;
-  }
-  .home-calendar-stage > * {
-    top: -64px;
-    left: -4px;
   }
   .home-feature {
     padding-inline: 32px;

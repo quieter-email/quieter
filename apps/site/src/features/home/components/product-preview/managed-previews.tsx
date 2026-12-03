@@ -46,9 +46,7 @@ const CodeToken = ({
 export const SendCodePreview = () => (
   <div className="flex min-w-0 flex-col">
     <div className="flex gap-5 border-b border-border px-5 py-3 text-body-sm md:px-6 md:py-4">
-      <span className="text-fg">send.ts</span>
-      <span className="text-muted-fg">curl</span>
-      <span className="text-muted-fg">MCP</span>
+      <span className="text-fg">Send with JavaScript</span>
     </div>
     <pre className="overflow-hidden p-5 font-mono text-body-sm/5 text-muted-fg md:p-6 md:text-body/6">
       <code>

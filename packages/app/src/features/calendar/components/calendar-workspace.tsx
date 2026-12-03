@@ -19,14 +19,8 @@ import {
 } from "@quieter/app/features/mailbox/components/mailbox-workspace/use-mailbox-route-search";
 import { getAppPresenceMotion } from "@quieter/app/features/motion/app-motion";
 import { scheduleBackgroundPrefetch } from "@quieter/app/lib/background-prefetch";
-import {
-  calendarEventQueryOptions,
-  getCalendarQueryKey,
-} from "@quieter/app/lib/calendar-query";
-import {
-  connectionResultMessage,
-  openConnectorLink,
-} from "@quieter/app/lib/connectors-query";
+import { calendarEventQueryOptions } from "@quieter/app/lib/calendar-query";
+import { openConnectorLink } from "@quieter/app/lib/connectors-query";
 import { toastError } from "@quieter/app/lib/error-toast";
 import { openGoogleAccountLink } from "@quieter/app/lib/google-account-link";
 import { usePreviewPersona } from "@quieter/app/lib/preview-personas";
@@ -41,10 +35,11 @@ import type {
 } from "@quieter/calendar";
 import {
   calendarWallTimeToInstant,
+  createCalendarDayTimeAxis,
   getZonedDateTimeFields,
   moveCalendarEventTime,
 } from "@quieter/calendar/time";
-import { connectionResult } from "@quieter/orpc/desktop-setup-contracts";
+import type { CalendarDayTimeAxis } from "@quieter/calendar/time";
 import { ActionFooter } from "@quieter/ui/action-footer";
 import {
   AlertDialog,
@@ -180,25 +175,6 @@ const CalendarWorkspaceContent = ({
   const route = useMailboxRouteSearch();
   const { setMailboxSearch } = route;
   const queryClient = useQueryClient();
-  useEffect(() => {
-    const url = new URL(window.location.href);
-    const result = connectionResult.safeParse(
-      url.searchParams.get("connector")
-    );
-    if (!result.success) {
-      return;
-    }
-    url.searchParams.delete("connector");
-    window.history.replaceState(window.history.state, "", url);
-    if (result.data === "connected" || result.data === "refreshed") {
-      void queryClient.invalidateQueries({
-        queryKey: getCalendarQueryKey(userId),
-      });
-      toast.success(connectionResultMessage[result.data]);
-    } else {
-      toast.error(connectionResultMessage[result.data]);
-    }
-  }, [queryClient, userId]);
   const agentWorkspace = useAgentWorkspace();
   const online = useSyncExternalStore(
     subscribeToOnline,
@@ -247,6 +223,21 @@ const CalendarWorkspaceContent = ({
     () => getCalendarWorkspaceRange({ date, timeZone, view, weekStartsOn }),
     [date, timeZone, view, weekStartsOn]
   );
+  const timeAxes = useMemo(
+    () =>
+      new Map(
+        range.dates.map((day) => [
+          day,
+          createCalendarDayTimeAxis(day, timeZone),
+        ])
+      ),
+    [range.dates, timeZone]
+  );
+  const nowAxis = timeAxes.get(now.date);
+  const currentMinute = nowAxis
+    ? Math.floor(nowAxis.minuteAt(currentInstant))
+    : undefined;
+  const timedView = view === "day" || view === "week";
   const preferencesKey = getCalendarPreferencesKey(userId, preview);
   const initialPreferences = useMemo(
     () => readCalendarPreferences(preferencesKey),
@@ -585,11 +576,13 @@ const CalendarWorkspaceContent = ({
   );
   const createEvent = ({
     allDay,
+    axis,
     date: eventDate,
     endMinute,
     minute,
   }: {
     allDay: boolean;
+    axis?: CalendarDayTimeAxis;
     date: string;
     endMinute?: number;
     minute: number;
@@ -623,27 +616,18 @@ const CalendarWorkspaceContent = ({
     try {
       const start = allDay
         ? undefined
-        : calendarWallTimeToInstant({
+        : (axis?.instantAt(minute).toString() ??
+          calendarWallTimeToInstant({
             date: eventDate,
             time: `${String(Math.floor(minute / 60)).padStart(2, "0")}:${String(minute % 60).padStart(2, "0")}`,
             timeZone,
-          });
+          }));
       const time: CalendarEventTime = start
         ? {
             end:
-              endMinute === undefined
-                ? new Date(Date.parse(start) + 60 * 60 * 1000).toISOString()
-                : calendarWallTimeToInstant({
-                    date:
-                      endMinute === 1440
-                        ? addCalendarDays(eventDate, 1)
-                        : eventDate,
-                    time:
-                      endMinute === 1440
-                        ? "00:00"
-                        : `${String(Math.floor(endMinute / 60)).padStart(2, "0")}:${String(endMinute % 60).padStart(2, "0")}`,
-                    timeZone,
-                  }),
+              axis && endMinute !== undefined
+                ? axis.instantAt(endMinute).toString()
+                : new Date(Date.parse(start) + 60 * 60 * 1000).toISOString(),
             kind: "timed",
             start,
             timeZone,
@@ -952,21 +936,32 @@ const CalendarWorkspaceContent = ({
     getDraftSnapshot,
     getDraftSnapshot
   );
-  const draftId =
-    activeEditor?.kind === "create"
-      ? `draft:${activeEditor.operationId}`
-      : undefined;
+  const draftEditor =
+    activeEditor?.kind === "create" ? activeEditor : undefined;
+  const draftId = draftEditor ? `draft:${draftEditor.operationId}` : undefined;
   const { items, previewIssue } = useMemo(
     () =>
       getCalendarSchedule({
+        axes: timeAxes,
         calendars: data.calendars,
         dates: range.dates,
         draft:
-          draftForm && draftId ? { form: draftForm, id: draftId } : undefined,
+          draftForm && draftId && draftEditor
+            ? { form: draftForm, id: draftId, time: draftEditor.time }
+            : undefined,
         events: filteredEvents,
         timeZone,
       }),
-    [data.calendars, range.dates, draftForm, draftId, filteredEvents, timeZone]
+    [
+      data.calendars,
+      range.dates,
+      draftEditor,
+      draftForm,
+      draftId,
+      filteredEvents,
+      timeAxes,
+      timeZone,
+    ]
   );
   let details: ReactNode = null;
   if (activeEditor && editorSession) {
@@ -1091,11 +1086,6 @@ const CalendarWorkspaceContent = ({
           )?.name ?? "Calendar"
         }
         event={selectedEvent}
-        editInOutlook={
-          selectedAccount?.provider === "microsoft_calendar" &&
-          selectedEvent.organizer?.self === true &&
-          selectedEvent.attendees.length > 0
-        }
         onClose={closeEvent}
         onDelete={() => {
           requestDelete(selectedEvent);
@@ -1686,9 +1676,8 @@ const CalendarWorkspaceContent = ({
           data.visibleCalendars.length > 0 &&
           !showInitialLoading ? (
             <Schedule
-              currentMinute={
-                Number(now.time.slice(0, 2)) * 60 + Number(now.time.slice(3, 5))
-              }
+              axes={timeAxes}
+              currentMinute={currentMinute}
               dates={range.dates}
               items={items}
               onDateChange={(nextDate) => {
@@ -1722,33 +1711,34 @@ const CalendarWorkspaceContent = ({
                   return;
                 }
                 try {
-                  let time = moveCalendarEventTime({
-                    date: targetDate,
-                    minute,
-                    source,
-                    time: event.time,
-                    timeZone,
-                  });
-                  if (allDay && time.kind === "timed") {
+                  let time: CalendarEventTime;
+                  if (allDay && event.time.kind === "timed") {
                     time = {
                       endDate: addCalendarDays(targetDate, 1),
                       kind: "all-day",
                       startDate: targetDate,
                     };
-                  } else if (!allDay && time.kind === "all-day") {
-                    const start = calendarWallTimeToInstant({
-                      date: targetDate,
-                      time: `${String(Math.floor(minute / 60)).padStart(2, "0")}:${String(minute % 60).padStart(2, "0")}`,
-                      timeZone,
-                    });
+                  } else if (!allDay && event.time.kind === "all-day") {
+                    const axis = timeAxes.get(targetDate);
+                    if (!axis) {
+                      return;
+                    }
+                    const start = axis.instantAt(minute);
                     time = {
-                      end: new Date(
-                        Date.parse(start) + 60 * 60 * 1000
-                      ).toISOString(),
+                      end: start.add({ hours: 1 }).toString(),
                       kind: "timed",
-                      start,
+                      start: start.toString(),
                       timeZone,
                     };
+                  } else {
+                    time = moveCalendarEventTime({
+                      axes: timedView && !allDay ? timeAxes : undefined,
+                      date: targetDate,
+                      minute,
+                      source,
+                      time: event.time,
+                      timeZone,
+                    });
                   }
                   void applyTime(event, time);
                 } catch (error) {
@@ -1773,18 +1763,12 @@ const CalendarWorkspaceContent = ({
                 ) {
                   return;
                 }
+                const axis = timeAxes.get(endDate);
+                if (!axis) {
+                  return;
+                }
                 try {
-                  const end = calendarWallTimeToInstant({
-                    date:
-                      endMinute === 1440
-                        ? addCalendarDays(endDate, 1)
-                        : endDate,
-                    time:
-                      endMinute === 1440
-                        ? "00:00"
-                        : `${String(Math.floor(endMinute / 60)).padStart(2, "0")}:${String(endMinute % 60).padStart(2, "0")}`,
-                    timeZone,
-                  });
+                  const end = axis.instantAt(endMinute).toString();
                   if (Date.parse(end) <= Date.parse(event.time.start)) {
                     throw new Error("The event must end after it starts.");
                   }
@@ -1804,7 +1788,10 @@ const CalendarWorkspaceContent = ({
               }}
               onSlotCreate={(slot) => {
                 void replaceEditor(() => {
-                  createEvent(slot);
+                  createEvent({
+                    ...slot,
+                    axis: timedView ? timeAxes.get(slot.date) : undefined,
+                  });
                 });
               }}
               selectedDate={date}

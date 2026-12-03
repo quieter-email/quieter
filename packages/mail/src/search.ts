@@ -98,6 +98,50 @@ export const isMailSearchFilterSupported = (
     category === "important" &&
     filter.type === "content");
 
+export const parseAbsoluteDate = (value: string): Date | null => {
+  if (/^-?\d{1,12}$/u.test(value.trim())) {
+    const date = new Date(Number(value) * 1000);
+    return Number.isNaN(date.getTime()) ? null : date;
+  }
+  const match =
+    /^(?<year>\d{4})[/-](?<month>\d{1,2})[/-](?<day>\d{1,2})$/u.exec(
+      value.trim()
+    );
+  if (match?.groups === undefined) {
+    return null;
+  }
+
+  const date = new Date(
+    Number(match.groups.year),
+    Number(match.groups.month) - 1,
+    Number(match.groups.day)
+  );
+  return date.getFullYear() === Number(match.groups.year) &&
+    date.getMonth() === Number(match.groups.month) - 1 &&
+    date.getDate() === Number(match.groups.day)
+    ? date
+    : null;
+};
+
+export const parseRelativeDate = (value: string, now: Date): Date | null => {
+  const match = /^(?<amount>\d+)(?<unit>[dmy])$/iu.exec(value.trim());
+  if (match?.groups === undefined) {
+    return null;
+  }
+
+  const { amount: amountText, unit } = match.groups;
+  const amount = Number(amountText);
+  const date = new Date(now);
+  if (unit.toLocaleLowerCase() === "d") {
+    date.setDate(date.getDate() - amount);
+  } else if (unit.toLocaleLowerCase() === "m") {
+    date.setMonth(date.getMonth() - amount);
+  } else {
+    date.setFullYear(date.getFullYear() - amount);
+  }
+  return Number.isNaN(date.getTime()) ? null : date;
+};
+
 export const isRepeatableMailSearchFilter = (
   type: MailSearchFilterType
 ): boolean => REPEATABLE_FILTER_TYPES.has(type);
@@ -234,7 +278,7 @@ export const serializeStructuredSearchFilterToken = ({
     /(?<char>["\\])/gu,
     "\\$<char>"
   );
-  const serializedValue = /[\s"\\]/u.test(normalizedValue)
+  const serializedValue = /[\s"\\(){}]/u.test(normalizedValue)
     ? `"${escapedValue}"`
     : normalizedValue;
   return `${prefix}${type}:${serializedValue}`;
@@ -294,7 +338,7 @@ const areEquivalentFilters = (
   right: MailSearchFilter
 ) =>
   left.type === right.type &&
-  left.negated === right.negated &&
+  (left.negated === true) === (right.negated === true) &&
   normalizeSearchText(left.value).toLocaleLowerCase() ===
     normalizeSearchText(right.value).toLocaleLowerCase();
 
@@ -340,18 +384,7 @@ export const parseStructuredSearchQuery = (
       continue;
     }
 
-    if (
-      isRepeatableMailSearchFilter(segment.filter.type) ||
-      !filters.some((filter) => filter.type === segment.filter.type)
-    ) {
-      filters.push(segment.filter);
-      continue;
-    }
-
-    const existingIndex = filters.findIndex(
-      (filter) => filter.type === segment.filter.type
-    );
-    filters[existingIndex] = segment.filter;
+    filters.push(segment.filter);
   }
 
   return normalizeStructuredMailSearch({ filters, text: textParts.join("") });
@@ -361,9 +394,14 @@ export const serializeStructuredSearchState = (
   search: StructuredMailSearch
 ): string => {
   const normalized = normalizeStructuredMailSearch(search);
+  const { filters, text } = normalized;
   return [
-    ...normalized.filters.map(serializeStructuredSearchFilterToken),
-    normalized.text,
+    ...filters.map(serializeStructuredSearchFilterToken),
+    filters.length > 0 &&
+    hasGroupedMailSearch(text) &&
+    !/^(?:AND|OR)(?=\s|[({"]|$)/u.test(text)
+      ? `(${text})`
+      : text,
   ]
     .filter(Boolean)
     .join(" ")

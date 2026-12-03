@@ -28,6 +28,7 @@ export const assertReminderScopeAccess = async (scope: {
       await db
         .update(mailReminder)
         .set({
+          evaluationVersion: sql`${mailReminder.evaluationVersion} + 1`,
           resolution: "access_lost",
           status: "suspended",
           updatedAt: new Date(),
@@ -144,7 +145,7 @@ export const advanceReminderScope = async (scope: {
           tx,
           fired,
           "evaluate",
-          `evaluate:${fired.version}:due:${fired.scheduleVersion}`
+          `due:${fired.scheduleVersion}`
         );
       }
     }

@@ -276,21 +276,18 @@ export const DomainCatchAllSection = ({
     null
   );
   const {
-    data: adminData,
+    data: availableTargets,
     isError,
     isPending,
     refetch,
   } = useQuery({
-    ...orpc.mail.listManagedMailboxAdministration.queryOptions({
-      input: { organizationId },
+    ...orpc.mail.listDomainCatchAllTargets.queryOptions({
+      input: { domainId, organizationId },
     }),
     enabled: dialog?.action === "choose",
   });
-  const candidates = (adminData?.mailboxes ?? []).filter(
-    (mailbox) =>
-      mailbox.accessMode === "shared" &&
-      mailbox.id !== dialog?.previous?.mailboxId &&
-      mailbox.emailAddress.toLowerCase().endsWith(`@${domainName}`)
+  const candidates = (availableTargets?.mailboxes ?? []).filter(
+    (mailbox) => mailbox.id !== dialog?.previous?.mailboxId
   );
   const target = candidates.find((mailbox) => mailbox.id === selectedMailboxId);
   const actionReason = getCatchAllActionReason(incomingReady, manageReason);

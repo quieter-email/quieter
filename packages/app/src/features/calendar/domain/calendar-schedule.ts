@@ -5,6 +5,7 @@ import type {
 } from "@quieter/calendar";
 import { getCalendarRecurrencePreview } from "@quieter/calendar/recurrence";
 import { createCalendarEventTimeSplitter } from "@quieter/calendar/time";
+import type { CalendarDayTimeAxis } from "@quieter/calendar/time";
 import type { ScheduleItem } from "@quieter/ui/schedule";
 
 import {
@@ -15,15 +16,17 @@ import {
 import type { CalendarEventForm } from "./calendar-event-form";
 
 export const getCalendarSchedule = ({
+  axes,
   calendars,
   dates,
   draft,
   events,
   timeZone,
 }: {
+  axes: ReadonlyMap<string, CalendarDayTimeAxis>;
   calendars: CalendarSummary[];
   dates: string[];
-  draft?: { form: CalendarEventForm; id: string };
+  draft?: { form: CalendarEventForm; id: string; time: CalendarEventTime };
   events: CalendarEvent[];
   timeZone: string;
 }): { items: ScheduleItem[]; previewIssue?: string } => {
@@ -57,7 +60,10 @@ export const getCalendarSchedule = ({
   if (draft) {
     let time: CalendarEventTime | undefined;
     try {
-      time = parseCalendarEventFormTime(draft.form);
+      time = parseCalendarEventFormTime(
+        draft.form,
+        draft.form.allDay ? undefined : draft.time
+      );
     } catch {
       time = undefined;
     }
@@ -86,7 +92,7 @@ export const getCalendarSchedule = ({
       }
     }
   }
-  const splitTime = createCalendarEventTimeSplitter({ dates, timeZone });
+  const splitTime = createCalendarEventTimeSplitter(axes);
   const items = records.flatMap(({ time, ...record }) =>
     splitTime(time).map((segment) => ({
       ...record,

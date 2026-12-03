@@ -15,7 +15,17 @@ import {
 import { serverEnv } from "@quieter/env/server";
 import { extractMailAddress } from "@quieter/mail/compose/schema";
 import { reportError } from "@quieter/observability";
-import { and, eq, isNotNull, isNull, lte, sql } from "drizzle-orm";
+import {
+  and,
+  eq,
+  exists,
+  isNotNull,
+  isNull,
+  lte,
+  ne,
+  or,
+  sql,
+} from "drizzle-orm";
 import { convert } from "html-to-text";
 
 import { assertCanUseAi } from "../ai-access";
@@ -25,6 +35,7 @@ import { queriesMailOperations } from "../mail/queries";
 import { mailboxAutomationFilter } from "../mailbox/automation-scope";
 import type { MailboxAutomationScope } from "../mailbox/automation-scope";
 import { SENT_REMINDER_RETRY_MS } from "../mailbox/automation-timing";
+import { hashRequest } from "../request-hash";
 import { assertReminderScopeAccess } from "./clock";
 import { claimReminderJob, finishReminderJob } from "./persistence";
 import { materializeSentReminder } from "./sent";
@@ -34,14 +45,28 @@ export { reportPendingReminderSuggestionUsage } from "./suggestions";
 export { advanceReminderScope, reconcileReminderSchedules } from "./clock";
 
 const applyReminderEvaluation = async (input: {
+  evaluationVersion: number;
   jobId: string;
   token: string;
   reminderId: string;
-  version: number;
   status: "unfulfilled" | "uncertain" | "fulfilled" | "failed";
   summary: string;
 }) => {
   const changed = await db.transaction(async (tx) => {
+    const [current] = await tx
+      .select({ id: mailReminder.id })
+      .from(mailReminder)
+      .where(
+        and(
+          eq(mailReminder.id, input.reminderId),
+          eq(mailReminder.evaluationVersion, input.evaluationVersion),
+          eq(mailReminder.status, "active")
+        )
+      )
+      .for("update");
+    if (current === undefined) {
+      return null;
+    }
     const [lease] = await tx
       .select()
       .from(mailReminderJob)
@@ -66,17 +91,11 @@ const applyReminderEvaluation = async (input: {
           ? {
               resolution: "fulfilled",
               status: "completed",
-              version: input.version + 1,
+              version: sql`${mailReminder.version} + 1`,
             }
           : {}),
       })
-      .where(
-        and(
-          eq(mailReminder.id, input.reminderId),
-          eq(mailReminder.version, input.version),
-          eq(mailReminder.status, "active")
-        )
-      )
+      .where(eq(mailReminder.id, current.id))
       .returning({
         id: mailReminder.id,
         mailboxId: mailReminder.mailboxId,
@@ -99,6 +118,74 @@ const applyReminderEvaluation = async (input: {
   );
   return true;
 };
+
+const reserveReminderEvaluation = async (input: {
+  fingerprint: string;
+  job: typeof mailReminderJob.$inferSelect;
+  reminder: typeof mailReminder.$inferSelect;
+  token: string;
+}) =>
+  await db.transaction(async (tx) => {
+    const { fingerprint, job, reminder, token } = input;
+    // Serialize fingerprint claims for this reminder without holding a lock during AI work.
+    const [current] = await tx
+      .select({ id: mailReminder.id })
+      .from(mailReminder)
+      .where(
+        and(
+          eq(mailReminder.id, reminder.id),
+          eq(mailReminder.evaluationVersion, reminder.evaluationVersion),
+          eq(mailReminder.status, "active")
+        )
+      )
+      .for("update");
+    if (current === undefined) {
+      return { kind: "stale" } as const;
+    }
+    if (job.evaluationFingerprint === fingerprint && job.usage?.result) {
+      return { decision: job.usage.result, kind: "cached" } as const;
+    }
+    const [previous] = await tx
+      .select({
+        running: sql<boolean>`coalesce(${mailReminderJob.leaseUntil} > now(), false)`,
+        usage: mailReminderJob.usage,
+      })
+      .from(mailReminderJob)
+      .where(
+        and(
+          eq(mailReminderJob.reminderId, reminder.id),
+          eq(mailReminderJob.evaluationFingerprint, fingerprint),
+          ne(mailReminderJob.id, job.id),
+          or(
+            isNotNull(mailReminderJob.usageModel),
+            sql`${mailReminderJob.leaseUntil} > now()`
+          )
+        )
+      )
+      .orderBy(sql`(${mailReminderJob.usage}->'result' is not null) desc`)
+      .limit(1);
+    if (previous?.usage?.result) {
+      return { decision: previous.usage.result, kind: "cached" } as const;
+    }
+    if (previous?.running) {
+      return { kind: "covered" } as const;
+    }
+    if (previous !== undefined || job.usageModel !== null) {
+      return { kind: "interrupted" } as const;
+    }
+    const [reserved] = await tx
+      .update(mailReminderJob)
+      .set({ evaluationFingerprint: fingerprint })
+      .where(
+        and(
+          eq(mailReminderJob.id, job.id),
+          eq(mailReminderJob.leaseToken, token),
+          sql`${mailReminderJob.leaseUntil} > now()`
+        )
+      )
+      .returning({ id: mailReminderJob.id });
+    return { kind: reserved === undefined ? "stale" : "submit" } as const;
+  });
 
 export const reportPendingReminderUsage = async (
   input: MailboxAutomationScope = {}
@@ -235,22 +322,19 @@ export const processReminderJobs = async (
     if (!claimed) {
       break;
     }
-    const { job, token } = claimed;
+    const { job, reminder: row, token } = claimed;
     let usage: AiUsageReport | undefined;
     let submitted = job.usageModel !== null;
     let result:
       | Awaited<ReturnType<typeof evaluateReminderCondition>>
       | undefined;
     try {
-      const [row] = await db
-        .select()
-        .from(mailReminder)
-        .where(eq(mailReminder.id, job.reminderId))
-        .limit(1);
       if (
-        row === undefined ||
         row.status !== "active" ||
-        row.version !== job.reminderVersion ||
+        job.reminderVersion !==
+          (job.operationKey.startsWith(`${row.id}:evaluate:revision:`)
+            ? row.evaluationVersion
+            : row.version) ||
         row.target.kind !== "thread" ||
         !row.target.condition
       ) {
@@ -261,36 +345,6 @@ export const processReminderJobs = async (
       if (!access) {
         await finishReminderJob({ id: job.id, token });
         continue;
-      }
-      if (job.usage?.result === undefined) {
-        const budget = await getMailAutomationAiBudgetStatus({
-          organizationId: access.organizationId,
-          userId: row.userId,
-        });
-        if (
-          !budget.allowed &&
-          !(
-            budget.reason === "environment_disabled" &&
-            input.allowLocal === true &&
-            serverEnv.QUIETER_DEPLOYMENT_ENV === "local"
-          )
-        ) {
-          await applyReminderEvaluation({
-            jobId: job.id,
-            reminderId: row.id,
-            status: "failed",
-            summary:
-              "The reply check is unavailable. Your reminder remains active.",
-            token,
-            version: row.version,
-          });
-          await finishReminderJob({ id: job.id, token });
-          continue;
-        }
-        await assertCanUseAi({
-          organizationId: access.organizationId,
-          userId: row.userId,
-        });
       }
       const thread = await queriesMailOperations.getThread({
         context: { userId: row.userId },
@@ -334,30 +388,110 @@ export const processReminderJobs = async (
         .slice(-12);
       if (!evidence.length) {
         await applyReminderEvaluation({
+          evaluationVersion: row.evaluationVersion,
           jobId: job.id,
           reminderId: row.id,
           status: "unfulfilled",
           summary: "No subsequent reply is available.",
           token,
-          version: row.version,
         });
         await finishReminderJob({ id: job.id, token });
         continue;
       }
-      if (submitted && job.usage?.result === undefined) {
+      const evaluation = {
+        anchor: {
+          bodyText: (
+            anchor.bodyText ||
+            convert((anchor.bodyHtml ?? "").slice(0, 20_000)) ||
+            anchor.snippet ||
+            ""
+          ).slice(0, 6000),
+          date: anchor.date,
+          from: anchor.from,
+          id: anchor.id,
+        },
+        condition: row.target.condition,
+        messages: evidence.map((message) => ({
+          attachments:
+            message.attachments
+              ?.slice(0, 20)
+              .map((attachment) => ({ name: attachment.fileName })) ?? [],
+          bodyText: (
+            message.bodyText ||
+            convert((message.bodyHtml ?? "").slice(0, 20_000)) ||
+            message.snippet ||
+            ""
+          ).slice(0, 6000),
+          date: message.date,
+          from: message.from,
+          id: message.id,
+        })),
+      };
+      const reservation = await reserveReminderEvaluation({
+        fingerprint: hashRequest({
+          ...evaluation,
+          evaluationVersion: row.evaluationVersion,
+          threadId: row.target.threadId,
+        }),
+        job,
+        reminder: row,
+        token,
+      });
+      if (reservation.kind === "stale" || reservation.kind === "covered") {
+        await finishReminderJob({ id: job.id, token });
+        continue;
+      }
+      if (reservation.kind === "interrupted") {
         await applyReminderEvaluation({
+          evaluationVersion: row.evaluationVersion,
           jobId: job.id,
           reminderId: row.id,
           status: "failed",
           summary:
             "A reply check was interrupted. Your reminder remains active.",
           token,
-          version: row.version,
         });
         await finishReminderJob({ id: job.id, token });
         continue;
       }
-      if (job.usage?.result === undefined) {
+      let decision: Awaited<ReturnType<typeof evaluateReminderCondition>>;
+      if (reservation.kind === "cached") {
+        ({ decision } = reservation);
+      } else {
+        const budget = await getMailAutomationAiBudgetStatus({
+          organizationId: access.organizationId,
+          userId: row.userId,
+        });
+        if (
+          !budget.allowed &&
+          !(
+            budget.reason === "environment_disabled" &&
+            input.allowLocal === true &&
+            serverEnv.QUIETER_DEPLOYMENT_ENV === "local"
+          )
+        ) {
+          await applyReminderEvaluation({
+            evaluationVersion: row.evaluationVersion,
+            jobId: job.id,
+            reminderId: row.id,
+            status: "failed",
+            summary:
+              "The reply check is unavailable. Your reminder remains active.",
+            token,
+          });
+          await finishReminderJob({ id: job.id, token });
+          continue;
+        }
+        await assertCanUseAi({
+          organizationId: access.organizationId,
+          userId: row.userId,
+        });
+        const billing = await createMailboxAiBillingContext({
+          externalId: `reminder:${job.id}`,
+          mailboxId: row.mailboxId,
+          usageKind: "mailAction",
+          userId: row.userId,
+        });
         const [submission] = await db
           .update(mailReminderJob)
           .set({ usageModel: resolveBackgroundModel() })
@@ -365,55 +499,43 @@ export const processReminderJobs = async (
             and(
               eq(mailReminderJob.id, job.id),
               eq(mailReminderJob.leaseToken, token),
-              sql`${mailReminderJob.leaseUntil} > now()`
+              sql`${mailReminderJob.leaseUntil} > now()`,
+              exists(
+                db
+                  .select({ id: mailReminder.id })
+                  .from(mailReminder)
+                  .where(
+                    and(
+                      eq(mailReminder.id, row.id),
+                      eq(mailReminder.evaluationVersion, row.evaluationVersion),
+                      eq(mailReminder.status, "active")
+                    )
+                  )
+              )
             )
           )
           .returning({ id: mailReminderJob.id });
         if (submission === undefined) {
+          await finishReminderJob({ id: job.id, token });
           continue;
         }
         submitted = true;
-      }
-      const decision =
-        job.usage?.result ??
-        (await evaluateReminderCondition({
-          anchor: {
-            bodyText: (
-              anchor.bodyText ||
-              convert((anchor.bodyHtml ?? "").slice(0, 20_000)) ||
-              anchor.snippet ||
-              ""
-            ).slice(0, 6000),
-            date: anchor.date,
-            from: anchor.from,
-            id: anchor.id,
-          },
-          billing: await createMailboxAiBillingContext({
-            externalId: `reminder:${job.id}`,
-            mailboxId: row.mailboxId,
-            usageKind: "mailAction",
-            userId: row.userId,
-          }),
-          condition: row.target.condition,
-          messages: evidence.map((message) => ({
-            attachments:
-              message.attachments
-                ?.slice(0, 20)
-                .map((attachment) => ({ name: attachment.fileName })) ?? [],
-            bodyText: (
-              message.bodyText ||
-              convert((message.bodyHtml ?? "").slice(0, 20_000)) ||
-              message.snippet ||
-              ""
-            ).slice(0, 6000),
-            date: message.date,
-            from: message.from,
-            id: message.id,
-          })),
+        decision = await evaluateReminderCondition({
+          ...evaluation,
+          billing,
           onUsage: (report) => {
             usage = report;
           },
-        }));
+        });
+      }
+      const evidenceIds = new Set(evidence.map((message) => message.id));
+      if (
+        decision.kind === "fulfilled" &&
+        (!decision.evidenceMessageIds.length ||
+          decision.evidenceMessageIds.some((id) => !evidenceIds.has(id)))
+      ) {
+        throw new Error("Reply evidence could not be verified.");
+      }
       result = decision;
       if (usage) {
         await db
@@ -429,25 +551,17 @@ export const processReminderJobs = async (
             )
           );
       }
-      const evidenceIds = new Set(evidence.map((message) => message.id));
-      if (
-        decision.kind === "fulfilled" &&
-        (!decision.evidenceMessageIds.length ||
-          decision.evidenceMessageIds.some((id) => !evidenceIds.has(id)))
-      ) {
-        throw new Error("Reply evidence could not be verified.");
-      }
       if (!(await assertReminderScopeAccess(row))) {
         await finishReminderJob({ id: job.id, token });
         continue;
       }
       await applyReminderEvaluation({
+        evaluationVersion: row.evaluationVersion,
         jobId: job.id,
         reminderId: row.id,
         status: decision.kind,
         summary: decision.explanation,
         token,
-        version: row.version,
       });
       await finishReminderJob({ id: job.id, token });
     } catch (error) {
@@ -476,13 +590,13 @@ export const processReminderJobs = async (
           );
       }
       await applyReminderEvaluation({
+        evaluationVersion: row.evaluationVersion,
         jobId: job.id,
         reminderId: job.reminderId,
         status: "failed",
         summary:
           "The reply check could not finish. Your reminder remains active.",
         token,
-        version: job.reminderVersion,
       });
       await finishReminderJob({
         id: job.id,

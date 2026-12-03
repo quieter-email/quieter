@@ -51,6 +51,7 @@ type TokenFieldProps = {
   placeholder?: string;
   ref?: Ref<TokenFieldHandle>;
   size?: "composer" | "default" | "prompt";
+  suggestionTokens?: TokenFieldToken[];
   suggestionsLabel?: string;
   suggestionsSide?: "bottom" | "top";
   tokens: TokenFieldToken[];
@@ -181,6 +182,7 @@ export const TokenField = ({
   placeholder,
   ref,
   size = "default",
+  suggestionTokens,
   suggestionsLabel = "Mentions",
   suggestionsSide = "bottom",
   tokens,
@@ -200,8 +202,10 @@ export const TokenField = ({
   const optionId = (position: number) => `${fieldId}-option-${position}`;
 
   const suggestions =
-    query === undefined ? [] : filterTokenFieldTokens(tokens, query.query);
-  const isOpen = query !== undefined && !disabled;
+    query === undefined
+      ? []
+      : filterTokenFieldTokens(suggestionTokens ?? tokens, query.query);
+  const isOpen = trigger !== null && query !== undefined && !disabled;
   const tokenSignature = getTokenSignature(tokens);
 
   useEffect(() => {
@@ -348,7 +352,13 @@ export const TokenField = ({
       return true;
     }
 
-    if (suggestions.length === 0) {
+    if (
+      suggestions.length === 0 ||
+      event.altKey ||
+      event.ctrlKey ||
+      event.metaKey ||
+      event.shiftKey
+    ) {
       return false;
     }
 

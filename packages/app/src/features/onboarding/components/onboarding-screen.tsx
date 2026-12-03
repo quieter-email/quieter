@@ -206,17 +206,25 @@ const PlaybookBillingAction = ({
 
   if (!hasManagedBilling) {
     return (
-      <Button
-        disabled={isUpgrading || billingState === "checking"}
-        onClick={onUpgrade}
-        pending={isUpgrading}
-        pendingLabel="Opening checkout…"
-        size="sm"
-        type="button"
-        variant="secondary"
-      >
-        {billingActionLabel[billingState]}
-      </Button>
+      <>
+        {billingState === "ready" && (
+          <p className="text-body-sm text-muted-fg">
+            Managed mail uses monthly credits. Sending pauses when they run out
+            unless you enable overage within your spending limits.
+          </p>
+        )}
+        <Button
+          disabled={isUpgrading || billingState === "checking"}
+          onClick={onUpgrade}
+          pending={isUpgrading}
+          pendingLabel="Opening checkout…"
+          size="sm"
+          type="button"
+          variant="secondary"
+        >
+          {billingActionLabel[billingState]}
+        </Button>
+      </>
     );
   }
 

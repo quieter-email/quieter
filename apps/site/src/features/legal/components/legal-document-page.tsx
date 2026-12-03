@@ -5,14 +5,14 @@ export const LegalDocumentPage = ({
   children,
   description,
   title,
-  updatedOn = "2026-06-29",
+  updatedOn,
 }: {
   children: ReactNode;
   description: string;
   title: string;
-  updatedOn?: string;
+  updatedOn: string;
 }) => (
-  <div className="min-h-dvh text-fg">
+  <main className="min-h-dvh text-fg">
     <div className="mx-auto max-w-3xl px-6 py-12">
       <header className="space-y-3 border-b border-border pb-8">
         <p className="text-body text-muted-fg">
@@ -41,5 +41,5 @@ export const LegalDocumentPage = ({
         {children}
       </article>
     </div>
-  </div>
+  </main>
 );

@@ -24,6 +24,7 @@ import {
 } from "../connectors/contracts";
 import type { ConnectorProvider } from "../connectors/contracts";
 import { listLinearMcpToolsForUser } from "../connectors/linear-mcp";
+import type { LinearMcpScope } from "../connectors/linear-mcp";
 import { hasRequiredConnectorScopes } from "../connectors/runtime";
 import { connectorToolRegistry } from "../connectors/tool-registry";
 import { connectorMentionPattern } from "./contracts";
@@ -144,6 +145,8 @@ export const getAgentAccounts = async (userId: string) => {
 
 export const loadAgentCatalog = async (input: {
   connectionIds: string[];
+  linearScope?: LinearMcpScope;
+  refreshLinearTools?: boolean;
   signal?: AbortSignal;
   userId: string;
 }): Promise<AgentCatalogTool[]> => {
@@ -337,6 +340,8 @@ export const loadAgentCatalog = async (input: {
     }
     const discovered = await listLinearMcpToolsForUser({
       connectionId: account.id,
+      refresh: input.refreshLinearTools,
+      scope: input.linearScope,
       signal: input.signal,
       userId: input.userId,
     }).catch((error: unknown) => {

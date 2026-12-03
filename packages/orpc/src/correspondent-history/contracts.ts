@@ -52,7 +52,13 @@ export const correspondentCursorSchema = z.discriminatedUnion("section", [
   }),
   z.strictObject({
     ...cursorScope,
-    position: z.string().min(1).max(200),
+    position: z.union([
+      z.strictObject({
+        dueAt: z.iso.datetime(),
+        id: z.string().min(1).max(200),
+      }),
+      z.string().min(1).max(200),
+    ]),
     section: z.literal("commitments"),
   }),
 ]);

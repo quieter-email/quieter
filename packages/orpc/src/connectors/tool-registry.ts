@@ -9,6 +9,7 @@ import { TODOIST_TOOLS, callTodoistTool } from "./todoist";
 type ConnectorToolCall = {
   arguments: Record<string, unknown>;
   connectionId: string;
+  operationId?: string;
   signal?: AbortSignal;
   toolName: string;
   userId: string;

@@ -89,7 +89,11 @@ const KeyboardHelpCommand = ({ onShow }: { onShow: () => void }) => {
 export const CommandPaletteProvider = ({
   children,
   onShowKeyboardShortcuts,
-}: PropsWithChildren<{ onShowKeyboardShortcuts: () => void }>) => {
+  registerShortcutCommands,
+}: PropsWithChildren<{
+  onShowKeyboardShortcuts: () => void;
+  registerShortcutCommands?: (read: () => readonly AppCommand[]) => () => void;
+}>) => {
   const versionStore = useCreateStore(0);
   const stateStore = useCreateStore({
     entries: new Map<
@@ -153,6 +157,13 @@ export const CommandPaletteProvider = ({
       versionStore,
     };
   }, [stateStore, versionStore]);
+  useLayoutEffect(
+    () =>
+      registerShortcutCommands?.(() =>
+        registry.getEntries().flatMap(([, commands]) => commands)
+      ),
+    [registerShortcutCommands, registry]
+  );
 
   return (
     <CommandPaletteContext.Provider value={registry}>

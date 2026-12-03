@@ -503,7 +503,8 @@ export const listGmailLabelsForUser = async (
   await runAuthorizedGmailChatRequest(input, async (accessToken) => {
     const labels = await syncGmailLabels(
       input.mailboxId,
-      await listLabels(accessToken, input.signal)
+      async (signal) => await listLabels(accessToken, signal),
+      input.signal
     );
 
     return {

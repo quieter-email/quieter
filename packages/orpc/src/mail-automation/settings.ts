@@ -3,11 +3,48 @@ import {
   gmailAutoLabelSettings,
   mailboxAutomationSettings,
 } from "@quieter/database/schema";
+import { eq } from "drizzle-orm";
 
 import {
   assertAccessibleMailbox,
   getAuthorizedManagedMailbox,
 } from "../mailbox/service";
+
+export const getMailboxVerificationCodeExtraction = async (
+  mailboxId: string
+) => {
+  const [settings] = await db
+    .select({ enabled: mailboxAutomationSettings.verificationCodeExtraction })
+    .from(mailboxAutomationSettings)
+    .where(eq(mailboxAutomationSettings.mailboxId, mailboxId))
+    .limit(1);
+  return { enabled: settings?.enabled ?? false };
+};
+
+export const setMailboxVerificationCodeExtraction = async (input: {
+  enabled: boolean;
+  mailboxId: string;
+  userId: string;
+}) => {
+  const selectedMailbox = await assertAccessibleMailbox(input);
+  if (selectedMailbox.provider === "managed") {
+    await getAuthorizedManagedMailbox({ ...input, requiredRoles: ["manager"] });
+  }
+  const now = new Date();
+  await db
+    .insert(mailboxAutomationSettings)
+    .values({
+      createdAt: now,
+      mailboxId: input.mailboxId,
+      updatedAt: now,
+      verificationCodeExtraction: input.enabled,
+    })
+    .onConflictDoUpdate({
+      set: { updatedAt: now, verificationCodeExtraction: input.enabled },
+      target: mailboxAutomationSettings.mailboxId,
+    });
+  return { enabled: input.enabled };
+};
 
 export const setMailboxAutoLabeling = async (input: {
   enabled: boolean;

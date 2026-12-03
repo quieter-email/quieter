@@ -26,6 +26,7 @@ function CookiesPage() {
     <LegalDocumentPage
       description="How quieter uses cookies and similar technologies."
       title="Cookie Policy"
+      updatedOn="2026-12-01"
     >
       <p>
         Cookies are small files stored on your device. We use cookies and

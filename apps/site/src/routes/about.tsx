@@ -28,7 +28,11 @@ export const Route = createFileRoute("/about")({
 
 function AboutPage() {
   return (
-    <LegalDocumentPage description="Who builds quieter and why." title="About">
+    <LegalDocumentPage
+      description="Who builds quieter and why."
+      title="About"
+      updatedOn="2026-12-01"
+    >
       <p>
         quieter is an email client built around one idea: email can do more
         without asking more from you. It brings the mail you already use, the

@@ -349,6 +349,20 @@ const assertManagedMailboxConfigurator = async (
   return selectedMailbox;
 };
 
+const managedMailboxGrantCounts = {
+  directGrantCount: sql<number>`(
+    select count(*) from ${mailboxGrant}
+    join ${member} on ${member.id} = ${mailboxGrant.memberId}
+      and ${member.userId} = ${mailboxGrant.userId}
+      and ${member.organizationId} = ${mailbox.organizationId}
+    where ${mailboxGrant.mailboxId} = ${mailbox.id}
+  )`.mapWith(Number),
+  divisionGrantCount: sql<number>`(
+    select count(*) from ${mailboxDivisionGrant}
+    where ${mailboxDivisionGrant.mailboxId} = ${mailbox.id}
+  )`.mapWith(Number),
+};
+
 export const listManagedMailboxAdministration = async (input: {
   organizationId: string;
   userId: string;
@@ -359,24 +373,14 @@ export const listManagedMailboxAdministration = async (input: {
       .select({
         accessMode: mailbox.accessMode,
         catchAllDomain: mailDomain.domain,
-        directGrantCount: sql<number>`(
-          select count(*) from ${mailboxGrant}
-          join ${member} on ${member.id} = ${mailboxGrant.memberId}
-            and ${member.userId} = ${mailboxGrant.userId}
-            and ${member.organizationId} = ${mailbox.organizationId}
-          where ${mailboxGrant.mailboxId} = ${mailbox.id}
-        )`.mapWith(Number),
         displayName: mailbox.displayName,
-        divisionGrantCount: sql<number>`(
-          select count(*) from ${mailboxDivisionGrant}
-          where ${mailboxDivisionGrant.mailboxId} = ${mailbox.id}
-        )`.mapWith(Number),
         divisionId: mailbox.divisionId,
         divisionName: organizationDivision.name,
         emailAddress: mailbox.emailAddress,
         id: mailbox.id,
         ownerUserId: mailbox.managedOwnerUserId,
         status: mailbox.status,
+        ...managedMailboxGrantCounts,
       })
       .from(mailbox)
       .leftJoin(
@@ -427,6 +431,7 @@ export const listDomainCatchAllTargets = async (input: {
       >`case when ${mailDomain.catchAllMailboxId} = ${mailbox.id} then ${mailDomain.domain} end`,
       emailAddress: mailbox.emailAddress,
       id: mailbox.id,
+      ...managedMailboxGrantCounts,
     })
     .from(mailDomain)
     .innerJoin(
@@ -435,7 +440,7 @@ export const listDomainCatchAllTargets = async (input: {
         eq(mailbox.organizationId, mailDomain.organizationId),
         eq(mailbox.provider, MAILBOX_PROVIDER_MANAGED),
         eq(mailbox.accessMode, "shared"),
-        sql`split_part(${mailbox.emailAddress}, '@', -1) = ${mailDomain.domain}`
+        sql`lower(split_part(${mailbox.emailAddress}, '@', -1)) = ${mailDomain.domain}`
       )
     )
     .where(

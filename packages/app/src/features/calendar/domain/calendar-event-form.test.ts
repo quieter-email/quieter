@@ -60,7 +60,7 @@ describe("calendar event form time", () => {
         reminderKind: "custom",
         title: "",
       },
-      recurringMeeting
+      recurringMeeting.time
     );
     expect(time).toMatchObject(recurringMeeting.time);
   });

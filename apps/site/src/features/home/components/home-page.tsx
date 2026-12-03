@@ -16,8 +16,7 @@ import type { ReactNode } from "react";
 
 import { HomeSections } from "./home-sections";
 import { HomeAtmosphericBackground } from "./lazy-webgl-backgrounds";
-import { AppPreview, InboxPanelPreview } from "./product-preview/app-preview";
-import { ScaledPreview } from "./product-preview/scaled-preview";
+import { ProductPreview } from "./product-preview/product-preview";
 import { Reveal } from "./reveal";
 import { WaitlistForm } from "./waitlist-form";
 
@@ -69,29 +68,18 @@ const ScrollSettlingDesktopPreview = ({
 const HeroPreview = () => {
   const reduced = useMediaQuery(REDUCED_MOTION_QUERY);
   const desktop = useMediaQuery(DESKTOP_PREVIEW_QUERY);
-  const desktopPreview = (
-    <ScaledPreview baseWidth={1440} initialScale={1184 / 1440}>
-      <AppPreview />
-    </ScaledPreview>
+  const preview = (
+    <ProductPreview className="home-hero-preview-frame" name="hero" />
   );
 
   return (
     <Reveal className="home-hero-preview" delay={0.24} onMount>
       <p className="mb-2 text-body-sm text-muted-fg">Product preview</p>
       {!reduced && desktop ? (
-        <ScrollSettlingDesktopPreview>
-          {desktopPreview}
-        </ScrollSettlingDesktopPreview>
+        <ScrollSettlingDesktopPreview>{preview}</ScrollSettlingDesktopPreview>
       ) : (
-        <div className="home-hero-preview-desktop">{desktopPreview}</div>
+        preview
       )}
-      <ScaledPreview
-        baseWidth={397}
-        className="home-hero-preview-mobile"
-        initialScale={342 / 397}
-      >
-        <InboxPanelPreview />
-      </ScaledPreview>
     </Reveal>
   );
 };

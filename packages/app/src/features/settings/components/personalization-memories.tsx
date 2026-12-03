@@ -13,7 +13,7 @@ import {
 } from "@quieter/app/features/settings/components/settings-layout";
 import { personalMemoriesQueryOptions } from "@quieter/app/features/settings/components/settings-prefetch";
 import { toastError } from "@quieter/app/lib/error-toast";
-import { orpc } from "@quieter/app/lib/orpc";
+import { orpc, rpc } from "@quieter/app/lib/orpc";
 import { AI_MEMORY_BULK_DELETE_LIMIT } from "@quieter/orpc";
 import {
   AlertDialog,
@@ -465,15 +465,11 @@ export const PersonalizationMemories = ({
           onSaved={() => {
             setEditor(null);
           }}
-          onRefresh={async () => {
-            const result =
-              editor === "new"
-                ? undefined
-                : await memories.refetch({ throwOnError: true });
-            return result?.data?.pages
-              .flatMap((page) => page.items)
-              .find((memory) => editor !== "new" && memory.id === editor.id);
-          }}
+          onRefresh={async () =>
+            editor === "new"
+              ? null
+              : await rpc.ai.memory({ memoryId: editor.id })
+          }
         />
       )}
       <AlertDialog

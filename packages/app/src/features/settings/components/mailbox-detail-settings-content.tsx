@@ -132,6 +132,7 @@ export const MailboxDetailSettingsContent = ({
           disconnectPending={disconnectMailboxMutation.isPending}
           emailAddress={mailbox.emailAddress}
           hasAutomationAccess={hasAutomationAccess}
+          mailboxId={mailbox.id}
           onAutoLabelChange={(enabled) => {
             // Optimistic; the mutation owns rollback and the failure toast.
             setGmailAutoLabelingMutation.mutate({

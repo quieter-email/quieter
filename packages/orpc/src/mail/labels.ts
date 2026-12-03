@@ -46,12 +46,16 @@ export const labelsMailOperations = {
         const { upsertSyncedGmailLabel } = await import("../gmail-labels");
         const label = await upsertSyncedGmailLabel(
           input.mailboxId,
-          await createLabel(accessToken, input.name, signal),
+          async (requestSignal) =>
+            await createLabel(accessToken, input.name, requestSignal),
           {
             autoLabel: input.autoLabel,
             color: input.color,
             description: input.description,
-          }
+            loadLabels: async (requestSignal) =>
+              await listLabels(accessToken, requestSignal),
+          },
+          signal
         );
         return {
           ...label,
@@ -85,10 +89,13 @@ export const labelsMailOperations = {
       context,
       input.mailboxId,
       async (accessToken, signal) => {
-        const result = await deleteLabel(accessToken, input.labelId, signal);
         const { deleteSyncedGmailLabel } = await import("../gmail-labels");
-        await deleteSyncedGmailLabel(input.mailboxId, input.labelId);
-        return result;
+        return await deleteSyncedGmailLabel(
+          input.mailboxId,
+          async (requestSignal) =>
+            await deleteLabel(accessToken, input.labelId, requestSignal),
+          signal
+        );
       }
     );
   },
@@ -117,7 +124,8 @@ export const labelsMailOperations = {
         const { syncGmailLabels } = await import("../gmail-labels");
         const labels = await syncGmailLabels(
           input.mailboxId,
-          await listLabels(accessToken, signal)
+          async (requestSignal) => await listLabels(accessToken, requestSignal),
+          signal
         );
         return labels.map((label, position) => ({
           ...label,
@@ -159,8 +167,20 @@ export const labelsMailOperations = {
         const { upsertSyncedGmailLabel } = await import("../gmail-labels");
         const label = await upsertSyncedGmailLabel(
           input.mailboxId,
-          await updateLabel(accessToken, input.labelId, input.name, signal),
-          { color: input.color, description: input.description }
+          async (requestSignal) =>
+            await updateLabel(
+              accessToken,
+              input.labelId,
+              input.name,
+              requestSignal
+            ),
+          {
+            color: input.color,
+            description: input.description,
+            loadLabels: async (requestSignal) =>
+              await listLabels(accessToken, requestSignal),
+          },
+          signal
         );
         return {
           ...label,

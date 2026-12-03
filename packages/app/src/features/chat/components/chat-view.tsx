@@ -9,7 +9,6 @@ import {
   CHAT_PROMPT_MAX_LENGTH,
   chatReplySnapshotSchema,
 } from "@quieter/ai/chat-context";
-import type { ChatMailContext } from "@quieter/ai/chat-context";
 import type { ChatModel } from "@quieter/ai/chat-models";
 import {
   requiresChatToolApproval,
@@ -39,7 +38,9 @@ import { applyCalendarMutationReceipt } from "@quieter/app/lib/calendar-cache-li
 import {
   chatQueryOptions,
   getChatsQueryKey,
+  olderChatQueryOptions,
 } from "@quieter/app/lib/chat-query";
+import { CONNECTORS_QUERY_KEY } from "@quieter/app/lib/connectors-query";
 import { toastError } from "@quieter/app/lib/error-toast";
 import { getMessagesQueryKey } from "@quieter/app/lib/mail/inbox-query/index";
 import {
@@ -53,20 +54,38 @@ import { appFetch, getApiUrl } from "@quieter/app/runtime";
 import { calendarMutationResultSchema } from "@quieter/calendar";
 import { reminderSchema } from "@quieter/mail/reminders";
 import { decodeChatStreamError } from "@quieter/orpc/chat-errors";
+import {
+  AlertDialog,
+  AlertDialogCloseButton,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@quieter/ui/alert-dialog";
+import { Button } from "@quieter/ui/button";
 import type { TokenFieldHandle } from "@quieter/ui/token-field";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import {
+  useInfiniteQuery,
+  useMutation,
+  useQuery,
+  useQueryClient,
+} from "@tanstack/react-query";
 import { useRouter } from "@tanstack/react-router";
 import { useCreateStore, useSelector } from "@tanstack/react-store";
 import { DefaultChatTransport, isToolUIPart } from "ai";
 import type { UIMessage } from "ai";
 import {
+  useCallback,
   useEffect,
   useEffectEvent,
   useLayoutEffect,
+  useMemo,
   useRef,
   useState,
 } from "react";
 
+import { getSelectedChatModel } from "../domain/chat-model-options";
 import { emptyChatQueue, updateChatQueue } from "../domain/chat-queue";
 import type {
   ChatQueues,
@@ -84,6 +103,7 @@ import {
   foregroundRequestMessage,
   needsForegroundContinuation,
 } from "../domain/foreground-messages";
+import { isUnconfirmedConnectorTool } from "../domain/tool-activity";
 import { useChatDictation } from "../domain/use-chat-dictation";
 import { useChatMailContext } from "../domain/use-chat-mail-context";
 import { useAgentWorkspace } from "../domain/workspace-context";
@@ -99,6 +119,17 @@ type ChatEdit = {
   messageId: string;
   originalMessages: UIMessage[];
   source: { chatId: string; messageId: string };
+};
+
+type ChatRequestContext = Pick<
+  QueuedChatMessage,
+  "category" | "context" | "model"
+>;
+type ChatRetry = {
+  kind: "retry";
+  messageId: string;
+  request?: ChatRequestContext;
+  text: string;
 };
 
 const ChatSession = ({
@@ -151,6 +182,10 @@ const ChatSession = ({
   const [savedDraft] = useState(() => readChatDraft(sessionId, queueKey));
   const [input, setInput] = useState(savedDraft.text);
   const [model, setModel] = useState<ChatModel | "auto">(savedDraft.model);
+  const [retryReview, setRetryReview] = useState<{
+    contextLabels: string[];
+    retry: ChatRetry & { request: ChatRequestContext };
+  } | null>(null);
   const [newUserMessageId, setNewUserMessageId] = useState<string | null>(null);
   const mailContext = useChatMailContext(
     workspace.mailboxId,
@@ -211,9 +246,8 @@ const ChatSession = ({
   const foregroundRef = useRef<ForegroundSnapshot | null>(null);
   const editRef = useRef<ChatEdit | null>(null);
   const requestContextRef = useRef<{
-    category?: QueuedChatMessage["category"];
-    context: ChatMailContext;
-    model?: ChatModel;
+    messageId: string;
+    request: ChatRequestContext;
   } | null>(null);
   const mountedRef = useRef(true);
   const appliedReceipts = useRef(new Set<string>());
@@ -221,10 +255,52 @@ const ChatSession = ({
   useLayoutEffect(() => {
     latestRef.current = { props };
   });
-  const synchronizeHistory = async () => {
-    try {
-      await queryClient.query(chatQueryOptions(workspace.mailboxId, threadId));
-      if (mountedRef.current) {
+  const synchronizeHistory = useCallback(
+    async (
+      chatId: string,
+      recovery?: {
+        messageId: string;
+        setMessages: (update: (messages: UIMessage[]) => UIMessage[]) => void;
+      }
+    ) => {
+      try {
+        const savedPage = await queryClient.query({
+          ...chatQueryOptions(workspace.mailboxId, chatId),
+          ...(recovery === undefined ? {} : { staleTime: 0 }),
+        });
+        if (!mountedRef.current) {
+          return;
+        }
+        if (recovery !== undefined) {
+          const saved = savedPage.messages.find(
+            ({ id }) => id === recovery.messageId
+          );
+          if (saved !== undefined) {
+            const [canonical] = toCanonicalTranscript([saved]);
+            const parts = new Map(
+              canonical?.parts
+                .filter(isToolUIPart)
+                .map((part) => [part.toolCallId, part])
+            );
+            recovery.setMessages((messages) =>
+              messages.map((message) =>
+                message.id === recovery.messageId
+                  ? {
+                      ...message,
+                      parts: message.parts.map((part) =>
+                        isToolUIPart(part) && isUnconfirmedConnectorTool(part)
+                          ? (parts.get(part.toolCallId) ?? part)
+                          : part
+                      ),
+                    }
+                  : message
+              )
+            );
+          }
+        }
+        if (latestRef.current.props.chatId !== null || chatId !== threadId) {
+          return;
+        }
         const savedKey = `${workspace.mailboxId}:${threadId}`;
         if (queueKey !== savedKey) {
           queues.setState((current) => {
@@ -243,12 +319,17 @@ const ChatSession = ({
             readChatDraft(sessionId, queueKey)
           );
         }
-        props.onChatIdChange(threadId);
+        latestRef.current.props.onChatIdChange(threadId);
+      } catch (error) {
+        toastError(error, {
+          boundary: recovery
+            ? "assistant-connector-recovery"
+            : "assistant-history",
+        });
       }
-    } catch (error) {
-      toastError(error, { boundary: "assistant-history" });
-    }
-  };
+    },
+    [queryClient, queueKey, queues, sessionId, threadId, workspace.mailboxId]
+  );
   const openEditedChat = async (
     edit: ChatEdit,
     setMessages: (messages: UIMessage[]) => void
@@ -331,7 +412,7 @@ const ChatSession = ({
           return {
             body: {
               category: latestRef.current.props.activeMailbox,
-              ...requestContextRef.current,
+              ...requestContextRef.current?.request,
               ...(edit !== null && message?.id === edit.messageId
                 ? { editSource: edit.source }
                 : {}),
@@ -383,6 +464,24 @@ const ChatSession = ({
           continue;
         }
         const toolName = part.type.replace("tool-", "");
+        if (
+          [
+            "connector_read",
+            "connector_write",
+            "linear_list_tools",
+            "linear_read",
+            "linear_write",
+          ].includes(toolName) &&
+          typeof part.output === "object" &&
+          part.output !== null &&
+          "reconnect" in part.output &&
+          part.output.reconnect === true
+        ) {
+          appliedReceipts.current.add(part.toolCallId);
+          void queryClient.invalidateQueries({
+            queryKey: CONNECTORS_QUERY_KEY,
+          });
+        }
         if (toolName === "quieter_change") {
           const receipt = quieterChangeReceiptSchema.safeParse(part.output);
           if (receipt.success) {
@@ -694,6 +793,9 @@ const ChatSession = ({
       });
       void queryClient.invalidateQueries({ queryKey: USER_BILLING_QUERY_KEY });
       if (terminal) {
+        const uncertainConnector = message.parts.some(
+          isUnconfirmedConnectorTool
+        );
         if (opensSettings) {
           // Settings has its own route. Let the chat finish persisting its
           // response, then retain the conversation in the return location.
@@ -718,12 +820,15 @@ const ChatSession = ({
         } else if (edit !== null) {
           void openEditedChat(edit, chat.setMessages);
         } else if (
-          props.chatId === null &&
-          !isAbort &&
-          !isError &&
-          !interrupted
+          uncertainConnector ||
+          (props.chatId === null && !isAbort && !isError && !interrupted)
         ) {
-          void synchronizeHistory();
+          void synchronizeHistory(
+            threadId,
+            uncertainConnector
+              ? { messageId: message.id, setMessages: chat.setMessages }
+              : undefined
+          );
         }
       }
     },
@@ -802,6 +907,150 @@ const ChatSession = ({
     savedHistory,
     setMessages,
   ]);
+  const firstOlderPosition = savedHistory?.nextBeforePosition ?? null;
+  const olderHistory = useInfiniteQuery(
+    olderChatQueryOptions(props.mailboxId, props.chatId, firstOlderPosition)
+  );
+  const connectorRecovery = useMutation({
+    mutationFn: async ({
+      action,
+      ...target
+    }: Parameters<typeof rpc.chat.retryConnectorWrite>[0] & {
+      action: "check" | "retry";
+    }) =>
+      await (action === "check"
+        ? rpc.chat.checkConnectorWrite(target)
+        : rpc.chat.retryConnectorWrite(target)),
+    onError: (error) => {
+      toastError(error, { boundary: "chat-connector-recovery" });
+    },
+    onSuccess: (output, target) => {
+      setMessages((messages) =>
+        messages.map((message) =>
+          message.id === target.messageId
+            ? {
+                ...message,
+                parts: message.parts.map((part) => {
+                  if (
+                    !isToolUIPart(part) ||
+                    part.toolCallId !== target.toolCallId
+                  ) {
+                    return part;
+                  }
+                  if (part.state === "output-available") {
+                    return { ...part, output };
+                  }
+                  if (part.state !== "output-error") {
+                    return part;
+                  }
+                  const { errorText: _errorText, ...tool } = part;
+                  return { ...tool, output, state: "output-available" };
+                }),
+              }
+            : message
+        )
+      );
+      const confirmPage = (page: Awaited<ReturnType<typeof rpc.chat.get>>) => ({
+        ...page,
+        messages: page.messages.map((message) =>
+          message.id === target.messageId
+            ? {
+                ...message,
+                parts: message.parts.map((part) =>
+                  part.toolCallId === target.toolCallId
+                    ? {
+                        ...part,
+                        errorText: undefined,
+                        output,
+                        state: "output-available",
+                      }
+                    : part
+                ),
+              }
+            : message
+        ),
+      });
+      const detail = chatQueryOptions(target.mailboxId, target.chatId);
+      queryClient.setQueryData(detail.queryKey, (page) =>
+        page === undefined ? undefined : confirmPage(page)
+      );
+      const older = olderChatQueryOptions(
+        target.mailboxId,
+        target.chatId,
+        firstOlderPosition
+      );
+      queryClient.setQueryData(older.queryKey, (cached) =>
+        cached === undefined
+          ? undefined
+          : { ...cached, pages: cached.pages.map(confirmPage) }
+      );
+    },
+  });
+  const olderMessages = useMemo(
+    () =>
+      cancelForegroundMessages(
+        toCanonicalTranscript(
+          olderHistory.data?.pages
+            .toReversed()
+            .flatMap((page) => page.messages) ?? [],
+          { includeInterruption: true }
+        )
+      ),
+    [olderHistory.data]
+  );
+  const transcript = useMemo(() => {
+    if (editSession !== null || olderMessages.length === 0) {
+      return chat.messages;
+    }
+
+    const liveIds = new Set(chat.messages.map(({ id }) => id));
+    return [
+      ...olderMessages.filter(({ id }) => !liveIds.has(id)),
+      ...chat.messages,
+    ];
+  }, [chat.messages, editSession, olderMessages]);
+  const hasOlderMessages =
+    historyInitialized &&
+    editSession === null &&
+    (olderHistory.data === undefined
+      ? firstOlderPosition !== null
+      : olderHistory.hasNextPage);
+  const revealMessage =
+    historyInitialized && editSession === null && props.visible !== false
+      ? props.revealMessage
+      : undefined;
+  const missingReveal =
+    revealMessage !== undefined &&
+    !transcript.some(({ id }) => id === revealMessage.messageId);
+  const {
+    fetchNextPage: fetchOlder,
+    fetchStatus: olderFetchStatus,
+    isError: olderError,
+  } = olderHistory;
+  let olderStatus: "error" | "loading" | "ready" = "ready";
+  if (olderHistory.isFetching) {
+    olderStatus = "loading";
+  } else if (olderError) {
+    olderStatus = "error";
+  } else if (missingReveal) {
+    olderStatus = "loading";
+  }
+  useEffect(() => {
+    if (
+      missingReveal &&
+      hasOlderMessages &&
+      !olderError &&
+      olderFetchStatus === "idle"
+    ) {
+      void fetchOlder({ cancelRefetch: false });
+    }
+  }, [
+    fetchOlder,
+    hasOlderMessages,
+    missingReveal,
+    olderError,
+    olderFetchStatus,
+  ]);
   const chatRef = useRef(chat);
   useLayoutEffect(() => {
     chatRef.current = chat;
@@ -851,6 +1100,19 @@ const ChatSession = ({
             props.chatId === null || editRef.current !== null
           ),
         ]);
+        const stoppedMessage = chatRef.current.messages.find(
+          ({ id }) => id === foreground.exchangeId
+        );
+        if (
+          mountedRef.current &&
+          activeChatId === threadId &&
+          stoppedMessage?.parts.some(isUnconfirmedConnectorTool) === true
+        ) {
+          void synchronizeHistory(activeChatId, {
+            messageId: foreground.exchangeId,
+            setMessages: chatRef.current.setMessages,
+          });
+        }
         updateChatQueue(queues, canceledQueueKey, { type: "canceled" });
       })();
     };
@@ -873,7 +1135,7 @@ const ChatSession = ({
       }
       subscription.unsubscribe();
     };
-  }, [props.chatId, queueKey, queues, threadId, workspace]);
+  }, [props.chatId, queueKey, queues, synchronizeHistory, threadId, workspace]);
 
   const streaming = chat.status === "streaming" || chat.status === "submitted";
   const requestPending =
@@ -1076,9 +1338,22 @@ const ChatSession = ({
     busy ||
     canceling;
   const queueing = turnActive || busy || canceling || queue.items.length > 0;
+  const readRetryRequest = (messageId: string) => {
+    const saved = chatReplySnapshotSchema.safeParse(
+      savedHistory?.messages
+        .find(({ id }) => id === messageId)
+        ?.parts.find((part) => part.type === "data-chat-request")?.data
+    );
+    if (saved.success) {
+      return saved.data;
+    }
+    const local = requestContextRef.current;
+    return local?.messageId === messageId ? local.request : undefined;
+  };
   const submit = async (
     resubmit?:
-      | { kind: "edit" | "retry"; messageId: string; text: string }
+      | { kind: "edit"; messageId: string; text: string }
+      | ChatRetry
       | { kind: "queued"; message: QueuedChatMessage },
     suggestion?: string
   ) => {
@@ -1098,7 +1373,7 @@ const ChatSession = ({
     let edit: ChatEdit | null = null;
     let editIndex = -1;
     if (resubmit?.kind === "edit") {
-      editIndex = chat.messages.findIndex(
+      editIndex = transcript.findIndex(
         (message) =>
           message.id === resubmit.messageId && message.role === "user"
       );
@@ -1121,28 +1396,28 @@ const ChatSession = ({
     const generation = workspace.control.begin();
     try {
       const snapshot = workspace.read();
-      const restored =
-        resubmit?.kind === "retry"
-          ? chatReplySnapshotSchema.safeParse(
-              savedHistory?.messages
-                .find(({ id }) => id === resubmit.messageId)
-                ?.parts.find((part) => part.type === "data-chat-request")?.data
-            ).data
-          : undefined;
-      let request = null;
-      if (resubmit?.kind === "queued") {
-        request = resubmit.message;
-      } else if (resubmit?.kind === "retry") {
-        request = restored ?? requestContextRef.current;
-      }
-      const context = request?.context ?? mailContext.context;
-      requestContextRef.current = {
-        category: request?.category ?? props.activeMailbox,
-        context,
-        model:
-          request?.model ??
-          (resubmit?.kind === "queued" || model === "auto" ? undefined : model),
+      let messageId = edit?.messageId ?? crypto.randomUUID();
+      let request: ChatRequestContext = {
+        category: props.activeMailbox,
+        context: mailContext.context,
+        model: model === "auto" ? undefined : model,
       };
+      if (resubmit?.kind === "queued") {
+        const { category, context, model: queuedModel } = resubmit.message;
+        messageId = resubmit.message.id;
+        request = { category, context, model: queuedModel };
+      } else if (resubmit?.kind === "retry") {
+        ({ messageId } = resubmit);
+        const recovered = readRetryRequest(messageId) ?? resubmit.request;
+        if (recovered === undefined) {
+          throw new Error(
+            "Review the current model and context before retrying."
+          );
+        }
+        request = recovered;
+      }
+      const { context } = request;
+      requestContextRef.current = { messageId, request };
       foregroundRef.current = foregroundSnapshotSchema.parse({
         calendar: snapshot.calendar,
         capabilities:
@@ -1180,7 +1455,7 @@ const ChatSession = ({
       if (edit !== null) {
         editRef.current = edit;
         setEditSession({ chatId: edit.chatId, opening: false });
-        chat.setMessages(edit.originalMessages.slice(0, editIndex));
+        chat.setMessages(transcript.slice(0, editIndex));
       }
       if (resubmit?.kind === "retry") {
         await chat.sendMessage({
@@ -1189,11 +1464,6 @@ const ChatSession = ({
           role: "user",
         });
       } else {
-        const messageId =
-          edit?.messageId ??
-          (resubmit?.kind === "queued"
-            ? resubmit.message.id
-            : crypto.randomUUID());
         setNewUserMessageId(messageId);
         await chat.sendMessage({
           id: messageId,
@@ -1288,7 +1558,8 @@ const ChatSession = ({
     return undefined;
   }, [queue, submissionBlocked]);
 
-  const historyUnavailable = !historyInitialized && history.isError;
+  const historyUnavailable =
+    !historyInitialized && history.isError && !history.isFetching;
   const billingUnavailable = billing.data === undefined && billing.isError;
   let transcriptError = errorMessage;
   let retry: (() => void) | undefined;
@@ -1304,10 +1575,25 @@ const ChatSession = ({
     };
   } else if (canRetry && lastUserMessage !== undefined) {
     retry = () => {
-      void submit({
+      const next: ChatRetry = {
         kind: "retry",
         messageId: lastUserMessage.id,
         text: lastUserText,
+      };
+      if (readRetryRequest(next.messageId) !== undefined) {
+        void submit(next);
+        return;
+      }
+      setRetryReview({
+        contextLabels: mailContext.contextItems.map(({ label }) => label),
+        retry: {
+          ...next,
+          request: {
+            category: props.activeMailbox,
+            context: mailContext.context,
+            model: model === "auto" ? undefined : model,
+          },
+        },
       });
     };
   }
@@ -1317,7 +1603,62 @@ const ChatSession = ({
       className="flex min-h-0 flex-1 flex-col"
       data-assistant-loading={streaming || busy || openingEdit ? "" : undefined}
     >
-      {chat.messages.length > 0 || transcriptError !== "" || requestPending ? (
+      <AlertDialog
+        onOpenChange={(open) => {
+          if (!open) {
+            setRetryReview(null);
+          }
+        }}
+        open={retryReview !== null}
+      >
+        {retryReview && (
+          <AlertDialogContent>
+            <AlertDialogHeader>
+              <AlertDialogTitle>Review retry</AlertDialogTitle>
+              <AlertDialogDescription>
+                The original model and context are unavailable. Retry with this
+                conversation’s current selection.
+              </AlertDialogDescription>
+            </AlertDialogHeader>
+            <ul className="space-y-1 px-4 text-body-sm text-muted-fg">
+              <li>
+                Model{" "}
+                {retryReview.retry.request.model === undefined
+                  ? "Auto"
+                  : (getSelectedChatModel(retryReview.retry.request.model)
+                      ?.label ?? "selected model")}
+              </li>
+              <li>
+                {retryReview.contextLabels.length > 0
+                  ? retryReview.contextLabels.join(", ")
+                  : "No attached mail context"}
+              </li>
+            </ul>
+            <AlertDialogFooter>
+              <AlertDialogCloseButton>Cancel</AlertDialogCloseButton>
+              <Button
+                disabled={submissionBlocked}
+                onClick={() => {
+                  setRetryReview(null);
+                  void submit(retryReview.retry);
+                }}
+              >
+                Retry
+              </Button>
+            </AlertDialogFooter>
+          </AlertDialogContent>
+        )}
+      </AlertDialog>
+      {props.chatId !== null && !historyInitialized && !historyUnavailable ? (
+        <output className="p-4 text-body-sm text-muted-fg">
+          Loading conversation…
+        </output>
+      ) : null}
+      {transcript.length > 0 ||
+      hasOlderMessages ||
+      missingReveal ||
+      transcriptError !== "" ||
+      requestPending ? (
         <ChatTranscript
           completedAssistantMessageId={completedAssistantMessageId}
           docked={props.docked}
@@ -1331,14 +1672,75 @@ const ChatSession = ({
                 }
               : undefined
           }
-          messages={chat.messages}
+          messages={transcript}
+          revealMessage={revealMessage}
+          olderMessages={
+            hasOlderMessages
+              ? {
+                  matching: missingReveal,
+                  onLoad: () => {
+                    void fetchOlder({ cancelRefetch: false });
+                  },
+                  status: olderStatus,
+                }
+              : undefined
+          }
+          missingReveal={missingReveal && !hasOlderMessages}
           isStreaming={streaming}
           newUserMessageId={newUserMessageId}
           requestPending={requestPending}
           approvals={approvals}
           errorMessage={transcriptError}
+          onQuote={
+            composerDisabled
+              ? undefined
+              : (text) => {
+                  const quote = text
+                    .trim()
+                    .split(/\r?\n/u)
+                    .map((line) => `> ${line}`)
+                    .join("\n");
+                  const nextDraft = [input.trimEnd(), quote]
+                    .filter(Boolean)
+                    .join("\n\n");
+                  if (nextDraft.length + 2 > CHAT_PROMPT_MAX_LENGTH) {
+                    toastError(
+                      new Error("Chat quote exceeds the draft limit."),
+                      {
+                        fallback:
+                          "This quote is too long for the draft. Copy a shorter passage.",
+                        report: false,
+                      }
+                    );
+                    return;
+                  }
+                  setInput(`${nextDraft}\n\n`);
+                  inputRef.current?.focus();
+                }
+          }
           onSuggestion={sendOrQueue}
           onRetry={retry}
+          recoverConnectorWrite={
+            streaming || requestPending || props.chatId === null
+              ? undefined
+              : {
+                  pendingToolCallId: connectorRecovery.isPending
+                    ? connectorRecovery.variables.toolCallId
+                    : undefined,
+                  run: (messageId, toolCallId, action) => {
+                    if (props.chatId === null || connectorRecovery.isPending) {
+                      return;
+                    }
+                    connectorRecovery.mutate({
+                      action,
+                      chatId: props.chatId,
+                      mailboxId: props.mailboxId,
+                      messageId,
+                      toolCallId,
+                    });
+                  },
+                }
+          }
         />
       ) : null}
       {accessDenied ? (

@@ -38,7 +38,10 @@ import {
   listCalendarEventsForUser,
   listCalendarsForUser,
 } from "../calendar/service";
-import { runLinearMcpToolCallsForUser } from "../connectors/linear-mcp";
+import {
+  createLinearMcpScope,
+  runLinearMcpToolCallsForUser,
+} from "../connectors/linear-mcp";
 import {
   callRegisteredConnectorTool,
   connectorToolRegistry,
@@ -257,6 +260,7 @@ const executeRun = async (
   run: ClaimedRun
 ): Promise<ReceiveStageOutcome<"personal_action">> => {
   const signal = AbortSignal.timeout(80_000);
+  const linearScope = createLinearMcpScope(signal);
   const context: MailRequestContext = {
     retryUnauthorized: false,
     signal,
@@ -318,6 +322,7 @@ const executeRun = async (
       connectionIds: specification.connectors.map(
         (connection) => connection.connectionId
       ),
+      linearScope,
       signal,
       userId: run.actorUserId,
     });
@@ -553,6 +558,8 @@ const executeRun = async (
         connectionIds: specification.connectors.map(
           (connection) => connection.connectionId
         ),
+        linearScope,
+        refreshLinearTools: tool.operation !== "read",
         signal,
         userId: run.actorUserId,
       });
@@ -623,6 +630,7 @@ const executeRun = async (
             connectionId: tool.connectionId,
             maxCalls: 1,
             maxOutputBytes: Number.POSITIVE_INFINITY,
+            scope: linearScope,
             signal,
             userId: run.actorUserId,
           });
@@ -863,8 +871,10 @@ const executeRun = async (
             connectionId: tool.connectionId,
             maxCalls: 1,
             maxOutputBytes: Number.POSITIVE_INFINITY,
+            scope: linearScope,
             signal,
             userId: run.actorUserId,
+            writeCatalogAlreadyReviewed: true,
           });
           if (called === undefined || called.status !== "success") {
             throw new Error(
@@ -1136,6 +1146,7 @@ const executeRun = async (
       status: failed === undefined ? "lost_ownership" : "needs_attention",
     };
   } finally {
+    await linearScope.close();
     const [finished] = await db
       .select()
       .from(mailboxAgentRun)

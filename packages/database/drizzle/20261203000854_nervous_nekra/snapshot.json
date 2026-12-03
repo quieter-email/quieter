@@ -1,0 +1,42 @@
+{
+  "type": "diff",
+  "version": "10",
+  "dialect": "postgres",
+  "id": "09d93232-2f58-4728-a67c-8120f50f1f80",
+  "prevIds": ["4c7417b2-0bc7-4420-92b8-53993dda04da"],
+  "footprints": [
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "mailboxLabelOrganization",
+        "gmailCatalogRevision"
+      ],
+      "writes": [
+        "s|col|public.mailboxLabelOrganization.gmailCatalogRevision",
+        "n|col|public.mailboxLabelOrganization.gmailCatalogRevision",
+        "e|col|public.mailboxLabelOrganization.gmailCatalogRevision"
+      ],
+      "reads": ["n|tbl|public.mailboxLabelOrganization", "n|sch|public"]
+    }
+  ],
+  "deltas": [
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "mailboxLabelOrganization",
+        "name": "gmailCatalogRevision",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    }
+  ]
+}

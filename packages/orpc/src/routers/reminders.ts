@@ -1,6 +1,7 @@
 import {
   createReminderSchema,
   changeReminderSchema,
+  dueReminderSummarySchema,
   listRemindersSchema,
   getReminderSchema,
   reminderSuggestionInputSchema,
@@ -12,6 +13,7 @@ import {
 import {
   createReminder,
   changeReminder,
+  getDueReminderSummary,
   listReminders,
   getReminder,
 } from "../reminders/service";
@@ -48,6 +50,12 @@ export const remindersRouter = {
     .handler(async ({ context, input }) => {
       await dismissReminderSuggestion({ ...input, userId: context.userId });
     }),
+  dueSummary: protectedProcedure
+    .input(dueReminderSummarySchema)
+    .handler(
+      async ({ context, input }) =>
+        await getDueReminderSummary({ ...input, userId: context.userId })
+    ),
   get: protectedProcedure
     .input(getReminderSchema)
     .handler(

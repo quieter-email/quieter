@@ -28,6 +28,7 @@ import type {
   MessageListItem,
 } from "@quieter/mail/messages";
 import type { MailSearchFilter } from "@quieter/mail/search";
+import { getMailSearchIssue } from "@quieter/mail/search-expression";
 import type { MailSearchExpression } from "@quieter/mail/search-expression";
 import { reportError } from "@quieter/observability";
 
@@ -960,6 +961,14 @@ export const queriesMailOperations = {
       userId: context.userId,
     });
     const category = input.scope === "all_mail" ? undefined : input.category;
+    const searchIssue = getMailSearchIssue(
+      input.query ?? "",
+      [selectedMailbox.provider],
+      category
+    );
+    if (searchIssue !== null) {
+      throw new ORPCError("BAD_REQUEST", { message: searchIssue });
+    }
     if (selectedMailbox.provider === "managed") {
       const cursor = {
         changeVersion: String(selectedMailbox.mailChangeVersion ?? 0n),
