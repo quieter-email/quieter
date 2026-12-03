@@ -19,7 +19,6 @@ import type {
 import type { useMessageListSelection } from "@quieter/app/features/message-list/components/use-message-list-selection";
 import { createMailboxThreadMessageActionHandlers } from "@quieter/app/features/message-thread/components/message-action-handlers";
 import type { MessageActionsContextMenuTarget } from "@quieter/app/features/message-thread/components/message-actions";
-import { appMotionDuration } from "@quieter/app/features/motion/app-motion";
 import { CopyVerificationCode } from "@quieter/app/features/verification-codes/components/copy-verification-code";
 import {
   formatMessageListDate,
@@ -190,6 +189,15 @@ export type MessageRowEntrance = {
   delay: number;
   startedAt: number;
 };
+
+// Seconds. A batch of ten spreads across the full step; larger batches
+// compress it so every visible row starts within `maxDelay`. `duration` is
+// the longest `.message-row-arrival` animation in styles.css.
+export const messageRowArrival = {
+  duration: 0.44,
+  maxDelay: 0.45,
+  step: 0.05,
+} as const;
 
 type MessageRowContentProps = Omit<
   MessageRowProps,
@@ -869,7 +877,7 @@ const MessageRowItem = ({
       return null;
     }
     const delay = entrance.delay - (Date.now() - entrance.startedAt) / 1000;
-    return delay + appMotionDuration.enter > 0 ? delay : null;
+    return delay + messageRowArrival.duration > 0 ? delay : null;
   });
 
   return (
@@ -887,7 +895,7 @@ const MessageRowItem = ({
         element
       ) : (
         <div
-          className="animate-in duration-(--app-motion-duration-enter) ease-(--app-motion-ease-out) fill-mode-backwards fade-in motion-safe:slide-in-from-top-2 motion-reduce:delay-0! motion-reduce:duration-(--app-motion-duration-feedback)"
+          className="message-row-arrival"
           style={{
             // oxlint-disable-next-line shadcn/no-inline-styles -- New rows enter in a staggered order.
             animationDelay: `${entranceDelay}s`,

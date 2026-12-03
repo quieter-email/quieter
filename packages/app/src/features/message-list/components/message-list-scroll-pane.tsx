@@ -4,11 +4,11 @@ import type { MessageListProps } from "@quieter/app/features/message-list/compon
 import {
   getMessageRowContextMenuTarget,
   MessageRow,
+  messageRowArrival,
 } from "@quieter/app/features/message-list/components/message-row";
 import type { MessageRowEntrance } from "@quieter/app/features/message-list/components/message-row";
 import type { useMessageListSelection } from "@quieter/app/features/message-list/components/use-message-list-selection";
 import { MessageActionsListContextMenu } from "@quieter/app/features/message-thread/components/message-actions";
-import { appMotionStagger } from "@quieter/app/features/motion/app-motion";
 import { useThreadVerificationCodes } from "@quieter/app/features/verification-codes/use-thread-verification-codes";
 import type { ThreadListEntry } from "@quieter/app/lib/gmail/thread-list";
 import { MAILBOX_LABELS } from "@quieter/app/lib/mail";
@@ -466,7 +466,7 @@ export const MessageListScrollPane = ({
   // rerenders and later batches never change or replay it. The initial load
   // and rows appended after every known row (pagination) stay still.
   // Arrivals cascade top to bottom; large batches compress the step so the
-  // visible rows still start within the shared stagger cap.
+  // visible rows still start within the arrival cap.
   const entrancesRef = useRef<Map<string, MessageRowEntrance | null> | null>(
     null
   );
@@ -504,13 +504,13 @@ export const MessageListScrollPane = ({
     const step =
       spreadRows > 1
         ? Math.min(
-            appMotionStagger.step,
-            appMotionStagger.maxDelay / (spreadRows - 1)
+            messageRowArrival.step,
+            messageRowArrival.maxDelay / (spreadRows - 1)
           )
         : 0;
     for (const [order, compositeKey] of arrivalKeys.entries()) {
       entrances.set(compositeKey, {
-        delay: Math.min(order * step, appMotionStagger.maxDelay),
+        delay: Math.min(order * step, messageRowArrival.maxDelay),
         startedAt,
       });
     }
