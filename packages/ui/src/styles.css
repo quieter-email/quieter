@@ -435,6 +435,7 @@
   --radius-5xl: calc(var(--radius) + 14px);
   --radius-panel: calc(var(--radius) + var(--panel-radius-offset));
   --radius-section: calc(var(--radius-panel) - 3px);
+  --radius-tray-control: var(--tray-control-radius, var(--radius-xl));
   --shadow-2xs: var(--shadow-2xs);
   --shadow-xs: var(--shadow-xs);
   --shadow-sm: var(--shadow-sm);

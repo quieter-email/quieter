@@ -107,7 +107,7 @@ const dropdownMenuTriggerVariants = cva(anchoredTriggerClassName, {
     },
     chrome: {
       default: null,
-      toolbar: "rounded-xl",
+      toolbar: "rounded-tray-control",
     },
   },
 });
