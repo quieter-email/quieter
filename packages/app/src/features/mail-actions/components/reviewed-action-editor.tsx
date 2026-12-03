@@ -17,20 +17,12 @@ import { orpc } from "@quieter/app/lib/orpc";
 import type { RouterOutputs } from "@quieter/orpc";
 import { connectorMentionPattern } from "@quieter/orpc/mail-agent/contracts";
 import { ActionFooter } from "@quieter/ui/action-footer";
-import {
-  AlertDialog,
-  AlertDialogCloseButton,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
-  AlertDialogTrigger,
-} from "@quieter/ui/alert-dialog";
 import { Button } from "@quieter/ui/button";
 import { Checkbox, CheckboxIndicator } from "@quieter/ui/checkbox";
 import { PromptComposerFrame } from "@quieter/ui/composer-chrome";
 import { Pill } from "@quieter/ui/pill";
+import { Surface } from "@quieter/ui/surface";
+import { Text } from "@quieter/ui/text";
 import { TokenField } from "@quieter/ui/token-field";
 import type { TokenFieldToken } from "@quieter/ui/token-field";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -49,57 +41,72 @@ const ClearActionSettingsButton = ({
   onUpdate: (data: ActionsSettings) => void;
   version: number;
 }) => {
-  const [open, setOpen] = useState(false);
+  const [confirming, setConfirming] = useState(false);
   const mutation = useMutation({
     ...orpc.mailAgent.discardReview.mutationOptions(),
     onError: (error) => {
       toastError(error, { boundary: "mailbox-actions-discard" });
     },
     onSuccess: (updated) => {
-      setOpen(false);
+      setConfirming(false);
       onUpdate(updated);
     },
   });
   const title = "Discard review";
-  return (
-    <AlertDialog open={open} onOpenChange={setOpen}>
-      <AlertDialogTrigger
-        render={
-          <Button
-            disabled={disabled}
-            size="sm"
-            type="button"
-            variant="destructive"
-          />
-        }
+  if (!confirming) {
+    return (
+      <Button
+        disabled={disabled}
+        onClick={() => {
+          setConfirming(true);
+        }}
+        size="sm"
+        type="button"
+        variant="destructive"
       >
         {title}
-      </AlertDialogTrigger>
-      <AlertDialogContent>
-        <AlertDialogHeader>
-          <AlertDialogTitle>{title}?</AlertDialogTitle>
-          <AlertDialogDescription>
+      </Button>
+    );
+  }
+  return (
+    <Surface padding="snug" variant="detail">
+      <div className="space-y-3">
+        <div className="space-y-1">
+          <Text size="sm" weight="medium">
+            {title}?
+          </Text>
+          <Text size="sm" tone="muted">
             This removes the saved review and its instructions. Your active
             action and prior results are kept.
-          </AlertDialogDescription>
-        </AlertDialogHeader>
-        <AlertDialogFooter>
-          <AlertDialogCloseButton disabled={mutation.isPending}>
-            Cancel
-          </AlertDialogCloseButton>
+          </Text>
+        </div>
+        <ActionFooter>
           <Button
+            disabled={mutation.isPending}
+            onClick={() => {
+              setConfirming(false);
+            }}
+            size="sm"
+            type="button"
+            variant="secondary"
+          >
+            Cancel
+          </Button>
+          <Button
+            disabled={disabled}
             onClick={() => {
               mutation.mutate({ mailboxId, version });
             }}
             pending={mutation.isPending}
+            size="sm"
             type="button"
             variant="destructive"
           >
             {title}
           </Button>
-        </AlertDialogFooter>
-      </AlertDialogContent>
-    </AlertDialog>
+        </ActionFooter>
+      </div>
+    </Surface>
   );
 };
 

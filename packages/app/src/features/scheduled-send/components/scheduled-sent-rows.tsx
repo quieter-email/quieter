@@ -35,6 +35,7 @@ import {
   mailListRowSelectionCellVariants,
 } from "@quieter/ui/mail-list-row";
 import { Pill } from "@quieter/ui/pill";
+import { Popover, PopoverContent, PopoverTitle } from "@quieter/ui/popover";
 import { SenderAvatar } from "@quieter/ui/sender-avatar";
 import { Text } from "@quieter/ui/text";
 import { toast } from "@quieter/ui/toast";
@@ -137,6 +138,7 @@ const ScheduledSentRow = ({
           <IconButtonTooltip label="Reschedule">
             <Button
               aria-label={`Reschedule ${subject}`}
+              data-scheduled-reschedule=""
               disabled={disabled}
               fullWidth
               onClick={onReschedule}
@@ -265,6 +267,16 @@ export const ScheduledSentRows = ({
     mailboxId: string;
     rescheduling: boolean;
   } | null>(null);
+  // Rescheduling from a row edits the time beside that row; the details view keeps its own editor.
+  const [rowReschedule, setRowReschedule] = useState<{
+    id: string;
+    mailboxId: string;
+  } | null>(null);
+  const listRef = useRef<HTMLUListElement>(null);
+  const findRow = (id: string) =>
+    listRef.current?.querySelector<HTMLElement>(
+      `li[data-scheduled-send-id="${CSS.escape(id)}"]`
+    ) ?? null;
   const closeDetails = () => {
     setSelected(null);
     if (reviewId) {
@@ -368,6 +380,7 @@ export const ScheduledSentRows = ({
     },
     onSuccess: async (_data, variables) => {
       closeDetails();
+      setRowReschedule(null);
       toast.success("Send time updated.");
       await invalidateList(variables.mailboxId);
     },
@@ -393,6 +406,15 @@ export const ScheduledSentRows = ({
     selectedMessage === undefined ? null : getScheduledActions(selectedMessage);
   const rescheduling =
     selected?.rescheduling === true && selectedActions?.canReschedule === true;
+  const rowRescheduleEntry =
+    rowReschedule === null
+      ? undefined
+      : entries.find(
+          ({ message, source }) =>
+            message.id === rowReschedule.id &&
+            source.mailboxId === rowReschedule.mailboxId &&
+            getScheduledActions(message).canReschedule
+        );
   const preview = useQuery({
     ...orpc.scheduledSends.preview.queryOptions({
       input: {
@@ -446,7 +468,11 @@ export const ScheduledSentRows = ({
         );
       })}
       {visibleEntries.length > 0 && (
-        <ul aria-label="Scheduled messages" className="flex flex-col gap-0.5">
+        <ul
+          aria-label="Scheduled messages"
+          className="flex flex-col gap-0.5"
+          ref={listRef}
+        >
           {visibleEntries.map((entry) => (
             <ScheduledSentRow
               entry={entry}
@@ -462,10 +488,9 @@ export const ScheduledSentRows = ({
                 });
               }}
               onReschedule={() => {
-                setSelected({
+                setRowReschedule({
                   id: entry.message.id,
                   mailboxId: entry.source.mailboxId,
-                  rescheduling: true,
                 });
               }}
               pending={pending}
@@ -474,6 +499,59 @@ export const ScheduledSentRows = ({
           ))}
         </ul>
       )}
+      <Popover
+        onOpenChange={(open) => {
+          if (!open && !rescheduleMutation.isPending) {
+            setRowReschedule(null);
+          }
+        }}
+        open={rowRescheduleEntry !== undefined}
+      >
+        <PopoverContent
+          align="end"
+          anchor={() =>
+            rowReschedule === null ? null : findRow(rowReschedule.id)
+          }
+          finalFocus={() => {
+            const row =
+              rowReschedule === null ? null : findRow(rowReschedule.id);
+            return (
+              row?.querySelector<HTMLElement>(
+                "[data-scheduled-reschedule]:not(:disabled)"
+              ) ??
+              row?.querySelector<HTMLElement>("button") ??
+              true
+            );
+          }}
+          size="sm"
+        >
+          {rowRescheduleEntry === undefined ? null : (
+            <div className="space-y-4">
+              <PopoverTitle>Reschedule send</PopoverTitle>
+              <ScheduleSendEditor
+                initial={{
+                  sendAt: rowRescheduleEntry.message.sendAt,
+                  timeZone: rowRescheduleEntry.message.timeZone,
+                }}
+                key={rowRescheduleEntry.message.id}
+                onCancel={() => {
+                  setRowReschedule(null);
+                }}
+                onConfirm={(value) => {
+                  rescheduleMutation.mutate({
+                    ...value,
+                    id: rowRescheduleEntry.message.id,
+                    mailboxId: rowRescheduleEntry.source.mailboxId,
+                  });
+                }}
+                pending={rescheduleMutation.isPending}
+                submitDisabled={rowRescheduleEntry.source.demo}
+                submitLabel="Save send time"
+              />
+            </div>
+          )}
+        </PopoverContent>
+      </Popover>
       <Dialog
         onOpenChange={(open) => {
           if (!open && !pending) {

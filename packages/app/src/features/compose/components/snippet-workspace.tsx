@@ -11,29 +11,12 @@ import { SnippetFields } from "@quieter/app/features/compose/components/snippet-
 import { MailSubviewHeader } from "@quieter/app/features/mailbox/components/mail-subview-header";
 import { toastError } from "@quieter/app/lib/error-toast";
 import { orpc } from "@quieter/app/lib/orpc";
-import {
-  AlertDialog,
-  AlertDialogBody,
-  AlertDialogCloseButton,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
-} from "@quieter/ui/alert-dialog";
+import { ActionFooter } from "@quieter/ui/action-footer";
 import { Button } from "@quieter/ui/button";
-import {
-  Dialog,
-  DialogBody,
-  DialogCloseButton,
-  DialogContent,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from "@quieter/ui/dialog";
 import { Icon } from "@quieter/ui/icon";
 import { Input } from "@quieter/ui/input";
 import { InputAddon, InputGroup } from "@quieter/ui/input-group";
+import { Surface } from "@quieter/ui/surface";
 import { Text } from "@quieter/ui/text";
 import { toast } from "@quieter/ui/toast";
 import {
@@ -41,14 +24,8 @@ import {
   WorkspaceSection,
 } from "@quieter/ui/workspace-section";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useState } from "react";
+import { useCallback, useRef, useState } from "react";
 import type { ReactNode } from "react";
-
-type MailSnippetItem = {
-  bodyText: string;
-  id: string;
-  name: string;
-};
 
 export const SnippetWorkspace = ({
   mailboxId,
@@ -67,13 +44,25 @@ export const SnippetWorkspace = ({
     isPending: isSnippetsPending,
   } = useQuery(queryOptions);
   const [editingId, setEditingId] = useState<string | null>(null);
-  const [deleteSnippet, setDeleteSnippet] = useState<MailSnippetItem | null>(
-    null
-  );
+  const [confirmingDelete, setConfirmingDelete] = useState(false);
   const [search, setSearch] = useState("");
   const [name, setName] = useState("");
   const [bodyText, setBodyText] = useState("");
   const [editorOpen, setEditorOpen] = useState(false);
+  const newButtonRef = useRef<HTMLButtonElement>(null);
+  // The row that takes focus back when the editor in its place closes.
+  const returnFocusIdRef = useRef<string | null>(null);
+  const focusFirstField = useCallback((editor: HTMLElement | null) => {
+    editor?.querySelector("input")?.focus({ preventScroll: true });
+  }, []);
+  const closeEditor = (returnFocusId: string | null) => {
+    returnFocusIdRef.current = returnFocusId;
+    setConfirmingDelete(false);
+    setEditorOpen(false);
+    if (returnFocusId === null) {
+      newButtonRef.current?.focus({ preventScroll: true });
+    }
+  };
   const refreshSnippets = async () => {
     await queryClient.invalidateQueries({ queryKey: queryOptions.queryKey });
   };
@@ -88,7 +77,7 @@ export const SnippetWorkspace = ({
     onSuccess: async (snippet) => {
       await refreshSnippets();
       setEditingId(snippet.id);
-      setEditorOpen(false);
+      closeEditor(snippet.id);
       toast.success("Snippet saved.");
     },
   });
@@ -100,9 +89,9 @@ export const SnippetWorkspace = ({
         fallback: "Could not update the snippet.",
       });
     },
-    onSuccess: async () => {
+    onSuccess: async (_data, variables) => {
       await refreshSnippets();
-      setEditorOpen(false);
+      closeEditor(variables.id);
       toast.success("Snippet updated.");
     },
   });
@@ -116,9 +105,8 @@ export const SnippetWorkspace = ({
     },
     onSuccess: async () => {
       await refreshSnippets();
-      setDeleteSnippet(null);
       setEditingId(null);
-      setEditorOpen(false);
+      closeEditor(null);
       setName("");
       setBodyText("");
       toast.success("Snippet deleted.");
@@ -136,6 +124,129 @@ export const SnippetWorkspace = ({
   const currentSnippet =
     snippets.find((snippet) => snippet.id === editingId) ?? null;
   const isSaving = createMutation.isPending || updateMutation.isPending;
+  const isBusy = isSaving || deleteMutation.isPending;
+  const editor = editorOpen ? (
+    <Surface key={editingId ?? "new"} variant="detail">
+      {/* oxlint-disable-next-line jsx-a11y/no-noninteractive-element-interactions -- Escape leaves the inline editor from any of its fields. */}
+      <form
+        aria-label={
+          currentSnippet ? `Edit ${currentSnippet.name}` : "New snippet"
+        }
+        className="space-y-3"
+        onKeyDown={(event) => {
+          if (
+            event.key !== "Escape" ||
+            event.nativeEvent.isComposing ||
+            isBusy
+          ) {
+            return;
+          }
+          event.preventDefault();
+          event.stopPropagation();
+          if (confirmingDelete) {
+            setConfirmingDelete(false);
+          } else {
+            closeEditor(currentSnippet?.id ?? null);
+          }
+        }}
+        ref={focusFirstField}
+        onSubmit={(event) => {
+          event.preventDefault();
+          if (isBusy || confirmingDelete) {
+            return;
+          }
+          if (!name.trim()) {
+            toast.error("Give this snippet a name.");
+            return;
+          }
+          if (!bodyText.trim()) {
+            toast.error("Add snippet text before saving.");
+            return;
+          }
+          const input = { bodyText, mailboxId, name: name.trim() };
+          if (editingId) {
+            updateMutation.mutate({ ...input, id: editingId });
+          } else {
+            createMutation.mutate(input);
+          }
+        }}
+      >
+        <SnippetFields
+          bodyText={bodyText}
+          name={name}
+          onBodyTextChange={setBodyText}
+          onNameChange={setName}
+        />
+        {confirmingDelete && currentSnippet ? (
+          <div className="space-y-3">
+            <Text as="p" role="alert" size="sm">
+              Delete “{currentSnippet.name}”? Messages that already used it will
+              not change.
+            </Text>
+            <ActionFooter>
+              <Button
+                disabled={deleteMutation.isPending}
+                onClick={() => {
+                  setConfirmingDelete(false);
+                }}
+                type="button"
+                variant="secondary"
+              >
+                Keep snippet
+              </Button>
+              <Button
+                onClick={() => {
+                  deleteMutation.mutate({ id: currentSnippet.id, mailboxId });
+                }}
+                pending={deleteMutation.isPending}
+                pendingLabel="Deleting…"
+                type="button"
+                variant="destructive"
+              >
+                Delete
+              </Button>
+            </ActionFooter>
+          </div>
+        ) : (
+          <ActionFooter>
+            <Button
+              disabled={isSaving}
+              onClick={() => {
+                closeEditor(currentSnippet?.id ?? null);
+              }}
+              type="button"
+              variant="secondary"
+            >
+              Cancel
+            </Button>
+            {currentSnippet ? (
+              <Button
+                disabled={isSaving}
+                onClick={() => {
+                  setConfirmingDelete(true);
+                }}
+                type="button"
+                variant="destructive"
+              >
+                <Icon icon={Delete02Icon} />
+                Delete
+              </Button>
+            ) : null}
+            <Button
+              disabled={isSaving || !name.trim() || !bodyText.trim()}
+              type="submit"
+            >
+              {isSaving ? <Icon animation="spin" icon={Loading03Icon} /> : null}
+              Save
+            </Button>
+          </ActionFooter>
+        )}
+      </form>
+    </Surface>
+  ) : null;
+  const editorInList =
+    editingId !== null &&
+    filteredSnippets.some((snippet) => snippet.id === editingId);
   let snippetQueryState: ReactNode = null;
   if (isSnippetsPending) {
     snippetQueryState = (
@@ -147,7 +258,7 @@ export const SnippetWorkspace = ({
         Could not load snippets.
       </p>
     );
-  } else if (filteredSnippets.length === 0) {
+  } else if (filteredSnippets.length === 0 && !editorOpen) {
     snippetQueryState = (
       <div className="px-6 py-12 text-center">
         <p className="text-body-sm font-medium text-fg">
@@ -163,65 +274,80 @@ export const SnippetWorkspace = ({
   }
 
   return (
-    <>
-      <WorkspaceSection>
-        <WorkspaceHeader className="@container">
-          <MailSubviewHeader onOpenSidebar={onOpenSidebar} title="Snippets">
-            <Button
-              chrome="toolbar"
-              onClick={() => {
-                setEditingId(null);
-                setName("");
-                setBodyText("");
-                setEditorOpen(true);
-              }}
-              size="sm"
-              type="button"
-            >
-              <Icon icon={Add01Icon} />
-              New
-            </Button>
-          </MailSubviewHeader>
-          <label
-            className="relative mt-3 block"
-            htmlFor="snippet-workspace-search"
+    <WorkspaceSection>
+      <WorkspaceHeader className="@container">
+        <MailSubviewHeader onOpenSidebar={onOpenSidebar} title="Snippets">
+          <Button
+            chrome="toolbar"
+            onClick={() => {
+              if (isBusy) {
+                return;
+              }
+              setEditingId(null);
+              setConfirmingDelete(false);
+              setName("");
+              setBodyText("");
+              setEditorOpen(true);
+            }}
+            ref={newButtonRef}
+            size="sm"
+            type="button"
           >
-            <span className="sr-only" id="snippet-workspace-search-label">
-              Search snippets
-            </span>
-            <InputGroup chrome="toolbar">
-              <InputAddon
-                aria-hidden
-                className="ml-3 flex shrink-0 items-center"
-              >
-                <Icon icon={Search01Icon} size={14} tone="muted" />
-              </InputAddon>
-              <Input
-                aria-labelledby="snippet-workspace-search-label"
-                chrome="attached"
-                id="snippet-workspace-search"
-                onChange={(event) => {
-                  setSearch(event.currentTarget.value);
-                }}
-                placeholder="Search snippets"
-                value={search}
-              />
-            </InputGroup>
-          </label>
-        </WorkspaceHeader>
-        <div className="min-h-0 flex-1 overflow-y-auto px-2 pb-2">
-          <div className="flex flex-col gap-2">
-            {filteredSnippets.map((snippet) => (
+            <Icon icon={Add01Icon} />
+            New
+          </Button>
+        </MailSubviewHeader>
+        <label
+          className="relative mt-3 block"
+          htmlFor="snippet-workspace-search"
+        >
+          <span className="sr-only" id="snippet-workspace-search-label">
+            Search snippets
+          </span>
+          <InputGroup chrome="toolbar">
+            <InputAddon aria-hidden className="ml-3 flex shrink-0 items-center">
+              <Icon icon={Search01Icon} size={14} tone="muted" />
+            </InputAddon>
+            <Input
+              aria-labelledby="snippet-workspace-search-label"
+              chrome="attached"
+              id="snippet-workspace-search"
+              onChange={(event) => {
+                setSearch(event.currentTarget.value);
+              }}
+              placeholder="Search snippets"
+              value={search}
+            />
+          </InputGroup>
+        </label>
+      </WorkspaceHeader>
+      <div className="min-h-0 flex-1 overflow-y-auto px-2 pb-2">
+        <div className="flex flex-col gap-2">
+          {editorInList ? null : editor}
+          {filteredSnippets.map((snippet) =>
+            editorInList && editingId === snippet.id ? (
+              editor
+            ) : (
               <Button
                 aria-label={`Edit snippet ${snippet.name}`}
                 aria-current={editingId === snippet.id ? "true" : undefined}
                 fullWidth
                 key={snippet.id}
                 onClick={() => {
+                  if (isBusy) {
+                    return;
+                  }
                   setEditingId(snippet.id);
+                  setConfirmingDelete(false);
                   setName(snippet.name);
                   setBodyText(snippet.bodyText);
                   setEditorOpen(true);
+                }}
+                ref={(row: HTMLButtonElement | null) => {
+                  if (row && returnFocusIdRef.current === snippet.id) {
+                    returnFocusIdRef.current = null;
+                    row.focus({ preventScroll: true });
+                  }
                 }}
                 size="auto"
                 type="button"
@@ -236,114 +362,11 @@ export const SnippetWorkspace = ({
                   </span>
                 </span>
               </Button>
-            ))}
-            {snippetQueryState}
-          </div>
+            )
+          )}
+          {snippetQueryState}
         </div>
-      </WorkspaceSection>
-
-      <Dialog open={editorOpen} onOpenChange={setEditorOpen}>
-        <DialogContent>
-          <form
-            onSubmit={(event) => {
-              event.preventDefault();
-              if (isSaving) {
-                return;
-              }
-              if (!name.trim()) {
-                toast.error("Give this snippet a name.");
-                return;
-              }
-              if (!bodyText.trim()) {
-                toast.error("Add snippet text before saving.");
-                return;
-              }
-              const input = { bodyText, mailboxId, name: name.trim() };
-              if (editingId) {
-                updateMutation.mutate({ ...input, id: editingId });
-              } else {
-                createMutation.mutate(input);
-              }
-            }}
-          >
-            <DialogHeader>
-              <DialogTitle>
-                {editingId ? "Edit snippet" : "New snippet"}
-              </DialogTitle>
-            </DialogHeader>
-            <DialogBody spacing="3">
-              <SnippetFields
-                bodyText={bodyText}
-                name={name}
-                onBodyTextChange={setBodyText}
-                onNameChange={setName}
-              />
-            </DialogBody>
-            <DialogFooter>
-              <DialogCloseButton>Cancel</DialogCloseButton>
-              {currentSnippet ? (
-                <Button
-                  onClick={() => {
-                    setEditorOpen(false);
-                    setDeleteSnippet(currentSnippet);
-                  }}
-                  type="button"
-                  variant="destructive"
-                >
-                  <Icon icon={Delete02Icon} />
-                  Delete
-                </Button>
-              ) : null}
-              <Button
-                disabled={isSaving || !name.trim() || !bodyText.trim()}
-                type="submit"
-              >
-                {isSaving ? (
-                  <Icon animation="spin" icon={Loading03Icon} />
-                ) : null}
-                Save
-              </Button>
-            </DialogFooter>
-          </form>
-        </DialogContent>
-      </Dialog>
-
-      <AlertDialog
-        onOpenChange={(nextOpen) => {
-          if (!nextOpen) {
-            setDeleteSnippet(null);
-          }
-        }}
-        open={!!deleteSnippet}
-      >
-        <AlertDialogContent>
-          <AlertDialogHeader>
-            <AlertDialogTitle>Delete “{deleteSnippet?.name}”?</AlertDialogTitle>
-            <AlertDialogDescription>
-              This removes the snippet from this mailbox.
-            </AlertDialogDescription>
-          </AlertDialogHeader>
-          <AlertDialogBody>
-            <Text tone="muted">
-              Messages that already used this snippet will not change.
-            </Text>
-          </AlertDialogBody>
-          <AlertDialogFooter>
-            <AlertDialogCloseButton>Cancel</AlertDialogCloseButton>
-            <AlertDialogCloseButton
-              disabled={deleteMutation.isPending}
-              onClick={() => {
-                if (deleteSnippet) {
-                  deleteMutation.mutate({ id: deleteSnippet.id, mailboxId });
-                }
-              }}
-              variant="destructive"
-            >
-              Delete
-            </AlertDialogCloseButton>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
-    </>
+      </div>
+    </WorkspaceSection>
   );
 };

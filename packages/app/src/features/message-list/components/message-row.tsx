@@ -49,7 +49,7 @@ import { Text } from "@quieter/ui/text";
 import type { KeyboardEvent, MouseEvent, ReactNode } from "react";
 import { memo, useState } from "react";
 
-import { MailSnoozeRowStatus } from "../../mailbox/components/mail-snooze-dialog";
+import { MailSnoozeRowStatus } from "../../mailbox/components/mail-snooze-popover";
 import {
   getMailSnoozeAction,
   getMailSnoozeStatusText,

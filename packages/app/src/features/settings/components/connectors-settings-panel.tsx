@@ -36,16 +36,6 @@ import {
 import { Button, LinkButton } from "@quieter/ui/button";
 import { cn } from "@quieter/ui/cn";
 import {
-  Dialog,
-  DialogBody,
-  DialogCloseButton,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from "@quieter/ui/dialog";
-import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
@@ -53,10 +43,11 @@ import {
 } from "@quieter/ui/dropdown-menu";
 import { Icon } from "@quieter/ui/icon";
 import { IconButtonTooltip } from "@quieter/ui/icon-button-tooltip";
+import { Surface } from "@quieter/ui/surface";
 import { Text } from "@quieter/ui/text";
 import { toast } from "@quieter/ui/toast";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useState } from "react";
+import { useId, useState } from "react";
 
 type Connector = RouterOutputs["connectors"]["list"]["connectors"][number];
 type ConnectorAccount = Connector["accounts"][number];
@@ -103,6 +94,7 @@ const ConnectorDetail = ({ connector }: { connector: Connector }) => {
     useState<PendingConnection>(null);
   const [disconnectTarget, setDisconnectTarget] =
     useState<ConnectorAccount | null>(null);
+  const accessDetailsId = useId();
   const [accessTarget, setAccessTarget] = useState<ConnectorAccount | null>(
     null
   );
@@ -210,91 +202,178 @@ const ConnectorDetail = ({ connector }: { connector: Connector }) => {
               const isReconnecting =
                 pendingConnection?.kind === "reconnect" &&
                 pendingConnection.connectionId === account.id;
+              const accessOpen = accessTarget?.id === account.id;
+              const detailsId = `${accessDetailsId}-${account.id}`;
               return (
-                <SettingsRow
-                  action={
-                    <div className="flex items-center gap-2">
-                      {needsReconnect && (
-                        <Button
-                          disabled={unavailable || isBusy}
-                          onClick={() => {
-                            runDetached(async () => {
-                              await startConnection(account.id);
-                            });
-                          }}
-                          size="sm"
-                          type="button"
-                          variant="secondary"
-                        >
-                          {isReconnecting && (
-                            <Icon
-                              aria-hidden
-                              animation="spin"
-                              icon={Loading03Icon}
-                            />
-                          )}
-                          Reconnect
-                        </Button>
-                      )}
-                      <DropdownMenu>
-                        <IconButtonTooltip label="Account actions">
-                          <DropdownMenuTrigger
-                            render={
-                              <Button
-                                aria-label={`Actions for ${accountLabel}`}
-                                disabled={isBusy}
-                                size="icon-sm"
-                                variant="ghost"
-                              />
-                            }
+                <div key={account.id}>
+                  <SettingsRow
+                    action={
+                      <div className="flex items-center gap-2">
+                        {needsReconnect && (
+                          <Button
+                            disabled={unavailable || isBusy}
+                            onClick={() => {
+                              runDetached(async () => {
+                                await startConnection(account.id);
+                              });
+                            }}
+                            size="sm"
+                            type="button"
+                            variant="secondary"
                           >
-                            {isReconnecting ? (
+                            {isReconnecting && (
                               <Icon
                                 aria-hidden
                                 animation="spin"
                                 icon={Loading03Icon}
                               />
-                            ) : (
-                              <Icon aria-hidden icon={MoreHorizontalIcon} />
                             )}
-                          </DropdownMenuTrigger>
-                        </IconButtonTooltip>
-                        <DropdownMenuContent align="end">
-                          <DropdownMenuItem
-                            onSelect={() => {
-                              setAccessTarget(account);
-                            }}
-                          >
-                            View account access
-                          </DropdownMenuItem>
-                          <DropdownMenuItem
-                            disabled={unavailable || isBusy}
-                            onSelect={() => {
-                              runDetached(async () => {
-                                await startConnection(account.id);
-                              });
-                            }}
-                          >
                             Reconnect
-                          </DropdownMenuItem>
-                          <DropdownMenuItem
-                            disabled={isBusy}
-                            onSelect={() => {
-                              setDisconnectTarget(account);
-                            }}
-                            tone="destructive"
-                          >
-                            Disconnect account
-                          </DropdownMenuItem>
-                        </DropdownMenuContent>
-                      </DropdownMenu>
-                    </div>
-                  }
-                  key={account.id}
-                  title={accountLabel}
-                >
-                  {needsReconnect ? "Reconnect needed" : "Connected"}
-                </SettingsRow>
+                          </Button>
+                        )}
+                        <Button
+                          aria-controls={accessOpen ? detailsId : undefined}
+                          aria-expanded={accessOpen}
+                          onClick={() => {
+                            setAccessTarget(accessOpen ? null : account);
+                          }}
+                          size="sm"
+                          type="button"
+                          variant="ghost"
+                        >
+                          {accessOpen ? "Hide access" : "View access"}
+                        </Button>
+                        <DropdownMenu>
+                          <IconButtonTooltip label="Account actions">
+                            <DropdownMenuTrigger
+                              render={
+                                <Button
+                                  aria-label={`Actions for ${accountLabel}`}
+                                  disabled={isBusy}
+                                  size="icon-sm"
+                                  variant="ghost"
+                                />
+                              }
+                            >
+                              {isReconnecting ? (
+                                <Icon
+                                  aria-hidden
+                                  animation="spin"
+                                  icon={Loading03Icon}
+                                />
+                              ) : (
+                                <Icon aria-hidden icon={MoreHorizontalIcon} />
+                              )}
+                            </DropdownMenuTrigger>
+                          </IconButtonTooltip>
+                          <DropdownMenuContent align="end">
+                            <DropdownMenuItem
+                              disabled={unavailable || isBusy}
+                              onSelect={() => {
+                                runDetached(async () => {
+                                  await startConnection(account.id);
+                                });
+                              }}
+                            >
+                              Reconnect
+                            </DropdownMenuItem>
+                            <DropdownMenuItem
+                              disabled={isBusy}
+                              onSelect={() => {
+                                setDisconnectTarget(account);
+                              }}
+                              tone="destructive"
+                            >
+                              Disconnect account
+                            </DropdownMenuItem>
+                          </DropdownMenuContent>
+                        </DropdownMenu>
+                      </div>
+                    }
+                    title={accountLabel}
+                  >
+                    {needsReconnect ? "Reconnect needed" : "Connected"}
+                  </SettingsRow>
+                  {accessOpen && (
+                    <Surface aria-label="Account access" variant="detail">
+                      <div className="space-y-4">
+                        {access.isPending && (
+                          <output className="text-body-sm text-muted-fg">
+                            Checking account access…
+                          </output>
+                        )}
+                        {access.isError && (
+                          <div className="flex flex-wrap items-center gap-2">
+                            <Text size="sm" tone="muted">
+                              Could not check account access. Reconnect if the
+                              problem persists.
+                            </Text>
+                            <Button
+                              onClick={() => {
+                                void access.refetch();
+                              }}
+                              size="xs"
+                              type="button"
+                              variant="secondary"
+                            >
+                              Retry
+                            </Button>
+                          </div>
+                        )}
+                        {access.data !== undefined && (
+                          <>
+                            {access.data.workspaces !== null && (
+                              <section className="space-y-1">
+                                <Text as="h3" size="sm" weight="medium">
+                                  Authorized workspaces
+                                </Text>
+                                {access.data.workspaces.length === 0 ? (
+                                  <Text as="p" size="sm" tone="muted">
+                                    This connection has no authorized
+                                    workspaces.
+                                  </Text>
+                                ) : (
+                                  <ul className="space-y-1">
+                                    {access.data.workspaces.map(
+                                      ({ id, name }) => (
+                                        <li key={id}>
+                                          <Text size="sm">{name}</Text>
+                                        </li>
+                                      )
+                                    )}
+                                  </ul>
+                                )}
+                              </section>
+                            )}
+                            {access.data.scopes.length > 0 && (
+                              <section className="space-y-1">
+                                <Text as="h3" size="sm" weight="medium">
+                                  Granted permissions
+                                </Text>
+                                <ul className="space-y-1">
+                                  {access.data.scopes.map((scope) => (
+                                    <li className="break-all" key={scope}>
+                                      <Text size="sm" tone="muted">
+                                        {scope}
+                                      </Text>
+                                    </li>
+                                  ))}
+                                </ul>
+                              </section>
+                            )}
+                            {access.data.scopes.length === 0 &&
+                              access.data.workspaces === null && (
+                                <Text as="p" size="sm" tone="muted">
+                                  The connected service did not provide a
+                                  permission list.
+                                </Text>
+                              )}
+                          </>
+                        )}
+                      </div>
+                    </Surface>
+                  )}
+                </div>
               );
             })
           )}
@@ -306,99 +385,6 @@ const ConnectorDetail = ({ connector }: { connector: Connector }) => {
           </Text>
         )}
       </SettingsSection>
-      <Dialog
-        onOpenChange={(open) => {
-          if (!open) {
-            setAccessTarget(null);
-          }
-        }}
-        open={accessTarget !== null}
-      >
-        <DialogContent>
-          <DialogHeader>
-            <DialogTitle>Account access</DialogTitle>
-            <DialogDescription>
-              {accessTarget === null
-                ? connector.displayName
-                : getAccountLabel(accessTarget)}
-            </DialogDescription>
-          </DialogHeader>
-          <DialogBody spacing="4">
-            {access.isPending && (
-              <output className="text-body-sm text-muted-fg">
-                Checking account access…
-              </output>
-            )}
-            {access.isError && (
-              <div className="flex flex-wrap items-center gap-2">
-                <Text size="sm" tone="muted">
-                  Could not check account access. Reconnect if the problem
-                  persists.
-                </Text>
-                <Button
-                  onClick={() => {
-                    void access.refetch();
-                  }}
-                  size="xs"
-                  type="button"
-                  variant="secondary"
-                >
-                  Retry
-                </Button>
-              </div>
-            )}
-            {access.data !== undefined && (
-              <>
-                {access.data.workspaces !== null && (
-                  <section className="space-y-1">
-                    <Text as="h3" size="sm" weight="medium">
-                      Authorized workspaces
-                    </Text>
-                    {access.data.workspaces.length === 0 ? (
-                      <Text as="p" size="sm" tone="muted">
-                        This connection has no authorized workspaces.
-                      </Text>
-                    ) : (
-                      <ul className="space-y-1">
-                        {access.data.workspaces.map(({ id, name }) => (
-                          <li key={id}>
-                            <Text size="sm">{name}</Text>
-                          </li>
-                        ))}
-                      </ul>
-                    )}
-                  </section>
-                )}
-                {access.data.scopes.length > 0 && (
-                  <section className="space-y-1">
-                    <Text as="h3" size="sm" weight="medium">
-                      Granted permissions
-                    </Text>
-                    <ul className="space-y-1">
-                      {access.data.scopes.map((scope) => (
-                        <li className="break-all" key={scope}>
-                          <Text size="sm" tone="muted">
-                            {scope}
-                          </Text>
-                        </li>
-                      ))}
-                    </ul>
-                  </section>
-                )}
-                {access.data.scopes.length === 0 &&
-                  access.data.workspaces === null && (
-                    <Text as="p" size="sm" tone="muted">
-                      The connected service did not provide a permission list.
-                    </Text>
-                  )}
-              </>
-            )}
-          </DialogBody>
-          <DialogFooter>
-            <DialogCloseButton variant="default">Done</DialogCloseButton>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
       <AlertDialog
         onOpenChange={(open) => {
           if (!open && !disconnectMutation.isPending) {

@@ -55,16 +55,10 @@ import { appFetch, getApiUrl } from "@quieter/app/runtime";
 import { calendarMutationResultSchema } from "@quieter/calendar";
 import { reminderSchema } from "@quieter/mail/reminders";
 import { decodeChatStreamError } from "@quieter/orpc/chat-errors";
-import {
-  AlertDialog,
-  AlertDialogCloseButton,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
-} from "@quieter/ui/alert-dialog";
+import { ActionFooter } from "@quieter/ui/action-footer";
 import { Button } from "@quieter/ui/button";
+import { Surface } from "@quieter/ui/surface";
+import { Text } from "@quieter/ui/text";
 import type { TokenFieldHandle } from "@quieter/ui/token-field";
 import {
   useInfiniteQuery,
@@ -182,10 +176,9 @@ const ChatSession = ({
   const [savedDraft] = useState(() => readChatDraft(sessionId, queueKey));
   const [input, setInput] = useState(savedDraft.text);
   const [model, setModel] = useState<ChatModel | "auto">(savedDraft.model);
-  const [retryReview, setRetryReview] = useState<{
-    contextLabels: string[];
-    retry: ChatRetry & { request: ChatRequestContext };
-  } | null>(null);
+  const [retryReviewMessageId, setRetryReviewMessageId] = useState<
+    string | null
+  >(null);
   const [newUserMessageId, setNewUserMessageId] = useState<string | null>(null);
   const mailContext = useChatMailContext(
     workspace.mailboxId,
@@ -1585,71 +1578,33 @@ const ChatSession = ({
         void submit(next);
         return;
       }
-      setRetryReview({
-        contextLabels: mailContext.contextItems.map(({ label }) => label),
-        retry: {
-          ...next,
+      setRetryReviewMessageId(next.messageId);
+    };
+  }
+
+  const retryReview: (ChatRetry & { request: ChatRequestContext }) | undefined =
+    !historyUnavailable &&
+    !billingUnavailable &&
+    canRetry &&
+    lastUserMessage !== undefined &&
+    retryReviewMessageId === lastUserMessage.id
+      ? {
+          kind: "retry",
+          messageId: lastUserMessage.id,
           request: {
             category: props.activeMailbox,
             context: mailContext.context,
             model: model === "auto" ? undefined : model,
           },
-        },
-      });
-    };
-  }
+          text: lastUserText,
+        }
+      : undefined;
 
   return (
     <div
       className="flex min-h-0 flex-1 flex-col"
       data-assistant-loading={streaming || busy || openingEdit ? "" : undefined}
     >
-      <AlertDialog
-        onOpenChange={(open) => {
-          if (!open) {
-            setRetryReview(null);
-          }
-        }}
-        open={retryReview !== null}
-      >
-        {retryReview && (
-          <AlertDialogContent>
-            <AlertDialogHeader>
-              <AlertDialogTitle>Review retry</AlertDialogTitle>
-              <AlertDialogDescription>
-                The original model and context are unavailable. Retry with this
-                conversation’s current selection.
-              </AlertDialogDescription>
-            </AlertDialogHeader>
-            <ul className="space-y-1 px-4 text-body-sm text-muted-fg">
-              <li>
-                Model{" "}
-                {retryReview.retry.request.model === undefined
-                  ? "Auto"
-                  : (getSelectedChatModel(retryReview.retry.request.model)
-                      ?.label ?? "selected model")}
-              </li>
-              <li>
-                {retryReview.contextLabels.length > 0
-                  ? retryReview.contextLabels.join(", ")
-                  : "No attached mail context"}
-              </li>
-            </ul>
-            <AlertDialogFooter>
-              <AlertDialogCloseButton>Cancel</AlertDialogCloseButton>
-              <Button
-                disabled={submissionBlocked}
-                onClick={() => {
-                  setRetryReview(null);
-                  void submit(retryReview.retry);
-                }}
-              >
-                Retry
-              </Button>
-            </AlertDialogFooter>
-          </AlertDialogContent>
-        )}
-      </AlertDialog>
       {props.chatId !== null && !historyInitialized && !historyUnavailable ? (
         <output className="p-4 text-body-sm text-muted-fg">
           Loading conversation…
@@ -1749,6 +1704,62 @@ const ChatSession = ({
           Choose a plan with AI credits in settings to use quieter.
         </p>
       ) : null}
+      {retryReview === undefined ? null : (
+        <div className="shrink-0 px-2 pt-2">
+          <Surface padding="snug" variant="detail">
+            <div className="space-y-3">
+              <div className="space-y-1">
+                <Text size="sm" weight="medium">
+                  Review retry
+                </Text>
+                <Text size="sm" tone="muted">
+                  The original model and context are unavailable. Retry with
+                  this conversation’s current selection.
+                </Text>
+              </div>
+              <ul className="space-y-1 text-body-sm text-muted-fg">
+                <li>
+                  Model{" "}
+                  {retryReview.request.model === undefined
+                    ? "Auto"
+                    : (getSelectedChatModel(retryReview.request.model)?.label ??
+                      "selected model")}
+                </li>
+                <li>
+                  {mailContext.contextItems.length > 0
+                    ? mailContext.contextItems
+                        .map(({ label }) => label)
+                        .join(", ")
+                    : "No attached mail context"}
+                </li>
+              </ul>
+              <ActionFooter>
+                <Button
+                  onClick={() => {
+                    setRetryReviewMessageId(null);
+                  }}
+                  size="sm"
+                  type="button"
+                  variant="secondary"
+                >
+                  Cancel
+                </Button>
+                <Button
+                  disabled={submissionBlocked}
+                  onClick={() => {
+                    setRetryReviewMessageId(null);
+                    void submit(retryReview);
+                  }}
+                  size="sm"
+                  type="button"
+                >
+                  Retry
+                </Button>
+              </ActionFooter>
+            </div>
+          </Surface>
+        </div>
+      )}
       <ChatComposer
         mailboxId={workspace.mailboxId}
         placeholder={

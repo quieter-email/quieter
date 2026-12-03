@@ -328,7 +328,11 @@ const CreateApiKeyDialog = ({ organizationId }: { organizationId: string }) => {
       </Button>
 
       <Dialog
-        onOpenChange={(nextOpen) => {
+        onOpenChange={(nextOpen, details) => {
+          if (!nextOpen && (createdKey !== null || createMutation.isPending)) {
+            details.cancel();
+            return;
+          }
           setOpen(nextOpen);
           if (!nextOpen) {
             resetDialog();
@@ -552,8 +556,9 @@ const ResetApiKeyDialog = ({
 
   return (
     <AlertDialog
-      onOpenChange={(nextOpen) => {
-        if (resetMutation.isPending) {
+      onOpenChange={(nextOpen, details) => {
+        if (!nextOpen && (resetMutation.isPending || replacement !== null)) {
+          details.cancel();
           return;
         }
         if (nextOpen) {

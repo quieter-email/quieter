@@ -56,8 +56,9 @@ import { useHotkeys } from "@tanstack/react-hotkeys";
 import type { HotkeyChord } from "@tanstack/react-hotkeys";
 import { useQueries } from "@tanstack/react-query";
 import { useCallback, useLayoutEffect, useMemo, useRef, useState } from "react";
+import type { RefObject } from "react";
 
-import { MailSnoozeDialog } from "../../mailbox/components/mail-snooze-dialog";
+import { MailSnoozePopover } from "../../mailbox/components/mail-snooze-popover";
 import { getMailSnoozeAction } from "../../mailbox/domain/mail-snooze";
 import type { MailSnoozeAction } from "../../mailbox/domain/mail-snooze";
 import { useScheduledSentRows } from "../../scheduled-send/components/use-scheduled-sent-rows";
@@ -712,6 +713,7 @@ const useMessageListInteractions = ({
   labelCatalog,
   labelMailboxActions,
   labelMailboxId,
+  listContainerRef,
   onFocusSearch,
   props,
   selection,
@@ -727,6 +729,7 @@ const useMessageListInteractions = ({
   labelCatalog: readonly MailboxLabel[] | undefined;
   labelMailboxActions: MessageListProps["mailboxActions"] | null;
   labelMailboxId: string | null;
+  listContainerRef: RefObject<HTMLDivElement | null>;
   onFocusSearch: () => void;
   props: MessageListProps;
   selection: MessageListSelection;
@@ -736,6 +739,23 @@ const useMessageListInteractions = ({
 }) => {
   const [isBulkLabelsOpen, setIsBulkLabelsOpen] = useState(false);
   const [snoozeThreads, setSnoozeThreads] = useState<ThreadListEntry[]>([]);
+  // The row index where Snooze opened, so focus can land on the row that replaces a snoozed one.
+  const snoozeRowIndexRef = useRef<string | null>(null);
+  const findSnoozeRow = (threads: readonly ThreadListEntry[]) => {
+    for (const thread of threads) {
+      const row = listContainerRef.current?.querySelector<HTMLElement>(
+        `li[data-thread-id="${CSS.escape(thread.threadId)}"]`
+      );
+      if (row) {
+        return row;
+      }
+    }
+    return null;
+  };
+  const openSnooze = (threads: ThreadListEntry[]) => {
+    snoozeRowIndexRef.current = findSnoozeRow(threads)?.dataset.index ?? null;
+    setSnoozeThreads(threads);
+  };
   const actionThreads = getActionThreads(
     selection.selectedThreads,
     selection.focusedThread
@@ -954,7 +974,7 @@ const useMessageListInteractions = ({
     mailboxProvider: actionMailboxProvider,
     onSnooze: () => {
       if (!isBulkThreadActionPending) {
-        setSnoozeThreads(actionThreads);
+        openSnooze(actionThreads);
       }
     },
     runActionThreads,
@@ -1062,9 +1082,16 @@ const useMessageListInteractions = ({
     selectedCount: selection.selectedThreads.length,
     supportsSelection: actionMailboxProvider !== "api",
   });
-  const openThreadSnooze = useCallback((thread: ThreadListEntry) => {
-    setSnoozeThreads([thread]);
-  }, []);
+  const openThreadSnooze = useCallback(
+    (thread: ThreadListEntry) => {
+      snoozeRowIndexRef.current =
+        listContainerRef.current?.querySelector<HTMLElement>(
+          `li[data-thread-id="${CSS.escape(thread.threadId)}"]`
+        )?.dataset.index ?? null;
+      setSnoozeThreads([thread]);
+    },
+    [listContainerRef]
+  );
   return {
     bulkActions,
     bulkLabels,
@@ -1074,7 +1101,31 @@ const useMessageListInteractions = ({
     isBulkActionPending,
     openThreadSnooze,
     snoozeDialog: (
-      <MailSnoozeDialog
+      <MailSnoozePopover
+        anchor={() =>
+          findSnoozeRow(snoozeThreads) ??
+          listContainerRef.current?.querySelector("[data-selection-tray]") ??
+          null
+        }
+        finalFocus={() => {
+          const index = snoozeRowIndexRef.current;
+          snoozeRowIndexRef.current = null;
+          // A snoozed row leaves the list, so the row that takes its place gets focus.
+          const row =
+            findSnoozeRow(snoozeThreads) ??
+            (index === null
+              ? null
+              : (listContainerRef.current?.querySelector(
+                  `li[data-index="${index}"]`
+                ) ??
+                listContainerRef.current?.querySelector(
+                  `li[data-index="${Number(index) - 1}"]`
+                )));
+          return (
+            row?.querySelector<HTMLElement>("[data-message-row-trigger]") ??
+            null
+          );
+        }}
         initial={
           snoozeThreads.length === 1
             ? snoozeThreads[0]?.anchorMessage.snooze
@@ -1303,6 +1354,7 @@ export const MessageList = (props: MessageListProps) => {
     labelCatalog,
     labelMailboxActions,
     labelMailboxId,
+    listContainerRef,
     onFocusSearch: () => {
       focusSearchRef.current?.();
     },

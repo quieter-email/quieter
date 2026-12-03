@@ -129,7 +129,7 @@ import { MeetingProposalReview } from "./meeting-proposal-review";
 import { useCalendarData } from "./use-calendar-data";
 
 type CalendarConfirmation =
-  | { kind: "delete"; event: CalendarEvent; scope: "occurrence" | "series" }
+  | { kind: "delete"; event: CalendarEvent }
   | { kind: "move"; event: CalendarEvent; time: CalendarEventTime };
 
 type CalendarUiState = CalendarPreferences & {
@@ -749,33 +749,8 @@ const CalendarWorkspaceContent = ({
     } else {
       store.setState((current) => ({
         ...current,
-        confirmation: { event, kind: "delete", scope: "occurrence" },
+        confirmation: { event, kind: "delete" },
       }));
-    }
-  };
-  const chooseRecurrenceScope = async (scope: "occurrence" | "series") => {
-    const action = ui.recurringAction;
-    if (!action) {
-      return;
-    }
-    store.setState((current) => ({ ...current, loadingSeries: true }));
-    try {
-      const event =
-        scope === "series"
-          ? await reloadEvent({
-              ...action,
-              eventId: action.recurringEventId ?? action.eventId,
-            })
-          : action;
-      store.setState((current) => ({
-        ...current,
-        confirmation: { event, kind: "delete", scope },
-        loadingSeries: false,
-        recurringAction: null,
-      }));
-    } catch (error) {
-      store.setState((current) => ({ ...current, loadingSeries: false }));
-      toastError(error, { boundary: "calendar" });
     }
   };
   const applyTime = async (event: CalendarEvent, time: CalendarEventTime) => {
@@ -807,8 +782,7 @@ const CalendarWorkspaceContent = ({
       // The mutation reports the failure.
     }
   };
-  const confirm = async () => {
-    const { confirmation } = ui;
+  const confirm = async (confirmation: CalendarConfirmation | null) => {
     if (!confirmation) {
       return;
     }
@@ -826,15 +800,44 @@ const CalendarWorkspaceContent = ({
           kind: "update",
         });
       }
-      store.setState((current) => ({ ...current, confirmation: null }));
+      store.setState((current) => ({
+        ...current,
+        confirmation: null,
+        recurringAction: null,
+      }));
     } catch (error) {
       if (isCalendarVersionConflict(error)) {
-        store.setState((current) => ({ ...current, confirmation: null }));
+        store.setState((current) => ({
+          ...current,
+          confirmation: null,
+          recurringAction: null,
+        }));
         toast.info(
           "This event changed. Open the refreshed event to review it before trying again."
         );
         await data.refresh();
       }
+    }
+  };
+  const chooseRecurrenceScope = async (scope: "occurrence" | "series") => {
+    const action = ui.recurringAction;
+    if (!action || store.state.loadingSeries) {
+      return;
+    }
+    store.setState((current) => ({ ...current, loadingSeries: true }));
+    try {
+      const event =
+        scope === "series"
+          ? await reloadEvent({
+              ...action,
+              eventId: action.recurringEventId ?? action.eventId,
+            })
+          : action;
+      await confirm({ event, kind: "delete" });
+    } catch (error) {
+      toastError(error, { boundary: "calendar" });
+    } finally {
+      store.setState((current) => ({ ...current, loadingSeries: false }));
     }
   };
   const eventsByKey = new Map(
@@ -1203,11 +1206,8 @@ const CalendarWorkspaceContent = ({
   let confirmationDescription = "";
   let confirmationAction = "Move event";
   if (ui.confirmation?.kind === "delete") {
-    confirmationTitle =
-      ui.confirmation.scope === "series"
-        ? "Delete the entire series?"
-        : "Delete this event?";
-    confirmationDescription = `${ui.confirmation.event.title || "This event"} will be deleted${ui.confirmation.scope === "series" ? " and all its occurrences removed" : ""}.${ui.confirmation.event.attendees.some((guest) => !guest.self) ? " This skips guest updates." : ""}`;
+    confirmationTitle = "Delete this event?";
+    confirmationDescription = `${ui.confirmation.event.title || "This event"} will be deleted.${ui.confirmation.event.attendees.some((guest) => !guest.self) ? " This skips guest updates." : ""}`;
     confirmationAction = "Delete event";
   } else if (ui.confirmation?.kind === "move") {
     confirmationDescription = `This changes ${ui.confirmation.event.recurringEventId || ui.confirmation.event.recurrence.length > 0 ? "this occurrence only" : "the event time"}.${ui.confirmation.event.attendees.some((guest) => !guest.self) ? " This skips guest updates." : ""}`;
@@ -1909,11 +1909,15 @@ const CalendarWorkspaceContent = ({
       >
         <AlertDialogContent>
           <AlertDialogHeader>
-            <AlertDialogTitle>Repeating event</AlertDialogTitle>
+            <AlertDialogTitle>Delete repeating event?</AlertDialogTitle>
             <AlertDialogDescription>
               {ui.recurringAction?.recurringEventId
                 ? "Choose whether to delete this occurrence or the entire series."
-                : "You are viewing the recurring series. Changes apply to the entire series."}
+                : "This deletes the series and removes all its occurrences."}
+              {ui.recurringAction?.attendees.some((guest) => !guest.self) ===
+              true
+                ? " This skips guest updates."
+                : ""}
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
@@ -1937,7 +1941,7 @@ const CalendarWorkspaceContent = ({
                 }}
                 variant="destructive"
               >
-                This event
+                Delete this event
               </Button>
             ) : null}
             <Button
@@ -1947,7 +1951,7 @@ const CalendarWorkspaceContent = ({
               pending={ui.loadingSeries}
               variant="destructive"
             >
-              Entire series
+              Delete series
             </Button>
           </AlertDialogFooter>
         </AlertDialogContent>
@@ -1982,7 +1986,7 @@ const CalendarWorkspaceContent = ({
             </Button>
             <Button
               onClick={() => {
-                void confirm();
+                void confirm(ui.confirmation);
               }}
               pending={data.mutation.isPending}
               variant={

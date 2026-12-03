@@ -4,20 +4,13 @@ import { ORPCError } from "@orpc/client";
 import { toastError } from "@quieter/app/lib/error-toast";
 import { orpc } from "@quieter/app/lib/orpc";
 import type { RouterOutputs } from "@quieter/orpc";
+import { ActionFooter } from "@quieter/ui/action-footer";
 import { Button } from "@quieter/ui/button";
-import {
-  Dialog,
-  DialogBody,
-  DialogCloseButton,
-  DialogContent,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from "@quieter/ui/dialog";
+import { Surface } from "@quieter/ui/surface";
 import { Textarea } from "@quieter/ui/textarea";
 import { toast } from "@quieter/ui/toast";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { useId, useState } from "react";
+import { useCallback, useId, useState } from "react";
 
 import { MemoryProvenance } from "./personalization-memory-provenance";
 
@@ -32,9 +25,12 @@ export const MemoryEditor = ({
   memory?: PersonalMemory;
   onClose: () => void;
   onSaved: () => void;
-  onRefresh: () => Promise<PersonalMemory | null | undefined>;
+  onRefresh?: () => Promise<PersonalMemory | null | undefined>;
 }) => {
   const formId = useId();
+  const focusInput = useCallback((input: HTMLTextAreaElement | null) => {
+    input?.focus({ preventScroll: true });
+  }, []);
   const queryClient = useQueryClient();
   const [content, setContent] = useState(memory?.content ?? "");
   const [latestMemory, setLatestMemory] = useState(memory);
@@ -42,7 +38,7 @@ export const MemoryEditor = ({
     "current" | "stale" | "updated" | "missing"
   >("current");
   const refresh = useMutation({
-    mutationFn: onRefresh,
+    mutationFn: async () => await onRefresh?.(),
     onError(error) {
       toastError(error, { boundary: "memory-refresh" });
     },
@@ -81,19 +77,12 @@ export const MemoryEditor = ({
   );
 
   return (
-    <Dialog
-      onOpenChange={(open) => {
-        if (!open && !save.isPending) {
-          onClose();
-        }
-      }}
-      open
+    <Surface
+      aria-label={memory ? "Edit memory" : "Add memory"}
+      variant="detail"
     >
-      <DialogContent>
-        <DialogHeader>
-          <DialogTitle>{memory ? "Edit memory" : "Add memory"}</DialogTitle>
-        </DialogHeader>
-        <DialogBody>
+      <div className="space-y-3">
+        <div>
           <form
             id={formId}
             onSubmit={(event) => {
@@ -119,6 +108,7 @@ export const MemoryEditor = ({
               }}
               placeholder="What should quieter remember?"
               required
+              ref={focusInput}
               rows={4}
               value={content}
             />
@@ -156,11 +146,16 @@ export const MemoryEditor = ({
               <MemoryProvenance details provenance={latestMemory.provenance} />
             </div>
           ) : null}
-        </DialogBody>
-        <DialogFooter>
-          <DialogCloseButton disabled={save.isPending}>
+        </div>
+        <ActionFooter>
+          <Button
+            disabled={save.isPending}
+            onClick={onClose}
+            type="button"
+            variant="secondary"
+          >
             Cancel
-          </DialogCloseButton>
+          </Button>
           <Button
             disabled={!maySave || content.trim().length === 0 || save.isPending}
             form={formId}
@@ -170,8 +165,8 @@ export const MemoryEditor = ({
           >
             Save
           </Button>
-        </DialogFooter>
-      </DialogContent>
-    </Dialog>
+        </ActionFooter>
+      </div>
+    </Surface>
   );
 };

@@ -24,7 +24,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { useSelector } from "@tanstack/react-store";
 import type { ReactNode } from "react";
-import { useEffect, useEffectEvent, useState } from "react";
+import { useEffect, useEffectEvent, useRef, useState } from "react";
 
 import { getLabelUpdates } from "../../message-labels/components/label-update-mutation";
 import { createSidebarLabelSearch } from "../domain/sidebar-label-search";
@@ -82,6 +82,11 @@ export const SidebarLabelNav = ({
   const replaceLabelFilters = useSidebarLabelFilterReplacement();
   const [labelDialog, setLabelDialog] =
     useState<SidebarLabelDialogState | null>(null);
+  const labelNavRef = useRef<HTMLElement>(null);
+  const findLabelRow = (key: string) =>
+    labelNavRef.current?.querySelector<HTMLElement>(
+      `[data-sidebar-label-key="${CSS.escape(key)}"]`
+    ) ?? null;
   if (
     labelDialog !== null &&
     (!canManage || labelDialog.request.mailboxId !== mailboxId)
@@ -208,6 +213,7 @@ export const SidebarLabelNav = ({
                         setLabelDialog({
                           open: true,
                           request: {
+                            anchor: () => findLabelRow(label.id),
                             kind: "edit",
                             label,
                             mailboxId,
@@ -222,6 +228,7 @@ export const SidebarLabelNav = ({
                         setLabelDialog({
                           open: true,
                           request: {
+                            anchor: () => findLabelRow(label.id),
                             kind: "delete",
                             label,
                             mailboxId,
@@ -239,6 +246,7 @@ export const SidebarLabelNav = ({
               active={isActive}
               aria-current={isActive ? "page" : undefined}
               className="min-w-0"
+              data-sidebar-label-key={label.id}
               mailboxSearch={
                 embedded
                   ? undefined
@@ -336,7 +344,7 @@ export const SidebarLabelNav = ({
         </SidebarContextMenu>
       </div>
 
-      <nav aria-label={labelTitle} className="flex flex-col">
+      <nav aria-label={labelTitle} className="flex flex-col" ref={labelNavRef}>
         {renderLabelNavContent()}
       </nav>
       <SidebarLabelDialogs

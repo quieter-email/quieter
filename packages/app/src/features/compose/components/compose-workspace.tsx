@@ -95,15 +95,6 @@ import {
   ComposerInputGroup,
 } from "@quieter/ui/composer-chrome";
 import {
-  Dialog,
-  DialogBody,
-  DialogCloseButton,
-  DialogContent,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from "@quieter/ui/dialog";
-import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
@@ -112,6 +103,7 @@ import {
 import { Field, FieldControl, FieldError, FieldLabel } from "@quieter/ui/field";
 import { Icon } from "@quieter/ui/icon";
 import { IconButtonTooltip } from "@quieter/ui/icon-button-tooltip";
+import { Input } from "@quieter/ui/input";
 import { InputAddon, InputGroup } from "@quieter/ui/input-group";
 import { entranceMotionVariants } from "@quieter/ui/motion";
 import {
@@ -144,6 +136,7 @@ import {
   useReducedMotion,
 } from "motion/react";
 import {
+  useCallback,
   useEffect,
   useEffectEvent,
   useLayoutEffect,
@@ -304,63 +297,73 @@ const SenderIdentity = ({
   </span>
 );
 
-const RenameAttachmentDialog = ({
+// Renames in place on the attachment chip: Enter or leaving the field saves, Escape keeps the old name.
+const AttachmentNameField = ({
   attachment,
-  disabled,
-  onClose,
+  onFinish,
   onSave,
 }: {
   attachment: ComposeDraftState["attachments"][number];
-  disabled: boolean;
-  onClose: () => void;
+  onFinish: (returnFocus: boolean) => void;
   onSave: (id: string, name: string) => void;
 }) => {
   const [name, setName] = useState(attachment.name);
-  const valid = !!name.trim() && !/[\r\n\0]/u.test(name);
+  const finished = useRef(false);
+  const invalid = !name.trim() || /[\r\n\0]/u.test(name);
+  const initialName = attachment.name;
+  const selectBaseName = useCallback(
+    (input: HTMLInputElement | null) => {
+      input?.focus({ preventScroll: true });
+      const extension = initialName.lastIndexOf(".");
+      input?.setSelectionRange(
+        0,
+        extension > 0 ? extension : initialName.length
+      );
+    },
+    [initialName]
+  );
+  const finish = (save: boolean, returnFocus: boolean) => {
+    if (finished.current) {
+      return;
+    }
+    finished.current = true;
+    if (save && !invalid) {
+      onSave(attachment.id, name);
+    }
+    onFinish(returnFocus);
+  };
   return (
-    <Dialog
-      open
-      onOpenChange={(open) => {
-        if (!open) {
-          onClose();
+    <Input
+      aria-invalid={invalid}
+      aria-label={`Rename ${attachment.name}`}
+      className="w-64 max-w-full"
+      onBlur={() => {
+        finish(true, false);
+      }}
+      onChange={(event) => {
+        setName(event.currentTarget.value);
+      }}
+      onKeyDown={(event) => {
+        if (event.nativeEvent.isComposing) {
+          return;
+        }
+        if (event.key === "Enter") {
+          // The composer form must not submit from here.
+          event.preventDefault();
+          event.stopPropagation();
+          if (!invalid) {
+            finish(true, true);
+          }
+        } else if (event.key === "Escape") {
+          event.preventDefault();
+          event.stopPropagation();
+          finish(false, true);
         }
       }}
-    >
-      <DialogContent>
-        <form
-          onSubmit={(event) => {
-            event.preventDefault();
-            if (valid && !disabled) {
-              onSave(attachment.id, name);
-              onClose();
-            }
-          }}
-        >
-          <DialogHeader>
-            <DialogTitle>Rename attachment</DialogTitle>
-          </DialogHeader>
-          <DialogBody>
-            <Field>
-              <FieldLabel htmlFor="attachment-name">File name</FieldLabel>
-              <FieldControl
-                disabled={disabled}
-                id="attachment-name"
-                onChange={(event) => {
-                  setName(event.currentTarget.value);
-                }}
-                value={name}
-              />
-            </Field>
-          </DialogBody>
-          <DialogFooter>
-            <DialogCloseButton>Cancel</DialogCloseButton>
-            <Button disabled={!valid || disabled} type="submit">
-              Save
-            </Button>
-          </DialogFooter>
-        </form>
-      </DialogContent>
-    </Dialog>
+      ref={selectBaseName}
+      size="sm"
+      value={name}
+    />
   );
 };
 
@@ -408,9 +411,10 @@ const ReadyComposeSurface = ({
   const attachmentInputRef = useRef<HTMLInputElement>(null);
   const dragDepthRef = useRef(0);
   const [isDraggingFiles, setIsDraggingFiles] = useState(false);
-  const [renamingAttachment, setRenamingAttachment] = useState<
-    ComposeDraftState["attachments"][number] | null
+  const [renamingAttachmentId, setRenamingAttachmentId] = useState<
+    string | null
   >(null);
+  const attachmentFocusIdRef = useRef<string | null>(null);
   const currentSender =
     senderMailboxes?.find((sender) => sender.id === mailboxId) ??
     senderMailbox ??
@@ -1612,56 +1616,83 @@ const ReadyComposeSurface = ({
                             className="max-w-full min-w-0"
                             key={attachment.id}
                           >
-                            <DropdownMenu>
-                              <DropdownMenuTrigger
-                                render={
-                                  <Button
-                                    className="max-w-full min-w-0"
-                                    size="compact"
-                                    type="button"
-                                    variant="secondary"
-                                  />
-                                }
-                              >
-                                <Icon aria-hidden icon={Attachment01Icon} />
-                                <span className="truncate">
-                                  {attachment.name}
-                                </span>
-                                <span className="shrink-0 text-muted-fg">
-                                  {Math.ceil(
-                                    attachment.size / 1024
-                                  ).toLocaleString()}{" "}
-                                  KB
-                                </span>
-                                <Icon aria-hidden icon={ArrowDown01Icon} />
-                              </DropdownMenuTrigger>
-                              <DropdownMenuContent align="start" size="compact">
-                                <DropdownMenuItem
-                                  onSelect={() => {
-                                    openComposeAttachment(attachment);
+                            {renamingAttachmentId === attachment.id &&
+                            canEditBody ? (
+                              <AttachmentNameField
+                                attachment={attachment}
+                                onFinish={(returnFocus) => {
+                                  attachmentFocusIdRef.current = returnFocus
+                                    ? attachment.id
+                                    : null;
+                                  setRenamingAttachmentId(null);
+                                }}
+                                onSave={renameAttachment}
+                              />
+                            ) : (
+                              <DropdownMenu>
+                                <DropdownMenuTrigger
+                                  ref={(trigger: HTMLElement | null) => {
+                                    if (
+                                      trigger &&
+                                      attachmentFocusIdRef.current ===
+                                        attachment.id
+                                    ) {
+                                      attachmentFocusIdRef.current = null;
+                                      trigger.focus({ preventScroll: true });
+                                    }
                                   }}
+                                  render={
+                                    <Button
+                                      className="max-w-full min-w-0"
+                                      size="compact"
+                                      type="button"
+                                      variant="secondary"
+                                    />
+                                  }
                                 >
-                                  Preview attachment
-                                </DropdownMenuItem>
-                                <DropdownMenuItem
-                                  disabled={!canEditBody}
-                                  onSelect={() => {
-                                    setRenamingAttachment(attachment);
-                                  }}
+                                  <Icon aria-hidden icon={Attachment01Icon} />
+                                  <span className="truncate">
+                                    {attachment.name}
+                                  </span>
+                                  <span className="shrink-0 text-muted-fg">
+                                    {Math.ceil(
+                                      attachment.size / 1024
+                                    ).toLocaleString()}{" "}
+                                    KB
+                                  </span>
+                                  <Icon aria-hidden icon={ArrowDown01Icon} />
+                                </DropdownMenuTrigger>
+                                <DropdownMenuContent
+                                  align="start"
+                                  size="compact"
                                 >
-                                  Rename
-                                </DropdownMenuItem>
-                                <DropdownMenuItem
-                                  disabled={!canEditBody}
-                                  onSelect={() => {
-                                    removeAttachment(attachment.id);
-                                  }}
-                                  tone="destructive"
-                                >
-                                  Remove
-                                </DropdownMenuItem>
-                              </DropdownMenuContent>
-                            </DropdownMenu>
+                                  <DropdownMenuItem
+                                    onSelect={() => {
+                                      openComposeAttachment(attachment);
+                                    }}
+                                  >
+                                    Preview attachment
+                                  </DropdownMenuItem>
+                                  <DropdownMenuItem
+                                    disabled={!canEditBody}
+                                    onSelect={() => {
+                                      setRenamingAttachmentId(attachment.id);
+                                    }}
+                                  >
+                                    Rename
+                                  </DropdownMenuItem>
+                                  <DropdownMenuItem
+                                    disabled={!canEditBody}
+                                    onSelect={() => {
+                                      removeAttachment(attachment.id);
+                                    }}
+                                    tone="destructive"
+                                  >
+                                    Remove
+                                  </DropdownMenuItem>
+                                </DropdownMenuContent>
+                              </DropdownMenu>
+                            )}
                           </li>
                         ))}
                       </ul>
@@ -1960,17 +1991,6 @@ const ReadyComposeSurface = ({
           ) : null}
         </ComposerFrame>
       </form>
-      {renamingAttachment ? (
-        <RenameAttachmentDialog
-          attachment={renamingAttachment}
-          disabled={!canEditBody}
-          key={renamingAttachment.id}
-          onClose={() => {
-            setRenamingAttachment(null);
-          }}
-          onSave={renameAttachment}
-        />
-      ) : null}
       {snippetDraft !== null && mailboxId ? (
         <SaveSnippetDialog
           initialText={snippetDraft}

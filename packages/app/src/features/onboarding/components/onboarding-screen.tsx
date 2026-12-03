@@ -23,7 +23,7 @@ import type { OnboardingMailDomain } from "@quieter/app/features/onboarding/doma
 import { BillingCheckoutResultNotice } from "@quieter/app/features/settings/components/billing-checkout-result";
 import { hasOrganizationRole } from "@quieter/app/features/settings/components/organization-settings/domain";
 import { organizationMailDomainsQueryOptions } from "@quieter/app/features/settings/components/organization-settings/mail-domains";
-import { RegisterDomainDialog } from "@quieter/app/features/settings/components/organization-settings/register-domain-dialog";
+import { RegisterDomainForm } from "@quieter/app/features/settings/components/organization-settings/register-domain-dialog";
 import {
   getTeamBilling,
   USER_BILLING_QUERY_KEY,
@@ -203,6 +203,7 @@ const PlaybookBillingAction = ({
   onUpgrade: () => void;
   organizationId: string | null;
 }) => {
+  const [registering, setRegistering] = useState(false);
   if (organizationId === null) {
     return (
       <p className="text-micro text-muted-fg">
@@ -235,11 +236,31 @@ const PlaybookBillingAction = ({
     );
   }
 
+  if (registering) {
+    return (
+      <RegisterDomainForm
+        fixedMode={fixedMode}
+        onCancel={() => {
+          setRegistering(false);
+        }}
+        onCreated={() => {
+          setRegistering(false);
+        }}
+        organizationId={organizationId}
+      />
+    );
+  }
   return (
-    <RegisterDomainDialog fixedMode={fixedMode} organizationId={organizationId}>
+    <Button
+      onClick={() => {
+        setRegistering(true);
+      }}
+      size="sm"
+      type="button"
+    >
       <Icon aria-hidden icon={Globe02Icon} />
       Add a domain
-    </RegisterDomainDialog>
+    </Button>
   );
 };
 
