@@ -502,6 +502,10 @@
   }
 }
 
+@utility tray-controls {
+  --tray-control-radius: var(--radius-sm);
+}
+
 /* Fades a vertical scroll container's edge only while content is hidden past
    it; each fade grows with the hidden distance, up to 1rem. Without overflow
    the scroll timeline is inactive, so both fades stay 0 and nothing is masked.
