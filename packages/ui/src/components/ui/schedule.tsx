@@ -875,6 +875,7 @@ export const Schedule = ({
                       if (
                         event.detail <= 1 &&
                         event.target instanceof Element &&
+                        event.currentTarget.contains(event.target) &&
                         !event.target.closest("button")
                       ) {
                         onSlotCreate({ allDay: true, date, minute: 0 });

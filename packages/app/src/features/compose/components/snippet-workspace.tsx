@@ -245,6 +245,7 @@ export const SnippetWorkspace = ({
     </Surface>
   ) : null;
   const editorInList =
+    editorOpen &&
     editingId !== null &&
     filteredSnippets.some((snippet) => snippet.id === editingId);
   let snippetQueryState: ReactNode = null;
