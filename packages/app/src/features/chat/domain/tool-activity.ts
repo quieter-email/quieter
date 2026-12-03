@@ -24,7 +24,6 @@ import {
   openComposeOutputSchema,
   openInlineComposeInputSchema,
   openInlineComposeOutputSchema,
-  requiresChatToolApproval,
   resolveMailMutationReview,
   saveComposeDraftInputSchema,
   saveComposeDraftOutputSchema,
@@ -492,10 +491,7 @@ const describeActivity = (
     pending: "Working on your request…",
     subject: "Connected activity",
   };
-  if (
-    part.state === "approval-requested" &&
-    requiresChatToolApproval({ input: part.input, toolName: name })
-  ) {
+  if (part.state === "approval-requested") {
     const command = linearToolCallInputSchema.safeParse(part.input);
     let title = "Confirm this action?";
     if (command.success) {

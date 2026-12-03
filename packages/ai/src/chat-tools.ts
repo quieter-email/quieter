@@ -489,12 +489,10 @@ export const resolveMailMutationReview = ({
   };
 };
 
-export const approvalRequiredToolNames = [
+const approvalRequiredToolNames = [
   "connector_write",
   ...calendarWriteToolNames,
   "linear_write",
-  "modify_mail",
-  "modify_mail_batch",
   "quieter_change",
   "send_mail",
 ] as const;
@@ -505,11 +503,14 @@ export const isDestructiveConnectedToolName = (toolName: string) =>
   );
 
 export const requiresChatToolApproval = ({
+  input,
   toolName,
 }: {
   toolName: string;
   input: unknown;
-}) => approvalRequiredToolNames.some((candidate) => candidate === toolName);
+}) =>
+  approvalRequiredToolNames.some((candidate) => candidate === toolName) ||
+  resolveMailMutationReview({ input, toolName })?.destructive === true;
 
 const linearConnectionReviewSchema = z.object({
   account: z.string().nullable(),

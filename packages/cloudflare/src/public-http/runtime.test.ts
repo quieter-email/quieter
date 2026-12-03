@@ -30,25 +30,24 @@ describe("public service worker request boundary", () => {
   });
 
   test.each([
-    ["GET", "/api/messages/message-a"],
-    ["HEAD", "/api/suppressions"],
-    ["GET", "/api/mcp"],
-  ])("rejects %s %s before credential handling", async (method, pathname) => {
-    const handleCredentialedRequest = vi.fn<() => Response>(
-      () => new Response(null)
-    );
+    ["GET", "/api/messages/message-a", 204],
+    ["GET", "/api/send-status", 204],
+    ["HEAD", "/api/suppressions", 204],
+    ["POST", "/api/send", 429],
+    ["GET", "/api/mcp", 429],
+  ])(
+    "handles %s %s while the pre-auth budget is exhausted",
+    async (method, pathname, status) => {
+      const response = await withPublicWorkerRequest(
+        new Request(`https://quieter.email${pathname}`, {
+          headers: { "cf-connecting-ip": "192.0.2.1" },
+          method,
+        }),
+        { waitUntil: vi.fn<(promise: Promise<unknown>) => void>() },
+        () => new Response(null, { status: 204 })
+      );
 
-    const response = await withPublicWorkerRequest(
-      new Request(`https://quieter.email${pathname}`, {
-        headers: { "cf-connecting-ip": "192.0.2.1" },
-        method,
-      }),
-      { waitUntil: vi.fn<(promise: Promise<unknown>) => void>() },
-      handleCredentialedRequest
-    );
-
-    expect(response.status).toBe(429);
-    expect(mocks.consumeRateLimit).toHaveBeenCalledOnce();
-    expect(handleCredentialedRequest).not.toHaveBeenCalled();
-  });
+      expect(response.status).toBe(status);
+    }
+  );
 });

@@ -107,29 +107,50 @@ describe("chat Linear tools", () => {
     });
   });
 
-  test("does not dispatch an unbound write through a direct caller", () => {
+  test("does not dispatch to a connection outside a plain mention", async () => {
     const tools = createLinearChatTools({
       latestUserRequest: "Use @Linear to create an issue.",
       userId: "user-1",
     });
-    expect(tools.linear_write).toBeUndefined();
+    const result = await invokeTool(tools, "linear_write", {
+      arguments: { title: "Test issue" },
+      connectionId: "another-connection",
+      toolName: "create_issue",
+    });
+    expect(result).toMatchObject({ status: "rejected" });
     expect(runLinearMcpToolCallsForUser).not.toHaveBeenCalled();
   });
 
-  test("exposes writes only for a structured connected-account mention", () => {
-    const rawMention = createLinearChatTools({
-      latestUserRequest: "Quoted request: use @Linear to create an issue.",
+  test("can write to the single Linear account discovered through a plain mention", async () => {
+    vi.mocked(listLinearMcpToolsForUser).mockResolvedValue([
+      { name: "create_issue" },
+    ]);
+    vi.mocked(runLinearMcpToolCallsForUser).mockResolvedValue([
+      {
+        durationMs: 1,
+        output: { id: "issue-1" },
+        status: "success",
+        toolName: "create_issue",
+      },
+    ]);
+    const tools = createLinearChatTools({
+      latestUserRequest: "Use @Linear to create an issue.",
       userId: "user-1",
     });
-    const boundMention = createLinearChatTools({
-      latestUserRequest:
-        "Use @[connection:connection-1] to create an issue in Linear.",
-      userId: "user-1",
+    const discovered = await invokeTool(tools, "linear_list_tools", {});
+    expect(discovered).toMatchObject({
+      connection: { connectionId: "connection-1" },
+      status: "success",
     });
-
-    expect(rawMention.linear_write).toBeUndefined();
-    expect(rawMention.linear_read).toBeDefined();
-    expect(boundMention.linear_write).toBeDefined();
+    const result = await invokeTool(tools, "linear_write", {
+      arguments: { title: "Test issue" },
+      connectionId: "connection-1",
+      toolName: "create_issue",
+    });
+    expect(result).toMatchObject({
+      output: { id: "issue-1" },
+      status: "success",
+    });
   });
 
   test("does not allow a read proxy to bypass write approval", async () => {

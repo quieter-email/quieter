@@ -856,7 +856,7 @@ export const viewCalendarBooking = async (
     }
     await consumePublicBookingBudget({
       key: `calendar-booking:view:${link.id}:client:${input.clientAddress}`,
-      limit: 6,
+      limit: 12,
     });
     await consumePublicBookingBudget({
       key: `calendar-booking:view:${link.id}`,
