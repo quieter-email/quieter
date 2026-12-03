@@ -5,8 +5,10 @@ import {
   getMessageRowContextMenuTarget,
   MessageRow,
 } from "@quieter/app/features/message-list/components/message-row";
+import type { MessageRowEntrance } from "@quieter/app/features/message-list/components/message-row";
 import type { useMessageListSelection } from "@quieter/app/features/message-list/components/use-message-list-selection";
 import { MessageActionsListContextMenu } from "@quieter/app/features/message-thread/components/message-actions";
+import { appMotionStagger } from "@quieter/app/features/motion/app-motion";
 import { useThreadVerificationCodes } from "@quieter/app/features/verification-codes/use-thread-verification-codes";
 import type { ThreadListEntry } from "@quieter/app/lib/gmail/thread-list";
 import { MAILBOX_LABELS } from "@quieter/app/lib/mail";
@@ -164,29 +166,6 @@ export const MessageListScrollPane = ({
     mailboxId: list.mailboxId,
     mailboxProvider: list.mailboxProvider,
     threadedMessages,
-  });
-
-  // Track when we first see each thread ID to identify new messages
-  const seenTimestampsRef = useRef<Map<string, number> | null>(null);
-  seenTimestampsRef.current ??= new Map();
-  const seenTimestamps = seenTimestampsRef.current;
-  const now = Date.now();
-  const animationScopeKey = list.selectionScopeKey ?? list.mailboxId;
-  const isFirstLoad = seenTimestamps.size === 0;
-
-  for (const thread of threadedMessages) {
-    if (thread.threadId) {
-      const compositeKey = `${animationScopeKey}-${thread.threadId}`;
-      if (!seenTimestamps.has(compositeKey)) {
-        seenTimestamps.set(compositeKey, isFirstLoad ? 0 : now);
-      }
-    }
-  }
-
-  // Identify threads that are new (seen in the last 2 seconds)
-  const newThreads = threadedMessages.filter((t) => {
-    const compositeKey = `${animationScopeKey}-${t.threadId}`;
-    return (seenTimestamps.get(compositeKey) ?? 0) > now - 2000;
   });
 
   const leadingRowsRef = useRef<HTMLDivElement>(null);
@@ -482,6 +461,60 @@ export const MessageListScrollPane = ({
   const virtualItems = messageVirtualizer.getVirtualItems();
   const rangeStart = messageVirtualizer.range?.startIndex;
   const rangeEnd = messageVirtualizer.range?.endIndex;
+
+  // Each thread's entrance is decided once, the first time it is seen, so
+  // rerenders and later batches never change or replay it. The initial load
+  // and rows appended after every known row (pagination) stay still.
+  // Arrivals cascade top to bottom; large batches compress the step so the
+  // visible rows still start within the shared stagger cap.
+  const entrancesRef = useRef<Map<string, MessageRowEntrance | null> | null>(
+    null
+  );
+  const hasLoadedRef = useRef(false);
+  entrancesRef.current ??= new Map();
+  const entrances = entrancesRef.current;
+  const animationScopeKey = list.selectionScopeKey ?? list.mailboxId;
+  const isFirstLoad = !hasLoadedRef.current;
+  hasLoadedRef.current ||= !isPending || threadedMessages.length > 0;
+  let lastKnownIndex = -1;
+  for (const [index, thread] of threadedMessages.entries()) {
+    if (entrances.has(`${animationScopeKey}-${thread.threadId}`)) {
+      lastKnownIndex = index;
+    }
+  }
+  const arrivalKeys: string[] = [];
+  for (const [index, thread] of threadedMessages.entries()) {
+    const compositeKey = `${animationScopeKey}-${thread.threadId}`;
+    if (!thread.threadId || entrances.has(compositeKey)) {
+      continue;
+    }
+    if (isFirstLoad || (lastKnownIndex !== -1 && index > lastKnownIndex)) {
+      entrances.set(compositeKey, null);
+    } else {
+      arrivalKeys.push(compositeKey);
+    }
+  }
+  if (arrivalKeys.length > 0) {
+    const startedAt = Date.now();
+    const visibleRows =
+      rangeStart === undefined || rangeEnd === undefined
+        ? arrivalKeys.length
+        : rangeEnd - rangeStart + 1;
+    const spreadRows = Math.min(arrivalKeys.length, Math.max(visibleRows, 1));
+    const step =
+      spreadRows > 1
+        ? Math.min(
+            appMotionStagger.step,
+            appMotionStagger.maxDelay / (spreadRows - 1)
+          )
+        : 0;
+    for (const [order, compositeKey] of arrivalKeys.entries()) {
+      entrances.set(compositeKey, {
+        delay: Math.min(order * step, appMotionStagger.maxDelay),
+        startedAt,
+      });
+    }
+  }
   useEffect(() => {
     const element = selection.scrollRef.current;
     const candidates: ThreadPreloadCandidate[] = [];
@@ -841,16 +874,6 @@ export const MessageListScrollPane = ({
               if (!visible || thread === undefined) {
                 return null;
               }
-              const compositeKey = thread.threadId
-                ? `${animationScopeKey}-${thread.threadId}`
-                : "";
-              const isNew = thread.threadId
-                ? (seenTimestamps.get(compositeKey) ?? 0) > now - 2000
-                : false;
-              const staggerIndex =
-                isNew && thread.threadId
-                  ? newThreads.findIndex((t) => t.threadId === thread.threadId)
-                  : 0;
               return (
                 <MessageRow
                   activeMailbox={list.activeMailbox}
@@ -870,8 +893,10 @@ export const MessageListScrollPane = ({
                         NO_LABELS)
                       : gmailLabels
                   }
+                  entrance={entrances.get(
+                    `${animationScopeKey}-${thread.threadId}`
+                  )}
                   isActive={activeThreadId === thread.threadId}
-                  isNew={isNew}
                   isSelected={selection.selectedThreadIds.has(thread.threadId)}
                   isSelectionMode={selection.selectedThreadIds.size > 0}
                   isThreadActionPending={(
@@ -904,7 +929,6 @@ export const MessageListScrollPane = ({
                   }
                   onThreadPress={selection.handleThreadPress}
                   onThreadSelectionPress={selection.handleThreadSelectionPress}
-                  staggerIndex={staggerIndex}
                   thread={thread}
                   verificationCode={latestCodeByThreadId.get(thread.threadId)}
                 />

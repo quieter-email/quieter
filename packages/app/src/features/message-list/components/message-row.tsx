@@ -19,7 +19,7 @@ import type {
 import type { useMessageListSelection } from "@quieter/app/features/message-list/components/use-message-list-selection";
 import { createMailboxThreadMessageActionHandlers } from "@quieter/app/features/message-thread/components/message-action-handlers";
 import type { MessageActionsContextMenuTarget } from "@quieter/app/features/message-thread/components/message-actions";
-import { getAppStaggerDelay } from "@quieter/app/features/motion/app-motion";
+import { appMotionDuration } from "@quieter/app/features/motion/app-motion";
 import { CopyVerificationCode } from "@quieter/app/features/verification-codes/components/copy-verification-code";
 import {
   formatMessageListDate,
@@ -182,13 +182,18 @@ type MessageRowProps = {
   dataIndex?: number;
   thread: ThreadListEntry;
   verificationCode?: RouterOutputs["mail"]["listVerificationCodes"]["items"][number];
-  isNew?: boolean;
-  staggerIndex?: number;
+  entrance?: MessageRowEntrance | null;
+};
+
+/** Delay in seconds from `startedAt`, the time in ms the batch was first seen. */
+export type MessageRowEntrance = {
+  delay: number;
+  startedAt: number;
 };
 
 type MessageRowContentProps = Omit<
   MessageRowProps,
-  "className" | "dataIndex" | "isNew" | "offsetY" | "rowRef" | "staggerIndex"
+  "className" | "dataIndex" | "entrance" | "offsetY" | "rowRef"
 >;
 
 const createRowThreadActions = ({
@@ -850,13 +855,22 @@ const MessageRowContent = ({
 const MessageRowItem = ({
   className,
   dataIndex,
-  isNew,
+  entrance,
   offsetY,
   rowRef,
-  staggerIndex = 0,
   ...props
 }: MessageRowProps) => {
   const element = <MessageRowContent {...props} />;
+  // Fixed at mount so rerenders keep the running animation and a row that
+  // virtualization remounts mid-entrance resumes instead of replaying.
+  // oxlint-disable-next-line react/hook-use-state -- Intentionally frozen at mount; there is no setter.
+  const [entranceDelay] = useState(() => {
+    if (!entrance) {
+      return null;
+    }
+    const delay = entrance.delay - (Date.now() - entrance.startedAt) / 1000;
+    return delay + appMotionDuration.enter > 0 ? delay : null;
+  });
 
   return (
     <li
@@ -869,18 +883,18 @@ const MessageRowItem = ({
         transform: `translateY(${offsetY}px)`,
       }}
     >
-      {isNew === true ? (
+      {entranceDelay === null ? (
+        element
+      ) : (
         <div
           className="animate-in duration-(--app-motion-duration-enter) ease-(--app-motion-ease-out) fill-mode-backwards fade-in motion-safe:slide-in-from-top-2 motion-reduce:delay-0! motion-reduce:duration-(--app-motion-duration-feedback)"
           style={{
             // oxlint-disable-next-line shadcn/no-inline-styles -- New rows enter in a staggered order.
-            animationDelay: `${getAppStaggerDelay(staggerIndex)}s`,
+            animationDelay: `${entranceDelay}s`,
           }}
         >
           {element}
         </div>
-      ) : (
-        element
       )}
     </li>
   );
