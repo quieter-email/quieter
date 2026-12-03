@@ -424,37 +424,23 @@ export const mutatingChatToolNames = [
 
 export const approvalRequiredToolNames = [
   "connector_write",
-  "delete_calendar_event",
+  ...calendarWriteToolNames,
   "linear_write",
   "quieter_change",
   "send_mail",
-];
+] as const;
 
-export const requiresChatToolApproval = (input: {
+export const isDestructiveConnectedToolName = (toolName: string) =>
+  /(?:^|[_:-])(?:delete|destroy|drop|purge|wipe|reset|remove)(?:[_:-]|$)/iu.test(
+    toolName
+  );
+
+export const requiresChatToolApproval = ({
+  toolName,
+}: {
   toolName: string;
   input: unknown;
-}) => {
-  if (
-    input.toolName === "delete_calendar_event" ||
-    input.toolName === "quieter_change" ||
-    input.toolName === "send_mail"
-  ) {
-    return true;
-  }
-  if (
-    input.toolName !== "linear_write" &&
-    input.toolName !== "connector_write"
-  ) {
-    return false;
-  }
-  const command = z.object({ toolName: z.string() }).safeParse(input.input);
-  return (
-    command.success &&
-    /(?:^|[_:-])(?:delete|destroy|drop|purge|wipe|reset|remove)(?:[_:-]|$)/iu.test(
-      command.data.toolName
-    )
-  );
-};
+}) => approvalRequiredToolNames.some((candidate) => candidate === toolName);
 
 const linearConnectionReviewSchema = z.object({
   account: z.string().nullable(),

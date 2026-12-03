@@ -1,9 +1,10 @@
 import { serverEnv } from "@quieter/env/server";
 import {
   API_VERSION_HEADER,
+  getMailApiRoute,
   MCP_API_PATH,
-  SEND_API_PATH,
 } from "@quieter/mail/public-api";
+import type { MailApiRoute } from "@quieter/mail/public-api";
 import { reportError } from "@quieter/observability";
 import { consumeRateLimit } from "@quieter/orpc/abuse-protection";
 import {
@@ -17,7 +18,18 @@ const fallbackRateLimitBuckets = new Map<
   { count: number; expiresAt: number }
 >();
 
-const getRateLimitPolicy = (pathname: string, headers: Headers) => {
+const credentialedMailApiKinds = new Set<MailApiRoute["kind"]>([
+  "message",
+  "send",
+  "send-status",
+  "suppressions",
+]);
+
+const getRateLimitPolicy = (
+  pathname: string,
+  headers: Headers,
+  mailApiRoute: MailApiRoute | null
+) => {
   if (pathname === "/api/auth/oauth2/register") {
     return { group: "oauth-register", limit: 30, windowMs: 10 * 60_000 };
   }
@@ -36,7 +48,8 @@ const getRateLimitPolicy = (pathname: string, headers: Headers) => {
     return { group: "waitlist-ingress", limit: 60, windowMs: 60_000 };
   }
   if (
-    pathname === SEND_API_PATH ||
+    (mailApiRoute !== null &&
+      credentialedMailApiKinds.has(mailApiRoute.kind)) ||
     (pathname === MCP_API_PATH && headers.has(API_VERSION_HEADER))
   ) {
     return { group: "send", limit: 60, windowMs: 60_000 };
@@ -126,8 +139,13 @@ export const getWaitlistSubmissionRateLimit = async (request: Request) =>
 
 export const getRequestRateLimit = async (request: Request) => {
   const pathname = new URL(request.url).pathname.replace(/\/+$/u, "");
+  const mailApiRoute = getMailApiRoute(pathname);
+  const isCredentialedPublicApi =
+    pathname === MCP_API_PATH ||
+    (mailApiRoute !== null && credentialedMailApiKinds.has(mailApiRoute.kind));
   if (
-    ["GET", "HEAD", "OPTIONS"].includes(request.method) ||
+    (["GET", "HEAD"].includes(request.method) && !isCredentialedPublicApi) ||
+    request.method === "OPTIONS" ||
     pathname === "/api/auth/polar/webhooks" ||
     pathname === "/api/internal/mail-snooze" ||
     pathname === "/api/internal/scheduled-send"
@@ -154,7 +172,7 @@ export const getRequestRateLimit = async (request: Request) => {
   }
   return await consumeRequestRateLimit(
     request,
-    getRateLimitPolicy(pathname, request.headers),
+    getRateLimitPolicy(pathname, request.headers, mailApiRoute),
     cost
   );
 };

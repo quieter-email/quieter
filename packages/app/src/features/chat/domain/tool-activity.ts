@@ -472,7 +472,13 @@ const describeActivity = (
       title = `${humanizeToolName(command.data.toolName)}?`;
     }
     if (approval?.calendarReview) {
-      title = `Delete “${approval.calendarReview.title}”?`;
+      const action = {
+        create_calendar_event: "Create",
+        delete_calendar_event: "Delete",
+        respond_to_calendar_event: "Respond to",
+        update_calendar_event: "Update",
+      }[name];
+      title = `${action ?? "Change"} “${approval.calendarReview.title}”?`;
     }
     if (approval?.actionReview) {
       ({ title } = actionEffects[approval.actionReview.effect]);

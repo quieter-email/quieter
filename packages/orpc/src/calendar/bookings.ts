@@ -817,16 +817,6 @@ const resolvePublicBookingLink = async (input: {
   capability: string;
   operation: "view" | "result";
 }) => {
-  const global = await consumeRateLimit({
-    key: "calendar-booking:public",
-    limit: 600,
-    windowMs: 60_000,
-  });
-  if (!global.allowed) {
-    throw new ORPCError("TOO_MANY_REQUESTS", {
-      message: "Booking requests are temporarily limited. Try again later.",
-    });
-  }
   const tokenHash = createHash("sha256").update(input.capability).digest("hex");
   const [link] = await db
     .select()

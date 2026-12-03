@@ -268,18 +268,29 @@ describe("booking read boundaries", () => {
       });
     });
 
-    test("unknown tokens do not allocate token-specific rate buckets", async () => {
-      fixture.link = null;
+    test("unknown tokens cannot exhaust a valid link's rate budget", async () => {
+      const remainingByKey = new Map<string, number>();
+      // oxlint-disable-next-line eslint/require-await -- The mock implements the asynchronous limiter contract.
+      vi.mocked(consumeRateLimit).mockImplementation(async (input) => {
+        const remaining = remainingByKey.get(input.key) ?? 1;
+        const allowed = remaining > 0;
+        remainingByKey.set(input.key, Math.max(remaining - 1, 0));
+        return {
+          allowed,
+          remaining: Math.max(remaining - 1, 0),
+          resetAt: now,
+        };
+      });
       for (let value = 1; value < 4; value += 1) {
-        await viewCalendarBooking({
-          capability: Buffer.alloc(32, value).toString("base64url"),
-        });
+        await expect(
+          viewCalendarBooking({
+            capability: Buffer.alloc(32, value).toString("base64url"),
+          })
+        ).resolves.toMatchObject({ kind: "unavailable" });
       }
-      expect(
-        new Set(
-          vi.mocked(consumeRateLimit).mock.calls.map(([input]) => input.key)
-        ).size
-      ).toBe(1);
+      await expect(viewCalendarBooking({ capability })).resolves.toMatchObject({
+        kind: "available",
+      });
     });
 
     test("rate limits do not become a definitive unavailable view", async () => {
@@ -291,7 +302,7 @@ describe("booking read boundaries", () => {
       await expect(viewCalendarBooking({ capability })).rejects.toMatchObject({
         code: "TOO_MANY_REQUESTS",
       });
-      expect(mocks.query).not.toHaveBeenCalled();
+      expect(assertCalendarBookingAccountBindings).not.toHaveBeenCalled();
       expect(mocks.report).not.toHaveBeenCalled();
     });
   });
@@ -328,7 +339,11 @@ describe("booking read boundaries", () => {
       await expect(
         lookupCalendarBookingResult({ capability, requestId })
       ).rejects.toMatchObject({ code: "TOO_MANY_REQUESTS" });
-      expect(mocks.query).not.toHaveBeenCalled();
+      expect(
+        mocks.query.mock.calls.some(([query]) =>
+          query.includes('"calendarBookingReservation"')
+        )
+      ).toBeFalsy();
     });
 
     test("database failures preserve uncertainty and report no private cause", async () => {

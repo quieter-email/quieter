@@ -60,6 +60,46 @@ describe("request rate limiting", () => {
     expect(consumeRateLimit).not.toHaveBeenCalled();
   });
 
+  test.each([
+    ["GET", "/api/messages/message-a", "send"],
+    ["HEAD", "/api/suppressions", "send"],
+    ["GET", "/api/mcp", "mcp"],
+  ])(
+    "rate limits credentialed public %s requests to %s",
+    async (method, pathname, group) => {
+      vi.mocked(consumeRateLimit).mockResolvedValue({
+        allowed: true,
+        remaining: 59,
+        resetAt: new Date(),
+      });
+
+      const result = await getRequestRateLimit(
+        new Request(`https://quieter.email${pathname}`, { method })
+      );
+
+      expect(result?.policy.group).toBe(group);
+      expect(consumeRateLimit).toHaveBeenCalledOnce();
+    }
+  );
+
+  test.each([
+    "/api/health",
+    "/api/o/open-token",
+    "/assets/app.js",
+    "/home",
+    "/openapi.json",
+  ])(
+    "keeps safe GET path %s outside the pre-auth limiter",
+    async (pathname) => {
+      const result = await getRequestRateLimit(
+        new Request(`https://quieter.email${pathname}`)
+      );
+
+      expect(result).toBeNull();
+      expect(consumeRateLimit).not.toHaveBeenCalled();
+    }
+  );
+
   test("caps fallback identities during an outage and admits traffic after expiry", async () => {
     vi.useFakeTimers();
     vi.setSystemTime(new Date("2026-09-07T00:00:00Z"));

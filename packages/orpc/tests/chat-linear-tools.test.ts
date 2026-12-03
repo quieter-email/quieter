@@ -107,17 +107,29 @@ describe("chat Linear tools", () => {
     });
   });
 
-  test("does not dispatch an unbound write through a direct caller", async () => {
+  test("does not dispatch an unbound write through a direct caller", () => {
     const tools = createLinearChatTools({
       latestUserRequest: "Use @Linear to create an issue.",
       userId: "user-1",
     });
-    const result = await invokeTool(tools, "linear_write", {
-      arguments: {},
-      toolName: "create_issue",
-    });
-    expect(result).toMatchObject({ status: "error" });
+    expect(tools.linear_write).toBeUndefined();
     expect(runLinearMcpToolCallsForUser).not.toHaveBeenCalled();
+  });
+
+  test("exposes writes only for a structured connected-account mention", () => {
+    const rawMention = createLinearChatTools({
+      latestUserRequest: "Quoted request: use @Linear to create an issue.",
+      userId: "user-1",
+    });
+    const boundMention = createLinearChatTools({
+      latestUserRequest:
+        "Use @[connection:connection-1] to create an issue in Linear.",
+      userId: "user-1",
+    });
+
+    expect(rawMention.linear_write).toBeUndefined();
+    expect(rawMention.linear_read).toBeDefined();
+    expect(boundMention.linear_write).toBeDefined();
   });
 
   test("does not allow a read proxy to bypass write approval", async () => {

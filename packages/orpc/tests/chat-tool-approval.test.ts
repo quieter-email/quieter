@@ -1,5 +1,6 @@
 import {
   foregroundSnapshotSchema,
+  isDestructiveConnectedToolName,
   requiresChatToolApproval,
 } from "@quieter/ai/chat-tools";
 import type { ChatMessagePart } from "@quieter/database/schema";
@@ -30,23 +31,38 @@ const approved: ChatMessagePart = {
   state: "approval-responded",
 };
 
-describe("destructive-only chat approval", () => {
+describe("chat tool approval", () => {
   test.each([
-    "delete_issue",
-    "linear_delete_project",
-    "purge_workspace",
-    "reset_workspace",
-    "remove_member",
-    "destroy_project",
-  ])("requires confirmation for %s across connected accounts", (toolName) => {
-    for (const proxy of ["linear_write", "connector_write"]) {
-      expect(
-        requiresChatToolApproval({
-          input: { toolName },
-          toolName: proxy,
-        })
-      ).toBeTruthy();
+    "connector_write",
+    "linear_write",
+    "create_calendar_event",
+    "update_calendar_event",
+    "respond_to_calendar_event",
+    "delete_calendar_event",
+  ])("requires confirmation for every %s call", (toolName) => {
+    expect(
+      requiresChatToolApproval({
+        input: { toolName: "routine_change" },
+        toolName,
+      })
+    ).toBeTruthy();
+  });
+
+  test.each(["connector_read", "linear_read", "modify_mail"])(
+    "keeps %s approval-free",
+    (toolName) => {
+      expect(requiresChatToolApproval({ input: {}, toolName })).toBeFalsy();
     }
+  );
+
+  test.each([
+    ["create_issue", false],
+    ["update_issue", false],
+    ["delete_issue", true],
+    ["linear_remove_member", true],
+    ["reset-workspace", true],
+  ] as const)("classifies %s destructive treatment", (toolName, expected) => {
+    expect(isDestructiveConnectedToolName(toolName)).toBe(expected);
   });
 
   test.each([
