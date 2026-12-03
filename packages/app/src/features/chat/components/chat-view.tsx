@@ -255,10 +255,52 @@ const ChatSession = ({
   useLayoutEffect(() => {
     latestRef.current = { props };
   });
-  const synchronizeHistory = async () => {
-    try {
-      await queryClient.query(chatQueryOptions(workspace.mailboxId, threadId));
-      if (mountedRef.current) {
+  const synchronizeHistory = useCallback(
+    async (
+      chatId: string,
+      recovery?: {
+        messageId: string;
+        setMessages: (update: (messages: UIMessage[]) => UIMessage[]) => void;
+      }
+    ) => {
+      try {
+        const savedPage = await queryClient.query({
+          ...chatQueryOptions(workspace.mailboxId, chatId),
+          ...(recovery === undefined ? {} : { staleTime: 0 }),
+        });
+        if (!mountedRef.current) {
+          return;
+        }
+        if (recovery !== undefined) {
+          const saved = savedPage.messages.find(
+            ({ id }) => id === recovery.messageId
+          );
+          if (saved !== undefined) {
+            const [canonical] = toCanonicalTranscript([saved]);
+            const parts = new Map(
+              canonical?.parts
+                .filter(isToolUIPart)
+                .map((part) => [part.toolCallId, part])
+            );
+            recovery.setMessages((messages) =>
+              messages.map((message) =>
+                message.id === recovery.messageId
+                  ? {
+                      ...message,
+                      parts: message.parts.map((part) =>
+                        isToolUIPart(part) && isUnconfirmedConnectorTool(part)
+                          ? (parts.get(part.toolCallId) ?? part)
+                          : part
+                      ),
+                    }
+                  : message
+              )
+            );
+          }
+        }
+        if (latestRef.current.props.chatId !== null || chatId !== threadId) {
+          return;
+        }
         const savedKey = `${workspace.mailboxId}:${threadId}`;
         if (queueKey !== savedKey) {
           queues.setState((current) => {
@@ -277,53 +319,16 @@ const ChatSession = ({
             readChatDraft(sessionId, queueKey)
           );
         }
-        props.onChatIdChange(threadId);
-      }
-    } catch (error) {
-      toastError(error, { boundary: "assistant-history" });
-    }
-  };
-  const hydrateConnectorRecovery = useCallback(
-    async (
-      target: { chatId: string; mailboxId: string; messageId: string },
-      setMessages: (update: (messages: UIMessage[]) => UIMessage[]) => void
-    ) => {
-      try {
-        const savedPage = await queryClient.query({
-          ...chatQueryOptions(target.mailboxId, target.chatId),
-          staleTime: 0,
-        });
-        const saved = savedPage.messages.find(
-          ({ id }) => id === target.messageId
-        );
-        if (saved === undefined || !mountedRef.current) {
-          return;
-        }
-        const [canonical] = toCanonicalTranscript([saved]);
-        const parts = new Map(
-          canonical?.parts
-            .filter(isToolUIPart)
-            .map((part) => [part.toolCallId, part])
-        );
-        setMessages((messages) =>
-          messages.map((message) =>
-            message.id === target.messageId
-              ? {
-                  ...message,
-                  parts: message.parts.map((part) =>
-                    isToolUIPart(part) && isUnconfirmedConnectorTool(part)
-                      ? (parts.get(part.toolCallId) ?? part)
-                      : part
-                  ),
-                }
-              : message
-          )
-        );
+        latestRef.current.props.onChatIdChange(threadId);
       } catch (error) {
-        toastError(error, { boundary: "assistant-connector-recovery" });
+        toastError(error, {
+          boundary: recovery
+            ? "assistant-connector-recovery"
+            : "assistant-history",
+        });
       }
     },
-    [queryClient]
+    [queryClient, queueKey, queues, sessionId, threadId, workspace.mailboxId]
   );
   const openEditedChat = async (
     edit: ChatEdit,
@@ -791,16 +796,6 @@ const ChatSession = ({
         const uncertainConnector = message.parts.some(
           isUnconfirmedConnectorTool
         );
-        if (uncertainConnector && edit === null && props.chatId !== null) {
-          void hydrateConnectorRecovery(
-            {
-              chatId: props.chatId,
-              mailboxId: workspace.mailboxId,
-              messageId: message.id,
-            },
-            chat.setMessages
-          );
-        }
         if (opensSettings) {
           // Settings has its own route. Let the chat finish persisting its
           // response, then retain the conversation in the return location.
@@ -825,10 +820,15 @@ const ChatSession = ({
         } else if (edit !== null) {
           void openEditedChat(edit, chat.setMessages);
         } else if (
-          props.chatId === null &&
-          (uncertainConnector || (!isAbort && !isError && !interrupted))
+          uncertainConnector ||
+          (props.chatId === null && !isAbort && !isError && !interrupted)
         ) {
-          void synchronizeHistory();
+          void synchronizeHistory(
+            threadId,
+            uncertainConnector
+              ? { messageId: message.id, setMessages: chat.setMessages }
+              : undefined
+          );
         }
       }
     },
@@ -1105,17 +1105,13 @@ const ChatSession = ({
         );
         if (
           mountedRef.current &&
-          props.chatId !== null &&
+          activeChatId === threadId &&
           stoppedMessage?.parts.some(isUnconfirmedConnectorTool) === true
         ) {
-          void hydrateConnectorRecovery(
-            {
-              chatId: activeChatId,
-              mailboxId: workspace.mailboxId,
-              messageId: foreground.exchangeId,
-            },
-            chatRef.current.setMessages
-          );
+          void synchronizeHistory(activeChatId, {
+            messageId: foreground.exchangeId,
+            setMessages: chatRef.current.setMessages,
+          });
         }
         updateChatQueue(queues, canceledQueueKey, { type: "canceled" });
       })();
@@ -1139,14 +1135,7 @@ const ChatSession = ({
       }
       subscription.unsubscribe();
     };
-  }, [
-    hydrateConnectorRecovery,
-    props.chatId,
-    queueKey,
-    queues,
-    threadId,
-    workspace,
-  ]);
+  }, [props.chatId, queueKey, queues, synchronizeHistory, threadId, workspace]);
 
   const streaming = chat.status === "streaming" || chat.status === "submitted";
   const requestPending =
