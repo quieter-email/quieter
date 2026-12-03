@@ -1,4 +1,5 @@
 import { getSafeAuthReturnTo } from "@quieter/app/lib/return-to";
+import { starterMailActions } from "@quieter/orpc/mail-agent/contracts";
 import { z } from "zod";
 
 const onboardingDestinations = new Set([
@@ -23,7 +24,13 @@ const onboardingDraftSchema = z.object({
   name: z.string().max(120).optional(),
   organizationId: z.string().optional(),
   returnTo: z.string().optional().transform(getOnboardingReturnTo),
-  step: z.union([z.literal(1), z.literal(2)]),
+  starterActions: z
+    .object({
+      mailboxId: z.string().optional(),
+      presetIds: z.array(z.enum(starterMailActions.map(({ id }) => id))),
+    })
+    .optional(),
+  step: z.union([z.literal(1), z.literal(2), z.literal(3)]),
   teamName: z.string().max(120),
   termsVersion: z.string().optional(),
 });

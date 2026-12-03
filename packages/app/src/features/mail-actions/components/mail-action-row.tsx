@@ -14,6 +14,7 @@ import { ReviewedActionEditor } from "@quieter/app/features/mail-actions/compone
 import { describeActionRestrictions } from "@quieter/app/features/mail-actions/domain/action-restrictions";
 import { applyMailboxSearchPatch } from "@quieter/app/features/mailbox/components/mailbox-workspace/use-mailbox-route-search";
 import { toastError } from "@quieter/app/lib/error-toast";
+import { getThreadWithDetailsOptions } from "@quieter/app/lib/mail/thread-query";
 import { orpc } from "@quieter/app/lib/orpc";
 import { mailboxSearchSchema } from "@quieter/app/route-search";
 import type { RouterInputs, RouterOutputs } from "@quieter/orpc";
@@ -201,6 +202,7 @@ const MailActionStatus = ({
   mailboxId: string;
 }) => {
   const navigate = useNavigate();
+  const queryClient = useQueryClient();
   const { invalidate } = useMailActionListUpdate(mailboxId);
   const retry = useMutation({
     ...orpc.mailAgent.retry.mutationOptions(),
@@ -217,19 +219,34 @@ const MailActionStatus = ({
       </Text>
     ) : null;
   }
-  const openConversation = () => {
-    void navigate({
-      search: (previous) =>
-        applyMailboxSearchPatch(mailboxSearchSchema.parse(previous), {
-          mailbox: "inbox",
-          mailboxId,
-          messageId: null,
-          threadId: status.threadId,
-          view: "inbox",
-          workspace: null,
-        }),
-      to: "/",
-    });
+  const openConversation = async () => {
+    try {
+      let messageId = status.messageId ?? null;
+      if (messageId === null) {
+        const thread = await queryClient.query(
+          getThreadWithDetailsOptions(mailboxId, status.threadId)
+        );
+        messageId =
+          thread.messages.findLast((message) => !message.draftId)?.id ?? null;
+      }
+      if (messageId === null) {
+        throw new Error("The conversation has no available messages.");
+      }
+      await navigate({
+        search: (previous) =>
+          applyMailboxSearchPatch(mailboxSearchSchema.parse(previous), {
+            mailbox: "inbox",
+            mailboxId,
+            messageId,
+            threadId: status.threadId,
+            view: "inbox",
+            workspace: null,
+          }),
+        to: "/",
+      });
+    } catch (error) {
+      toastError(error, { boundary: "mail-action-conversation" });
+    }
   };
   if (status.status === "queued" || status.status === "running") {
     return (
@@ -274,7 +291,9 @@ const MailActionStatus = ({
           </Button>
         ) : null}
         <Button
-          onClick={openConversation}
+          onClick={() => {
+            void openConversation();
+          }}
           size="xs"
           type="button"
           variant="ghost"
@@ -288,7 +307,9 @@ const MailActionStatus = ({
   return (
     <Button
       aria-label={`${ran}. View the latest conversation`}
-      onClick={openConversation}
+      onClick={() => {
+        void openConversation();
+      }}
       size="text"
       title="View the latest conversation"
       type="button"
