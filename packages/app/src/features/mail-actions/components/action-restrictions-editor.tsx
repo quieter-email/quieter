@@ -1,6 +1,15 @@
 "use client";
 
-import { Add01Icon, Cancel01Icon } from "@hugeicons/core-free-icons";
+import {
+  Add01Icon,
+  ArrowDown01Icon,
+  Cancel01Icon,
+  FilterHorizontalIcon,
+  SparklesIcon,
+  TextAlignLeftIcon,
+  TextIcon,
+  UserIcon,
+} from "@hugeicons/core-free-icons";
 import {
   useRecipientSuggestions,
   useRecipientSuggestionScope,
@@ -13,33 +22,84 @@ import {
   ComposerContextChip,
   ComposerInputGroup,
 } from "@quieter/ui/composer-chrome";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "@quieter/ui/dropdown-menu";
 import { FieldControl } from "@quieter/ui/field";
 import { Icon } from "@quieter/ui/icon";
 import { IconButtonTooltip } from "@quieter/ui/icon-button-tooltip";
 import { Text } from "@quieter/ui/text";
 import type { KeyboardEvent } from "react";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { z } from "zod";
 
-type Condition = "body" | "semantic" | "sender" | "subject";
+export type Condition = "body" | "semantic" | "sender" | "subject";
 type SenderDraft = {
-  errorId?: string;
+  error?: { id: string; message: string };
   onChange: (value: string) => void;
   value: string;
 };
 
 const conditions = [
-  { addLabel: "Sender", id: "sender", label: "From" },
-  { addLabel: "Subject", id: "subject", label: "Subject contains" },
-  { addLabel: "Message text", id: "body", label: "Message contains" },
-  { addLabel: "Kind of mail", id: "semantic", label: "Looks like" },
+  {
+    icon: UserIcon,
+    id: "sender",
+    label: "From",
+    placeholder: "Name or address",
+  },
+  {
+    icon: TextIcon,
+    id: "subject",
+    label: "Subject contains",
+    placeholder: "Type a phrase, then press Enter",
+  },
+  {
+    icon: TextAlignLeftIcon,
+    id: "body",
+    label: "Message contains",
+    placeholder: "Type a phrase, then press Enter",
+  },
+  {
+    icon: SparklesIcon,
+    id: "semantic",
+    label: "Looks like",
+    placeholder: "Invoices and receipts",
+  },
 ] as const satisfies readonly {
-  addLabel: string;
+  icon: typeof UserIcon;
   id: Condition;
   label: string;
+  placeholder: string;
 }[];
 
 const termLimits = { body: 8, sender: 32, subject: 8 } as const;
+
+/**
+ * Shown conditions have a value or were added and left empty; the rest can
+ * still be added.
+ */
+export const splitConditions = (
+  value: ActionRestrictions,
+  senderDraft: string,
+  added: ReadonlySet<Condition>
+) => {
+  const hasValue: Record<Condition, boolean> = {
+    body: value.bodyIncludes.length > 0,
+    semantic: value.semantic.trim().length > 0,
+    sender: value.senderAddresses.length > 0 || senderDraft.length > 0,
+    subject: value.subjectIncludes.length > 0,
+  };
+  const isShown = (id: Condition) => hasValue[id] || added.has(id);
+  return {
+    available: conditions
+      .filter((condition) => !isShown(condition.id))
+      .map((condition) => condition.id),
+    shown: conditions.filter((condition) => isShown(condition.id)),
+  };
+};
 
 const TermsField = ({
   disabled,
@@ -115,8 +175,8 @@ const TermsField = ({
     }
   };
   const inputProps = {
-    "aria-describedby": senderDraft?.errorId,
-    "aria-invalid": senderDraft?.errorId ? true : undefined,
+    "aria-describedby": senderDraft?.error?.id,
+    "aria-invalid": senderDraft?.error ? true : undefined,
     "aria-label": label,
     autoFocus: focusOnMount,
     disabled: disabled || terms.length >= limit,
@@ -125,7 +185,7 @@ const TermsField = ({
   };
 
   return (
-    <ComposerInputGroup>
+    <ComposerInputGroup size="sm">
       {terms.map((term) => (
         <ComposerContextChip
           disabled={disabled}
@@ -184,172 +244,203 @@ const TermsField = ({
   );
 };
 
+const rowGridClassName =
+  "grid grid-cols-[minmax(0,1fr)_auto] items-start gap-x-2 gap-y-1 @md:grid-cols-[6rem_minmax(0,28rem)_auto]";
+
 /**
- * Conditions for when an action runs. It starts at all incoming mail and
- * reveals only the conditions the reader adds; the caller shows the summary.
+ * The conditions an action has, one labelled row each. Mail must match every
+ * row; the caller owns which conditions are shown and how they are added.
  */
-export const ActionRestrictionsEditor = ({
-  disabled = false,
+export const ActionConditionRows = ({
+  disabled,
+  focusCondition,
   mailboxId,
   onChange,
+  onRemove,
   senderDraft,
+  shown,
   value,
 }: {
-  disabled?: boolean;
+  disabled: boolean;
+  /** The condition the reader just added; its field takes focus. */
+  focusCondition: Condition | null;
   mailboxId: string;
   onChange: (value: ActionRestrictions) => void;
+  onRemove: (condition: Condition) => void;
   senderDraft: SenderDraft;
+  shown: ReturnType<typeof splitConditions>["shown"];
   value: ActionRestrictions;
-}) => {
-  const [added, setAdded] = useState<ReadonlySet<Condition>>(() => new Set());
-  // The add button unmounts on click, so focus moves to the field it reveals.
-  const [lastAdded, setLastAdded] = useState<Condition | null>(null);
-  const hasValue: Record<Condition, boolean> = {
-    body: value.bodyIncludes.length > 0,
-    semantic: value.semantic.trim().length > 0,
-    sender: value.senderAddresses.length > 0 || senderDraft.value.length > 0,
-    subject: value.subjectIncludes.length > 0,
-  };
-  const shown = conditions.filter(
-    (condition) => hasValue[condition.id] || added.has(condition.id)
-  );
-  const available = conditions.filter(
-    (condition) => !hasValue[condition.id] && !added.has(condition.id)
-  );
-  const remove = (condition: Condition) => {
-    if (condition === "sender") {
-      senderDraft.onChange("");
-    }
-    setAdded((current) => {
-      const next = new Set(current);
-      next.delete(condition);
-      return next;
-    });
-    onChange({
-      ...value,
-      ...(condition === "body" ? { bodyIncludes: [] } : {}),
-      ...(condition === "semantic" ? { semantic: "" } : {}),
-      ...(condition === "sender" ? { senderAddresses: [] } : {}),
-      ...(condition === "subject" ? { subjectIncludes: [] } : {}),
-    });
-  };
-
-  return (
-    <fieldset className="@container min-w-0 space-y-3">
-      <legend className="sr-only">When this action runs</legend>
-      {shown.length > 0 ? (
-        <ul className="space-y-2">
-          {shown.map((condition) => (
-            <li
-              className="grid grid-cols-[minmax(0,1fr)_auto] items-start gap-x-1 gap-y-1 @md:grid-cols-[8rem_minmax(0,1fr)_auto] @md:items-center"
-              key={condition.id}
-            >
+}) => (
+  <fieldset className="@container min-w-0">
+    <legend className="sr-only">When this action runs</legend>
+    <ul className="space-y-2">
+      {shown.map((condition) => (
+        <li className={rowGridClassName} key={condition.id}>
+          <div className="col-span-2 @md:col-span-1 @md:pt-1.5">
+            <Text as="span" size="sm" tone="muted">
+              {condition.label}
+            </Text>
+          </div>
+          <div className="min-w-0 space-y-1.5">
+            {condition.id === "semantic" ? (
+              <FieldControl
+                aria-label={condition.label}
+                // oxlint-disable-next-line jsx-a11y/no-autofocus -- Only the field the reader just added takes focus.
+                autoFocus={focusCondition === "semantic"}
+                disabled={disabled}
+                maxLength={320}
+                onChange={(event) => {
+                  onChange({ ...value, semantic: event.currentTarget.value });
+                }}
+                placeholder={condition.placeholder}
+                value={value.semantic}
+              />
+            ) : (
+              <TermsField
+                disabled={disabled}
+                focusOnMount={focusCondition === condition.id}
+                label={condition.label}
+                limit={termLimits[condition.id]}
+                mailboxId={condition.id === "sender" ? mailboxId : null}
+                onChange={(terms) => {
+                  onChange({
+                    ...value,
+                    ...(condition.id === "body" ? { bodyIncludes: terms } : {}),
+                    ...(condition.id === "sender"
+                      ? { senderAddresses: terms }
+                      : {}),
+                    ...(condition.id === "subject"
+                      ? { subjectIncludes: terms }
+                      : {}),
+                  });
+                }}
+                placeholder={condition.placeholder}
+                senderDraft={
+                  condition.id === "sender" ? senderDraft : undefined
+                }
+                terms={
+                  {
+                    body: value.bodyIncludes,
+                    sender: value.senderAddresses,
+                    subject: value.subjectIncludes,
+                  }[condition.id]
+                }
+              />
+            )}
+            {condition.id === "sender" && senderDraft.error ? (
               <Text
-                as="span"
-                className="col-span-2 @md:col-span-1"
-                size="sm"
-                tone="muted"
+                id={senderDraft.error.id}
+                role="alert"
+                size="caption"
+                tone="destructive"
               >
-                {condition.label}
+                {senderDraft.error.message}
               </Text>
-              {condition.id === "semantic" ? (
-                <FieldControl
-                  aria-label="Kind of mail"
-                  // oxlint-disable-next-line jsx-a11y/no-autofocus -- Only the field the reader just added takes focus.
-                  autoFocus={lastAdded === "semantic"}
-                  chrome="composer"
-                  disabled={disabled}
-                  maxLength={320}
-                  onChange={(event) => {
-                    onChange({ ...value, semantic: event.currentTarget.value });
-                  }}
-                  placeholder="Invoices and receipts"
-                  value={value.semantic}
-                />
-              ) : (
-                <TermsField
-                  disabled={disabled}
-                  focusOnMount={lastAdded === condition.id}
-                  label={condition.label}
-                  limit={termLimits[condition.id]}
-                  mailboxId={condition.id === "sender" ? mailboxId : null}
-                  onChange={(terms) => {
-                    onChange({
-                      ...value,
-                      ...(condition.id === "body"
-                        ? { bodyIncludes: terms }
-                        : {}),
-                      ...(condition.id === "sender"
-                        ? { senderAddresses: terms }
-                        : {}),
-                      ...(condition.id === "subject"
-                        ? { subjectIncludes: terms }
-                        : {}),
-                    });
-                  }}
-                  placeholder={
-                    condition.id === "sender"
-                      ? "Name or address"
-                      : "Type a phrase, then press Enter"
-                  }
-                  senderDraft={
-                    condition.id === "sender" ? senderDraft : undefined
-                  }
-                  terms={
-                    {
-                      body: value.bodyIncludes,
-                      sender: value.senderAddresses,
-                      subject: value.subjectIncludes,
-                    }[condition.id]
-                  }
-                />
-              )}
-              <IconButtonTooltip label={`Remove ${condition.addLabel}`}>
-                <Button
-                  aria-label={`Remove ${condition.addLabel}`}
-                  disabled={disabled}
-                  onClick={() => {
-                    remove(condition.id);
-                  }}
-                  size="icon-sm"
-                  type="button"
-                  variant="ghost"
-                >
-                  <Icon aria-hidden icon={Cancel01Icon} />
-                </Button>
-              </IconButtonTooltip>
-            </li>
-          ))}
-        </ul>
-      ) : null}
+            ) : null}
+          </div>
+          <div className="flex h-8 items-center">
+            <IconButtonTooltip label={`Remove ${condition.label}`}>
+              <Button
+                aria-label={`Remove ${condition.label}`}
+                disabled={disabled}
+                onClick={() => {
+                  onRemove(condition.id);
+                }}
+                size="icon-sm"
+                type="button"
+                variant="ghost"
+              >
+                <Icon aria-hidden icon={Cancel01Icon} />
+              </Button>
+            </IconButtonTooltip>
+          </div>
+        </li>
+      ))}
       {shown.length > 1 ? (
-        <Text as="p" size="caption" tone="muted">
-          Mail must match every condition. Any listed sender counts.
-        </Text>
-      ) : null}
-      {available.length > 0 ? (
-        <div className="flex flex-wrap items-center gap-1">
-          <Text as="span" className="me-1" size="caption" tone="muted">
-            {shown.length === 0 ? "Narrow it to" : "Add"}
+        <li className={rowGridClassName}>
+          <Text
+            as="p"
+            className="col-span-2 @md:col-span-1 @md:col-start-2"
+            size="caption"
+            tone="muted"
+          >
+            Mail must match every condition. Any listed sender counts.
           </Text>
-          {available.map((condition) => (
-            <Button
-              disabled={disabled}
-              key={condition.id}
-              onClick={() => {
-                setAdded((current) => new Set([...current, condition.id]));
-                setLastAdded(condition.id);
-              }}
-              size="xs"
-              type="button"
-              variant="secondary"
-            >
-              <Icon aria-hidden icon={Add01Icon} />
-              {condition.addLabel}
-            </Button>
-          ))}
-        </div>
+        </li>
       ) : null}
-    </fieldset>
+    </ul>
+  </fieldset>
+);
+
+/**
+ * Adds one condition from a menu. With none set it reads as the action's
+ * scope, all incoming mail, so the default needs no extra label.
+ */
+export const AddConditionMenu = ({
+  available,
+  defaultOpen = false,
+  disabled,
+  hasConditions,
+  onAdd,
+}: {
+  available: readonly Condition[];
+  defaultOpen?: boolean;
+  disabled: boolean;
+  hasConditions: boolean;
+  onAdd: (condition: Condition) => void;
+}) => {
+  // The new field takes focus, so closing after a choice must not return it.
+  const choseCondition = useRef(false);
+  return (
+    <DropdownMenu
+      defaultOpen={defaultOpen}
+      onOpenChange={(open) => {
+        if (open) {
+          choseCondition.current = false;
+        }
+      }}
+    >
+      <DropdownMenuTrigger
+        aria-label={
+          hasConditions
+            ? "Add a condition"
+            : "Runs on all incoming mail. Add a condition"
+        }
+        disabled={disabled}
+        render={<Button size="sm" type="button" variant="secondary" />}
+      >
+        {hasConditions ? (
+          <>
+            <Icon aria-hidden icon={Add01Icon} />
+            Condition
+          </>
+        ) : (
+          <>
+            <Icon aria-hidden icon={FilterHorizontalIcon} />
+            All incoming mail
+            <Icon aria-hidden icon={ArrowDown01Icon} tone="muted" />
+          </>
+        )}
+      </DropdownMenuTrigger>
+      <DropdownMenuContent
+        align="start"
+        finalFocus={() => !choseCondition.current}
+      >
+        {conditions
+          .filter((condition) => available.includes(condition.id))
+          .map((condition) => (
+            <DropdownMenuItem
+              key={condition.id}
+              onSelect={() => {
+                choseCondition.current = true;
+                onAdd(condition.id);
+              }}
+            >
+              <Icon aria-hidden icon={condition.icon} />
+              {condition.label}
+            </DropdownMenuItem>
+          ))}
+      </DropdownMenuContent>
+    </DropdownMenu>
   );
 };

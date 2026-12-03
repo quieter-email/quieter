@@ -107,7 +107,12 @@ import {
   DropdownMenuTrigger,
   DropdownMenuViewport,
 } from "@quieter/ui/dropdown-menu";
-import { Field, FieldDescription, FieldLabel } from "@quieter/ui/field";
+import {
+  Field,
+  FieldControl,
+  FieldDescription,
+  FieldLabel,
+} from "@quieter/ui/field";
 import { Icon } from "@quieter/ui/icon";
 import { IconButtonTooltip } from "@quieter/ui/icon-button-tooltip";
 import { ChevronRightIcon } from "@quieter/ui/icons";
@@ -649,6 +654,7 @@ export const DesignSystemShowcase = ({
   const [location, setLocation] = useState("");
   const [recipient, setRecipient] = useState("");
   const [showRecipientChip, setShowRecipientChip] = useState(true);
+  const [showSenderChip, setShowSenderChip] = useState(true);
   const [suggestionsOpen, setSuggestionsOpen] = useState(false);
   const [date, setDate] = useState("2026-10-27");
   const [time, setTime] = useState("14:35");
@@ -994,6 +1000,24 @@ export const DesignSystemShowcase = ({
               />
             </ComposerInputGroup>
           </Field>
+        </Row>
+        <Row label="Compact token field">
+          <ComposerInputGroup className="max-w-md" size="sm">
+            {showSenderChip ? (
+              <ComposerContextChip
+                label="orders@example.com"
+                onRemove={() => {
+                  setShowSenderChip(false);
+                }}
+                surface="field"
+              />
+            ) : null}
+            <FieldControl
+              aria-label="Example sender"
+              chrome="composer-token"
+              placeholder="Name or address"
+            />
+          </ComposerInputGroup>
         </Row>
         <Row label="Date and time">
           <div className="grid w-full max-w-64 grid-cols-2 gap-2">

@@ -370,13 +370,14 @@ export const MailActionRow = ({
 
   if (editing !== null) {
     return (
-      <li className="py-1">
+      // The editor shares the list's Section fill, so a quiet edge marks the
+      // row being edited.
+      <li className="rounded-section ring-1 ring-border">
         <ActionComposer
-          focusOnMount={editing === "instruction"}
           canDictate={canDictate}
+          focus={editing}
           initialInstruction={action.instruction}
           initialRestrictions={action.restrictions}
-          initialRestrictionsOpen={editing === "conditions"}
           mailboxId={mailboxId}
           mode="edit"
           onCancel={() => {
@@ -411,9 +412,9 @@ export const MailActionRow = ({
   return (
     <li
       aria-busy={action.titlePending || undefined}
-      className="flex min-w-0 items-center gap-3 rounded-xl px-3 py-2.5 transition-colors hover:bg-muted"
+      className="flex min-w-0 items-center gap-4 px-3.5 py-2.5"
     >
-      <div className="@container min-w-0 flex-1 space-y-1">
+      <div className="@container min-w-0 flex-1 space-y-0.5">
         <div className="flex min-w-0 items-center gap-2">
           <Text
             as="h3"
@@ -434,7 +435,7 @@ export const MailActionRow = ({
         {action.title === null ? null : (
           <Text
             as="p"
-            size="caption"
+            size="sm"
             title={action.instruction}
             tone="muted"
             truncate
@@ -442,7 +443,7 @@ export const MailActionRow = ({
             {action.instruction}
           </Text>
         )}
-        <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 @md:flex-nowrap">
+        <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 pt-1.5 @md:flex-nowrap">
           {canManage ? (
             <PillButton
               aria-label={`${label} runs on ${summary}. Change conditions`}

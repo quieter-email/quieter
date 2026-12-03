@@ -9,6 +9,7 @@ import { MailSubviewHeader } from "@quieter/app/features/mailbox/components/mail
 import { toastError } from "@quieter/app/lib/error-toast";
 import { orpc } from "@quieter/app/lib/orpc";
 import { Button } from "@quieter/ui/button";
+import { Surface } from "@quieter/ui/surface";
 import { Text } from "@quieter/ui/text";
 import { WorkspaceHeader } from "@quieter/ui/workspace-section";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -83,7 +84,7 @@ export const MailActionsWorkspace = ({
     content = <LoadingState label="Loading actions" />;
   } else if (query.isError) {
     content = (
-      <div className="flex flex-col items-start gap-2 px-3 py-6">
+      <div className="flex flex-col items-start gap-2 px-3.5 py-6">
         <Text as="p" size="sm" tone="muted">
           Could not load actions.
         </Text>
@@ -101,7 +102,7 @@ export const MailActionsWorkspace = ({
     );
   } else {
     content = (
-      <div className="space-y-4">
+      <div className="space-y-2">
         {canManage ? (
           <ActionComposer
             canDictate={canManage}
@@ -133,7 +134,7 @@ export const MailActionsWorkspace = ({
             pending={create.isPending}
           />
         ) : (
-          <div className="px-3">
+          <div className="px-3.5 py-2">
             <Text as="p" size="sm" tone="muted">
               You can see the actions in this inbox. Changing them needs
               permission to manage it.
@@ -141,7 +142,7 @@ export const MailActionsWorkspace = ({
           </div>
         )}
         {actions.length === 0 ? (
-          <div className="space-y-1 px-3 py-2">
+          <div className="space-y-1 px-3.5 py-2">
             <Text as="p" size="sm">
               Actions handle new mail for you as it arrives.
             </Text>
@@ -153,18 +154,20 @@ export const MailActionsWorkspace = ({
             </Text>
           </div>
         ) : (
-          <ul aria-label="Actions" className="flex flex-col gap-0.5">
-            {actions.map((action) => (
-              <MailActionRow
-                action={action}
-                canDictate={canManage}
-                canManage={canManage}
-                key={action.id}
-                mailboxId={mailboxId}
-                onEdited={extendTitlePolling}
-              />
-            ))}
-          </ul>
+          <Surface padding="none">
+            <ul aria-label="Actions" className="py-1">
+              {actions.map((action) => (
+                <MailActionRow
+                  action={action}
+                  canDictate={canManage}
+                  canManage={canManage}
+                  key={action.id}
+                  mailboxId={mailboxId}
+                  onEdited={extendTitlePolling}
+                />
+              ))}
+            </ul>
+          </Surface>
         )}
       </div>
     );
@@ -175,9 +178,7 @@ export const MailActionsWorkspace = ({
       <WorkspaceHeader>
         <MailSubviewHeader onOpenSidebar={onOpenSidebar} title="Actions" />
       </WorkspaceHeader>
-      <div className="@container min-h-0 flex-1 overflow-y-auto px-2 pb-2">
-        <div className="mx-auto w-full @4xl:max-w-3xl">{content}</div>
-      </div>
+      <div className="min-h-0 flex-1 overflow-y-auto px-2 pb-2">{content}</div>
     </>
   );
 };

@@ -30,7 +30,7 @@ const textareaVariants = cva(
         inline:
           "[field-sizing:content] max-h-40 min-h-7 resize-none border-border px-2 py-1 text-body-sm",
         prompt:
-          "[field-sizing:content] max-h-40 min-h-16 resize-none rounded-none border-0 bg-transparent px-0 py-2 text-body-sm focus-visible:ring-0",
+          "[field-sizing:content] max-h-40 min-h-9 resize-none rounded-none border-0 bg-transparent px-0 py-2 text-body-sm focus-visible:ring-0",
       },
     },
   }

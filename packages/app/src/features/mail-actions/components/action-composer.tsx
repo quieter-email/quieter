@@ -1,8 +1,12 @@
 "use client";
 
 import { Mic01Icon } from "@hugeicons/core-free-icons";
-import { ActionRestrictionsEditor } from "@quieter/app/features/mail-actions/components/action-restrictions-editor";
-import { describeActionRestrictions } from "@quieter/app/features/mail-actions/domain/action-restrictions";
+import {
+  ActionConditionRows,
+  AddConditionMenu,
+  splitConditions,
+} from "@quieter/app/features/mail-actions/components/action-restrictions-editor";
+import type { Condition } from "@quieter/app/features/mail-actions/components/action-restrictions-editor";
 import type { ActionRestrictions } from "@quieter/app/features/mail-actions/domain/action-restrictions";
 import { useDictation } from "@quieter/app/lib/use-dictation";
 import { extractMailAddress } from "@quieter/mail/compose/schema";
@@ -13,8 +17,6 @@ import {
 } from "@quieter/ui/composer-chrome";
 import { Icon } from "@quieter/ui/icon";
 import { IconButtonTooltip } from "@quieter/ui/icon-button-tooltip";
-import { PillButton } from "@quieter/ui/pill";
-import { Text } from "@quieter/ui/text";
 import { Textarea } from "@quieter/ui/textarea";
 import { useId, useRef, useState } from "react";
 import { z } from "zod";
@@ -23,26 +25,25 @@ const MAX_INSTRUCTION_LENGTH = 4000;
 
 /**
  * The one field for adding or editing an action: the instruction, typed or
- * dictated, and an optional sentence-like "Runs on" editor. Dictation only
- * fills the field; the reader still submits it.
+ * dictated, and optional conditions added from a menu. Dictation only fills
+ * the field; the reader still submits it.
  */
 export const ActionComposer = ({
-  focusOnMount = false,
   canDictate,
+  focus = null,
   initialInstruction = "",
   initialRestrictions,
-  initialRestrictionsOpen = false,
   mailboxId,
   mode,
   onCancel,
   onSubmit,
   pending,
 }: {
-  focusOnMount?: boolean;
   canDictate: boolean;
+  /** Where focus goes when an inline editor opens. */
+  focus?: "conditions" | "instruction" | null;
   initialInstruction?: string;
   initialRestrictions: ActionRestrictions;
-  initialRestrictionsOpen?: boolean;
   mailboxId: string;
   mode: "add" | "edit";
   onCancel?: () => void;
@@ -53,14 +54,19 @@ export const ActionComposer = ({
   }) => Promise<boolean>;
   pending: boolean;
 }) => {
-  const restrictionsId = useId();
   const senderErrorId = useId();
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const [instruction, setInstruction] = useState(initialInstruction);
   const [restrictions, setRestrictions] = useState(initialRestrictions);
   const [senderInput, setSenderInput] = useState("");
-  const [restrictionsOpen, setRestrictionsOpen] = useState(
-    initialRestrictionsOpen
+  const [added, setAdded] = useState<ReadonlySet<Condition>>(() => new Set());
+  // Focus follows the condition the reader just chose, or the first one when
+  // an inline editor opens on the conditions.
+  const [focusCondition, setFocusCondition] = useState<Condition | null>(() =>
+    focus === "conditions"
+      ? (splitConditions(initialRestrictions, "", new Set()).shown[0]?.id ??
+        null)
+      : null
   );
   const dictation = useDictation({
     boundary: "mail-actions",
@@ -97,7 +103,11 @@ export const ActionComposer = ({
     semantic: restrictions.semantic.trim(),
     senderAddresses,
   };
-  const summary = describeActionRestrictions(submittedRestrictions);
+  const { available, shown } = splitConditions(
+    restrictions,
+    senderInput,
+    added
+  );
   const dictationLabel = dictation.isSupported
     ? "Dictate"
     : "Dictation is unavailable in this browser";
@@ -113,7 +123,8 @@ export const ActionComposer = ({
     if (reset) {
       setInstruction(initialInstruction);
       setRestrictions(initialRestrictions);
-      setRestrictionsOpen(false);
+      setAdded(new Set());
+      setFocusCondition(null);
       setSenderInput("");
     }
   };
@@ -130,7 +141,7 @@ export const ActionComposer = ({
         <Textarea
           aria-label="What should happen when mail arrives?"
           // oxlint-disable-next-line jsx-a11y/no-autofocus -- Inline editing moves focus into the field the reader chose to edit.
-          autoFocus={focusOnMount}
+          autoFocus={focus === "instruction"}
           disabled={pending}
           maxLength={MAX_INSTRUCTION_LENGTH}
           onChange={(event) => {
@@ -154,53 +165,59 @@ export const ActionComposer = ({
           value={instruction}
           variant="prompt"
         />
-        {restrictionsOpen ? (
-          <div className="pb-2" id={restrictionsId}>
-            <ActionRestrictionsEditor
+        {shown.length > 0 ? (
+          <div className="pt-1 pb-2">
+            <ActionConditionRows
               disabled={pending}
+              focusCondition={focusCondition}
               mailboxId={mailboxId}
               onChange={setRestrictions}
+              onRemove={(condition) => {
+                if (condition === "sender") {
+                  setSenderInput("");
+                }
+                setAdded((current) => {
+                  const next = new Set(current);
+                  next.delete(condition);
+                  return next;
+                });
+                setRestrictions((current) => ({
+                  ...current,
+                  ...(condition === "body" ? { bodyIncludes: [] } : {}),
+                  ...(condition === "semantic" ? { semantic: "" } : {}),
+                  ...(condition === "sender" ? { senderAddresses: [] } : {}),
+                  ...(condition === "subject" ? { subjectIncludes: [] } : {}),
+                }));
+              }}
               senderDraft={{
-                errorId: invalidSender ? senderErrorId : undefined,
+                error: invalidSender
+                  ? {
+                      id: senderErrorId,
+                      message:
+                        "Enter a full address, such as alice@example.com.",
+                    }
+                  : undefined,
                 onChange: setSenderInput,
                 value: senderInput,
               }}
+              shown={shown}
               value={restrictions}
             />
           </div>
         ) : null}
-        {invalidSender ? (
-          <Text
-            id={senderErrorId}
-            role="alert"
-            size="caption"
-            tone="destructive"
-          >
-            Enter a valid sender address or remove the sender condition.
-          </Text>
-        ) : null}
         <div className="flex min-w-0 flex-wrap items-center justify-between gap-2 pb-0.5">
-          <div className="flex min-w-0 items-center gap-1.5">
-            <Text as="span" className="shrink-0" size="caption" tone="muted">
-              Runs on
-            </Text>
-            <PillButton
-              aria-controls={restrictionsOpen ? restrictionsId : undefined}
-              aria-expanded={restrictionsOpen}
-              aria-label={`Runs on ${summary}. ${restrictionsOpen ? "Hide" : "Change"} conditions`}
-              // oxlint-disable-next-line shadcn/no-restyle -- Truncation is layout: a long condition summary must not widen the composer.
-              className="min-w-0 shrink"
+          {available.length > 0 ? (
+            <AddConditionMenu
+              available={available}
+              defaultOpen={focus === "conditions" && shown.length === 0}
               disabled={pending}
-              onClick={() => {
-                setRestrictionsOpen((open) => !open);
+              hasConditions={shown.length > 0}
+              onAdd={(condition) => {
+                setAdded((current) => new Set([...current, condition]));
+                setFocusCondition(condition);
               }}
-              size="xs"
-              title={summary}
-              tone="neutral"
-            >
-              <span className="truncate">{summary}</span>
-            </PillButton>
-          </div>
+            />
+          ) : null}
           <div className="ms-auto flex shrink-0 items-center gap-1">
             {dictating ? (
               <ComposerDictationControl

@@ -105,11 +105,19 @@ export const ComposerContextChip = ({
 
 export const ComposerInputGroup = ({
   className,
+  size = "default",
   ...props
-}: ComponentPropsWithoutRef<"div">) => (
+}: ComponentPropsWithoutRef<"div"> & {
+  /** `sm` matches a default field, e.g. inline action conditions. */
+  size?: "default" | "sm";
+}) => (
   <div
     className={cn(
-      "flex min-h-10 min-w-0 flex-1 flex-wrap items-center gap-1 rounded-xl border border-transparent bg-detail px-2 py-1 focus-within:bg-control-hover has-aria-invalid:border-destructive",
+      "flex min-w-0 flex-1 flex-wrap items-center gap-1 border border-transparent bg-detail focus-within:bg-control-hover has-aria-invalid:border-destructive",
+      {
+        "min-h-10 rounded-xl px-2 py-1": size === "default",
+        "min-h-8 rounded-md px-1.5 py-px": size === "sm",
+      },
       className
     )}
     {...props}
