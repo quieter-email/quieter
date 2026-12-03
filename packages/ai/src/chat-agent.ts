@@ -18,7 +18,12 @@ import {
   calendarListToolResultSchema,
   calendarToolErrorSchema,
   calendarWriteInputSchemas,
+  modifyMailActionSchema,
+  modifyMailBatchInputSchema,
+  modifyMailInputSchema,
 } from "./chat-tools";
+
+export { modifyMailBatchInputSchema } from "./chat-tools";
 
 export const mailReferencePrompt = `Use this exact internal Markdown link format when referring to a specific email.
 
@@ -73,10 +78,10 @@ Read one Gmail message with its full body and attachment metadata. Use when you 
 List the user's Gmail labels, including system and custom labels. Use when the user asks about labels or you need label ids/names before organizing mail.
 
 ### modify_mail
-Apply a mailbox action to a single message or thread: mark_read, mark_unread, star, unstar, trash, or untrash. Use the message ID for a matching email. Use a thread ID when the user asks to act on the entire conversation.
+Propose a mailbox action for a single message or thread: mark_read, mark_unread, star, unstar, trash, or untrash. Use the message ID for a matching email. Use a thread ID when the user asks to act on the entire conversation. Every action requires confirmation before it executes.
 
 ### modify_mail_batch
-Apply one mailbox action to up to 50 exact message IDs or thread IDs and return per-target receipts. Thread actions affect the entire conversation. Writes can change which items appear on subsequent search pages. Only count confirmed successes.
+Propose one mailbox action for up to 50 exact message IDs or thread IDs. Every batch requires confirmation before it executes. Thread actions affect the entire conversation. Writes can change which items appear on subsequent search pages. Only count confirmed successes.
 
 ### open_compose, open_inline_compose and edit_compose
 Use open_compose for a new email. For a reply, reply-all or forward, read the thread and call open_inline_compose with its threadId, the desired action and the source messageId. It opens the conversation's inline composer with the complete recipients, subject, quote, attachments and threading metadata. Include the authored body in bodyText to put the reply directly in the thread. Use edit_compose with the current draftId and revision for follow-up edits. bodyText edits retain the existing quote and signature. Never recreate reply or forward metadata in a new-message composer.
@@ -385,25 +390,16 @@ export const gmailLabelListResultSchema = z.discriminatedUnion("status", [
 
 export type GmailLabelListResult = z.infer<typeof gmailLabelListResultSchema>;
 
-const modifyMailActions = [
-  "mark_read",
-  "mark_unread",
-  "star",
-  "unstar",
-  "trash",
-  "untrash",
-] as const;
-
 export const modifyMailResultSchema = z.discriminatedUnion("status", [
   z.object({
-    action: z.enum(modifyMailActions),
+    action: modifyMailActionSchema,
     category: mailCategorySchema,
     id: z.string(),
     status: z.literal("success"),
     target: z.enum(["message", "thread"]),
   }),
   toolErrorSchema.extend({
-    action: z.enum(modifyMailActions),
+    action: modifyMailActionSchema,
     category: mailCategorySchema,
     id: z.string(),
     target: z.enum(["message", "thread"]),
@@ -411,14 +407,6 @@ export const modifyMailResultSchema = z.discriminatedUnion("status", [
 ]);
 
 export type ModifyMailResult = z.infer<typeof modifyMailResultSchema>;
-
-export const modifyMailBatchInputSchema = z.strictObject({
-  action: z.enum(modifyMailActions),
-  ids: z.array(z.string().trim().min(1).max(256)).min(1).max(50).meta({
-    description: "Exact message IDs or thread IDs returned by mailbox tools.",
-  }),
-  target: z.enum(["message", "thread"]),
-});
 
 export const modifyMailBatchResultSchema = z.object({
   action: modifyMailBatchInputSchema.shape.action,
@@ -469,7 +457,7 @@ export type GmailReadOnlyToolsContext = {
 
 export type GmailToolsContext = GmailReadOnlyToolsContext & {
   modifyMail: (input: {
-    action: (typeof modifyMailActions)[number];
+    action: z.infer<typeof modifyMailActionSchema>;
     id: string;
     signal?: AbortSignal;
     target: "message" | "thread";
@@ -564,7 +552,7 @@ export const createGmailChatTools = (context: GmailToolsContext): ToolSet => ({
 
   modify_mail: tool({
     description:
-      "Apply a mailbox action to a Gmail message or thread: mark_read, mark_unread, star, unstar, trash, or untrash.",
+      "Propose a mailbox action for a Gmail message or thread. Every action requires confirmation before it executes.",
     execute: async ({ action, id, target }, { abortSignal }) => {
       try {
         return await context.modifyMail({
@@ -588,23 +576,13 @@ export const createGmailChatTools = (context: GmailToolsContext): ToolSet => ({
         };
       }
     },
-    inputSchema: z.object({
-      action: z.enum(modifyMailActions).meta({
-        description: "Mailbox action to apply.",
-      }),
-      id: z.string().trim().min(1).max(256).meta({
-        description: "Gmail message id or thread id, depending on target.",
-      }),
-      target: z.enum(["message", "thread"]).meta({
-        description: "Whether id refers to a message or a thread.",
-      }),
-    }),
+    inputSchema: modifyMailInputSchema,
     outputSchema: modifyMailResultSchema,
   }),
 
   modify_mail_batch: tool({
     description:
-      "Apply one reversible mailbox action to up to 50 exact message or thread IDs in the selected mailbox. Returns a receipt for each unique ID.",
+      "Propose one mailbox action for up to 50 exact message or thread IDs in the selected mailbox. Every batch requires confirmation before it executes.",
     execute: async ({ action, ids, target }, { abortSignal }) => {
       try {
         return await context.modifyMailBatch({

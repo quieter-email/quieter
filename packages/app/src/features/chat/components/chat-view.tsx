@@ -13,6 +13,7 @@ import type { ChatModel } from "@quieter/ai/chat-models";
 import {
   requiresChatToolApproval,
   resolveLinearToolReview,
+  resolveMailMutationReview,
   resolveConnectorWriteReview,
   foregroundSnapshotSchema,
   isForegroundClientToolName,
@@ -1163,6 +1164,10 @@ const ChatSession = ({
               transcript: [message],
             })
           : undefined;
+      const mailReview = resolveMailMutationReview({
+        input: part.input,
+        toolName,
+      });
       return [
         {
           actionReview,
@@ -1194,6 +1199,18 @@ const ChatSession = ({
                   id: part.approval.id,
                   reason:
                     "Preview this exact change before requesting approval again.",
+                });
+                return;
+              }
+              if (
+                (toolName === "modify_mail" ||
+                  toolName === "modify_mail_batch") &&
+                mailReview === undefined
+              ) {
+                void chat.addToolApprovalResponse({
+                  approved: false,
+                  id: part.approval.id,
+                  reason: "Review this exact mail change before continuing.",
                 });
                 return;
               }
@@ -1274,6 +1291,7 @@ const ChatSession = ({
                   transcript: [message],
                 })
               : undefined,
+          mailReview,
           toolCallId: part.toolCallId,
           toolName: part.type.replace("tool-", ""),
         },

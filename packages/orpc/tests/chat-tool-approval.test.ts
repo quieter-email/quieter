@@ -1,6 +1,8 @@
 import {
   foregroundSnapshotSchema,
+  isDestructiveConnectedToolName,
   requiresChatToolApproval,
+  resolveMailMutationReview,
 } from "@quieter/ai/chat-tools";
 import type { ChatMessagePart } from "@quieter/database/schema";
 import { describe, expect, test } from "vite-plus/test";
@@ -30,23 +32,125 @@ const approved: ChatMessagePart = {
   state: "approval-responded",
 };
 
-describe("destructive-only chat approval", () => {
+describe("chat tool approval", () => {
   test.each([
-    "delete_issue",
-    "linear_delete_project",
-    "purge_workspace",
-    "reset_workspace",
-    "remove_member",
-    "destroy_project",
-  ])("requires confirmation for %s across connected accounts", (toolName) => {
-    for (const proxy of ["linear_write", "connector_write"]) {
-      expect(
-        requiresChatToolApproval({
-          input: { toolName },
-          toolName: proxy,
-        })
-      ).toBeTruthy();
+    "connector_write",
+    "linear_write",
+    "create_calendar_event",
+    "update_calendar_event",
+    "respond_to_calendar_event",
+    "delete_calendar_event",
+    "modify_mail",
+    "modify_mail_batch",
+  ])("requires confirmation for every %s call", (toolName) => {
+    expect(
+      requiresChatToolApproval({
+        input: { toolName: "routine_change" },
+        toolName,
+      })
+    ).toBeTruthy();
+  });
+
+  test.each(["connector_read", "linear_read"])(
+    "keeps %s approval-free",
+    (toolName) => {
+      expect(requiresChatToolApproval({ input: {}, toolName })).toBeFalsy();
     }
+  );
+
+  test.each([
+    [
+      "modify_mail",
+      { action: "trash", id: "message-1", target: "message" },
+      { count: 1, destructive: true, ids: ["message-1"] },
+    ],
+    [
+      "modify_mail_batch",
+      {
+        action: "mark_read",
+        ids: ["thread-1", "thread-2"],
+        target: "thread",
+      },
+      {
+        count: 2,
+        destructive: false,
+        ids: ["thread-1", "thread-2"],
+      },
+    ],
+  ] as const)(
+    "builds a schema-bound review for %s",
+    (toolName, input, review) => {
+      expect(resolveMailMutationReview({ input, toolName })).toMatchObject(
+        review
+      );
+    }
+  );
+
+  test.each([
+    ["modify_mail", { action: "trash", ids: ["message-1"], target: "message" }],
+    [
+      "modify_mail_batch",
+      { action: "trash", id: "message-1", target: "message" },
+    ],
+    ["modify_mail", { action: "delete", id: "message-1", target: "message" }],
+  ])("rejects an invalid %s review", (toolName, input) => {
+    expect(resolveMailMutationReview({ input, toolName })).toBeUndefined();
+  });
+
+  test.each([
+    {
+      approvedInput: { action: "trash", id: "message-1", target: "message" },
+      proposedInput: { action: "untrash", id: "message-1", target: "message" },
+      type: "tool-modify_mail",
+    },
+    {
+      approvedInput: {
+        action: "mark_read",
+        ids: ["thread-1", "thread-2"],
+        target: "thread",
+      },
+      proposedInput: {
+        action: "mark_read",
+        ids: ["thread-2", "thread-1"],
+        target: "thread",
+      },
+      type: "tool-modify_mail_batch",
+    },
+  ])(
+    "rejects a changed exact mail mutation %#",
+    ({ approvedInput, proposedInput, type }) => {
+      const approvedMailPart: ChatMessagePart = {
+        approval: { approved: true, id: "approval-mail" },
+        foreground,
+        input: approvedInput,
+        state: "approval-responded",
+        toolCallId: "mail-call",
+        type,
+      };
+      expect(() => {
+        assertExactChatToolApproval({
+          approvedPart: approvedMailPart,
+          exchangeId: foreground.exchangeId,
+          foreground,
+          proposedPart: {
+            foreground,
+            input: proposedInput,
+            toolCallId: "mail-call",
+            type,
+          },
+        });
+      }).toThrow(/approve/iu);
+    }
+  );
+
+  test.each([
+    ["create_issue", false],
+    ["update_issue", false],
+    ["delete_issue", true],
+    ["linear_remove_member", true],
+    ["reset-workspace", true],
+  ] as const)("classifies %s destructive treatment", (toolName, expected) => {
+    expect(isDestructiveConnectedToolName(toolName)).toBe(expected);
   });
 
   test.each([

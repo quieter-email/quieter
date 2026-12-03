@@ -39,7 +39,7 @@ export const reportServerError = (error: unknown, boundary: string) => {
 
 export const withPublicWorkerRequest = async (
   request: Request,
-  ctx: ExecutionContext,
+  ctx: Pick<ExecutionContext, "waitUntil">,
   handler: () => Response | Promise<Response>
 ) => {
   try {

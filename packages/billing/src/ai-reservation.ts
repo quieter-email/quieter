@@ -19,12 +19,18 @@ import {
 import { z } from "zod";
 
 import { AiCreditAdmissionBusyError } from "./ai-credit-errors.ts";
-import { getAiUsageCostMicroCents } from "./ai-pricing.ts";
+import {
+  applyAiCostRecoveryFee,
+  getAiUsageCostMicroCents,
+} from "./ai-pricing.ts";
 import { assertBillingMoney, getBillingBudget } from "./budget.ts";
 import { lockBillingAccount, recordBillingCreditUsage } from "./credits.ts";
 import type { BillingUsageKind } from "./credits.ts";
 import { hasUserBillingFeature } from "./entitlements.ts";
 import type { BillingAccount } from "./entitlements.ts";
+
+const AI_GROUP_COST_LIMIT_MESSAGE =
+  "This answer reached its AI usage limit. Start a new message to continue.";
 
 export type AiBillingContext =
   | { kind: "development" }
@@ -33,6 +39,7 @@ export type AiBillingContext =
       account: BillingAccount | null;
       admittedAt: Date;
       groupId: string;
+      groupMaximumProviderCostMicroCents?: number;
       includedOnly?: boolean;
       organizationId: string;
       usageKind: BillingUsageKind;
@@ -40,6 +47,7 @@ export type AiBillingContext =
 
 export const createMailboxAiBillingContext = async (input: {
   externalId: string;
+  groupMaximumProviderCostMicroCents?: number;
   mailboxId: string;
   includedOnly?: boolean;
   usageKind: BillingUsageKind;
@@ -77,6 +85,8 @@ export const createMailboxAiBillingContext = async (input: {
     account: entitlement.hasUnlimitedAccess ? null : entitlement.account,
     admittedAt: new Date(),
     groupId: input.externalId,
+    groupMaximumProviderCostMicroCents:
+      input.groupMaximumProviderCostMicroCents,
     includedOnly: input.includedOnly,
     kind: "team",
     organizationId: row.organizationId,
@@ -121,6 +131,14 @@ export const reserveAiCreditUsage = async (
   if (maximumCostMicroCents !== undefined) {
     assertBillingMoney(maximumCostMicroCents);
   }
+  const groupMaximumCostMicroCents =
+    context.kind === "team" &&
+    context.groupMaximumProviderCostMicroCents !== undefined
+      ? applyAiCostRecoveryFee(context.groupMaximumProviderCostMicroCents)
+      : undefined;
+  if (groupMaximumCostMicroCents !== undefined) {
+    assertBillingMoney(groupMaximumCostMicroCents);
+  }
   if (context.kind === "development") {
     if (serverEnv.QUIETER_DEPLOYMENT_ENV !== "local") {
       throw new Error(
@@ -131,6 +149,53 @@ export const reserveAiCreditUsage = async (
   }
   const { account } = context;
   if (account === null) {
+    if (groupMaximumCostMicroCents !== undefined) {
+      return await db.transaction(async (tx) => {
+        await lockBillingAccount(
+          { organizationId: context.organizationId, scope: "team" },
+          tx,
+          { admission: true }
+        );
+        const [groupUsage] = await tx
+          .select({
+            cost: sql`coalesce(sum(case
+              when ${aiCreditReservation.status} = 'reserved'
+                then ${aiCreditReservation.reservedCostMicroCents}
+              when ${aiCreditReservation.status} = 'settled'
+                then coalesce(${aiCreditReservation.actualCostMicroCents}, 0)
+              else 0
+            end), 0)`.mapWith(Number),
+          })
+          .from(aiCreditReservation)
+          .where(
+            and(
+              eq(aiCreditReservation.organizationId, context.organizationId),
+              eq(aiCreditReservation.groupId, context.groupId)
+            )
+          );
+        const reservedCostMicroCents = Math.min(
+          maximumCostMicroCents ?? Number.MAX_SAFE_INTEGER,
+          Math.max(0, groupMaximumCostMicroCents - (groupUsage?.cost ?? 0))
+        );
+        if (reservedCostMicroCents === 0) {
+          throw new ORPCError("FORBIDDEN", {
+            message: AI_GROUP_COST_LIMIT_MESSAGE,
+          });
+        }
+        const id = crypto.randomUUID();
+        await tx.insert(aiCreditReservation).values({
+          account: null,
+          createdAt: context.admittedAt,
+          groupId: context.groupId,
+          id,
+          organizationId: context.organizationId,
+          reservedCostMicroCents,
+          status: "reserved",
+          usageKind: context.usageKind,
+        });
+        return id;
+      });
+    }
     const id = crypto.randomUUID();
     await db.insert(aiCreditReservation).values({
       account: null,
@@ -147,6 +212,39 @@ export const reserveAiCreditUsage = async (
   return await db.transaction(async (tx) => {
     await lockBillingAccount(account, tx, { admission: true });
     const budget = await getBillingBudget(account, tx);
+    const [groupUsage] =
+      groupMaximumCostMicroCents === undefined
+        ? []
+        : await tx
+            .select({
+              cost: sql`coalesce(sum(case
+                when ${aiCreditReservation.status} = 'reserved'
+                  then ${aiCreditReservation.reservedCostMicroCents}
+                when ${aiCreditReservation.status} = 'settled'
+                  then coalesce(${aiCreditReservation.actualCostMicroCents}, 0)
+                else 0
+              end), 0)`.mapWith(Number),
+            })
+            .from(aiCreditReservation)
+            .where(
+              and(
+                account.scope === "account" &&
+                  account.billingOwnerUserId !== undefined
+                  ? eq(
+                      aiCreditReservation.billingUserId,
+                      account.billingOwnerUserId
+                    )
+                  : eq(
+                      aiCreditReservation.organizationId,
+                      account.organizationId
+                    ),
+                eq(aiCreditReservation.groupId, context.groupId)
+              )
+            );
+    const groupRemainingMicroCents =
+      groupMaximumCostMicroCents === undefined
+        ? undefined
+        : Math.max(0, groupMaximumCostMicroCents - (groupUsage?.cost ?? 0));
     const authorizedCostMicroCents =
       context.includedOnly === true
         ? budget.includedRemainingMicroCents
@@ -175,6 +273,11 @@ export const reserveAiCreditUsage = async (
     ) {
       throw new AiCreditAdmissionBusyError();
     }
+    if (groupRemainingMicroCents === 0) {
+      throw new ORPCError("FORBIDDEN", {
+        message: AI_GROUP_COST_LIMIT_MESSAGE,
+      });
+    }
     if (authorizedCostMicroCents === 0) {
       throw new ORPCError("FORBIDDEN", {
         message:
@@ -195,7 +298,8 @@ export const reserveAiCreditUsage = async (
     const reservedCostMicroCents = Math.min(
       maximumCostMicroCents ?? Number.MAX_SAFE_INTEGER,
       authorizedCostMicroCents ??
-        Number.MAX_SAFE_INTEGER - budget.pendingMicroCents
+        Number.MAX_SAFE_INTEGER - budget.pendingMicroCents,
+      groupRemainingMicroCents ?? Number.MAX_SAFE_INTEGER
     );
     const id = crypto.randomUUID();
     await tx.insert(aiCreditReservation).values({
@@ -244,7 +348,7 @@ const withLockedAiReservation = async <T>(
           identity.billingUserId ??
           undefined,
         organizationId: identity.organizationId,
-        scope: identity.account?.scope,
+        scope: identity.account?.scope ?? "team",
       },
       tx
     );
@@ -405,8 +509,29 @@ export const reconcileAiCreditReservations = async (
   let settled = 0;
   for (const row of rows) {
     try {
-      if (row.account === null || row.actualCostMicroCents === null) {
+      if (row.actualCostMicroCents === null) {
         throw new Error("The AI billing reservation is incomplete.");
+      }
+      if (row.account === null) {
+        await withLockedAiReservation(row.id, async (current, tx) => {
+          if (
+            current.status === "reserved" &&
+            current.actualCostMicroCents !== null
+          ) {
+            await tx
+              .update(aiCreditReservation)
+              .set({ status: "settled" })
+              .where(
+                and(
+                  eq(aiCreditReservation.id, row.id),
+                  eq(aiCreditReservation.status, "reserved"),
+                  isNotNull(aiCreditReservation.actualCostMicroCents)
+                )
+              );
+          }
+        });
+        settled += 1;
+        continue;
       }
       const account: BillingAccount = {
         ...row.account,
@@ -468,24 +593,6 @@ export const settleAiCreditUsage = async (input: {
     input.costUsd === 0 ? 0 : getAiUsageCostMicroCents(input.costUsd);
   assertBillingMoney(actualCostMicroCents);
   const { reservationId } = input;
-  if (input.billing.kind === "team" && input.billing.account === null) {
-    const [row] = await db
-      .update(aiCreditReservation)
-      .set({
-        actualCostMicroCents: sql`coalesce(${aiCreditReservation.actualCostMicroCents}, ${actualCostMicroCents})`,
-      })
-      .where(
-        and(
-          eq(aiCreditReservation.id, reservationId),
-          isNull(aiCreditReservation.account),
-          eq(aiCreditReservation.status, "settled")
-        )
-      )
-      .returning({ id: aiCreditReservation.id });
-    if (row !== undefined) {
-      return;
-    }
-  }
   const hasBillingAccount = await withLockedAiReservation(
     reservationId,
     async (row, tx) => {
@@ -496,14 +603,12 @@ export const settleAiCreditUsage = async (input: {
         .update(aiCreditReservation)
         .set({
           actualCostMicroCents,
+          status: row.account === null ? "settled" : row.status,
         })
         .where(
           and(
             eq(aiCreditReservation.id, reservationId),
-            eq(
-              aiCreditReservation.status,
-              row.account === null ? "settled" : "reserved"
-            ),
+            eq(aiCreditReservation.status, row.status),
             isNull(aiCreditReservation.actualCostMicroCents)
           )
         );

@@ -13,6 +13,8 @@ export type { SnippetContextValues } from "./snippet-variables";
 const normalizeMailAddressValue = (value: string | undefined) =>
   value?.replaceAll(/\r?\n\s+/gu, " ").trim() ?? "";
 
+const BIDI_CONTROL_PATTERN = /[\u061C\u200E\u200F\u202A-\u202E\u2066-\u2069]/gu;
+
 const previewMailAddress = (value: string) => {
   const normalized = normalizeMailAddressValue(value);
   if (normalized.length <= 48) {
@@ -113,6 +115,21 @@ export const extractMailAddress = (value: string): string => {
 
   return normalized;
 };
+
+export const getCanonicalMailAddressList = (
+  value: string | undefined
+): string[] => [
+  ...new Set(
+    splitMailAddressList(value)
+      .map((entry) =>
+        extractMailAddress(entry)
+          .replaceAll(BIDI_CONTROL_PATTERN, "")
+          .trim()
+          .toLowerCase()
+      )
+      .filter(Boolean)
+  ),
+];
 
 export const getMailAddressKey = (value: string): string => {
   const address = extractMailAddress(value).trim().toLowerCase();

@@ -35,6 +35,33 @@ const postSitePassword = async (request: Request) => {
 };
 
 describe("site password return redirects", () => {
+  test("rejects an oversized streamed form before parsing credentials", async () => {
+    const cancel = vi.fn<() => void>();
+    const body = new ReadableStream<Uint8Array>(
+      {
+        cancel,
+        pull(controller) {
+          controller.enqueue(new Uint8Array(16_385));
+        },
+      },
+      { highWaterMark: 0 }
+    );
+    const init = {
+      body,
+      duplex: "half",
+      headers: { "content-type": "application/x-www-form-urlencoded" },
+      method: "POST",
+    };
+
+    const response = await postSitePassword(
+      new Request("https://quieter.example/api/site-password", init)
+    );
+
+    expect(response.status).toBe(413);
+    expect(cancel).toHaveBeenCalledOnce();
+    expect(response.headers.get("set-cookie")).toBeNull();
+  });
+
   test.each([
     "/.//attacker.example/phish",
     "/%2e//attacker.example/phish",

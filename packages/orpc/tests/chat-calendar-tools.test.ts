@@ -112,6 +112,14 @@ const updateInput = {
   version: event.version,
 };
 
+const respondInput = {
+  calendarId: calendar.calendarId,
+  connectionId: account.id,
+  eventId: event.eventId,
+  response: "accepted" as const,
+  version: event.version,
+};
+
 const deleteInput = {
   calendarId: calendar.calendarId,
   connectionId: account.id,
@@ -120,57 +128,63 @@ const deleteInput = {
 };
 
 const approvedTranscript = ({
+  approvalForeground = foreground,
   input,
   sourceAccount = account,
   sourceEvent = event,
   toolName,
 }: {
+  approvalForeground?: typeof foreground;
   input: unknown;
   sourceAccount?: CalendarWriteReview["account"];
   sourceEvent?: typeof event;
   toolName: CalendarWriteToolName;
-}): UIMessage[] => [
-  {
-    id: foreground.exchangeId,
-    parts: [
-      {
-        input: { connectionId: account.id },
-        output: {
-          accounts: [sourceAccount],
-          calendars: [calendar],
-          fetchedAt: new Date().toISOString(),
-          status: "success",
+}): UIMessage[] => {
+  const approvalPart = {
+    approval: { approved: true as const, id: "approval-1" },
+    foreground: approvalForeground,
+    input,
+    state: "approval-responded" as const,
+    toolCallId: "change-1",
+    type: `tool-${toolName}` as const,
+  };
+  return [
+    {
+      id: foreground.exchangeId,
+      parts: [
+        {
+          input: { connectionId: account.id },
+          output: {
+            accounts: [sourceAccount],
+            calendars: [calendar],
+            fetchedAt: new Date().toISOString(),
+            status: "success",
+          },
+          state: "output-available",
+          toolCallId: "calendars-1",
+          type: "tool-list_calendars",
         },
-        state: "output-available",
-        toolCallId: "calendars-1",
-        type: "tool-list_calendars",
-      },
-      {
-        input: {
-          calendarId: calendar.calendarId,
-          connectionId: account.id,
-          eventId: sourceEvent.eventId,
+        {
+          input: {
+            calendarId: calendar.calendarId,
+            connectionId: account.id,
+            eventId: sourceEvent.eventId,
+          },
+          output: {
+            event: sourceEvent,
+            fetchedAt: new Date().toISOString(),
+            status: "success",
+          },
+          state: "output-available",
+          toolCallId: "event-1",
+          type: "tool-get_calendar_event",
         },
-        output: {
-          event: sourceEvent,
-          fetchedAt: new Date().toISOString(),
-          status: "success",
-        },
-        state: "output-available",
-        toolCallId: "event-1",
-        type: "tool-get_calendar_event",
-      },
-      {
-        approval: { approved: true, id: "approval-1" },
-        input,
-        state: "approval-responded",
-        toolCallId: "change-1",
-        type: `tool-${toolName}`,
-      },
-    ],
-    role: "assistant",
-  },
-];
+        approvalPart,
+      ],
+      role: "assistant",
+    },
+  ];
+};
 
 describe("calendar tool execution", () => {
   beforeEach(() => {
@@ -216,6 +230,38 @@ describe("calendar tool execution", () => {
       }
     }
   );
+
+  test.each([
+    ["create_calendar_event", createInput],
+    ["update_calendar_event", updateInput],
+    ["respond_to_calendar_event", respondInput],
+    ["delete_calendar_event", deleteInput],
+  ] as const)("requires exact stored approval for %s", (toolName, input) => {
+    const transcript = approvedTranscript({ input, toolName });
+    if (toolName === "create_calendar_event") {
+      transcript[0]?.parts.splice(1, 1);
+    }
+    const approved = {
+      foreground,
+      input,
+      toolCallId: "change-1",
+      toolName,
+      transcript,
+    };
+    expect(() => {
+      assertCalendarToolExecution(approved);
+    }).not.toThrow();
+    expect(() => {
+      assertCalendarToolExecution({
+        ...approved,
+        transcript: approvedTranscript({
+          approvalForeground: { ...foreground, tabId: "other-tab" },
+          input,
+          toolName,
+        }),
+      });
+    }).toThrow(/approve/iu);
+  });
 
   test.each(accountSnapshots)(
     "requires $label read evidence at the current version before an event write",
@@ -296,13 +342,15 @@ describe("calendar tool execution", () => {
       input: deleteInput,
       toolName: "delete_calendar_event",
     });
-    transcript[0]?.parts.splice(2, 1, {
+    const deniedApproval = {
       approval: { approved: false, id: "approval-1" },
+      foreground,
       input: deleteInput,
-      state: "approval-responded",
+      state: "approval-responded" as const,
       toolCallId: "change-1",
-      type: "tool-delete_calendar_event",
-    });
+      type: "tool-delete_calendar_event" as const,
+    };
+    transcript[0]?.parts.splice(2, 1, deniedApproval);
     const context = createCalendarToolsContext({
       foreground,
       transcript,

@@ -52,6 +52,7 @@ vi.mock(import("@quieter/observability"), () => ({
 const now = new Date("2027-03-29T08:00:00Z");
 const capability = Buffer.alloc(32, 7).toString("base64url");
 const requestId = "e0ea95e7-2fa7-4ba2-9a42-6fb9a3c2cb51";
+const clientAddress = "192.0.2.1";
 const scope = calendarBookingScopeSchema.parse({
   accountBindings: [
     {
@@ -202,7 +203,7 @@ describe("booking read boundaries", () => {
           start: new Date("2027-03-29T10:05:00Z"),
         },
       ];
-      const view = await viewCalendarBooking({ capability });
+      const view = await viewCalendarBooking({ capability, clientAddress });
       expect(view.kind).toBe("available");
       if (view.kind !== "available") {
         return;
@@ -234,7 +235,9 @@ describe("booking read boundaries", () => {
           return await calculate(input);
         }
       );
-      await expect(viewCalendarBooking({ capability })).resolves.toMatchObject({
+      await expect(
+        viewCalendarBooking({ capability, clientAddress })
+      ).resolves.toMatchObject({
         kind: "unavailable",
       });
     });
@@ -243,7 +246,9 @@ describe("booking read boundaries", () => {
       vi.mocked(assertCalendarBookingAccountBindings)
         .mockResolvedValueOnce()
         .mockRejectedValueOnce(new ORPCError("FORBIDDEN"));
-      await expect(viewCalendarBooking({ capability })).resolves.toMatchObject({
+      await expect(
+        viewCalendarBooking({ capability, clientAddress })
+      ).resolves.toMatchObject({
         kind: "unavailable",
       });
     });
@@ -263,23 +268,39 @@ describe("booking read boundaries", () => {
         status: "unavailable",
         timeZone: "UTC",
       });
-      await expect(viewCalendarBooking({ capability })).resolves.toMatchObject({
+      await expect(
+        viewCalendarBooking({ capability, clientAddress })
+      ).resolves.toMatchObject({
         kind: "unavailable",
       });
     });
 
-    test("unknown tokens do not allocate token-specific rate buckets", async () => {
-      fixture.link = null;
+    test("unknown tokens cannot exhaust a valid link's rate budget", async () => {
+      const remainingByKey = new Map<string, number>();
+      // oxlint-disable-next-line eslint/require-await -- The mock implements the asynchronous limiter contract.
+      vi.mocked(consumeRateLimit).mockImplementation(async (input) => {
+        const remaining = remainingByKey.get(input.key) ?? 1;
+        const allowed = remaining > 0;
+        remainingByKey.set(input.key, Math.max(remaining - 1, 0));
+        return {
+          allowed,
+          remaining: Math.max(remaining - 1, 0),
+          resetAt: now,
+        };
+      });
       for (let value = 1; value < 4; value += 1) {
-        await viewCalendarBooking({
-          capability: Buffer.alloc(32, value).toString("base64url"),
-        });
+        await expect(
+          viewCalendarBooking({
+            capability: Buffer.alloc(32, value).toString("base64url"),
+            clientAddress,
+          })
+        ).resolves.toMatchObject({ kind: "unavailable" });
       }
-      expect(
-        new Set(
-          vi.mocked(consumeRateLimit).mock.calls.map(([input]) => input.key)
-        ).size
-      ).toBe(1);
+      await expect(
+        viewCalendarBooking({ capability, clientAddress })
+      ).resolves.toMatchObject({
+        kind: "available",
+      });
     });
 
     test("rate limits do not become a definitive unavailable view", async () => {
@@ -288,11 +309,71 @@ describe("booking read boundaries", () => {
         remaining: 0,
         resetAt: now,
       });
-      await expect(viewCalendarBooking({ capability })).rejects.toMatchObject({
+      await expect(
+        viewCalendarBooking({ capability, clientAddress })
+      ).rejects.toMatchObject({
         code: "TOO_MANY_REQUESTS",
       });
-      expect(mocks.query).not.toHaveBeenCalled();
+      expect(assertCalendarBookingAccountBindings).not.toHaveBeenCalled();
       expect(mocks.report).not.toHaveBeenCalled();
+    });
+
+    test("one client cannot exhaust another client's view budget", async () => {
+      const counts = new Map<string, number>();
+      // oxlint-disable-next-line eslint/require-await -- The mock implements the asynchronous limiter contract.
+      vi.mocked(consumeRateLimit).mockImplementation(async (input) => {
+        const count = (counts.get(input.key) ?? 0) + 1;
+        counts.set(input.key, count);
+        return {
+          allowed: count <= input.limit,
+          remaining: Math.max(0, input.limit - count),
+          resetAt: now,
+        };
+      });
+
+      for (let attempt = 0; attempt < 6; attempt += 1) {
+        await expect(
+          viewCalendarBooking({ capability, clientAddress: "192.0.2.10" })
+        ).resolves.toMatchObject({ kind: "available" });
+      }
+      await expect(
+        viewCalendarBooking({ capability, clientAddress: "192.0.2.10" })
+      ).rejects.toMatchObject({ code: "TOO_MANY_REQUESTS" });
+      await expect(
+        viewCalendarBooking({ capability, clientAddress: "192.0.2.11" })
+      ).resolves.toMatchObject({ kind: "available" });
+
+      expect(counts.get(`calendar-booking:view:${link.id}`)).toBe(7);
+      expect(
+        counts.get(`calendar-booking:view:${link.id}:client:192.0.2.10`)
+      ).toBe(7);
+      expect(
+        counts.get(`calendar-booking:view:${link.id}:client:192.0.2.11`)
+      ).toBe(1);
+    });
+
+    test("keeps the aggregate provider-read budget", async () => {
+      // oxlint-disable-next-line eslint/require-await -- The mock implements the asynchronous limiter contract.
+      vi.mocked(consumeRateLimit).mockImplementation(async (input) => ({
+        allowed: input.key !== `calendar-booking:view:${link.id}`,
+        remaining: 0,
+        resetAt: now,
+      }));
+
+      await expect(
+        viewCalendarBooking({ capability, clientAddress })
+      ).rejects.toMatchObject({ code: "TOO_MANY_REQUESTS" });
+      expect(consumeRateLimit).toHaveBeenNthCalledWith(1, {
+        key: `calendar-booking:view:${link.id}:client:${clientAddress}`,
+        limit: 6,
+        windowMs: 60_000,
+      });
+      expect(consumeRateLimit).toHaveBeenNthCalledWith(2, {
+        key: `calendar-booking:view:${link.id}`,
+        limit: 30,
+        windowMs: 60_000,
+      });
+      expect(proposeCalendarAvailabilityForUser).not.toHaveBeenCalled();
     });
   });
 
@@ -317,6 +398,24 @@ describe("booking read boundaries", () => {
       await expect(
         lookupCalendarBookingResult({ capability, requestId })
       ).resolves.toMatchObject({ kind: "pending" });
+      expect(consumeRateLimit).not.toHaveBeenCalled();
+    });
+
+    test("invalid request ids do not spend a valid receipt's budget", async () => {
+      const invalidRequestId = "0c7d1611-80dc-44ca-a833-f90f142aa5f1";
+      await expect(
+        lookupCalendarBookingResult({ capability, requestId: invalidRequestId })
+      ).resolves.toMatchObject({ kind: "pending" });
+      expect(consumeRateLimit).not.toHaveBeenCalled();
+
+      await expect(
+        lookupCalendarBookingResult({ capability, requestId })
+      ).resolves.toMatchObject({ kind: "confirmed" });
+      expect(consumeRateLimit).toHaveBeenCalledWith({
+        key: `calendar-booking:result:${link.id}:${confirmed.id}`,
+        limit: 60,
+        windowMs: 60_000,
+      });
     });
 
     test("rate limits do not become a definitive unavailable receipt", async () => {
@@ -328,7 +427,11 @@ describe("booking read boundaries", () => {
       await expect(
         lookupCalendarBookingResult({ capability, requestId })
       ).rejects.toMatchObject({ code: "TOO_MANY_REQUESTS" });
-      expect(mocks.query).not.toHaveBeenCalled();
+      expect(
+        mocks.query.mock.calls.some(([query]) =>
+          query.includes('"calendarBookingReservation"')
+        )
+      ).toBeTruthy();
     });
 
     test("database failures preserve uncertainty and report no private cause", async () => {
