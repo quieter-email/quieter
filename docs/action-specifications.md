@@ -69,7 +69,7 @@ Server consumers must independently authorize the mailbox and exact connected ac
 
 ## Mailbox Actions
 
-Open **Tools → Actions** for a Gmail or managed mailbox. Each person can add quick actions for private summaries, extracting details, and preparing reply drafts. Reply drafts require responder access in managed mailboxes. New quick actions cannot send, delete, or change connected accounts. Existing reviewed actions retain their approved capabilities and review dialog.
+Open **Tools → Actions** for a Gmail or managed mailbox. Each person can add quick actions for private summaries and extracting details. Quick actions can prepare reply drafts in private inboxes, with responder access required for managed mailboxes. The draft save rechecks mailbox sharing before writing. New quick actions cannot send, delete, or change connected accounts. Existing reviewed actions retain their approved capabilities and review dialog.
 
 Quick actions use the same validated specifications, mailbox access checks, run queue, and effect journal as reviewed actions. Their settings live in `mailboxQuickAction`. A run's optional `actionId` identifies its quick action even after the action is deleted. A unique invocation key ties each quick run to one incoming message and one action, independent of instruction edits. Reviewed runs keep their existing uniqueness rule and history.
 

@@ -77,6 +77,7 @@ import {
 import type { AgentCatalogTool } from "./catalog";
 import { getPersonalActionCutoverError } from "./cutover";
 import {
+  assertQuickActionDraftAccess,
   checkMailActionEligibility,
   getAgentConnectorEffects,
   matchesAgentEligibility,
@@ -323,11 +324,15 @@ const executeRun = async (
     if (specification.mailboxId !== run.mailboxId) {
       throw new Error("Reviewed action mailbox does not match its run.");
     }
-    if (
-      specification.toolGrants.some(
-        (grant) => grant.toolId === "mail.save_draft"
-      )
-    ) {
+    const savesDraft = specification.toolGrants.some(
+      (grant) => grant.toolId === "mail.save_draft"
+    );
+    const quickDraft = quickAction && savesDraft;
+    assertQuickActionDraftAccess({
+      savesDraft: quickDraft,
+      shared: authorized.shared,
+    });
+    if (savesDraft) {
       await assertAgentMailboxAccess({
         mailboxId: run.mailboxId,
         saveDraft: true,
@@ -503,6 +508,10 @@ const executeRun = async (
     let personalContextUsed = false;
     const assertContextAuthority = async () => {
       const access = await assertMailAgentRunAuthority(run);
+      assertQuickActionDraftAccess({
+        savesDraft: quickDraft,
+        shared: access.shared,
+      });
       if (
         access.shared &&
         specification.connectors.length > 0 &&
@@ -781,6 +790,10 @@ const executeRun = async (
           sql`select set_config('quieter.action_protocol', 'personal-actions-v1', true)`
         );
         const admitted = await assertMailAgentRunAuthority(run, tx, true);
+        assertQuickActionDraftAccess({
+          savesDraft: quickDraft,
+          shared: admitted.shared,
+        });
         if (tool.toolId === "mail.save_draft") {
           await assertAgentMailboxAccess(
             {
@@ -867,7 +880,9 @@ const executeRun = async (
               mailboxId: run.mailboxId,
             },
             privateContext:
-              specification.connectors.length > 0 || personalContextUsed,
+              quickAction ||
+              specification.connectors.length > 0 ||
+              personalContextUsed,
           });
           draftWrites += 1;
           savedDraft = {

@@ -30,6 +30,7 @@ import { assertAgentMailboxAccess } from "./access";
 import { assertPersonalAgentSettingAccess } from "./authority";
 import { compileAgentManifest, loadAgentCatalog } from "./catalog";
 import type { QuickActionRestrictions, quickActionInputs } from "./contracts";
+import { assertQuickActionDraftAccess } from "./policy";
 import { clearMailAgentSettings, pauseMailAgent } from "./service";
 import { reportAgentUsage } from "./usage";
 
@@ -431,6 +432,9 @@ export const createQuickMailAction = async (
     ...access,
     restrictions,
   });
+  const savesDraft = revision.specification.toolGrants.some(
+    (grant) => grant.toolId === "mail.save_draft"
+  );
   const created = await db.transaction(async (tx) => {
     await tx
       .select({ id: mailbox.id })
@@ -438,17 +442,13 @@ export const createQuickMailAction = async (
       .where(eq(mailbox.id, input.mailboxId))
       .for("update");
     const current = await assertAgentMailboxAccess(
-      {
-        ...input,
-        saveDraft: revision.specification.toolGrants.some(
-          (grant) => grant.toolId === "mail.save_draft"
-        ),
-      },
+      { ...input, saveDraft: savesDraft },
       tx
     );
     if (current.memberId !== access.memberId) {
       throw actionChanged();
     }
+    assertQuickActionDraftAccess({ savesDraft, shared: current.shared });
     const [alreadyCreated] = await tx
       .select({ id: mailboxQuickAction.id })
       .from(mailboxQuickAction)
@@ -557,6 +557,11 @@ export const updateQuickMailAction = async (
   const instructionVersion =
     action.instructionVersion + Number(instructionChanged);
   const titlePending = instructionChanged || action.titlePending;
+  const savesDraft =
+    enabled &&
+    (revision?.specification ?? current).toolGrants.some(
+      (grant) => grant.toolId === "mail.save_draft"
+    );
   await db.transaction(async (tx) => {
     await tx
       .select({ id: mailbox.id })
@@ -564,19 +569,13 @@ export const updateQuickMailAction = async (
       .where(eq(mailbox.id, input.mailboxId))
       .for("update");
     const authorized = await assertAgentMailboxAccess(
-      {
-        ...input,
-        saveDraft:
-          enabled &&
-          (revision?.specification ?? current).toolGrants.some(
-            (grant) => grant.toolId === "mail.save_draft"
-          ),
-      },
+      { ...input, saveDraft: savesDraft },
       tx
     );
     if (authorized.memberId !== action.memberId) {
       throw actionChanged();
     }
+    assertQuickActionDraftAccess({ savesDraft, shared: authorized.shared });
     if (revision) {
       await tx.insert(mailboxAgentRevision).values(revision);
     }
