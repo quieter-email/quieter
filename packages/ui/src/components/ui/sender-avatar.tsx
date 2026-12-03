@@ -41,10 +41,22 @@ export const SenderAvatar = ({
   const [avatarStatusByUrl, setAvatarStatusByUrl] = useState<
     Record<string, AvatarStatus>
   >({});
+  const localAvatarUrlDark =
+    avatarUrlDark !== undefined &&
+    (avatarUrlDark.startsWith("data:image/svg+xml,") ||
+      avatarUrlDark.startsWith("blob:"))
+      ? avatarUrlDark
+      : undefined;
+  const localAvatarUrlLight =
+    avatarUrlLight !== undefined &&
+    (avatarUrlLight.startsWith("data:image/svg+xml,") ||
+      avatarUrlLight.startsWith("blob:"))
+      ? avatarUrlLight
+      : undefined;
   const activeAvatarUrl =
     colorMode === "dark"
-      ? (avatarUrlDark ?? avatarUrlLight)
-      : (avatarUrlLight ?? avatarUrlDark);
+      ? (localAvatarUrlDark ?? localAvatarUrlLight)
+      : (localAvatarUrlLight ?? localAvatarUrlDark);
   const activeAvatarStatus = activeAvatarUrl
     ? avatarStatusByUrl[activeAvatarUrl]
     : undefined;

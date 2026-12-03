@@ -8,6 +8,12 @@ import type * as CreditsModule from "../src/credits.ts";
 
 const state = vi.hoisted(() => ({
   available: 10_000_000,
+  groupRows: [] as {
+    actual: number | null;
+    groupId: string;
+    reserved: number;
+    status: "released" | "reserved" | "settled";
+  }[],
   held: 0,
   oldestCreatedAt: null as Date | null,
   query:
@@ -90,6 +96,7 @@ const billing: Extract<AiBillingContext, { kind: "team" }> = {
 describe("AI reservation capacity", () => {
   beforeEach(() => {
     state.available = 10_000_000;
+    state.groupRows = [];
     state.held = 0;
     state.oldestCreatedAt = null;
     state.unlimited = false;
@@ -104,9 +111,42 @@ describe("AI reservation capacity", () => {
         const values = insertion?.groups?.values.split(", ") ?? [];
         const index = columns.indexOf('"reservedCostMicroCents"');
         const parameter = /\$(?<index>\d+)/u.exec(values[index] ?? "");
-        state.held += Number(params[Number(parameter?.groups?.index) - 1]);
+        const reserved = Number(params[Number(parameter?.groups?.index) - 1]);
+        const groupIndex = columns.indexOf('"groupId"');
+        const groupParameter = /\$(?<index>\d+)/u.exec(
+          values[groupIndex] ?? ""
+        );
+        const groupId = String(
+          params[Number(groupParameter?.groups?.index) - 1]
+        );
+        state.held += reserved;
+        state.groupRows.push({
+          actual: null,
+          groupId,
+          reserved,
+          status: "reserved",
+        });
         state.oldestCreatedAt ??= billing.admittedAt;
         return { rows: [] };
+      }
+      if (query.includes("sum(case")) {
+        const groupId = params.find(
+          (parameter) =>
+            typeof parameter === "string" &&
+            state.groupRows.some((row) => row.groupId === parameter)
+        );
+        let cost = 0;
+        for (const row of state.groupRows) {
+          if (row.groupId !== groupId) {
+            continue;
+          }
+          if (row.status === "reserved") {
+            cost += row.reserved;
+          } else if (row.status === "settled") {
+            cost += row.actual ?? 0;
+          }
+        }
+        return { rows: [[cost]] };
       }
       return {
         rows:
@@ -171,5 +211,86 @@ describe("AI reservation capacity", () => {
     expect(reservation).not.toBeNull();
     expect(state.oldestCreatedAt).toBe(priorPeriod);
     expect(state.held).toBe(getAiUsageCostMicroCents(0.01));
+  });
+
+  test("caps concurrent reservations within one group while leaving another group independent", async () => {
+    const capped = {
+      ...billing,
+      groupId: "group-capped",
+      groupMaximumProviderCostMicroCents: 1_500_000,
+    };
+    await Promise.all([
+      reserveAiCreditUsage(capped, 0.01),
+      reserveAiCreditUsage(capped, 0.01),
+    ]);
+    let reserved = 0;
+    for (const row of state.groupRows) {
+      if (row.groupId === capped.groupId) {
+        reserved += row.reserved;
+      }
+    }
+    expect(reserved).toBe(1_725_000);
+    await expect(reserveAiCreditUsage(capped, 0.01)).rejects.toThrow(
+      /AI usage limit/iu
+    );
+
+    const independent = { ...capped, groupId: "group-independent" };
+    await expect(
+      reserveAiCreditUsage(independent, 0.01)
+    ).resolves.not.toBeNull();
+  });
+
+  test("counts settled actual cost and outstanding holds while released rows consume no group budget", async () => {
+    const capped = {
+      ...billing,
+      groupId: "group-ledger",
+      groupMaximumProviderCostMicroCents: 2_000_000,
+    };
+    state.groupRows.push(
+      {
+        actual: 500_000,
+        groupId: capped.groupId,
+        reserved: 900_000,
+        status: "settled",
+      },
+      {
+        actual: null,
+        groupId: capped.groupId,
+        reserved: 700_000,
+        status: "reserved",
+      },
+      {
+        actual: null,
+        groupId: capped.groupId,
+        reserved: 9_000_000,
+        status: "released",
+      }
+    );
+    await reserveAiCreditUsage(capped, 0.02);
+    expect(state.groupRows.at(-1)?.reserved).toBe(1_100_000);
+  });
+
+  test("partially admits the remaining group budget when it is below one request maximum", async () => {
+    const capped = {
+      ...billing,
+      groupId: "group-low-balance",
+      groupMaximumProviderCostMicroCents: 500_000,
+    };
+    await reserveAiCreditUsage(capped, 0.01);
+    expect(state.groupRows.at(-1)?.reserved).toBe(575_000);
+  });
+
+  test("applies the same durable cap to an unlimited account", async () => {
+    const capped = {
+      ...billing,
+      account: null,
+      groupId: "group-unlimited",
+      groupMaximumProviderCostMicroCents: 500_000,
+    };
+    await reserveAiCreditUsage(capped, 0.01);
+    expect(state.groupRows.at(-1)?.reserved).toBe(575_000);
+    await expect(reserveAiCreditUsage(capped, 0.01)).rejects.toThrow(
+      /AI usage limit/iu
+    );
   });
 });
