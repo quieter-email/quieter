@@ -175,8 +175,8 @@ export const MailActionsWorkspace = ({
       <WorkspaceHeader>
         <MailSubviewHeader onOpenSidebar={onOpenSidebar} title="Actions" />
       </WorkspaceHeader>
-      <div className="min-h-0 flex-1 overflow-y-auto px-2 pb-2">
-        <div className="mx-auto w-full max-w-3xl">{content}</div>
+      <div className="@container min-h-0 flex-1 overflow-y-auto px-2 pb-2">
+        <div className="mx-auto w-full @4xl:max-w-3xl">{content}</div>
       </div>
     </>
   );
