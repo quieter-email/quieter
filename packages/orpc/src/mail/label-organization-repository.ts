@@ -24,7 +24,7 @@ export const pruneMailboxLabelOrganization = async (
     .where(scope)
     .for("update");
   if (record === undefined) {
-    return;
+    return false;
   }
   const { organization } = record;
   const groupEntries = Object.entries(organization.labelGroups);
@@ -44,5 +44,7 @@ export const pruneMailboxLabelOrganization = async (
         },
       })
       .where(scope);
+    return true;
   }
+  return false;
 };

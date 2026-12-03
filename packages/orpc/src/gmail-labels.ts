@@ -16,7 +16,7 @@ import {
 import type { MailboxLabelColor } from "@quieter/mail/mailbox-organization";
 import type { MailLabelListItem } from "@quieter/mail/messages";
 import { reportError } from "@quieter/observability";
-import { and, eq, notInArray } from "drizzle-orm";
+import { and, eq, inArray } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 
 import {
@@ -66,7 +66,10 @@ const readCatalogRevision = async (
 const commitCatalog = async <T>(
   mailboxId: string,
   expectedRevision: string | null | undefined,
-  write: (transaction: DatabaseTransaction) => Promise<T>
+  write: (transaction: DatabaseTransaction) => Promise<{
+    changed: boolean;
+    value: T;
+  }>
 ) =>
   await db.transaction(async (tx) => {
     await lockMailboxLabelOrganization(tx, mailboxId);
@@ -76,7 +79,10 @@ const commitCatalog = async <T>(
     ) {
       return null;
     }
-    const result = await write(tx);
+    const { changed, value } = await write(tx);
+    if (!changed) {
+      return value;
+    }
     const gmailCatalogRevision = randomUUID();
     await tx
       .insert(mailboxLabelOrganization)
@@ -89,7 +95,7 @@ const commitCatalog = async <T>(
         set: { gmailCatalogRevision },
         target: mailboxLabelOrganization.mailboxId,
       });
-    return result;
+    return value;
   });
 
 const upsertGmailRecord = async (
@@ -147,20 +153,32 @@ const reconcileGmailLabels = async (
     signal.throwIfAborted();
     const labels = await loadLabels(signal);
     const userLabels = labels.filter((label) => label.type === "user");
-    const labelIds = userLabels.map(({ id }) => id);
-    const liveLabelIds = new Set(labelIds);
+    const liveLabelIds = new Set(userLabels.map(({ id }) => id));
     const mailboxScope = eq(gmailLabel.mailboxId, mailboxId);
     const details = await commitCatalog(
       mailboxId,
       revision,
       async (transaction) => {
         signal.throwIfAborted();
-        const now = new Date();
-        if (userLabels.length > 0) {
+        const existing = await transaction
+          .select({ ...labelDetails, name: gmailLabel.name })
+          .from(gmailLabel)
+          .where(mailboxScope);
+        const existingNames = new Map(
+          existing.map(({ labelId, name }) => [labelId, name])
+        );
+        const newOrRenamed = userLabels.filter(
+          ({ id, name }) => existingNames.get(id) !== name
+        );
+        const removedIds = existing
+          .filter(({ labelId }) => !liveLabelIds.has(labelId))
+          .map(({ labelId }) => labelId);
+        if (newOrRenamed.length > 0) {
+          const now = new Date();
           await transaction
             .insert(gmailLabel)
             .values(
-              userLabels.map((label) => ({
+              newOrRenamed.map((label) => ({
                 color: "gray",
                 createdAt: now,
                 labelId: label.id,
@@ -178,27 +196,23 @@ const reconcileGmailLabels = async (
             });
         }
 
-        await transaction
-          .delete(gmailLabel)
-          .where(
-            and(
-              mailboxScope,
-              labelIds.length > 0
-                ? notInArray(gmailLabel.labelId, labelIds)
-                : undefined
-            )
-          );
-        await pruneMailboxLabelOrganization(transaction, mailboxId, (id) =>
-          liveLabelIds.has(id)
+        if (removedIds.length > 0) {
+          await transaction
+            .delete(gmailLabel)
+            .where(and(mailboxScope, inArray(gmailLabel.labelId, removedIds)));
+        }
+        const layoutChanged = await pruneMailboxLabelOrganization(
+          transaction,
+          mailboxId,
+          (id) => liveLabelIds.has(id)
         );
-
-        if (
+        const applySettings =
           change !== undefined &&
           userLabels.some(
             ({ id, name }) =>
               id === change.label.id && name === change.label.name
-          )
-        ) {
+          );
+        if (applySettings) {
           await upsertGmailRecord(
             transaction,
             mailboxId,
@@ -206,11 +220,17 @@ const reconcileGmailLabels = async (
             change.settings
           );
         }
-
-        return await transaction
-          .select(labelDetails)
-          .from(gmailLabel)
-          .where(mailboxScope);
+        const labelsChanged =
+          newOrRenamed.length > 0 || removedIds.length > 0 || applySettings;
+        return {
+          changed: labelsChanged || layoutChanged,
+          value: labelsChanged
+            ? await transaction
+                .select(labelDetails)
+                .from(gmailLabel)
+                .where(mailboxScope)
+            : existing,
+        };
       }
     );
     if (details !== null) {
@@ -298,11 +318,10 @@ export const upsertSyncedGmailLabel = async (
   requestSignal.throwIfAborted();
   const label = await mutateLabel(requestSignal);
   return await finishGmailLabelChange(requestSignal, async () => {
-    const record = await commitCatalog(
-      mailboxId,
-      revision,
-      async (tx) => await upsertGmailRecord(tx, mailboxId, label, settings)
-    );
+    const record = await commitCatalog(mailboxId, revision, async (tx) => ({
+      changed: true,
+      value: await upsertGmailRecord(tx, mailboxId, label, settings),
+    }));
     if (record !== null) {
       return enrichLabel(label, record);
     }
@@ -346,6 +365,7 @@ export const deleteSyncedGmailLabel = async (
         mailboxId,
         (id) => id !== result.id
       );
+      return { changed: true, value: undefined };
     });
   });
   return result;
