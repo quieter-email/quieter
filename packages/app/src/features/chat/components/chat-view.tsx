@@ -76,6 +76,7 @@ import { useCreateStore, useSelector } from "@tanstack/react-store";
 import { DefaultChatTransport, isToolUIPart } from "ai";
 import type { UIMessage } from "ai";
 import {
+  useCallback,
   useEffect,
   useEffectEvent,
   useLayoutEffect,
@@ -102,6 +103,7 @@ import {
   foregroundRequestMessage,
   needsForegroundContinuation,
 } from "../domain/foreground-messages";
+import { isUnconfirmedConnectorTool } from "../domain/tool-activity";
 import { useChatDictation } from "../domain/use-chat-dictation";
 import { useChatMailContext } from "../domain/use-chat-mail-context";
 import { useAgentWorkspace } from "../domain/workspace-context";
@@ -281,6 +283,48 @@ const ChatSession = ({
       toastError(error, { boundary: "assistant-history" });
     }
   };
+  const hydrateConnectorRecovery = useCallback(
+    async (
+      target: { chatId: string; mailboxId: string; messageId: string },
+      setMessages: (update: (messages: UIMessage[]) => UIMessage[]) => void
+    ) => {
+      try {
+        const savedPage = await queryClient.query({
+          ...chatQueryOptions(target.mailboxId, target.chatId),
+          staleTime: 0,
+        });
+        const saved = savedPage.messages.find(
+          ({ id }) => id === target.messageId
+        );
+        if (saved === undefined || !mountedRef.current) {
+          return;
+        }
+        const [canonical] = toCanonicalTranscript([saved]);
+        const parts = new Map(
+          canonical?.parts
+            .filter(isToolUIPart)
+            .map((part) => [part.toolCallId, part])
+        );
+        setMessages((messages) =>
+          messages.map((message) =>
+            message.id === target.messageId
+              ? {
+                  ...message,
+                  parts: message.parts.map((part) =>
+                    isToolUIPart(part) && isUnconfirmedConnectorTool(part)
+                      ? (parts.get(part.toolCallId) ?? part)
+                      : part
+                  ),
+                }
+              : message
+          )
+        );
+      } catch (error) {
+        toastError(error, { boundary: "assistant-connector-recovery" });
+      }
+    },
+    [queryClient]
+  );
   const openEditedChat = async (
     edit: ChatEdit,
     setMessages: (messages: UIMessage[]) => void
@@ -744,6 +788,19 @@ const ChatSession = ({
       });
       void queryClient.invalidateQueries({ queryKey: USER_BILLING_QUERY_KEY });
       if (terminal) {
+        const uncertainConnector = message.parts.some(
+          isUnconfirmedConnectorTool
+        );
+        if (uncertainConnector && edit === null && props.chatId !== null) {
+          void hydrateConnectorRecovery(
+            {
+              chatId: props.chatId,
+              mailboxId: workspace.mailboxId,
+              messageId: message.id,
+            },
+            chat.setMessages
+          );
+        }
         if (opensSettings) {
           // Settings has its own route. Let the chat finish persisting its
           // response, then retain the conversation in the return location.
@@ -769,9 +826,7 @@ const ChatSession = ({
           void openEditedChat(edit, chat.setMessages);
         } else if (
           props.chatId === null &&
-          !isAbort &&
-          !isError &&
-          !interrupted
+          (uncertainConnector || (!isAbort && !isError && !interrupted))
         ) {
           void synchronizeHistory();
         }
@@ -856,12 +911,18 @@ const ChatSession = ({
   const olderHistory = useInfiniteQuery(
     olderChatQueryOptions(props.mailboxId, props.chatId, firstOlderPosition)
   );
-  const connectorRetry = useMutation({
-    mutationFn: async (
-      target: Parameters<typeof rpc.chat.retryConnectorWrite>[0]
-    ) => await rpc.chat.retryConnectorWrite(target),
+  const connectorRecovery = useMutation({
+    mutationFn: async ({
+      action,
+      ...target
+    }: Parameters<typeof rpc.chat.retryConnectorWrite>[0] & {
+      action: "check" | "retry";
+    }) =>
+      await (action === "check"
+        ? rpc.chat.checkConnectorWrite(target)
+        : rpc.chat.retryConnectorWrite(target)),
     onError: (error) => {
-      toastError(error, { boundary: "chat-connector-retry" });
+      toastError(error, { boundary: "chat-connector-recovery" });
     },
     onSuccess: (output, target) => {
       setMessages((messages) =>
@@ -1039,6 +1100,23 @@ const ChatSession = ({
             props.chatId === null || editRef.current !== null
           ),
         ]);
+        const stoppedMessage = chatRef.current.messages.find(
+          ({ id }) => id === foreground.exchangeId
+        );
+        if (
+          mountedRef.current &&
+          props.chatId !== null &&
+          stoppedMessage?.parts.some(isUnconfirmedConnectorTool) === true
+        ) {
+          void hydrateConnectorRecovery(
+            {
+              chatId: activeChatId,
+              mailboxId: workspace.mailboxId,
+              messageId: foreground.exchangeId,
+            },
+            chatRef.current.setMessages
+          );
+        }
         updateChatQueue(queues, canceledQueueKey, { type: "canceled" });
       })();
     };
@@ -1061,7 +1139,14 @@ const ChatSession = ({
       }
       subscription.unsubscribe();
     };
-  }, [props.chatId, queueKey, queues, threadId, workspace]);
+  }, [
+    hydrateConnectorRecovery,
+    props.chatId,
+    queueKey,
+    queues,
+    threadId,
+    workspace,
+  ]);
 
   const streaming = chat.status === "streaming" || chat.status === "submitted";
   const requestPending =
@@ -1646,18 +1731,19 @@ const ChatSession = ({
           }
           onSuggestion={sendOrQueue}
           onRetry={retry}
-          retryConnectorWrite={
+          recoverConnectorWrite={
             streaming || requestPending || props.chatId === null
               ? undefined
               : {
-                  pendingToolCallId: connectorRetry.isPending
-                    ? connectorRetry.variables.toolCallId
+                  pendingToolCallId: connectorRecovery.isPending
+                    ? connectorRecovery.variables.toolCallId
                     : undefined,
-                  run: (messageId, toolCallId) => {
-                    if (props.chatId === null || connectorRetry.isPending) {
+                  run: (messageId, toolCallId, action) => {
+                    if (props.chatId === null || connectorRecovery.isPending) {
                       return;
                     }
-                    connectorRetry.mutate({
+                    connectorRecovery.mutate({
+                      action,
                       chatId: props.chatId,
                       mailboxId: props.mailboxId,
                       messageId,

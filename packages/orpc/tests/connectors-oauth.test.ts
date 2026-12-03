@@ -14,6 +14,8 @@ import { connectorProviderSchema } from "../src/connectors/contracts";
 import {
   claimConnectorOAuthCallback,
   completeConnectorOAuth,
+  createConnectorOAuthRetry,
+  retryConnectorOAuth,
   startConnectorOAuth,
 } from "../src/connectors/service";
 
@@ -160,6 +162,73 @@ describe("connector OAuth state ownership", () => {
       query.includes('insert into "connectorOAuthState"')
     );
     expect(insert?.[1]).toContain("/calendar?view=week#today");
+  });
+
+  test("consumes a setup retry only in its original session", async () => {
+    const now = new Date();
+    const sessionHash = createHash("sha256").update("session-1").digest("hex");
+    const ticket = await createConnectorOAuthRetry({
+      codeVerifier: "previous-attempt",
+      connectionId: null,
+      createdAt: now,
+      expiresAt: new Date(now.getTime() + 60_000),
+      id: "previous-state",
+      provider: "linear",
+      returnTo: "/settings?tab=connections",
+      sessionHash,
+      userId: "owner-1",
+    });
+    if (ticket === null) {
+      throw new Error("Missing setup retry ticket.");
+    }
+    const params = mocks.query.mock.calls.find(([query]) =>
+      query.includes('insert into "verification"')
+    )?.[1];
+    const digest = createHash("sha256").update(ticket).digest("hex");
+    const key = `quieter-connector-retry:${digest}`;
+    const owner = `quieter-connector-retry:owner-1:${sessionHash}`;
+    expect(params).toContain(key);
+    expect(params).toContain(owner);
+    expect(params).not.toContain(ticket);
+
+    let available = true;
+    mocks.query.mockImplementation(async (query, values) => {
+      if (
+        available &&
+        query.includes('delete from "verification"') &&
+        values.includes(key) &&
+        values.includes(owner)
+      ) {
+        available = false;
+        return await Promise.resolve({
+          rows: [
+            [
+              JSON.stringify({
+                connectionId: null,
+                provider: "linear",
+                returnTo: "/settings?tab=connections",
+              }),
+            ],
+          ],
+        });
+      }
+      return await Promise.resolve({ rows: [] });
+    });
+    const input = { headers: new Headers(), ticket, userId: "owner-1" };
+    mocks.session.mockResolvedValueOnce({
+      session: { id: "different-session" },
+      user: { id: "owner-1" },
+    });
+    await expect(retryConnectorOAuth(input)).rejects.toMatchObject({
+      code: "BAD_REQUEST",
+    });
+    const result = await retryConnectorOAuth(input);
+    expect(
+      new URL(result.authorizationUrl).searchParams.has("state")
+    ).toBeTruthy();
+    await expect(retryConnectorOAuth(input)).rejects.toMatchObject({
+      code: "BAD_REQUEST",
+    });
   });
 
   test("keeps Linear account identity and sanitizes saved return URLs", async () => {

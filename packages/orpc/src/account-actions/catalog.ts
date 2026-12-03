@@ -94,6 +94,7 @@ export const orpcActions = {
   },
   chat: {
     cancel: ["write", "Stop a running Quieter chat response."],
+    checkConnectorWrite: "internal",
     defaults: "internal",
     delete: ["delete", "Delete a Quieter chat."],
     get: ["read", "Read a Quieter chat and its messages."],

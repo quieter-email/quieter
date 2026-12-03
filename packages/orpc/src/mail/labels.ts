@@ -52,6 +52,8 @@ export const labelsMailOperations = {
             autoLabel: input.autoLabel,
             color: input.color,
             description: input.description,
+            loadLabels: async (requestSignal) =>
+              await listLabels(accessToken, requestSignal),
           },
           signal
         );
@@ -172,7 +174,12 @@ export const labelsMailOperations = {
               input.name,
               requestSignal
             ),
-          { color: input.color, description: input.description },
+          {
+            color: input.color,
+            description: input.description,
+            loadLabels: async (requestSignal) =>
+              await listLabels(accessToken, requestSignal),
+          },
           signal
         );
         return {

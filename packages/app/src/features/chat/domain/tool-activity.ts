@@ -72,7 +72,7 @@ export type ExceptionalActivity =
       id: string;
       kind: "failure";
       message: string;
-      retryTodoist?: boolean;
+      connectorRecovery?: { retryUntil: number | null };
       sources: MailSource[];
       title: string;
     }
@@ -83,6 +83,34 @@ export type ExceptionalActivity =
       kind: "approval";
       title: string;
     };
+
+const connectorRecoverySchema = z.object({
+  retryUntil: z.number().int().positive().nullable(),
+});
+
+export const isUnconfirmedConnectorTool = (
+  part: UIMessage["parts"][number]
+) => {
+  if (
+    (part.type !== "tool-connector_write" &&
+      part.type !== "tool-linear_write") ||
+    !isChatToolPart(part)
+  ) {
+    return false;
+  }
+  if (part.state === "output-error") {
+    return !("attempted" in part && part.attempted === false);
+  }
+  if (part.state !== "output-available") {
+    return false;
+  }
+  const { output } = part;
+  const status =
+    typeof output === "object" && output !== null && "status" in output
+      ? output.status
+      : undefined;
+  return status !== "success" && status !== "rejected" && status !== "checked";
+};
 
 export type ChatActivitySegment =
   | { id: string; kind: "text"; text: string }
@@ -535,40 +563,59 @@ const describeActivity = (
       };
     }
   }
-  const errorSchema =
-    name === "connector_write"
-      ? z.object({
-          error: z.string(),
-          status: z.enum(["error", "rejected", "unknown"]),
-        })
-      : calendarToolErrorSchema;
+  const isConnectorWrite =
+    name === "connector_write" || name === "linear_write";
+  if (
+    isConnectorWrite &&
+    part.state === "output-available" &&
+    typeof part.output === "object" &&
+    part.output !== null &&
+    "status" in part.output &&
+    part.output.status === "checked"
+  ) {
+    return {
+      category: operation.category,
+      context: ["Original outcome unconfirmed"],
+      id: part.toolCallId,
+      kind: "operation",
+      phase: "complete",
+      sources: [],
+      title: "Change checked in connected account",
+    };
+  }
+  const errorSchema = isConnectorWrite
+    ? z.object({
+        error: z.string(),
+        status: z.enum(["error", "rejected", "unknown"]),
+      })
+    : calendarToolErrorSchema;
   const returnedError =
     part.state === "output-available"
       ? errorSchema.safeParse(part.output)
       : null;
-  if (part.state === "output-error" || returnedError?.success === true) {
-    const unconfirmed =
-      name === "connector_write" &&
-      !("attempted" in part && part.attempted === false) &&
-      (part.state === "output-error" ||
-        returnedError?.data?.status !== "rejected");
+  const unconfirmed = isUnconfirmedConnectorTool(part);
+  if (
+    unconfirmed ||
+    part.state === "output-error" ||
+    returnedError?.success === true
+  ) {
     let message = "The action could not be completed. Try again.";
     if (part.state === "output-error") {
       message = part.errorText;
     } else if (returnedError?.success === true) {
       message = returnedError.data.error;
+    } else if (unconfirmed) {
+      message = "Check the affected item in the connected account.";
     }
     return {
       category: operation.category,
+      connectorRecovery:
+        unconfirmed && "connectorWriteRecovery" in part
+          ? connectorRecoverySchema.safeParse(part.connectorWriteRecovery).data
+          : undefined,
       id: part.toolCallId,
       kind: "failure",
       message,
-      retryTodoist:
-        unconfirmed &&
-        typeof part.input === "object" &&
-        part.input !== null &&
-        "provider" in part.input &&
-        part.input.provider === "todoist",
       sources: [],
       title: unconfirmed ? "Couldn't confirm this change" : operation.failed,
     };

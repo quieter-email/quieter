@@ -1,6 +1,7 @@
 import { ORPCError } from "@orpc/server";
 import { foregroundSnapshotSchema } from "@quieter/ai/chat-tools";
 import { db } from "@quieter/database/client";
+import type { DatabaseTransaction } from "@quieter/database/client";
 import { chat, chatMessage } from "@quieter/database/schema";
 import type { ChatMessagePart } from "@quieter/database/schema";
 import { reportError } from "@quieter/observability";
@@ -10,7 +11,7 @@ import { z } from "zod";
 import { ConnectorHttpError } from "../connectors/runtime";
 import { callRegisteredConnectorTool } from "../connectors/tool-registry";
 import { hashRequest } from "../request-hash";
-import { replaceChatParts } from "./continuation";
+import { CONNECTOR_WRITE_PART_TYPES, replaceChatParts } from "./continuation";
 
 const todoistWriteReplay = z.object({
   connectorOperationId: z.uuid(),
@@ -29,6 +30,21 @@ const connectorRetryClaim = z.object({
 // Todoist guarantees deduplication for at least 14 days after a command succeeds.
 const todoistReplayWindowMs = 7 * 24 * 60 * 60_000;
 const connectorRetryLeaseMs = 2 * 60_000;
+const connectorJournalRows = sql`
+  ${chatMessage.role} = 'assistant'
+  AND (
+    ${chatMessage.parts} @> '[{"type":"tool-connector_write"}]'::jsonb
+    OR ${chatMessage.parts} @> '[{"type":"tool-linear_write"}]'::jsonb
+  )
+`;
+
+type ConnectorWriteIdentity = {
+  chatId: string;
+  mailboxId: string;
+  messageId: string;
+  toolCallId: string;
+  userId: string;
+};
 
 export const connectorWriteOutcome = (part: ChatMessagePart) => {
   if (part.state === "output-error" && part.attempted !== false) {
@@ -43,11 +59,196 @@ export const connectorWriteOutcome = (part: ChatMessagePart) => {
     if (status === "success") {
       return "confirmed";
     }
-    if (status !== "rejected") {
+    if (status !== "rejected" && status !== "checked") {
       return "unresolved";
     }
   }
   return null;
+};
+
+const isOriginalUnresolvedWrite = (part: ChatMessagePart) =>
+  CONNECTOR_WRITE_PART_TYPES.has(part.type) &&
+  part.foreground !== undefined &&
+  connectorWriteOutcome(part) === "unresolved";
+
+const isConnectorWriteActive = (
+  parts: ChatMessagePart[],
+  part: ChatMessagePart,
+  now: number
+) => {
+  const retry = connectorRetryClaim.safeParse(part.connectorRetry);
+  return (
+    (retry.success && retry.data.expiresAt > now) ||
+    parts.some((item) => {
+      if (item.type !== "data-foreground") {
+        return false;
+      }
+      const foreground = foregroundSnapshotSchema.safeParse(item.foreground);
+      return foreground.success && foreground.data.expiresAt > now;
+    })
+  );
+};
+
+export const presentConnectorWriteRecovery = <
+  Message extends { createdAt: Date; parts: ChatMessagePart[] },
+>(
+  message: Message
+) => {
+  const now = Date.now();
+  return {
+    ...message,
+    parts: message.parts.map((part) => {
+      if (
+        !isOriginalUnresolvedWrite(part) ||
+        isConnectorWriteActive(message.parts, part, now)
+      ) {
+        return part;
+      }
+      const retryUntil = message.createdAt.getTime() + todoistReplayWindowMs;
+      return {
+        ...part,
+        connectorWriteRecovery: {
+          retryUntil:
+            part.type === "tool-connector_write" &&
+            retryUntil > now &&
+            foregroundSnapshotSchema.safeParse(part.foreground).success &&
+            todoistWriteReplay.safeParse(part).success
+              ? retryUntil
+              : null,
+        },
+      };
+    }),
+  };
+};
+
+const lockConnectorChat = async (
+  transaction: DatabaseTransaction,
+  {
+    chatId,
+    mailboxId,
+    userId,
+  }: Pick<ConnectorWriteIdentity, "chatId" | "mailboxId" | "userId">
+) => {
+  await transaction.execute(
+    sql`select pg_advisory_xact_lock(hashtextextended(${`chat-connector-journal:${chatId}`}, 0))`
+  );
+  const [locked] = await transaction
+    .select({ id: chat.id })
+    .from(chat)
+    .where(
+      and(
+        eq(chat.id, chatId),
+        eq(chat.mailboxId, mailboxId),
+        eq(chat.userId, userId)
+      )
+    )
+    .limit(1);
+  return locked !== undefined;
+};
+
+export const deleteChatWithoutUnresolvedWrites = async (
+  input: Pick<ConnectorWriteIdentity, "chatId" | "mailboxId" | "userId">
+) => {
+  await db.transaction(async (transaction) => {
+    if (!(await lockConnectorChat(transaction, input))) {
+      return;
+    }
+    const records = await transaction
+      .select({ parts: chatMessage.parts })
+      .from(chatMessage)
+      .where(and(eq(chatMessage.chatId, input.chatId), connectorJournalRows));
+    if (records.some(({ parts }) => parts.some(isOriginalUnresolvedWrite))) {
+      throw new ORPCError("CONFLICT", {
+        message:
+          "Check the unconfirmed changes in this chat before deleting it.",
+      });
+    }
+    await transaction.delete(chat).where(eq(chat.id, input.chatId));
+  });
+};
+
+const readConnectorWriteMessage = async ({
+  chatId,
+  mailboxId,
+  messageId,
+  userId,
+}: ConnectorWriteIdentity) => {
+  const [message] = await db
+    .select({ createdAt: chatMessage.createdAt, parts: chatMessage.parts })
+    .from(chatMessage)
+    .innerJoin(
+      chat,
+      and(eq(chat.id, chatMessage.chatId), eq(chat.userId, userId))
+    )
+    .where(
+      and(
+        eq(chat.mailboxId, mailboxId),
+        eq(chatMessage.chatId, chatId),
+        eq(chatMessage.id, messageId),
+        eq(chatMessage.userId, userId),
+        eq(chatMessage.role, "assistant")
+      )
+    )
+    .limit(1);
+  return message;
+};
+
+export const checkConnectorWrite = async (input: ConnectorWriteIdentity) => {
+  const message = await readConnectorWriteMessage(input);
+  const part = message?.parts.find(
+    (item) =>
+      item.toolCallId === input.toolCallId &&
+      CONNECTOR_WRITE_PART_TYPES.has(item.type)
+  );
+  if (
+    message === undefined ||
+    part === undefined ||
+    part.foreground === undefined
+  ) {
+    throw new ORPCError("NOT_FOUND", {
+      message: "This saved change is unavailable for review.",
+    });
+  }
+  const output = {
+    message:
+      "The user checked the connected account. The original outcome remains unconfirmed. Make this change again only if the user requests it explicitly.",
+    status: "checked",
+  } as const;
+  if (
+    part.state === "output-available" &&
+    typeof part.output === "object" &&
+    part.output !== null &&
+    "status" in part.output &&
+    part.output.status === "checked"
+  ) {
+    return output;
+  }
+  if (!isOriginalUnresolvedWrite(part)) {
+    throw new ORPCError("CONFLICT", {
+      message: "This change no longer needs review.",
+    });
+  }
+  if (isConnectorWriteActive(message.parts, part, Date.now())) {
+    throw new ORPCError("CONFLICT", {
+      message: "This change is still running. Wait before marking it checked.",
+    });
+  }
+  const { connectorRetry: _retry, errorText: _error, ...tool } = part;
+  const settled = await replaceChatParts({
+    chatId: input.chatId,
+    expectedParts: message.parts,
+    messageId: input.messageId,
+    parts: message.parts.map((item) =>
+      item === part ? { ...tool, output, state: "output-available" } : item
+    ),
+    userId: input.userId,
+  });
+  if (!settled) {
+    throw new ORPCError("CONFLICT", {
+      message: "This conversation changed. Reload it to check the result.",
+    });
+  }
+  return output;
 };
 
 export const claimConnectorWrite = async (
@@ -61,6 +262,9 @@ export const claimConnectorWrite = async (
     { input: input.write.input, type: input.write.type },
   ]);
   return await db.transaction(async (transaction) => {
+    if (!(await lockConnectorChat(transaction, input))) {
+      return "changed";
+    }
     await transaction.execute(
       sql`select pg_advisory_xact_lock(hashtextextended(${hashRequest({
         action,
@@ -83,9 +287,9 @@ export const claimConnectorWrite = async (
         and(
           eq(chat.mailboxId, input.mailboxId),
           eq(chat.userId, input.userId),
-          eq(chatMessage.role, "assistant"),
+          connectorJournalRows,
           ne(chatMessage.id, input.messageId),
-          sql`${chatMessage.parts} @> ${candidate}::jsonb`
+          sql`${chatMessage.parts} @> ${candidate}::text::jsonb`
         )
       );
     if (
@@ -94,8 +298,7 @@ export const claimConnectorWrite = async (
           (part) =>
             part.type === input.write.type &&
             // Edit forks retain the transcript but strip the original journal lease.
-            part.foreground !== undefined &&
-            connectorWriteOutcome(part) === "unresolved" &&
+            isOriginalUnresolvedWrite(part) &&
             hashRequest({ input: part.input }) === action
         )
       )
@@ -106,36 +309,11 @@ export const claimConnectorWrite = async (
   });
 };
 
-export const retryTodoistConnectorWrite = async (input: {
-  chatId: string;
-  mailboxId: string;
-  messageId: string;
-  signal?: AbortSignal;
-  toolCallId: string;
-  userId: string;
-}) => {
-  const { chatId, mailboxId, messageId, toolCallId, userId } = input;
-  const read = async () => {
-    const [message] = await db
-      .select({ createdAt: chatMessage.createdAt, parts: chatMessage.parts })
-      .from(chatMessage)
-      .innerJoin(
-        chat,
-        and(eq(chat.id, chatMessage.chatId), eq(chat.userId, userId))
-      )
-      .where(
-        and(
-          eq(chat.mailboxId, mailboxId),
-          eq(chatMessage.chatId, chatId),
-          eq(chatMessage.id, messageId),
-          eq(chatMessage.userId, userId),
-          eq(chatMessage.role, "assistant")
-        )
-      )
-      .limit(1);
-    return message;
-  };
-  const message = await read();
+export const retryTodoistConnectorWrite = async (
+  input: ConnectorWriteIdentity & { signal?: AbortSignal }
+) => {
+  const { chatId, messageId, toolCallId, userId } = input;
+  const message = await readConnectorWriteMessage(input);
   const part = message?.parts.find(
     (item) =>
       item.toolCallId === toolCallId && item.type === "tool-connector_write"
@@ -157,18 +335,7 @@ export const retryTodoistConnectorWrite = async (input: {
         "Check the connected account. This change is no longer eligible for retry.",
     });
   }
-  const foregroundActive = message.parts.some((item) => {
-    if (item.type !== "data-foreground") {
-      return false;
-    }
-    const lease = foregroundSnapshotSchema.safeParse(item.foreground);
-    return lease.success && lease.data.expiresAt > now;
-  });
-  const previousClaim = connectorRetryClaim.safeParse(part.connectorRetry);
-  if (
-    foregroundActive ||
-    (previousClaim.success && previousClaim.data.expiresAt > now)
-  ) {
+  if (isConnectorWriteActive(message.parts, part, now)) {
     throw new ORPCError("CONFLICT", {
       message: "This change is still running. Wait before retrying.",
     });
@@ -231,7 +398,7 @@ export const retryTodoistConnectorWrite = async (input: {
       reportError(error, { operation: "chat:retry-todoist-write" });
     }
   }
-  const latest = await read();
+  const latest = await readConnectorWriteMessage(input);
   const current = latest?.parts.find(
     (item) => item.toolCallId === toolCallId && item.type === part.type
   );

@@ -1,10 +1,21 @@
+import { randomUUID } from "node:crypto";
+
+import { ORPCError } from "@orpc/server";
 import { db } from "@quieter/database/client";
-import type { DatabaseTransaction } from "@quieter/database/client";
-import { gmailLabel } from "@quieter/database/schema";
+import type {
+  DatabaseExecutor,
+  DatabaseTransaction,
+} from "@quieter/database/client";
+import { gmailLabel, mailboxLabelOrganization } from "@quieter/database/schema";
+import { isGmailServiceError } from "@quieter/gmail";
 import type { AutoLabelSettings } from "@quieter/mail/auto-label";
-import { mailboxLabelColorSchema } from "@quieter/mail/mailbox-organization";
+import {
+  emptyLabelOrganization,
+  mailboxLabelColorSchema,
+} from "@quieter/mail/mailbox-organization";
 import type { MailboxLabelColor } from "@quieter/mail/mailbox-organization";
 import type { MailLabelListItem } from "@quieter/mail/messages";
+import { reportError } from "@quieter/observability";
 import { and, eq, notInArray } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 
@@ -20,100 +31,229 @@ export type GmailLabelWithDetails = MailLabelListItem & {
   inclusionCriteria: string | null;
 };
 
-const withGmailLabelCatalog = async <T>(
-  mailboxId: string,
-  signal: AbortSignal | undefined,
-  run: (transaction: DatabaseTransaction, signal: AbortSignal) => Promise<T>
-) => {
+type GmailLabelSettings = {
+  autoLabel?: AutoLabelSettings | null;
+  color?: MailboxLabelColor;
+  description?: string | null;
+};
+
+type LoadLabels = (signal: AbortSignal) => Promise<MailLabelListItem[]>;
+
+const labelDetails = {
+  autoLabel: gmailLabel.autoLabel,
+  color: gmailLabel.color,
+  description: gmailLabel.description,
+  inclusionCriteria: gmailLabel.inclusionCriteria,
+  labelId: gmailLabel.labelId,
+};
+
+const labelRequestSignal = (signal?: AbortSignal) => {
   const deadline = AbortSignal.timeout(15_000);
-  const requestSignal = signal ? AbortSignal.any([signal, deadline]) : deadline;
-  return await db.transaction(async (tx) => {
-    // Fetch under the same lock as label mutations so an older snapshot cannot undo them.
+  return signal ? AbortSignal.any([signal, deadline]) : deadline;
+};
+
+const readCatalogRevision = async (
+  database: DatabaseExecutor,
+  mailboxId: string
+) => {
+  const [record] = await database
+    .select({ revision: mailboxLabelOrganization.gmailCatalogRevision })
+    .from(mailboxLabelOrganization)
+    .where(eq(mailboxLabelOrganization.mailboxId, mailboxId));
+  return record?.revision ?? null;
+};
+
+const commitCatalog = async <T>(
+  mailboxId: string,
+  expectedRevision: string | null | undefined,
+  write: (transaction: DatabaseTransaction) => Promise<T>
+) =>
+  await db.transaction(async (tx) => {
     await lockMailboxLabelOrganization(tx, mailboxId);
-    requestSignal.throwIfAborted();
-    return await run(tx, requestSignal);
+    if (
+      expectedRevision !== undefined &&
+      (await readCatalogRevision(tx, mailboxId)) !== expectedRevision
+    ) {
+      return null;
+    }
+    const result = await write(tx);
+    const gmailCatalogRevision = randomUUID();
+    await tx
+      .insert(mailboxLabelOrganization)
+      .values({
+        gmailCatalogRevision,
+        mailboxId,
+        organization: emptyLabelOrganization,
+      })
+      .onConflictDoUpdate({
+        set: { gmailCatalogRevision },
+        target: mailboxLabelOrganization.mailboxId,
+      });
+    return result;
+  });
+
+const upsertGmailRecord = async (
+  tx: DatabaseTransaction,
+  mailboxId: string,
+  label: MailLabelListItem,
+  { autoLabel, color, description }: GmailLabelSettings
+) => {
+  const now = new Date();
+  const [record] = await tx
+    .insert(gmailLabel)
+    .values({
+      autoLabel,
+      color: color ?? "gray",
+      createdAt: now,
+      description,
+      labelId: label.id,
+      mailboxId,
+      name: label.name,
+      updatedAt: now,
+    })
+    .onConflictDoUpdate({
+      set: {
+        ...(color ? { color } : {}),
+        ...(autoLabel === undefined ? {} : { autoLabel }),
+        ...(description === undefined ? {} : { description }),
+        name: label.name,
+        updatedAt: now,
+      },
+      target: [gmailLabel.mailboxId, gmailLabel.labelId],
+    })
+    .returning(labelDetails);
+  return record;
+};
+
+const enrichLabel = (
+  label: MailLabelListItem,
+  details: Awaited<ReturnType<typeof upsertGmailRecord>> | undefined
+): GmailLabelWithDetails => ({
+  ...label,
+  autoLabel: details?.autoLabel ?? null,
+  color: mailboxLabelColorSchema.parse(details?.color ?? "gray"),
+  description: details?.description ?? null,
+  inclusionCriteria: details?.inclusionCriteria ?? null,
+});
+
+const reconcileGmailLabels = async (
+  mailboxId: string,
+  loadLabels: LoadLabels,
+  signal: AbortSignal,
+  change?: { label: MailLabelListItem; settings: GmailLabelSettings }
+): Promise<GmailLabelWithDetails[]> => {
+  for (let attempt = 0; attempt < 3; attempt += 1) {
+    const revision = await readCatalogRevision(db, mailboxId);
+    signal.throwIfAborted();
+    const labels = await loadLabels(signal);
+    const userLabels = labels.filter((label) => label.type === "user");
+    const labelIds = userLabels.map(({ id }) => id);
+    const liveLabelIds = new Set(labelIds);
+    const mailboxScope = eq(gmailLabel.mailboxId, mailboxId);
+    const details = await commitCatalog(
+      mailboxId,
+      revision,
+      async (transaction) => {
+        signal.throwIfAborted();
+        const now = new Date();
+        if (userLabels.length > 0) {
+          await transaction
+            .insert(gmailLabel)
+            .values(
+              userLabels.map((label) => ({
+                color: "gray",
+                createdAt: now,
+                labelId: label.id,
+                mailboxId,
+                name: label.name,
+                updatedAt: now,
+              }))
+            )
+            .onConflictDoUpdate({
+              set: {
+                name: alias(gmailLabel, "excluded").name,
+                updatedAt: now,
+              },
+              target: [gmailLabel.mailboxId, gmailLabel.labelId],
+            });
+        }
+
+        await transaction
+          .delete(gmailLabel)
+          .where(
+            and(
+              mailboxScope,
+              labelIds.length > 0
+                ? notInArray(gmailLabel.labelId, labelIds)
+                : undefined
+            )
+          );
+        await pruneMailboxLabelOrganization(transaction, mailboxId, (id) =>
+          liveLabelIds.has(id)
+        );
+
+        if (
+          change !== undefined &&
+          userLabels.some(
+            ({ id, name }) =>
+              id === change.label.id && name === change.label.name
+          )
+        ) {
+          await upsertGmailRecord(
+            transaction,
+            mailboxId,
+            change.label,
+            change.settings
+          );
+        }
+
+        return await transaction
+          .select(labelDetails)
+          .from(gmailLabel)
+          .where(mailboxScope);
+      }
+    );
+    if (details !== null) {
+      const detailsByLabelId = new Map(
+        details.map((record) => [record.labelId, record])
+      );
+      return labels.map((label) =>
+        enrichLabel(label, detailsByLabelId.get(label.id))
+      );
+    }
+  }
+  throw new ORPCError("CONFLICT", {
+    message: "Labels changed while they were loading. Refresh and try again.",
   });
 };
 
 export const syncGmailLabels = async (
   mailboxId: string,
-  loadLabels: (signal: AbortSignal) => Promise<MailLabelListItem[]>,
+  loadLabels: LoadLabels,
   signal?: AbortSignal
-): Promise<GmailLabelWithDetails[]> => {
-  const catalog = await withGmailLabelCatalog(
-    mailboxId,
-    signal,
-    async (transaction, requestSignal) => {
-      const labels = await loadLabels(requestSignal);
-      const userLabels = labels.filter((label) => label.type === "user");
-      const labelIds = userLabels.map(({ id }) => id);
-      const liveLabelIds = new Set(labelIds);
-      const mailboxScope = eq(gmailLabel.mailboxId, mailboxId);
-      const now = new Date();
+) =>
+  await reconcileGmailLabels(mailboxId, loadLabels, labelRequestSignal(signal));
 
-      if (userLabels.length > 0) {
-        await transaction
-          .insert(gmailLabel)
-          .values(
-            userLabels.map((label) => ({
-              color: "gray",
-              createdAt: now,
-              labelId: label.id,
-              mailboxId,
-              name: label.name,
-              updatedAt: now,
-            }))
-          )
-          .onConflictDoUpdate({
-            set: {
-              name: alias(gmailLabel, "excluded").name,
-              updatedAt: now,
-            },
-            target: [gmailLabel.mailboxId, gmailLabel.labelId],
-          });
-      }
-
-      await transaction
-        .delete(gmailLabel)
-        .where(
-          and(
-            mailboxScope,
-            labelIds.length > 0
-              ? notInArray(gmailLabel.labelId, labelIds)
-              : undefined
-          )
-        );
-      await pruneMailboxLabelOrganization(transaction, mailboxId, (id) =>
-        liveLabelIds.has(id)
-      );
-
-      const details = await transaction
-        .select({
-          autoLabel: gmailLabel.autoLabel,
-          color: gmailLabel.color,
-          description: gmailLabel.description,
-          inclusionCriteria: gmailLabel.inclusionCriteria,
-          labelId: gmailLabel.labelId,
-        })
-        .from(gmailLabel)
-        .where(mailboxScope);
-      return { details, labels };
+const finishGmailLabelChange = async <T>(
+  signal: AbortSignal,
+  save: () => Promise<T>
+) => {
+  try {
+    return await save();
+  } catch (error) {
+    if (
+      !signal.aborted &&
+      !(error instanceof ORPCError && error.status < 500) &&
+      !(isGmailServiceError(error) && error.status >= 400 && error.status < 500)
+    ) {
+      reportError(error, { operation: "gmail:reconcile-label-catalog" });
     }
-  );
-  const detailsByLabelId = new Map(
-    catalog.details.map((detail) => [detail.labelId, detail])
-  );
-
-  return catalog.labels.map((label) => ({
-    ...label,
-    autoLabel: detailsByLabelId.get(label.id)?.autoLabel ?? null,
-    color: mailboxLabelColorSchema.parse(
-      detailsByLabelId.get(label.id)?.color ?? "gray"
-    ),
-    description: detailsByLabelId.get(label.id)?.description ?? null,
-    inclusionCriteria:
-      detailsByLabelId.get(label.id)?.inclusionCriteria ?? null,
-  }));
+    // A provider error here must not cause the authorization handler to replay the write.
+    throw new ORPCError("CONFLICT", {
+      message:
+        "Your email account saved the change, but label settings couldn't be refreshed. Refresh your labels before trying again.",
+    });
+  }
 };
 
 export const saveGmailLabelDetails = async (input: {
@@ -150,84 +290,63 @@ export const saveGmailLabelDetails = async (input: {
 export const upsertSyncedGmailLabel = async (
   mailboxId: string,
   mutateLabel: (signal: AbortSignal) => Promise<MailLabelListItem>,
-  {
-    autoLabel,
-    color,
-    description,
-  }: {
-    autoLabel?: AutoLabelSettings | null;
-    color?: MailboxLabelColor;
-    description?: string | null;
-  },
+  { loadLabels, ...settings }: GmailLabelSettings & { loadLabels: LoadLabels },
   signal?: AbortSignal
 ): Promise<GmailLabelWithDetails> => {
-  const updatedLabel = await withGmailLabelCatalog(
-    mailboxId,
-    signal,
-    async (tx, requestSignal) => {
-      const label = await mutateLabel(requestSignal);
-      const now = new Date();
-      const [record] = await tx
-        .insert(gmailLabel)
-        .values({
-          autoLabel,
-          color: color ?? "gray",
-          createdAt: now,
-          description,
-          labelId: label.id,
-          mailboxId,
-          name: label.name,
-          updatedAt: now,
-        })
-        .onConflictDoUpdate({
-          set: {
-            ...(color ? { color } : {}),
-            ...(autoLabel === undefined ? {} : { autoLabel }),
-            ...(description === undefined ? {} : { description }),
-            name: label.name,
-            updatedAt: now,
-          },
-          target: [gmailLabel.mailboxId, gmailLabel.labelId],
-        })
-        .returning({
-          autoLabel: gmailLabel.autoLabel,
-          color: gmailLabel.color,
-          description: gmailLabel.description,
-          inclusionCriteria: gmailLabel.inclusionCriteria,
-        });
-      return { label, record };
+  const requestSignal = labelRequestSignal(signal);
+  const revision = await readCatalogRevision(db, mailboxId);
+  requestSignal.throwIfAborted();
+  const label = await mutateLabel(requestSignal);
+  return await finishGmailLabelChange(requestSignal, async () => {
+    const record = await commitCatalog(
+      mailboxId,
+      revision,
+      async (tx) => await upsertGmailRecord(tx, mailboxId, label, settings)
+    );
+    if (record !== null) {
+      return enrichLabel(label, record);
     }
-  );
 
-  const { label, record } = updatedLabel;
-  return {
-    ...label,
-    autoLabel: record?.autoLabel ?? null,
-    color: mailboxLabelColorSchema.parse(record?.color ?? "gray"),
-    description: record?.description ?? null,
-    inclusionCriteria: record?.inclusionCriteria ?? null,
-  };
+    const labels = await reconcileGmailLabels(
+      mailboxId,
+      loadLabels,
+      requestSignal,
+      { label, settings }
+    );
+    const currentLabel = labels.find(
+      ({ id, name }) => id === label.id && name === label.name
+    );
+    if (currentLabel === undefined) {
+      throw new ORPCError("CONFLICT");
+    }
+    return currentLabel;
+  });
 };
 
 export const deleteSyncedGmailLabel = async (
   mailboxId: string,
   deleteLabel: (signal: AbortSignal) => Promise<{ id: string }>,
   signal?: AbortSignal
-) =>
-  await withGmailLabelCatalog(mailboxId, signal, async (tx, requestSignal) => {
-    const result = await deleteLabel(requestSignal);
-    await tx
-      .delete(gmailLabel)
-      .where(
-        and(
-          eq(gmailLabel.mailboxId, mailboxId),
-          eq(gmailLabel.labelId, result.id)
-        )
+) => {
+  const requestSignal = labelRequestSignal(signal);
+  requestSignal.throwIfAborted();
+  const result = await deleteLabel(requestSignal);
+  await finishGmailLabelChange(requestSignal, async () => {
+    await commitCatalog(mailboxId, undefined, async (tx) => {
+      await tx
+        .delete(gmailLabel)
+        .where(
+          and(
+            eq(gmailLabel.mailboxId, mailboxId),
+            eq(gmailLabel.labelId, result.id)
+          )
+        );
+      await pruneMailboxLabelOrganization(
+        tx,
+        mailboxId,
+        (id) => id !== result.id
       );
-    await pruneMailboxLabelOrganization(
-      tx,
-      mailboxId,
-      (id) => id !== result.id
-    );
-    return result;
+    });
   });
+  return result;
+};
