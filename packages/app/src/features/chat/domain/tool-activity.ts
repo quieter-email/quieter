@@ -25,6 +25,7 @@ import {
   openInlineComposeInputSchema,
   openInlineComposeOutputSchema,
   requiresChatToolApproval,
+  resolveMailMutationReview,
   saveComposeDraftInputSchema,
   saveComposeDraftOutputSchema,
   sendMailOutputSchema,
@@ -482,6 +483,21 @@ const describeActivity = (
     }
     if (approval?.actionReview) {
       ({ title } = actionEffects[approval.actionReview.effect]);
+    }
+    const mailReview =
+      approval?.mailReview ??
+      resolveMailMutationReview({ input: part.input, toolName: name });
+    if (mailReview) {
+      const item = mailReview.target === "message" ? "email" : "conversation";
+      const items = `${mailReview.count} ${item}${mailReview.count === 1 ? "" : "s"}`;
+      title = {
+        mark_read: `Mark ${items} as read?`,
+        mark_unread: `Mark ${items} as unread?`,
+        star: `Star ${items}?`,
+        trash: `Move ${items} to trash?`,
+        unstar: `Unstar ${items}?`,
+        untrash: `Restore ${items} from trash?`,
+      }[mailReview.action];
     }
     return {
       approval: approval ?? null,

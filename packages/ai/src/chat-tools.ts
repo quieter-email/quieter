@@ -422,10 +422,79 @@ export const mutatingChatToolNames = [
   ...calendarWriteToolNames,
 ];
 
+export const modifyMailActionSchema = z.enum([
+  "mark_read",
+  "mark_unread",
+  "star",
+  "unstar",
+  "trash",
+  "untrash",
+]);
+
+export const modifyMailInputSchema = z.object({
+  action: modifyMailActionSchema.meta({
+    description: "Mailbox action to apply.",
+  }),
+  id: z.string().trim().min(1).max(256).meta({
+    description: "Gmail message id or thread id, depending on target.",
+  }),
+  target: z.enum(["message", "thread"]).meta({
+    description: "Whether id refers to a message or a thread.",
+  }),
+});
+
+export const modifyMailBatchInputSchema = z.strictObject({
+  action: modifyMailActionSchema.meta({
+    description: "Mailbox action to apply.",
+  }),
+  ids: z.array(z.string().trim().min(1).max(256)).min(1).max(50).meta({
+    description: "Exact message IDs or thread IDs returned by mailbox tools.",
+  }),
+  target: z.enum(["message", "thread"]).meta({
+    description: "Whether IDs refer to messages or threads.",
+  }),
+});
+
+export type MailMutationReview = {
+  action: z.infer<typeof modifyMailActionSchema>;
+  count: number;
+  destructive: boolean;
+  ids: string[];
+  target: "message" | "thread";
+};
+
+export const resolveMailMutationReview = ({
+  input,
+  toolName,
+}: {
+  input: unknown;
+  toolName: string;
+}): MailMutationReview | undefined => {
+  let parsed;
+  if (toolName === "modify_mail") {
+    parsed = modifyMailInputSchema.safeParse(input);
+  } else if (toolName === "modify_mail_batch") {
+    parsed = modifyMailBatchInputSchema.safeParse(input);
+  }
+  if (parsed === undefined || !parsed.success) {
+    return undefined;
+  }
+  const ids = "ids" in parsed.data ? parsed.data.ids : [parsed.data.id];
+  return {
+    action: parsed.data.action,
+    count: ids.length,
+    destructive: parsed.data.action === "trash",
+    ids,
+    target: parsed.data.target,
+  };
+};
+
 export const approvalRequiredToolNames = [
   "connector_write",
   ...calendarWriteToolNames,
   "linear_write",
+  "modify_mail",
+  "modify_mail_batch",
   "quieter_change",
   "send_mail",
 ] as const;

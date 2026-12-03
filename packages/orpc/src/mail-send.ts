@@ -14,6 +14,7 @@ import type { DatabaseTransaction } from "@quieter/database/client";
 import { retryIdempotentDatabaseQuery } from "@quieter/database/retry";
 import {
   managedMailMessage,
+  mailObjectCleanup,
   organization,
   organizationMailSendIdempotency,
 } from "@quieter/database/schema";
@@ -29,7 +30,10 @@ import { resolveLocalMailTransport } from "./local-managed-mail";
 import { publishMailboxChange } from "./mailbox-changes";
 import { appendManagedMailboxContentChange } from "./managed-mail/changes";
 import { recordOutboundManagedMessageForSender } from "./managed-mail/messages/outbound";
-import { readRawMailObject } from "./managed-mail/messages/raw-object";
+import {
+  deleteRawMailObject,
+  readRawMailObject,
+} from "./managed-mail/messages/raw-object";
 import { storeRawMailObject } from "./managed-mail/messages/raw-object-lifecycle";
 import { recordOrganizationApiMailMessage } from "./organization-api-mail";
 import {
@@ -252,7 +256,7 @@ export const sendPreparedMail = async (input: {
         ...input.snapshot.bcc,
       ],
     });
-    const rawObject =
+    const reusedRawObject =
       !retryContentChanged &&
       operation !== undefined &&
       operation.rawObjectBucket !== null &&
@@ -263,38 +267,83 @@ export const sendPreparedMail = async (input: {
             key: operation.rawObjectKey,
             provider: operation.rawObjectProvider,
           }
-        : await storeRawMailObject(new TextEncoder().encode(input.raw));
-    if (retryContentChanged && operation !== undefined) {
-      const [reset] = await db
-        .update(organizationMailSendIdempotency)
-        .set({
-          messageHeaderId: input.messageHeaderId,
-          rawObjectBucket: rawObject.bucket,
-          rawObjectKey: rawObject.key,
-          rawObjectProvider: rawObject.provider,
-          requestHash: input.requestHash,
-          snapshot: input.snapshot,
-          updatedAt: new Date(),
-        })
-        .where(
-          and(
-            eq(organizationMailSendIdempotency.id, operation.id),
-            eq(organizationMailSendIdempotency.status, operation.status),
-            eq(
-              organizationMailSendIdempotency.requestHash,
-              operation.requestHash
+        : null;
+    const rawObject =
+      reusedRawObject ??
+      (await storeRawMailObject(new TextEncoder().encode(input.raw)));
+    let ownsRawObject = reusedRawObject === null;
+    try {
+      if (retryContentChanged && operation !== undefined) {
+        const [reset] = await db
+          .update(organizationMailSendIdempotency)
+          .set({
+            messageHeaderId: input.messageHeaderId,
+            rawObjectBucket: rawObject.bucket,
+            rawObjectKey: rawObject.key,
+            rawObjectProvider: rawObject.provider,
+            requestHash: input.requestHash,
+            snapshot: input.snapshot,
+            updatedAt: new Date(),
+          })
+          .where(
+            and(
+              eq(organizationMailSendIdempotency.id, operation.id),
+              eq(organizationMailSendIdempotency.status, operation.status),
+              eq(
+                organizationMailSendIdempotency.requestHash,
+                operation.requestHash
+              )
             )
           )
-        )
-        .returning();
-      if (reset === undefined) {
-        throw new ORPCError("CONFLICT", {
-          data: { deliveryUncertain: true },
-          message: UNCERTAIN_DELIVERY_MESSAGE,
-        });
+          .returning();
+        if (reset === undefined) {
+          throw new ORPCError("CONFLICT", {
+            data: { deliveryUncertain: true },
+            message: UNCERTAIN_DELIVERY_MESSAGE,
+          });
+        }
+        ownsRawObject = false;
       }
+      operation = await reserveOrganizationMailSend({ ...input, rawObject });
+      ownsRawObject = false;
+    } catch (error) {
+      if (ownsRawObject) {
+        try {
+          const [reference] = await db
+            .select({ id: organizationMailSendIdempotency.id })
+            .from(organizationMailSendIdempotency)
+            .where(
+              and(
+                eq(
+                  organizationMailSendIdempotency.rawObjectProvider,
+                  rawObject.provider
+                ),
+                eq(
+                  organizationMailSendIdempotency.rawObjectBucket,
+                  rawObject.bucket
+                ),
+                eq(organizationMailSendIdempotency.rawObjectKey, rawObject.key)
+              )
+            )
+            .limit(1);
+          if (reference === undefined) {
+            await deleteRawMailObject(rawObject);
+            await db
+              .delete(mailObjectCleanup)
+              .where(
+                and(
+                  eq(mailObjectCleanup.provider, rawObject.provider),
+                  eq(mailObjectCleanup.bucket, rawObject.bucket),
+                  eq(mailObjectCleanup.key, rawObject.key)
+                )
+              );
+          }
+        } catch (cleanupError) {
+          reportError(cleanupError, { operation: "mail:discard-unreserved" });
+        }
+      }
+      throw error;
     }
-    operation = await reserveOrganizationMailSend({ ...input, rawObject });
   }
   if (operation.idempotencyKey !== input.idempotencyKey) {
     throw new ORPCError("CONFLICT", {

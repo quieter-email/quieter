@@ -59,6 +59,7 @@ const ActivityApproval = ({
   const review = approval?.calendarReview;
   const account = approval?.connectorReview ?? approval?.linearReview;
   const actionReview = approval?.actionReview;
+  const mailReview = approval?.mailReview;
   const isActionChange = approval?.toolName === "quieter_change";
   const command = linearToolCallInputSchema.safeParse(activity.input);
   const isConnectedDelete =
@@ -74,6 +75,7 @@ const ActivityApproval = ({
     review !== undefined ||
     account !== undefined ||
     actionReview !== undefined ||
+    mailReview !== undefined ||
     send !== undefined;
   const details: [string, string][] = [];
   let consequence = "Review this change before continuing.";
@@ -103,11 +105,46 @@ const ActivityApproval = ({
     destructive = false;
     confirmLabel = "Send email";
     fullDetails = null;
+  } else if (mailReview) {
+    const item = mailReview.target === "message" ? "email" : "conversation";
+    const items = `${mailReview.count} ${item}${mailReview.count === 1 ? "" : "s"}`;
+    const labels = {
+      mark_read: ["Mark as read", "Mark as read"],
+      mark_unread: ["Mark as unread", "Mark as unread"],
+      star: ["Star", "Star"],
+      trash: ["Move to trash", "Move to trash"],
+      unstar: ["Unstar", "Unstar"],
+      untrash: ["Restore", "Restore from trash"],
+    } as const;
+    const [label, action] = labels[mailReview.action];
+    details.push(["Action", action], ["Mail", items]);
+    confirmLabel = label;
+    consequence = mailReview.destructive
+      ? "These items will move to trash."
+      : "Review this mail change before continuing.";
+    // oxlint-disable-next-line eslint/prefer-destructuring -- Direct assignment preserves mutable presentation state across Rolldown builds.
+    destructive = mailReview.destructive;
+    fullDetails = JSON.stringify(
+      {
+        action: mailReview.action,
+        ids: mailReview.ids,
+        target: mailReview.target,
+      },
+      null,
+      2
+    ).replaceAll(
+      /\p{Bidi_Control}/gu,
+      (control) => `\\u${control.codePointAt(0)?.toString(16).padStart(4, "0")}`
+    );
   } else if (actionReview) {
     const effect = actionEffects[actionReview.effect];
     const preview = presentActionPreview(actionReview.preview);
     details.push(...preview.fields);
-    ({ confirm: confirmLabel, consequence, destructive } = effect);
+    confirmLabel = effect.confirm;
+    // oxlint-disable-next-line eslint/prefer-destructuring -- Direct assignment preserves mutable presentation state across Rolldown builds.
+    consequence = effect.consequence;
+    // oxlint-disable-next-line eslint/prefer-destructuring -- Direct assignment preserves mutable presentation state across Rolldown builds.
+    destructive = effect.destructive;
     fullDetails = preview.json;
     moreDetails = preview.truncated;
   } else if (isActionChange) {

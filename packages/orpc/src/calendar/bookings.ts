@@ -813,11 +813,8 @@ export const recordCalendarBooking = async (input: {
   }
 };
 
-const resolvePublicBookingLink = async (input: {
-  capability: string;
-  operation: "view" | "result";
-}) => {
-  const tokenHash = createHash("sha256").update(input.capability).digest("hex");
+const resolvePublicBookingLink = async (capability: string) => {
+  const tokenHash = createHash("sha256").update(capability).digest("hex");
   const [link] = await db
     .select()
     .from(calendarBookingLink)
@@ -826,9 +823,16 @@ const resolvePublicBookingLink = async (input: {
   if (link === undefined) {
     return null;
   }
+  return link;
+};
+
+const consumePublicBookingBudget = async (input: {
+  key: string;
+  limit: number;
+}) => {
   const budget = await consumeRateLimit({
-    key: `calendar-booking:${input.operation}:${link.id}`,
-    limit: input.operation === "view" ? 30 : 60,
+    key: input.key,
+    limit: input.limit,
     windowMs: 60_000,
   });
   if (!budget.allowed) {
@@ -836,21 +840,28 @@ const resolvePublicBookingLink = async (input: {
       message: "Booking requests are temporarily limited. Try again later.",
     });
   }
-  return link;
 };
 
 export const viewCalendarBooking = async (
-  input: CalendarBookingViewInput & { signal?: AbortSignal }
+  input: CalendarBookingViewInput & {
+    clientAddress: string;
+    signal?: AbortSignal;
+  }
 ): Promise<CalendarBookingView> => {
   try {
     input.signal?.throwIfAborted();
-    const link = await resolvePublicBookingLink({
-      ...input,
-      operation: "view",
-    });
+    const link = await resolvePublicBookingLink(input.capability);
     if (link === null) {
       return { kind: "unavailable" };
     }
+    await consumePublicBookingBudget({
+      key: `calendar-booking:view:${link.id}:client:${input.clientAddress}`,
+      limit: 6,
+    });
+    await consumePublicBookingBudget({
+      key: `calendar-booking:view:${link.id}`,
+      limit: 30,
+    });
     const scope = calendarBookingScopeSchema.safeParse(link.scope);
     if (!scope.success) {
       reportError(new Error("Invalid stored booking scope."), {
@@ -1000,10 +1011,7 @@ export const lookupCalendarBookingResult = async (
 ): Promise<CalendarBookingResult> => {
   try {
     input.signal?.throwIfAborted();
-    const link = await resolvePublicBookingLink({
-      ...input,
-      operation: "result",
-    });
+    const link = await resolvePublicBookingLink(input.capability);
     if (link === null) {
       return { kind: "unavailable" };
     }
@@ -1020,6 +1028,10 @@ export const lookupCalendarBookingResult = async (
     if (row === undefined) {
       return { kind: "pending" };
     }
+    await consumePublicBookingBudget({
+      key: `calendar-booking:result:${link.id}:${row.id}`,
+      limit: 60,
+    });
     const reservation = calendarBookingReservationSchema.safeParse(row);
     const scope = calendarBookingScopeSchema.safeParse(link.scope);
     if (!reservation.success || !scope.success) {

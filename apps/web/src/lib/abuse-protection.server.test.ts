@@ -1,7 +1,10 @@
 import { ORPC_BATCH_COUNT_HEADER, ORPC_BATCH_ENDPOINT } from "@quieter/orpc";
 import { consumeRateLimit } from "@quieter/orpc/abuse-protection";
 import type { cleanupRateLimitBuckets } from "@quieter/orpc/abuse-protection";
-import { getRequestRateLimit } from "@quieter/orpc/http-rate-limits";
+import {
+  getRequestClientAddress,
+  getRequestRateLimit,
+} from "@quieter/orpc/http-rate-limits";
 import { afterEach, describe, expect, test, vi } from "vite-plus/test";
 
 vi.mock(import("@quieter/orpc/abuse-protection"), () => ({
@@ -83,11 +86,48 @@ describe("request rate limiting", () => {
   );
 
   test.each([
+    ["GET", "/api/auth/get-session", "auth-session", 300],
+    ["HEAD", "/api/desktop/session", "auth-session", 300],
+    ["GET", "/api/auth/oauth2/authorize", "oauth-authorize", 60],
+    ["GET", "/api/auth/callback/google", "auth-read", 120],
+    ["GET", "/api/auth/magic-link/verify", "auth-read", 120],
+    ["GET", "/api/auth/oauth2/connections", "auth-read", 120],
+    ["GET", "/api/auth/passkey/list-user-passkeys", "auth-read", 120],
+    ["GET", "/api/auth/organization/list", "auth-read", 120],
+  ])(
+    "rate limits database-backed auth %s %s with %s",
+    async (method, pathname, group, limit) => {
+      vi.mocked(consumeRateLimit).mockResolvedValue({
+        allowed: true,
+        remaining: limit - 1,
+        resetAt: new Date(),
+      });
+
+      const result = await getRequestRateLimit(
+        new Request(`https://quieter.email${pathname}`, {
+          headers: { "cf-connecting-ip": "192.0.2.10" },
+          method,
+        })
+      );
+
+      expect(result?.policy).toMatchObject({ group, limit, windowMs: 60_000 });
+      expect(consumeRateLimit).toHaveBeenCalledExactlyOnceWith({
+        cost: 1,
+        key: `${group}:192.0.2.10`,
+        limit,
+        windowMs: 60_000,
+      });
+    }
+  );
+
+  test.each([
     "/api/health",
     "/api/o/open-token",
     "/assets/app.js",
     "/home",
     "/openapi.json",
+    "/.well-known/oauth-authorization-server/api/auth",
+    "/.well-known/oauth-protected-resource/api/mcp",
   ])(
     "keeps safe GET path %s outside the pre-auth limiter",
     async (pathname) => {
@@ -99,6 +139,25 @@ describe("request rate limiting", () => {
       expect(consumeRateLimit).not.toHaveBeenCalled();
     }
   );
+
+  test("resolves the trusted request address without trusting forwarded production headers", () => {
+    expect(
+      getRequestClientAddress(
+        new Headers({
+          "cf-connecting-ip": " 192.0.2.20 ",
+          "x-forwarded-for": "198.51.100.10, 198.51.100.11",
+        })
+      )
+    ).toBe("192.0.2.20");
+    expect(
+      getRequestClientAddress(
+        new Headers({
+          "x-forwarded-for": "198.51.100.10, 198.51.100.11",
+        })
+      )
+    ).toBe("unknown");
+    expect(getRequestClientAddress(new Headers())).toBe("unknown");
+  });
 
   test("caps fallback identities during an outage and admits traffic after expiry", async () => {
     vi.useFakeTimers();
