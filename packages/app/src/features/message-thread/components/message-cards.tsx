@@ -39,11 +39,12 @@ import { Button } from "@quieter/ui/button";
 import { cn } from "@quieter/ui/cn";
 import { Icon } from "@quieter/ui/icon";
 import { IconButtonTooltip } from "@quieter/ui/icon-button-tooltip";
-import { SenderAvatar } from "@quieter/ui/sender-avatar";
 import { TooltipGroup } from "@quieter/ui/tooltip";
 import { memo, useCallback, useMemo, useState } from "react";
 import type { ReactNode } from "react";
 import { flushSync } from "react-dom";
+
+import { MailSenderAvatar } from "../../../components/mail-sender-avatar";
 
 type MessageHeaderContentProps = {
   message: MessageListItem;
@@ -210,7 +211,7 @@ const MessageHeaderContent = ({
   return (
     <div className={cn("flex items-start gap-4", className)}>
       <div className="mt-0.5 shrink-0">
-        <SenderAvatar
+        <MailSenderAvatar
           avatarUrlDark={message.senderAvatarUrls?.dark}
           avatarUrlLight={message.senderAvatarUrls?.light}
           size="sm"

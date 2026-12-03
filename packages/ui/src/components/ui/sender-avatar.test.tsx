@@ -18,29 +18,45 @@ Object.defineProperty(window, "matchMedia", {
 });
 
 describe(SenderAvatar, () => {
-  test("uses the fallback without loading a third-party avatar URL", () => {
-    const container = document.createElement("div");
-    const root = createRoot(container);
-    try {
-      act(() => {
-        root.render(
-          <ColorModeProvider forcedTheme="light">
-            <SenderAvatar
-              avatarUrlDark="https://gravatar.com/avatar/address-hash"
-              avatarUrlLight="https://img.logo.dev/example.com"
-              fallbackLabel="E"
-            />
-          </ColorModeProvider>
+  test.each(["light", "dark"] as const)(
+    "loads only opted-in %s avatars",
+    (theme) => {
+      const container = document.createElement("div");
+      const root = createRoot(container);
+      const renderAvatar = (allowExternalImages: boolean) => {
+        act(() => {
+          root.render(
+            <ColorModeProvider forcedTheme={theme}>
+              <SenderAvatar
+                allowExternalImages={allowExternalImages}
+                avatarUrlDark="https://gravatar.com/avatar/address-hash"
+                avatarUrlLight="https://img.logo.dev/example.com"
+                fallbackLabel="E"
+              />
+            </ColorModeProvider>
+          );
+        });
+      };
+      try {
+        renderAvatar(false);
+        expect(container.querySelector("img")).toBeNull();
+        expect(container.textContent).toBe("E");
+        renderAvatar(true);
+        expect(container.querySelector("img")?.getAttribute("src")).toBe(
+          theme === "light"
+            ? "https://img.logo.dev/example.com"
+            : "https://gravatar.com/avatar/address-hash"
         );
-      });
-      expect(container.querySelector("img")).toBeNull();
-      expect(container.textContent).toBe("E");
-    } finally {
-      act(() => {
-        root.unmount();
-      });
+        renderAvatar(false);
+        expect(container.querySelector("img")).toBeNull();
+        expect(container.textContent).toBe("E");
+      } finally {
+        act(() => {
+          root.unmount();
+        });
+      }
     }
-  });
+  );
 
   test("still renders a sanitized embedded avatar", () => {
     const container = document.createElement("div");

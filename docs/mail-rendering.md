@@ -10,6 +10,8 @@ The app owns the wrapper outside the shadow tree. Layout and paint containment b
 
 External-image preferences apply to image sources, responsive image candidates, HTML backgrounds, inline CSS, stylesheets, nested rules, and CSS variables. Safe embedded raster data images and authorized CID images can display while remote images are hidden. The policy does not authorize arbitrary blob URLs from sender markup. CID URLs are replaced only with object URLs created by the mounted renderer from the existing attachment RPC.
 
+Remote sender logos follow the account's external-image preference on each device. Verified embedded logos can display with external images off. Loading images for an individual message applies to that message body.
+
 The attachment RPC checks mailbox ownership and message/attachment membership. Client cache identity includes the mailbox, message, and attachment. The cache stores files; each mounted body owns and revokes its own object URLs. Only referenced, unambiguous CID entries are requested. Failed images retain their authored space and alternative text. Resource refreshes preserve quote-disclosure and focus state in the same message.
 
 Gmail snippets are decoded once at the provider boundary after MIME-header decoding. This is separate from parsing or rendering HTML bodies. Managed-mail snippets already use their established text extraction path.

@@ -39,7 +39,6 @@ import {
   SelectList,
   SelectTrigger,
 } from "@quieter/ui/select";
-import { SenderAvatar } from "@quieter/ui/sender-avatar";
 import { Surface } from "@quieter/ui/surface";
 import { Tabs, TabsList, TabsPanel, TabsTab } from "@quieter/ui/tabs";
 import { Text } from "@quieter/ui/text";
@@ -47,6 +46,7 @@ import { WorkspaceHeader } from "@quieter/ui/workspace-section";
 import { useId, useLayoutEffect, useRef } from "react";
 import type { ReactNode } from "react";
 
+import { MailSenderAvatar } from "../../../components/mail-sender-avatar";
 import { useReminderClock } from "../../reminders/reminder-query";
 import { ReminderRowTime } from "../../reminders/reminder-row-time";
 import { MemoryEditor } from "../../settings/components/personalization-memory-editor";
@@ -127,7 +127,7 @@ const getSourceStatus = (
 
 const CorrespondentIdentity = ({ person }: { person: Correspondent }) => (
   <span className="flex min-w-0 flex-1 items-center gap-3 text-left">
-    <SenderAvatar
+    <MailSenderAvatar
       avatarUrlDark={person.avatarUrls?.dark}
       avatarUrlLight={person.avatarUrls?.light}
       fallbackLabel={(person.name ?? person.email).charAt(0).toUpperCase()}
