@@ -109,8 +109,7 @@ const reserveMailDomainSetup = async (input: {
     .returning();
   if (reservation === undefined) {
     throw new ORPCError("CONFLICT", {
-      message:
-        "Another team has started setting up this domain. Ask that team to remove its pending setup, or contact support if you control the domain.",
+      message: "Domain setup changed. Refresh and try again.",
     });
   }
   return reservation;

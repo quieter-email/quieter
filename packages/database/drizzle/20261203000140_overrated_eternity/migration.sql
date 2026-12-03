@@ -1,0 +1,1 @@
+CREATE INDEX "mail_domain_domain_idx" ON "mailDomain" ("domain");

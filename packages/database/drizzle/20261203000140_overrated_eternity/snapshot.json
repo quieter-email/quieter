@@ -1,0 +1,54 @@
+{
+  "type": "diff",
+  "version": "10",
+  "dialect": "postgres",
+  "id": "4c7417b2-0bc7-4420-92b8-53993dda04da",
+  "prevIds": ["15323966-a1d8-48a7-8251-2d8160ab7f41"],
+  "footprints": [
+    {
+      "statementType": "create_index",
+      "statementTarget": [
+        "index",
+        "public",
+        "mailDomain",
+        "mail_domain_domain_idx"
+      ],
+      "writes": [
+        "s|idx|public.mail_domain_domain_idx",
+        "n|idx|public.mail_domain_domain_idx",
+        "e|idx|public.mail_domain_domain_idx",
+        "n|rel|public.mail_domain_domain_idx"
+      ],
+      "reads": [
+        "n|tbl|public.mailDomain",
+        "n|sch|public",
+        "n|col|public.mailDomain.domain"
+      ]
+    }
+  ],
+  "deltas": [
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "mailDomain",
+        "name": "mail_domain_domain_idx",
+        "nameExplicit": true,
+        "columns": [
+          {
+            "value": "domain",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          }
+        ],
+        "isUnique": false,
+        "where": null,
+        "with": "",
+        "method": "btree",
+        "entityType": "indexes"
+      }
+    }
+  ]
+}
