@@ -843,7 +843,10 @@ const consumePublicBookingBudget = async (input: {
 };
 
 export const viewCalendarBooking = async (
-  input: CalendarBookingViewInput & { signal?: AbortSignal }
+  input: CalendarBookingViewInput & {
+    clientAddress: string;
+    signal?: AbortSignal;
+  }
 ): Promise<CalendarBookingView> => {
   try {
     input.signal?.throwIfAborted();
@@ -851,6 +854,10 @@ export const viewCalendarBooking = async (
     if (link === null) {
       return { kind: "unavailable" };
     }
+    await consumePublicBookingBudget({
+      key: `calendar-booking:view:${link.id}:client:${input.clientAddress}`,
+      limit: 12,
+    });
     await consumePublicBookingBudget({
       key: `calendar-booking:view:${link.id}`,
       limit: 30,

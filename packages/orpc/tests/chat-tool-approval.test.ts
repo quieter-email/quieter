@@ -35,12 +35,12 @@ const approved: ChatMessagePart = {
 describe("chat tool approval", () => {
   test.each([
     ["connector_write", { toolName: "reset_workspace" }, true],
-    ["connector_write", { toolName: "update_issue" }, false],
+    ["connector_write", { toolName: "update_issue" }, true],
     ["linear_write", { toolName: "delete_issue" }, true],
-    ["linear_write", { toolName: "create_issue" }, false],
-    ["create_calendar_event", {}, false],
-    ["update_calendar_event", {}, false],
-    ["respond_to_calendar_event", {}, false],
+    ["linear_write", { toolName: "create_issue" }, true],
+    ["create_calendar_event", {}, true],
+    ["update_calendar_event", {}, true],
+    ["respond_to_calendar_event", {}, true],
     ["delete_calendar_event", {}, true],
     ["modify_mail", { action: "trash", id: "mail", target: "message" }, true],
     [

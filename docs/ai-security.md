@@ -14,9 +14,9 @@ This separation protects message roles and source provenance. JSON encoding does
 
 ## Approval and disclosure
 
-Chat can search, read, save drafts, organize mail, and make routine calendar and connected-account changes within the signed-in user's request and active workspace.
+Chat can search, read, save drafts, and make routine mailbox changes such as marking mail read or starring a message within the signed-in user's request and active workspace.
 
-Chat asks for confirmation before sending mail, moving mail to Trash, changing Quieter settings through account actions, deleting calendar events, or executing destructive connected-account operations. The server checks the stored approval against the tool, input, account, and exchange, then verifies that the workspace and mailbox access are still valid. Each approval can execute once.
+Chat asks for confirmation before sending mail, moving mail to Trash, changing a calendar or connected account, or changing Quieter settings through account actions. The server checks the stored approval against the tool, input, account, and exchange, then verifies that the workspace and mailbox access are still valid. Each approval can execute once.
 
 Destructive confirmations show the complete tool arguments. Calendar deletion also identifies the event, account, calendar, time, recurrence scope, and guest notification. Connected-account confirmations identify the account and workspace. Execution checks current discovery and validates the original arguments against its schema without replacing the approved payload with schema transformations. Provider metadata and tool results cannot authorize an action.
 
