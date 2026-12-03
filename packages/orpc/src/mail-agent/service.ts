@@ -764,6 +764,7 @@ const getPreviousManualActionRuns = async (
       and(
         eq(mailboxAgentRun.mailboxId, input.mailboxId),
         eq(mailboxAgentRun.actorUserId, input.userId),
+        isNull(mailboxAgentRun.actionId),
         or(
           eq(mailboxAgentRun.messageId, input.messageId),
           and(

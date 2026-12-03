@@ -429,7 +429,8 @@ export const AgentWorkspaceProvider = ({
           (selected.isComposeMailbox ||
             selected.isSnippetMailbox ||
             selected.view === "labels" ||
-            selected.view === "rules");
+            selected.view === "rules" ||
+            selected.view === "actions");
         const panelView =
           view === "all-inboxes" || view === "labels" || view === "rules";
         const mailbox: MailboxSearchPatch["mailbox"] =
@@ -619,7 +620,8 @@ export const AgentWorkspaceProvider = ({
         } else if (
           selectedView === "all-inboxes" ||
           selectedView === "labels" ||
-          selectedView === "rules"
+          selectedView === "rules" ||
+          selectedView === "actions"
         ) {
           view = selectedView;
         }

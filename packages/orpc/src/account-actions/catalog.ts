@@ -354,11 +354,15 @@ export const orpcActions = {
       "write",
       "Activate a reviewed personal Action for incoming mail or manual runs.",
     ],
+    create: "internal",
+    deleteAction: "internal",
     discardReview: "internal",
     get: ["read", "Read personal Action settings and current readiness."],
     history: "internal",
+    list: "internal",
     pause: ["write", "Pause a mailbox's personal Action."],
     remove: "internal",
+    retry: "internal",
     review: [
       "write",
       "Use the mailbox's AI balance to review instructions and save a draft Action specification.",
@@ -368,6 +372,7 @@ export const orpcActions = {
       "Queue a manual run of a reviewed Action for a selected incoming message.",
     ],
     threadResults: ["read", "Read personal Action results for a conversation."],
+    update: "internal",
   },
   mailDomains: {
     checkSetup: [

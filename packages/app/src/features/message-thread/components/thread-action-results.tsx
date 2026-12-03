@@ -273,7 +273,7 @@ export const ThreadActionResults = ({
           {query.data.canRun ? null : (
             <p className="text-caption text-muted-fg">
               {query.data.runBlockedReason ??
-                "Review your action settings before running it again."}
+                "Review this action in Actions before running it again."}
             </p>
           )}
           {query.data.runs.length === 0 ? (

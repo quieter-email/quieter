@@ -130,7 +130,7 @@ The local gateway handles Gmail notifications, realtime updates, managed-mail fi
 
 Important classification has a manual maintenance trigger. Use `vp run dev:trigger importance` to process pending incoming mail with development model credentials and billing controls. See [Mail importance](mail-importance.md) for classification, manual overrides, and privacy rules. The trigger preserves Gmail watch ownership and provider data.
 
-Mailbox Actions use `vp run dev:trigger actions` to drain one queued incoming-mail or manual run. Review and activate a mailbox prompt first, then ingest fresh fixture mail. The command uses the same authorization, usage controls, and effect journal as scheduled maintenance. See [Action specifications](action-specifications.md#development-walkthrough) for exact account mentions, private results, draft review, and uncertain-effect recovery.
+Mailbox Actions use `vp run dev:trigger actions` to drain one queued incoming-mail or manual run. Add an action from **Tools → Actions**, then ingest fresh fixture mail. The command uses the same authorization, usage controls, and effect journal as scheduled maintenance. See [Action specifications](action-specifications.md#development-walkthrough) for exact account mentions, private results, draft review, and uncertain-effect recovery.
 
 Reminder maintenance uses `vp run dev:trigger reminders` to process deadline suggestions, condition reviews, and missed clock wakes. The local Worker retains Durable Object alarms and SQLite state in `.wrangler/state`; PostgreSQL stores reminders and their durable jobs in `quieter_dev`. See [Personal mailbox reminders](reminders.md) for scheduling and notification limits.
 

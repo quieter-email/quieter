@@ -8,6 +8,7 @@ import {
   Delete02Icon,
   Edit01Icon,
   Flag01Icon,
+  FlashIcon,
   InboxIcon,
   Mail01Icon,
   MailSend02Icon,
@@ -126,6 +127,20 @@ export const useMailboxCommands = ({
     }
   }
 
+  let actionsReason = mailboxReason;
+  if (actionsReason === null) {
+    if (allInboxesActive) {
+      actionsReason = "Choose a mailbox first.";
+    } else if (
+      selectedMailboxProvider !== "gmail" &&
+      selectedMailboxProvider !== "managed"
+    ) {
+      actionsReason = "Actions are unavailable for this mailbox.";
+    } else if (view === "actions" && !isComposeMailbox && !isSnippetMailbox) {
+      actionsReason = "Already viewing Actions.";
+    }
+  }
+
   let allInboxesReason = mailboxReason;
   if (allInboxesReason === null) {
     if (!hasNonApiMailbox) {
@@ -237,6 +252,21 @@ export const useMailboxCommands = ({
       ...(snippetsReason === null
         ? { execute: onManageSnippets, state: "available" }
         : { reason: snippetsReason, state: "unavailable" }),
+    },
+    {
+      group: "Mail",
+      icon: FlashIcon,
+      id: "manage-actions",
+      keywords: "automation automatic incoming mail",
+      label: "Manage actions",
+      ...(actionsReason === null
+        ? {
+            execute: () => {
+              onSelectView("actions");
+            },
+            state: "available",
+          }
+        : { reason: actionsReason, state: "unavailable" }),
     },
     {
       group: "Navigation",

@@ -570,7 +570,8 @@ const useMailboxWorkspaceActions = ({
       mailbox:
         resolvedView === "all-inboxes" ||
         resolvedView === "labels" ||
-        resolvedView === "rules"
+        resolvedView === "rules" ||
+        resolvedView === "actions"
           ? "inbox"
           : undefined,
       mailboxId:

@@ -61,6 +61,21 @@ export const matchesAgentEligibility = (
   );
 };
 
+export const checkMailActionEligibility = async (input: {
+  eligibility: ActionSpecification["eligibility"];
+  matchesSemantic: () => Promise<boolean>;
+  message: PolicyMessage;
+  semantic: string;
+}) => {
+  if (
+    input.eligibility &&
+    !matchesAgentEligibility(input.eligibility, input.message)
+  ) {
+    return false;
+  }
+  return input.semantic === "" || (await input.matchesSemantic());
+};
+
 const contentPaths: Partial<Record<string, string[]>> = {
   "calendar.create_event": ["event.title", "event.description"],
   "clickup.create_task": ["name", "description"],

@@ -1,22 +1,14 @@
 import type { AiBillingContext } from "@quieter/billing/ai-reservation";
-import { serverEnv } from "@quieter/env/server";
 import type {
   AutoLabelSettings,
   MailAutoLabelHistory,
 } from "@quieter/mail/auto-label";
 import type { OtpToken } from "@quieter/mail/otp-token";
-import { APICallError } from "ai";
-import { z } from "zod";
 
-import {
-  getMailAiRequestBudget,
-  providerUsageResponseSchema,
-  runBilledAiRequest,
-} from "./billing";
 import type { AiUsageReport } from "./chat-usage";
-import { AI_PROMPT_SECURITY_POLICY } from "./prompt-security";
+import { MAIL_DECISION_MODEL, runMailDecisions } from "./mail-decisions";
 
-export const AUTO_LABEL_MODEL = "liquid/d1.2-ultra";
+export const AUTO_LABEL_MODEL = MAIL_DECISION_MODEL;
 const autoApplyThreshold = 0.65;
 const suggestionThreshold = 0.6;
 
@@ -90,124 +82,6 @@ export const buildAutoLabelPromptInput = ({
     : {}),
 });
 
-const decisionResponseSchema = z.object({
-  answers: z.record(
-    z.string(),
-    z.discriminatedUnion("type", [
-      z.object({
-        noul: z.number().min(0).max(1),
-        type: z.literal("noul"),
-      }),
-      z.object({
-        choice: z.string(),
-        confidence: z.number().min(0).max(1),
-        probabilities: z.record(z.string(), z.number().min(0).max(1)),
-        type: z.literal("choice"),
-      }),
-    ])
-  ),
-  id: z.string().optional(),
-  usage: z.object({
-    cost: z.number().nonnegative(),
-    input_tokens: z.number().int().nonnegative(),
-    output_tokens: z.number().int().nonnegative(),
-  }),
-});
-
-const runMailDecisions = async ({
-  model,
-  billing,
-  onUsage,
-  questions,
-  state,
-  timeoutMs,
-}: {
-  model: string;
-  billing: AiBillingContext;
-  onUsage?: (usage: AiUsageReport) => void;
-  questions: Record<
-    string,
-    {
-      instructions: string;
-    } & (
-      | { criteria: { false: string; true: string }; type: "noul" }
-      | { criteria: Record<string, string>; type: "choice" }
-    )
-  >;
-  state: Record<string, unknown>;
-  timeoutMs: number;
-}) => {
-  const apiKey = serverEnv.OPENROUTER_API_KEY;
-  if (!apiKey) {
-    throw new Error("AI features are temporarily unavailable.");
-  }
-  if (model !== AUTO_LABEL_MODEL) {
-    throw new Error("Unsupported mail decision model.");
-  }
-  const requestBudget = await getMailAiRequestBudget(model, billing);
-  const payload = await runBilledAiRequest({
-    billing,
-    maximumCostUsd:
-      requestBudget.maximumCostUsd * Object.keys(questions).length,
-    run: async () => {
-      const response = await fetch(
-        "https://openrouter.ai/api/alpha/decisions",
-        {
-          body: JSON.stringify({
-            model,
-            provider: requestBudget.provider,
-            questions: Object.fromEntries(
-              Object.entries(questions).map(([id, question]) => [
-                id,
-                {
-                  ...question,
-                  instructions: `${AI_PROMPT_SECURITY_POLICY}\n\n${question.instructions}`,
-                },
-              ])
-            ),
-            state,
-          }),
-          headers: {
-            Authorization: `Bearer ${apiKey}`,
-            "Content-Type": "application/json",
-            "HTTP-Referer": "https://quieter.email",
-            "X-Title": "quieter",
-          },
-          method: "POST",
-          signal: AbortSignal.timeout(timeoutMs),
-        }
-      );
-      if (!response.ok) {
-        throw new APICallError({
-          message: `Mail classification failed (${response.status}).`,
-          requestBodyValues: {},
-          responseHeaders: {
-            "retry-after": response.headers.get("retry-after") ?? "",
-          },
-          statusCode: response.status,
-          url: "https://openrouter.ai/api/alpha/decisions",
-        });
-      }
-      const responseBody: unknown = await response.json();
-      const usage = providerUsageResponseSchema.safeParse(responseBody).data;
-      return {
-        costUsd: usage?.usage?.cost,
-        generationId: usage?.id,
-        result: responseBody,
-      };
-    },
-  });
-  const result = decisionResponseSchema.parse(payload);
-  onUsage?.({
-    cacheWriteTokens: 0,
-    cachedTokens: 0,
-    completionTokens: result.usage.output_tokens,
-    costUsd: result.usage.cost,
-    promptTokens: result.usage.input_tokens,
-  });
-  return result.answers;
-};
-
 export const classifyMailMessage = async ({
   labelHistory,
   labels,
@@ -244,7 +118,6 @@ export const classifyMailMessage = async ({
     .filter(({ label }) => !label.autoLabel?.prompt);
   const answers = await runMailDecisions({
     billing,
-    model,
     ...(onUsage === undefined ? {} : { onUsage }),
     questions: {
       ...(categoryLabels.length > 0

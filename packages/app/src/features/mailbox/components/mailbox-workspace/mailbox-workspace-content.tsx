@@ -33,6 +33,7 @@ import {
   loadComposeWorkspace,
   loadLabelsWorkspacePanel,
   loadMailboxChat,
+  loadMailActionsWorkspace,
   loadMailboxOrganizer,
   loadSnippetWorkspace,
 } from "@quieter/app/features/mailbox/components/mailbox-workspace/workspace-component-loaders";
@@ -109,6 +110,7 @@ const CombinedMailPanels = createWorkspaceComponent(loadCombinedMailPanels);
 const LabelsWorkspacePanel = createWorkspaceComponent(loadLabelsWorkspacePanel);
 const MailboxChat = createWorkspaceComponent(loadMailboxChat);
 const MailboxOrganizer = createWorkspaceComponent(loadMailboxOrganizer);
+const MailActionsWorkspace = createWorkspaceComponent(loadMailActionsWorkspace);
 
 type MailboxSidebarGroups = ComponentProps<typeof MailSidebar>["groups"];
 type MailboxSidebarChats = { id: string; title: string | null }[];
@@ -1087,6 +1089,30 @@ const MailboxWorkspaceContentInner = ({
             mailboxId={selectedMailboxId}
             onOpenSidebar={onOpenSidebar}
             searchQuery={searchQuery}
+          />
+        </WorkspaceSection>
+      </Suspense>
+    );
+  } else if (
+    selectedView === "actions" &&
+    (selectedMailboxProvider === "gmail" ||
+      selectedMailboxProvider === "managed")
+  ) {
+    mailboxContent = (
+      <Suspense
+        fallback={
+          <SubviewLoading
+            label="actions"
+            onOpenSidebar={onOpenSidebar}
+            title="Actions"
+          />
+        }
+      >
+        <WorkspaceSection>
+          <MailActionsWorkspace
+            key={selectedMailboxId}
+            mailboxId={selectedMailboxId}
+            onOpenSidebar={onOpenSidebar}
           />
         </WorkspaceSection>
       </Suspense>

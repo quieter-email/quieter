@@ -410,6 +410,22 @@ export const connectMailUpdates = (queryClient: QueryClient) => {
               }
               return false;
             }
+            if (partialMatchKey(queryKey, orpc.mailAgent.list.key())) {
+              for (const [mailboxId, change] of changes) {
+                if (
+                  (change.types.has("mailbox.changed") ||
+                    change.types.has("details.changed")) &&
+                  (mailboxId === "*" ||
+                    partialMatchKey(
+                      queryKey,
+                      orpc.mailAgent.list.key({ input: { mailboxId } })
+                    ))
+                ) {
+                  return true;
+                }
+              }
+              return false;
+            }
             if (partialMatchKey(queryKey, orpc.mailAgent.threadResults.key())) {
               for (const [mailboxId, change] of changes) {
                 if (

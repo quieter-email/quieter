@@ -107,7 +107,7 @@ export const SettingsSearch = ({
           group.mailboxes.flatMap((mailbox) => {
             const accessible =
               teams.some((team) => team.id === mailbox.organizationId) &&
-              canAccessMailboxSettingsSection(mailbox, entry.section);
+              canAccessMailboxSettingsSection(mailbox);
             if (!accessible) {
               return [];
             }

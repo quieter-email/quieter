@@ -6,6 +6,7 @@ import {
   mailboxAgentRevision,
   mailboxAgentRun,
   mailboxPersonalAgentSetting,
+  mailboxQuickAction,
 } from "@quieter/database/schema";
 import { and, asc, eq, gt, inArray, sql } from "drizzle-orm";
 
@@ -90,7 +91,10 @@ export const pausePersonalAgentConnections = async (
 };
 
 export const assertPersonalAgentSettingAccess = async (
-  setting: typeof mailboxPersonalAgentSetting.$inferSelect,
+  setting: Pick<
+    typeof mailboxPersonalAgentSetting.$inferSelect,
+    "mailboxId" | "memberId" | "userId"
+  >,
   database: Pick<typeof db, "select"> = db,
   saveDraft = false
 ) => {
@@ -118,19 +122,48 @@ export const assertMailAgentRunAuthority = async (
       .where(eq(mailbox.id, run.mailboxId))
       .for("update");
   }
-  const query = database
-    .select()
-    .from(mailboxPersonalAgentSetting)
-    .where(
-      and(
-        eq(mailboxPersonalAgentSetting.mailboxId, run.mailboxId),
-        eq(mailboxPersonalAgentSetting.userId, run.actorUserId),
-        eq(mailboxPersonalAgentSetting.activeRevisionId, run.revisionId),
-        eq(mailboxPersonalAgentSetting.enabled, true),
-        eq(mailboxPersonalAgentSetting.activationVersion, run.settingVersion)
-      )
-    )
-    .limit(1);
+  const query =
+    typeof run.actionId === "string"
+      ? database
+          .select({
+            mailboxId: mailboxQuickAction.mailboxId,
+            memberId: mailboxQuickAction.memberId,
+            semanticRestriction: mailboxQuickAction.semanticRestriction,
+            userId: mailboxQuickAction.userId,
+          })
+          .from(mailboxQuickAction)
+          .where(
+            and(
+              eq(mailboxQuickAction.id, run.actionId),
+              eq(mailboxQuickAction.mailboxId, run.mailboxId),
+              eq(mailboxQuickAction.userId, run.actorUserId),
+              eq(mailboxQuickAction.activeRevisionId, run.revisionId),
+              eq(mailboxQuickAction.enabled, true),
+              eq(mailboxQuickAction.version, run.settingVersion)
+            )
+          )
+          .limit(1)
+      : database
+          .select({
+            mailboxId: mailboxPersonalAgentSetting.mailboxId,
+            memberId: mailboxPersonalAgentSetting.memberId,
+            semanticRestriction: sql<string>`''`,
+            userId: mailboxPersonalAgentSetting.userId,
+          })
+          .from(mailboxPersonalAgentSetting)
+          .where(
+            and(
+              eq(mailboxPersonalAgentSetting.mailboxId, run.mailboxId),
+              eq(mailboxPersonalAgentSetting.userId, run.actorUserId),
+              eq(mailboxPersonalAgentSetting.activeRevisionId, run.revisionId),
+              eq(mailboxPersonalAgentSetting.enabled, true),
+              eq(
+                mailboxPersonalAgentSetting.activationVersion,
+                run.settingVersion
+              )
+            )
+          )
+          .limit(1);
   const [setting] = await (lock ? query.for("update") : query);
   if (setting === undefined || !run.privateResult) {
     throw new ORPCError("FORBIDDEN", {
@@ -173,5 +206,8 @@ export const assertMailAgentRunAuthority = async (
       message: "This action no longer owns its run.",
     });
   }
-  return await assertPersonalAgentSettingAccess(setting, database);
+  return {
+    ...(await assertPersonalAgentSettingAccess(setting, database)),
+    semanticRestriction: setting.semanticRestriction,
+  };
 };

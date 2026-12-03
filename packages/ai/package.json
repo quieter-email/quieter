@@ -29,7 +29,8 @@
     "./errors": "./src/errors.ts",
     "./provider-admission": "./src/provider-admission.ts",
     "./model-config": "./src/model-config.ts",
-    "./mail-importance": "./src/mail-importance.ts"
+    "./mail-importance": "./src/mail-importance.ts",
+    "./mail-action-decisions": "./src/mail-action-decisions.ts"
   },
   "dependencies": {
     "@openrouter/ai-sdk-provider": "catalog:",

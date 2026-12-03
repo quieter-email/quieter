@@ -21,13 +21,16 @@ type DictationSession = {
   phase: "starting" | "recording" | "transcribing";
 };
 
-export const useChatDictation = ({
-  chatId,
+/** Records speech and transcribes it into text for the caller to review. */
+export const useDictation = ({
+  boundary,
+  chatId = null,
   enabled,
   mailboxId,
   onTranscript,
 }: {
-  chatId: string | null;
+  boundary: string;
+  chatId?: string | null;
   enabled: boolean;
   mailboxId: string;
   onTranscript: (text: string) => void;
@@ -124,7 +127,7 @@ export const useChatDictation = ({
       }
     } catch (error) {
       if (mounted.current && !current.controller.signal.aborted) {
-        toastError(error, { boundary: "assistant-dictation" });
+        toastError(error, { boundary: `${boundary}-dictation` });
       }
     } finally {
       if (session.current === current) {
@@ -134,7 +137,7 @@ export const useChatDictation = ({
         }
       }
     }
-  }, [chatId, isRecording, mailboxId, mutateAsync, stop]);
+  }, [boundary, chatId, isRecording, mailboxId, mutateAsync, stop]);
   const finishRef = useRef(finish);
   useLayoutEffect(() => {
     finishRef.current = finish;
@@ -180,7 +183,7 @@ export const useChatDictation = ({
       }
     } catch (error) {
       if (mounted.current && !current.controller.signal.aborted) {
-        toastError(error, { boundary: "assistant-microphone" });
+        toastError(error, { boundary: `${boundary}-microphone` });
       }
       if (session.current === current) {
         session.current = null;

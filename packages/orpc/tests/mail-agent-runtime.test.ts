@@ -22,6 +22,7 @@ import {
   compileAgentManifest,
   loadAgentCatalog,
 } from "../src/mail-agent/catalog";
+import { enqueueMailAgentMessage } from "../src/mail-agent/inbox";
 import { drainMailAgentRuns } from "../src/mail-agent/runtime";
 import type { composeMailOperations } from "../src/mail/compose";
 
@@ -50,6 +51,7 @@ const state = vi.hoisted(() => ({
       >
     >
   >(),
+  semanticMatch: vi.fn<() => Promise<boolean>>(),
   shared: false,
   tables: new Map<string, Row[]>(),
 }));
@@ -149,6 +151,24 @@ vi.mock("@quieter/database/client", async () => {
         if (
           operation === "insert" &&
           values !== undefined &&
+          name === "mailboxAgentRun"
+        ) {
+          if (
+            ignoreConflict &&
+            rows.some(
+              (row) =>
+                row.mailboxId === values.mailboxId &&
+                row.invocationKey === values.invocationKey
+            )
+          ) {
+            return fulfilled([]);
+          }
+          rows.push(values);
+          return fulfilled([{ id: values.id }]);
+        }
+        if (
+          operation === "insert" &&
+          values !== undefined &&
           !(
             ignoreConflict &&
             rows.some((row) => row.mailboxId === values.mailboxId)
@@ -204,6 +224,10 @@ vi.mock("@quieter/database/client", async () => {
   };
 });
 
+vi.mock(import("@quieter/ai/mail-action-decisions"), async (original) => ({
+  ...(await original()),
+  matchesSemanticMailAction: state.semanticMatch,
+}));
 vi.mock(import("@quieter/ai/openrouter"), async (original) => ({
   ...(await original()),
   createChatModel: state.model,
@@ -500,6 +524,7 @@ describe("durable background action execution", () => {
     state.blockedMutation = null;
     state.loseLeaseOnStatus.clear();
     state.shared = false;
+    state.semanticMatch.mockReset();
     state.memory.mockReset();
     state.memory.mockResolvedValue({ instructions: null, memory: null });
     state.provenance.mockReset();
@@ -598,6 +623,92 @@ describe("durable background action execution", () => {
       draftId: "draft",
       messageId: "draft-message",
     });
+  });
+
+  test("screens static conditions before spending on semantic eligibility", async () => {
+    const actionId = "quick-action";
+    const run = runRow();
+    Object.assign(run, { actionId, triggerKind: "quick_received" });
+    state.tables.set("mailboxQuickAction", [
+      {
+        activeRevisionId: run.revisionId,
+        enabled: true,
+        id: actionId,
+        mailboxId: run.mailboxId,
+        memberId: null,
+        semanticRestriction: "A support question",
+        userId: run.actorUserId,
+        version: run.settingVersion,
+      },
+    ]);
+    const revision = state.tables.get("mailboxAgentRevision")?.[0];
+    const specification = actionSpecificationSchema.parse(
+      revision?.specification
+    );
+    specification.eligibility = {
+      bodyIncludes: [],
+      sender: { addresses: ["support@example.test"], kind: "addresses" },
+      subjectIncludes: [],
+    };
+    Object.assign(revision ?? {}, { specification });
+
+    await drainMailAgentRuns({ limit: 1 });
+    expect(run).toMatchObject({ status: "skipped" });
+    expect(state.semanticMatch).not.toHaveBeenCalled();
+    expect(state.model).not.toHaveBeenCalled();
+
+    const eligible = {
+      ...run,
+      id: "another-run",
+      leaseExpiresAt: null,
+      status: "queued",
+    };
+    state.tables.set("mailboxAgentRun", [eligible]);
+    state.read.mockResolvedValue({
+      messages: [
+        {
+          bodyText: "A receipt",
+          from: "support@example.test",
+          id: run.messageId,
+        },
+      ],
+      threadId: run.threadId,
+    });
+    state.semanticMatch.mockResolvedValue(false);
+    await drainMailAgentRuns({ limit: 1 });
+    expect(state.semanticMatch).toHaveBeenCalledOnce();
+    expect(eligible).toMatchObject({ status: "skipped" });
+    expect(state.model).not.toHaveBeenCalled();
+  });
+
+  test("keeps a run per enabled action when incoming delivery repeats", async () => {
+    state.tables.set("mailboxAgentRun", []);
+    state.tables.set("mailboxPersonalAgentSetting", []);
+    const activation = {
+      activatedAt: new Date(0),
+      activeRevisionId: "revision",
+      mailboxId: "mailbox",
+      memberId: null,
+      userId: "actor",
+      version: 1,
+    };
+    state.tables.set("mailboxQuickAction", [
+      { ...activation, enabled: true, id: "first" },
+      { ...activation, enabled: true, id: "second" },
+      { ...activation, enabled: false, id: "paused" },
+    ]);
+    const delivery = {
+      mailboxId: "mailbox",
+      messageId: "one-message",
+      receivedAt: new Date(),
+      threadId: "thread",
+    };
+    await enqueueMailAgentMessage(delivery);
+    await enqueueMailAgentMessage(delivery);
+    expect(state.tables.get("mailboxAgentRun")).toMatchObject([
+      { actionId: "first", messageId: "one-message" },
+      { actionId: "second", messageId: "one-message" },
+    ]);
   });
 
   test("propagates a fenced claim before loading mail or starting a provider", async () => {
