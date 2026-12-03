@@ -1,0 +1,32 @@
+{
+  "type": "diff",
+  "version": "10",
+  "dialect": "postgres",
+  "id": "15323966-a1d8-48a7-8251-2d8160ab7f41",
+  "prevIds": ["5ce93769-051a-4872-8be6-2e98c3218eda"],
+  "footprints": [
+    {
+      "statementType": "drop_unique",
+      "statementTarget": ["table", "public", "mailDomain"],
+      "writes": [
+        "s|uq|public.mailDomain.mail_domain_domain_unique",
+        "n|uq|public.mailDomain.mail_domain_domain_unique",
+        "e|uq|public.mailDomain.mail_domain_domain_unique",
+        "n|con|public.mailDomain.mail_domain_domain_unique",
+        "n|rel|public.mail_domain_domain_unique"
+      ],
+      "reads": [
+        "n|tbl|public.mailDomain",
+        "n|sch|public",
+        "e|col|public.mailDomain.domain"
+      ],
+      "sharedWrites": ["e|uniqueness|public.mailDomain.domain"]
+    }
+  ],
+  "deltas": [
+    {
+      "op": "drop",
+      "key": "uniques\u0000[\"public\",\"mailDomain\",\"mail_domain_domain_unique\"]"
+    }
+  ]
+}
