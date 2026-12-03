@@ -385,14 +385,17 @@ export const retryTodoistConnectorWrite = async (
       error.status !== 499
     ) {
       // Rejection of the retry does not establish what happened to the original write.
+      const rejection =
+        error.status === 403
+          ? "The connected account does not have permission for this action."
+          : "The connected account rejected this retry.";
       retryError =
         error.status === 429
           ? new ORPCError("TOO_MANY_REQUESTS", {
               message: "The connected account is busy. Wait before retrying.",
             })
           : new ORPCError("CONFLICT", {
-              message:
-                "The connected account rejected this retry. Check whether the original change took effect.",
+              message: `${rejection} Check whether the original change took effect.`,
             });
     } else if (input.signal?.aborted !== true) {
       reportError(error, { operation: "chat:retry-todoist-write" });
