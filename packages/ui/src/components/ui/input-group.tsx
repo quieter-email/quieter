@@ -22,7 +22,7 @@ export const InputGroup = ({
         "bg-bg": surface === "page",
         "bg-panel": surface === "panel",
         "h-10": size === "lg",
-        "rounded-xl": chrome === "toolbar",
+        "rounded-tray-control": chrome === "toolbar",
       },
       className
     )}

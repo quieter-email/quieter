@@ -31,10 +31,11 @@ export const Toolbar = ({
         }),
         "inline-flex items-center border border-transparent shadow-sm",
         {
-          "m-2 min-h-12 gap-1.5 border-0 px-3.5 py-2 shadow-none":
+          "m-2 min-h-12 gap-1.5 border-0 px-3.5 py-2 shadow-none [--tray-control-radius:max(0px,var(--radius-section)_-_var(--spacing)*2.5)]":
             chrome === "inset",
-          "min-h-10 gap-1 p-1": chrome === "default" && size === "default",
-          "min-h-8 gap-0.5 rounded-lg p-0.5":
+          "min-h-10 gap-1 p-1 [--tray-control-radius:max(0px,var(--radius-section)_-_1px_-_var(--spacing))]":
+            chrome === "default" && size === "default",
+          "min-h-8 gap-0.5 rounded-lg p-0.5 [--tray-control-radius:max(0px,var(--radius-lg)_-_1px_-_var(--spacing)*0.5)]":
             chrome === "default" && size === "compact",
         },
         className
@@ -55,7 +56,7 @@ export const ToolbarGroup = ({
 );
 
 const toolbarButtonVariants = cva(
-  "inline-flex h-8 shrink-0 items-center justify-center gap-2 rounded-md bg-transparent px-3.5 text-body-sm font-medium whitespace-nowrap text-muted-fg transition-[background-color,color,scale] duration-150 ease-out select-none hover:bg-muted hover:text-fg focus-visible:ring-1 focus-visible:ring-ring focus-visible:outline-hidden active:scale-[0.97] active:bg-control-active active:text-fg disabled:pointer-events-none disabled:opacity-50 motion-reduce:transition-none motion-reduce:active:scale-100 [&_svg]:pointer-events-none [&_svg]:size-3.5 [&_svg]:shrink-0",
+  "inline-flex h-8 shrink-0 items-center justify-center gap-2 rounded-[var(--tray-control-radius,var(--radius-md))] bg-transparent px-3.5 text-body-sm font-medium whitespace-nowrap text-muted-fg transition-[background-color,color,scale] duration-150 ease-out select-none hover:bg-muted hover:text-fg focus-visible:ring-1 focus-visible:ring-ring focus-visible:outline-hidden active:scale-[0.97] active:bg-control-active active:text-fg disabled:pointer-events-none disabled:opacity-50 motion-reduce:transition-none motion-reduce:active:scale-100 [&_svg]:pointer-events-none [&_svg]:size-3.5 [&_svg]:shrink-0",
   {
     compoundVariants: [
       {
