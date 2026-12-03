@@ -16,28 +16,22 @@ import type {
   MailboxLabel,
   MailboxLabelColor,
 } from "@quieter/mail/mailbox-organization";
+import { ActionFooter } from "@quieter/ui/action-footer";
 import { Button } from "@quieter/ui/button";
-import {
-  Dialog,
-  DialogBody,
-  DialogCloseButton,
-  DialogContent,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from "@quieter/ui/dialog";
 import { Field, FieldLabel } from "@quieter/ui/field";
 import { Input } from "@quieter/ui/input";
-import { Text } from "@quieter/ui/text";
+import { Popover, PopoverContent, PopoverTitle } from "@quieter/ui/popover";
 import { toast } from "@quieter/ui/toast";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useNavigate, useRouter } from "@tanstack/react-router";
-import { useId, useState } from "react";
+import { useCallback, useId, useState } from "react";
 
 import { DeleteMailboxLabelDialog } from "../../message-labels/components/delete-mailbox-label-dialog";
 import { getLabelUpdates } from "../../message-labels/components/label-update-mutation";
 
 export type SidebarLabelDialogRequest = {
+  /** The sidebar row the editor opens beside; it outlives the context menu that offered Edit. */
+  anchor: () => HTMLElement | null;
   kind: "delete" | "edit";
   label: MailboxLabel;
   mailboxId: string;
@@ -133,7 +127,7 @@ const SidebarLabelEditForm = ({
   mailboxProvider,
   onDone,
   onRenamed,
-}: Omit<SidebarLabelDialogRequest, "kind"> & {
+}: Omit<SidebarLabelDialogRequest, "anchor" | "kind"> & {
   onDone: () => void;
   onRenamed: (label: MailboxLabel) => void;
 }) => {
@@ -144,6 +138,10 @@ const SidebarLabelEditForm = ({
   const updateLabelMutation = useMutation(
     getLabelUpdates({ mailboxId, mailboxProvider, queryClient }).options
   );
+  const selectName = useCallback((input: HTMLInputElement | null) => {
+    input?.focus({ preventScroll: true });
+    input?.select();
+  }, []);
 
   return (
     <form
@@ -187,49 +185,56 @@ const SidebarLabelEditForm = ({
         })();
       }}
     >
-      <DialogHeader>
-        <DialogTitle>Edit label</DialogTitle>
-      </DialogHeader>
-      <DialogBody spacing="3">
+      <div className="space-y-4">
+        <PopoverTitle>Edit label</PopoverTitle>
         <Field>
-          <FieldLabel htmlFor={`${id}-name`}>Name</FieldLabel>
-          <Input
-            id={`${id}-name`}
-            maxLength={225}
-            onChange={(event) => {
-              setName(event.currentTarget.value);
-            }}
-            required
-            value={name}
-          />
+          <FieldLabel htmlFor={`${id}-name`} size="caption">
+            Name
+          </FieldLabel>
+          <div className="flex items-center gap-2">
+            <MailboxColorPicker
+              className="flex shrink-0"
+              disabled={updateLabelMutation.isPending}
+              label="Label color"
+              onChange={setColor}
+              trigger="swatch"
+              value={color}
+            />
+            <Input
+              className="min-w-0 flex-1"
+              id={`${id}-name`}
+              maxLength={225}
+              onChange={(event) => {
+                setName(event.currentTarget.value);
+              }}
+              readOnly={updateLabelMutation.isPending}
+              ref={selectName}
+              required
+              value={name}
+            />
+          </div>
         </Field>
-        <Field>
-          <Text as="p" weight="medium">
-            Color
-          </Text>
-          <MailboxColorPicker
-            label="Label color"
-            onChange={setColor}
-            value={color}
-          />
-        </Field>
-      </DialogBody>
-      <DialogFooter>
-        <DialogCloseButton
-          disabled={updateLabelMutation.isPending}
-          variant="secondary"
-        >
-          Cancel
-        </DialogCloseButton>
-        <Button
-          disabled={name.trim() === ""}
-          pending={updateLabelMutation.isPending}
-          pendingLabel="Saving…"
-          type="submit"
-        >
-          Save
-        </Button>
-      </DialogFooter>
+        <ActionFooter>
+          <Button
+            disabled={updateLabelMutation.isPending}
+            onClick={onDone}
+            size="field"
+            type="button"
+            variant="secondary"
+          >
+            Cancel
+          </Button>
+          <Button
+            disabled={name.trim() === ""}
+            pending={updateLabelMutation.isPending}
+            pendingLabel="Saving…"
+            size="field"
+            type="submit"
+          >
+            Save
+          </Button>
+        </ActionFooter>
+      </div>
     </form>
   );
 };
@@ -248,11 +253,24 @@ export const SidebarLabelDialogs = ({
   const request = state?.request ?? null;
   return (
     <>
-      <Dialog
-        onOpenChange={onOpenChange}
+      <Popover
+        onOpenChange={(open, details) => {
+          // The context menu that offered Edit returns focus to the row as it closes.
+          if (details.reason !== "focus-out") {
+            onOpenChange(open);
+          }
+        }}
         open={state?.open === true && request?.kind === "edit"}
       >
-        <DialogContent>
+        <PopoverContent
+          align="start"
+          anchor={() => (request?.kind === "edit" ? request.anchor() : null)}
+          finalFocus={() =>
+            (request?.kind === "edit" ? request.anchor() : null) ?? true
+          }
+          side="right"
+          size="sm"
+        >
           {request?.kind === "edit" ? (
             <SidebarLabelEditForm
               key={`${request.mailboxId}:${request.label.id}`}
@@ -267,8 +285,8 @@ export const SidebarLabelDialogs = ({
               }}
             />
           ) : null}
-        </DialogContent>
-      </Dialog>
+        </PopoverContent>
+      </Popover>
 
       {request?.kind === "delete" && (
         <DeleteMailboxLabelDialog

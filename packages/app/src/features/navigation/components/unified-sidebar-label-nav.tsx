@@ -32,7 +32,7 @@ import { Text } from "@quieter/ui/text";
 import { useQueries } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import type { ComponentProps } from "react";
-import { useEffect, useEffectEvent, useState } from "react";
+import { useEffect, useEffectEvent, useRef, useState } from "react";
 
 import { createSidebarLabelSearch } from "../domain/sidebar-label-search";
 import { orderSidebarEntries } from "../domain/sidebar-preferences";
@@ -70,6 +70,11 @@ export const UnifiedSidebarLabelNav = ({
   const replaceLabelFilters = useSidebarLabelFilterReplacement();
   const [labelDialog, setLabelDialog] =
     useState<SidebarLabelDialogState | null>(null);
+  const labelNavRef = useRef<HTMLElement>(null);
+  const findLabelRow = (key: string) =>
+    labelNavRef.current?.querySelector<HTMLElement>(
+      `[data-sidebar-label-key="${CSS.escape(key)}"]`
+    ) ?? null;
   const sidebarLabelVisibility = useSidebarLabelVisibility();
   const mailboxes = groups
     .flatMap((group) => group.mailboxes)
@@ -254,7 +259,7 @@ export const UnifiedSidebarLabelNav = ({
         </div>
       </SidebarContextMenu>
 
-      <nav aria-label="Labels" className="flex flex-col">
+      <nav aria-label="Labels" className="flex flex-col" ref={labelNavRef}>
         {mailboxes.length === 0 && (
           <p className="px-2 py-1 text-caption text-muted-fg">
             Select an inbox to see labels.
@@ -319,7 +324,11 @@ export const UnifiedSidebarLabelNav = ({
                         onSelect: () => {
                           setLabelDialog({
                             open: true,
-                            request: { ...editableOwner, kind: "edit" },
+                            request: {
+                              ...editableOwner,
+                              anchor: () => findLabelRow(nameKey),
+                              kind: "edit",
+                            },
                           });
                         },
                       },
@@ -328,7 +337,11 @@ export const UnifiedSidebarLabelNav = ({
                         onSelect: () => {
                           setLabelDialog({
                             open: true,
-                            request: { ...editableOwner, kind: "delete" },
+                            request: {
+                              ...editableOwner,
+                              anchor: () => findLabelRow(nameKey),
+                              kind: "delete",
+                            },
                           });
                         },
                         tone: "destructive" as const,
@@ -338,6 +351,7 @@ export const UnifiedSidebarLabelNav = ({
             >
               <SidebarMailboxNavItem
                 active={isActive}
+                data-sidebar-label-key={nameKey}
                 aria-current={isActive ? "page" : undefined}
                 className="min-w-0"
                 mailboxSearch={{

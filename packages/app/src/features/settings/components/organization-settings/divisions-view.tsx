@@ -29,6 +29,7 @@ import {
 } from "@quieter/app/features/settings/components/settings-layout";
 import { toastError } from "@quieter/app/lib/error-toast";
 import { orpc } from "@quieter/app/lib/orpc";
+import { ActionFooter } from "@quieter/ui/action-footer";
 import {
   AlertDialog,
   AlertDialogBody,
@@ -42,23 +43,13 @@ import {
 import { Button } from "@quieter/ui/button";
 import { Checkbox, CheckboxIndicator } from "@quieter/ui/checkbox";
 import { cn } from "@quieter/ui/cn";
-import {
-  Dialog,
-  DialogBody,
-  DialogCloseButton,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from "@quieter/ui/dialog";
 import { Icon } from "@quieter/ui/icon";
 import { Text } from "@quieter/ui/text";
 import { TextField, TextFieldInput } from "@quieter/ui/text-field";
 import { toast } from "@quieter/ui/toast";
 import { revalidateLogic, useForm } from "@tanstack/react-form";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useState } from "react";
+import { useCallback, useId, useState } from "react";
 import type { ReactNode } from "react";
 import { z } from "zod";
 
@@ -73,15 +64,19 @@ type OrganizationDivision = {
   name: string;
 };
 
-const CreateDivisionDialog = ({
+const CreateDivisionForm = ({
+  onCancel,
   onCreated,
   organizationId,
 }: {
+  onCancel: () => void;
   onCreated: (divisionId: string) => void;
   organizationId: string;
 }) => {
   const queryClient = useQueryClient();
-  const [open, setOpen] = useState(false);
+  const focusInput = useCallback((input: HTMLInputElement | null) => {
+    input?.focus({ preventScroll: true });
+  }, []);
   const [submitError, setSubmitError] = useState<string | null>(null);
   const createMutation = useMutation({
     ...orpc.organization.createDivision.mutationOptions(),
@@ -102,8 +97,6 @@ const CreateDivisionDialog = ({
         await queryClient.invalidateQueries({
           queryKey: getOrganizationDivisionsQueryKey(organizationId),
         });
-        setOpen(false);
-        form.reset();
         onCreated(result.divisionId);
       } catch (error) {
         setSubmitError(
@@ -121,126 +114,112 @@ const CreateDivisionDialog = ({
   });
 
   return (
-    <>
-      <Button
-        onClick={() => {
-          setOpen(true);
+    <SettingsCard>
+      <form
+        className={cn(
+          settingsSurfaceVariants({ variant: "padding" }),
+          "space-y-3"
+        )}
+        action={async () => {
+          await form.handleSubmit();
         }}
-        size="sm"
       >
-        <Icon aria-hidden icon={Add01Icon} />
-        Add
-      </Button>
+        <div className="space-y-3">
+          <form.Field name="name">
+            {(field) => (
+              <TextField>
+                <TextFieldInput
+                  aria-invalid={field.state.meta.errors.length > 0}
+                  aria-label="Division name"
+                  ref={focusInput}
+                  name={field.name}
+                  onBlur={() => {
+                    field.handleBlur();
+                  }}
+                  onChange={(event) => {
+                    setSubmitError(null);
+                    field.handleChange(event.target.value);
+                  }}
+                  placeholder="Engineering"
+                  value={field.state.value}
+                />
+                {field.state.meta.errors.map((error) => (
+                  <Text key={error?.message} tone="destructive">
+                    {error?.message}
+                  </Text>
+                ))}
+              </TextField>
+            )}
+          </form.Field>
 
-      <Dialog
-        onOpenChange={(nextOpen) => {
-          setOpen(nextOpen);
-          if (!nextOpen) {
-            setSubmitError(null);
-            form.reset();
-          }
-        }}
-        open={open}
-      >
-        <DialogContent className="w-[min(92vw,28rem)]">
-          <DialogHeader>
-            <DialogTitle>Add division</DialogTitle>
-            <DialogDescription>Shared mailbox access</DialogDescription>
-          </DialogHeader>
+          <form.Field name="description">
+            {(field) => (
+              <TextField>
+                <TextFieldInput
+                  aria-label="Division description"
+                  name={field.name}
+                  onBlur={() => {
+                    field.handleBlur();
+                  }}
+                  onChange={(event) => {
+                    setSubmitError(null);
+                    field.handleChange(event.target.value);
+                  }}
+                  placeholder="Optional description"
+                  value={field.state.value}
+                />
+              </TextField>
+            )}
+          </form.Field>
 
-          <form
-            action={async () => {
-              await form.handleSubmit();
-            }}
+          {submitError !== null &&
+          submitError !== undefined &&
+          submitError !== "" ? (
+            <Text tone="destructive">{submitError}</Text>
+          ) : null}
+        </div>
+
+        <ActionFooter>
+          <Button
+            disabled={createMutation.isPending}
+            onClick={onCancel}
+            type="button"
+            variant="secondary"
           >
-            <DialogBody spacing="3">
-              <form.Field name="name">
-                {(field) => (
-                  <TextField>
-                    <TextFieldInput
-                      aria-invalid={field.state.meta.errors.length > 0}
-                      aria-label="Division name"
-                      name={field.name}
-                      onBlur={() => {
-                        field.handleBlur();
-                      }}
-                      onChange={(event) => {
-                        setSubmitError(null);
-                        field.handleChange(event.target.value);
-                      }}
-                      placeholder="Engineering"
-                      value={field.state.value}
-                    />
-                    {field.state.meta.errors.map((error) => (
-                      <Text key={error?.message} tone="destructive">
-                        {error?.message}
-                      </Text>
-                    ))}
-                  </TextField>
-                )}
-              </form.Field>
-
-              <form.Field name="description">
-                {(field) => (
-                  <TextField>
-                    <TextFieldInput
-                      aria-label="Division description"
-                      name={field.name}
-                      onBlur={() => {
-                        field.handleBlur();
-                      }}
-                      onChange={(event) => {
-                        setSubmitError(null);
-                        field.handleChange(event.target.value);
-                      }}
-                      placeholder="Optional description"
-                      value={field.state.value}
-                    />
-                  </TextField>
-                )}
-              </form.Field>
-
-              {submitError !== null &&
-              submitError !== undefined &&
-              submitError !== "" ? (
-                <Text tone="destructive">{submitError}</Text>
-              ) : null}
-            </DialogBody>
-
-            <DialogFooter>
-              <DialogCloseButton disabled={createMutation.isPending}>
-                Cancel
-              </DialogCloseButton>
-              <Button disabled={createMutation.isPending} type="submit">
-                {createMutation.isPending ? (
-                  <Icon aria-hidden animation="spin" icon={Loading03Icon} />
-                ) : (
-                  <Icon aria-hidden icon={Add01Icon} />
-                )}
-                Add
-              </Button>
-            </DialogFooter>
-          </form>
-        </DialogContent>
-      </Dialog>
-    </>
+            Cancel
+          </Button>
+          <Button disabled={createMutation.isPending} type="submit">
+            {createMutation.isPending ? (
+              <Icon aria-hidden animation="spin" icon={Loading03Icon} />
+            ) : (
+              <Icon aria-hidden icon={Add01Icon} />
+            )}
+            Add
+          </Button>
+        </ActionFooter>
+      </form>
+    </SettingsCard>
   );
 };
 
-const EditDivisionFieldDialog = ({
+const EditDivisionField = ({
   division,
   field,
+  onClose,
   organizationId,
 }: {
   division: OrganizationDivision;
+  onClose: () => void;
   field: "name" | "description";
   organizationId: string;
 }) => {
   const queryClient = useQueryClient();
+  const focusInput = useCallback((input: HTMLInputElement | null) => {
+    input?.focus({ preventScroll: true });
+  }, []);
   const label = field === "name" ? "Name" : "Description";
   const currentValue =
     field === "name" ? division.name : (division.description ?? "");
-  const [open, setOpen] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
   const updateMutation = useMutation({
     ...orpc.organization.updateDivision.mutationOptions(),
@@ -258,7 +237,7 @@ const EditDivisionFieldDialog = ({
         await queryClient.invalidateQueries({
           queryKey: getOrganizationDivisionsQueryKey(organizationId),
         });
-        setOpen(false);
+        onClose();
       } catch (error) {
         setSubmitError(
           getMutationErrorMessage(error, "Could not update division.")
@@ -277,47 +256,24 @@ const EditDivisionFieldDialog = ({
   });
 
   return (
-    <>
-      <Button
-        onClick={() => {
-          setSubmitError(null);
-          form.reset({ value: currentValue });
-          setOpen(true);
-        }}
-        size="sm"
-        variant="outline"
-      >
-        <Icon aria-hidden icon={Edit01Icon} />
-        Edit
-      </Button>
-
-      <Dialog
-        onOpenChange={(nextOpen) => {
-          setOpen(nextOpen);
-          if (!nextOpen) {
-            setSubmitError(null);
-            form.reset({ value: currentValue });
-          }
-        }}
-        open={open}
-      >
-        <DialogContent className="w-[min(92vw,28rem)]">
-          <DialogHeader>
-            <DialogTitle>Edit {label.toLowerCase()}</DialogTitle>
-          </DialogHeader>
-
-          <form
-            action={async () => {
-              await form.handleSubmit();
-            }}
-          >
-            <DialogBody spacing="3">
+    <form
+      action={async () => {
+        await form.handleSubmit();
+      }}
+    >
+      <SettingsRow
+        label={label}
+        value={null}
+        action={
+          <div className="grid gap-2 @lg:grid-cols-[minmax(12rem,1fr)_auto] @lg:items-start">
+            <div className="space-y-3">
               <form.Field name="value">
                 {(formField) => (
                   <TextField>
                     <TextFieldInput
                       aria-invalid={formField.state.meta.errors.length > 0}
                       aria-label={label}
+                      ref={focusInput}
                       name={formField.name}
                       onBlur={() => {
                         formField.handleBlur();
@@ -347,23 +303,27 @@ const EditDivisionFieldDialog = ({
               submitError !== "" ? (
                 <Text tone="destructive">{submitError}</Text>
               ) : null}
-            </DialogBody>
-
-            <DialogFooter>
-              <DialogCloseButton disabled={updateMutation.isPending}>
+            </div>
+            <ActionFooter>
+              <Button
+                disabled={updateMutation.isPending}
+                onClick={onClose}
+                type="button"
+                variant="secondary"
+              >
                 Cancel
-              </DialogCloseButton>
+              </Button>
               <Button disabled={updateMutation.isPending} type="submit">
                 {updateMutation.isPending ? (
                   <Icon aria-hidden animation="spin" icon={Loading03Icon} />
                 ) : null}
                 Save
               </Button>
-            </DialogFooter>
-          </form>
-        </DialogContent>
-      </Dialog>
-    </>
+            </ActionFooter>
+          </div>
+        }
+      />
+    </form>
   );
 };
 
@@ -473,8 +433,12 @@ const DivisionDetailView = ({
   const selectedMemberIds = new Set(
     division.members.map((member) => member.memberId)
   );
+  const fieldId = useId();
   const description = division.description?.trim();
 
+  const [editingField, setEditingField] = useState<
+    "name" | "description" | null
+  >(null);
   return (
     <div className={settingsSurfaceVariants({ variant: "page" })}>
       <Button onClick={onBack} variant="ghost" size="sm">
@@ -487,36 +451,55 @@ const DivisionDetailView = ({
 
       <SettingsSection>
         <SettingsCard>
-          <SettingsRow
-            action={
-              canManageDivisions ? (
-                <EditDivisionFieldDialog
+          {(["name", "description"] as const).map((field) => {
+            const label = field === "name" ? "Name" : "Description";
+            if (editingField === field) {
+              return (
+                <EditDivisionField
                   division={division}
-                  field="name"
+                  field={field}
+                  key={field}
+                  onClose={() => {
+                    setEditingField(null);
+                    requestAnimationFrame(() => {
+                      document
+                        .querySelector<HTMLElement>(
+                          `#${CSS.escape(`${fieldId}-${field}`)}`
+                        )
+                        ?.focus();
+                    });
+                  }}
                   organizationId={organization.id}
                 />
-              ) : null
+              );
             }
-            label="Name"
-            value={division.name}
-          />
-          <SettingsRow
-            action={
-              canManageDivisions ? (
-                <EditDivisionFieldDialog
-                  division={division}
-                  field="description"
-                  organizationId={organization.id}
-                />
-              ) : null
-            }
-            label="Description"
-            value={
-              description === undefined || description === ""
-                ? "None"
-                : description
-            }
-          />
+            return (
+              <SettingsRow
+                key={field}
+                action={
+                  canManageDivisions ? (
+                    <Button
+                      aria-label={
+                        field === "name" ? "Edit name" : "Edit description"
+                      }
+                      disabled={editingField !== null}
+                      id={`${fieldId}-${field}`}
+                      onClick={() => {
+                        setEditingField(field);
+                      }}
+                      size="sm"
+                      variant="outline"
+                    >
+                      <Icon aria-hidden icon={Edit01Icon} />
+                      Edit
+                    </Button>
+                  ) : null
+                }
+                label={label}
+                value={field === "name" ? division.name : description || "None"}
+              />
+            );
+          })}
         </SettingsCard>
       </SettingsSection>
 
@@ -627,6 +610,7 @@ export const DivisionsView = ({
     isPending: isDivisionsPending,
   } = useQuery(organizationDivisionsQueryOptions(organization.id));
   const divisions = divisionsData?.divisions ?? [];
+  const [creating, setCreating] = useState(false);
   const selectedDivision =
     divisions.find((division) => division.id === selectedDivisionId) ?? null;
 
@@ -692,13 +676,16 @@ export const DivisionsView = ({
     <div className={settingsSurfaceVariants({ variant: "page" })}>
       <SettingsPageHeader
         action={
-          canManageDivisions ? (
-            <CreateDivisionDialog
-              onCreated={(divisionId) => {
-                setSelectedDivisionId(divisionId);
+          canManageDivisions && !creating ? (
+            <Button
+              onClick={() => {
+                setCreating(true);
               }}
-              organizationId={organization.id}
-            />
+              size="sm"
+            >
+              <Icon aria-hidden icon={Add01Icon} />
+              Add
+            </Button>
           ) : null
         }
         title="Divisions"
@@ -706,6 +693,18 @@ export const DivisionsView = ({
         {formatCount(divisions.length, "Division")}
       </SettingsPageHeader>
 
+      {creating && canManageDivisions && (
+        <CreateDivisionForm
+          onCancel={() => {
+            setCreating(false);
+          }}
+          onCreated={(divisionId) => {
+            setCreating(false);
+            setSelectedDivisionId(divisionId);
+          }}
+          organizationId={organization.id}
+        />
+      )}
       {divisionsContent}
     </div>
   );

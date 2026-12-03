@@ -14,7 +14,6 @@ import { cn } from "@quieter/ui/cn";
 import {
   Dialog,
   DialogBody,
-  DialogCloseButton,
   DialogContent,
   DialogDescription,
   DialogHeader,
@@ -52,23 +51,22 @@ const modeOptions = [
   value: MailDomainMode;
 }[];
 
-export const RegisterDomainDialog = ({
-  children,
+export const RegisterDomainForm = ({
   fixedMode,
+  onCancel,
   onCreated,
   organizationId,
 }: {
-  children?: ReactNode;
   /**
-   * Locks the dialog to one mail mode and hides the choice, for flows such as
+   * Locks the form to one mail mode and hides the choice, for flows such as
    * onboarding where the intent already determines the mode.
    */
   fixedMode?: MailDomainMode;
+  onCancel: () => void;
   onCreated?: (domainId: string) => void;
   organizationId: string;
 }) => {
   const queryClient = useQueryClient();
-  const [open, setOpen] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
   const createSetupMutation = useMutation({
     ...orpc.mailDomains.createSetup.mutationOptions(),
@@ -90,8 +88,6 @@ export const RegisterDomainDialog = ({
         await queryClient.invalidateQueries({
           queryKey: getOrganizationMailDomainsQueryKey(organizationId),
         });
-        setOpen(false);
-        form.reset();
         onCreated?.(result.domainId);
       } catch (error) {
         setSubmitError(
@@ -109,6 +105,136 @@ export const RegisterDomainDialog = ({
   });
 
   return (
+    <form
+      action={async () => {
+        await form.handleSubmit();
+      }}
+      className="space-y-3"
+    >
+      <form.Field name="domain">
+        {(field) => (
+          <TextField>
+            <TextFieldInput
+              aria-invalid={field.state.meta.errors.length > 0}
+              aria-label="Domain"
+              autoComplete="off"
+              name={field.name}
+              onBlur={() => {
+                field.handleBlur();
+              }}
+              onChange={(event) => {
+                setSubmitError(null);
+                field.handleChange(event.target.value);
+              }}
+              placeholder="example.com"
+              value={field.state.value}
+            />
+            {field.state.meta.errors.map((error) => (
+              <Text key={error?.message} tone="destructive">
+                {error?.message}
+              </Text>
+            ))}
+          </TextField>
+        )}
+      </form.Field>
+
+      {fixedMode === undefined ? (
+        <form.Field name="mode">
+          {(field) => (
+            <fieldset className="space-y-2">
+              <legend className="mb-2 text-body font-medium text-fg">
+                Mail mode
+              </legend>
+              <RadioGroup
+                aria-label="Mail mode"
+                value={field.state.value}
+                onValueChange={(value) => {
+                  if (value === "send_only" || value === "send_and_receive") {
+                    field.handleChange(value);
+                  }
+                }}
+              >
+                {modeOptions.map((option) => (
+                  <label
+                    htmlFor={`domain-mode-${option.value}`}
+                    className={cn(
+                      surfaceVariants({ variant: "detail" }),
+                      "flex cursor-default gap-3"
+                    )}
+                    key={option.value}
+                  >
+                    <Radio
+                      aria-describedby={`domain-mode-description-${option.value}`}
+                      className="mt-1"
+                      id={`domain-mode-${option.value}`}
+                      value={option.value}
+                    >
+                      <RadioIndicator />
+                    </Radio>
+                    <span>
+                      <span className="block text-body font-medium text-fg">
+                        {option.label}
+                      </span>
+                      <span
+                        id={`domain-mode-description-${option.value}`}
+                        className="mt-1 block text-caption/5 text-muted-fg"
+                      >
+                        {option.description}
+                      </span>
+                    </span>
+                  </label>
+                ))}
+              </RadioGroup>
+            </fieldset>
+          )}
+        </form.Field>
+      ) : null}
+
+      {submitError !== null &&
+      submitError !== undefined &&
+      submitError !== "" ? (
+        <Text tone="destructive">{submitError}</Text>
+      ) : null}
+
+      <ActionFooter>
+        <Button
+          disabled={createSetupMutation.isPending}
+          onClick={onCancel}
+          size="sm"
+          type="button"
+          variant="secondary"
+        >
+          Cancel
+        </Button>
+        <Button
+          disabled={createSetupMutation.isPending}
+          size="sm"
+          type="submit"
+        >
+          {createSetupMutation.isPending ? (
+            <Icon aria-hidden animation="spin" icon={Loading03Icon} />
+          ) : (
+            <Icon aria-hidden icon={Globe02Icon} />
+          )}
+          Register domain
+        </Button>
+      </ActionFooter>
+    </form>
+  );
+};
+
+export const RegisterDomainDialog = ({
+  children,
+  onCreated,
+  organizationId,
+}: {
+  children?: ReactNode;
+  onCreated?: (domainId: string) => void;
+  organizationId: string;
+}) => {
+  const [open, setOpen] = useState(false);
+
+  return (
     <>
       <Button
         onClick={() => {
@@ -124,16 +250,7 @@ export const RegisterDomainDialog = ({
         )}
       </Button>
 
-      <Dialog
-        onOpenChange={(nextOpen) => {
-          setOpen(nextOpen);
-          if (!nextOpen) {
-            setSubmitError(null);
-            form.reset();
-          }
-        }}
-        open={open}
-      >
+      <Dialog onOpenChange={setOpen} open={open}>
         <DialogContent className="w-[min(94vw,36rem)]">
           <DialogHeader>
             <DialogTitle>Register domain</DialogTitle>
@@ -144,118 +261,16 @@ export const RegisterDomainDialog = ({
           </DialogHeader>
 
           <DialogBody>
-            <form
-              action={async () => {
-                await form.handleSubmit();
+            <RegisterDomainForm
+              onCancel={() => {
+                setOpen(false);
               }}
-              className="space-y-3"
-            >
-              <form.Field name="domain">
-                {(field) => (
-                  <TextField>
-                    <TextFieldInput
-                      aria-invalid={field.state.meta.errors.length > 0}
-                      aria-label="Domain"
-                      autoComplete="off"
-                      name={field.name}
-                      onBlur={() => {
-                        field.handleBlur();
-                      }}
-                      onChange={(event) => {
-                        setSubmitError(null);
-                        field.handleChange(event.target.value);
-                      }}
-                      placeholder="example.com"
-                      value={field.state.value}
-                    />
-                    {field.state.meta.errors.map((error) => (
-                      <Text key={error?.message} tone="destructive">
-                        {error?.message}
-                      </Text>
-                    ))}
-                  </TextField>
-                )}
-              </form.Field>
-
-              {fixedMode === undefined ? (
-                <form.Field name="mode">
-                  {(field) => (
-                    <fieldset className="space-y-2">
-                      <legend className="mb-2 text-body font-medium text-fg">
-                        Mail mode
-                      </legend>
-                      <RadioGroup
-                        aria-label="Mail mode"
-                        value={field.state.value}
-                        onValueChange={(value) => {
-                          if (
-                            value === "send_only" ||
-                            value === "send_and_receive"
-                          ) {
-                            field.handleChange(value);
-                          }
-                        }}
-                      >
-                        {modeOptions.map((option) => (
-                          <label
-                            htmlFor={`domain-mode-${option.value}`}
-                            className={cn(
-                              surfaceVariants({ variant: "detail" }),
-                              "flex cursor-default gap-3"
-                            )}
-                            key={option.value}
-                          >
-                            <Radio
-                              aria-describedby={`domain-mode-description-${option.value}`}
-                              className="mt-1"
-                              id={`domain-mode-${option.value}`}
-                              value={option.value}
-                            >
-                              <RadioIndicator />
-                            </Radio>
-                            <span>
-                              <span className="block text-body font-medium text-fg">
-                                {option.label}
-                              </span>
-                              <span
-                                id={`domain-mode-description-${option.value}`}
-                                className="mt-1 block text-caption/5 text-muted-fg"
-                              >
-                                {option.description}
-                              </span>
-                            </span>
-                          </label>
-                        ))}
-                      </RadioGroup>
-                    </fieldset>
-                  )}
-                </form.Field>
-              ) : null}
-
-              {submitError !== null &&
-              submitError !== undefined &&
-              submitError !== "" ? (
-                <Text tone="destructive">{submitError}</Text>
-              ) : null}
-
-              <ActionFooter>
-                <DialogCloseButton disabled={createSetupMutation.isPending}>
-                  Cancel
-                </DialogCloseButton>
-                <Button
-                  disabled={createSetupMutation.isPending}
-                  size="sm"
-                  type="submit"
-                >
-                  {createSetupMutation.isPending ? (
-                    <Icon aria-hidden animation="spin" icon={Loading03Icon} />
-                  ) : (
-                    <Icon aria-hidden icon={Globe02Icon} />
-                  )}
-                  Register domain
-                </Button>
-              </ActionFooter>
-            </form>
+              onCreated={(domainId) => {
+                setOpen(false);
+                onCreated?.(domainId);
+              }}
+              organizationId={organizationId}
+            />
           </DialogBody>
         </DialogContent>
       </Dialog>

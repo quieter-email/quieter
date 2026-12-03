@@ -189,7 +189,7 @@ export const MessageListSelectionToolbar = ({
   )?.disabledReason;
 
   return (
-    <section aria-label={`Selected ${itemLabelPlural}`}>
+    <section aria-label={`Selected ${itemLabelPlural}`} data-selection-tray="">
       <Surface padding="tray" variant="floating">
         <div className="flex min-w-0 items-center gap-2.5 ps-2 pe-1.5">
           <IconButtonTooltip

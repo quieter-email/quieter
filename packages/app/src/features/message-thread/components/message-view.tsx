@@ -85,9 +85,9 @@ import {
 } from "react";
 
 import {
-  MailSnoozeDialog,
+  MailSnoozePopover,
   MailSnoozeStatus,
-} from "../../mailbox/components/mail-snooze-dialog";
+} from "../../mailbox/components/mail-snooze-popover";
 import { getMailSnoozeAction } from "../../mailbox/domain/mail-snooze";
 import type { MailSnoozeAction } from "../../mailbox/domain/mail-snooze";
 import { useMessageViewHotkeys } from "./use-message-view-hotkeys";
@@ -174,6 +174,8 @@ const MessageViewContent = (props: MessageViewContentProps) => {
     threadId: message.threadId,
   });
   const committedThreadScope = useRef(threadScope);
+  const headerActionsRef = useRef<HTMLDivElement>(null);
+  const snoozeReturnFocusRef = useRef<HTMLElement | null>(null);
   const gutterRef = useRef<HTMLDivElement>(null);
   const viewportRef = useRef<HTMLDivElement>(null);
   const [navigationContent, setNavigationContent] =
@@ -489,6 +491,10 @@ const MessageViewContent = (props: MessageViewContentProps) => {
   });
   const openSnooze = () => {
     if (snoozeAction !== null) {
+      snoozeReturnFocusRef.current =
+        document.activeElement instanceof HTMLElement
+          ? document.activeElement
+          : null;
       setSnoozeDialog({ action: snoozeAction, open: true, snooze });
     }
   };
@@ -583,7 +589,18 @@ const MessageViewContent = (props: MessageViewContentProps) => {
       tabIndex={-1}
       className="@container flex min-h-0 w-full flex-1 flex-col"
     >
-      <MailSnoozeDialog
+      <MailSnoozePopover
+        anchor={() => headerActionsRef.current}
+        finalFocus={() => {
+          const previous = snoozeReturnFocusRef.current;
+          // A menu item that offered Snooze has closed; its trigger stays in the header.
+          return previous?.isConnected === true &&
+            previous.closest("[role='menu']") === null
+            ? previous
+            : (headerActionsRef.current?.querySelector<HTMLElement>(
+                "[aria-haspopup='menu']"
+              ) ?? null);
+        }}
         key={message.threadId}
         initial={snoozeDialog.snooze}
         onApplied={(command) => {
@@ -647,7 +664,10 @@ const MessageViewContent = (props: MessageViewContentProps) => {
               {visibleMessages.length === 1 ? "message" : "messages"}
             </p>
           )}
-          <div className="flex shrink-0 items-center gap-1 empty:hidden">
+          <div
+            className="flex shrink-0 items-center gap-1 empty:hidden"
+            ref={headerActionsRef}
+          >
             {toggleThreadPlacement && (
               <ConversationPlacementAction
                 key={message.threadId}

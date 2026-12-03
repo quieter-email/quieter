@@ -8,20 +8,19 @@ import {
 } from "@quieter/calendar/time";
 import { mailSnoozeCommandSchema } from "@quieter/mail/snooze";
 import type { MailSnoozeCommand, MailSnoozeState } from "@quieter/mail/snooze";
+import { ActionFooter } from "@quieter/ui/action-footer";
 import { Button } from "@quieter/ui/button";
 import { DatePicker } from "@quieter/ui/date-picker";
-import {
-  Dialog,
-  DialogBody,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from "@quieter/ui/dialog";
+import { Field, FieldLabel } from "@quieter/ui/field";
 import { Icon } from "@quieter/ui/icon";
 import { Pill } from "@quieter/ui/pill";
 import type { PillTone } from "@quieter/ui/pill";
+import {
+  Popover,
+  PopoverContent,
+  PopoverDescription,
+  PopoverTitle,
+} from "@quieter/ui/popover";
 import { Text } from "@quieter/ui/text";
 import { TimePicker } from "@quieter/ui/time-picker";
 import { toast } from "@quieter/ui/toast";
@@ -68,7 +67,11 @@ export const MailSnoozeRowStatus = ({
   </Pill>
 );
 
-type MailSnoozeDialogProps = {
+type MailSnoozePopoverProps = {
+  /** Stays visible while the popover is open, such as the row or toolbar that offered Snooze. */
+  anchor: () => Element | null;
+  /** Where focus lands after closing; menus that offered Snooze have closed by then. */
+  finalFocus: () => HTMLElement | null;
   open: boolean;
   onOpenChange: (open: boolean) => void;
   onApply: (
@@ -93,7 +96,7 @@ const MailSnoozeEditor = ({
   preview = false,
   pending,
   onPendingChange,
-}: MailSnoozeDialogProps & {
+}: Omit<MailSnoozePopoverProps, "anchor" | "finalFocus"> & {
   pending: boolean;
   onPendingChange: (pending: boolean) => void;
 }) => {
@@ -205,17 +208,17 @@ const MailSnoozeEditor = ({
         void submit(event);
       }}
     >
-      <DialogHeader>
-        <DialogTitle>
-          {reschedule ? "Change return time" : "Snooze conversation"}
-        </DialogTitle>
-        <DialogDescription>
-          {shared
-            ? "Return to Inbox for everyone at this time. A new reply returns it sooner."
-            : "Return to Inbox at this time. A new reply returns it sooner."}
-        </DialogDescription>
-      </DialogHeader>
-      <DialogBody spacing="3">
+      <div className="space-y-4">
+        <div>
+          <PopoverTitle>
+            {reschedule ? "Change return time" : "Snooze conversation"}
+          </PopoverTitle>
+          <PopoverDescription>
+            {shared
+              ? "Return to Inbox for everyone at this time. A new reply returns it sooner."
+              : "Return to Inbox at this time. A new reply returns it sooner."}
+          </PopoverDescription>
+        </div>
         {preview ? (
           <Text as="p" size="caption" tone="muted">
             This preview saves your return time. Automatic returns run only in
@@ -242,6 +245,7 @@ const MailSnoozeEditor = ({
                 key={preset.days}
                 onClick={() => {
                   setLocal(fields);
+                  setValidationError(null);
                 }}
                 size="sm"
                 type="button"
@@ -253,39 +257,44 @@ const MailSnoozeEditor = ({
           })}
         </div>
         <div className="flex gap-2">
-          <div className="min-w-0 flex-1">
+          <Field className="min-w-0 flex-1">
+            <FieldLabel size="caption">Date</FieldLabel>
             <DatePicker
               aria-label="Return date"
               disabled={inputsDisabled}
               onValueChange={(date) => {
                 setLocal((value) => ({ ...value, date }));
+                setValidationError(null);
               }}
               required
               value={local.date}
             />
-          </div>
-          <div className="w-28 shrink-0">
+          </Field>
+          <Field className="w-28 shrink-0">
+            <FieldLabel size="caption">Time</FieldLabel>
             <TimePicker
               aria-label="Return time"
               disabled={inputsDisabled}
               onValueChange={(time) => {
                 setLocal((value) => ({ ...value, time }));
+                setValidationError(null);
               }}
               required
               value={local.time}
             />
-          </div>
+          </Field>
         </div>
-        <div className="justify-self-start">
-          <CalendarTimeZonePicker
-            aria-label="Return time zone"
-            disabled={inputsDisabled}
-            onValueChange={setTimeZone}
-            size="sm"
-            value={timeZone}
-            variant="ghost"
-          />
-        </div>
+        <CalendarTimeZonePicker
+          aria-label="Return time zone"
+          disabled={inputsDisabled}
+          onValueChange={(value) => {
+            setTimeZone(value);
+            setValidationError(null);
+          }}
+          size="sm"
+          value={timeZone}
+          variant="ghost"
+        />
         {recovery?.kind === "retry" ? (
           <Text as="p" role="alert" size="caption" tone="muted">
             Some changes are still unconfirmed. Try again with the same return
@@ -297,8 +306,8 @@ const MailSnoozeEditor = ({
         ) : null}
         {recovery?.kind === "reopen" ? (
           <Text as="p" role="alert" size="caption" tone="muted">
-            Close this dialog and reopen Snooze for any conversation you still
-            want to update. You can review its current return time there.
+            Close this and reopen Snooze for any conversation you still want to
+            update. You can review its current return time there.
           </Text>
         ) : null}
         {validationError ? (
@@ -306,58 +315,74 @@ const MailSnoozeEditor = ({
             {validationError}
           </Text>
         ) : null}
-      </DialogBody>
-      {recovery?.kind === "reopen" ? (
-        <DialogFooter>
-          <Button
-            onClick={() => {
-              onOpenChange(false);
-            }}
-            type="button"
-          >
-            Close
-          </Button>
-        </DialogFooter>
-      ) : (
-        <DialogFooter>
-          <Button
-            disabled={pending}
-            onClick={() => {
-              onOpenChange(false);
-            }}
-            type="button"
-            variant="secondary"
-          >
-            Cancel
-          </Button>
-          <Button disabled={pending} type="submit">
-            {pending ? "Saving…" : submitLabel}
-          </Button>
-        </DialogFooter>
-      )}
+        {recovery?.kind === "reopen" ? (
+          <ActionFooter>
+            <Button
+              onClick={() => {
+                onOpenChange(false);
+              }}
+              size="field"
+              type="button"
+            >
+              Close
+            </Button>
+          </ActionFooter>
+        ) : (
+          <ActionFooter>
+            <Button
+              disabled={pending}
+              onClick={() => {
+                onOpenChange(false);
+              }}
+              size="field"
+              type="button"
+              variant="secondary"
+            >
+              Cancel
+            </Button>
+            <Button disabled={pending} size="field" type="submit">
+              {pending ? "Saving…" : submitLabel}
+            </Button>
+          </ActionFooter>
+        )}
+      </div>
     </form>
   );
 };
 
-export const MailSnoozeDialog = (props: MailSnoozeDialogProps) => {
+export const MailSnoozePopover = ({
+  anchor,
+  finalFocus,
+  ...props
+}: MailSnoozePopoverProps) => {
   const [pending, setPending] = useState(false);
   return (
-    <Dialog
-      onOpenChange={(open) => {
-        if (!pending) {
+    <Popover
+      onOpenChange={(open, details) => {
+        // Menus that offer Snooze return focus to their trigger as they close.
+        if (!pending && details.reason !== "focus-out") {
           props.onOpenChange(open);
         }
       }}
       open={props.open}
     >
-      <DialogContent>
+      <PopoverContent
+        align="end"
+        anchor={anchor}
+        finalFocus={() => {
+          const target = finalFocus();
+          return target?.isConnected === true ? target : true;
+        }}
+        scrollable
+        size="sm"
+      >
         <MailSnoozeEditor
           {...props}
           key={props.open ? "open" : "closed"}
           onPendingChange={setPending}
           pending={pending}
         />
-      </DialogContent>
-    </Dialog>
+      </PopoverContent>
+    </Popover>
   );
 };

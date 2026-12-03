@@ -25,23 +25,20 @@ import { useExternalImagesPreference } from "@quieter/app/features/settings/doma
 import { resolveSnippetVariables } from "@quieter/mail/compose/schema";
 import type { SnippetContextValues } from "@quieter/mail/compose/schema";
 import type { VisualEmailDocument } from "@quieter/mail/visual-email";
+import { ActionFooter } from "@quieter/ui/action-footer";
 import { Button } from "@quieter/ui/button";
 import { cn } from "@quieter/ui/cn";
 import { ComposerDictationControl } from "@quieter/ui/composer-chrome";
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogHeader,
-  DialogTitle,
-  DialogBody,
-  DialogFooter,
-  DialogCloseButton,
-} from "@quieter/ui/dialog";
 import { Field, FieldError, FieldLabel } from "@quieter/ui/field";
 import { Icon } from "@quieter/ui/icon";
 import { IconButtonTooltip } from "@quieter/ui/icon-button-tooltip";
 import { Input } from "@quieter/ui/input";
+import {
+  Popover,
+  PopoverContent,
+  PopoverDescription,
+  PopoverTitle,
+} from "@quieter/ui/popover";
 import { toast } from "@quieter/ui/toast";
 import {
   Toolbar,
@@ -480,6 +477,40 @@ export const ComposeEditor = ({
   );
 
   const bookingLink = link?.kind === "booking";
+  const restoreLinkRange = (range: Range) => {
+    if (editor?.isEditable === true) {
+      const { size } = editor.state.doc.content;
+      editor
+        .chain()
+        .focus()
+        .setTextSelection({
+          from: Math.min(range.from, size),
+          to: Math.min(range.to, size),
+        })
+        .run();
+    }
+  };
+  // Anchored to the text the link will cover, so the draft stays in view.
+  const linkAnchor = useMemo(() => {
+    if (!link || !editor) {
+      return null;
+    }
+    return {
+      contextElement: editor.view.dom,
+      getBoundingClientRect: () => {
+        const { size } = editor.state.doc.content;
+        const start = editor.view.coordsAtPos(Math.min(link.range.from, size));
+        const end = editor.view.coordsAtPos(Math.min(link.range.to, size));
+        const singleLine = Math.abs(end.top - start.top) < 1;
+        return new DOMRect(
+          start.left,
+          start.top,
+          singleLine ? Math.max(end.right - start.left, 0) : 0,
+          start.bottom - start.top
+        );
+      },
+    };
+  }, [editor, link]);
   const insertLink = () => {
     if (!link || editor?.isEditable !== true || !linkUrl.trim()) {
       return;
@@ -558,28 +589,39 @@ export const ComposeEditor = ({
         ref={imageInputRef}
         type="file"
       />
-      <Dialog
-        open={link !== null}
-        onOpenChange={(open) => {
-          if (!open) {
-            setLink(null);
+      <Popover
+        onOpenChange={(open, details) => {
+          if (open) {
+            return;
           }
+          // Escape and Cancel return to the text; an outside press already moved focus elsewhere.
+          if (link && details.reason !== "outside-press") {
+            restoreLinkRange(link.range);
+          }
+          setLink(null);
         }}
+        open={link !== null}
       >
-        <DialogContent>
-          <DialogHeader>
-            <DialogTitle>
-              {bookingLink ? "Insert a booking link" : "Insert a link"}
-            </DialogTitle>
-            {bookingLink ? (
-              <DialogDescription>
-                Paste an existing Cal.com link so recipients can choose a time.
-              </DialogDescription>
-            ) : null}
-          </DialogHeader>
-          <DialogBody>
+        <PopoverContent
+          align="start"
+          anchor={linkAnchor}
+          finalFocus={false}
+          size="sm"
+        >
+          <div className="space-y-4">
+            <div>
+              <PopoverTitle>
+                {bookingLink ? "Insert a booking link" : "Insert a link"}
+              </PopoverTitle>
+              {bookingLink ? (
+                <PopoverDescription>
+                  Paste an existing Cal.com link so recipients can choose a
+                  time.
+                </PopoverDescription>
+              ) : null}
+            </div>
             <Field invalid={linkError !== ""}>
-              <FieldLabel htmlFor={linkInputId}>
+              <FieldLabel htmlFor={linkInputId} size="caption">
                 {bookingLink ? "Cal.com link" : "Address"}
               </FieldLabel>
               <Input
@@ -594,7 +636,7 @@ export const ComposeEditor = ({
                   setLinkError("");
                 }}
                 onKeyDown={(event) => {
-                  if (event.key === "Enter") {
+                  if (event.key === "Enter" && !event.nativeEvent.isComposing) {
                     event.preventDefault();
                     event.stopPropagation();
                     insertLink();
@@ -613,19 +655,32 @@ export const ComposeEditor = ({
                 </FieldError>
               ) : null}
             </Field>
-          </DialogBody>
-          <DialogFooter>
-            <DialogCloseButton>Cancel</DialogCloseButton>
-            <Button
-              disabled={!linkUrl.trim()}
-              onClick={insertLink}
-              type="button"
-            >
-              Insert
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
+            <ActionFooter>
+              <Button
+                onClick={() => {
+                  if (link) {
+                    restoreLinkRange(link.range);
+                  }
+                  setLink(null);
+                }}
+                size="field"
+                type="button"
+                variant="secondary"
+              >
+                Cancel
+              </Button>
+              <Button
+                disabled={!linkUrl.trim()}
+                onClick={insertLink}
+                size="field"
+                type="button"
+              >
+                Insert
+              </Button>
+            </ActionFooter>
+          </div>
+        </PopoverContent>
+      </Popover>
     </ComposeEditorContext>
   );
 };

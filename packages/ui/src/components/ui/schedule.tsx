@@ -15,17 +15,13 @@ import { cn } from "../../lib/cn";
 import { formatTimeMinute } from "../../lib/date-time";
 import { Button } from "./button";
 import { useDateTimePreferences } from "./date-time-preferences";
-import {
-  Dialog,
-  DialogBody,
-  DialogCloseButton,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from "./dialog";
 import { IconButtonTooltip } from "./icon-button-tooltip";
+import {
+  Popover,
+  PopoverContent,
+  PopoverTitle,
+  PopoverTrigger,
+} from "./popover";
 import { surfaceVariants } from "./surface";
 import { useScheduleEventDrag } from "./use-schedule-event-drag";
 
@@ -828,142 +824,123 @@ export const Schedule = ({
   if (view === "month") {
     const month = selectedDate?.slice(0, 7) ?? dates[20]?.slice(0, 7);
     return (
-      <>
+      <div
+        aria-label="Month calendar, scroll to browse months"
+        className={cn(
+          surfaceVariants({ padding: "compact" }),
+          scheduleFrameClassName,
+          "flex flex-col [overflow-anchor:none]"
+        )}
+        ref={scrollRef}
+      >
         <div
-          aria-label="Month calendar, scroll to browse months"
-          className={cn(
-            surfaceVariants({ padding: "compact" }),
-            scheduleFrameClassName,
-            "flex flex-col [overflow-anchor:none]"
-          )}
-          ref={scrollRef}
+          className="sticky top-0 z-30 grid min-w-xl shrink-0 grid-cols-7 bg-section"
+          data-schedule-weekdays=""
         >
-          <div
-            className="sticky top-0 z-30 grid min-w-xl shrink-0 grid-cols-7 bg-section"
-            data-schedule-weekdays=""
-          >
-            {dates.slice(0, 7).map((date) => (
-              <div
-                className="px-3 py-3 text-center text-body-sm text-muted-fg"
-                key={date}
-              >
-                {weekdayFormatter.format(new Date(`${date}T12:00:00Z`))}
-              </div>
-            ))}
-          </div>
-          <div className="min-w-xl">
-            {monthWeeks.map((week) => (
-              <div
-                className="grid grid-cols-7"
-                data-schedule-focus-date={week[3] ?? week[0]}
-                data-schedule-week={week[0]}
-                data-schedule-week-end={week.at(-1)}
-                key={week[0]}
-              >
-                {week.map((date) => {
-                  const dayItems = (days.get(date) ?? []).toSorted(
-                    (left, right) =>
-                      Number(Boolean(right.preview)) -
-                      Number(Boolean(left.preview))
-                  );
-                  const dateVariant =
-                    date === selectedDate ? "secondary" : "ghost";
-                  return (
-                    <div
-                      className="min-h-28 min-w-0 border-t border-r border-border/60 px-2 py-3 data-schedule-drop-active:bg-primary/5 nth-[7n]:border-r-0"
-                      data-schedule-drop-date={date}
-                      data-schedule-drop-kind="date"
-                      data-selected-date={date === selectedDate || undefined}
-                      key={date}
-                      role="presentation"
-                      onClick={(event) => {
-                        if (
-                          event.detail <= 1 &&
-                          event.target instanceof Element &&
-                          !event.target.closest("button")
-                        ) {
-                          onSlotCreate({ allDay: true, date, minute: 0 });
-                        }
-                      }}
-                    >
-                      <div className="mb-2 flex items-center justify-between">
-                        <Button
-                          aria-label={`Create event on ${dateFormatter.format(new Date(`${date}T12:00:00Z`))}`}
-                          onClick={(event) => {
-                            if (event.detail <= 1) {
-                              onSlotCreate({ allDay: true, date, minute: 0 });
-                            }
-                          }}
-                          size="compact"
-                          variant={date === today ? "default" : dateVariant}
+          {dates.slice(0, 7).map((date) => (
+            <div
+              className="px-3 py-3 text-center text-body-sm text-muted-fg"
+              key={date}
+            >
+              {weekdayFormatter.format(new Date(`${date}T12:00:00Z`))}
+            </div>
+          ))}
+        </div>
+        <div className="min-w-xl">
+          {monthWeeks.map((week) => (
+            <div
+              className="grid grid-cols-7"
+              data-schedule-focus-date={week[3] ?? week[0]}
+              data-schedule-week={week[0]}
+              data-schedule-week-end={week.at(-1)}
+              key={week[0]}
+            >
+              {week.map((date) => {
+                const dayItems = (days.get(date) ?? []).toSorted(
+                  (left, right) =>
+                    Number(Boolean(right.preview)) -
+                    Number(Boolean(left.preview))
+                );
+                const dateVariant =
+                  date === selectedDate ? "secondary" : "ghost";
+                return (
+                  <div
+                    className="min-h-28 min-w-0 border-t border-r border-border/60 px-2 py-3 data-schedule-drop-active:bg-primary/5 nth-[7n]:border-r-0"
+                    data-schedule-drop-date={date}
+                    data-schedule-drop-kind="date"
+                    data-selected-date={date === selectedDate || undefined}
+                    key={date}
+                    role="presentation"
+                    onClick={(event) => {
+                      if (
+                        event.detail <= 1 &&
+                        event.target instanceof Element &&
+                        event.currentTarget.contains(event.target) &&
+                        !event.target.closest("button")
+                      ) {
+                        onSlotCreate({ allDay: true, date, minute: 0 });
+                      }
+                    }}
+                  >
+                    <div className="mb-2 flex items-center justify-between">
+                      <Button
+                        aria-label={`Create event on ${dateFormatter.format(new Date(`${date}T12:00:00Z`))}`}
+                        onClick={(event) => {
+                          if (event.detail <= 1) {
+                            onSlotCreate({ allDay: true, date, minute: 0 });
+                          }
+                        }}
+                        size="compact"
+                        variant={date === today ? "default" : dateVariant}
+                      >
+                        <span
+                          className={cn({
+                            "opacity-40": date.slice(0, 7) !== month,
+                          })}
                         >
-                          <span
-                            className={cn({
-                              "opacity-40": date.slice(0, 7) !== month,
-                            })}
-                          >
-                            {date.endsWith("-01")
-                              ? `${monthFormatter.format(new Date(`${date}T12:00:00Z`))} 1`
-                              : Number(date.slice(8))}
-                            {date === selectedDate ? (
-                              <span className="sr-only">, selected date</span>
-                            ) : null}
-                          </span>
-                        </Button>
-                      </div>
-                      <div className="space-y-1">
-                        {dayItems
-                          .slice(0, 3)
-                          .map((item) => renderEvent(item, "compact"))}
-                        {dayItems.length > 3 ? (
-                          <Button
-                            onClick={() => {
-                              setExpandedDate(date);
-                            }}
-                            size="compact"
-                            variant="ghost"
+                          {date.endsWith("-01")
+                            ? `${monthFormatter.format(new Date(`${date}T12:00:00Z`))} 1`
+                            : Number(date.slice(8))}
+                          {date === selectedDate ? (
+                            <span className="sr-only">, selected date</span>
+                          ) : null}
+                        </span>
+                      </Button>
+                    </div>
+                    <div className="space-y-1">
+                      {dayItems
+                        .slice(0, 3)
+                        .map((item) => renderEvent(item, "compact"))}
+                      {dayItems.length > 3 ? (
+                        <Popover
+                          open={expandedDate === date}
+                          onOpenChange={(open) => {
+                            setExpandedDate(open ? date : null);
+                          }}
+                        >
+                          <PopoverTrigger
+                            render={<Button size="compact" variant="ghost" />}
                           >
                             +{dayItems.length - 3} more
-                          </Button>
-                        ) : null}
-                      </div>
+                          </PopoverTrigger>
+                          <PopoverContent align="start" scrollable size="sm">
+                            <PopoverTitle className="mb-3">
+                              {dateFormatter.format(
+                                new Date(`${date}T12:00:00Z`)
+                              )}
+                            </PopoverTitle>
+                            {renderAgendaDay(date, dayItems)}
+                          </PopoverContent>
+                        </Popover>
+                      ) : null}
                     </div>
-                  );
-                })}
-              </div>
-            ))}
-          </div>
+                  </div>
+                );
+              })}
+            </div>
+          ))}
         </div>
-        <Dialog
-          onOpenChange={(open) => {
-            if (!open) {
-              setExpandedDate(null);
-            }
-          }}
-          open={expandedDate !== null}
-        >
-          <DialogContent>
-            <DialogHeader>
-              <DialogTitle>
-                {expandedDate
-                  ? dateFormatter.format(new Date(`${expandedDate}T12:00:00Z`))
-                  : "Day events"}
-              </DialogTitle>
-              <DialogDescription>
-                Choose an event to see details or edit its schedule.
-              </DialogDescription>
-            </DialogHeader>
-            <DialogBody className="max-h-96 overflow-y-auto">
-              {expandedDate
-                ? renderAgendaDay(expandedDate, days.get(expandedDate) ?? [])
-                : null}
-            </DialogBody>
-            <DialogFooter>
-              <DialogCloseButton variant="default">Done</DialogCloseButton>
-            </DialogFooter>
-          </DialogContent>
-        </Dialog>
-      </>
+      </div>
     );
   }
 

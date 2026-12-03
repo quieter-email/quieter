@@ -114,6 +114,11 @@ export const PersonalizationMemories = ({
       observer.disconnect();
     };
   }, [hasNextPage, isFetchNextPageError, isFetching, loadNextPage]);
+  const editedMemory = editor === "new" ? null : editor;
+  const visibleItems =
+    editedMemory && !items.some((item) => item.id === editedMemory.id)
+      ? [editedMemory, ...items]
+      : items;
   const firstPage = memories.data?.pages[0];
   const categoryCounts = firstPage?.categoryCounts ?? [];
   const allCount = categoryCounts.reduce(
@@ -184,6 +189,7 @@ export const PersonalizationMemories = ({
       <div className="flex items-center gap-2">
         <Input
           aria-label="Search memories"
+          readOnly={editor !== null}
           className="min-w-0 flex-1"
           maxLength={500}
           onChange={(event) => {
@@ -199,9 +205,10 @@ export const PersonalizationMemories = ({
         <IconButtonTooltip label="Add memory">
           <Button
             aria-label="Add memory"
+            disabled={editor !== null || selecting}
             ref={addButton}
             onClick={() => {
-              setEditor("new");
+              setEditor((current) => current ?? "new");
             }}
             size="icon"
           >
@@ -215,6 +222,7 @@ export const PersonalizationMemories = ({
             <Button
               aria-label={selecting ? "Stop selecting" : "Select memories"}
               aria-pressed={selecting}
+              disabled={editor !== null}
               onClick={() => {
                 setSelection(selecting ? null : new Set());
               }}
@@ -270,7 +278,17 @@ export const PersonalizationMemories = ({
             }}
           />
         ) : null}
-        {items.length > 0 ? (
+        {editor === "new" && (
+          <MemoryEditor
+            onClose={() => {
+              setEditor(null);
+            }}
+            onSaved={() => {
+              setEditor(null);
+            }}
+          />
+        )}
+        {visibleItems.length > 0 ? (
           <SettingsCard>
             {selecting ? (
               <div
@@ -333,7 +351,30 @@ export const PersonalizationMemories = ({
               </div>
             ) : null}
             <ul className={settingsSurfaceVariants({ variant: "divide" })}>
-              {items.map((memory) => {
+              {visibleItems.map((memory) => {
+                if (editor !== "new" && editor?.id === memory.id) {
+                  return (
+                    <li
+                      key={memory.id}
+                      className={settingsSurfaceVariants({
+                        variant: "padding",
+                      })}
+                    >
+                      <MemoryEditor
+                        memory={editor}
+                        onClose={() => {
+                          setEditor(null);
+                        }}
+                        onSaved={() => {
+                          setEditor(null);
+                        }}
+                        onRefresh={async () =>
+                          await rpc.ai.memory({ memoryId: memory.id })
+                        }
+                      />
+                    </li>
+                  );
+                }
                 const details = (
                   <div className="min-w-0 flex-1 space-y-0.5">
                     <p className="text-caption text-muted-fg">
@@ -413,6 +454,7 @@ export const PersonalizationMemories = ({
                       </IconButtonTooltip>
                       <DropdownMenuContent align="end" size="compact">
                         <DropdownMenuItem
+                          disabled={editor !== null}
                           onSelect={() => {
                             setEditor(memory);
                           }}
@@ -455,23 +497,6 @@ export const PersonalizationMemories = ({
           }}
         />
       ) : null}
-      {editor === null ? null : (
-        <MemoryEditor
-          key={editor === "new" ? "new" : editor.id}
-          memory={editor === "new" ? undefined : editor}
-          onClose={() => {
-            setEditor(null);
-          }}
-          onSaved={() => {
-            setEditor(null);
-          }}
-          onRefresh={async () =>
-            editor === "new"
-              ? null
-              : await rpc.ai.memory({ memoryId: editor.id })
-          }
-        />
-      )}
       <AlertDialog
         onOpenChange={(open) => {
           if (!open && !deletion.isPending) {

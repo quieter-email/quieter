@@ -16,16 +16,6 @@ import type { ChatToolApproval } from "@quieter/app/features/chat/domain/chat-to
 import { getChatActivitySegments } from "@quieter/app/features/chat/domain/tool-activity";
 import { toastError } from "@quieter/app/lib/error-toast";
 import { ActionFooter } from "@quieter/ui/action-footer";
-import {
-  AlertDialog,
-  AlertDialogCloseButton,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
-  AlertDialogTrigger,
-} from "@quieter/ui/alert-dialog";
 import { Button } from "@quieter/ui/button";
 import { cn } from "@quieter/ui/cn";
 import { Icon } from "@quieter/ui/icon";
@@ -280,7 +270,7 @@ const ConnectorRecoveryActions = ({
   const [expired, setExpired] = useState(
     () => retryUntil !== null && retryUntil <= Date.now()
   );
-  const [open, setOpen] = useState(false);
+  const [confirming, setConfirming] = useState(false);
   useEffect(() => {
     const timer =
       retryUntil === null || expired
@@ -300,62 +290,77 @@ const ConnectorRecoveryActions = ({
   const disabled = handler.pendingToolCallId !== undefined;
   const pending = handler.pendingToolCallId === toolCallId;
   const canRetry = retryUntil !== null && !expired;
-  return (
-    <AlertDialog open={open} onOpenChange={setOpen}>
-      <ActionFooter className="mt-2">
-        <AlertDialogTrigger
-          render={
+  if (confirming) {
+    return (
+      <Surface className="mt-2" padding="snug" variant="detail">
+        <div className="space-y-3">
+          <div className="space-y-1">
+            <Text size="sm" weight="medium">
+              Mark this change checked?
+            </Text>
+            <Text size="sm" tone="muted">
+              Check the affected item in the connected account first. Marking it
+              checked allows you to request the same change again. The original
+              outcome stays unconfirmed.
+            </Text>
+          </div>
+          <ActionFooter>
+            <Button
+              disabled={pending}
+              onClick={() => {
+                setConfirming(false);
+              }}
+              size="xs"
+              type="button"
+              variant="secondary"
+            >
+              Cancel
+            </Button>
             <Button
               disabled={disabled}
+              onClick={() => {
+                handler.run(messageId, toolCallId, "check");
+              }}
+              pending={pending}
+              pendingLabel="Saving…"
               size="xs"
-              variant={canRetry ? "secondary" : "default"}
-            />
-          }
+              type="button"
+            >
+              I checked the account
+            </Button>
+          </ActionFooter>
+        </div>
+      </Surface>
+    );
+  }
+  return (
+    <ActionFooter className="mt-2">
+      <Button
+        disabled={disabled}
+        onClick={() => {
+          setConfirming(true);
+        }}
+        size="xs"
+        type="button"
+        variant={canRetry ? "secondary" : "default"}
+      >
+        Mark checked
+      </Button>
+      {canRetry && (
+        <Button
+          disabled={disabled}
+          onClick={() => {
+            handler.run(messageId, toolCallId, "retry");
+          }}
+          pending={pending}
+          pendingLabel="Retrying…"
+          size="xs"
+          type="button"
         >
-          Mark checked
-        </AlertDialogTrigger>
-        {canRetry && (
-          <Button
-            disabled={disabled}
-            onClick={() => {
-              handler.run(messageId, toolCallId, "retry");
-            }}
-            pending={pending && !open}
-            pendingLabel="Retrying…"
-            size="xs"
-            type="button"
-          >
-            Retry original change
-          </Button>
-        )}
-      </ActionFooter>
-      <AlertDialogContent>
-        <AlertDialogHeader>
-          <AlertDialogTitle>Mark this change checked?</AlertDialogTitle>
-          <AlertDialogDescription>
-            Check the affected item in the connected account first. Marking it
-            checked allows you to request the same change again. The original
-            outcome stays unconfirmed.
-          </AlertDialogDescription>
-        </AlertDialogHeader>
-        <AlertDialogFooter>
-          <AlertDialogCloseButton disabled={pending}>
-            Cancel
-          </AlertDialogCloseButton>
-          <Button
-            disabled={disabled}
-            onClick={() => {
-              handler.run(messageId, toolCallId, "check");
-            }}
-            pending={pending}
-            pendingLabel="Saving…"
-            type="button"
-          >
-            I checked the account
-          </Button>
-        </AlertDialogFooter>
-      </AlertDialogContent>
-    </AlertDialog>
+          Retry original change
+        </Button>
+      )}
+    </ActionFooter>
   );
 };
 

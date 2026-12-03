@@ -18,8 +18,8 @@ import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, describe, expect, test, vi } from "vite-plus/test";
 
-vi.mock(import("../../mailbox/components/mail-snooze-dialog"), () => ({
-  MailSnoozeDialog: () => <span />,
+vi.mock(import("../../mailbox/components/mail-snooze-popover"), () => ({
+  MailSnoozePopover: () => <span />,
   MailSnoozeStatus: () => <span />,
 }));
 vi.mock(
