@@ -44,7 +44,7 @@ export const WorkspaceSection = ({
 );
 
 export const workspaceHeaderVariants = cva(
-  "relative m-2 flex min-h-15 shrink-0 flex-col justify-center rounded-section bg-section p-(--workspace-header-padding) [--workspace-header-padding:calc(var(--spacing)*3.5)] [--tray-control-radius:max(0px,var(--radius-section)_-_var(--workspace-header-padding))]"
+  "relative m-2 flex min-h-15 shrink-0 flex-col justify-center rounded-section bg-section p-(--workspace-header-padding) [--workspace-header-padding:calc(var(--spacing)*3.5)] [--tray-control-radius:max(var(--radius-sm),var(--radius-section)_-_var(--workspace-header-padding))]"
 );
 
 export type WorkspaceHeaderProps = ComponentPropsWithoutRef<"header">;
