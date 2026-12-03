@@ -29,13 +29,12 @@ export const Toolbar = ({
           padding: "none",
           variant: chrome === "inset" ? "detail" : "section",
         }),
-        "inline-flex items-center border border-transparent shadow-sm",
+        "inline-flex items-center border border-transparent shadow-sm tray-controls",
         {
-          "m-2 min-h-12 gap-1.5 border-0 px-3.5 py-2 shadow-none [--tray-control-radius:max(0px,var(--radius-section)_-_var(--spacing)*2.5)]":
+          "m-2 min-h-12 gap-1.5 border-0 px-3.5 py-2 shadow-none":
             chrome === "inset",
-          "min-h-10 gap-1 p-1 [--tray-control-radius:max(0px,var(--radius-section)_-_1px_-_var(--spacing))]":
-            chrome === "default" && size === "default",
-          "min-h-8 gap-0.5 rounded-lg p-0.5 [--tray-control-radius:max(0px,var(--radius-lg)_-_1px_-_var(--spacing)*0.5)]":
+          "min-h-10 gap-1 p-1": chrome === "default" && size === "default",
+          "min-h-8 gap-0.5 rounded-lg p-0.5":
             chrome === "default" && size === "compact",
         },
         className
