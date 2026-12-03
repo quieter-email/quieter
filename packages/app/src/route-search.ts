@@ -209,7 +209,7 @@ export const onboardingSearchSchema = z.object({
     .catch(undefined)
     .transform(getOnboardingReturnTo),
   step: z
-    .union([z.literal(1), z.literal(2)])
+    .union([z.literal(1), z.literal(2), z.literal(3)])
     .optional()
     // oxlint-disable-next-line unicorn/no-useless-undefined -- Invalid values are omitted from the parsed URL.
     .catch(undefined),

@@ -144,13 +144,11 @@ export const MailActionsWorkspace = ({
         {actions.length === 0 ? (
           <div className="space-y-1 px-3.5 py-2">
             <Text as="p" size="sm">
-              Actions handle new mail for you as it arrives.
+              Actions handle new mail as it arrives.
             </Text>
             <Text as="p" size="sm" tone="muted">
-              Describe what should happen, such as “Summarize newsletters worth
-              reading” or “Draft replies to support requests.” They can
-              summarize mail and prepare reply drafts for you to review. They
-              never send or delete mail.
+              Summaries appear at the top of the email. Reply drafts go to
+              Drafts for you to review.
             </Text>
           </div>
         ) : (

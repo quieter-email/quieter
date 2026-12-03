@@ -18,6 +18,55 @@ export const quickActionRestrictionsSchema = z.strictObject({
 export type QuickActionRestrictions = z.infer<
   typeof quickActionRestrictionsSchema
 >;
+
+export const starterMailActions = [
+  {
+    description: "Get a reply draft to review when a customer asks for help.",
+    id: "support-replies",
+    instruction:
+      "Draft a short, friendly reply that acknowledges the support request and answers what you can from the conversation. Ask for any details needed to help.",
+    mode: "draft",
+    semantic:
+      "A customer support request reporting a problem or asking for help.",
+    title: "Draft replies to support requests",
+  },
+  {
+    description:
+      "Get the main point and anything you need to do in a few bullets.",
+    id: "important-long-mail",
+    instruction:
+      "Summarize this email in up to three bullets. Explain why it matters and include any decisions, deadlines, or things I need to do.",
+    mode: "summarize",
+    semantic:
+      "A long or complex email with important decisions, requests, deadlines, or updates a busy reader should know about.",
+    title: "Summarize long, important emails",
+  },
+  {
+    description: "Find the proposed time, location, and anything to prepare.",
+    id: "meeting-details",
+    instruction:
+      "Extract the proposed meeting times, time zone, location or call link, and anything I need to prepare. Include only details stated in the email.",
+    mode: "summarize",
+    semantic:
+      "An email proposing or confirming a meeting or changing its details.",
+    title: "Extract meeting details",
+  },
+] as const;
+
+const starterMailActionIdSchema = z.enum(
+  starterMailActions.map(({ id }) => id)
+);
+export type StarterMailActionId = z.infer<typeof starterMailActionIdSchema>;
+export const starterMailActionSelectionSchema = mailboxInput.extend({
+  presetIds: z
+    .array(starterMailActionIdSchema)
+    .min(1)
+    .max(starterMailActions.length),
+});
+export type StarterMailActionSelection = z.infer<
+  typeof starterMailActionSelectionSchema
+>;
+
 export const quickActionInputs = {
   create: mailboxInput.extend({
     instruction: instructionSchema,

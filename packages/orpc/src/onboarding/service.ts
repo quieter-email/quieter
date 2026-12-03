@@ -11,6 +11,12 @@ import {
 import { reportError } from "@quieter/observability";
 import { and, asc, eq, exists, or } from "drizzle-orm";
 
+import { assertAgentMailboxAccess } from "../mail-agent/access";
+import type { StarterMailActionSelection } from "../mail-agent/contracts";
+import {
+  installStarterMailActions,
+  prepareStarterMailActions,
+} from "../mail-agent/quick-actions";
 import { assertUserCanManageOrganizationSettings } from "../mail-domain/service";
 import {
   MAILBOX_PROVIDER_GMAIL,
@@ -147,6 +153,27 @@ export const getOnboardingState = async (
     organizationId,
     userId
   );
+  const starterActionMailboxes = await Promise.all(
+    [...gmailMailboxes, ...managedMailboxes].map(async (candidate) => {
+      try {
+        const access = await assertAgentMailboxAccess({
+          mailboxId: candidate.id,
+          userId,
+        });
+        return access.status === "connected"
+          ? { ...candidate, canDraft: access.canSaveDraft && !access.shared }
+          : null;
+      } catch (error) {
+        if (
+          error instanceof ORPCError &&
+          (error.code === "NOT_FOUND" || error.code === "FORBIDDEN")
+        ) {
+          return null;
+        }
+        throw error;
+      }
+    })
+  );
 
   return {
     email: currentUser.email,
@@ -162,17 +189,27 @@ export const getOnboardingState = async (
     name: currentUser.name,
     organizationId,
     organizations,
+    starterActionMailboxes: starterActionMailboxes.filter(
+      (candidate) => candidate !== null
+    ),
   };
 };
 
 export const completeOnboarding = async (input: {
   name: string;
+  starterActions?: StarterMailActionSelection;
   team?: { id: string; name: string };
   termsVersion: string;
   userId: string;
 }) => {
   const now = new Date();
   const trimmedName = input.name.trim();
+  const starterActions = input.starterActions
+    ? await prepareStarterMailActions({
+        ...input.starterActions,
+        userId: input.userId,
+      })
+    : null;
 
   await db.transaction(async (transaction) => {
     const [currentUser] = await transaction
@@ -193,6 +230,10 @@ export const completeOnboarding = async (input: {
       currentUser.termsAcceptedAt !== null
     ) {
       return;
+    }
+
+    if (starterActions) {
+      await installStarterMailActions(transaction, starterActions);
     }
 
     await transaction
