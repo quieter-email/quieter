@@ -2,6 +2,7 @@ import type {
   CalendarWriteReview,
   ConnectorWriteReview,
   LinearToolReview,
+  MailMutationReview,
   QuieterActionReview,
 } from "@quieter/ai/chat-tools";
 import type { UIMessage } from "ai";
@@ -29,6 +30,7 @@ export type ChatToolApproval = {
   calendarReview?: CalendarWriteReview;
   connectorReview?: ConnectorWriteReview;
   linearReview?: LinearToolReview;
+  mailReview?: MailMutationReview;
   approve: () => void;
   deny: () => void;
   id: string;

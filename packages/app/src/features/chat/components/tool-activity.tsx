@@ -8,7 +8,11 @@ import {
   Search01Icon,
 } from "@hugeicons/core-free-icons";
 import { linearToolCallInputSchema } from "@quieter/ai/chat-agent";
-import { sendMailInputSchema } from "@quieter/ai/chat-tools";
+import {
+  calendarWriteInputSchemas,
+  isDestructiveConnectedToolName,
+  sendMailInputSchema,
+} from "@quieter/ai/chat-tools";
 import { MailReference } from "@quieter/app/features/chat/components/mail-reference";
 import {
   actionEffects,
@@ -22,6 +26,7 @@ import type {
   ExceptionalActivity,
   RoutineActivity,
 } from "@quieter/app/features/chat/domain/tool-activity";
+import { getCanonicalMailAddressList } from "@quieter/mail/compose/schema";
 import { ActionFooter } from "@quieter/ui/action-footer";
 import { Button } from "@quieter/ui/button";
 import { cn } from "@quieter/ui/cn";
@@ -54,8 +59,14 @@ const ActivityApproval = ({
   const review = approval?.calendarReview;
   const account = approval?.connectorReview ?? approval?.linearReview;
   const actionReview = approval?.actionReview;
+  const mailReview = approval?.mailReview;
   const isActionChange = approval?.toolName === "quieter_change";
   const command = linearToolCallInputSchema.safeParse(activity.input);
+  const isConnectedDelete =
+    account !== undefined &&
+    command.success &&
+    isDestructiveConnectedToolName(command.data.toolName);
+  const isCalendarDelete = approval?.toolName === "delete_calendar_event";
   const send =
     approval?.toolName === "send_mail"
       ? sendMailInputSchema.safeParse(activity.input).data?.draft
@@ -64,22 +75,29 @@ const ActivityApproval = ({
     review !== undefined ||
     account !== undefined ||
     actionReview !== undefined ||
+    mailReview !== undefined ||
     send !== undefined;
   const details: [string, string][] = [];
-  let consequence =
-    "Review this change before continuing. It may permanently remove content.";
-  let destructive = true;
-  let confirmLabel = review ? "Delete event" : "Confirm";
+  let consequence = "Review this change before continuing.";
+  let destructive = isConnectedDelete || isCalendarDelete;
+  let confirmLabel = isCalendarDelete ? "Delete event" : "Confirm";
   let fullDetails: string | null = isActionChange
     ? null
-    : JSON.stringify(activity.input, null, 2);
+    : JSON.stringify(activity.input, null, 2).replaceAll(
+        /\p{Bidi_Control}/gu,
+        (control) =>
+          `\\u${control.codePointAt(0)?.toString(16).padStart(4, "0")}`
+      );
   let moreDetails = false;
   if (send) {
+    const to = getCanonicalMailAddressList(send.to).join(", ");
+    const cc = getCanonicalMailAddressList(send.cc).join(", ");
+    const bcc = getCanonicalMailAddressList(send.bcc).join(", ");
     details.push(
       ["From", send.senderAddress ?? "Current mailbox"],
-      ["To", send.to || "None"],
-      ...(send.cc ? [["Cc", send.cc] satisfies [string, string]] : []),
-      ...(send.bcc ? [["Bcc", send.bcc] satisfies [string, string]] : []),
+      ["To", to || "None"],
+      ...(cc ? [["Cc", cc] satisfies [string, string]] : []),
+      ...(bcc ? [["Bcc", bcc] satisfies [string, string]] : []),
       ["Subject", send.subject || "No subject"],
       ["Message", send.bodyText || "See the open draft"]
     );
@@ -87,17 +105,60 @@ const ActivityApproval = ({
     destructive = false;
     confirmLabel = "Send email";
     fullDetails = null;
+  } else if (mailReview) {
+    const item = mailReview.target === "message" ? "email" : "conversation";
+    const items = `${mailReview.count} ${item}${mailReview.count === 1 ? "" : "s"}`;
+    const labels = {
+      mark_read: ["Mark as read", "Mark as read"],
+      mark_unread: ["Mark as unread", "Mark as unread"],
+      star: ["Star", "Star"],
+      trash: ["Move to trash", "Move to trash"],
+      unstar: ["Unstar", "Unstar"],
+      untrash: ["Restore", "Restore from trash"],
+    } as const;
+    const [label, action] = labels[mailReview.action];
+    details.push(["Action", action], ["Mail", items]);
+    confirmLabel = label;
+    consequence = mailReview.destructive
+      ? "These items will move to trash."
+      : "Review this mail change before continuing.";
+    // oxlint-disable-next-line eslint/prefer-destructuring -- Direct assignment preserves mutable presentation state across Rolldown builds.
+    destructive = mailReview.destructive;
+    fullDetails = JSON.stringify(
+      {
+        action: mailReview.action,
+        ids: mailReview.ids,
+        target: mailReview.target,
+      },
+      null,
+      2
+    ).replaceAll(
+      /\p{Bidi_Control}/gu,
+      (control) => `\\u${control.codePointAt(0)?.toString(16).padStart(4, "0")}`
+    );
   } else if (actionReview) {
     const effect = actionEffects[actionReview.effect];
     const preview = presentActionPreview(actionReview.preview);
     details.push(...preview.fields);
-    ({ confirm: confirmLabel, consequence, destructive } = effect);
+    confirmLabel = effect.confirm;
+    // oxlint-disable-next-line eslint/prefer-destructuring -- Direct assignment preserves mutable presentation state across Rolldown builds.
+    consequence = effect.consequence;
+    // oxlint-disable-next-line eslint/prefer-destructuring -- Direct assignment preserves mutable presentation state across Rolldown builds.
+    destructive = effect.destructive;
     fullDetails = preview.json;
     moreDetails = preview.truncated;
   } else if (isActionChange) {
     consequence = "This change needs a preview before it can be confirmed.";
   } else if (review) {
+    confirmLabel =
+      {
+        create_calendar_event: "Create event",
+        delete_calendar_event: "Delete event",
+        respond_to_calendar_event: "Send response",
+        update_calendar_event: "Update event",
+      }[approval?.toolName ?? ""] ?? "Confirm";
     details.push(
+      ["Event", review.title],
       ["When", formatActivityTime(review.time)],
       ["Account", review.account.email ?? review.account.name],
       ["Calendar", review.calendar.name],
@@ -110,13 +171,55 @@ const ActivityApproval = ({
         }[review.scope],
       ]
     );
-    consequence = {
-      event: "This permanently removes the event. Guests will be notified.",
-      occurrence:
-        "This permanently removes this occurrence. Guests will be notified.",
-      series:
-        "This permanently removes every occurrence in the series. Guests will be notified.",
-    }[review.scope];
+    if (approval?.toolName === "create_calendar_event") {
+      const created = calendarWriteInputSchemas.create_calendar_event.safeParse(
+        activity.input
+      );
+      if (created.success && created.data.event.attendees.length > 0) {
+        details.push([
+          "Guests",
+          created.data.event.attendees.map((guest) => guest.email).join(", "),
+        ]);
+      }
+    } else if (approval?.toolName === "update_calendar_event") {
+      const updated = calendarWriteInputSchemas.update_calendar_event.safeParse(
+        activity.input
+      );
+      if (updated.success) {
+        details.push(["Changes", Object.keys(updated.data.changes).join(", ")]);
+        if (updated.data.changes.attendees !== undefined) {
+          details.push([
+            "Guests",
+            updated.data.changes.attendees
+              .map((guest) => guest.email)
+              .join(", ") || "None",
+          ]);
+        }
+      }
+    } else if (approval?.toolName === "respond_to_calendar_event") {
+      const responded =
+        calendarWriteInputSchemas.respond_to_calendar_event.safeParse(
+          activity.input
+        );
+      if (responded.success) {
+        details.push(["Response", responded.data.response]);
+      }
+    }
+    if (isCalendarDelete) {
+      consequence = {
+        event: "This permanently removes the event. Guests will be notified.",
+        occurrence:
+          "This permanently removes this occurrence. Guests will be notified.",
+        series:
+          "This permanently removes every occurrence in the series. Guests will be notified.",
+      }[review.scope];
+    } else if (approval?.toolName === "create_calendar_event") {
+      consequence = "This creates an event. Guests may be notified.";
+    } else if (approval?.toolName === "update_calendar_event") {
+      consequence = "This updates the event. Guests may be notified.";
+    } else {
+      consequence = "This sends your response to the organizer.";
+    }
   } else if (command.success) {
     for (const [key, value] of Object.entries(command.data.arguments)) {
       const target = /(?:^id$|Id$|_id$|^item$|^target$|^path$)/u.test(key);
@@ -135,6 +238,12 @@ const ActivityApproval = ({
       }
     }
   }
+  if (account) {
+    consequence = isConnectedDelete
+      ? "This may permanently remove content. Review the destination and action details."
+      : "Review the destination and change before continuing.";
+    confirmLabel = isConnectedDelete ? "Confirm removal" : "Confirm change";
+  }
 
   return (
     <Surface className="my-3">
@@ -149,7 +258,7 @@ const ActivityApproval = ({
             <Text size="body" weight="medium">
               {actionReview
                 ? describeActionName(actionReview.action)
-                : activity.title}
+                : activity.title.replaceAll(/\p{Bidi_Control}/gu, "�")}
             </Text>
             <Text size="sm" tone="muted">
               {consequence}
@@ -158,7 +267,10 @@ const ActivityApproval = ({
         </div>
         {account ? (
           <Text className="wrap-anywhere" size="sm" tone="muted">
-            {[account.account, account.workspace].filter(Boolean).join(", ")}
+            {[account.account, account.workspace]
+              .filter(Boolean)
+              .join(", ")
+              .replaceAll(/\p{Bidi_Control}/gu, "�")}
           </Text>
         ) : null}
         {details.length > 0 ? (
@@ -167,7 +279,7 @@ const ActivityApproval = ({
               <div className="space-y-0.5" key={`${label}:${value}`}>
                 <dt className="text-caption text-muted-fg">{label}</dt>
                 <dd className="text-body-sm wrap-anywhere whitespace-pre-wrap text-fg">
-                  {value}
+                  {value.replaceAll(/\p{Bidi_Control}/gu, "�")}
                 </dd>
               </div>
             ))}
@@ -184,8 +296,10 @@ const ActivityApproval = ({
             action can be confirmed.
           </Text>
         )}
-        {review || fullDetails === null ? null : (
-          <Collapsible>
+        {fullDetails === null ? null : (
+          <Collapsible
+            defaultOpen={review !== undefined || account !== undefined}
+          >
             <CollapsibleTrigger variant="text">
               {actionReview ? "Full preview" : "Full action details"}
             </CollapsibleTrigger>

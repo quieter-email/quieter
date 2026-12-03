@@ -29,7 +29,6 @@ const inboundPayloadSchema = z
     providerMessageId: z.string().trim().min(1).nullish(),
     rawMime: z.string().min(1).optional(),
     rawMimeBase64: z.string().min(1).optional(),
-    receivedAt: z.coerce.date().optional(),
     recipients: z.array(z.string().trim().min(3)).min(1),
     subject: z.string().trim().min(1).nullish(),
   })
@@ -59,6 +58,7 @@ export const handler = async (
   event: LambdaFunctionUrlEvent
 ): Promise<LambdaFunctionUrlResponse> => {
   try {
+    const receivedAt = new Date();
     configureMailProcessingSecrets();
     const method = event.requestContext?.http?.method?.toUpperCase();
 
@@ -94,7 +94,6 @@ export const handler = async (
       );
     }
 
-    const receivedAt = parsed.data.receivedAt ?? new Date();
     const providerMessageId =
       parsed.data.providerMessageId?.trim() ??
       parsed.data.messageIdHeader?.trim() ??
@@ -130,22 +129,31 @@ export const handler = async (
     try {
       const { recordInboundManagedMessage } =
         await import("@quieter/orpc/managed-mail/ingestion");
-      mailboxIds = await withRequestDatabaseClient(
-        async () =>
-          await recordInboundManagedMessage({
-            providerMessageId,
-            rawMessage,
-            rawObjectBucket,
-            rawObjectKey: s3Key,
-            rawObjectProvider,
-            rawSizeBytes: rawMessage.byteLength,
-            receivedAt,
-            recipients,
-            s3Bucket:
-              rawObjectProvider === "s3" ? Resource.MailBucket.name : undefined,
-            s3Key: rawObjectProvider === "s3" ? s3Key : undefined,
-          })
-      );
+      mailboxIds = await withRequestDatabaseClient(async () => {
+        const recordedMailboxIds = await recordInboundManagedMessage({
+          providerMessageId,
+          rawMessage,
+          rawObjectBucket,
+          rawObjectKey: s3Key,
+          rawObjectProvider,
+          rawSizeBytes: rawMessage.byteLength,
+          receivedAt,
+          recipients,
+          s3Bucket:
+            rawObjectProvider === "s3" ? Resource.MailBucket.name : undefined,
+          s3Key: rawObjectProvider === "s3" ? s3Key : undefined,
+        });
+        const { recordInboundOrganizationMailUsage } =
+          await import("@quieter/billing/organization-mail-usage");
+        await recordInboundOrganizationMailUsage({
+          hasVerifiedReceiptTime: true,
+          mailboxIds: recordedMailboxIds,
+          messageSizeBytes: rawMessage.byteLength,
+          providerMessageId,
+          receivedAt,
+        });
+        return recordedMailboxIds;
+      });
     } catch (error) {
       await deleteMailObjectUnlessTracked({
         bucket: rawObjectBucket,

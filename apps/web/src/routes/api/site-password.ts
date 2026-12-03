@@ -11,6 +11,12 @@ import {
 } from "@quieter/auth/site-password";
 import { createFileRoute } from "@tanstack/react-router";
 
+import {
+  FormDataRequestTooLargeError,
+  PUBLIC_FORM_BODY_LIMIT_BYTES,
+  readLimitedFormData,
+} from "#/lib/limited-form-data.server";
+
 export const Route = createFileRoute("/api/site-password")({
   server: {
     handlers: {
@@ -66,7 +72,18 @@ export const Route = createFileRoute("/api/site-password")({
         return new Response(null, { headers, status: 302 });
       },
       POST: async ({ request }) => {
-        const formData = await request.formData();
+        let formData: FormData;
+        try {
+          formData = await readLimitedFormData(
+            request,
+            PUBLIC_FORM_BODY_LIMIT_BYTES
+          );
+        } catch (error) {
+          if (error instanceof FormDataRequestTooLargeError) {
+            return new Response("Request body too large.", { status: 413 });
+          }
+          throw error;
+        }
         const password = formData.get("password");
         const returnTo = getSafeReturnTo(formData.get("returnTo"), request);
         const token = getSitePasswordToken();

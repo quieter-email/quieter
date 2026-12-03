@@ -1,9 +1,10 @@
 import { serverEnv } from "@quieter/env/server";
 import {
   API_VERSION_HEADER,
+  getMailApiRoute,
   MCP_API_PATH,
-  SEND_API_PATH,
 } from "@quieter/mail/public-api";
+import type { MailApiRoute } from "@quieter/mail/public-api";
 import { reportError } from "@quieter/observability";
 import { consumeRateLimit } from "@quieter/orpc/abuse-protection";
 import {
@@ -17,7 +18,33 @@ const fallbackRateLimitBuckets = new Map<
   { count: number; expiresAt: number }
 >();
 
-const getRateLimitPolicy = (pathname: string, headers: Headers) => {
+const credentialedMailApiKinds = new Set<MailApiRoute["kind"]>([
+  "message",
+  "send",
+  "send-status",
+  "suppressions",
+]);
+
+const getRateLimitPolicy = (
+  pathname: string,
+  method: string,
+  headers: Headers,
+  mailApiRoute: MailApiRoute | null
+) => {
+  const isRead = method === "GET" || method === "HEAD";
+  if (
+    isRead &&
+    (pathname === "/api/auth/get-session" ||
+      pathname === "/api/desktop/session")
+  ) {
+    return { group: "auth-session", limit: 300, windowMs: 60_000 };
+  }
+  if (isRead && pathname === "/api/auth/oauth2/authorize") {
+    return { group: "oauth-authorize", limit: 60, windowMs: 60_000 };
+  }
+  if (isRead && pathname.startsWith("/api/auth/")) {
+    return { group: "auth-read", limit: 120, windowMs: 60_000 };
+  }
   if (pathname === "/api/auth/oauth2/register") {
     return { group: "oauth-register", limit: 30, windowMs: 10 * 60_000 };
   }
@@ -36,7 +63,8 @@ const getRateLimitPolicy = (pathname: string, headers: Headers) => {
     return { group: "waitlist-ingress", limit: 60, windowMs: 60_000 };
   }
   if (
-    pathname === SEND_API_PATH ||
+    (mailApiRoute !== null &&
+      credentialedMailApiKinds.has(mailApiRoute.kind)) ||
     (pathname === MCP_API_PATH && headers.has(API_VERSION_HEADER))
   ) {
     return { group: "send", limit: 60, windowMs: 60_000 };
@@ -49,6 +77,13 @@ const getRateLimitPolicy = (pathname: string, headers: Headers) => {
   }
   return { group: "default", limit: 600, windowMs: 60_000 };
 };
+
+export const getRequestClientAddress = (headers: Headers) =>
+  headers.get("cf-connecting-ip")?.trim() ||
+  (serverEnv.NODE_ENV === "development"
+    ? headers.get("x-forwarded-for")?.split(",")[0]?.trim()
+    : undefined) ||
+  "unknown";
 
 const consumeFallbackRateLimit = (input: {
   cost: number;
@@ -97,12 +132,7 @@ const consumeRequestRateLimit = async (
   policy: ReturnType<typeof getRateLimitPolicy>,
   cost: number
 ) => {
-  const clientAddress =
-    request.headers.get("cf-connecting-ip")?.trim() ||
-    (serverEnv.NODE_ENV === "development"
-      ? request.headers.get("x-forwarded-for")?.split(",")[0]?.trim()
-      : undefined) ||
-    "unknown";
+  const clientAddress = getRequestClientAddress(request.headers);
   const input = {
     cost,
     key: `${policy.group}:${clientAddress}`,
@@ -126,8 +156,18 @@ export const getWaitlistSubmissionRateLimit = async (request: Request) =>
 
 export const getRequestRateLimit = async (request: Request) => {
   const pathname = new URL(request.url).pathname.replace(/\/+$/u, "");
+  const mailApiRoute = getMailApiRoute(pathname);
+  const isCredentialedPublicApi =
+    pathname === MCP_API_PATH ||
+    (mailApiRoute !== null && credentialedMailApiKinds.has(mailApiRoute.kind));
+  const isDatabaseBackedAuthRead =
+    ["GET", "HEAD"].includes(request.method) &&
+    (pathname === "/api/desktop/session" || pathname.startsWith("/api/auth/"));
   if (
-    ["GET", "HEAD", "OPTIONS"].includes(request.method) ||
+    (["GET", "HEAD"].includes(request.method) &&
+      !isCredentialedPublicApi &&
+      !isDatabaseBackedAuthRead) ||
+    request.method === "OPTIONS" ||
     pathname === "/api/auth/polar/webhooks" ||
     pathname === "/api/internal/mail-snooze" ||
     pathname === "/api/internal/scheduled-send"
@@ -154,7 +194,7 @@ export const getRequestRateLimit = async (request: Request) => {
   }
   return await consumeRequestRateLimit(
     request,
-    getRateLimitPolicy(pathname, request.headers),
+    getRateLimitPolicy(pathname, request.method, request.headers, mailApiRoute),
     cost
   );
 };

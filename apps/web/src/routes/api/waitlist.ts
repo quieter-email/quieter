@@ -6,7 +6,29 @@ import {
 import { createFileRoute } from "@tanstack/react-router";
 import { z } from "zod";
 
+import {
+  FormDataRequestTooLargeError,
+  PUBLIC_FORM_BODY_LIMIT_BYTES,
+  readLimitedFormData,
+} from "#/lib/limited-form-data.server";
 import { reportServerError } from "#/lib/server-error-reporting";
+
+const redirectWaitlist = (
+  status: "closed" | "failed" | "invalid" | "joined" | "limited",
+  source: "closing" | "hero",
+  rateHeaders?: Headers
+) => {
+  const search = new URLSearchParams({ source, waitlist: status });
+  const headers = new Headers(rateHeaders);
+  const retryAfter = headers.get("retry-after");
+  if (status === "limited" && retryAfter !== null) {
+    search.set("retryAfter", retryAfter);
+  }
+  headers.delete("content-type");
+  headers.set("cache-control", "no-store");
+  headers.set("location", `/home?${search}#${waitlistFormIds[source]}`);
+  return new Response(null, { headers, status: 303 });
+};
 
 export const Route = createFileRoute("/api/waitlist")({
   server: {
@@ -24,32 +46,36 @@ export const Route = createFileRoute("/api/waitlist")({
           );
         }
 
+        const wantsJson = (request.headers.get("accept") ?? "").includes(
+          "application/json"
+        );
+        const limit = await getWaitlistSubmissionRateLimit(request);
+        if (!limit.result.allowed) {
+          try {
+            await request.body?.cancel();
+          } catch {
+            // A transport cancellation failure must not replace the rejection.
+          }
+          const limited = tooManyApiRequests(limit);
+          return wantsJson
+            ? limited
+            : redirectWaitlist("limited", "hero", limited.headers);
+        }
+
         let formData: FormData | null = null;
         try {
-          formData = await request.formData();
-        } catch {
+          formData = await readLimitedFormData(
+            request,
+            PUBLIC_FORM_BODY_LIMIT_BYTES
+          );
+        } catch (error) {
+          if (error instanceof FormDataRequestTooLargeError) {
+            return new Response("Request body too large.", { status: 413 });
+          }
           // A malformed form is handled as an invalid submission.
         }
         const source =
           formData?.get("source") === "closing" ? "closing" : "hero";
-        const wantsJson = (request.headers.get("accept") ?? "").includes(
-          "application/json"
-        );
-        const redirect = (
-          status: "closed" | "failed" | "invalid" | "joined" | "limited",
-          rateHeaders?: Headers
-        ) => {
-          const search = new URLSearchParams({ source, waitlist: status });
-          const headers = new Headers(rateHeaders);
-          const retryAfter = headers.get("retry-after");
-          if (status === "limited" && retryAfter !== null) {
-            search.set("retryAfter", retryAfter);
-          }
-          headers.delete("content-type");
-          headers.set("cache-control", "no-store");
-          headers.set("location", `/home?${search}#${waitlistFormIds[source]}`);
-          return new Response(null, { headers, status: 303 });
-        };
         const email = z.email().trim().safeParse(formData?.get("email"));
 
         if (!email.success) {
@@ -58,13 +84,7 @@ export const Route = createFileRoute("/api/waitlist")({
                 { message: "Enter a valid email address.", status: "invalid" },
                 { status: 400 }
               )
-            : redirect("invalid");
-        }
-
-        const limit = await getWaitlistSubmissionRateLimit(request);
-        if (!limit.result.allowed) {
-          const limited = tooManyApiRequests(limit);
-          return wantsJson ? limited : redirect("limited", limited.headers);
+            : redirectWaitlist("invalid", source);
         }
 
         const { recordWaitlistSignup } = await import("@quieter/orpc/waitlist");
@@ -79,9 +99,11 @@ export const Route = createFileRoute("/api/waitlist")({
                   },
                   { status: 503 }
                 )
-              : redirect("closed");
+              : redirectWaitlist("closed", source);
           }
-          return wantsJson ? Response.json(signup) : redirect("joined");
+          return wantsJson
+            ? Response.json(signup)
+            : redirectWaitlist("joined", source);
         } catch {
           reportServerError(
             new Error("Waitlist storage unavailable."),
@@ -89,7 +111,7 @@ export const Route = createFileRoute("/api/waitlist")({
           );
           return wantsJson
             ? Response.json({ status: "failed" }, { status: 503 })
-            : redirect("failed");
+            : redirectWaitlist("failed", source);
         }
       },
     },

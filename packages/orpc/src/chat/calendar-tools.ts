@@ -2,7 +2,6 @@ import { ORPCError } from "@orpc/server";
 import type { CalendarToolsContext } from "@quieter/ai/chat-agent";
 import {
   calendarWriteInputSchemas,
-  requiresChatToolApproval,
   resolveCalendarWriteReview,
 } from "@quieter/ai/chat-tools";
 import type {
@@ -23,6 +22,7 @@ import {
   respondToCalendarEventForUser,
   updateCalendarEventForUser,
 } from "../calendar/service";
+import { assertExactChatToolApproval } from "./tool-approval";
 
 export const assertCalendarToolExecution = ({
   foreground,
@@ -59,34 +59,23 @@ export const assertCalendarToolExecution = ({
         "The calendar change is invalid. Read the calendar and try again.",
     });
   }
-  if (requiresChatToolApproval({ input: proposed.data, toolName })) {
-    const approvedCall = message?.parts.find(
-      (part) =>
-        isToolUIPart(part) &&
-        part.type === `tool-${toolName}` &&
-        part.toolCallId === toolCallId
-    );
-    if (
-      approvedCall === undefined ||
-      !isToolUIPart(approvedCall) ||
-      approvedCall.state !== "approval-responded" ||
-      !approvedCall.approval.approved
-    ) {
-      throw new ORPCError("CONFLICT", {
-        message: "Approve the exact calendar change before continuing.",
-      });
-    }
-    const approved = schema.safeParse(approvedCall.input);
-    if (
-      !approved.success ||
-      JSON.stringify(approved.data) !== JSON.stringify(proposed.data)
-    ) {
-      throw new ORPCError("CONFLICT", {
-        message:
-          "The calendar change differs from the approved action. Review it again.",
-      });
-    }
-  }
+  const approvedCall = persistedMessage?.parts.find(
+    (part) =>
+      isToolUIPart(part) &&
+      part.type === `tool-${toolName}` &&
+      part.toolCallId === toolCallId
+  );
+  assertExactChatToolApproval({
+    approvedPart: approvedCall,
+    exchangeId: foreground.exchangeId,
+    foreground,
+    proposedPart: {
+      foreground,
+      input,
+      toolCallId,
+      type: `tool-${toolName}`,
+    },
+  });
   if (
     message === undefined ||
     resolveCalendarWriteReview({

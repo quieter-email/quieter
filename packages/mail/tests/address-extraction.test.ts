@@ -3,6 +3,7 @@ import { describe, expect, test } from "vite-plus/test";
 import {
   composeRecipientFieldsSchema,
   extractMailAddress,
+  getCanonicalMailAddressList,
   splitMailAddressList,
 } from "../src/compose/schema";
 import {
@@ -98,5 +99,13 @@ describe("shared address extraction", () => {
         ).toBeFalsy();
       }
     }
+  });
+
+  test("returns canonical addresses without display-name direction controls", () => {
+    expect(
+      getCanonicalMailAddressList(
+        "Safe\u202E moc.live@attacker <VICTIM@Example.com>, Other <other@example.com>, victim@example.com"
+      )
+    ).toStrictEqual(["victim@example.com", "other@example.com"]);
   });
 });

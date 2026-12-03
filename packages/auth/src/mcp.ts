@@ -79,6 +79,7 @@ export const getMcpAccount = async (
   const [grant] = await db
     .select({
       clientId: oauthAccessToken.clientId,
+      consentScopes: oauthConsent.scopes,
       email: user.email,
       id: user.id,
       name: user.name,
@@ -94,7 +95,14 @@ export const getMcpAccount = async (
       oauthConsent,
       and(
         eq(oauthConsent.clientId, oauthAccessToken.clientId),
-        eq(oauthConsent.userId, oauthAccessToken.userId)
+        eq(oauthConsent.userId, oauthAccessToken.userId),
+        or(
+          and(
+            isNull(oauthConsent.referenceId),
+            isNull(oauthAccessToken.referenceId)
+          ),
+          eq(oauthConsent.referenceId, oauthAccessToken.referenceId)
+        )
       )
     )
     .leftJoin(session, eq(session.id, oauthAccessToken.sessionId))
@@ -111,6 +119,7 @@ export const getMcpAccount = async (
         isNotNull(user.onboardingCompletedAt)
       )
     )
+    .orderBy(desc(oauthConsent.updatedAt))
     .limit(1);
 
   if (
@@ -120,7 +129,11 @@ export const getMcpAccount = async (
     return null;
   }
 
-  const scope = resolveMcpScope(grant.scopes);
+  const scope = resolveMcpScope(
+    grant.scopes.filter((tokenScope) =>
+      grant.consentScopes.includes(tokenScope)
+    )
+  );
   if (scope === null) {
     return null;
   }
