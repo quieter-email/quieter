@@ -66,6 +66,14 @@ export const loadMailboxOrganizer = createPreloadableWorkspaceLoader(
   }
 );
 
+export const loadMailActionsWorkspace = createPreloadableWorkspaceLoader(
+  async () => {
+    const { MailActionsWorkspace: Component } =
+      await import("@quieter/app/features/mail-actions/components/mail-actions-workspace");
+    return { default: Component };
+  }
+);
+
 export const loadCombinedMailPanels = createPreloadableWorkspaceLoader(
   async () => {
     const { CombinedMailPanels: Component } =

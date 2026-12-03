@@ -99,7 +99,9 @@
   --font-sans: var(--font-geist);
   --font-heading: var(--font-geist);
   --font-mono: var(--font-geist-mono);
-  --radius: 0.25rem;
+  --default-radius: 0.25rem;
+  --radius: var(--default-radius);
+  --panel-radius-offset: 10px;
   --workspace-gap: 6px;
   --workspace-gap-wide: 8px;
   --settings-row-padding: 1rem;
@@ -431,7 +433,7 @@
   --radius-3xl: calc(var(--radius) + 10px);
   --radius-4xl: calc(var(--radius) + 12px);
   --radius-5xl: calc(var(--radius) + 14px);
-  --radius-panel: calc(var(--radius) + 10px);
+  --radius-panel: calc(var(--radius) + var(--panel-radius-offset));
   --radius-section: calc(var(--radius-panel) - 3px);
   --shadow-2xs: var(--shadow-2xs);
   --shadow-xs: var(--shadow-xs);

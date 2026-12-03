@@ -3,14 +3,13 @@
 import {
   getActionsTriggerLabel,
   MailboxActionsReview,
-} from "@quieter/app/features/settings/components/mailbox-actions-review";
+} from "@quieter/app/features/mail-actions/components/reviewed-action-review";
 import {
   SettingsCard,
   SettingsErrorState,
   SettingsLoadingState,
   SettingsRow,
   SettingsRowText,
-  SettingsSection,
   settingsSurfaceVariants,
 } from "@quieter/app/features/settings/components/settings-layout";
 import { toastError } from "@quieter/app/lib/error-toast";
@@ -35,37 +34,33 @@ import { Pill } from "@quieter/ui/pill";
 import { TokenField } from "@quieter/ui/token-field";
 import type { TokenFieldToken } from "@quieter/ui/token-field";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import type { UseQueryResult } from "@tanstack/react-query";
-import { useNavigate } from "@tanstack/react-router";
 import { useId, useState } from "react";
 
 type ActionsSettings = RouterOutputs["mailAgent"]["get"];
 
 const ClearActionSettingsButton = ({
   disabled,
-  kind,
   mailboxId,
   onUpdate,
   version,
 }: {
   disabled: boolean;
-  kind: "discardReview" | "remove";
   mailboxId: string;
   onUpdate: (data: ActionsSettings) => void;
   version: number;
 }) => {
   const [open, setOpen] = useState(false);
   const mutation = useMutation({
-    ...orpc.mailAgent[kind].mutationOptions(),
+    ...orpc.mailAgent.discardReview.mutationOptions(),
     onError: (error) => {
-      toastError(error, { boundary: "mailbox-actions-settings" });
+      toastError(error, { boundary: "mailbox-actions-discard" });
     },
     onSuccess: (updated) => {
       setOpen(false);
       onUpdate(updated);
     },
   });
-  const title = kind === "remove" ? "Remove action" : "Discard review";
+  const title = "Discard review";
   return (
     <AlertDialog open={open} onOpenChange={setOpen}>
       <AlertDialogTrigger
@@ -84,9 +79,8 @@ const ClearActionSettingsButton = ({
         <AlertDialogHeader>
           <AlertDialogTitle>{title}?</AlertDialogTitle>
           <AlertDialogDescription>
-            {kind === "remove"
-              ? "This stops new runs and removes the active action and any saved review from settings. Prior results, drafts, and changes remain. A change already in progress may still finish."
-              : "This removes the saved review and its instructions from settings. Your active action and prior results are kept."}
+            This removes the saved review and its instructions. Your active
+            action and prior results are kept.
           </AlertDialogDescription>
         </AlertDialogHeader>
         <AlertDialogFooter>
@@ -106,65 +100,6 @@ const ClearActionSettingsButton = ({
         </AlertDialogFooter>
       </AlertDialogContent>
     </AlertDialog>
-  );
-};
-
-const MailboxActionHistory = ({ mailboxId }: { mailboxId: string }) => {
-  const navigate = useNavigate();
-  const query = useQuery({
-    ...orpc.mailAgent.history.queryOptions({ input: { mailboxId } }),
-    refetchInterval: (current) =>
-      current.state.data?.some(
-        (run) => run.status === "queued" || run.status === "running"
-      ) === true
-        ? 2500
-        : false,
-  });
-  if (!query.isError && (query.data?.length ?? 0) === 0) {
-    return null;
-  }
-  return (
-    <SettingsCard>
-      <div className={settingsSurfaceVariants({ variant: "body" })}>
-        <details className="space-y-3">
-          <summary className="text-body-sm text-fg">Action history</summary>
-          {query.isError && (
-            <SettingsErrorState
-              message="Could not load action history."
-              onRetry={() => void query.refetch()}
-            />
-          )}
-          {query.data?.map((run) => (
-            <SettingsRow
-              action={
-                <Button
-                  size="sm"
-                  variant="secondary"
-                  onClick={() => {
-                    void navigate({
-                      search: { mailboxId, threadId: run.threadId },
-                      to: "/",
-                    });
-                  }}
-                >
-                  View conversation
-                </Button>
-              }
-              key={run.id}
-              title={
-                run.status === "needs_attention"
-                  ? "Needs attention"
-                  : run.status.replace("_", " ")
-              }
-            >
-              {run.errorMessage ||
-                run.summary ||
-                run.createdAt.toLocaleString()}
-            </SettingsRow>
-          ))}
-        </details>
-      </div>
-    </SettingsCard>
   );
 };
 
@@ -394,13 +329,6 @@ const MailboxActionsForm = ({
                   : "Edit action"}
               </Button>
             </ActionFooter>
-            <ClearActionSettingsButton
-              disabled={pending}
-              kind="remove"
-              mailboxId={mailboxId}
-              onUpdate={discardReview}
-              version={data.setting.version}
-            />
           </div>
         </SettingsCard>
       ) : null}
@@ -625,7 +553,6 @@ const MailboxActionsForm = ({
           {data.draft && (
             <ClearActionSettingsButton
               disabled={pending}
-              kind="discardReview"
               mailboxId={mailboxId}
               onUpdate={discardReview}
               version={data.setting.version}
@@ -637,51 +564,43 @@ const MailboxActionsForm = ({
   );
 };
 
-export const MailboxActionsSettings = ({
-  mailboxId,
-  query,
-}: {
-  mailboxId: string;
-  query: UseQueryResult<ActionsSettings>;
-}) => {
+/** The reviewed flow for an action that kept its reviewed specification. */
+export const ReviewedActionEditor = ({ mailboxId }: { mailboxId: string }) => {
   const queryClient = useQueryClient();
   const queryOptions = orpc.mailAgent.get.queryOptions({
     input: { mailboxId },
   });
+  const query = useQuery(queryOptions);
 
+  if (query.isPending) {
+    return <SettingsLoadingState label="Loading action" />;
+  }
+  if (query.isError) {
+    return (
+      <SettingsErrorState
+        message="Could not load this action."
+        onRetry={() => {
+          void query.refetch();
+        }}
+      />
+    );
+  }
   return (
-    <SettingsSection
-      anchor="actions"
-      description="Only you can see these instructions, connected accounts, and results."
-      title="Your action"
-    >
-      {query.isPending ? (
-        <SettingsLoadingState label="Loading actions" />
-      ) : null}
-      {query.isError && query.data === undefined ? (
-        <SettingsErrorState
-          message="Could not load actions."
-          onRetry={() => {
-            void query.refetch();
-          }}
-        />
-      ) : null}
-      {query.data ? (
-        <MailboxActionsForm
-          data={query.data}
-          key={mailboxId}
-          mailboxId={mailboxId}
-          onUpdate={(data) => {
-            queryClient.setQueryData(queryOptions.queryKey, data);
-            void queryClient.invalidateQueries({
-              queryKey: orpc.mailAgent.threadResults.key({
-                input: { mailboxId },
-              }),
-            });
-          }}
-        />
-      ) : null}
-      {query.data && <MailboxActionHistory mailboxId={mailboxId} />}
-    </SettingsSection>
+    <MailboxActionsForm
+      data={query.data}
+      key={mailboxId}
+      mailboxId={mailboxId}
+      onUpdate={(data) => {
+        queryClient.setQueryData(queryOptions.queryKey, data);
+        void queryClient.invalidateQueries({
+          queryKey: orpc.mailAgent.list.key({ input: { mailboxId } }),
+        });
+        void queryClient.invalidateQueries({
+          queryKey: orpc.mailAgent.threadResults.key({
+            input: { mailboxId },
+          }),
+        });
+      }}
+    />
   );
 };

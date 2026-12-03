@@ -11,7 +11,6 @@ import {
 } from "@quieter/app/features/settings/domain/billing";
 import { authClient } from "@quieter/app/lib/auth";
 import { mailboxesQueryOptions } from "@quieter/app/lib/mailboxes-query";
-import { orpc } from "@quieter/app/lib/orpc";
 import { useOrderedOrganizations } from "@quieter/app/lib/use-ordered-organizations";
 import { useQuery } from "@tanstack/react-query";
 
@@ -72,13 +71,6 @@ export const useMailboxDetailViewState = (mailboxId: string) => {
   const mailboxes = groups.flatMap((group) => group.mailboxes);
   const selectedMailbox =
     mailboxes.find((mailbox) => mailbox.id === mailboxId) ?? null;
-  const hasActions =
-    selectedMailbox?.provider === "gmail" ||
-    selectedMailbox?.provider === "managed";
-  const actionsQuery = useQuery({
-    ...orpc.mailAgent.get.queryOptions({ input: { mailboxId } }),
-    enabled: hasActions,
-  });
   const knownManagerOrganizationId =
     selectedMailbox?.provider === "managed" &&
     selectedMailbox.grantRole === "manager"
@@ -114,7 +106,6 @@ export const useMailboxDetailViewState = (mailboxId: string) => {
       : findMailboxGroup(groups, selectedMailbox.id);
 
   return {
-    actionsQuery,
     canMakeMailboxPrivate,
     detailGroup,
     detailManagedDivisions,
@@ -126,8 +117,7 @@ export const useMailboxDetailViewState = (mailboxId: string) => {
     isDetailPending:
       areMailboxesPending ||
       (shouldLoadManagedDetails && managedMailboxQuery.isPending) ||
-      isManagedDataPending ||
-      (hasActions && actionsQuery.isPending && !actionsQuery.isFetched),
+      isManagedDataPending,
     managedMailboxQuery,
     mutations,
     organizations,

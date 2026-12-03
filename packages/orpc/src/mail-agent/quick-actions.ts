@@ -1,0 +1,768 @@
+import { randomUUID } from "node:crypto";
+
+import { ORPCError } from "@orpc/server";
+import { actionSpecificationSchema } from "@quieter/ai/action-specification";
+import type { ActionSpecification } from "@quieter/ai/action-specification";
+import type { AiUsageReport } from "@quieter/ai/chat-usage";
+import {
+  classifyQuickMailAction,
+  MAIL_ACTION_DECISION_MODEL,
+} from "@quieter/ai/mail-action-decisions";
+import { createMailboxAiBillingContext } from "@quieter/billing/ai-reservation";
+import { db } from "@quieter/database/client";
+import {
+  mailbox,
+  mailboxAgentEffect,
+  mailboxAgentRevision,
+  mailboxAgentRun,
+  mailboxPersonalAgentSetting,
+  mailboxQuickAction,
+} from "@quieter/database/schema";
+import { reportError } from "@quieter/observability";
+import { and, desc, eq, isNull, sql } from "drizzle-orm";
+import type { z } from "zod";
+
+import { getMailAutomationAiBudgetStatus } from "../mail-automation/ai-budget";
+import { enqueueMailDispatch } from "../mail-dispatch";
+import { publishMailUpdate } from "../mail-updates";
+import { signalGmailMailbox } from "../mailbox/gmail-mailbox-signal";
+import { assertAgentMailboxAccess } from "./access";
+import { assertPersonalAgentSettingAccess } from "./authority";
+import { compileAgentManifest, loadAgentCatalog } from "./catalog";
+import type { QuickActionRestrictions, quickActionInputs } from "./contracts";
+import { assertQuickActionDraftAccess } from "./policy";
+import { clearMailAgentSettings, pauseMailAgent } from "./service";
+import { reportAgentUsage } from "./usage";
+
+type ActionScope = { mailboxId: string; userId: string };
+type ActionVersion = ActionScope & { actionId: string; version: number };
+type QuickAction = typeof mailboxQuickAction.$inferSelect;
+type ActionInput<T extends keyof typeof quickActionInputs> = ActionScope &
+  z.infer<(typeof quickActionInputs)[T]>;
+
+const noRestrictions: QuickActionRestrictions = {
+  bodyIncludes: [],
+  semantic: "",
+  senderAddresses: [],
+  subjectIncludes: [],
+};
+
+const actionChanged = () =>
+  new ORPCError("CONFLICT", {
+    message: "This action changed in another window. Reload and try again.",
+  });
+
+const actionScope = (input: ActionScope & { actionId: string }) =>
+  and(
+    eq(mailboxQuickAction.id, input.actionId),
+    eq(mailboxQuickAction.mailboxId, input.mailboxId),
+    eq(mailboxQuickAction.userId, input.userId)
+  );
+
+const revisionScope = (
+  input: ActionScope,
+  revisionId: string | typeof mailboxQuickAction.activeRevisionId
+) =>
+  and(
+    eq(mailboxAgentRevision.id, revisionId),
+    eq(mailboxAgentRevision.mailboxId, input.mailboxId),
+    eq(mailboxAgentRevision.createdByUserId, input.userId)
+  );
+
+const presentRestrictions = (
+  specification: ActionSpecification,
+  semantic: string
+): QuickActionRestrictions => ({
+  bodyIncludes: specification.eligibility?.bodyIncludes ?? [],
+  semantic,
+  senderAddresses:
+    specification.eligibility?.sender.kind === "addresses"
+      ? specification.eligibility.sender.addresses
+      : [],
+  subjectIncludes: specification.eligibility?.subjectIncludes ?? [],
+});
+
+const hasEffect = sql<boolean>`exists (
+  select 1 from ${mailboxAgentEffect} where ${mailboxAgentEffect.runId} = ${mailboxAgentRun.id}
+)`;
+
+const canRetryRun = (
+  run: {
+    hasEffect: boolean;
+    messageId: string | null;
+    revisionId: string;
+    settingVersion: number;
+    status: typeof mailboxAgentRun.$inferSelect.status;
+  },
+  active: { enabled: boolean; revisionId: string | null; version: number }
+) =>
+  active.enabled &&
+  run.status === "needs_attention" &&
+  run.messageId !== null &&
+  !run.hasEffect &&
+  run.revisionId === active.revisionId &&
+  run.settingVersion === active.version;
+
+export const listMailActions = async (input: ActionScope) => {
+  const access = await assertAgentMailboxAccess(input);
+  const [quickActions, [reviewed], runs] = await Promise.all([
+    db
+      .select({
+        action: mailboxQuickAction,
+        specification: mailboxAgentRevision.specification,
+      })
+      .from(mailboxQuickAction)
+      .innerJoin(
+        mailboxAgentRevision,
+        revisionScope(input, mailboxQuickAction.activeRevisionId)
+      )
+      .where(
+        and(
+          eq(mailboxQuickAction.mailboxId, input.mailboxId),
+          eq(mailboxQuickAction.userId, input.userId)
+        )
+      ),
+    db
+      .select()
+      .from(mailboxPersonalAgentSetting)
+      .where(
+        and(
+          eq(mailboxPersonalAgentSetting.mailboxId, input.mailboxId),
+          eq(mailboxPersonalAgentSetting.userId, input.userId)
+        )
+      )
+      .limit(1),
+    db
+      .selectDistinctOn([mailboxAgentRun.actionId], {
+        actionId: mailboxAgentRun.actionId,
+        createdAt: mailboxAgentRun.createdAt,
+        errorMessage: mailboxAgentRun.errorMessage,
+        hasEffect,
+        id: mailboxAgentRun.id,
+        messageId: mailboxAgentRun.messageId,
+        revisionId: mailboxAgentRun.revisionId,
+        settingVersion: mailboxAgentRun.settingVersion,
+        status: mailboxAgentRun.status,
+        threadId: mailboxAgentRun.threadId,
+      })
+      .from(mailboxAgentRun)
+      .where(
+        and(
+          eq(mailboxAgentRun.mailboxId, input.mailboxId),
+          eq(mailboxAgentRun.actorUserId, input.userId),
+          eq(mailboxAgentRun.privateResult, true)
+        )
+      )
+      .orderBy(
+        mailboxAgentRun.actionId,
+        sql`case when ${mailboxAgentRun.status} = 'skipped' then 1 else 0 end`,
+        desc(mailboxAgentRun.createdAt),
+        desc(mailboxAgentRun.id)
+      ),
+  ]);
+  const latest = new Map(runs.map((run) => [run.actionId, run]));
+  const statusView = (
+    id: string | null,
+    active: Parameters<typeof canRetryRun>[1]
+  ) => {
+    const run = latest.get(id);
+    return run
+      ? {
+          canRetry: canRetryRun(run, active),
+          createdAt: run.createdAt,
+          errorMessage: run.errorMessage,
+          id: run.id,
+          status: run.status,
+          threadId: run.threadId,
+        }
+      : null;
+  };
+  const actions = quickActions
+    .filter(({ action }) => action.memberId === access.memberId)
+    .map(({ action, specification }) => {
+      const loaded = actionSpecificationSchema.parse(specification);
+      return {
+        createdAt: action.createdAt,
+        enabled: action.enabled,
+        id: action.id,
+        instruction: loaded.sourceText,
+        kind: "quick" as const,
+        restrictions: presentRestrictions(loaded, action.semanticRestriction),
+        status: statusView(action.id, {
+          enabled: action.enabled,
+          revisionId: action.activeRevisionId,
+          version: action.version,
+        }),
+        title: action.title,
+        titlePending:
+          action.enabled &&
+          action.titlePending &&
+          Date.now() - action.updatedAt.getTime() < 60_000,
+        version: action.version,
+      };
+    });
+  const reviewedId = reviewed?.activeRevisionId ?? reviewed?.draftRevisionId;
+  if (
+    reviewed === undefined ||
+    reviewed.memberId !== access.memberId ||
+    !reviewedId
+  ) {
+    return {
+      actions: actions.toSorted((a, b) => +b.createdAt - +a.createdAt),
+      canManage: true,
+    };
+  }
+  const [revision] = await db
+    .select({ specification: mailboxAgentRevision.specification })
+    .from(mailboxAgentRevision)
+    .where(revisionScope(input, reviewedId))
+    .limit(1);
+  const parsed = actionSpecificationSchema.safeParse(revision?.specification);
+  const reviewedActions = parsed.success
+    ? [
+        {
+          createdAt: reviewed.createdAt,
+          enabled: reviewed.enabled,
+          id: "reviewed",
+          instruction: parsed.data.sourceText,
+          kind: "reviewed" as const,
+          restrictions: presentRestrictions(parsed.data, ""),
+          status: statusView(null, {
+            enabled: reviewed.enabled,
+            revisionId: reviewed.activeRevisionId,
+            version: reviewed.activationVersion,
+          }),
+          title: parsed.data.review.summary,
+          titlePending: false,
+          version: reviewed.version,
+        },
+      ]
+    : [];
+  return {
+    actions: [...actions, ...reviewedActions].toSorted(
+      (a, b) => +b.createdAt - +a.createdAt
+    ),
+    canManage: true,
+  };
+};
+
+const classifyInstruction = async (
+  input: ActionScope & {
+    instruction: string;
+    revisionId: string;
+    signal?: AbortSignal;
+  }
+) => {
+  const externalId = `mail-action-parse:${input.revisionId}`;
+  let usage: AiUsageReport | undefined;
+  try {
+    return await classifyQuickMailAction({
+      billing: await createMailboxAiBillingContext({
+        externalId,
+        mailboxId: input.mailboxId,
+        usageKind: "mailAction",
+        userId: input.userId,
+      }),
+      instruction: input.instruction,
+      onUsage: (report) => {
+        usage = report;
+      },
+      signal: input.signal,
+    });
+  } catch (error) {
+    if (error instanceof ORPCError) {
+      throw error;
+    }
+    reportError(new Error("Mailbox action parsing failed."), {
+      operation: "mail-agent:parse",
+    });
+    throw new ORPCError("INTERNAL_SERVER_ERROR", {
+      message: "This action could not be understood. Please try again.",
+    });
+  } finally {
+    if (usage) {
+      try {
+        await reportAgentUsage({
+          ...input,
+          externalId,
+          usage: { ...usage, model: MAIL_ACTION_DECISION_MODEL },
+        });
+      } catch {
+        reportError(
+          new Error("Mailbox action parsing usage could not be recorded."),
+          {
+            operation: "mail-agent:parse-usage",
+          }
+        );
+      }
+    }
+  }
+};
+
+const buildQuickRevision = async (
+  input: ActionScope & {
+    canSaveDraft: boolean;
+    instruction: string;
+    restrictions: QuickActionRestrictions;
+    signal?: AbortSignal;
+  },
+  previous?: ActionSpecification
+) => {
+  const id = randomUUID();
+  const previousDraft = previous?.toolGrants.some(
+    (grant) => grant.toolId === "mail.save_draft"
+  );
+  const previousMode = previousDraft === true ? "draft" : "summarize";
+  const mode =
+    previous === undefined
+      ? await classifyInstruction({ ...input, revisionId: id })
+      : previousMode;
+  if (mode === "unsupported") {
+    throw new ORPCError("BAD_REQUEST", {
+      message:
+        "Actions can summarize mail, extract details, or prepare reply drafts. Describe one of those tasks.",
+    });
+  }
+  if (mode === "draft" && !input.canSaveDraft) {
+    throw new ORPCError("FORBIDDEN", {
+      message:
+        "You need permission to reply in this mailbox to create a draft action.",
+    });
+  }
+  const { bodyIncludes, senderAddresses, subjectIncludes } = input.restrictions;
+  const specification = actionSpecificationSchema.parse({
+    connectors: [],
+    eligibility:
+      senderAddresses.length + bodyIncludes.length + subjectIncludes.length > 0
+        ? {
+            bodyIncludes,
+            sender:
+              senderAddresses.length > 0
+                ? { addresses: senderAddresses, kind: "addresses" }
+                : { kind: "any" },
+            subjectIncludes,
+          }
+        : undefined,
+    instructions: input.instruction,
+    mailboxId: input.mailboxId,
+    permissions: [
+      { id: "mail-read", operation: "read", scope: "mailbox" },
+      ...(mode === "draft"
+        ? [{ id: "mail-draft", operation: "write", scope: "mailbox" }]
+        : []),
+    ],
+    review: {
+      assumptions: [],
+      questions: [],
+      summary: input.instruction.slice(0, 1024),
+    },
+    sourceText: input.instruction,
+    toolGrants: [
+      {
+        confirmation: "none",
+        permissionId: "mail-read",
+        toolId: "mail.read_thread",
+      },
+      ...(mode === "draft"
+        ? [
+            {
+              confirmation: "none",
+              permissionId: "mail-draft",
+              toolId: "mail.save_draft",
+            },
+          ]
+        : []),
+    ],
+    trigger: { kind: "mail_received" },
+    version: 1,
+  });
+  const catalog = await loadAgentCatalog({
+    connectionIds: [],
+    userId: input.userId,
+  });
+  const compiled = compileAgentManifest(specification, catalog);
+  return {
+    createdAt: new Date(),
+    createdByUserId: input.userId,
+    id,
+    mailboxId: input.mailboxId,
+    manifest: {
+      capabilities: compiled.tools.map((tool) => ({
+        accountLabel: tool.accountLabel,
+        label: tool.label,
+        operation: tool.operation,
+        toolId: tool.toolId,
+      })),
+      entries: compiled.manifest,
+    },
+    manifestDigest: compiled.digest,
+    specification,
+  };
+};
+
+export const createQuickMailAction = async (
+  input: ActionInput<"create"> & { signal?: AbortSignal }
+) => {
+  const access = await assertAgentMailboxAccess(input);
+  const id = input.requestId ?? randomUUID();
+  const existingAction = and(
+    actionScope({ ...input, actionId: id }),
+    access.memberId === null
+      ? isNull(mailboxQuickAction.memberId)
+      : eq(mailboxQuickAction.memberId, access.memberId)
+  );
+  const [existing] = await db
+    .select({ id: mailboxQuickAction.id })
+    .from(mailboxQuickAction)
+    .where(existingAction)
+    .limit(1);
+  if (existing !== undefined) {
+    return { id, titleWork: null };
+  }
+  const budget = await getMailAutomationAiBudgetStatus({
+    organizationId: access.organizationId,
+    userId: input.userId,
+  });
+  if (!budget.allowed) {
+    throw new ORPCError("FORBIDDEN", { message: budget.message });
+  }
+  const restrictions = input.restrictions ?? noRestrictions;
+  const revision = await buildQuickRevision({
+    ...input,
+    ...access,
+    restrictions,
+  });
+  const savesDraft = revision.specification.toolGrants.some(
+    (grant) => grant.toolId === "mail.save_draft"
+  );
+  const created = await db.transaction(async (tx) => {
+    await tx
+      .select({ id: mailbox.id })
+      .from(mailbox)
+      .where(eq(mailbox.id, input.mailboxId))
+      .for("update");
+    const current = await assertAgentMailboxAccess(
+      { ...input, saveDraft: savesDraft },
+      tx
+    );
+    if (current.memberId !== access.memberId) {
+      throw actionChanged();
+    }
+    assertQuickActionDraftAccess({ savesDraft, shared: current.shared });
+    const [alreadyCreated] = await tx
+      .select({ id: mailboxQuickAction.id })
+      .from(mailboxQuickAction)
+      .where(existingAction)
+      .limit(1);
+    if (alreadyCreated !== undefined) {
+      return false;
+    }
+    const now = new Date();
+    await tx.insert(mailboxAgentRevision).values(revision);
+    await tx.insert(mailboxQuickAction).values({
+      activatedAt: now,
+      activeRevisionId: revision.id,
+      createdAt: now,
+      enabled: true,
+      id,
+      mailboxId: input.mailboxId,
+      memberId: current.memberId,
+      semanticRestriction: restrictions.semantic,
+      updatedAt: now,
+      userId: input.userId,
+    });
+    return true;
+  });
+  return {
+    id,
+    titleWork: created ? { actionId: id, instructionVersion: 1 } : null,
+  };
+};
+
+export const updateQuickMailAction = async (
+  input: ActionInput<"update"> & { signal?: AbortSignal }
+) => {
+  const access = await assertAgentMailboxAccess(input);
+  if (input.actionId === "reviewed") {
+    if (
+      input.enabled !== false ||
+      input.instruction !== undefined ||
+      input.restrictions !== undefined
+    ) {
+      throw new ORPCError("BAD_REQUEST", {
+        message: "Open the saved review to change or enable this action.",
+      });
+    }
+    await pauseMailAgent(input);
+    return { titleWork: null };
+  }
+  const [found] = await db
+    .select({
+      action: mailboxQuickAction,
+      specification: mailboxAgentRevision.specification,
+    })
+    .from(mailboxQuickAction)
+    .innerJoin(
+      mailboxAgentRevision,
+      revisionScope(input, mailboxQuickAction.activeRevisionId)
+    )
+    .where(actionScope(input))
+    .limit(1);
+  if (
+    found?.action.version !== input.version ||
+    found.action.memberId !== access.memberId
+  ) {
+    throw actionChanged();
+  }
+
+  const { action } = found;
+  const current = actionSpecificationSchema.parse(found.specification);
+  const instruction = input.instruction ?? current.sourceText;
+  const instructionChanged = instruction !== current.sourceText;
+  const enabled = input.enabled ?? action.enabled;
+  const currentRestrictions = presentRestrictions(
+    current,
+    action.semanticRestriction
+  );
+  const restrictions = input.restrictions ?? currentRestrictions;
+  const needsClassification =
+    enabled && (instructionChanged || !action.instructionValidated);
+  const needsRevision =
+    instructionChanged ||
+    needsClassification ||
+    JSON.stringify(restrictions) !== JSON.stringify(currentRestrictions);
+  if (!needsRevision && enabled === action.enabled) {
+    return { titleWork: null };
+  }
+  if (needsClassification || (enabled && !action.enabled)) {
+    const budget = await getMailAutomationAiBudgetStatus({
+      organizationId: access.organizationId,
+      userId: input.userId,
+    });
+    if (!budget.allowed) {
+      throw new ORPCError("FORBIDDEN", { message: budget.message });
+    }
+  }
+  const revision = needsRevision
+    ? await buildQuickRevision(
+        {
+          ...input,
+          canSaveDraft: !enabled || access.canSaveDraft,
+          instruction,
+          restrictions,
+        },
+        needsClassification ? undefined : current
+      )
+    : null;
+  const instructionVersion =
+    action.instructionVersion + Number(instructionChanged);
+  const titlePending = instructionChanged || action.titlePending;
+  const savesDraft =
+    enabled &&
+    (revision?.specification ?? current).toolGrants.some(
+      (grant) => grant.toolId === "mail.save_draft"
+    );
+  await db.transaction(async (tx) => {
+    await tx
+      .select({ id: mailbox.id })
+      .from(mailbox)
+      .where(eq(mailbox.id, input.mailboxId))
+      .for("update");
+    const authorized = await assertAgentMailboxAccess(
+      { ...input, saveDraft: savesDraft },
+      tx
+    );
+    if (authorized.memberId !== action.memberId) {
+      throw actionChanged();
+    }
+    assertQuickActionDraftAccess({ savesDraft, shared: authorized.shared });
+    if (revision) {
+      await tx.insert(mailboxAgentRevision).values(revision);
+    }
+    const now = new Date();
+    const [changed] = await tx
+      .update(mailboxQuickAction)
+      .set({
+        activatedAt:
+          enabled && (!action.enabled || needsRevision)
+            ? now
+            : action.activatedAt,
+        activeRevisionId: revision?.id ?? action.activeRevisionId,
+        enabled,
+        instructionValidated:
+          needsClassification ||
+          (!instructionChanged && action.instructionValidated),
+        instructionVersion,
+        semanticRestriction: restrictions.semantic,
+        titlePending: instructionChanged ? true : undefined,
+        updatedAt: now,
+        version: input.version + 1,
+      })
+      .where(
+        and(actionScope(input), eq(mailboxQuickAction.version, input.version))
+      )
+      .returning({ id: mailboxQuickAction.id });
+    if (changed === undefined) {
+      throw actionChanged();
+    }
+  });
+  return {
+    titleWork:
+      enabled && titlePending && (instructionChanged || !action.enabled)
+        ? {
+            actionId: action.id,
+            instructionVersion,
+            previousInstruction: instructionChanged
+              ? current.sourceText
+              : undefined,
+          }
+        : null,
+  };
+};
+
+export const deleteMailAction = async (input: ActionVersion) => {
+  const access = await assertAgentMailboxAccess(input);
+  if (input.actionId === "reviewed") {
+    await clearMailAgentSettings({ ...input, kind: "remove" });
+    return;
+  }
+  await db.transaction(async (tx) => {
+    await tx
+      .select({ id: mailbox.id })
+      .from(mailbox)
+      .where(eq(mailbox.id, input.mailboxId))
+      .for("update");
+    const current = await assertAgentMailboxAccess(input, tx);
+    if (current.memberId !== access.memberId) {
+      throw actionChanged();
+    }
+    const [removed] = await tx
+      .delete(mailboxQuickAction)
+      .where(
+        and(
+          actionScope(input),
+          eq(mailboxQuickAction.version, input.version),
+          current.memberId === null
+            ? isNull(mailboxQuickAction.memberId)
+            : eq(mailboxQuickAction.memberId, current.memberId)
+        )
+      )
+      .returning({ id: mailboxQuickAction.id });
+    if (removed === undefined) {
+      throw actionChanged();
+    }
+  });
+};
+
+export const retryMailActionRun = async (input: ActionInput<"retry">) => {
+  const authorized = await assertAgentMailboxAccess(input);
+  const budget = await getMailAutomationAiBudgetStatus({
+    organizationId: authorized.organizationId,
+    userId: input.userId,
+  });
+  if (!budget.allowed) {
+    throw new ORPCError("FORBIDDEN", { message: budget.message });
+  }
+  const run = await db.transaction(async (tx) => {
+    const [lockedMailbox] = await tx
+      .select({ provider: mailbox.provider, status: mailbox.status })
+      .from(mailbox)
+      .where(eq(mailbox.id, input.mailboxId))
+      .for("update");
+    const reviewed = input.actionId === "reviewed";
+    let action: Pick<QuickAction, "activeRevisionId" | "enabled" | "version">;
+    if (reviewed) {
+      const [setting] = await tx
+        .select()
+        .from(mailboxPersonalAgentSetting)
+        .where(
+          and(
+            eq(mailboxPersonalAgentSetting.mailboxId, input.mailboxId),
+            eq(mailboxPersonalAgentSetting.userId, input.userId)
+          )
+        )
+        .limit(1);
+      if (!setting?.activeRevisionId) {
+        throw actionChanged();
+      }
+      await assertPersonalAgentSettingAccess(setting, tx);
+      action = {
+        ...setting,
+        activeRevisionId: setting.activeRevisionId,
+        version: setting.activationVersion,
+      };
+    } else {
+      const [setting] = await tx
+        .select()
+        .from(mailboxQuickAction)
+        .where(actionScope(input))
+        .limit(1);
+      if (setting === undefined) {
+        throw actionChanged();
+      }
+      await assertPersonalAgentSettingAccess(setting, tx);
+      action = setting;
+    }
+    const [queued] = await tx
+      .update(mailboxAgentRun)
+      .set({
+        attempts: 0,
+        errorMessage: null,
+        finishedAt: null,
+        leaseExpiresAt: null,
+        leaseToken: null,
+        status: "queued",
+        updatedAt: new Date(),
+      })
+      .where(
+        and(
+          eq(mailboxAgentRun.id, input.runId),
+          eq(mailboxAgentRun.mailboxId, input.mailboxId),
+          eq(mailboxAgentRun.actorUserId, input.userId),
+          reviewed
+            ? isNull(mailboxAgentRun.actionId)
+            : eq(mailboxAgentRun.actionId, input.actionId),
+          eq(mailboxAgentRun.privateResult, true),
+          eq(mailboxAgentRun.status, "needs_attention"),
+          eq(mailboxAgentRun.revisionId, action.activeRevisionId),
+          eq(mailboxAgentRun.settingVersion, action.version),
+          sql`${mailboxAgentRun.messageId} is not null`,
+          sql`not ${hasEffect}`,
+          sql`${action.enabled}`
+        )
+      )
+      .returning({
+        id: mailboxAgentRun.id,
+        threadId: mailboxAgentRun.threadId,
+      });
+    if (queued === undefined) {
+      throw new ORPCError("CONFLICT", {
+        message:
+          "This run can no longer be retried. Open the conversation to review its result.",
+      });
+    }
+    if (
+      lockedMailbox?.provider === "gmail" &&
+      lockedMailbox.status === "connected"
+    ) {
+      await enqueueMailDispatch(tx, {
+        kind: "gmail",
+        mailboxId: input.mailboxId,
+        tasks: ["actions"],
+      });
+    }
+    return queued;
+  });
+  await publishMailUpdate(
+    {
+      mailboxId: input.mailboxId,
+      threadIds: [run.threadId],
+      type: "details.changed",
+    },
+    { recipientUserIds: [input.userId] }
+  );
+  if (authorized.provider === "gmail") {
+    await signalGmailMailbox({ kind: "actions", mailboxId: input.mailboxId });
+  }
+  return { runId: run.id };
+};

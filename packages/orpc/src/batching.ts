@@ -19,6 +19,7 @@ const BATCH_PROCEDURE_PATHS = [
   "/mail/listLabels",
   "/mail/listLabelSuggestions",
   "/mail/listVerificationCodes",
+  "/mailAgent/list",
   "/mailAgent/threadResults",
   "/reminders/preferences",
 ] as const satisfies readonly OrpcProcedurePath[];

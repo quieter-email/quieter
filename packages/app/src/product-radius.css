@@ -1,0 +1,8 @@
+/* Product radius scale from the Paper app views: an 8px base with panels 12px
+   above it. The public site imports app styles without this file and keeps
+   the 4px scale. Themes without their own radius follow this default. */
+:root,
+.theme-light {
+  --default-radius: 0.5rem;
+  --panel-radius-offset: 12px;
+}

@@ -63,7 +63,7 @@ const getTokenClassName = (token: TokenFieldToken) =>
   cn(
     pillVariants({ tone: token.tone ?? "purple" }),
     // Tighter than a standalone pill: this one sits inline in a line of text.
-    "mx-px max-w-full gap-1 px-2 py-0.5 align-middle select-none"
+    "mx-px max-w-full px-2 py-0.5 align-middle select-none"
   );
 
 const getTokenSignature = (tokens: TokenFieldToken[]) =>

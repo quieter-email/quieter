@@ -50,6 +50,7 @@ import {
 import { getMailboxesQueryKey } from "@quieter/app/lib/mailboxes-query";
 import { rpc } from "@quieter/app/lib/orpc";
 import { inboxRouteApi } from "@quieter/app/lib/route-apis";
+import { useDictation } from "@quieter/app/lib/use-dictation";
 import { appFetch, getApiUrl } from "@quieter/app/runtime";
 import { calendarMutationResultSchema } from "@quieter/calendar";
 import { reminderSchema } from "@quieter/mail/reminders";
@@ -104,7 +105,6 @@ import {
   needsForegroundContinuation,
 } from "../domain/foreground-messages";
 import { isUnconfirmedConnectorTool } from "../domain/tool-activity";
-import { useChatDictation } from "../domain/use-chat-dictation";
 import { useChatMailContext } from "../domain/use-chat-mail-context";
 import { useAgentWorkspace } from "../domain/workspace-context";
 import { executeWorkspaceTool } from "../domain/workspace-tools";
@@ -208,7 +208,8 @@ const ChatSession = ({
     sessionId,
   ]);
   const inputRef = useRef<TokenFieldHandle>(null);
-  const dictation = useChatDictation({
+  const dictation = useDictation({
+    boundary: "assistant",
     chatId: props.chatId,
     enabled: canUseAiChat && props.visible !== false,
     mailboxId: workspace.mailboxId,

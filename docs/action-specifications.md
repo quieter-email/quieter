@@ -4,7 +4,7 @@
 
 [Mail receive execution](mail-receive-execution.md) describes the shared incoming-mail stage contract and its existing durable owners.
 
-The old graph editor and runtime remain retired. Their retained action tables are rollback data. Settings show legacy action names as requiring review; they never become active specifications automatically.
+The old graph editor and runtime remain retired. Their retained action tables are rollback data. The reviewed action dialog shows legacy action names as requiring review; they never become active specifications automatically.
 
 ## Persisted document
 
@@ -67,11 +67,17 @@ Structural diagnostics do not echo submitted values or unsupported field names. 
 
 Server consumers must independently authorize the mailbox and exact connected account for the acting user, check connection status and current scopes, and resolve each tool ID against a trusted tool catalog. The catalog must verify that the actual tool effect matches the declared permission; a caller cannot make a sending tool read-only by declaring a read permission. Explicit tool grants, server-side activation consent, and confirmation must remain enforced after edits and at execution time. Instructions and parsed summaries never supply grants. Connector rename or account ordering must not change which `connectionId` is used.
 
-## Local verification
+## Mailbox Actions
+
+Open **Tools → Actions** for a Gmail or managed mailbox. Each person can add quick actions for private summaries and extracting details. Quick actions can prepare reply drafts in private inboxes, with responder access required for managed mailboxes. The draft save rechecks mailbox sharing before writing. New quick actions cannot send, delete, or change connected accounts. Existing reviewed actions retain their approved capabilities and review dialog.
+
+Quick actions use the same validated specifications, mailbox access checks, run queue, and effect journal as reviewed actions. Their settings live in `mailboxQuickAction`. A run's optional `actionId` identifies its quick action even after the action is deleted. A unique invocation key ties each quick run to one incoming message and one action, independent of instruction edits. Reviewed runs keep their existing uniqueness rule and history.
+
+The default restriction is all incoming mail. Sender addresses are alternatives. Every subject and body phrase must match. Static conditions run before any eligibility model call. An optional description uses a bounded System 1 decision on the triggering message. The action model runs only after those checks pass. Title work runs separately from saving. The title gate runs on instruction changes, and restriction-only edits and pause or resume operations leave completed titles alone.
 
 ### Reviewed mailbox actions
 
-Each person has one Action setting per inbox, an editable prompt, and immutable reviewed revisions. Reviewing creates that person's draft without changing their active revision or anyone else's Action. Activation binds the exact owned revision and setting version. Assumptions require acknowledgement; unanswered questions and unsupported triggers block activation. A current inbox reader can configure their personal Action. Saving reply drafts also requires responder access. Pausing or replacing an Action prevents its queued work from continuing under the old version.
+Each person can retain one reviewed Action setting per inbox with an editable prompt and immutable reviewed revisions. Reviewing creates that person's draft without changing their active revision or anyone else's Action. Activation binds the exact owned revision and setting version. Assumptions require acknowledgement; unanswered questions and unsupported triggers block activation. A current inbox reader can configure their personal Action. Saving reply drafts also requires responder access. Pausing or replacing an Action prevents its queued work from continuing under the old version.
 
 The inbox is shared; Actions and connected accounts are personal. Alice can send the same incoming message to her Notion while Bob independently sends it to his Linear. Settings, exact account references, drafts of instructions, run results, and live Action notifications are filtered by authenticated user. Responses do not reveal that another person has an Action or a private result. Neither organization ownership nor paying the bill changes these rules. Destination visibility follows the connected service's permissions, so a page created in a shared Notion workspace may be visible there.
 
@@ -85,11 +91,11 @@ Each connector write grant has an `argumentTemplate` containing the complete pro
 
 The model retains read tools and reply drafting. After it finishes, a false `matched` result skips connector effects. A true result does not grant authority. Only the approved templates for a message that passes server predicates can execute, once per granted write tool, in grant order. Existing authority checks, change limits, deduplication and uncertain-result handling still apply. Prompts requiring semantic conditions or dynamically selected resources that cannot be represented by these mappings need further review rather than an unrestricted automatic effect.
 
-Existing read and draft revisions remain readable without the new optional fields. Existing connector-write revisions require review and activation with conditions and templates before further execution. Settings display those exact conditions, account bindings and templates for approval. During rollout, update all specification readers and workers before creating revisions with the new fields, since older strict readers reject them. No database migration is required.
+Existing read and draft revisions remain readable without the new optional fields. Existing connector-write revisions require review and activation with conditions and templates before further execution. The review dialog displays those exact conditions, account bindings and templates for approval. During rollout, update all specification readers and workers before creating revisions with the new fields, since older strict readers reject them. No database migration is required.
 
 The active tables are `mailboxPersonalAgentSetting`, `mailboxAgentRevision`, `mailboxAgentRun`, and `mailboxAgentEffect`. The setting key is `(mailboxId, userId)`. Managed-inbox settings bind to the current membership ID and are removed when that membership ends. The old `mailboxAgentSetting` table remains only for the deployment transition and rollback review. Runtime code does not fall back to it.
 
-Receive work enumerates the inbox's enabled personal settings and deduplicates by mailbox, actor, and message, independently of revision. Each owner is checked separately. Losing one person's access does not prevent other eligible owners from receiving runs. Gmail enqueues live inbound history messages before advancing its cursor; historical recovery, sent mail, drafts, spam and trash do not enqueue. Managed ingestion awaits enqueue before acknowledging a new or duplicate delivery and keeps its original arrival time. Arrivals before that person's activation are excluded.
+Receive work enumerates the inbox's enabled personal actions. Reviewed actions deduplicate by mailbox, actor, and message. Quick actions include the action identity in the deduplication key. Each owner is checked separately. Losing one person's access does not prevent other eligible owners from receiving runs. Gmail enqueues live inbound history messages before advancing its cursor; historical recovery, sent mail, drafts, spam and trash do not enqueue. Managed ingestion awaits enqueue before acknowledging a new or duplicate delivery and keeps its original arrival time. Arrivals before that person's activation are excluded.
 
 The existing maintenance Worker drains up to eight runs each minute with four concurrent executions and request-owned database clients. Newest queued runs are claimed first so fresh mail does not wait behind a recovery backlog. Older queued runs follow as capacity allows. Automatic and manual runs use the same person's active revision and exact connected accounts. Each run checks current inbox access, the original membership, revision ownership, activation version, connector ownership, and AI usage balance. Authority is checked again before effects. Results are visible only to that person. Disconnecting an account pauses their Actions that reference it, and reconnecting does not silently resume them. Personal chat continues to resolve only the current user's connections.
 
@@ -115,17 +121,23 @@ You can reopen or discard a saved review without generating another review. Remo
 
 Daily and weekly schedules and future event sources remain saveable for review but cannot activate. The schema does not imply that those triggers are running.
 
+### Deploy quick actions
+
+Apply the additive quick-action migrations and roll out the incoming-mail and maintenance Workers before exposing the new web interface. Existing reviewed settings, drafts, and run receipts remain in place. The database claim guard rejects quick-action claims from older Workers, so a failed rollout cannot consume those runs with the older execution code. Restore the updated Workers to resume queued quick runs.
+
 ### Development walkthrough
 
 Start the normal app and local Worker with development-stage secrets and an allowed development database. Enable `QUIETER_GMAIL_AI_AUTOMATION_ENABLED` only when using budget-limited development model credentials. Keep the normal local provider-write and Gmail watch-ownership protections enabled.
 
-Open a mailbox's Actions settings, enter a prompt, review its interpretation, acknowledge any assumptions, and activate it. For a provider-free walkthrough, use a private managed-mail fixture and ingest fresh synthetic mail after activation. Then drain only action work:
+Open a mailbox's **Tools → Actions**, enter an instruction such as “Summarize incoming mail in two sentences,” and select **Add**. Use **When it runs** to add exact conditions or describe a kind of mail. The row appears immediately, and its title updates when generation finishes. Open **Edit** on a reviewed action to manage its existing revision and confirmations.
+
+Use a private managed-mail fixture instead of a real mailbox for local verification. Ingest fresh synthetic mail after adding the action, then drain action work:
 
 ```bash
 vp run dev:trigger actions
 ```
 
-This local endpoint drains one run. Open the message thread to see its summary and any prepared draft. Live updates refresh the affected mailbox and thread; polling continues only while a known run is pending. A manual thread run uses the same execution and effect boundary. Gmail and connector write checks still require the existing dedicated account or ownership handoff and account allowlists. No production migration or deployment is part of this walkthrough.
+This local endpoint drains one run. Repeat the same delivery to verify that each enabled action has at most one run for the message. Open the message thread to see its summary and any prepared draft. Live updates refresh the affected mailbox and thread; polling continues only while a known run is pending. A manual thread run uses the same execution and effect boundary. Gmail and connector write checks still require the existing dedicated account or ownership handoff and account allowlists. No production migration or deployment is part of this walkthrough.
 
 ### Contract tests
 
