@@ -23,8 +23,7 @@ export const surfaceVariants = cva("", {
       className: "rounded-[calc(var(--radius-section)_-_var(--spacing)*0.5)]",
     },
     {
-      className:
-        "[--tray-control-radius:max(0px,var(--radius-section)_-_1px_-_var(--spacing))]",
+      className: "tray-controls",
       padding: "tray",
       variant: "floating",
     },

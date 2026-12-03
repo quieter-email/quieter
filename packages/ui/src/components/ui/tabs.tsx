@@ -28,7 +28,7 @@ export const TabsList = ({
             className={cn(
               "inline-flex items-center gap-1 data-[orientation=vertical]:flex-col data-[orientation=vertical]:items-stretch",
               {
-                "min-h-9 rounded-lg border border-border bg-bg p-1 shadow-sm [--tray-control-radius:max(0px,var(--radius-lg)_-_1px_-_var(--spacing))]":
+                "min-h-9 rounded-lg border border-border bg-bg p-1 shadow-sm tray-controls":
                   variant === "default",
               },
               className
