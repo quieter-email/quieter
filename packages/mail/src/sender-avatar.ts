@@ -1,8 +1,41 @@
+import { publicEnv } from "@quieter/env/public";
+
 import type { createBimiResolver } from "./bimi";
 import { extractMailAddress } from "./compose/schema";
 
 const EMAIL_ADDRESS_PATTERN =
   /(?<email>[a-z0-9.!#$%&'*+/=?^_`{|}~-]+@[a-z0-9-]+(?:\.[a-z0-9-]+)+)/iu;
+const PERSONAL_EMAIL_DOMAINS = new Set([
+  "gmail.com",
+  "googlemail.com",
+  "yahoo.com",
+  "yahoo.co.uk",
+  "yahoo.co.jp",
+  "outlook.com",
+  "hotmail.com",
+  "live.com",
+  "msn.com",
+  "icloud.com",
+  "me.com",
+  "mac.com",
+  "aol.com",
+  "proton.me",
+  "protonmail.com",
+  "gmx.com",
+  "gmx.net",
+  "mail.com",
+  "pm.me",
+  "fastmail.com",
+  "zoho.com",
+]);
+
+const getLogoDevPublishableKey = (): string =>
+  publicEnv.VITE_LOGO_DEV_PUBLISHABLE_KEY ?? "";
+
+const getClampedAvatarSize = (size: number | undefined = 64): number =>
+  Math.min(Math.max(size, 16), 256);
+
+export type ResolvedColorScheme = "light" | "dark";
 export type SenderAvatarUrls = {
   light: string;
   dark: string;
@@ -53,14 +86,64 @@ export const extractDomainFromSender = (
   return email.slice(atIndex + 1);
 };
 
+const isPersonalMailboxDomain = (domain: string): boolean =>
+  PERSONAL_EMAIL_DOMAINS.has(domain);
+
+const hashEmailForGravatar = async (email: string): Promise<string> => {
+  const bytes = new TextEncoder().encode(email);
+  const digest = await crypto.subtle.digest("SHA-256", bytes);
+  return [...new Uint8Array(digest)]
+    .map((byte) => byte.toString(16).padStart(2, "0"))
+    .join("");
+};
+
+const getGravatarAvatarUrl = async (
+  email: string,
+  size: number
+): Promise<string> => {
+  const hash = await hashEmailForGravatar(email);
+  const url = new URL(`https://gravatar.com/avatar/${hash}`);
+  url.searchParams.set("s", String(size));
+  url.searchParams.set("r", "g");
+  // Missing personal avatars should fall back to the UI initial, not a remote default image.
+  url.searchParams.set("d", "404");
+  return url.toString();
+};
+
+const getLogoDevAvatarUrl = (
+  domain: string,
+  size: number,
+  theme: ResolvedColorScheme
+): string => {
+  const token = getLogoDevPublishableKey();
+  if (token.length === 0) {
+    return "";
+  }
+
+  const url = new URL(`https://img.logo.dev/${encodeURIComponent(domain)}`);
+  url.searchParams.set("token", token);
+  url.searchParams.set("size", String(size));
+  url.searchParams.set("theme", theme);
+  url.searchParams.set("format", "webp");
+  url.searchParams.set("fallback", "404");
+  return url.toString();
+};
+
 export const getSenderAvatarUrls = async (
   sender: string | undefined,
-  opts?: { headers?: readonly SenderAvatarHeader[] }
+  opts?: { headers?: readonly SenderAvatarHeader[]; size?: number }
 ): Promise<SenderAvatarUrls | undefined> => {
+  const email = extractSenderEmail(sender);
+  if (email === undefined) {
+    return undefined;
+  }
+
   const domain = extractDomainFromSender(sender);
   if (domain === undefined) {
     return undefined;
   }
+
+  const size = getClampedAvatarSize(opts?.size);
 
   const resolver = await getBimiResolver();
   const bimiUrl = await resolver.resolve({
@@ -70,5 +153,17 @@ export const getSenderAvatarUrls = async (
   if (bimiUrl !== undefined) {
     return { dark: bimiUrl, light: bimiUrl };
   }
-  return undefined;
+
+  if (isPersonalMailboxDomain(domain)) {
+    const gravatarUrl = await getGravatarAvatarUrl(email, size);
+    return { dark: gravatarUrl, light: gravatarUrl };
+  }
+
+  const light = getLogoDevAvatarUrl(domain, size, "light");
+  const dark = getLogoDevAvatarUrl(domain, size, "dark");
+
+  if (light.length === 0 || dark.length === 0) {
+    return undefined;
+  }
+  return { dark, light };
 };
