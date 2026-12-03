@@ -1,6 +1,7 @@
 import { TERMS_VERSION } from "@quieter/env/public";
 import { z } from "zod";
 
+import { starterMailActionSelectionSchema } from "../mail-agent/contracts";
 import { completeOnboarding, getOnboardingState } from "../onboarding/service";
 import { setupProcedure } from "./base";
 
@@ -10,6 +11,7 @@ export const onboardingRouter = {
       z.object({
         acceptedTerms: z.literal(true),
         name: z.string().trim().min(1).max(120),
+        starterActions: starterMailActionSelectionSchema.optional(),
         team: z
           .object({
             id: z.string().min(1),
@@ -22,6 +24,9 @@ export const onboardingRouter = {
     .handler(async ({ context, input }) => {
       await completeOnboarding({
         name: input.name,
+        starterActions: context.onboardingComplete
+          ? undefined
+          : input.starterActions,
         team: input.team,
         termsVersion: input.termsVersion,
         userId: context.userId,

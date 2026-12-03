@@ -85,6 +85,37 @@ export const getZonedDateTimeFields = ({
   };
 };
 
+export const getNextZonedDateBoundary = ({
+  now,
+  timeZone,
+}: {
+  now: number;
+  timeZone: string;
+}): number => {
+  const local =
+    Temporal.Instant.fromEpochMilliseconds(now).toZonedDateTimeISO(timeZone);
+  const date = local.toPlainDate();
+  const tomorrow = date.add({ days: 1 });
+  let boundary = tomorrow.toZonedDateTime(timeZone);
+  if (boundary.epochMilliseconds <= now) {
+    boundary = tomorrow.toPlainDateTime().toZonedDateTime(timeZone, {
+      disambiguation: "later",
+    });
+  }
+  // An offset change can roll the date back after midnight.
+  if (local.offsetNanoseconds !== boundary.offsetNanoseconds) {
+    const transition = local.getTimeZoneTransition("next");
+    if (
+      transition &&
+      transition.epochMilliseconds < boundary.epochMilliseconds &&
+      !transition.toPlainDate().equals(date)
+    ) {
+      return transition.epochMilliseconds;
+    }
+  }
+  return boundary.epochMilliseconds;
+};
+
 export const calendarWallTimeToInstant = ({
   date,
   disambiguation = "reject",
@@ -108,40 +139,125 @@ export const calendarInstantToWallTime = (instant: string, timeZone: string) =>
     .toPlainDateTime()
     .toString({ smallestUnit: "second" });
 
-export const createCalendarEventTimeSplitter = ({
-  dates,
-  timeZone,
-}: {
-  dates: string[];
-  timeZone: string;
-}) => {
-  const days = dates.map((date) => {
-    const day = Temporal.PlainDate.from(date);
-    return {
-      date,
-      end: day.add({ days: 1 }).toZonedDateTime(timeZone).epochNanoseconds,
-      start: day.toZonedDateTime(timeZone).epochNanoseconds,
-    };
-  });
+const nanosecondsPerMinute = 60_000_000_000;
 
-  return (
-    time: CalendarEventTime
-  ): {
-    allDay: boolean;
-    date: string;
-    endMinute: number;
-    startMinute: number;
-    repeatedHour?: {
-      startMinute: number;
-      endMinute: number;
-      startOffset: string;
-      endOffset: string;
-    };
-  }[] => {
+const getClockTime = (time: Temporal.ZonedDateTime, showOffset = false) => {
+  const local = time.toPlainDateTime();
+  const repeated =
+    local.toZonedDateTime(time.timeZoneId, { disambiguation: "earlier" })
+      .offsetNanoseconds !==
+    local.toZonedDateTime(time.timeZoneId, { disambiguation: "later" })
+      .offsetNanoseconds;
+  return {
+    minute: time.hour * 60 + time.minute + time.second / 60,
+    offset: showOffset || repeated ? time.offset : undefined,
+  };
+};
+
+const getClockTimes = (
+  start: Temporal.ZonedDateTime,
+  end: Temporal.ZonedDateTime
+) => {
+  const showOffsets = start.offsetNanoseconds !== end.offsetNanoseconds;
+  return {
+    endTime: getClockTime(end, showOffsets),
+    startTime: getClockTime(start, showOffsets),
+  };
+};
+
+export const getCalendarEventClockTimes = (
+  time: Extract<CalendarEventTime, { kind: "timed" }>,
+  timeZone: string
+) =>
+  getClockTimes(
+    Temporal.Instant.from(time.start).toZonedDateTimeISO(timeZone),
+    Temporal.Instant.from(time.end).toZonedDateTimeISO(timeZone)
+  );
+
+export const createCalendarDayTimeAxis = (date: string, timeZone: string) => {
+  const day = Temporal.PlainDate.from(date);
+  const start = day.toZonedDateTime(timeZone);
+  const end = day.add({ days: 1 }).toZonedDateTime(timeZone);
+  const length =
+    Number(end.epochNanoseconds - start.epochNanoseconds) /
+    nanosecondsPerMinute;
+  const hasClockChange = length !== 1440;
+  const instantAt = (minute: number) => {
+    if (!Number.isFinite(minute) || minute < 0 || minute > length) {
+      throw new RangeError("Choose a time within the day.");
+    }
+    return Temporal.Instant.fromEpochNanoseconds(
+      start.epochNanoseconds + BigInt(Math.round(minute * nanosecondsPerMinute))
+    );
+  };
+  const hourMarks: number[] = [];
+  if (hasClockChange && length > 0) {
+    // Mark wall-clock hours and the exact clock change, even on half-hour shifts.
+    let section = start;
+    while (section.epochNanoseconds < end.epochNanoseconds) {
+      const transition = section.getTimeZoneTransition("next");
+      const sectionStart =
+        Number(section.epochNanoseconds - start.epochNanoseconds) /
+        nanosecondsPerMinute;
+      const sectionEnd =
+        transition && transition.epochNanoseconds < end.epochNanoseconds
+          ? Number(transition.epochNanoseconds - start.epochNanoseconds) /
+            nanosecondsPerMinute
+          : length;
+      if (sectionStart > 0) {
+        hourMarks.push(sectionStart);
+      }
+      const pastHour = section.minute + section.second / 60;
+      for (
+        let minute = sectionStart + 60 - pastHour;
+        minute < sectionEnd;
+        minute += 60
+      ) {
+        hourMarks.push(minute);
+      }
+      section = transition ?? end;
+    }
+  }
+  const boundaryChangesOffset =
+    start.offsetNanoseconds !== end.offsetNanoseconds;
+  return {
+    clockTimeAt: (minute: number) =>
+      hasClockChange || (minute === length && boundaryChangesOffset)
+        ? getClockTime(instantAt(minute).toZonedDateTimeISO(timeZone))
+        : { minute, offset: undefined },
+    clockTimesAt: (startMinute: number, endMinute: number) =>
+      hasClockChange || (endMinute === length && boundaryChangesOffset)
+        ? getClockTimes(
+            instantAt(startMinute).toZonedDateTimeISO(timeZone),
+            instantAt(endMinute).toZonedDateTimeISO(timeZone)
+          )
+        : {
+            endTime: { minute: endMinute, offset: undefined },
+            startTime: { minute: startMinute, offset: undefined },
+          },
+    date,
+    end: end.toInstant(),
+    hasClockChange,
+    hourMarks,
+    instantAt,
+    length,
+    minuteAt: (instant: Temporal.Instant | string) =>
+      Number(
+        Temporal.Instant.from(instant).epochNanoseconds - start.epochNanoseconds
+      ) / nanosecondsPerMinute,
+    start: start.toInstant(),
+  };
+};
+
+export type CalendarDayTimeAxis = ReturnType<typeof createCalendarDayTimeAxis>;
+
+export const createCalendarEventTimeSplitter =
+  (axes: ReadonlyMap<string, CalendarDayTimeAxis>) =>
+  (time: CalendarEventTime) => {
     if (time.kind === "all-day") {
-      return days
-        .filter(({ date }) => date >= time.startDate && date < time.endDate)
-        .map(({ date }) => ({
+      return [...axes.keys()]
+        .filter((date) => date >= time.startDate && date < time.endDate)
+        .map((date) => ({
           allDay: true,
           date,
           endMinute: 1440,
@@ -149,67 +265,32 @@ export const createCalendarEventTimeSplitter = ({
         }));
     }
 
-    const eventStart = Temporal.Instant.from(time.start);
-    const eventEnd = Temporal.Instant.from(time.end);
-    const start = eventStart.epochNanoseconds;
-    const end = eventEnd.epochNanoseconds;
-    const occupiedDays = days.filter(
-      (day) => start < day.end && end > day.start
-    );
-    if (occupiedDays.length === 0) {
-      return [];
-    }
-    const minute = 60_000_000_000n;
-    return occupiedDays.map((day) => {
-      const segmentStart = start < day.start ? day.start : start;
-      const segmentEnd = end > day.end ? day.end : end;
-      const localStart =
-        Temporal.Instant.fromEpochNanoseconds(segmentStart).toZonedDateTimeISO(
-          timeZone
-        );
-      const localEnd =
-        Temporal.Instant.fromEpochNanoseconds(segmentEnd).toZonedDateTimeISO(
-          timeZone
-        );
-      const startMinute =
-        segmentStart === day.start
-          ? 0
-          : localStart.hour * 60 + localStart.minute + localStart.second / 60;
-      const endMinute =
-        segmentEnd === day.end
-          ? 1440
-          : localEnd.hour * 60 + localEnd.minute + localEnd.second / 60;
-      if (
-        localEnd.offsetNanoseconds < localStart.offsetNanoseconds &&
-        endMinute < 1440
-      ) {
-        const elapsedStart = Number(segmentStart - day.start) / Number(minute);
-        const elapsedEnd = Number(segmentEnd - day.start) / Number(minute);
-        return {
-          allDay: false,
-          date: day.date,
-          endMinute: Math.min(1440, elapsedEnd),
-          repeatedHour: {
-            endMinute,
-            endOffset: localEnd.offset,
-            startMinute,
-            startOffset: localStart.offset,
-          },
-          startMinute: elapsedStart,
-        };
-      }
-      return { allDay: false, date: day.date, endMinute, startMinute };
-    });
+    const start = Temporal.Instant.from(time.start);
+    const end = Temporal.Instant.from(time.end);
+    return [...axes.values()]
+      .filter(
+        (axis) =>
+          axis.length > 0 &&
+          Temporal.Instant.compare(start, axis.end) < 0 &&
+          Temporal.Instant.compare(end, axis.start) > 0
+      )
+      .map((axis) => ({
+        allDay: false,
+        date: axis.date,
+        endMinute: Math.min(axis.length, axis.minuteAt(end)),
+        startMinute: Math.max(0, axis.minuteAt(start)),
+      }));
   };
-};
 
 export const moveCalendarEventTime = ({
+  axes,
   date,
   minute,
   source,
   time,
   timeZone,
 }: {
+  axes?: ReadonlyMap<string, CalendarDayTimeAxis>;
   date: string;
   minute: number;
   source?: { date: string; minute: number };
@@ -237,25 +318,39 @@ export const moveCalendarEventTime = ({
     };
   }
 
-  if (!Number.isInteger(minute) || minute < 0 || minute >= 1440) {
-    throw new RangeError("Choose a time within the day.");
+  const axis = axes?.get(date);
+  const originalStart = Temporal.Instant.from(time.start);
+  let start: Temporal.Instant;
+  if (axis) {
+    const target = axis.instantAt(minute);
+    const sourceAxis = source && axes?.get(source.date);
+    const sourceOffset = sourceAxis
+      ? originalStart.epochNanoseconds -
+        sourceAxis.instantAt(source.minute).epochNanoseconds
+      : 0n;
+    start = Temporal.Instant.fromEpochNanoseconds(
+      target.epochNanoseconds + sourceOffset
+    );
+  } else {
+    if (!Number.isInteger(minute) || minute < 0 || minute >= 1440) {
+      throw new RangeError("Choose a time within the day.");
+    }
+    const originalLocal = originalStart.toZonedDateTimeISO(timeZone);
+    const target = source
+      ? originalLocal
+          .toPlainDateTime()
+          .add({ days: dayShift, minutes: minute - source.minute })
+      : targetDate.toPlainDateTime({
+          hour: Math.floor(minute / 60),
+          minute: minute % 60,
+        });
+    start = target
+      .toZonedDateTime(timeZone, { disambiguation: "reject" })
+      .toInstant();
   }
-  const targetTime = Temporal.PlainTime.from({
-    hour: Math.floor(minute / 60),
-    minute: minute % 60,
-  });
-  const target = source
-    ? Temporal.Instant.from(time.start)
-        .toZonedDateTimeISO(timeZone)
-        .toPlainDateTime()
-        .add({ days: dayShift, minutes: minute - source.minute })
-    : targetDate.toPlainDateTime(targetTime);
-  const start = target
-    .toZonedDateTime(timeZone, { disambiguation: "reject" })
-    .toInstant();
   const duration =
     Temporal.Instant.from(time.end).epochNanoseconds -
-    Temporal.Instant.from(time.start).epochNanoseconds;
+    originalStart.epochNanoseconds;
   return {
     ...time,
     end: Temporal.Instant.fromEpochNanoseconds(

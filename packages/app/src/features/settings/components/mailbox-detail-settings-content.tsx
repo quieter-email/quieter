@@ -3,7 +3,6 @@
 import { ArrowRight01Icon } from "@hugeicons/core-free-icons";
 import { GmailMailboxDetailSections } from "@quieter/app/features/settings/components/gmail-mailbox-detail-sections";
 import { GmailMailboxNameSettings } from "@quieter/app/features/settings/components/gmail-mailbox-name-settings";
-import { MailboxActionsSettings } from "@quieter/app/features/settings/components/mailbox-actions-settings";
 import { MailboxDetailGeneralSection } from "@quieter/app/features/settings/components/mailbox-detail-general-section";
 import type {
   ManagedMailboxToggleInput,
@@ -28,13 +27,12 @@ import type { RouterOutputs } from "@quieter/orpc";
 import { Button } from "@quieter/ui/button";
 import { Icon } from "@quieter/ui/icon";
 import { useNavigate } from "@tanstack/react-router";
-import type { ComponentProps, ReactNode } from "react";
+import type { ReactNode } from "react";
 
 type Mailbox =
   RouterOutputs["mail"]["listMailboxes"]["groups"][number]["mailboxes"][number];
 
 export const MailboxDetailSettingsContent = ({
-  actionsQuery,
   deleteManagedMailboxMutation,
   detailGroupName,
   disconnectMailboxMutation,
@@ -48,7 +46,6 @@ export const MailboxDetailSettingsContent = ({
   placementItems,
   setGmailAutoLabelingMutation,
 }: {
-  actionsQuery: ComponentProps<typeof MailboxActionsSettings>["query"];
   deleteManagedMailboxMutation: SettingsMutation<{ mailboxId: string }>;
   detailGroupName: string | undefined;
   disconnectMailboxMutation: SettingsMutation<{ mailboxId: string }>;
@@ -109,18 +106,10 @@ export const MailboxDetailSettingsContent = ({
         />
       )}
 
-      {canAccessMailboxSettingsSection(mailbox, "signature") && (
+      {canAccessMailboxSettingsSection(mailbox) && (
         <MailboxSignatureSettings
           key={`signature-${mailbox.id}`}
           mailbox={mailbox}
-        />
-      )}
-
-      {canAccessMailboxSettingsSection(mailbox, "actions") && (
-        <MailboxActionsSettings
-          key={`actions-${mailbox.id}`}
-          mailboxId={mailbox.id}
-          query={actionsQuery}
         />
       )}
 
@@ -132,6 +121,7 @@ export const MailboxDetailSettingsContent = ({
           disconnectPending={disconnectMailboxMutation.isPending}
           emailAddress={mailbox.emailAddress}
           hasAutomationAccess={hasAutomationAccess}
+          mailboxId={mailbox.id}
           onAutoLabelChange={(enabled) => {
             // Optimistic; the mutation owns rollback and the failure toast.
             setGmailAutoLabelingMutation.mutate({

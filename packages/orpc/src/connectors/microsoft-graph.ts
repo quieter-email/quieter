@@ -7,6 +7,32 @@ export type MicrosoftGraphAuth = {
   signal?: AbortSignal;
 };
 
+const graphOrigin = "https://graph.microsoft.com";
+const oneDriveContinuationPaths = {
+  children:
+    /^\/v1\.0\/(?:me\/drive|users\/[^/]+\/drive|drives\/[^/]+)\/(?:root|items\/[^/]+)\/children$/u,
+  search:
+    /^\/v1\.0\/(?:me\/drive|users\/[^/]+\/drive|drives\/[^/]+)\/(?:root|items\/[^/]+)\/search\([^/]*\)(?:&skipToken=[^/]*)?$/u,
+};
+type OneDriveContinuation = keyof typeof oneDriveContinuationPaths;
+
+export const parseOneDriveContinuationUrl = (
+  link: string,
+  operation: OneDriveContinuation
+) => {
+  const url = URL.parse(link);
+  if (
+    url?.origin === graphOrigin &&
+    !url.username &&
+    !url.password &&
+    !url.hash &&
+    oneDriveContinuationPaths[operation].test(url.pathname)
+  ) {
+    return url;
+  }
+  return null;
+};
+
 export const requestMicrosoftGraph = async (
   input: MicrosoftGraphAuth & {
     body?: unknown;
@@ -15,12 +41,19 @@ export const requestMicrosoftGraph = async (
     prefer?: string;
     version?: string;
     allowDownloadRedirect?: boolean;
+    oneDriveContinuation?: OneDriveContinuation;
   }
 ) => {
-  const url = new URL(input.path, "https://graph.microsoft.com/v1.0/");
+  const url =
+    input.oneDriveContinuation === undefined
+      ? new URL(input.path, "https://graph.microsoft.com/v1.0/")
+      : parseOneDriveContinuationUrl(input.path, input.oneDriveContinuation);
   if (
-    url.origin !== "https://graph.microsoft.com" ||
-    !url.pathname.startsWith("/v1.0/me/") ||
+    url === null ||
+    url.origin !== graphOrigin ||
+    (input.oneDriveContinuation === undefined
+      ? !url.pathname.startsWith("/v1.0/me/")
+      : input.method !== undefined || input.allowDownloadRedirect === true) ||
     url.username ||
     url.password ||
     url.hash

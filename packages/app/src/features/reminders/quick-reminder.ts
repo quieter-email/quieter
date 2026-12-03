@@ -4,16 +4,12 @@ import {
   isGmailSandboxMailboxId,
   isManagedSandboxMailboxId,
 } from "@quieter/app/lib/sandbox-mailbox";
-import type { ChangeReminder, CreateReminder } from "@quieter/mail/reminders";
+import type { CreateReminder } from "@quieter/mail/reminders";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useRef } from "react";
 
 import { cacheReminder } from "./reminder-mutations";
-import {
-  changeUiReminder,
-  createUiReminder,
-  reminderListOptions,
-} from "./reminder-query";
+import { createUiReminder } from "./reminder-query";
 import { getReminderPresetTime } from "./reminder-time";
 
 export type QuickReminderPreset = "tomorrow" | "week" | "reply";
@@ -43,6 +39,7 @@ export const useQuickReminder = ({
             days: preset === "tomorrow" ? 1 : 7,
             timeZone,
           }),
+          ifNoActiveThreadReminder: true,
           mailboxId,
           requestId: crypto.randomUUID(),
           target: {
@@ -58,42 +55,6 @@ export const useQuickReminder = ({
           title: message.subject || "Follow up",
         };
         attempts.current.set(key, input);
-      }
-      const active = await queryClient.query({
-        ...reminderListOptions(mailboxId, "active", demo),
-        staleTime: "static",
-      });
-      const existing = active.items.find(
-        (item) =>
-          item.status === "active" &&
-          item.target.kind === "thread" &&
-          item.target.threadId === message.threadId
-      );
-      if (existing && existing.target.kind === "thread") {
-        const command =
-          preset === "reply"
-            ? ({
-                dueAt: input.dueAt,
-                kind: "edit",
-                target: input.target,
-                timeZone: input.timeZone,
-                title: existing.title,
-              } satisfies ChangeReminder["command"])
-            : ({
-                dueAt: input.dueAt,
-                kind: "snooze",
-                timeZone: input.timeZone,
-              } satisfies ChangeReminder["command"]);
-        const reminder = await changeUiReminder(
-          {
-            command,
-            expectedVersion: existing.version,
-            mailboxId,
-            reminderId: existing.id,
-          },
-          demo
-        );
-        return { key, reminder };
       }
       const reminder = await createUiReminder(input, demo);
       return { key, reminder };

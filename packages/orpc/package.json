@@ -15,6 +15,7 @@
     "./semantic-index": "./src/semantic-index.ts",
     "./ai-memory-capture": "./src/ai-memory-capture.ts",
     "./managed-mail/rule-backfills": "./src/managed-mail/rules/backfill.ts",
+    "./managed-mail/search-backfill": "./src/managed-mail/search/backfill.ts",
     "./mail-send": "./src/mail-send.ts",
     "./mail-agent": "./src/mail-agent/runtime.ts",
     "./mail-agent/inbox": "./src/mail-agent/inbox.ts",

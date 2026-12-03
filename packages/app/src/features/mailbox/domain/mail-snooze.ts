@@ -95,12 +95,14 @@ export const getMailSnoozeAction = (
     : null;
 };
 
-// Unfinished work by mailbox. Each entry repeats its own frozen requests.
-export type MailSnoozeAttempt = Map<string, () => Promise<void>>;
+export type MailSnoozeAttempt = {
+  pending: Map<string, () => Promise<void>>;
+  reopen: boolean;
+};
 
 export const resumeMailSnoozeAttempt = async (attempt: MailSnoozeAttempt) => {
   const results = await Promise.allSettled(
-    Array.from(attempt.values(), async (resume) => {
+    Array.from(attempt.pending.values(), async (resume) => {
       await resume();
     })
   );
@@ -116,46 +118,34 @@ export type PendingMailSnoozeRequest = {
   targets: MailSnoozeApplyInput["targets"];
 };
 
-// An unconfirmed target repeats the identical request so the server replays it.
-// A definite failure needs a new identity, because a replay only returns that failure.
 export const settleMailSnoozeRequest = (
   request: PendingMailSnoozeRequest,
   result: MailSnoozeResult
 ) => {
   const unconfirmedThreadIds = new Set<string>();
-  const failedTargets: MailSnoozeApplyInput["targets"] = [];
+  const refreshThreadIds: string[] = [];
   const failures = result.targets.filter(
     (target) =>
       target.status === "failed" && request.openThreadIds.has(target.threadId)
   );
   for (const failure of failures) {
-    const target = request.targets.find(
-      (candidate) => candidate.threadId === failure.threadId
-    );
-    if (target === undefined) {
-      continue;
-    }
-    if (failure.operationId === undefined) {
-      failedTargets.push(target);
-    } else if (failure.snooze?.status === "failed") {
-      failedTargets.push({
-        ...target,
-        expectedVersion: failure.snooze.version,
-      });
+    const uncertain =
+      failure.confirmation === undefined
+        ? failure.operationId !== undefined &&
+          failure.snooze?.status !== "failed"
+        : failure.confirmation === "uncertain";
+    if (uncertain) {
+      unconfirmedThreadIds.add(failure.threadId);
     } else {
-      unconfirmedThreadIds.add(target.threadId);
+      refreshThreadIds.push(failure.threadId);
     }
   }
-  const pending: PendingMailSnoozeRequest[] = [];
-  if (unconfirmedThreadIds.size > 0) {
-    pending.push({ ...request, openThreadIds: unconfirmedThreadIds });
-  }
-  if (failedTargets.length > 0) {
-    pending.push({
-      openThreadIds: new Set(failedTargets.map((target) => target.threadId)),
-      requestId: crypto.randomUUID(),
-      targets: failedTargets,
-    });
-  }
-  return { failure: failures.at(0), pending };
+  return {
+    failure: failures.at(0),
+    pending:
+      unconfirmedThreadIds.size === 0
+        ? undefined
+        : { ...request, openThreadIds: unconfirmedThreadIds },
+    refreshThreadIds,
+  };
 };

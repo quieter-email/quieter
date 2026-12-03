@@ -249,6 +249,11 @@ export const DomainDetailView = ({
   const invalidateCatchAll = async () => {
     await Promise.all([
       queryClient.invalidateQueries({
+        queryKey: orpc.mail.listDomainCatchAllTargets.queryOptions({
+          input: { domainId, organizationId: organization.id },
+        }).queryKey,
+      }),
+      queryClient.invalidateQueries({
         queryKey: orpc.mail.listManagedMailboxAdministration.queryOptions({
           input: { organizationId: organization.id },
         }).queryKey,

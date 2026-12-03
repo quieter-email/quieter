@@ -8,6 +8,8 @@ import {
 import {
   hasGroupedMailSearch,
   normalizeStructuredMailSearch,
+  parseAbsoluteDate,
+  parseRelativeDate,
 } from "@quieter/mail/search";
 import type {
   MailSearchFilter,
@@ -31,11 +33,7 @@ import {
 import type { SQL } from "drizzle-orm";
 import { QueryBuilder } from "drizzle-orm/pg-core";
 
-import {
-  normalizeManagedSearchValue,
-  parseAbsoluteDate,
-  parseRelativeDate,
-} from "./normalization";
+import { normalizeManagedSearchValue } from "./normalization";
 
 const queryBuilder = new QueryBuilder();
 

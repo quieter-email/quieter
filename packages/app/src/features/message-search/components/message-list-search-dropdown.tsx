@@ -360,7 +360,7 @@ export const MessageListSearchDropdown = ({
     createPortal(
       <div
         className="pointer-events-none fixed z-50 hidden lg:block"
-        data-search-dropdown-content
+        data-search-dropdown-content={dropdownId}
         style={{
           // oxlint-disable-next-line shadcn/no-inline-styles -- Dropdown rect is measured from the anchor element.
           height: labelsLayout.coneHeight,
@@ -442,7 +442,7 @@ export const MessageListSearchDropdown = ({
             role="dialog"
             className="fixed inset-x-2 top-[calc(env(safe-area-inset-top)+4.5rem)] z-30 flex max-h-[min(22rem,calc(100dvh-6rem-env(safe-area-inset-top)-env(safe-area-inset-bottom)))] flex-col overflow-hidden lg:absolute lg:inset-x-0 lg:top-full lg:mt-2 lg:max-h-[min(28rem,calc(100dvh-6rem))]"
             data-blocking-overlay=""
-            data-search-dropdown-content
+            data-search-dropdown-content={dropdownId}
             onMouseDown={(event) => {
               event.preventDefault();
             }}

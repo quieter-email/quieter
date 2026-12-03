@@ -43,11 +43,14 @@ export const parseTimeValue = (value: string): string | undefined => {
 
 export const formatTimeMinute = (
   minute: number,
-  timeFormat: "12h" | "24h"
+  timeFormat: "12h" | "24h",
+  offset?: string
 ): string => {
   const hour = Math.floor(minute / 60) % 24;
   const minutes = String(Math.floor(minute % 60)).padStart(2, "0");
-  return timeFormat === "12h"
-    ? `${hour % 12 || 12}:${minutes} ${hour < 12 ? "AM" : "PM"}`
-    : `${String(hour).padStart(2, "0")}:${minutes}`;
+  const time =
+    timeFormat === "12h"
+      ? `${hour % 12 || 12}:${minutes} ${hour < 12 ? "AM" : "PM"}`
+      : `${String(hour).padStart(2, "0")}:${minutes}`;
+  return offset ? `${time} UTC${offset}` : time;
 };

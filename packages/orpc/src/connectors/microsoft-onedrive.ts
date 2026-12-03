@@ -2,7 +2,9 @@ import { ORPCError } from "@orpc/server";
 import type { JSONSchema7 } from "json-schema";
 import { z } from "zod";
 
+import { hashRequest } from "../request-hash";
 import {
+  parseOneDriveContinuationUrl,
   readBoundedMicrosoftContent,
   requestMicrosoftGraph,
 } from "./microsoft-graph";
@@ -27,8 +29,16 @@ const fileIdSchema = z
   .min(1)
   .max(1000)
   .refine((value) => ![".", ".."].includes(value));
-const cursorSchema = z.string().min(1).max(4096);
-const cursorProperty = { maxLength: 4096, type: "string" } as const;
+const cursorProperty = {
+  maxLength: 16_384,
+  minLength: 1,
+  type: "string",
+} as const;
+const cursorSchema = z
+  .string()
+  .min(cursorProperty.minLength)
+  .max(cursorProperty.maxLength);
+const storedCursorSchema = z.object({ link: z.string(), scope: z.string() });
 const listSchema = z.strictObject({
   cursor: cursorSchema.optional(),
   folderId: fileIdSchema.optional(),
@@ -49,7 +59,10 @@ export const ONEDRIVE_TOOLS = [
     effect: "read",
     inputSchema: {
       additionalProperties: false,
-      properties: { cursor: cursorProperty, folderId: { type: "string" } },
+      properties: {
+        cursor: cursorProperty,
+        folderId: { type: "string" },
+      },
       type: "object",
     },
     name: "onedrive_list_files",
@@ -60,7 +73,10 @@ export const ONEDRIVE_TOOLS = [
     effect: "read",
     inputSchema: {
       additionalProperties: false,
-      properties: { cursor: cursorProperty, query: { type: "string" } },
+      properties: {
+        cursor: cursorProperty,
+        query: { type: "string" },
+      },
       required: ["query"],
       type: "object",
     },
@@ -100,49 +116,48 @@ export const callOneDriveTool = async (input: {
         input.toolName === "onedrive_list_files" ||
         input.toolName === "onedrive_search_files"
       ) {
-        let path: string;
+        const operation =
+          input.toolName === "onedrive_list_files" ? "children" : "search";
+        let initialPath: string;
         let cursor: string | undefined;
-        if (input.toolName === "onedrive_list_files") {
+        if (operation === "children") {
           const args = listSchema.parse(input.arguments);
           ({ cursor } = args);
-          path = `me/drive/${args.folderId ? `items/${encodeURIComponent(args.folderId)}` : "root"}/children`;
+          initialPath = `me/drive/${args.folderId ? `items/${encodeURIComponent(args.folderId)}` : "root"}/children`;
         } else {
           const args = searchSchema.parse(input.arguments);
           ({ cursor } = args);
-          path = `me/drive/root/search(q='${encodeURIComponent(args.query.replaceAll("'", "''"))}')`;
+          initialPath = `me/drive/root/search(q='${encodeURIComponent(args.query.replaceAll("'", "''"))}')`;
         }
-        let parameters = new URLSearchParams({
+        const scope = hashRequest({
+          connectionId: input.connectionId,
+          initialPath,
+          userId: input.userId,
+        });
+        const parameters = new URLSearchParams({
           $select: selection,
           $top: "100",
         });
+        let path = `${initialPath}?${parameters}`;
         if (cursor) {
           try {
-            const next = z
-              .object({
-                account: z.string(),
-                path: z.string(),
-                search: z.string(),
-                user: z.string(),
-              })
-              .parse(JSON.parse(decryptConnectorSecret(cursor)));
-            if (
-              next.path !== path ||
-              next.account !== input.connectionId ||
-              next.user !== input.userId
-            ) {
+            const stored: unknown = JSON.parse(decryptConnectorSecret(cursor));
+            const next = storedCursorSchema.parse(stored);
+            if (next.scope !== scope) {
               throw new Error("Cursor scope changed.");
             }
-            parameters = new URLSearchParams(next.search);
+            path = next.link;
           } catch {
             throw new ORPCError("BAD_REQUEST", {
               message:
-                "Start a new list or search before continuing with a different account, folder, or query.",
+                "This continuation is no longer valid for this account, folder, or query. Restart the list or search.",
             });
           }
         }
         const response = await requestMicrosoftGraph({
           ...auth,
-          path: `${path}?${parameters}`,
+          oneDriveContinuation: cursor === undefined ? undefined : operation,
+          path,
         });
         const page = z
           .object({
@@ -156,23 +171,22 @@ export const callOneDriveTool = async (input: {
         if (!link) {
           return { files: page.value, hasMore: false };
         }
-        const next = new URL(link);
-        if (
-          next.origin !== "https://graph.microsoft.com" ||
-          !next.pathname.startsWith("/v1.0/") ||
-          !next.search
-        ) {
-          throw new Error("OneDrive returned an invalid continuation.");
-        }
-        const nextCursor = encryptConnectorSecret(
-          JSON.stringify({
-            account: input.connectionId,
-            path,
-            search: next.search,
-            user: input.userId,
-          })
-        );
-        return { files: page.value, hasMore: true, nextCursor };
+        const next = parseOneDriveContinuationUrl(link, operation);
+        const nextCursor =
+          next &&
+          cursorSchema.safeParse(
+            encryptConnectorSecret(JSON.stringify({ link: next.href, scope }))
+          );
+        return {
+          files: page.value,
+          hasMore: true,
+          ...(nextCursor?.success === true
+            ? { nextCursor: nextCursor.data }
+            : {
+                continuationUnavailable:
+                  "The next page is unavailable. Try a more specific search or folder.",
+              }),
+        };
       }
       if (input.toolName !== "onedrive_read_file") {
         throw new ORPCError("BAD_REQUEST", {

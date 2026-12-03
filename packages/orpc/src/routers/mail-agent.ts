@@ -1,4 +1,12 @@
-import { mailAgentInputs } from "../mail-agent/contracts";
+import { scheduleMailActionTitle } from "../mail-agent/action-titles";
+import { mailAgentInputs, quickActionInputs } from "../mail-agent/contracts";
+import {
+  createQuickMailAction,
+  deleteMailAction,
+  listMailActions,
+  retryMailActionRun,
+  updateQuickMailAction,
+} from "../mail-agent/quick-actions";
 import {
   activateMailAgent,
   clearMailAgentSettings,
@@ -18,6 +26,28 @@ export const mailAgentRouter = {
       async ({ context, input }) =>
         await activateMailAgent({ ...input, userId: context.userId })
     ),
+  create: protectedProcedure
+    .input(quickActionInputs.create)
+    .handler(async ({ context, input }) => {
+      const { id, titleWork } = await createQuickMailAction({
+        ...input,
+        signal: context.signal,
+        userId: context.userId,
+      });
+      if (titleWork) {
+        await scheduleMailActionTitle(context.scheduleBackgroundTask, {
+          ...titleWork,
+          mailboxId: input.mailboxId,
+          userId: context.userId,
+        });
+      }
+      return { id };
+    }),
+  deleteAction: protectedProcedure
+    .input(quickActionInputs.deleteAction)
+    .handler(async ({ context, input }) => {
+      await deleteMailAction({ ...input, userId: context.userId });
+    }),
   discardReview: protectedProcedure
     .input(mailAgentInputs.discardReview)
     .handler(
@@ -42,6 +72,13 @@ export const mailAgentRouter = {
       async ({ context, input }) =>
         await getMailAgentRunHistory({ ...input, userId: context.userId })
     ),
+  list: protectedProcedure
+    .route({ method: "GET" })
+    .input(quickActionInputs.list)
+    .handler(
+      async ({ context, input }) =>
+        await listMailActions({ ...input, userId: context.userId })
+    ),
   pause: protectedProcedure
     .input(mailAgentInputs.pause)
     .handler(
@@ -56,6 +93,12 @@ export const mailAgentRouter = {
         userId: context.userId,
       })
   ),
+  retry: protectedProcedure
+    .input(quickActionInputs.retry)
+    .handler(
+      async ({ context, input }) =>
+        await retryMailActionRun({ ...input, userId: context.userId })
+    ),
   review: protectedProcedure.input(mailAgentInputs.review).handler(
     async ({ context, input }) =>
       await reviewMailAgent({
@@ -79,4 +122,20 @@ export const mailAgentRouter = {
       async ({ context, input }) =>
         await getMailAgentThreadResults({ ...input, userId: context.userId })
     ),
+  update: protectedProcedure
+    .input(quickActionInputs.update)
+    .handler(async ({ context, input }) => {
+      const { titleWork } = await updateQuickMailAction({
+        ...input,
+        signal: context.signal,
+        userId: context.userId,
+      });
+      if (titleWork) {
+        await scheduleMailActionTitle(context.scheduleBackgroundTask, {
+          ...titleWork,
+          mailboxId: input.mailboxId,
+          userId: context.userId,
+        });
+      }
+    }),
 };

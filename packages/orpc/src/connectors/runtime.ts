@@ -24,6 +24,7 @@ export const LINEAR_MCP_URL = "https://mcp.linear.app/mcp";
 type ConnectorAuthorizationInput = {
   connectionId?: string;
   provider: ConnectorProvider;
+  replayAfterRefresh?: false;
   signal?: AbortSignal;
   userId: string;
   mutates?: boolean;
@@ -319,7 +320,7 @@ export const runAuthorizedConnector = async <Result>(
       throw error;
     }
     token = await getAuthorizedConnectorToken(authorization, token.accessToken);
-    if (input.mutates === true) {
+    if (input.mutates === true || input.replayAfterRefresh === false) {
       throw new ORPCError("CONFLICT", {
         message:
           "The account rejected the action. Its access was renewed. Verify the destination before trying again.",
@@ -445,16 +446,4 @@ export const getLinearIdentityFromAccessToken = async (accessToken: string) => {
     providerWorkspaceId: data.organization.id,
     providerWorkspaceName: data.organization.name,
   };
-};
-
-export const getLinearAccessTokenForUser = async (input: {
-  connectionId?: string;
-  userId: string;
-  signal?: AbortSignal;
-}) => {
-  const token = await getAuthorizedConnectorToken({
-    ...input,
-    provider: "linear",
-  });
-  return token.accessToken;
 };

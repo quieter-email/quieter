@@ -21,6 +21,7 @@ import {
 import type { MailSendSnapshot } from "@quieter/database/schema";
 import { serverEnv } from "@quieter/env/server";
 import { assertRawMailSender } from "@quieter/mail/raw-message";
+import { getFollowUpReminderTitle } from "@quieter/mail/reminders";
 import type { SendMessageResult } from "@quieter/mail/send";
 import { reportError } from "@quieter/observability";
 import { and, asc, eq, inArray, lt } from "drizzle-orm";
@@ -131,7 +132,13 @@ const completeMailSend = async (operation: MailSend) => {
   ) {
     if (snapshot.followUpReminder) {
       await materializeSentReminder({
-        intent: snapshot.followUpReminder,
+        intent: {
+          ...snapshot.followUpReminder,
+          title:
+            snapshot.followUpReminder.titleMode === "subject"
+              ? getFollowUpReminderTitle(snapshot.subject)
+              : snapshot.followUpReminder.title,
+        },
         mailboxId: snapshot.mailboxId,
         messageId: operation.id,
         threadId: snapshot.threadId ?? operation.id,

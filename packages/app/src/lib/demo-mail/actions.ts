@@ -14,6 +14,7 @@ import { isMailSnoozeLiveStatus } from "@quieter/mail/snooze";
 import type { MailSnoozeCommand, MailSnoozeState } from "@quieter/mail/snooze";
 import { getUnsubscribeKey } from "@quieter/mail/unsubscribe";
 
+import type { MailSnoozeAttempt } from "../../features/mailbox/domain/mail-snooze";
 import { saveDemoComposeFiles } from "./compose-files";
 
 export type DemoMessageStore = {
@@ -89,9 +90,11 @@ export const createDemoActions = (
   const applySnooze = async (
     threadIds: string[],
     command: MailSnoozeCommand,
-    expectedVersions?: ReadonlyMap<string, number | null>
+    expectedVersions?: ReadonlyMap<string, number | null>,
+    attempt?: MailSnoozeAttempt
   ) => {
-    store.updateSnoozes(({ messages, snoozes }) => {
+    let versionConflict = false;
+    const update = ({ messages, snoozes }: DemoSnoozeData): DemoSnoozeData => {
       const nextSchedules = { ...snoozes };
       let nextMessages = messages;
       for (const threadId of threadIds) {
@@ -103,6 +106,7 @@ export const createDemoActions = (
           expectedVersions &&
           expectedVersions.get(threadId) !== (previous?.state.version ?? null)
         ) {
+          versionConflict = true;
           throw new ORPCError("CONFLICT", {
             message: "This snooze changed. Refresh before trying again.",
           });
@@ -226,7 +230,18 @@ export const createDemoActions = (
         });
       }
       return { messages: nextMessages, snoozes: nextSchedules };
-    });
+    };
+    try {
+      store.updateSnoozes(update);
+    } catch (error) {
+      if (versionConflict) {
+        if (attempt) {
+          attempt.reopen = true;
+        }
+        await invalidate();
+      }
+      throw error;
+    }
     await invalidate();
   };
   const apply = async (
@@ -306,16 +321,17 @@ export const createDemoActions = (
     await invalidate();
   };
   return {
-    applyThreadSnooze: async (threadId, command, expectedVersion) => {
+    applyThreadSnooze: async (threadId, command, expectedVersion, attempt) => {
       await applySnooze(
         [threadId],
         command,
         expectedVersion === undefined
           ? undefined
-          : new Map([[threadId, expectedVersion]])
+          : new Map([[threadId, expectedVersion]]),
+        attempt
       );
     },
-    applyThreadsSnooze: async (threads, command) => {
+    applyThreadsSnooze: async (threads, command, attempt) => {
       await applySnooze(
         threads.map((thread) => thread.threadId),
         command,
@@ -324,7 +340,8 @@ export const createDemoActions = (
             thread.threadId,
             thread.anchorMessage.snooze?.version ?? null,
           ])
-        )
+        ),
+        attempt
       );
     },
     canMarkRead: true,

@@ -90,6 +90,7 @@ import {
   serializeAiAgentContext,
 } from "../ai-memory";
 import { decodeChatStreamError, encodeChatExpectedError } from "../chat-errors";
+import { createLinearMcpScope } from "../connectors/linear-mcp";
 import {
   getMailboxOverviewForUser,
   listGmailLabelsForUser,
@@ -117,7 +118,12 @@ import {
   createConnectorChatTools,
 } from "./connector-tools";
 import {
+  claimConnectorWrite,
+  connectorWriteOutcome,
+} from "./connector-write-journal";
+import {
   CHAT_WRITE_UNCERTAIN,
+  CONNECTOR_WRITE_PART_TYPES,
   FOREGROUND_LEASE_MS,
   interruptedChatParts,
   matchesForegroundLease,
@@ -158,10 +164,8 @@ const MUTATING_CHAT_TOOLS = new Set<string>([
   "change_reminder",
 ]);
 const CHAT_CREATION_RECEIPTS = new Set([
-  "connector_write",
   "create_calendar_event",
   "create_reminder",
-  "linear_write",
   "quieter_change",
   "send_mail",
 ]);
@@ -1078,6 +1082,7 @@ const createAiChatResponseInRequest = async (
     input.request.signal,
     responseAbort.signal,
   ]);
+  const linearScope = createLinearMcpScope(exchangeSignal);
   let validated: ValidatedChatRequest;
   try {
     validated = validateChatRequest(input.body);
@@ -1693,6 +1698,7 @@ const createAiChatResponseInRequest = async (
     userId: input.userId,
   });
 
+  const connectorOperationIds = new Map<string, string>();
   const toolCatalog: ToolSet = {
     change_reminder: tool({
       description:
@@ -1877,9 +1883,14 @@ const createAiChatResponseInRequest = async (
     ...createSemanticMailChatTools({ mailboxId, userId: input.userId }),
     ...createLinearChatTools({
       latestUserRequest,
+      scope: linearScope,
       userId: input.userId,
     }),
-    ...createConnectorChatTools({ latestUserRequest, userId: input.userId }),
+    ...createConnectorChatTools({
+      latestUserRequest,
+      userId: input.userId,
+      writeOperationIds: connectorOperationIds,
+    }),
     ...createSchedulingTools({ userId: input.userId }),
     ...createCalendarChatTools(
       createCalendarToolsContext({
@@ -1917,6 +1928,15 @@ const createAiChatResponseInRequest = async (
       continue;
     }
     const action = hashRequest({ input: part.input, toolName });
+    if (CONNECTOR_WRITE_PART_TYPES.has(part.type)) {
+      const outcome = connectorWriteOutcome(part);
+      if (outcome === "unresolved") {
+        unconfirmedWrites.add(action);
+      } else if (outcome === "confirmed") {
+        creationReceipts.set(action, part.output);
+      }
+      continue;
+    }
     if (
       (part.state === "output-error" && part.attempted !== false) ||
       (typeof part.output === "object" &&
@@ -1975,13 +1995,27 @@ const createAiChatResponseInRequest = async (
       const parts = existingPart
         ? expectedParts.map((part) => (part === existingPart ? merged : part))
         : [...expectedParts, merged];
-      const saved = await replaceChatParts({
+      const replacement = {
         chatId: threadId,
         expectedParts,
         messageId: assistantMessageId,
         parts,
         userId: input.userId,
-      });
+      };
+      let saved: boolean;
+      if (claimWrite && CONNECTOR_WRITE_PART_TYPES.has(outcome.type)) {
+        const claim = await claimConnectorWrite({
+          ...replacement,
+          mailboxId,
+          write: outcome,
+        });
+        if (claim === "unresolved") {
+          throw new ChatRequestError(409, CHAT_WRITE_UNCERTAIN);
+        }
+        saved = claim === "claimed";
+      } else {
+        saved = await replaceChatParts(replacement);
+      }
       if (saved) {
         persistedAssistantParts = parts;
         return;
@@ -2099,7 +2133,10 @@ const createAiChatResponseInRequest = async (
         throw new ChatRequestError(409, CHAT_WRITE_UNCERTAIN);
       }
       unconfirmedWrites.add(action);
+      const connectorOperationId =
+        toolName === "connector_write" ? crypto.randomUUID() : undefined;
       const part = {
+        ...(connectorOperationId === undefined ? {} : { connectorOperationId }),
         foreground: validated.foreground,
         input: toolInput,
         toolCallId: options.toolCallId,
@@ -2115,8 +2152,22 @@ const createAiChatResponseInRequest = async (
         throw error;
       }
       options.abortSignal?.throwIfAborted();
+      if (connectorOperationId !== undefined) {
+        connectorOperationIds.set(options.toolCallId, connectorOperationId);
+      }
       const output: unknown = await execute(toolInput, options);
-      await persistToolPart({ ...part, output, state: "output-available" });
+      const result = { ...part, output, state: "output-available" };
+      await persistToolPart(result);
+      if (CONNECTOR_WRITE_PART_TYPES.has(result.type)) {
+        const outcome = connectorWriteOutcome(result);
+        if (outcome !== "unresolved") {
+          unconfirmedWrites.delete(action);
+        }
+        if (outcome === "confirmed") {
+          creationReceipts.set(action, output);
+        }
+        return output;
+      }
       const outcome: unknown =
         typeof output === "object" && output !== null
           ? Reflect.get(output, "status")
@@ -2525,6 +2576,7 @@ const createAiChatResponseInRequest = async (
         try {
           await reader.cancel(reason);
         } finally {
+          await linearScope.close();
           input.finishBackgroundTasks();
         }
       },
@@ -2535,6 +2587,7 @@ const createAiChatResponseInRequest = async (
             return;
           }
           if (next.done) {
+            await linearScope.close();
             input.finishBackgroundTasks();
             controller.close();
           } else {
@@ -2542,6 +2595,7 @@ const createAiChatResponseInRequest = async (
           }
         } catch (error) {
           if (!consumerCancelled) {
+            await linearScope.close();
             streamErrorText ??= resolveChatStreamErrorMessage(error);
             await persistInterruption();
             input.finishBackgroundTasks();

@@ -15,20 +15,23 @@ export const Route = createFileRoute("/api/connectors/callback")({
         const providerError = url.searchParams.get("error");
         let returnTo = "/settings?tab=connectors";
         let status: ConnectionResult = "expired";
+        const {
+          claimConnectorOAuthCallback,
+          completeConnectorOAuth,
+          createConnectorOAuthRetry,
+        } = await import("@quieter/orpc/connectors");
+        let attempt: Awaited<ReturnType<typeof claimConnectorOAuthCallback>> =
+          null;
         try {
           if (state) {
-            const { completeConnectorOAuth, getConnectorOAuthCallbackContext } =
-              await import("@quieter/orpc/connectors");
-            const canceled = !code || providerError !== null;
-            const context = await getConnectorOAuthCallbackContext({
-              consume: canceled,
+            attempt = await claimConnectorOAuthCallback({
               headers: request.headers,
               state,
             });
-            if (context) {
-              ({ returnTo } = context);
-              if (!context.expired) {
-                if (canceled) {
+            if (attempt) {
+              ({ returnTo } = attempt);
+              if (attempt.expiresAt > new Date()) {
+                if (!code || providerError !== null) {
                   if (providerError === "access_denied") {
                     status = "canceled";
                   } else if (
@@ -41,9 +44,8 @@ export const Route = createFileRoute("/api/connectors/callback")({
                   }
                 } else {
                   const result = await completeConnectorOAuth({
+                    attempt,
                     code,
-                    headers: request.headers,
-                    state,
                   });
                   status = result.result;
                 }
@@ -64,6 +66,16 @@ export const Route = createFileRoute("/api/connectors/callback")({
         await recordDesktopSetupResult(request.headers, returnTo, status);
         const redirectUrl = new URL(returnTo, request.url);
         redirectUrl.searchParams.set("connector", status);
+        if (attempt && status !== "connected" && status !== "refreshed") {
+          try {
+            const retry = await createConnectorOAuthRetry(attempt);
+            if (retry !== null) {
+              redirectUrl.searchParams.set("connectorRetry", retry);
+            }
+          } catch (error) {
+            reportServerError(error, "connector-oauth-retry");
+          }
+        }
         return Response.redirect(redirectUrl, 302);
       },
     },

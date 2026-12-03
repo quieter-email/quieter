@@ -37,6 +37,17 @@ import { toast } from "@quieter/ui/toast";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 
+const learningStatusText = {
+  completed: "Recent mail review complete.",
+  failed: "Could not finish reviewing recent mail.",
+  not_started: "Recent mail review hasn’t started.",
+  pending: "Recent mail is queued for review.",
+  processing: "Reviewing recent mail.",
+} satisfies Record<
+  RouterOutputs["ai"]["settings"]["memory"]["learning"][number]["status"],
+  string
+>;
+
 export const AiSettingsPanel = () => {
   const queryClient = useQueryClient();
   const [resetOpen, setResetOpen] = useState(false);
@@ -159,20 +170,14 @@ export const AiSettingsPanel = () => {
       </SettingsRow>
       {settings.data.memory.enabled
         ? settings.data.memory.learning.map((item) => {
-            if (item.status === "completed" && item.pendingCount === 0) {
-              return null;
-            }
             const failed = item.status === "failed";
-            let status = "Waiting to review recent mail.";
+            let status = learningStatusText[item.status];
             if (item.needsBalance) {
               status = "Waiting for available AI credits.";
-            } else if (failed) {
-              status = "Could not finish reviewing recent mail.";
-            } else if (item.failedCount > 0) {
-              status =
-                "Some observations could not be processed. Learning will try again.";
-            } else if (item.pendingCount > 0 || item.status === "processing") {
-              status = "Reviewing recent mail and observations.";
+            } else if (!failed && item.failedCount > 0) {
+              status = `${status} Some observations will be retried.`;
+            } else if (!failed && item.pendingCount > 0) {
+              status = `${status} New observations are still being processed.`;
             }
             return (
               <SettingsRow

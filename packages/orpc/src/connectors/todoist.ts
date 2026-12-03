@@ -1,6 +1,7 @@
+import { reportError } from "@quieter/observability";
 import { z } from "zod";
 
-import { runAuthorizedConnector } from "./runtime";
+import { ConnectorHttpError, runAuthorizedConnector } from "./runtime";
 import {
   boundTaskToolOutput,
   parseConnectorWriteInput,
@@ -63,6 +64,12 @@ const taskPageSchema = z.object({
   next_cursor: z.string().nullish(),
   results: z.array(taskSchema).max(200),
 });
+const syncResultSchema = z.object({
+  sync_status: z.record(z.string(), z.unknown()),
+  temp_id_mapping: z.unknown().optional(),
+});
+const syncRejectionSchema = z.object({ http_code: z.int().gte(400).lt(500) });
+const syncTempIdsSchema = z.record(z.string(), z.unknown());
 
 export const TODOIST_TOOLS: TaskToolDescriptor[] = [
   {
@@ -129,6 +136,7 @@ const taskOutput = (task: z.infer<typeof taskSchema>) => ({
 export const callTodoistTool = async (input: {
   arguments: Record<string, unknown>;
   connectionId: string;
+  operationId?: string;
   signal?: AbortSignal;
   toolName: string;
   userId: string;
@@ -149,19 +157,81 @@ export const callTodoistTool = async (input: {
       userId: input.userId,
     },
     async (accessToken, signal) => {
-      const request = async (
-        path: string,
-        method?: "GET" | "POST",
-        body?: Record<string, unknown>
-      ) =>
+      const request = async (path: string) =>
         await requestTaskProvider({
           accessToken,
           baseUrl: TODOIST_API_URL,
-          body,
-          method,
           path,
           signal,
         });
+      const commit = async (
+        type: "item_add" | "item_update" | "item_close",
+        args: Record<string, unknown>
+      ) => {
+        const uuid = input.operationId ?? crypto.randomUUID();
+        const tempId = type === "item_add" ? uuid : undefined;
+        const command = {
+          accessToken,
+          baseUrl: TODOIST_API_URL,
+          body: new URLSearchParams({
+            commands: JSON.stringify([{ args, temp_id: tempId, type, uuid }]),
+          }),
+          method: "POST",
+          path: "/api/v1/sync",
+          signal,
+        } satisfies Parameters<typeof requestTaskProvider>[0];
+        const result = syncResultSchema.parse(
+          await requestTaskProvider(command).catch(async (error: unknown) => {
+            const transient =
+              (error instanceof ConnectorHttpError &&
+                (error.status === 408 || error.status >= 500)) ||
+              (error instanceof DOMException &&
+                error.name === "TimeoutError") ||
+              error instanceof TypeError;
+            if (!transient || signal?.aborted === true) {
+              throw error;
+            }
+            // The same Sync UUID can recover a lost response without applying a successful command twice.
+            return await requestTaskProvider(command);
+          })
+        );
+        const status = result.sync_status[uuid];
+        if (status !== "ok") {
+          const rejected = syncRejectionSchema.safeParse(status);
+          if (rejected.success) {
+            throw new ConnectorHttpError(
+              "The service could not complete that request.",
+              rejected.data.http_code
+            );
+          }
+          throw new Error("Missing confirmation for the task change.");
+        }
+        if (tempId === undefined) {
+          return null;
+        }
+        const mapping = syncTempIdsSchema.safeParse(result.temp_id_mapping);
+        const mappedId = id.safeParse(mapping.data?.[tempId]);
+        return mappedId.success ? mappedId.data : null;
+      };
+      const readTask = async (taskId: string) =>
+        taskOutput(
+          taskSchema.parse(
+            await request(`/api/v1/tasks/${encodeURIComponent(taskId)}`)
+          )
+        );
+      const readConfirmedTask = async (taskId: string) => {
+        try {
+          return await readTask(taskId);
+        } catch (error) {
+          if (
+            signal?.aborted !== true &&
+            !(error instanceof ConnectorHttpError && error.status < 500)
+          ) {
+            reportError(error, { operation: "todoist:read-confirmed-task" });
+          }
+          return { detailsAvailable: false, id: taskId };
+        }
+      };
       switch (input.toolName) {
         case "list_projects": {
           const args = listProjectsInput.parse(input.arguments);
@@ -203,67 +273,45 @@ export const callTodoistTool = async (input: {
         }
         case "get_task": {
           const args = getTaskInput.parse(input.arguments);
-          return boundTaskToolOutput(
-            taskOutput(
-              taskSchema.parse(
-                await request(
-                  `/api/v1/tasks/${encodeURIComponent(args.taskId)}`
-                )
-              )
-            )
-          );
+          return boundTaskToolOutput(await readTask(args.taskId));
         }
         case "create_task": {
           const args = parseConnectorWriteInput(
             createTaskInput,
             input.arguments
           );
-          const task = taskSchema.parse(
-            await request("/api/v1/tasks", "POST", {
-              content: args.content,
-              ...(args.description === undefined
-                ? {}
-                : { description: args.description }),
-              ...(args.dueString === undefined
-                ? {}
-                : { due_string: args.dueString }),
-              ...(args.projectId === undefined
-                ? {}
-                : { project_id: args.projectId }),
-            })
-          );
-          return taskOutput(task);
+          const taskId = await commit("item_add", {
+            content: args.content,
+            description: args.description,
+            due:
+              args.dueString === undefined
+                ? undefined
+                : { string: args.dueString },
+            project_id: args.projectId,
+          });
+          return taskId === null
+            ? { detailsAvailable: false }
+            : await readConfirmedTask(taskId);
         }
         case "update_task": {
           const args = parseConnectorWriteInput(
             updateTaskInput,
             input.arguments
           );
-          const task = taskSchema.parse(
-            await request(
-              `/api/v1/tasks/${encodeURIComponent(args.taskId)}`,
-              "POST",
-              {
-                ...(args.content === undefined
-                  ? {}
-                  : { content: args.content }),
-                ...(args.description === undefined
-                  ? {}
-                  : { description: args.description }),
-                ...(args.dueString === undefined
-                  ? {}
-                  : { due_string: args.dueString }),
-              }
-            )
-          );
-          return taskOutput(task);
+          await commit("item_update", {
+            content: args.content,
+            description: args.description,
+            due:
+              args.dueString === undefined
+                ? undefined
+                : { string: args.dueString },
+            id: args.taskId,
+          });
+          return await readConfirmedTask(args.taskId);
         }
         case "complete_task": {
           const args = parseConnectorWriteInput(getTaskInput, input.arguments);
-          await request(
-            `/api/v1/tasks/${encodeURIComponent(args.taskId)}/close`,
-            "POST"
-          );
+          await commit("item_close", { id: args.taskId });
           return { completed: true, taskId: args.taskId };
         }
         default: {

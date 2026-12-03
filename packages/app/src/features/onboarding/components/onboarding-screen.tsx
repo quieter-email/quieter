@@ -39,6 +39,9 @@ import { purgeAuthorizedSessionUser } from "@quieter/app/session-user";
 import { BILLING_FEATURES } from "@quieter/billing/plans";
 import { TERMS_VERSION } from "@quieter/env/public";
 import type { RouterOutputs } from "@quieter/orpc";
+import { starterMailActions } from "@quieter/orpc/mail-agent/contracts";
+import type { StarterMailActionId } from "@quieter/orpc/mail-agent/contracts";
+import { ActionFooter } from "@quieter/ui/action-footer";
 import { Button } from "@quieter/ui/button";
 import { Checkbox, CheckboxIndicator } from "@quieter/ui/checkbox";
 import { cn } from "@quieter/ui/cn";
@@ -67,10 +70,14 @@ import {
   storeOnboardingDraft,
 } from "../domain/onboarding-draft";
 import type { OnboardingDraft } from "../domain/onboarding-draft";
+import { StarterActionsStep } from "./starter-actions-step";
 
 const onboardingRouteApi = getRouteApi("/_app/onboarding");
 
 type OnboardingState = NonNullable<RouterOutputs["onboarding"]["getState"]>;
+
+const onboardingStepNumbers = { about: 1, actions: 3, setup: 2 } as const;
+type OnboardingStepId = keyof typeof onboardingStepNumbers;
 
 const ConnectedAddressList = ({
   mailboxes,
@@ -206,17 +213,25 @@ const PlaybookBillingAction = ({
 
   if (!hasManagedBilling) {
     return (
-      <Button
-        disabled={isUpgrading || billingState === "checking"}
-        onClick={onUpgrade}
-        pending={isUpgrading}
-        pendingLabel="Opening checkout…"
-        size="sm"
-        type="button"
-        variant="secondary"
-      >
-        {billingActionLabel[billingState]}
-      </Button>
+      <>
+        {billingState === "ready" && (
+          <p className="text-body-sm text-muted-fg">
+            Managed mail uses monthly credits. Sending pauses when they run out
+            unless you enable overage within your spending limits.
+          </p>
+        )}
+        <Button
+          disabled={isUpgrading || billingState === "checking"}
+          onClick={onUpgrade}
+          pending={isUpgrading}
+          pendingLabel="Opening checkout…"
+          size="sm"
+          type="button"
+          variant="secondary"
+        >
+          {billingActionLabel[billingState]}
+        </Button>
+      </>
     );
   }
 
@@ -641,11 +656,28 @@ export const OnboardingScreen = () => {
   const state = stateQuery.data;
   const name = draft.name ?? state?.name ?? "";
   const { intents: selectedIntents, teamName } = draft;
-  const step =
-    draft.step === 2 && name.trim() !== "" && selectedIntents.length > 0
-      ? 2
-      : 1;
+  const starterMailboxes = state?.starterActionMailboxes ?? [];
+  const steps: OnboardingStepId[] = [
+    "about",
+    ...(selectedIntents.length > 0 ? (["setup"] as const) : []),
+    ...(starterMailboxes.length > 0 ? (["actions"] as const) : []),
+  ];
   const termsAccepted = draft.termsVersion === TERMS_VERSION;
+  const hasTerms = state?.hasAcceptedTerms === true || termsAccepted;
+  let step: OnboardingStepId = "about";
+  if (name.trim() !== "" && draft.step > 1) {
+    const requested = draft.step === 3 ? "actions" : "setup";
+    // Before the state loads, keep the saved step instead of falling back.
+    // The starter step has no terms consent, so its predecessor collects it.
+    step =
+      state === undefined ||
+      (steps.includes(requested) && (requested === "setup" || hasTerms))
+        ? requested
+        : (steps.findLast((candidate) => candidate !== "actions") ?? "about");
+  }
+  const stepIndex = steps.indexOf(step);
+  const nextStep = steps[stepIndex + 1];
+  const previousStep = steps[stepIndex - 1];
   const setTermsAccepted = (accepted: boolean) => {
     updateDraft({ termsVersion: accepted ? TERMS_VERSION : undefined });
   };
@@ -659,7 +691,7 @@ export const OnboardingScreen = () => {
     ...organizationMailDomainsQueryOptions(organizationId ?? ""),
     enabled:
       organizationId !== null &&
-      step === 2 &&
+      step === "setup" &&
       (selectedIntents.includes("api") || selectedIntents.includes("custom")),
   });
   const domains = domainsQuery.data?.domains ?? [];
@@ -897,7 +929,33 @@ export const OnboardingScreen = () => {
     canContinue &&
     (state.hasAcceptedTerms || termsAccepted) &&
     !completeMutation.isPending;
-  const finishSetup = (destination?: string) => {
+  const starterMailbox =
+    starterMailboxes.find(({ id }) => id === draft.starterActions?.mailboxId) ??
+    starterMailboxes[0];
+  const starterPresetIds =
+    starterMailbox === undefined
+      ? []
+      : starterMailActions
+          .filter(
+            ({ id, mode }) =>
+              draft.starterActions?.presetIds.includes(id) === true &&
+              (mode !== "draft" || starterMailbox.canDraft)
+          )
+          .map(({ id }) => id);
+  const toggleStarterPreset = (presetId: StarterMailActionId) => {
+    updateDraft({
+      starterActions: {
+        mailboxId: starterMailbox?.id,
+        presetIds: starterPresetIds.includes(presetId)
+          ? starterPresetIds.filter((id) => id !== presetId)
+          : [...starterPresetIds, presetId],
+      },
+    });
+  };
+  const finishSetup = ({
+    destination,
+    withStarterActions = false,
+  }: { destination?: string; withStarterActions?: boolean } = {}) => {
     if (!canFinish) {
       return;
     }
@@ -905,6 +963,12 @@ export const OnboardingScreen = () => {
     completeMutation.mutate({
       acceptedTerms: true,
       name: name.trim(),
+      starterActions:
+        withStarterActions &&
+        starterMailbox !== undefined &&
+        starterPresetIds.length > 0
+          ? { mailboxId: starterMailbox.id, presetIds: starterPresetIds }
+          : undefined,
       team:
         canManageTeam && teamName.trim() !== ""
           ? { id: team.id, name: teamName.trim() }
@@ -914,9 +978,9 @@ export const OnboardingScreen = () => {
   };
   const continueInTeamSettings = (view: "domains" | "api-keys") => {
     if (organizationId !== null) {
-      finishSetup(
-        `/settings?${new URLSearchParams({ organizationId, organizationView: view, tab: "organization" })}`
-      );
+      finishSetup({
+        destination: `/settings?${new URLSearchParams({ organizationId, organizationView: view, tab: "organization" })}`,
+      });
     }
   };
   const hasAnySetup =
@@ -1014,9 +1078,18 @@ export const OnboardingScreen = () => {
       );
     });
 
-  const activeStep = step === 1 ? "onboarding-intents" : "onboarding-playbooks";
-  const isSingleStep = selectedIntents.length === 0;
-  const totalSteps = step === 1 && isSingleStep ? 1 : 2;
+  const goToStep = (target: OnboardingStepId) => {
+    const next = onboardingStepNumbers[target];
+    updateDraft({ step: next });
+    void routeNavigate({
+      replace: true,
+      search: (previous) => ({ ...previous, step: next }),
+      to: ".",
+    });
+  };
+  const finishingWithStarterActions =
+    completeMutation.isPending &&
+    completeMutation.variables?.starterActions !== undefined;
 
   if (!state || stateQuery.isError) {
     return (
@@ -1049,7 +1122,13 @@ export const OnboardingScreen = () => {
   return (
     <AuthLayout
       align="start"
-      title={step === 1 ? "Welcome to quieter" : "Set up what you need"}
+      title={
+        {
+          about: "Welcome to quieter",
+          actions: "Start with an action",
+          setup: "Set up what you need",
+        }[step]
+      }
     >
       <BillingCheckoutResultNotice
         billing={billing}
@@ -1058,20 +1137,20 @@ export const OnboardingScreen = () => {
       />
       <div className="mt-4 flex items-center justify-center gap-3">
         <span className="text-caption text-muted-fg tabular-nums">
-          Step {step} of {totalSteps}
+          Step {stepIndex + 1} of {steps.length}
         </span>
         <FlowProgress
           label="Onboarding progress"
-          max={totalSteps}
-          value={step}
+          max={steps.length}
+          value={stepIndex + 1}
         />
       </div>
       <LazyMotion features={domAnimation}>
         <m.div
-          key={activeStep}
+          key={step}
           {...getAppFlyInMotion({ animate: true, reducedMotion })}
         >
-          {step === 1 ? (
+          {step === "about" ? (
             <div>
               <m.div
                 className="mt-6 space-y-4"
@@ -1207,14 +1286,15 @@ export const OnboardingScreen = () => {
                   reducedMotion,
                 })}
               >
-                {isSingleStep && !state.hasAcceptedTerms ? (
+                {(nextStep === undefined || nextStep === "actions") &&
+                !state.hasAcceptedTerms ? (
                   <TermsConsent
                     accepted={termsAccepted}
                     onAcceptedChange={setTermsAccepted}
                   />
                 ) : null}
                 <div>
-                  {isSingleStep ? (
+                  {nextStep === undefined ? (
                     <Button
                       disabled={!canFinish}
                       fullWidth
@@ -1228,10 +1308,12 @@ export const OnboardingScreen = () => {
                     </Button>
                   ) : (
                     <Button
-                      disabled={!canContinue}
+                      disabled={
+                        nextStep === "actions" ? !canFinish : !canContinue
+                      }
                       fullWidth
                       onClick={() => {
-                        updateDraft({ step: 2 });
+                        goToStep(nextStep);
                       }}
                     >
                       Continue
@@ -1243,37 +1325,95 @@ export const OnboardingScreen = () => {
             </div>
           ) : (
             <div>
+              {step === "actions" && starterMailbox !== undefined ? (
+                <StarterActionsStep
+                  mailbox={starterMailbox}
+                  mailboxes={starterMailboxes}
+                  onMailboxChange={(mailboxId) => {
+                    updateDraft({
+                      starterActions: {
+                        mailboxId,
+                        presetIds: draft.starterActions?.presetIds ?? [],
+                      },
+                    });
+                  }}
+                  onTogglePreset={toggleStarterPreset}
+                  presetIds={starterPresetIds}
+                />
+              ) : (
+                <div className="mt-6 space-y-4">
+                  {state.hasAcceptedTerms ? null : (
+                    <TermsConsent
+                      accepted={termsAccepted}
+                      onAcceptedChange={setTermsAccepted}
+                    />
+                  )}
+                  {team !== undefined && state.organizations.length > 1 ? (
+                    <p className="text-body-sm text-muted-fg">
+                      Setting up {team.name}.
+                    </p>
+                  ) : null}
+                  {organizationId === null && state.organizations.length > 1 ? (
+                    <p className="text-body-sm text-muted-fg">
+                      Choose a team on the About you step to connect a mailbox
+                      or set up domains.
+                    </p>
+                  ) : null}
+                  {renderIntentPlaybooks()}
+                </div>
+              )}
+
               <div className="mt-6 space-y-4">
-                {state.hasAcceptedTerms ? null : (
-                  <TermsConsent
-                    accepted={termsAccepted}
-                    onAcceptedChange={setTermsAccepted}
-                  />
+                {step === "setup" ? (
+                  <p
+                    className={cn("text-center text-micro text-muted-fg", {
+                      invisible: hasAnySetup,
+                    })}
+                  >
+                    You can set up as many mailboxes as you want later on.
+                  </p>
+                ) : null}
+                {nextStep === undefined ? null : (
+                  <Button
+                    disabled={!canFinish}
+                    fullWidth
+                    onClick={() => {
+                      goToStep(nextStep);
+                    }}
+                  >
+                    Continue
+                    <Icon aria-hidden icon={ArrowRight01Icon} />
+                  </Button>
                 )}
-                {team !== undefined && state.organizations.length > 1 ? (
-                  <p className="text-body-sm text-muted-fg">
-                    Setting up {team.name}.
-                  </p>
+                {nextStep === undefined && step === "actions" ? (
+                  <ActionFooter>
+                    <Button
+                      disabled={!canFinish}
+                      onClick={() => {
+                        finishSetup();
+                      }}
+                      pending={
+                        completeMutation.isPending &&
+                        !finishingWithStarterActions
+                      }
+                      pendingLabel="Setting up…"
+                      variant="secondary"
+                    >
+                      Skip
+                    </Button>
+                    <Button
+                      disabled={!canFinish || starterPresetIds.length === 0}
+                      onClick={() => {
+                        finishSetup({ withStarterActions: true });
+                      }}
+                      pending={finishingWithStarterActions}
+                      pendingLabel="Setting up…"
+                    >
+                      Finish
+                    </Button>
+                  </ActionFooter>
                 ) : null}
-                {organizationId === null && state.organizations.length > 1 ? (
-                  <p className="text-body-sm text-muted-fg">
-                    Choose a team on the About you step to connect a mailbox or
-                    set up domains.
-                  </p>
-                ) : null}
-                {renderIntentPlaybooks()}
-              </div>
-
-              <div className="mt-6 space-y-4">
-                <p
-                  className={cn("text-center text-micro text-muted-fg", {
-                    invisible: hasAnySetup,
-                  })}
-                >
-                  You can set up as many mailboxes as you want later on.
-                </p>
-
-                <div>
+                {nextStep === undefined && step === "setup" ? (
                   <Button
                     disabled={!canFinish}
                     fullWidth
@@ -1285,19 +1425,21 @@ export const OnboardingScreen = () => {
                   >
                     Finish setup
                   </Button>
-                </div>
-                <div className="flex justify-center">
-                  <Button
-                    onClick={() => {
-                      updateDraft({ step: 1 });
-                    }}
-                    size="sm"
-                    variant="ghost"
-                  >
-                    <Icon aria-hidden icon={ArrowLeft01Icon} />
-                    About you
-                  </Button>
-                </div>
+                ) : null}
+                {previousStep === undefined ? null : (
+                  <div className="flex justify-center">
+                    <Button
+                      onClick={() => {
+                        goToStep(previousStep);
+                      }}
+                      size="sm"
+                      variant="ghost"
+                    >
+                      <Icon aria-hidden icon={ArrowLeft01Icon} />
+                      {previousStep === "about" ? "About you" : "Your setup"}
+                    </Button>
+                  </div>
+                )}
               </div>
             </div>
           )}

@@ -1,0 +1,729 @@
+{
+  "type": "diff",
+  "version": "10",
+  "dialect": "postgres",
+  "id": "641f204c-ada2-4d67-ac72-8c95039cf883",
+  "prevIds": ["dc66e7bf-ab54-46bc-af35-f28d8301c96d"],
+  "footprints": [
+    {
+      "statementType": "create_table",
+      "statementTarget": ["table", "public", "mailboxQuickAction"],
+      "writes": [
+        "s|tbl|public.mailboxQuickAction",
+        "n|tbl|public.mailboxQuickAction",
+        "e|tbl|public.mailboxQuickAction",
+        "n|rel|public.mailboxQuickAction",
+        "n|type|public.mailboxQuickAction",
+        "n|rel|public.mailboxQuickAction_pkey"
+      ],
+      "reads": ["n|sch|public"]
+    },
+    {
+      "statementType": "add_column",
+      "statementTarget": ["column", "public", "mailboxAgentRun", "actionId"],
+      "writes": [
+        "s|col|public.mailboxAgentRun.actionId",
+        "n|col|public.mailboxAgentRun.actionId",
+        "e|col|public.mailboxAgentRun.actionId"
+      ],
+      "reads": ["n|tbl|public.mailboxAgentRun", "n|sch|public"]
+    },
+    {
+      "statementType": "create_index",
+      "statementTarget": [
+        "index",
+        "public",
+        "mailboxAgentRun",
+        "mailbox_agent_run_action_created_idx"
+      ],
+      "writes": [
+        "s|idx|public.mailbox_agent_run_action_created_idx",
+        "n|idx|public.mailbox_agent_run_action_created_idx",
+        "e|idx|public.mailbox_agent_run_action_created_idx",
+        "n|rel|public.mailbox_agent_run_action_created_idx"
+      ],
+      "reads": [
+        "n|tbl|public.mailboxAgentRun",
+        "n|sch|public",
+        "n|col|public.mailboxAgentRun.mailboxId",
+        "n|col|public.mailboxAgentRun.actorUserId",
+        "n|col|public.mailboxAgentRun.actionId",
+        "n|col|public.mailboxAgentRun.createdAt"
+      ]
+    },
+    {
+      "statementType": "create_index",
+      "statementTarget": [
+        "index",
+        "public",
+        "mailboxQuickAction",
+        "mailbox_quick_action_owner_idx"
+      ],
+      "writes": [
+        "s|idx|public.mailbox_quick_action_owner_idx",
+        "n|idx|public.mailbox_quick_action_owner_idx",
+        "e|idx|public.mailbox_quick_action_owner_idx",
+        "n|rel|public.mailbox_quick_action_owner_idx"
+      ],
+      "reads": [
+        "n|tbl|public.mailboxQuickAction",
+        "n|sch|public",
+        "n|col|public.mailboxQuickAction.mailboxId",
+        "n|col|public.mailboxQuickAction.userId"
+      ]
+    },
+    {
+      "statementType": "create_index",
+      "statementTarget": [
+        "index",
+        "public",
+        "mailboxQuickAction",
+        "mailbox_quick_action_member_idx"
+      ],
+      "writes": [
+        "s|idx|public.mailbox_quick_action_member_idx",
+        "n|idx|public.mailbox_quick_action_member_idx",
+        "e|idx|public.mailbox_quick_action_member_idx",
+        "n|rel|public.mailbox_quick_action_member_idx"
+      ],
+      "reads": [
+        "n|tbl|public.mailboxQuickAction",
+        "n|sch|public",
+        "n|col|public.mailboxQuickAction.memberId"
+      ]
+    },
+    {
+      "statementType": "create_index",
+      "statementTarget": [
+        "index",
+        "public",
+        "mailboxQuickAction",
+        "mailbox_quick_action_revision_idx"
+      ],
+      "writes": [
+        "s|idx|public.mailbox_quick_action_revision_idx",
+        "n|idx|public.mailbox_quick_action_revision_idx",
+        "e|idx|public.mailbox_quick_action_revision_idx",
+        "n|rel|public.mailbox_quick_action_revision_idx"
+      ],
+      "reads": [
+        "n|tbl|public.mailboxQuickAction",
+        "n|sch|public",
+        "n|col|public.mailboxQuickAction.activeRevisionId"
+      ]
+    },
+    {
+      "statementType": "create_index",
+      "statementTarget": [
+        "index",
+        "public",
+        "mailboxQuickAction",
+        "mailbox_quick_action_user_idx"
+      ],
+      "writes": [
+        "s|idx|public.mailbox_quick_action_user_idx",
+        "n|idx|public.mailbox_quick_action_user_idx",
+        "e|idx|public.mailbox_quick_action_user_idx",
+        "n|rel|public.mailbox_quick_action_user_idx"
+      ],
+      "reads": [
+        "n|tbl|public.mailboxQuickAction",
+        "n|sch|public",
+        "n|col|public.mailboxQuickAction.userId"
+      ]
+    },
+    {
+      "statementType": "create_fk",
+      "statementTarget": ["table", "public", "mailboxQuickAction"],
+      "writes": [
+        "s|fk|public.mailboxQuickAction.mailboxQuickAction_fwjaCBItFLxj_fkey",
+        "n|fk|public.mailboxQuickAction.mailboxQuickAction_fwjaCBItFLxj_fkey",
+        "e|fk|public.mailboxQuickAction.mailboxQuickAction_fwjaCBItFLxj_fkey",
+        "n|con|public.mailboxQuickAction.mailboxQuickAction_fwjaCBItFLxj_fkey"
+      ],
+      "reads": [
+        "n|tbl|public.mailboxQuickAction",
+        "n|sch|public",
+        "n|tbl|public.mailboxAgentRevision",
+        "n|sch|public",
+        "n|col|public.mailboxQuickAction.activeRevisionId",
+        "n|col|public.mailboxAgentRevision.id",
+        "e|uniqueness|public.mailboxAgentRevision.id"
+      ]
+    },
+    {
+      "statementType": "create_fk",
+      "statementTarget": ["table", "public", "mailboxQuickAction"],
+      "writes": [
+        "s|fk|public.mailboxQuickAction.mailboxQuickAction_mailboxId_mailbox_id_fkey",
+        "n|fk|public.mailboxQuickAction.mailboxQuickAction_mailboxId_mailbox_id_fkey",
+        "e|fk|public.mailboxQuickAction.mailboxQuickAction_mailboxId_mailbox_id_fkey",
+        "n|con|public.mailboxQuickAction.mailboxQuickAction_mailboxId_mailbox_id_fkey"
+      ],
+      "reads": [
+        "n|tbl|public.mailboxQuickAction",
+        "n|sch|public",
+        "n|tbl|public.mailbox",
+        "n|sch|public",
+        "n|col|public.mailboxQuickAction.mailboxId",
+        "n|col|public.mailbox.id",
+        "e|uniqueness|public.mailbox.id"
+      ]
+    },
+    {
+      "statementType": "create_fk",
+      "statementTarget": ["table", "public", "mailboxQuickAction"],
+      "writes": [
+        "s|fk|public.mailboxQuickAction.mailboxQuickAction_memberId_member_id_fkey",
+        "n|fk|public.mailboxQuickAction.mailboxQuickAction_memberId_member_id_fkey",
+        "e|fk|public.mailboxQuickAction.mailboxQuickAction_memberId_member_id_fkey",
+        "n|con|public.mailboxQuickAction.mailboxQuickAction_memberId_member_id_fkey"
+      ],
+      "reads": [
+        "n|tbl|public.mailboxQuickAction",
+        "n|sch|public",
+        "n|tbl|public.member",
+        "n|sch|public",
+        "n|col|public.mailboxQuickAction.memberId",
+        "n|col|public.member.id",
+        "e|uniqueness|public.member.id"
+      ]
+    },
+    {
+      "statementType": "create_fk",
+      "statementTarget": ["table", "public", "mailboxQuickAction"],
+      "writes": [
+        "s|fk|public.mailboxQuickAction.mailboxQuickAction_userId_user_id_fkey",
+        "n|fk|public.mailboxQuickAction.mailboxQuickAction_userId_user_id_fkey",
+        "e|fk|public.mailboxQuickAction.mailboxQuickAction_userId_user_id_fkey",
+        "n|con|public.mailboxQuickAction.mailboxQuickAction_userId_user_id_fkey"
+      ],
+      "reads": [
+        "n|tbl|public.mailboxQuickAction",
+        "n|sch|public",
+        "n|tbl|public.user",
+        "n|sch|public",
+        "n|col|public.mailboxQuickAction.userId",
+        "n|col|public.user.id",
+        "e|uniqueness|public.user.id"
+      ]
+    }
+  ],
+  "deltas": [
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "name": "mailboxQuickAction",
+        "isRlsEnabled": false,
+        "entityType": "tables"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "mailboxAgentRun",
+        "name": "actionId",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "mailboxQuickAction",
+        "name": "activatedAt",
+        "type": "timestamp",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "mailboxQuickAction",
+        "name": "activeRevisionId",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "mailboxQuickAction",
+        "name": "createdAt",
+        "type": "timestamp",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "mailboxQuickAction",
+        "name": "enabled",
+        "type": "boolean",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "mailboxQuickAction",
+        "name": "id",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "mailboxQuickAction",
+        "name": "instructionValidated",
+        "type": "boolean",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "true",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "mailboxQuickAction",
+        "name": "instructionVersion",
+        "type": "integer",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "1",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "mailboxQuickAction",
+        "name": "mailboxId",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "mailboxQuickAction",
+        "name": "memberId",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "mailboxQuickAction",
+        "name": "semanticRestriction",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "''",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "mailboxQuickAction",
+        "name": "title",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "mailboxQuickAction",
+        "name": "titleInstruction",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "mailboxQuickAction",
+        "name": "titleLeaseUntil",
+        "type": "timestamp",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "mailboxQuickAction",
+        "name": "titlePending",
+        "type": "boolean",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "true",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "mailboxQuickAction",
+        "name": "updatedAt",
+        "type": "timestamp",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "mailboxQuickAction",
+        "name": "userId",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "mailboxQuickAction",
+        "name": "version",
+        "type": "integer",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "1",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "mailboxAgentRun",
+        "name": "mailbox_agent_run_action_created_idx",
+        "nameExplicit": true,
+        "columns": [
+          {
+            "value": "mailboxId",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          },
+          {
+            "value": "actorUserId",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          },
+          {
+            "value": "actionId",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          },
+          {
+            "value": "createdAt",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          }
+        ],
+        "isUnique": false,
+        "where": null,
+        "with": "",
+        "method": "btree",
+        "entityType": "indexes"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "mailboxQuickAction",
+        "name": "mailbox_quick_action_owner_idx",
+        "nameExplicit": true,
+        "columns": [
+          {
+            "value": "mailboxId",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          },
+          {
+            "value": "userId",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          }
+        ],
+        "isUnique": false,
+        "where": null,
+        "with": "",
+        "method": "btree",
+        "entityType": "indexes"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "mailboxQuickAction",
+        "name": "mailbox_quick_action_member_idx",
+        "nameExplicit": true,
+        "columns": [
+          {
+            "value": "memberId",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          }
+        ],
+        "isUnique": false,
+        "where": null,
+        "with": "",
+        "method": "btree",
+        "entityType": "indexes"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "mailboxQuickAction",
+        "name": "mailbox_quick_action_revision_idx",
+        "nameExplicit": true,
+        "columns": [
+          {
+            "value": "activeRevisionId",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          }
+        ],
+        "isUnique": false,
+        "where": null,
+        "with": "",
+        "method": "btree",
+        "entityType": "indexes"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "mailboxQuickAction",
+        "name": "mailbox_quick_action_user_idx",
+        "nameExplicit": true,
+        "columns": [
+          {
+            "value": "userId",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          }
+        ],
+        "isUnique": false,
+        "where": null,
+        "with": "",
+        "method": "btree",
+        "entityType": "indexes"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "mailboxQuickAction",
+        "name": "mailboxQuickAction_fwjaCBItFLxj_fkey",
+        "nameExplicit": false,
+        "columns": ["activeRevisionId"],
+        "schemaTo": "public",
+        "tableTo": "mailboxAgentRevision",
+        "columnsTo": ["id"],
+        "onUpdate": "NO ACTION",
+        "onDelete": "CASCADE",
+        "entityType": "fks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "mailboxQuickAction",
+        "name": "mailboxQuickAction_mailboxId_mailbox_id_fkey",
+        "nameExplicit": false,
+        "columns": ["mailboxId"],
+        "schemaTo": "public",
+        "tableTo": "mailbox",
+        "columnsTo": ["id"],
+        "onUpdate": "NO ACTION",
+        "onDelete": "CASCADE",
+        "entityType": "fks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "mailboxQuickAction",
+        "name": "mailboxQuickAction_memberId_member_id_fkey",
+        "nameExplicit": false,
+        "columns": ["memberId"],
+        "schemaTo": "public",
+        "tableTo": "member",
+        "columnsTo": ["id"],
+        "onUpdate": "NO ACTION",
+        "onDelete": "CASCADE",
+        "entityType": "fks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "mailboxQuickAction",
+        "name": "mailboxQuickAction_userId_user_id_fkey",
+        "nameExplicit": false,
+        "columns": ["userId"],
+        "schemaTo": "public",
+        "tableTo": "user",
+        "columnsTo": ["id"],
+        "onUpdate": "NO ACTION",
+        "onDelete": "CASCADE",
+        "entityType": "fks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "mailboxQuickAction",
+        "name": "mailboxQuickAction_pkey",
+        "columns": ["id"],
+        "nameExplicit": false,
+        "entityType": "pks"
+      }
+    }
+  ]
+}

@@ -16,14 +16,16 @@ export const SemanticSearchStatus = ({
 }: {
   state: SemanticSearchState;
 }) => {
-  const { coverage, coverageReady, kind, preparation } = state;
+  const { coverage, coverageReady, indexing, kind, payer, preparation } = state;
   if (coverage === undefined) {
     return null;
   }
   const indexed = coverage.indexedSources.toLocaleString();
   const total = coverage.totalSources.toLocaleString();
   let status = `Indexing ${indexed} of ${total}`;
-  if (preparation.data?.waiting === true) {
+  if (preparation.data?.paused === true) {
+    status = `Indexing paused, ${indexed} of ${total} indexed`;
+  } else if (preparation.data?.waiting === true) {
     status = "Indexing waits for AI balance";
   } else if (coverageReady && preparation.data?.complete !== false) {
     if (coverage.totalSources === 0) {
@@ -36,10 +38,29 @@ export const SemanticSearchStatus = ({
   } else if (coverage.totalSources === 0) {
     status = "Indexing…";
   }
+  const action = preparation.data?.paused === true ? "resume" : "pause";
   return (
-    <Text className="shrink-0" size="caption" tone="muted">
-      {status}
-    </Text>
+    <div className="flex shrink-0 items-center gap-2">
+      <Text size="caption" tone="muted">
+        {status}
+      </Text>
+      {preparation.data !== undefined && (
+        <Button
+          disabled={
+            indexing.isPending ||
+            (action === "resume" && payer.data === undefined)
+          }
+          onClick={() => {
+            indexing.mutate(action);
+          }}
+          size="xs"
+          type="button"
+          variant="ghost"
+        >
+          {action === "pause" ? "Pause indexing" : "Resume indexing"}
+        </Button>
+      )}
+    </div>
   );
 };
 

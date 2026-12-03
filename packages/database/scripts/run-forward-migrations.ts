@@ -30,6 +30,8 @@ const STATEMENT_BREAKPOINT = "--> statement-breakpoint";
 const GMAIL_CAPTURE_INDEX_MIGRATION = "20261123174247_acoustic_slyde";
 const gmailCaptureIndexName =
   /^CREATE INDEX CONCURRENTLY "(?<name>gmail_captured_message_\w+_idx)" ON "gmailCapturedMessage"/u;
+const chatConnectorIndexName =
+  /^CREATE INDEX CONCURRENTLY "(?<name>chat_message_connector_parts_idx)" ON "chatMessage"/u;
 
 export const migrationLedger = pgSchema("drizzle").table(
   "__drizzle_migrations",
@@ -104,25 +106,25 @@ const applyNonTransactionalMigration = async ({
     if (executable === "") {
       continue;
     }
-    // The original index build can leave earlier indexes valid and the failing
-    // index invalid. Resume it after the prefix installs the search-path fix.
-    const indexName =
+    // An interrupted concurrent build can leave an invalid index behind.
+    const [indexPattern, table] =
       migration.name === GMAIL_CAPTURE_INDEX_MIGRATION
-        ? gmailCaptureIndexName.exec(executable)?.groups?.name
-        : undefined;
+        ? [gmailCaptureIndexName, 'public."gmailCapturedMessage"']
+        : [chatConnectorIndexName, 'public."chatMessage"'];
+    const indexName = indexPattern.exec(executable)?.groups?.name;
     if (indexName !== undefined) {
       // oxlint-disable-next-line eslint/no-await-in-loop -- Inspect each index immediately before creating it.
-      const [existing] = await sql<{ valid: boolean; onCapture: boolean }[]>`
+      const [existing] = await sql<{ valid: boolean; onTable: boolean }[]>`
         select index.indisvalid as valid,
-          index.indrelid = 'public."gmailCapturedMessage"'::regclass as "onCapture"
+          index.indrelid = ${table}::regclass as "onTable"
         from pg_index as index
         join pg_class as relation on relation.oid = index.indexrelid
         join pg_namespace as namespace on namespace.oid = relation.relnamespace
         where namespace.nspname = 'public' and relation.relname = ${indexName}
       `;
       if (existing !== undefined) {
-        if (!existing.onCapture) {
-          throw new Error(`Capture index name is in use: ${indexName}`);
+        if (!existing.onTable) {
+          throw new Error(`Concurrent index name is in use: ${indexName}`);
         }
         if (existing.valid) {
           continue;

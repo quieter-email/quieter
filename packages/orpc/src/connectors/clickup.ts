@@ -27,7 +27,7 @@ const listListsInput = z
   );
 const listTasksInput = z.strictObject({
   listId: id,
-  page: z.number().int().min(0).max(100).optional(),
+  page: z.int().nonnegative().optional(),
 });
 const getTaskInput = z.strictObject({ taskId: id });
 const createTaskInput = z.strictObject({
@@ -157,6 +157,37 @@ const taskOutput = (task: z.infer<typeof taskSchema>) => ({
   url: task.url ?? undefined,
 });
 
+const listWorkspaces = async ({
+  accessToken,
+  signal,
+}: {
+  accessToken: string;
+  signal?: AbortSignal;
+}) => {
+  const { teams } = workspacesSchema.parse(
+    await requestTaskProvider({
+      accessToken,
+      baseUrl: CLICKUP_API_URL,
+      path: "/api/v2/team",
+      signal,
+    })
+  );
+  return teams.map(({ id: workspaceId, name }) => ({
+    id: String(workspaceId),
+    name,
+  }));
+};
+
+export const listClickUpWorkspacesForUser = async (input: {
+  connectionId: string;
+  signal?: AbortSignal;
+  userId: string;
+}) =>
+  await runAuthorizedConnector(
+    { ...input, provider: "clickup" },
+    async (accessToken, signal) => await listWorkspaces({ accessToken, signal })
+  );
+
 export const callClickUpTool = async (input: {
   arguments: Record<string, unknown>;
   connectionId: string;
@@ -184,17 +215,8 @@ export const callClickUpTool = async (input: {
       switch (input.toolName) {
         case "list_workspaces": {
           listWorkspacesInput.parse(input.arguments);
-          const value = workspacesSchema.parse(
-            await requestTaskProvider({
-              ...authorization,
-              path: "/api/v2/team",
-            })
-          );
           return boundTaskToolOutput({
-            workspaces: value.teams.map((item) => ({
-              id: String(item.id),
-              name: item.name,
-            })),
+            workspaces: await listWorkspaces(authorization),
           });
         }
         case "list_spaces": {
@@ -252,10 +274,11 @@ export const callClickUpTool = async (input: {
         }
         case "list_tasks": {
           const args = listTasksInput.parse(input.arguments);
+          const page = args.page ?? 0;
           const query = new URLSearchParams({
             archived: "false",
             include_closed: "true",
-            page: String(args.page ?? 0),
+            page: String(page),
           });
           const value = tasksSchema.parse(
             await requestTaskProvider({
@@ -263,14 +286,18 @@ export const callClickUpTool = async (input: {
               path: `/api/v2/list/${args.listId}/task?${query}`,
             })
           );
+          const hasMore =
+            value.last_page === undefined
+              ? value.tasks.length === 100
+              : !value.last_page;
           return {
-            nextPage: (
-              value.last_page === undefined
-                ? value.tasks.length === 100
-                : !value.last_page
-            )
-              ? (args.page ?? 0) + 1
-              : undefined,
+            ...(hasMore &&
+              (Number.isSafeInteger(page + 1)
+                ? { nextPage: page + 1 }
+                : {
+                    continuationUnavailable:
+                      "This list reached the supported page limit.",
+                  })),
             tasks: value.tasks.map((task) => ({
               dueDate: task.due_date ?? undefined,
               id: task.id,

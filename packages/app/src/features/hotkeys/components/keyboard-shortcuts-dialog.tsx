@@ -24,13 +24,17 @@ import { Icon } from "@quieter/ui/icon";
 import { IconButtonTooltip } from "@quieter/ui/icon-button-tooltip";
 import { Kbd } from "@quieter/ui/kbd";
 
+import type { AppCommand } from "../domain/app-commands";
+
 type KeyboardShortcutsDialogProps = {
+  commands?: readonly AppCommand[];
   onOpenChange: (open: boolean) => void;
   open: boolean;
 };
 
 type ShortcutViewItem = {
   context?: string;
+  equivalent?: KeyboardShortcutId;
   id: KeyboardShortcutId;
   label?: string;
 };
@@ -92,13 +96,34 @@ const SHORTCUT_VIEW_SECTIONS: readonly ShortcutViewSection[] = [
     items: [
       {
         context: "List and detail, returns to Inbox from Done",
+        equivalent: "detail-done",
         id: "list-done",
       },
-      { context: "List and detail", id: "list-important" },
-      { context: "Gmail only, outside Trash", id: "list-trash" },
-      { context: "Gmail only, outside Spam", id: "list-spam" },
-      { context: "List and detail", id: "list-mark-read" },
-      { context: "List and detail", id: "list-mark-unread" },
+      {
+        context: "List and detail",
+        equivalent: "detail-important",
+        id: "list-important",
+      },
+      {
+        context: "When available for the conversation",
+        equivalent: "detail-trash",
+        id: "list-trash",
+      },
+      {
+        context: "When available for the conversation",
+        equivalent: "detail-spam",
+        id: "list-spam",
+      },
+      {
+        context: "List and detail",
+        equivalent: "detail-mark-read",
+        id: "list-mark-read",
+      },
+      {
+        context: "List and detail",
+        equivalent: "detail-mark-unread",
+        id: "list-mark-unread",
+      },
     ],
     title: "Mail actions",
   },
@@ -116,7 +141,13 @@ const getShortcutById = (id: KeyboardShortcutId): KeyboardShortcut => {
   return shortcut;
 };
 
-const ShortcutKeys = ({ shortcut }: { shortcut: KeyboardShortcut }) => {
+const ShortcutKeys = ({
+  shortcut,
+  unavailable,
+}: {
+  shortcut: KeyboardShortcut;
+  unavailable: boolean;
+}) => {
   const characterShortcutsEnabled = useCharacterShortcutsEnabled();
   const activeBindings = getShortcutDisplay(
     shortcut,
@@ -127,6 +158,9 @@ const ShortcutKeys = ({ shortcut }: { shortcut: KeyboardShortcut }) => {
     return (
       <span className="text-caption text-muted-fg">Off in Preferences</span>
     );
+  }
+  if (unavailable) {
+    return <span className="text-caption text-muted-fg">Unavailable here</span>;
   }
   return (
     <div className="flex flex-wrap justify-end gap-1.5">
@@ -162,9 +196,37 @@ const ShortcutKeys = ({ shortcut }: { shortcut: KeyboardShortcut }) => {
   );
 };
 
-const ShortcutRow = ({ item }: { item: ShortcutViewItem }) => {
+const ShortcutRow = ({
+  commands,
+  item,
+}: {
+  commands: readonly AppCommand[] | undefined;
+  item: ShortcutViewItem;
+}) => {
   const shortcut = getShortcutById(item.id);
+  const matching = commands?.filter(
+    ({ shortcutId }) =>
+      shortcutId === item.id ||
+      (item.equivalent !== undefined && shortcutId === item.equivalent)
+  );
+  const unavailable = matching?.find(
+    (command) => command.state === "unavailable" && command.fallback !== true
+  );
+  const reason =
+    matching?.some(
+      ({ state, fallback }) =>
+        state === "available" &&
+        (fallback !== true || unavailable === undefined)
+    ) === true
+      ? undefined
+      : ((unavailable?.state === "unavailable"
+          ? unavailable.reason
+          : undefined) ??
+        (commands !== undefined && item.equivalent !== undefined
+          ? "This action is unavailable in the current view."
+          : undefined));
   const context =
+    reason ??
     item.context ??
     shortcut.description ??
     (shortcut.status === "coming-soon" ? "Coming soon" : null);
@@ -179,18 +241,17 @@ const ShortcutRow = ({ item }: { item: ShortcutViewItem }) => {
         >
           {item.label ?? shortcut.label}
         </p>
-        {context !== undefined && context !== "" ? (
-          <p className="mt-0.5 truncate text-caption/5 text-muted-fg">
-            {context}
-          </p>
+        {context !== null && context !== "" ? (
+          <p className="mt-0.5 text-caption/5 text-muted-fg">{context}</p>
         ) : null}
       </div>
-      <ShortcutKeys shortcut={shortcut} />
+      <ShortcutKeys shortcut={shortcut} unavailable={reason !== undefined} />
     </div>
   );
 };
 
 export const KeyboardShortcutsDialog = ({
+  commands,
   onOpenChange,
   open,
 }: KeyboardShortcutsDialogProps) => (
@@ -223,6 +284,7 @@ export const KeyboardShortcutsDialog = ({
               <SettingsCard>
                 {section.items.map((item) => (
                   <ShortcutRow
+                    commands={commands}
                     item={item}
                     key={`${section.title}-${item.id}`}
                   />

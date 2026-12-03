@@ -6,6 +6,18 @@ import type { AgentCatalogTool } from "./catalog";
 
 const maxActionChanges = 3;
 
+export const assertQuickActionDraftAccess = (input: {
+  savesDraft: boolean;
+  shared: boolean;
+}) => {
+  if (input.savesDraft && input.shared) {
+    throw new ORPCError("FORBIDDEN", {
+      message:
+        "Quick actions can prepare reply drafts only in a private inbox. In this shared inbox, ask for a summary or specific details instead.",
+    });
+  }
+};
+
 export const getAgentChangeLimitReason = (
   specification: ActionSpecification
 ) => {
@@ -59,6 +71,21 @@ export const matchesAgentEligibility = (
       (message.bodyText ?? "").toLowerCase().includes(text.toLowerCase())
     )
   );
+};
+
+export const checkMailActionEligibility = async (input: {
+  eligibility: ActionSpecification["eligibility"];
+  matchesSemantic: () => Promise<boolean>;
+  message: PolicyMessage;
+  semantic: string;
+}) => {
+  if (
+    input.eligibility &&
+    !matchesAgentEligibility(input.eligibility, input.message)
+  ) {
+    return false;
+  }
+  return input.semantic === "" || (await input.matchesSemantic());
 };
 
 const contentPaths: Partial<Record<string, string[]>> = {

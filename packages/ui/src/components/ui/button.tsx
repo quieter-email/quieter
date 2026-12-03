@@ -77,7 +77,10 @@ export const buttonVariants = cva(
         className: "active:bg-secondary-active",
         variant: "secondary",
       },
-      { chrome: "toolbar", className: "rounded-xl" },
+      {
+        chrome: "toolbar",
+        className: "rounded-tray-control",
+      },
       {
         className: "aria-pressed:bg-control-active",
         size: "field",
@@ -138,7 +141,7 @@ export const buttonVariants = cva(
         lg: "h-10 px-5 text-body-lg [&_svg]:size-4.5",
         sm: "h-7 px-2.5 text-body-sm [&_svg]:size-3.5",
         text: "h-auto min-h-4 p-0 text-caption font-normal",
-        xs: "h-6 px-2 text-caption [&_svg]:size-3",
+        xs: "h-6 gap-1.5 px-2 text-caption [&_svg]:size-3",
       },
       variant: {
         // Large selectable card, e.g. the mailbox-type options.
@@ -176,7 +179,7 @@ export const buttonVariants = cva(
         secondary:
           "bg-secondary text-secondary-fg shadow-sm hover:bg-secondary-hover",
         toolbar:
-          "rounded-xl bg-control text-muted-fg hover:bg-control-hover hover:text-fg [&_svg]:size-3.5",
+          "rounded-tray-control bg-control text-muted-fg hover:bg-control-hover hover:text-fg [&_svg]:size-3.5",
       },
     },
   }

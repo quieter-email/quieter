@@ -4,7 +4,11 @@ import { serverEnv } from "@quieter/env/server";
 import { z } from "zod";
 
 import { linearReadTools } from "./contracts";
-import { getLinearAccessTokenForUser, LINEAR_MCP_URL } from "./runtime";
+import {
+  ConnectorHttpError,
+  LINEAR_MCP_URL,
+  runAuthorizedConnector,
+} from "./runtime";
 
 const MCP_REQUEST_TIMEOUT_MS = 20_000;
 const DEFAULT_MAX_CALLS = 4;
@@ -48,15 +52,25 @@ const createBoundedFetch = (signal?: AbortSignal): typeof fetch =>
         signals.push(init.signal);
       }
 
-      return await fetch(input, { ...init, signal: AbortSignal.any(signals) });
+      const response = await fetch(input, {
+        ...init,
+        signal: AbortSignal.any(signals),
+      });
+      // The SDK can turn a JSON-RPC response body into an error without its HTTP status.
+      if (init?.method === "POST" && response.status === 401) {
+        await response.body?.cancel().catch(() => null);
+        throw new ConnectorHttpError("Linear rejected the account.", 401);
+      }
+      return response;
     },
     { preconnect: workersFetch.preconnect }
   );
-const withLinearMcpClient = async <TValue>(
-  input: { accessToken: string; signal?: AbortSignal },
-  run: (client: MCPClient) => Promise<TValue>
-) => {
+const openLinearMcpConnection = async (input: {
+  accessToken: string;
+  signal?: AbortSignal;
+}) => {
   const client = await createMCPClient({
+    maxRetries: 0,
     transport: {
       fetch: createBoundedFetch(input.signal),
       headers: { Authorization: `Bearer ${input.accessToken}` },
@@ -64,11 +78,92 @@ const withLinearMcpClient = async <TValue>(
       url: LINEAR_MCP_URL,
     },
   });
+  let tools: ReturnType<MCPClient["listTools"]> | undefined;
+  return {
+    client,
+    listTools: async (signal?: AbortSignal, refresh = false) => {
+      signal?.throwIfAborted();
+      const request =
+        !refresh && tools !== undefined
+          ? tools
+          : client.listTools({ options: { signal } });
+      tools = request;
+      try {
+        return await request;
+      } catch (error) {
+        if (tools === request) {
+          tools = undefined;
+        }
+        throw error;
+      }
+    },
+  };
+};
+
+type LinearMcpConnection = Awaited<ReturnType<typeof openLinearMcpConnection>>;
+
+export const createLinearMcpScope = (signal: AbortSignal) => {
+  const connections = new Map<string, Promise<LinearMcpConnection>>();
+  let closed = false;
+  return {
+    close: async () => {
+      closed = true;
+      const active = [...connections.values()];
+      connections.clear();
+      await Promise.allSettled(
+        active.map(async (connection) => {
+          const { client } = await connection;
+          await client.close();
+        })
+      );
+    },
+    get: async (connectionId: string, accessToken: string) => {
+      signal.throwIfAborted();
+      if (closed) {
+        throw new Error("This connected account session has ended.");
+      }
+      const key = JSON.stringify([connectionId, accessToken]);
+      const existing = connections.get(key);
+      if (existing !== undefined) {
+        return await existing;
+      }
+      const connection = openLinearMcpConnection({ accessToken, signal });
+      connections.set(key, connection);
+      try {
+        return await connection;
+      } catch (error) {
+        if (connections.get(key) === connection) {
+          connections.delete(key);
+        }
+        throw error;
+      }
+    },
+  };
+};
+
+export type LinearMcpScope = ReturnType<typeof createLinearMcpScope>;
+
+const withLinearMcpClient = async <TValue>(
+  input: {
+    accessToken: string;
+    connectionId?: string;
+    scope?: LinearMcpScope;
+    signal?: AbortSignal;
+  },
+  run: (connection: LinearMcpConnection) => Promise<TValue>
+) => {
+  input.signal?.throwIfAborted();
+  if (input.scope !== undefined && input.connectionId !== undefined) {
+    return await run(
+      await input.scope.get(input.connectionId, input.accessToken)
+    );
+  }
+  const connection = await openLinearMcpConnection(input);
 
   try {
-    return await run(client);
+    return await run(connection);
   } finally {
-    await client.close();
+    await connection.client.close();
   }
 };
 
@@ -118,27 +213,34 @@ const callTool = async (input: {
   call: LinearMcpToolCallInput;
   client: MCPClient;
   maxOutputBytes: number;
+  signal?: AbortSignal;
 }): Promise<LinearMcpToolCallResult> => {
   const startedAt = Date.now();
   const base = {
     ...(input.call.arguments ? { arguments: input.call.arguments } : {}),
     toolName: input.call.toolName,
   };
+  const mutates = isMutatingLinearMcpTool({ name: input.call.toolName });
 
+  if (
+    serverEnv.QUIETER_DEPLOYMENT_ENV === "local" &&
+    (serverEnv.QUIETER_LOCAL_PROVIDER_MODE !== "write" ||
+      serverEnv.QUIETER_LOCAL_LINEAR_WRITES !== true) &&
+    mutates
+  ) {
+    return {
+      ...base,
+      durationMs: Date.now() - startedAt,
+      error:
+        "This development environment can read connected accounts, but cannot change them.",
+      status: "error",
+    };
+  }
   try {
-    if (
-      serverEnv.QUIETER_DEPLOYMENT_ENV === "local" &&
-      (serverEnv.QUIETER_LOCAL_PROVIDER_MODE !== "write" ||
-        serverEnv.QUIETER_LOCAL_LINEAR_WRITES !== true) &&
-      isMutatingLinearMcpTool({ name: input.call.toolName })
-    ) {
-      throw new Error(
-        "This development environment can read connected accounts, but cannot change them."
-      );
-    }
     const output: unknown = await input.client.callTool({
       arguments: input.call.arguments ?? {},
       name: input.call.toolName,
+      options: { signal: input.signal },
     });
     // MCP reports in-band tool failures through isError instead of the
     // transport rejecting, so a resolved result can still be an error.
@@ -173,10 +275,17 @@ const callTool = async (input: {
       status: "success",
     };
   } catch (error) {
+    if (error instanceof ConnectorHttpError && error.status === 401) {
+      throw error;
+    }
+    const message =
+      error instanceof Error ? error.message : "Tool call failed.";
     return {
       ...base,
       durationMs: Date.now() - startedAt,
-      error: error instanceof Error ? error.message : "Tool call failed.",
+      error: mutates
+        ? "The change could not be confirmed. Check the affected item before trying again."
+        : message,
       status: "error",
     };
   }
@@ -184,64 +293,84 @@ const callTool = async (input: {
 
 export const listLinearMcpToolsForUser = async (input: {
   connectionId?: string;
+  refresh?: boolean;
+  scope?: LinearMcpScope;
   signal?: AbortSignal;
   userId: string;
-}): Promise<LinearMcpToolDescriptor[]> => {
-  const accessToken = await getLinearAccessTokenForUser(input);
-  return await withLinearMcpClient(
-    { accessToken, signal: input.signal },
-    async (client) => {
-      const { tools } = await client.listTools();
-      return tools.map((tool) => ({
-        ...(tool.description === undefined
-          ? {}
-          : { description: tool.description }),
-        ...(tool.inputSchema === undefined
-          ? {}
-          : { inputSchema: tool.inputSchema }),
-        name: tool.name,
-      }));
-    }
+}): Promise<LinearMcpToolDescriptor[]> =>
+  await runAuthorizedConnector(
+    { ...input, provider: "linear" },
+    async (accessToken, signal) =>
+      await withLinearMcpClient(
+        { ...input, accessToken, signal },
+        async (connection) => {
+          const { tools } = await connection.listTools(signal, input.refresh);
+          return tools.map((tool) => ({
+            ...(tool.description === undefined
+              ? {}
+              : { description: tool.description }),
+            ...(tool.inputSchema === undefined
+              ? {}
+              : { inputSchema: tool.inputSchema }),
+            name: tool.name,
+          }));
+        }
+      )
   );
-};
 
 export const runLinearMcpToolCallsForUser = async (input: {
   calls: LinearMcpToolCallInput[];
   connectionId?: string;
   maxCalls?: number;
   maxOutputBytes?: number;
+  scope?: LinearMcpScope;
   signal?: AbortSignal;
   userId: string;
+  writeCatalogAlreadyReviewed?: boolean;
 }): Promise<LinearMcpToolCallResult[]> => {
-  const accessToken = await getLinearAccessTokenForUser(input);
-  return await withLinearMcpClient(
-    { ...input, accessToken },
-    async (client) => {
-      const { tools } = await client.listTools();
-      const results: LinearMcpToolCallResult[] = [];
-      for (const call of input.calls.slice(
-        0,
-        input.maxCalls ?? DEFAULT_MAX_CALLS
-      )) {
-        const descriptor = tools.find((tool) => tool.name === call.toolName);
-        if (!descriptor) {
-          throw new Error(
-            "The connected action is no longer available. Review it again."
+  const calls = input.calls.slice(0, input.maxCalls ?? DEFAULT_MAX_CALLS);
+  const includesWrite = calls.some((call) =>
+    isMutatingLinearMcpTool({ name: call.toolName })
+  );
+  return await runAuthorizedConnector(
+    {
+      ...input,
+      provider: "linear",
+      replayAfterRefresh: includesWrite ? false : undefined,
+    },
+    async (accessToken, signal) =>
+      await withLinearMcpClient(
+        { ...input, accessToken, signal },
+        async (connection) => {
+          const { tools } = await connection.listTools(
+            signal,
+            includesWrite && input.writeCatalogAlreadyReviewed !== true
           );
+          const results: LinearMcpToolCallResult[] = [];
+          for (const call of calls) {
+            const descriptor = tools.find(
+              (tool) => tool.name === call.toolName
+            );
+            if (!descriptor) {
+              throw new Error(
+                "The connected action is no longer available. Review it again."
+              );
+            }
+            const schema = z.fromJSONSchema(
+              z.record(z.string(), z.unknown()).parse(descriptor.inputSchema)
+            );
+            schema.parse(call.arguments ?? {});
+            // oxlint-disable-next-line eslint/no-await-in-loop -- Tool calls may depend on earlier results or mutate the same workspace.
+            const result = await callTool({
+              call,
+              client: connection.client,
+              maxOutputBytes: input.maxOutputBytes ?? DEFAULT_MAX_OUTPUT_BYTES,
+              signal,
+            });
+            results.push(result);
+          }
+          return results;
         }
-        const schema = z.fromJSONSchema(
-          z.record(z.string(), z.unknown()).parse(descriptor.inputSchema)
-        );
-        schema.parse(call.arguments ?? {});
-        // oxlint-disable-next-line eslint/no-await-in-loop -- Tool calls may depend on earlier results or mutate the same workspace.
-        const result = await callTool({
-          call,
-          client,
-          maxOutputBytes: input.maxOutputBytes ?? DEFAULT_MAX_OUTPUT_BYTES,
-        });
-        results.push(result);
-      }
-      return results;
-    }
+      )
   );
 };

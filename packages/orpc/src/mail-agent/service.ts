@@ -14,6 +14,7 @@ import {
   mailboxAgentRevision,
   mailboxAgentRun,
   mailboxPersonalAgentSetting,
+  mailboxQuickAction,
 } from "@quieter/database/schema";
 import type { MailboxAgentUsage } from "@quieter/database/schema";
 import { reportError } from "@quieter/observability";
@@ -704,6 +705,8 @@ const getAgentRunHistory = async (input: {
     .limit(input.threadId ? 8 : 12);
   return await db
     .select({
+      actionId: mailboxAgentRun.actionId,
+      actionTitle: mailboxQuickAction.title,
       createdAt: mailboxAgentRun.createdAt,
       draftId: mailboxAgentRun.draftId,
       errorMessage: mailboxAgentRun.errorMessage,
@@ -715,6 +718,14 @@ const getAgentRunHistory = async (input: {
       threadId: mailboxAgentRun.threadId,
     })
     .from(mailboxAgentRun)
+    .leftJoin(
+      mailboxQuickAction,
+      and(
+        eq(mailboxQuickAction.id, mailboxAgentRun.actionId),
+        eq(mailboxQuickAction.mailboxId, mailboxAgentRun.mailboxId),
+        eq(mailboxQuickAction.userId, mailboxAgentRun.actorUserId)
+      )
+    )
     .where(
       and(
         scope,
@@ -764,6 +775,7 @@ const getPreviousManualActionRuns = async (
       and(
         eq(mailboxAgentRun.mailboxId, input.mailboxId),
         eq(mailboxAgentRun.actorUserId, input.userId),
+        isNull(mailboxAgentRun.actionId),
         or(
           eq(mailboxAgentRun.messageId, input.messageId),
           and(
@@ -843,18 +855,24 @@ export const getMailAgentThreadResults = async (input: {
             )
           );
   return {
+    activeActionName: state.active?.specification.review.summary ?? null,
     activeRevisionId: state.setting.activeRevisionId,
     canRun: state.canRun,
     previousRunId,
     repeatRunId,
     runBlockedReason: state.runBlockedReason,
-    runs: runs.map(({ revisionId, ...run }) => {
+    runs: runs.map(({ actionTitle, revisionId, ...run }) => {
       const revision = revisions.find(
         (candidate) => candidate.id === revisionId
+      );
+      const specification = actionSpecificationSchema.safeParse(
+        revision?.specification
       );
       const manifest = savedManifestSchema.safeParse(revision?.manifest);
       return {
         ...run,
+        actionName:
+          actionTitle ?? specification.data?.review.summary ?? "Action",
         effects: effects
           .filter((effect) => effect.runId === run.id)
           .map((effect) =>

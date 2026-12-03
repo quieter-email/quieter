@@ -9,6 +9,8 @@ import type { MessageListMailboxContext } from "@quieter/app/features/message-li
 import type { ThreadListEntry } from "@quieter/app/lib/gmail/thread-list";
 import type { MessageListItem } from "@quieter/app/lib/mail";
 
+import type { MailSnoozeAttempt } from "../domain/mail-snooze";
+
 type MessageAction =
   | "markMessageAsRead"
   | "markMessageAsSpam"
@@ -203,7 +205,11 @@ export const createUnifiedInboxActions = ({
         attempt
       );
     },
-    applyThreadsSnooze: async (threads, command, attempt = new Map()) => {
+    applyThreadsSnooze: async (threads, command, activeAttempt) => {
+      const attempt: MailSnoozeAttempt = activeAttempt ?? {
+        pending: new Map(),
+        reopen: false,
+      };
       const groups = new Map<
         string,
         { context: MessageListMailboxContext; threads: ThreadListEntry[] }
@@ -251,16 +257,18 @@ export const createUnifiedInboxActions = ({
       const results = await Promise.allSettled(
         [...groups.values()].map(
           async ({ context, threads: sourceThreads }) => {
-            const apply = async () => {
+            try {
               await context.mailboxActions.applyThreadsSnooze(
                 sourceThreads,
                 command,
                 attempt
               );
-              attempt.delete(context.mailboxId);
-            };
-            attempt.set(context.mailboxId, apply);
-            await apply();
+            } catch (error) {
+              if (!attempt.pending.has(context.mailboxId)) {
+                attempt.reopen = true;
+              }
+              throw error;
+            }
           }
         )
       );

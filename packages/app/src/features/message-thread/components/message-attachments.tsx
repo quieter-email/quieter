@@ -20,13 +20,12 @@ import {
   downloadAttachmentFromServer,
   startMessageAttachmentDrag,
 } from "@quieter/app/lib/mail/attachments";
-import { getErrorMessage } from "@quieter/app/lib/orpc-errors";
 import { subscribeQuerySessionInvalidation } from "@quieter/app/lib/query-persister";
 import { Button } from "@quieter/ui/button";
 import { cn } from "@quieter/ui/cn";
 import { Icon } from "@quieter/ui/icon";
 import { useQueryClient } from "@tanstack/react-query";
-import { Fragment, useState } from "react";
+import { Fragment, useId, useState } from "react";
 
 import { CalendarInvitationDialog } from "./calendar-invitation-dialog";
 
@@ -201,26 +200,28 @@ export const MessageAttachments = ({
 }: MessageAttachmentsProps) => {
   const userId = authClient.useSession().data?.user.id;
   const queryClient = useQueryClient();
+  const errorIdPrefix = useId();
   const [calendarAttachment, setCalendarAttachment] =
     useState<ThreadAttachment | null>(null);
-  const [activeDownloads, setActiveDownloads] = useState<Set<string>>(
-    () => new Set()
+  const [downloads, setDownloads] = useState<Map<string, "pending" | "failed">>(
+    () => new Map()
   );
-  const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
   if (attachments.length === 0) {
     return null;
   }
 
-  const handleDownload = async (attachment: ThreadAttachment) => {
-    const attachmentKey = `${attachment.messageId}:${attachment.attachmentId}`;
-    setActiveDownloads((active) => new Set(active).add(attachmentKey));
-    setErrorMessage(null);
+  const handleDownload = async (
+    attachment: ThreadAttachment,
+    attachmentKey: string
+  ) => {
+    setDownloads((current) => new Map(current).set(attachmentKey, "pending"));
     const controller = new AbortController();
     const unsubscribe = subscribeQuerySessionInvalidation(queryClient, () => {
       controller.abort();
     });
 
+    let failed = false;
     try {
       await downloadAttachmentFromServer(
         mailboxId,
@@ -233,17 +234,22 @@ export const MessageAttachments = ({
       );
     } catch (error) {
       if (!controller.signal.aborted) {
-        toastError(error, { boundary: "attachment-download" });
-        setErrorMessage(
-          getErrorMessage(error, `Could not download ${attachment.fileName}.`)
-        );
+        failed = true;
+        toastError(error, {
+          boundary: "attachment-download",
+          fallback: `Could not download ${attachment.fileName}. Try again.`,
+        });
       }
     } finally {
       unsubscribe();
-      setActiveDownloads((active) => {
-        const remaining = new Set(active);
-        remaining.delete(attachmentKey);
-        return remaining;
+      setDownloads((current) => {
+        const next = new Map(current);
+        if (failed) {
+          next.set(attachmentKey, "failed");
+        } else {
+          next.delete(attachmentKey);
+        }
+        return next;
       });
     }
   };
@@ -264,9 +270,15 @@ export const MessageAttachments = ({
         />
       ) : null}
       <div className="flex min-w-0 flex-wrap items-center gap-1">
-        {attachments.map((attachment) => {
-          const attachmentKey = `${attachment.messageId}:${attachment.attachmentId}`;
-          const isDownloadPending = activeDownloads.has(attachmentKey);
+        {attachments.map((attachment, index) => {
+          const attachmentKey = JSON.stringify([
+            mailboxId,
+            attachment.messageId,
+            attachment.attachmentId,
+          ]);
+          const status = downloads.get(attachmentKey);
+          const isDownloadPending = status === "pending";
+          const errorId = `${errorIdPrefix}-${index}`;
           const isCalendarInvite = isCalendarAttachment(attachment);
           const sizeLabel =
             attachment.size > 0 ? formatAttachmentSize(attachment.size) : null;
@@ -302,70 +314,73 @@ export const MessageAttachments = ({
                 </Button>
               ) : null}
 
-              <Button
-                aria-busy={isDownloadPending}
-                className="max-w-full min-w-0"
-                disabled={isDownloadPending}
-                draggable={!isDownloadPending}
-                onDragEnd={clearMessageAttachmentDrag}
-                onDragStart={(event) => {
-                  startMessageAttachmentDrag(event.dataTransfer, {
-                    attachment,
-                    mailboxId,
-                    messageId: attachment.messageId,
-                  });
-                }}
-                onClick={() => {
-                  void handleDownload(attachment);
-                }}
-                title={
-                  isDownloadPending
-                    ? `Downloading ${attachment.fileName}`
-                    : attachment.fileName
-                }
-                size="compact"
-                type="button"
-                variant="secondary"
-              >
-                <span className="flex size-5 shrink-0 items-center justify-center text-muted-fg">
-                  <Icon
-                    aria-hidden="true"
-                    animation={isDownloadPending ? "pulse" : undefined}
-                    size={14}
-                    tone={isDownloadPending ? "default" : undefined}
-                    icon={isDownloadPending ? Download01Icon : typeIcon}
-                  />
-                </span>
+              <div className="max-w-full min-w-0">
+                <Button
+                  aria-busy={isDownloadPending}
+                  aria-describedby={status === "failed" ? errorId : undefined}
+                  className="max-w-full min-w-0"
+                  disabled={isDownloadPending}
+                  draggable={!isDownloadPending}
+                  onDragEnd={clearMessageAttachmentDrag}
+                  onDragStart={(event) => {
+                    startMessageAttachmentDrag(event.dataTransfer, {
+                      attachment,
+                      mailboxId,
+                      messageId: attachment.messageId,
+                    });
+                  }}
+                  onClick={() => {
+                    void handleDownload(attachment, attachmentKey);
+                  }}
+                  title={
+                    isDownloadPending
+                      ? `Downloading ${attachment.fileName}`
+                      : attachment.fileName
+                  }
+                  size="compact"
+                  type="button"
+                  variant="secondary"
+                >
+                  <span className="flex size-5 shrink-0 items-center justify-center text-muted-fg">
+                    <Icon
+                      aria-hidden="true"
+                      animation={isDownloadPending ? "pulse" : undefined}
+                      size={14}
+                      tone={isDownloadPending ? "default" : undefined}
+                      icon={isDownloadPending ? Download01Icon : typeIcon}
+                    />
+                  </span>
 
-                {sizeLabel !== null &&
-                sizeLabel !== undefined &&
-                sizeLabel !== "" ? (
-                  <span className="grid min-w-0 grid-cols-[minmax(0,1fr)_auto] items-center gap-1">
-                    <span className="truncate font-medium">
+                  {sizeLabel !== null &&
+                  sizeLabel !== undefined &&
+                  sizeLabel !== "" ? (
+                    <span className="grid min-w-0 grid-cols-[minmax(0,1fr)_auto] items-center gap-1">
+                      <span className="truncate font-medium">
+                        {attachment.fileName}
+                      </span>
+                      <span className="shrink-0 whitespace-nowrap text-muted-fg tabular-nums">
+                        {sizeLabel}
+                      </span>
+                    </span>
+                  ) : (
+                    <span className="min-w-0 truncate font-medium">
                       {attachment.fileName}
                     </span>
-                    <span className="shrink-0 whitespace-nowrap text-muted-fg tabular-nums">
-                      {sizeLabel}
-                    </span>
-                  </span>
-                ) : (
-                  <span className="min-w-0 truncate font-medium">
-                    {attachment.fileName}
-                  </span>
+                  )}
+                </Button>
+                {status === "failed" && (
+                  <p
+                    className="mt-1 text-caption text-destructive"
+                    id={errorId}
+                  >
+                    Download failed. Select the file to try again.
+                  </p>
                 )}
-              </Button>
+              </div>
             </Fragment>
           );
         })}
       </div>
-
-      {errorMessage !== null &&
-      errorMessage !== undefined &&
-      errorMessage !== "" ? (
-        <p className="mt-1.5 text-caption/snug text-destructive">
-          {errorMessage}
-        </p>
-      ) : null}
     </section>
   );
 };

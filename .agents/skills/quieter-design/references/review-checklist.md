@@ -19,6 +19,7 @@ Use the relevant sections for a focused change. Use all sections and an explicit
 - Is the layer inset separate from internal content padding?
 - Do equivalent sibling Sections share edge alignment, inset, and radius?
 - Do inset layers use the 8px inset and their role radius rather than subtracting padding from the outer radius?
+- Do controls inside a tray use `rounded-tray-control` so their corners stay concentric with the tray?
 - Do control-sized children retain their appropriate smaller shape?
 - Are top-left, top-right, bottom-left, and bottom-right painted consistently?
 - Do gradients, selection, focus, and hover follow the same owner shape?

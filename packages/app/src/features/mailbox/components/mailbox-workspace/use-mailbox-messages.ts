@@ -264,27 +264,40 @@ export const useMailboxMessages = ({
       normalizedQuery
     );
 
-    await queryClient.cancelQueries({ queryKey: liveSyncQueryKey });
-    await queryClient.cancelQueries({ queryKey: messagesQueryKey });
-
     setIsManualRefreshing(true);
-    const refreshError = await syncMessages(
-      queryClient,
-      selectedMailboxId,
-      activeMailbox,
-      normalizedQuery
-    )
-      .then(() => null)
-      .catch((error: unknown) => error)
-      .finally(() => {
-        setIsManualRefreshing(false);
-      });
-
-    if (refreshError !== null && refreshError !== undefined) {
-      markMailboxNeedsReconnectInCache(queryClient, refreshError);
-      throw refreshError instanceof Error
-        ? refreshError
-        : new Error("Mailbox synchronization failed.", { cause: refreshError });
+    try {
+      await queryClient.cancelQueries({ queryKey: liveSyncQueryKey });
+      await queryClient.cancelQueries({ queryKey: messagesQueryKey });
+      if (
+        normalizedQuery.length === 0 &&
+        (activeMailbox === "important" || activeMailbox === "unread")
+      ) {
+        await refreshLoadedMessagesPages(
+          queryClient,
+          selectedMailboxId,
+          activeMailbox,
+          normalizedQuery,
+          {
+            preserveUnrefreshedPages: false,
+            prioritizeOverLiveSync: true,
+            refreshThreads: true,
+          }
+        );
+      } else {
+        await syncMessages(
+          queryClient,
+          selectedMailboxId,
+          activeMailbox,
+          normalizedQuery
+        );
+      }
+    } catch (error) {
+      markMailboxNeedsReconnectInCache(queryClient, error);
+      throw error instanceof Error
+        ? error
+        : new Error("Mailbox synchronization failed.", { cause: error });
+    } finally {
+      setIsManualRefreshing(false);
     }
   }, [activeMailbox, normalizedQuery, queryClient, selectedMailboxId]);
 

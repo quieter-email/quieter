@@ -12,6 +12,7 @@ import { MotionConfig } from "motion/react";
 import { createRoot } from "react-dom/client";
 
 import "@quieter/app/styles.css";
+import "@quieter/app/product-radius.css";
 
 const rootRoute = createRootRoute();
 const catalogRoute = createRoute({

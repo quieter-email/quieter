@@ -33,6 +33,7 @@ import {
   warmSettingsDestination,
 } from "@quieter/app/lib/background-prefetch";
 import {
+  chatQueryOptions,
   chatsQueryOptions,
   getChatQueryKey,
   getChatsQueryKey,
@@ -45,10 +46,13 @@ import { orpc } from "@quieter/app/lib/orpc";
 import { getErrorMessage } from "@quieter/app/lib/orpc-errors";
 import { usePreviewPersona } from "@quieter/app/lib/preview-personas";
 import { mailboxSearchSchema } from "@quieter/app/route-search";
-import type { RouterOutputs } from "@quieter/orpc";
 import { toast } from "@quieter/ui/toast";
 import { useHotkey } from "@tanstack/react-hotkeys";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import {
+  useInfiniteQuery,
+  useMutation,
+  useQueryClient,
+} from "@tanstack/react-query";
 import { useRouter } from "@tanstack/react-router";
 import type { ComponentProps } from "react";
 import {
@@ -75,70 +79,109 @@ type MailboxWorkspaceProps = {
 };
 
 const useChatActions = ({
-  activeChatId,
-  chats,
   selectedMailboxId,
   setMailboxSearch,
 }: {
-  activeChatId: string | undefined;
-  chats: RouterOutputs["chat"]["list"];
   selectedMailboxId: string | null;
   setMailboxSearch: ReturnType<
     typeof useMailWorkspaceRouteSearch
   >["setMailboxSearch"];
 }) => {
   const queryClient = useQueryClient();
+  const router = useRouter();
   const renameChatMutation = useMutation({
     ...orpc.chat.rename.mutationOptions(),
-    onSuccess: async (_updatedChat, variables) => {
-      await Promise.all([
-        queryClient.invalidateQueries({
-          queryKey: getChatsQueryKey(variables.mailboxId),
-        }),
-        queryClient.invalidateQueries({
-          queryKey: getChatQueryKey(variables.mailboxId, variables.chatId),
-        }),
-      ]);
+    onSuccess: (updatedChat, variables) => {
+      queryClient.setQueryData(
+        chatQueryOptions(variables.mailboxId, variables.chatId).queryKey,
+        (current) =>
+          current === undefined
+            ? undefined
+            : {
+                ...current,
+                title: updatedChat.title,
+                updatedAt: updatedChat.updatedAt,
+              }
+      );
+      queryClient.setQueryData(
+        chatsQueryOptions(variables.mailboxId).queryKey,
+        (current) =>
+          current === undefined
+            ? undefined
+            : {
+                ...current,
+                pages: current.pages.map((page) => ({
+                  ...page,
+                  items: page.items.map((chat) =>
+                    chat.id === updatedChat.id
+                      ? { ...chat, title: updatedChat.title }
+                      : chat
+                  ),
+                })),
+              }
+      );
+      void queryClient.invalidateQueries({
+        queryKey: getChatsQueryKey(variables.mailboxId),
+      });
     },
   });
   const deleteChatMutation = useMutation({
     ...orpc.chat.delete.mutationOptions(),
-    onSuccess: async (_result, variables) => {
+    onSuccess: (_result, variables) => {
       queryClient.removeQueries({
         queryKey: getChatQueryKey(variables.mailboxId, variables.chatId),
       });
-      await queryClient.invalidateQueries({
+      const listOptions = chatsQueryOptions(variables.mailboxId);
+      queryClient.setQueryData(listOptions.queryKey, (current) =>
+        current === undefined
+          ? undefined
+          : {
+              ...current,
+              pages: current.pages.map((page) => ({
+                ...page,
+                items: page.items.filter(
+                  (chat) => chat.id !== variables.chatId
+                ),
+              })),
+            }
+      );
+      void queryClient.invalidateQueries({
         queryKey: getChatsQueryKey(variables.mailboxId),
       });
     },
   });
 
-  const deleteChat = async (deletedChatId: string) => {
+  const handleDeleteChat = async (deletedChatId: string) => {
     if (selectedMailboxId === null || selectedMailboxId === "") {
       return;
     }
 
-    const nextChatId =
-      deletedChatId === activeChatId
-        ? (chats.find((existingChat) => existingChat.id !== deletedChatId)
-            ?.id ?? null)
-        : null;
+    const { mailboxId: routeMailboxId } = router.state.location.search;
 
     await deleteChatMutation.mutateAsync({
       chatId: deletedChatId,
       mailboxId: selectedMailboxId,
     });
 
-    if (deletedChatId === activeChatId) {
-      void setMailboxSearch({
-        chatId: nextChatId,
+    const currentSearch = router.state.location.search;
+    if (
+      currentSearch.mailboxId === routeMailboxId &&
+      currentSearch.chatId === deletedChatId
+    ) {
+      await setMailboxSearch({
+        chatId:
+          queryClient
+            .getQueryData(chatsQueryOptions(selectedMailboxId).queryKey)
+            ?.pages.find((page) => page.items.length > 0)?.items[0]?.id ?? null,
+      }).catch((error: unknown) => {
+        toastError(error, { boundary: "assistant-history-navigation" });
       });
     }
   };
 
   return {
-    deleteChat,
-    renameChat: async (chatId: string, title: string) => {
+    handleDeleteChat,
+    handleRenameChat: async (chatId: string, title: string) => {
       if (selectedMailboxId === null || selectedMailboxId === "") {
         return;
       }
@@ -570,7 +613,8 @@ const useMailboxWorkspaceActions = ({
       mailbox:
         resolvedView === "all-inboxes" ||
         resolvedView === "labels" ||
-        resolvedView === "rules"
+        resolvedView === "rules" ||
+        resolvedView === "actions"
           ? "inbox"
           : undefined,
       mailboxId:
@@ -953,7 +997,7 @@ export const MailboxWorkspace = ({ user }: MailboxWorkspaceProps) => {
   const opensAllInboxes =
     isStartupRoute && defaultMailboxId === null && firstInboxMailboxId !== null;
   const view = opensAllInboxes ? "all-inboxes" : requestedView;
-  const { data: chats = [] } = useQuery(
+  const chatHistory = useInfiniteQuery(
     chatsQueryOptions(
       isSandboxMode || selectedMailboxProvider === "api"
         ? null
@@ -1111,8 +1155,6 @@ export const MailboxWorkspace = ({ user }: MailboxWorkspaceProps) => {
     view,
   });
   const chatActions = useChatActions({
-    activeChatId: chatId,
-    chats,
     selectedMailboxId,
     setMailboxSearch,
   });
@@ -1236,7 +1278,7 @@ export const MailboxWorkspace = ({ user }: MailboxWorkspaceProps) => {
       isMailboxesError={isMailboxesError}
       isMailboxesPending={isMailboxesPending}
       isManagedDemoMode={isManagedDemoMode}
-      chats={chats}
+      chatHistory={chatHistory}
       draftChatKey={draftChatKey}
       isSnippetMailbox={isSnippetMailbox}
       layoutState={{ isMobileSidebarOpen }}
@@ -1265,12 +1307,8 @@ export const MailboxWorkspace = ({ user }: MailboxWorkspaceProps) => {
       }}
       onSearch={applySearch}
       onCreateChat={createChat}
-      onDeleteChat={(deletedChatId) => {
-        void chatActions.deleteChat(deletedChatId);
-      }}
-      onRenameChat={(renamedChatId, title) => {
-        void chatActions.renameChat(renamedChatId, title);
-      }}
+      onDeleteChat={chatActions.handleDeleteChat}
+      onRenameChat={chatActions.handleRenameChat}
       onReconnectMailbox={(mailbox) => {
         void reconnectMailbox(mailbox);
       }}

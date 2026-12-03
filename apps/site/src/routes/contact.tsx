@@ -31,6 +31,7 @@ function ContactPage() {
     <LegalDocumentPage
       description="How to reach the quieter team."
       title="Contact"
+      updatedOn="2026-10-29"
     >
       <p>
         The fastest way to reach us is by email. We read everything and answer

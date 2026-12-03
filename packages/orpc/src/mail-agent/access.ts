@@ -22,6 +22,7 @@ export const assertAgentMailboxAccess = async (
       organizationId: mailbox.organizationId,
       ownerUserId: mailbox.ownerUserId,
       provider: mailbox.provider,
+      status: mailbox.status,
     })
     .from(mailbox)
     .where(eq(mailbox.id, input.mailboxId))
@@ -94,5 +95,6 @@ export const assertAgentMailboxAccess = async (
         record.managedOwnerUserId !== input.userId ||
         otherGrants.length > 0 ||
         divisionGrants.length > 0),
+    status: record.status,
   };
 };

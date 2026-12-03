@@ -1,9 +1,6 @@
 "use client";
 
-import {
-  readHiddenLabelIds,
-  writeHiddenLabelIds,
-} from "@quieter/app/features/message-labels/domain/sidebar-label-visibility";
+import { updateSidebarLabelVisibility } from "@quieter/app/features/message-labels/domain/sidebar-label-visibility";
 import {
   getDemoLabelAutomation,
   saveDemoLabelAutomation,
@@ -50,10 +47,7 @@ export const useDeleteMailboxLabel = ({
         await rpc.mail.deleteLabel({ labelId, mailboxId });
       }
 
-      const hiddenLabelIds = readHiddenLabelIds(mailboxId);
-      if (hiddenLabelIds.delete(labelId)) {
-        writeHiddenLabelIds(mailboxId, hiddenLabelIds);
-      }
+      updateSidebarLabelVisibility(mailboxId, labelId, "forget");
       await Promise.all([
         queryClient.invalidateQueries({
           queryKey: labelOrganizationQueryOptions(mailboxId).queryKey,

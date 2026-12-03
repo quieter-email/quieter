@@ -17,6 +17,7 @@ import {
   claimAppShortcut,
 } from "@quieter/app/features/hotkeys/domain/hotkey-guards";
 import { isCharacterShortcut } from "@quieter/app/features/hotkeys/domain/keyboard-shortcuts";
+import { getPlacementLimitReason } from "@quieter/app/features/mailbox/components/mailbox-action-handlers";
 import type { BulkConversationOutcome } from "@quieter/app/features/mailbox/components/mailbox-action-handlers";
 import { useMailboxSearchActions } from "@quieter/app/features/mailbox/components/mailbox-workspace/use-mailbox-route-search";
 import { MessageListHeader } from "@quieter/app/features/message-list/components/message-list-header";
@@ -385,6 +386,7 @@ const buildMessageListBulkActions = ({
   isMessageActionPending,
   isThreadActionPending,
   mailboxActions,
+  mailboxContextsByThreadId,
   mailboxProvider,
   runActionThreads,
   actionThreads,
@@ -410,6 +412,7 @@ const buildMessageListBulkActions = ({
   onSnooze: () => void;
   activeMailbox: MailboxCategory;
   mailboxActions: MessageListProps["mailboxActions"];
+  mailboxContextsByThreadId: MessageListProps["mailboxContextsByThreadId"];
   mailboxProvider: MessageListProps["mailboxProvider"];
   runActionThreads: (
     action: (
@@ -461,8 +464,29 @@ const buildMessageListBulkActions = ({
         actionThreads.every(
           (thread) => !thread.threadLabelIds.includes("INBOX")
         ));
+    const placementThreads = returnToInbox
+      ? actionThreads.filter(
+          (thread) =>
+            thread.anchorMessage.snooze === undefined ||
+            !isMailSnoozeLiveStatus(thread.anchorMessage.snooze.status)
+        )
+      : actionThreads;
+    const byMailbox = new Map<string | undefined, ThreadListEntry[]>();
+    for (const thread of placementThreads) {
+      const mailboxId = mailboxContextsByThreadId?.get(
+        thread.threadId
+      )?.mailboxId;
+      const selected = byMailbox.get(mailboxId) ?? [];
+      selected.push(thread);
+      byMailbox.set(mailboxId, selected);
+    }
+    const disabledReason = Array.from(
+      byMailbox.values(),
+      getPlacementLimitReason
+    ).find((reason) => reason !== null);
     actions.push({
-      disabled: isThreadActionPending,
+      disabled: isThreadActionPending || disabledReason !== undefined,
+      disabledReason,
       icon: returnToInbox ? InboxIcon : CheckmarkCircle02Icon,
       id: returnToInbox ? "return-threads-to-inbox" : "mark-threads-done",
       label: `${returnToInbox ? "Return to Inbox" : "Done"}${sharedPlacement ? " for everyone" : ""}`,
@@ -926,6 +950,7 @@ const useMessageListInteractions = ({
     isMessageActionPending: isBulkMessageActionPending,
     isThreadActionPending: isBulkThreadActionPending,
     mailboxActions: props.mailboxActions,
+    mailboxContextsByThreadId: props.mailboxContextsByThreadId,
     mailboxProvider: actionMailboxProvider,
     onSnooze: () => {
       if (!isBulkThreadActionPending) {
@@ -1321,6 +1346,7 @@ export const MessageList = (props: MessageListProps) => {
         search={
           <MessageListSearch
             activeMailbox={props.activeMailbox}
+            activeMessageId={props.activeMessageId}
             focusSearchRef={focusSearchRef}
             isRefreshing={props.isRefreshing}
             mailboxId={props.mailboxId}

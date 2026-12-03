@@ -32,30 +32,37 @@ export const MemoryEditor = ({
   memory?: PersonalMemory;
   onClose: () => void;
   onSaved: () => void;
-  onRefresh: () => Promise<PersonalMemory | undefined>;
+  onRefresh: () => Promise<PersonalMemory | null | undefined>;
 }) => {
   const formId = useId();
   const queryClient = useQueryClient();
   const [content, setContent] = useState(memory?.content ?? "");
   const [latestMemory, setLatestMemory] = useState(memory);
-  const [conflict, setConflict] = useState(false);
-  const [missing, setMissing] = useState(false);
+  const [revision, setRevision] = useState<
+    "current" | "stale" | "updated" | "missing"
+  >("current");
+  const refresh = useMutation({
+    mutationFn: onRefresh,
+    onError(error) {
+      toastError(error, { boundary: "memory-refresh" });
+    },
+    onSuccess(latest) {
+      setLatestMemory(latest ?? undefined);
+      setRevision(latest ? "updated" : "missing");
+      void queryClient.invalidateQueries({ queryKey: orpc.ai.memories.key() });
+    },
+  });
+  const maySave = revision !== "stale" && revision !== "missing";
   const save = useMutation(
     orpc.ai.saveMemory.mutationOptions({
-      async onError(error) {
+      onError(error) {
         if (
           memory !== undefined &&
           error instanceof ORPCError &&
           error.code === "CONFLICT"
         ) {
-          setConflict(true);
-          try {
-            const latest = await onRefresh();
-            setLatestMemory(latest);
-            setMissing(latest === undefined);
-          } catch (refreshError) {
-            toastError(refreshError, { boundary: "memory-refresh" });
-          }
+          setRevision("stale");
+          refresh.mutate();
         }
         toastError(error, {
           boundary: "ai-settings",
@@ -91,7 +98,7 @@ export const MemoryEditor = ({
             id={formId}
             onSubmit={(event) => {
               event.preventDefault();
-              if (missing || save.isPending) {
+              if (!maySave || save.isPending) {
                 return;
               }
               save.mutate({
@@ -116,13 +123,34 @@ export const MemoryEditor = ({
               value={content}
             />
           </form>
-          {conflict ? (
+          {revision === "missing" && (
             <output className="mt-3 block text-body-sm text-muted-fg">
-              {missing
-                ? "This memory is gone or no longer in these results. Your edit is still available to copy."
-                : `Latest saved version: ${latestMemory?.content ?? ""}`}
+              This memory is no longer available. You can still copy your edit.
             </output>
-          ) : null}
+          )}
+          {revision === "updated" && latestMemory && (
+            <output className="mt-3 block text-body-sm text-muted-fg">
+              Latest saved version
+              <span className="block">{latestMemory.content}</span>
+            </output>
+          )}
+          {revision === "stale" && (
+            <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
+              <output className="text-body-sm text-muted-fg">
+                Review the latest version before saving.
+              </output>
+              <Button
+                onClick={() => {
+                  refresh.mutate();
+                }}
+                pending={refresh.isPending}
+                size="sm"
+                variant="secondary"
+              >
+                Reload memory
+              </Button>
+            </div>
+          )}
           {latestMemory ? (
             <div className="mt-3">
               <MemoryProvenance details provenance={latestMemory.provenance} />
@@ -134,7 +162,7 @@ export const MemoryEditor = ({
             Cancel
           </DialogCloseButton>
           <Button
-            disabled={missing || content.trim().length === 0 || save.isPending}
+            disabled={!maySave || content.trim().length === 0 || save.isPending}
             form={formId}
             pending={save.isPending}
             pendingLabel="Saving"

@@ -6,7 +6,7 @@ import type { RouterOutputs } from "@quieter/orpc";
 type Mailbox =
   RouterOutputs["mail"]["listMailboxes"]["groups"][number]["mailboxes"][number];
 
-export type MailboxSettingsSection = "actions" | "intelligence" | "signature";
+export type MailboxSettingsSection = "intelligence" | "signature";
 
 export type SettingsSectionId =
   | MailboxSettingsSection
@@ -61,12 +61,10 @@ export const canAccessTeamSettingsView = (
   );
 
 export const canAccessMailboxSettingsSection = (
-  mailbox: Pick<Mailbox, "grantRole" | "provider">,
-  section: MailboxSettingsSection
+  mailbox: Pick<Mailbox, "grantRole" | "provider">
 ) =>
   mailbox.provider === "gmail" ||
-  (mailbox.provider === "managed" &&
-    (section === "actions" || mailbox.grantRole === "manager"));
+  (mailbox.provider === "managed" && mailbox.grantRole === "manager");
 
 export const supportsCookiePreferences = () =>
   appRuntime.platform !== "desktop";

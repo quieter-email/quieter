@@ -3,6 +3,7 @@
 import { getCalendarQueryKey } from "@quieter/app/lib/calendar-query";
 import { toastError } from "@quieter/app/lib/error-toast";
 import { getMailboxesQueryKey } from "@quieter/app/lib/mailboxes-query";
+import { getSafeAuthReturnTo } from "@quieter/app/lib/return-to";
 import { settingsRouteApi } from "@quieter/app/lib/route-apis";
 import { toast } from "@quieter/ui/toast";
 import { useQueryClient } from "@tanstack/react-query";
@@ -12,7 +13,7 @@ import { useEffect, useRef } from "react";
 export const GmailConnectionResult = () => {
   const navigate = useNavigate({ from: "/settings" });
   const queryClient = useQueryClient();
-  const { gmail } = settingsRouteApi.useSearch();
+  const { from, gmail } = settingsRouteApi.useSearch();
   const { gmailError, user } = settingsRouteApi.useLoaderData();
   const userId = user.id;
   const handled = useRef<typeof gmail>(undefined);
@@ -52,6 +53,20 @@ export const GmailConnectionResult = () => {
       void queryClient.invalidateQueries({
         queryKey: getCalendarQueryKey(userId),
       });
+      if (gmail === "connected" || gmail === "already_connected") {
+        const destination = getSafeAuthReturnTo(from);
+        if (destination !== undefined) {
+          const url = new URL(destination, window.location.origin);
+          if (
+            url.pathname === "/" &&
+            url.searchParams.get("compose") === "mailto" &&
+            url.searchParams.has("mailto")
+          ) {
+            void navigate({ href: destination, replace: true });
+            return;
+          }
+        }
+      }
     }
 
     void navigate({
@@ -65,7 +80,7 @@ export const GmailConnectionResult = () => {
       }),
       to: ".",
     });
-  }, [gmail, gmailError, navigate, queryClient, userId]);
+  }, [from, gmail, gmailError, navigate, queryClient, userId]);
 
   return null;
 };

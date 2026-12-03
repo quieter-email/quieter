@@ -73,7 +73,7 @@ The default button is 32px high with 13px text. The default icon-button box is 3
 
 Use `size="auto"` for multiline actions. `pending` on a normal button preserves its width while showing progress. It is useful for an actual action that must complete. It is not a reason to add a spinner to every boolean preference.
 
-`chrome="toolbar"` is a shape choice. A primary header action remains primary with toolbar geometry. Controls inside its popup revert to normal popup control geometry. Do not apply header rounding to every menu item.
+`chrome="toolbar"` is a shape choice. Inside a tray its radius comes from the tray's `--tray-control-radius`, keeping the corners concentric. A primary header action remains primary with toolbar geometry. Controls inside its popup revert to normal popup control geometry. Do not apply header rounding to every menu item.
 
 ## Cursor behavior
 

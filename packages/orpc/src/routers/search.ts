@@ -88,16 +88,27 @@ export const searchRouter = {
     )
     .handler(async ({ context, input }) => {
       await assertAccessibleMailbox({ ...input, userId: context.userId });
+      const now = new Date();
       await db
-        .update(semanticIndexRequest)
-        .set({ leaseExpiresAt: null, leaseToken: null, preparationPayer: null })
-        .where(
-          and(
-            eq(semanticIndexRequest.userId, context.userId),
-            eq(semanticIndexRequest.mailboxId, input.mailboxId),
-            eq(semanticIndexRequest.kind, input.kind)
-          )
-        );
+        .insert(semanticIndexRequest)
+        .values({
+          ...input,
+          availableAt: now,
+          requestedAt: now,
+          userId: context.userId,
+        })
+        .onConflictDoUpdate({
+          set: {
+            leaseExpiresAt: null,
+            leaseToken: null,
+            preparationPayer: null,
+          },
+          target: [
+            semanticIndexRequest.userId,
+            semanticIndexRequest.mailboxId,
+            semanticIndexRequest.kind,
+          ],
+        });
       return { paused: true };
     }),
   payer: protectedProcedure
@@ -125,6 +136,7 @@ export const searchRouter = {
   prepare: protectedProcedure
     .input(
       z.object({
+        automatic: z.boolean().default(false),
         importRecent: z.boolean().default(false),
         kind: z.enum(["chat", "mail"]),
         mailboxId: mailboxIdSchema,
@@ -132,11 +144,11 @@ export const searchRouter = {
       })
     )
     .handler(async ({ context, input }) => {
-      await requestSearchPreparation({
+      const requested = await requestSearchPreparation({
         ...input,
         userId: context.userId,
       });
-      return { requested: true };
+      return { requested };
     }),
   status: protectedProcedure
     .route({ method: "GET" })

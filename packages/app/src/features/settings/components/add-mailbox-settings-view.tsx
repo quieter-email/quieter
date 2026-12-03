@@ -67,6 +67,7 @@ const AddMailboxTeamForm = ({
   const queryClient = useQueryClient();
   const session = authClient.useSession().data;
   const navigate = settingsRouteApi.useNavigate();
+  const from = settingsRouteApi.useSearch({ select: (search) => search.from });
   const [managedDomain, setManagedDomain] = useState<string | null>(null);
   const workflowStore = useAddMailboxSettingsStore();
   const {
@@ -155,7 +156,7 @@ const AddMailboxTeamForm = ({
       await openGoogleAccountLink({
         organizationId: teamId,
         queryClient,
-        returnTo: getSettingsReturnTo(),
+        returnTo: getSettingsReturnTo("", from),
       });
     } catch (error) {
       toastError(error, {

@@ -127,6 +127,7 @@ export type MailSnoozeState = z.infer<typeof mailSnoozeStateSchema>;
 
 export const mailSnoozeTargetResultSchema = z.strictObject({
   code: z.string().optional(),
+  confirmation: z.enum(["definitive", "uncertain"]).optional(),
   message: z.string().optional(),
   messageIds: z.array(sourceIdSchema).optional(),
   operationId: z.uuid().optional(),

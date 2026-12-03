@@ -1698,6 +1698,7 @@ export const gmailAutoLabelEvent = pgTable(
 );
 
 export const mailboxLabelOrganization = pgTable("mailboxLabelOrganization", {
+  gmailCatalogRevision: text("gmailCatalogRevision"),
   mailboxId: text("mailboxId")
     .primaryKey()
     .references(() => mailbox.id, { onDelete: "cascade" }),
@@ -2178,6 +2179,45 @@ export const mailboxAgentRevision = pgTable(
   (table) => [index("mailbox_agent_revision_mailbox_idx").on(table.mailboxId)]
 );
 
+export const mailboxQuickAction = pgTable(
+  "mailboxQuickAction",
+  {
+    activatedAt: timestamp("activatedAt").notNull(),
+    activeRevisionId: text("activeRevisionId")
+      .notNull()
+      .references(() => mailboxAgentRevision.id, { onDelete: "cascade" }),
+    createdAt: timestamp("createdAt").notNull(),
+    enabled: boolean("enabled").notNull(),
+    id: text("id").primaryKey(),
+    instructionValidated: boolean("instructionValidated")
+      .notNull()
+      .default(true),
+    instructionVersion: integer("instructionVersion").notNull().default(1),
+    mailboxId: text("mailboxId")
+      .notNull()
+      .references(() => mailbox.id, { onDelete: "cascade" }),
+    memberId: text("memberId").references(() => member.id, {
+      onDelete: "cascade",
+    }),
+    semanticRestriction: text("semanticRestriction").notNull().default(""),
+    title: text("title"),
+    titleInstruction: text("titleInstruction"),
+    titleLeaseUntil: timestamp("titleLeaseUntil"),
+    titlePending: boolean("titlePending").notNull().default(true),
+    updatedAt: timestamp("updatedAt").notNull(),
+    userId: text("userId")
+      .notNull()
+      .references(() => user.id, { onDelete: "cascade" }),
+    version: integer("version").notNull().default(1),
+  },
+  (table) => [
+    index("mailbox_quick_action_owner_idx").on(table.mailboxId, table.userId),
+    index("mailbox_quick_action_member_idx").on(table.memberId),
+    index("mailbox_quick_action_revision_idx").on(table.activeRevisionId),
+    index("mailbox_quick_action_user_idx").on(table.userId),
+  ]
+);
+
 export type MailboxAgentRunStatus =
   | "queued"
   | "running"
@@ -2195,6 +2235,7 @@ export type MailboxAgentUsage = {
 export const mailboxAgentRun = pgTable(
   "mailboxAgentRun",
   {
+    actionId: text("actionId"),
     actorUserId: text("actorUserId")
       .notNull()
       .references(() => user.id, { onDelete: "cascade" }),
@@ -2223,7 +2264,7 @@ export const mailboxAgentRun = pgTable(
     summary: text("summary"),
     threadId: text("threadId").notNull(),
     triggerKind: text("triggerKind")
-      .$type<"mail_received" | "manual">()
+      .$type<"mail_received" | "quick_received" | "manual">()
       .notNull(),
     updatedAt: timestamp("updatedAt").notNull(),
     usage: jsonb("usage").$type<MailboxAgentUsage[]>(),
@@ -2237,6 +2278,12 @@ export const mailboxAgentRun = pgTable(
     uniqueIndex("mailbox_agent_run_received_actor_message_unique")
       .on(table.mailboxId, table.actorUserId, table.messageId)
       .where(sql`${table.triggerKind} = 'mail_received'`),
+    index("mailbox_agent_run_action_created_idx").on(
+      table.mailboxId,
+      table.actorUserId,
+      table.actionId,
+      table.createdAt
+    ),
     index("mailbox_agent_run_pending_idx").on(
       table.status,
       table.leaseExpiresAt
@@ -4241,6 +4288,11 @@ export const chatMessage = pgTable(
       foreignColumns: [chat.id, chat.userId],
       name: "chat_message_chat_id_user_id_fkey",
     }).onDelete("cascade"),
+    index("chat_message_connector_parts_idx")
+      .using("gin", table.parts.op("jsonb_path_ops"))
+      .where(
+        sql`${table.role} = 'assistant' AND (${table.parts} @> '[{"type":"tool-connector_write"}]'::jsonb OR ${table.parts} @> '[{"type":"tool-linear_write"}]'::jsonb)`
+      ),
     unique("chat_message_id_chat_id_unique").on(table.id, table.chatId),
     unique("chat_message_chat_id_position_unique").on(
       table.chatId,
@@ -4939,6 +4991,7 @@ export const tables = {
   mailboxDivisionGrant,
   mailboxGrant,
   mailboxPersonalAgentSetting,
+  mailboxQuickAction,
   mailboxVerificationCode,
   managedMailAttachment,
   managedMailLabel,

@@ -22,6 +22,12 @@ export const surfaceVariants = cva("", {
       chrome: "inset",
       className: "rounded-[calc(var(--radius-section)_-_var(--spacing)*0.5)]",
     },
+    {
+      className:
+        "[--tray-control-radius:max(0px,var(--radius-section)_-_1px_-_var(--spacing))]",
+      padding: "tray",
+      variant: "floating",
+    },
   ],
   defaultVariants: {
     bubbleStack: "single",

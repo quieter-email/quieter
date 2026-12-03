@@ -96,6 +96,7 @@ const eventSchema = z.object({
   recurrence: z.array(z.string()).optional(),
   recurringEventId: z.string().optional(),
   reminders: remindersSchema.optional(),
+  sequence: z.number().int().optional(),
   start: dateSchema.optional(),
   status: z.enum(["confirmed", "tentative", "cancelled"]).optional(),
   summary: z.string().optional(),
@@ -769,6 +770,7 @@ export const importGoogleEvent = async (
       return null;
     }
     const matches =
+      (event.sequence ?? 0) === (input.event.sequence ?? 0) &&
       (event.summary ?? "") === input.event.summary &&
       (event.description ?? "") === (input.event.description ?? "") &&
       (event.location ?? "") === (input.event.location ?? "") &&

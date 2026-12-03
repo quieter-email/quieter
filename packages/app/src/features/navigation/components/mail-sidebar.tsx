@@ -4,6 +4,7 @@ import {
   Cancel01Icon,
   Calendar03Icon,
   Edit01Icon,
+  FlashIcon,
   NoteEditIcon,
   SlidersHorizontalIcon,
   Sorting05Icon,
@@ -11,6 +12,7 @@ import {
 import { LoadingState } from "@quieter/app/components/loading-page";
 import { ShortcutHint } from "@quieter/app/features/hotkeys/components/shortcut-hint";
 import {
+  loadMailActionsWorkspace,
   loadMailboxOrganizer,
   loadSnippetWorkspace,
 } from "@quieter/app/features/mailbox/components/mailbox-workspace/workspace-component-loaders";
@@ -29,6 +31,7 @@ import {
   warmComposeDestination,
 } from "@quieter/app/lib/background-prefetch";
 import type { MailboxCategory } from "@quieter/app/lib/mail";
+import { orpc } from "@quieter/app/lib/orpc";
 import { usePreviewPersona } from "@quieter/app/lib/preview-personas";
 import type { MailboxCapabilities } from "@quieter/mail/data-plane";
 import { Button } from "@quieter/ui/button";
@@ -192,6 +195,18 @@ const SidebarInboxSection = ({
       queryClient,
     });
   };
+  const preloadActions = () => {
+    void loadMailActionsWorkspace();
+    if (selectedMailboxId !== null && preview === null) {
+      void Promise.allSettled([
+        queryClient.query(
+          orpc.mailAgent.list.queryOptions({
+            input: { mailboxId: selectedMailboxId },
+          })
+        ),
+      ]);
+    }
+  };
   const selectedMailboxGrantRole = groups
     .flatMap((group) => group.mailboxes)
     .find((mailbox) => mailbox.id === selectedMailboxId)?.grantRole;
@@ -257,6 +272,44 @@ const SidebarInboxSection = ({
             icon: Sorting05Icon,
             id: "rules",
             label: "Organize mailbox",
+          },
+        ]
+      : []),
+    ...(!allInboxesActive &&
+    (selectedMailboxProvider === "gmail" ||
+      selectedMailboxProvider === "managed")
+      ? [
+          {
+            content: (
+              <SidebarMailboxNavItem
+                active={selectedView === "actions" && !isSnippetMailbox}
+                aria-current={
+                  selectedView === "actions" && !isSnippetMailbox
+                    ? "page"
+                    : undefined
+                }
+                mailboxSearch={{
+                  mailbox: "inbox",
+                  mailboxId: selectedMailboxId,
+                  messageId: null,
+                  threadId: null,
+                  view: "actions",
+                  workspace: null,
+                }}
+                onClick={onRequestClose}
+                onFocus={preloadActions}
+                onMouseEnter={preloadActions}
+                onPointerDown={preloadActions}
+                type="button"
+                variant="ghost"
+              >
+                <Icon aria-hidden tone="default" icon={FlashIcon} />
+                Actions
+              </SidebarMailboxNavItem>
+            ),
+            icon: FlashIcon,
+            id: "actions",
+            label: "Actions",
           },
         ]
       : []),

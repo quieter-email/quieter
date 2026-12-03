@@ -24,7 +24,6 @@ export const MailboxDetailSettingsView = ({
 }) => {
   const navigate = useNavigate({ from: "/settings" });
   const {
-    actionsQuery,
     canMakeMailboxPrivate,
     detailGroup,
     detailManagedDivisions,
@@ -138,7 +137,6 @@ export const MailboxDetailSettingsView = ({
 
   return (
     <MailboxDetailSettingsContent
-      actionsQuery={actionsQuery}
       deleteManagedMailboxMutation={asSettingsMutation(
         mutations.deleteManagedMailboxMutation
       )}

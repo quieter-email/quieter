@@ -35,6 +35,7 @@ import type {
   ListMessagesPageResult,
   MessageListItem,
 } from "@quieter/mail/messages";
+import { parseAbsoluteDate, parseRelativeDate } from "@quieter/mail/search";
 import type { MailSearchExpression } from "@quieter/mail/search-expression";
 import { parseMailSearchExpression } from "@quieter/mail/search-expression";
 import { getSenderAvatarUrls } from "@quieter/mail/sender-avatar";
@@ -76,10 +77,6 @@ import { appendMailboxChange, publishMailboxChange } from "./mailbox-changes";
 import { mailboxAutomationFilter } from "./mailbox/automation-scope";
 import type { MailboxAutomationScope } from "./mailbox/automation-scope";
 import { assertAccessibleMailbox } from "./mailbox/service";
-import {
-  parseAbsoluteDate,
-  parseRelativeDate,
-} from "./managed-mail/search/normalization";
 
 const CLASSIFIER_VERSION = "1";
 

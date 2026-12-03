@@ -5,6 +5,7 @@ import {
   ArrowLeft01Icon,
   Clock01Icon,
 } from "@hugeicons/core-free-icons";
+import { ORPCError } from "@orpc/client";
 import { useMailboxSearchActions } from "@quieter/app/features/mailbox/components/mailbox-workspace/use-mailbox-route-search";
 import { toastError } from "@quieter/app/lib/error-toast";
 import { rpc } from "@quieter/app/lib/orpc";
@@ -15,7 +16,12 @@ import { Checkbox, CheckboxIndicator } from "@quieter/ui/checkbox";
 import { Icon } from "@quieter/ui/icon";
 import { Tabs, TabsList, TabsTab } from "@quieter/ui/tabs";
 import { Text } from "@quieter/ui/text";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import {
+  useInfiniteQuery,
+  useMutation,
+  useQuery,
+  useQueryClient,
+} from "@tanstack/react-query";
 import { useState } from "react";
 
 import { ReminderActions } from "./reminder-actions";
@@ -29,7 +35,9 @@ import {
   changeUiReminder,
   createUiReminder,
   demoReminderSession,
-  useReminderList,
+  reminderHistoryOptions,
+  reminderListOptions,
+  useReminderClock,
 } from "./reminder-query";
 import { ReminderRowTime } from "./reminder-row-time";
 import { getReminderPresetTime } from "./reminder-time";
@@ -39,11 +47,19 @@ export type ReminderOpenRequest =
   | { id: string; mailboxId: string; reminderId: string }
   | { id: string; mailboxId: string; reminder: Reminder };
 
+type ReminderEditScreen = {
+  kind: "edit";
+  reminder: Reminder;
+  requestId: string;
+  initial?: ReminderEditorValues;
+  needsReload?: true;
+};
+
 type ReminderScreen =
   | { kind: "list" }
   | { kind: "detail"; reminderId: string }
   | { kind: "new"; initial: ReminderEditorValues; requestId: string }
-  | { kind: "edit"; reminder: Reminder; requestId: string };
+  | ReminderEditScreen;
 
 const ReminderItem = ({
   reminder,
@@ -158,10 +174,24 @@ export const RemindersPanel = ({
       requestId: request.id,
     };
   });
-  const reminders = useReminderList(mailboxId, view, demo);
-  const selectedId = screen.kind === "detail" ? screen.reminderId : null;
+  const showList = mailboxId !== "" && screen.kind === "list";
+  const upcoming = useQuery({
+    ...reminderListOptions(mailboxId, "active", demo),
+    enabled: showList && view === "active",
+  });
+  const history = useInfiniteQuery({
+    ...reminderHistoryOptions(mailboxId, demo),
+    enabled: showList && view === "history",
+  });
+  const reminders = view === "active" ? upcoming : history;
+  let selectedId: string | null = null;
+  if (screen.kind === "detail") {
+    selectedId = screen.reminderId;
+  } else if (screen.kind === "edit") {
+    selectedId = screen.reminder.id;
+  }
   const selected = useQuery({
-    enabled: selectedId !== null,
+    enabled: screen.kind === "detail",
     queryFn: async ({ signal }) => {
       if (selectedId === null) {
         return null;
@@ -180,9 +210,58 @@ export const RemindersPanel = ({
     },
     queryKey: ["reminders", mailboxId, mode, "detail", selectedId],
   });
+  const reloadEdit = async (
+    edit: ReminderEditScreen,
+    draft: ReminderEditorValues
+  ) => {
+    try {
+      const { data: latest } = await selected.refetch({ throwOnError: true });
+      if (!latest || latest.version <= edit.reminder.version) {
+        throw new Error("The latest reminder version is unavailable.");
+      }
+      const original = edit.reminder;
+      const scheduleChanged =
+        draft.dueAt !== original.dueAt || draft.timeZone !== original.timeZone;
+      const targetChanged =
+        draft.target.kind !== original.target.kind ||
+        (draft.target.kind === "thread" &&
+          original.target.kind === "thread" &&
+          (draft.target.anchorMessageId !== original.target.anchorMessageId ||
+            draft.target.threadId !== original.target.threadId ||
+            draft.target.condition !== original.target.condition));
+      setScreen((current) =>
+        current === edit
+          ? {
+              initial: {
+                dueAt: scheduleChanged ? draft.dueAt : latest.dueAt,
+                target: targetChanged ? draft.target : latest.target,
+                timeZone: scheduleChanged ? draft.timeZone : latest.timeZone,
+                title:
+                  draft.title === original.title ? latest.title : draft.title,
+              },
+              kind: "edit",
+              reminder: latest,
+              requestId: edit.requestId,
+            }
+          : current
+      );
+    } catch (error) {
+      setScreen((current) =>
+        current === edit ? { ...edit, needsReload: true } : current
+      );
+      toastError(error, {
+        boundary: "reminder-reload",
+        fallback: "Could not reload the reminder. Please try again.",
+      });
+    }
+  };
   const save = useMutation({
     mutationFn: async (values: ReminderEditorValues) => {
       if (screen.kind === "edit") {
+        if (screen.needsReload) {
+          await reloadEdit(screen, values);
+          return null;
+        }
         return await changeUiReminder(
           {
             command: { kind: "edit", ...values },
@@ -196,6 +275,12 @@ export const RemindersPanel = ({
       return await createUiReminder(
         {
           ...values,
+          ifNoActiveThreadReminder:
+            screen.kind === "new" &&
+            screen.initial.target.kind === "thread" &&
+            values.target.kind === "thread"
+              ? true
+              : undefined,
           mailboxId,
           requestId:
             screen.kind === "new" ? screen.requestId : crypto.randomUUID(),
@@ -203,13 +288,23 @@ export const RemindersPanel = ({
         demo
       );
     },
-    onError: (error) => {
+    onError: async (error, values) => {
       toastError(error, {
         boundary: "reminder-save",
         fallback: "Could not save the reminder. Please try again.",
       });
+      if (
+        screen.kind === "edit" &&
+        error instanceof ORPCError &&
+        error.code === "CONFLICT"
+      ) {
+        await reloadEdit(screen, values);
+      }
     },
     onSuccess: async (reminder) => {
+      if (reminder === null) {
+        return;
+      }
       cacheReminder({ client, demo, reminder });
       setScreen({ kind: "detail", reminderId: reminder.id });
       await client.invalidateQueries({
@@ -217,12 +312,16 @@ export const RemindersPanel = ({
       });
     },
   });
-  const items = (reminders.data?.items ?? []).filter((item) =>
+  const items =
     view === "active"
-      ? item.status === "active" || item.status === "suspended"
-      : item.status === "completed" || item.status === "cancelled"
-  );
-  const today = new Date(reminders.now).toISOString();
+      ? (upcoming.data?.items ?? []).filter(
+          (item) => item.status === "active" || item.status === "suspended"
+        )
+      : (history.data?.pages.flatMap((page) => page.items) ?? []);
+  const now = useReminderClock(items);
+  const today = new Date(now).toISOString();
+  const listError =
+    view === "active" ? upcoming.isError : history.isLoadingError;
   const groups =
     view === "history"
       ? [{ items, title: "History" }]
@@ -230,8 +329,7 @@ export const RemindersPanel = ({
           {
             items: items.filter(
               (item) =>
-                item.status === "active" &&
-                Date.parse(item.dueAt) <= reminders.now
+                item.status === "active" && Date.parse(item.dueAt) <= now
             ),
             title: "Due now",
           },
@@ -239,7 +337,7 @@ export const RemindersPanel = ({
             items: items.filter(
               (item) =>
                 item.status === "active" &&
-                Date.parse(item.dueAt) > reminders.now &&
+                Date.parse(item.dueAt) > now &&
                 getZonedDateTimeFields({
                   instant: item.dueAt,
                   timeZone: item.timeZone,
@@ -255,7 +353,7 @@ export const RemindersPanel = ({
             items: items.filter(
               (item) =>
                 item.status === "active" &&
-                Date.parse(item.dueAt) > reminders.now &&
+                Date.parse(item.dueAt) > now &&
                 getZonedDateTimeFields({
                   instant: item.dueAt,
                   timeZone: item.timeZone,
@@ -294,6 +392,25 @@ export const RemindersPanel = ({
       });
     }
   };
+  let submitLabel = "Set reminder";
+  let editFeedback: string | null = null;
+  if (screen.kind === "edit") {
+    submitLabel = "Save changes";
+    if (screen.needsReload) {
+      submitLabel = "Reload reminder";
+      editFeedback =
+        "Reload the latest reminder to review your draft before saving.";
+    } else if (screen.initial) {
+      editFeedback =
+        "This reminder changed. Review your updated draft before saving.";
+    }
+  }
+  let loadMoreLabel = "Load more";
+  if (history.isFetchingNextPage) {
+    loadMoreLabel = "Loading more...";
+  } else if (history.isFetchNextPageError) {
+    loadMoreLabel = "Try loading more again";
+  }
   return (
     <section aria-label="Reminders" className="flex min-h-0 flex-1 flex-col">
       <div className="flex items-center justify-between gap-2 px-4 py-3">
@@ -372,12 +489,23 @@ export const RemindersPanel = ({
             <Text as="h2" size="sm" weight="normal">
               {screen.kind === "edit" ? "Edit reminder" : "New reminder"}
             </Text>
+            {editFeedback ? (
+              <output className="block text-body-sm text-muted-fg">
+                {editFeedback}
+              </output>
+            ) : null}
             <ReminderEditor
-              focusTitleOnOpen
+              focusTitleOnOpen={!save.isPending}
               initial={
-                screen.kind === "edit" ? screen.reminder : screen.initial
+                screen.kind === "edit"
+                  ? (screen.initial ?? screen.reminder)
+                  : screen.initial
               }
-              key={screen.requestId}
+              key={
+                screen.kind === "edit"
+                  ? `${screen.requestId}:${screen.reminder.version}`
+                  : screen.requestId
+              }
               mailboxId={mailboxId}
               onCancel={() => {
                 setScreen(
@@ -390,9 +518,7 @@ export const RemindersPanel = ({
                 save.mutate({ dueAt, target, timeZone, title: nextTitle });
               }}
               pending={save.isPending}
-              submitLabel={
-                screen.kind === "edit" ? "Save changes" : "Set reminder"
-              }
+              submitLabel={submitLabel}
             />
           </div>
         ) : null}
@@ -433,7 +559,7 @@ export const RemindersPanel = ({
                 Loading reminders...
               </output>
             ) : null}
-            {reminders.isError ? (
+            {listError ? (
               <div className="space-y-3 py-6" role="alert">
                 <p className="text-body-sm">Could not load reminders.</p>
                 <Button
@@ -446,9 +572,7 @@ export const RemindersPanel = ({
                 </Button>
               </div>
             ) : null}
-            {!reminders.isPending &&
-            !reminders.isError &&
-            items.length === 0 ? (
+            {!reminders.isPending && !listError && items.length === 0 ? (
               <div className="space-y-2 py-8">
                 <Icon icon={Clock01Icon} tone="muted" />
                 <p className="text-body-sm">
@@ -458,7 +582,7 @@ export const RemindersPanel = ({
                 </p>
               </div>
             ) : null}
-            {!reminders.isPending && !reminders.isError
+            {!reminders.isPending && !listError
               ? groups
                   .filter((group) => group.items.length > 0)
                   .map((group) => (
@@ -479,7 +603,7 @@ export const RemindersPanel = ({
                             <ReminderItem
                               demo={demo}
                               key={reminder.id}
-                              now={reminders.now}
+                              now={now}
                               onDetails={() => {
                                 open(reminder);
                               }}
@@ -496,6 +620,19 @@ export const RemindersPanel = ({
                     </div>
                   ))
               : null}
+            {view === "history" && history.hasNextPage ? (
+              <Button
+                className="mt-4"
+                disabled={history.isFetching}
+                onClick={() => {
+                  void history.fetchNextPage({ cancelRefetch: false });
+                }}
+                size="sm"
+                variant="secondary"
+              >
+                {loadMoreLabel}
+              </Button>
+            ) : null}
           </>
         ) : null}
       </div>

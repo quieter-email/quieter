@@ -33,6 +33,7 @@ import {
   hasUnfinishedDraftRecipients,
 } from "@quieter/mail/compose/schema";
 import type { MessageListItem } from "@quieter/mail/messages";
+import { getFollowUpReminderTitle } from "@quieter/mail/reminders";
 import { reportError } from "@quieter/observability";
 import { and, eq, inArray } from "drizzle-orm";
 import { z } from "zod";
@@ -714,7 +715,16 @@ export const sendGmailMessage = async (
         draftId: message.draftId,
         followUpReminder:
           message.followUpReminder && actorUserId
-            ? { intent: message.followUpReminder, userId: actorUserId }
+            ? {
+                intent: {
+                  ...message.followUpReminder,
+                  title:
+                    message.followUpReminder.titleMode === "subject"
+                      ? getFollowUpReminderTitle(message.subject)
+                      : message.followUpReminder.title,
+                },
+                userId: actorUserId,
+              }
             : undefined,
         kind: "send",
         mailboxId,

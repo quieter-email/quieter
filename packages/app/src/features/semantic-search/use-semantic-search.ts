@@ -2,7 +2,7 @@
 
 import { toastError } from "@quieter/app/lib/error-toast";
 import { rpc } from "@quieter/app/lib/orpc";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
 export type SemanticSearchKind = "chat" | "mail";
 export type SemanticSearchItem = Awaited<
@@ -57,12 +57,14 @@ export const useSemanticSearchPreparation = ({
       payer.data !== undefined &&
       status !== undefined &&
       !status.active &&
-      !status.complete,
+      !status.complete &&
+      !status.paused,
     queryFn: async () => {
       if (payer.data === undefined || status === undefined) {
         throw new Error("Search preparation is not ready.");
       }
       await rpc.search.prepare({
+        automatic: true,
         importRecent: status.canImport,
         kind,
         mailboxId,
@@ -101,6 +103,34 @@ export const useSemanticSearch = ({
     kind,
     mailboxId,
     poll: true,
+  });
+  const indexing = useMutation({
+    mutationFn: async (action: "pause" | "resume") => {
+      if (action === "pause") {
+        await rpc.search.pause({ kind, mailboxId });
+        return;
+      }
+      if (payer.data !== undefined) {
+        await rpc.search.prepare({
+          importRecent: preparation.data?.canImport,
+          kind,
+          mailboxId,
+          payer: payer.data.payer,
+        });
+      }
+    },
+    onError: (error) => {
+      toastError(error, {
+        boundary: "semantic-search-indexing",
+        fallback: "Could not change search indexing. Try again.",
+      });
+    },
+    onSettled: async () => {
+      await queryClient.invalidateQueries({
+        exact: true,
+        queryKey: ["mailbox", mailboxId, "semantic-index-status", kind],
+      });
+    },
   });
   const searchKey = [
     "mailbox",
@@ -153,6 +183,7 @@ export const useSemanticSearch = ({
     coverageReady:
       coverage !== undefined &&
       coverage.indexedSources >= coverage.totalSources,
+    indexing,
     kind,
     payer,
     preparation,

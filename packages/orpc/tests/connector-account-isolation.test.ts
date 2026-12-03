@@ -15,7 +15,7 @@ import {
   createCalendarEventForUser,
   listCalendarEventsForUser,
 } from "../src/calendar/service";
-import { getLinearAccessTokenForUser } from "../src/connectors/runtime";
+import { runAuthorizedConnector } from "../src/connectors/runtime";
 import { CALENDAR_SCOPES } from "../src/gmail-mailbox-access";
 
 type Credential = Pick<
@@ -117,30 +117,44 @@ describe("connector account authority", () => {
         if (!params.includes("owner")) {
           return { rows: [] };
         }
+        if (!params.includes("linear")) {
+          return {
+            rows: fixtures.credentials.map((record) => [
+              record.emailAddress,
+              null,
+              record.id.replace("mailbox-", ""),
+              record.googleSubject,
+            ]),
+          };
+        }
+        if (params.includes("selected")) {
+          return { rows: [] };
+        }
         if (query.includes('"accessTokenExpiresAt"')) {
           return {
-            rows: params.includes("selected")
-              ? []
-              : [
-                  [
-                    new Date("2099-01-01T00:00:00Z"),
-                    "linear-access",
-                    "linear-refresh",
-                    "linear",
-                    "linear",
-                    "read write",
-                    "connected",
-                  ],
-                ],
+            rows: [
+              [
+                new Date("2099-01-01T00:00:00Z"),
+                "linear-access",
+                "linear-refresh",
+                "linear",
+                "linear",
+                "read write",
+                "connected",
+              ],
+            ],
           };
         }
         return {
-          rows: fixtures.credentials.map((record) => [
-            record.emailAddress,
-            null,
-            record.id.replace("mailbox-", ""),
-            record.googleSubject,
-          ]),
+          rows: [
+            [
+              "linear@example.test",
+              "linear",
+              null,
+              "workspace:linear",
+              "Workspace",
+            ],
+          ],
         };
       }
       const owned = fixtures.credentials.filter((record) =>
@@ -208,7 +222,10 @@ describe("connector account authority", () => {
     expect(tokens.length).toBeGreaterThan(0);
     expect(new Set(tokens)).toStrictEqual(new Set(["Bearer selected-access"]));
     await expect(
-      getLinearAccessTokenForUser({ userId: "owner" })
+      runAuthorizedConnector(
+        { provider: "linear", userId: "owner" },
+        async (token) => token
+      )
     ).resolves.toBe("linear-access");
   });
 
@@ -225,7 +242,10 @@ describe("connector account authority", () => {
       ).rejects.toMatchObject({ code: "NOT_FOUND" });
     }
     await expect(
-      getLinearAccessTokenForUser({ connectionId: "selected", userId: "owner" })
+      runAuthorizedConnector(
+        { connectionId: "selected", provider: "linear", userId: "owner" },
+        async (token) => token
+      )
     ).rejects.toMatchObject({ code: "BAD_REQUEST" });
     expect(request).not.toHaveBeenCalled();
   });

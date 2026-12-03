@@ -7,7 +7,7 @@ import type { ComponentPropsWithoutRef, CSSProperties, Ref } from "react";
 import { cn } from "../../lib/cn";
 
 export const pillVariants = cva(
-  "inline-flex shrink-0 items-center justify-center font-medium whitespace-nowrap",
+  "inline-flex shrink-0 items-center justify-center gap-1 font-medium whitespace-nowrap",
   {
     // Compound classes follow every variant, so tailwind-merge lets them drop
     // the tone's fill. `outline` tints an inset ring from the text color and

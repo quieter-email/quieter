@@ -1,4 +1,5 @@
 @import "@quieter/app/styles.css";
+@import "@quieter/app/product-radius.css";
 @source "./**/*.{ts,tsx}";
 
 .desktop-shell {

@@ -201,6 +201,7 @@ export const requestSemanticIndex = async (
 
 export const requestSearchPreparation = async (
   input: Omit<SemanticIndexScope, "kind"> & {
+    automatic: boolean;
     kind: "chat" | "mail";
     importRecent: boolean;
     payer: SearchPreparationPayer;
@@ -224,19 +225,25 @@ export const requestSearchPreparation = async (
   });
   assertSearchPayer(billing, input.payer);
   const now = new Date();
-  await db
-    .insert(semanticIndexRequest)
-    .values({
-      availableAt: now,
-      kind: input.kind,
-      mailBackfillStartedAt: input.kind === "mail" ? now : null,
-      mailImportRequestedAt: input.importRecent ? now : null,
-      mailboxId: input.mailboxId,
-      preparationPayer: input.payer,
-      requestedAt: now,
-      userId: input.userId,
-    })
-    .onConflictDoUpdate({
+  const insert = db.insert(semanticIndexRequest).values({
+    availableAt: now,
+    kind: input.kind,
+    mailBackfillStartedAt: input.kind === "mail" ? now : null,
+    mailImportRequestedAt: input.importRecent ? now : null,
+    mailboxId: input.mailboxId,
+    preparationPayer: input.payer,
+    requestedAt: now,
+    userId: input.userId,
+  });
+  if (input.automatic) {
+    const [started] = await insert
+      .onConflictDoNothing()
+      .returning({ kind: semanticIndexRequest.kind });
+    if (started === undefined) {
+      return false;
+    }
+  } else {
+    await insert.onConflictDoUpdate({
       set: {
         attemptCount: 0,
         availableAt: now,
@@ -256,7 +263,9 @@ export const requestSearchPreparation = async (
         semanticIndexRequest.kind,
       ],
     });
+  }
   if (selectedMailbox.provider === "gmail") {
     await signalGmailMailbox({ kind: "memory", mailboxId: input.mailboxId });
   }
+  return true;
 };
