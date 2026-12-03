@@ -180,8 +180,8 @@ export const PreferencesSettingsPanel = () => {
             anchor="allow-external-images"
             title="Allow external images"
           >
-            Applies to your account on this device. When off, you can show
-            remote images for an individual message.
+            Loads external sender logos and message images for your account on
+            this device. You can also load images for an individual message.
           </SettingsRow>
           {supportsCookiePreferences() && (
             <SettingsRow

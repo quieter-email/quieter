@@ -6,10 +6,11 @@ import { parseSender } from "@quieter/app/lib/gmail/message-utils";
 import { getCachedMessagesQueries } from "@quieter/app/lib/mail/inbox-query/query-cache";
 import { getThreadWithDetailsOptions } from "@quieter/app/lib/mail/thread-query";
 import { Button } from "@quieter/ui/button";
-import { SenderAvatar } from "@quieter/ui/sender-avatar";
 import { Text } from "@quieter/ui/text";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import type { ReactNode } from "react";
+
+import { MailSenderAvatar } from "../../../components/mail-sender-avatar";
 
 export const MailReference = ({
   children,
@@ -90,7 +91,7 @@ export const MailReference = ({
       variant={inline ? "link" : "outline"}
     >
       {inline ? null : (
-        <SenderAvatar
+        <MailSenderAvatar
           avatarUrlDark={message?.senderAvatarUrls?.dark}
           avatarUrlLight={message?.senderAvatarUrls?.light}
           fallbackLabel={(senderLabel.trim().charAt(0) || "?").toUpperCase()}

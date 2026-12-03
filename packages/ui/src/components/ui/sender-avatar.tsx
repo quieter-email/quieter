@@ -22,6 +22,7 @@ const senderAvatarVariants = cva(
 );
 
 type SenderAvatarProps = VariantProps<typeof senderAvatarVariants> & {
+  allowExternalImages?: boolean;
   avatarUrlLight?: string;
   avatarUrlDark?: string;
   fallbackLabel: string;
@@ -30,7 +31,20 @@ type SenderAvatarProps = VariantProps<typeof senderAvatarVariants> & {
 
 type AvatarStatus = "error" | "loaded";
 
+const getAllowedAvatarUrl = (
+  url: string | undefined,
+  allowExternalImages: boolean
+) => {
+  const allowed =
+    url !== undefined &&
+    (url.startsWith("data:image/svg+xml,") ||
+      url.startsWith("blob:") ||
+      (allowExternalImages && url.startsWith("https://")));
+  return allowed ? url : undefined;
+};
+
 export const SenderAvatar = ({
+  allowExternalImages = false,
   avatarUrlDark,
   avatarUrlLight,
   className,
@@ -41,10 +55,10 @@ export const SenderAvatar = ({
   const [avatarStatusByUrl, setAvatarStatusByUrl] = useState<
     Record<string, AvatarStatus>
   >({});
+  const darkUrl = getAllowedAvatarUrl(avatarUrlDark, allowExternalImages);
+  const lightUrl = getAllowedAvatarUrl(avatarUrlLight, allowExternalImages);
   const activeAvatarUrl =
-    colorMode === "dark"
-      ? (avatarUrlDark ?? avatarUrlLight)
-      : (avatarUrlLight ?? avatarUrlDark);
+    colorMode === "dark" ? (darkUrl ?? lightUrl) : (lightUrl ?? darkUrl);
   const activeAvatarStatus = activeAvatarUrl
     ? avatarStatusByUrl[activeAvatarUrl]
     : undefined;

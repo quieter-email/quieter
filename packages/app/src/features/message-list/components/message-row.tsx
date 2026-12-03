@@ -44,11 +44,11 @@ import {
   mailListRowSelectionCellVariants,
 } from "@quieter/ui/mail-list-row";
 import { Pill } from "@quieter/ui/pill";
-import { SenderAvatar } from "@quieter/ui/sender-avatar";
 import { Text } from "@quieter/ui/text";
 import type { KeyboardEvent, MouseEvent, ReactNode } from "react";
 import { memo, useState } from "react";
 
+import { MailSenderAvatar } from "../../../components/mail-sender-avatar";
 import { MailSnoozeRowStatus } from "../../mailbox/components/mail-snooze-popover";
 import {
   getMailSnoozeAction,
@@ -364,7 +364,7 @@ const MessageRowSelectionButton = ({
             { "opacity-0 motion-safe:scale-92": showCheckbox }
           )}
         >
-          <SenderAvatar
+          <MailSenderAvatar
             avatarUrlDark={thread.anchorMessage.senderAvatarUrls?.dark}
             avatarUrlLight={thread.anchorMessage.senderAvatarUrls?.light}
             size="xs"
