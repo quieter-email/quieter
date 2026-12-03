@@ -87,6 +87,10 @@ vi.mock(import("../src/mail-automation/ai-budget"), () => ({
     reason: "allowed" as const,
   }),
 }));
+vi.mock(import("../src/mail-automation/settings"), async (importOriginal) => ({
+  ...(await importOriginal()),
+  getMailboxVerificationCodeExtraction: async () => ({ enabled: true }),
+}));
 vi.mock(import("../src/verification-codes/crypto"), () => ({
   decryptVerificationCode: (code: string) => code,
   encryptVerificationCode: (code: string) => `encrypted-${code}`,

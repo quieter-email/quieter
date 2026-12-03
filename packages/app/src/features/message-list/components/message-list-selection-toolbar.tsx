@@ -184,6 +184,9 @@ export const MessageListSelectionToolbar = ({
     .slice(0, INLINE_ACTION_LIMIT);
   const actionsDisabled = disabled || !areTargetsReady || selectedCount === 0;
   const hasEnabledActions = actions.some((action) => action.disabled !== true);
+  const disabledReason = actions.find(
+    (action) => action.disabledReason !== undefined
+  )?.disabledReason;
 
   return (
     <section aria-label={`Selected ${itemLabelPlural}`}>
@@ -209,9 +212,16 @@ export const MessageListSelectionToolbar = ({
             </Checkbox>
           </IconButtonTooltip>
 
-          <p className="truncate text-body-sm font-medium text-fg tabular-nums">
-            {selectedCount} selected
-          </p>
+          <div className="min-w-0">
+            <p className="truncate text-body-sm font-medium text-fg tabular-nums">
+              {selectedCount} selected
+            </p>
+            {disabledReason && (
+              <output className="block text-caption text-muted-fg">
+                {disabledReason}
+              </output>
+            )}
+          </div>
         </div>
 
         {inlineActions.map((action, index) => (

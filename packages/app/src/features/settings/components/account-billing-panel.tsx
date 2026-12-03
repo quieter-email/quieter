@@ -281,7 +281,7 @@ const AccountBillingContent = ({ account }: { account: AccountBilling }) => {
         description={
           account.hasUnlimitedAccess
             ? "Unlimited access across the teams you pay for. Usage is tracked without charges or spending limits."
-            : "Managed mail and AI share one monthly credit balance across the teams you pay for. Paid work pauses when credits run out unless you allow overage. Gmail accounts have a separate limit for each team."
+            : "Managed mail and AI share one monthly credit balance across the teams you pay for. Sending and paid AI pause when credits run out unless you enable overage and the spending limits allow it. Gmail accounts have a separate limit for each team."
         }
       >
         <div className="flex flex-wrap items-start justify-between gap-3">

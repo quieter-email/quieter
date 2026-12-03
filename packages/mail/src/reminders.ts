@@ -1,5 +1,9 @@
 import { z } from "zod";
 
+export const REMINDER_DUE_WINDOW_MS = 30 * 60_000;
+export const REMINDER_DUE_SUMMARY_LIMIT = 3;
+export const REMINDER_LIST_PAGE_SIZE = 50;
+
 export const reminderTimeZoneSchema = z
   .string()
   .min(1)

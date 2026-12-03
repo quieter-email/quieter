@@ -20,7 +20,10 @@ import {
   calendarColorSchema,
   calendarEventTimeSchema,
 } from "@quieter/calendar";
-import { calendarInstantToWallTime } from "@quieter/calendar/time";
+import {
+  calendarInstantToWallTime,
+  calendarWallTimeToInstant,
+} from "@quieter/calendar/time";
 import { resolveCalendarTimeZone } from "@quieter/calendar/time-zones";
 import { convert } from "html-to-text";
 import { z } from "zod";
@@ -54,6 +57,7 @@ const calendarSchema = z.object({
   owner: emailSchema.optional(),
 });
 const dateTimeSchema = z.object({ dateTime: z.string(), timeZone: z.string() });
+const httpsUrlSchema = z.url({ protocol: /^https$/u });
 const eventSchema = z.object({
   "@odata.etag": z.string().min(1),
   attendees: z
@@ -165,10 +169,12 @@ const toEvent = (
         timeZone: originalZone ?? "UTC",
       };
   const writable = context.calendar.canEdit && event.isCancelled !== true;
-  const safeOrganizerWrite = event.isOrganizer && event.attendees.length === 0;
+  const hasGuests = event.attendees.length > 0;
+  const safeOrganizerWrite = event.isOrganizer && !hasGuests;
+  const onlineMeeting = event.isOnlineMeeting === true;
   const response = event.responseStatus?.response;
-  const meetingUrl = z.url().safeParse(event.onlineMeeting?.joinUrl);
-  const webUrl = z.url().safeParse(event.webLink);
+  const meetingUrl = httpsUrlSchema.safeParse(event.onlineMeeting?.joinUrl);
+  const webUrl = httpsUrlSchema.safeParse(event.webLink);
   const color = calendarColorSchema.safeParse(context.calendar.hexColor);
   let eventStatus: CalendarEvent["status"] = "confirmed";
   if (event.isCancelled === true) {
@@ -186,13 +192,9 @@ const toEvent = (
         : (event.body?.content ?? ""),
     eventId: event.id,
     location: event.location?.displayName ?? "",
-    meetingPending: event.isOnlineMeeting === true && !meetingUrl.success,
-    ...(meetingUrl.success && new URL(meetingUrl.data).protocol === "https:"
-      ? { meetingUrl: meetingUrl.data }
-      : {}),
-    ...(webUrl.success && new URL(webUrl.data).protocol === "https:"
-      ? { webUrl: webUrl.data }
-      : {}),
+    meetingPending: onlineMeeting && !meetingUrl.success,
+    ...(meetingUrl.success ? { meetingUrl: meetingUrl.data } : {}),
+    ...(webUrl.success ? { webUrl: webUrl.data } : {}),
     ...(color.success ? { color: color.data } : {}),
     attendees: event.attendees.flatMap((attendee) => {
       const email = attendee.emailAddress.address;
@@ -232,6 +234,8 @@ const toEvent = (
     permissions: {
       delete: writable && safeOrganizerWrite,
       edit: writable && safeOrganizerWrite,
+      editInProvider: writable && event.isOrganizer && hasGuests,
+      editMeetingDetails: !onlineMeeting,
       respond: writable && !event.isOrganizer,
     },
     recurrence: fromMicrosoftRecurrence(event.recurrence, time),
@@ -414,25 +418,45 @@ const eventChanges = (
   }
   if (changes.time) {
     const { time } = changes;
-    const zone =
-      time.kind === "all-day"
-        ? (current?.originalStartTimeZone ?? "UTC")
-        : time.timeZone;
     body.isAllDay = time.kind === "all-day";
-    body.start = {
-      dateTime:
-        time.kind === "all-day"
-          ? `${time.startDate}T00:00:00`
-          : calendarInstantToWallTime(time.start, zone),
-      timeZone: zone,
-    };
-    body.end = {
-      dateTime:
-        time.kind === "all-day"
-          ? `${time.endDate}T00:00:00`
-          : calendarInstantToWallTime(time.end, zone),
-      timeZone: zone,
-    };
+    let zone = current?.originalStartTimeZone ?? "UTC";
+    if (time.kind === "all-day") {
+      body.start = { dateTime: `${time.startDate}T00:00:00`, timeZone: zone };
+      body.end = { dateTime: `${time.endDate}T00:00:00`, timeZone: zone };
+    } else {
+      zone = time.timeZone;
+      let start = calendarInstantToWallTime(time.start, zone);
+      let end = calendarInstantToWallTime(time.end, zone);
+      if (!current && (changes.recurrence?.length ?? 0) === 0) {
+        const losesPrecision = [start, end].some((wallTime, index) => {
+          const [date, wallClock] = wallTime.split("T");
+          try {
+            return (
+              Date.parse(
+                calendarWallTimeToInstant({
+                  date,
+                  time: wallClock,
+                  timeZone: zone,
+                })
+              ) !== Date.parse(index === 0 ? time.start : time.end)
+            );
+          } catch (error) {
+            if (error instanceof RangeError) {
+              return true;
+            }
+            throw error;
+          }
+        });
+        if (losesPrecision) {
+          // Graph's local dateTime cannot distinguish the two occurrences of a repeated hour.
+          zone = "UTC";
+          start = new Date(time.start).toISOString().slice(0, -1);
+          end = new Date(time.end).toISOString().slice(0, -1);
+        }
+      }
+      body.start = { dateTime: start, timeZone: zone };
+      body.end = { dateTime: end, timeZone: zone };
+    }
     if (
       changes.recurrence === undefined &&
       current?.recurrence &&

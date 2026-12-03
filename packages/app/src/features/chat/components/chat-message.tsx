@@ -16,6 +16,16 @@ import type { ChatToolApproval } from "@quieter/app/features/chat/domain/chat-to
 import { getChatActivitySegments } from "@quieter/app/features/chat/domain/tool-activity";
 import { toastError } from "@quieter/app/lib/error-toast";
 import { ActionFooter } from "@quieter/ui/action-footer";
+import {
+  AlertDialog,
+  AlertDialogCloseButton,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+  AlertDialogTrigger,
+} from "@quieter/ui/alert-dialog";
 import { Button } from "@quieter/ui/button";
 import { cn } from "@quieter/ui/cn";
 import { Icon } from "@quieter/ui/icon";
@@ -26,7 +36,14 @@ import { Text } from "@quieter/ui/text";
 import { Textarea } from "@quieter/ui/textarea";
 import { toast } from "@quieter/ui/toast";
 import type { UIMessage } from "ai";
-import { lazy, Suspense, useCallback, useRef, useState } from "react";
+import {
+  lazy,
+  Suspense,
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+} from "react";
 import type { ComponentProps, KeyboardEvent, ReactNode } from "react";
 
 export const preloadChatMarkdown = async () => {
@@ -51,9 +68,11 @@ const copyMessage = async (text: string) => {
 export const ChatEntry = ({
   animateOnMount,
   children,
+  messageId,
 }: {
   animateOnMount: boolean;
   children: ReactNode;
+  messageId?: string;
 }) => {
   // oxlint-disable-next-line react/hook-use-state -- Intentionally frozen at mount; there is no setter.
   const [entering] = useState(animateOnMount);
@@ -63,6 +82,7 @@ export const ChatEntry = ({
         "animate-in duration-(--app-motion-duration-enter) ease-(--app-motion-ease-out) fade-in slide-in-from-bottom-1 motion-reduce:animate-none":
           entering,
       })}
+      data-chat-message-id={messageId}
     >
       {children}
     </div>
@@ -237,6 +257,108 @@ const UserMessage = ({
   );
 };
 
+type ConnectorRecoveryHandler = {
+  pendingToolCallId: string | undefined;
+  run: (
+    messageId: string,
+    toolCallId: string,
+    action: "check" | "retry"
+  ) => void;
+};
+
+const ConnectorRecoveryActions = ({
+  handler,
+  messageId,
+  retryUntil,
+  toolCallId,
+}: {
+  handler: ConnectorRecoveryHandler;
+  messageId: string;
+  retryUntil: number | null;
+  toolCallId: string;
+}) => {
+  const [expired, setExpired] = useState(
+    () => retryUntil !== null && retryUntil <= Date.now()
+  );
+  const [open, setOpen] = useState(false);
+  useEffect(() => {
+    const timer =
+      retryUntil === null || expired
+        ? null
+        : window.setTimeout(
+            () => {
+              setExpired(true);
+            },
+            Math.max(0, retryUntil - Date.now())
+          );
+    return () => {
+      if (timer !== null) {
+        window.clearTimeout(timer);
+      }
+    };
+  }, [expired, retryUntil]);
+  const disabled = handler.pendingToolCallId !== undefined;
+  const pending = handler.pendingToolCallId === toolCallId;
+  const canRetry = retryUntil !== null && !expired;
+  return (
+    <AlertDialog open={open} onOpenChange={setOpen}>
+      <ActionFooter className="mt-2">
+        <AlertDialogTrigger
+          render={
+            <Button
+              disabled={disabled}
+              size="xs"
+              variant={canRetry ? "secondary" : "default"}
+            />
+          }
+        >
+          Mark checked
+        </AlertDialogTrigger>
+        {canRetry && (
+          <Button
+            disabled={disabled}
+            onClick={() => {
+              handler.run(messageId, toolCallId, "retry");
+            }}
+            pending={pending && !open}
+            pendingLabel="Retrying…"
+            size="xs"
+            type="button"
+          >
+            Retry original change
+          </Button>
+        )}
+      </ActionFooter>
+      <AlertDialogContent>
+        <AlertDialogHeader>
+          <AlertDialogTitle>Mark this change checked?</AlertDialogTitle>
+          <AlertDialogDescription>
+            Check the affected item in the connected account first. Marking it
+            checked allows you to request the same change again. The original
+            outcome stays unconfirmed.
+          </AlertDialogDescription>
+        </AlertDialogHeader>
+        <AlertDialogFooter>
+          <AlertDialogCloseButton disabled={pending}>
+            Cancel
+          </AlertDialogCloseButton>
+          <Button
+            disabled={disabled}
+            onClick={() => {
+              handler.run(messageId, toolCallId, "check");
+            }}
+            pending={pending}
+            pendingLabel="Saving…"
+            type="button"
+          >
+            I checked the account
+          </Button>
+        </AlertDialogFooter>
+      </AlertDialogContent>
+    </AlertDialog>
+  );
+};
+
 export const ChatMessage = ({
   approvals,
   bubbleStack = "single",
@@ -245,6 +367,7 @@ export const ChatMessage = ({
   isStreaming,
   message,
   onQuote,
+  recoverConnectorWrite,
   onSuggestion,
 }: {
   approvals: ChatToolApproval[];
@@ -254,6 +377,7 @@ export const ChatMessage = ({
   isStreaming: boolean;
   message: UIMessage;
   onQuote?: (text: string) => void;
+  recoverConnectorWrite?: ConnectorRecoveryHandler;
   onSuggestion?: (text: string) => void;
 }) => {
   const text = getMessageText(message.parts);
@@ -264,7 +388,7 @@ export const ChatMessage = ({
 
   if (message.role === "user") {
     return (
-      <ChatEntry animateOnMount={entering}>
+      <ChatEntry animateOnMount={entering} messageId={message.id}>
         <UserMessage
           bubbleStack={bubbleStack}
           edit={edit}
@@ -305,7 +429,10 @@ export const ChatMessage = ({
   const suggestions = getMessageSuggestions(message.parts);
 
   return (
-    <article className="group/message w-full min-w-0 space-y-3 text-body text-fg">
+    <article
+      className="group/message w-full min-w-0 space-y-3 text-body text-fg"
+      data-chat-message-id={message.id}
+    >
       {segments.map((segment) => (
         <ChatEntry
           animateOnMount={isStreaming}
@@ -324,7 +451,19 @@ export const ChatMessage = ({
               <MarkdownContent markdown={segment.text} />
             </Suspense>
           ) : (
-            <ToolActivity activity={segment} isStreaming={isStreaming} />
+            <>
+              <ToolActivity activity={segment} isStreaming={isStreaming} />
+              {segment.kind === "failure" &&
+                segment.connectorRecovery !== undefined &&
+                recoverConnectorWrite !== undefined && (
+                  <ConnectorRecoveryActions
+                    handler={recoverConnectorWrite}
+                    messageId={message.id}
+                    retryUntil={segment.connectorRecovery.retryUntil}
+                    toolCallId={segment.id}
+                  />
+                )}
+            </>
           )}
         </ChatEntry>
       ))}

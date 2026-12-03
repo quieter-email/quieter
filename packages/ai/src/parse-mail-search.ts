@@ -49,6 +49,10 @@ export const parsedMailSearchSchema = z.object({
 
 export type ParsedMailSearch = z.infer<typeof parsedMailSearchSchema>;
 
+export class InvalidMailSearchProposalError extends Error {
+  override name = "InvalidMailSearchProposalError";
+}
+
 const buildSystemPrompt = (
   today: string,
   allowedIsValues?: readonly string[]
@@ -169,7 +173,9 @@ export const parseMailSearchWithAi = async ({
       }
     }
     if (!valid) {
-      throw new Error("The generated search contains an unsupported filter.");
+      throw new InvalidMailSearchProposalError(
+        `The proposed ${filter.type}: filter has an unsupported value.`
+      );
     }
   }
   return result;

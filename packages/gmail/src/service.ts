@@ -41,6 +41,7 @@ import {
   gmailBackgroundQuotaMeter,
   gmailRequestQuotaUnits,
 } from "./background-quota";
+import { translateGmailSearchQuery } from "./search";
 
 export {
   GmailBackgroundQuotaDeferredError,
@@ -466,28 +467,19 @@ const createServiceError = (
 const appendGmailQueryTerms = (
   query: string | undefined,
   terms: readonly string[]
-): string | undefined => {
-  const normalizedQuery = query?.trim();
-  const existingTerms = isNonEmptyString(normalizedQuery)
-    ? new Set(normalizedQuery.split(/\s+/u))
-    : new Set<string>();
-  const missingTerms = terms.filter((term) => !existingTerms.has(term));
-  const combined = [normalizedQuery, ...missingTerms]
-    .filter((term) => term !== undefined && term !== "")
-    .join(" ");
-  return combined === "" ? undefined : combined;
-};
+): string => [query?.trim(), ...terms].filter(Boolean).join(" ");
 
 const getListMessagesQuery = (
   mailbox: MailboxCategory | undefined,
   query: string | undefined
 ): string | undefined => {
   const gmailQuery = query?.replaceAll(
-    /"(?:\\.|[^"\\])*"|(?<boundary>^|[\s({])(?<negated>-?)is:(?<status>inbox|inbound|outbound|sent|spam|trash)(?=$|[\s)}])/giu,
+    /"(?:\\.|[^"\\])*"|(?<boundary>^|[\s({])(?<negated>-?)is:(?<quote>"?)(?<status>inbox|inbound|outbound|sent|spam|trash)\k<quote>(?=$|[\s)}])/giu,
     (
       match,
       boundary: string | undefined,
       negated: string | undefined,
+      _quote: string | undefined,
       status: string | undefined
     ) => {
       if (status === undefined) {
@@ -2129,10 +2121,11 @@ export const listMessagesWithDetails = async (
     correspondentEmail === undefined
       ? undefined
       : JSON.stringify(correspondentEmail);
+  const searchQuery = translateGmailSearchQuery(options?.query);
   const query =
     options?.excludeProtected === true || correspondentEmail !== undefined
       ? [
-          options?.query?.trim() ? `(${options.query.trim()})` : undefined,
+          searchQuery?.trim() ? `(${searchQuery.trim()})` : undefined,
           quotedCorrespondentEmail === undefined
             ? undefined
             : `{from:${quotedCorrespondentEmail} to:${quotedCorrespondentEmail} cc:${quotedCorrespondentEmail} bcc:${quotedCorrespondentEmail}}`,
@@ -2142,7 +2135,7 @@ export const listMessagesWithDetails = async (
         ]
           .filter((term) => term !== undefined)
           .join(" ")
-      : options?.query;
+      : searchQuery;
   let pageToken = options?.pageToken;
   let pagesScanned = 0;
   while (true) {
@@ -2337,7 +2330,13 @@ export const listDraftsWithDetails = async (
     signal?: AbortSignal;
   }
 ): Promise<ListMessagesPageResult> => {
-  const list = await listDrafts(accessToken, options);
+  const list = await listDrafts(accessToken, {
+    ...options,
+    query: getListMessagesQuery(
+      undefined,
+      translateGmailSearchQuery(options?.query)
+    ),
+  });
   const draftRefs = list.drafts.flatMap((draft) => {
     const messageId = draft.message?.id;
     const threadId = draft.message?.threadId;

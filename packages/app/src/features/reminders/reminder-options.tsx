@@ -55,15 +55,15 @@ export const ReminderOptions = ({ mailboxId }: { mailboxId: string }) => {
     mutationFn: async (
       patch: { automatic: boolean } | { suggestions: boolean }
     ) => {
-      const current = preferences.data;
-      if (!current) {
+      if (!preferences.data) {
         throw new Error("Load reminder preferences before changing them.");
       }
       return await rpc.reminders.updatePreferences({
         mailboxId,
-        ...current,
         ...patch,
-        timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+        ...("automatic" in patch && patch.automatic
+          ? { timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone }
+          : {}),
       });
     },
     onError: (error) => {

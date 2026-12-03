@@ -1,0 +1,57 @@
+{
+  "type": "diff",
+  "version": "10",
+  "dialect": "postgres",
+  "id": "dc66e7bf-ab54-46bc-af35-f28d8301c96d",
+  "prevIds": ["09d93232-2f58-4728-a67c-8120f50f1f80"],
+  "footprints": [
+    {
+      "statementType": "create_index",
+      "statementTarget": [
+        "index",
+        "public",
+        "chatMessage",
+        "chat_message_connector_parts_idx"
+      ],
+      "writes": [
+        "s|idx|public.chat_message_connector_parts_idx",
+        "n|idx|public.chat_message_connector_parts_idx",
+        "e|idx|public.chat_message_connector_parts_idx",
+        "n|rel|public.chat_message_connector_parts_idx"
+      ],
+      "reads": [
+        "n|tbl|public.chatMessage",
+        "n|sch|public",
+        "n|col|public.chatMessage.parts"
+      ]
+    }
+  ],
+  "deltas": [
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "chatMessage",
+        "name": "chat_message_connector_parts_idx",
+        "nameExplicit": true,
+        "columns": [
+          {
+            "value": "parts",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": {
+              "name": "jsonb_path_ops",
+              "default": false
+            }
+          }
+        ],
+        "isUnique": false,
+        "where": "\"role\" = 'assistant' AND (\"parts\" @> '[{\"type\":\"tool-connector_write\"}]'::jsonb OR \"parts\" @> '[{\"type\":\"tool-linear_write\"}]'::jsonb)",
+        "with": "",
+        "method": "gin",
+        "entityType": "indexes"
+      }
+    }
+  ]
+}

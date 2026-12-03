@@ -2,7 +2,9 @@ import { describe, expect, test } from "vite-plus/test";
 
 import {
   calendarWallTimeToInstant,
+  createCalendarDayTimeAxis,
   createCalendarEventTimeSplitter,
+  getCalendarEventClockTimes,
   getCalendarRange,
   moveCalendarEventTime,
 } from "./time";
@@ -48,12 +50,19 @@ describe("calendar wall times", () => {
   });
 });
 
+const berlinAxes = (dates: string[]) =>
+  new Map(
+    dates.map((date) => [
+      date,
+      createCalendarDayTimeAxis(date, "Europe/Berlin"),
+    ])
+  );
+
 describe("calendar event segmentation", () => {
   test("clips a multi-day event and excludes a midnight end from the next date", () => {
-    const splitTime = createCalendarEventTimeSplitter({
-      dates: ["2026-10-22", "2026-10-23", "2026-10-24"],
-      timeZone: "Europe/Berlin",
-    });
+    const splitTime = createCalendarEventTimeSplitter(
+      berlinAxes(["2026-10-22", "2026-10-23", "2026-10-24"])
+    );
     const segments = splitTime({
       end: "2026-10-23T22:00:00Z",
       kind: "timed",
@@ -74,10 +83,9 @@ describe("calendar event segmentation", () => {
   });
 
   test("clips at the actual midnight boundary on a short daylight-saving day", () => {
-    const splitTime = createCalendarEventTimeSplitter({
-      dates: ["2026-03-28", "2026-03-29", "2026-03-30"],
-      timeZone: "Europe/Berlin",
-    });
+    const splitTime = createCalendarEventTimeSplitter(
+      berlinAxes(["2026-03-28", "2026-03-29", "2026-03-30"])
+    );
     const segments = splitTime({
       end: "2026-03-29T22:30:00Z",
       kind: "timed",
@@ -87,7 +95,7 @@ describe("calendar event segmentation", () => {
     expect(segments).toHaveLength(2);
     expect(segments[0]).toMatchObject({
       date: "2026-03-29",
-      endMinute: 1440,
+      endMinute: 1380,
       startMinute: 30,
     });
     expect(segments[1]).toMatchObject({
@@ -98,26 +106,21 @@ describe("calendar event segmentation", () => {
   });
 
   test("preserves both sides of a repeated hour without inventing a different wall time", () => {
-    const splitTime = createCalendarEventTimeSplitter({
-      dates: ["2026-10-25"],
+    const date = "2026-10-25";
+    const splitTime = createCalendarEventTimeSplitter(berlinAxes([date]));
+    const time = {
+      end: "2026-10-25T01:15:00Z",
+      kind: "timed",
+      start: "2026-10-25T00:45:00Z",
       timeZone: "Europe/Berlin",
-    });
-    expect(
-      splitTime({
-        end: "2026-10-25T01:15:00Z",
-        kind: "timed",
-        start: "2026-10-25T00:45:00Z",
-        timeZone: "Europe/Berlin",
-      })[0]
-    ).toMatchObject({
+    } as const;
+    expect(splitTime(time)[0]).toMatchObject({
       endMinute: 195,
-      repeatedHour: {
-        endMinute: 135,
-        endOffset: "+01:00",
-        startMinute: 165,
-        startOffset: "+02:00",
-      },
       startMinute: 165,
+    });
+    expect(getCalendarEventClockTimes(time, time.timeZone)).toMatchObject({
+      endTime: { minute: 135, offset: "+01:00" },
+      startTime: { minute: 165, offset: "+02:00" },
     });
   });
 });
@@ -125,6 +128,7 @@ describe("calendar event segmentation", () => {
 describe("moving calendar events", () => {
   test("preserves elapsed duration when moving across a clock change", () => {
     const moved = moveCalendarEventTime({
+      axes: berlinAxes(["2026-03-29"]),
       date: "2026-03-29",
       minute: 90,
       time: {
@@ -141,7 +145,7 @@ describe("moving calendar events", () => {
     });
   });
 
-  test("refuses a drag into a missing local time", () => {
+  test("refuses a wall-time move into a missing local time", () => {
     expect(() =>
       moveCalendarEventTime({
         date: "2026-03-29",
@@ -160,6 +164,7 @@ describe("moving calendar events", () => {
   test("moves an overnight event from its continuation without losing the previous day", () => {
     expect(
       moveCalendarEventTime({
+        axes: berlinAxes(["2026-12-02", "2026-12-04"]),
         date: "2026-12-04",
         minute: 30,
         source: { date: "2026-12-02", minute: 0 },

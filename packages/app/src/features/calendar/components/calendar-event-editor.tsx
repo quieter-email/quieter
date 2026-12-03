@@ -20,6 +20,7 @@ import type {
   CalendarRef,
   CalendarSummary,
 } from "@quieter/calendar";
+import { getCalendarEventClockTimes } from "@quieter/calendar/time";
 import { ActionFooter } from "@quieter/ui/action-footer";
 import { Button } from "@quieter/ui/button";
 import { Checkbox, CheckboxIndicator } from "@quieter/ui/checkbox";
@@ -63,6 +64,7 @@ import type {
 } from "../domain/calendar-event-editor";
 import {
   createCalendarEventForm,
+  getCalendarEventFormTimeSeed,
   getCalendarRefKey,
   parseCalendarEventForm,
 } from "../domain/calendar-event-form";
@@ -140,16 +142,26 @@ export const CalendarEventEditor = ({
   const state = useSelector(store, (current) => current);
   const form = state.values;
   const { baseEvent } = state;
+  const initialTime = editor.kind === "create" ? editor.time : baseEvent?.time;
+  const timeSeed = getCalendarEventFormTimeSeed(form, initialTime);
+  const clockTimes =
+    timeSeed && initialTime?.kind === "timed"
+      ? getCalendarEventClockTimes(initialTime, form.timeZone)
+      : undefined;
+  const startOffset = timeSeed?.start
+    ? clockTimes?.startTime.offset
+    : undefined;
+  const endOffset = timeSeed?.end ? clockTimes?.endTime.offset : undefined;
   const self = baseEvent?.attendees.find((attendee) => attendee.self);
   const dirty = isCalendarEditorDirty(state);
   const [mergeChoices, setMergeChoices] = useState<
     Record<string, CalendarMergeChoice>
   >({});
-  const proposalStart =
+  const proposalTime =
     fixedProposalTime &&
     editor.kind === "create" &&
     editor.time.kind === "timed"
-      ? editor.time.start
+      ? editor.time
       : undefined;
   const selectedCalendar = calendars.find(
     (calendar) => getCalendarRefKey(calendar) === form.calendarKey
@@ -157,8 +169,8 @@ export const CalendarEventEditor = ({
   const isOutlook =
     accounts.find((account) => account.id === selectedCalendar?.connectionId)
       ?.provider === "microsoft_calendar";
-  const isOutlookMeeting =
-    isOutlook && Boolean(baseEvent?.meetingUrl || baseEvent?.meetingPending);
+  const meetingDetailsLocked =
+    baseEvent?.permissions.editMeetingDetails === false;
   const usesSilentGuestWrites =
     !isOutlook &&
     (form.attendees.trim() !== "" ||
@@ -253,7 +265,11 @@ export const CalendarEventEditor = ({
     }
     let draft: CalendarEventDraft;
     try {
-      draft = parseCalendarEventForm(form, state.baseEvent);
+      draft = parseCalendarEventForm(form, state.baseEvent, {
+        fixedTime: proposalTime,
+        initialTime:
+          editor.kind === "create" && form.allDay ? undefined : initialTime,
+      });
     } catch (error) {
       let message = "Check the event details.";
       if (error instanceof z.ZodError) {
@@ -537,16 +553,17 @@ export const CalendarEventEditor = ({
                   ) : null}
                 </Field>
               ) : null}
-              {proposalStart ? (
-                <FieldDescription className="ml-8.5">
+              {proposalTime ? (
+                <Text className="ml-8.5" tone="muted">
                   {new Intl.DateTimeFormat(undefined, {
                     dateStyle: "medium",
                     timeStyle: "short",
-                    timeZone,
-                  }).format(new Date(proposalStart))}
+                    timeZone: proposalTime.timeZone,
+                  }).format(new Date(proposalTime.start))}
                   {", "}
-                  {timeZone}. The agreed time and duration are fixed.
-                </FieldDescription>
+                  {proposalTime.timeZone}. The agreed time and duration are
+                  fixed.
+                </Text>
               ) : (
                 <div className="space-y-1">
                   <label
@@ -660,6 +677,11 @@ export const CalendarEventEditor = ({
                             disabled={pending}
                             value={form.startTime}
                           />
+                          {startOffset ? (
+                            <FieldDescription className="ml-2.5">
+                              UTC{startOffset}
+                            </FieldDescription>
+                          ) : null}
                         </Field>
                         <Icon
                           className="mt-2.5"
@@ -690,6 +712,11 @@ export const CalendarEventEditor = ({
                             disabled={pending}
                             value={form.endTime}
                           />
+                          {endOffset ? (
+                            <FieldDescription className="ml-2.5">
+                              UTC{endOffset}
+                            </FieldDescription>
+                          ) : null}
                         </Field>
                       </>
                     )}
@@ -776,9 +803,9 @@ export const CalendarEventEditor = ({
                 </div>
               ) : null}
               {isOutlook ? (
-                <FieldDescription className="ml-8.5">
+                <Text className="ml-8.5" tone="muted">
                   Use Outlook to add guests and send invitations.
-                </FieldDescription>
+                </Text>
               ) : (
                 <CalendarEventGuests
                   attendees={baseEvent?.attendees}
@@ -801,9 +828,9 @@ export const CalendarEventEditor = ({
                 />
               )}
               {usesSilentGuestWrites ? (
-                <FieldDescription className="ml-8.5">
+                <Text className="ml-8.5" tone="muted">
                   Saving here skips guest invitations and updates.
-                </FieldDescription>
+                </Text>
               ) : null}
               {baseEvent?.organizer &&
               !baseEvent.attendees.some((guest) => guest.organizer) ? (
@@ -870,7 +897,7 @@ export const CalendarEventEditor = ({
                   <Textarea
                     variant="compact-prompt"
                     rows={1}
-                    disabled={isOutlookMeeting}
+                    disabled={meetingDetailsLocked}
                     id="calendar-event-description"
                     maxLength={50_000}
                     onChange={(event) => {
@@ -885,9 +912,14 @@ export const CalendarEventEditor = ({
                     placeholder="Add description"
                     value={form.description}
                   />
-                  {isOutlookMeeting ? (
+                  {meetingDetailsLocked ? (
                     <FieldDescription>
                       Use Outlook to change the description or meeting link.
+                    </FieldDescription>
+                  ) : null}
+                  {baseEvent?.meetingPending === true ? (
+                    <FieldDescription>
+                      The meeting link is unavailable.
                     </FieldDescription>
                   ) : null}
                 </Field>
@@ -992,7 +1024,7 @@ export const CalendarEventEditor = ({
               onDefaultCalendarChange ? (
                 <div className="ml-8.5">
                   {defaultCalendarKey === form.calendarKey ? (
-                    <FieldDescription>Default for new events</FieldDescription>
+                    <Text tone="muted">Default for new events</Text>
                   ) : (
                     <Button
                       size="sm"

@@ -2,28 +2,21 @@
 
 import type { WaitlistOutcome } from "@quieter/app/lib/waitlist-outcome";
 import { BILLING_PRODUCTS, GMAIL_MAILBOX_LIMITS } from "@quieter/billing/plans";
-import { getManagedUsageRates } from "@quieter/billing/ses-pricing";
+import {
+  getManagedUsageRates,
+  SES_INBOUND_CHUNK_BYTES,
+} from "@quieter/billing/ses-pricing";
 import { cn } from "@quieter/ui/cn";
 import { Pill } from "@quieter/ui/pill";
 import type { ReactNode } from "react";
 
 import { HomeAtmosphericBackground } from "./lazy-webgl-backgrounds";
 import {
-  focusConversation,
-  PreviewAssistant,
-} from "./product-preview/assistant-preview";
-import {
-  CalendarPreview,
-  ComposePreview,
-  ReminderPreview,
-  SearchPreview,
-} from "./product-preview/feature-previews";
-import {
   DeliveryPreview,
   KeyValueListPreview,
   SendCodePreview,
 } from "./product-preview/managed-previews";
-import { ScaledPreview } from "./product-preview/scaled-preview";
+import { ProductPreview } from "./product-preview/product-preview";
 import { ResponsiveCopy } from "./responsive-copy";
 import { Reveal, RevealChild } from "./reveal";
 import { WaitlistForm } from "./waitlist-form";
@@ -36,13 +29,15 @@ type HomeFact = {
 const rates = getManagedUsageRates();
 const managedPrice = BILLING_PRODUCTS.managed.monthlyPriceCents / 100;
 const sendingRate = `$${rates.messagesPerThousandUsd.toFixed(2)}`;
+const inboundProcessingRate = `$${rates.inboundProcessingPerThousandUsd.toFixed(2)}`;
+const attachmentRate = `$${rates.attachmentDataPerGbUsd.toFixed(2)}`;
 
 const paths = [
   {
     description: {
       narrow:
         "Connect Gmail accounts within your plan’s limit. Read, search, write, and plan in one workspace.",
-      wide: "Connect every Gmail account you have. Read, search, write, and plan in one quiet workspace, with an assistant that can answer questions about the selected mailbox.",
+      wide: "Connect Gmail accounts within your plan’s limit. Read, search, write, and plan in one quiet workspace, with an assistant that can answer questions about the selected mailbox.",
     },
     eyebrow: "Gmail",
     href: "#gmail",
@@ -265,7 +260,7 @@ const smallThingsNarrow = [
 const tiers = [
   {
     features: [
-      `Up to ${GMAIL_MAILBOX_LIMITS.free} Gmail accounts`,
+      `Up to ${GMAIL_MAILBOX_LIMITS.free} Gmail accounts per team`,
       "Live inbox updates",
       "Calendar, snooze, reminders",
     ],
@@ -275,7 +270,7 @@ const tiers = [
   },
   {
     features: [
-      `Up to ${GMAIL_MAILBOX_LIMITS.managed} Gmail accounts`,
+      `Up to ${GMAIL_MAILBOX_LIMITS.managed} Gmail accounts per team`,
       "Managed mail and custom domains",
       "Team API keys",
       `$${BILLING_PRODUCTS.managed.creditAmountCents / 100} in credits included`,
@@ -286,7 +281,7 @@ const tiers = [
   },
   {
     features: [
-      `Up to ${GMAIL_MAILBOX_LIMITS.pro} Gmail accounts`,
+      `Up to ${GMAIL_MAILBOX_LIMITS.pro} Gmail accounts per team`,
       "Everything in Managed",
       "Chat, auto labels, memory, actions",
       `$${BILLING_PRODUCTS.pro.creditAmountCents / 100} in credits included`,
@@ -438,12 +433,7 @@ const GmailChapter = () => (
             description="A question in plain words, an answer from every account, and the exact emails it came from."
             title="Ask your mailbox"
           />
-          <div aria-hidden className="home-stage home-ask-stage" inert>
-            <PreviewAssistant
-              conversation={focusConversation}
-              showMentionTrigger={false}
-            />
-          </div>
+          <ProductPreview className="home-stage home-ask-stage" name="ask" />
         </RevealChild>
         <div className="home-bento-column">
           <RevealChild className="home-tile home-find-tile">
@@ -456,22 +446,20 @@ const GmailChapter = () => (
               }
               title="Find it in seconds"
             />
-            <ScaledPreview
-              baseWidth={397}
+            <ProductPreview
               className="home-stage home-find-stage"
-              initialScale={1}
-            >
-              <SearchPreview />
-            </ScaledPreview>
+              name="find"
+            />
           </RevealChild>
           <RevealChild className="home-tile home-reminder-tile">
             <TileHeading
               description="Snooze mail, or get nudged when nobody replies."
               title="Back when you need it"
             />
-            <div aria-hidden className="home-stage home-reminder-stage" inert>
-              <ReminderPreview />
-            </div>
+            <ProductPreview
+              className="home-stage home-reminder-stage"
+              name="reminder"
+            />
           </RevealChild>
         </div>
       </Reveal>
@@ -489,18 +477,20 @@ const GmailChapter = () => (
             description="Snippets behind a slash, dictation, signatures, and sending at the right time."
             title="Write it once"
           />
-          <div aria-hidden className="home-stage home-compose-stage" inert>
-            <ComposePreview />
-          </div>
+          <ProductPreview
+            className="home-stage home-compose-stage"
+            name="compose"
+          />
         </RevealChild>
         <RevealChild className="home-tile home-stage-tile">
           <TileHeading
             description="Google and Outlook calendars. Add invitations straight from email."
             title="Your calendar, beside your mail"
           />
-          <div aria-hidden className="home-stage home-calendar-stage" inert>
-            <CalendarPreview />
-          </div>
+          <ProductPreview
+            className="home-stage home-calendar-stage"
+            name="calendar"
+          />
         </RevealChild>
       </Reveal>
       <Reveal className="home-tile home-assistant-strip">
@@ -612,9 +602,21 @@ const ApiChapter = () => (
         Quieter. Use the REST API for transactional sending and delivery
         receipts.
       </p>
-      <p className="home-api-description">
+      <p className="home-api-description flex flex-wrap gap-x-4 gap-y-2">
         <a className="underline" href="/openapi.json">
           REST API reference
+        </a>
+        <a
+          className="underline"
+          href="https://github.com/quieter-email/quieter/blob/main/docs/mcp.md"
+        >
+          MCP setup
+        </a>
+        <a
+          className="underline"
+          href="https://github.com/quieter-email/quieter/blob/main/packages/sdk/README.md"
+        >
+          SDK quickstart
         </a>
       </p>
     </Reveal>
@@ -710,10 +712,18 @@ const Pricing = () => (
         </RevealChild>
       ))}
     </Reveal>
-    <Reveal as="p" className="home-pricing-notes">
-      Managed sending starts at {sendingRate} per 1,000 messages. Paid plans
-      meter mail and AI usage. Charges beyond included credits require overage
-      to be enabled and are subject to configured limits.
+    <Reveal className="home-pricing-notes space-y-3">
+      <p>
+        Managed mail costs {sendingRate} per 1,000 recipients sent to or
+        messages received. Incoming processing costs {inboundProcessingRate} per
+        1,000 chunks of {SES_INBOUND_CHUNK_BYTES / 1024} KiB. Outgoing
+        attachment data costs {attachmentRate} per GB.
+      </p>
+      <p>
+        Managed mail and AI draw from the same monthly credits. Overage is off
+        by default. Sending and paid AI pause when credits run out unless the
+        billing owner enables overage and the account and team limits allow it.
+      </p>
     </Reveal>
   </section>
 );

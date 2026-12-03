@@ -1698,6 +1698,7 @@ export const gmailAutoLabelEvent = pgTable(
 );
 
 export const mailboxLabelOrganization = pgTable("mailboxLabelOrganization", {
+  gmailCatalogRevision: text("gmailCatalogRevision"),
   mailboxId: text("mailboxId")
     .primaryKey()
     .references(() => mailbox.id, { onDelete: "cascade" }),
@@ -4287,6 +4288,11 @@ export const chatMessage = pgTable(
       foreignColumns: [chat.id, chat.userId],
       name: "chat_message_chat_id_user_id_fkey",
     }).onDelete("cascade"),
+    index("chat_message_connector_parts_idx")
+      .using("gin", table.parts.op("jsonb_path_ops"))
+      .where(
+        sql`${table.role} = 'assistant' AND (${table.parts} @> '[{"type":"tool-connector_write"}]'::jsonb OR ${table.parts} @> '[{"type":"tool-linear_write"}]'::jsonb)`
+      ),
     unique("chat_message_id_chat_id_unique").on(table.id, table.chatId),
     unique("chat_message_chat_id_position_unique").on(
       table.chatId,

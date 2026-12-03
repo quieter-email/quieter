@@ -187,6 +187,7 @@ export const useMessageListCommands = ({
     commands.push(
       ...actions.map((action): AppCommand => {
         const unavailableReason =
+          action.disabledReason ??
           actionReason ??
           (action.disabled === true
             ? "Wait for the current action to finish."

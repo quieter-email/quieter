@@ -26,6 +26,7 @@ function PrivacyPage() {
     <LegalDocumentPage
       description="How quieter collects, uses, and protects personal data."
       title="Privacy Policy"
+      updatedOn="2026-12-01"
     >
       <p>
         quieter is an email client. This policy describes how we process

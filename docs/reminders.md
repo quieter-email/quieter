@@ -34,9 +34,9 @@ flowchart LR
   Agent --> DB
 ```
 
-A due reminder stays active until the user completes or cancels it, or a reply review proves its condition fulfilled. Snoozing creates another scheduled occurrence. Configuration versions protect edits from stale decisions. A separate scheduling version prevents a title edit from generating another notification.
+A due reminder stays active until the user completes or cancels it, or a reply review proves its condition fulfilled. Snoozing creates another scheduled occurrence. The edit version detects conflicting changes from two clients. The evaluation version changes when the target or active state changes, so a title edit can preserve a running review. The scheduling version identifies a due notification.
 
-Incoming mail requests a semantic review. Receipt alone never completes a reminder. The review reads the established provider-neutral thread contract, including the anchor and subsequent messages. The model returns a bounded verdict and cites supplied evidence. The server checks that evidence before applying the verdict. Acknowledgements, automatic replies, and partial answers retain the reminder unless they satisfy its saved condition.
+Incoming mail requests a semantic review. Receipt alone never completes a reminder. The review reads the established provider-neutral thread contract, including the anchor and subsequent messages. Jobs for the same evaluation version reuse a saved verdict when the condition and evidence match. Matching jobs share one submission while evaluation is running. The model cites supplied evidence, and the server checks that evidence before applying the verdict. Acknowledgements, automatic replies, and partial answers retain the reminder unless they satisfy its saved condition.
 
 The due clock does not wait for a model, available credits, or a reply review. A late review can complete an already due reminder. The sidebar shows a failed or pending review without hiding the reminder.
 

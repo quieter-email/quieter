@@ -39,12 +39,6 @@ export type ScheduleItem = {
   occurrenceId?: string;
   preview?: true;
   readOnly?: boolean;
-  repeatedHour?: {
-    startMinute: number;
-    endMinute: number;
-    startOffset: string;
-    endOffset: string;
-  };
   startMinute: number;
   title: string;
   tone?:
@@ -60,7 +54,23 @@ export type ScheduleItem = {
     | "cyan";
 };
 
+type ClockTime = { minute: number; offset?: string };
+type ScheduleDayTimeAxis = {
+  clockTimeAt: (minute: number) => ClockTime;
+  clockTimesAt: (
+    startMinute: number,
+    endMinute: number
+  ) => {
+    startTime: ClockTime;
+    endTime: ClockTime;
+  };
+  hasClockChange: boolean;
+  hourMarks: number[];
+  length: number;
+};
+
 export type ScheduleProps = {
+  axes?: ReadonlyMap<string, ScheduleDayTimeAxis>;
   currentMinute?: number;
   dates: string[];
   items: ScheduleItem[];
@@ -100,11 +110,11 @@ type ScheduleStyle = CSSProperties & {
   "--schedule-height"?: string;
   "--schedule-left"?: string;
   "--schedule-min-width"?: string;
+  "--schedule-ruler-width"?: string;
   "--schedule-top"?: string;
   "--schedule-width"?: string;
 };
-const hours = Array.from({ length: 24 }, (_, hour) => hour);
-const minuteLabels = Array.from({ length: 96 }, (_, index) => index * 15);
+const hourMarks = Array.from({ length: 23 }, (_, hour) => (hour + 1) * 60);
 const dateFormatter = new Intl.DateTimeFormat("en", {
   day: "numeric",
   month: "long",
@@ -132,23 +142,50 @@ const toneClasses = {
   warning: "[--schedule-event-color:var(--warning)]",
 } satisfies Record<NonNullable<ScheduleItem["tone"]>, string>;
 
-const getSlotMinute = ({
-  boundary,
-  button,
-  clientY,
+const ScheduleTimeRuler = ({
+  axis,
+  className,
+  currentMinute,
+  timeFormat,
 }: {
-  boundary: "start" | "end";
-  button: HTMLButtonElement;
-  clientY: number;
+  axis?: ScheduleDayTimeAxis;
+  className?: string;
+  currentMinute?: number;
+  timeFormat: "12h" | "24h";
 }) => {
-  const bounds = button.parentElement?.getBoundingClientRect();
-  if (!bounds) {
-    return null;
-  }
-  const position = ((clientY - bounds.top) * 60) / hourHeight / 15;
-  const minute =
-    (boundary === "start" ? Math.floor(position) : Math.round(position)) * 15;
-  return Math.max(0, Math.min(boundary === "start" ? 1425 : 1440, minute));
+  const marks = axis?.hasClockChange === true ? axis.hourMarks : hourMarks;
+  return (
+    <div aria-hidden className={cn("relative", className)}>
+      {[
+        ...marks.filter(
+          (minute) =>
+            currentMinute === undefined ||
+            Math.abs(minute - currentMinute) >= 15
+        ),
+        ...(currentMinute === undefined ? [] : [currentMinute]),
+      ].map((minute) => {
+        const clock = axis?.clockTimeAt(minute);
+        const tickStyle: ScheduleStyle = {
+          "--schedule-top": `${(minute * hourHeight) / 60}px`,
+        };
+        return (
+          <span
+            className={cn(
+              "absolute top-[var(--schedule-top)] right-2 -translate-y-1/2 text-right text-micro whitespace-nowrap text-muted-fg tabular-nums",
+              { "z-20 font-medium text-destructive": minute === currentMinute }
+            )}
+            key={minute}
+            style={tickStyle}
+          >
+            {formatTimeMinute(clock?.minute ?? minute, timeFormat)}
+            {clock?.offset ? (
+              <span className="block">UTC{clock.offset}</span>
+            ) : null}
+          </span>
+        );
+      })}
+    </div>
+  );
 };
 
 type PositionedItem = {
@@ -207,6 +244,7 @@ const positionTimedItems = (items: ScheduleItem[]): PositionedItem[] => {
 };
 
 export const Schedule = ({
+  axes,
   currentMinute,
   dates,
   items,
@@ -233,6 +271,7 @@ export const Schedule = ({
     navigated: false,
   });
   const eventDrag = useScheduleEventDrag({
+    axes,
     hourHeight,
     items,
     onEventMove,
@@ -448,31 +487,46 @@ export const Schedule = ({
     if (view !== "day" && view !== "week") {
       return new Map<string, ReactNode>();
     }
+    const firstSlot = dates.find((day) => axes?.get(day)?.length !== 0);
     return new Map(
       dates.map((date) => {
+        const axis = axes?.get(date);
+        const length = axis?.length ?? 1440;
         const dateLabel = dateFormatter.format(new Date(`${date}T12:00:00Z`));
+        const focusMinute = Math.max(
+          0,
+          Math.min(540, Math.ceil(length / 15) * 15 - 15)
+        );
         return [
           date,
-          minuteLabels.map((minute) => {
+          Array.from({ length: Math.ceil(length / 15) }, (_, index) => {
+            const minute = index * 15;
+            const clock = axis?.clockTimeAt(minute);
+            const label = formatTimeMinute(
+              clock?.minute ?? minute,
+              timeFormat,
+              clock?.offset
+            );
             const slotStyle: ScheduleStyle = {
+              "--schedule-height": `${(Math.min(15, length - minute) * hourHeight) / 60}px`,
               "--schedule-top": `${(minute * hourHeight) / 60}px`,
             };
             return (
               <button
                 aria-describedby={slotHelpId}
-                aria-label={`Create event on ${dateLabel} at ${formatTimeMinute(minute, timeFormat)}`}
+                aria-label={`Create event on ${dateLabel} at ${label}`}
                 className={cn(
-                  "absolute inset-x-0 top-[var(--schedule-top)] h-3.5 cursor-crosshair text-left outline-none hover:bg-control-hover focus-visible:z-10 focus-visible:bg-control-hover focus-visible:ring-1 focus-visible:ring-ring focus-visible:outline-hidden focus-visible:ring-inset",
+                  "absolute inset-x-0 top-[var(--schedule-top)] h-[var(--schedule-height)] cursor-crosshair text-left outline-none hover:bg-control-hover focus-visible:z-10 focus-visible:bg-control-hover focus-visible:ring-1 focus-visible:ring-ring focus-visible:outline-hidden focus-visible:ring-inset",
                   {
                     "before:pointer-events-none before:absolute before:inset-x-0 before:top-0 before:border-t before:border-border/60":
-                      minute % 60 === 0,
+                      axis?.hasClockChange !== true && minute % 60 === 0,
                   }
                 )}
                 data-slot-date={date}
                 data-slot-minute={minute}
                 key={minute}
                 style={slotStyle}
-                tabIndex={date === dates[0] && minute === 540 ? 0 : -1}
+                tabIndex={date === firstSlot && minute === focusMinute ? 0 : -1}
                 type="button"
               />
             );
@@ -480,7 +534,7 @@ export const Schedule = ({
         ] as const;
       })
     );
-  }, [dates, slotHelpId, timeFormat, view]);
+  }, [axes, dates, slotHelpId, timeFormat, view]);
 
   const days = useMemo(() => {
     const grouped = new Map<string, ScheduleItem[]>(
@@ -542,7 +596,7 @@ export const Schedule = ({
         break;
       }
       case "End": {
-        targetMinute = 1425;
+        targetMinute = (axes?.get(date)?.length ?? 1440) - 1;
         break;
       }
       case "PageUp": {
@@ -558,9 +612,18 @@ export const Schedule = ({
       }
     }
     event.preventDefault();
+    const targetLength = axes?.get(targetDate)?.length ?? 1440;
+    const targetSlot =
+      Math.max(
+        0,
+        Math.min(
+          Math.ceil(targetLength / 15) - 1,
+          Math.floor(targetMinute / 15)
+        )
+      ) * 15;
     scrollRef.current
       ?.querySelector<HTMLButtonElement>(
-        `[data-slot-date="${targetDate}"][data-slot-minute="${Math.max(0, Math.min(1425, targetMinute))}"]`
+        `[data-slot-date="${targetDate}"][data-slot-minute="${targetSlot}"]`
       )
       ?.focus();
   };
@@ -571,12 +634,19 @@ export const Schedule = ({
   ) => {
     const compact = presentation !== "timed";
     const duration = item.endMinute - item.startMinute;
-    const startLabel = item.repeatedHour
-      ? `${formatTimeMinute(item.repeatedHour.startMinute, timeFormat)} UTC${item.repeatedHour.startOffset}`
-      : formatTimeMinute(item.startMinute, timeFormat);
-    const endLabel = item.repeatedHour
-      ? `${formatTimeMinute(item.repeatedHour.endMinute, timeFormat)} UTC${item.repeatedHour.endOffset}`
-      : formatTimeMinute(item.endMinute, timeFormat);
+    const clocks = item.allDay
+      ? undefined
+      : axes?.get(item.date)?.clockTimesAt(item.startMinute, item.endMinute);
+    const startLabel = formatTimeMinute(
+      clocks?.startTime.minute ?? item.startMinute,
+      timeFormat,
+      clocks?.startTime.offset
+    );
+    const endLabel = formatTimeMinute(
+      clocks?.endTime.minute ?? item.endMinute,
+      timeFormat,
+      clocks?.endTime.offset
+    );
     const timeLabel = item.allDay ? "all day" : `${startLabel} to ${endLabel}`;
     let actionLabel =
       item.readOnly === true ? "Open event details." : "Open event to edit.";
@@ -631,11 +701,7 @@ export const Schedule = ({
         onLostPointerCapture={eventDrag.handleCancel}
         onPointerCancel={eventDrag.handleCancel}
         onPointerDown={(event) => {
-          if (
-            presentation !== "agenda" &&
-            item.readOnly !== true &&
-            !item.repeatedHour
-          ) {
+          if (presentation !== "agenda" && item.readOnly !== true) {
             eventDrag.handlePointerDown(event, item, !compact && !item.allDay);
           }
         }}
@@ -656,7 +722,10 @@ export const Schedule = ({
           ) : null}
           {item.title}
         </span>
-        {((!compact && duration >= 45) || item.repeatedHour) && !item.allDay ? (
+        {((!compact && duration >= 45) ||
+          clocks?.startTime.offset ||
+          clocks?.endTime.offset) &&
+        !item.allDay ? (
           <span className="mt-0.5 w-full shrink-0 truncate text-caption opacity-75">
             {timeLabel}
           </span>
@@ -695,22 +764,28 @@ export const Schedule = ({
         {dayItems.length === 0 ? (
           <p className="text-caption text-muted-fg">No events on this day.</p>
         ) : null}
-        {dayItems.map((item) => (
-          <div
-            className="grid grid-cols-[5rem_minmax(0,1fr)] items-start gap-3"
-            key={`${item.occurrenceId ?? item.id}:${date}`}
-          >
-            <p className="pt-1 text-caption text-muted-fg">
-              {item.allDay
-                ? "All day"
-                : formatTimeMinute(
-                    item.repeatedHour?.startMinute ?? item.startMinute,
-                    timeFormat
-                  )}
-            </p>
-            {renderEvent(item, "agenda")}
-          </div>
-        ))}
+        {dayItems.map((item) => {
+          const clock = item.allDay
+            ? undefined
+            : axes?.get(item.date)?.clockTimeAt(item.startMinute);
+          return (
+            <div
+              className="grid grid-cols-[5rem_minmax(0,1fr)] items-start gap-3"
+              key={`${item.occurrenceId ?? item.id}:${date}`}
+            >
+              <p className="pt-1 text-caption text-muted-fg">
+                {item.allDay
+                  ? "All day"
+                  : formatTimeMinute(
+                      clock?.minute ?? item.startMinute,
+                      timeFormat,
+                      clock?.offset
+                    )}
+              </p>
+              {renderEvent(item, "agenda")}
+            </div>
+          );
+        })}
       </div>
     </section>
   );
@@ -892,20 +967,51 @@ export const Schedule = ({
     );
   }
 
+  const rulerWidth = timeFormat === "12h" ? "4.5rem" : "4rem";
+  const sharedAxis =
+    view === "day" && dates[0] ? axes?.get(dates[0]) : undefined;
+  const timeGridDays = dates.map((date) => {
+    const axis = axes?.get(date);
+    return {
+      axis,
+      date,
+      length: axis?.length ?? 1440,
+      showDayRuler: view === "week" && axis?.hasClockChange === true,
+    };
+  });
+  const transitionDays = timeGridDays.filter(
+    ({ showDayRuler }) => showDayRuler
+  );
   const columnStyle: ScheduleStyle = {
-    "--schedule-columns": `${timeFormat === "12h" ? "4.5rem" : "4rem"} repeat(${dates.length}, minmax(6.5rem, 1fr))`,
-    "--schedule-min-width": `${(timeFormat === "12h" ? 72 : 64) + dates.length * 104}px`,
+    "--schedule-columns": `${rulerWidth} ${timeGridDays
+      .map(({ showDayRuler }) =>
+        showDayRuler
+          ? `minmax(calc(6.5rem + ${rulerWidth}), 1fr)`
+          : "minmax(6.5rem, 1fr)"
+      )
+      .join(" ")}`,
+    "--schedule-min-width": `calc((1 + ${transitionDays.length}) * ${rulerWidth} + ${dates.length} * 6.5rem)`,
+    "--schedule-ruler-width": rulerWidth,
   };
+  const todayAxis = axes?.get(today);
   const showCurrentTime = currentMinute !== undefined && dates.includes(today);
   const currentTimeStyle: ScheduleStyle = {
     "--schedule-top": `${((currentMinute ?? 0) * hourHeight) / 60}px`,
   };
+  const selectionLength =
+    (selection && axes?.get(selection.date)?.length) ?? 1440;
   const selectionStart = selection
-    ? Math.min(selection.anchorMinute, selection.minute)
+    ? Math.min(selectionLength, selection.anchorMinute, selection.minute)
     : 0;
   const selectionEnd = selection
-    ? Math.max(selectionStart + 15, selection.anchorMinute, selection.minute)
+    ? Math.min(
+        selectionLength,
+        Math.max(selectionStart + 15, selection.anchorMinute, selection.minute)
+      )
     : 0;
+  const selectionClocks = selection
+    ? axes?.get(selection.date)?.clockTimesAt(selectionStart, selectionEnd)
+    : undefined;
   const selectionStyle: ScheduleStyle = {
     "--schedule-height": `${((selectionEnd - selectionStart) * hourHeight) / 60}px`,
     "--schedule-top": `${(selectionStart * hourHeight) / 60}px`,
@@ -931,7 +1037,9 @@ export const Schedule = ({
       >
         <div className="grid grid-cols-[var(--schedule-columns)] border-b border-border">
           <div className="flex items-center justify-end truncate pr-2 text-micro text-muted-fg">
-            {timeZoneLabel}
+            {sharedAxis?.hasClockChange === true || transitionDays.length > 0
+              ? "Time"
+              : timeZoneLabel}
           </div>
           {dates.map((date) => (
             <div
@@ -987,365 +1095,396 @@ export const Schedule = ({
         </div>
       </div>
       <div
-        className="grid h-336 w-full min-w-[var(--schedule-min-width)] grid-cols-[var(--schedule-columns)]"
+        className="grid w-full min-w-[var(--schedule-min-width)] grid-cols-[var(--schedule-columns)]"
         style={columnStyle}
       >
-        <div aria-hidden className="relative">
-          {hours.map((hour) => {
-            const hourStyle: ScheduleStyle = {
-              "--schedule-top": `${hour * hourHeight}px`,
-            };
-            return hour === 0 ||
-              (showCurrentTime &&
-                Math.abs(hour * 60 - (currentMinute ?? 0)) < 15) ? null : (
-              <span
-                className="absolute top-[var(--schedule-top)] right-2 -translate-y-1/2 text-micro whitespace-nowrap text-muted-fg tabular-nums"
-                key={hour}
-                style={hourStyle}
-              >
-                {formatTimeMinute(hour * 60, timeFormat)}
-              </span>
-            );
-          })}
-          {showCurrentTime ? (
-            <span
-              className="absolute top-[var(--schedule-top)] right-2 z-20 -translate-y-1/2 text-micro font-medium whitespace-nowrap text-destructive tabular-nums"
-              style={currentTimeStyle}
-            >
-              {formatTimeMinute(currentMinute ?? 0, timeFormat)}
-            </span>
-          ) : null}
-        </div>
-        {dates.map((date) => (
-          <div
-            className="relative border-l border-border/60 data-schedule-drop-active:bg-primary/5"
-            data-schedule-drop-date={date}
-            data-schedule-drop-kind="time"
-            data-selected-date={date === selectedDate || undefined}
-            key={date}
-            onClick={(event) => {
-              const button = event.target;
-              if (
-                !(button instanceof HTMLButtonElement) ||
-                !Object.hasOwn(button.dataset, "slotMinute")
-              ) {
-                return;
-              }
-              const minute = Number(button.dataset.slotMinute);
-              if (
-                event.detail <= 1 &&
-                (event.detail === 0 || !suppressSlotClickRef.current)
-              ) {
-                onSlotCreate({ allDay: false, date, minute });
-              }
-            }}
-            onKeyDown={(event) => {
-              const button = event.target;
-              if (
-                !(button instanceof HTMLButtonElement) ||
-                !Object.hasOwn(button.dataset, "slotMinute")
-              ) {
-                return;
-              }
-              const minute = Number(button.dataset.slotMinute);
-              if (event.key === "Escape" && selectionRef.current) {
-                const { pointerId } = selectionRef.current;
-                selectionRef.current = null;
-                suppressSlotClickRef.current = true;
-                setSelection(null);
-                if (button.hasPointerCapture(pointerId)) {
-                  button.releasePointerCapture(pointerId);
+        <ScheduleTimeRuler
+          axis={sharedAxis}
+          currentMinute={
+            showCurrentTime &&
+            (view === "day" || todayAxis?.hasClockChange !== true)
+              ? currentMinute
+              : undefined
+          }
+          timeFormat={timeFormat}
+        />
+        {timeGridDays.map(({ axis, date, length, showDayRuler }) => {
+          const dayHeightStyle: ScheduleStyle = {
+            "--schedule-height": `${(length * hourHeight) / 60}px`,
+          };
+          return (
+            <div
+              className={cn(
+                "relative h-[var(--schedule-height)] self-start border-l border-border/60 data-schedule-drop-active:bg-primary/5",
+                { "ml-[var(--schedule-ruler-width)]": showDayRuler }
+              )}
+              data-schedule-drop-date={date}
+              data-schedule-drop-kind="time"
+              data-selected-date={date === selectedDate || undefined}
+              key={date}
+              onClick={(event) => {
+                const button = event.target;
+                if (
+                  !(button instanceof HTMLButtonElement) ||
+                  !Object.hasOwn(button.dataset, "slotMinute")
+                ) {
+                  return;
                 }
-                event.preventDefault();
-                return;
-              }
-              moveSlotFocus(event, date, minute);
-            }}
-            onLostPointerCapture={() => {
-              if (selectionRef.current) {
+                const minute = Number(button.dataset.slotMinute);
+                if (
+                  event.detail <= 1 &&
+                  (event.detail === 0 || !suppressSlotClickRef.current)
+                ) {
+                  onSlotCreate({ allDay: false, date, minute });
+                }
+              }}
+              onKeyDown={(event) => {
+                const button = event.target;
+                if (
+                  !(button instanceof HTMLButtonElement) ||
+                  !Object.hasOwn(button.dataset, "slotMinute")
+                ) {
+                  return;
+                }
+                const minute = Number(button.dataset.slotMinute);
+                if (event.key === "Escape" && selectionRef.current) {
+                  const { pointerId } = selectionRef.current;
+                  selectionRef.current = null;
+                  suppressSlotClickRef.current = true;
+                  setSelection(null);
+                  if (button.hasPointerCapture(pointerId)) {
+                    button.releasePointerCapture(pointerId);
+                  }
+                  event.preventDefault();
+                  return;
+                }
+                moveSlotFocus(event, date, minute);
+              }}
+              onLostPointerCapture={() => {
+                if (selectionRef.current) {
+                  selectionRef.current = null;
+                  suppressSlotClickRef.current = true;
+                  setSelection(null);
+                }
+              }}
+              onPointerCancel={() => {
                 selectionRef.current = null;
                 suppressSlotClickRef.current = true;
                 setSelection(null);
-              }
-            }}
-            onPointerCancel={() => {
-              selectionRef.current = null;
-              suppressSlotClickRef.current = true;
-              setSelection(null);
-            }}
-            onPointerDown={(event) => {
-              const button = event.target;
-              if (
-                !(button instanceof HTMLButtonElement) ||
-                !Object.hasOwn(button.dataset, "slotMinute")
-              ) {
-                return;
-              }
-              suppressSlotClickRef.current = false;
-              // Touch keeps native vertical scrolling.
-              if (
-                event.button !== 0 ||
-                !event.isPrimary ||
-                event.pointerType === "touch" ||
-                eventDrag.activeRef.current ||
-                resize
-              ) {
-                return;
-              }
-              const anchorMinute = getSlotMinute({
-                boundary: "start",
-                button,
-                clientY: event.clientY,
-              });
-              if (anchorMinute === null) {
-                return;
-              }
-              event.preventDefault();
-              button.focus({ preventScroll: true });
-              button.setPointerCapture(event.pointerId);
-              selectionRef.current = {
-                anchorMinute,
-                date,
-                minute: anchorMinute,
-                originY: event.clientY,
-                phase: "pending",
-                pointerId: event.pointerId,
-              };
-            }}
-            onPointerMove={(event) => {
-              const button = event.target;
-              if (
-                !(button instanceof HTMLButtonElement) ||
-                !Object.hasOwn(button.dataset, "slotMinute")
-              ) {
-                return;
-              }
-              const activeSelection = selectionRef.current;
-              if (
-                !activeSelection ||
-                activeSelection.pointerId !== event.pointerId ||
-                (activeSelection.phase === "pending" &&
-                  Math.abs(event.clientY - activeSelection.originY) < 4)
-              ) {
-                return;
-              }
-              const nextMinute = getSlotMinute({
-                boundary: "end",
-                button,
-                clientY: event.clientY,
-              });
-              if (nextMinute === null) {
-                return;
-              }
-              if (
-                activeSelection.phase === "selecting" &&
-                activeSelection.minute === nextMinute
-              ) {
-                return;
-              }
-              const nextSelection: SlotSelection = {
-                ...activeSelection,
-                minute: nextMinute,
-                phase: "selecting",
-              };
-              selectionRef.current = nextSelection;
-              setSelection(nextSelection);
-            }}
-            onPointerUp={(event) => {
-              const button = event.target;
-              if (
-                !(button instanceof HTMLButtonElement) ||
-                !Object.hasOwn(button.dataset, "slotMinute")
-              ) {
-                return;
-              }
-              const activeSelection = selectionRef.current;
-              if (activeSelection?.pointerId !== event.pointerId) {
-                return;
-              }
-              selectionRef.current = null;
-              setSelection(null);
-              if (button.hasPointerCapture(event.pointerId)) {
-                button.releasePointerCapture(event.pointerId);
-              }
-              if (activeSelection.phase !== "selecting") {
-                return;
-              }
-              suppressSlotClickRef.current = true;
-              const startMinute = Math.min(
-                activeSelection.anchorMinute,
-                activeSelection.minute
-              );
-              onSlotCreate({
-                allDay: false,
-                date: activeSelection.date,
-                endMinute: Math.max(
-                  startMinute + 15,
+              }}
+              onPointerDown={(event) => {
+                const button = event.target;
+                if (
+                  !(button instanceof HTMLButtonElement) ||
+                  !Object.hasOwn(button.dataset, "slotMinute")
+                ) {
+                  return;
+                }
+                suppressSlotClickRef.current = false;
+                // Touch keeps native vertical scrolling.
+                if (
+                  event.button !== 0 ||
+                  !event.isPrimary ||
+                  event.pointerType === "touch" ||
+                  eventDrag.activeRef.current ||
+                  resize
+                ) {
+                  return;
+                }
+                const anchorMinute = Number(button.dataset.slotMinute);
+                event.preventDefault();
+                button.focus({ preventScroll: true });
+                button.setPointerCapture(event.pointerId);
+                selectionRef.current = {
+                  anchorMinute,
+                  date,
+                  minute: anchorMinute,
+                  originY: event.clientY,
+                  phase: "pending",
+                  pointerId: event.pointerId,
+                };
+              }}
+              onPointerMove={(event) => {
+                const button = event.target;
+                if (
+                  !(button instanceof HTMLButtonElement) ||
+                  !Object.hasOwn(button.dataset, "slotMinute")
+                ) {
+                  return;
+                }
+                const activeSelection = selectionRef.current;
+                if (
+                  !activeSelection ||
+                  activeSelection.pointerId !== event.pointerId ||
+                  (activeSelection.phase === "pending" &&
+                    Math.abs(event.clientY - activeSelection.originY) < 4)
+                ) {
+                  return;
+                }
+                const bounds = event.currentTarget.getBoundingClientRect();
+                const position =
+                  ((event.clientY - bounds.top) * 60) / hourHeight;
+                const nextMinute = Math.max(
+                  0,
+                  Math.min(length, Math.round(position / 15) * 15)
+                );
+                if (
+                  activeSelection.phase === "selecting" &&
+                  activeSelection.minute === nextMinute
+                ) {
+                  return;
+                }
+                const nextSelection: SlotSelection = {
+                  ...activeSelection,
+                  minute: nextMinute,
+                  phase: "selecting",
+                };
+                selectionRef.current = nextSelection;
+                setSelection(nextSelection);
+              }}
+              onPointerUp={(event) => {
+                const button = event.target;
+                if (
+                  !(button instanceof HTMLButtonElement) ||
+                  !Object.hasOwn(button.dataset, "slotMinute")
+                ) {
+                  return;
+                }
+                const activeSelection = selectionRef.current;
+                if (activeSelection?.pointerId !== event.pointerId) {
+                  return;
+                }
+                selectionRef.current = null;
+                setSelection(null);
+                if (button.hasPointerCapture(event.pointerId)) {
+                  button.releasePointerCapture(event.pointerId);
+                }
+                if (activeSelection.phase !== "selecting") {
+                  return;
+                }
+                suppressSlotClickRef.current = true;
+                const startMinute = Math.min(
                   activeSelection.anchorMinute,
                   activeSelection.minute
-                ),
-                minute: startMinute,
-              });
-            }}
-            role="presentation"
-          >
-            {slotsByDate.get(date)}
-            {(positionedDays.get(date) ?? []).map(
-              ({ column, columns: count, item }) => {
-                const endMinute =
-                  resize?.id === item.id && resize.date === date
-                    ? resize.endMinute
-                    : item.endMinute;
-                const eventStyle: ScheduleStyle = {
-                  "--schedule-height": `${Math.max(24, ((endMinute - item.startMinute) * hourHeight) / 60)}px`,
-                  "--schedule-left": `${(column * 100) / count}%`,
-                  "--schedule-top": `${(item.startMinute * hourHeight) / 60}px`,
-                  "--schedule-width": `${100 / count}%`,
-                };
-                return (
-                  <div
-                    className="group/event-slot absolute top-[var(--schedule-top)] left-[var(--schedule-left)] z-10 h-[var(--schedule-height)] w-[var(--schedule-width)] min-w-0 p-0.5"
-                    data-schedule-event-slot=""
-                    key={`${item.occurrenceId ?? item.id}:${date}`}
-                    style={eventStyle}
-                  >
-                    {renderEvent({ ...item, endMinute })}
-                    {onEventResize &&
-                    !item.preview &&
-                    item.readOnly !== true &&
-                    !item.repeatedHour ? (
-                      <IconButtonTooltip label="Resize event, or use arrow keys">
-                        <button
-                          aria-label={`Resize ${item.title}. Use up or down arrows to adjust by 15 minutes.`}
-                          className="absolute inset-x-1 bottom-0.5 z-20 h-2 cursor-ns-resize touch-none rounded-b-sm opacity-0 outline-none group-hover/event-slot:opacity-100 after:mx-auto after:mt-1 after:block after:h-0.5 after:w-6 after:rounded-full after:bg-muted-fg focus-visible:bg-primary focus-visible:opacity-100 focus-visible:ring-1 focus-visible:ring-ring focus-visible:outline-hidden"
-                          onClick={(event) => {
-                            event.stopPropagation();
-                          }}
-                          onKeyDown={(event) => {
-                            if (
-                              event.key !== "ArrowUp" &&
-                              event.key !== "ArrowDown"
-                            ) {
-                              return;
-                            }
-                            event.preventDefault();
-                            onEventResize({
-                              date,
-                              endMinute: Math.max(
-                                item.startMinute + 15,
-                                Math.min(
-                                  1440,
+                );
+                onSlotCreate({
+                  allDay: false,
+                  date: activeSelection.date,
+                  endMinute: Math.min(
+                    length,
+                    Math.max(
+                      startMinute + 15,
+                      activeSelection.anchorMinute,
+                      activeSelection.minute
+                    )
+                  ),
+                  minute: startMinute,
+                });
+              }}
+              role="presentation"
+              style={dayHeightStyle}
+            >
+              {showDayRuler ? (
+                <ScheduleTimeRuler
+                  axis={axis}
+                  className="pointer-events-none absolute inset-y-0 right-full w-[var(--schedule-ruler-width)] border-l border-border/60"
+                  currentMinute={
+                    showCurrentTime && date === today
+                      ? currentMinute
+                      : undefined
+                  }
+                  timeFormat={timeFormat}
+                />
+              ) : null}
+              {axis?.hasClockChange === true
+                ? [0, ...axis.hourMarks].map((minute) => {
+                    const tickStyle: ScheduleStyle = {
+                      "--schedule-top": `${(minute * hourHeight) / 60}px`,
+                    };
+                    return (
+                      <div
+                        aria-hidden
+                        className="pointer-events-none absolute inset-x-0 top-[var(--schedule-top)] z-1 border-t border-border/60"
+                        key={minute}
+                        style={tickStyle}
+                      />
+                    );
+                  })
+                : null}
+              {slotsByDate.get(date)}
+              {(positionedDays.get(date) ?? []).map(
+                ({ column, columns: count, item }) => {
+                  const endMinute =
+                    resize?.id === item.id && resize.date === date
+                      ? Math.min(length, resize.endMinute)
+                      : item.endMinute;
+                  const eventStyle: ScheduleStyle = {
+                    "--schedule-height": `${Math.max(24, ((endMinute - item.startMinute) * hourHeight) / 60)}px`,
+                    "--schedule-left": `${(column * 100) / count}%`,
+                    "--schedule-top": `${(item.startMinute * hourHeight) / 60}px`,
+                    "--schedule-width": `${100 / count}%`,
+                  };
+                  return (
+                    <div
+                      className="group/event-slot absolute top-[var(--schedule-top)] left-[var(--schedule-left)] z-10 h-[var(--schedule-height)] w-[var(--schedule-width)] min-w-0 p-0.5"
+                      data-schedule-event-slot=""
+                      key={`${item.occurrenceId ?? item.id}:${date}`}
+                      style={eventStyle}
+                    >
+                      {renderEvent({ ...item, endMinute })}
+                      {onEventResize &&
+                      !item.preview &&
+                      item.readOnly !== true ? (
+                        <IconButtonTooltip label="Resize event, or use arrow keys">
+                          <button
+                            aria-label={`Resize ${item.title}. Use up or down arrows to adjust by 15 minutes.`}
+                            className="absolute inset-x-1 bottom-0.5 z-20 h-2 cursor-ns-resize touch-none rounded-b-sm opacity-0 outline-none group-hover/event-slot:opacity-100 after:mx-auto after:mt-1 after:block after:h-0.5 after:w-6 after:rounded-full after:bg-muted-fg focus-visible:bg-primary focus-visible:opacity-100 focus-visible:ring-1 focus-visible:ring-ring focus-visible:outline-hidden"
+                            onClick={(event) => {
+                              event.stopPropagation();
+                            }}
+                            onKeyDown={(event) => {
+                              if (
+                                event.key !== "ArrowUp" &&
+                                event.key !== "ArrowDown"
+                              ) {
+                                return;
+                              }
+                              event.preventDefault();
+                              const nextEndMinute = Math.min(
+                                length,
+                                Math.max(
+                                  item.startMinute + 15,
                                   item.endMinute +
                                     (event.key === "ArrowDown" ? 15 : -15)
                                 )
-                              ),
-                              id: item.id,
-                            });
-                          }}
-                          onPointerCancel={() => {
-                            setResize(null);
-                          }}
-                          onPointerDown={(event) => {
-                            if (event.button !== 0) {
-                              return;
-                            }
-                            event.preventDefault();
-                            event.currentTarget.setPointerCapture(
-                              event.pointerId
-                            );
-                            setResize({
-                              date,
-                              endMinute: item.endMinute,
-                              id: item.id,
-                              originMinute: item.endMinute,
-                              originY: event.clientY,
-                              startMinute: item.startMinute,
-                            });
-                          }}
-                          onPointerMove={(event) => {
-                            if (
-                              !resize ||
-                              resize.id !== item.id ||
-                              resize.date !== date
-                            ) {
-                              return;
-                            }
-                            const target =
-                              Math.round(
-                                (resize.originMinute +
-                                  ((event.clientY - resize.originY) * 60) /
-                                    hourHeight) /
-                                  15
-                              ) * 15;
-                            const nextEndMinute = Math.max(
-                              resize.startMinute + 15,
-                              Math.min(1440, target)
-                            );
-                            if (nextEndMinute === resize.endMinute) {
-                              return;
-                            }
-                            setResize({
-                              ...resize,
-                              endMinute: nextEndMinute,
-                            });
-                          }}
-                          onPointerUp={() => {
-                            if (
-                              !resize ||
-                              resize.id !== item.id ||
-                              resize.date !== date
-                            ) {
-                              return;
-                            }
-                            if (resize.endMinute !== resize.originMinute) {
-                              onEventResize({
+                              );
+                              if (nextEndMinute !== item.endMinute) {
+                                onEventResize({
+                                  date,
+                                  endMinute: nextEndMinute,
+                                  id: item.id,
+                                });
+                              }
+                            }}
+                            onPointerCancel={() => {
+                              setResize(null);
+                            }}
+                            onPointerDown={(event) => {
+                              if (event.button !== 0) {
+                                return;
+                              }
+                              event.preventDefault();
+                              event.currentTarget.setPointerCapture(
+                                event.pointerId
+                              );
+                              setResize({
                                 date,
-                                endMinute: resize.endMinute,
+                                endMinute: item.endMinute,
                                 id: item.id,
+                                originMinute: item.endMinute,
+                                originY: event.clientY,
+                                startMinute: item.startMinute,
                               });
-                            }
-                            setResize(null);
-                          }}
-                          type="button"
-                        />
-                      </IconButtonTooltip>
-                    ) : null}
-                  </div>
-                );
-              }
-            )}
-            {selection?.date === date ? (
-              <div
-                aria-live="polite"
-                className={cn(
-                  "pointer-events-none absolute inset-x-0.5 top-[var(--schedule-top)] z-20 h-[var(--schedule-height)] overflow-hidden rounded-sm bg-[color-mix(in_srgb,var(--primary)_30%,var(--card))] px-2 py-1 text-caption font-medium text-fg ring-2 ring-primary",
-                  {
-                    "flex items-center px-1.5 py-0 text-micro leading-none":
-                      selectionEnd - selectionStart < 30,
-                  }
-                )}
-                style={selectionStyle}
-              >
-                {formatTimeMinute(selectionStart, timeFormat)} to{" "}
-                {formatTimeMinute(selectionEnd, timeFormat)}
-              </div>
-            ) : null}
-            {showCurrentTime && date !== today ? (
-              <div
-                aria-hidden
-                className="pointer-events-none absolute inset-x-0 top-[var(--schedule-top)] z-20 border-t border-destructive/35"
-                style={currentTimeStyle}
-              />
-            ) : null}
-            {showCurrentTime && date === today ? (
-              <div
-                aria-label={`Current time ${formatTimeMinute(currentMinute ?? 0, timeFormat)}`}
-                className="pointer-events-none absolute inset-x-0 top-[var(--schedule-top)] z-20 -mt-px h-0.5 bg-destructive before:absolute before:-top-1.25 before:-left-0.75 before:h-3 before:w-1.5 before:rounded-full before:bg-destructive"
-                style={currentTimeStyle}
-              />
-            ) : null}
-          </div>
-        ))}
+                            }}
+                            onPointerMove={(event) => {
+                              if (
+                                !resize ||
+                                resize.id !== item.id ||
+                                resize.date !== date
+                              ) {
+                                return;
+                              }
+                              const target =
+                                Math.round(
+                                  (resize.originMinute +
+                                    ((event.clientY - resize.originY) * 60) /
+                                      hourHeight) /
+                                    15
+                                ) * 15;
+                              const nextEndMinute = Math.min(
+                                length,
+                                Math.max(resize.startMinute + 15, target)
+                              );
+                              if (nextEndMinute === resize.endMinute) {
+                                return;
+                              }
+                              setResize({
+                                ...resize,
+                                endMinute: nextEndMinute,
+                              });
+                            }}
+                            onPointerUp={() => {
+                              if (
+                                !resize ||
+                                resize.id !== item.id ||
+                                resize.date !== date
+                              ) {
+                                return;
+                              }
+                              if (resize.endMinute !== resize.originMinute) {
+                                onEventResize({
+                                  date,
+                                  endMinute: resize.endMinute,
+                                  id: item.id,
+                                });
+                              }
+                              setResize(null);
+                            }}
+                            type="button"
+                          />
+                        </IconButtonTooltip>
+                      ) : null}
+                    </div>
+                  );
+                }
+              )}
+              {selection?.date === date ? (
+                <div
+                  aria-live="polite"
+                  className={cn(
+                    "pointer-events-none absolute inset-x-0.5 top-[var(--schedule-top)] z-20 h-[var(--schedule-height)] overflow-hidden rounded-sm bg-[color-mix(in_srgb,var(--primary)_30%,var(--card))] px-2 py-1 text-caption font-medium text-fg ring-2 ring-primary",
+                    {
+                      "flex items-center px-1.5 py-0 text-micro leading-none":
+                        selectionEnd - selectionStart < 30,
+                    }
+                  )}
+                  style={selectionStyle}
+                >
+                  {formatTimeMinute(
+                    selectionClocks?.startTime.minute ?? selectionStart,
+                    timeFormat,
+                    selectionClocks?.startTime.offset
+                  )}{" "}
+                  to{" "}
+                  {formatTimeMinute(
+                    selectionClocks?.endTime.minute ?? selectionEnd,
+                    timeFormat,
+                    selectionClocks?.endTime.offset
+                  )}
+                </div>
+              ) : null}
+              {showCurrentTime &&
+              date !== today &&
+              axis?.hasClockChange !== true &&
+              todayAxis?.hasClockChange !== true ? (
+                <div
+                  aria-hidden
+                  className="pointer-events-none absolute inset-x-0 top-[var(--schedule-top)] z-20 border-t border-destructive/35"
+                  style={currentTimeStyle}
+                />
+              ) : null}
+              {showCurrentTime &&
+              date === today &&
+              currentMinute !== undefined ? (
+                <div
+                  aria-label={`Current time ${formatTimeMinute(axis?.clockTimeAt(currentMinute).minute ?? currentMinute, timeFormat, axis?.clockTimeAt(currentMinute).offset)}`}
+                  className="pointer-events-none absolute inset-x-0 top-[var(--schedule-top)] z-20 -mt-px h-0.5 bg-destructive before:absolute before:-top-1.25 before:-left-0.75 before:h-3 before:w-1.5 before:rounded-full before:bg-destructive"
+                  style={currentTimeStyle}
+                />
+              ) : null}
+            </div>
+          );
+        })}
       </div>
     </div>
   );

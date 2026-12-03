@@ -13,7 +13,6 @@ export type OrganizationPermissions =
 export type UserInvitation = {
   createdAt: Date | string;
   email: string;
-  expired: boolean;
   expiresAt: Date | string;
   id: string;
   inviterId: string;
@@ -40,19 +39,14 @@ const organizationMemberSchema = z.object({
   }),
   userId: z.string(),
 });
-const organizationInvitationSchema = z
-  .object({
-    createdAt: z.coerce.date(),
-    email: z.string(),
-    expiresAt: z.coerce.date(),
-    id: z.string(),
-    role: z.string(),
-    status: z.string(),
-  })
-  .transform((invite) => ({
-    ...invite,
-    expired: invite.expiresAt.getTime() <= Date.now(),
-  }));
+const organizationInvitationSchema = z.object({
+  createdAt: z.coerce.date(),
+  email: z.string(),
+  expiresAt: z.coerce.date(),
+  id: z.string(),
+  role: z.string(),
+  status: z.string(),
+});
 const fullOrganizationSchema = z.object({
   createdAt: z.coerce.date(),
   id: z.string(),
@@ -133,22 +127,17 @@ const invitationDateSchema = z.union([
   z.date(),
   z.string().refine((value) => !Number.isNaN(Date.parse(value))),
 ]);
-const userInvitationSchema = z
-  .object({
-    createdAt: invitationDateSchema,
-    email: z.string(),
-    expiresAt: invitationDateSchema,
-    id: z.string(),
-    inviterId: z.string(),
-    organizationId: z.string(),
-    organizationName: z.string(),
-    role: z.string(),
-    status: z.enum(["pending", "accepted", "rejected", "canceled"]),
-  })
-  .transform((invite) => ({
-    ...invite,
-    expired: new Date(invite.expiresAt).getTime() <= Date.now(),
-  }));
+const userInvitationSchema = z.object({
+  createdAt: invitationDateSchema,
+  email: z.string(),
+  expiresAt: invitationDateSchema,
+  id: z.string(),
+  inviterId: z.string(),
+  organizationId: z.string(),
+  organizationName: z.string(),
+  role: z.string(),
+  status: z.enum(["pending", "accepted", "rejected", "canceled"]),
+});
 
 const normalizeUserInvitations = (value: unknown): UserInvitation[] => {
   const rows =

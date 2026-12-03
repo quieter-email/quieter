@@ -196,6 +196,17 @@ export const ChatComposer = ({
   const accountsByText = new Map(
     connectedAccounts.map((account) => [account.text, account])
   );
+  let accountSuggestionStatus = "No matching connected accounts.";
+  if (connectors.isPending) {
+    accountSuggestionStatus = "Loading connected accounts…";
+  } else if (connectors.isError) {
+    accountSuggestionStatus =
+      "Could not load accounts. Use the account button to retry.";
+  } else if (connectedAccounts.length === 0) {
+    accountSuggestionStatus = needsReconnect
+      ? "Reconnect accounts in Settings."
+      : "Connect an account in Settings.";
+  }
   const tokens = [...connectedAccounts];
   for (const [mention] of input.matchAll(connectorMentionPattern)) {
     if (!tokens.some((token) => token.text === mention)) {
@@ -426,6 +437,7 @@ export const ChatComposer = ({
             aria-controls={menuVisible ? listId : undefined}
             aria-label="Message"
             disabled={disabled}
+            emptyMessage={accountSuggestionStatus}
             onChange={(value, selection) => {
               selectionRef.current = selection;
               setCursor(selection ? { ...selection, phase: "focused" } : null);
@@ -436,8 +448,11 @@ export const ChatComposer = ({
             placeholder={queueing ? "Queue a follow-up…" : placeholder}
             ref={inputRef}
             size="composer"
+            suggestionTokens={connectedAccounts}
+            suggestionsLabel="Connected accounts"
+            suggestionsSide="top"
             tokens={tokens}
-            trigger={null}
+            trigger={menuVisible ? null : "@"}
             value={input}
           />
           {overLimit ? (

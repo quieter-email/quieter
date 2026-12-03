@@ -1,17 +1,31 @@
+import { ORPCError } from "@orpc/client";
 import { rpc } from "@quieter/app/lib/orpc";
+import { getNextZonedDateBoundary } from "@quieter/calendar/time";
+import {
+  REMINDER_DUE_SUMMARY_LIMIT,
+  REMINDER_DUE_WINDOW_MS,
+  REMINDER_LIST_PAGE_SIZE,
+} from "@quieter/mail/reminders";
 import type {
   ChangeReminder,
   CreateReminder,
   Reminder,
 } from "@quieter/mail/reminders";
-import { queryOptions, useQuery } from "@tanstack/react-query";
+import {
+  infiniteQueryOptions,
+  queryOptions,
+  useQuery,
+} from "@tanstack/react-query";
+import type { InfiniteData, QueryKey } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
+
+type ReminderPage = Awaited<ReturnType<typeof rpc.reminders.list>>;
 
 export const demoReminderSession = new Map<string, Reminder[]>();
 
 export const reminderListOptions = (
   mailboxId: string,
-  view: "active" | "history",
+  view: "active",
   demo = false
 ) =>
   queryOptions({
@@ -19,10 +33,8 @@ export const reminderListOptions = (
     queryFn: async ({ signal }) => {
       if (demo) {
         return {
-          items: (demoReminderSession.get(mailboxId) ?? []).filter((item) =>
-            view === "active"
-              ? item.status === "active"
-              : item.status !== "active"
+          items: (demoReminderSession.get(mailboxId) ?? []).filter(
+            (item) => item.status === "active"
           ),
           nextCursor: null,
         };
@@ -43,6 +55,93 @@ export const reminderListOptions = (
     staleTime: 30_000,
   });
 
+export const compareReminderDueOrder = (left: Reminder, right: Reminder) =>
+  Date.parse(left.dueAt) - Date.parse(right.dueAt) ||
+  left.id.localeCompare(right.id);
+
+export const reminderHistoryOptions = (mailboxId: string, demo: boolean) =>
+  infiniteQueryOptions<
+    ReminderPage,
+    Error,
+    InfiniteData<ReminderPage>,
+    QueryKey,
+    string
+  >({
+    enabled: mailboxId !== "",
+    getNextPageParam: (lastPage) => lastPage.nextCursor ?? undefined,
+    initialPageParam: "",
+    queryFn: async ({ pageParam, signal }) => {
+      if (!demo) {
+        return await rpc.reminders.list(
+          {
+            cursor: pageParam === "" ? undefined : pageParam,
+            mailboxId,
+            view: "history",
+          },
+          { signal }
+        );
+      }
+      const sorted = (demoReminderSession.get(mailboxId) ?? []).toSorted(
+        compareReminderDueOrder
+      );
+      const start = sorted.findIndex((item) => item.id === pageParam) + 1;
+      const history = sorted
+        .slice(start)
+        .filter(
+          (item) => item.status === "completed" || item.status === "cancelled"
+        );
+      const items = history.slice(0, REMINDER_LIST_PAGE_SIZE);
+      return {
+        items,
+        nextCursor:
+          history.length > REMINDER_LIST_PAGE_SIZE
+            ? (items.at(-1)?.id ?? null)
+            : null,
+      };
+    },
+    queryKey: ["reminders", mailboxId, demo ? "demo" : "remote", "history"],
+    staleTime: 30_000,
+  });
+
+export const reminderDueSummaryOptions = (mailboxId: string, demo: boolean) =>
+  queryOptions({
+    enabled: mailboxId !== "",
+    queryFn: async ({ signal }) => {
+      if (!demo) {
+        return await rpc.reminders.dueSummary({ mailboxId }, { signal });
+      }
+      const cutoff = Date.now() + REMINDER_DUE_WINDOW_MS;
+      const active = (demoReminderSession.get(mailboxId) ?? [])
+        .filter((item) => item.status === "active")
+        .toSorted(compareReminderDueOrder);
+      const due = active.filter((item) => Date.parse(item.dueAt) <= cutoff);
+      const next = active.at(due.length);
+      return {
+        items: due.slice(0, REMINDER_DUE_SUMMARY_LIMIT),
+        nextEntryInMs:
+          next === undefined ? null : Date.parse(next.dueAt) - cutoff,
+        totalCount: due.length,
+      };
+    },
+    queryKey: ["reminders", mailboxId, demo ? "demo" : "remote", "due-summary"],
+    refetchInterval: ({ state }) => {
+      const nextEntryInMs = state.data?.nextEntryInMs;
+      if (
+        nextEntryInMs === undefined ||
+        nextEntryInMs === null ||
+        state.status === "error" ||
+        state.fetchStatus !== "idle"
+      ) {
+        return false;
+      }
+      // The server reports a delay so a different client clock cannot move the entry.
+      const remaining = nextEntryInMs - (Date.now() - state.dataUpdatedAt);
+      return Math.min(Math.max(20, remaining + 20), 2_147_483_647);
+    },
+    staleTime: ({ state }) =>
+      Math.min(30_000, state.data?.nextEntryInMs ?? Infinity),
+  });
+
 export const createUiReminder = async (
   input: CreateReminder,
   demo: boolean
@@ -50,15 +149,32 @@ export const createUiReminder = async (
   if (!demo) {
     return await rpc.reminders.create(input);
   }
-  const existing = demoReminderSession.get(input.mailboxId) ?? [];
+  const { ifNoActiveThreadReminder, requestId, ...values } = input;
+  const { mailboxId, target } = values;
+  const existing = demoReminderSession.get(mailboxId) ?? [];
+  const replay = existing.find((item) => item.id === requestId);
+  if (replay !== undefined) {
+    return replay;
+  }
+  if (ifNoActiveThreadReminder === true && target.kind === "thread") {
+    const active = existing.find(
+      (item) =>
+        item.status === "active" &&
+        item.target.kind === "thread" &&
+        item.target.threadId === target.threadId
+    );
+    if (active !== undefined) {
+      return active;
+    }
+  }
   const now = new Date().toISOString();
   const reminder: Reminder = {
-    ...input,
+    ...values,
     createdAt: now,
     evaluationStatus: "none",
     evaluationSummary: null,
     firedAt: null,
-    id: input.requestId,
+    id: requestId,
     resolution: null,
     scheduleVersion: 1,
     source: null,
@@ -66,7 +182,7 @@ export const createUiReminder = async (
     updatedAt: now,
     version: 1,
   };
-  demoReminderSession.set(input.mailboxId, [...existing, reminder]);
+  demoReminderSession.set(mailboxId, [...existing, reminder]);
   return reminder;
 };
 
@@ -79,8 +195,13 @@ export const changeUiReminder = async (
   }
   const existing = demoReminderSession.get(input.mailboxId) ?? [];
   const current = existing.find((item) => item.id === input.reminderId);
-  if (current === undefined || current.version !== input.expectedVersion) {
-    throw new Error("The reminder changed. Refresh and try again.");
+  if (current === undefined) {
+    throw new ORPCError("NOT_FOUND", { message: "Reminder not found." });
+  }
+  if (current.version !== input.expectedVersion) {
+    throw new ORPCError("CONFLICT", {
+      message: "This reminder changed. Refresh it and try again.",
+    });
   }
   const { command } = input;
   const reminder: Reminder = {
@@ -125,46 +246,68 @@ export const changeUiReminder = async (
 };
 
 export const useReminderClock = (
-  items: readonly Pick<Reminder, "dueAt">[] | undefined
+  items:
+    | readonly (Pick<Reminder, "dueAt"> & Partial<Pick<Reminder, "timeZone">>)[]
+    | undefined
 ) => {
   const [now, setNow] = useState(Date.now);
   const boundaries = [
     ...new Set(
       items?.flatMap((item) => [
-        Date.parse(item.dueAt) - 30 * 60_000,
+        Date.parse(item.dueAt) - REMINDER_DUE_WINDOW_MS,
         Date.parse(item.dueAt),
       ])
     ),
   ]
     .toSorted((left, right) => left - right)
     .join(",");
+  const timeZones = [
+    ...new Set(items?.flatMap(({ timeZone }) => (timeZone ? [timeZone] : []))),
+  ]
+    .toSorted()
+    .join(",");
   useEffect(() => {
     const deadlines =
       boundaries === "" ? [] : boundaries.split(",").map(Number);
+    const zones = timeZones === "" ? [] : timeZones.split(",");
     let timer: ReturnType<typeof setTimeout> | undefined;
     const refresh = () => {
+      clearTimeout(timer);
       const current = Date.now();
       setNow(current);
-      const next = deadlines.find((instant) => instant > current);
-      if (next !== undefined) {
+      let next = deadlines.find((deadline) => deadline > current) ?? Infinity;
+      for (const timeZone of zones) {
+        next = Math.min(
+          next,
+          getNextZonedDateBoundary({ now: current, timeZone })
+        );
+      }
+      if (Number.isFinite(next)) {
         timer = setTimeout(
           refresh,
           Math.min(next - current + 20, 2_147_483_647)
         );
       }
     };
+    const onVisibilityChange = () => {
+      if (document.visibilityState === "visible") {
+        refresh();
+      }
+    };
     const frame = requestAnimationFrame(refresh);
+    document.addEventListener("visibilitychange", onVisibilityChange);
     return () => {
       cancelAnimationFrame(frame);
       clearTimeout(timer);
+      document.removeEventListener("visibilitychange", onVisibilityChange);
     };
-  }, [boundaries]);
+  }, [boundaries, timeZones]);
   return now;
 };
 
 export const useReminderList = (
   mailboxId: string,
-  view: "active" | "history",
+  view: "active",
   demo = false
 ) => {
   const query = useQuery(reminderListOptions(mailboxId, view, demo));

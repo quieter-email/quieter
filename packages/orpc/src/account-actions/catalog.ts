@@ -41,6 +41,7 @@ export const orpcActions = {
     ],
     learnFromMail: ["write", "Learn from selected messages in a mailbox."],
     memories: ["read", "Find personal AI memories."],
+    memory: "internal",
     resetPersonalization: [
       "bulk_delete",
       "Reset AI personalization and learning history.",
@@ -93,6 +94,7 @@ export const orpcActions = {
   },
   chat: {
     cancel: ["write", "Stop a running Quieter chat response."],
+    checkConnectorWrite: "internal",
     defaults: "internal",
     delete: ["delete", "Delete a Quieter chat."],
     get: ["read", "Read a Quieter chat and its messages."],
@@ -103,9 +105,12 @@ export const orpcActions = {
       "write",
       "Ask Quieter about a mailbox. Use a new messageId UUID for each turn and the same chatId to continue a chat.",
     ],
+    retryConnectorWrite: "internal",
     transcribeAudio: ["read", "Transcribe a base64 audio recording."],
   },
   connectors: {
+    accountAccess: "internal",
+    actionDependencies: "internal",
     createDesktopSetup: "internal",
     desktopSetupResult: "internal",
     disconnect: [
@@ -113,6 +118,7 @@ export const orpcActions = {
       "Disconnect a connected app account. Supply its connectionId. Omitting it disconnects every account for the provider.",
     ],
     list: ["read", "List supported apps and current connections."],
+    retryConnection: "internal",
     startConnection: [
       "write",
       "Get the Quieter settings URL to connect an app in the browser.",
@@ -184,6 +190,7 @@ export const orpcActions = {
       "read",
       "Check mailbox indexing and capture status.",
     ],
+    getMailboxVerificationCodeExtraction: "internal",
     getManagedMailboxDetails: [
       "read",
       "Read a managed mailbox's settings and access.",
@@ -294,6 +301,7 @@ export const orpcActions = {
       "write",
       "Change automatic extraction of useful details from Gmail.",
     ],
+    setMailboxVerificationCodeExtraction: "internal",
     setManagedMailboxAccessMode: [
       "write",
       "Set how team members access a managed mailbox.",
@@ -473,6 +481,7 @@ export const orpcActions = {
     change: ["write", "Complete, reschedule, or change a reminder."],
     create: ["write", "Set a reminder for a date or conversation."],
     dismissSuggestion: ["write", "Dismiss a follow-up reminder suggestion."],
+    dueSummary: "internal",
     get: ["read", "Read one reminder."],
     list: ["read", "List reminders in a mailbox."],
     preferences: ["read", "Read reminder preferences."],

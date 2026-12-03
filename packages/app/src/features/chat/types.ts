@@ -15,4 +15,5 @@ export type ChatViewProps = {
   mailboxOrganizationId: string;
   onChatIdChange: (chatId: string) => void;
   onRevealWorkspace?: () => void;
+  revealMessage?: { messageId: string };
 };

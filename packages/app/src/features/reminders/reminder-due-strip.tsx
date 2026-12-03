@@ -2,6 +2,7 @@
 
 import { AssistantSidebarContext } from "@quieter/app/features/chat/components/assistant-sidebar-context";
 import { useMailboxSearchActions } from "@quieter/app/features/mailbox/components/mailbox-workspace/use-mailbox-route-search";
+import { REMINDER_DUE_SUMMARY_LIMIT } from "@quieter/mail/reminders";
 import type { Reminder } from "@quieter/mail/reminders";
 import { Button } from "@quieter/ui/button";
 import { CardStack } from "@quieter/ui/card-stack";
@@ -13,7 +14,11 @@ import { use, useState } from "react";
 
 import { ReminderActions } from "./reminder-actions";
 import { useReminderMutation } from "./reminder-mutations";
-import { reminderListOptions, useReminderClock } from "./reminder-query";
+import {
+  compareReminderDueOrder,
+  reminderDueSummaryOptions,
+  useReminderClock,
+} from "./reminder-query";
 
 const ReminderDueRow = ({
   reminder,
@@ -80,7 +85,7 @@ export const ReminderDueStrip = ({
 }: {
   mailboxId?: string;
   demo?: boolean;
-  scopes?: { mailboxId: string; demo: boolean }[];
+  scopes?: { mailboxId: string; demo: boolean; label: string }[];
 }) => {
   const sidebar = use(AssistantSidebarContext);
   const navigate = useMailboxSearchActions();
@@ -92,43 +97,59 @@ export const ReminderDueStrip = ({
     .join("|");
   const queries = useQueries({
     queries: mailboxScopes.map((scope) =>
-      reminderListOptions(scope.mailboxId, "active", scope.demo)
+      reminderDueSummaryOptions(scope.mailboxId, scope.demo)
     ),
   });
-  const items = queries.flatMap((query) =>
-    query.isError ? [] : (query.data?.items ?? [])
+  const summaries = queries.map((query) =>
+    query.isError ? undefined : query.data
   );
+  const items = summaries
+    .flatMap((summary) => summary?.items ?? [])
+    .toSorted(compareReminderDueOrder)
+    .slice(0, REMINDER_DUE_SUMMARY_LIMIT);
   const now = useReminderClock(items);
-  const due = items
-    .filter(
-      (item) =>
-        item.status === "active" && Date.parse(item.dueAt) <= now + 30 * 60_000
-    )
-    .toSorted((a, b) => Date.parse(a.dueAt) - Date.parse(b.dueAt));
-  const [first] = due;
+  const [first] = items;
   if (first === undefined || sidebar === null) {
     return null;
   }
+  const totalCount = summaries.reduce(
+    (total, summary) => total + (summary?.totalCount ?? 0),
+    0
+  );
+  const destinations = scopes ?? [{ label: null, mailboxId: first.mailboxId }];
 
   return (
     <CardStack
       footer={
-        due.length > 3 ? (
-          <Button
-            onClick={(event) => {
-              void sidebar.onOpenReminders(
-                event.currentTarget,
-                first.mailboxId
+        totalCount > REMINDER_DUE_SUMMARY_LIMIT ? (
+          <div className="flex min-w-0 flex-wrap justify-center gap-1">
+            {destinations.map((destination, index) => {
+              const { label, mailboxId: id } = destination;
+              const count = summaries[index]?.totalCount ?? 0;
+              return count === 0 ? null : (
+                <Button
+                  className="max-w-full"
+                  key={id}
+                  onClick={(event) => {
+                    void sidebar.onOpenReminders(event.currentTarget, id);
+                  }}
+                  size="text"
+                  type="button"
+                  variant="ghost"
+                >
+                  <span className="truncate">
+                    {label ?? "View all reminders"}
+                  </span>
+                  {label !== null && (
+                    <span className="shrink-0">{count} due</span>
+                  )}
+                </Button>
               );
-            }}
-            size="text"
-            variant="ghost"
-          >
-            View all reminders
-          </Button>
+            })}
+          </div>
         ) : undefined
       }
-      items={due.slice(0, 3).map((reminder) => ({
+      items={items.map((reminder) => ({
         content: (
           <ReminderDueRow
             demo={mailboxScopes.some(
@@ -167,7 +188,7 @@ export const ReminderDueStrip = ({
         setPinnedScope(next ? scopeKey : null);
       }}
       pinned={pinnedScope === scopeKey}
-      totalCount={due.length}
+      totalCount={totalCount}
     />
   );
 };

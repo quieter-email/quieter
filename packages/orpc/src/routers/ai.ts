@@ -9,6 +9,7 @@ import {
 import { AUTO_LABEL_MODEL } from "@quieter/ai/classify-gmail-message";
 import { resolveBackgroundModel } from "@quieter/ai/model-config";
 import {
+  InvalidMailSearchProposalError,
   MAIL_SEARCH_QUERY_MAX_LENGTH,
   parseMailSearchWithAi,
 } from "@quieter/ai/parse-mail-search";
@@ -17,10 +18,12 @@ import { reportAiUsage } from "@quieter/billing";
 import { createMailboxAiBillingContext } from "@quieter/billing/ai-reservation";
 import { db } from "@quieter/database/client";
 import { user, userAiContextEvent } from "@quieter/database/schema";
+import { mailCategorySchema } from "@quieter/mail/data-plane";
 import {
-  isMailSearchFilterSupported,
   normalizeStructuredMailSearch,
+  serializeStructuredSearchState,
 } from "@quieter/mail/search";
+import { getMailSearchIssue } from "@quieter/mail/search-expression";
 import { reportError } from "@quieter/observability";
 import { and, count, eq, inArray, isNull, sql } from "drizzle-orm";
 import { z } from "zod";
@@ -35,6 +38,7 @@ import {
   listPersonalAiMemory,
   loadAiAgentContext,
   purgePersonalAiMemory,
+  readPersonalAiMemory,
   requestAiMemoryUpdate,
   saveAiMemory,
   searchAiMemory,
@@ -213,6 +217,7 @@ export const aiRouter = {
           .array(z.string().trim().min(1).max(120))
           .max(100)
           .optional(),
+        category: mailCategorySchema,
         mailboxId: mailboxIdSchema,
         query: z.string().trim().min(1).max(MAIL_SEARCH_QUERY_MAX_LENGTH),
       })
@@ -238,7 +243,7 @@ export const aiRouter = {
           availableLabels: input.availableLabels ?? [],
           billing: await createMailboxAiBillingContext({
             externalId: `search-interpret:${requestId}`,
-            mailboxId: input.mailboxId,
+            mailboxId: mailbox.id,
             usageKind: "aiChat",
             userId: context.userId,
           }),
@@ -276,6 +281,11 @@ export const aiRouter = {
           query: input.query,
         });
       } catch (error) {
+        if (error instanceof InvalidMailSearchProposalError) {
+          throw new ORPCError("BAD_REQUEST", {
+            message: error.message,
+          });
+        }
         if (
           error instanceof ORPCError &&
           error.status >= 400 &&
@@ -289,12 +299,20 @@ export const aiRouter = {
         });
       }
 
-      return normalizeStructuredMailSearch({
-        filters: parsed.filters.filter((filter) =>
-          isMailSearchFilterSupported(mailbox.provider, filter)
-        ),
+      const proposal = normalizeStructuredMailSearch({
+        filters: parsed.filters,
         text: parsed.freeText,
       });
+      const issue = getMailSearchIssue(
+        serializeStructuredSearchState(proposal),
+        [mailbox.provider],
+        input.category,
+        { strict: true }
+      );
+      if (issue !== null) {
+        throw new ORPCError("BAD_REQUEST", { message: issue });
+      }
+      return proposal;
     }),
 
   learnFromMail: protectedProcedure
@@ -323,6 +341,17 @@ export const aiRouter = {
     .handler(async ({ context, input }) => {
       try {
         return await searchAiMemory({ ...input, userId: context.userId });
+      } catch (error) {
+        throw toUserMemoryError(error);
+      }
+    }),
+
+  memory: protectedProcedure
+    .route({ method: "GET" })
+    .input(z.object({ memoryId: z.string().trim().min(1).max(200) }))
+    .handler(async ({ context, input }) => {
+      try {
+        return await readPersonalAiMemory({ ...input, userId: context.userId });
       } catch (error) {
         throw toUserMemoryError(error);
       }

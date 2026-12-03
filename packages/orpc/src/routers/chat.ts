@@ -34,6 +34,12 @@ import { recordAiGeneratedMailBody } from "../ai-mail-authorship";
 import { loadAiAgentContext, serializeAiAgentContext } from "../ai-memory";
 import { decodeChatStreamError } from "../chat-errors";
 import {
+  checkConnectorWrite,
+  deleteChatWithoutUnresolvedWrites,
+  presentConnectorWriteRecovery,
+  retryTodoistConnectorWrite,
+} from "../chat/connector-write-journal";
+import {
   cancelForegroundExchangeParts,
   FOREGROUND_LEASE_MS,
   normalizeExpiredChatParts,
@@ -41,9 +47,19 @@ import {
 } from "../chat/continuation";
 import { createAiChatResponse } from "../chat/service";
 import { assertAccessibleMailbox } from "../mailbox/service";
-import { mailboxIdSchema, protectedProcedure } from "./base";
+import {
+  browserSessionProcedure,
+  mailboxIdSchema,
+  protectedProcedure,
+} from "./base";
 
 const chatIdSchema = z.string().trim().min(1).max(128);
+const connectorWriteIdentitySchema = z.object({
+  chatId: chatIdSchema,
+  mailboxId: mailboxIdSchema,
+  messageId: chatIdSchema,
+  toolCallId: z.string().min(1).max(256),
+});
 const chatTitleSchema = z.string().trim().min(1).max(CHAT_RENAME_MAX_LENGTH);
 const CHAT_TRANSCRIPT_PAGE_SIZE = 50;
 const chatAudioTranscriptionSchema = z.object({
@@ -170,11 +186,18 @@ export const chatRouter = {
         return { cancelled: true };
       });
     }),
-
+  checkConnectorWrite: browserSessionProcedure
+    .input(connectorWriteIdentitySchema)
+    .handler(async ({ context, input }) => {
+      await assertAccessibleMailbox({
+        mailboxId: input.mailboxId,
+        userId: context.userId,
+      });
+      return await checkConnectorWrite({ ...input, userId: context.userId });
+    }),
   defaults: protectedProcedure
     .route({ method: "GET" })
     .handler(() => ({ model: resolveChatModel() })),
-
   delete: protectedProcedure
     .input(z.object({ chatId: chatIdSchema, mailboxId: mailboxIdSchema }))
     .handler(async ({ context, input }) => {
@@ -183,18 +206,13 @@ export const chatRouter = {
         input.mailboxId,
         context.userId
       );
-      await db
-        .delete(chat)
-        .where(
-          and(
-            eq(chat.id, authorizedChat.id),
-            eq(chat.mailboxId, input.mailboxId),
-            eq(chat.userId, context.userId)
-          )
-        );
+      await deleteChatWithoutUnresolvedWrites({
+        chatId: authorizedChat.id,
+        mailboxId: input.mailboxId,
+        userId: context.userId,
+      });
       return { deleted: true, id: authorizedChat.id };
     }),
-
   get: protectedProcedure
     .route({ method: "GET" })
     .input(
@@ -250,14 +268,13 @@ export const chatRouter = {
         createdAt: authorizedChat.createdAt,
         id: authorizedChat.id,
         mailboxId: authorizedChat.mailboxId,
-        messages: normalizedMessages,
+        messages: normalizedMessages.map(presentConnectorWriteRecovery),
         nextBeforePosition:
           messages.length > page.length ? (page[0]?.position ?? null) : null,
         title: authorizedChat.title,
         updatedAt: authorizedChat.updatedAt,
       };
     }),
-
   list: protectedProcedure
     .route({ method: "GET" })
     .input(
@@ -308,11 +325,9 @@ export const chatRouter = {
         .orderBy(desc(chat.updatedAt), desc(chat.id))
         .limit(CHAT_LIST_PAGE_SIZE);
     }),
-
   modelTokenRates: protectedProcedure
     .route({ method: "GET" })
     .handler(getChatModelTokenRates),
-
   rename: protectedProcedure
     .input(
       z.object({
@@ -339,9 +354,11 @@ export const chatRouter = {
           title: chat.title,
           updatedAt: chat.updatedAt,
         });
+      if (updatedChat === undefined) {
+        throw new ORPCError("NOT_FOUND", { message: "Chat not found." });
+      }
       return updatedChat;
     }),
-
   reply: protectedProcedure
     .input(
       z.object({
@@ -426,7 +443,19 @@ export const chatRouter = {
         throw error;
       }
     }),
-
+  retryConnectorWrite: browserSessionProcedure
+    .input(connectorWriteIdentitySchema)
+    .handler(async ({ context, input, signal }) => {
+      await assertAccessibleMailbox({
+        mailboxId: input.mailboxId,
+        userId: context.userId,
+      });
+      return await retryTodoistConnectorWrite({
+        ...input,
+        signal,
+        userId: context.userId,
+      });
+    }),
   transcribeAudio: protectedProcedure
     .input(chatAudioTranscriptionSchema)
     .handler(async ({ context, input, signal }) => {

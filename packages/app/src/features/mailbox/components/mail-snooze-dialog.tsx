@@ -98,10 +98,15 @@ const MailSnoozeEditor = ({
   onPendingChange: (pending: boolean) => void;
 }) => {
   const expectedVersion = useRef(initial?.version ?? null);
-  const attempt = useRef<MailSnoozeAttempt>(new Map());
-  const [retryCommand, setRetryCommand] = useState<MailSnoozeCommand | null>(
-    null
-  );
+  const attempt = useRef<MailSnoozeAttempt>({
+    pending: new Map(),
+    reopen: false,
+  });
+  const [recovery, setRecovery] = useState<
+    | { kind: "retry"; command: MailSnoozeCommand; reopen: boolean }
+    | { kind: "reopen" }
+    | null
+  >(null);
   const [timeZone, setTimeZone] = useState(
     initial?.timeZone ?? Intl.DateTimeFormat().resolvedOptions().timeZone
   );
@@ -115,16 +120,21 @@ const MailSnoozeEditor = ({
     })
   );
   const [validationError, setValidationError] = useState<string | null>(null);
-  const inputsDisabled = pending || retryCommand !== null;
+  const inputsDisabled = pending || recovery !== null;
   const defaultSubmitLabel = reschedule ? "Save return time" : "Snooze";
-  const submitLabel = retryCommand === null ? defaultSubmitLabel : "Try again";
+  const submitLabel =
+    recovery?.kind === "retry" ? "Try again" : defaultSubmitLabel;
   const runAttempt = async (command: MailSnoozeCommand) => {
     onPendingChange(true);
     try {
-      if (retryCommand === null) {
-        await onApply(command, expectedVersion.current, attempt.current);
-      } else {
+      if (recovery?.kind === "retry") {
         await resumeMailSnoozeAttempt(attempt.current);
+      } else {
+        await onApply(command, expectedVersion.current, attempt.current);
+      }
+      if (attempt.current.reopen) {
+        setRecovery({ kind: "reopen" });
+        return;
       }
       toast.success(
         reschedule ? "Return time updated." : "Conversation snoozed."
@@ -132,7 +142,14 @@ const MailSnoozeEditor = ({
       onOpenChange(false);
       onApplied?.(command);
     } catch (error) {
-      setRetryCommand(attempt.current.size > 0 ? command : null);
+      const { pending: remaining, reopen } = attempt.current;
+      if (remaining.size > 0) {
+        setRecovery({ command, kind: "retry", reopen });
+      } else if (reopen) {
+        setRecovery({ kind: "reopen" });
+      } else {
+        setRecovery(null);
+      }
       toastError(error, {
         boundary: "mail-snooze",
         fallback: "Could not update the return time. Try again.",
@@ -143,8 +160,11 @@ const MailSnoozeEditor = ({
   };
   const submit = async (event: SubmitEvent<HTMLFormElement>) => {
     event.preventDefault();
-    if (retryCommand !== null) {
-      await runAttempt(retryCommand);
+    if (recovery?.kind === "reopen") {
+      return;
+    }
+    if (recovery?.kind === "retry") {
+      await runAttempt(recovery.command);
       return;
     }
     let returnAt: string;
@@ -266,33 +286,55 @@ const MailSnoozeEditor = ({
             variant="ghost"
           />
         </div>
-        {retryCommand === null ? null : (
+        {recovery?.kind === "retry" ? (
           <Text as="p" role="alert" size="caption" tone="muted">
-            Some changes are not confirmed. Try again to finish with the same
-            return time, or cancel and start over.
+            Some changes are still unconfirmed. Try again with the same return
+            time.
+            {recovery.reopen
+              ? " Then reopen Snooze for the conversations that could not be updated."
+              : null}
           </Text>
-        )}
+        ) : null}
+        {recovery?.kind === "reopen" ? (
+          <Text as="p" role="alert" size="caption" tone="muted">
+            Close this dialog and reopen Snooze for any conversation you still
+            want to update. You can review its current return time there.
+          </Text>
+        ) : null}
         {validationError ? (
           <Text as="p" role="alert" size="caption" tone="destructive">
             {validationError}
           </Text>
         ) : null}
       </DialogBody>
-      <DialogFooter>
-        <Button
-          disabled={pending}
-          onClick={() => {
-            onOpenChange(false);
-          }}
-          type="button"
-          variant="secondary"
-        >
-          Cancel
-        </Button>
-        <Button disabled={pending} type="submit">
-          {pending ? "Saving…" : submitLabel}
-        </Button>
-      </DialogFooter>
+      {recovery?.kind === "reopen" ? (
+        <DialogFooter>
+          <Button
+            onClick={() => {
+              onOpenChange(false);
+            }}
+            type="button"
+          >
+            Close
+          </Button>
+        </DialogFooter>
+      ) : (
+        <DialogFooter>
+          <Button
+            disabled={pending}
+            onClick={() => {
+              onOpenChange(false);
+            }}
+            type="button"
+            variant="secondary"
+          >
+            Cancel
+          </Button>
+          <Button disabled={pending} type="submit">
+            {pending ? "Saving…" : submitLabel}
+          </Button>
+        </DialogFooter>
+      )}
     </form>
   );
 };

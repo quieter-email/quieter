@@ -26,6 +26,7 @@ function ImprintPage() {
     <LegalDocumentPage
       description="Legal information about the operator of quieter."
       title="Imprint"
+      updatedOn="2026-10-29"
     >
       <h2>Service provider</h2>
       <p>

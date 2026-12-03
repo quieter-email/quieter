@@ -87,6 +87,7 @@ export type MessageListBulkLabels = {
 export type MessageListBulkAction = {
   destructive?: boolean;
   disabled?: boolean;
+  disabledReason?: string;
   icon: IconSvgElement;
   id: string;
   label: string;

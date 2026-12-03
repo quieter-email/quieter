@@ -21,6 +21,8 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useLocation } from "@tanstack/react-router";
 import { useState } from "react";
 
+import { MailboxVerificationCodeSettings } from "./mailbox-verification-code-settings";
+
 export const GmailCalendarConnectionRow = ({
   connectionStatus,
   emailAddress,
@@ -142,6 +144,7 @@ export const GmailMailboxDetailSections = ({
   disconnectPending,
   emailAddress,
   hasAutomationAccess,
+  mailboxId,
   onAutoLabelChange,
   onDisconnect,
 }: {
@@ -151,6 +154,7 @@ export const GmailMailboxDetailSections = ({
   disconnectPending: boolean;
   emailAddress: string;
   hasAutomationAccess: boolean;
+  mailboxId: string;
   onAutoLabelChange: (enabled: boolean) => void;
   onDisconnect: () => void;
 }) => (
@@ -190,6 +194,12 @@ export const GmailMailboxDetailSections = ({
               <SwitchThumb />
             </Switch>
           </label>
+          <MailboxVerificationCodeSettings
+            key={mailboxId}
+            disabled={connectionStatus !== "connected"}
+            hasAutomationAccess={hasAutomationAccess}
+            mailboxId={mailboxId}
+          />
         </SettingsInsetRows>
       </SettingsCard>
     </SettingsSection>

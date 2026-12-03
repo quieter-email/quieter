@@ -1,5 +1,13 @@
-import type { MailSearchFilter } from "./search";
-import { parseStructuredSearchFilterToken } from "./search";
+import type { MailCategory } from "./data-plane";
+import {
+  hasGroupedMailSearch,
+  isMailSearchFilterSupported,
+  parseAbsoluteDate,
+  parseRelativeDate,
+  parseStructuredSearchFilterToken,
+  parseStructuredSearchQuery,
+} from "./search";
+import type { MailboxProvider, MailSearchFilter } from "./search";
 
 export type MailSearchExpression =
   | { type: "text"; value: string; phrase: boolean }
@@ -210,4 +218,59 @@ export const getMailSearchExpressionFilters = (
       return exhaustive;
     }
   }
+};
+
+export const getMailSearchIssue = (
+  query: string,
+  providers: readonly MailboxProvider[],
+  category?: MailCategory,
+  { strict = false }: { strict?: boolean } = {}
+): string | null => {
+  if (providers.every((provider) => provider === "api")) {
+    return null;
+  }
+  const mixed = new Set(providers).size > 1;
+  let filters: MailSearchFilter[];
+  try {
+    filters =
+      strict ||
+      hasGroupedMailSearch(query) ||
+      mixed ||
+      (category === "important" && providers.includes("gmail"))
+        ? getMailSearchExpressionFilters(parseMailSearchExpression(query))
+        : parseStructuredSearchQuery(query).filters;
+  } catch (error) {
+    if (error instanceof SyntaxError) {
+      return error.message;
+    }
+    throw error;
+  }
+  const now = new Date();
+  for (const filter of filters) {
+    const { type, value } = filter;
+    if (
+      providers.some(
+        (provider) => !isMailSearchFilterSupported(provider, filter, category)
+      )
+    ) {
+      return mixed
+        ? `The ${type}: filter is unavailable across the selected inboxes.`
+        : `The ${type}: filter is unavailable in this folder.`;
+    }
+    if (!value) {
+      return `Enter a value for the ${type}: filter.`;
+    }
+    if (
+      ((type === "after" || type === "before") &&
+        parseAbsoluteDate(value) === null) ||
+      ((type === "newer_than" || type === "older_than") &&
+        parseRelativeDate(value, now) === null)
+    ) {
+      return `Enter a valid date or date range for the ${type}: filter.`;
+    }
+    if (type === "header" && !/^[^\s:][^:]*:\s*\S/u.test(value)) {
+      return "Enter the header name and value separated by a colon.";
+    }
+  }
+  return null;
 };

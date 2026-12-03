@@ -209,6 +209,8 @@ export const calendarEventSchema = calendarEventRefSchema.extend({
   permissions: z.object({
     delete: z.boolean(),
     edit: z.boolean(),
+    editInProvider: z.boolean().optional(),
+    editMeetingDetails: z.boolean().optional(),
     respond: z.boolean(),
   }),
   recurrence: z.array(z.string()),

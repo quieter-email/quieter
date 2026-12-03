@@ -25,6 +25,7 @@ import { settingsRouteApi } from "@quieter/app/lib/route-apis";
 import type { RouterOutputs } from "@quieter/orpc";
 import {
   AlertDialog,
+  AlertDialogBody,
   AlertDialogCloseButton,
   AlertDialogContent,
   AlertDialogDescription,
@@ -32,8 +33,18 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "@quieter/ui/alert-dialog";
-import { Button } from "@quieter/ui/button";
+import { Button, LinkButton } from "@quieter/ui/button";
 import { cn } from "@quieter/ui/cn";
+import {
+  Dialog,
+  DialogBody,
+  DialogCloseButton,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@quieter/ui/dialog";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -92,6 +103,27 @@ const ConnectorDetail = ({ connector }: { connector: Connector }) => {
     useState<PendingConnection>(null);
   const [disconnectTarget, setDisconnectTarget] =
     useState<ConnectorAccount | null>(null);
+  const [accessTarget, setAccessTarget] = useState<ConnectorAccount | null>(
+    null
+  );
+  const access = useQuery(
+    orpc.connectors.accountAccess.queryOptions({
+      enabled: accessTarget !== null,
+      input: {
+        connectionId: accessTarget?.id ?? "",
+        provider: connector.provider,
+      },
+    })
+  );
+  const dependencies = useQuery(
+    orpc.connectors.actionDependencies.queryOptions({
+      enabled: disconnectTarget !== null,
+      input: {
+        connectionId: disconnectTarget?.id ?? "",
+        provider: connector.provider,
+      },
+    })
+  );
   const disconnectMutation = useMutation({
     ...orpc.connectors.disconnect.mutationOptions(),
     mutationKey: ["connectors", "disconnect"],
@@ -229,6 +261,13 @@ const ConnectorDetail = ({ connector }: { connector: Connector }) => {
                         </IconButtonTooltip>
                         <DropdownMenuContent align="end">
                           <DropdownMenuItem
+                            onSelect={() => {
+                              setAccessTarget(account);
+                            }}
+                          >
+                            View account access
+                          </DropdownMenuItem>
+                          <DropdownMenuItem
                             disabled={unavailable || isBusy}
                             onSelect={() => {
                               runDetached(async () => {
@@ -267,6 +306,99 @@ const ConnectorDetail = ({ connector }: { connector: Connector }) => {
           </Text>
         )}
       </SettingsSection>
+      <Dialog
+        onOpenChange={(open) => {
+          if (!open) {
+            setAccessTarget(null);
+          }
+        }}
+        open={accessTarget !== null}
+      >
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Account access</DialogTitle>
+            <DialogDescription>
+              {accessTarget === null
+                ? connector.displayName
+                : getAccountLabel(accessTarget)}
+            </DialogDescription>
+          </DialogHeader>
+          <DialogBody spacing="4">
+            {access.isPending && (
+              <output className="text-body-sm text-muted-fg">
+                Checking account access…
+              </output>
+            )}
+            {access.isError && (
+              <div className="flex flex-wrap items-center gap-2">
+                <Text size="sm" tone="muted">
+                  Could not check account access. Reconnect if the problem
+                  persists.
+                </Text>
+                <Button
+                  onClick={() => {
+                    void access.refetch();
+                  }}
+                  size="xs"
+                  type="button"
+                  variant="secondary"
+                >
+                  Retry
+                </Button>
+              </div>
+            )}
+            {access.data !== undefined && (
+              <>
+                {access.data.workspaces !== null && (
+                  <section className="space-y-1">
+                    <Text as="h3" size="sm" weight="medium">
+                      Authorized workspaces
+                    </Text>
+                    {access.data.workspaces.length === 0 ? (
+                      <Text as="p" size="sm" tone="muted">
+                        This connection has no authorized workspaces.
+                      </Text>
+                    ) : (
+                      <ul className="space-y-1">
+                        {access.data.workspaces.map(({ id, name }) => (
+                          <li key={id}>
+                            <Text size="sm">{name}</Text>
+                          </li>
+                        ))}
+                      </ul>
+                    )}
+                  </section>
+                )}
+                {access.data.scopes.length > 0 && (
+                  <section className="space-y-1">
+                    <Text as="h3" size="sm" weight="medium">
+                      Granted permissions
+                    </Text>
+                    <ul className="space-y-1">
+                      {access.data.scopes.map((scope) => (
+                        <li className="break-all" key={scope}>
+                          <Text size="sm" tone="muted">
+                            {scope}
+                          </Text>
+                        </li>
+                      ))}
+                    </ul>
+                  </section>
+                )}
+                {access.data.scopes.length === 0 &&
+                  access.data.workspaces === null && (
+                    <Text as="p" size="sm" tone="muted">
+                      The connected service did not provide a permission list.
+                    </Text>
+                  )}
+              </>
+            )}
+          </DialogBody>
+          <DialogFooter>
+            <DialogCloseButton variant="default">Done</DialogCloseButton>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
       <AlertDialog
         onOpenChange={(open) => {
           if (!open && !disconnectMutation.isPending) {
@@ -293,12 +425,76 @@ const ConnectorDetail = ({ connector }: { connector: Connector }) => {
               {connector.displayName} account settings.
             </Text>
           </AlertDialogHeader>
+          <AlertDialogBody>
+            {dependencies.isPending && (
+              <output className="text-body-sm text-muted-fg">
+                Checking saved Actions…
+              </output>
+            )}
+            {dependencies.isError && (
+              <div className="flex flex-wrap items-center gap-2">
+                <Text as="p" size="sm" tone="muted">
+                  Could not check which Actions use this account.
+                </Text>
+                <Button
+                  onClick={() => {
+                    void dependencies.refetch();
+                  }}
+                  size="xs"
+                  type="button"
+                  variant="secondary"
+                >
+                  Retry
+                </Button>
+              </div>
+            )}
+            {dependencies.data !== undefined &&
+              dependencies.data.length > 0 && (
+                <div className="space-y-2">
+                  <Text as="p" size="sm">
+                    Actions using this account
+                  </Text>
+                  <ul className="space-y-1">
+                    {dependencies.data.map(({ emailAddress, mailboxId }) => (
+                      <li key={mailboxId}>
+                        <LinkButton
+                          onClick={() => {
+                            setDisconnectTarget(null);
+                          }}
+                          search={{
+                            ...settingsDestinationSearch(
+                              {
+                                mailboxId,
+                                section: "actions",
+                                tab: "mailboxes",
+                              },
+                              organizationId
+                            ),
+                            from,
+                          }}
+                          size="sm"
+                          to="/settings"
+                          variant="secondary"
+                        >
+                          {emailAddress}
+                        </LinkButton>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              )}
+            {dependencies.data?.length === 0 && (
+              <Text as="p" size="sm" tone="muted">
+                No saved Actions use this account.
+              </Text>
+            )}
+          </AlertDialogBody>
           <AlertDialogFooter>
             <AlertDialogCloseButton disabled={disconnectMutation.isPending}>
               Cancel
             </AlertDialogCloseButton>
             <Button
-              disabled={disconnectMutation.isPending}
+              disabled={disconnectMutation.isPending || dependencies.isPending}
               onClick={() => {
                 if (disconnectTarget) {
                   disconnectMutation.mutate({

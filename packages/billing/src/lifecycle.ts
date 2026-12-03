@@ -401,6 +401,11 @@ export const resumeAccountBilling = async (userId: string) =>
           "Account deletion already reached cleanup. Contact support for help.",
       });
     }
+    const closingRequest = transaction
+      .select({ at: billingAccountSettings.deletionRequestedAt })
+      .from(billingAccountSettings)
+      .where(eq(billingAccountSettings.userId, userId));
+    const closingAt = sql<Date>`(${closingRequest})`;
     // Only resume a legacy closure that was blocked while a subscription remained open.
     const [subscription] = await transaction
       .select({ id: billingSubscription.id })
@@ -414,7 +419,7 @@ export const resumeAccountBilling = async (userId: string) =>
             "past_due",
             "pending",
           ]),
-          gt(billingSubscription.currentPeriodEnd, settings.closingAt)
+          gt(billingSubscription.currentPeriodEnd, closingAt)
         )
       )
       .limit(1);
@@ -425,18 +430,18 @@ export const resumeAccountBilling = async (userId: string) =>
       });
     }
     await transaction
-      .update(billingAccountSettings)
-      .set({ deletionRequestedAt: null, updatedAt: new Date() })
-      .where(eq(billingAccountSettings.userId, userId));
-    await transaction
       .update(organization)
       .set({ billingDeletionRequestedAt: null })
       .where(
         and(
           eq(organization.billingOwnerUserId, userId),
-          eq(organization.billingDeletionRequestedAt, settings.closingAt)
+          eq(organization.billingDeletionRequestedAt, closingAt)
         )
       );
+    await transaction
+      .update(billingAccountSettings)
+      .set({ deletionRequestedAt: null, updatedAt: new Date() })
+      .where(eq(billingAccountSettings.userId, userId));
     return { resumed: true };
   });
 

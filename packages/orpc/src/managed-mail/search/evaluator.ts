@@ -2,17 +2,17 @@ import type {
   managedMailAttachment,
   managedMailMessage,
 } from "@quieter/database/schema";
-import { normalizeStructuredMailSearch } from "@quieter/mail/search";
+import {
+  normalizeStructuredMailSearch,
+  parseAbsoluteDate,
+  parseRelativeDate,
+} from "@quieter/mail/search";
 import type {
   MailSearchFilter,
   StructuredMailSearch,
 } from "@quieter/mail/search";
 
-import {
-  normalizeManagedSearchValue,
-  parseAbsoluteDate,
-  parseRelativeDate,
-} from "./normalization";
+import { normalizeManagedSearchValue } from "./normalization";
 
 type ManagedMessageRecord = typeof managedMailMessage.$inferSelect;
 type ManagedAttachmentRecord = Pick<

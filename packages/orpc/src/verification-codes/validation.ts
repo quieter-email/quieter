@@ -6,6 +6,15 @@ const DEFAULT_VALIDITY_MS = 30 * 60_000;
 const MAX_VALIDITY_MS = 2 * 60 * 60_000;
 const MAX_MESSAGE_AGE_MS = 2 * 60 * 60_000;
 const MAX_CLOCK_SKEW_MS = 5 * 60_000;
+const MAX_EXTRACTION_BODY_LENGTH = 12_000;
+const AUTHENTICATION_CODE =
+  /\b(?:(?:verifi(?:cation|y)|security|(?:log|sign)[ -]?in|authentication|access|password reset|one[ -]time|2fa|mfa|2[ -]step)\s+(?:code|pin)\b|(?:otp|passcode|one[ -]time password)\b)|(?:code de (?:vérification|connexion|sécurité)|código de (?:verificación|acceso|seguridad|confirmación)|código de (?:verificação|segurança)|bestätigungscode|sicherheitscode|anmeldecode|verifizierungscode|認証コード|確認コード|验证码|驗證碼|인증\s*코드)/iu;
+const CODE_INSTRUCTION =
+  /\b(?:(?:enter|use|copy) (?:this|the following|your) code|(?:your|this) code (?:is|expires))\b/iu;
+const AUTHENTICATION_CONTEXT =
+  /\b(?:verif(?:y|ication)|authenticat(?:e|ion)|(?:log|sign)[ -]?in|confirm (?:your|the) (?:account|email|identity)|do not share|don't share|expires? in \d{1,2} minutes?)\b/iu;
+const CODE_TOKEN =
+  /(?<![\p{L}\p{N}-])(?:\p{Nd}(?:[\p{Zs}\t-]?\p{Nd}){3,11}|[A-Z]{4,12}|(?=[\p{L}\p{N}-]{4,12}(?![\p{L}\p{N}-]))[\p{L}\p{N}-]*\p{Nd}[\p{L}\p{N}-]*)(?![\p{L}\p{N}-])/u;
 const htmlToVisibleText = compile({
   selectors: [
     { format: "inline", selector: "a" },
@@ -40,6 +49,25 @@ export const shouldInspectIncomingVerificationCode = (
     Number.isFinite(receivedAt) &&
     receivedAt >= now.getTime() - MAX_MESSAGE_AGE_MS &&
     receivedAt <= now.getTime() + MAX_CLOCK_SKEW_MS
+  );
+};
+
+export const isVerificationCodeExtractionRelevant = (
+  message: AutomationMailMessage
+) => {
+  const body =
+    message.bodyText?.slice(0, MAX_EXTRACTION_BODY_LENGTH) ??
+    (message.bodyHtml
+      ? htmlToVisibleText(message.bodyHtml.slice(0, MAX_EXTRACTION_BODY_LENGTH))
+      : "");
+  const text = [message.subject, message.snippet, body]
+    .join("\n")
+    .normalize("NFKC")
+    .replaceAll(/https?:\/\/\S+/giu, " ");
+  return (
+    (AUTHENTICATION_CODE.test(text) ||
+      (CODE_INSTRUCTION.test(text) && AUTHENTICATION_CONTEXT.test(text))) &&
+    CODE_TOKEN.test(text)
   );
 };
 

@@ -279,7 +279,8 @@ export const MessageReminderSuggestion = ({
     refetchOnReconnect: false,
     refetchOnWindowFocus: false,
     retry: false,
-    staleTime: 15 * 60_000,
+    staleTime: (current) =>
+      current.state.data?.status === "deferred" ? 0 : 15 * 60_000,
   });
   const action = useMutation({
     mutationFn: async ({

@@ -121,61 +121,69 @@ export const createCalendarEventForm = (
   };
 };
 
+export const getCalendarEventFormTimeSeed = (
+  form: CalendarEventForm,
+  initialTime: CalendarEventTime | undefined
+) => {
+  if (
+    form.allDay ||
+    initialTime?.kind !== "timed" ||
+    initialTime.timeZone !== form.timeZone
+  ) {
+    return null;
+  }
+  const start = getZonedDateTimeFields({
+    instant: initialTime.start,
+    timeZone: form.timeZone,
+  });
+  const end = getZonedDateTimeFields({
+    instant: initialTime.end,
+    timeZone: form.timeZone,
+  });
+  return {
+    end:
+      end.date === form.endDate && end.time === form.endTime
+        ? initialTime.end
+        : undefined,
+    start:
+      start.date === form.startDate && start.time === form.startTime
+        ? initialTime.start
+        : undefined,
+  };
+};
+
 export const parseCalendarEventFormTime = (
   form: CalendarEventForm,
-  original?: CalendarEvent
+  initialTime?: CalendarEventTime
 ): CalendarEventTime => {
   calendarDateSchema.parse(form.startDate);
   calendarDateSchema.parse(form.endDate);
-  const originalTime = original?.time;
-  const originalStart =
-    originalTime?.kind === "timed"
-      ? getZonedDateTimeFields({
-          instant: originalTime.start,
-          timeZone: originalTime.timeZone,
-        })
-      : undefined;
-  const originalEnd =
-    originalTime?.kind === "timed"
-      ? getZonedDateTimeFields({
-          instant: originalTime.end,
-          timeZone: originalTime.timeZone,
-        })
-      : undefined;
-  const unchangedTimed =
-    !form.allDay &&
-    originalTime?.kind === "timed" &&
-    originalTime.timeZone === form.timeZone &&
-    originalStart?.date === form.startDate &&
-    originalStart.time === form.startTime &&
-    originalEnd?.date === form.endDate &&
-    originalEnd.time === form.endTime;
-  let time: CalendarEventTime;
-  if (unchangedTimed) {
-    time = originalTime;
-  } else {
-    time = form.allDay
-      ? {
-          endDate: addCalendarDays(form.endDate, 1),
-          kind: "all-day",
-          startDate: form.startDate,
-          timeZone: originalTime?.timeZone,
-        }
-      : {
-          end: calendarWallTimeToInstant({
+  const seed = getCalendarEventFormTimeSeed(form, initialTime);
+  const time: CalendarEventTime = form.allDay
+    ? {
+        endDate: addCalendarDays(form.endDate, 1),
+        kind: "all-day",
+        startDate: form.startDate,
+        timeZone: initialTime?.timeZone,
+      }
+    : {
+        end:
+          seed?.end ??
+          calendarWallTimeToInstant({
             date: form.endDate,
             time: form.endTime,
             timeZone: form.timeZone,
           }),
-          kind: "timed",
-          start: calendarWallTimeToInstant({
+        kind: "timed",
+        start:
+          seed?.start ??
+          calendarWallTimeToInstant({
             date: form.startDate,
             time: form.startTime,
             timeZone: form.timeZone,
           }),
-          timeZone: form.timeZone,
-        };
-  }
+        timeZone: form.timeZone,
+      };
   return calendarEventTimeSchema.parse(time);
 };
 
@@ -193,9 +201,16 @@ const calendarTimesEqual = (
 
 export const parseCalendarEventForm = (
   form: CalendarEventForm,
-  original?: CalendarEvent
+  original?: CalendarEvent,
+  {
+    fixedTime,
+    initialTime = original?.time,
+  }: {
+    fixedTime?: Extract<CalendarEventTime, { kind: "timed" }>;
+    initialTime?: CalendarEventTime;
+  } = {}
 ): CalendarEventDraft => {
-  const time = parseCalendarEventFormTime(form, original);
+  const time = fixedTime ?? parseCalendarEventFormTime(form, initialTime);
   if (
     form.recurrence.length > 0 &&
     (!original ||

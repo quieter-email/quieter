@@ -30,6 +30,7 @@ import {
 import { recoverMailSends } from "@quieter/orpc/mail-send";
 import { retryPendingManagedVerificationCodes } from "@quieter/orpc/managed-mail/ingestion";
 import { processManagedRuleBackfills } from "@quieter/orpc/managed-mail/rule-backfills";
+import { backfillManagedSearchProjection } from "@quieter/orpc/managed-mail/search-backfill";
 import { cleanupMailObjects } from "@quieter/orpc/managed-mail/storage";
 import {
   processReminderJobs,
@@ -67,6 +68,7 @@ const globalTasks = [
   "bootstrap-reminders",
   "bootstrap-importance",
   "bootstrap-memory",
+  "bootstrap-managed-search",
 ] as const;
 
 export const mailMaintenanceDispatchSchema = z
@@ -179,6 +181,12 @@ export const runMailMaintenance = async (
     case "memory-enroll": {
       await seedMissingMailMemoryBootstrap({ mailboxId: scopeKey });
       return { nextWakeAt: null };
+    }
+    case "bootstrap-managed-search": {
+      const nextCursor = await backfillManagedSearchProjection(cursor);
+      return nextCursor === null
+        ? { nextWakeAt: null }
+        : { cursor: nextCursor, nextWakeAt: Date.now() + 1000 };
     }
     case "bootstrap-memory":
     case "bootstrap-importance": {

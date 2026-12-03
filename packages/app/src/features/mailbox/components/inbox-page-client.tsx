@@ -25,7 +25,8 @@ type InboxPageClientProps = {
 };
 
 export const InboxPageClient = ({ gmailError, user }: InboxPageClientProps) => {
-  const { openKeyboardShortcuts } = useKeyboardShortcuts();
+  const { openKeyboardShortcuts, registerShortcutCommands } =
+    useKeyboardShortcuts();
   const navigate = useNavigate({ from: "/" });
   const queryClient = useQueryClient();
   const gmail = inboxRouteApi.useSearch({ select: (search) => search.gmail });
@@ -71,7 +72,10 @@ export const InboxPageClient = ({ gmailError, user }: InboxPageClientProps) => {
   }, [gmail, gmailError, navigate, queryClient, userId]);
 
   return (
-    <CommandPaletteProvider onShowKeyboardShortcuts={openKeyboardShortcuts}>
+    <CommandPaletteProvider
+      onShowKeyboardShortcuts={openKeyboardShortcuts}
+      registerShortcutCommands={registerShortcutCommands}
+    >
       <InboxConnectorConnectionResult />
       <MailboxWorkspace user={user} />
     </CommandPaletteProvider>

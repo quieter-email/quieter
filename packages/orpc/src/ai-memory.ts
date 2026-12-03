@@ -2838,6 +2838,32 @@ const toSearchMemory = (memory: MemoryRow) => ({
   version: memory.version,
 });
 
+const activePersonalMemoryFilter = (userId: string) => {
+  const target = userScope(userId);
+  return and(
+    eq(aiMemory.scopeKey, target.scopeKey),
+    eq(aiMemory.userId, userId),
+    eq(aiMemory.scope, target.scope),
+    eq(aiMemory.status, "active"),
+    or(isNull(aiMemory.expiresAt), gt(aiMemory.expiresAt, new Date()))
+  );
+};
+
+export const readPersonalAiMemory = async ({
+  memoryId,
+  userId,
+}: {
+  memoryId: string;
+  userId: string;
+}) => {
+  const [memory] = await db
+    .select(memoryColumns)
+    .from(aiMemory)
+    .where(and(eq(aiMemory.id, memoryId), activePersonalMemoryFilter(userId)))
+    .limit(1);
+  return memory === undefined ? null : toSearchMemory(memory);
+};
+
 export const searchAiMemory = async ({
   category,
   cursor,
@@ -2851,16 +2877,11 @@ export const searchAiMemory = async ({
   query?: string;
   userId: string;
 }) => {
-  const target = userScope(userId);
   const pageSize = Math.max(1, Math.min(100, Math.floor(limit)));
   const search = query?.trim().slice(0, 2000);
   const memoryCategory = sql<AiMemoryCategory>`coalesce(${aiMemory.metadata}->>'category', 'preferences')`;
   const matching = and(
-    eq(aiMemory.scopeKey, target.scopeKey),
-    eq(aiMemory.userId, userId),
-    eq(aiMemory.scope, target.scope),
-    eq(aiMemory.status, "active"),
-    or(isNull(aiMemory.expiresAt), gt(aiMemory.expiresAt, new Date())),
+    activePersonalMemoryFilter(userId),
     search
       ? or(
           ilike(aiMemory.content, `%${search.replaceAll(/[\\%_]/gu, "\\$&")}%`),
@@ -2952,11 +2973,7 @@ export const saveAiMemory = async ({
           .select(memoryColumns)
           .from(aiMemory)
           .where(
-            and(
-              eq(aiMemory.id, memoryId),
-              eq(aiMemory.scopeKey, target.scopeKey),
-              eq(aiMemory.userId, userId)
-            )
+            and(eq(aiMemory.id, memoryId), activePersonalMemoryFilter(userId))
           )
           .for("update")
       : [];
