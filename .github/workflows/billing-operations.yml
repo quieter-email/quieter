@@ -10,7 +10,6 @@ on:
         options:
           - inspect
           - inspect-ai-memory-usage
-          - inspect-audit-summary
           - grant-unlimited
           - write-off-deferred
       user_id:
@@ -19,10 +18,6 @@ on:
         type: string
       report_request_id:
         description: Random request ID for the protected AI memory report.
-        required: false
-        type: string
-      audit_recipient_certificate:
-        description: Base64-encoded public PEM certificate for inspect-audit-summary.
         required: false
         type: string
       event_id:
@@ -121,7 +116,7 @@ jobs:
       - name: Build environment configuration
         run: vp run @quieter/env#build
       - name: Inspect or administer exact account billing
-        if: inputs.action != 'inspect-ai-memory-usage' && inputs.action != 'inspect-audit-summary'
+        if: inputs.action != 'inspect-ai-memory-usage'
         env:
           DATABASE_MIGRATION_URL: ${{ secrets.DATABASE_MIGRATION_URL }}
           QUIETER_ALLOW_REMOTE_MIGRATIONS: production
@@ -143,28 +138,6 @@ jobs:
           if [[ -n "$BILLING_EXPIRES_AT" ]]; then args+=(--expires-at "$BILLING_EXPIRES_AT"); fi
           if [[ "$BILLING_ACCEPT_FUNDING" == true ]]; then args+=(--accept-unfunded-owned-organizations); fi
           vp exec node packages/database/scripts/billing-account-admin.ts "${args[@]}"
-      - name: Encrypt the aggregate billing audit
-        if: inputs.action == 'inspect-audit-summary'
-        env:
-          DATABASE_MIGRATION_URL: ${{ secrets.DATABASE_MIGRATION_URL }}
-          QUIETER_ALLOW_REMOTE_MIGRATIONS: production
-          BILLING_AUDIT_CERTIFICATE: ${{ inputs.audit_recipient_certificate }}
-        run: |
-          set -euo pipefail
-          recipient=$(mktemp)
-          trap 'rm -f "$recipient"' EXIT
-          if [[ -z "$BILLING_AUDIT_CERTIFICATE" ]] ||
-            ! printf '%s' "$BILLING_AUDIT_CERTIFICATE" | base64 -d > "$recipient" ||
-            ! openssl x509 -in "$recipient" -checkend 0 -noout >/dev/null; then
-            echo '::error::Supply a valid base64-encoded public PEM recipient certificate.'
-            exit 1
-          fi
-          encrypted_report=$(
-            vp exec node packages/database/scripts/billing-audit-summary.ts |
-              openssl cms -encrypt -binary -aes-256-gcm -outform DER -recip "$recipient" |
-              base64 -w0
-          )
-          printf 'Encrypted billing audit %s\n' "$encrypted_report"
       - name: Encrypt the AI memory usage report
         if: inputs.action == 'inspect-ai-memory-usage'
         env:
