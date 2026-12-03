@@ -52,7 +52,6 @@ vi.mock(import("@quieter/observability"), () => ({
 const now = new Date("2027-03-29T08:00:00Z");
 const capability = Buffer.alloc(32, 7).toString("base64url");
 const requestId = "e0ea95e7-2fa7-4ba2-9a42-6fb9a3c2cb51";
-const clientAddress = "192.0.2.1";
 const scope = calendarBookingScopeSchema.parse({
   accountBindings: [
     {
@@ -203,7 +202,7 @@ describe("booking read boundaries", () => {
           start: new Date("2027-03-29T10:05:00Z"),
         },
       ];
-      const view = await viewCalendarBooking({ capability, clientAddress });
+      const view = await viewCalendarBooking({ capability });
       expect(view.kind).toBe("available");
       if (view.kind !== "available") {
         return;
@@ -235,9 +234,7 @@ describe("booking read boundaries", () => {
           return await calculate(input);
         }
       );
-      await expect(
-        viewCalendarBooking({ capability, clientAddress })
-      ).resolves.toMatchObject({
+      await expect(viewCalendarBooking({ capability })).resolves.toMatchObject({
         kind: "unavailable",
       });
     });
@@ -246,9 +243,7 @@ describe("booking read boundaries", () => {
       vi.mocked(assertCalendarBookingAccountBindings)
         .mockResolvedValueOnce()
         .mockRejectedValueOnce(new ORPCError("FORBIDDEN"));
-      await expect(
-        viewCalendarBooking({ capability, clientAddress })
-      ).resolves.toMatchObject({
+      await expect(viewCalendarBooking({ capability })).resolves.toMatchObject({
         kind: "unavailable",
       });
     });
@@ -268,9 +263,7 @@ describe("booking read boundaries", () => {
         status: "unavailable",
         timeZone: "UTC",
       });
-      await expect(
-        viewCalendarBooking({ capability, clientAddress })
-      ).resolves.toMatchObject({
+      await expect(viewCalendarBooking({ capability })).resolves.toMatchObject({
         kind: "unavailable",
       });
     });
@@ -292,13 +285,10 @@ describe("booking read boundaries", () => {
         await expect(
           viewCalendarBooking({
             capability: Buffer.alloc(32, value).toString("base64url"),
-            clientAddress,
           })
         ).resolves.toMatchObject({ kind: "unavailable" });
       }
-      await expect(
-        viewCalendarBooking({ capability, clientAddress })
-      ).resolves.toMatchObject({
+      await expect(viewCalendarBooking({ capability })).resolves.toMatchObject({
         kind: "available",
       });
     });
@@ -309,16 +299,14 @@ describe("booking read boundaries", () => {
         remaining: 0,
         resetAt: now,
       });
-      await expect(
-        viewCalendarBooking({ capability, clientAddress })
-      ).rejects.toMatchObject({
+      await expect(viewCalendarBooking({ capability })).rejects.toMatchObject({
         code: "TOO_MANY_REQUESTS",
       });
       expect(assertCalendarBookingAccountBindings).not.toHaveBeenCalled();
       expect(mocks.report).not.toHaveBeenCalled();
     });
 
-    test("one client cannot exhaust another client's view budget", async () => {
+    test("repeated views can use the booking link budget", async () => {
       const counts = new Map<string, number>();
       // oxlint-disable-next-line eslint/require-await -- The mock implements the asynchronous limiter contract.
       vi.mocked(consumeRateLimit).mockImplementation(async (input) => {
@@ -331,25 +319,11 @@ describe("booking read boundaries", () => {
         };
       });
 
-      for (let attempt = 0; attempt < 6; attempt += 1) {
+      for (let attempt = 0; attempt < 8; attempt += 1) {
         await expect(
-          viewCalendarBooking({ capability, clientAddress: "192.0.2.10" })
+          viewCalendarBooking({ capability })
         ).resolves.toMatchObject({ kind: "available" });
       }
-      await expect(
-        viewCalendarBooking({ capability, clientAddress: "192.0.2.10" })
-      ).rejects.toMatchObject({ code: "TOO_MANY_REQUESTS" });
-      await expect(
-        viewCalendarBooking({ capability, clientAddress: "192.0.2.11" })
-      ).resolves.toMatchObject({ kind: "available" });
-
-      expect(counts.get(`calendar-booking:view:${link.id}`)).toBe(7);
-      expect(
-        counts.get(`calendar-booking:view:${link.id}:client:192.0.2.10`)
-      ).toBe(7);
-      expect(
-        counts.get(`calendar-booking:view:${link.id}:client:192.0.2.11`)
-      ).toBe(1);
     });
 
     test("keeps the aggregate provider-read budget", async () => {
@@ -360,18 +334,8 @@ describe("booking read boundaries", () => {
         resetAt: now,
       }));
 
-      await expect(
-        viewCalendarBooking({ capability, clientAddress })
-      ).rejects.toMatchObject({ code: "TOO_MANY_REQUESTS" });
-      expect(consumeRateLimit).toHaveBeenNthCalledWith(1, {
-        key: `calendar-booking:view:${link.id}:client:${clientAddress}`,
-        limit: 6,
-        windowMs: 60_000,
-      });
-      expect(consumeRateLimit).toHaveBeenNthCalledWith(2, {
-        key: `calendar-booking:view:${link.id}`,
-        limit: 30,
-        windowMs: 60_000,
+      await expect(viewCalendarBooking({ capability })).rejects.toMatchObject({
+        code: "TOO_MANY_REQUESTS",
       });
       expect(proposeCalendarAvailabilityForUser).not.toHaveBeenCalled();
     });

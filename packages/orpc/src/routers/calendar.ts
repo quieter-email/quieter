@@ -56,8 +56,6 @@ import {
   updateCalendarEventForUser,
   updateCalendarColorForUser,
 } from "../calendar/service";
-import { getRequestHeaders } from "../context";
-import { getRequestClientAddress } from "../http-rate-limits";
 import { mailboxIdSchema, protectedProcedure, publicProcedure } from "./base";
 
 export const calendarRouter = {
@@ -123,11 +121,7 @@ export const calendarRouter = {
     .output(calendarBookingViewSchema)
     .handler(async ({ context, input }) => {
       context.resHeaders?.set("Cache-Control", "private, no-store");
-      return await viewCalendarBooking({
-        ...input,
-        clientAddress: getRequestClientAddress(getRequestHeaders(context)),
-        signal: context.signal,
-      });
+      return await viewCalendarBooking({ ...input, signal: context.signal });
     }),
 
   calendars: protectedProcedure

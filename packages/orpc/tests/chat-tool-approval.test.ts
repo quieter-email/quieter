@@ -34,27 +34,38 @@ const approved: ChatMessagePart = {
 
 describe("chat tool approval", () => {
   test.each([
-    "connector_write",
-    "linear_write",
-    "create_calendar_event",
-    "update_calendar_event",
-    "respond_to_calendar_event",
-    "delete_calendar_event",
-    "modify_mail",
-    "modify_mail_batch",
-  ])("requires confirmation for every %s call", (toolName) => {
-    expect(
-      requiresChatToolApproval({
-        input: { toolName: "routine_change" },
-        toolName,
-      })
-    ).toBeTruthy();
-  });
-
-  test.each(["connector_read", "linear_read"])(
-    "keeps %s approval-free",
-    (toolName) => {
-      expect(requiresChatToolApproval({ input: {}, toolName })).toBeFalsy();
+    ["connector_write", { toolName: "reset_workspace" }, true],
+    ["connector_write", { toolName: "update_issue" }, false],
+    ["linear_write", { toolName: "delete_issue" }, true],
+    ["linear_write", { toolName: "create_issue" }, false],
+    ["create_calendar_event", {}, false],
+    ["update_calendar_event", {}, false],
+    ["respond_to_calendar_event", {}, false],
+    ["delete_calendar_event", {}, true],
+    ["modify_mail", { action: "trash", id: "mail", target: "message" }, true],
+    [
+      "modify_mail",
+      { action: "mark_read", id: "mail", target: "message" },
+      false,
+    ],
+    [
+      "modify_mail_batch",
+      { action: "trash", ids: ["mail"], target: "message" },
+      true,
+    ],
+    [
+      "modify_mail_batch",
+      { action: "star", ids: ["mail"], target: "message" },
+      false,
+    ],
+    ["connector_read", {}, false],
+    ["linear_read", {}, false],
+    ["quieter_change", {}, true],
+    ["send_mail", {}, true],
+  ] as const)(
+    "applies the approval policy for %s with %j",
+    (toolName, input, required) => {
+      expect(requiresChatToolApproval({ input, toolName })).toBe(required);
     }
   );
 

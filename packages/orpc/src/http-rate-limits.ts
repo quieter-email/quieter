@@ -1,10 +1,9 @@
 import { serverEnv } from "@quieter/env/server";
 import {
   API_VERSION_HEADER,
-  getMailApiRoute,
   MCP_API_PATH,
+  SEND_API_PATH,
 } from "@quieter/mail/public-api";
-import type { MailApiRoute } from "@quieter/mail/public-api";
 import { reportError } from "@quieter/observability";
 import { consumeRateLimit } from "@quieter/orpc/abuse-protection";
 import {
@@ -18,20 +17,11 @@ const fallbackRateLimitBuckets = new Map<
   { count: number; expiresAt: number }
 >();
 
-const credentialedMailApiKinds = new Set<MailApiRoute["kind"]>([
-  "message",
-  "send",
-  "send-status",
-  "suppressions",
-]);
-
 const getRateLimitPolicy = (
   pathname: string,
-  method: string,
-  headers: Headers,
-  mailApiRoute: MailApiRoute | null
+  isRead: boolean,
+  headers: Headers
 ) => {
-  const isRead = method === "GET" || method === "HEAD";
   if (
     isRead &&
     (pathname === "/api/auth/get-session" ||
@@ -63,8 +53,7 @@ const getRateLimitPolicy = (
     return { group: "waitlist-ingress", limit: 60, windowMs: 60_000 };
   }
   if (
-    (mailApiRoute !== null &&
-      credentialedMailApiKinds.has(mailApiRoute.kind)) ||
+    pathname === SEND_API_PATH ||
     (pathname === MCP_API_PATH && headers.has(API_VERSION_HEADER))
   ) {
     return { group: "send", limit: 60, windowMs: 60_000 };
@@ -156,17 +145,13 @@ export const getWaitlistSubmissionRateLimit = async (request: Request) =>
 
 export const getRequestRateLimit = async (request: Request) => {
   const pathname = new URL(request.url).pathname.replace(/\/+$/u, "");
-  const mailApiRoute = getMailApiRoute(pathname);
-  const isCredentialedPublicApi =
+  const isRead = request.method === "GET" || request.method === "HEAD";
+  const requiresPreAuthReadLimit =
     pathname === MCP_API_PATH ||
-    (mailApiRoute !== null && credentialedMailApiKinds.has(mailApiRoute.kind));
-  const isDatabaseBackedAuthRead =
-    ["GET", "HEAD"].includes(request.method) &&
-    (pathname === "/api/desktop/session" || pathname.startsWith("/api/auth/"));
+    pathname === "/api/desktop/session" ||
+    pathname.startsWith("/api/auth/");
   if (
-    (["GET", "HEAD"].includes(request.method) &&
-      !isCredentialedPublicApi &&
-      !isDatabaseBackedAuthRead) ||
+    (isRead && !requiresPreAuthReadLimit) ||
     request.method === "OPTIONS" ||
     pathname === "/api/auth/polar/webhooks" ||
     pathname === "/api/internal/mail-snooze" ||
@@ -194,7 +179,7 @@ export const getRequestRateLimit = async (request: Request) => {
   }
   return await consumeRequestRateLimit(
     request,
-    getRateLimitPolicy(pathname, request.method, request.headers, mailApiRoute),
+    getRateLimitPolicy(pathname, isRead, request.headers),
     cost
   );
 };

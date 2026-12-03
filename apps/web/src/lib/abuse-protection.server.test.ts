@@ -64,11 +64,13 @@ describe("request rate limiting", () => {
   });
 
   test.each([
-    ["GET", "/api/messages/message-a", "send"],
-    ["HEAD", "/api/suppressions", "send"],
+    ["GET", "/api/messages/message-a", null],
+    ["GET", "/api/send-status", null],
+    ["HEAD", "/api/suppressions", null],
+    ["POST", "/api/send", "send"],
     ["GET", "/api/mcp", "mcp"],
   ])(
-    "rate limits credentialed public %s requests to %s",
+    "selects the pre-auth policy for %s %s",
     async (method, pathname, group) => {
       vi.mocked(consumeRateLimit).mockResolvedValue({
         allowed: true,
@@ -80,8 +82,7 @@ describe("request rate limiting", () => {
         new Request(`https://quieter.email${pathname}`, { method })
       );
 
-      expect(result?.policy.group).toBe(group);
-      expect(consumeRateLimit).toHaveBeenCalledOnce();
+      expect(result?.policy.group ?? null).toBe(group);
     }
   );
 

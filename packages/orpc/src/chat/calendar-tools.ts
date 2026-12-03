@@ -2,6 +2,7 @@ import { ORPCError } from "@orpc/server";
 import type { CalendarToolsContext } from "@quieter/ai/chat-agent";
 import {
   calendarWriteInputSchemas,
+  requiresChatToolApproval,
   resolveCalendarWriteReview,
 } from "@quieter/ai/chat-tools";
 import type {
@@ -59,23 +60,25 @@ export const assertCalendarToolExecution = ({
         "The calendar change is invalid. Read the calendar and try again.",
     });
   }
-  const approvedCall = persistedMessage?.parts.find(
-    (part) =>
-      isToolUIPart(part) &&
-      part.type === `tool-${toolName}` &&
-      part.toolCallId === toolCallId
-  );
-  assertExactChatToolApproval({
-    approvedPart: approvedCall,
-    exchangeId: foreground.exchangeId,
-    foreground,
-    proposedPart: {
+  if (requiresChatToolApproval({ input: proposed.data, toolName })) {
+    const approvedCall = persistedMessage?.parts.find(
+      (part) =>
+        isToolUIPart(part) &&
+        part.type === `tool-${toolName}` &&
+        part.toolCallId === toolCallId
+    );
+    assertExactChatToolApproval({
+      approvedPart: approvedCall,
+      exchangeId: foreground.exchangeId,
       foreground,
-      input,
-      toolCallId,
-      type: `tool-${toolName}`,
-    },
-  });
+      proposedPart: {
+        foreground,
+        input,
+        toolCallId,
+        type: `tool-${toolName}`,
+      },
+    });
+  }
   if (
     message === undefined ||
     resolveCalendarWriteReview({

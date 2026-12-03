@@ -11,7 +11,6 @@ import {
 } from "@quieter/ai/chat-context";
 import type { ChatModel } from "@quieter/ai/chat-models";
 import {
-  requiresChatToolApproval,
   resolveLinearToolReview,
   resolveMailMutationReview,
   resolveConnectorWriteReview,
@@ -1139,14 +1138,7 @@ const ChatSession = ({
       (busy && foregroundActive && chat.status === "ready"));
   const approvals = chat.messages.flatMap((message) =>
     message.parts.flatMap((part) => {
-      if (
-        !isToolUIPart(part) ||
-        !requiresChatToolApproval({
-          input: part.input,
-          toolName: part.type.replace("tool-", ""),
-        }) ||
-        part.state !== "approval-requested"
-      ) {
+      if (!isToolUIPart(part) || part.state !== "approval-requested") {
         return [];
       }
       const toolName = part.type.replace("tool-", "");

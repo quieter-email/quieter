@@ -235,33 +235,23 @@ describe("calendar tool execution", () => {
     ["create_calendar_event", createInput],
     ["update_calendar_event", updateInput],
     ["respond_to_calendar_event", respondInput],
-    ["delete_calendar_event", deleteInput],
-  ] as const)("requires exact stored approval for %s", (toolName, input) => {
-    const transcript = approvedTranscript({ input, toolName });
-    if (toolName === "create_calendar_event") {
-      transcript[0]?.parts.splice(1, 1);
-    }
-    const approved = {
-      foreground,
-      input,
-      toolCallId: "change-1",
-      toolName,
-      transcript,
-    };
-    expect(() => {
-      assertCalendarToolExecution(approved);
-    }).not.toThrow();
-    expect(() => {
-      assertCalendarToolExecution({
-        ...approved,
-        transcript: approvedTranscript({
-          approvalForeground: { ...foreground, tabId: "other-tab" },
+  ] as const)(
+    "accepts a current calendar read without requiring approval for %s",
+    (toolName, input) => {
+      const transcript = approvedTranscript({ input, toolName }).map(
+        (message) => ({ ...message, parts: message.parts.slice(0, -1) })
+      );
+      expect(() => {
+        assertCalendarToolExecution({
+          foreground,
           input,
+          toolCallId: "change-1",
           toolName,
-        }),
-      });
-    }).toThrow(/approve/iu);
-  });
+          transcript,
+        });
+      }).not.toThrow();
+    }
+  );
 
   test.each(accountSnapshots)(
     "requires $label read evidence at the current version before an event write",
@@ -406,13 +396,13 @@ describe("calendar tool execution", () => {
     expect(mocks.create).not.toHaveBeenCalled();
   });
 
-  test("uses authenticated user ownership and a stable server-derived create identity", async () => {
+  test("creates without approval using authenticated ownership and a stable operation ID", async () => {
     const context = createCalendarToolsContext({
       foreground,
       transcript: approvedTranscript({
         input: createInput,
         toolName: "create_calendar_event",
-      }),
+      }).map((message) => ({ ...message, parts: message.parts.slice(0, -1) })),
       userId: "signed-in-user",
     });
     await expect(

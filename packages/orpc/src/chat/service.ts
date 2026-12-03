@@ -156,7 +156,6 @@ const MAIL_TOOL_TIMEOUT_MS = 25_000;
 const MAIL_BATCH_TIMEOUT_MS = 120_000;
 const CHAT_MODEL_IDLE_TIMEOUT_MS = 60_000;
 const CHAT_STREAM_KEEP_ALIVE_MS = 15_000;
-const CHAT_EXCHANGE_MAXIMUM_PROVIDER_COST_MICRO_CENTS = 100_000_000;
 const CHAT_INTERRUPTED_MESSAGE = "The reply was interrupted.";
 const MUTATING_CHAT_TOOLS = new Set<string>([
   ...mutatingChatToolNames,
@@ -1976,10 +1975,12 @@ const createAiChatResponseInRequest = async (
       }
       if (
         claimWrite &&
-        requiresChatToolApproval({
-          input: outcome.input,
-          toolName: outcome.type.slice("tool-".length),
-        })
+        (existingPart?.state === "approval-requested" ||
+          existingPart?.state === "approval-responded" ||
+          requiresChatToolApproval({
+            input: outcome.input,
+            toolName: outcome.type.slice("tool-".length),
+          }))
       ) {
         assertExactChatToolApproval({
           approvedPart: existingPart,
@@ -2215,8 +2216,6 @@ const createAiChatResponseInRequest = async (
     allowFallbacks: false,
     billing: await createMailboxAiBillingContext({
       externalId: assistantMessageId,
-      groupMaximumProviderCostMicroCents:
-        CHAT_EXCHANGE_MAXIMUM_PROVIDER_COST_MICRO_CENTS,
       mailboxId,
       usageKind: "aiChat",
       userId: input.userId,
