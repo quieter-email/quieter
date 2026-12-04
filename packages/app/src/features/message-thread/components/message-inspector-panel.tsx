@@ -282,8 +282,8 @@ export const ApiSourceAction = ({
     return (
       <Pill size="xs" tone="neutral">
         {apiSource.includedInMailbox
-          ? "Included in mailbox"
-          : "Mailbox copy disabled"}
+          ? "New sends included"
+          : "New sends excluded"}
       </Pill>
     );
   }

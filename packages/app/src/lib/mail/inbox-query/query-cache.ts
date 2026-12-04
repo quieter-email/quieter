@@ -55,6 +55,18 @@ const isMailboxCategory = (value: unknown): value is MailboxCategory =>
   value === "trash" ||
   value === "drafts";
 
+export const invalidateMailboxMessageQueries = async (
+  queryClient: QueryClient,
+  mailboxId: string
+) => {
+  await Promise.all([
+    queryClient.invalidateQueries({ queryKey: ["messages", mailboxId] }),
+    queryClient.invalidateQueries({
+      queryKey: getMailboxThreadQueriesKey(mailboxId),
+    }),
+  ]);
+};
+
 export const getCachedMessagesQueries = (
   queryClient: QueryClient,
   mailboxId: string

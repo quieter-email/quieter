@@ -16,6 +16,7 @@ import {
   member,
   organizationDivision,
   organizationDivisionMember,
+  organizationMailboxPreferences,
   user,
 } from "@quieter/database/schema";
 import { and, asc, eq, sql } from "drizzle-orm";
@@ -29,6 +30,12 @@ import {
   getStrongestMailboxGrantRole,
   MAILBOX_PROVIDER_MANAGED,
 } from "./access";
+import {
+  effectiveMailboxPreference,
+  mailboxPreferenceOverrides,
+  managedMailboxPreferenceDefaultsJoin,
+  organizationMailboxPreferenceDefaults,
+} from "./preference-values";
 import {
   canonicalizeMailboxSwitcherOrder,
   getUserMailboxPreferences,
@@ -44,20 +51,14 @@ const getManagedMailboxRecord = async (
   const [record] = await database
     .select({
       accessMode: mailbox.accessMode,
-      autoLabelEnabled: mailboxAutomationSettings.autoLabelEnabled,
       displayName: mailbox.displayName,
       divisionId: mailbox.divisionId,
       emailAddress: mailbox.emailAddress,
       id: mailbox.id,
-      includeApiSentMessages: mailbox.includeApiSentMessages,
       organizationId: mailbox.organizationId,
       ownerUserId: mailbox.managedOwnerUserId,
     })
     .from(mailbox)
-    .leftJoin(
-      mailboxAutomationSettings,
-      eq(mailboxAutomationSettings.mailboxId, mailbox.id)
-    )
     .where(
       and(
         eq(mailbox.id, mailboxId),
@@ -275,6 +276,7 @@ export const createManagedMailbox = async (
         emailAddress,
         id: mailboxId,
         includeApiSentMessages: input.includeApiSentMessages ?? false,
+        includeApiSentMessagesOverride: input.includeApiSentMessages,
         managedOwnerUserId: ownerId,
         organizationId: input.organizationId,
         provider: MAILBOX_PROVIDER_MANAGED,
@@ -468,6 +470,7 @@ export const getManagedMailboxDetails = async (input: {
     ownerProfile,
     selectedDivision,
     catchAllDomain,
+    preferenceRows,
   ] = await Promise.all([
     db
       .select({
@@ -551,8 +554,32 @@ export const getManagedMailboxDetails = async (input: {
       .from(mailDomain)
       .where(eq(mailDomain.catchAllMailboxId, input.mailboxId))
       .limit(1),
+    db
+      .select({
+        autoLabelEnabled: effectiveMailboxPreference("autoLabelEnabled"),
+        defaults: organizationMailboxPreferenceDefaults,
+        includeApiSentMessages: effectiveMailboxPreference(
+          "includeApiSentMessages"
+        ),
+        overrides: mailboxPreferenceOverrides,
+      })
+      .from(mailbox)
+      .leftJoin(
+        mailboxAutomationSettings,
+        eq(mailboxAutomationSettings.mailboxId, mailbox.id)
+      )
+      .leftJoin(
+        organizationMailboxPreferences,
+        managedMailboxPreferenceDefaultsJoin
+      )
+      .where(eq(mailbox.id, input.mailboxId))
+      .limit(1),
   ]);
 
+  const [preferences] = preferenceRows;
+  if (preferences === undefined) {
+    throw new ORPCError("NOT_FOUND", { message: "Managed mailbox not found." });
+  }
   const accessByUser = new Map<
     string,
     {
@@ -579,12 +606,16 @@ export const getManagedMailboxDetails = async (input: {
     divisionGrants,
     mailbox: {
       ...selectedMailbox,
-      autoLabelEnabled: selectedMailbox.autoLabelEnabled ?? false,
+      autoLabelEnabled: preferences.autoLabelEnabled,
       catchAllDomain: catchAllDomain[0]?.domain ?? null,
       divisionName: selectedDivision[0]?.name ?? null,
-      includeApiSentMessages: selectedMailbox.includeApiSentMessages,
+      includeApiSentMessages: preferences.includeApiSentMessages,
       ownerEmail: ownerProfile[0]?.email ?? null,
       ownerName: ownerProfile[0]?.name ?? null,
+    },
+    mailboxPreferences: {
+      defaults: preferences.defaults,
+      overrides: preferences.overrides,
     },
     memberAccess: [...accessByUser].map(([userId, access]) => ({
       divisionGrants: access.divisionGrants,
@@ -654,7 +685,10 @@ export const updateManagedMailbox = async (input: {
           : { divisionId: input.divisionId }),
         ...(input.includeApiSentMessages === undefined
           ? {}
-          : { includeApiSentMessages: input.includeApiSentMessages }),
+          : {
+              includeApiSentMessages: input.includeApiSentMessages,
+              includeApiSentMessagesOverride: input.includeApiSentMessages,
+            }),
         updatedAt: new Date(),
       })
       .where(eq(mailbox.id, input.mailboxId));

@@ -1,0 +1,42 @@
+import type { RouterInputs, RouterOutputs } from "@quieter/orpc";
+
+export type MailboxPreferenceKey =
+  RouterInputs["organization"]["setMailboxPreference"]["key"];
+
+export type MailboxPreferenceState =
+  RouterOutputs["mail"]["getManagedMailboxDetails"]["mailboxPreferences"];
+
+type MailboxPreference = {
+  mailboxDescription?: string;
+  description: string;
+  requiresAutomationAccess: boolean;
+  title: string;
+};
+
+export const MAILBOX_PREFERENCES = {
+  autoLabelEnabled: {
+    description: "Label new Inbox mail using existing shared labels.",
+    requiresAutomationAccess: true,
+    title: "Auto-label",
+  },
+  includeApiSentMessages: {
+    description:
+      "Show new messages sent from the mailbox address through the team API.",
+    mailboxDescription:
+      "Show new messages sent from this exact address through the team API.",
+    requiresAutomationAccess: false,
+    title: "Include API messages",
+  },
+  verificationCodeExtraction: {
+    description:
+      "Check likely code emails using team credits. Codes supplied by your mail provider still appear when this is off.",
+    requiresAutomationAccess: true,
+    title: "Find verification codes with AI",
+  },
+} as const satisfies Record<MailboxPreferenceKey, MailboxPreference>;
+
+export const TEAM_MAILBOX_PREFERENCE_ORDER = [
+  "includeApiSentMessages",
+  "autoLabelEnabled",
+  "verificationCodeExtraction",
+] as const satisfies readonly MailboxPreferenceKey[];

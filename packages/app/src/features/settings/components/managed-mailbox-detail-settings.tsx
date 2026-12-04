@@ -2,6 +2,7 @@
 
 import { MailboxAccessPill } from "@quieter/app/features/mailbox/components/mailbox-access-pill";
 import type { MailboxGrantRole } from "@quieter/app/features/mailbox/components/mailbox-access-pill";
+import { MailboxPreferenceOverrideRow } from "@quieter/app/features/settings/components/mailbox-preference-controls";
 import {
   mailboxGrantRoleOptions,
   mailboxGrantSelectItems,
@@ -13,6 +14,10 @@ import {
   SettingsSection,
   settingsSurfaceVariants,
 } from "@quieter/app/features/settings/components/settings-layout";
+import type {
+  MailboxPreferenceKey,
+  MailboxPreferenceState,
+} from "@quieter/app/features/settings/domain/mailbox-preferences";
 import type { RouterOutputs } from "@quieter/orpc";
 import { Button } from "@quieter/ui/button";
 import { cn } from "@quieter/ui/cn";
@@ -23,11 +28,8 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@quieter/ui/select";
-import { Switch, SwitchThumb } from "@quieter/ui/switch";
 import { TextFieldInput } from "@quieter/ui/text-field";
 import { useState } from "react";
-
-import { MailboxVerificationCodeSettings } from "./mailbox-verification-code-settings";
 
 type ManagedMailboxDetails = RouterOutputs["mail"]["getManagedMailboxDetails"];
 
@@ -42,22 +44,21 @@ type Division = {
   name: string;
 };
 
-const ManagedMailboxIntelligenceRow = ({
-  autoLabelEnabled,
-  autoLabelSwitchId,
-  disabled,
+const ManagedMailboxIntelligenceSection = ({
   emailAddress,
   hasAutomationAccess,
-  mailboxId,
-  onAutoLabelChange,
+  onPreferenceChange,
+  pending,
+  preferences,
 }: {
-  autoLabelEnabled: boolean;
-  autoLabelSwitchId: string;
-  disabled: boolean;
   emailAddress: string;
   hasAutomationAccess: boolean;
-  mailboxId: string;
-  onAutoLabelChange: (enabled: boolean) => void;
+  onPreferenceChange: (
+    key: MailboxPreferenceKey,
+    enabled: boolean | null
+  ) => void;
+  pending: boolean;
+  preferences: MailboxPreferenceState;
 }) => (
   <SettingsSection
     description="Organize new messages for everyone using this inbox."
@@ -66,37 +67,21 @@ const ManagedMailboxIntelligenceRow = ({
   >
     <SettingsCard>
       <SettingsInsetRows>
-        <label
-          className={cn(
-            settingsSurfaceVariants({ variant: "insetRow" }),
-            "cursor-default gap-3"
-          )}
-          htmlFor={autoLabelSwitchId}
-        >
-          <span className="min-w-0 flex-1">
-            <span className="block text-body text-fg">Auto-label</span>
-            <span className="mt-0.5 block text-caption/5 text-muted-fg">
-              Label new Inbox mail using existing shared labels.
-              {!hasAutomationAccess && " Requires Pro access for this team."}
-            </span>
-          </span>
-          <Switch
-            aria-label={`Automatically label new mail for ${emailAddress}`}
-            checked={autoLabelEnabled}
-            className="shrink-0"
-            size="sm"
-            disabled={disabled}
-            id={autoLabelSwitchId}
-            onCheckedChange={onAutoLabelChange}
-          >
-            <SwitchThumb />
-          </Switch>
-        </label>
-        <MailboxVerificationCodeSettings
-          key={mailboxId}
-          hasAutomationAccess={hasAutomationAccess}
-          mailboxId={mailboxId}
-        />
+        {(["autoLabelEnabled", "verificationCodeExtraction"] as const).map(
+          (key) => (
+            <MailboxPreferenceOverrideRow
+              emailAddress={emailAddress}
+              hasAutomationAccess={hasAutomationAccess}
+              key={key}
+              onChange={(enabled) => {
+                onPreferenceChange(key, enabled);
+              }}
+              pending={pending}
+              preferenceKey={key}
+              preferences={preferences}
+            />
+          )
+        )}
       </SettingsInsetRows>
     </SettingsCard>
   </SettingsSection>
@@ -335,15 +320,15 @@ export const ManagedMailboxDetailSettings = ({
   details,
   emailAddress,
   hasAutomationAccess,
-  includeApiMessagesSwitchId,
   isContentManager,
   isAccessModePending,
+  isPreferencePending,
   isUpdatePending,
   mailboxId,
   onAccessModeChange,
-  onAutoLabelChange,
   onDivisionGrantChange,
   onMemberGrantChange,
+  onPreferenceChange,
   onUpdateMailbox,
 }: {
   canMakePrivate: boolean;
@@ -352,32 +337,30 @@ export const ManagedMailboxDetailSettings = ({
   details: ManagedMailboxDetails;
   emailAddress: string;
   hasAutomationAccess: boolean;
-  includeApiMessagesSwitchId: string;
   isContentManager: boolean;
   isAccessModePending: boolean;
+  isPreferencePending: boolean;
   isUpdatePending: boolean;
   mailboxId: string;
   onAccessModeChange: (input: {
     accessMode: "private" | "shared";
     ownerUserId?: string;
   }) => void;
-  onAutoLabelChange: (enabled: boolean) => void;
   onDivisionGrantChange: (
     divisionId: string,
     role: MailboxGrantRole | null
   ) => void;
   onMemberGrantChange: (userId: string, role: MailboxGrantRole | null) => void;
+  onPreferenceChange: (
+    key: MailboxPreferenceKey,
+    enabled: boolean | null
+  ) => void;
   onUpdateMailbox: (
-    input: {
-      displayName?: string;
-      divisionId?: string | null;
-      includeApiSentMessages?: boolean;
-    },
+    input: { displayName?: string; divisionId?: string | null },
     onSettled?: () => void
   ) => void;
 }) => {
   const [displayNameDraft, setDisplayNameDraft] = useState<string | null>(null);
-  const autoLabelSwitchId = `managed-auto-label-${mailboxId}`;
   const isPrivate = details.mailbox.accessMode === "private";
   const { catchAllDomain } = details.mailbox;
   const isDomainMailbox = emailAddress.startsWith("*@");
@@ -500,49 +483,28 @@ export const ManagedMailboxDetailSettings = ({
               </span>
             </div>
             {isContentManager && (
-              <label
-                className={cn(
-                  settingsSurfaceVariants({ variant: "insetRow" }),
-                  "cursor-default gap-3"
-                )}
-                htmlFor={includeApiMessagesSwitchId}
-              >
-                <span className="min-w-0 flex-1">
-                  <span className="block text-body text-fg">
-                    Include API messages
-                  </span>
-                  <span className="mt-0.5 block text-caption/5 text-muted-fg">
-                    Also show messages sent from this exact address through the
-                    team API.
-                  </span>
-                </span>
-                <Switch
-                  aria-label={`Show API messages sent from ${emailAddress}`}
-                  checked={details.mailbox.includeApiSentMessages}
-                  className="shrink-0"
-                  size="sm"
-                  id={includeApiMessagesSwitchId}
-                  onCheckedChange={(includeApiSentMessages) => {
-                    onUpdateMailbox({ includeApiSentMessages });
-                  }}
-                >
-                  <SwitchThumb />
-                </Switch>
-              </label>
+              <MailboxPreferenceOverrideRow
+                emailAddress={emailAddress}
+                hasAutomationAccess={hasAutomationAccess}
+                onChange={(enabled) => {
+                  onPreferenceChange("includeApiSentMessages", enabled);
+                }}
+                pending={isPreferencePending}
+                preferenceKey="includeApiSentMessages"
+                preferences={details.mailboxPreferences}
+              />
             )}
           </SettingsInsetRows>
         </SettingsCard>
       </SettingsSection>
 
       {isContentManager && (
-        <ManagedMailboxIntelligenceRow
-          autoLabelEnabled={details.mailbox.autoLabelEnabled}
-          autoLabelSwitchId={autoLabelSwitchId}
-          disabled={!hasAutomationAccess}
+        <ManagedMailboxIntelligenceSection
           emailAddress={emailAddress}
           hasAutomationAccess={hasAutomationAccess}
-          mailboxId={mailboxId}
-          onAutoLabelChange={onAutoLabelChange}
+          onPreferenceChange={onPreferenceChange}
+          pending={isPreferencePending}
+          preferences={details.mailboxPreferences}
         />
       )}
 

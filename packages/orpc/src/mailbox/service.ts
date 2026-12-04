@@ -24,6 +24,7 @@ import {
   member,
   organization,
   organizationApiMailMessage,
+  organizationMailboxPreferences,
   organizationDivision,
   organizationDivisionMember,
   user,
@@ -71,6 +72,10 @@ import {
   withGmailMailboxCapacity,
 } from "./gmail-capacity";
 import { signalGmailMailbox } from "./gmail-mailbox-signal";
+import {
+  effectiveMailboxPreference,
+  managedMailboxPreferenceDefaultsJoin,
+} from "./preference-values";
 import { lockMailboxAddress, mailboxSenderDomainJoin } from "./sender";
 import type {
   MailboxGroup,
@@ -297,7 +302,7 @@ export const listAccessibleMailboxState = async (input: { userId: string }) => {
     db
       .select({
         accessMode: mailbox.accessMode,
-        autoLabelEnabled: mailboxAutomationSettings.autoLabelEnabled,
+        autoLabelEnabled: effectiveMailboxPreference("autoLabelEnabled"),
         directGrantRole: mailboxGrant.role,
         displayName: mailbox.displayName,
         divisionId: mailbox.divisionId,
@@ -305,7 +310,9 @@ export const listAccessibleMailboxState = async (input: { userId: string }) => {
         emailAddress: mailbox.emailAddress,
         grantRole: mailboxGrant.role,
         id: mailbox.id,
-        includeApiSentMessages: mailbox.includeApiSentMessages,
+        includeApiSentMessages: effectiveMailboxPreference(
+          "includeApiSentMessages"
+        ),
         organizationId: mailbox.organizationId,
         ownerUserId: mailbox.managedOwnerUserId,
         provider: mailbox.provider,
@@ -315,6 +322,10 @@ export const listAccessibleMailboxState = async (input: { userId: string }) => {
       .from(mailboxGrant)
       .innerJoin(mailbox, eq(mailbox.id, mailboxGrant.mailboxId))
       .leftJoin(mailDomain, mailboxSenderDomainJoin)
+      .leftJoin(
+        organizationMailboxPreferences,
+        managedMailboxPreferenceDefaultsJoin
+      )
       .leftJoin(
         mailboxAutomationSettings,
         eq(mailboxAutomationSettings.mailboxId, mailbox.id)
@@ -344,7 +355,7 @@ export const listAccessibleMailboxState = async (input: { userId: string }) => {
         accessDivisionId: organizationDivision.id,
         accessDivisionName: organizationDivision.name,
         accessMode: mailbox.accessMode,
-        autoLabelEnabled: mailboxAutomationSettings.autoLabelEnabled,
+        autoLabelEnabled: effectiveMailboxPreference("autoLabelEnabled"),
         directGrantRole: mailboxGrant.role,
         displayName: mailbox.displayName,
         divisionGrantRole: mailboxDivisionGrant.role,
@@ -353,7 +364,9 @@ export const listAccessibleMailboxState = async (input: { userId: string }) => {
         emailAddress: mailbox.emailAddress,
         grantRole: mailboxDivisionGrant.role,
         id: mailbox.id,
-        includeApiSentMessages: mailbox.includeApiSentMessages,
+        includeApiSentMessages: effectiveMailboxPreference(
+          "includeApiSentMessages"
+        ),
         organizationId: mailbox.organizationId,
         ownerUserId: mailbox.managedOwnerUserId,
         provider: mailbox.provider,
@@ -362,6 +375,10 @@ export const listAccessibleMailboxState = async (input: { userId: string }) => {
       })
       .from(mailboxDivisionGrant)
       .innerJoin(mailbox, eq(mailbox.id, mailboxDivisionGrant.mailboxId))
+      .leftJoin(
+        organizationMailboxPreferences,
+        managedMailboxPreferenceDefaultsJoin
+      )
       .innerJoin(
         organizationDivision,
         eq(organizationDivision.id, mailboxDivisionGrant.divisionId)
@@ -403,13 +420,15 @@ export const listAccessibleMailboxState = async (input: { userId: string }) => {
     db
       .select({
         accessMode: mailbox.accessMode,
-        autoLabelEnabled: mailboxAutomationSettings.autoLabelEnabled,
+        autoLabelEnabled: effectiveMailboxPreference("autoLabelEnabled"),
         displayName: mailbox.displayName,
         divisionId: mailbox.divisionId,
         divisionName: organizationDivision.name,
         emailAddress: mailbox.emailAddress,
         id: mailbox.id,
-        includeApiSentMessages: mailbox.includeApiSentMessages,
+        includeApiSentMessages: effectiveMailboxPreference(
+          "includeApiSentMessages"
+        ),
         organizationId: mailbox.organizationId,
         ownerUserId: mailbox.managedOwnerUserId,
         provider: mailbox.provider,
@@ -417,6 +436,10 @@ export const listAccessibleMailboxState = async (input: { userId: string }) => {
         status: mailbox.status,
       })
       .from(mailbox)
+      .leftJoin(
+        organizationMailboxPreferences,
+        managedMailboxPreferenceDefaultsJoin
+      )
       .innerJoin(
         member,
         and(

@@ -15,7 +15,6 @@ import type { DatabaseTransaction } from "@quieter/database/client";
 import {
   gmailAutoLabelEvent,
   mailbox,
-  mailboxAutomationSettings,
   managedMailAttachment,
   managedMailLabel,
   managedMailMessage,
@@ -46,6 +45,7 @@ import { reportAutoLabelUsage } from "../mail-automation/usage";
 import { runReceiveStage } from "../mail-receive";
 import type { ReceiveStageOutcome } from "../mail-receive";
 import { publishMailboxChange } from "../mailbox-changes";
+import { getEffectiveMailboxAutomationPreference } from "../mailbox/preference-values";
 import { appendManagedMailboxContentChange } from "./changes";
 import { updateManagedMessageLabelAssignments } from "./labels/repository";
 
@@ -614,15 +614,11 @@ export const processManagedMailAutomation = async (input: {
   mailboxId: string;
   messageId: string;
 }): Promise<ReceiveStageOutcome<"auto_label">> => {
-  const [settings] = await db
-    .select({
-      autoLabelEnabled: mailboxAutomationSettings.autoLabelEnabled,
-    })
-    .from(mailboxAutomationSettings)
-    .where(eq(mailboxAutomationSettings.mailboxId, input.mailboxId))
-    .limit(1);
-
-  if (!settings?.autoLabelEnabled) {
+  const autoLabelEnabled = await getEffectiveMailboxAutomationPreference(
+    input.mailboxId,
+    "autoLabelEnabled"
+  );
+  if (!autoLabelEnabled) {
     return { reason: "disabled", status: "skipped" };
   }
 

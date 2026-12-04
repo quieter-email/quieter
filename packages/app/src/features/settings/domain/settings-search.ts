@@ -273,6 +273,16 @@ export const SETTINGS_SEARCH_ENTRIES: readonly SettingsSearchEntry[] = [
     title: "Mailboxes",
   },
   {
+    description: "Mailbox defaults / Team mailbox preferences",
+    id: "mailbox-defaults",
+    keywords:
+      "default preferences auto label verification codes api messages team mailboxes",
+    organizationView: "mailbox-defaults",
+    scope: "team",
+    tab: "organization",
+    title: "Mailbox defaults",
+  },
+  {
     description: "Mailboxes / Intelligence",
     id: "intelligence",
     keywords: "automatic labels auto labeling automation",
