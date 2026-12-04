@@ -86,25 +86,15 @@ export const AuthCredentials = ({ returnTo }: { returnTo?: string }) => {
       : `${globalThis.window.location.origin}${errorCallbackPath}`;
 
   const googleMutation = useMutation({
-    mutationFn: async (intent: "connect-gmail" | "sign-in") => {
-      const response =
-        intent === "connect-gmail"
-          ? await authClient.$fetch<{ url: string }>(
-              "/sign-in/google-mailbox",
-              {
-                body: { callbackURL: callbackUrl },
-                method: "POST",
-                timeout: 15_000,
-              }
-            )
-          : await authClient.signIn.social({
-              callbackURL: callbackUrl,
-              disableRedirect: true,
-              errorCallbackURL: getErrorCallbackHref(),
-              fetchOptions: { timeout: 15_000 },
-              provider: "google",
-              requestSignUp: true,
-            });
+    mutationFn: async () => {
+      const response = await authClient.$fetch<{ url: string }>(
+        "/sign-in/google-mailbox",
+        {
+          body: { callbackURL: callbackUrl },
+          method: "POST",
+          timeout: 15_000,
+        }
+      );
       if (response.error) {
         throw new Error(
           response.error.message ?? "Could not start Google sign-in.",
@@ -309,46 +299,23 @@ export const AuthCredentials = ({ returnTo }: { returnTo?: string }) => {
       <Separator className="mt-6 mb-3" />
 
       <Button
-        aria-describedby="auth-gmail-access"
         className="mt-3"
         disabled={googleMutation.isPending}
         onClick={() => {
-          googleMutation.mutate("connect-gmail");
+          googleMutation.mutate();
         }}
         fullWidth
         type="button"
         variant="secondary"
       >
-        {googleMutation.isPending &&
-        googleMutation.variables === "connect-gmail" ? (
+        {googleMutation.isPending ? (
           "Continuing…"
         ) : (
           <>
             <GoogleLogo className="size-4 shrink-0" />
-            Sign in and connect Gmail
+            Sign in with Google
           </>
         )}
-      </Button>
-
-      <p className="mt-2 text-body-sm text-muted-fg" id="auth-gmail-access">
-        Connecting Gmail syncs your mailbox. Optional AI learning uses credits
-        and can be turned on in Settings after setup.
-      </p>
-
-      <Button
-        className="mt-3"
-        disabled={googleMutation.isPending}
-        onClick={() => {
-          googleMutation.mutate("sign-in");
-        }}
-        fullWidth
-        type="button"
-        variant="secondary"
-      >
-        <GoogleLogo className="size-4 shrink-0" />
-        {googleMutation.isPending && googleMutation.variables === "sign-in"
-          ? "Continuing…"
-          : "Sign in with Google only"}
       </Button>
 
       <Button

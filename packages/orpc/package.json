@@ -4,6 +4,11 @@
   "type": "module",
   "exports": {
     "./account-actions": "./src/account-actions/index.ts",
+    "./control/authority": "./src/control/authority.ts",
+    "./control/contracts": "./src/control/contracts.ts",
+    "./control/http": "./src/control/http.ts",
+    "./control/openapi": "./src/control/openapi.ts",
+    "./control/registry": "./src/control/registry.ts",
     "./http-rate-limits": "./src/http-rate-limits.ts",
     "./reminders": "./src/reminders/runtime.ts",
     "./reminders/runtime": "./src/reminders/runtime.ts",

@@ -185,6 +185,16 @@ vi.mock(import("../src/mail-automation/history"), () => ({
 vi.mock(import("../src/mail-automation/usage"), () => ({
   reportAutoLabelUsage: async () => {},
 }));
+vi.mock(import("../src/mailbox/preference-values"), async (original) => ({
+  ...(await original()),
+  getEffectiveMailboxAutomationPreference: async (
+    mailboxId: string,
+    key: "autoLabelEnabled" | "verificationCodeExtraction"
+  ) =>
+    state.tables
+      .get("mailboxAutomationSettings")
+      ?.find((row) => row.mailboxId === mailboxId)?.[key] === true,
+}));
 vi.mock(import("../src/managed-mail/labels/repository"), () => ({
   updateManagedMessageLabelAssignments: state.labels,
 }));

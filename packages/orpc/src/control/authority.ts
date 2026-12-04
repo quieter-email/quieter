@@ -14,7 +14,7 @@ import type {
   ControlTarget,
 } from "./registry";
 
-type ControlSession = {
+export type ControlSession = {
   expiresAt: Date;
   sessionId: string;
   userId: string;
@@ -113,9 +113,12 @@ export type ControlAccess = {
   userId: string;
 };
 
-const authenticateControlRequest = async (
+export const authenticateControlRequest = async (
   headers: Headers,
-  services: ControlAuthorizationServices
+  services: Pick<
+    ControlAuthorizationServices,
+    "getSession"
+  > = authorizationServices
 ): Promise<ControlSession> => {
   if (
     headers.has("authorization") ||
@@ -206,13 +209,13 @@ const authorizeTarget = async (input: {
 export const createControlAuthorizer = (
   policy: ControlAdapterPolicy,
   services: ControlAuthorizationServices = authorizationServices
-) => ({
-  authorize: async (input: {
-    headers: Headers;
+) => {
+  const authorizeSession = async (input: {
+    actor: ControlSession;
     operation: ControlOperationId;
     target: ControlTarget;
   }): Promise<ControlAccess> => {
-    const session = await authenticateControlRequest(input.headers, services);
+    const { actor } = input;
     const operation = controlOperations.find(
       (candidate) => candidate.id === input.operation
     );
@@ -228,20 +231,20 @@ export const createControlAuthorizer = (
       operation,
       services,
       target,
-      userId: session.userId,
+      userId: actor.userId,
     });
     return {
-      credential: { id: session.sessionId, kind: "session" },
+      credential: { id: actor.sessionId, kind: "session" },
       operation,
       target,
-      userId: session.userId,
+      userId: actor.userId,
     };
-  },
-  discover: async (input: {
-    headers: Headers;
+  };
+  const discoverSession = async (input: {
+    actor: ControlSession;
     target: ControlTarget;
   }): Promise<ControlOperation[]> => {
-    const session = await authenticateControlRequest(input.headers, services);
+    const { actor } = input;
     const target = controlTargetSchema.parse(input.target);
     const candidates = controlOperations.filter(
       (operation) =>
@@ -256,7 +259,7 @@ export const createControlAuthorizer = (
             operation,
             services,
             target,
-            userId: session.userId,
+            userId: actor.userId,
           });
           return operation;
         } catch (error) {
@@ -271,5 +274,23 @@ export const createControlAuthorizer = (
       })
     );
     return results.filter((operation) => operation !== null);
-  },
-});
+  };
+  return {
+    authorize: async (input: {
+      headers: Headers;
+      operation: ControlOperationId;
+      target: ControlTarget;
+    }) =>
+      await authorizeSession({
+        ...input,
+        actor: await authenticateControlRequest(input.headers, services),
+      }),
+    authorizeSession,
+    discover: async (input: { headers: Headers; target: ControlTarget }) =>
+      await discoverSession({
+        ...input,
+        actor: await authenticateControlRequest(input.headers, services),
+      }),
+    discoverSession,
+  };
+};

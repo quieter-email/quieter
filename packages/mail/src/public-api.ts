@@ -1,5 +1,6 @@
 import { z } from "zod";
 
+export const ACCOUNT_API_PATH = "/api/account";
 export const API_COMPATIBILITY_DATE = "2026-10" as const;
 export const API_VERSION_HEADER = "Quieter-Version" as const;
 

@@ -1,4 +1,5 @@
 import type { MailboxGrantRole } from "@quieter/app/features/mailbox/components/mailbox-access-pill";
+import type { RouterInputs } from "@quieter/orpc";
 import type { UseMutationResult } from "@tanstack/react-query";
 
 export type SettingsMutation<TVariables> = {
@@ -12,9 +13,11 @@ export type SettingsMutation<TVariables> = {
 export type ManagedMailboxUpdateInput = {
   displayName?: string;
   divisionId?: string | null;
-  includeApiSentMessages?: boolean;
   mailboxId: string;
 };
+
+export type ManagedMailboxPreferenceInput =
+  RouterInputs["mail"]["setManagedMailboxPreference"];
 
 export type ManagedMailboxGrantInput = {
   mailboxId: string;

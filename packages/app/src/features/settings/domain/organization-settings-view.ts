@@ -1,6 +1,7 @@
 export const ORGANIZATION_SETTINGS_VIEWS = [
   "overview",
   "members",
+  "mailbox-defaults",
   "divisions",
   "domains",
   "api-keys",

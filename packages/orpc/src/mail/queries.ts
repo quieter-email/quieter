@@ -665,9 +665,13 @@ export const queriesMailOperations = {
   getThread: async ({
     context,
     input,
+    reader,
   }: {
     context: MailRequestContext;
     input: MailInputs["getThread"];
+    reader?:
+      | { kind: "assistant"; messageLimit: number }
+      | { kind: "management" };
   }) => {
     if (isOrganizationApiMailboxId(input.mailboxId)) {
       return await getOrganizationApiMailThread({
@@ -736,15 +740,21 @@ export const queriesMailOperations = {
                 failures.push(error);
               }
             }
-            for (let offset = 0; offset < thread.messages.length; offset += 4) {
+            const messagesToLearn =
+              reader?.kind === "assistant"
+                ? thread.messages.slice(-reader.messageLimit)
+                : thread.messages;
+            const memoryMessages =
+              reader?.kind === "management" ? [] : messagesToLearn;
+            for (let offset = 0; offset < memoryMessages.length; offset += 4) {
               const outcomes = await Promise.allSettled(
-                thread.messages.slice(offset, offset + 4).map(
+                memoryMessages.slice(offset, offset + 4).map(
                   async (message) =>
                     await captureMailboxMessageMemory({
                       actorUserId: context.userId,
                       mailboxId: input.mailboxId,
                       message,
-                      source: "open",
+                      source: reader?.kind === "assistant" ? "ai_read" : "open",
                     })
                 )
               );
@@ -754,7 +764,10 @@ export const queriesMailOperations = {
                 }
               }
             }
-            if (selectedMailbox.provider !== "managed") {
+            if (
+              reader === undefined &&
+              selectedMailbox.provider !== "managed"
+            ) {
               try {
                 await processPendingMailImportance({
                   limit: 4,
@@ -771,7 +784,7 @@ export const queriesMailOperations = {
           { independent: context.scheduleBackgroundTask !== undefined }
         );
       } catch (error) {
-        if (!context.scheduleBackgroundTask) {
+        if (reader === undefined && !context.scheduleBackgroundTask) {
           throw error;
         }
         reportError(error, { operation: "mail:capture-open-thread" });

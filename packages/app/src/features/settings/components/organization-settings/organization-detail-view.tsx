@@ -13,6 +13,7 @@ import { DomainDetailView } from "@quieter/app/features/settings/components/orga
 import { DomainsView } from "@quieter/app/features/settings/components/organization-settings/domains-view";
 import { MailDeliveryView } from "@quieter/app/features/settings/components/organization-settings/mail-delivery-view";
 import { MailSuppressionsView } from "@quieter/app/features/settings/components/organization-settings/mail-suppressions-view";
+import { MailboxDefaultsView } from "@quieter/app/features/settings/components/organization-settings/mailbox-defaults-view";
 import { MembersView } from "@quieter/app/features/settings/components/organization-settings/members-view";
 import { OrganizationBillingView } from "@quieter/app/features/settings/components/organization-settings/organization-billing-view";
 import { OrganizationDangerView } from "@quieter/app/features/settings/components/organization-settings/organization-danger-view";
@@ -25,6 +26,7 @@ import {
 } from "@quieter/app/features/settings/components/settings-layout";
 import {
   getTeamBilling,
+  hasOrganizationAiAccess,
   userBillingQueryOptions,
 } from "@quieter/app/features/settings/domain/billing";
 import type { OrganizationSettingsView } from "@quieter/app/features/settings/domain/organization-settings-view";
@@ -120,6 +122,18 @@ export const OrganizationDetailView = ({
         }}
         onBack={onBackToOrganization}
         organization={fullOrganization}
+      />
+    );
+  }
+
+  if (view === "mailbox-defaults") {
+    return (
+      <MailboxDefaultsView
+        canManage={canUpdateOrganization}
+        hasAutomationAccess={
+          isBillingSuccess && hasOrganizationAiAccess(billing, organization.id)
+        }
+        organizationId={organization.id}
       />
     );
   }

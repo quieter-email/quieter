@@ -1,0 +1,142 @@
+"use client";
+
+import {
+  SettingsFieldRow,
+  SettingsInsetRow,
+  SettingsRowText,
+} from "@quieter/app/features/settings/components/settings-layout";
+import { MAILBOX_PREFERENCES } from "@quieter/app/features/settings/domain/mailbox-preferences";
+import type {
+  MailboxPreferenceKey,
+  MailboxPreferenceState,
+} from "@quieter/app/features/settings/domain/mailbox-preferences";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@quieter/ui/select";
+import { Switch, SwitchThumb } from "@quieter/ui/switch";
+
+const PRO_ACCESS_NOTE = " Requires Pro access for this team.";
+
+export const MailboxPreferenceSwitchRow = ({
+  canManage,
+  checked,
+  hasAutomationAccess,
+  onCheckedChange,
+  pending,
+  preferenceKey,
+}: {
+  canManage: boolean;
+  checked: boolean;
+  hasAutomationAccess: boolean;
+  onCheckedChange: (enabled: boolean) => void;
+  pending: boolean;
+  preferenceKey: MailboxPreferenceKey;
+}) => {
+  const preference = MAILBOX_PREFERENCES[preferenceKey];
+  const canEnable = hasAutomationAccess || !preference.requiresAutomationAccess;
+
+  return (
+    <SettingsInsetRow>
+      <SettingsRowText className="flex-1" title={preference.title}>
+        {preference.description}
+        {!canEnable && PRO_ACCESS_NOTE}
+      </SettingsRowText>
+      <Switch
+        aria-label={preference.title}
+        checked={checked}
+        className="shrink-0"
+        disabled={!canManage || (!checked && !canEnable)}
+        onCheckedChange={onCheckedChange}
+        pending={pending}
+        size="sm"
+      >
+        <SwitchThumb />
+      </Switch>
+    </SettingsInsetRow>
+  );
+};
+
+type OverrideChoice = "default" | "off" | "on";
+
+export const MailboxPreferenceOverrideRow = ({
+  emailAddress,
+  hasAutomationAccess,
+  onChange,
+  pending,
+  preferenceKey,
+  preferences,
+}: {
+  emailAddress: string;
+  hasAutomationAccess: boolean;
+  onChange: (enabled: boolean | null) => void;
+  pending: boolean;
+  preferenceKey: MailboxPreferenceKey;
+  preferences: MailboxPreferenceState;
+}) => {
+  const preference = MAILBOX_PREFERENCES[preferenceKey];
+  const canEnable = hasAutomationAccess || !preference.requiresAutomationAccess;
+  const defaultEnabled = preferences.defaults[preferenceKey];
+  const override = preferences.overrides[preferenceKey];
+  let value: OverrideChoice = "default";
+  if (override !== null) {
+    value = override ? "on" : "off";
+  }
+  const items: { disabled: boolean; label: string; value: OverrideChoice }[] = [
+    {
+      disabled: !canEnable && defaultEnabled && value !== "default",
+      label: `Team preference (${defaultEnabled ? "On" : "Off"})`,
+      value: "default",
+    },
+    { disabled: !canEnable && value !== "on", label: "On", value: "on" },
+    { disabled: false, label: "Off", value: "off" },
+  ];
+
+  return (
+    <SettingsFieldRow
+      action={
+        <Select
+          items={items}
+          onValueChange={(next) => {
+            if (next === null || next === value) {
+              return;
+            }
+            onChange(next === "default" ? null : next === "on");
+          }}
+          value={value}
+        >
+          <SelectTrigger
+            aria-label={`${preference.title} for ${emailAddress}`}
+            className="w-full @md:w-52"
+            disabled={pending}
+          >
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent align="end">
+            {items.map((item) => (
+              <SelectItem
+                disabled={item.disabled}
+                key={item.value}
+                value={item.value}
+              >
+                {item.label}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+      }
+      label={preference.title}
+      value={
+        <>
+          {"mailboxDescription" in preference
+            ? preference.mailboxDescription
+            : preference.description}
+          {!canEnable && PRO_ACCESS_NOTE}
+        </>
+      }
+    />
+  );
+};

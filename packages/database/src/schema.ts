@@ -655,6 +655,7 @@ export const mailbox = pgTable(
     includeApiSentMessages: boolean("includeApiSentMessages")
       .notNull()
       .default(false),
+    includeApiSentMessagesOverride: boolean("includeApiSentMessagesOverride"),
     managedOwnerUserId: text("managedOwnerUserId").references(() => user.id, {
       onDelete: "restrict",
     }),
@@ -2103,6 +2104,7 @@ export const mailSnoozeOperation = pgTable(
 
 export const mailboxAutomationSettings = pgTable("mailboxAutomationSettings", {
   autoLabelEnabled: boolean("autoLabelEnabled").notNull().default(false),
+  autoLabelOverride: boolean("autoLabelOverride"),
   createdAt: timestamp("createdAt").notNull(),
   mailboxId: text("mailboxId")
     .primaryKey()
@@ -2114,6 +2116,9 @@ export const mailboxAutomationSettings = pgTable("mailboxAutomationSettings", {
   verificationCodeExtraction: boolean("verificationCodeExtraction")
     .notNull()
     .default(false),
+  verificationCodeExtractionOverride: boolean(
+    "verificationCodeExtractionOverride"
+  ),
 });
 
 export const mailboxAgentSetting = pgTable("mailboxAgentSetting", {
@@ -4148,6 +4153,24 @@ export const rateLimitBucket = pgTable(
   (table) => [index("rate_limit_bucket_expires_at_idx").on(table.expiresAt)]
 );
 
+export const organizationMailboxPreferences = pgTable(
+  "organizationMailboxPreferences",
+  {
+    autoLabelEnabled: boolean("autoLabelEnabled").notNull().default(false),
+    createdAt: timestamp("createdAt").notNull(),
+    includeApiSentMessages: boolean("includeApiSentMessages")
+      .notNull()
+      .default(false),
+    organizationId: text("organizationId")
+      .primaryKey()
+      .references(() => organization.id, { onDelete: "cascade" }),
+    updatedAt: timestamp("updatedAt").notNull(),
+    verificationCodeExtraction: boolean("verificationCodeExtraction")
+      .notNull()
+      .default(false),
+  }
+);
+
 export const organizationMailTrackingSettings = pgTable(
   "organizationMailTrackingSettings",
   {
@@ -4931,6 +4954,33 @@ export const calendarBookingReservation = pgTable(
   ]
 );
 
+export const managementReadAuditEvent = pgTable(
+  "managementReadAuditEvent",
+  {
+    actorUserId: text("actorUserId")
+      .notNull()
+      .references(() => user.id, { onDelete: "cascade" }),
+    connectionId: text("connectionId"),
+    createdAt: timestamp("createdAt", { withTimezone: true })
+      .defaultNow()
+      .notNull(),
+    credentialId: text("credentialId").notNull(),
+    id: text("id").primaryKey(),
+    mailboxId: text("mailboxId"),
+    operation: text("operation").notNull(),
+    organizationId: text("organizationId"),
+    outcome: text("outcome")
+      .$type<"denied" | "failed" | "succeeded">()
+      .notNull(),
+  },
+  (table) => [
+    index("management_read_audit_actor_created_idx").on(
+      table.actorUserId,
+      table.createdAt
+    ),
+  ]
+);
+
 export const tables = {
   account,
   aiGeneratedMailBody,
@@ -5003,6 +5053,7 @@ export const tables = {
   managedMailRuleApplication,
   managedMailRuleBackfill,
   managedMailRuleRun,
+  managementReadAuditEvent,
   member,
   oauthAccessToken,
   oauthClient,

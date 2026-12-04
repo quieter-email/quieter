@@ -114,11 +114,12 @@ const abuseProtectionMiddleware = createMiddleware().server(
       return await next();
     }
     const { policy, result } = limited;
+    const { pathname } = new URL(request.url);
     if (!result.allowed) {
-      return tooManyApiRequests(limited);
+      return tooManyApiRequests(limited, pathname);
     }
     const downstream = await next();
-    return new URL(request.url).pathname.startsWith("/api/")
+    return pathname.startsWith("/api/")
       ? {
           ...downstream,
           response: withApiRateLimitHeaders(

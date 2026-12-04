@@ -19,7 +19,6 @@ import {
   getGmailTargetLabelState,
   getMessageAttachment,
   getMessageWithDetails,
-  getThreadWithDetails,
   isGmailServiceError,
   listLabels,
   listMessagesForAgent,
@@ -39,7 +38,6 @@ import {
   markGmailMailboxNeedsReconnect,
   refreshAuthorizedGmailMailbox,
 } from "./gmail-mailbox-access";
-import { writeGmailCapturedMessage } from "./mail-capture";
 import { learnAiMemoryFromMailAction } from "./mail/feedback";
 import { supersedePendingMailPlacement } from "./mail/placement";
 import { queriesMailOperations } from "./mail/queries";
@@ -267,61 +265,42 @@ const getUnreadOverviewQuery = (category: MailboxCategory) =>
 
 export const readGmailThreadForUser = async (
   input: GmailChatRequest & { category: MailboxCategory; threadId: string }
-): Promise<GmailThreadResult> =>
-  await runAuthorizedGmailChatRequest(input, async (accessToken) => {
-    const thread = await getThreadWithDetails(
-      accessToken,
-      input.threadId,
-      input.signal,
-      async (snapshot) => {
-        await writeGmailCapturedMessage({
-          mailboxId: input.mailboxId,
-          snapshot,
-          source: "on_demand",
-        });
-      }
-    );
-    const includedMessages = thread.messages.slice(-THREAD_MESSAGE_LIMIT);
-    await Promise.all(
-      includedMessages.map(
-        async (message) =>
-          await captureMailboxMessageMemory({
-            actorUserId: input.userId,
-            mailboxId: input.mailboxId,
-            message,
-            source: "ai_read",
-          })
-      )
-    );
-
-    return {
-      category: input.category,
-      fetchedAt: new Date().toISOString(),
-      messages: includedMessages.map((message) => {
-        const body = trimMessageBody(message.bodyText, message.snippet);
-
-        return {
-          attachmentCount: message.attachments?.length ?? 0,
-          body: body.slice(0, THREAD_MESSAGE_BODY_LIMIT),
-          bodyTruncated: body.length > THREAD_MESSAGE_BODY_LIMIT,
-          date: message.date ?? message.internalDate,
-          from: message.from,
-          id: message.id,
-          isUnread: message.isUnread,
-          snippet: message.snippet,
-          to: message.to,
-        };
-      }),
-      omittedMessageCount: Math.max(
-        0,
-        thread.messages.length - includedMessages.length
-      ),
-      snippet: thread.snippet,
-      status: "success",
-      subject: thread.subject,
-      threadId: thread.threadId,
-    };
+): Promise<GmailThreadResult> => {
+  const thread = await queriesMailOperations.getThread({
+    context: { signal: input.signal, userId: input.userId },
+    input: { mailboxId: input.mailboxId, threadId: input.threadId },
+    reader: { kind: "assistant", messageLimit: THREAD_MESSAGE_LIMIT },
   });
+  const includedMessages = thread.messages.slice(-THREAD_MESSAGE_LIMIT);
+
+  return {
+    category: input.category,
+    fetchedAt: new Date().toISOString(),
+    messages: includedMessages.map((message) => {
+      const body = trimMessageBody(message.bodyText, message.snippet);
+
+      return {
+        attachmentCount: message.attachments?.length ?? 0,
+        body: body.slice(0, THREAD_MESSAGE_BODY_LIMIT),
+        bodyTruncated: body.length > THREAD_MESSAGE_BODY_LIMIT,
+        date: message.date ?? message.internalDate,
+        from: message.from,
+        id: message.id,
+        isUnread: message.isUnread,
+        snippet: message.snippet,
+        to: message.to,
+      };
+    }),
+    omittedMessageCount: Math.max(
+      0,
+      thread.messages.length - includedMessages.length
+    ),
+    snippet: thread.snippet,
+    status: "success",
+    subject: thread.subject,
+    threadId: thread.threadId,
+  };
+};
 
 export const readGmailMessageForUser = async (
   input: GmailChatRequest & { category: MailboxCategory; messageId: string }

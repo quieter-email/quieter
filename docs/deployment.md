@@ -159,6 +159,10 @@ Pre-deployment Action cutover preparation reads only the database fence and guar
 
 Production migration history is never adopted or rewritten automatically. Automated production migrations reject destructive SQL unless the migration explicitly opts in with `-- quieter:contract`, which requires the same review as a manual procedure.
 
+Apply the team mailbox preferences migration before deploying the web and mail workers. It adds a team settings table and nullable mailbox override columns. Existing managed settings read as an explicit override when enabled and inherit when disabled. Previous releases can still read and write their original boolean fields. The new release updates those fields alongside individual overrides.
+
+Enable team defaults after the current web and mail workers are live. Older workers may continue to treat unset overrides as Off, and an older web release can still save explicit overrides. Changing the team default for API sent messages applies to new sends. An individual mailbox change to On or to an enabled team preference can also copy earlier messages for that sender.
+
 Default-team provisioning uses the durable `user.defaultOrganizationProvisioned` field. Its migration adds the field with `true` for existing accounts, then changes the default to `false` for new accounts. The contract marker requires explicit review because the migration changes a column default. Apply this expansion through the protected migration workflow before deploying the auth change. Older application versions can still read and write their existing columns. No column removal is required. Do not roll the auth code back after revoking team membership, because the older provisioning logic can restore removed owners.
 
 Existing accounts without memberships remain without a team. Current data cannot distinguish an interrupted old bootstrap from an explicit removal. Those users must create a team or accept an invitation in team settings. Do not reset their provisioning field to repair membership. Existing preview fixtures without a team need explicit fixture repair.
