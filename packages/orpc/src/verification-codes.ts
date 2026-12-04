@@ -34,6 +34,7 @@ import {
 import { getMailAutomationAiBudgetStatus } from "./mail-automation/ai-budget";
 import { getMailboxVerificationCodeExtraction } from "./mail-automation/settings";
 import { appendMailboxChange, publishMailboxChange } from "./mailbox-changes";
+import { AI_ADMISSION_RETRY_MS } from "./mailbox/automation-timing";
 import { assertAccessibleMailbox } from "./mailbox/service";
 import {
   decryptVerificationCode,
@@ -45,8 +46,6 @@ import {
   isVerificationCodeExtractionRelevant,
   validateVerificationCodeCandidate,
 } from "./verification-codes/validation";
-
-export const AI_ADMISSION_RETRY_MS = 5000;
 
 export type VerificationCodeProcessingResult =
   | { status: "complete" }

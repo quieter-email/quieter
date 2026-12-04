@@ -27,6 +27,8 @@ import { Icon } from "@quieter/ui/icon";
 import { useNavigate } from "@tanstack/react-router";
 import type { ReactNode } from "react";
 
+import { MailboxSearchSettings } from "./mailbox-search-settings";
+
 type Mailbox =
   RouterOutputs["mail"]["listMailboxes"]["groups"][number]["mailboxes"][number];
 
@@ -156,6 +158,10 @@ export const MailboxDetailSettingsContent = ({
       )}
 
       {managedSettings}
+
+      {!isApi && mailbox.connectionStatus === "connected" && (
+        <MailboxSearchSettings mailboxId={mailbox.id} />
+      )}
 
       {isManagedManager && (
         <MailboxRemovalSettings
