@@ -113,6 +113,7 @@ import {
 } from "../reminders/service";
 import { hashRequest } from "../request-hash";
 import { createCalendarToolsContext } from "./calendar-tools";
+import { loadChatConnectorSelection } from "./connector-selection";
 import {
   connectorToolsPrompt,
   createConnectorChatTools,
@@ -684,8 +685,7 @@ const getLatestUserRequest = (transcript: readonly UIMessage[]) =>
     ?.parts.flatMap((part) =>
       part.type === "text" && typeof part.text === "string" ? [part.text] : []
     )
-    .join(" ")
-    .slice(0, 4000) ?? "";
+    .join(" ") ?? "";
 
 // ---------------------------------------------------------------------------
 // Approvals and client resolutions
@@ -1678,19 +1678,21 @@ const createAiChatResponseInRequest = async (
     )
     .join(" ")
     .slice(0, 4000);
-  const [preparedContext, modelMessages] = await Promise.all([
-    prepareChatContext({
-      context: replySnapshot.context,
-      mailboxId,
-      memoryQuery,
-      provider: accessibleMailbox.provider,
-      selectedThreadId: validated.foreground.selectedThreadId,
-      signal: exchangeSignal,
-      userId: input.userId,
-      workspace: validated.foreground.workspace,
-    }),
-    convertToModelMessages(transcript),
-  ]);
+  const [preparedContext, modelMessages, connectorSelection] =
+    await Promise.all([
+      prepareChatContext({
+        context: replySnapshot.context,
+        mailboxId,
+        memoryQuery,
+        provider: accessibleMailbox.provider,
+        selectedThreadId: validated.foreground.selectedThreadId,
+        signal: exchangeSignal,
+        userId: input.userId,
+        workspace: validated.foreground.workspace,
+      }),
+      convertToModelMessages(transcript),
+      loadChatConnectorSelection(latestUserRequest, input.userId),
+    ]);
   const gmailToolsContext = createGmailToolsContext({
     category: replySnapshot.category,
     mailboxId,
@@ -1883,10 +1885,11 @@ const createAiChatResponseInRequest = async (
     ...createLinearChatTools({
       latestUserRequest,
       scope: linearScope,
+      selectedAccounts: connectorSelection.accountsByProvider.get("linear"),
       userId: input.userId,
     }),
     ...createConnectorChatTools({
-      latestUserRequest,
+      selection: connectorSelection,
       userId: input.userId,
       writeOperationIds: connectorOperationIds,
     }),
