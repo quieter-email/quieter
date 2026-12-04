@@ -245,54 +245,68 @@ export const createMailboxActionHandlers = ({
     );
     outcome.uncertain = targets.length - availableTargets.length;
     const threadIds = availableTargets.map(({ threadId }) => threadId);
-    setThreadActionsPending(threadIds, true);
+    // Opening unread mail should leave its other actions available.
+    const blocksThreadActions = command.kind !== "set-read";
+    if (blocksThreadActions) {
+      setThreadActionsPending(threadIds, true);
+    }
     let firstError: unknown;
+    const batchGroup = Symbol("conversation command");
+    const applyBatch = async (batch: MailMutationTarget[]) => {
+      try {
+        const result = await applyBulkChangesInMailbox(
+          queryClient,
+          mailboxId,
+          batch,
+          command,
+          { batchGroup, returnUnconfirmed: true }
+        );
+        const byThread = new Map(
+          result.targets.map((target) => [target.threadId, target])
+        );
+        for (const { threadId } of batch) {
+          const target = byThread.get(threadId);
+          if (
+            target?.status === "applied" &&
+            result.receipt?.status !== "pending"
+          ) {
+            outcome.appliedThreadIds.push(threadId);
+          } else if (
+            result.receipt?.status === "pending" ||
+            (target === undefined && result.receipt?.status === "uncertain") ||
+            (target?.uncertainMessageIds?.length ?? 0) > 0
+          ) {
+            outcome.uncertain += 1;
+          } else {
+            outcome.failed += 1;
+          }
+        }
+      } catch (error) {
+        firstError ??= error;
+        outcome.failed += batch.length;
+      }
+    };
     try {
+      const batches: Promise<void>[] = [];
       for (
         let offset = 0;
         offset < availableTargets.length;
         offset += CONVERSATION_COMMAND_BATCH_SIZE
       ) {
-        const batch = availableTargets.slice(
-          offset,
-          offset + CONVERSATION_COMMAND_BATCH_SIZE
+        batches.push(
+          applyBatch(
+            availableTargets.slice(
+              offset,
+              offset + CONVERSATION_COMMAND_BATCH_SIZE
+            )
+          )
         );
-        try {
-          const result = await applyBulkChangesInMailbox(
-            queryClient,
-            mailboxId,
-            batch,
-            command,
-            { returnUnconfirmed: true }
-          );
-          const byThread = new Map(
-            result.targets.map((target) => [target.threadId, target])
-          );
-          for (const { threadId } of batch) {
-            const target = byThread.get(threadId);
-            if (
-              target?.status === "applied" &&
-              result.receipt?.status !== "pending"
-            ) {
-              outcome.appliedThreadIds.push(threadId);
-            } else if (
-              result.receipt?.status === "pending" ||
-              (target === undefined &&
-                result.receipt?.status === "uncertain") ||
-              (target?.uncertainMessageIds?.length ?? 0) > 0
-            ) {
-              outcome.uncertain += 1;
-            } else {
-              outcome.failed += 1;
-            }
-          }
-        } catch (error) {
-          firstError ??= error;
-          outcome.failed += batch.length;
-        }
       }
+      await Promise.all(batches);
     } finally {
-      setThreadActionsPending(threadIds, false);
+      if (blocksThreadActions) {
+        setThreadActionsPending(threadIds, false);
+      }
     }
     if (outcome.appliedThreadIds.length === 0 && firstError !== undefined) {
       throw firstError instanceof Error
