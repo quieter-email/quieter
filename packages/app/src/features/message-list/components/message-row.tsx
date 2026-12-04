@@ -666,6 +666,15 @@ const MessageRowSurface = ({
         const isCopyButton =
           event.target instanceof Element &&
           event.target.closest("[data-verification-code-copy]") !== null;
+        const previous = event.relatedTarget;
+        if (
+          previous instanceof Element &&
+          event.currentTarget.contains(previous) &&
+          (previous.closest("[data-verification-code-copy]") !== null) ===
+            isCopyButton
+        ) {
+          return;
+        }
         setIsHovered(!isCopyButton);
         onThreadIntent(isCopyButton ? null : thread.threadId);
       }}
