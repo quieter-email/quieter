@@ -33,6 +33,22 @@ export const CurrentChatModelMark = () => (
   </span>
 );
 
+// Tracks the label's natural width on its clipping parent so the trigger
+// resizes smoothly when the selected model changes. The first measurement
+// replaces `auto`, which does not transition, so mounting never animates.
+const followLabelWidth = (label: HTMLSpanElement) => {
+  const observer = new ResizeObserver(([entry]) => {
+    const width = entry?.borderBoxSize[0]?.inlineSize;
+    if (width !== undefined && label.parentElement !== null) {
+      label.parentElement.style.width = `${width}px`;
+    }
+  });
+  observer.observe(label);
+  return () => {
+    observer.disconnect();
+  };
+};
+
 export const ChatModelPicker = ({
   disabled,
   model,
@@ -143,7 +159,11 @@ export const ChatModelPicker = ({
         aria-label="Choose model"
         disabled={disabled}
         render={
-          <Button className="-ms-1.25 max-w-full" size="sm" variant="ghost" />
+          <Button
+            className="-ms-1.25 min-w-0 shrink"
+            size="sm"
+            variant="ghost"
+          />
         }
       >
         {selectedModel ? (
@@ -151,7 +171,12 @@ export const ChatModelPicker = ({
         ) : (
           <Icon aria-hidden icon={SparklesIcon} />
         )}
-        <span className="truncate">{selectedModel?.shortLabel ?? "Auto"}</span>
+        {/* oxlint-disable-next-line shadcn/no-arbitrary-values -- Animate the measured label width, not unrelated properties. */}
+        <span className="min-w-0 overflow-hidden transition-[width] duration-(--app-motion-duration-layout) ease-(--app-motion-ease-out) motion-reduce:transition-none">
+          <span className="block w-max" ref={followLabelWidth}>
+            {selectedModel?.shortLabel ?? "Auto"}
+          </span>
+        </span>
         <Icon aria-hidden icon={ArrowDown01Icon} />
       </PopoverTrigger>
       <PopoverContent
