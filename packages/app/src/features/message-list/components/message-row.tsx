@@ -97,20 +97,6 @@ const getMessageRowSender = (
   };
 };
 
-const getMessageRowSurfaceOpacityClassName = (
-  isActive: boolean,
-  isHovered: boolean,
-  isSelected: boolean
-) => {
-  if (isActive) {
-    return "opacity-100";
-  }
-  if (isSelected) {
-    return isHovered ? "opacity-90" : "opacity-75";
-  }
-  return isHovered ? "opacity-65" : "opacity-0";
-};
-
 const scheduledSendFormatters = new Map<string, Intl.DateTimeFormat>();
 
 const getMessageRowOpenAriaLabel = (
@@ -312,7 +298,6 @@ const MessageRowSelectionButton = ({
   onThreadSelectionPress,
   selectionAriaLabel,
   senderInitial,
-  setIsSelectHovered,
   showCheckbox,
   thread,
 }: {
@@ -321,7 +306,6 @@ const MessageRowSelectionButton = ({
   onThreadSelectionPress: MessageRowProps["onThreadSelectionPress"];
   selectionAriaLabel: string;
   senderInitial: string;
-  setIsSelectHovered: (hovered: boolean) => void;
   showCheckbox: boolean;
   thread: ThreadListEntry;
 }) => {
@@ -347,21 +331,21 @@ const MessageRowSelectionButton = ({
       <button
         aria-label={selectionAriaLabel}
         aria-pressed={isSelected}
-        className={mailListRowParts.selectionButton}
+        className={cn("group/selection", mailListRowParts.selectionButton)}
         onKeyDown={handleSelectionKeyDown}
         onMouseDown={handleSelectionPress}
-        onMouseEnter={() => {
-          setIsSelectHovered(true);
+        onMouseEnter={(event) => {
+          event.currentTarget.dataset.hovered = "";
         }}
-        onMouseLeave={() => {
-          setIsSelectHovered(false);
+        onMouseLeave={(event) => {
+          delete event.currentTarget.dataset.hovered;
         }}
         tabIndex={-1}
         type="button"
       >
         <span
           className={cn(
-            "flex items-center justify-center transition duration-(--app-motion-duration-feedback) ease-(--app-motion-ease-out)",
+            "flex items-center justify-center transition duration-(--app-motion-duration-feedback) ease-(--app-motion-ease-out) group-data-hovered/selection:opacity-0 motion-safe:group-data-hovered/selection:scale-92",
             { "opacity-0 motion-safe:scale-92": showCheckbox }
           )}
         >
@@ -377,7 +361,10 @@ const MessageRowSelectionButton = ({
           aria-hidden="true"
           className={cn(
             "absolute inset-0 flex items-center justify-center transition duration-(--app-motion-duration-feedback) ease-(--app-motion-ease-out)",
-            { "opacity-0 motion-safe:scale-80": !showCheckbox }
+            {
+              "opacity-0 group-data-hovered/selection:opacity-100 motion-safe:scale-80 motion-safe:group-data-hovered/selection:scale-100":
+                !showCheckbox,
+            }
           )}
         >
           <MailListRowSelectionMark selected={isSelected} />
@@ -493,7 +480,6 @@ type MessageRowSurfaceProps = {
   gmailLabels: MailboxLabel[];
   isActive: boolean;
   isDraftMailbox: boolean;
-  isHovered: boolean;
   isSelected: boolean;
   isThreadActionPending: boolean;
   mailboxActions: MessageListProps["mailboxActions"];
@@ -513,9 +499,6 @@ type MessageRowSurfaceProps = {
   senderInitial: string;
   senderEmail: string;
   senderLabel: string;
-  setIsHovered: (hovered: boolean) => void;
-  setIsSelectHovered: (hovered: boolean) => void;
-  showCheckbox: boolean;
   showSelectionControl: boolean;
   subject: string;
   thread: ThreadListEntry;
@@ -533,7 +516,6 @@ const MessageRowSurface = ({
   gmailLabels,
   isActive,
   isDraftMailbox,
-  isHovered,
   isSelected,
   isThreadActionPending,
   mailboxActions,
@@ -553,9 +535,6 @@ const MessageRowSurface = ({
   senderInitial,
   senderEmail,
   senderLabel,
-  setIsHovered,
-  setIsSelectHovered,
-  showCheckbox,
   showSelectionControl,
   subject,
   thread,
@@ -675,11 +654,11 @@ const MessageRowSurface = ({
         ) {
           return;
         }
-        setIsHovered(!isCopyButton);
+        event.currentTarget.toggleAttribute("data-hovered", !isCopyButton);
         onThreadIntent(isCopyButton ? null : thread.threadId);
       }}
-      onMouseLeave={() => {
-        setIsHovered(false);
+      onMouseLeave={(event) => {
+        delete event.currentTarget.dataset.hovered;
         onThreadIntent(null);
       }}
       onPointerDown={(event) => {
@@ -702,7 +681,13 @@ const MessageRowSurface = ({
         className={cn(
           mailListRowParts.listOverlay,
           "transition-opacity duration-(--app-motion-duration-feedback) ease-(--app-motion-ease-out) group-has-[[data-message-row-trigger][data-pressed]]/row:opacity-100",
-          getMessageRowSurfaceOpacityClassName(isActive, isHovered, isSelected)
+          {
+            "opacity-0 group-data-hovered/row:opacity-65":
+              !isActive && !isSelected,
+            "opacity-100": isActive,
+            "opacity-75 group-data-hovered/row:opacity-90":
+              !isActive && isSelected,
+          }
         )}
       />
 
@@ -715,8 +700,7 @@ const MessageRowSurface = ({
         onThreadSelectionPress={onThreadSelectionPress}
         selectionAriaLabel={selectionAriaLabel}
         senderInitial={senderInitial}
-        setIsSelectHovered={setIsSelectHovered}
-        showCheckbox={showCheckbox}
+        showCheckbox={showSelectionControl}
         thread={thread}
       />
 
@@ -827,9 +811,6 @@ const MessageRowContent = ({
   thread,
   ...props
 }: MessageRowContentProps) => {
-  const [isHovered, setIsHovered] = useState(false);
-  const [isSelectHovered, setIsSelectHovered] = useState(false);
-  const showCheckbox = isSelectionMode || isSelectHovered;
   const { anchorMessage } = thread;
   const isDraftMailbox = activeMailbox === "drafts";
   const subject = getMessageRowSubject(anchorMessage);
@@ -853,7 +834,6 @@ const MessageRowContent = ({
       date={formatMessageListDate(anchorMessage)}
       isActive={isActive}
       isDraftMailbox={isDraftMailbox}
-      isHovered={isHovered}
       isSelected={isSelected}
       openAriaLabel={openAriaLabel}
       selectionAriaLabel={
@@ -862,9 +842,6 @@ const MessageRowContent = ({
       senderEmail={senderEmail}
       senderInitial={senderInitial}
       senderLabel={senderLabel}
-      setIsHovered={setIsHovered}
-      setIsSelectHovered={setIsSelectHovered}
-      showCheckbox={showCheckbox}
       showSelectionControl={isSelectionMode}
       subject={subject}
       thread={thread}

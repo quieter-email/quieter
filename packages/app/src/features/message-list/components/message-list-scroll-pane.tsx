@@ -196,7 +196,7 @@ export const MessageListScrollPane = ({
     [threadedMessages]
   );
   const getItemKey = useCallback(
-    (index: number) => threadedMessages[index].threadId ?? index,
+    (index: number) => threadedMessages[index]?.threadId ?? index,
     [threadedMessages]
   );
   const rowLayoutRef = useRef<{
