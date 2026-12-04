@@ -28,8 +28,10 @@ import { useEffect, useEffectEvent, useRef, useState } from "react";
 
 import { getLabelUpdates } from "../../message-labels/components/label-update-mutation";
 import { createSidebarLabelSearch } from "../domain/sidebar-label-search";
-import { orderSidebarEntries } from "../domain/sidebar-preferences";
-import type { SidebarEntry } from "../domain/sidebar-preferences";
+import type {
+  SidebarEntry,
+  SidebarItemLayout,
+} from "../domain/sidebar-preferences";
 import { SidebarContextMenu } from "./sidebar-context-menu";
 import {
   SidebarLabelDialogs,
@@ -37,6 +39,7 @@ import {
   useSidebarSearchNavigation,
 } from "./sidebar-label-actions";
 import type { SidebarLabelDialogState } from "./sidebar-label-actions";
+import { SidebarSectionItems } from "./sidebar-section-items";
 
 type SidebarLabelNavProps = {
   canManage: boolean;
@@ -47,7 +50,7 @@ type SidebarLabelNavProps = {
   onManageLabels: () => void;
   onRequestClose?: () => void;
   onSearch: (query: string) => void;
-  order?: readonly string[];
+  layout: SidebarItemLayout;
   searchQuery: string;
   selectedMailbox: MailboxCategory | null;
 };
@@ -73,7 +76,7 @@ export const SidebarLabelNav = ({
   onManageLabels,
   onRequestClose,
   onSearch,
-  order,
+  layout,
   searchQuery,
   selectedMailbox,
 }: SidebarLabelNavProps) => {
@@ -182,7 +185,7 @@ export const SidebarLabelNav = ({
         </div>
       );
     }
-    return orderSidebarEntries(visibleUserLabels, order).map((label) => {
+    const renderLabel = (label: (typeof visibleUserLabels)[number]) => {
       const filter = labelSearch(label.name, [label.id]);
       const isActive = selectedMailbox !== null && filter.state === "included";
       const labelSearchPatch: MailboxSearchPatch = {
@@ -279,7 +282,15 @@ export const SidebarLabelNav = ({
           </SidebarContextMenu>
         </div>
       );
-    });
+    };
+    return (
+      <SidebarSectionItems
+        items={visibleUserLabels}
+        layout={layout}
+        renderItem={renderLabel}
+        sectionLabel={labelTitle}
+      />
+    );
   };
 
   return (

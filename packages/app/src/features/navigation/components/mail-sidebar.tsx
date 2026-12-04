@@ -39,15 +39,15 @@ import { Icon } from "@quieter/ui/icon";
 import { IconButtonTooltip } from "@quieter/ui/icon-button-tooltip";
 import { WorkspaceSidebar } from "@quieter/ui/workspace-sidebar";
 import { useQueryClient } from "@tanstack/react-query";
-import { Fragment, useCallback, useState } from "react";
+import { useCallback, useState } from "react";
 import type { ReactNode } from "react";
 
 import {
   SIDEBAR_MAIL,
   SIDEBAR_SECTIONS,
   SIDEBAR_TOOLS,
-  moveSidebarEntry,
   orderSidebarEntries,
+  updateSidebarEntryOrder,
   useSidebarPreferences,
 } from "../domain/sidebar-preferences";
 import type {
@@ -60,6 +60,7 @@ import {
 } from "./sidebar-context-menu";
 import { SidebarCustomizeDialog } from "./sidebar-customize-dialog";
 import { SidebarFooterLinks } from "./sidebar-footer-links";
+import { SidebarSectionItems } from "./sidebar-section-items";
 import { UnifiedSidebarLabelNav } from "./unified-sidebar-label-nav";
 
 type MailSidebarProps = {
@@ -158,6 +159,10 @@ const SidebarInboxSection = ({
   const labelOrderKey = allInboxesActive
     ? "labels:all"
     : `labels:mailbox:${selectedMailboxId ?? ""}`;
+  const labelLayout = {
+    more: preferences.more[labelOrderKey],
+    order: preferences.order[labelOrderKey],
+  };
   const reportLabelItems = useCallback(
     (items: readonly SidebarEntry[]) => {
       setLabelItems((current) => {
@@ -356,7 +361,10 @@ const SidebarInboxSection = ({
         mailboxes={groups.flatMap((group) => group.mailboxes)}
         countEntries={preferences.countEntries}
         onSetCounts={handleSetCounts}
-        order={preferences.order[SIDEBAR_MAIL]}
+        layout={{
+          more: preferences.more[SIDEBAR_MAIL],
+          order: preferences.order[SIDEBAR_MAIL],
+        }}
         embedded={embedded === true}
         mailboxId={selectedMailboxId}
         mailboxProvider={selectedMailboxProvider}
@@ -378,12 +386,15 @@ const SidebarInboxSection = ({
             <p className="mb-1 px-3 text-caption font-medium text-muted-fg">
               Tools
             </p>
-            {orderSidebarEntries(
-              toolItems,
-              preferences.order[SIDEBAR_TOOLS]
-            ).map((item) => (
-              <Fragment key={item.id}>{item.content}</Fragment>
-            ))}
+            <SidebarSectionItems
+              items={toolItems}
+              layout={{
+                more: preferences.more[SIDEBAR_TOOLS],
+                order: preferences.order[SIDEBAR_TOOLS],
+              }}
+              renderItem={(item) => item.content}
+              sectionLabel="Tools"
+            />
           </nav>
         </div>
       ),
@@ -399,7 +410,7 @@ const SidebarInboxSection = ({
     sections.push({
       content: allInboxesActive ? (
         <UnifiedSidebarLabelNav
-          order={preferences.order[labelOrderKey]}
+          layout={labelLayout}
           onItemsChange={reportLabelItems}
           groups={groups}
           selectedMailbox={selectedMailbox}
@@ -410,7 +421,7 @@ const SidebarInboxSection = ({
         />
       ) : (
         <SidebarLabelNav
-          order={preferences.order[labelOrderKey]}
+          layout={labelLayout}
           onItemsChange={reportLabelItems}
           canManage={
             embedded !== true &&
@@ -491,27 +502,32 @@ const SidebarInboxSection = ({
         open={customizing}
         onOpenChange={setCustomizing}
         sections={sections}
-        order={preferences.order}
-        countEntries={preferences.countEntries}
+        preferences={preferences}
         onSetCounts={
           embedded !== true && (selectedMailboxId !== null || allInboxesActive)
             ? handleSetCounts
             : undefined
         }
-        onMove={({ group, ids, id, targetId }) => {
+        onMove={({ group, ids, moreEntry }) => {
           updatePreferences((current) => {
-            const next = moveSidebarEntry(
-              ids,
-              current.order[group],
-              id,
-              targetId
-            );
-            return next === undefined
-              ? current
-              : {
-                  ...current,
-                  order: { ...current.order, [group]: next },
-                };
+            const savedMore = current.more[group] ?? [];
+            const more = new Set(savedMore);
+            if (moreEntry?.nested === true) {
+              more.add(moreEntry.id);
+            } else if (moreEntry !== undefined) {
+              more.delete(moreEntry.id);
+            }
+            return {
+              ...current,
+              more:
+                moreEntry === undefined
+                  ? current.more
+                  : { ...current.more, [group]: [...more] },
+              order: {
+                ...current.order,
+                [group]: updateSidebarEntryOrder(ids, current.order[group]),
+              },
+            };
           });
         }}
       />
