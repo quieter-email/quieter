@@ -1,4 +1,5 @@
 import {
+  ACCOUNT_API_PATH,
   API_COMPATIBILITY_DATE,
   API_VERSION_HEADER,
   MCP_API_PATH,
@@ -38,11 +39,12 @@ mail; suppressed recipients and domain verification are enforced.
 ## Surfaces
 
 - Landing page: ${siteUrl}/home
-- REST API: bearer-authenticated team API for sending mail and reading
-  delivery state and suppressions. Send ${API_VERSION_HEADER} set to
-  ${API_COMPATIBILITY_DATE} on every request. OpenAPI specification:
-  ${siteUrl}/openapi.json (base URL ${siteUrl}, endpoints ${SEND_API_PATH},
-  ${MESSAGES_API_PATH}/{messageId}, ${SUPPRESSIONS_API_PATH})
+- REST API: ${siteUrl}/openapi.json describes transactional mail and
+  signed-in account reads. Use a team API key for sending, delivery status,
+  and suppressions at ${SEND_API_PATH}, ${MESSAGES_API_PATH}/{messageId},
+  and ${SUPPRESSIONS_API_PATH}. Account reads under ${ACCOUNT_API_PATH}
+  use a current Quieter session. Send ${API_VERSION_HEADER} set to
+  ${API_COMPATIBILITY_DATE} when calling API operations.
 - MCP server: ${siteUrl}${MCP_API_PATH} over Streamable HTTP. Connect
   with Quieter OAuth. Request \`quieter:mail\` for Gmail and managed mailboxes
   or register and request \`quieter:account\` for broader account access,

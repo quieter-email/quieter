@@ -1,7 +1,7 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { waitUntil } from "cloudflare:workers";
 
-export const Route = createFileRoute("/api/control/$")({
+export const Route = createFileRoute("/api/account/$")({
   server: {
     handlers: {
       ANY: async ({ request }): Promise<Response> => {

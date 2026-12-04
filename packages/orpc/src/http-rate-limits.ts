@@ -1,5 +1,7 @@
 import { serverEnv } from "@quieter/env/server";
 import {
+  ACCOUNT_API_PATH,
+  API_COMPATIBILITY_DATE,
   API_VERSION_HEADER,
   MCP_API_PATH,
   SEND_API_PATH,
@@ -11,13 +13,6 @@ import {
   ORPC_BATCH_ENDPOINT,
   ORPC_BATCH_MAX_SIZE,
 } from "@quieter/orpc/batching";
-
-import {
-  CONTROL_API_PATH,
-  CONTROL_API_VERSION,
-  CONTROL_API_VERSION_HEADER,
-  MANAGEMENT_MCP_PATH,
-} from "./control/version";
 
 const fallbackRateLimitBuckets = new Map<
   string,
@@ -238,16 +233,14 @@ export const tooManyApiRequests = (
     Math.ceil((limit.result.resetAt.getTime() - Date.now()) / 1000)
   );
   const path = pathname?.replace(/\/+$/u, "");
-  const management =
-    path === MANAGEMENT_MCP_PATH ||
-    path?.startsWith(`${CONTROL_API_PATH}/`) === true;
+  const accountOperation = path?.startsWith(`${ACCOUNT_API_PATH}/`) === true;
   const headers = new Headers({ "retry-after": String(retryAfter) });
   const message = "Too many requests. Try again shortly.";
-  if (management) {
+  if (accountOperation) {
     headers.set("cache-control", "private, no-store");
-    headers.set(CONTROL_API_VERSION_HEADER, CONTROL_API_VERSION);
+    headers.set(API_VERSION_HEADER, API_COMPATIBILITY_DATE);
   }
-  const body = management
+  const body = accountOperation
     ? {
         error: {
           code: "RATE_LIMITED",

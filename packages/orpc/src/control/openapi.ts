@@ -1,3 +1,4 @@
+import { ACCOUNT_API_PATH } from "@quieter/mail/public-api";
 import { z } from "zod";
 
 import {
@@ -7,39 +8,28 @@ import {
   controlErrorSchema,
 } from "./contracts";
 import { controlOperations } from "./registry";
-import type { ControlOperationId } from "./registry";
-import {
-  CONTROL_API_PATH,
-  CONTROL_API_VERSION,
-  CONTROL_API_VERSION_HEADER,
-} from "./version";
+import type { ControlReadOperationId } from "./registry";
 
-export {
-  CONTROL_API_PATH,
-  CONTROL_API_VERSION,
-  CONTROL_API_VERSION_HEADER,
-} from "./version";
-
-export const createControlOpenApiDocument = (input: {
-  operations: readonly ControlOperationId[];
+export const createAccountOpenApiComponents = (input: {
+  operations: readonly ControlReadOperationId[];
 }) => {
   const errorResponse = {
     content: {
       "application/json": { schema: z.toJSONSchema(controlErrorSchema) },
     },
-    description: "Safe management error without private request details.",
+    description: "Account API error without private request details.",
   };
   const paths = Object.fromEntries(
     controlOperations
-      .filter((operation) => input.operations.includes(operation.id))
+      .filter((operation) => input.operations.some((id) => id === operation.id))
       .map((operation) => {
         const contract = controlContracts[operation.id];
         return [
-          `${CONTROL_API_PATH}/${operation.id}`,
+          `${ACCOUNT_API_PATH}/${operation.id}`,
           {
             post: {
               operationId: operation.id,
-              parameters: [{ $ref: "#/components/parameters/ControlVersion" }],
+              parameters: [{ $ref: "#/components/parameters/QuieterVersion" }],
               requestBody: {
                 content: {
                   "application/json": {
@@ -55,10 +45,7 @@ export const createControlOpenApiDocument = (input: {
                       schema: z.toJSONSchema(contract.output),
                     },
                   },
-                  description:
-                    operation.effect.kind === "read"
-                      ? "Current authorized application result."
-                      : "Durable mutation receipt. Pending and uncertain receipts are not proof of success.",
+                  description: "Current authorized application result.",
                 },
                 "400": errorResponse,
                 "401": errorResponse,
@@ -79,14 +66,6 @@ export const createControlOpenApiDocument = (input: {
   );
   return {
     components: {
-      parameters: {
-        ControlVersion: {
-          in: "header",
-          name: CONTROL_API_VERSION_HEADER,
-          required: true,
-          schema: { const: CONTROL_API_VERSION, type: "string" },
-        },
-      },
       schemas: {
         ControlDiscoveryInput: z.toJSONSchema(controlDiscoveryInputSchema),
         ControlDiscoveryOutput: z.toJSONSchema(controlDiscoveryOutputSchema),
@@ -102,18 +81,11 @@ export const createControlOpenApiDocument = (input: {
         },
       },
     },
-    info: {
-      description:
-        "Management contract source. A selected contract is not evidence of a deployed adapter. Runtime validation also enforces calendar range and time-zone relationships not expressible in JSON Schema. Mutation approval, idempotency and audit require their durable execution implementation. Streaming is unsupported.",
-      title: "Quieter Management API",
-      version: CONTROL_API_VERSION,
-    },
-    openapi: "3.1.0",
     paths: Object.assign(paths, {
-      [`${CONTROL_API_PATH}/capabilities`]: {
+      [`${ACCOUNT_API_PATH}/capabilities`]: {
         post: {
           operationId: "discoverControlOperations",
-          parameters: [{ $ref: "#/components/parameters/ControlVersion" }],
+          parameters: [{ $ref: "#/components/parameters/QuieterVersion" }],
           requestBody: {
             content: {
               "application/json": {
@@ -144,6 +116,5 @@ export const createControlOpenApiDocument = (input: {
         },
       },
     }),
-    "x-quieter-streaming": false,
   };
 };

@@ -1,7 +1,5 @@
 # Connect an MCP client
 
-For the versioned control contracts and target-specific discovery in a trusted, signed-in client, see [Scoped management MCP](management-control.md#scoped-management-mcp).
-
 Add `https://quieter.email/api/mcp` as a remote Streamable HTTP server in your MCP client. Select OAuth and sign in to Quieter when the client opens your browser. Review the app name, callback destination, and access before connecting. You can disconnect the client under **Settings → Account → Connected apps**.
 
 For Codex, use:
@@ -15,7 +13,7 @@ Quieter uses resource-bound OAuth tokens, PKCE, and dynamic client registration.
 
 ## Find and run actions
 
-Call `quieter_find_actions` to list domains. Pass a domain or a query to narrow the list. Pass an exact action to read its input schema and find the tool to call. Use `mail.listMailboxes` to get the `mailboxId` for mail actions. Search with `mail.listThreads` and open full message bodies with `mail.getThread`. Share the `webUrl` from a mail result when you want the user to open it in Quieter.
+Call `quieter_find_actions` to list domains. Pass a domain or a query to narrow the list. Pass an exact name in `action` to get its input schema and tool, or pass up to 10 names in `actions` to look them up together. The batch groups names outside the current client grant with unknown names in `unavailable`. Use `mail.listMailboxes` to get the `mailboxId` for mail actions. Search with `mail.listThreads` and open full message bodies with `mail.getThread`. Share the `webUrl` from a mail result when you want the user to open it in Quieter.
 
 The resource `quieter://guide/workflows` and prompt `quieter-workflows` provide agent guidance for links, drafts, and approvals. Clients that only support tools can get the same guide from `quieter_find_actions`.
 

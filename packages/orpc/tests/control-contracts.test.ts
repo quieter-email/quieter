@@ -8,7 +8,7 @@ import {
   controlOperationReceiptSchema,
   toControlMailMessage,
 } from "../src/control/contracts";
-import { createControlOpenApiDocument } from "../src/control/openapi";
+import { createAccountOpenApiComponents } from "../src/control/openapi";
 
 describe("management runtime contracts", () => {
   test("rejects client identity claims while retaining one explicit resource binding", () => {
@@ -255,12 +255,12 @@ describe("management runtime contracts", () => {
   });
 
   test("generates closed input and sanitized output definitions for explicitly selected contracts", () => {
-    const document = createControlOpenApiDocument({
+    const document = createAccountOpenApiComponents({
       operations: ["mail.read_thread"],
     });
-    const read = document.paths["/api/control/mail.read_thread"];
+    const read = document.paths["/api/account/mail.read_thread"];
     expect(read).toBeDefined();
-    expect(document.paths).not.toHaveProperty("/api/control/mail.set_read");
+    expect(document.paths).not.toHaveProperty("/api/account/mail.set_read");
     const input = read?.post.requestBody.content["application/json"].schema;
     expect(input).toHaveProperty("additionalProperties", false);
     expect(input?.required).toContain("mailboxId");

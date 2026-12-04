@@ -1074,11 +1074,10 @@ export type OrganizationMailTrackingSettings = {
   openTrackingEnabled: boolean;
 };
 
-export const getOrganizationMailTrackingSettings = async (
-  input: { organizationId: string },
-  database: DatabaseExecutor = db
-): Promise<OrganizationMailTrackingSettings> => {
-  const [settings] = await database
+export const getOrganizationMailTrackingSettings = async (input: {
+  organizationId: string;
+}): Promise<OrganizationMailTrackingSettings> => {
+  const [settings] = await db
     .select({
       allowPerSendOverride:
         organizationMailTrackingSettings.allowPerSendOverride,
@@ -1098,22 +1097,19 @@ export const getOrganizationMailTrackingSettings = async (
   );
 };
 
-export const setOrganizationMailTrackingSettings = async (
-  input: {
-    actorUserId: string;
-    allowPerSendOverride?: boolean;
-    openTrackingEnabled?: boolean;
-    organizationId: string;
-  },
-  database: DatabaseExecutor = db
-) => {
+export const setOrganizationMailTrackingSettings = async (input: {
+  actorUserId: string;
+  allowPerSendOverride?: boolean;
+  openTrackingEnabled?: boolean;
+  organizationId: string;
+}) => {
   const now = new Date();
   const next = {
     allowPerSendOverride: input.allowPerSendOverride ?? false,
     openTrackingEnabled: input.openTrackingEnabled ?? false,
   };
 
-  const [saved] = await database
+  const [saved] = await db
     .insert(organizationMailTrackingSettings)
     .values({
       ...next,

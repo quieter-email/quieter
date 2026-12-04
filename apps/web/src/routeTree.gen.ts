@@ -19,18 +19,16 @@ import { Route as AppOperationsRouteImport } from './routes/_app/operations'
 import { Route as AppSettingsRouteImport } from './routes/_app/settings'
 import { Route as AppSitePasswordRouteImport } from './routes/_app/site-password'
 import { Route as ApiChatRouteImport } from './routes/api/chat'
-import { Route as ApiManagementMcpRouteImport } from './routes/api/management-mcp'
 import { Route as ApiPreviewPersonaRouteImport } from './routes/api/preview-persona'
 import { Route as ApiSitePasswordRouteImport } from './routes/api/site-password'
 import { Route as ApiWaitlistRouteImport } from './routes/api/waitlist'
-import { Route as AppControlReviewRouteImport } from './routes/_app/control/review'
 import { Route as AppDesktopAuthRouteImport } from './routes/_app/desktop.auth'
 import { Route as AppDesktopSetupRouteImport } from './routes/_app/desktop.setup'
 import { Route as AppOauthConsentRouteImport } from './routes/_app/oauth.consent'
 import { Route as AppOauthLoginRouteImport } from './routes/_app/oauth.login'
+import { Route as ApiAccountSplatRouteImport } from './routes/api/account.$'
 import { Route as ApiAuthSplatRouteImport } from './routes/api/auth.$'
 import { Route as ApiConnectorsCallbackRouteImport } from './routes/api/connectors.callback'
-import { Route as ApiControlSplatRouteImport } from './routes/api/control.$'
 import { Route as ApiDesktopSessionRouteImport } from './routes/api/desktop.session'
 import { Route as ApiDomainConnectCallbackRouteImport } from './routes/api/domain-connect.callback'
 import { Route as ApiGmailCallbackRouteImport } from './routes/api/gmail.callback'
@@ -93,11 +91,6 @@ const ApiChatRoute = ApiChatRouteImport.update({
   path: '/api/chat',
   getParentRoute: () => rootRouteImport,
 } as any)
-const ApiManagementMcpRoute = ApiManagementMcpRouteImport.update({
-  id: '/api/management-mcp',
-  path: '/api/management-mcp',
-  getParentRoute: () => rootRouteImport,
-} as any)
 const ApiPreviewPersonaRoute = ApiPreviewPersonaRouteImport.update({
   id: '/api/preview-persona',
   path: '/api/preview-persona',
@@ -112,11 +105,6 @@ const ApiWaitlistRoute = ApiWaitlistRouteImport.update({
   id: '/api/waitlist',
   path: '/api/waitlist',
   getParentRoute: () => rootRouteImport,
-} as any)
-const AppControlReviewRoute = AppControlReviewRouteImport.update({
-  id: '/control/review',
-  path: '/control/review',
-  getParentRoute: () => AppRoute,
 } as any)
 const AppDesktopAuthRoute = AppDesktopAuthRouteImport.update({
   id: '/desktop/auth',
@@ -138,6 +126,11 @@ const AppOauthLoginRoute = AppOauthLoginRouteImport.update({
   path: '/oauth/login',
   getParentRoute: () => AppRoute,
 } as any)
+const ApiAccountSplatRoute = ApiAccountSplatRouteImport.update({
+  id: '/api/account/$',
+  path: '/api/account/$',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const ApiAuthSplatRoute = ApiAuthSplatRouteImport.update({
   id: '/api/auth/$',
   path: '/api/auth/$',
@@ -146,11 +139,6 @@ const ApiAuthSplatRoute = ApiAuthSplatRouteImport.update({
 const ApiConnectorsCallbackRoute = ApiConnectorsCallbackRouteImport.update({
   id: '/api/connectors/callback',
   path: '/api/connectors/callback',
-  getParentRoute: () => rootRouteImport,
-} as any)
-const ApiControlSplatRoute = ApiControlSplatRouteImport.update({
-  id: '/api/control/$',
-  path: '/api/control/$',
   getParentRoute: () => rootRouteImport,
 } as any)
 const ApiDesktopSessionRoute = ApiDesktopSessionRouteImport.update({
@@ -208,18 +196,16 @@ export interface FileRoutesByFullPath {
   '/settings': typeof AppSettingsRoute
   '/site-password': typeof AppSitePasswordRoute
   '/api/chat': typeof ApiChatRoute
-  '/api/management-mcp': typeof ApiManagementMcpRoute
   '/api/preview-persona': typeof ApiPreviewPersonaRoute
   '/api/site-password': typeof ApiSitePasswordRoute
   '/api/waitlist': typeof ApiWaitlistRoute
-  '/control/review': typeof AppControlReviewRoute
   '/desktop/auth': typeof AppDesktopAuthRoute
   '/desktop/setup': typeof AppDesktopSetupRoute
   '/oauth/consent': typeof AppOauthConsentRoute
   '/oauth/login': typeof AppOauthLoginRoute
+  '/api/account/$': typeof ApiAccountSplatRoute
   '/api/auth/$': typeof ApiAuthSplatRoute
   '/api/connectors/callback': typeof ApiConnectorsCallbackRoute
-  '/api/control/$': typeof ApiControlSplatRoute
   '/api/desktop/session': typeof ApiDesktopSessionRoute
   '/api/domain-connect/callback': typeof ApiDomainConnectCallbackRoute
   '/api/gmail/callback': typeof ApiGmailCallbackRoute
@@ -238,19 +224,17 @@ export interface FileRoutesByTo {
   '/settings': typeof AppSettingsRoute
   '/site-password': typeof AppSitePasswordRoute
   '/api/chat': typeof ApiChatRoute
-  '/api/management-mcp': typeof ApiManagementMcpRoute
   '/api/preview-persona': typeof ApiPreviewPersonaRoute
   '/api/site-password': typeof ApiSitePasswordRoute
   '/api/waitlist': typeof ApiWaitlistRoute
   '/': typeof AppIndexRoute
-  '/control/review': typeof AppControlReviewRoute
   '/desktop/auth': typeof AppDesktopAuthRoute
   '/desktop/setup': typeof AppDesktopSetupRoute
   '/oauth/consent': typeof AppOauthConsentRoute
   '/oauth/login': typeof AppOauthLoginRoute
+  '/api/account/$': typeof ApiAccountSplatRoute
   '/api/auth/$': typeof ApiAuthSplatRoute
   '/api/connectors/callback': typeof ApiConnectorsCallbackRoute
-  '/api/control/$': typeof ApiControlSplatRoute
   '/api/desktop/session': typeof ApiDesktopSessionRoute
   '/api/domain-connect/callback': typeof ApiDomainConnectCallbackRoute
   '/api/gmail/callback': typeof ApiGmailCallbackRoute
@@ -271,19 +255,17 @@ export interface FileRoutesById {
   '/_app/settings': typeof AppSettingsRoute
   '/_app/site-password': typeof AppSitePasswordRoute
   '/api/chat': typeof ApiChatRoute
-  '/api/management-mcp': typeof ApiManagementMcpRoute
   '/api/preview-persona': typeof ApiPreviewPersonaRoute
   '/api/site-password': typeof ApiSitePasswordRoute
   '/api/waitlist': typeof ApiWaitlistRoute
   '/_app/': typeof AppIndexRoute
-  '/_app/control/review': typeof AppControlReviewRoute
   '/_app/desktop/auth': typeof AppDesktopAuthRoute
   '/_app/desktop/setup': typeof AppDesktopSetupRoute
   '/_app/oauth/consent': typeof AppOauthConsentRoute
   '/_app/oauth/login': typeof AppOauthLoginRoute
+  '/api/account/$': typeof ApiAccountSplatRoute
   '/api/auth/$': typeof ApiAuthSplatRoute
   '/api/connectors/callback': typeof ApiConnectorsCallbackRoute
-  '/api/control/$': typeof ApiControlSplatRoute
   '/api/desktop/session': typeof ApiDesktopSessionRoute
   '/api/domain-connect/callback': typeof ApiDomainConnectCallbackRoute
   '/api/gmail/callback': typeof ApiGmailCallbackRoute
@@ -305,18 +287,16 @@ export interface FileRouteTypes {
     | '/settings'
     | '/site-password'
     | '/api/chat'
-    | '/api/management-mcp'
     | '/api/preview-persona'
     | '/api/site-password'
     | '/api/waitlist'
-    | '/control/review'
     | '/desktop/auth'
     | '/desktop/setup'
     | '/oauth/consent'
     | '/oauth/login'
+    | '/api/account/$'
     | '/api/auth/$'
     | '/api/connectors/callback'
-    | '/api/control/$'
     | '/api/desktop/session'
     | '/api/domain-connect/callback'
     | '/api/gmail/callback'
@@ -335,19 +315,17 @@ export interface FileRouteTypes {
     | '/settings'
     | '/site-password'
     | '/api/chat'
-    | '/api/management-mcp'
     | '/api/preview-persona'
     | '/api/site-password'
     | '/api/waitlist'
     | '/'
-    | '/control/review'
     | '/desktop/auth'
     | '/desktop/setup'
     | '/oauth/consent'
     | '/oauth/login'
+    | '/api/account/$'
     | '/api/auth/$'
     | '/api/connectors/callback'
-    | '/api/control/$'
     | '/api/desktop/session'
     | '/api/domain-connect/callback'
     | '/api/gmail/callback'
@@ -367,19 +345,17 @@ export interface FileRouteTypes {
     | '/_app/settings'
     | '/_app/site-password'
     | '/api/chat'
-    | '/api/management-mcp'
     | '/api/preview-persona'
     | '/api/site-password'
     | '/api/waitlist'
     | '/_app/'
-    | '/_app/control/review'
     | '/_app/desktop/auth'
     | '/_app/desktop/setup'
     | '/_app/oauth/consent'
     | '/_app/oauth/login'
+    | '/api/account/$'
     | '/api/auth/$'
     | '/api/connectors/callback'
-    | '/api/control/$'
     | '/api/desktop/session'
     | '/api/domain-connect/callback'
     | '/api/gmail/callback'
@@ -394,13 +370,12 @@ export interface RootRouteChildren {
   AppRoute: typeof AppRouteWithChildren
   DotwellKnownSplatRoute: typeof DotwellKnownSplatRoute
   ApiChatRoute: typeof ApiChatRoute
-  ApiManagementMcpRoute: typeof ApiManagementMcpRoute
   ApiPreviewPersonaRoute: typeof ApiPreviewPersonaRoute
   ApiSitePasswordRoute: typeof ApiSitePasswordRoute
   ApiWaitlistRoute: typeof ApiWaitlistRoute
+  ApiAccountSplatRoute: typeof ApiAccountSplatRoute
   ApiAuthSplatRoute: typeof ApiAuthSplatRoute
   ApiConnectorsCallbackRoute: typeof ApiConnectorsCallbackRoute
-  ApiControlSplatRoute: typeof ApiControlSplatRoute
   ApiDesktopSessionRoute: typeof ApiDesktopSessionRoute
   ApiDomainConnectCallbackRoute: typeof ApiDomainConnectCallbackRoute
   ApiGmailCallbackRoute: typeof ApiGmailCallbackRoute
@@ -483,13 +458,6 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiChatRouteImport
       parentRoute: typeof rootRouteImport
     }
-    '/api/management-mcp': {
-      id: '/api/management-mcp'
-      path: '/api/management-mcp'
-      fullPath: '/api/management-mcp'
-      preLoaderRoute: typeof ApiManagementMcpRouteImport
-      parentRoute: typeof rootRouteImport
-    }
     '/api/preview-persona': {
       id: '/api/preview-persona'
       path: '/api/preview-persona'
@@ -510,13 +478,6 @@ declare module '@tanstack/react-router' {
       fullPath: '/api/waitlist'
       preLoaderRoute: typeof ApiWaitlistRouteImport
       parentRoute: typeof rootRouteImport
-    }
-    '/_app/control/review': {
-      id: '/_app/control/review'
-      path: '/control/review'
-      fullPath: '/control/review'
-      preLoaderRoute: typeof AppControlReviewRouteImport
-      parentRoute: typeof AppRoute
     }
     '/_app/desktop/auth': {
       id: '/_app/desktop/auth'
@@ -546,6 +507,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AppOauthLoginRouteImport
       parentRoute: typeof AppRoute
     }
+    '/api/account/$': {
+      id: '/api/account/$'
+      path: '/api/account/$'
+      fullPath: '/api/account/$'
+      preLoaderRoute: typeof ApiAccountSplatRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/api/auth/$': {
       id: '/api/auth/$'
       path: '/api/auth/$'
@@ -558,13 +526,6 @@ declare module '@tanstack/react-router' {
       path: '/api/connectors/callback'
       fullPath: '/api/connectors/callback'
       preLoaderRoute: typeof ApiConnectorsCallbackRouteImport
-      parentRoute: typeof rootRouteImport
-    }
-    '/api/control/$': {
-      id: '/api/control/$'
-      path: '/api/control/$'
-      fullPath: '/api/control/$'
-      preLoaderRoute: typeof ApiControlSplatRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/api/desktop/session': {
@@ -634,7 +595,6 @@ interface AppRouteChildren {
   AppSettingsRoute: typeof AppSettingsRoute
   AppSitePasswordRoute: typeof AppSitePasswordRoute
   AppIndexRoute: typeof AppIndexRoute
-  AppControlReviewRoute: typeof AppControlReviewRoute
   AppDesktopAuthRoute: typeof AppDesktopAuthRoute
   AppDesktopSetupRoute: typeof AppDesktopSetupRoute
   AppOauthConsentRoute: typeof AppOauthConsentRoute
@@ -649,7 +609,6 @@ const AppRouteChildren: AppRouteChildren = {
   AppSettingsRoute: AppSettingsRoute,
   AppSitePasswordRoute: AppSitePasswordRoute,
   AppIndexRoute: AppIndexRoute,
-  AppControlReviewRoute: AppControlReviewRoute,
   AppDesktopAuthRoute: AppDesktopAuthRoute,
   AppDesktopSetupRoute: AppDesktopSetupRoute,
   AppOauthConsentRoute: AppOauthConsentRoute,
@@ -662,13 +621,12 @@ const rootRouteChildren: RootRouteChildren = {
   AppRoute: AppRouteWithChildren,
   DotwellKnownSplatRoute: DotwellKnownSplatRoute,
   ApiChatRoute: ApiChatRoute,
-  ApiManagementMcpRoute: ApiManagementMcpRoute,
   ApiPreviewPersonaRoute: ApiPreviewPersonaRoute,
   ApiSitePasswordRoute: ApiSitePasswordRoute,
   ApiWaitlistRoute: ApiWaitlistRoute,
+  ApiAccountSplatRoute: ApiAccountSplatRoute,
   ApiAuthSplatRoute: ApiAuthSplatRoute,
   ApiConnectorsCallbackRoute: ApiConnectorsCallbackRoute,
-  ApiControlSplatRoute: ApiControlSplatRoute,
   ApiDesktopSessionRoute: ApiDesktopSessionRoute,
   ApiDomainConnectCallbackRoute: ApiDomainConnectCallbackRoute,
   ApiGmailCallbackRoute: ApiGmailCallbackRoute,

@@ -1,8 +1,0 @@
-{
-  "extends": "@quieter/config/tsconfig/base.json",
-  "compilerOptions": {
-    "customConditions": ["development"],
-    "lib": ["ESNext", "DOM"]
-  },
-  "include": ["src/**/*.ts", "tests/**/*.ts"]
-}

@@ -1,5 +1,10 @@
 import { ORPCError } from "@orpc/server";
 import { getMailboxCapabilities } from "@quieter/mail/data-plane";
+import {
+  ACCOUNT_API_PATH,
+  API_COMPATIBILITY_DATE,
+  API_VERSION_HEADER,
+} from "@quieter/mail/public-api";
 import { describe, expect, test, vi } from "vite-plus/test";
 
 import type { ControlAuthorizationServices } from "../src/control/authority";
@@ -9,10 +14,6 @@ import {
   controlErrorSchema,
 } from "../src/control/contracts";
 import { handleControlHttpRequest } from "../src/control/http";
-import {
-  CONTROL_API_VERSION,
-  CONTROL_API_VERSION_HEADER,
-} from "../src/control/openapi";
 import { createControlReadRuntime } from "../src/control/runtime";
 import type { ControlReadServices } from "../src/control/runtime";
 
@@ -105,11 +106,11 @@ const controlRequest = (
   body: unknown = {},
   init: RequestInit = {}
 ) =>
-  new Request(`https://app.example.test/api/control/${operation}`, {
+  new Request(`https://app.example.test${ACCOUNT_API_PATH}/${operation}`, {
     ...init,
     body: init.body ?? JSON.stringify(body),
     headers: {
-      [CONTROL_API_VERSION_HEADER]: CONTROL_API_VERSION,
+      [API_VERSION_HEADER]: API_COMPATIBILITY_DATE,
       "content-type": "application/json",
       ...Object.fromEntries(new Headers(init.headers)),
     },
@@ -253,15 +254,6 @@ describe("management HTTP reads", () => {
     expect(
       discovered.operations.map((operation) => operation.id)
     ).not.toContain("mail.set_read");
-    const openapi = await handleControlHttpRequest(
-      new Request("https://app.example.test/api/control/openapi", {
-        headers: { [CONTROL_API_VERSION_HEADER]: CONTROL_API_VERSION },
-      }),
-      { runtime }
-    );
-    const document = await openapi.text();
-    expect(document).toContain("/api/control/mail.read_thread");
-    expect(document).not.toContain("/api/control/mail.set_read");
     vi.mocked(fixture.authorizationServices.getMailboxAccess).mockRejectedValue(
       new ORPCError("NOT_FOUND")
     );

@@ -83,7 +83,7 @@ export const controlFailure = (input: {
       status,
     };
   }
-  input.reportError?.(new Error("Unexpected management request failure."));
+  input.reportError?.(new Error("Unexpected account API request failure."));
   return {
     error: {
       code: "INTERNAL_ERROR",

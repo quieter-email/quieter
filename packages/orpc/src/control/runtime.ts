@@ -1,6 +1,6 @@
 import { createRouterClient, ORPCError } from "@orpc/server";
 import { reportError } from "@quieter/observability";
-import { z } from "zod";
+import type { z } from "zod";
 
 import type { RouterOutputs } from "../client";
 import {
@@ -18,31 +18,13 @@ import {
   toControlMailMessage,
 } from "./contracts";
 import type { ControlRequest, ControlResult } from "./contracts";
-import { createControlOpenApiDocument } from "./openapi";
-import { controlOperations } from "./registry";
+import { controlOperations, controlReadOperationIdSchema } from "./registry";
 import type {
   ControlOperationId,
+  ControlReadOperationId,
   ControlScope,
   ControlTarget,
 } from "./registry";
-
-export const controlReadOperationIdSchema = z.enum([
-  "automation.read",
-  "mailboxes.list",
-  "mail.search",
-  "mail.read_thread",
-  "calendar.accounts",
-  "calendar.list",
-  "calendar.events",
-  "calendar.event",
-  "connectors.list",
-  "organization.read",
-  "settings.read",
-]);
-
-export type ControlReadOperationId = z.infer<
-  typeof controlReadOperationIdSchema
->;
 
 export type ControlRequestContext = {
   headers: Headers;
@@ -218,7 +200,6 @@ export const createControlReadRuntime = (
   options: {
     audit?: ReadAudit;
     authorizationServices?: ControlAuthorizationServices;
-    discoveryOperations?: readonly ControlOperationId[];
     policy?: {
       operations: readonly ControlOperationId[];
       scopes: readonly ControlScope[];
@@ -234,14 +215,10 @@ export const createControlReadRuntime = (
   const scopes =
     options.policy?.scopes ??
     controlOperations
-      .filter(
-        ({ id }) =>
-          operations.some((operation) => operation === id) ||
-          options.discoveryOperations?.includes(id) === true
-      )
+      .filter(({ id }) => operations.some((operation) => operation === id))
       .map((operation) => operation.scope);
   const policy = {
-    operations: [...operations, ...(options.discoveryOperations ?? [])],
+    operations,
     scopes,
   };
   const authorizer = createControlAuthorizer(
@@ -274,6 +251,7 @@ export const createControlReadRuntime = (
           actor,
           operation: input.operation,
           outcome: denied ? "denied" : "failed",
+          target: input.target,
         });
       } catch {
         reportError(new Error("Management read audit failed."));
@@ -511,19 +489,6 @@ export const createControlReadRuntime = (
           });
         }
       }
-    },
-    openApi: async (context: ControlRequestContext) => {
-      await authorizer.discover({
-        headers: context.headers,
-        target: { kind: "user" },
-      });
-      const selected = operations.filter((operation) =>
-        controlOperations.some(
-          (candidate) =>
-            candidate.id === operation && scopes.includes(candidate.scope)
-        )
-      );
-      return createControlOpenApiDocument({ operations: selected });
     },
   };
 };

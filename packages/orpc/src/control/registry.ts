@@ -158,3 +158,21 @@ export type ControlOperationId = ControlOperation["id"];
 export const controlOperationIdSchema = z.enum(
   controlOperations.map((operation) => operation.id)
 );
+
+type ControlReadOperation = Extract<
+  ControlOperation,
+  { effect: { kind: "read" } }
+>;
+
+export const controlReadOperationIdSchema = z.enum(
+  controlOperations
+    .filter(
+      (operation): operation is ControlReadOperation =>
+        operation.effect.kind === "read"
+    )
+    .map((operation) => operation.id)
+);
+
+export type ControlReadOperationId = z.infer<
+  typeof controlReadOperationIdSchema
+>;
