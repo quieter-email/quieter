@@ -46,6 +46,7 @@
     "./desktop-setup": "./src/connectors/desktop-setup.ts",
     "./desktop-setup-contracts": "./src/connectors/desktop-setup-contracts.ts",
     "./connectors": "./src/connectors/service.ts",
+    "./connectors/contracts": "./src/connectors/contracts.ts",
     "./connector-contracts": "./src/connectors/contracts.ts",
     "./domain-connect": "./src/mail-domain/domain-connect-service.ts",
     "./domain-connect-template": "./src/mail-domain/domain-connect.ts",

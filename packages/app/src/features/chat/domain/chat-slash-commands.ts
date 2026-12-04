@@ -1,3 +1,4 @@
+import type { ConnectorProvider } from "@quieter/orpc/connectors/contracts";
 import type { CommandMenuItem } from "@quieter/ui/command-menu";
 
 import { getChatModelItems } from "./chat-model-options";
@@ -16,6 +17,7 @@ type ChatSlashItem =
       (
         | { kind: "search"; command: "model" | "snippet" }
         | { kind: "snippet" | "memory"; text: string }
+        | { kind: "connector"; provider: ConnectorProvider; text: string }
       ));
 
 const commands: ChatSlashItem[] = [
@@ -83,7 +85,11 @@ export const getChatSlashCommand = (
 
 export const getChatSlashItems = (
   command: ChatSlashCommand,
-  snippets: readonly { bodyText: string; id: string; name: string }[]
+  snippets: readonly { bodyText: string; id: string; name: string }[],
+  connectors: readonly {
+    displayName: string;
+    provider: ConnectorProvider;
+  }[] = []
 ): ChatSlashItem[] => {
   if (command.kind === "model") {
     return getChatModelItems(command.query);
@@ -104,6 +110,21 @@ export const getChatSlashItems = (
   return command.kind === "snippet"
     ? matchingSnippets
     : [
+        ...connectors
+          .filter(({ displayName }) =>
+            displayName
+              .toLocaleLowerCase()
+              .replaceAll(/\s+/gu, "")
+              .includes(search)
+          )
+          .map(({ displayName, provider }) => ({
+            group: "Connectors",
+            id: `connector-${provider}`,
+            kind: "connector" as const,
+            label: displayName,
+            provider,
+            text: `[[connector:${provider}]]`,
+          })),
         ...commands.filter((item) =>
           `${item.label} ${item.description ?? ""}`
             .toLocaleLowerCase()
