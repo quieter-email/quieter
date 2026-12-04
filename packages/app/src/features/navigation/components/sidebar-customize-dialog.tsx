@@ -4,7 +4,11 @@ import { RestrictToVerticalAxis } from "@dnd-kit/abstract/modifiers";
 import { Cursor } from "@dnd-kit/dom";
 import { DragDropProvider } from "@dnd-kit/react";
 import { isSortable, useSortable } from "@dnd-kit/react/sortable";
-import { Cancel01Icon, GripVerticalIcon } from "@hugeicons/core-free-icons";
+import {
+  ArrowDown01Icon,
+  Cancel01Icon,
+  GripVerticalIcon,
+} from "@hugeicons/core-free-icons";
 import { Button } from "@quieter/ui/button";
 import { cn } from "@quieter/ui/cn";
 import { ColorSwatch } from "@quieter/ui/color-swatch";
@@ -34,6 +38,7 @@ import type { ReactNode } from "react";
 import {
   SIDEBAR_MAIL,
   SIDEBAR_SECTIONS,
+  groupSidebarEntries,
   orderSidebarEntries,
 } from "../domain/sidebar-preferences";
 import type {
@@ -42,8 +47,13 @@ import type {
   SidebarSection,
 } from "../domain/sidebar-preferences";
 
-type SidebarDragData = { group: string; id: string; ids: readonly string[] };
-type SidebarMove = SidebarDragData & { targetId: string };
+// The More heading is a drop target between the two sets of entries.
+type SidebarDragData = { group: string; ids: readonly (string | null)[] };
+type SidebarMove = {
+  group: string;
+  ids: readonly string[];
+  moreEntry?: { id: string; nested: boolean };
+};
 
 const verticalAxis = [RestrictToVerticalAxis];
 
@@ -53,28 +63,53 @@ const SidebarSortEntry = ({
   ids,
   index,
   children,
+  nested,
   trailing,
 }: {
-  entry: SidebarEntry;
+  entry: SidebarEntry | null;
   group: string;
-  ids: readonly string[];
+  ids: readonly (string | null)[];
   index: number;
   children?: ReactNode;
+  nested?: boolean;
   trailing?: ReactNode;
 }) => {
   const section = group === SIDEBAR_SECTIONS;
   const enabled = ids.length > 1;
   const { handleRef, ref, targetRef } = useSortable<SidebarDragData>({
     accept: group,
-    data: { group, id: entry.id, ids },
-    disabled: !enabled,
+    data: { group, ids },
+    disabled: enabled ? { draggable: entry === null } : true,
     group,
-    id: JSON.stringify([group, entry.id]),
+    id: JSON.stringify([group, entry?.id ?? null]),
     index,
     modifiers: verticalAxis,
     transition: reorderAnimation,
     type: group,
   });
+
+  if (entry === null) {
+    return (
+      <div ref={enabled ? ref : undefined}>
+        {/* Mirrors the dropdown and select separator treatment. */}
+        <div aria-hidden className="mx-2 my-1.5 h-px bg-fg/10" />
+        <div className="flex min-h-9.5 items-center gap-2 px-2">
+          {/* The drag library annotates the handle even for a drop-only row. */}
+          <span
+            aria-hidden
+            className="flex size-6 shrink-0 items-center justify-center"
+            ref={handleRef}
+            tabIndex={-1}
+          >
+            <Icon icon={ArrowDown01Icon} tone="muted" />
+          </span>
+          <Text as="span" className="flex-1" size="sm">
+            More
+          </Text>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div
@@ -83,7 +118,10 @@ const SidebarSortEntry = ({
     >
       <div
         className={cn("flex min-w-0 items-center gap-2", {
-          "px-2 py-1.25": !section,
+          "pe-2": !section,
+          "ps-2": !section && nested !== true,
+          "ps-5": nested === true,
+          "py-1.25": !section,
         })}
         ref={enabled && section ? targetRef : undefined}
       >
@@ -171,22 +209,21 @@ export const SidebarCustomizeDialog = ({
   open,
   onOpenChange,
   sections,
-  order,
+  preferences,
   onMove,
-  countEntries,
   onSetCounts,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   sections: readonly SidebarSection[];
-  order: SidebarPreferences["order"];
+  preferences: SidebarPreferences;
   onMove: (move: SidebarMove) => void;
-  countEntries: readonly string[];
   onSetCounts?: (ids: readonly string[], enabled: boolean) => void;
 }) => {
   const dragState = useRef<{ active: boolean; cancelEvent?: Event }>({
     active: false,
   });
+  const { countEntries, more, order } = preferences;
   const orderedSections = orderSidebarEntries(
     sections,
     order[SIDEBAR_SECTIONS]
@@ -237,21 +274,42 @@ export const SidebarCustomizeDialog = ({
               if (event.canceled || !isSortable(source)) {
                 return;
               }
-              const { ids, id, group } = source.data;
-              const targetId = ids[source.index];
-              if (targetId !== undefined && targetId !== id) {
-                onMove({ group, id, ids, targetId });
+              const { ids, group } = source.data;
+              const { initialIndex, index } = source;
+              const id = ids[initialIndex];
+              if (
+                id === undefined ||
+                id === null ||
+                initialIndex === index ||
+                index >= ids.length
+              ) {
+                return;
               }
+              const next = ids.toSpliced(initialIndex, 1);
+              next.splice(index, 0, id);
+              const moreIndex = next.indexOf(null);
+              onMove({
+                group,
+                ids: next.filter((entry) => entry !== null),
+                moreEntry:
+                  moreIndex === -1
+                    ? undefined
+                    : { id, nested: index > moreIndex },
+              });
             }}
           >
             <div className="space-y-4">
               {orderedSections.map((section, index) => {
                 const { orderKey } = section;
-                const items = orderSidebarEntries(
+                const { primary, secondary } = groupSidebarEntries(
                   section.items ?? [],
-                  orderKey === undefined ? undefined : order[orderKey]
+                  {
+                    more: orderKey === undefined ? undefined : more[orderKey],
+                    order: orderKey === undefined ? undefined : order[orderKey],
+                  }
                 );
-                const ids = items.map((item) => item.id);
+                const items = [...primary, null, ...secondary];
+                const ids = items.map((item) => item?.id ?? null);
                 return (
                   <SidebarSortEntry
                     key={section.id}
@@ -260,33 +318,37 @@ export const SidebarCustomizeDialog = ({
                     ids={sectionIds}
                     index={index}
                   >
-                    {orderKey !== undefined && items.length > 0 && (
+                    {orderKey !== undefined && (
                       <SettingsCard>
-                        {items.map((item, itemIndex) => (
-                          <SidebarSortEntry
-                            key={item.id}
-                            entry={item}
-                            group={orderKey}
-                            ids={ids}
-                            index={itemIndex}
-                            trailing={
-                              section.id === SIDEBAR_MAIL &&
-                              onSetCounts !== undefined && (
-                                <SidebarCountSelect
-                                  label={`Count for ${item.label}`}
-                                  onChange={(enabled) => {
-                                    onSetCounts([item.id], enabled);
-                                  }}
-                                  value={
-                                    countEntries.includes(item.id)
-                                      ? "show"
-                                      : "hide"
-                                  }
-                                />
-                              )
-                            }
-                          />
-                        ))}
+                        <div className="p-1.5">
+                          {items.map((item, itemIndex) => (
+                            <SidebarSortEntry
+                              key={JSON.stringify(item?.id ?? null)}
+                              entry={item}
+                              group={orderKey}
+                              ids={ids}
+                              index={itemIndex}
+                              nested={itemIndex > primary.length}
+                              trailing={
+                                item !== null &&
+                                section.id === SIDEBAR_MAIL &&
+                                onSetCounts !== undefined && (
+                                  <SidebarCountSelect
+                                    label={`Count for ${item.label}`}
+                                    onChange={(enabled) => {
+                                      onSetCounts([item.id], enabled);
+                                    }}
+                                    value={
+                                      countEntries.includes(item.id)
+                                        ? "show"
+                                        : "hide"
+                                    }
+                                  />
+                                )
+                              }
+                            />
+                          ))}
+                        </div>
                       </SettingsCard>
                     )}
                   </SidebarSortEntry>
