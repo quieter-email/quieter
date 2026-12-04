@@ -1,0 +1,268 @@
+{
+  "type": "diff",
+  "version": "10",
+  "dialect": "postgres",
+  "id": "cd98f49c-9256-465a-b3ab-84485adc0458",
+  "prevIds": ["712a6efa-ffb1-41d5-a924-97a8ad4ff6e5"],
+  "footprints": [
+    {
+      "statementType": "create_table",
+      "statementTarget": ["table", "public", "organizationMailboxPreferences"],
+      "writes": [
+        "s|tbl|public.organizationMailboxPreferences",
+        "n|tbl|public.organizationMailboxPreferences",
+        "e|tbl|public.organizationMailboxPreferences",
+        "n|rel|public.organizationMailboxPreferences",
+        "n|type|public.organizationMailboxPreferences",
+        "n|rel|public.organizationMailboxPreferences_pkey"
+      ],
+      "reads": ["n|sch|public"]
+    },
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "mailbox",
+        "includeApiSentMessagesOverride"
+      ],
+      "writes": [
+        "s|col|public.mailbox.includeApiSentMessagesOverride",
+        "n|col|public.mailbox.includeApiSentMessagesOverride",
+        "e|col|public.mailbox.includeApiSentMessagesOverride"
+      ],
+      "reads": ["n|tbl|public.mailbox", "n|sch|public"]
+    },
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "mailboxAutomationSettings",
+        "autoLabelOverride"
+      ],
+      "writes": [
+        "s|col|public.mailboxAutomationSettings.autoLabelOverride",
+        "n|col|public.mailboxAutomationSettings.autoLabelOverride",
+        "e|col|public.mailboxAutomationSettings.autoLabelOverride"
+      ],
+      "reads": ["n|tbl|public.mailboxAutomationSettings", "n|sch|public"]
+    },
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "mailboxAutomationSettings",
+        "verificationCodeExtractionOverride"
+      ],
+      "writes": [
+        "s|col|public.mailboxAutomationSettings.verificationCodeExtractionOverride",
+        "n|col|public.mailboxAutomationSettings.verificationCodeExtractionOverride",
+        "e|col|public.mailboxAutomationSettings.verificationCodeExtractionOverride"
+      ],
+      "reads": ["n|tbl|public.mailboxAutomationSettings", "n|sch|public"]
+    },
+    {
+      "statementType": "create_fk",
+      "statementTarget": ["table", "public", "organizationMailboxPreferences"],
+      "writes": [
+        "s|fk|public.organizationMailboxPreferences.organizationMailboxPreferences_UvHNm040pFI6_fkey",
+        "n|fk|public.organizationMailboxPreferences.organizationMailboxPreferences_UvHNm040pFI6_fkey",
+        "e|fk|public.organizationMailboxPreferences.organizationMailboxPreferences_UvHNm040pFI6_fkey",
+        "n|con|public.organizationMailboxPreferences.organizationMailboxPreferences_UvHNm040pFI6_fkey"
+      ],
+      "reads": [
+        "n|tbl|public.organizationMailboxPreferences",
+        "n|sch|public",
+        "n|tbl|public.organization",
+        "n|sch|public",
+        "n|col|public.organizationMailboxPreferences.organizationId",
+        "n|col|public.organization.id",
+        "e|uniqueness|public.organization.id"
+      ]
+    }
+  ],
+  "deltas": [
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "name": "organizationMailboxPreferences",
+        "isRlsEnabled": false,
+        "entityType": "tables"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "mailbox",
+        "name": "includeApiSentMessagesOverride",
+        "type": "boolean",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "mailboxAutomationSettings",
+        "name": "autoLabelOverride",
+        "type": "boolean",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "mailboxAutomationSettings",
+        "name": "verificationCodeExtractionOverride",
+        "type": "boolean",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "organizationMailboxPreferences",
+        "name": "autoLabelEnabled",
+        "type": "boolean",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "false",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "organizationMailboxPreferences",
+        "name": "createdAt",
+        "type": "timestamp",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "organizationMailboxPreferences",
+        "name": "includeApiSentMessages",
+        "type": "boolean",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "false",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "organizationMailboxPreferences",
+        "name": "organizationId",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "organizationMailboxPreferences",
+        "name": "updatedAt",
+        "type": "timestamp",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "organizationMailboxPreferences",
+        "name": "verificationCodeExtraction",
+        "type": "boolean",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "false",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "organizationMailboxPreferences",
+        "name": "organizationMailboxPreferences_UvHNm040pFI6_fkey",
+        "nameExplicit": false,
+        "columns": ["organizationId"],
+        "schemaTo": "public",
+        "tableTo": "organization",
+        "columnsTo": ["id"],
+        "onUpdate": "NO ACTION",
+        "onDelete": "CASCADE",
+        "entityType": "fks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "organizationMailboxPreferences",
+        "name": "organizationMailboxPreferences_pkey",
+        "columns": ["organizationId"],
+        "nameExplicit": false,
+        "entityType": "pks"
+      }
+    }
+  ]
+}

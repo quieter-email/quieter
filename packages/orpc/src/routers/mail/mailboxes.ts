@@ -22,6 +22,8 @@ import {
   setManagedMailboxGrant,
   updateManagedMailbox,
 } from "../../mailbox/managed-grants";
+import { mailboxPreferenceKeySchema } from "../../mailbox/preference-values";
+import { setManagedMailboxPreference } from "../../mailbox/preference-writes";
 import {
   applyMailboxSwitcherOrder,
   canonicalizeMailboxSwitcherOrder,
@@ -373,6 +375,26 @@ export const mailboxProcedures = {
       await notifyMailboxAccess(context, [input.userId]);
       return result;
     }),
+  setManagedMailboxPreference: protectedProcedure
+    .input(
+      z.object({
+        enabled: z.boolean().nullable(),
+        key: mailboxPreferenceKeySchema,
+        mailboxId: mailboxIdSchema,
+      })
+    )
+    .handler(async ({ context, input }) => {
+      const result = await setManagedMailboxPreference({
+        ...input,
+        userId: context.userId,
+      });
+      if (input.key === "includeApiSentMessages" && input.enabled !== false) {
+        await backfillApiMessagesForManagedMailbox({
+          mailboxId: result.mailboxId,
+        });
+      }
+      return result;
+    }),
   startGmailConnection: setupProcedure
     .input(
       z.object({
@@ -434,7 +456,6 @@ export const mailboxProcedures = {
       if (input.includeApiSentMessages === true) {
         await backfillApiMessagesForManagedMailbox({
           mailboxId: input.mailboxId,
-          userId: context.userId,
         });
       }
       return result;

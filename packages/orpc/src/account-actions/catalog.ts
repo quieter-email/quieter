@@ -311,6 +311,7 @@ export const orpcActions = {
       "Set a division's managed mailbox access.",
     ],
     setManagedMailboxGrant: ["write", "Set a member's managed mailbox access."],
+    setManagedMailboxPreference: "internal",
     setManagedRuleEnabled: "internal",
     startGmailConnection: [
       "write",
@@ -440,6 +441,7 @@ export const orpcActions = {
       "Read transactional delivery metrics for a team.",
     ],
     getMailTrackingSettings: ["read", "Read team mail tracking settings."],
+    getMailboxPreferences: "internal",
     listDivisions: ["read", "List divisions and their membership in a team."],
     listMailRecipientSuppressions: [
       "read",
@@ -458,6 +460,7 @@ export const orpcActions = {
       "Add or remove one member of a team division.",
     ],
     setMailTrackingSettings: ["write", "Update mail tracking for a team."],
+    setMailboxPreference: "internal",
     suppressMailRecipient: [
       "write",
       "Suppress delivery to a recipient for a team.",

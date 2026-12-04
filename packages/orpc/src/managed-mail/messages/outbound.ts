@@ -6,6 +6,7 @@ import {
   managedMailAttachment,
   managedMailMessage,
   managedMailMessageLabel,
+  organizationMailboxPreferences,
 } from "@quieter/database/schema";
 import {
   analyzeMailMessage,
@@ -17,6 +18,10 @@ import { createMailSnippet } from "@quieter/mail/snippet";
 import { and, eq, ne } from "drizzle-orm";
 
 import { publishMailboxChange } from "../../mailbox-changes";
+import {
+  effectiveMailboxPreference,
+  managedMailboxPreferenceDefaultsJoin,
+} from "../../mailbox/preference-values";
 import { appendManagedMailboxContentChange } from "../changes";
 import {
   createManagedMessageSearchText,
@@ -64,13 +69,20 @@ export const recordOutboundManagedMessageForSender = async (input: {
   const renderedBodyText = input.bodyHtml
     ? createRenderedMailBodyText(input.bodyHtml)
     : "";
+  const isApiCopy = input.requireApiSentMessageInclusion === true;
   const result = await db.transaction(async (tx) => {
-    const [senderMailbox] = await tx
-      .select({ id: mailbox.id })
-      .from(mailbox)
+    const senderMailboxes = tx.select({ id: mailbox.id }).from(mailbox);
+    const [senderMailbox] = await (
+      isApiCopy
+        ? senderMailboxes.leftJoin(
+            organizationMailboxPreferences,
+            managedMailboxPreferenceDefaultsJoin
+          )
+        : senderMailboxes
+    )
       .where(
         and(
-          input.mailboxId === undefined
+          input.mailboxId === undefined || isApiCopy
             ? eq(mailbox.emailAddress, senderAddress)
             : undefined,
           eq(mailbox.organizationId, input.organizationId),
@@ -78,13 +90,13 @@ export const recordOutboundManagedMessageForSender = async (input: {
           input.mailboxId === undefined
             ? undefined
             : eq(mailbox.id, input.mailboxId),
-          input.requireApiSentMessageInclusion === true
-            ? eq(mailbox.includeApiSentMessages, true)
+          isApiCopy
+            ? eq(effectiveMailboxPreference("includeApiSentMessages"), true)
             : undefined
         )
       )
       .limit(1)
-      .for("key share");
+      .for("key share", { of: mailbox });
     if (senderMailbox === undefined) {
       return null;
     }

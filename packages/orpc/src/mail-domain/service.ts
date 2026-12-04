@@ -127,9 +127,10 @@ export const assertUserOrganizationMember = async (
     organizationId: string;
     userId: string;
   },
-  database: Pick<typeof db, "select"> = db
+  database: Pick<typeof db, "select"> = db,
+  lock?: "share"
 ) => {
-  const [membership] = await database
+  const membershipQuery = database
     .select({ id: member.id, role: member.role })
     .from(member)
     .where(
@@ -139,6 +140,9 @@ export const assertUserOrganizationMember = async (
       )
     )
     .limit(1);
+  const [membership] = await (lock === undefined
+    ? membershipQuery
+    : membershipQuery.for(lock));
 
   if (membership === undefined) {
     throw new ORPCError("NOT_FOUND", {
@@ -173,9 +177,10 @@ export const assertUserCanManageOrganizationSettings = async (
     organizationId: string;
     userId: string;
   },
-  database: Pick<typeof db, "select"> = db
+  database: Pick<typeof db, "select"> = db,
+  lock?: "share"
 ) => {
-  const membership = await assertUserOrganizationMember(input, database);
+  const membership = await assertUserOrganizationMember(input, database, lock);
 
   if (!hasOrganizationManagerRole(membership.role)) {
     throw new ORPCError("FORBIDDEN", {

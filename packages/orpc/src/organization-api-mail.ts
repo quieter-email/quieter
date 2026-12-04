@@ -7,6 +7,7 @@ import {
   organizationApiMailAttachment,
   organizationApiMailMessage,
   organizationMailDeliveryRecipient,
+  organizationMailboxPreferences,
 } from "@quieter/database/schema";
 import { extractMailAddress } from "@quieter/mail/compose/schema";
 import type { MailCorrelationMetadata } from "@quieter/mail/delivery";
@@ -42,6 +43,11 @@ import {
   assertUserOrganizationMember,
 } from "./mail-domain/service";
 import { createManagedMailbox } from "./mailbox/managed-grants";
+import {
+  effectiveMailboxPreference,
+  managedMailboxPreferenceDefaultsJoin,
+} from "./mailbox/preference-values";
+import { setManagedMailboxPreference } from "./mailbox/preference-writes";
 import { recordOutboundManagedMessageForSender } from "./managed-mail/messages/outbound";
 import type { RawMailObjectReference } from "./managed-mail/messages/raw-object";
 import {
@@ -56,6 +62,7 @@ import {
 const API_MESSAGE_PAGE_SIZE = 50;
 const API_MESSAGE_BACKFILL_LIMIT = 500;
 const MAILBOX_EMAIL_UNIQUE_CONSTRAINT = "mailbox_email_address_unique";
+const MAILBOX_ALREADY_EXISTS = "A mailbox with this address already exists.";
 
 const normalizeEmailAddress = (value: string) => value.trim().toLowerCase();
 
@@ -146,16 +153,38 @@ const findMailboxByAddress = async (
   return existingMailbox ?? null;
 };
 
+const listApiSenderMailboxes = async (input: {
+  organizationId: string;
+  senderAddresses: string[];
+}) =>
+  await db
+    .select({
+      emailAddress: mailbox.emailAddress,
+      id: mailbox.id,
+      includeApiSentMessages: effectiveMailboxPreference(
+        "includeApiSentMessages"
+      ),
+      provider: mailbox.provider,
+    })
+    .from(mailbox)
+    .leftJoin(
+      organizationMailboxPreferences,
+      managedMailboxPreferenceDefaultsJoin
+    )
+    .where(
+      and(
+        eq(mailbox.organizationId, input.organizationId),
+        inArray(mailbox.emailAddress, input.senderAddresses)
+      )
+    );
+
 const toApiMessageMailboxState = (
-  senderMailbox: {
-    id: string;
-    includeApiSentMessages: boolean;
-    provider: string;
-    emailAddress?: string;
-  } | null,
+  senderMailbox:
+    | Awaited<ReturnType<typeof listApiSenderMailboxes>>[number]
+    | undefined,
   canManageTeam: boolean
 ): ApiMessageMailboxState => ({
-  canCreateMailbox: senderMailbox === null && canManageTeam,
+  canCreateMailbox: senderMailbox === undefined && canManageTeam,
   canManageMailbox: senderMailbox?.provider === "managed" && canManageTeam,
   includedInMailbox:
     senderMailbox?.provider === "managed"
@@ -169,31 +198,17 @@ const getMessageMailboxState = async (input: {
   senderAddress: string;
   userId: string;
 }) => {
-  const [senderMailbox, membership] = await Promise.all([
-    db
-      .select({
-        id: mailbox.id,
-        includeApiSentMessages: mailbox.includeApiSentMessages,
-        provider: mailbox.provider,
-      })
-      .from(mailbox)
-      .where(
-        and(
-          eq(mailbox.organizationId, input.organizationId),
-          eq(mailbox.emailAddress, input.senderAddress)
-        )
-      )
-      .limit(1)
-      .then((rows) => rows[0] ?? null),
+  const [[row], membership] = await Promise.all([
+    listApiSenderMailboxes({
+      organizationId: input.organizationId,
+      senderAddresses: [input.senderAddress],
+    }),
     assertUserOrganizationMember({
       organizationId: input.organizationId,
       userId: input.userId,
     }),
   ]);
-  return toApiMessageMailboxState(
-    senderMailbox,
-    canManageOrganization(membership.role)
-  );
+  return toApiMessageMailboxState(row, canManageOrganization(membership.role));
 };
 
 const toMessageListItem = async (
@@ -479,22 +494,12 @@ export const listOrganizationApiMailMessages = async (input: {
   const mailboxRows =
     pageRecords.length === 0
       ? []
-      : await db
-          .select({
-            emailAddress: mailbox.emailAddress,
-            id: mailbox.id,
-            includeApiSentMessages: mailbox.includeApiSentMessages,
-            provider: mailbox.provider,
-          })
-          .from(mailbox)
-          .where(
-            and(
-              eq(mailbox.organizationId, organizationId),
-              inArray(mailbox.emailAddress, [
-                ...new Set(pageRecords.map((record) => record.senderAddress)),
-              ])
-            )
-          );
+      : await listApiSenderMailboxes({
+          organizationId,
+          senderAddresses: [
+            ...new Set(pageRecords.map((record) => record.senderAddress)),
+          ],
+        });
   const mailboxBySenderAddress = new Map(
     mailboxRows.map((row) => [row.emailAddress, row])
   );
@@ -517,7 +522,7 @@ export const listOrganizationApiMailMessages = async (input: {
               attachmentSummaryByMessageId.get(record.id)?.names ?? [],
             includeApiSource: true,
             mailboxState: toApiMessageMailboxState(
-              mailboxBySenderAddress.get(record.senderAddress) ?? null,
+              mailboxBySenderAddress.get(record.senderAddress),
               canManageTeam
             ),
             userId: input.userId,
@@ -652,15 +657,20 @@ export const listOrganizationApiMailDeliveryStatuses = async (input: {
 
 export const backfillApiMessagesForManagedMailbox = async (input: {
   mailboxId: string;
-  userId: string;
 }) => {
   const [targetMailbox] = await db
     .select({
       emailAddress: mailbox.emailAddress,
-      includeApiSentMessages: mailbox.includeApiSentMessages,
+      includeApiSentMessages: effectiveMailboxPreference(
+        "includeApiSentMessages"
+      ),
       organizationId: mailbox.organizationId,
     })
     .from(mailbox)
+    .leftJoin(
+      organizationMailboxPreferences,
+      managedMailboxPreferenceDefaultsJoin
+    )
     .where(
       and(eq(mailbox.id, input.mailboxId), eq(mailbox.provider, "managed"))
     )
@@ -732,6 +742,7 @@ export const backfillApiMessagesForManagedMailbox = async (input: {
       bodyText: record.bodyText ?? undefined,
       cc: record.cc ? [record.cc] : [],
       headers: record.headers,
+      mailboxId: input.mailboxId,
       messageHeaderId: record.messageHeaderId ?? undefined,
       organizationId: record.organizationId,
       providerMessageId: record.providerMessageId,
@@ -754,6 +765,27 @@ export const backfillApiMessagesForManagedMailbox = async (input: {
       subject: record.subject ?? "",
       to: record.to ? [record.to] : [],
     });
+  }
+};
+
+const enableApiMessagesForExistingMailbox = async (input: {
+  mailboxId: string;
+  userId: string;
+}) => {
+  try {
+    await setManagedMailboxPreference({
+      ...input,
+      enabled: true,
+      key: "includeApiSentMessages",
+    });
+  } catch (error) {
+    if (
+      error instanceof ORPCError &&
+      (error.code === "NOT_FOUND" || error.code === "FORBIDDEN")
+    ) {
+      throw new ORPCError("CONFLICT", { message: MAILBOX_ALREADY_EXISTS });
+    }
+    throw error;
   }
 };
 
@@ -781,19 +813,18 @@ export const createManagedMailboxForApiMessage = async (input: {
     record.senderAddress
   );
   if (existingMailbox?.provider === "managed") {
-    await db
-      .update(mailbox)
-      .set({ includeApiSentMessages: true, updatedAt: new Date() })
-      .where(eq(mailbox.id, existingMailbox.id));
-    await backfillApiMessagesForManagedMailbox({
+    await enableApiMessagesForExistingMailbox({
       mailboxId: existingMailbox.id,
       userId: input.userId,
+    });
+    await backfillApiMessagesForManagedMailbox({
+      mailboxId: existingMailbox.id,
     });
     return { mailboxId: existingMailbox.id };
   }
   if (existingMailbox !== null) {
     throw new ORPCError("CONFLICT", {
-      message: "A mailbox with this address already exists.",
+      message: MAILBOX_ALREADY_EXISTS,
     });
   }
 
@@ -814,19 +845,18 @@ export const createManagedMailboxForApiMessage = async (input: {
     );
     if (racedMailbox?.provider !== "managed") {
       throw new ORPCError("CONFLICT", {
-        message: "A mailbox with this address already exists.",
+        message: MAILBOX_ALREADY_EXISTS,
       });
     }
 
-    await db
-      .update(mailbox)
-      .set({ includeApiSentMessages: true, updatedAt: new Date() })
-      .where(eq(mailbox.id, racedMailbox.id));
+    await enableApiMessagesForExistingMailbox({
+      mailboxId: racedMailbox.id,
+      userId: input.userId,
+    });
     return { mailboxId: racedMailbox.id };
   });
   await backfillApiMessagesForManagedMailbox({
     mailboxId: created.mailboxId,
-    userId: input.userId,
   });
   return created;
 };

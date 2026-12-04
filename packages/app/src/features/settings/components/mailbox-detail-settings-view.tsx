@@ -61,7 +61,6 @@ export const MailboxDetailSettingsView = ({
           ""
         }
         hasAutomationAccess={hasAutomationAccess}
-        includeApiMessagesSwitchId={`managed-api-messages-${mailboxId}`}
         isContentManager={isContentManager}
         mailboxId={mailboxId}
         managedMailboxQuery={managedMailboxQuery}
@@ -71,9 +70,6 @@ export const MailboxDetailSettingsView = ({
         removeManagedMailboxGrantMutation={asSettingsMutation(
           mutations.removeManagedMailboxGrantMutation
         )}
-        setGmailAutoLabelingMutation={asSettingsMutation(
-          mutations.setGmailAutoLabelingMutation
-        )}
         setManagedMailboxAccessModeMutation={asSettingsMutation(
           mutations.setManagedMailboxAccessModeMutation
         )}
@@ -82,6 +78,9 @@ export const MailboxDetailSettingsView = ({
         )}
         setManagedMailboxGrantMutation={asSettingsMutation(
           mutations.setManagedMailboxGrantMutation
+        )}
+        setManagedMailboxPreferenceMutation={asSettingsMutation(
+          mutations.setManagedMailboxPreferenceMutation
         )}
         updateManagedMailboxMutation={asSettingsMutation(
           mutations.updateManagedMailboxMutation

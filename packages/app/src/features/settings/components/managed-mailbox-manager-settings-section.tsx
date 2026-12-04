@@ -4,7 +4,7 @@ import type {
   ManagedMailboxAccessModeInput,
   ManagedMailboxDivisionGrantInput,
   ManagedMailboxGrantInput,
-  ManagedMailboxToggleInput,
+  ManagedMailboxPreferenceInput,
   ManagedMailboxUpdateInput,
   SettingsMutation,
 } from "@quieter/app/features/settings/components/mailbox-detail-mutation-types";
@@ -26,16 +26,15 @@ export const ManagedMailboxManagerSettingsSection = ({
   detailManagedMembers,
   emailAddress,
   hasAutomationAccess,
-  includeApiMessagesSwitchId,
   isContentManager,
   mailboxId,
   managedMailboxQuery,
   removeManagedMailboxDivisionGrantMutation,
   removeManagedMailboxGrantMutation,
-  setGmailAutoLabelingMutation,
   setManagedMailboxAccessModeMutation,
   setManagedMailboxDivisionGrantMutation,
   setManagedMailboxGrantMutation,
+  setManagedMailboxPreferenceMutation,
   updateManagedMailboxMutation,
 }: {
   canMakePrivate: boolean;
@@ -47,7 +46,6 @@ export const ManagedMailboxManagerSettingsSection = ({
   }[];
   emailAddress: string;
   hasAutomationAccess: boolean;
-  includeApiMessagesSwitchId: string;
   isContentManager: boolean;
   mailboxId: string;
   managedMailboxQuery: Pick<
@@ -62,10 +60,10 @@ export const ManagedMailboxManagerSettingsSection = ({
     mailboxId: string;
     userId: string;
   }>;
-  setGmailAutoLabelingMutation: SettingsMutation<ManagedMailboxToggleInput>;
   setManagedMailboxAccessModeMutation: SettingsMutation<ManagedMailboxAccessModeInput>;
   setManagedMailboxDivisionGrantMutation: SettingsMutation<ManagedMailboxDivisionGrantInput>;
   setManagedMailboxGrantMutation: SettingsMutation<ManagedMailboxGrantInput>;
+  setManagedMailboxPreferenceMutation: SettingsMutation<ManagedMailboxPreferenceInput>;
   updateManagedMailboxMutation: SettingsMutation<ManagedMailboxUpdateInput>;
 }) => {
   if (managedMailboxQuery.data === undefined) {
@@ -92,9 +90,9 @@ export const ManagedMailboxManagerSettingsSection = ({
       details={managedMailboxQuery.data}
       emailAddress={emailAddress}
       hasAutomationAccess={hasAutomationAccess}
-      includeApiMessagesSwitchId={includeApiMessagesSwitchId}
       isContentManager={isContentManager}
       isAccessModePending={setManagedMailboxAccessModeMutation.isPending}
+      isPreferencePending={setManagedMailboxPreferenceMutation.isPending}
       isUpdatePending={updateManagedMailboxMutation.isPending}
       mailboxId={mailboxId}
       onAccessModeChange={(input) => {
@@ -102,10 +100,6 @@ export const ManagedMailboxManagerSettingsSection = ({
           ...input,
           mailboxId,
         });
-      }}
-      onAutoLabelChange={(enabled) => {
-        // Optimistic; the mutation owns rollback and the failure toast.
-        setGmailAutoLabelingMutation.mutate({ enabled, mailboxId });
       }}
       onDivisionGrantChange={(divisionId, role) => {
         if (role === null) {
@@ -160,6 +154,9 @@ export const ManagedMailboxManagerSettingsSection = ({
             },
           }
         );
+      }}
+      onPreferenceChange={(key, enabled) => {
+        setManagedMailboxPreferenceMutation.mutate({ enabled, key, mailboxId });
       }}
       onUpdateMailbox={(input, onSettled) => {
         updateManagedMailboxMutation.mutate(

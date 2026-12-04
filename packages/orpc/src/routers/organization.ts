@@ -2,6 +2,7 @@ import { z } from "zod";
 
 import { assertUserCanManageOrganizationSettings } from "../mail-domain/service";
 import { notifyMailboxAccess } from "../mail-updates";
+import { mailboxPreferenceKeySchema } from "../mailbox/preference-values";
 import {
   getOrganizationMailDeliveryMetrics,
   getOrganizationMailTrackingSettings,
@@ -19,6 +20,10 @@ import {
   setOrganizationDivisionMember,
   updateOrganizationDivision,
 } from "../organization/divisions";
+import {
+  getOrganizationMailboxPreferences,
+  setOrganizationMailboxPreference,
+} from "../organization/mailbox-preferences";
 import { protectedProcedure } from "./base";
 
 const recipientSchema = z.string().trim().pipe(z.email().max(320));
@@ -89,6 +94,16 @@ export const organizationRouter = {
       });
       return await getOrganizationMailTrackingSettings(input);
     }),
+  getMailboxPreferences: protectedProcedure
+    .route({ method: "GET" })
+    .input(z.object({ organizationId: organizationIdSchema }))
+    .handler(
+      async ({ context, input }) =>
+        await getOrganizationMailboxPreferences({
+          ...input,
+          userId: context.userId,
+        })
+    ),
   listDivisions: protectedProcedure
     .route({ method: "GET" })
     .input(z.object({ organizationId: z.string().trim().min(1) }))
@@ -176,6 +191,21 @@ export const organizationRouter = {
         ...input,
       });
     }),
+  setMailboxPreference: protectedProcedure
+    .input(
+      z.object({
+        enabled: z.boolean(),
+        key: mailboxPreferenceKeySchema,
+        organizationId: organizationIdSchema,
+      })
+    )
+    .handler(
+      async ({ context, input }) =>
+        await setOrganizationMailboxPreference({
+          ...input,
+          userId: context.userId,
+        })
+    ),
   suppressMailRecipient: protectedProcedure
     .input(
       z.object({
