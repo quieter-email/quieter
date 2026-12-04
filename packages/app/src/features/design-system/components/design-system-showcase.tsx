@@ -24,6 +24,7 @@ import { MobileHeader } from "@quieter/app/components/mobile-header";
 import { ChatMessage } from "@quieter/app/features/chat/components/chat-message";
 import { ChatModelPicker } from "@quieter/app/features/chat/components/chat-model-picker";
 import { MailboxColorPicker } from "@quieter/app/features/message-labels/components/mailbox-color-picker";
+import { SidebarNavItem } from "@quieter/app/features/navigation/components/sidebar-nav-item";
 import { ReminderEditor } from "@quieter/app/features/reminders/reminder-editor";
 import { ManagedUsageSummary } from "@quieter/app/features/settings/components/organization-settings/organization-mail-usage-settings";
 import { toastError } from "@quieter/app/lib/error-toast";
@@ -2010,6 +2011,17 @@ export const DesignSystemShowcase = ({
                 <Icon aria-hidden icon={AlarmClockIcon} />
                 Snooze
               </Button>
+            </PopoverContent>
+          </Popover>
+        </Row>
+        <Row label="Link list">
+          <Popover>
+            <PopoverTrigger render={<Button size="sm" variant="ghost" />}>
+              More
+            </PopoverTrigger>
+            <PopoverContent align="start" aria-label="More in Mail" size="list">
+              <SidebarNavItem>Spam</SidebarNavItem>
+              <SidebarNavItem>Trash</SidebarNavItem>
             </PopoverContent>
           </Popover>
         </Row>

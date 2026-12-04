@@ -19,14 +19,26 @@ export const SIDEBAR_SECTIONS = "sections";
 export const SIDEBAR_MAIL = "mail";
 export const SIDEBAR_TOOLS = "tools";
 
+const defaultMore = { [SIDEBAR_MAIL]: ["trash", "spam", "later"] };
+
 const sidebarPreferencesSchema = z.object({
   countEntries: z.array(z.string()),
+  more: z.record(z.string(), z.array(z.string())).default(defaultMore),
   order: z.record(z.string(), z.array(z.string())),
 });
 
 export type SidebarPreferences = z.infer<typeof sidebarPreferencesSchema>;
 
-const defaults: SidebarPreferences = { countEntries: [], order: {} };
+export type SidebarItemLayout = {
+  order?: readonly string[];
+  more?: readonly string[];
+};
+
+const defaults: SidebarPreferences = {
+  countEntries: [],
+  more: defaultMore,
+  order: {},
+};
 const changeEvent = "quieter:sidebar-preferences-change";
 const snapshots = new Map<
   string,
@@ -121,23 +133,26 @@ export const orderSidebarEntries = <T extends { id: string }>(
   return [...sorted, ...remaining.values()];
 };
 
-export const moveSidebarEntry = (
+export const groupSidebarEntries = <T extends { id: string }>(
+  entries: readonly T[],
+  { order, more }: SidebarItemLayout
+) => {
+  const primary: T[] = [];
+  const secondary: T[] = [];
+  const moreIds = new Set(more);
+  for (const entry of orderSidebarEntries(entries, order)) {
+    (moreIds.has(entry.id) ? secondary : primary).push(entry);
+  }
+  return { primary, secondary };
+};
+
+export const updateSidebarEntryOrder = (
   ids: readonly string[],
-  previousOrder: readonly string[] | undefined,
-  id: string,
-  targetId: string
-): string[] | undefined => {
+  previousOrder: readonly string[] | undefined
+) => {
   const visible = new Set(ids);
   const slots = [...new Set([...(previousOrder ?? []), ...ids])];
-  const ordered = slots.filter((slot) => visible.has(slot));
-  const from = ordered.indexOf(id);
-  const to = ordered.indexOf(targetId);
-  if (from === -1 || to === -1 || from === to) {
-    return undefined;
-  }
-  ordered.splice(from, 1);
-  ordered.splice(to, 0, id);
-  const next = ordered.values();
+  const next = ids.values();
   return slots.map((slot) =>
     visible.has(slot) ? (next.next().value ?? slot) : slot
   );
