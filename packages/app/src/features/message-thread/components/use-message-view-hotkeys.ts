@@ -204,11 +204,12 @@ export const useMessageViewHotkeys = ({
         !isInTrash,
       execute: async () => {
         await runThreadAction(async () => {
-          await mailboxActions.moveThreadToTrash(
+          const pending = mailboxActions.moveThreadToTrash(
             hotkeyMessage.threadId,
             conversationFolder
           );
           onBackToList?.();
+          await pending;
         }, "Conversation moved to Trash.");
       },
       icon: Delete01Icon,
@@ -225,8 +226,11 @@ export const useMessageViewHotkeys = ({
         !isInTrash,
       execute: async () => {
         await runThreadAction(async () => {
-          await mailboxActions.markThreadAsSpam(hotkeyMessage.threadId);
+          const pending = mailboxActions.markThreadAsSpam(
+            hotkeyMessage.threadId
+          );
           onBackToList?.();
+          await pending;
         }, "Conversation marked as Spam.");
       },
       icon: Delete02Icon,

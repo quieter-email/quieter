@@ -55,7 +55,7 @@ import { toast } from "@quieter/ui/toast";
 import { useHotkeys } from "@tanstack/react-hotkeys";
 import type { HotkeyChord } from "@tanstack/react-hotkeys";
 import { useQueries } from "@tanstack/react-query";
-import { useCallback, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useMemo, useRef, useState } from "react";
 import type { RefObject } from "react";
 
 import { MailSnoozePopover } from "../../mailbox/components/mail-snooze-popover";
@@ -514,7 +514,11 @@ const buildMessageListBulkActions = ({
               }
             : mailboxActions.markThreadsDone,
           (threads) =>
-            `${formatConversationCount(threads.length)} ${returnToInbox ? "returned to Inbox" : "marked Done"}.`
+            `${formatConversationCount(threads.length)} ${returnToInbox ? "returned to Inbox" : "marked Done"}.`,
+          {
+            closeActiveIfIncluded:
+              activeMailbox === (returnToInbox ? "done" : "inbox"),
+          }
         );
       },
       promoted: true,
@@ -781,16 +785,6 @@ const useMessageListInteractions = ({
     props.activeMailbox !== "drafts" &&
     (labelCatalog === undefined || userLabels.length > 0);
 
-  const activeThreadRef = useRef(activeThreadId);
-  useLayoutEffect(() => {
-    activeThreadRef.current = activeThreadId;
-  }, [activeThreadId]);
-
-  const isStillActive = useCallback(
-    (threadId: string) => activeThreadRef.current === threadId,
-    []
-  );
-
   const runActionThreads = async (
     action: (
       threads: ThreadListEntry[]
@@ -816,21 +810,21 @@ const useMessageListInteractions = ({
     }
 
     try {
-      const result = await action(threads);
+      const pending = action(threads);
+      if (
+        options?.closeActiveIfIncluded === true &&
+        activeThreadId !== null &&
+        threads.some((thread) => thread.threadId === activeThreadId)
+      ) {
+        props.onDeactivateActiveMessage();
+      }
+      const result = await pending;
       const appliedIds =
         result === undefined ? undefined : new Set(result.appliedThreadIds);
       const applied =
         appliedIds === undefined
           ? threads
           : threads.filter(({ threadId }) => appliedIds.has(threadId));
-      if (
-        options?.closeActiveIfIncluded === true &&
-        activeThreadId !== null &&
-        isStillActive(activeThreadId) &&
-        applied.some((thread) => thread.threadId === activeThreadId)
-      ) {
-        props.onDeactivateActiveMessage();
-      }
       if (applied.length > 0) {
         toast.success(successMessage(applied));
       }
@@ -942,7 +936,7 @@ const useMessageListInteractions = ({
           props.mailboxActions
         )[capability]
     );
-  // The active-thread ref is only read after a deferred action settles.
+  // Snooze reads the list ref only when the user selects the action.
   // oxlint-disable-next-line react/refs
   const bulkActions = buildMessageListBulkActions({
     actionThreads,

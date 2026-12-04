@@ -138,6 +138,13 @@ const operations: Record<
     pending: "Updating your reminder…",
     subject: "Reminder",
   },
+  connector_list_accounts: {
+    category: "connection",
+    complete: "Found connected accounts",
+    failed: "Couldn't find connected accounts",
+    pending: "Finding connected accounts…",
+    subject: "Connected accounts",
+  },
   connector_list_tools: {
     category: "connection",
     complete: "Checked your connected account",

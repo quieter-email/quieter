@@ -39,7 +39,7 @@ describe("quarantine actions on open conversations", () => {
     vi.clearAllMocks();
   });
 
-  test("closes the open conversation after a successful folder move and keeps it open on failure", async () => {
+  test("closes the open conversation immediately and reports a later folder move failure", async () => {
     const spamDeferred = Promise.withResolvers<null>();
     const trashDeferred = Promise.withResolvers<null>();
     const onBackToList = vi.fn<() => void>();
@@ -66,17 +66,18 @@ describe("quarantine actions on open conversations", () => {
 
     const spamPromise = handlers.onMarkAsSpam?.("thread-1");
     expect(markThreadAsSpam).toHaveBeenCalledWith("thread-1");
-    expect(onBackToList).not.toHaveBeenCalled();
+    expect(onBackToList).toHaveBeenCalledOnce();
     spamDeferred.resolve(null);
     await spamPromise;
     expect(onBackToList).toHaveBeenCalledOnce();
 
     const trashPromise = handlers.onMoveToTrash?.("thread-1");
     expect(moveThreadToTrash).toHaveBeenCalledWith("thread-1", undefined);
+    expect(onBackToList).toHaveBeenCalledTimes(2);
     const failure = new Error("Network failure");
     trashDeferred.reject(failure);
     await trashPromise;
-    expect(onBackToList).toHaveBeenCalledOnce();
+    expect(onBackToList).toHaveBeenCalledTimes(2);
     expect(toastError).toHaveBeenCalledWith(failure, expect.anything());
   });
 
@@ -98,7 +99,7 @@ describe("quarantine actions on open conversations", () => {
       supportsFolders: true,
     });
     const spamPromise = spamHandlers.onUnmarkAsSpam?.("thread-1");
-    expect(onBackFromSpam).not.toHaveBeenCalled();
+    expect(onBackFromSpam).toHaveBeenCalledOnce();
     unspamDeferred.resolve(null);
     await spamPromise;
     expect(onBackFromSpam).toHaveBeenCalledOnce();
@@ -114,7 +115,7 @@ describe("quarantine actions on open conversations", () => {
       supportsFolders: true,
     });
     const trashPromise = trashHandlers.onUntrash?.("thread-1");
-    expect(onBackFromTrash).not.toHaveBeenCalled();
+    expect(onBackFromTrash).toHaveBeenCalledOnce();
     untrashDeferred.resolve(null);
     await trashPromise;
     expect(onBackFromTrash).toHaveBeenCalledOnce();
@@ -272,7 +273,7 @@ describe("quarantine actions on open conversations", () => {
     await pending;
   });
 
-  test("closes the active conversation after its row context-menu action succeeds", async () => {
+  test("closes the active conversation while its row context-menu action is pending", async () => {
     const deferred = Promise.withResolvers<null>();
     const onCloseExcluded = vi.fn<() => void>();
     const markThreadAsSpam = vi.fn<MailboxActions["markThreadAsSpam"]>(
@@ -303,7 +304,7 @@ describe("quarantine actions on open conversations", () => {
 
     const pending = target.actions.onMarkAsSpam?.(thread.threadId);
     expect(markThreadAsSpam).toHaveBeenCalledWith(thread.threadId);
-    expect(onCloseExcluded).not.toHaveBeenCalled();
+    expect(onCloseExcluded).toHaveBeenCalledOnce();
     deferred.resolve(null);
     await pending;
     expect(onCloseExcluded).toHaveBeenCalledOnce();

@@ -17,16 +17,15 @@ import {
 } from "../connectors/runtime";
 import { connectorMentionPattern } from "../mail-agent/contracts";
 
-const LINEAR_REQUEST_REQUIRED_ERROR =
-  "Select the connected account with @ before using Linear tools.";
+const LINEAR_REQUEST_REQUIRED_ERROR = "Select Linear from the / menu.";
 
 const linearConnectionIdSchema = z.string().min(1).max(256).meta({
   description:
-    "The exact connectionId in the user's @[connection:ID] mention, or returned by linear_list_tools for an unambiguous @Linear request.",
+    "The chosen connectionId from connector_list_accounts, or the user's exact legacy account selection.",
 });
 
 const LINEAR_MENTION_PATTERN =
-  /(?:^|[^\p{L}\p{N}_])@linear(?:$|[^\p{L}\p{N}_])/iu;
+  /(?:^|[^\p{L}\p{N}_])@linear(?![\p{L}\p{N}_]|\.[\p{L}\p{N}])/iu;
 
 export const hasLinearConnectorMention = (text: string) =>
   LINEAR_MENTION_PATTERN.test(text);
@@ -90,6 +89,7 @@ const getLinearToolError = (operation: string, error: unknown) => {
 export const createLinearChatTools = (input: {
   latestUserRequest: string;
   scope?: LinearMcpScope;
+  selectedAccounts?: readonly { connectionId: string }[];
   userId: string;
 }): ToolSet => {
   const connectionIds = new Set(
@@ -97,8 +97,13 @@ export const createLinearChatTools = (input: {
       (match) => match[1]
     )
   );
-  const hasLegacyMention = hasLinearConnectorMention(input.latestUserRequest);
-  const isRequested = connectionIds.size > 0 || hasLegacyMention;
+  const hasLegacyMention =
+    input.selectedAccounts === undefined &&
+    hasLinearConnectorMention(input.latestUserRequest);
+  const isRequested =
+    input.selectedAccounts !== undefined ||
+    connectionIds.size > 0 ||
+    hasLegacyMention;
   const requestGuard = () =>
     isRequested
       ? undefined
@@ -108,7 +113,13 @@ export const createLinearChatTools = (input: {
         };
 
   const getConnection = async (connectionId?: string) => {
-    if (connectionId !== undefined && connectionIds.has(connectionId)) {
+    if (
+      connectionId !== undefined &&
+      (connectionIds.has(connectionId) ||
+        input.selectedAccounts?.some(
+          (account) => account.connectionId === connectionId
+        ) === true)
+    ) {
       return await getConnectorConnectionForUser({
         connectionId,
         provider: "linear",
@@ -117,7 +128,7 @@ export const createLinearChatTools = (input: {
     }
     if (!hasLegacyMention) {
       throw new ORPCError("FORBIDDEN", {
-        message: "Select this connected account with @ before using it.",
+        message: LINEAR_REQUEST_REQUIRED_ERROR,
       });
     }
 
@@ -127,7 +138,7 @@ export const createLinearChatTools = (input: {
       connectionId !== connection.connectionId
     ) {
       throw new ORPCError("FORBIDDEN", {
-        message: "Select this connected account with @ before using it.",
+        message: LINEAR_REQUEST_REQUIRED_ERROR,
       });
     }
     return connection;
@@ -205,7 +216,7 @@ export const createLinearChatTools = (input: {
   const tools: ToolSet = {
     linear_list_tools: tool({
       description:
-        "Discover the verified account, workspace and available tools for an exact mentioned Linear connection. Use this before any other Linear tool. Omit connectionId only for an unambiguous @Linear request.",
+        "Discover the verified account, workspace and tools for the chosen Linear connection. Use this before reading or making changes. Omit connectionId only for a standalone legacy @Linear request.",
       execute: async ({ connectionId }, { abortSignal }) => {
         const guard = requestGuard();
         if (guard !== undefined) {
