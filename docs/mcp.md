@@ -1,5 +1,7 @@
 # Connect an MCP client
 
+For the versioned control contracts and target-specific discovery in a trusted, signed-in client, see [Scoped management MCP](management-control.md#scoped-management-mcp).
+
 Add `https://quieter.email/api/mcp` as a remote Streamable HTTP server in your MCP client. Select OAuth and sign in to Quieter when the client opens your browser. Review the app name, callback destination, and access before connecting. You can disconnect the client under **Settings → Account → Connected apps**.
 
 For Codex, use:

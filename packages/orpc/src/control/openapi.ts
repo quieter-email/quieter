@@ -102,7 +102,41 @@ export const createControlOpenApiDocument = (input: {
       version: CONTROL_API_VERSION,
     },
     openapi: "3.1.0",
-    paths,
+    paths: Object.assign(paths, {
+      [`${CONTROL_API_PATH}/capabilities`]: {
+        post: {
+          operationId: "discoverControlOperations",
+          parameters: [{ $ref: "#/components/parameters/ControlVersion" }],
+          requestBody: {
+            content: {
+              "application/json": {
+                schema: { $ref: "#/components/schemas/ControlDiscoveryInput" },
+              },
+            },
+            required: true,
+          },
+          responses: {
+            "200": {
+              content: {
+                "application/json": {
+                  schema: {
+                    $ref: "#/components/schemas/ControlDiscoveryOutput",
+                  },
+                },
+              },
+              description:
+                "Operations available for the current session and target.",
+            },
+            "400": errorResponse,
+            "401": errorResponse,
+            "403": errorResponse,
+            "429": errorResponse,
+            "500": errorResponse,
+          },
+          security: [{ applicationSession: [] }],
+        },
+      },
+    }),
     "x-quieter-streaming": false,
   };
 };

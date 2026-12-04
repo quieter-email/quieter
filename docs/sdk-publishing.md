@@ -17,3 +17,7 @@ Restrict the `npm-publish` environment to the `main` branch, with no tag rules. 
 Keep the Production environment restricted to protected branches for the managed mail backfill, or narrow it to main. Retain the AWS trust restriction to the intended production deployment identity. Source guards cannot prevent a writer from editing a workflow on another branch; these external controls are part of the security boundary.
 
 The publishing job builds and packs the workspace SDK with Vite+ so the tarball contains registry-compatible dependency ranges. It installs the tarball outside the workspace before publishing the same bytes with npm provenance. Confirm the registry's `latest` dist-tag resolves to the new version and install that version in a clean consumer before restoring any public installation callouts.
+
+## Management packages
+
+`@quieter/management-sdk` and `@quieter/management-cli` have their own compatibility and release lifecycle. See [Management SDK and CLI](management-sdk.md) for local installation and validation.

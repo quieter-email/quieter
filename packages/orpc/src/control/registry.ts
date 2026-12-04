@@ -33,6 +33,7 @@ export const controlScopeSchema = z.enum([
   "mail:read",
   "mail:write",
   "calendar:read",
+  "connectors:read",
   "organization:read",
   "organization:write",
   "settings:read",
@@ -117,6 +118,12 @@ export const controlOperations = [
     id: "calendar.event",
     scope: "calendar:read",
     target: "calendar",
+  },
+  {
+    effect: { kind: "read" },
+    id: "connectors.list",
+    scope: "connectors:read",
+    target: "user",
   },
   {
     effect: { kind: "read" },

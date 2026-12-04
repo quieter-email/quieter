@@ -45,7 +45,10 @@ export const controlErrorSchema = z.object({
       "INTERNAL_ERROR",
     ]),
     message: z.string(),
-    requestId: identifierSchema.optional(),
+    requestId: z
+      .string()
+      .regex(/^[A-Za-z0-9_-]{1,128}$/u)
+      .optional(),
     retryAfterMs: z.number().int().nonnegative().optional(),
   }),
 });
@@ -278,8 +281,23 @@ export const controlContracts = {
     input: calendarRefSchema.pick({ connectionId: true }),
     output: z.object({ calendars: z.array(calendarSummarySchema) }),
   },
+  "connectors.list": {
+    input: z.strictObject({}),
+    output: z.object({
+      connectors: z.array(
+        z.object({
+          displayName: z.string(),
+          isConfigured: z.boolean(),
+          provider: identifierSchema,
+          status: z.enum(["connected", "needs_reconnect", "not_connected"]),
+          supportsChatTools: z.boolean(),
+        })
+      ),
+    }),
+  },
   "mail.read_thread": {
     input: mailInputSchemas.getThread
+      .omit({ prefetch: true })
       .extend({ organizationId: identifierSchema, threadId: identifierSchema })
       .strict(),
     output: z.object({

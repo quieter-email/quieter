@@ -2,7 +2,7 @@
 
 The management API controls the signed-in user's Quieter application resources. It is separate from transactional sending. A transactional organization API key proves permission to send from a verified domain. It does not identify an acting user or grant inbox, calendar, organization administration, or personal-context access.
 
-This document records the authority contract, shared wire contracts, and application capability inventory. The runtime contracts live in `packages/orpc/src/control/`. Account MCP exposes the actions listed in its runtime catalog. The standalone management HTTP API and SDK are pending. See [Connect an MCP client](mcp.md) for available operations. A registry entry describes an application operation. It does not prove that a public adapter implements it.
+This document records the authority contract, shared wire contracts, and application capability inventory. The runtime contracts live in `packages/orpc/src/control/`. Account MCP exposes the actions listed in its runtime catalog. The versioned management HTTP API and scoped MCP use the same runtime. See [Management SDK and CLI](management-sdk.md) for client setup and [Connect an MCP client](mcp.md) for OAuth account MCP and transactional sending. Discovery lists the operations implemented and authorized for the current target.
 
 ## Credentials and scope
 
@@ -27,29 +27,29 @@ Every execution repeats current authentication and target authorization. A revok
 
 ## Application coverage inventory
 
-The table distinguishes the first management milestone from the broader dashboard. All operations remain available only through their existing application or transactional entry points until their management adapter is implemented and verified.
+The table distinguishes the first management milestone from the broader dashboard. The management column describes the versioned HTTP API and scoped MCP. The account MCP has its own OAuth catalog. The transactional product has a separate API contract.
 
 | Dashboard capability and source | Management milestone | Boundary and remaining coverage |
 | --- | --- | --- |
-| Mailbox discovery, `routers/mail/mailboxes.ts` | Initial read contract | Preserve existing mailbox groups, preferences, default selection, connection state, and capability enrichment. Filter to granted targets without exposing inaccessible mailboxes. |
-| Mail list, provider search, thread read, `mail/queries.ts` | Initial read contract | Call complete application operations. Preserve managed and Gmail dispatch, importance and unsubscribe metadata, source references, revisions, and current coverage limits. No raw provider shortcuts. |
-| Calendar accounts, calendars, events, `calendar/service.ts` | Initial read contract | Only the actor's explicit accounts and supported existing reads. Reauthentication and unavailable sources remain visible. Availability proposals and booking links are outside this contract. |
-| Read state, placement, labels, importance, `mail/mutations.ts` | Mutation authority contract | Provider-neutral supported actions only, with the existing mailbox capabilities and exact target. External execution requires the mutation protections below. Permanent deletion is not supported by current mailbox capabilities. |
+| Mailbox discovery, `routers/mail/mailboxes.ts` | Available with `mailboxes.list` | Preserve existing mailbox groups, preferences, default selection, connection state, and capability enrichment. Filter to granted targets without exposing inaccessible mailboxes. |
+| Mail list, provider search, thread read, `mail/queries.ts` | Available with `mail.search` and `mail.read_thread` | Call complete application operations. Preserve managed and Gmail dispatch, importance and unsubscribe metadata, source references, revisions, and current coverage limits. No raw provider shortcuts. |
+| Calendar accounts, calendars, events, `calendar/service.ts` | Available with `calendar.accounts`, `calendar.list`, `calendar.events`, and `calendar.event` | Only the actor's explicit accounts and supported existing reads. Reauthentication and unavailable sources remain visible. Availability proposals and booking links are outside this contract. |
+| Read state, placement, labels, importance, `mail/mutations.ts` | Unavailable in the versioned adapters | Account MCP and foreground chat use the application action catalog. Delegated inbox writes through the scoped adapter depend on shared AI policy and managed-mail command parity. |
 | Drafts and sends, `mail/compose.ts` | Later approved mutation contract | Keep draft preparation distinct from sending. Reuse compose locks, send safeguards, scheduled-send receipts, and truthful Undo Send cutoffs. No direct provider send path. |
 | Draft and message attachments, delivery status, inspector, `mail/queries.ts` | Additional coverage pending | Preserve attachment ownership and output sanitization. Do not expose raw provider credentials or database records. |
 | Mail capture, sync, verification codes, useful details, `routers/mail.ts` and `routers/mail/mailboxes.ts` | Additional coverage pending | Sync and preparation may enqueue work. Sensitive verification-code access needs a separate explicit capability decision. |
 | Mailbox creation, deletion, signatures, connection and grants, `routers/mail/mailboxes.ts` | Unsupported in initial adapters | Reuse organization management and mailbox administration checks. Consent remains browser-only. No external credential return or grant escalation. |
 | Managed rules, labels and backfills, `routers/mail/managed-organization.ts` | Unsupported in initial adapters | Preserve organization authority, cancellation, backfill receipts, and mutation approval. |
-| Organization divisions, delivery settings, suppressions and tracking, `routers/organization.ts` | Additional organization contract pending | Membership is distinct from admin or owner authority. Suppression changes remain separate from inbox mutations. |
-| Account preferences, onboarding, `routers/account-preferences.ts` and `routers/onboarding.ts` | Additional user contract pending | Only the actor's preferences. Existing defaults and provisioning behavior remain application-owned. |
+| Organization divisions, delivery settings, suppressions and tracking, `routers/organization.ts` | Available with `organization.read` and `organization.settings.update` | Members can read their access. Admins and owners can prepare, approve, and apply tracking changes. Division and suppression controls stay in their existing surfaces. |
+| Account preferences, onboarding, `routers/account-preferences.ts` and `routers/onboarding.ts` | Available with `settings.read` | The current actor can read their time format and start of week. Account changes stay in the application and account MCP. |
 | Mail snippets, `routers/mail-snippets.ts` | Additional coverage pending | Preserve mailbox scope and ownership. |
 | Search history, preparation and pause, `routers/search.ts` | Unsupported in initial read-only adapters | History currently requests indexing. Do not advertise indexing, preparation, or pause as passive external search. |
 | AI settings, personalization and memory, `routers/ai.ts` | Unsupported in initial adapters | Personal context remains private. Future AI context loads through `loadAiAgentContext`; mailbox access alone never grants another user's memory. |
 | Chat and transcription, `routers/chat.ts` and the chat route | Unsupported in initial adapters | Preserve mailbox/session scope. G owns in-app tool composition and shared AI policy. |
-| Actions and automation, `routers/mail-agent.ts` | Additional contract pending | Reuse reviewed manifests, exact connector bindings, current grants, read-only policy, pause, and audit. No parallel authority implementation. |
+| Actions and automation, `routers/mail-agent.ts` | Available with `automation.read` | Inspect the current actor’s automation state on an accessible mailbox, including run and draft capabilities. Definitions and execution stay in the application workflow. |
 | Private reminders, `routers/reminders.ts` | Unsupported in initial adapters | A shared mailbox grant does not share the actor's reminders or personal context. |
 | Scheduled sends, `routers/scheduled-sends.ts` | Later approved mutation contract | Preserve operation identity, cancellation, recovery and uncertain outcomes. Do not retry ambiguous sends as new operations. |
-| Connectors, `routers/connectors.ts` | Unsupported in initial adapters | Owner-only accounts, browser consent, current grants, and provider secrets remain server-side. |
+| Connectors, `routers/connectors.ts` | Available with `connectors.list` | Lists connection availability for the actor. Connector identities, external tool calls, consent, and changes stay in their existing workflows. |
 | Domains, DNS and receipt routing, `routers/mail-domains.ts` | Unsupported in initial adapters | Existing organization administration and protected infrastructure workflows remain required. |
 | Billing and organization usage, `routers/billing.ts` and `routers/organization-mail-usage.ts` | Unsupported in initial adapters | No implicit billing, pricing, funding, or spending authority. |
 | Platform operations and waitlist settings, `routers/operations.ts` | Unsupported | Platform authorization is distinct from organization or mailbox management. Never infer it from a management credential. |
@@ -59,9 +59,9 @@ Mail reads may maintain internal capture and enrichment state through the establ
 
 ## Mutation contract
 
-These rules are requirements for mutation execution adapters. QUIETER-125 does not introduce durable approval, replay, or audit storage and does not claim that metadata alone enforces these rules.
+The implemented team tracking mutation stores preparation, approval, cancellation, execution, and replay in the management journal. A settings update and its completed receipt commit in the same transaction.
 
-An exact-action approval binds the authenticated actor, credential identity, operation, explicit organization/mailbox/account target, normalized complete arguments, expiry, and a unique approval identity. The user sees the exact action before approving it. Changed arguments, a different mailbox, a different actor, expired consent, or an approval replay requires rejection. A boolean `confirmed` field is not an approval receipt. Execution reloads current grants and the shared AI policy after approval.
+An exact-action approval binds the authenticated actor, credential identity, operation, explicit organization/mailbox/account target, normalized complete arguments, expiry, and a unique approval identity. The user sees the exact action before approving it. Changed arguments, a different mailbox, a different actor, expired consent, or an approval replay requires rejection. A boolean `confirmed` field is not an approval receipt. Team settings execution rechecks the current session and team role after approval. Delegated inbox writes also require the shared AI policy.
 
 Idempotency binds the actor, credential, operation, explicit target, request key, and normalized payload fingerprint. The same key and same request return the original durable receipt. A different payload conflicts. Concurrent claims must converge through durable storage, including across Workers and adapters. Provider timeouts and partial results remain uncertain until reconciled. They must not become fresh sends on retry. An in-memory map or an unprotected read-then-write is insufficient.
 
@@ -83,7 +83,7 @@ HTTP and MCP adapters share runtime request/result schemas with OpenAPI and the 
 
 `control/openapi.ts` generates OpenAPI 3.1 from those same schemas and operation requirements. The server supplies the selected operation IDs to `createControlOpenApiDocument`. Selection describes the adapter's implemented coverage; it does not grant authorization. Every selected operation uses a JSON POST under `/api/control/{operation}` so private search text stays out of request URLs. The management version header is `Quieter-Control-Version`. It is separate from transactional API versioning.
 
-For example, a server boundary parses a thread request with `controlContracts["mail.read_thread"].input.parse(body)`. The request contains `mailboxId`, `organizationId`, and `threadId`. It then authorizes the operation with the current request headers and calls the complete application thread operation using the server-derived actor. The result schema validates the public response. This contract source does not publish that HTTP route by itself.
+For example, a server boundary parses a thread request with `controlContracts["mail.read_thread"].input.parse(body)`. The request contains `mailboxId`, `organizationId`, and `threadId`. It then authorizes the operation with the current request headers and calls the complete application thread operation using the server-derived actor. The result schema validates the public response. The HTTP and MCP adapters publish the implemented operations using this contract.
 
 Mail search retains the application's opaque `pageToken` and `nextPageToken` convention. Continue with the same mailbox, organization, category, and query. A page and its size estimate do not establish complete mailbox coverage. Adapters must bind any stored cursor to that request scope and reauthorize every page.
 
@@ -91,7 +91,7 @@ Mail search retains the application's opaque `pageToken` and `nextPageToken` con
 
 Errors use a named code and safe message, with optional request and retry metadata. The schema strips unrecognized fields; adapters must still select a safe message rather than copy an unexpected exception. Mutation results distinguish pending and uncertain execution from succeeded, failed, and cancelled outcomes. A successful mutation result requires its completed receipt and typed result. These schemas do not create durable execution records.
 
-Settings, organization, and automation schemas define representative broader contracts. They remain unadvertised until an adapter implements and verifies the corresponding application path. Streaming is unsupported. OpenAPI describes the shared JSON shapes; runtime validation remains authoritative for cross-field calendar constraints that JSON Schema cannot express.
+The runtime only advertises implemented settings, organization, automation, and connector contracts. Streaming is unsupported. OpenAPI describes the shared JSON shapes; runtime validation remains authoritative for cross-field calendar constraints that JSON Schema cannot express.
 
 The pure contract leaves can be bundled into a separately named standalone management SDK, following the existing workspace contract-bundling pattern. A client distribution must not import server authority, database, environment, or provider modules. The SDK's built artifact and external-client acceptance still require verification in their own units.
 
@@ -99,7 +99,17 @@ The pure contract leaves can be bundled into a separately named standalone manag
 
 Focused security tests exercise the authority boundary with synthetic authenticated sessions and resource-service responses. They verify denial, narrowing, target binding, current-grant revalidation, and transactional credential separation. Existing mailbox-access services remain the source of grant semantics.
 
-No production OAuth approval, external management-token issuance, supported-client MCP connection, live Gmail mutation, durable approval consumption, or durable mutation replay is implied by this contract. Those acceptance gates belong to their implementation units and remain open until verified.
+The versioned adapters use full application sessions for trusted clients. Account MCP continues to use revocable, resource-bound OAuth grants. External management-token issuance and delegated inbox changes through the scoped adapter need a separate credential verifier and the shared AI policy. Production deployment, live provider mutations, and registry publication are separate release steps.
+
+## Scoped management MCP
+
+Connect a trusted Streamable HTTP client to `/api/management-mcp`. Send the current application session cookie for that origin and `Quieter-Control-Version: 2026-11`. Set `Quieter-Control-Target` to a JSON target such as `{"kind":"user"}` or `{"kind":"mailbox","mailboxId":"mailbox-id","organizationId":"team-id"}`. Calendar targets use a `connectionId`. Team targets use an `organizationId`. Each request verifies the session and selected target against current access.
+
+Call `discover_operations` for the available operation names and descriptions. Pass `schemaOperationIds` to load only the schemas you need. Call `run_operation` with that operation and its complete parameters. Mail results include a source link and any available page token. Discovery is advisory and changes as grants change.
+
+For an authorized team target, `change_team_settings` prepares a change and returns a browser review link. Open the link under the same signed-in session and approve the displayed patch. Execute with the exact patch, preparation ID, and original idempotency key. A repeat with those same values returns the recorded receipt. The tool can review and cancel a prepared request within the selected team.
+
+A session cookie carries the user's application authority. Keep it in a trusted, first-party client. Use the existing OAuth account MCP for delegated clients. `Quieter-Control-Target` pins the request target and does not narrow the authority of the underlying cookie.
 
 ## In-app assistant and account MCP
 

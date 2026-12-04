@@ -149,7 +149,7 @@ export const assertUserOrganizationMember = async (
   return membership;
 };
 
-const hasOrganizationManagerRole = (role: string) =>
+export const hasOrganizationManagerRole = (role: string) =>
   role
     .split(",")
     .map((part) => part.trim().toLowerCase())
