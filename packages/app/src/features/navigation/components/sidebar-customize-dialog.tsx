@@ -90,22 +90,23 @@ const SidebarSortEntry = ({
 
   if (entry === null) {
     return (
-      <div
-        className="mt-1 flex min-h-9.5 items-center gap-2 border-t border-border px-2 pt-1"
-        ref={enabled ? ref : undefined}
-      >
-        {/* The drag library annotates the handle even for a drop-only row. */}
-        <span
-          aria-hidden
-          className="flex size-6 shrink-0 items-center justify-center"
-          ref={handleRef}
-          tabIndex={-1}
-        >
-          <Icon icon={ArrowDown01Icon} tone="muted" />
-        </span>
-        <Text as="span" className="flex-1" size="sm">
-          More
-        </Text>
+      <div ref={enabled ? ref : undefined}>
+        {/* Mirrors the dropdown and select separator treatment. */}
+        <div aria-hidden className="my-1.5 h-px bg-fg/10" />
+        <div className="flex min-h-9.5 items-center gap-2 px-2">
+          {/* The drag library annotates the handle even for a drop-only row. */}
+          <span
+            aria-hidden
+            className="flex size-6 shrink-0 items-center justify-center"
+            ref={handleRef}
+            tabIndex={-1}
+          >
+            <Icon icon={ArrowDown01Icon} tone="muted" />
+          </span>
+          <Text as="span" className="flex-1" size="sm">
+            More
+          </Text>
+        </div>
       </div>
     );
   }
@@ -319,33 +320,35 @@ export const SidebarCustomizeDialog = ({
                   >
                     {orderKey !== undefined && (
                       <SettingsCard>
-                        {items.map((item, itemIndex) => (
-                          <SidebarSortEntry
-                            key={JSON.stringify(item?.id ?? null)}
-                            entry={item}
-                            group={orderKey}
-                            ids={ids}
-                            index={itemIndex}
-                            nested={itemIndex > primary.length}
-                            trailing={
-                              item !== null &&
-                              section.id === SIDEBAR_MAIL &&
-                              onSetCounts !== undefined && (
-                                <SidebarCountSelect
-                                  label={`Count for ${item.label}`}
-                                  onChange={(enabled) => {
-                                    onSetCounts([item.id], enabled);
-                                  }}
-                                  value={
-                                    countEntries.includes(item.id)
-                                      ? "show"
-                                      : "hide"
-                                  }
-                                />
-                              )
-                            }
-                          />
-                        ))}
+                        <div className="p-1.5">
+                          {items.map((item, itemIndex) => (
+                            <SidebarSortEntry
+                              key={JSON.stringify(item?.id ?? null)}
+                              entry={item}
+                              group={orderKey}
+                              ids={ids}
+                              index={itemIndex}
+                              nested={itemIndex > primary.length}
+                              trailing={
+                                item !== null &&
+                                section.id === SIDEBAR_MAIL &&
+                                onSetCounts !== undefined && (
+                                  <SidebarCountSelect
+                                    label={`Count for ${item.label}`}
+                                    onChange={(enabled) => {
+                                      onSetCounts([item.id], enabled);
+                                    }}
+                                    value={
+                                      countEntries.includes(item.id)
+                                        ? "show"
+                                        : "hide"
+                                    }
+                                  />
+                                )
+                              }
+                            />
+                          ))}
+                        </div>
                       </SettingsCard>
                     )}
                   </SidebarSortEntry>

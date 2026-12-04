@@ -86,10 +86,13 @@ export const SidebarLabelNav = ({
   const [labelDialog, setLabelDialog] =
     useState<SidebarLabelDialogState | null>(null);
   const labelNavRef = useRef<HTMLElement>(null);
+  // Rows in the portalled More list anchor to its trigger, which stays put.
   const findLabelRow = (key: string) =>
     labelNavRef.current?.querySelector<HTMLElement>(
       `[data-sidebar-label-key="${CSS.escape(key)}"]`
-    ) ?? null;
+    ) ??
+    labelNavRef.current?.querySelector<HTMLElement>("[data-sidebar-more]") ??
+    null;
   if (
     labelDialog !== null &&
     (!canManage || labelDialog.request.mailboxId !== mailboxId)

@@ -5,7 +5,7 @@ import { createContext, useContext } from "react";
 import type { ComponentProps, ComponentPropsWithoutRef } from "react";
 
 import { cn } from "../../lib/cn";
-import { menuSurfaceClassName } from "./menu-chrome";
+import { menuListPaddingClassName, menuSurfaceClassName } from "./menu-chrome";
 import {
   anchoredPopupMotionClassName,
   anchoredTriggerClassName,
@@ -106,8 +106,11 @@ export const PopoverContent = ({
      * intentional move between anchors. Otherwise it stays where it opened.
      */
     followAnchorChanges?: boolean;
-    /** `compact` is a one-row action strip, e.g. Snooze beside Done. */
-    size?: "compact" | "default" | "sm";
+    /**
+     * `compact` is a one-row action strip, e.g. Snooze beside Done. `list`
+     * holds full-width rows such as navigation links that are not menu items.
+     */
+    size?: "compact" | "default" | "list" | "sm";
     scrollable?: boolean;
   }) => (
   <PopoverPortal>
@@ -129,9 +132,13 @@ export const PopoverContent = ({
             "flex items-center gap-2 p-1.5": size === "compact",
             "flex max-h-(--available-height) flex-col outline-none":
               chrome === "bare",
-            "max-h-(--available-height) overflow-y-auto": scrollable,
-            "max-w-sm min-w-52 p-4": chrome === "default" && size !== "compact",
+            "max-h-(--available-height) overflow-y-auto":
+              scrollable || size === "list",
+            "max-w-sm min-w-52": chrome === "default" && size !== "compact",
+            [menuListPaddingClassName]: size === "list",
             [menuSurfaceClassName]: chrome === "default",
+            "p-4":
+              chrome === "default" && size !== "compact" && size !== "list",
             "w-80 max-w-(--available-width)": size === "sm",
           },
           className
