@@ -49,8 +49,10 @@ import {
 } from "@quieter/ui/dropdown-menu";
 import { Icon } from "@quieter/ui/icon";
 import { IconButtonTooltip } from "@quieter/ui/icon-button-tooltip";
+import { reorderLayoutTransition } from "@quieter/ui/reorder-motion";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useRouter } from "@tanstack/react-router";
+import { m } from "motion/react";
 import { useState } from "react";
 import type { ReactNode } from "react";
 
@@ -99,8 +101,8 @@ export const SettingsSidebar = ({
     settingsRouteApi.useSearch();
   const { isTeamPending, organizations, organizationsState, team, teamId } =
     useSettingsTeam();
-  const { data: session, isPending: isSessionPending } =
-    authClient.useSession();
+  const { data: session } = authClient.useSession();
+  const hasResolvedTeam = team !== undefined && !isTeamPending;
   const warmBackToMail = () => {
     void warmInboxDestination({
       from,
@@ -110,31 +112,31 @@ export const SettingsSidebar = ({
       userId: session?.user.id,
     });
   };
-  const { data: details, isPending: areTeamDetailsPending } = useQuery({
+  const { data: details } = useQuery({
     ...fullOrganizationQueryOptions(teamId),
-    enabled: team !== undefined,
+    enabled: hasResolvedTeam,
   });
   const member = details?.members.find(
     (item) => item.userId === session?.user.id
   );
-  const canManage = canUpdateSettingsTeam(member?.role);
-  const isTeamNavPending =
-    isTeamPending ||
-    (team !== undefined &&
-      ((isSessionPending && !session) || areTeamDetailsPending));
+  const canManage = hasResolvedTeam && canUpdateSettingsTeam(member?.role);
   const navigationLink = (
     title: string,
     destination: SettingsDestination,
     selected: boolean
   ) => {
+    const disabled =
+      !hasResolvedTeam &&
+      (destination.tab === "organization" || destination.tab === "mailboxes");
     const warmDestinationData = () => {
-      if (preview === null) {
+      if (!disabled && preview === null) {
         void prefetchSettingsTab(queryClient, destination.tab);
       }
     };
     return (
       <SidebarNavItem
         active={selected}
+        disabled={disabled}
         key={title}
         aria-current={selected ? "page" : undefined}
         nativeButton={false}
@@ -146,6 +148,7 @@ export const SettingsSidebar = ({
         role="link"
         render={
           <Link
+            disabled={disabled}
             search={(previous) => ({
               ...previous,
               ...settingsDestinationSearch(destination, teamId),
@@ -300,29 +303,30 @@ export const SettingsSidebar = ({
                 Could not load teams.
               </p>
             )}
-            {team && !isTeamNavPending && (
-              <>
-                {TEAM_SETTINGS_NAV.filter((item) =>
-                  canAccessTeamSettingsView(item.view, canManage)
-                ).map((item) => (
-                  <div key={item.view}>
-                    {navigationLink(
-                      item.title,
-                      { organizationView: item.view, tab: "organization" },
-                      tab === "organization" &&
-                        organizationId !== "" &&
-                        settingsTeamSection(organizationView) === item.view
+            {(isTeamPending || team !== undefined) &&
+              TEAM_SETTINGS_NAV.filter((item) =>
+                canAccessTeamSettingsView(item.view, canManage)
+              ).map((item) => (
+                <m.div
+                  key={item.view}
+                  layout="position"
+                  transition={reorderLayoutTransition}
+                >
+                  {navigationLink(
+                    item.title,
+                    { organizationView: item.view, tab: "organization" },
+                    tab === "organization" &&
+                      organizationId !== "" &&
+                      settingsTeamSection(organizationView) === item.view
+                  )}
+                  {item.view === "members" &&
+                    navigationLink(
+                      "Mailboxes",
+                      { tab: "mailboxes" },
+                      tab === "mailboxes"
                     )}
-                    {item.view === "members" &&
-                      navigationLink(
-                        "Mailboxes",
-                        { tab: "mailboxes" },
-                        tab === "mailboxes"
-                      )}
-                  </div>
-                ))}
-              </>
-            )}
+                </m.div>
+              ))}
           </SettingsSidebarGroup>
         </SettingsSidebarNavigation>
       )}
