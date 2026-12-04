@@ -1,5 +1,5 @@
-import { execFile } from "node:child_process";
-import { mkdtemp, readFile, writeFile } from "node:fs/promises";
+import { execFile, spawnSync } from "node:child_process";
+import { mkdtemp, open, readFile, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
@@ -38,27 +38,45 @@ export const createControlMutationNativeFixture = async () => {
       "Native control checks require at least 3 GiB available memory."
     );
   }
-  const exported = await run(
-    "vp",
-    [
-      "exec",
-      "drizzle-kit",
-      "export",
-      "--dialect",
-      "postgresql",
-      "--schema",
-      "./src/schema.ts",
-      "--output",
-      "json",
-    ],
-    { cwd: path.join(root, "packages/database"), maxBuffer: 2 * 1024 * 1024 }
+  const directory = await mkdtemp(
+    path.join(tmpdir(), "quieter-control-native-")
   );
+  const exportPath = path.join(directory, "schema.json");
+  const destination = await open(exportPath, "w");
+  try {
+    // Drizzle's CLI can exit before a large piped stdout buffer is flushed.
+    const exported = spawnSync(
+      "vp",
+      [
+        "exec",
+        "drizzle-kit",
+        "export",
+        "--dialect",
+        "postgresql",
+        "--schema",
+        "./src/schema.ts",
+        "--output",
+        "json",
+      ],
+      {
+        cwd: path.join(root, "packages/database"),
+        stdio: ["ignore", destination.fd, "pipe"],
+      }
+    );
+    if (exported.status !== 0 || exported.error !== undefined) {
+      throw new Error("Could not export the management fixture schema.", {
+        cause: exported.error,
+      });
+    }
+  } finally {
+    await destination.close();
+  }
   const schema = z
     .object({
       statements: z.array(z.string()),
       status: z.literal("ok"),
     })
-    .parse(JSON.parse(exported.stdout));
+    .parse(JSON.parse(await readFile(exportPath, "utf-8")));
   const tables = new Set([
     "user",
     "organization",
@@ -113,9 +131,6 @@ export const createControlMutationNativeFixture = async () => {
         .replaceAll("--> statement-breakpoint", "")
     );
   }
-  const directory = await mkdtemp(
-    path.join(tmpdir(), "quieter-control-native-")
-  );
   const resourcePath = path.join(directory, "resource.json");
   let containerId: string | null = null;
   let client: ReturnType<typeof postgres> | null = null;
