@@ -54,7 +54,9 @@ export const createConnectorChatTools = (input: {
                   }
                 : { accounts, status: "success" as const };
             },
-            inputSchema: z.strictObject({ provider: connectorProviderSchema }),
+            inputSchema: z.strictObject({
+              provider: connectorProviderSchema.exclude(["microsoft_calendar"]),
+            }),
           }),
         };
   if (

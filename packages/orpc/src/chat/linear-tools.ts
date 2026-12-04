@@ -24,7 +24,8 @@ const linearConnectionIdSchema = z.string().min(1).max(256).meta({
     "The chosen connectionId from connector_list_accounts, or the user's exact legacy account selection.",
 });
 
-const LINEAR_MENTION_PATTERN = /(?:^|\s)@linear(?=$|\s|[,;:!?]|\.$)/iu;
+const LINEAR_MENTION_PATTERN =
+  /(?:^|[^\p{L}\p{N}_])@linear(?![\p{L}\p{N}_]|\.[\p{L}\p{N}])/iu;
 
 export const hasLinearConnectorMention = (text: string) =>
   LINEAR_MENTION_PATTERN.test(text);

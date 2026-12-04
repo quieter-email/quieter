@@ -19,11 +19,7 @@ import { ModelLabLogo } from "@quieter/app/features/chat/components/model-lab-lo
 import { getConnectorIcon } from "@quieter/app/lib/connector-icons";
 import { connectorsQueryOptions } from "@quieter/app/lib/connectors-query";
 import { orpc } from "@quieter/app/lib/orpc";
-import {
-  CONNECTOR_PROVIDERS,
-  connectorDisplayNames,
-  formatChatConnectorSelections,
-} from "@quieter/orpc/connectors/contracts";
+import { formatChatConnectorSelections } from "@quieter/orpc/connectors/contracts";
 import { connectorMentionPattern } from "@quieter/orpc/mail-agent/contracts";
 import { Button } from "@quieter/ui/button";
 import { cn } from "@quieter/ui/cn";
@@ -37,14 +33,12 @@ import { Icon } from "@quieter/ui/icon";
 import { IconButtonTooltip } from "@quieter/ui/icon-button-tooltip";
 import { Text } from "@quieter/ui/text";
 import { TokenField } from "@quieter/ui/token-field";
-import type {
-  TokenFieldHandle,
-  TokenFieldToken,
-} from "@quieter/ui/token-field";
+import type { TokenFieldHandle } from "@quieter/ui/token-field";
 import { useQuery } from "@tanstack/react-query";
 import { useId, useState } from "react";
 import type { KeyboardEvent, ReactNode, RefObject, SubmitEvent } from "react";
 
+import { chatConnectorTokens } from "../domain/chat-connector-tokens";
 import { getSelectedChatModel } from "../domain/chat-model-options";
 import {
   getChatSlashCommand,
@@ -168,32 +162,26 @@ export const ChatComposer = ({
     commandStatus = "No matching models.";
   }
   const currentModel = getSelectedChatModel(model)?.value ?? "auto";
-  const tokens: TokenFieldToken[] = CONNECTOR_PROVIDERS.map((provider) => {
-    const icon = getConnectorIcon(provider);
-    return {
-      iconClassName: cn("size-4", icon.className),
-      iconSrc: icon.src,
-      id: provider,
-      label: connectorDisplayNames[provider],
-      match: "literal",
-      text: `[[connector:${provider}]]`,
-    };
-  });
+  const tokens = [...chatConnectorTokens];
   const legacyLabels = new Map<string, string>(
     connectors.data?.connectors.flatMap((connector) =>
-      connector.accounts.map(
-        (account) =>
-          [`@[connection:${account.id}]`, connector.displayName] as const
-      )
+      connector.accounts
+        .filter((account) => account.status === "connected")
+        .map(
+          (account) =>
+            [`@[connection:${account.id}]`, connector.displayName] as const
+        )
     )
   );
   for (const [mention] of input.matchAll(connectorMentionPattern)) {
     if (!tokens.some((token) => token.text === mention)) {
+      const label = legacyLabels.get(mention);
       tokens.push({
         id: mention,
-        label: legacyLabels.get(mention) ?? "Unavailable connector",
+        label: label ?? "Unavailable connector",
         match: "literal",
         text: mention,
+        tone: label === undefined ? "orange" : undefined,
       });
     }
   }

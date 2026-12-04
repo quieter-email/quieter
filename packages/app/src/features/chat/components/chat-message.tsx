@@ -26,6 +26,8 @@ import { Surface } from "@quieter/ui/surface";
 import { Text } from "@quieter/ui/text";
 import { Textarea } from "@quieter/ui/textarea";
 import { toast } from "@quieter/ui/toast";
+import { TokenField } from "@quieter/ui/token-field";
+import type { TokenFieldHandle } from "@quieter/ui/token-field";
 import type { UIMessage } from "ai";
 import {
   lazy,
@@ -36,6 +38,8 @@ import {
   useState,
 } from "react";
 import type { ComponentProps, KeyboardEvent, ReactNode } from "react";
+
+import { chatConnectorTokens } from "../domain/chat-connector-tokens";
 
 export const preloadChatMarkdown = async () => {
   const { MarkdownContent } = await import("./markdown-content");
@@ -127,6 +131,9 @@ const UserMessage = ({
   const focusEditor = useCallback((textarea: HTMLTextAreaElement | null) => {
     textarea?.focus();
   }, []);
+  const focusTokenEditor = useCallback((editor: TokenFieldHandle | null) => {
+    editor?.focus();
+  }, []);
   const cancelEdit = () => {
     restoreEditFocus.current = true;
     setDraft(null);
@@ -140,19 +147,19 @@ const UserMessage = ({
   };
   const editing = edit !== undefined && draft !== null;
   const revisedText = draft?.trim() ?? "";
+  const displayText = formatChatConnectorSelections(text);
+  const overLimit = revisedText.length > CHAT_PROMPT_MAX_LENGTH;
   const canSend =
     editing &&
     !edit.disabled &&
+    !overLimit &&
     revisedText !== "" &&
     revisedText !== text.trim();
 
   return (
     <div className="group/message flex items-center justify-end gap-1">
       {onQuote && !editing ? (
-        <QuoteMessage
-          onQuote={onQuote}
-          text={formatChatConnectorSelections(text)}
-        />
+        <QuoteMessage onQuote={onQuote} text={displayText} />
       ) : null}
       {edit !== undefined && !editing ? (
         <div className="opacity-0 transition-opacity group-hover/message:opacity-100 focus-within:opacity-100 [@media(pointer:coarse)]:opacity-100">
@@ -200,17 +207,36 @@ const UserMessage = ({
               }
             }}
           >
-            <Textarea
-              aria-label="Edited message"
-              maxLength={CHAT_PROMPT_MAX_LENGTH}
-              onChange={(event) => {
-                setDraft(event.target.value);
-              }}
-              onKeyDown={handleEditKeyDown}
-              ref={focusEditor}
-              value={draft}
-              variant="composer"
-            />
+            {displayText === text ? (
+              <Textarea
+                aria-label="Edited message"
+                maxLength={CHAT_PROMPT_MAX_LENGTH}
+                onChange={(event) => {
+                  setDraft(event.target.value);
+                }}
+                onKeyDown={handleEditKeyDown}
+                ref={focusEditor}
+                value={draft}
+                variant="composer"
+              />
+            ) : (
+              <TokenField
+                aria-label="Edited message"
+                onChange={setDraft}
+                onKeyDown={handleEditKeyDown}
+                ref={focusTokenEditor}
+                size="composer"
+                tokens={chatConnectorTokens}
+                trigger={null}
+                value={draft}
+              />
+            )}
+            {overLimit ? (
+              <Text aria-live="polite" size="sm" tone="destructive">
+                Shorten your message to{" "}
+                {CHAT_PROMPT_MAX_LENGTH.toLocaleString()} characters to send it.
+              </Text>
+            ) : null}
             <div
               // oxlint-disable-next-line shadcn/no-arbitrary-values -- Expanding the footer's grid track moves the messages below in normal flow.
               className="grid grid-rows-[1fr] duration-(--app-motion-duration-enter) ease-(--app-motion-ease-out) motion-safe:transition-[grid-template-rows] motion-safe:starting:grid-rows-[0fr]"
@@ -245,7 +271,7 @@ const UserMessage = ({
           </form>
         ) : (
           <Text className="wrap-anywhere whitespace-pre-wrap">
-            {formatChatConnectorSelections(text)}
+            {displayText}
           </Text>
         )}
       </Surface>
