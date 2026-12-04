@@ -1,5 +1,6 @@
 "use client";
 
+import { getManagedMailboxSettingsQueryKey } from "@quieter/app/features/settings/components/managed-mailbox-settings-query";
 import {
   getDemoLabelAutomation,
   saveDemoLabelAutomation,
@@ -55,7 +56,12 @@ export const AutoLabelSwitch = ({
       } else {
         await mutateAsync({ enabled: nextEnabled, mailboxId });
       }
-      await queryClient.invalidateQueries({ queryKey: getMailboxesQueryKey() });
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: getMailboxesQueryKey() }),
+        queryClient.invalidateQueries({
+          queryKey: getManagedMailboxSettingsQueryKey(mailboxId),
+        }),
+      ]);
     } catch (error) {
       toastError(error, {
         boundary: "auto-labeling",

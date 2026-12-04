@@ -1,15 +1,18 @@
 import { getSettingsReturnTo } from "@quieter/app/features/settings/components/mailboxes-settings-shared";
+import { getManagedMailboxSettingsQueryKey as getManagedDetailsQueryKey } from "@quieter/app/features/settings/components/managed-mailbox-settings-query";
 import { getOrganizationMailDomainsQueryKey } from "@quieter/app/features/settings/components/organization-settings/mail-domains";
 import { authClient } from "@quieter/app/lib/auth";
 import { calendarAccountsQueryOptions } from "@quieter/app/lib/calendar-query";
 import { toastError } from "@quieter/app/lib/error-toast";
 import { openGoogleAccountLink } from "@quieter/app/lib/google-account-link";
 import { mailCache } from "@quieter/app/lib/mail-cache";
+import { invalidateMailboxMessageQueries } from "@quieter/app/lib/mail/inbox-query/query-cache";
 import {
   getGmailUnreadCountsQueryKey,
   getMailboxesQueryKey,
 } from "@quieter/app/lib/mailboxes-query";
 import { orpc } from "@quieter/app/lib/orpc";
+import { getOrganizationApiMailboxId } from "@quieter/mail/messages";
 import type { RouterOutputs } from "@quieter/orpc";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
@@ -29,9 +32,6 @@ type MailboxFlagPatch = {
   includeApiSentMessages?: boolean;
   name?: string;
 };
-
-const getManagedDetailsQueryKey = (mailboxId: string) =>
-  ["mail", "managed-mailbox-details", mailboxId] as const;
 
 /**
  * Toggling an intelligence feature is reversible, so the switch moves at once
@@ -289,6 +289,38 @@ export const useMailboxDetailMutations = (
       ]);
     },
   });
+  const setManagedMailboxPreferenceMutation = useMutation(
+    orpc.mail.setManagedMailboxPreference.mutationOptions({
+      mutationKey: [
+        "mail",
+        "set-managed-mailbox-preference",
+        selectedMailboxId,
+      ],
+      onError: (error) => {
+        toastError(error, {
+          boundary: "mailbox-settings",
+          fallback: "Could not update mailbox.",
+        });
+      },
+      onSettled: async (_data, _error, input) => {
+        const detailsKey = getManagedDetailsQueryKey(input.mailboxId);
+        const details =
+          queryClient.getQueryData<ManagedDetailsQueryData>(detailsKey);
+        await Promise.all([
+          invalidateMailboxes(),
+          queryClient.invalidateQueries({ queryKey: detailsKey }),
+          input.key === "includeApiSentMessages" &&
+            invalidateMailboxMessageQueries(queryClient, input.mailboxId),
+          input.key === "includeApiSentMessages" &&
+            details !== undefined &&
+            invalidateMailboxMessageQueries(
+              queryClient,
+              getOrganizationApiMailboxId(details.mailbox.organizationId)
+            ),
+        ]);
+      },
+    })
+  );
   const startGmailConnection = async (input?: {
     mailboxId?: string;
     organizationId?: string;
@@ -324,6 +356,7 @@ export const useMailboxDetailMutations = (
     setManagedMailboxAccessModeMutation,
     setManagedMailboxDivisionGrantMutation,
     setManagedMailboxGrantMutation,
+    setManagedMailboxPreferenceMutation,
     startGmailConnection,
     updateManagedMailboxMutation,
   };
