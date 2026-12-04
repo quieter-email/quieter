@@ -33,7 +33,7 @@
     "build": "vp pack"
   },
   "devDependencies": {
-    "@quieter/config": "workspace:*",
+    "@quieter/config": "link:../config",
     "@quieter/management-sdk": "workspace:*",
     "@types/node": "catalog:",
     "typescript": "catalog:",

@@ -21,3 +21,5 @@ The publishing job builds and packs the workspace SDK with Vite+ so the tarball 
 ## Management packages
 
 `@quieter/management-sdk` and `@quieter/management-cli` have their own compatibility and release lifecycle. See [Management SDK and CLI](management-sdk.md) for local installation and validation.
+
+The management packages link unversioned build dependencies locally so the package manager can pack the tarballs. Installed tarballs depend only on public runtime packages.

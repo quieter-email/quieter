@@ -1686,7 +1686,7 @@ importers:
   packages/management-cli:
     devDependencies:
       '@quieter/config':
-        specifier: workspace:*
+        specifier: link:../config
         version: link:../config
       '@quieter/management-sdk':
         specifier: workspace:*
@@ -1714,10 +1714,10 @@ importers:
         version: 4.6.7
     devDependencies:
       '@quieter/config':
-        specifier: workspace:*
+        specifier: link:../config
         version: link:../config
       '@quieter/orpc':
-        specifier: workspace:*
+        specifier: link:../orpc
         version: link:../orpc
       typescript:
         specifier: 'catalog:'
