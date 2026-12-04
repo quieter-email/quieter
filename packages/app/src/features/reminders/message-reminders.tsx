@@ -332,7 +332,7 @@ export const MessageReminderSuggestion = ({
     return null;
   }
   return (
-    <Surface className="mt-3" padding="dense" variant="section">
+    <Surface className="mt-3" padding="compact" variant="section">
       <div className="flex items-center gap-1">
         <Button
           className="min-w-0 flex-1"

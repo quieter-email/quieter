@@ -890,7 +890,7 @@ export const LabelsWorkspacePanel = ({
                     enabled,
                   });
                 }}
-                size="xs"
+                size="sm"
               >
                 <SwitchThumb />
               </Switch>

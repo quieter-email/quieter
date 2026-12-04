@@ -24,7 +24,6 @@ const textareaVariants = cva(
           "[field-sizing:content] max-h-40 min-h-9 resize-none rounded-none border-0 bg-transparent px-1 py-2 text-body-sm focus-visible:ring-0",
         // Auto-growing composer field, e.g. the chat input.
         composer: composerStyles,
-        "composer-action": `${composerStyles} pr-12`,
         default: "",
         // Bordered editor for text edited in place inside a row.
         inline:

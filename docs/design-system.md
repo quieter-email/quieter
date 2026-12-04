@@ -40,7 +40,7 @@ Before changing a UI, read the relevant component and its closest existing calle
 | Compound mailbox address | `InputGroup`, `Input chrome="attached"`, `InputAddon`, attached `SelectTrigger` |
 | Choice or boolean | `Select`, `Checkbox`, `Switch`, `RadioGroup`, `Toggle` |
 | Category or status badge | `Pill`, with domain-to-tone mapping in the app |
-| Modal, destructive confirmation, mobile panel | `Dialog`, `AlertDialog`, `Drawer` |
+| Modal, destructive confirmation, full-page editor | `Dialog`, `AlertDialog`, `FullPageDialog` |
 | Overlay finishing actions | Shared overlay footer or `ActionFooter` |
 | Workspace panel | `WorkspaceSection`, `WorkspaceSidebar` |
 | Sliding workspace sidebar | `WorkspaceDock` |

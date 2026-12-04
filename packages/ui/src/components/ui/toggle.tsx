@@ -29,21 +29,14 @@ const toggleGroupVariants = cva(
 );
 
 const toggleVariants = cva(
-  "relative isolate inline-flex shrink-0 items-center justify-center gap-2 bg-transparent font-medium whitespace-nowrap select-none focus-visible:ring-1 focus-visible:ring-ring focus-visible:outline-hidden disabled:pointer-events-none disabled:opacity-50 [&_svg]:pointer-events-none [&_svg]:size-3.5 [&_svg]:shrink-0",
+  "relative isolate inline-flex shrink-0 items-center justify-center gap-2 rounded-md bg-transparent font-medium whitespace-nowrap text-muted-fg select-none hover:text-fg focus-visible:ring-1 focus-visible:ring-ring focus-visible:outline-hidden active:text-fg disabled:pointer-events-none disabled:opacity-50 data-pressed:text-fg [&_svg]:pointer-events-none [&_svg]:size-3.5 [&_svg]:shrink-0",
   {
-    defaultVariants: { size: "default", variant: "default" },
+    defaultVariants: { size: "default" },
     variants: {
       size: {
         compact: "h-6 px-2.5 text-caption",
         default: "h-8 px-3.5 text-body-sm",
         sm: "h-7 px-2.5 text-body-sm",
-      },
-      variant: {
-        default:
-          "rounded-md text-muted-fg hover:text-fg active:text-fg data-pressed:text-fg",
-        pill: "rounded-full border border-border px-3 text-caption text-muted-fg hover:text-fg data-pressed:border-primary data-pressed:text-primary-fg data-pressed:hover:text-primary-fg",
-        secondary:
-          "rounded-md text-muted-fg hover:text-fg active:text-fg data-pressed:text-secondary-fg",
       },
     },
   }
@@ -75,23 +68,17 @@ export const ToggleGroup = ({
 export const Toggle = ({
   className,
   size = "default",
-  variant = "default",
   ...props
 }: ComponentPropsWithoutRef<typeof TogglePrimitive> &
   VariantProps<typeof toggleVariants>) => {
   const selectionId = use(ToggleSelectionContext);
   return (
     <TogglePrimitive
-      className={cn(toggleVariants({ size, variant }), className)}
+      className={cn(toggleVariants({ size }), className)}
       {...props}
       render={(toggleProps, state) => (
         <button {...toggleProps} type="button">
-          {state.pressed && (
-            <SelectionIndicator
-              layoutId={selectionId}
-              variant={variant === "pill" ? "primary" : (variant ?? "default")}
-            />
-          )}
+          {state.pressed && <SelectionIndicator layoutId={selectionId} />}
           {toggleProps.children}
         </button>
       )}

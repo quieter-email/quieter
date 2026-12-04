@@ -130,7 +130,7 @@ export const DialogCloseButton = ({
   // special-purpose treatments do not belong in dialog footers.
   variant?: Exclude<
     ButtonProps["variant"],
-    "card" | "chip" | "keycap" | "option" | "overlay" | "result"
+    "card" | "chip" | "option" | "overlay" | "result"
   >;
 }) => (
   <DialogPrimitive.Close

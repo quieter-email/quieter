@@ -24,7 +24,6 @@ export const buttonVariants = cva(
           "compact",
           "icon",
           "icon-2xs",
-          "icon-lg",
           "icon-sm",
           "icon-xs",
           "text",
@@ -39,7 +38,6 @@ export const buttonVariants = cva(
           "default",
           "destructive",
           "ghost",
-          "keycap",
           "outline",
           "overlay",
           "result",
@@ -130,7 +128,6 @@ export const buttonVariants = cva(
         icon: "size-8 p-0 [&_svg]:size-4",
         // Dense row control sized like the color swatch trigger beside it.
         "icon-2xs": "size-5 p-0 [&_svg]:size-3.5",
-        "icon-lg": "size-9 p-0 [&_svg]:size-4.5",
         "icon-sm": "size-7 p-0 [&_svg]:size-3.5",
         "icon-xs": "size-6 p-0 [&_svg]:size-3.5",
         // Text that opens a small bordered input or inline textarea in place.
@@ -156,8 +153,6 @@ export const buttonVariants = cva(
           "bg-transparent text-muted-fg hover:bg-muted hover:text-fg aria-[current=page]:bg-selection aria-[current=page]:text-fg aria-[current=true]:bg-selection aria-[current=true]:text-fg",
         "inline-edit":
           "h-5 min-w-0 shrink justify-start rounded-none border-0 bg-transparent p-0 text-left text-body font-normal text-fg active:scale-100",
-        keycap:
-          "h-16 min-w-16 rounded-lg bg-detail px-5 font-normal text-title-sm text-fg hover:bg-control-hover active:bg-control-active",
         link: "rounded-sm border-0 bg-transparent text-left text-fg underline decoration-border-strong underline-offset-2 transition-colors duration-(--app-motion-duration-feedback) hover:decoration-current",
         // Segmented option, e.g. the rule-builder choices. The selected look
         // follows aria-pressed so callers only pass the state.

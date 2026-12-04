@@ -7,7 +7,6 @@ import { createContext, useContext } from "react";
 import type { ComponentPropsWithoutRef } from "react";
 
 import { cn } from "../../lib/cn";
-import { inputControlClassName } from "./input-chrome";
 import { surfaceVariants } from "./surface";
 
 const ToolbarChromeContext = createContext<"default" | "inset">("default");
@@ -117,33 +116,6 @@ export const ToolbarButton = ({
     />
   );
 };
-
-export const ToolbarLink = ({
-  className,
-  ...props
-}: ComponentPropsWithoutRef<typeof ToolbarPrimitive.Link>) => {
-  const chrome = useContext(ToolbarChromeContext);
-  return (
-    <ToolbarPrimitive.Link
-      className={cn(toolbarButtonVariants({ chrome }), className)}
-      {...props}
-    />
-  );
-};
-
-export const ToolbarInput = ({
-  className,
-  ...props
-}: ComponentPropsWithoutRef<typeof ToolbarPrimitive.Input>) => (
-  <ToolbarPrimitive.Input
-    className={cn(
-      inputControlClassName,
-      "h-8 min-w-32 rounded-md border border-border bg-detail px-3 text-body-sm shadow-sm read-only:cursor-default read-only:bg-detail dark:border-transparent",
-      className
-    )}
-    {...props}
-  />
-);
 
 export const ToolbarSeparator = ({
   className,

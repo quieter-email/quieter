@@ -15,26 +15,6 @@ export const Progress = ({
   />
 );
 
-export const ProgressLabel = ({
-  className,
-  ...props
-}: ComponentPropsWithoutRef<typeof ProgressPrimitive.Label>) => (
-  <ProgressPrimitive.Label
-    className={cn("text-body font-medium text-fg", className)}
-    {...props}
-  />
-);
-
-export const ProgressValue = ({
-  className,
-  ...props
-}: ComponentPropsWithoutRef<typeof ProgressPrimitive.Value>) => (
-  <ProgressPrimitive.Value
-    className={cn("text-body text-muted-fg", className)}
-    {...props}
-  />
-);
-
 export const ProgressTrack = ({
   className,
   ...props

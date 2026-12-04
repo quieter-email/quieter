@@ -51,7 +51,6 @@ export const surfaceVariants = cva("", {
       comfortable: "p-6",
       compact: "p-2",
       default: "p-4",
-      dense: "p-2",
       none: "p-0",
       snug: "p-3",
       // Keeps floating tray controls concentric with its corners.
@@ -62,9 +61,7 @@ export const surfaceVariants = cva("", {
       // Control tray that floats over scrolling content, e.g. the mail
       // selection actions. It shares the popup fill so it reads above the list.
       floating: `${popupSurfaceClassName} flex min-w-0 items-center gap-1 rounded-section`,
-      panel: "rounded-panel bg-panel",
       section: "rounded-section bg-section",
-      selection: "rounded-md bg-selection",
     },
   },
 });

@@ -21,13 +21,3 @@ export const Fieldset = ({
     {...props}
   />
 );
-
-export const FieldsetLegend = ({
-  className,
-  ...props
-}: ComponentPropsWithoutRef<typeof FieldsetPrimitive.Legend>) => (
-  <FieldsetPrimitive.Legend
-    className={cn("px-1 text-body font-medium text-fg", className)}
-    {...props}
-  />
-);
