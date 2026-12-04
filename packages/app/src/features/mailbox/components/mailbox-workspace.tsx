@@ -26,12 +26,7 @@ import {
 import { useDemoModeEnabled } from "@quieter/app/features/settings/domain/demo-mode-setting";
 import { useManagedDemoModeEnabled } from "@quieter/app/features/settings/domain/managed-demo-mode-setting";
 import { useCharacterShortcutsEnabled } from "@quieter/app/features/settings/domain/shortcut-hints-setting";
-import {
-  scheduleBackgroundPrefetch,
-  warmCalendarDestination,
-  warmComposeDestination,
-  warmSettingsDestination,
-} from "@quieter/app/lib/background-prefetch";
+import { warmCalendarDestination } from "@quieter/app/lib/background-prefetch";
 import {
   chatQueryOptions,
   chatsQueryOptions,
@@ -45,7 +40,6 @@ import { getMailboxesQueryKey } from "@quieter/app/lib/mailboxes-query";
 import { orpc } from "@quieter/app/lib/orpc";
 import { getErrorMessage } from "@quieter/app/lib/orpc-errors";
 import { usePreviewPersona } from "@quieter/app/lib/preview-personas";
-import { mailboxSearchSchema } from "@quieter/app/route-search";
 import { toast } from "@quieter/ui/toast";
 import { useHotkey } from "@tanstack/react-hotkeys";
 import {
@@ -1019,62 +1013,6 @@ export const MailboxWorkspace = ({ user }: MailboxWorkspaceProps) => {
     writableMailboxes.find((mailbox) => mailbox.id === selectedMailboxId)?.id ??
     writableMailboxes[0]?.id ??
     null;
-  useEffect(() => {
-    const enabled = isWorkspaceReady && Boolean(sessionUserId);
-    return enabled
-      ? scheduleBackgroundPrefetch(queryClient, async (signal) => {
-          await Promise.allSettled([
-            warmSettingsDestination({
-              isSandboxMode: previewPersona !== null || isSandboxMode,
-              queryClient,
-              router,
-              signal,
-            }),
-            warmComposeDestination({
-              isSandboxMode: previewPersona !== null || isSandboxMode,
-              mailboxId: newComposeMailboxId ?? selectedMailboxId,
-              queryClient,
-              signal,
-            }),
-            loadSnippetWorkspace(),
-          ]);
-        })
-      : undefined;
-  }, [
-    isSandboxMode,
-    isWorkspaceReady,
-    newComposeMailboxId,
-    previewPersona,
-    queryClient,
-    router,
-    selectedMailboxId,
-    sessionUserId,
-  ]);
-  const calendarActive = workspace === "calendar";
-  useEffect(() => {
-    const enabled =
-      isWorkspaceReady && sessionUserId !== undefined && !calendarActive;
-    return enabled
-      ? scheduleBackgroundPrefetch(queryClient, async (signal) => {
-          await warmCalendarDestination({
-            eventScope: {
-              route: mailboxSearchSchema.parse(router.state.location.search),
-              signal,
-            },
-            isSandboxMode: previewPersona !== null,
-            queryClient,
-            userId: sessionUserId,
-          });
-        })
-      : undefined;
-  }, [
-    calendarActive,
-    isWorkspaceReady,
-    previewPersona,
-    queryClient,
-    router,
-    sessionUserId,
-  ]);
   useEffect(() => {
     if (
       !isWorkspaceReady ||

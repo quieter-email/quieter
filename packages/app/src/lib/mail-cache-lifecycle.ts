@@ -1,5 +1,7 @@
+import type { ThreadMessagesResult } from "@quieter/app/lib/mail";
 import { mailCache } from "@quieter/app/lib/mail-cache";
 import { clearRegisteredMailHtmlCaches } from "@quieter/app/lib/mail-html-cache-reset";
+import { pendingMailMutations } from "@quieter/app/lib/mail-mutation-state";
 import { disposeMailboxMutations } from "@quieter/app/lib/mail-mutations";
 import {
   getThreadQueryKey,
@@ -84,7 +86,9 @@ const preloaders = new WeakMap<
 >();
 
 const preloadAttachments = new WeakMap<QueryClient, Set<() => void>>();
-export const THREAD_PRELOAD_LIMIT = 60;
+export const THREAD_PRELOAD_LIMIT = 10;
+const MAX_INACTIVE_THREADS = 40;
+const INACTIVE_THREAD_BODY_BUDGET = 32 * 1024 * 1024;
 
 export const attachThreadPreloader = (client: QueryClient): ThreadPreloader => {
   const attachmentOwner = Symbol("thread-preloader");
@@ -315,7 +319,83 @@ export const bindMailCache = (client: QueryClient) => {
     connection.addEventListener("change", schedule);
   }
 
-  const unsubscribe = client.getQueryCache().subscribe((event) => {
+  const cache = client.getQueryCache();
+  let threadCacheScheduled = false;
+  const scheduleThreadCacheReconciliation = () => {
+    if (threadCacheScheduled) {
+      return;
+    }
+    threadCacheScheduled = true;
+    queueMicrotask(() => {
+      if (disposed) {
+        return;
+      }
+      const nextPinned = new Set<string>();
+      const inactive = [];
+      const pending = pendingMailMutations.get(client);
+      let inactiveBytes = 0;
+      for (const query of cache.findAll({ queryKey: ["message-thread"] })) {
+        const data = client.getQueryData<ThreadMessagesResult>(query.queryKey);
+        const [_root, _version, mailboxId] = query.queryKey;
+        if (query.isActive()) {
+          nextPinned.add(`quieter-cache-${query.queryHash}`);
+          for (const { id } of data?.messages ?? []) {
+            nextPinned.add(`body-${JSON.stringify([mailboxId, id])}`);
+          }
+        } else if (
+          query.getObserversCount() === 0 &&
+          query.state.fetchStatus === "idle" &&
+          data !== undefined &&
+          typeof mailboxId === "string" &&
+          pending?.has(mailboxId) !== true
+        ) {
+          let bytes = 0;
+          for (const { bodyHtml, bodyText } of data.messages) {
+            bytes += 2 * ((bodyHtml?.length ?? 0) + (bodyText?.length ?? 0));
+          }
+          inactiveBytes += bytes;
+          inactive.push({ bytes, query });
+        }
+      }
+      for (const entry of pinned) {
+        if (!nextPinned.has(entry)) {
+          mailCache.protect(entry, false);
+        }
+      }
+      for (const entry of nextPinned) {
+        if (!pinned.has(entry)) {
+          mailCache.protect(entry, true);
+        }
+      }
+      pinned = nextPinned;
+      if (
+        inactive.length > MAX_INACTIVE_THREADS ||
+        inactiveBytes > INACTIVE_THREAD_BODY_BUDGET
+      ) {
+        inactive.sort(
+          (left, right) =>
+            right.query.state.dataUpdatedAt - left.query.state.dataUpdatedAt
+        );
+        let kept = 0;
+        let keptBytes = 0;
+        for (const { bytes, query } of inactive) {
+          if (
+            kept === MAX_INACTIVE_THREADS ||
+            keptBytes + bytes > INACTIVE_THREAD_BODY_BUDGET
+          ) {
+            cache.remove(query);
+          } else {
+            kept += 1;
+            keptBytes += bytes;
+          }
+        }
+      }
+      threadCacheScheduled = false;
+    });
+  };
+  scheduleThreadCacheReconciliation();
+
+  const unsubscribe = cache.subscribe((event) => {
     const rawKey: unknown = event.query.queryKey;
     if (!Array.isArray(rawKey)) {
       return;
@@ -399,31 +479,15 @@ export const bindMailCache = (client: QueryClient) => {
       }
     }
     if (key[0] === "message-thread") {
-      const next = new Set<string>();
-      for (const query of client
-        .getQueryCache()
-        .findAll({ queryKey: ["message-thread"], type: "active" })) {
-        next.add(`quieter-cache-${query.queryHash}`);
-        const parsed = threadSchema.safeParse(query.state.data);
-        if (parsed.success) {
-          for (const message of parsed.data.messages) {
-            next.add(`body-${JSON.stringify([query.queryKey[2], message.id])}`);
-          }
-        }
+      if (
+        event.type === "observerAdded" ||
+        event.type === "observerRemoved" ||
+        event.type === "observerOptionsUpdated" ||
+        event.type === "removed" ||
+        (event.type === "updated" && event.query.state.fetchStatus === "idle")
+      ) {
+        scheduleThreadCacheReconciliation();
       }
-      for (const entry of pinned) {
-        if (!next.has(entry)) {
-          mailCache.protect(entry, false);
-        }
-      }
-      for (const entry of next) {
-        if (!pinned.has(entry)) {
-          mailCache.protect(entry, true);
-        }
-      }
-      pinned = next;
-    }
-    if (key[0] === "message-thread") {
       schedule();
     }
   });
