@@ -13,6 +13,7 @@ import type { Query, QueryClient, QueryKey } from "@tanstack/react-query";
 type IntentInput = {
   mailboxId: string;
   targets: string[];
+  batchGroup?: symbol;
   coalesceKey?: string;
   apply?: () => void;
   execute: () => Promise<(() => void) | undefined>;
@@ -239,7 +240,14 @@ const createCoordinator = (client: QueryClient) => {
     for (const [index, intent] of intents.entries()) {
       if (
         intent.started ||
-        intents.slice(0, index).some((previous) => overlaps(previous, intent))
+        intents
+          .slice(0, index)
+          .some(
+            (previous) =>
+              (intent.batchGroup !== undefined &&
+                previous.batchGroup === intent.batchGroup) ||
+              overlaps(previous, intent)
+          )
       ) {
         continue;
       }

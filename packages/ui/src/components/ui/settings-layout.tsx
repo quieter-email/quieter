@@ -264,6 +264,7 @@ export const SettingsRowLayout = ({
 );
 
 export const SettingsNavigationRow = ({
+  badge,
   description,
   disabled,
   icon,
@@ -272,6 +273,7 @@ export const SettingsNavigationRow = ({
   onIntent,
   title,
 }: {
+  badge?: ReactNode;
   description: string;
   disabled?: boolean;
   icon?: ReactNode;
@@ -303,13 +305,11 @@ export const SettingsNavigationRow = ({
       </div>
     ) : null}
     <span className="min-w-0 flex-1">
-      <span
-        className={cn(
-          "block truncate",
-          settingsSurfaceVariants({ variant: "title" })
-        )}
-      >
-        {title}
+      <span className="flex items-center gap-2">
+        <span className={settingsSurfaceVariants({ variant: "title" })}>
+          {title}
+        </span>
+        {badge}
       </span>
       <span
         className={cn(

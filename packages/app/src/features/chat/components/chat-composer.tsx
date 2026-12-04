@@ -19,6 +19,7 @@ import { ModelLabLogo } from "@quieter/app/features/chat/components/model-lab-lo
 import { getConnectorIcon } from "@quieter/app/lib/connector-icons";
 import { connectorsQueryOptions } from "@quieter/app/lib/connectors-query";
 import { orpc } from "@quieter/app/lib/orpc";
+import { formatChatConnectorSelections } from "@quieter/orpc/connectors/contracts";
 import { connectorMentionPattern } from "@quieter/orpc/mail-agent/contracts";
 import { Button } from "@quieter/ui/button";
 import { cn } from "@quieter/ui/cn";
@@ -28,25 +29,16 @@ import {
   ComposerContextChip,
   PromptComposerFrame,
 } from "@quieter/ui/composer-chrome";
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuTrigger,
-} from "@quieter/ui/dropdown-menu";
 import { Icon } from "@quieter/ui/icon";
 import { IconButtonTooltip } from "@quieter/ui/icon-button-tooltip";
 import { Text } from "@quieter/ui/text";
 import { TokenField } from "@quieter/ui/token-field";
-import type {
-  TokenFieldHandle,
-  TokenFieldToken,
-} from "@quieter/ui/token-field";
+import type { TokenFieldHandle } from "@quieter/ui/token-field";
 import { useQuery } from "@tanstack/react-query";
-import { useNavigate } from "@tanstack/react-router";
-import { useId, useRef, useState } from "react";
+import { useId, useState } from "react";
 import type { KeyboardEvent, ReactNode, RefObject, SubmitEvent } from "react";
 
+import { chatConnectorTokens } from "../domain/chat-connector-tokens";
 import { getSelectedChatModel } from "../domain/chat-model-options";
 import {
   getChatSlashCommand,
@@ -132,9 +124,6 @@ export const ChatComposer = ({
   const listId = useId();
   const overLimit = input.trim().length > CHAT_PROMPT_MAX_LENGTH;
   const [cursor, setCursor] = useState<CommandCursor | null>(null);
-  const selectionRef = useRef<{ end: number; start: number } | undefined>(
-    undefined
-  );
   const command =
     disabled || cursor === null || cursor.phase === "dismissed"
       ? null
@@ -146,10 +135,15 @@ export const ChatComposer = ({
       command.kind !== "model" &&
       cursor?.phase === "focused",
   });
+  const connectors = useQuery(connectorsQueryOptions());
+  const connected = connectors.data?.connectors.filter(
+    (connector) =>
+      connector.supportsChatTools && connector.status === "connected"
+  );
   const commands =
     command === null
       ? []
-      : getChatSlashItems(command, snippets.data?.snippets ?? []);
+      : getChatSlashItems(command, snippets.data?.snippets ?? [], connected);
   const commandOpen =
     command !== null && (command.kind !== "commands" || commands.length > 0);
   const menuVisible = commandOpen && cursor?.phase === "focused";
@@ -168,54 +162,26 @@ export const ChatComposer = ({
     commandStatus = "No matching models.";
   }
   const currentModel = getSelectedChatModel(model)?.value ?? "auto";
-  const navigate = useNavigate();
-  const connectors = useQuery(connectorsQueryOptions());
-  const connectorData = connectors.data;
-  const needsReconnect =
-    connectorData?.connectors.some((connector) =>
-      connector.accounts.some((account) => account.status === "needs_reconnect")
-    ) ?? false;
-  const connectedAccounts: TokenFieldToken[] =
-    connectorData?.connectors.flatMap((connector) =>
+  const tokens = [...chatConnectorTokens];
+  const legacyLabels = new Map<string, string>(
+    connectors.data?.connectors.flatMap((connector) =>
       connector.accounts
         .filter((account) => account.status === "connected")
-        .map((account) => {
-          const icon = getConnectorIcon(connector.provider);
-          const workspace = account.providerWorkspaceName;
-          const name = account.accountEmail ?? account.displayName ?? "Account";
-          return {
-            iconClassName: cn("size-4", icon.className),
-            iconSrc: icon.src,
-            id: account.id,
-            label: `${connector.displayName}: ${workspace ? `${workspace}, ` : ""}${name}`,
-            match: "literal",
-            text: `@[connection:${account.id}]`,
-          };
-        })
-    ) ?? [];
-  const accountsByText = new Map(
-    connectedAccounts.map((account) => [account.text, account])
+        .map(
+          (account) =>
+            [`@[connection:${account.id}]`, connector.displayName] as const
+        )
+    )
   );
-  let accountSuggestionStatus = "No matching connected accounts.";
-  if (connectors.isPending) {
-    accountSuggestionStatus = "Loading connected accounts…";
-  } else if (connectors.isError) {
-    accountSuggestionStatus =
-      "Could not load accounts. Use the account button to retry.";
-  } else if (connectedAccounts.length === 0) {
-    accountSuggestionStatus = needsReconnect
-      ? "Reconnect accounts in Settings."
-      : "Connect an account in Settings.";
-  }
-  const tokens = [...connectedAccounts];
   for (const [mention] of input.matchAll(connectorMentionPattern)) {
     if (!tokens.some((token) => token.text === mention)) {
+      const label = legacyLabels.get(mention);
       tokens.push({
         id: mention,
-        label: "Unavailable account",
+        label: label ?? "Unavailable connector",
         match: "literal",
         text: mention,
-        tone: "orange",
+        tone: label === undefined ? "orange" : undefined,
       });
     }
   }
@@ -229,7 +195,6 @@ export const ChatComposer = ({
   }
 
   const captureCursor = (selection: { end: number; start: number }) => {
-    selectionRef.current = selection;
     const { end, start } = selection;
     setCursor((current) =>
       current?.start === start &&
@@ -248,6 +213,8 @@ export const ChatComposer = ({
     let replacement = "";
     if (item.kind === "search") {
       replacement = `/${item.command} `;
+    } else if (item.kind === "connector") {
+      replacement = `${item.text} `;
     } else if (item.kind === "snippet" || item.kind === "memory") {
       replacement = item.text;
     }
@@ -355,10 +322,12 @@ export const ChatComposer = ({
               className="max-h-28 space-y-1 overflow-y-auto overscroll-contain"
             >
               {queue.items.map((item) => {
-                const preview = item.text.replaceAll(
+                const preview = formatChatConnectorSelections(
+                  item.text
+                ).replaceAll(
                   connectorMentionPattern,
                   (mention) =>
-                    accountsByText.get(mention)?.label ?? "Unavailable account"
+                    legacyLabels.get(mention) ?? "Unavailable connector"
                 );
                 return (
                   <li className="flex min-w-0 items-center gap-2" key={item.id}>
@@ -437,9 +406,7 @@ export const ChatComposer = ({
             aria-controls={menuVisible ? listId : undefined}
             aria-label="Message"
             disabled={disabled}
-            emptyMessage={accountSuggestionStatus}
             onChange={(value, selection) => {
-              selectionRef.current = selection;
               setCursor(selection ? { ...selection, phase: "focused" } : null);
               onInputChange(value);
             }}
@@ -448,11 +415,8 @@ export const ChatComposer = ({
             placeholder={queueing ? "Queue a follow-up…" : placeholder}
             ref={inputRef}
             size="composer"
-            suggestionTokens={connectedAccounts}
-            suggestionsLabel="Connected accounts"
-            suggestionsSide="top"
             tokens={tokens}
-            trigger={menuVisible ? null : "@"}
+            trigger={null}
             value={input}
           />
           {overLimit ? (
@@ -487,6 +451,19 @@ export const ChatComposer = ({
                         ) : undefined,
                     };
                   }
+                  if (item.kind === "connector") {
+                    const icon = getConnectorIcon(item.provider);
+                    return {
+                      ...item,
+                      icon: (
+                        <img
+                          alt=""
+                          className={cn("size-4", icon.className)}
+                          src={icon.src}
+                        />
+                      ),
+                    };
+                  }
                   const isSnippet =
                     item.kind === "snippet" ||
                     item.kind === "memory" ||
@@ -512,86 +489,6 @@ export const ChatComposer = ({
               model={model}
               onModelChange={onModelChange}
             />
-            <DropdownMenu>
-              <IconButtonTooltip label="Mention connected account">
-                <DropdownMenuTrigger
-                  appearance="icon-transparent"
-                  aria-label="Mention connected account"
-                  disabled={disabled}
-                  type="button"
-                >
-                  @
-                </DropdownMenuTrigger>
-              </IconButtonTooltip>
-              <DropdownMenuContent
-                align="start"
-                data-assistant-panel
-                size="compact"
-              >
-                {connectors.isPending && (
-                  <output className="block px-2 py-2 text-caption text-muted-fg">
-                    Loading connected accounts…
-                  </output>
-                )}
-                {connectors.isError && (
-                  <DropdownMenuItem
-                    onSelect={() => {
-                      void connectors.refetch();
-                    }}
-                  >
-                    Could not load accounts. Retry
-                  </DropdownMenuItem>
-                )}
-                {connectors.isSuccess && connectedAccounts.length === 0 && (
-                  <DropdownMenuItem
-                    onSelect={() => {
-                      void navigate({ href: "/settings?tab=connectors" });
-                    }}
-                  >
-                    {needsReconnect
-                      ? "Reconnect accounts in Settings"
-                      : "Connect an account in Settings"}
-                  </DropdownMenuItem>
-                )}
-                {connectedAccounts.length > 0 && (
-                  <>
-                    <p className="px-2 py-2 text-caption text-muted-fg">
-                      Select an account again in each request that uses it.
-                    </p>
-                    {connectedAccounts.map((account) => (
-                      <DropdownMenuItem
-                        key={account.id}
-                        onSelect={() => {
-                          const { end, start } = selectionRef.current ?? {
-                            end: input.length,
-                            start: input.length,
-                          };
-                          const prefix = input.slice(0, start);
-                          const spacer =
-                            prefix.length > 0 && !/\s$/u.test(prefix)
-                              ? " "
-                              : "";
-                          requestAnimationFrame(() => {
-                            inputRef.current?.replaceRange(
-                              { end, start },
-                              `${spacer}${account.text} `
-                            );
-                          });
-                        }}
-                      >
-                        <img
-                          alt=""
-                          aria-hidden
-                          className={account.iconClassName}
-                          src={account.iconSrc}
-                        />
-                        <span className="truncate">{account.label}</span>
-                      </DropdownMenuItem>
-                    ))}
-                  </>
-                )}
-              </DropdownMenuContent>
-            </DropdownMenu>
           </div>
           <div className="flex shrink-0 items-center gap-1">
             {recording || audioBusy ? (

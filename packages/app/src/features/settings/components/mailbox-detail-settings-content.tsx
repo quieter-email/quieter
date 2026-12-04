@@ -68,6 +68,10 @@ export const MailboxDetailSettingsContent = ({
     mailbox.displayName,
     mailbox.emailAddress
   );
+  const isCatchAll = mailbox.emailAddress.startsWith("*@");
+  const address = isCatchAll
+    ? mailbox.emailAddress.slice(2)
+    : mailbox.emailAddress;
   const autoLabelSwitchId = `gmail-auto-label-${mailbox.id}`;
   const isGmail = mailbox.provider === "gmail";
   const isManagedManager =
@@ -79,9 +83,9 @@ export const MailboxDetailSettingsContent = ({
   return (
     <div className={settingsSurfaceVariants({ variant: "page" })}>
       <SettingsPageHeader title={title}>
-        {hasTrimmedDisplayName(mailbox.displayName) && (
-          <span>{mailbox.emailAddress}, </span>
-        )}
+        {isCatchAll && <span>Catch-all, </span>}
+        {hasTrimmedDisplayName(mailbox.displayName) &&
+          mailbox.displayName?.trim() !== address && <span>{address}, </span>}
         {detailGroupName}
       </SettingsPageHeader>
 

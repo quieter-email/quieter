@@ -898,6 +898,11 @@ export const MessageListScrollPane = ({
                     context?.mailboxProvider ?? list.mailboxProvider
                   }
                   offsetY={virtualItem.start - leadingRowsHeight}
+                  onCloseExcluded={
+                    thread.threadId === activeThreadId
+                      ? list.onDeactivateActiveMessage
+                      : undefined
+                  }
                   onThreadFocus={handleThreadFocus}
                   onThreadIntent={handleThreadIntent}
                   onFilterByLabel={

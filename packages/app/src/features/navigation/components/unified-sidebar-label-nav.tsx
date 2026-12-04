@@ -35,8 +35,10 @@ import type { ComponentProps } from "react";
 import { useEffect, useEffectEvent, useRef, useState } from "react";
 
 import { createSidebarLabelSearch } from "../domain/sidebar-label-search";
-import { orderSidebarEntries } from "../domain/sidebar-preferences";
-import type { SidebarEntry } from "../domain/sidebar-preferences";
+import type {
+  SidebarEntry,
+  SidebarItemLayout,
+} from "../domain/sidebar-preferences";
 import { SidebarContextMenu } from "./sidebar-context-menu";
 import {
   SidebarLabelDialogs,
@@ -45,6 +47,7 @@ import {
 } from "./sidebar-label-actions";
 import type { SidebarLabelDialogState } from "./sidebar-label-actions";
 import { SidebarLabelLoading } from "./sidebar-label-nav";
+import { SidebarSectionItems } from "./sidebar-section-items";
 
 export const UnifiedSidebarLabelNav = ({
   groups,
@@ -52,7 +55,7 @@ export const UnifiedSidebarLabelNav = ({
   userId,
   onItemsChange,
   onRequestClose,
-  order,
+  layout,
   searchQuery,
   selectedMailbox,
 }: {
@@ -63,7 +66,7 @@ export const UnifiedSidebarLabelNav = ({
   selectedMailbox: MailboxCategory | null;
   onItemsChange?: (items: readonly SidebarEntry[]) => void;
   onRequestClose?: () => void;
-  order?: readonly string[];
+  layout: SidebarItemLayout;
 }) => {
   const preferences = useUnifiedInboxPreferences(userId);
   const navigateSearch = useSidebarSearchNavigation();
@@ -71,10 +74,13 @@ export const UnifiedSidebarLabelNav = ({
   const [labelDialog, setLabelDialog] =
     useState<SidebarLabelDialogState | null>(null);
   const labelNavRef = useRef<HTMLElement>(null);
+  // Rows in the portalled More list anchor to its trigger, which stays put.
   const findLabelRow = (key: string) =>
     labelNavRef.current?.querySelector<HTMLElement>(
       `[data-sidebar-label-key="${CSS.escape(key)}"]`
-    ) ?? null;
+    ) ??
+    labelNavRef.current?.querySelector<HTMLElement>("[data-sidebar-more]") ??
+    null;
   const sidebarLabelVisibility = useSidebarLabelVisibility();
   const mailboxes = groups
     .flatMap((group) => group.mailboxes)
@@ -265,116 +271,121 @@ export const UnifiedSidebarLabelNav = ({
             Select an inbox to see labels.
           </p>
         )}
-        {orderSidebarEntries(labels, order).map((label) => {
-          const nameKey = label.id;
-          const owners = labelOwnersByName.get(nameKey) ?? [];
-          const aliases =
-            loadingCount === 0 && errorCount === 0
-              ? owners
-                  .map(({ label: sourceLabel }) => sourceLabel.id)
-                  .filter((id) => {
-                    const key = normalizeLabelSelectionKey(id);
-                    return (
-                      namesByLabelId.get(key)?.size === 1 &&
-                      (!labelOwnersByName.has(key) || key === nameKey)
-                    );
-                  })
-              : [];
-          const filter = labelSearch(label.name, aliases);
-          const isActive =
-            selectedMailbox !== null && filter.state === "included";
-          const labelSearchPatch: MailboxSearchPatch = {
-            mailbox: selectedMailbox ?? "inbox",
-            mailboxId,
-            messageId: null,
-            view: "all-inboxes",
-            workspace: null,
-          };
-          const runLabelSearch = (query: string) => {
-            navigateSearch({ ...labelSearchPatch, query });
-            onRequestClose?.();
-          };
-          const owner =
-            loadingCount === 0 && errorCount === 0 && owners.length === 1
-              ? owners[0]
-              : undefined;
-          const editableOwner =
-            owner !== undefined &&
-            (owner.mailbox.provider === "gmail" ||
-              owner.mailbox.grantRole === "manager")
-              ? {
-                  label: owner.label,
-                  mailboxId: owner.mailbox.id,
-                  mailboxProvider:
-                    owner.mailbox.provider === "managed"
-                      ? ("managed" as const)
-                      : ("gmail" as const),
-                }
-              : undefined;
-          return (
-            <SidebarContextMenu
-              key={nameKey}
-              actions={[
-                ...filter.actions(runLabelSearch),
-                ...(editableOwner === undefined
-                  ? []
-                  : [
-                      {
-                        label: "Edit label",
-                        onSelect: () => {
-                          setLabelDialog({
-                            open: true,
-                            request: {
-                              ...editableOwner,
-                              anchor: () => findLabelRow(nameKey),
-                              kind: "edit",
-                            },
-                          });
+        <SidebarSectionItems
+          items={labels}
+          layout={layout}
+          sectionLabel="Labels"
+          renderItem={(label) => {
+            const nameKey = label.id;
+            const owners = labelOwnersByName.get(nameKey) ?? [];
+            const aliases =
+              loadingCount === 0 && errorCount === 0
+                ? owners
+                    .map(({ label: sourceLabel }) => sourceLabel.id)
+                    .filter((id) => {
+                      const key = normalizeLabelSelectionKey(id);
+                      return (
+                        namesByLabelId.get(key)?.size === 1 &&
+                        (!labelOwnersByName.has(key) || key === nameKey)
+                      );
+                    })
+                : [];
+            const filter = labelSearch(label.name, aliases);
+            const isActive =
+              selectedMailbox !== null && filter.state === "included";
+            const labelSearchPatch: MailboxSearchPatch = {
+              mailbox: selectedMailbox ?? "inbox",
+              mailboxId,
+              messageId: null,
+              view: "all-inboxes",
+              workspace: null,
+            };
+            const runLabelSearch = (query: string) => {
+              navigateSearch({ ...labelSearchPatch, query });
+              onRequestClose?.();
+            };
+            const owner =
+              loadingCount === 0 && errorCount === 0 && owners.length === 1
+                ? owners[0]
+                : undefined;
+            const editableOwner =
+              owner !== undefined &&
+              (owner.mailbox.provider === "gmail" ||
+                owner.mailbox.grantRole === "manager")
+                ? {
+                    label: owner.label,
+                    mailboxId: owner.mailbox.id,
+                    mailboxProvider:
+                      owner.mailbox.provider === "managed"
+                        ? ("managed" as const)
+                        : ("gmail" as const),
+                  }
+                : undefined;
+            return (
+              <SidebarContextMenu
+                key={nameKey}
+                actions={[
+                  ...filter.actions(runLabelSearch),
+                  ...(editableOwner === undefined
+                    ? []
+                    : [
+                        {
+                          label: "Edit label",
+                          onSelect: () => {
+                            setLabelDialog({
+                              open: true,
+                              request: {
+                                ...editableOwner,
+                                anchor: () => findLabelRow(nameKey),
+                                kind: "edit",
+                              },
+                            });
+                          },
                         },
-                      },
-                      {
-                        label: "Delete label",
-                        onSelect: () => {
-                          setLabelDialog({
-                            open: true,
-                            request: {
-                              ...editableOwner,
-                              anchor: () => findLabelRow(nameKey),
-                              kind: "delete",
-                            },
-                          });
+                        {
+                          label: "Delete label",
+                          onSelect: () => {
+                            setLabelDialog({
+                              open: true,
+                              request: {
+                                ...editableOwner,
+                                anchor: () => findLabelRow(nameKey),
+                                kind: "delete",
+                              },
+                            });
+                          },
+                          tone: "destructive" as const,
                         },
-                        tone: "destructive" as const,
-                      },
-                    ]),
-              ]}
-            >
-              <SidebarMailboxNavItem
-                active={isActive}
-                data-sidebar-label-key={nameKey}
-                aria-current={isActive ? "page" : undefined}
-                className="min-w-0"
-                mailboxSearch={{
-                  ...labelSearchPatch,
-                  query: filter.includeQuery,
-                }}
-                onClick={onRequestClose}
-                type="button"
-                variant="ghost"
+                      ]),
+                ]}
               >
-                <span className="flex size-3.5 shrink-0 items-center justify-center">
-                  <MailboxLabelSwatch color={label.color} />
-                </span>
-                <span className="min-w-0 truncate">{label.name}</span>
-                {filter.state === "excluded" && selectedMailbox !== null && (
-                  <Text as="span" size="micro" tone="muted">
-                    Excluded
-                  </Text>
-                )}
-              </SidebarMailboxNavItem>
-            </SidebarContextMenu>
-          );
-        })}
+                <SidebarMailboxNavItem
+                  active={isActive}
+                  data-sidebar-label-key={nameKey}
+                  aria-current={isActive ? "page" : undefined}
+                  className="min-w-0"
+                  mailboxSearch={{
+                    ...labelSearchPatch,
+                    query: filter.includeQuery,
+                  }}
+                  onClick={onRequestClose}
+                  type="button"
+                  variant="ghost"
+                >
+                  <span className="flex size-3.5 shrink-0 items-center justify-center">
+                    <MailboxLabelSwatch color={label.color} />
+                  </span>
+                  <span className="min-w-0 truncate">{label.name}</span>
+                  {filter.state === "excluded" && selectedMailbox !== null && (
+                    <Text as="span" size="micro" tone="muted">
+                      Excluded
+                    </Text>
+                  )}
+                </SidebarMailboxNavItem>
+              </SidebarContextMenu>
+            );
+          }}
+        />
         {loadingCount > 0 && <SidebarLabelLoading />}
         {errorCount > 0 && (
           <div className="flex items-center justify-between gap-2 px-2 py-1 text-caption text-destructive">

@@ -19,8 +19,9 @@ import type { MailboxCategory } from "@quieter/app/lib/mail";
 import { Icon } from "@quieter/ui/icon";
 
 import { useSidebarMailCounts } from "../domain/sidebar-mail-counts";
-import { orderSidebarEntries } from "../domain/sidebar-preferences";
+import type { SidebarItemLayout } from "../domain/sidebar-preferences";
 import { SidebarContextMenu } from "./sidebar-context-menu";
+import { SidebarSectionItems } from "./sidebar-section-items";
 
 const SIDEBAR_MAILBOX_ITEMS: readonly {
   id: MailboxCategory;
@@ -41,17 +42,17 @@ const SIDEBAR_MAILBOX_ITEMS: readonly {
     label: "Done",
     shortcutId: "go-done",
   },
+  { icon: Mail01Icon, id: "unread", label: "Unread", shortcutId: "go-unread" },
+  { icon: MailSend02Icon, id: "sent", label: "Sent", shortcutId: "go-sent" },
+  { icon: Edit01Icon, id: "drafts", label: "Drafts", shortcutId: "go-drafts" },
+  { icon: Delete01Icon, id: "trash", label: "Trash", shortcutId: "go-trash" },
+  { icon: Delete02Icon, id: "spam", label: "Spam", shortcutId: "go-spam" },
   {
     icon: AlarmClockIcon,
     id: "later",
     label: "Later",
     shortcutId: "go-later",
   },
-  { icon: Mail01Icon, id: "unread", label: "Unread", shortcutId: "go-unread" },
-  { icon: MailSend02Icon, id: "sent", label: "Sent", shortcutId: "go-sent" },
-  { icon: Edit01Icon, id: "drafts", label: "Drafts", shortcutId: "go-drafts" },
-  { icon: Delete01Icon, id: "trash", label: "Trash", shortcutId: "go-trash" },
-  { icon: Delete02Icon, id: "spam", label: "Spam", shortcutId: "go-spam" },
 ];
 export const getSidebarMailItems = (
   mailboxProvider: SidebarMailboxNavProps["mailboxProvider"]
@@ -66,7 +67,7 @@ type SidebarMailboxNavProps = {
   mailboxes: Parameters<typeof useSidebarMailCounts>[0]["mailboxes"];
   countEntries: readonly string[];
   onSetCounts: (ids: readonly string[], enabled: boolean) => void;
-  order?: readonly string[];
+  layout: SidebarItemLayout;
 
   embedded: boolean;
   mailboxId: string | null;
@@ -82,7 +83,7 @@ export const SidebarMailboxNav = ({
   mailboxes,
   countEntries,
   onSetCounts,
-  order,
+  layout,
 
   embedded,
   mailboxId,
@@ -136,76 +137,81 @@ export const SidebarMailboxNav = ({
           <p className="px-3 text-caption font-medium text-muted-fg">Mail</p>
         </SidebarContextMenu>
       </div>
-      {orderSidebarEntries(mailboxItems, order).map((item) => {
-        const showCount = enabledCounts.includes(item.id);
-        const count = counts.get(item.id);
-        const isActive = selectedMailbox === item.id;
+      <SidebarSectionItems
+        items={mailboxItems}
+        layout={layout}
+        sectionLabel="Mail"
+        renderItem={(item) => {
+          const showCount = enabledCounts.includes(item.id);
+          const count = counts.get(item.id);
+          const isActive = selectedMailbox === item.id;
 
-        return (
-          <div
-            key={item.id}
+          return (
+            <div
+              key={item.id}
 
-            className="w-full"
-          >
-            <SidebarContextMenu
-              actions={
-                countableIds.includes(item.id)
-                  ? [
-                      {
-                        checked: showCount,
-                        label: "Show count",
-                        onCheckedChange: (checked: boolean) => {
-                          onSetCounts([item.id], checked);
-                        },
-                      },
-                    ]
-                  : []
-              }
+              className="w-full"
             >
-              <SidebarMailboxNavItem
-                active={isActive}
-                aria-current={isActive ? "page" : undefined}
-                mailboxSearch={
-                  embedded
-                    ? undefined
-                    : {
-                        mailbox: item.id,
-                        mailboxId,
-                        messageId: null,
-                        threadId: null,
-                        view: allInboxesActive ? "all-inboxes" : "inbox",
-                        workspace: null,
-                      }
+              <SidebarContextMenu
+                actions={
+                  countableIds.includes(item.id)
+                    ? [
+                        {
+                          checked: showCount,
+                          label: "Show count",
+                          onCheckedChange: (checked: boolean) => {
+                            onSetCounts([item.id], checked);
+                          },
+                        },
+                      ]
+                    : []
                 }
-                onClick={() => {
-                  if (embedded) {
-                    onSelectMailbox(item.id);
-                  }
-                  onRequestClose?.();
-                }}
-                type="button"
-                variant="ghost"
               >
-                <Icon tone="default" icon={item.icon} />
-                <span className="truncate">{item.label}</span>
-                <span className="ml-auto flex shrink-0 items-center gap-2 empty:hidden">
-                  {showCount && count !== undefined && (
-                    <span
-                      className="text-micro text-muted-fg tabular-nums"
-                      title={`Total in ${item.label}`}
-                    >
-                      {count > 99 ? "99+" : count}
-                    </span>
-                  )}
-                  {!embedded && mailboxId !== null && item.shortcutId && (
-                    <ShortcutHint shortcutId={item.shortcutId} />
-                  )}
-                </span>
-              </SidebarMailboxNavItem>
-            </SidebarContextMenu>
-          </div>
-        );
-      })}
+                <SidebarMailboxNavItem
+                  active={isActive}
+                  aria-current={isActive ? "page" : undefined}
+                  mailboxSearch={
+                    embedded
+                      ? undefined
+                      : {
+                          mailbox: item.id,
+                          mailboxId,
+                          messageId: null,
+                          threadId: null,
+                          view: allInboxesActive ? "all-inboxes" : "inbox",
+                          workspace: null,
+                        }
+                  }
+                  onClick={() => {
+                    if (embedded) {
+                      onSelectMailbox(item.id);
+                    }
+                    onRequestClose?.();
+                  }}
+                  type="button"
+                  variant="ghost"
+                >
+                  <Icon tone="default" icon={item.icon} />
+                  <span className="truncate">{item.label}</span>
+                  <span className="ml-auto flex shrink-0 items-center gap-2 empty:hidden">
+                    {showCount && count !== undefined && (
+                      <span
+                        className="text-micro text-muted-fg tabular-nums"
+                        title={`Total in ${item.label}`}
+                      >
+                        {count > 99 ? "99+" : count}
+                      </span>
+                    )}
+                    {!embedded && mailboxId !== null && item.shortcutId && (
+                      <ShortcutHint shortcutId={item.shortcutId} />
+                    )}
+                  </span>
+                </SidebarMailboxNavItem>
+              </SidebarContextMenu>
+            </div>
+          );
+        }}
+      />
     </nav>
   );
 };

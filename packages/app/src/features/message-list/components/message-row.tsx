@@ -165,6 +165,7 @@ type MessageRowProps = {
   mailboxId: string;
   mailboxProvider: MessageListProps["mailboxProvider"];
   offsetY: number;
+  onCloseExcluded?: () => void;
   onFilterByLabel?: MessageListProps["onFilterByLabel"];
   onOpenDraft: MessageListProps["onOpenDraft"];
   onKeyboardOpen?: () => void;
@@ -499,6 +500,7 @@ type MessageRowSurfaceProps = {
   mailboxContext?: MessageListMailboxContext;
   mailboxId: string;
   mailboxProvider: MessageListProps["mailboxProvider"];
+  onCloseExcluded?: () => void;
   onKeyboardOpen?: () => void;
   onFilterByLabel?: MessageListProps["onFilterByLabel"];
   onOpenDraft: MessageListProps["onOpenDraft"];
@@ -538,6 +540,7 @@ const MessageRowSurface = ({
   mailboxContext,
   mailboxId,
   mailboxProvider,
+  onCloseExcluded,
   onKeyboardOpen,
   onFilterByLabel,
   onOpenDraft,
@@ -597,6 +600,7 @@ const MessageRowSurface = ({
     mailboxActions,
     mailboxContext,
     mailboxProvider,
+    onCloseExcluded,
     onOpenDraft,
   });
   const { snooze } = anchorMessage;

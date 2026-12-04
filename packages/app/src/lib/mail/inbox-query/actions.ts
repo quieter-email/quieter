@@ -233,7 +233,7 @@ export const applyBulkChangesInMailbox = async (
   mailboxId: string,
   targets: MailMutationTarget[],
   command: MailCommand,
-  options?: { returnUnconfirmed?: boolean }
+  options?: { batchGroup?: symbol; returnUnconfirmed?: boolean }
 ) => {
   let result: MailMutationResult | undefined;
   const updater = getMailCommandUpdater(command);
@@ -385,14 +385,9 @@ export const applyBulkChangesInMailbox = async (
   };
   await runMailMutation(queryClient, {
     apply: () => {
-      apply(
-        command.kind === "move"
-          ? targets.filter(
-              ({ conversationFolder }) => conversationFolder === undefined
-            )
-          : targets
-      );
+      apply(targets);
     },
+    batchGroup: options?.batchGroup,
     execute: async () => {
       let confirmed: MailMutationResult;
       try {

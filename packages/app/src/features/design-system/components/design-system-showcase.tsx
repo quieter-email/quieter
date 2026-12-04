@@ -24,6 +24,7 @@ import { MobileHeader } from "@quieter/app/components/mobile-header";
 import { ChatMessage } from "@quieter/app/features/chat/components/chat-message";
 import { ChatModelPicker } from "@quieter/app/features/chat/components/chat-model-picker";
 import { MailboxColorPicker } from "@quieter/app/features/message-labels/components/mailbox-color-picker";
+import { SidebarNavItem } from "@quieter/app/features/navigation/components/sidebar-nav-item";
 import { ReminderEditor } from "@quieter/app/features/reminders/reminder-editor";
 import { ManagedUsageSummary } from "@quieter/app/features/settings/components/organization-settings/organization-mail-usage-settings";
 import { toastError } from "@quieter/app/lib/error-toast";
@@ -2013,6 +2014,17 @@ export const DesignSystemShowcase = ({
             </PopoverContent>
           </Popover>
         </Row>
+        <Row label="Link list">
+          <Popover>
+            <PopoverTrigger render={<Button size="sm" variant="ghost" />}>
+              More
+            </PopoverTrigger>
+            <PopoverContent align="start" aria-label="More in Mail" size="list">
+              <SidebarNavItem>Spam</SidebarNavItem>
+              <SidebarNavItem>Trash</SidebarNavItem>
+            </PopoverContent>
+          </Popover>
+        </Row>
         <Row label="Vertical tabs">
           <Tabs defaultValue="account" orientation="vertical">
             <TabsList aria-label="Example vertical settings tabs">
@@ -2142,6 +2154,7 @@ export const DesignSystemShowcase = ({
                 value="Show a short preview beside each subject."
               />
               <SettingsNavigationRow
+                badge={<Pill tone="cyan">Catch-all</Pill>}
                 description="Choose who can use this mailbox."
                 onClick={() => {
                   setSettingsDialogOpen(true);
