@@ -110,7 +110,7 @@ export const MailboxPreferenceOverrideRow = ({
         >
           <SelectTrigger
             aria-label={`${preference.title} for ${emailAddress}`}
-            className="w-full @md:w-44"
+            className="w-full @md:w-52"
             disabled={pending}
           >
             <SelectValue />
