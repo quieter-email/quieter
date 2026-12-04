@@ -1,9 +1,3 @@
-import {
-  AiChat01Icon,
-  CreditCardIcon,
-  Mail01Icon,
-  UserGroupIcon,
-} from "@hugeicons/core-free-icons";
 import { ORPCError } from "@orpc/client";
 import { orpc } from "@quieter/app/lib/orpc";
 import type { rpc } from "@quieter/app/lib/orpc";
@@ -12,29 +6,58 @@ import type { BarChartPoint, BarChartSeries } from "@quieter/ui/bar-chart";
 import { Button } from "@quieter/ui/button";
 import { cn } from "@quieter/ui/cn";
 import { CompositionChart } from "@quieter/ui/composition-chart";
-import { Icon } from "@quieter/ui/icon";
+import { DatePicker } from "@quieter/ui/date-picker";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectList,
+  SelectScrollDownArrow,
+  SelectScrollUpArrow,
+  SelectTrigger,
+  SelectValue,
+} from "@quieter/ui/select";
 import { Surface } from "@quieter/ui/surface";
 import { Text } from "@quieter/ui/text";
 import { Toggle, ToggleGroup } from "@quieter/ui/toggle";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
-import { useState } from "react";
+import { useId, useState } from "react";
 import type { CSSProperties, ReactElement } from "react";
 
 type Overview = Awaited<ReturnType<typeof rpc.operations.overview>>;
-type Range = Parameters<typeof rpc.operations.overview>[0]["days"];
+type Period = Parameters<typeof rpc.operations.overview>[0];
+type PresetDays = Extract<Period, { days: unknown }>["days"];
+type CustomPeriod = Extract<Period, { from: string }>;
 type ActivityKey = Exclude<
   keyof Overview["buckets"][number],
   "startDate" | "endDate"
 >;
 type ActivitySeries = BarChartSeries & { key: ActivityKey };
+type ActivityView = (typeof activityViews)[number]["value"];
 
-const ranges = [
-  { days: 7, label: "7d" },
-  { days: 30, label: "30d" },
-  { days: 90, label: "90d" },
-  { days: "all", label: "All" },
-] as const satisfies readonly { days: Range; label: string }[];
-type SelectedRange = (typeof ranges)[number];
+const presets = [
+  { days: 1, label: "Today" },
+  { days: 7, label: "Last 7 days" },
+  { days: 14, label: "Last 14 days" },
+  { days: 30, label: "Last 30 days" },
+  { days: 90, label: "Last 90 days" },
+  { days: 180, label: "Last 180 days" },
+  { days: 365, label: "Last 365 days" },
+  { days: "mtd", label: "Month to date" },
+  { days: "ytd", label: "Year to date" },
+  { days: "all", label: "All time" },
+] as const satisfies readonly { days: PresetDays; label: string }[];
+const customValue = "custom";
+const periodOptions = [
+  ...presets.map(({ days, label }) => ({ label, value: String(days) })),
+  { label: "Custom range", value: customValue },
+];
+
+const activityViews = [
+  { label: "Bars", value: "bars" },
+  { label: "Running total", value: "running" },
+  { label: "Table", value: "table" },
+] as const;
 
 const chartSkeletonHeights = [42, 68, 51, 84, 60, 47, 76, 55];
 const pulseClass =
@@ -43,6 +66,18 @@ const shortDate = new Intl.DateTimeFormat(undefined, {
   day: "numeric",
   month: "short",
   timeZone: "UTC",
+});
+const mediumDate = new Intl.DateTimeFormat(undefined, {
+  day: "numeric",
+  month: "short",
+  timeZone: "UTC",
+  year: "numeric",
+});
+const multiYearDate = new Intl.DateTimeFormat(undefined, {
+  day: "numeric",
+  month: "short",
+  timeZone: "UTC",
+  year: "2-digit",
 });
 const longDate = new Intl.DateTimeFormat(undefined, {
   day: "numeric",
@@ -72,6 +107,39 @@ const activityCharts: {
       },
     ],
     title: "Growth",
+  },
+  {
+    description:
+      "Onboarding and creation dates for accounts and mailboxes still present.",
+    series: [
+      {
+        color: "var(--q-blue)",
+        key: "onboardingCompletions",
+        label: "Onboarding completed",
+      },
+      {
+        color: "var(--q-purple)",
+        key: "mailboxesCreated",
+        label: "Mailboxes created",
+      },
+    ],
+    title: "Onboarding and mailboxes",
+  },
+  {
+    description: "Waitlist approvals and the approval notices recorded sent.",
+    series: [
+      {
+        color: "var(--q-cyan)",
+        key: "waitlistApprovals",
+        label: "Approvals",
+      },
+      {
+        color: "var(--q-purple)",
+        key: "waitlistNoticesSent",
+        label: "Notices recorded sent",
+      },
+    ],
+    title: "Waitlist follow-up",
   },
   {
     description: "Incoming messages and outgoing recipients on managed mail.",
@@ -114,25 +182,50 @@ const activityCharts: {
   },
 ];
 
+const mailboxDescription =
+  "Current mailboxes created in the selected period, including disconnected mailboxes.";
+const subscriptionDescription =
+  "Current active and trial subscriptions created in the selected period, by plan.";
+
 const chartPoints = (
-  buckets: Overview["buckets"],
+  { buckets, endDate, startDate }: Overview,
   series: ActivitySeries[]
-): BarChartPoint[] =>
-  buckets.map(({ startDate, endDate, ...values }) => {
-    const first = new Date(startDate);
-    const last = new Date(endDate);
+): BarChartPoint[] => {
+  const axisDate =
+    startDate.slice(0, 4) === endDate.slice(0, 4) ? shortDate : multiYearDate;
+  return buckets.map(({ startDate: from, endDate: to, ...values }) => {
+    const first = new Date(from);
+    const last = new Date(to);
     return {
       label:
-        startDate === endDate
+        from === to
           ? longDate.format(first)
           : longDate.formatRange(first, last),
-      shortLabel: shortDate.format(first),
+      shortLabel: axisDate.format(first),
       values: Object.fromEntries(series.map(({ key }) => [key, values[key]])),
     };
   });
+};
 
-const periodPhrase = (days: Range) =>
-  days === "all" ? "all time" : `the last ${days} days`;
+const runningTotals = (points: BarChartPoint[]): BarChartPoint[] => {
+  const totals: Record<string, number> = {};
+  return points.map((point) => ({
+    ...point,
+    values: Object.fromEntries(
+      Object.entries(point.values).map(([key, value]) => {
+        totals[key] = (totals[key] ?? 0) + value;
+        return [key, totals[key]];
+      })
+    ),
+  }));
+};
+
+const periodBounds = ({ endDate, startDate }: Overview) =>
+  `${
+    startDate === endDate
+      ? mediumDate.format(new Date(startDate))
+      : mediumDate.formatRange(new Date(startDate), new Date(endDate))
+  }, UTC`;
 
 const activityCaption = (bucketSize: number) => {
   const grouping =
@@ -221,28 +314,73 @@ const BreakdownCard = ({
   return children;
 };
 
-const MetricFigure = ({
-  label,
-  skeleton,
-  unavailable,
-  value,
+const ActivityTable = ({
+  points,
+  series,
+  title,
 }: {
-  label: string;
-  skeleton: boolean;
-  unavailable: boolean;
-  value: number | undefined;
+  points: BarChartPoint[];
+  series: ActivitySeries[];
+  title: string;
 }) => {
-  if (skeleton) {
-    return <MetricSkeleton label={`Loading ${label}`} />;
-  }
-  if (unavailable || value === undefined) {
-    return (
-      <Text as="span" size="caption" tone="muted">
-        Unavailable
-      </Text>
-    );
-  }
-  return value.toLocaleString();
+  const cell = "py-1.5 pl-3 text-right font-normal";
+  return (
+    <section
+      aria-label={`${title} by date`}
+      className="max-h-64 overflow-auto rounded-md focus-visible:outline-1 focus-visible:outline-ring"
+      // oxlint-disable-next-line jsx-a11y/no-noninteractive-tabindex -- Scrollable data region must be reachable by keyboard.
+      tabIndex={0}
+    >
+      <table className="w-full text-caption tabular-nums">
+        <caption className="sr-only">
+          {title} by date, with totals for the selected period
+        </caption>
+        <thead className="sticky top-0 bg-section text-muted-fg">
+          <tr>
+            <th className="py-1.5 pr-3 text-left font-normal" scope="col">
+              Date
+            </th>
+            {series.map(({ key, label }) => (
+              <th className={cell} key={key} scope="col">
+                {label}
+              </th>
+            ))}
+          </tr>
+        </thead>
+        <tbody>
+          {points.map((point) => (
+            <tr className="border-t border-border" key={point.label}>
+              <th className="py-1.5 pr-3 text-left font-normal" scope="row">
+                {point.label}
+              </th>
+              {series.map(({ key, valueFormat }) => (
+                <td className={cell} key={key}>
+                  {(point.values[key] ?? 0).toLocaleString(
+                    undefined,
+                    valueFormat
+                  )}
+                </td>
+              ))}
+            </tr>
+          ))}
+        </tbody>
+        <tfoot className="sticky bottom-0 bg-section">
+          <tr className="border-t border-border">
+            <th className="py-1.5 pr-3 text-left font-medium" scope="row">
+              Period total
+            </th>
+            {series.map(({ key, valueFormat }) => (
+              <td className={cn(cell, "font-medium")} key={key}>
+                {points
+                  .reduce((total, point) => total + (point.values[key] ?? 0), 0)
+                  .toLocaleString(undefined, valueFormat)}
+              </td>
+            ))}
+          </tr>
+        </tfoot>
+      </table>
+    </section>
+  );
 };
 
 const ActivityChartBody = ({
@@ -251,12 +389,14 @@ const ActivityChartBody = ({
   loading,
   series,
   title,
+  view,
 }: {
   data: Overview | undefined;
   failed: boolean;
   loading: boolean;
   series: ActivitySeries[];
   title: string;
+  view: ActivityView;
 }) => {
   if (loading) {
     return <ChartSkeleton label={`Loading ${title}`} />;
@@ -268,207 +408,151 @@ const ActivityChartBody = ({
       </Text>
     );
   }
-  return (
+  const points = chartPoints(data, series);
+  if (view === "table") {
+    return <ActivityTable points={points} series={series} title={title} />;
+  }
+  return view === "running" ? (
     <BarChart
-      data={chartPoints(data.buckets, series)}
-      label={title}
+      data={runningTotals(points)}
+      label={`${title}, running total`}
       series={series}
     />
+  ) : (
+    <BarChart data={points} label={title} series={series} />
   );
 };
 
-const OverviewMetrics = ({
-  bucketSize,
-  data,
-  range,
-  rangeFailed,
-  rangeLoading,
+const CurrentTotals = ({
+  failed,
+  kpis,
 }: {
-  bucketSize: number;
-  data: Overview | undefined;
-  range: Range;
-  rangeFailed: boolean;
-  rangeLoading: boolean;
+  failed: boolean;
+  kpis: Overview["kpis"] | undefined;
 }) => {
-  const kpis = data?.kpis;
-  const cards = [
+  const totals = [
     {
       caption:
         kpis === undefined
           ? "Finished onboarding"
           : `${kpis.completedOnboardingUsers.toLocaleString()} finished onboarding`,
-      followsRange: false,
-      icon: UserGroupIcon,
       label: "Accounts",
       value: kpis?.totalUsers,
     },
     {
       caption: "Across all mailbox types",
-      followsRange: false,
-      icon: Mail01Icon,
       label: "Connected mailboxes",
       value: kpis?.connectedMailboxes,
     },
     {
-      caption: "Includes subscriptions in trial",
-      followsRange: false,
-      icon: CreditCardIcon,
+      caption: "Includes trials",
       label: "Active subscriptions",
       value: kpis?.activeSubscriptions,
     },
     {
-      caption: range === "all" ? "All time" : `Last ${range} days`,
-      followsRange: true,
-      icon: AiChat01Icon,
-      label: "AI usage events",
-      value: kpis?.aiUsageEvents,
+      caption:
+        kpis === undefined
+          ? "Approved, awaiting notice"
+          : `${kpis.waitlistAwaitingNotice.toLocaleString()} approved, awaiting notice`,
+      label: "Waitlist awaiting approval",
+      value: kpis?.waitlistPending,
     },
   ];
-  const mailboxDescription =
-    range === "all"
-      ? "Current mailboxes, including disconnected mailboxes."
-      : `Current mailboxes created in ${periodPhrase(range)}, including disconnected mailboxes.`;
-  const subscriptionDescription =
-    range === "all"
-      ? "Active and trial subscriptions by plan."
-      : `Active and trial subscriptions started in ${periodPhrase(range)}.`;
   return (
-    <div className="space-y-6">
-      <Surface padding="comfortable">
+    <Surface padding="comfortable">
+      <section aria-labelledby="operations-totals" className="space-y-3">
+        <Text as="h2" id="operations-totals" size="sm" weight="medium">
+          Current totals
+        </Text>
         <dl className="grid grid-cols-2 gap-5 sm:grid-cols-4">
-          {cards.map(({ caption, followsRange, icon, label, value }) => {
-            const skeleton = followsRange
-              ? rangeLoading
-              : value === undefined && !rangeFailed;
-            const unavailable = followsRange
-              ? !rangeLoading && (rangeFailed || value === undefined)
-              : value === undefined;
-            return (
-              <div className="min-w-0 space-y-1.5" key={label}>
-                <dt className="flex items-center gap-2 text-caption text-muted-fg">
-                  <Icon
-                    className="shrink-0"
-                    icon={icon}
-                    size={14}
-                    tone="muted"
-                  />
-                  {label}
-                </dt>
-                <dd className="text-title-lg tabular-nums">
-                  <MetricFigure
-                    label={label}
-                    skeleton={skeleton}
-                    unavailable={unavailable}
-                    value={value}
-                  />
-                </dd>
-                <dd className="text-micro text-muted-fg">{caption}</dd>
-              </div>
-            );
-          })}
-        </dl>
-      </Surface>
-      <section aria-labelledby="operations-activity" className="space-y-3">
-        <div className="flex flex-wrap items-baseline justify-between gap-2">
-          <Text as="h2" id="operations-activity" size="sm" weight="medium">
-            Activity
-          </Text>
-          <Text size="caption" tone="muted">
-            {rangeLoading ? periodPhrase(range) : activityCaption(bucketSize)}
-          </Text>
-        </div>
-        <div className="grid gap-3 lg:grid-cols-2">
-          {activityCharts.map(({ description, series, title }) => (
-            <Surface className="min-w-0" key={title} padding="comfortable">
-              <div className="space-y-4">
-                <header className="space-y-1">
-                  <Text as="h3" size="sm" weight="medium">
-                    {title}
+          {totals.map(({ caption, label, value }) => (
+            <div className="min-w-0 space-y-1" key={label}>
+              <dt className="text-caption text-muted-fg">{label}</dt>
+              <dd className="text-metric tabular-nums">
+                {value === undefined && failed ? (
+                  <Text as="span" size="caption" tone="muted">
+                    Unavailable
                   </Text>
-                  <Text size="caption" tone="muted">
-                    {description}
-                  </Text>
-                </header>
-                <ActivityChartBody
-                  data={data}
-                  failed={rangeFailed}
-                  loading={rangeLoading}
-                  series={series}
-                  title={title}
-                />
-              </div>
-            </Surface>
+                ) : null}
+                {value === undefined && !failed ? (
+                  <MetricSkeleton label={`Loading ${label}`} />
+                ) : null}
+                {value?.toLocaleString()}
+              </dd>
+              <dd className="text-micro text-muted-fg">{caption}</dd>
+            </div>
           ))}
-        </div>
+        </dl>
       </section>
-      <section aria-labelledby="operations-breakdown" className="space-y-3">
-        <div className="flex flex-wrap items-baseline justify-between gap-2">
-          <Text as="h2" id="operations-breakdown" size="sm" weight="medium">
-            Breakdown
-          </Text>
-          <Text size="caption" tone="muted">
-            {periodPhrase(range)}
-          </Text>
-        </div>
-        <div className="grid gap-3 lg:grid-cols-2">
-          <BreakdownCard
-            description={mailboxDescription}
-            failed={rangeFailed || data === undefined}
-            label="Mailbox mix"
-            loading={rangeLoading}
-          >
-            {data === undefined ? null : (
-              <CompositionChart
-                description={mailboxDescription}
-                segments={[
-                  {
-                    color: "var(--q-blue)",
-                    label: "Gmail",
-                    value: data.mailboxMix.gmail,
-                  },
-                  {
-                    color: "var(--q-cyan)",
-                    label: "Managed private",
-                    value: data.mailboxMix.managedPrivate,
-                  },
-                  {
-                    color: "var(--q-purple)",
-                    label: "Managed shared",
-                    value: data.mailboxMix.managedShared,
-                  },
-                ]}
-                title="Mailbox mix"
-              />
-            )}
-          </BreakdownCard>
-          <BreakdownCard
-            description={subscriptionDescription}
-            failed={rangeFailed || data === undefined}
-            label="Subscription mix"
-            loading={rangeLoading}
-          >
-            {data === undefined ? null : (
-              <CompositionChart
-                description={subscriptionDescription}
-                segments={[
-                  {
-                    color: "var(--q-purple)",
-                    label: "Pro",
-                    value: data.subscriptionMix.pro,
-                  },
-                  {
-                    color: "var(--q-cyan)",
-                    label: "Managed",
-                    value: data.subscriptionMix.managed,
-                  },
-                ]}
-                title="Subscription mix"
-              />
-            )}
-          </BreakdownCard>
-        </div>
-      </section>
-    </div>
+    </Surface>
+  );
+};
+
+const CustomPeriodForm = ({
+  applied,
+  draft,
+  onApply,
+  onDraftChange,
+  today,
+}: {
+  applied: Period;
+  draft: CustomPeriod;
+  onApply: () => void;
+  onDraftChange: (draft: CustomPeriod) => void;
+  today: string;
+}) => {
+  const fromId = useId();
+  const toId = useId();
+  const valid =
+    draft.from !== "" && draft.from <= draft.to && draft.to <= today;
+  const unchanged =
+    "from" in applied && applied.from === draft.from && applied.to === draft.to;
+  return (
+    <form
+      aria-label="Custom reporting period"
+      className="flex flex-wrap items-center gap-x-3 gap-y-2"
+      onSubmit={(event) => {
+        event.preventDefault();
+        if (valid && !unchanged) {
+          onApply();
+        }
+      }}
+    >
+      <div className="flex items-center gap-2">
+        <label className="text-caption text-muted-fg" htmlFor={fromId}>
+          From
+        </label>
+        <DatePicker
+          className="w-36"
+          id={fromId}
+          max={draft.to}
+          onValueChange={(from) => {
+            onDraftChange({ ...draft, from });
+          }}
+          required
+          value={draft.from}
+        />
+      </div>
+      <div className="flex items-center gap-2">
+        <label className="text-caption text-muted-fg" htmlFor={toId}>
+          To
+        </label>
+        <DatePicker
+          className="w-36"
+          id={toId}
+          max={today}
+          min={draft.from}
+          onValueChange={(to) => {
+            onDraftChange({ ...draft, to });
+          }}
+          required
+          value={draft.to}
+        />
+      </div>
+      <Button disabled={!valid || unchanged} type="submit">
+        Apply
+      </Button>
+    </form>
   );
 };
 
@@ -483,10 +567,10 @@ const RangeStatus = ({
   fetching: boolean;
   onRefresh: () => void;
 }) => (
-  <div className="flex flex-wrap items-center gap-3">
+  <div className="ml-auto flex flex-wrap items-center gap-3">
     {failed ? (
       <Text role="alert" size="caption" tone="destructive">
-        Couldn’t refresh activity.
+        Couldn’t load the overview.
       </Text>
     ) : null}
     {asOf === undefined ? null : (
@@ -513,11 +597,14 @@ const RangeStatus = ({
 );
 
 export const OperationsOverview = () => {
-  const [range, setRange] = useState<SelectedRange>(ranges[1]);
+  const [period, setPeriod] = useState<Period>({ days: 30 });
+  const [draft, setDraft] = useState<CustomPeriod | null>(null);
+  const [view, setView] = useState<ActivityView>("bars");
+  const [today, setToday] = useState("");
   const overview = useQuery({
     ...orpc.operations.overview.queryOptions({
       gcTime: 5 * 60_000,
-      input: { days: range.days },
+      input: period,
       staleTime: 30_000,
     }),
     placeholderData: keepPreviousData,
@@ -532,42 +619,232 @@ export const OperationsOverview = () => {
   ) {
     return <Text role="alert">Your access to Operations has changed.</Text>;
   }
-  const bucketSize = overview.data?.bucketSize ?? 1;
+  const { data } = overview;
+  const current = overview.isPlaceholderData ? undefined : data;
+  const bounds = current === undefined ? undefined : periodBounds(current);
+  const bucketSize = current?.bucketSize;
+  const refreshedDate = current?.asOf.slice(0, 10);
+  const latestDate =
+    refreshedDate !== undefined && refreshedDate > today
+      ? refreshedDate
+      : today;
+  const editingDates =
+    draft !== null &&
+    (!("from" in period) ||
+      draft.from !== period.from ||
+      draft.to !== period.to);
   return (
     <div className="space-y-3">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <ToggleGroup
-          aria-label="Reporting period"
-          onValueChange={(values) => {
-            const next = ranges.find(({ days }) => String(days) === values[0]);
-            if (next !== undefined) {
-              setRange(next);
+      <div className="space-y-2">
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+          <Select
+            items={periodOptions}
+            onValueChange={(value) => {
+              if (value === customValue) {
+                const now = Date.now();
+                const todayUtc = new Date(now).toISOString().slice(0, 10);
+                setToday(todayUtc);
+                setDraft(
+                  "from" in period
+                    ? period
+                    : {
+                        from:
+                          current?.startDate ??
+                          new Date(now - 29 * 86_400_000)
+                            .toISOString()
+                            .slice(0, 10),
+                        to: current?.endDate ?? todayUtc,
+                      }
+                );
+                return;
+              }
+              const preset = presets.find(({ days }) => String(days) === value);
+              if (preset !== undefined) {
+                setDraft(null);
+                setPeriod({ days: preset.days });
+              }
+            }}
+            value={
+              draft !== null || "from" in period
+                ? customValue
+                : String(period.days)
             }
-          }}
-          size="compact"
-          value={[String(range.days)]}
-          variant="subtle"
-        >
-          {ranges.map(({ days, label }) => (
-            <Toggle key={days} size="compact" value={String(days)}>
-              {label}
-            </Toggle>
-          ))}
-        </ToggleGroup>
-        <RangeStatus
-          asOf={overview.isPlaceholderData ? undefined : overview.data?.asOf}
-          failed={rangeFailed}
-          fetching={overview.isFetching}
-          onRefresh={() => void overview.refetch()}
-        />
+          >
+            <SelectTrigger
+              aria-label="Reporting period"
+              className="w-auto"
+              size="sm"
+            >
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectScrollUpArrow />
+              <SelectList>
+                {periodOptions.map((option) => (
+                  <SelectItem key={option.value} value={option.value}>
+                    {option.label}
+                  </SelectItem>
+                ))}
+              </SelectList>
+              <SelectScrollDownArrow />
+            </SelectContent>
+          </Select>
+          <Text size="caption" tone="muted">
+            {editingDates && bounds !== undefined ? "Showing " : null}
+            {bounds ?? (rangeFailed ? "Dates unavailable" : "Loading dates…")}
+          </Text>
+          <RangeStatus
+            asOf={current?.asOf}
+            failed={rangeFailed}
+            fetching={overview.isFetching}
+            onRefresh={() => void overview.refetch()}
+          />
+        </div>
+        {draft === null ? null : (
+          <CustomPeriodForm
+            applied={period}
+            draft={draft}
+            onApply={() => {
+              setPeriod(draft);
+            }}
+            onDraftChange={setDraft}
+            today={latestDate}
+          />
+        )}
       </div>
-      <OverviewMetrics
-        bucketSize={bucketSize}
-        data={overview.data}
-        range={range.days}
-        rangeFailed={rangeFailed}
-        rangeLoading={rangeLoading}
-      />
+      <div className="space-y-6">
+        <CurrentTotals failed={rangeFailed} kpis={data?.kpis} />
+        <section aria-labelledby="operations-activity" className="space-y-3">
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+            <Text as="h2" id="operations-activity" size="sm" weight="medium">
+              Activity
+            </Text>
+            {bucketSize === undefined ? null : (
+              <Text size="caption" tone="muted">
+                {activityCaption(bucketSize)}
+              </Text>
+            )}
+            <ToggleGroup
+              aria-label="Activity view"
+              className="ml-auto"
+              onValueChange={(values) => {
+                const next = activityViews.find(
+                  ({ value }) => value === values[0]
+                );
+                if (next !== undefined) {
+                  setView(next.value);
+                }
+              }}
+              size="compact"
+              value={[view]}
+              variant="subtle"
+            >
+              {activityViews.map(({ label, value }) => (
+                <Toggle key={value} size="compact" value={value}>
+                  {label}
+                </Toggle>
+              ))}
+            </ToggleGroup>
+          </div>
+          <div className="grid gap-3 lg:grid-cols-2">
+            {activityCharts.map(({ description, series, title }) => (
+              <Surface className="min-w-0" key={title} padding="comfortable">
+                <div className="space-y-4">
+                  <header className="space-y-1">
+                    <Text as="h3" size="sm" weight="medium">
+                      {title}
+                    </Text>
+                    <Text size="caption" tone="muted">
+                      {title === "AI activity" &&
+                      current !== undefined &&
+                      !rangeFailed
+                        ? `${current.kpis.aiUsageEvents.toLocaleString()} usage events recorded for billing in this period.`
+                        : description}
+                    </Text>
+                  </header>
+                  <ActivityChartBody
+                    data={current}
+                    failed={rangeFailed}
+                    loading={rangeLoading}
+                    series={series}
+                    title={title}
+                    view={view}
+                  />
+                </div>
+              </Surface>
+            ))}
+          </div>
+        </section>
+        <section aria-labelledby="operations-breakdown" className="space-y-3">
+          <div className="flex flex-wrap items-baseline justify-between gap-2">
+            <Text as="h2" id="operations-breakdown" size="sm" weight="medium">
+              Breakdown
+            </Text>
+            {bounds === undefined ? null : (
+              <Text size="caption" tone="muted">
+                {bounds}
+              </Text>
+            )}
+          </div>
+          <div className="grid gap-3 lg:grid-cols-2">
+            <BreakdownCard
+              description={mailboxDescription}
+              failed={rangeFailed || current === undefined}
+              label="Mailbox mix"
+              loading={rangeLoading}
+            >
+              {current === undefined ? null : (
+                <CompositionChart
+                  description={mailboxDescription}
+                  segments={[
+                    {
+                      color: "var(--q-blue)",
+                      label: "Gmail",
+                      value: current.mailboxMix.gmail,
+                    },
+                    {
+                      color: "var(--q-cyan)",
+                      label: "Managed private",
+                      value: current.mailboxMix.managedPrivate,
+                    },
+                    {
+                      color: "var(--q-purple)",
+                      label: "Managed shared",
+                      value: current.mailboxMix.managedShared,
+                    },
+                  ]}
+                  title="Mailbox mix"
+                />
+              )}
+            </BreakdownCard>
+            <BreakdownCard
+              description={subscriptionDescription}
+              failed={rangeFailed || current === undefined}
+              label="Subscription mix"
+              loading={rangeLoading}
+            >
+              {current === undefined ? null : (
+                <CompositionChart
+                  description={subscriptionDescription}
+                  segments={[
+                    {
+                      color: "var(--q-purple)",
+                      label: "Pro",
+                      value: current.subscriptionMix.pro,
+                    },
+                    {
+                      color: "var(--q-cyan)",
+                      label: "Managed",
+                      value: current.subscriptionMix.managed,
+                    },
+                  ]}
+                  title="Subscription mix"
+                />
+              )}
+            </BreakdownCard>
+          </div>
+        </section>
+      </div>
     </div>
   );
 };
