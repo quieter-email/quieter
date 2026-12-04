@@ -107,7 +107,19 @@
   }
 }
 
-/* Inbox arrivals: the blur sharpens with the fade, ahead of the downward settle. Rows set the stagger delay inline. */
+@media (prefers-reduced-motion: no-preference) {
+  .empty-message-dot {
+    animation: empty-message-wave 2s var(--app-motion-ease-in-out);
+  }
+}
+
+@keyframes empty-message-wave {
+  50% {
+    opacity: 0.5;
+  }
+}
+
+/* Inbox arrivals fade in ahead of the downward settle. Rows set the stagger delay inline. */
 .message-row-arrival {
   animation:
     message-row-arrival-reveal 260ms cubic-bezier(0.33, 1, 0.68, 1) backwards,
@@ -116,12 +128,10 @@
 
 @keyframes message-row-arrival-reveal {
   from {
-    filter: blur(4px);
     opacity: 0;
   }
 
   to {
-    filter: blur(0);
     opacity: 1;
   }
 }

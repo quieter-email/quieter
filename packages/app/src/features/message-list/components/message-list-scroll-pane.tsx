@@ -195,6 +195,14 @@ export const MessageListScrollPane = ({
     () => threadedMessages.map((thread) => thread.threadId).join("\u0000"),
     [threadedMessages]
   );
+  const getItemKey = useCallback(
+    (index: number) => threadedMessages[index].threadId ?? index,
+    [threadedMessages]
+  );
+  const rowLayoutRef = useRef<{
+    hasRows: boolean;
+    wideCompactRows: boolean | undefined;
+  } | null>(null);
   const previousLayoutRef = useRef<{
     leadingRowsHeight: number;
     threadOrderKey: string;
@@ -222,7 +230,7 @@ export const MessageListScrollPane = ({
     count: threadedMessages.length,
     estimateSize: () => rowHeightEstimateRef.current,
     gap: 2,
-    getItemKey: (index) => threadedMessages[index].threadId ?? index,
+    getItemKey,
     getScrollElement: () => selection.scrollRef.current,
     measureElement: (element, entry, instance) => {
       const index = instance.indexFromElement(element);
@@ -444,6 +452,7 @@ export const MessageListScrollPane = ({
     });
     observer.observe(element);
     return () => {
+      rowLayoutRef.current = null;
       pendingAnchorRef.current ??= getScrollAnchor(
         element,
         messageVirtualizer,
@@ -458,8 +467,10 @@ export const MessageListScrollPane = ({
   }, [messageVirtualizer, selection.scrollRef, updateRowMeasurements]);
 
   const virtualItems = messageVirtualizer.getVirtualItems();
-  const rangeStart = messageVirtualizer.range?.startIndex;
-  const rangeEnd = messageVirtualizer.range?.endIndex;
+  const hasVirtualRows = virtualItems.length > 0;
+  const { isScrolling, range } = messageVirtualizer;
+  const rangeStart = range?.startIndex;
+  const rangeEnd = range?.endIndex;
 
   // Each thread's entrance is decided once, the first time it is seen, so
   // rerenders and later batches never change or replay it. The initial load
@@ -469,55 +480,65 @@ export const MessageListScrollPane = ({
   const entrancesRef = useRef<Map<string, MessageRowEntrance | null> | null>(
     null
   );
+  const entranceOrderRef = useRef<{ order: string; scope: string } | null>(
+    null
+  );
   const hasLoadedRef = useRef(false);
   entrancesRef.current ??= new Map();
   const entrances = entrancesRef.current;
   const animationScopeKey = list.selectionScopeKey ?? list.mailboxId;
   const isFirstLoad = !hasLoadedRef.current;
   hasLoadedRef.current ||= !isPending || threadedMessages.length > 0;
-  let lastKnownIndex = -1;
-  for (const [index, thread] of threadedMessages.entries()) {
-    if (entrances.has(`${animationScopeKey}-${thread.threadId}`)) {
-      lastKnownIndex = index;
+  if (
+    entranceOrderRef.current?.order !== threadOrderKey ||
+    entranceOrderRef.current.scope !== animationScopeKey
+  ) {
+    entranceOrderRef.current = {
+      order: threadOrderKey,
+      scope: animationScopeKey,
+    };
+    const lastKnownIndex = threadedMessages.findLastIndex((thread) =>
+      entrances.has(`${animationScopeKey}-${thread.threadId}`)
+    );
+    const arrivalKeys: string[] = [];
+    for (const [index, thread] of threadedMessages.entries()) {
+      const compositeKey = `${animationScopeKey}-${thread.threadId}`;
+      if (!thread.threadId || entrances.has(compositeKey)) {
+        continue;
+      }
+      if (isFirstLoad || (lastKnownIndex !== -1 && index > lastKnownIndex)) {
+        entrances.set(compositeKey, null);
+      } else {
+        arrivalKeys.push(compositeKey);
+      }
     }
-  }
-  const arrivalKeys: string[] = [];
-  for (const [index, thread] of threadedMessages.entries()) {
-    const compositeKey = `${animationScopeKey}-${thread.threadId}`;
-    if (!thread.threadId || entrances.has(compositeKey)) {
-      continue;
-    }
-    if (isFirstLoad || (lastKnownIndex !== -1 && index > lastKnownIndex)) {
-      entrances.set(compositeKey, null);
-    } else {
-      arrivalKeys.push(compositeKey);
-    }
-  }
-  if (arrivalKeys.length > 0) {
-    const startedAt = Date.now();
-    const visibleRows =
-      rangeStart === undefined || rangeEnd === undefined
-        ? arrivalKeys.length
-        : rangeEnd - rangeStart + 1;
-    const spreadRows = Math.min(arrivalKeys.length, Math.max(visibleRows, 1));
-    const step =
-      spreadRows > 1
-        ? Math.min(
-            messageRowArrival.step,
-            messageRowArrival.maxDelay / (spreadRows - 1)
-          )
-        : 0;
-    for (const [order, compositeKey] of arrivalKeys.entries()) {
-      entrances.set(compositeKey, {
-        delay: Math.min(order * step, messageRowArrival.maxDelay),
-        startedAt,
-      });
+    if (arrivalKeys.length > 0) {
+      const startedAt = Date.now();
+      const visibleRows =
+        rangeStart === undefined || rangeEnd === undefined
+          ? arrivalKeys.length
+          : rangeEnd - rangeStart + 1;
+      const spreadRows = Math.min(arrivalKeys.length, Math.max(visibleRows, 1));
+      const step =
+        spreadRows > 1
+          ? Math.min(
+              messageRowArrival.step,
+              messageRowArrival.maxDelay / (spreadRows - 1)
+            )
+          : 0;
+      for (const [order, compositeKey] of arrivalKeys.entries()) {
+        entrances.set(compositeKey, {
+          delay: Math.min(order * step, messageRowArrival.maxDelay),
+          startedAt,
+        });
+      }
     }
   }
   useEffect(() => {
     const element = selection.scrollRef.current;
     const candidates: ThreadPreloadCandidate[] = [];
     if (
+      !isScrolling &&
       element &&
       rangeStart !== undefined &&
       rangeEnd !== undefined &&
@@ -544,6 +565,7 @@ export const MessageListScrollPane = ({
     preloaderRef.current?.update(candidates);
   }, [
     candidateForThread,
+    isScrolling,
     rangeEnd,
     rangeStart,
     selection.scrollRef,
@@ -626,18 +648,39 @@ export const MessageListScrollPane = ({
       };
     }
 
-    if (updateRowMeasurements()) {
+    const previousRowLayout = rowLayoutRef.current;
+    if (
+      previousRowLayout?.hasRows !== hasVirtualRows ||
+      previousRowLayout.wideCompactRows !== list.wideCompactRows
+    ) {
+      rowLayoutRef.current = {
+        hasRows: hasVirtualRows,
+        wideCompactRows: list.wideCompactRows,
+      };
+      if (hasVirtualRows && updateRowMeasurements()) {
+        return;
+      }
+    }
+    if (pendingLayoutRef.current?.animation) {
       return;
     }
 
     const element = scrollRef.current;
-    if (!element || element.clientWidth <= 0 || element.clientHeight <= 0) {
+    if (!element) {
       return;
     }
-    if (virtualItems.length > 0) {
-      const anchor = pendingAnchorRef.current;
+    const anchor = pendingAnchorRef.current;
+    if (anchor && hasVirtualRows) {
+      const width = element.clientWidth;
+      if (
+        width <= 0 ||
+        element.clientHeight <= 0 ||
+        (width !== measuredWidthRef.current && updateRowMeasurements())
+      ) {
+        return;
+      }
       pendingAnchorRef.current = null;
-      if (anchor && threadedMessages[anchor.index]?.threadId === anchor.key) {
+      if (threadedMessages[anchor.index]?.threadId === anchor.key) {
         const offset = messageVirtualizer.getOffsetForIndex(
           anchor.index,
           "start"
@@ -668,6 +711,9 @@ export const MessageListScrollPane = ({
         activeElement === document.body ||
         element.contains(activeElement);
       if (focusLostToUnmount) {
+        if (element.clientWidth <= 0 || element.clientHeight <= 0) {
+          return;
+        }
         const nextThread =
           threadedMessages[
             Math.min(lastFocusedRow.index, threadedMessages.length - 1)
@@ -708,7 +754,12 @@ export const MessageListScrollPane = ({
     }
 
     const focus = pendingFocusRef.current;
-    if (!focus || virtualItems.length === 0) {
+    if (
+      !focus ||
+      !hasVirtualRows ||
+      element.clientWidth <= 0 ||
+      element.clientHeight <= 0
+    ) {
       return;
     }
     const focusedIndex = threadedMessages.findIndex(
@@ -733,8 +784,10 @@ export const MessageListScrollPane = ({
   }, [
     activeThreadId,
     list.activeMessageId,
+    list.wideCompactRows,
     consumeFocusRingRequest,
     handleThreadFocus,
+    hasVirtualRows,
     keyboardFocusedThreadId,
     messageVirtualizer,
     scrollRef,
