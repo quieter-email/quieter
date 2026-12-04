@@ -67,14 +67,18 @@ vi.mock(import("../src/operations-metrics"), () => ({
     asOf: "2026-11-11T00:00:00Z",
     bucketSize: 1,
     buckets: [],
+    endDate: "2026-11-11",
     kpis: {
       activeSubscriptions: 0,
       aiUsageEvents: 0,
       completedOnboardingUsers: 0,
       connectedMailboxes: 0,
       totalUsers: 0,
+      waitlistAwaitingNotice: 0,
+      waitlistPending: 0,
     },
     mailboxMix: { gmail: 0, managedPrivate: 0, managedShared: 0 },
+    startDate: "2026-11-11",
     subscriptionMix: { managed: 0, pro: 0 },
   }),
 }));
