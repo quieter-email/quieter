@@ -215,12 +215,17 @@ export default {
             { status: 400 }
           );
         }
-        const { requestSemanticIndex, processPendingSemanticIndexes } =
-          await import("@quieter/orpc/semantic-index");
+        const {
+          enrollMailboxSearch,
+          requestSemanticIndex,
+          processPendingSemanticIndexes,
+        } = await import("@quieter/orpc/semantic-index");
         return Response.json(
           await withRequestDatabaseClient(async () => {
             if (input.data.kind === "memory") {
               await requestSemanticIndex({ ...input.data, kind: "memory" });
+            } else if (input.data.kind === "mail") {
+              await enrollMailboxSearch(input.data);
             }
             return await processPendingSemanticIndexes({
               ...input.data,

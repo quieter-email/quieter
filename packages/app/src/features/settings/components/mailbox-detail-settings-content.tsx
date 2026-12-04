@@ -160,7 +160,12 @@ export const MailboxDetailSettingsContent = ({
       {managedSettings}
 
       {!isApi && mailbox.connectionStatus === "connected" && (
-        <MailboxSearchSettings mailboxId={mailbox.id} />
+        <MailboxSearchSettings
+          mailboxId={mailbox.id}
+          shared={
+            mailbox.provider === "managed" && mailbox.accessMode === "shared"
+          }
+        />
       )}
 
       {isManagedManager && (

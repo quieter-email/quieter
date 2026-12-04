@@ -19,9 +19,6 @@ export const useSemanticSearchPayer = (mailboxId: string, active: boolean) =>
     retry: false,
   });
 
-// Search preparation starts on its own: once a scope has a payer, background
-// batches keep it current. The start is a query so every observer of the
-// same mailbox shares one request.
 export const useSemanticSearchPreparation = ({
   active,
   kind,
@@ -54,6 +51,7 @@ export const useSemanticSearchPreparation = ({
   useQuery({
     enabled:
       active &&
+      kind === "chat" &&
       payer.data !== undefined &&
       status !== undefined &&
       !status.active &&

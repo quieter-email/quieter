@@ -13,7 +13,13 @@ import {
   SettingsSection,
 } from "./settings-layout";
 
-export const MailboxSearchSettings = ({ mailboxId }: { mailboxId: string }) => {
+export const MailboxSearchSettings = ({
+  mailboxId,
+  shared,
+}: {
+  mailboxId: string;
+  shared: boolean;
+}) => {
   const { payer, preparation } = useSemanticSearchPreparation({
     active: true,
     kind: "mail",
@@ -48,6 +54,10 @@ export const MailboxSearchSettings = ({ mailboxId }: { mailboxId: string }) => {
       </Button>
     );
   } else if (status?.active === true) {
+    if (shared) {
+      description =
+        "Pausing stops indexing from your account. Other members can continue indexing.";
+    }
     action = (
       <Button
         onClick={() => {
@@ -61,8 +71,12 @@ export const MailboxSearchSettings = ({ mailboxId }: { mailboxId: string }) => {
         Pause indexing
       </Button>
     );
-  } else if (status?.paused === true) {
-    description = "Indexing is paused. Emails already indexed stay searchable.";
+  } else if (status?.paused === true || payer.data !== undefined) {
+    if (status?.paused === true) {
+      description = shared
+        ? "Indexing from your account is paused."
+        : "Indexing is paused. Emails already indexed stay searchable.";
+    }
     action = (
       <Button
         disabled={payer.data === undefined}
@@ -74,7 +88,7 @@ export const MailboxSearchSettings = ({ mailboxId }: { mailboxId: string }) => {
         type="button"
         variant="secondary"
       >
-        Resume indexing
+        {status?.paused === true ? "Resume indexing" : "Start indexing"}
       </Button>
     );
   }

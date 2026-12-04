@@ -201,11 +201,15 @@ export const requestSemanticIndex = async (
 
 export const requestSearchPreparation = async (
   input: Omit<SemanticIndexScope, "kind"> & {
-    automatic: boolean;
-    kind: "chat" | "mail";
     importRecent: boolean;
-    payer: SearchPreparationPayer;
-  }
+  } & (
+      | {
+          automatic: boolean;
+          kind: "chat" | "mail";
+          payer: SearchPreparationPayer;
+        }
+      | { automatic: true; kind: "mail"; payer?: never }
+    )
 ) => {
   const selectedMailbox = await assertAccessibleMailbox(input);
   if (
@@ -220,10 +224,14 @@ export const requestSearchPreparation = async (
     externalId: `search-preparation:${crypto.randomUUID()}`,
     includedOnly: true,
     mailboxId: input.mailboxId,
+    subscriptionSource: input.payer === undefined ? "stored" : undefined,
     usageKind: "searchPreparation",
     userId: input.userId,
   });
-  assertSearchPayer(billing, input.payer);
+  if (input.payer !== undefined) {
+    assertSearchPayer(billing, input.payer);
+  }
+  const payer = getSearchPayer(billing);
   const now = new Date();
   const insert = db.insert(semanticIndexRequest).values({
     availableAt: now,
@@ -231,7 +239,7 @@ export const requestSearchPreparation = async (
     mailBackfillStartedAt: input.kind === "mail" ? now : null,
     mailImportRequestedAt: input.importRecent ? now : null,
     mailboxId: input.mailboxId,
-    preparationPayer: input.payer,
+    preparationPayer: payer,
     requestedAt: now,
     userId: input.userId,
   });
@@ -254,7 +262,7 @@ export const requestSearchPreparation = async (
         mailImportRequestedAt: input.importRecent
           ? sql`coalesce(${semanticIndexRequest.mailImportRequestedAt}, ${now.toISOString()}::timestamp)`
           : undefined,
-        preparationPayer: input.payer,
+        preparationPayer: payer,
         requestedAt: nextRequestedAt,
       },
       target: [

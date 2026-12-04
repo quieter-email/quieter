@@ -40,9 +40,44 @@ import {
 } from "./semantic-search";
 
 export {
+  enrollMailboxSearch,
+  enrollMailboxSearchPage,
+} from "./semantic-index-enrollment";
+export {
   requestSearchPreparation,
   requestSemanticIndex,
 } from "./semantic-index-request";
+
+const activeRegistration = or(
+  eq(semanticIndexRequest.kind, "memory"),
+  isNotNull(semanticIndexRequest.preparationPayer)
+);
+const incompleteRegistration = or(
+  isNull(semanticIndexRequest.completedAt),
+  gt(semanticIndexRequest.requestedAt, semanticIndexRequest.completedAt)
+);
+
+export const readNextSemanticIndexWake = async (
+  scope: MailboxAutomationScope
+) => {
+  const [wake] = await db
+    .select({
+      at: sql<
+        number | null
+      >`ceil(extract(epoch from min(greatest(${semanticIndexRequest.availableAt}, ${semanticIndexRequest.leaseExpiresAt}))) * 1000)`.mapWith(
+        Number
+      ),
+    })
+    .from(semanticIndexRequest)
+    .where(
+      and(
+        mailboxAutomationFilter(semanticIndexRequest.mailboxId, scope),
+        activeRegistration,
+        incompleteRegistration
+      )
+    );
+  return wake?.at ?? null;
+};
 
 export const processPendingSemanticIndexes = async (
   input: MailboxAutomationScope & {
@@ -97,14 +132,10 @@ export const processPendingSemanticIndexes = async (
       ? undefined
       : eq(semanticIndexRequest.userId, options.userId),
     mailboxAutomationFilter(semanticIndexRequest.mailboxId, options),
-    or(
-      eq(semanticIndexRequest.kind, "memory"),
-      isNotNull(semanticIndexRequest.preparationPayer)
-    ),
+    activeRegistration,
     or(
       eventDriven ? undefined : eq(semanticIndexRequest.kind, "memory"),
-      isNull(semanticIndexRequest.completedAt),
-      gt(semanticIndexRequest.requestedAt, semanticIndexRequest.completedAt)
+      incompleteRegistration
     )
   );
   const pending = await db

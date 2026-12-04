@@ -42,6 +42,7 @@ export const createMailboxAiBillingContext = async (input: {
   externalId: string;
   mailboxId: string;
   includedOnly?: boolean;
+  subscriptionSource?: "stored";
   usageKind: BillingUsageKind;
   userId: string;
 }): Promise<Extract<AiBillingContext, { kind: "team" }>> => {
@@ -63,6 +64,7 @@ export const createMailboxAiBillingContext = async (input: {
   const entitlement = await hasUserBillingFeature({
     feature: "aiChat",
     organizationId: row.organizationId,
+    subscriptionSource: input.subscriptionSource,
     userId: input.userId,
   });
   if (
