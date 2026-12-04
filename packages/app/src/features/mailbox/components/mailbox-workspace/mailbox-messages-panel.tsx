@@ -60,7 +60,6 @@ type MailboxMessagesPanelProps = {
   persistComposeDrafts: boolean;
   searchQuery: string;
   senderMailbox?: ComposeSenderMailbox;
-  signature?: { html: string | null; text: string | null };
 };
 
 export const MailboxMessagesPanel = ({
@@ -82,7 +81,6 @@ export const MailboxMessagesPanel = ({
   persistComposeDrafts,
   searchQuery,
   senderMailbox,
-  signature,
 }: MailboxMessagesPanelProps) => {
   const recordOpened = useRecordRecentConversation();
   const onePanelDesktop = mailLayout === "one-panel";
@@ -413,7 +411,6 @@ export const MailboxMessagesPanel = ({
             composeManagedDemoMode={isManagedDemoMode}
             composePersistDrafts={persistComposeDrafts}
             composeSenderMailbox={senderMailbox}
-            composeSignature={signature}
             currentUserEmail={currentUserEmail}
             focusOnOpen={shouldFocusMessageView || focusOnOpen === true}
             mailboxId={mailboxId}

@@ -2,30 +2,69 @@
 
 import {
   Add01Icon,
+  Cancel01Icon,
   Delete02Icon,
   Loading03Icon,
   Search01Icon,
 } from "@hugeicons/core-free-icons";
 import { LoadingState } from "@quieter/app/components/loading-page";
-import { SnippetFields } from "@quieter/app/features/compose/components/snippet-fields";
+import {
+  getSnippetEditorHtml,
+  SnippetEditor,
+} from "@quieter/app/features/compose/components/snippet-fields";
 import { MailSubviewHeader } from "@quieter/app/features/mailbox/components/mail-subview-header";
 import { toastError } from "@quieter/app/lib/error-toast";
 import { orpc } from "@quieter/app/lib/orpc";
+import { getSnippetMarkers } from "@quieter/mail/compose/schema";
 import { ActionFooter } from "@quieter/ui/action-footer";
 import { Button } from "@quieter/ui/button";
+import { cn } from "@quieter/ui/cn";
 import { Icon } from "@quieter/ui/icon";
+import { IconButtonTooltip } from "@quieter/ui/icon-button-tooltip";
 import { Input } from "@quieter/ui/input";
 import { InputAddon, InputGroup } from "@quieter/ui/input-group";
-import { Surface } from "@quieter/ui/surface";
 import { Text } from "@quieter/ui/text";
 import { toast } from "@quieter/ui/toast";
+import { ToolbarButton } from "@quieter/ui/toolbar";
 import {
   WorkspaceHeader,
   WorkspaceSection,
 } from "@quieter/ui/workspace-section";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useCallback, useRef, useState } from "react";
+import { useRef, useState } from "react";
 import type { ReactNode } from "react";
+
+import { getSnippetFieldLabel } from "../domain/inline-snippet-fields";
+
+type SnippetDraft = {
+  dirty: boolean;
+  html: string;
+  id: string | null;
+  // Remounts the editor so undo history never crosses snippets.
+  key: string;
+  name: string;
+  text: string;
+};
+
+type PendingChoice =
+  | { kind: "delete" }
+  | { kind: "discard"; next: SnippetDraft | null };
+
+const SnippetPreview = ({ text }: { text: string }) => {
+  const parts: ReactNode[] = [];
+  let cursor = 0;
+  for (const marker of getSnippetMarkers(text)) {
+    parts.push(
+      text.slice(cursor, marker.start),
+      <span className="text-primary" key={marker.start}>
+        {getSnippetFieldLabel(marker.key)}
+      </span>
+    );
+    cursor = marker.end;
+  }
+  parts.push(text.slice(cursor));
+  return parts;
+};
 
 export const SnippetWorkspace = ({
   mailboxId,
@@ -43,26 +82,10 @@ export const SnippetWorkspace = ({
     isError: isSnippetsError,
     isPending: isSnippetsPending,
   } = useQuery(queryOptions);
-  const [editingId, setEditingId] = useState<string | null>(null);
-  const [confirmingDelete, setConfirmingDelete] = useState(false);
+  const [draft, setDraft] = useState<SnippetDraft | null>(null);
+  const [pending, setPending] = useState<PendingChoice | null>(null);
   const [search, setSearch] = useState("");
-  const [name, setName] = useState("");
-  const [bodyText, setBodyText] = useState("");
-  const [editorOpen, setEditorOpen] = useState(false);
   const newButtonRef = useRef<HTMLButtonElement>(null);
-  // The row that takes focus back when the editor in its place closes.
-  const returnFocusIdRef = useRef<string | null>(null);
-  const focusFirstField = useCallback((editor: HTMLElement | null) => {
-    editor?.querySelector("input")?.focus({ preventScroll: true });
-  }, []);
-  const closeEditor = (returnFocusId: string | null) => {
-    returnFocusIdRef.current = returnFocusId;
-    setConfirmingDelete(false);
-    setEditorOpen(false);
-    if (returnFocusId === null) {
-      newButtonRef.current?.focus({ preventScroll: true });
-    }
-  };
   const refreshSnippets = async () => {
     await queryClient.invalidateQueries({ queryKey: queryOptions.queryKey });
   };
@@ -76,8 +99,11 @@ export const SnippetWorkspace = ({
     },
     onSuccess: async (snippet) => {
       await refreshSnippets();
-      setEditingId(snippet.id);
-      closeEditor(snippet.id);
+      setDraft((current) =>
+        current?.id === null
+          ? { ...current, dirty: false, id: snippet.id }
+          : current
+      );
       toast.success("Snippet saved.");
     },
   });
@@ -91,7 +117,9 @@ export const SnippetWorkspace = ({
     },
     onSuccess: async (_data, variables) => {
       await refreshSnippets();
-      closeEditor(variables.id);
+      setDraft((current) =>
+        current?.id === variables.id ? { ...current, dirty: false } : current
+      );
       toast.success("Snippet updated.");
     },
   });
@@ -105,10 +133,9 @@ export const SnippetWorkspace = ({
     },
     onSuccess: async () => {
       await refreshSnippets();
-      setEditingId(null);
-      closeEditor(null);
-      setName("");
-      setBodyText("");
+      setPending(null);
+      setDraft(null);
+      newButtonRef.current?.focus({ preventScroll: true });
       toast.success("Snippet deleted.");
     },
   });
@@ -121,175 +148,336 @@ export const SnippetWorkspace = ({
           .includes(normalizedSearch)
       )
     : snippets;
-  const currentSnippet =
-    snippets.find((snippet) => snippet.id === editingId) ?? null;
   const isSaving = createMutation.isPending || updateMutation.isPending;
   const isBusy = isSaving || deleteMutation.isPending;
-  const editor = editorOpen ? (
-    <Surface key={editingId ?? "new"} variant="detail">
-      {/* oxlint-disable-next-line jsx-a11y/no-noninteractive-element-interactions -- Escape leaves the inline editor from any of its fields. */}
-      <form
-        aria-label={
-          currentSnippet ? `Edit ${currentSnippet.name}` : "New snippet"
-        }
-        className="space-y-3"
-        onKeyDown={(event) => {
-          if (
-            event.key !== "Escape" ||
-            event.nativeEvent.isComposing ||
-            isBusy
-          ) {
-            return;
-          }
-          event.preventDefault();
-          event.stopPropagation();
-          if (confirmingDelete) {
-            setConfirmingDelete(false);
-          } else {
-            closeEditor(currentSnippet?.id ?? null);
-          }
-        }}
-        ref={focusFirstField}
-        onSubmit={(event) => {
-          event.preventDefault();
-          if (isBusy || confirmingDelete) {
-            return;
-          }
-          if (!name.trim()) {
-            toast.error("Give this snippet a name.");
-            return;
-          }
-          if (!bodyText.trim()) {
-            toast.error("Add snippet text before saving.");
-            return;
-          }
-          const input = { bodyText, mailboxId, name: name.trim() };
-          if (editingId) {
-            updateMutation.mutate({ ...input, id: editingId });
-          } else {
-            createMutation.mutate(input);
-          }
-        }}
+  const canSave =
+    draft !== null &&
+    draft.name.trim() !== "" &&
+    draft.text.trim() !== "" &&
+    (draft.dirty || draft.id === null);
+  const openDraft = (next: SnippetDraft | null) => {
+    if (isBusy) {
+      return;
+    }
+    if (draft?.dirty === true) {
+      setPending({ kind: "discard", next });
+      return;
+    }
+    setPending(null);
+    setDraft(next);
+    if (next === null) {
+      newButtonRef.current?.focus({ preventScroll: true });
+    }
+  };
+  const startNewSnippet = () => {
+    openDraft({
+      dirty: false,
+      html: "",
+      id: null,
+      key: `new-${crypto.randomUUID()}`,
+      name: "",
+      text: "",
+    });
+  };
+  const saveDraft = () => {
+    if (draft === null || isBusy || !canSave) {
+      return;
+    }
+    const input = {
+      bodyHtml: draft.html,
+      bodyText: draft.text,
+      mailboxId,
+      name: draft.name.trim(),
+    };
+    if (draft.id === null) {
+      createMutation.mutate(input);
+    } else {
+      updateMutation.mutate({ ...input, id: draft.id });
+    }
+  };
+
+  let notice: ReactNode = null;
+  if (pending?.kind === "delete" && draft?.id) {
+    const deletingId = draft.id;
+    notice = (
+      <div
+        className="mx-4 mb-2 space-y-3 rounded-md bg-detail p-3"
+        role="alert"
       >
-        <SnippetFields
-          bodyText={bodyText}
-          name={name}
-          onBodyTextChange={setBodyText}
-          onNameChange={setName}
-        />
-        {confirmingDelete && currentSnippet ? (
-          <div className="space-y-3">
-            <Text as="p" role="alert" size="sm">
-              Delete “{currentSnippet.name}”? Messages that already used it will
-              not change.
-            </Text>
-            <ActionFooter>
-              <Button
-                disabled={deleteMutation.isPending}
-                onClick={() => {
-                  setConfirmingDelete(false);
-                }}
-                type="button"
-                variant="secondary"
-              >
-                Keep snippet
-              </Button>
-              <Button
-                onClick={() => {
-                  deleteMutation.mutate({ id: currentSnippet.id, mailboxId });
-                }}
-                pending={deleteMutation.isPending}
-                pendingLabel="Deleting…"
-                type="button"
-                variant="destructive"
-              >
-                Delete
-              </Button>
-            </ActionFooter>
-          </div>
-        ) : (
-          <ActionFooter>
-            <Button
-              disabled={isSaving}
-              onClick={() => {
-                closeEditor(currentSnippet?.id ?? null);
-              }}
-              type="button"
-              variant="secondary"
-            >
-              Cancel
-            </Button>
-            {currentSnippet ? (
-              <Button
-                disabled={isSaving}
-                onClick={() => {
-                  setConfirmingDelete(true);
-                }}
-                type="button"
-                variant="destructive"
-              >
-                <Icon icon={Delete02Icon} />
-                Delete
-              </Button>
-            ) : null}
-            <Button
-              disabled={isSaving || !name.trim() || !bodyText.trim()}
-              type="submit"
-            >
-              {isSaving ? <Icon animation="spin" icon={Loading03Icon} /> : null}
-              Save
-            </Button>
-          </ActionFooter>
-        )}
-      </form>
-    </Surface>
-  ) : null;
-  const editorInList =
-    editorOpen &&
-    editingId !== null &&
-    filteredSnippets.some((snippet) => snippet.id === editingId);
-  let snippetQueryState: ReactNode = null;
-  if (isSnippetsPending) {
-    snippetQueryState = (
-      <LoadingState className="py-10" label="Loading snippets" />
+        <Text as="p" size="sm">
+          Delete “{draft.name.trim() || "this snippet"}”? Messages that already
+          used it won’t change.
+        </Text>
+        <ActionFooter>
+          <Button
+            disabled={deleteMutation.isPending}
+            onClick={() => {
+              setPending(null);
+            }}
+            type="button"
+            variant="secondary"
+          >
+            Keep snippet
+          </Button>
+          <Button
+            onClick={() => {
+              deleteMutation.mutate({ id: deletingId, mailboxId });
+            }}
+            pending={deleteMutation.isPending}
+            pendingLabel="Deleting…"
+            type="button"
+            variant="destructive"
+          >
+            Delete
+          </Button>
+        </ActionFooter>
+      </div>
     );
+  } else if (pending?.kind === "discard") {
+    const { next } = pending;
+    notice = (
+      <div
+        className="mx-4 mb-2 space-y-3 rounded-md bg-detail p-3"
+        role="alert"
+      >
+        <Text as="p" size="sm">
+          This snippet has unsaved changes.
+        </Text>
+        <ActionFooter>
+          <Button
+            onClick={() => {
+              setPending(null);
+            }}
+            type="button"
+            variant="secondary"
+          >
+            Keep editing
+          </Button>
+          <Button
+            onClick={() => {
+              setPending(null);
+              setDraft(next);
+              if (next === null) {
+                newButtonRef.current?.focus({ preventScroll: true });
+              }
+            }}
+            type="button"
+            variant="destructive"
+          >
+            Discard changes
+          </Button>
+        </ActionFooter>
+      </div>
+    );
+  }
+
+  let list: ReactNode;
+  if (isSnippetsPending) {
+    list = <LoadingState className="py-10" label="Loading snippets" />;
   } else if (isSnippetsError) {
-    snippetQueryState = (
+    list = (
       <p className="px-3 py-10 text-center text-caption/5 text-destructive">
         Could not load snippets.
       </p>
     );
-  } else if (filteredSnippets.length === 0 && !editorOpen) {
-    snippetQueryState = (
-      <div className="px-6 py-12 text-center">
-        <p className="text-body-sm font-medium text-fg">
+  } else if (filteredSnippets.length === 0) {
+    list = (
+      <div className="px-4 py-10 text-center">
+        <Text as="p" size="sm">
           {snippets.length === 0 ? "No snippets yet" : "No matches"}
-        </p>
-        <p className="mt-1 text-caption/5 text-muted-fg">
+        </Text>
+        <Text as="p" className="mt-1" size="caption" tone="muted">
           {snippets.length === 0
-            ? "Save text you use often in this mailbox."
-            : "Try a different search."}
-        </p>
+            ? "Save text you send often. Type / and its name in any message to insert it."
+            : "Try a different name or phrase."}
+        </Text>
       </div>
+    );
+  } else {
+    list = (
+      <ul aria-label="Snippets" className="flex flex-col gap-0.5">
+        {filteredSnippets.map((snippet) => (
+          <li key={snippet.id}>
+            <Button
+              aria-current={draft?.id === snippet.id ? "true" : undefined}
+              fullWidth
+              onClick={() => {
+                if (draft?.id === snippet.id) {
+                  return;
+                }
+                openDraft({
+                  dirty: false,
+                  html: getSnippetEditorHtml(snippet),
+                  id: snippet.id,
+                  key: snippet.id,
+                  name: snippet.name,
+                  text: snippet.bodyText,
+                });
+              }}
+              size="auto"
+              type="button"
+              variant="ghost"
+            >
+              <span className="flex min-w-0 flex-1 flex-col gap-0.5">
+                <span className="block truncate text-body-sm text-fg">
+                  {snippet.name}
+                </span>
+                <span className="line-clamp-2 text-caption text-muted-fg">
+                  <SnippetPreview text={snippet.bodyText} />
+                </span>
+              </span>
+            </Button>
+          </li>
+        ))}
+      </ul>
+    );
+  }
+
+  let editorPane: ReactNode;
+  if (draft === null) {
+    editorPane = (
+      <div className="flex flex-1 flex-col items-center justify-center rounded-section bg-section px-6 text-center">
+        <Text as="p" size="sm">
+          {snippetsData?.snippets.length === 0
+            ? "Create your first snippet"
+            : "Choose a snippet"}
+        </Text>
+        <Text as="p" className="mt-1 max-w-80" size="caption" tone="muted">
+          Format text, add fields that fill in the recipient, and type / in any
+          message to insert it.
+        </Text>
+        <Button
+          className="mt-4"
+          disabled={isBusy}
+          onClick={startNewSnippet}
+          size="sm"
+          type="button"
+          variant="secondary"
+        >
+          <Icon icon={Add01Icon} />
+          New snippet
+        </Button>
+      </div>
+    );
+  } else {
+    const deleteLabel = "Delete snippet";
+    editorPane = (
+      // oxlint-disable-next-line jsx-a11y/no-noninteractive-element-interactions -- Keyboard shortcuts apply from any field in the editor.
+      <form
+        aria-label={draft.id === null ? "New snippet" : `Edit ${draft.name}`}
+        className="flex min-h-0 flex-1 flex-col"
+        key={draft.key}
+        // Captured so the editor's own Mod-Enter line break never runs first.
+        onKeyDownCapture={(event) => {
+          if (
+            event.key === "Enter" &&
+            (event.metaKey || event.ctrlKey) &&
+            !event.nativeEvent.isComposing
+          ) {
+            event.preventDefault();
+            event.stopPropagation();
+            saveDraft();
+          }
+        }}
+        onKeyDown={(event) => {
+          if (event.defaultPrevented || event.nativeEvent.isComposing) {
+            return;
+          }
+          if (event.key === "Escape" && !isBusy) {
+            event.preventDefault();
+            if (pending === null) {
+              openDraft(null);
+            } else {
+              setPending(null);
+            }
+          }
+        }}
+        onSubmit={(event) => {
+          event.preventDefault();
+          saveDraft();
+        }}
+      >
+        <SnippetEditor
+          autoFocusName
+          disabled={isBusy}
+          html={draft.html}
+          leading={
+            <ToolbarButton
+              disabled={!canSave || isBusy}
+              type="submit"
+              variant="primary"
+            >
+              {isSaving ? <Icon animation="spin" icon={Loading03Icon} /> : null}
+              {draft.id === null ? "Save snippet" : "Save"}
+            </ToolbarButton>
+          }
+          name={draft.name}
+          notice={notice}
+          onBodyChange={({ html, text }) => {
+            setDraft((current) =>
+              current ? { ...current, dirty: true, html, text } : current
+            );
+          }}
+          onNameChange={(name) => {
+            setDraft((current) =>
+              current ? { ...current, dirty: true, name } : current
+            );
+          }}
+          trailing={
+            <>
+              {draft.id === null ? null : (
+                <IconButtonTooltip label={deleteLabel}>
+                  <ToolbarButton
+                    aria-label={deleteLabel}
+                    disabled={isBusy}
+                    onClick={() => {
+                      setPending({ kind: "delete" });
+                    }}
+                    size="icon"
+                    type="button"
+                  >
+                    <Icon icon={Delete02Icon} />
+                  </ToolbarButton>
+                </IconButtonTooltip>
+              )}
+              <IconButtonTooltip label="Close">
+                <ToolbarButton
+                  aria-label="Close"
+                  disabled={isBusy}
+                  onClick={() => {
+                    openDraft(null);
+                  }}
+                  size="icon"
+                  type="button"
+                >
+                  <Icon icon={Cancel01Icon} />
+                </ToolbarButton>
+              </IconButtonTooltip>
+            </>
+          }
+        />
+      </form>
     );
   }
 
   return (
     <WorkspaceSection>
       <WorkspaceHeader className="@container">
-        <MailSubviewHeader onOpenSidebar={onOpenSidebar} title="Snippets">
+        <MailSubviewHeader
+          onOpenSidebar={onOpenSidebar}
+          title="Snippets"
+          titleAccessory={
+            snippets.length > 0 ? (
+              <Text as="span" size="caption" tone="muted">
+                {snippets.length}
+              </Text>
+            ) : null
+          }
+        >
           <Button
             chrome="toolbar"
-            onClick={() => {
-              if (isBusy) {
-                return;
-              }
-              setEditingId(null);
-              setConfirmingDelete(false);
-              setName("");
-              setBodyText("");
-              setEditorOpen(true);
-            }}
+            disabled={isBusy}
+            onClick={startNewSnippet}
             ref={newButtonRef}
             size="sm"
             type="button"
@@ -298,74 +486,50 @@ export const SnippetWorkspace = ({
             New
           </Button>
         </MailSubviewHeader>
-        <label
-          className="relative mt-3 block"
-          htmlFor="snippet-workspace-search"
-        >
-          <span className="sr-only" id="snippet-workspace-search-label">
-            Search snippets
-          </span>
-          <InputGroup chrome="toolbar">
-            <InputAddon aria-hidden className="ml-3 flex shrink-0 items-center">
-              <Icon icon={Search01Icon} size={14} tone="muted" />
-            </InputAddon>
-            <Input
-              aria-labelledby="snippet-workspace-search-label"
-              chrome="attached"
-              id="snippet-workspace-search"
-              onChange={(event) => {
-                setSearch(event.currentTarget.value);
-              }}
-              placeholder="Search snippets"
-              value={search}
-            />
-          </InputGroup>
-        </label>
       </WorkspaceHeader>
-      <div className="min-h-0 flex-1 overflow-y-auto px-2 pb-2">
-        <div className="flex flex-col gap-2">
-          {editorInList ? null : editor}
-          {filteredSnippets.map((snippet) =>
-            editorInList && editingId === snippet.id ? (
-              editor
-            ) : (
-              <Button
-                aria-label={`Edit snippet ${snippet.name}`}
-                aria-current={editingId === snippet.id ? "true" : undefined}
-                fullWidth
-                key={snippet.id}
-                onClick={() => {
-                  if (isBusy) {
-                    return;
-                  }
-                  setEditingId(snippet.id);
-                  setConfirmingDelete(false);
-                  setName(snippet.name);
-                  setBodyText(snippet.bodyText);
-                  setEditorOpen(true);
-                }}
-                ref={(row: HTMLButtonElement | null) => {
-                  if (row && returnFocusIdRef.current === snippet.id) {
-                    returnFocusIdRef.current = null;
-                    row.focus({ preventScroll: true });
-                  }
-                }}
-                size="auto"
-                type="button"
-                variant="ghost"
-              >
-                <span className="flex min-w-0 flex-1 flex-col gap-0.5 sm:flex-row sm:items-baseline sm:gap-4">
-                  <span className="block shrink-0 truncate text-body-sm font-medium sm:w-44">
-                    {snippet.name}
-                  </span>
-                  <span className="block min-w-0 flex-1 truncate text-caption text-muted-fg">
-                    {snippet.bodyText}
-                  </span>
-                </span>
-              </Button>
-            )
+      <div className="@container flex min-h-0 flex-1">
+        <div
+          className={cn(
+            "flex min-h-0 min-w-0 flex-1 flex-col @3xl:w-80 @3xl:flex-none",
+            { "hidden @3xl:flex": draft !== null }
           )}
-          {snippetQueryState}
+        >
+          <label className="block px-2 pb-2" htmlFor="snippet-workspace-search">
+            <span className="sr-only">Search snippets</span>
+            <InputGroup>
+              <InputAddon
+                aria-hidden
+                className="ml-3 flex shrink-0 items-center"
+              >
+                <Icon icon={Search01Icon} size={14} tone="muted" />
+              </InputAddon>
+              <Input
+                chrome="attached"
+                id="snippet-workspace-search"
+                onChange={(event) => {
+                  setSearch(event.currentTarget.value);
+                }}
+                onKeyDown={(event) => {
+                  if (event.key === "Escape" && search) {
+                    event.preventDefault();
+                    setSearch("");
+                  }
+                }}
+                placeholder="Search snippets"
+                type="search"
+                value={search}
+              />
+            </InputGroup>
+          </label>
+          <div className="min-h-0 flex-1 overflow-y-auto px-2 pb-2">{list}</div>
+        </div>
+        <div
+          className={cn("min-h-0 min-w-0 flex-1 flex-col px-2 pb-2 @3xl:ps-0", {
+            flex: draft !== null,
+            "hidden @3xl:flex": draft === null,
+          })}
+        >
+          {editorPane}
         </div>
       </div>
     </WorkspaceSection>

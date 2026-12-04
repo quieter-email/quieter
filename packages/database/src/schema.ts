@@ -665,6 +665,7 @@ export const mailbox = pgTable(
       onDelete: "cascade",
     }),
     provider: text("provider").$type<PersistedMailboxProvider>().notNull(),
+    // Drop the retired signature columns in a coordinated contract migration.
     signatureHtml: text("signatureHtml"),
     signatureText: text("signatureText"),
     status: text("status")
@@ -732,6 +733,7 @@ export const mailboxChangeJournal = pgTable(
 export const mailSnippet = pgTable(
   "mailSnippet",
   {
+    bodyHtml: text("bodyHtml"),
     bodyText: text("bodyText").notNull(),
     createdAt: timestamp("createdAt").notNull(),
     id: text("id").primaryKey(),

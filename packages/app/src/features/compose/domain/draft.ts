@@ -465,41 +465,6 @@ export const textToComposeBodyHtml = (value: string): string => {
     .join("");
 };
 
-const COMPOSE_SIGNATURE_MARKER = "data-quieter-signature";
-
-export const appendComposeSignature = (
-  draft: ComposeDraftState,
-  signature: {
-    html: string | null | undefined;
-    text: string | null | undefined;
-  }
-): ComposeDraftState => {
-  const html = signature.html?.trim();
-  const text = signature.text?.trim();
-  const authoredHtml = draft.bodyHtml.trim()
-    ? draft.bodyHtml
-    : textToComposeBodyHtml(draft.bodyText);
-  if (!html && !text) {
-    return authoredHtml === draft.bodyHtml
-      ? draft
-      : { ...draft, bodyHtml: authoredHtml };
-  }
-  if (draft.bodyHtml.includes(COMPOSE_SIGNATURE_MARKER)) {
-    return draft;
-  }
-
-  const signatureHtml = `<div ${COMPOSE_SIGNATURE_MARKER}="true"><br>${html || textToComposeBodyHtml(text ?? "")}</div>`;
-  const nextHtml = authoredHtml.trim()
-    ? `${authoredHtml}${signatureHtml}`
-    : `<p></p>${signatureHtml.replace("<br>", "")}`;
-  const signatureText = text || htmlToText(html ?? "");
-  const nextText = draft.bodyText.trim()
-    ? `${draft.bodyText.trim()}\n\n${signatureText}`
-    : signatureText;
-
-  return { ...draft, bodyHtml: nextHtml, bodyText: nextText };
-};
-
 const hasMeaningfulBodyHtml = (bodyHtml: string): boolean => {
   const normalizedHtml = bodyHtml.trim();
   if (!normalizedHtml) {
@@ -535,8 +500,7 @@ export const getRenderableComposeBodyHtml = (
 
 export const hasComposeDraftContent = (
   draft: ComposeDraftState,
-  replyOrForwardSeed?: ComposeDraftState,
-  initialBodyHtml: string | null = draft.bodyHtml
+  replyOrForwardSeed?: ComposeDraftState
 ): boolean => {
   const { bodyHtml, bodyText, recipients } = draft;
   if (
@@ -558,40 +522,32 @@ export const hasComposeDraftContent = (
   if (!bodyHtml.trim()) {
     return !!normalizeString(bodyText) || draft.inlineImages.length > 0;
   }
-  if (
-    typeof DOMParser !== "undefined" &&
-    (bodyHtml.includes(COMPOSE_SIGNATURE_MARKER) || replyOrForwardSeed)
-  ) {
+  if (typeof DOMParser !== "undefined" && replyOrForwardSeed) {
     const parser = new DOMParser();
     const { body } = parser.parseFromString(bodyHtml, "text/html");
-    for (const [selector, seedHtml] of [
-      [`:scope > [${COMPOSE_SIGNATURE_MARKER}]`, initialBodyHtml],
-      [":scope > [data-compose-quote]", replyOrForwardSeed?.bodyHtml],
-    ] as const) {
-      if (seedHtml === undefined || seedHtml === null) {
-        continue;
-      }
-      const seed = parser.parseFromString(seedHtml, "text/html");
-      const original = [...seed.body.querySelectorAll(selector)];
-      const current = [...body.querySelectorAll(selector)];
-      if (
-        current.length === original.length &&
-        current.every((element, index) => {
-          const generated = original[index];
-          return (
-            generated !== undefined &&
-            normalizeString(element.textContent) ===
-              normalizeString(generated.textContent) &&
-            element.querySelectorAll("img,video,audio,iframe,hr,table")
-              .length ===
-              generated.querySelectorAll("img,video,audio,iframe,hr,table")
-                .length
-          );
-        })
-      ) {
-        for (const element of current) {
-          element.remove();
-        }
+    const seed = parser.parseFromString(
+      replyOrForwardSeed.bodyHtml,
+      "text/html"
+    );
+    const original = [
+      ...seed.body.querySelectorAll(":scope > [data-compose-quote]"),
+    ];
+    const current = [...body.querySelectorAll(":scope > [data-compose-quote]")];
+    if (
+      current.length === original.length &&
+      current.every((element, index) => {
+        const generated = original[index];
+        return (
+          generated !== undefined &&
+          normalizeString(element.textContent) ===
+            normalizeString(generated.textContent) &&
+          element.querySelectorAll("img,video,audio,iframe,hr,table").length ===
+            generated.querySelectorAll("img,video,audio,iframe,hr,table").length
+        );
+      })
+    ) {
+      for (const element of current) {
+        element.remove();
       }
     }
     return !!normalizeComposeBodyHtml(body.innerHTML);

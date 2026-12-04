@@ -175,7 +175,6 @@ type MailboxWorkspaceContentProps = {
   selectedMailboxProvider: "api" | "gmail" | "managed" | null;
   selectedMailboxNeedsReconnect: boolean;
   selectedView: MailboxWorkspaceView;
-  signature?: { html: string | null; text: string | null };
 };
 
 const workspaceContentMotion = {
@@ -571,7 +570,6 @@ const MailboxWorkspaceContentInner = ({
   selectedMailboxProvider,
   selectedMailboxNeedsReconnect,
   selectedView,
-  signature,
 }: MailboxWorkspaceContentProps) => {
   const returnTo = useLocation({ select: (location) => location.href });
   const mailLayout = useMailLayout();
@@ -599,8 +597,6 @@ const MailboxWorkspaceContentInner = ({
     )
     .map((mailbox) => ({
       ...mailbox,
-      signatureHtml: mailbox.signatureHtml ?? null,
-      signatureText: mailbox.signatureText ?? null,
     }));
   const composeMailbox = mailboxes.find(
     (mailbox) => mailbox.id === selectedMailboxId
@@ -952,14 +948,6 @@ const MailboxWorkspaceContentInner = ({
           senderEmail={composeMailbox?.emailAddress ?? currentUserEmail}
           senderMailbox={composeMailbox}
           senderMailboxes={allInboxesActive ? senderMailboxes : undefined}
-          signature={
-            composeMailbox
-              ? {
-                  html: composeMailbox.signatureHtml ?? null,
-                  text: composeMailbox.signatureText ?? null,
-                }
-              : signature
-          }
         />
       </Suspense>
     );
@@ -1011,7 +999,6 @@ const MailboxWorkspaceContentInner = ({
           searchQuery={searchQuery}
           selectedMailboxId={selectedMailboxId}
           selectedMailboxProvider={selectedMailboxProvider}
-          signature={signature}
           userId={userId}
         />
       </Suspense>
@@ -1199,7 +1186,6 @@ const MailboxWorkspaceContentInner = ({
           onSearchQueryChange={onSearch}
           persistComposeDrafts={persistComposeDrafts}
           searchQuery={searchQuery}
-          signature={signature}
         />
       </div>
     );

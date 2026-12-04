@@ -3,7 +3,7 @@ import { createHash } from "node:crypto";
 import { db } from "@quieter/database/client";
 import { aiGeneratedMailBody } from "@quieter/database/schema";
 import { reportError } from "@quieter/observability";
-import { and, eq, gt, inArray, lt } from "drizzle-orm";
+import { and, eq, gt, lt } from "drizzle-orm";
 import { convert } from "html-to-text";
 
 type MailBody = {
@@ -23,7 +23,6 @@ export const extractAuthoredMailText = (message: MailBody) => {
           { format: "skip", selector: ".gmail_attr" },
           { format: "skip", selector: ".yahoo_quoted" },
           { format: "skip", selector: "#divRplyFwdMsg" },
-          { format: "skip", selector: "[data-quieter-signature]" },
           { format: "skip", selector: "img" },
         ],
         wordwrap: false,
@@ -83,40 +82,20 @@ export const recordAiGeneratedMailBody = async (
 };
 
 export const isAiGeneratedMailBody = async (
-  input: MailBody & {
-    mailboxId: string;
-    signatureHtml?: string | null;
-    signatureText?: string | null;
-  }
+  input: MailBody & { mailboxId: string }
 ) => {
   const text = extractAuthoredMailText(input).replaceAll(/\s+/gu, " ").trim();
   if (!text) {
     return false;
   }
-  const digests = new Set([createHash("sha256").update(text).digest("hex")]);
-  const signatures = [
-    input.signatureText,
-    input.signatureHtml
-      ? extractAuthoredMailText({ bodyHtml: input.signatureHtml })
-      : null,
-  ];
-  for (const signature of signatures) {
-    const normalized = signature?.replaceAll(/\s+/gu, " ").trim();
-    if (normalized && text.endsWith(` ${normalized}`)) {
-      digests.add(
-        createHash("sha256")
-          .update(text.slice(0, -normalized.length).trimEnd())
-          .digest("hex")
-      );
-    }
-  }
+  const digest = createHash("sha256").update(text).digest("hex");
   const [match] = await db
     .select({ bodyDigest: aiGeneratedMailBody.bodyDigest })
     .from(aiGeneratedMailBody)
     .where(
       and(
         eq(aiGeneratedMailBody.mailboxId, input.mailboxId),
-        inArray(aiGeneratedMailBody.bodyDigest, [...digests]),
+        eq(aiGeneratedMailBody.bodyDigest, digest),
         gt(aiGeneratedMailBody.expiresAt, new Date())
       )
     )

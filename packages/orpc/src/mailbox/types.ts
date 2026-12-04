@@ -31,8 +31,6 @@ export type MailboxListItem = MailboxGroupMetadata & {
   autoLabelEnabled: boolean;
   id: string;
   includeApiSentMessages: boolean;
-  signatureHtml?: string | null;
-  signatureText?: string | null;
   organizationId: string;
   ownerUserId: string | null;
   provider: "api" | PersistedMailboxProvider;

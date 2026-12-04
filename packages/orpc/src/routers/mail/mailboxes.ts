@@ -36,7 +36,6 @@ import {
   moveGmailMailbox,
   startGmailOAuth,
   updateGmailMailboxDisplayName,
-  updateMailboxSignature,
 } from "../../mailbox/service";
 import type { MailboxListItem } from "../../mailbox/types";
 import {
@@ -401,18 +400,6 @@ export const mailboxProcedures = {
           ...input,
           userId: context.userId,
         })
-    ),
-  updateMailboxSignature: protectedProcedure
-    .input(
-      z.object({
-        mailboxId: mailboxIdSchema,
-        signatureHtml: z.string().max(20_000).nullable(),
-        signatureText: z.string().max(10_000).nullable(),
-      })
-    )
-    .handler(
-      async ({ context, input }) =>
-        await updateMailboxSignature({ ...input, userId: context.userId })
     ),
   updateMailboxSwitcherOrder: protectedProcedure
     .input(mailboxSwitcherOrderSchema)

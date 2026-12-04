@@ -200,7 +200,6 @@
     "./features/settings/components/mailbox-detail-settings-content": "./src/features/settings/components/mailbox-detail-settings-content.tsx",
     "./features/settings/components/mailbox-detail-settings-view": "./src/features/settings/components/mailbox-detail-settings-view.tsx",
     "./features/settings/components/mailbox-removal-settings": "./src/features/settings/components/mailbox-removal-settings.tsx",
-    "./features/settings/components/mailbox-signature-settings": "./src/features/settings/components/mailbox-signature-settings.tsx",
     "./features/settings/components/mailboxes-list-settings-view": "./src/features/settings/components/mailboxes-list-settings-view.tsx",
     "./features/settings/components/mailboxes-settings-panel": "./src/features/settings/components/mailboxes-settings-panel.tsx",
     "./features/settings/components/mailboxes-settings-shared": "./src/features/settings/components/mailboxes-settings-shared.ts",

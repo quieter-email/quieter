@@ -137,7 +137,6 @@ const MessageViewContent = (props: MessageViewContentProps) => {
     composeManagedDemoMode,
     composePersistDrafts,
     composeSenderMailbox,
-    composeSignature,
     currentMessage,
     currentUserEmail,
     detailOnly = false,
@@ -996,7 +995,6 @@ const MessageViewContent = (props: MessageViewContentProps) => {
                             persistDrafts={composePersistDrafts}
                             senderEmail={currentUserEmail}
                             senderMailbox={composeSenderMailbox}
-                            signature={composeSignature}
                             variant="inline"
                           />
                         </Suspense>
