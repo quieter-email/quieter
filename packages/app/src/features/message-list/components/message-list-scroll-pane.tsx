@@ -42,7 +42,6 @@ import {
   getEmptyMessageLabel,
   getMessageListScrollAnchor as getScrollAnchor,
   loadMoreMessagesIfNeeded as loadMoreIfNeeded,
-  MESSAGE_LIST_PREFETCH_VIEWPORTS,
   resolveThreadMailboxContext,
   useMessageListDeliveryStatuses,
 } from "./use-message-list-delivery";
@@ -525,41 +524,26 @@ export const MessageListScrollPane = ({
       element.clientWidth > 0 &&
       element.clientHeight > 0
     ) {
-      const top = messageVirtualizer.scrollOffset ?? element.scrollTop;
-      let first = rangeStart;
-      const limit = first + THREAD_PRELOAD_LIMIT;
-      for (
-        let viewport = 0;
-        viewport <= MESSAGE_LIST_PREFETCH_VIEWPORTS;
-        viewport += 1
-      ) {
-        const end =
-          viewport === 0
-            ? rangeEnd
-            : (messageVirtualizer.getVirtualItemForOffset(
-                top + element.clientHeight * (viewport + 1) - 1
-              )?.index ?? rangeEnd);
-        const next = Math.min(end + 1, limit);
-        const threads = threadedMessages
-          .slice(first, next)
-          .toSorted(
-            (left, right) =>
-              Number(right.unreadCount > 0) - Number(left.unreadCount > 0) ||
-              Number(right.isImportant) - Number(left.isImportant)
-          );
-        for (const thread of threads) {
-          const candidate = candidateForThread(thread);
-          if (candidate) {
-            candidates.push(candidate);
+      const threads = threadedMessages
+        .slice(rangeStart, rangeEnd + 1)
+        .toSorted(
+          (left, right) =>
+            Number(right.unreadCount > 0) - Number(left.unreadCount > 0) ||
+            Number(right.isImportant) - Number(left.isImportant)
+        );
+      for (const thread of threads) {
+        const candidate = candidateForThread(thread);
+        if (candidate) {
+          candidates.push(candidate);
+          if (candidates.length === THREAD_PRELOAD_LIMIT) {
+            break;
           }
         }
-        first = next;
       }
     }
     preloaderRef.current?.update(candidates);
   }, [
     candidateForThread,
-    messageVirtualizer,
     rangeEnd,
     rangeStart,
     selection.scrollRef,

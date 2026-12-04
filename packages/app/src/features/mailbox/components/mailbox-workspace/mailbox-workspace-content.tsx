@@ -579,6 +579,10 @@ const MailboxWorkspaceContentInner = ({
     select: (search) => search.workspace,
   });
   const calendarActive = workspace === "calendar";
+  const [calendarVisited, setCalendarVisited] = useState(calendarActive);
+  if (calendarActive && !calendarVisited) {
+    setCalendarVisited(true);
+  }
   const isDraftsMailbox = inboxRouteApi.useSearch({
     select: (search) => search.mailbox === "drafts",
   });
@@ -1403,13 +1407,15 @@ const MailboxWorkspaceContentInner = ({
               }
             >
               <Activity mode={calendarActive ? "visible" : "hidden"}>
-                <Suspense fallback={<CalendarLoading />}>
-                  <CalendarWorkspace
-                    isMobileSidebarOpen={layoutState.isMobileSidebarOpen}
-                    onMobileSidebarOpenChange={onMobileOpenChange}
-                    userId={userId}
-                  />
-                </Suspense>
+                {calendarVisited ? (
+                  <Suspense fallback={<CalendarLoading />}>
+                    <CalendarWorkspace
+                      isMobileSidebarOpen={layoutState.isMobileSidebarOpen}
+                      onMobileSidebarOpenChange={onMobileOpenChange}
+                      userId={userId}
+                    />
+                  </Suspense>
+                ) : null}
               </Activity>
               <Activity mode={calendarActive ? "hidden" : "visible"}>
                 <div className="relative flex min-h-0 flex-1">
