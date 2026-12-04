@@ -8,10 +8,17 @@ import {
 } from "./contracts";
 import { controlOperations } from "./registry";
 import type { ControlOperationId } from "./registry";
+import {
+  CONTROL_API_PATH,
+  CONTROL_API_VERSION,
+  CONTROL_API_VERSION_HEADER,
+} from "./version";
 
-export const CONTROL_API_VERSION = "2026-11";
-export const CONTROL_API_VERSION_HEADER = "Quieter-Control-Version";
-export const CONTROL_API_PATH = "/api/control";
+export {
+  CONTROL_API_PATH,
+  CONTROL_API_VERSION,
+  CONTROL_API_VERSION_HEADER,
+} from "./version";
 
 export const createControlOpenApiDocument = (input: {
   operations: readonly ControlOperationId[];

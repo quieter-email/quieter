@@ -12,6 +12,13 @@ import {
   ORPC_BATCH_MAX_SIZE,
 } from "@quieter/orpc/batching";
 
+import {
+  CONTROL_API_PATH,
+  CONTROL_API_VERSION,
+  CONTROL_API_VERSION_HEADER,
+  MANAGEMENT_MCP_PATH,
+} from "./control/version";
+
 const fallbackRateLimitBuckets = new Map<
   string,
   { count: number; expiresAt: number }
@@ -219,25 +226,39 @@ export const withApiRateLimitHeaders = (
   });
 };
 
-export const tooManyApiRequests = (limit: {
-  policy: { limit: number; windowMs: number };
-  result: { remaining: number; resetAt: Date };
-}) =>
-  withApiRateLimitHeaders(
-    Response.json(
-      { code: "rate_limited", error: "Too many requests. Try again shortly." },
-      {
-        headers: {
-          "Retry-After": String(
-            Math.max(
-              1,
-              Math.ceil((limit.result.resetAt.getTime() - Date.now()) / 1000)
-            )
-          ),
+export const tooManyApiRequests = (
+  limit: {
+    policy: { limit: number; windowMs: number };
+    result: { remaining: number; resetAt: Date };
+  },
+  pathname?: string
+) => {
+  const retryAfter = Math.max(
+    1,
+    Math.ceil((limit.result.resetAt.getTime() - Date.now()) / 1000)
+  );
+  const path = pathname?.replace(/\/+$/u, "");
+  const management =
+    path === MANAGEMENT_MCP_PATH ||
+    path?.startsWith(`${CONTROL_API_PATH}/`) === true;
+  const headers = new Headers({ "retry-after": String(retryAfter) });
+  const message = "Too many requests. Try again shortly.";
+  if (management) {
+    headers.set("cache-control", "private, no-store");
+    headers.set(CONTROL_API_VERSION_HEADER, CONTROL_API_VERSION);
+  }
+  const body = management
+    ? {
+        error: {
+          code: "RATE_LIMITED",
+          message,
+          retryAfterMs: retryAfter * 1000,
         },
-        status: 429,
       }
-    ),
+    : { code: "rate_limited", error: message };
+  return withApiRateLimitHeaders(
+    Response.json(body, { headers, status: 429 }),
     limit.policy,
     limit.result
   );
+};
