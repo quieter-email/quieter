@@ -29,6 +29,15 @@ export const connectorDisplayNames: Record<ConnectorProvider, string> = {
   todoist: "Todoist",
 };
 
+export const chatConnectorSelectionPattern =
+  /\[\[connector:(?<provider>[a-z_]+)\]\]/gu;
+
+export const formatChatConnectorSelections = (text: string) =>
+  text.replaceAll(chatConnectorSelectionPattern, (match, value: string) => {
+    const provider = connectorProviderSchema.safeParse(value);
+    return provider.success ? connectorDisplayNames[provider.data] : match;
+  });
+
 export const linearReadTools = new Set([
   "get_issue",
   "list_issues",

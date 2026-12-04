@@ -15,6 +15,7 @@ import {
 import type { ChatToolApproval } from "@quieter/app/features/chat/domain/chat-tools";
 import { getChatActivitySegments } from "@quieter/app/features/chat/domain/tool-activity";
 import { toastError } from "@quieter/app/lib/error-toast";
+import { formatChatConnectorSelections } from "@quieter/orpc/connectors/contracts";
 import { ActionFooter } from "@quieter/ui/action-footer";
 import { Button } from "@quieter/ui/button";
 import { cn } from "@quieter/ui/cn";
@@ -148,7 +149,10 @@ const UserMessage = ({
   return (
     <div className="group/message flex items-center justify-end gap-1">
       {onQuote && !editing ? (
-        <QuoteMessage onQuote={onQuote} text={text} />
+        <QuoteMessage
+          onQuote={onQuote}
+          text={formatChatConnectorSelections(text)}
+        />
       ) : null}
       {edit !== undefined && !editing ? (
         <div className="opacity-0 transition-opacity group-hover/message:opacity-100 focus-within:opacity-100 [@media(pointer:coarse)]:opacity-100">
@@ -240,7 +244,9 @@ const UserMessage = ({
             </div>
           </form>
         ) : (
-          <Text className="wrap-anywhere whitespace-pre-wrap">{text}</Text>
+          <Text className="wrap-anywhere whitespace-pre-wrap">
+            {formatChatConnectorSelections(text)}
+          </Text>
         )}
       </Surface>
     </div>
