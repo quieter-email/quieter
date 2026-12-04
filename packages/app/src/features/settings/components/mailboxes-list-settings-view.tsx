@@ -29,11 +29,34 @@ import { orpc } from "@quieter/app/lib/orpc";
 import type { RouterOutputs } from "@quieter/orpc";
 import { Button } from "@quieter/ui/button";
 import { Icon } from "@quieter/ui/icon";
+import { Pill } from "@quieter/ui/pill";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import type { QueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 
 type MailboxGroup = RouterOutputs["mail"]["listMailboxes"]["groups"][number];
+type AdminMailbox =
+  RouterOutputs["mail"]["listManagedMailboxAdministration"]["mailboxes"][number];
+
+const getAdminMailboxRowDescription = ({
+  accessMode,
+  catchAllDomain,
+  displayName,
+  emailAddress,
+}: AdminMailbox) => {
+  if (!emailAddress.startsWith("*@")) {
+    return emailAddress;
+  }
+  const domain = emailAddress.slice(2);
+  const parts = [
+    hasTrimmedDisplayName(displayName) && displayName?.trim() !== domain
+      ? domain
+      : null,
+    getProviderLabel("managed", accessMode),
+    catchAllDomain === null ? "catch-all off" : null,
+  ];
+  return parts.filter((part): part is string => part !== null).join(", ");
+};
 
 const getMailboxRowMeta = (
   mailboxId: string,
@@ -56,8 +79,13 @@ const getMailboxRowDescription = (
   grantRole: string | null | undefined,
   accessMode: string | null
 ) => {
+  const address = emailAddress.startsWith("*@")
+    ? emailAddress.slice(2)
+    : emailAddress;
   const parts: (string | null)[] = [
-    hasTrimmedDisplayName(displayName) ? emailAddress : null,
+    hasTrimmedDisplayName(displayName) && displayName?.trim() !== address
+      ? address
+      : null,
     getProviderLabel(provider, accessMode),
     provider === "managed" && (grantRole ?? "") !== ""
       ? `${grantRole} access`
@@ -98,6 +126,11 @@ const MailboxesListContent = ({
           <SettingsRows>
             {group.mailboxes.map((mailbox) => (
               <SettingsNavigationRow
+                badge={
+                  mailbox.emailAddress.startsWith("*@") ? (
+                    <Pill tone="cyan">Catch-all</Pill>
+                  ) : null
+                }
                 description={getMailboxRowDescription(
                   mailbox.displayName,
                   mailbox.emailAddress,
@@ -256,7 +289,13 @@ export const MailboxesListSettingsView = ({
             <SettingsRows>
               {adminOnly.map((record) => (
                 <SettingsNavigationRow
-                  description={record.emailAddress}
+                  badge={
+                    record.emailAddress.startsWith("*@") ||
+                    record.catchAllDomain !== null ? (
+                      <Pill tone="cyan">Catch-all</Pill>
+                    ) : null
+                  }
+                  description={getAdminMailboxRowDescription(record)}
                   key={record.id}
                   onClick={() => {
                     void onNavigateToMailbox(record.id);
