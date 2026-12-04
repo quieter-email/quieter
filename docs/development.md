@@ -288,7 +288,7 @@ VALUES ($1)
 ON CONFLICT ("userId") DO NOTHING;
 ```
 
-Reload the signed-in app and confirm that **Operations** opens. Verify that a separate account with an organization admin role cannot access the dashboard. In the disposable environment, pause intake and submit the public form. Confirm that the request returns HTTP 503 and the email is absent from `waitlistSignup`. Reopen intake, submit again, and confirm both changes appear in the dashboard history.
+Reload the signed-in app and confirm that **Operations** opens. Verify that a separate account with an organization admin role cannot access the dashboard. In the disposable environment, pause intake and submit the public form. Confirm that the form shows the paused state and the email is absent from `waitlistSignup`. Reopen intake, submit again, and confirm both changes appear in the dashboard history.
 
 To revoke access, use the same approved database process and bind the confirmed ID.
 
@@ -297,6 +297,22 @@ DELETE FROM public."platformAdmin" WHERE "userId" = $1;
 ```
 
 The next authorized request checks membership again. Waitlist revisions remain available after a membership is revoked.
+
+### Runtime settings contract
+
+The platform operations team owns waitlist intake. The setting is a boolean. Open accepts new public waitlist signups. Paused rejects them and leaves existing entries available for review. Only platform admins can read or change the setting through Operations.
+
+The latest committed revision is authoritative for the Configuration tab and public signup. With no revision, intake defaults to open. The database requires a non-null boolean and the API rejects other input types. If storage is unavailable or returns an invalid value, Configuration reports an error and public intake rejects the signup. The public endpoint returns HTTP 503 for JSON requests or redirects browser form submissions to the failed state.
+
+Changes apply to requests that read the setting after the revision commits. A signup already using an earlier database snapshot can finish under that revision. The write records the operator and time. Saving the current value succeeds without another revision. An outdated revision cannot change the current value. To undo a change, save the previous value as a new revision.
+
+Apply the settings migration before deploying a reader or writer. Deploy the public signup handler and confirm release routing before relying on a pause. Secrets, credentials, and deployment configuration use their existing configuration systems.
+
+### Read operations metrics
+
+**Current totals** reflect the database when the overview refreshes. The reporting period controls **Activity** and **Breakdown**. Dates are inclusive and use UTC. **All time** starts at the earliest available record used in the overview. **Running total** starts at zero at the beginning of the selected period. Today’s values can change until the day ends.
+
+Account, onboarding, mailbox, and subscription figures describe records still present in storage. The mailbox and subscription breakdowns group current records by their original creation date. Waitlist approvals and recorded sends use their own event dates. A recorded send reflects a staff confirmation.
 
 ## Review waitlist applicants
 

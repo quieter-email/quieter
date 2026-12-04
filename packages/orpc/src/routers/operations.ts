@@ -3,7 +3,7 @@ import { z } from "zod";
 import { getRequestHeaders } from "../context";
 import { hasPlatformOperationsAccess } from "../operations-access";
 import { getOperationsOverview } from "../operations-metrics";
-import { operationsRanges } from "../operations-range";
+import { operationsRangeSchema } from "../operations-range";
 import {
   changeWaitlistSettings,
   getWaitlistSettings,
@@ -11,6 +11,8 @@ import {
   listWaitlistHistory,
   updateWaitlistNotice,
   waitlistReviewStatuses,
+  waitlistRevisionId,
+  waitlistSettingsSchema,
 } from "../waitlist";
 import { protectedProcedure } from "./base";
 
@@ -44,8 +46,6 @@ const platformAdminWriteProcedure = platformAdminProcedure
     return await next();
   });
 
-const revisionId = z.number().int().positive();
-
 export const operationsRouter = {
   access: operationsProcedure
     .route({ method: "GET" })
@@ -54,15 +54,13 @@ export const operationsRouter = {
     })),
   overview: platformAdminProcedure
     .route({ method: "GET" })
-    .input(z.object({ days: z.literal(operationsRanges) }))
+    .input(operationsRangeSchema)
     .handler(
       async ({ context, input }) =>
-        await getOperationsOverview({ days: input.days, db: context.db })
+        await getOperationsOverview({ db: context.db, range: input })
     ),
   setWaitlistOpen: platformAdminWriteProcedure
-    .input(
-      z.object({ revisionId: revisionId.nullable(), waitlistOpen: z.boolean() })
-    )
+    .input(waitlistSettingsSchema)
     .handler(async ({ context, errors, input }) => {
       const settings = await changeWaitlistSettings({
         ...input,
@@ -124,7 +122,7 @@ export const operationsRouter = {
     ),
   waitlistHistory: platformAdminProcedure
     .route({ method: "GET" })
-    .input(z.object({ before: revisionId.optional() }))
+    .input(z.object({ before: waitlistRevisionId.optional() }))
     .handler(
       async ({ context, input }) =>
         await listWaitlistHistory(context.db, input.before)

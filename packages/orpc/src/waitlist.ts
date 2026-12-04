@@ -10,6 +10,10 @@ import { z } from "zod";
 
 const defaultWaitlistOpen = true;
 const waitlistIntakeSchema = z.object({ waitlistOpen: z.boolean() });
+export const waitlistRevisionId = z.number().int().positive();
+export const waitlistSettingsSchema = waitlistIntakeSchema.extend({
+  revisionId: waitlistRevisionId.nullable(),
+});
 export const canonicalWaitlistEmail = sql<string>`lower(${waitlistSignup.email} collate "C")`;
 
 const revisionFields = {
@@ -20,18 +24,23 @@ const revisionFields = {
   waitlistOpen: waitlistSettingRevision.waitlistOpen,
 };
 
-export const getWaitlistSettings = async (
-  database: Pick<DatabaseClient, "select">
-): Promise<{ revisionId: number | null; waitlistOpen: boolean }> => {
-  const [revision] = await database
-    .select(revisionFields)
+const latestWaitlistRevision = (database: Pick<DatabaseClient, "select">) =>
+  database
+    .select({
+      revisionId: waitlistSettingRevision.id,
+      waitlistOpen: waitlistSettingRevision.waitlistOpen,
+    })
     .from(waitlistSettingRevision)
     .orderBy(desc(waitlistSettingRevision.id))
     .limit(1);
-  return {
-    revisionId: revision?.id ?? null,
-    waitlistOpen: revision?.waitlistOpen ?? defaultWaitlistOpen,
-  };
+
+export const getWaitlistSettings = async (
+  database: Pick<DatabaseClient, "select">
+) => {
+  const [revision] = await latestWaitlistRevision(database);
+  return waitlistSettingsSchema.parse(
+    revision ?? { revisionId: null, waitlistOpen: defaultWaitlistOpen }
+  );
 };
 
 export const listWaitlistHistory = async (
@@ -96,10 +105,7 @@ export const changeWaitlistSettings = async ({
         revisionId: waitlistSettingRevision.id,
         waitlistOpen: waitlistSettingRevision.waitlistOpen,
       });
-    if (revision === undefined) {
-      throw new Error("Could not record waitlist settings.");
-    }
-    return revision;
+    return waitlistSettingsSchema.parse(revision);
   });
 };
 
@@ -107,18 +113,16 @@ export const recordWaitlistSignup = async (
   email: string
 ): Promise<{ status: "closed" } | { email: string; status: "accepted" }> => {
   const canonicalEmail = email.toLowerCase();
-  const latestRevision = db
-    .select({ waitlistOpen: waitlistSettingRevision.waitlistOpen })
-    .from(waitlistSettingRevision)
-    .orderBy(desc(waitlistSettingRevision.id))
-    .limit(1);
   // The pause check and signup share a snapshot. Older spellings stay in place.
   const [intake] = await db.execute(sql`with intake as (
-    select coalesce((${latestRevision}), ${defaultWaitlistOpen}) as "waitlistOpen"
+    select case when revision.id is null then ${defaultWaitlistOpen}::boolean
+                else revision."waitlistOpen" end as "waitlistOpen"
+    from (values (1)) as singleton
+    left join lateral (${latestWaitlistRevision(db)}) as revision on true
   ), signup as (
     insert into ${waitlistSignup} ("createdAt", "email")
     select ${new Date().toISOString()}::timestamp, ${canonicalEmail}
-    from intake where "waitlistOpen"
+    from intake where "waitlistOpen" is true
       and not exists (
         select 1 from ${waitlistSignup} where ${canonicalWaitlistEmail} = ${canonicalEmail}
       )
