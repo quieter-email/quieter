@@ -10,8 +10,6 @@ export type UnifiedInboxMailbox = {
   provider: "api" | "gmail" | "managed";
   connectionStatus: "connected" | "needs_reconnect";
   grantRole?: string | null;
-  signatureHtml?: string | null;
-  signatureText?: string | null;
 };
 
 export type UnifiedInboxPreferences = {

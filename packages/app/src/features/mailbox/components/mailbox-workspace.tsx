@@ -887,7 +887,6 @@ type MailboxWorkspaceBodyProps = Omit<
   | "draftChatKey"
   | "persistComposeDrafts"
   | "searchQuery"
-  | "signature"
 > & {
   activeMailbox: MailboxCategory;
   draftChatKey: string;
@@ -895,8 +894,6 @@ type MailboxWorkspaceBodyProps = Omit<
   query: string;
   selectedMailbox: {
     emailAddress: string;
-    signatureHtml: string | null;
-    signatureText: string | null;
   } | null;
 };
 
@@ -921,14 +918,6 @@ const MailboxWorkspaceBody = ({
       !isManagedDemoMode && contentProps.selectedMailboxProvider !== "api"
     }
     searchQuery={query.trim()}
-    signature={
-      selectedMailbox
-        ? {
-            html: selectedMailbox.signatureHtml,
-            text: selectedMailbox.signatureText,
-          }
-        : undefined
-    }
     currentUserEmail={selectedMailbox?.emailAddress ?? null}
   />
 );

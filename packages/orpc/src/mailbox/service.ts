@@ -182,8 +182,6 @@ const toMailboxListItem = (
     gmailCredentialMailboxId?: string | null;
     id: string;
     includeApiSentMessages?: boolean | null;
-    signatureHtml?: string | null;
-    signatureText?: string | null;
     organizationId: string | null;
     ownerUserId: string | null;
     provider: "api" | "gmail" | "managed";
@@ -226,8 +224,6 @@ const toMailboxListItem = (
   ownerUserId: record.ownerUserId,
   provider: record.provider,
   senderDomain: record.senderDomain ?? null,
-  signatureHtml: record.signatureHtml ?? null,
-  signatureText: record.signatureText ?? null,
   unreadNonSpamCount: record.unreadNonSpamCount ?? 0,
   usefulDetailsEnabled: false,
 });
@@ -279,8 +275,6 @@ export const listAccessibleMailboxState = async (input: { userId: string }) => {
         organizationId: mailbox.organizationId,
         ownerUserId: mailbox.ownerUserId,
         provider: mailbox.provider,
-        signatureHtml: mailbox.signatureHtml,
-        signatureText: mailbox.signatureText,
         status: mailbox.status,
       })
       .from(mailbox)
@@ -316,8 +310,6 @@ export const listAccessibleMailboxState = async (input: { userId: string }) => {
         ownerUserId: mailbox.managedOwnerUserId,
         provider: mailbox.provider,
         senderDomain: mailDomain.domain,
-        signatureHtml: mailbox.signatureHtml,
-        signatureText: mailbox.signatureText,
         status: mailbox.status,
       })
       .from(mailboxGrant)
@@ -366,8 +358,6 @@ export const listAccessibleMailboxState = async (input: { userId: string }) => {
         ownerUserId: mailbox.managedOwnerUserId,
         provider: mailbox.provider,
         senderDomain: mailDomain.domain,
-        signatureHtml: mailbox.signatureHtml,
-        signatureText: mailbox.signatureText,
         status: mailbox.status,
       })
       .from(mailboxDivisionGrant)
@@ -424,8 +414,6 @@ export const listAccessibleMailboxState = async (input: { userId: string }) => {
         ownerUserId: mailbox.managedOwnerUserId,
         provider: mailbox.provider,
         senderDomain: mailDomain.domain,
-        signatureHtml: mailbox.signatureHtml,
-        signatureText: mailbox.signatureText,
         status: mailbox.status,
       })
       .from(mailbox)
@@ -1585,87 +1573,4 @@ export const updateGmailMailboxDisplayName = async (input: {
     throw new ORPCError("NOT_FOUND", { message: "Gmail mailbox not found." });
   }
   return updatedMailbox;
-};
-
-export const updateMailboxSignature = async (input: {
-  mailboxId: string;
-  signatureHtml: string | null;
-  signatureText: string | null;
-  userId: string;
-}) => {
-  const [selectedMailbox] = await db
-    .select({ provider: mailbox.provider })
-    .from(mailbox)
-    .where(eq(mailbox.id, input.mailboxId))
-    .limit(1);
-  if (selectedMailbox === undefined) {
-    throw new ORPCError("NOT_FOUND", {
-      data: { resource: "mailbox" },
-      message: "Mailbox not found.",
-    });
-  }
-
-  if (selectedMailbox.provider === MAILBOX_PROVIDER_GMAIL) {
-    await assertOwnedGmailMailbox({
-      mailboxId: input.mailboxId,
-      userId: input.userId,
-    });
-  } else {
-    await getAuthorizedManagedMailbox({
-      mailboxId: input.mailboxId,
-      requiredRoles: ["manager"],
-      userId: input.userId,
-    });
-  }
-
-  return await db.transaction(async (tx) => {
-    const [lockedMailbox] = await tx
-      .select({ ownerUserId: mailbox.ownerUserId, provider: mailbox.provider })
-      .from(mailbox)
-      .where(eq(mailbox.id, input.mailboxId))
-      .limit(1)
-      .for("update");
-    if (lockedMailbox === undefined) {
-      throw new ORPCError("NOT_FOUND", {
-        data: { resource: "mailbox" },
-        message: "Mailbox not found.",
-      });
-    }
-    if (lockedMailbox.provider === MAILBOX_PROVIDER_GMAIL) {
-      if (lockedMailbox.ownerUserId !== input.userId) {
-        throw new ORPCError("NOT_FOUND", {
-          message: "Gmail mailbox not found.",
-        });
-      }
-    } else {
-      await getAuthorizedManagedMailbox(
-        {
-          mailboxId: input.mailboxId,
-          requiredRoles: ["manager"],
-          userId: input.userId,
-        },
-        tx
-      );
-    }
-    const [updated] = await tx
-      .update(mailbox)
-      .set({
-        signatureHtml: input.signatureHtml ? input.signatureHtml.trim() : null,
-        signatureText: input.signatureText ? input.signatureText.trim() : null,
-        updatedAt: new Date(),
-      })
-      .where(eq(mailbox.id, input.mailboxId))
-      .returning({
-        mailboxId: mailbox.id,
-        signatureHtml: mailbox.signatureHtml,
-        signatureText: mailbox.signatureText,
-      });
-    if (updated === undefined) {
-      throw new ORPCError("NOT_FOUND", {
-        data: { resource: "mailbox" },
-        message: "Mailbox not found.",
-      });
-    }
-    return updated;
-  });
 };

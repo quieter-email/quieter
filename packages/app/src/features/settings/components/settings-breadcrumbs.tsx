@@ -115,12 +115,7 @@ export const SettingsBreadcrumbs = () => {
               : "Mailbox",
             search: { ...mailboxSearch, mailboxId },
           });
-          const mailboxSections = [
-            "signature",
-            "intelligence",
-            "connection",
-            "access",
-          ];
+          const mailboxSections = ["intelligence", "connection", "access"];
           if (mailboxSections.includes(section)) {
             crumbs.push({
               id: "mailbox-section",

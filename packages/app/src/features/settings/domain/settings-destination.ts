@@ -6,7 +6,7 @@ import type { RouterOutputs } from "@quieter/orpc";
 type Mailbox =
   RouterOutputs["mail"]["listMailboxes"]["groups"][number]["mailboxes"][number];
 
-export type MailboxSettingsSection = "intelligence" | "signature";
+export type MailboxSettingsSection = "intelligence";
 
 export type SettingsSectionId =
   | MailboxSettingsSection

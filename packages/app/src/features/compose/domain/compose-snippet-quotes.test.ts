@@ -169,7 +169,7 @@ describe("snippet admission for inherited message quotes", () => {
     ).toContain("source");
   });
 
-  test("keeps mismatched plain alternatives and signatures under validation", () => {
+  test("validates fields in either authored alternative", () => {
     const message = prepareMessage("reply");
     expect(
       getUnresolvedSnippetFields(
@@ -187,13 +187,12 @@ describe("snippet admission for inherited message quotes", () => {
         getValidationInput(
           {
             ...message,
-            bodyHtml: `<div data-quieter-signature="true">{{?signature}}</div>${message.bodyHtml}`,
-            bodyText: `{{?signature}}\n${message.bodyText}`,
+            bodyHtml: `<p>{{?htmlOnly}}</p>${message.bodyHtml}`,
           },
           received
         )
       )
-    ).toContain("signature");
+    ).toContain("htmlOnly");
   });
 
   test("preserves independently inherited HTML and plain alternatives", () => {

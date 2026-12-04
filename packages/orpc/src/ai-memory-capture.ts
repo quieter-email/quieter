@@ -77,8 +77,6 @@ type MemoryMailbox = Pick<
   | "provider"
   | "ownerUserId"
   | "managedOwnerUserId"
-  | "signatureHtml"
-  | "signatureText"
 >;
 
 const BOOTSTRAP_MESSAGE_LIMIT = 50;
@@ -104,8 +102,6 @@ const loadMemoryMailbox = async (mailboxId: string) => {
       managedOwnerUserId: mailbox.managedOwnerUserId,
       ownerUserId: mailbox.ownerUserId,
       provider: mailbox.provider,
-      signatureHtml: mailbox.signatureHtml,
-      signatureText: mailbox.signatureText,
     })
     .from(mailbox)
     .where(eq(mailbox.id, mailboxId))
@@ -195,8 +191,6 @@ const buildMailMemoryEvidence = async ({
     (await isAiGeneratedMailBody({
       ...message,
       mailboxId: selected.id,
-      signatureHtml: selected.signatureHtml,
-      signatureText: selected.signatureText,
     }));
   const sender = listMemoryCorrespondents(
     message.from ?? (isSent || isDraft ? selected.emailAddress : undefined)

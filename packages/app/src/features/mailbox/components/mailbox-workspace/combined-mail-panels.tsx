@@ -36,7 +36,6 @@ export const CombinedMailPanels = ({
   searchQuery,
   selectedMailboxId,
   selectedMailboxProvider,
-  signature,
   userId,
 }: {
   activeMailbox: MailboxCategory;
@@ -60,7 +59,6 @@ export const CombinedMailPanels = ({
   searchQuery: string;
   selectedMailboxId: string;
   selectedMailboxProvider?: "api" | "gmail" | "managed" | null;
-  signature: ComponentProps<typeof MailboxMessagesPanel>["signature"];
   userId: string;
 }) => {
   const onePanelDesktop = mailLayout === "one-panel";
@@ -162,7 +160,6 @@ export const CombinedMailPanels = ({
           onSearchQueryChange={onSearch}
           persistComposeDrafts={persistComposeDrafts}
           searchQuery={searchQuery}
-          signature={signature}
         />
       ) : null}
     </div>

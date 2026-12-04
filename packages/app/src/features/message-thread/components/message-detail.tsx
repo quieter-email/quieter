@@ -19,7 +19,6 @@ type MessageDetailProps = {
   composeManagedDemoMode?: boolean;
   composePersistDrafts?: boolean;
   composeSenderMailbox?: MessageViewProps["composeSenderMailbox"];
-  composeSignature?: { html: string | null; text: string | null };
   focusOnOpen?: boolean;
   currentUserEmail?: string | null;
   isPending?: boolean;
@@ -44,7 +43,6 @@ export const MessageDetail = ({
   composeManagedDemoMode,
   composePersistDrafts,
   composeSenderMailbox,
-  composeSignature,
   focusOnOpen,
   currentUserEmail,
   isPending,
@@ -93,7 +91,6 @@ export const MessageDetail = ({
         composeManagedDemoMode={composeManagedDemoMode}
         composePersistDrafts={composePersistDrafts}
         composeSenderMailbox={composeSenderMailbox}
-        composeSignature={composeSignature}
         focusOnOpen={focusOnOpen}
         currentUserEmail={currentUserEmail}
         mailboxActions={mailboxActions}

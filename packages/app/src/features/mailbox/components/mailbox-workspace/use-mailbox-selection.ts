@@ -49,17 +49,6 @@ const isSandboxMailboxMode = (
 type MailboxGroup =
   | MailboxesQueryData["groups"][number]
   | SandboxMailboxesData["groups"][number];
-type MailboxRecord = MailboxGroup["mailboxes"][number];
-
-const getSignatureHtml = (mailbox: MailboxRecord) =>
-  "signatureHtml" in mailbox && typeof mailbox.signatureHtml === "string"
-    ? mailbox.signatureHtml
-    : null;
-
-const getSignatureText = (mailbox: MailboxRecord) =>
-  "signatureText" in mailbox && typeof mailbox.signatureText === "string"
-    ? mailbox.signatureText
-    : null;
 
 const toMailboxGroup = (
   group: MailboxGroup,
@@ -79,8 +68,6 @@ const toMailboxGroup = (
     id: mailbox.id,
     provider: mailbox.provider,
     senderDomain: "senderDomain" in mailbox ? mailbox.senderDomain : null,
-    signatureHtml: getSignatureHtml(mailbox),
-    signatureText: getSignatureText(mailbox),
     unreadNonSpamCount:
       mailbox.provider === "gmail"
         ? (unreadCounts.get(mailbox.id) ?? mailbox.unreadNonSpamCount)

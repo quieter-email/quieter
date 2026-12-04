@@ -169,8 +169,6 @@ const mailboxSchema = z.object({
   includeApiSentMessages: z.boolean(),
   organizationId: identifierSchema,
   senderDomain: z.string().nullable(),
-  signatureHtml: z.string().nullable().optional(),
-  signatureText: z.string().nullable().optional(),
   unreadNonSpamCount: z.number().int().nonnegative(),
   usefulDetailsEnabled: z.boolean(),
 });
