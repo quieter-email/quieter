@@ -21,6 +21,7 @@ import type {
 import type { RouterOutputs } from "@quieter/orpc";
 import { Button } from "@quieter/ui/button";
 import { cn } from "@quieter/ui/cn";
+import { Pill } from "@quieter/ui/pill";
 import {
   Select,
   SelectContent,
@@ -365,10 +366,10 @@ export const ManagedMailboxDetailSettings = ({
   const { catchAllDomain } = details.mailbox;
   const isDomainMailbox = emailAddress.startsWith("*@");
   let routingDescription = isDomainMailbox
-    ? "Whole-domain delivery is off. This inbox keeps its history. It can receive and send again when it is the whole-domain destination."
+    ? "This inbox keeps its history. It can receive and send again when it is the domain’s catch-all destination."
     : "Receives mail addressed to this inbox only.";
   if (catchAllDomain !== null) {
-    routingDescription = `${isDomainMailbox ? "Receives" : "Also receives"} mail addressed to any address at ${catchAllDomain} unless another mailbox uses that address.`;
+    routingDescription = `${isDomainMailbox ? "Receives" : "Also receives"} mail sent to addresses at ${catchAllDomain} that don’t have their own mailbox.`;
   }
 
   return (
@@ -470,17 +471,15 @@ export const ManagedMailboxDetailSettings = ({
             >
               <span className="min-w-0 flex-1">
                 <span className="block text-body text-fg">
-                  Whole-domain delivery
+                  Catch-all delivery
                 </span>
                 <span className="mt-0.5 block text-caption/5 text-muted-fg">
                   {routingDescription}
                 </span>
               </span>
-              <span className="shrink-0 text-caption text-muted-fg">
-                {details.mailbox.catchAllDomain === null
-                  ? "Off"
-                  : `*@${details.mailbox.catchAllDomain}`}
-              </span>
+              <Pill tone={catchAllDomain === null ? "neutral" : "success"}>
+                {catchAllDomain === null ? "Off" : "On"}
+              </Pill>
             </div>
             {isContentManager && (
               <MailboxPreferenceOverrideRow

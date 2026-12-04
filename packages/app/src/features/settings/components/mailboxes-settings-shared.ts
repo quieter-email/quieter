@@ -54,7 +54,7 @@ export const getMailboxDisplayTitle = (
   if (trimmed !== "") {
     return trimmed;
   }
-  return emailAddress;
+  return emailAddress.startsWith("*@") ? emailAddress.slice(2) : emailAddress;
 };
 
 export const hasTrimmedDisplayName = (displayName: string | null | undefined) =>

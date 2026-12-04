@@ -305,7 +305,9 @@ export const DomainCatchAllSection = ({
   let description =
     "Mail to an address without its own mailbox goes undelivered.";
   if (catchAll !== null) {
-    description = `Mail to addresses without their own mailbox goes to ${catchAll.emailAddress}.`;
+    description = catchAll.emailAddress.startsWith("*@")
+      ? `Mail to addresses without their own mailbox goes to the ${domainName} catch-all inbox.`
+      : `Mail to addresses without their own mailbox goes to ${catchAll.emailAddress}.`;
     if (catchAll.accessMode === "private") {
       description +=
         " This destination is a private mailbox. Change it to a shared inbox or disable whole-domain delivery.";
@@ -321,7 +323,7 @@ export const DomainCatchAllSection = ({
             settingsSurfaceVariants({ variant: "padding" })
           )}
         >
-          <Text weight="medium">{`*@${domainName}`}</Text>
+          <Text weight="medium">{`Any address at ${domainName}`}</Text>
           <div className="flex flex-wrap gap-2">
             {actionReason === null ? (
               <Button
@@ -455,7 +457,9 @@ export const DomainCatchAllSection = ({
               {showPicker && candidates.length > 0 ? (
                 <Select
                   items={candidates.map((mailbox) => ({
-                    label: mailbox.emailAddress,
+                    label: mailbox.emailAddress.startsWith("*@")
+                      ? `${domainName} catch-all inbox`
+                      : mailbox.emailAddress,
                     value: mailbox.id,
                   }))}
                   onValueChange={setSelectedMailboxId}
@@ -467,7 +471,9 @@ export const DomainCatchAllSection = ({
                   <SelectContent>
                     {candidates.map((mailbox) => (
                       <SelectItem key={mailbox.id} value={mailbox.id}>
-                        {mailbox.emailAddress}
+                        {mailbox.emailAddress.startsWith("*@")
+                          ? `${domainName} catch-all inbox`
+                          : mailbox.emailAddress}
                       </SelectItem>
                     ))}
                   </SelectContent>
