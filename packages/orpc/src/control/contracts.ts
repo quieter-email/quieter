@@ -147,6 +147,10 @@ const mailboxCapabilitiesSchema = z.object({
   categories: z.array(mailCategorySchema),
 }) satisfies z.ZodType<MailboxCapabilities>;
 
+const mailboxListOrganizationIdSchema = z
+  .union([identifierSchema, z.literal("")])
+  .describe("Team ID. Empty for personal mailboxes.");
+
 const mailboxSchema = z.object({
   accessMode: z.enum(["private", "shared"]).nullable(),
   autoLabelEnabled: z.boolean(),
@@ -170,7 +174,7 @@ const mailboxSchema = z.object({
   groupName: z.string(),
   id: identifierSchema,
   includeApiSentMessages: z.boolean(),
-  organizationId: identifierSchema,
+  organizationId: mailboxListOrganizationIdSchema,
   senderDomain: z.string().nullable(),
   unreadNonSpamCount: z.number().int().nonnegative(),
   usefulDetailsEnabled: z.boolean(),
@@ -338,7 +342,7 @@ export const controlContracts = {
           kind: z.enum(["division", "organization", "unassigned"]),
           mailboxes: z.array(mailboxSchema),
           name: z.string(),
-          organizationId: identifierSchema,
+          organizationId: mailboxListOrganizationIdSchema,
           slug: z.string().nullable(),
         })
       ),
