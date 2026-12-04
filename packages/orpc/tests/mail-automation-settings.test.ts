@@ -7,10 +7,8 @@ import { beforeEach, describe, expect, test, vi } from "vite-plus/test";
 
 import { getMailAutomationAiBudgetStatus } from "../src/mail-automation/ai-budget";
 import { setMailboxAutoLabeling } from "../src/mail-automation/settings";
-import type {
-  assertAccessibleMailbox,
-  getAuthorizedManagedMailbox,
-} from "../src/mailbox/service";
+import type { getAuthorizedManagedMailbox } from "../src/mailbox/access";
+import type { assertAccessibleMailbox } from "../src/mailbox/service";
 
 const fixtures = vi.hoisted(() => ({
   access: vi.fn<typeof assertAccessibleMailbox>(),
@@ -24,9 +22,9 @@ const fixtures = vi.hoisted(() => ({
   }[],
 }));
 
-// oxlint-disable-next-line vitest/prefer-import-in-mock -- The fake implements only the settings upsert exercised here.
-vi.mock("@quieter/database/client", () => ({
-  db: {
+// oxlint-disable-next-line vitest/prefer-import-in-mock -- The fake implements only the settings transaction exercised here.
+vi.mock("@quieter/database/client", () => {
+  const transactionQueries = {
     insert: (table: Parameters<typeof getTableName>[0]) => ({
       values: (values: {
         autoLabelEnabled?: boolean;
@@ -42,8 +40,18 @@ vi.mock("@quieter/database/client", () => ({
         },
       }),
     }),
-  },
-}));
+    select: () => ({
+      from: () => ({ where: () => ({ for: () => [] }) }),
+    }),
+  };
+  return {
+    db: {
+      ...transactionQueries,
+      transaction: async (run: (tx: typeof transactionQueries) => unknown) =>
+        await run(transactionQueries),
+    },
+  };
+});
 vi.mock(import("@quieter/billing/credits"), () => ({
   getBillingCreditUsage: fixtures.credits,
 }));
@@ -52,6 +60,8 @@ vi.mock(import("@quieter/billing/entitlements"), () => ({
 }));
 vi.mock(import("../src/mailbox/service"), () => ({
   assertAccessibleMailbox: fixtures.access,
+}));
+vi.mock(import("../src/mailbox/access"), () => ({
   getAuthorizedManagedMailbox: fixtures.manager,
 }));
 
@@ -164,11 +174,14 @@ describe("mail automation settings", () => {
     await expect(setMailboxAutoLabeling(input)).rejects.toMatchObject({
       code: "NOT_FOUND",
     });
-    expect(fixtures.manager).toHaveBeenCalledWith({
-      mailboxId: input.mailboxId,
-      requiredRoles: ["manager"],
-      userId: input.userId,
-    });
+    expect(fixtures.manager).toHaveBeenCalledWith(
+      {
+        mailboxId: input.mailboxId,
+        requiredRoles: ["manager"],
+        userId: input.userId,
+      },
+      expect.any(Object)
+    );
     expect(fixtures.saved).toHaveLength(0);
   });
 });

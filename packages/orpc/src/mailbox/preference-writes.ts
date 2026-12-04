@@ -54,7 +54,11 @@ export const setManagedMailboxPreference = async (input: {
       .where(eq(mailbox.id, input.mailboxId))
       .for("update");
     const authorized = await getAuthorizedManagedMailbox(
-      { ...input, requiredRoles: ["manager"] },
+      {
+        mailboxId: input.mailboxId,
+        requiredRoles: ["manager"],
+        userId: input.userId,
+      },
       tx
     );
     if (input.key === "includeApiSentMessages") {
