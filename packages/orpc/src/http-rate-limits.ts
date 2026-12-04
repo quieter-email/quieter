@@ -1,5 +1,7 @@
 import { serverEnv } from "@quieter/env/server";
 import {
+  ACCOUNT_API_PATH,
+  API_COMPATIBILITY_DATE,
   API_VERSION_HEADER,
   MCP_API_PATH,
   SEND_API_PATH,
@@ -219,25 +221,37 @@ export const withApiRateLimitHeaders = (
   });
 };
 
-export const tooManyApiRequests = (limit: {
-  policy: { limit: number; windowMs: number };
-  result: { remaining: number; resetAt: Date };
-}) =>
-  withApiRateLimitHeaders(
-    Response.json(
-      { code: "rate_limited", error: "Too many requests. Try again shortly." },
-      {
-        headers: {
-          "Retry-After": String(
-            Math.max(
-              1,
-              Math.ceil((limit.result.resetAt.getTime() - Date.now()) / 1000)
-            )
-          ),
+export const tooManyApiRequests = (
+  limit: {
+    policy: { limit: number; windowMs: number };
+    result: { remaining: number; resetAt: Date };
+  },
+  pathname?: string
+) => {
+  const retryAfter = Math.max(
+    1,
+    Math.ceil((limit.result.resetAt.getTime() - Date.now()) / 1000)
+  );
+  const path = pathname?.replace(/\/+$/u, "");
+  const accountOperation = path?.startsWith(`${ACCOUNT_API_PATH}/`) === true;
+  const headers = new Headers({ "retry-after": String(retryAfter) });
+  const message = "Too many requests. Try again shortly.";
+  if (accountOperation) {
+    headers.set("cache-control", "private, no-store");
+    headers.set(API_VERSION_HEADER, API_COMPATIBILITY_DATE);
+  }
+  const body = accountOperation
+    ? {
+        error: {
+          code: "RATE_LIMITED",
+          message,
+          retryAfterMs: retryAfter * 1000,
         },
-        status: 429,
       }
-    ),
+    : { code: "rate_limited", error: message };
+  return withApiRateLimitHeaders(
+    Response.json(body, { headers, status: 429 }),
     limit.policy,
     limit.result
   );
+};

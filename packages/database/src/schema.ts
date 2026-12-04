@@ -4954,6 +4954,33 @@ export const calendarBookingReservation = pgTable(
   ]
 );
 
+export const managementReadAuditEvent = pgTable(
+  "managementReadAuditEvent",
+  {
+    actorUserId: text("actorUserId")
+      .notNull()
+      .references(() => user.id, { onDelete: "cascade" }),
+    connectionId: text("connectionId"),
+    createdAt: timestamp("createdAt", { withTimezone: true })
+      .defaultNow()
+      .notNull(),
+    credentialId: text("credentialId").notNull(),
+    id: text("id").primaryKey(),
+    mailboxId: text("mailboxId"),
+    operation: text("operation").notNull(),
+    organizationId: text("organizationId"),
+    outcome: text("outcome")
+      .$type<"denied" | "failed" | "succeeded">()
+      .notNull(),
+  },
+  (table) => [
+    index("management_read_audit_actor_created_idx").on(
+      table.actorUserId,
+      table.createdAt
+    ),
+  ]
+);
+
 export const tables = {
   account,
   aiGeneratedMailBody,
@@ -5026,6 +5053,7 @@ export const tables = {
   managedMailRuleApplication,
   managedMailRuleBackfill,
   managedMailRuleRun,
+  managementReadAuditEvent,
   member,
   oauthAccessToken,
   oauthClient,

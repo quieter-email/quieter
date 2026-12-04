@@ -26,6 +26,7 @@ import { Route as AppDesktopAuthRouteImport } from './routes/_app/desktop.auth'
 import { Route as AppDesktopSetupRouteImport } from './routes/_app/desktop.setup'
 import { Route as AppOauthConsentRouteImport } from './routes/_app/oauth.consent'
 import { Route as AppOauthLoginRouteImport } from './routes/_app/oauth.login'
+import { Route as ApiAccountSplatRouteImport } from './routes/api/account.$'
 import { Route as ApiAuthSplatRouteImport } from './routes/api/auth.$'
 import { Route as ApiConnectorsCallbackRouteImport } from './routes/api/connectors.callback'
 import { Route as ApiDesktopSessionRouteImport } from './routes/api/desktop.session'
@@ -125,6 +126,11 @@ const AppOauthLoginRoute = AppOauthLoginRouteImport.update({
   path: '/oauth/login',
   getParentRoute: () => AppRoute,
 } as any)
+const ApiAccountSplatRoute = ApiAccountSplatRouteImport.update({
+  id: '/api/account/$',
+  path: '/api/account/$',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const ApiAuthSplatRoute = ApiAuthSplatRouteImport.update({
   id: '/api/auth/$',
   path: '/api/auth/$',
@@ -197,6 +203,7 @@ export interface FileRoutesByFullPath {
   '/desktop/setup': typeof AppDesktopSetupRoute
   '/oauth/consent': typeof AppOauthConsentRoute
   '/oauth/login': typeof AppOauthLoginRoute
+  '/api/account/$': typeof ApiAccountSplatRoute
   '/api/auth/$': typeof ApiAuthSplatRoute
   '/api/connectors/callback': typeof ApiConnectorsCallbackRoute
   '/api/desktop/session': typeof ApiDesktopSessionRoute
@@ -225,6 +232,7 @@ export interface FileRoutesByTo {
   '/desktop/setup': typeof AppDesktopSetupRoute
   '/oauth/consent': typeof AppOauthConsentRoute
   '/oauth/login': typeof AppOauthLoginRoute
+  '/api/account/$': typeof ApiAccountSplatRoute
   '/api/auth/$': typeof ApiAuthSplatRoute
   '/api/connectors/callback': typeof ApiConnectorsCallbackRoute
   '/api/desktop/session': typeof ApiDesktopSessionRoute
@@ -255,6 +263,7 @@ export interface FileRoutesById {
   '/_app/desktop/setup': typeof AppDesktopSetupRoute
   '/_app/oauth/consent': typeof AppOauthConsentRoute
   '/_app/oauth/login': typeof AppOauthLoginRoute
+  '/api/account/$': typeof ApiAccountSplatRoute
   '/api/auth/$': typeof ApiAuthSplatRoute
   '/api/connectors/callback': typeof ApiConnectorsCallbackRoute
   '/api/desktop/session': typeof ApiDesktopSessionRoute
@@ -285,6 +294,7 @@ export interface FileRouteTypes {
     | '/desktop/setup'
     | '/oauth/consent'
     | '/oauth/login'
+    | '/api/account/$'
     | '/api/auth/$'
     | '/api/connectors/callback'
     | '/api/desktop/session'
@@ -313,6 +323,7 @@ export interface FileRouteTypes {
     | '/desktop/setup'
     | '/oauth/consent'
     | '/oauth/login'
+    | '/api/account/$'
     | '/api/auth/$'
     | '/api/connectors/callback'
     | '/api/desktop/session'
@@ -342,6 +353,7 @@ export interface FileRouteTypes {
     | '/_app/desktop/setup'
     | '/_app/oauth/consent'
     | '/_app/oauth/login'
+    | '/api/account/$'
     | '/api/auth/$'
     | '/api/connectors/callback'
     | '/api/desktop/session'
@@ -361,6 +373,7 @@ export interface RootRouteChildren {
   ApiPreviewPersonaRoute: typeof ApiPreviewPersonaRoute
   ApiSitePasswordRoute: typeof ApiSitePasswordRoute
   ApiWaitlistRoute: typeof ApiWaitlistRoute
+  ApiAccountSplatRoute: typeof ApiAccountSplatRoute
   ApiAuthSplatRoute: typeof ApiAuthSplatRoute
   ApiConnectorsCallbackRoute: typeof ApiConnectorsCallbackRoute
   ApiDesktopSessionRoute: typeof ApiDesktopSessionRoute
@@ -494,6 +507,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AppOauthLoginRouteImport
       parentRoute: typeof AppRoute
     }
+    '/api/account/$': {
+      id: '/api/account/$'
+      path: '/api/account/$'
+      fullPath: '/api/account/$'
+      preLoaderRoute: typeof ApiAccountSplatRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/api/auth/$': {
       id: '/api/auth/$'
       path: '/api/auth/$'
@@ -604,6 +624,7 @@ const rootRouteChildren: RootRouteChildren = {
   ApiPreviewPersonaRoute: ApiPreviewPersonaRoute,
   ApiSitePasswordRoute: ApiSitePasswordRoute,
   ApiWaitlistRoute: ApiWaitlistRoute,
+  ApiAccountSplatRoute: ApiAccountSplatRoute,
   ApiAuthSplatRoute: ApiAuthSplatRoute,
   ApiConnectorsCallbackRoute: ApiConnectorsCallbackRoute,
   ApiDesktopSessionRoute: ApiDesktopSessionRoute,

@@ -16,6 +16,8 @@ import {
   SUPPRESSIONS_API_PATH,
 } from "@quieter/mail/public-api";
 import { sendMessageInputSchema } from "@quieter/mail/send";
+import { createAccountOpenApiComponents } from "@quieter/orpc/control/openapi";
+import { controlReadOperationIdSchema } from "@quieter/orpc/control/registry";
 import { z } from "zod";
 
 const versionSchema = { const: API_COMPATIBILITY_DATE, type: "string" };
@@ -70,6 +72,10 @@ const commonErrors = {
   "500": jsonResponse("The service could not complete the request."),
 };
 
+const accountApi = createAccountOpenApiComponents({
+  operations: controlReadOperationIdSchema.options,
+});
+
 export const openApiDocument = {
   components: {
     parameters: {
@@ -82,6 +88,7 @@ export const openApiDocument = {
       },
     },
     schemas: {
+      ...accountApi.components.schemas,
       ErrorResponse: z.toJSONSchema(publicMailApiErrorSchema),
       MessageDeliveryResponse: z.toJSONSchema(messageDeliverySchema),
       SendMessageRequest: z.toJSONSchema(sendMessageInputSchema, {
@@ -92,6 +99,7 @@ export const openApiDocument = {
       SuppressionListResponse: z.toJSONSchema(recipientSuppressionListSchema),
     },
     securitySchemes: {
+      ...accountApi.components.securitySchemes,
       organizationApiKey: {
         bearerFormat: "quieter team API key",
         scheme: "bearer",
@@ -100,12 +108,13 @@ export const openApiDocument = {
     },
   },
   info: {
-    description: `Transactional mail from verified team domains. Authenticate every request with a bearer team API key and send ${API_VERSION_HEADER} set to ${API_COMPATIBILITY_DATE}. The 120-request per minute key quota is shared by sends, reads, and team-key MCP, including rejected payloads. Sends and team-key MCP also share a 60-request per minute source-address quota.`,
+    description: `Send ${API_VERSION_HEADER} set to ${API_COMPATIBILITY_DATE}. Transactional mail from verified team domains uses bearer team API keys. Account reads use a signed-in Quieter session and current resource access. The 120-request per minute key quota is shared by sends, reads, and team-key MCP, including rejected payloads. Sends and team-key MCP also share a 60-request per minute source-address quota.`,
     title: "Quieter API",
     version: API_COMPATIBILITY_DATE,
   },
   openapi: "3.1.0",
   paths: {
+    ...accountApi.paths,
     [`${MESSAGES_API_PATH}/{messageId}`]: {
       get: {
         description:

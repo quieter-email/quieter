@@ -13,7 +13,7 @@ Quieter uses resource-bound OAuth tokens, PKCE, and dynamic client registration.
 
 ## Find and run actions
 
-Call `quieter_find_actions` to list domains. Pass a domain or a query to narrow the list. Pass an exact action to read its input schema and find the tool to call. Use `mail.listMailboxes` to get the `mailboxId` for mail actions. Search with `mail.listThreads` and open full message bodies with `mail.getThread`. Share the `webUrl` from a mail result when you want the user to open it in Quieter.
+Call `quieter_find_actions` to list domains. Pass a domain or a query to narrow the list. Pass an exact name in `action` to get its input schema and tool, or pass up to 10 names in `actions` to look them up together. The batch groups names outside the current client grant with unknown names in `unavailable`. Use `mail.listMailboxes` to get the `mailboxId` for mail actions. Search with `mail.listThreads` and open full message bodies with `mail.getThread`. Share the `webUrl` from a mail result when you want the user to open it in Quieter.
 
 The resource `quieter://guide/workflows` and prompt `quieter-workflows` provide agent guidance for links, drafts, and approvals. Clients that only support tools can get the same guide from `quieter_find_actions`.
 

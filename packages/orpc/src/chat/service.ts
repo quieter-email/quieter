@@ -1904,6 +1904,13 @@ const createAiChatResponseInRequest = async (
     ...(input.accountActions !== undefined && input.toolAccess !== "read"
       ? createQuieterActionsChatTools({
           ...input.accountActions,
+          assertExchangeActive: async () => {
+            await assertForegroundExchangeActive({
+              assistantMessageId,
+              chatId: threadId,
+              userId: input.userId,
+            });
+          },
           mailboxId,
           scheduleBackgroundTask: input.scheduleBackgroundTask,
           threadId,

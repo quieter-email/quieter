@@ -45,7 +45,10 @@ export const controlErrorSchema = z.object({
       "INTERNAL_ERROR",
     ]),
     message: z.string(),
-    requestId: identifierSchema.optional(),
+    requestId: z
+      .string()
+      .regex(/^[A-Za-z0-9_-]{1,128}$/u)
+      .optional(),
     retryAfterMs: z.number().int().nonnegative().optional(),
   }),
 });
@@ -144,6 +147,10 @@ const mailboxCapabilitiesSchema = z.object({
   categories: z.array(mailCategorySchema),
 }) satisfies z.ZodType<MailboxCapabilities>;
 
+const mailboxListOrganizationIdSchema = z
+  .union([identifierSchema, z.literal("")])
+  .describe("Team ID. Empty for personal mailboxes.");
+
 const mailboxSchema = z.object({
   accessMode: z.enum(["private", "shared"]).nullable(),
   autoLabelEnabled: z.boolean(),
@@ -167,7 +174,7 @@ const mailboxSchema = z.object({
   groupName: z.string(),
   id: identifierSchema,
   includeApiSentMessages: z.boolean(),
-  organizationId: identifierSchema,
+  organizationId: mailboxListOrganizationIdSchema,
   senderDomain: z.string().nullable(),
   unreadNonSpamCount: z.number().int().nonnegative(),
   usefulDetailsEnabled: z.boolean(),
@@ -278,8 +285,23 @@ export const controlContracts = {
     input: calendarRefSchema.pick({ connectionId: true }),
     output: z.object({ calendars: z.array(calendarSummarySchema) }),
   },
+  "connectors.list": {
+    input: z.strictObject({}),
+    output: z.object({
+      connectors: z.array(
+        z.object({
+          displayName: z.string(),
+          isConfigured: z.boolean(),
+          provider: identifierSchema,
+          status: z.enum(["connected", "needs_reconnect", "not_connected"]),
+          supportsChatTools: z.boolean(),
+        })
+      ),
+    }),
+  },
   "mail.read_thread": {
     input: mailInputSchemas.getThread
+      .omit({ prefetch: true })
       .extend({ organizationId: identifierSchema, threadId: identifierSchema })
       .strict(),
     output: z.object({
@@ -320,7 +342,7 @@ export const controlContracts = {
           kind: z.enum(["division", "organization", "unassigned"]),
           mailboxes: z.array(mailboxSchema),
           name: z.string(),
-          organizationId: identifierSchema,
+          organizationId: mailboxListOrganizationIdSchema,
           slug: z.string().nullable(),
         })
       ),

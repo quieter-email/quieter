@@ -31,6 +31,7 @@ const findActionsSchema = z.strictObject({
 });
 
 export const createQuieterActionsChatTools = (options: {
+  assertExchangeActive: () => Promise<void>;
   headers: Headers;
   mailboxId: string;
   origin: string;
@@ -194,7 +195,9 @@ export const createQuieterActionsChatTools = (options: {
         const actionInput = review.input;
         const result = await run({
           action: review.action,
-          confirmChange: (change) => {
+          confirmChange: async (change) => {
+            abortSignal?.throwIfAborted();
+            await options.assertExchangeActive();
             abortSignal?.throwIfAborted();
             return hashRequest(change) === review.digest
               ? null

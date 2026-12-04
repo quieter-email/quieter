@@ -215,6 +215,12 @@ const searchActionsSchema = z.strictObject({
     .string()
     .optional()
     .describe("Exact action name to get its input schema."),
+  actions: z
+    .array(z.string())
+    .min(1)
+    .max(10)
+    .optional()
+    .describe("Exact action names to get their input schemas together."),
   domain: z.string().optional().describe("A domain returned by this tool."),
   query: z
     .string()
@@ -268,41 +274,56 @@ export const registerAccountActionTools = (
       ? "quieter_change"
       : toolsByPolicy[policy];
 
+  const describeAction = async (action: string) => {
+    const transactionalAction = availableTransactionalActions.find(
+      (entry) => entry.action === action
+    );
+    if (transactionalAction !== undefined) {
+      return transactionalAction;
+    }
+    const entry = availableActions.get(action);
+    if (entry === undefined) {
+      return null;
+    }
+    const operation =
+      accountActions.get(action) ?? (await resolveOrpcAction(action));
+    return {
+      ...entry,
+      inputSchema: describeInput(action, operation.schema),
+      tool:
+        usesAppConfirmation && entry.policy !== "read"
+          ? "quieter_preview_change"
+          : toolsByPolicy[entry.policy],
+      ...(!usesAppConfirmation && entry.policy === "mail_change"
+        ? { sensitiveTool: "quieter_sensitive_change" }
+        : {}),
+    };
+  };
+
   registrar.registerTool(
     "quieter_find_actions",
     {
       annotations: { openWorldHint: false, readOnlyHint: true },
       description:
-        "Find available Quieter actions. Call with no arguments for domains, a domain or query for matching actions, or an exact action name for the input schema.",
+        "Find available Quieter actions. Call with no arguments for domains, a domain or query for matching actions, or exact action names for their input schemas.",
       inputSchema: searchActionsSchema,
       title: "Find Quieter actions",
     },
-    async ({ action, domain, query }) => {
+    async ({ action, actions: requestedActions, domain, query }) => {
       if (action !== undefined) {
-        const transactionalAction = availableTransactionalActions.find(
-          (entry) => entry.action === action
-        );
-        if (transactionalAction !== undefined) {
-          return toResult(transactionalAction);
-        }
-        const entry = availableActions.get(action);
-        if (entry === undefined) {
-          return errorResult(
-            "Unknown action. Search the action catalog for its exact name."
-          );
-        }
-        const operation =
-          accountActions.get(action) ?? (await resolveOrpcAction(action));
+        const description = await describeAction(action);
+        return description === null
+          ? errorResult(
+              "Unknown action. Search the action catalog for its exact name."
+            )
+          : toResult(description);
+      }
+      if (requestedActions !== undefined) {
+        const names = [...new Set(requestedActions)];
+        const descriptions = await Promise.all(names.map(describeAction));
         return toResult({
-          ...entry,
-          inputSchema: describeInput(action, operation.schema),
-          tool:
-            usesAppConfirmation && entry.policy !== "read"
-              ? "quieter_preview_change"
-              : toolsByPolicy[entry.policy],
-          ...(!usesAppConfirmation && entry.policy === "mail_change"
-            ? { sensitiveTool: "quieter_sensitive_change" }
-            : {}),
+          actions: descriptions.filter((description) => description !== null),
+          unavailable: names.filter((_, index) => descriptions[index] === null),
         });
       }
       if (domain === undefined && !query) {
