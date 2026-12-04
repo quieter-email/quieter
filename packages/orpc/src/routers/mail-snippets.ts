@@ -1,6 +1,7 @@
 import { ORPCError } from "@orpc/server";
 import { db } from "@quieter/database/client";
 import { mailSnippet } from "@quieter/database/schema";
+import { sanitizeSnippetHtml } from "@quieter/mail/compose/snippet-html";
 import { and, desc, eq } from "drizzle-orm";
 import { z } from "zod";
 
@@ -9,6 +10,12 @@ import { mailboxIdSchema, protectedProcedure } from "./base";
 
 const mailSnippetIdSchema = z.string().trim().min(1);
 const mailSnippetMutationSchema = z.object({
+  bodyHtml: z
+    .string()
+    .max(200_000)
+    .transform(sanitizeSnippetHtml)
+    .pipe(z.string().max(200_000).nullable())
+    .optional(),
   bodyText: z
     .string()
     .min(1)
@@ -32,6 +39,7 @@ export const mailSnippetsRouter = {
       const [created] = await db
         .insert(mailSnippet)
         .values({
+          bodyHtml: input.bodyHtml ?? null,
           bodyText: input.bodyText,
           createdAt: now,
           id: crypto.randomUUID(),
@@ -99,6 +107,7 @@ export const mailSnippetsRouter = {
       const [updated] = await db
         .update(mailSnippet)
         .set({
+          bodyHtml: input.bodyHtml ?? null,
           bodyText: input.bodyText,
           name: input.name,
           updatedAt: new Date(),

@@ -1,6 +1,10 @@
 "use client";
 
-import { SnippetFields } from "@quieter/app/features/compose/components/snippet-fields";
+import {
+  getSnippetEditorHtml,
+  SnippetEditor,
+} from "@quieter/app/features/compose/components/snippet-fields";
+import type { SnippetBody } from "@quieter/app/features/compose/components/snippet-fields";
 import { toastError } from "@quieter/app/lib/error-toast";
 import { orpc } from "@quieter/app/lib/orpc";
 import { Button } from "@quieter/ui/button";
@@ -19,10 +23,13 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 
 export const SaveSnippetDialog = ({
+  initialHtml,
   initialText,
   mailboxId,
   onClose,
 }: {
+  /** Formatted selection; plain text is used when absent. */
+  initialHtml?: string;
   initialText: string;
   mailboxId: string;
   onClose: () => void;
@@ -30,7 +37,13 @@ export const SaveSnippetDialog = ({
   const [name, setName] = useState(
     initialText.trim().split("\n")[0]?.slice(0, 60) ?? ""
   );
-  const [bodyText, setBodyText] = useState(initialText);
+  const [body, setBody] = useState<SnippetBody>(() => ({
+    html: getSnippetEditorHtml({
+      bodyHtml: initialHtml,
+      bodyText: initialText,
+    }),
+    text: initialText,
+  }));
   const queryClient = useQueryClient();
   const mutation = useMutation({
     ...orpc.mailSnippets.create.mutationOptions(),
@@ -49,6 +62,7 @@ export const SaveSnippetDialog = ({
       onClose();
     },
   });
+  const canSave = name.trim() !== "" && body.text.trim() !== "";
   return (
     <Dialog
       open
@@ -62,8 +76,13 @@ export const SaveSnippetDialog = ({
         <form
           onSubmit={(event) => {
             event.preventDefault();
-            if (name.trim() && bodyText.trim() && !mutation.isPending) {
-              mutation.mutate({ bodyText, mailboxId, name });
+            if (canSave && !mutation.isPending) {
+              mutation.mutate({
+                bodyHtml: body.html,
+                bodyText: body.text,
+                mailboxId,
+                name: name.trim(),
+              });
             }
           }}
         >
@@ -74,21 +93,27 @@ export const SaveSnippetDialog = ({
               name to insert it.
             </DialogDescription>
           </DialogHeader>
-          <DialogBody spacing="3">
-            <SnippetFields
-              bodyText={bodyText}
-              name={name}
-              onBodyTextChange={setBodyText}
-              onNameChange={setName}
-            />
+          <DialogBody>
+            <div className="flex h-72 flex-col">
+              <SnippetEditor
+                autoFocusName
+                disabled={mutation.isPending}
+                html={body.html}
+                name={name}
+                onBodyChange={setBody}
+                onNameChange={setName}
+              />
+            </div>
           </DialogBody>
           <DialogFooter>
             <DialogCloseButton>Cancel</DialogCloseButton>
             <Button
-              disabled={mutation.isPending || !name.trim() || !bodyText.trim()}
+              disabled={!canSave}
+              pending={mutation.isPending}
+              pendingLabel="Saving…"
               type="submit"
             >
-              {mutation.isPending ? "Saving…" : "Save snippet"}
+              Save snippet
             </Button>
           </DialogFooter>
         </form>

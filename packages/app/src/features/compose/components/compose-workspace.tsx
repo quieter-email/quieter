@@ -27,8 +27,8 @@ import type {
   ComposeDialogController,
   PreparedComposeSenderSwitch,
 } from "@quieter/app/features/compose/components/use-compose-dialog-controller";
+import type { ComposeSnippetContent } from "@quieter/app/features/compose/domain/compose-commands";
 import {
-  appendComposeSignature,
   deleteComposeDraft,
   hasComposeDraftContent,
   getComposeAttachmentBudgetError,
@@ -161,8 +161,6 @@ export type ComposeSenderMailbox = {
   emailAddress: string;
   displayName: string | null;
   senderDomain?: string | null;
-  signatureHtml?: string | null;
-  signatureText?: string | null;
 };
 
 export type ComposeSurfaceProps = {
@@ -194,7 +192,6 @@ export type ComposeSurfaceProps = {
   senderMailbox?: ComposeSenderMailbox | null;
   senderMailboxes?: ComposeSenderMailbox[];
   senderUnavailable?: boolean;
-  signature?: { html: string | null; text: string | null };
   variant?: "inline" | "workspace";
 };
 
@@ -387,7 +384,6 @@ const ReadyComposeSurface = ({
   senderMailbox,
   senderMailboxes,
   senderUnavailable = false,
-  signature,
   variant = "workspace",
 }: ComposeSurfaceProps) => {
   const queryClient = useQueryClient();
@@ -403,7 +399,8 @@ const ReadyComposeSurface = ({
       mountedRef.current = false;
     };
   }, []);
-  const [snippetDraft, setSnippetDraft] = useState<string | null>(null);
+  const [snippetDraft, setSnippetDraft] =
+    useState<ComposeSnippetContent | null>(null);
   const [switchingSender, setSwitchingSender] = useState(false);
   const [senderDetailsOpen, setSenderDetailsOpen] = useState(false);
   const senderAddressRef = useRef<HTMLInputElement>(null);
@@ -498,7 +495,6 @@ const ReadyComposeSurface = ({
     senderAddressRequired:
       senderDomain !== null && mailboxSenderEmail === undefined,
     senderDomain: currentSender === undefined ? undefined : senderDomain,
-    signature,
   });
   const changeAction = useEffectEvent((next: ComposeDraftState) => {
     void compose.changeComposeAction(next);
@@ -678,52 +674,13 @@ const ReadyComposeSurface = ({
       const drafts = await compose.prepareSenderSwitch(senderUnavailable);
       if (drafts) {
         prepared = drafts;
-        const nextSender = senderMailboxes?.find(
-          (sender) => sender.id === nextMailboxId
-        );
-        let { transferDraft } = drafts;
-        let hasAuthoredContent = hasComposeDraftContent(transferDraft);
-        const document = new DOMParser().parseFromString(
-          transferDraft.bodyHtml,
-          "text/html"
-        );
-        const automaticSignature = document.body.querySelector(
-          '[data-quieter-signature="true"]'
-        );
-        if (automaticSignature) {
-          const signatureCandidates = [
-            signature?.text?.trim(),
-            automaticSignature.textContent?.trim(),
-          ].filter((value): value is string => !!value);
-          automaticSignature.remove();
-          let bodyText = transferDraft.bodyText.trimEnd();
-          const matchedSignature = signatureCandidates.find((candidate) =>
-            bodyText.endsWith(candidate)
-          );
-          if (matchedSignature) {
-            bodyText = bodyText.slice(0, -matchedSignature.length).trimEnd();
-          } else {
-            bodyText = document.body.textContent?.trim() ?? "";
-          }
-          const withoutSignature = {
-            ...transferDraft,
-            bodyHtml: document.body.innerHTML,
-            bodyText,
-          };
-          hasAuthoredContent = hasComposeDraftContent(withoutSignature);
-          transferDraft = withoutSignature;
-        }
-        transferDraft = appendComposeSignature(transferDraft, {
-          html: nextSender?.signatureHtml ?? null,
-          text: nextSender?.signatureText ?? null,
-        });
         compose.allowSenderRouteChange(nextMailboxId);
         senderTransferred =
           (await onSenderSwitch?.(
             nextMailboxId,
             drafts.currentDraft,
-            transferDraft,
-            hasAuthoredContent,
+            drafts.transferDraft,
+            hasComposeDraftContent(drafts.transferDraft),
             drafts
           )) === true;
       }
@@ -1993,7 +1950,8 @@ const ReadyComposeSurface = ({
       </form>
       {snippetDraft !== null && mailboxId ? (
         <SaveSnippetDialog
-          initialText={snippetDraft}
+          initialHtml={snippetDraft.bodyHtml ?? undefined}
+          initialText={snippetDraft.bodyText}
           key={mailboxId}
           mailboxId={mailboxId}
           onClose={() => {
@@ -2243,7 +2201,6 @@ export const ComposeWorkspace = ({
   senderEmail,
   senderMailbox,
   senderMailboxes,
-  signature,
 }: ComposeWorkspaceProps) => {
   const queryClient = useQueryClient();
   const [senderSession, setSenderSession] = useState(() => ({
@@ -2408,14 +2365,6 @@ export const ComposeWorkspace = ({
         senderMailboxes={senderMailboxes}
         senderUnavailable={
           senderMailboxes !== undefined && selectedSender === undefined
-        }
-        signature={
-          selectedSender
-            ? {
-                html: selectedSender.signatureHtml ?? null,
-                text: selectedSender.signatureText ?? null,
-              }
-            : signature
         }
       />
     </div>

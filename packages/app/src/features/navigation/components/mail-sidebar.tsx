@@ -81,8 +81,6 @@ type MailSidebarProps = {
       emailAddress: string;
       displayName: string | null;
       senderDomain: string | null;
-      signatureHtml?: string | null;
-      signatureText?: string | null;
       groupName: string;
       provider: "api" | "gmail" | "managed";
       unreadNonSpamCount: number;

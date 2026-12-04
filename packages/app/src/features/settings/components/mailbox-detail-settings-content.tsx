@@ -9,7 +9,6 @@ import type {
   SettingsMutation,
 } from "@quieter/app/features/settings/components/mailbox-detail-mutation-types";
 import { MailboxRemovalSettings } from "@quieter/app/features/settings/components/mailbox-removal-settings";
-import { MailboxSignatureSettings } from "@quieter/app/features/settings/components/mailbox-signature-settings";
 import {
   getMailboxDisplayTitle,
   hasTrimmedDisplayName,
@@ -21,7 +20,6 @@ import {
   SettingsSection,
   settingsSurfaceVariants,
 } from "@quieter/app/features/settings/components/settings-layout";
-import { canAccessMailboxSettingsSection } from "@quieter/app/features/settings/domain/settings-destination";
 import { toastError } from "@quieter/app/lib/error-toast";
 import type { RouterOutputs } from "@quieter/orpc";
 import { Button } from "@quieter/ui/button";
@@ -102,13 +100,6 @@ export const MailboxDetailSettingsContent = ({
       {isGmail && (
         <GmailMailboxNameSettings
           key={`name-${mailbox.id}`}
-          mailbox={mailbox}
-        />
-      )}
-
-      {canAccessMailboxSettingsSection(mailbox) && (
-        <MailboxSignatureSettings
-          key={`signature-${mailbox.id}`}
           mailbox={mailbox}
         />
       )}

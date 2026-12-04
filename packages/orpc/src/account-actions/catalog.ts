@@ -338,7 +338,6 @@ export const orpcActions = {
       "Edit a label's details or automatic labeling settings.",
     ],
     updateLabelOrganization: "internal",
-    updateMailboxSignature: ["write", "Set a mailbox signature."],
     updateMailboxSwitcherOrder: [
       "write",
       "Reorder accounts and groups in the mailbox switcher.",

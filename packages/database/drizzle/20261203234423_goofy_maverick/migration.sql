@@ -1,0 +1,1 @@
+ALTER TABLE "mailSnippet" ADD COLUMN "bodyHtml" text;

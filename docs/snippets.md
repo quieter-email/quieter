@@ -1,14 +1,16 @@
 # Mailbox snippets
 
-Snippets are named, plain text fragments owned by one mailbox. Everyone who can access that mailbox can list, create, edit, and delete its snippets. A private mailbox exposes them only through its existing access policy. Snippets have no subject, layout, placeholder, AI fill, or personal/team scope.
+Snippets are named blocks of formatted text owned by one mailbox. Everyone who can access the mailbox can manage its snippets.
 
-Use the sidebar's **Snippets** button to manage the selected mailbox's saved text. In either the new-message or reply composer, type `/` at the start of a line or after a space. Continue typing to filter formatting commands and snippet names, including names containing spaces. Arrow keys choose an item, Enter or Tab applies it, and Escape leaves the typed text in place. A snippet replaces only the slash query at the cursor, preserving surrounding text and line breaks. It is inserted as text nodes, so markup in a snippet stays text.
+Open **Snippets** in the sidebar to browse and edit snippets for the selected mailbox. Use **Insert field** to add sender or recipient details, or add a field to fill in before sending.
 
-The menu also offers **New snippet**. Selecting text in the composer exposes **Save snippet** in the toolbar, opening the same name/text dialog. Saving does not modify the draft. Autosave pauses while the slash menu is open and resumes after it closes, so a save cannot dismiss the menu mid-selection.
+In the composer, type `/` at the start of a line or after a space, then type the snippet name. Use the arrow keys to choose an item, Enter or Tab to insert it, and Escape to dismiss the menu. Insertion replaces the slash query and keeps the snippet's formatting. Fill in the highlighted fields before sending.
+
+The menu also offers **New snippet**. Select text in the composer and choose **Save snippet** to save that selection and its formatting.
 
 ## Local verification
 
-Use the normal isolated development settings and `vp run db:migrate`, then `vp run dev`. No background Worker or provider writes are needed for snippet CRUD. Use development mailboxes with explicit access grants for sharing checks; do not send mail during verification. Check creation, update, deletion, `/name` filtering, insertion between existing text, multiline text, literal markup, keyboard dismissal, saving selected text, mailbox switching, and denial without a mailbox grant.
+Use the normal isolated development settings and `vp run db:migrate`, then `vp run dev`. Use development mailboxes with explicit access grants for sharing checks. Check creation, update, deletion, and mailbox switching. Verify that a formatted selection saves and inserts with its styles and fields, and that markup in older plain text snippets stays literal. For insertion checks, keep the message as a draft.
 
 ## Release
 

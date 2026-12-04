@@ -273,15 +273,6 @@ export const SETTINGS_SEARCH_ENTRIES: readonly SettingsSearchEntry[] = [
     title: "Mailboxes",
   },
   {
-    description: "Mailboxes / Signature",
-    id: "signature",
-    keywords: "signature footer signoff",
-    scope: "mailbox",
-    section: "signature",
-    tab: "mailboxes",
-    title: "Signature",
-  },
-  {
     description: "Mailboxes / Intelligence",
     id: "intelligence",
     keywords: "automatic labels auto labeling automation",

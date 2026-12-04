@@ -19,10 +19,10 @@ import {
   buildComposeCommands,
   insertComposeSnippet,
 } from "@quieter/app/features/compose/domain/compose-commands";
+import type { ComposeSnippetContent } from "@quieter/app/features/compose/domain/compose-commands";
 import { normalizeComposeBodyHtml } from "@quieter/app/features/compose/domain/draft";
 import { SlashCommands } from "@quieter/app/features/compose/domain/slash-commands";
 import { useExternalImagesPreference } from "@quieter/app/features/settings/domain/external-images-setting";
-import { resolveSnippetVariables } from "@quieter/mail/compose/schema";
 import type { SnippetContextValues } from "@quieter/mail/compose/schema";
 import type { VisualEmailDocument } from "@quieter/mail/visual-email";
 import { ActionFooter } from "@quieter/ui/action-footer";
@@ -50,7 +50,6 @@ import {
   createNodeFromContent,
   Extension,
   getHTMLFromFragment,
-  Node,
 } from "@tiptap/core";
 import type { Editor, Range } from "@tiptap/core";
 import { FileHandler } from "@tiptap/extension-file-handler";
@@ -94,16 +93,6 @@ const ComposeQuote = Extension.create({
   name: "composeQuote",
 });
 
-const ComposeSignature = Node.create({
-  content: "block+",
-  defining: true,
-  group: "block",
-  name: "composeSignature",
-  parseHTML: () => [{ tag: 'div[data-quieter-signature="true"]' }],
-  renderHTML: () => ["div", { "data-quieter-signature": "true" }, 0],
-  selectable: false,
-});
-
 const EMPTY_SNIPPETS: NonNullable<ComposeEditorProps["snippets"]> = [];
 
 type ComposeEditorProps = {
@@ -115,10 +104,11 @@ type ComposeEditorProps = {
   onChange: (payload: { html: string; text: string }) => void;
   onBlur?: () => void;
   onReadyChange?: (ready: boolean) => void;
-  onInlineImageFiles: (files: File[]) => void | Promise<void>;
-  snippets?: { id: string; name: string; bodyText: string }[];
+  onInlineImageFiles?: (files: File[]) => void | Promise<void>;
+  placeholder?: string;
+  snippets?: (ComposeSnippetContent & { id: string; name: string })[];
   snippetStatus?: string;
-  onCreateSnippet?: (text: string) => void;
+  onCreateSnippet?: (content: ComposeSnippetContent) => void;
   onManageSnippets?: () => void;
   onSlashMenuOpenChange?: (open: boolean) => void;
   getSnippetContext?: () => SnippetContextValues;
@@ -148,7 +138,8 @@ type ComposeEditorContextValue = {
   disabled: boolean;
   editor: Editor | null;
   openBookingLink: () => void;
-  onCreateSnippet?: (text: string) => void;
+  onCreateSnippet?: ComposeEditorProps["onCreateSnippet"];
+  placeholder: string;
   onRecordingStart?: () => void;
   onRecordingStop?: () => void;
   onRecordingCancel?: () => void;
@@ -181,6 +172,7 @@ export const ComposeEditor = ({
   onChange,
   onReadyChange,
   onInlineImageFiles,
+  placeholder = "Write your message, or type / for commands…",
   snippets = EMPTY_SNIPPETS,
   snippetStatus,
   onCreateSnippet,
@@ -249,7 +241,6 @@ export const ComposeEditor = ({
         link: false,
         underline: false,
       }),
-      ComposeSignature,
       SnippetFields,
       // oxlint-disable-next-line react/refs -- Tiptap invokes suggestion callbacks after render, when command options and input refs are current.
       SlashCommands.configure({
@@ -257,7 +248,9 @@ export const ComposeEditor = ({
           buildComposeCommands({
             editor: currentEditor,
             onCreateSnippet: commandOptions.current.onCreateSnippet,
-            onInsertImage: () => imageInputRef.current?.click(),
+            onInsertImage: onInlineImageFiles
+              ? () => imageInputRef.current?.click()
+              : undefined,
             onInsertLink: (range) => {
               setLinkUrl("");
               setLinkError("");
@@ -267,10 +260,8 @@ export const ComposeEditor = ({
               insertComposeSnippet(
                 targetEditor,
                 range,
-                resolveSnippetVariables(
-                  source,
-                  commandOptions.current.getSnippetContext?.() ?? {}
-                ).text
+                source,
+                commandOptions.current.getSnippetContext?.() ?? {}
               );
               selectNextSnippetField(
                 targetEditor,
@@ -292,29 +283,31 @@ export const ComposeEditor = ({
         defaultProtocol: "https",
         openOnClick: true,
       }),
-      Placeholder.configure({
-        placeholder: "Write your message, or type / for commands…",
-      }),
-      ComposeImage.configure({
-        allowBase64: true,
-        inline: false,
-        readExternalImagesEnabled: externalImages.read,
-        subscribeToExternalImagesEnabled: externalImages.subscribe,
-      }),
-      FileHandler.configure({
-        onDrop: (_editor, files) => {
-          const imageFiles = files.filter((file) =>
-            file.type.startsWith("image/")
-          );
-          void onInlineImageFiles(imageFiles);
-        },
-        onPaste: (_editor, files) => {
-          const imageFiles = files.filter((file) =>
-            file.type.startsWith("image/")
-          );
-          void onInlineImageFiles(imageFiles);
-        },
-      }),
+      Placeholder.configure({ placeholder }),
+      ...(onInlineImageFiles
+        ? [
+            ComposeImage.configure({
+              allowBase64: true,
+              inline: false,
+              readExternalImagesEnabled: externalImages.read,
+              subscribeToExternalImagesEnabled: externalImages.subscribe,
+            }),
+            FileHandler.configure({
+              onDrop: (_editor, files) => {
+                const imageFiles = files.filter((file) =>
+                  file.type.startsWith("image/")
+                );
+                void onInlineImageFiles(imageFiles);
+              },
+              onPaste: (_editor, files) => {
+                const imageFiles = files.filter((file) =>
+                  file.type.startsWith("image/")
+                );
+                void onInlineImageFiles(imageFiles);
+              },
+            }),
+          ]
+        : []),
     ],
     immediatelyRender: false,
     onBlur: () => onBlur?.(),
@@ -358,7 +351,6 @@ export const ComposeEditor = ({
       editor.state.doc.descendants((node, offset) => {
         if (
           node.type.name === "blockquote" ||
-          node.type.name === "composeSignature" ||
           typeof node.attrs["data-compose-quote"] === "string"
         ) {
           position = Math.min(position, offset);
@@ -451,6 +443,7 @@ export const ComposeEditor = ({
           setLink({ kind: "booking", range: { from, to } });
         }
       },
+      placeholder,
       recording,
       recordingAnalyser,
       recordingStarting,
@@ -469,6 +462,7 @@ export const ComposeEditor = ({
       recording,
       recordingStarting,
       recordingSupported,
+      placeholder,
       setLink,
       setLinkError,
       setLinkUrl,
@@ -577,18 +571,20 @@ export const ComposeEditor = ({
           <ComposeEditorToolbar chrome="selection" />
         </BubbleMenu>
       ) : null}
-      <input
-        accept="image/*"
-        aria-label="Insert image"
-        className="hidden"
-        multiple
-        onChange={(event) => {
-          void onInlineImageFiles([...(event.currentTarget.files ?? [])]);
-          event.currentTarget.value = "";
-        }}
-        ref={imageInputRef}
-        type="file"
-      />
+      {onInlineImageFiles ? (
+        <input
+          accept="image/*"
+          aria-label="Insert image"
+          className="hidden"
+          multiple
+          onChange={(event) => {
+            void onInlineImageFiles([...(event.currentTarget.files ?? [])]);
+            event.currentTarget.value = "";
+          }}
+          ref={imageInputRef}
+          type="file"
+        />
+      ) : null}
       <Popover
         onOpenChange={(open, details) => {
           if (open) {
@@ -698,7 +694,7 @@ export const ComposeEditorBody = ({
   className?: string;
   invalid?: boolean;
 }) => {
-  const { density, disabled, editor } = useComposeEditor();
+  const { density, disabled, editor, placeholder } = useComposeEditor();
   let editorBody: ReactNode;
 
   if (editor) {
@@ -719,7 +715,7 @@ export const ComposeEditorBody = ({
           "min-h-48": density === "comfortable",
         })}
       >
-        Write your message…
+        {placeholder}
       </div>
     );
   }
@@ -961,7 +957,15 @@ export const ComposeEditorToolbar = ({
               disabled={disabled}
               size={chrome === "selection" ? "icon-sm" : "default"}
               onClick={() => {
-                onCreateSnippet(toolbarState.selectedText);
+                if (editor) {
+                  onCreateSnippet({
+                    bodyHtml: getHTMLFromFragment(
+                      editor.state.selection.content().content,
+                      editor.schema
+                    ),
+                    bodyText: toolbarState.selectedText,
+                  });
+                }
               }}
               onMouseDown={(event) => {
                 event.preventDefault();

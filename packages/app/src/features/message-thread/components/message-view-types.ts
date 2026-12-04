@@ -18,7 +18,6 @@ export type MessageViewProps = {
   composeManagedDemoMode?: boolean;
   composePersistDrafts?: boolean;
   composeSenderMailbox?: ComposeSenderMailbox;
-  composeSignature?: { html: string | null; text: string | null };
   focusOnOpen?: boolean;
   currentUserEmail?: string | null;
   navigationInteractionRef?: RefObject<HTMLElement | null>;

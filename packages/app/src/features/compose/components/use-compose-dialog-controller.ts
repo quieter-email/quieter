@@ -22,7 +22,6 @@ import {
   addComposeAttachmentFiles,
   addComposeMessageAttachment,
   assertAttachmentBudget,
-  appendComposeSignature,
   clearComposeDraftRuntimeFiles,
   cloneComposeDraft,
   cloneComposeDraftRuntimeFiles,
@@ -249,7 +248,6 @@ export const useComposeDialogController = ({
   persistDrafts = true,
   senderAddressRequired = false,
   senderDomain,
-  signature,
 }: {
   autosavePaused?: boolean;
   beforeNavigate?: () => Promise<void>;
@@ -271,7 +269,6 @@ export const useComposeDialogController = ({
   persistDrafts?: boolean;
   senderAddressRequired?: boolean;
   senderDomain?: string | null;
-  signature?: { html: string | null; text: string | null };
 }) => {
   const queryClient = useQueryClient();
   const agentWorkspace = useAgentWorkspace();
@@ -284,7 +281,6 @@ export const useComposeDialogController = ({
   }>(() => {
     const seed = initialDraft ?? createEmptyComposeDraft();
     const draft = cloneComposeDraft(seed);
-    let resolved = draft;
     draft.senderName =
       defaultSenderName === undefined
         ? undefined
@@ -299,31 +295,25 @@ export const useComposeDialogController = ({
     ) {
       draft.senderAddress = undefined;
     }
-    if ((draft.draftId ?? "") === "" && draft.recoveryEditorId === undefined) {
-      resolved = appendComposeSignature(
-        draft,
-        signature ?? { html: undefined, text: undefined }
-      );
+    if (!draft.bodyHtml.trim()) {
+      draft.bodyHtml = textToComposeBodyHtml(draft.bodyText);
     }
     return {
       draft: {
-        ...resolved,
+        ...draft,
         sendOperationId:
-          resolved.sendOperationId ??
-          (resolved.sendUncertain === true ? undefined : crypto.randomUUID()),
-        sendUncertain: resolved.scheduleAttempt ? true : resolved.sendUncertain,
+          draft.sendOperationId ??
+          (draft.sendUncertain === true ? undefined : crypto.randomUUID()),
+        sendUncertain: draft.scheduleAttempt ? true : draft.sendUncertain,
       },
       isFinishing: false,
       open: true,
-      showBcc: resolved.recipients.bcc.trim() !== "",
-      showCc: resolved.recipients.cc.trim() !== "",
+      showBcc: draft.recipients.bcc.trim() !== "",
+      showCc: draft.recipients.cc.trim() !== "",
     };
   });
   // oxlint-disable-next-line react/hook-use-state -- Later draft and action changes write the form explicitly.
   const [defaultValues] = useState(() => draftToComposeFormValues(state.draft));
-  const initialSignatureBody = initialDraft?.draftId
-    ? null
-    : defaultValues.bodyHtml;
   const replyOrForwardSeed = useRef(
     initialDraft?.actionQuote && !initialDraft.draftId
       ? initialDraft
@@ -999,11 +989,7 @@ export const useComposeDialogController = ({
           draft
         )) &&
         (Boolean(draft.draftId) ||
-          hasComposeDraftContent(
-            draft,
-            replyOrForwardSeed.current,
-            initialSignatureBody
-          ))),
+          hasComposeDraftContent(draft, replyOrForwardSeed.current))),
     mailboxId,
     subscribe: (onChange) => form.store.subscribe(onChange),
   });
@@ -1022,11 +1008,7 @@ export const useComposeDialogController = ({
       activeDraftRef.current.sendUncertain !== true &&
       activeDraftRef.current.saveStatus !== "sending" &&
       (draft.recoveryMissingFiles?.length ?? 0) === 0 &&
-      (!hasComposeDraftContent(
-        draft,
-        replyOrForwardSeed.current,
-        initialSignatureBody
-      ) ||
+      (!hasComposeDraftContent(draft, replyOrForwardSeed.current) ||
         !shouldPersistComposeDraft({
           currentDraft: {
             ...lastSavedDraftRef.current,
@@ -1156,13 +1138,7 @@ export const useComposeDialogController = ({
       recovery.checkpoint();
       return false;
     }
-    if (
-      !hasComposeDraftContent(
-        draft,
-        replyOrForwardSeed.current,
-        initialSignatureBody
-      )
-    ) {
+    if (!hasComposeDraftContent(draft, replyOrForwardSeed.current)) {
       return true;
     }
     if (
@@ -1366,8 +1342,7 @@ export const useComposeDialogController = ({
       !draft.draftId ||
       hasComposeDraftContent(
         buildDraftFromForm(form.state.values),
-        replyOrForwardSeed.current,
-        initialSignatureBody
+        replyOrForwardSeed.current
       )
     ) {
       return true;
@@ -1546,11 +1521,7 @@ export const useComposeDialogController = ({
       const draft = buildDraftFromForm(values);
       return (
         !draftClosedRef.current &&
-        (hasComposeDraftContent(
-          draft,
-          replyOrForwardSeed.current,
-          initialSignatureBody
-        ) ||
+        (hasComposeDraftContent(draft, replyOrForwardSeed.current) ||
           !!draft.draftId ||
           needsSaveRef.current) &&
         (needsSaveRef.current ||
@@ -2396,7 +2367,7 @@ export const useComposeDialogController = ({
           );
           const retainedParts = [
             ...currentBody.body.querySelectorAll<HTMLElement>(
-              ':scope > [data-compose-quote], :scope > [data-quieter-signature="true"]'
+              ":scope > [data-compose-quote]"
             ),
           ];
           const retainedHtml = retainedParts
