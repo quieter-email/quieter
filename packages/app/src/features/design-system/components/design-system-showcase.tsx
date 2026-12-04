@@ -2142,6 +2142,7 @@ export const DesignSystemShowcase = ({
                 value="Show a short preview beside each subject."
               />
               <SettingsNavigationRow
+                badge={<Pill tone="cyan">Catch-all</Pill>}
                 description="Choose who can use this mailbox."
                 onClick={() => {
                   setSettingsDialogOpen(true);
