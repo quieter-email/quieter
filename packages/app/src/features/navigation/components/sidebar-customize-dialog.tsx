@@ -92,7 +92,7 @@ const SidebarSortEntry = ({
     return (
       <div ref={enabled ? ref : undefined}>
         {/* Mirrors the dropdown and select separator treatment. */}
-        <div aria-hidden className="my-1.5 h-px bg-fg/10" />
+        <div aria-hidden className="mx-2 my-1.5 h-px bg-fg/10" />
         <div className="flex min-h-9.5 items-center gap-2 px-2">
           {/* The drag library annotates the handle even for a drop-only row. */}
           <span
