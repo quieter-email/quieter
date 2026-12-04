@@ -37,6 +37,20 @@ export type ThreadActionHandlers = {
   onUnmarkAsSpam?: (threadId: string) => void | Promise<void>;
 };
 
+const runPlacementAction = async (
+  action: () => void | Promise<void>,
+  close?: () => void,
+  boundary = "message-actions"
+) => {
+  try {
+    const pending = action();
+    close?.();
+    await pending;
+  } catch (error) {
+    toastError(error, { boundary });
+  }
+};
+
 export const createMailboxThreadMessageActionHandlers = ({
   activeMailbox,
   conversationFolder,
@@ -63,19 +77,6 @@ export const createMailboxThreadMessageActionHandlers = ({
   supportsUnsubscribe?: boolean;
 }): ThreadActionHandlers => {
   const closeExcluded = onCloseExcluded ?? onBackToList;
-  const runFolderMove = async (
-    action: () => void | Promise<void>,
-    shouldClose: boolean
-  ) => {
-    try {
-      await action();
-      if (shouldClose) {
-        closeExcluded?.();
-      }
-    } catch (error) {
-      toastError(error, { boundary: "message-actions" });
-    }
-  };
 
   return {
     placementScope: mailboxActions.placementScope,
@@ -96,20 +97,24 @@ export const createMailboxThreadMessageActionHandlers = ({
             }
           },
           onMarkDone: async (threadId: string) => {
-            try {
-              await mailboxActions.markThreadDone(threadId);
-              onBackToList?.();
-            } catch (error) {
-              toastError(error, { boundary: "mail-placement" });
-            }
+            await runPlacementAction(
+              async () => {
+                await mailboxActions.markThreadDone(threadId);
+              },
+              onBackToList ??
+                (activeMailbox === "inbox" ? onCloseExcluded : undefined),
+              "mail-placement"
+            );
           },
           onReturnToInbox: async (threadId: string) => {
-            try {
-              await mailboxActions.returnThreadToInbox(threadId);
-              onBackToList?.();
-            } catch (error) {
-              toastError(error, { boundary: "mail-placement" });
-            }
+            await runPlacementAction(
+              async () => {
+                await mailboxActions.returnThreadToInbox(threadId);
+              },
+              onBackToList ??
+                (activeMailbox === "done" ? onCloseExcluded : undefined),
+              "mail-placement"
+            );
           },
         }
       : {}),
@@ -155,40 +160,50 @@ export const createMailboxThreadMessageActionHandlers = ({
     ...(mailboxActions.canMoveToSpam
       ? {
           onMarkAsSpam: async (threadId: string) => {
-            await runFolderMove(async () => {
-              await mailboxActions.markThreadAsSpam(threadId);
-            }, activeMailbox !== "spam");
+            await runPlacementAction(
+              async () => {
+                await mailboxActions.markThreadAsSpam(threadId);
+              },
+              activeMailbox === "spam" ? undefined : closeExcluded
+            );
           },
         }
       : {}),
     ...(mailboxActions.canMoveToTrash
       ? {
           onMoveToTrash: async (threadId: string) => {
-            await runFolderMove(async () => {
-              await mailboxActions.moveThreadToTrash(
-                threadId,
-                conversationFolder
-              );
-            }, activeMailbox !== "trash");
+            await runPlacementAction(
+              async () => {
+                await mailboxActions.moveThreadToTrash(
+                  threadId,
+                  conversationFolder
+                );
+              },
+              activeMailbox === "trash" ? undefined : closeExcluded
+            );
           },
         }
       : {}),
     ...(mailboxActions.canMoveToInbox
       ? {
           onUnmarkAsSpam: async (threadId: string) => {
-            await runFolderMove(
+            await runPlacementAction(
               async () => {
                 await mailboxActions.unmarkThreadAsSpam(threadId);
               },
               activeMailbox === undefined || activeMailbox === "spam"
+                ? closeExcluded
+                : undefined
             );
           },
           onUntrash: async (threadId: string) => {
-            await runFolderMove(
+            await runPlacementAction(
               async () => {
                 await mailboxActions.untrashThread(threadId);
               },
               activeMailbox === undefined || activeMailbox === "trash"
+                ? closeExcluded
+                : undefined
             );
           },
         }
