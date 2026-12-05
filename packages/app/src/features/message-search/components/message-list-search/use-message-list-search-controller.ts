@@ -186,6 +186,11 @@ export const useMessageListSearchController = ({
         isMailSearchFilterSupported(provider, option.filter, activeMailbox)
       ) && getConflictingSearchScope(activeMailbox, option.filter) === null
   );
+  const canOpenFilters =
+    availableFilterOptions.length > 0 ||
+    appliedFilters.length > 0 ||
+    labelSourceIds.length > 0 ||
+    onFindRelated !== undefined;
 
   const stageSearch = (rows: SearchFilterRow[], text = currentState.text) => {
     draftRevision.current += 1;
@@ -464,7 +469,7 @@ export const useMessageListSearchController = ({
       event.preventDefault();
       return;
     }
-    if (event.key === "ArrowDown") {
+    if (event.key === "ArrowDown" && canOpenFilters) {
       event.preventDefault();
       if (!isDropdownOpen) {
         openDropdown();
@@ -686,6 +691,7 @@ export const useMessageListSearchController = ({
     availableFilterOptions,
     canInterpret:
       mailboxProvider !== "api" && !hasGroupedMailSearch(currentState.text),
+    canOpenFilters,
     clearFilters,
     clearSearch,
     closeFilter: () => {

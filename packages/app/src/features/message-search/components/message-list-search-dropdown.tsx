@@ -21,7 +21,10 @@ import {
   searchDateOperatorLabels,
 } from "@quieter/app/features/message-search/components/message-list-search/message-list-search-utils";
 import type { DateSearchFilterType } from "@quieter/app/features/message-search/components/message-list-search/message-list-search-utils";
-import { normalizeLabelSelectionKey } from "@quieter/app/features/message-search/state/message-list-search-state";
+import {
+  normalizeLabelSelectionKey,
+  serializeStructuredSearchFilterToken,
+} from "@quieter/app/features/message-search/state/message-list-search-state";
 import type { SearchFilterChip } from "@quieter/app/features/message-search/state/message-list-search-state";
 import type { MailboxLabel } from "@quieter/mail/mailbox-organization";
 import { parseAbsoluteDate } from "@quieter/mail/search";
@@ -384,10 +387,6 @@ type MessageListSearchDropdownProps = {
 };
 
 const MotionPopupMenuSurface = m.create(PopupMenuSurface);
-const filterMatch = (left: SearchFilterChip, right: SearchFilterChip) =>
-  left.type === right.type &&
-  left.value === right.value &&
-  Boolean(left.negated) === Boolean(right.negated);
 
 const MessageListSearchDropdownContent = ({
   appliedFilters,
@@ -434,7 +433,11 @@ const MessageListSearchDropdownContent = ({
     .filter(isSearchDateType);
   const pendingFilters = draftFilters.filter(({ id: rowId, filter }) => {
     const appliedFilter = appliedById.get(rowId);
-    return appliedFilter === undefined || !filterMatch(appliedFilter, filter);
+    return (
+      appliedFilter === undefined ||
+      serializeStructuredSearchFilterToken(appliedFilter) !==
+        serializeStructuredSearchFilterToken(filter)
+    );
   });
   const removedFilters = appliedFilters.filter(
     ({ id: rowId }) => !draftById.has(rowId)
@@ -574,7 +577,7 @@ const MessageListSearchDropdownContent = ({
     <MotionPopupMenuSurface
       animate={{ opacity: 1, y: 0 }}
       aria-label="Search filters"
-      className="absolute start-0 top-full z-30 mt-2 flex max-h-[calc(100dvh-6rem-env(safe-area-inset-bottom))] w-[100cqw] flex-col overflow-hidden @lg:start-auto @lg:end-0 @lg:w-90"
+      className="absolute start-0 top-full z-30 mt-2 flex max-h-[calc(100dvh-6rem-env(safe-area-inset-top)-env(safe-area-inset-bottom))] w-[100cqw] flex-col overflow-hidden @lg:start-auto @lg:end-0 @lg:w-90"
       data-blocking-overlay=""
       data-search-dropdown-content={id}
       exit={{ opacity: 0, y: -4 }}
@@ -607,7 +610,9 @@ const MessageListSearchDropdownContent = ({
             {appliedFilters.map((row) => {
               const draft = draftById.get(row.id);
               const changed =
-                draft === undefined || !filterMatch(row.filter, draft);
+                draft === undefined ||
+                serializeStructuredSearchFilterToken(row.filter) !==
+                  serializeStructuredSearchFilterToken(draft);
               if (draft && editingFilterId === row.id) {
                 return renderFilter({
                   previous: changed ? row.filter : undefined,

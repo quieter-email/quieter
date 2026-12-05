@@ -26,6 +26,7 @@ export const MessageListSearchView = ({
     appliedFilters,
     availableFilterOptions,
     canInterpret,
+    canOpenFilters,
     clearFilters,
     clearSearch,
     closeFilter,
@@ -77,7 +78,6 @@ export const MessageListSearchView = ({
     <search className="block min-w-0">
       <div className="@container flex min-w-0 items-start gap-2">
         <div className="relative min-w-0 flex-1" ref={fieldRef}>
-          {/* The search shell encloses the input and inset filter button as one control. */}
           <div className="flex h-8 min-w-0 items-center gap-0.5 rounded-xl border border-transparent bg-control p-0.5 has-[:focus-visible]:border-ring">
             <input
               aria-label={`Search ${searchScopeLabel}`}
@@ -96,50 +96,52 @@ export const MessageListSearchView = ({
               type="text"
               value={currentState.text}
             />
-            <IconButtonTooltip label="Search filters">
-              <Button
-                aria-controls={isDropdownOpen ? dropdownId : undefined}
-                aria-expanded={isDropdownOpen}
-                aria-haspopup="dialog"
-                aria-label={filterButtonLabel}
-                onClick={(event) => {
-                  toggleDropdown(event.detail === 0);
-                }}
-                onKeyDown={(event) => {
-                  if (event.key === "Escape" && isDropdownOpen) {
-                    event.preventDefault();
-                    event.stopPropagation();
-                    dismissSearch();
+            {canOpenFilters && (
+              <IconButtonTooltip label="Search filters">
+                <Button
+                  aria-controls={isDropdownOpen ? dropdownId : undefined}
+                  aria-expanded={isDropdownOpen}
+                  aria-haspopup="dialog"
+                  aria-label={filterButtonLabel}
+                  onClick={(event) => {
+                    toggleDropdown(event.detail === 0);
+                  }}
+                  onKeyDown={(event) => {
+                    if (event.key === "Escape" && isDropdownOpen) {
+                      event.preventDefault();
+                      event.stopPropagation();
+                      dismissSearch();
+                    }
+                  }}
+                  ref={filterButtonRef}
+                  size={
+                    filterCount === 0 && pendingFilterCount === 0
+                      ? "icon-xs"
+                      : "xs"
                   }
-                }}
-                ref={filterButtonRef}
-                size={
-                  filterCount === 0 && pendingFilterCount === 0
-                    ? "icon-xs"
-                    : "xs"
-                }
-                variant={
-                  filterCount > 0 || pendingFilterCount > 0 || isDropdownOpen
-                    ? "secondary"
-                    : "ghost"
-                }
-              >
-                <Icon aria-hidden icon={FilterHorizontalIcon} />
-                {(filterCount > 0 || pendingFilterCount > 0) && (
-                  <span className="flex items-center gap-1">
-                    {filterCount}
-                    <span className="hidden @lg:inline">
-                      {filterCount === 1 ? "filter" : "filters"}
-                    </span>
-                    {pendingFilterCount > 0 && (
-                      <span className="text-muted-fg">
-                        +{pendingFilterCount}
+                  variant={
+                    filterCount > 0 || pendingFilterCount > 0 || isDropdownOpen
+                      ? "secondary"
+                      : "ghost"
+                  }
+                >
+                  <Icon aria-hidden icon={FilterHorizontalIcon} />
+                  {(filterCount > 0 || pendingFilterCount > 0) && (
+                    <span className="flex items-center gap-1">
+                      {filterCount}
+                      <span className="hidden @lg:inline">
+                        {filterCount === 1 ? "filter" : "filters"}
                       </span>
-                    )}
-                  </span>
-                )}
-              </Button>
-            </IconButtonTooltip>
+                      {pendingFilterCount > 0 && (
+                        <span className="text-muted-fg">
+                          +{pendingFilterCount}
+                        </span>
+                      )}
+                    </span>
+                  )}
+                </Button>
+              </IconButtonTooltip>
+            )}
             {canInterpret && currentState.text.trim().length > 0 && (
               <IconButtonTooltip label="Convert to filters">
                 <Button
