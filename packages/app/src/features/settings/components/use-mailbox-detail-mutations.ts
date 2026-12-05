@@ -218,8 +218,17 @@ export const useMailboxDetailMutations = (
   });
   const moveGmailMailboxMutation = useMutation({
     ...orpc.mail.moveGmailMailbox.mutationOptions(),
-    mutationKey: ["mail", "move-gmail-mailbox"],
-    onSuccess: invalidateMailboxes,
+    mutationKey: ["mail", "move-gmail-mailbox", selectedMailboxId],
+    onSuccess: async (_result, { mailboxId }) => {
+      await Promise.all([
+        invalidateMailboxes(),
+        queryClient.invalidateQueries({
+          queryKey: orpc.mail.getGmailMailboxPreferences.queryKey({
+            input: { mailboxId },
+          }),
+        }),
+      ]);
+    },
   });
   const updateManagedMailboxMutation = useMutation({
     ...orpc.mail.updateManagedMailbox.mutationOptions(),
@@ -250,22 +259,6 @@ export const useMailboxDetailMutations = (
         queryClient.invalidateQueries({
           queryKey: getManagedDetailsQueryKey(input.mailboxId),
         }),
-      ]);
-    },
-  });
-  const setGmailAutoLabelingMutation = useMutation({
-    ...orpc.mail.setGmailAutoLabeling.mutationOptions(),
-    ...optimisticMailboxPatch(
-      (input: { enabled: boolean; mailboxId: string }) => ({
-        autoLabelEnabled: input.enabled,
-      }),
-      "Could not update auto-labeling."
-    ),
-    mutationKey: ["mail", "set-gmail-auto-labeling"],
-    onSettled: async () => {
-      await Promise.all([
-        invalidateMailboxes(),
-        invalidateSelectedManagedMailbox(),
       ]);
     },
   });
@@ -331,7 +324,6 @@ export const useMailboxDetailMutations = (
     disconnectMailboxMutation,
     isStartingGmail: startingGmailMailboxId === selectedMailboxId,
     moveGmailMailboxMutation,
-    setGmailAutoLabelingMutation,
     setManagedMailboxPreferenceMutation,
     startGmailConnection,
     updateManagedMailboxMutation,

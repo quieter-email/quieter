@@ -15,13 +15,14 @@ type MailboxPreference = {
 
 export const MAILBOX_PREFERENCES = {
   autoLabelEnabled: {
-    description: "Label new Inbox mail using existing shared labels.",
+    description: "Label new Inbox mail using existing labels.",
+    mailboxDescription: "Label new Inbox mail using existing shared labels.",
     requiresAutomationAccess: true,
     title: "Auto-label",
   },
   includeApiSentMessages: {
     description:
-      "Show new messages sent from the mailbox address through the team API.",
+      "Show new messages sent from the mailbox address through the team API. Applies to team mailboxes only.",
     mailboxDescription:
       "Show new messages sent from this exact address through the team API.",
     requiresAutomationAccess: false,

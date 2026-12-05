@@ -192,7 +192,7 @@ export const MailboxDetailGeneralSection = ({
           }
           title="Team"
         >
-          Placement keeps mailbox switching organized; this mailbox remains
+          Uses this team&apos;s mailbox defaults and credits. This mailbox stays
           private to you.
         </SettingsRow>
       )}

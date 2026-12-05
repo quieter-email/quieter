@@ -1,27 +1,27 @@
 "use client";
 
+import { MailboxPreferenceOverrideRow } from "@quieter/app/features/settings/components/mailbox-preference-controls";
 import { MailboxRemovalSettings } from "@quieter/app/features/settings/components/mailbox-removal-settings";
 import {
   SettingsCard,
   SettingsInlineLoading,
+  SettingsInsetRow,
   SettingsInsetRows,
   SettingsRow,
+  SettingsRowText,
   SettingsSection,
-  settingsSurfaceVariants,
 } from "@quieter/app/features/settings/components/settings-layout";
 import { authClient } from "@quieter/app/lib/auth";
 import { calendarAccountsQueryOptions } from "@quieter/app/lib/calendar-query";
 import { toastError } from "@quieter/app/lib/error-toast";
 import { openGoogleAccountLink } from "@quieter/app/lib/google-account-link";
+import { getMailboxesQueryKey } from "@quieter/app/lib/mailboxes-query";
+import { orpc } from "@quieter/app/lib/orpc";
 import { settingsRouteApi } from "@quieter/app/lib/route-apis";
 import { Button } from "@quieter/ui/button";
-import { cn } from "@quieter/ui/cn";
-import { Switch, SwitchThumb } from "@quieter/ui/switch";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useLocation } from "@tanstack/react-router";
 import { useState } from "react";
-
-import { MailboxVerificationCodeSettings } from "./mailbox-verification-code-settings";
 
 export const GmailCalendarConnectionRow = ({
   connectionStatus,
@@ -137,25 +137,105 @@ export const GmailCalendarConnectionRow = ({
   );
 };
 
+const GMAIL_PREFERENCE_DESCRIPTIONS = {
+  autoLabelEnabled:
+    "Label new Inbox mail using each label's inclusion criteria.",
+  verificationCodeExtraction: undefined,
+} as const;
+
+const GmailMailboxIntelligenceRows = ({
+  connectionStatus,
+  emailAddress,
+  hasAutomationAccess,
+  mailboxId,
+}: {
+  connectionStatus: string;
+  emailAddress: string;
+  hasAutomationAccess: boolean;
+  mailboxId: string;
+}) => {
+  const queryClient = useQueryClient();
+  const preferencesQuery = orpc.mail.getGmailMailboxPreferences.queryOptions({
+    input: { mailboxId },
+  });
+  const preferences = useQuery(preferencesQuery);
+  const update = useMutation(
+    orpc.mail.setGmailMailboxPreference.mutationOptions({
+      mutationKey: ["mail", "set-gmail-mailbox-preference", mailboxId],
+      onError: (error) => {
+        toastError(error, {
+          boundary: "mailbox-settings",
+          fallback: "Could not update mailbox.",
+        });
+      },
+      onSettled: async () => {
+        await Promise.all([
+          queryClient.invalidateQueries({
+            queryKey: preferencesQuery.queryKey,
+          }),
+          queryClient.invalidateQueries({ queryKey: getMailboxesQueryKey() }),
+        ]);
+      },
+    })
+  );
+
+  if (preferences.isPending) {
+    return (
+      <SettingsInsetRow>
+        <SettingsInlineLoading label="Loading mailbox preferences" />
+      </SettingsInsetRow>
+    );
+  }
+  if (preferences.isError) {
+    return (
+      <SettingsInsetRow>
+        <SettingsRowText className="flex-1" title="Intelligence">
+          Could not load these settings.
+        </SettingsRowText>
+        <Button
+          onClick={() => {
+            void preferences.refetch();
+          }}
+          size="sm"
+          variant="secondary"
+        >
+          Retry
+        </Button>
+      </SettingsInsetRow>
+    );
+  }
+  return (["autoLabelEnabled", "verificationCodeExtraction"] as const).map(
+    (key) => (
+      <MailboxPreferenceOverrideRow
+        canTurnOn={connectionStatus === "connected"}
+        description={GMAIL_PREFERENCE_DESCRIPTIONS[key]}
+        emailAddress={emailAddress}
+        hasAutomationAccess={hasAutomationAccess}
+        key={key}
+        onChange={(enabled) => {
+          update.mutate({ enabled, key, mailboxId });
+        }}
+        pending={update.isPending}
+        preferenceKey={key}
+        preferences={preferences.data}
+      />
+    )
+  );
+};
+
 export const GmailMailboxDetailSections = ({
-  autoLabelEnabled,
-  autoLabelSwitchId,
   connectionStatus,
   disconnectPending,
   emailAddress,
   hasAutomationAccess,
   mailboxId,
-  onAutoLabelChange,
   onDisconnect,
 }: {
-  autoLabelEnabled: boolean;
-  autoLabelSwitchId: string;
   connectionStatus: string;
   disconnectPending: boolean;
   emailAddress: string;
   hasAutomationAccess: boolean;
   mailboxId: string;
-  onAutoLabelChange: (enabled: boolean) => void;
   onDisconnect: () => void;
 }) => (
   <>
@@ -166,38 +246,11 @@ export const GmailMailboxDetailSections = ({
     >
       <SettingsCard>
         <SettingsInsetRows>
-          <label
-            className={cn(
-              settingsSurfaceVariants({ variant: "insetRow" }),
-              "cursor-default gap-3"
-            )}
-            htmlFor={autoLabelSwitchId}
-          >
-            <span className="min-w-0 flex-1">
-              <span className="block text-body text-fg">Auto-label</span>
-              <span className="mt-0.5 block text-caption/5 text-muted-fg">
-                Label new Inbox mail using each label&apos;s inclusion criteria.
-                {!hasAutomationAccess && " Requires Pro access for this team."}
-              </span>
-            </span>
-            <Switch
-              aria-label={`Automatically label new mail for ${emailAddress}`}
-              checked={autoLabelEnabled}
-              className="shrink-0"
-              size="sm"
-              disabled={
-                !hasAutomationAccess || connectionStatus !== "connected"
-              }
-              id={autoLabelSwitchId}
-              onCheckedChange={onAutoLabelChange}
-            >
-              <SwitchThumb />
-            </Switch>
-          </label>
-          <MailboxVerificationCodeSettings
-            key={mailboxId}
-            disabled={connectionStatus !== "connected"}
+          <GmailMailboxIntelligenceRows
+            connectionStatus={connectionStatus}
+            emailAddress={emailAddress}
             hasAutomationAccess={hasAutomationAccess}
+            key={mailboxId}
             mailboxId={mailboxId}
           />
         </SettingsInsetRows>

@@ -10,12 +10,10 @@ import type {
 
 export const upsertMailboxAutomationPreference = async (
   input: {
+    enabled: boolean | null;
     key: MailboxAutomationPreferenceKey;
     mailboxId: string;
-  } & (
-    | { enabled: boolean; provider: "gmail" }
-    | { enabled: boolean | null; provider: "managed" }
-  ),
+  },
   database: Pick<typeof db, "insert"> = db
 ) => {
   const now = new Date();
@@ -25,7 +23,7 @@ export const upsertMailboxAutomationPreference = async (
       : "verificationCodeExtractionOverride";
   const preference = {
     [input.key]: input.enabled ?? false,
-    ...(input.provider === "managed" ? { [overrideKey]: input.enabled } : {}),
+    [overrideKey]: input.enabled,
   };
   await database
     .insert(mailboxAutomationSettings)
@@ -76,7 +74,6 @@ export const setManagedMailboxPreference = async (input: {
           enabled: input.enabled,
           key: input.key,
           mailboxId: authorized.id,
-          provider: "managed",
         },
         tx
       );

@@ -23,11 +23,6 @@ export type ManagedMailboxAccessChangeInput =
 
 export type MailboxAccessGrant = ManagedMailboxAccessChangeInput["grant"];
 
-export type ManagedMailboxToggleInput = {
-  enabled: boolean;
-  mailboxId: string;
-};
-
 export const asSettingsMutation = <TVariables>(
   mutation: Pick<
     UseMutationResult<unknown, unknown, TVariables>,
