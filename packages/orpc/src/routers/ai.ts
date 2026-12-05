@@ -47,7 +47,6 @@ import {
 } from "../ai-memory";
 import {
   listMailboxMemoryBootstraps,
-  queueMailboxMemoryBootstrap,
   retryMailboxMemoryBootstrap,
 } from "../ai-memory-capture";
 import { AI_MEMORY_BULK_DELETE_LIMIT } from "../ai-memory-contract";
@@ -440,23 +439,6 @@ export const aiRouter = {
         revision: input.revision,
         userId: context.userId,
       });
-      if (updated.activeLearningEnabled && !current.activeLearningEnabled) {
-        try {
-          const mailboxes = await listMailboxMemoryBootstraps(context.userId);
-          await Promise.all(
-            mailboxes.map(async ({ mailboxId }) => {
-              await queueMailboxMemoryBootstrap({
-                mailboxId,
-                userId: context.userId,
-              });
-            })
-          );
-        } catch (error) {
-          reportError(error, {
-            operation: "ai-memory:queue-enabled-mailboxes",
-          });
-        }
-      }
       return {
         enabled: updated.activeLearningEnabled,
         revision: updated.revision,

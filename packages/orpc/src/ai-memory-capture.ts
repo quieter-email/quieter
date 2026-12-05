@@ -49,6 +49,7 @@ import {
 } from "./ai-mail-authorship";
 import {
   getPersonalAiMemoryScopeConfig,
+  queueAiMemoryMailboxBootstraps,
   recordAiMemoryEvent,
 } from "./ai-memory";
 import { runAuthorizedGmailMailbox } from "./gmail-mailbox-access";
@@ -572,33 +573,10 @@ export const queueMailboxMemoryBootstrap = async (input: {
   if (!config.activeLearningEnabled) {
     return;
   }
-  const now = new Date();
-  await db
-    .insert(aiMemoryMailboxState)
-    .values({
-      createdAt: now,
-      mailboxId: input.mailboxId,
-      updatedAt: now,
-      userId: input.userId,
-    })
-    .onConflictDoUpdate({
-      set: {
-        createdAt: now,
-        lastError: null,
-        processingAt: null,
-        receivedComplete: false,
-        receivedCount: 0,
-        receivedCursor: null,
-        sentComplete: false,
-        sentCount: 0,
-        sentCursor: null,
-        status: "pending",
-        updatedAt: now,
-        userId: input.userId,
-      },
-      setWhere: sql`${aiMemoryMailboxState.userId} is distinct from ${input.userId}`,
-      target: aiMemoryMailboxState.mailboxId,
-    });
+  await queueAiMemoryMailboxBootstraps(db, {
+    mailboxIds: [input.mailboxId],
+    userId: input.userId,
+  });
 };
 
 export const retryMailboxMemoryBootstrap = async (input: {
