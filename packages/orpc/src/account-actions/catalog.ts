@@ -187,6 +187,7 @@ export const orpcActions = {
       "Check a draft or message send operation by ID.",
     ],
     getDraft: ["read", "Read a saved draft and attachment references."],
+    getGmailMailboxPreferences: "internal",
     getHeldSend: ["read", "Read a send that can still be undone."],
     getInlineAttachments: "internal",
     getLabelOrganization: "internal",
@@ -289,6 +290,7 @@ export const orpcActions = {
     ],
     setDefaultMailbox: ["write", "Set the default mailbox."],
     setGmailAutoLabeling: ["write", "Change automatic labeling for Gmail."],
+    setGmailMailboxPreference: "internal",
     setGmailUsefulDetailFeedback: [
       "write",
       "Give feedback on a detail extracted from Gmail.",

@@ -19,7 +19,10 @@ import {
   managedMailboxAccessGrantSchema,
   updateManagedMailbox,
 } from "../../mailbox/managed-grants";
-import { mailboxPreferenceKeySchema } from "../../mailbox/preference-values";
+import {
+  mailboxAutomationPreferenceKeySchema,
+  mailboxPreferenceKeySchema,
+} from "../../mailbox/preference-values";
 import { setManagedMailboxPreference } from "../../mailbox/preference-writes";
 import {
   applyMailboxSwitcherOrder,
@@ -115,6 +118,17 @@ export const mailboxProcedures = {
       const { dismissGmailUsefulDetail } =
         await import("../../gmail-useful-details/compatibility");
       return await dismissGmailUsefulDetail({
+        ...input,
+        userId: context.userId,
+      });
+    }),
+  getGmailMailboxPreferences: protectedProcedure
+    .route({ method: "GET" })
+    .input(z.object({ mailboxId: mailboxIdSchema }))
+    .handler(async ({ context, input }) => {
+      const { getGmailMailboxPreferences } =
+        await import("../../mail-automation/settings");
+      return await getGmailMailboxPreferences({
         ...input,
         userId: context.userId,
       });
@@ -274,6 +288,22 @@ export const mailboxProcedures = {
       const { setGmailAutoLabeling } =
         await import("../../gmail-auto-label/settings");
       return await setGmailAutoLabeling({ ...input, userId: context.userId });
+    }),
+  setGmailMailboxPreference: protectedProcedure
+    .input(
+      z.object({
+        enabled: z.boolean().nullable(),
+        key: mailboxAutomationPreferenceKeySchema,
+        mailboxId: mailboxIdSchema,
+      })
+    )
+    .handler(async ({ context, input }) => {
+      const { setGmailMailboxPreference } =
+        await import("../../mail-automation/settings");
+      return await setGmailMailboxPreference({
+        ...input,
+        userId: context.userId,
+      });
     }),
   setGmailUsefulDetailFeedback: protectedProcedure
     .input(

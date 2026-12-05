@@ -76,6 +76,7 @@ import {
 import { signalGmailMailbox } from "./gmail-mailbox-signal";
 import {
   effectiveMailboxPreference,
+  mailboxAutomationPreferenceDefaultsJoin,
   managedMailboxPreferenceDefaultsJoin,
 } from "./preference-values";
 import { lockMailboxAddress, mailboxSenderDomainJoin } from "./sender";
@@ -268,7 +269,7 @@ export const listAccessibleMailboxState = async (input: { userId: string }) => {
   ] = await Promise.all([
     db
       .select({
-        autoLabelEnabled: mailboxAutomationSettings.autoLabelEnabled,
+        autoLabelEnabled: effectiveMailboxPreference("autoLabelEnabled"),
         displayName: mailbox.displayName,
         divisionId: mailbox.divisionId,
         divisionName: organizationDivision.name,
@@ -286,6 +287,10 @@ export const listAccessibleMailboxState = async (input: { userId: string }) => {
       .leftJoin(
         mailboxAutomationSettings,
         eq(mailboxAutomationSettings.mailboxId, mailbox.id)
+      )
+      .leftJoin(
+        organizationMailboxPreferences,
+        mailboxAutomationPreferenceDefaultsJoin
       )
       .leftJoin(
         organizationDivision,

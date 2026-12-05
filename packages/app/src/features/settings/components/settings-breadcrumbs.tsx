@@ -85,7 +85,9 @@ export const SettingsBreadcrumbs = () => {
         label: team?.name ?? "Team",
         search: teamSearch,
       });
-      if (tab === "mailboxes") {
+      const isMailboxDefaults =
+        tab === "organization" && organizationView === "mailbox-defaults";
+      if (tab === "mailboxes" || isMailboxDefaults) {
         const mailboxSearch = {
           organizationId: selectedTeamId,
           tab: "mailboxes" as const,
@@ -95,7 +97,13 @@ export const SettingsBreadcrumbs = () => {
           label: "Mailboxes",
           search: mailboxSearch,
         });
-        if (mailboxView === "add") {
+        if (isMailboxDefaults) {
+          crumbs.push({
+            id: "mailbox-defaults",
+            label: "Mailbox defaults",
+            search: { ...teamSearch, organizationView },
+          });
+        } else if (mailboxView === "add") {
           crumbs.push({
             id: "add-mailbox",
             label: "Add mailbox",
