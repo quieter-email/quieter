@@ -204,27 +204,34 @@ export default {
       try {
         const input = z
           .object({
-            kind: z.literal("memory"),
+            kind: z.enum(["memory", "chat", "mail"]),
             mailboxId: z.string().min(1).max(500),
             userId: z.string().min(1).max(500),
           })
           .safeParse(await readBoundedJson(request, 4096));
         if (!input.success) {
           return Response.json(
-            { error: "Choose a local user and mailbox for memory indexing." },
+            { error: "Choose a local user, mailbox, and search index." },
             { status: 400 }
           );
         }
-        const { requestSemanticIndex, processPendingSemanticIndexes } =
-          await import("@quieter/orpc/semantic-index");
+        const {
+          enrollMailboxSearch,
+          requestSemanticIndex,
+          processPendingSemanticIndexes,
+        } = await import("@quieter/orpc/semantic-index");
         return Response.json(
           await withRequestDatabaseClient(async () => {
-            await requestSemanticIndex(input.data);
+            if (input.data.kind === "memory") {
+              await requestSemanticIndex({ ...input.data, kind: "memory" });
+            } else if (input.data.kind === "mail") {
+              await enrollMailboxSearch(input.data);
+            }
             return await processPendingSemanticIndexes({
+              ...input.data,
               allowLocal: true,
+              eventDriven: input.data.kind !== "memory",
               limit: 3,
-              mailboxId: input.data.mailboxId,
-              userId: input.data.userId,
             });
           })
         );

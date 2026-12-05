@@ -1,10 +1,7 @@
 "use client";
 
 import { Cancel01Icon } from "@hugeicons/core-free-icons";
-import {
-  SemanticSearchResults,
-  SemanticSearchStatus,
-} from "@quieter/app/features/semantic-search/semantic-search-results";
+import { SemanticSearchResults } from "@quieter/app/features/semantic-search/semantic-search-results";
 import { useSemanticSearch } from "@quieter/app/features/semantic-search/use-semantic-search";
 import type { SubmittedSemanticSearch } from "@quieter/app/features/semantic-search/use-semantic-search";
 import { Button } from "@quieter/ui/button";
@@ -47,6 +44,7 @@ export const RelatedEmails = ({
     active,
     kind: "mail",
     mailboxId,
+    poll: false,
     submitted: submitted.query === "" ? null : submitted,
   });
 
@@ -62,7 +60,6 @@ export const RelatedEmails = ({
           <Text as="h2" className="min-w-0 flex-1" size="sm" truncate>
             Related emails
           </Text>
-          <SemanticSearchStatus state={state} />
           {state.search.isFetching ? (
             <Button
               className="shrink-0"

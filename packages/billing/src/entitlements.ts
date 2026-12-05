@@ -273,9 +273,13 @@ const recordReconciliationFailure = async ({
   }
 };
 
+type SubscriptionReadOptions =
+  | { forceReconcile?: boolean }
+  | { storedOnly: true };
+
 const getSubscriptionRecord = async (
   target: { userId: string },
-  options: { forceReconcile?: boolean } = {}
+  options: SubscriptionReadOptions = {}
 ) => {
   const loadRows = () =>
     db
@@ -339,6 +343,9 @@ const getSubscriptionRecord = async (
   let row = findSubscription(await loadRows());
   if (row === undefined) {
     return null;
+  }
+  if ("storedOnly" in options) {
+    return row.lastReconciliationFailureAt === null ? row : null;
   }
 
   if (
@@ -431,7 +438,7 @@ const getSubscriptionRecord = async (
 
 export const getAccountSubscriptionRecord = async (
   userId: string,
-  options: { forceReconcile?: boolean } = {}
+  options: SubscriptionReadOptions = {}
 ) => {
   const [settings] = await db
     .select({ deletionRequestedAt: billingAccountSettings.deletionRequestedAt })
@@ -571,6 +578,7 @@ export const getOrganizationBillingEntitlement = async (input: {
 export const hasUserBillingFeature = async (input: {
   feature: BillingFeature;
   organizationId: string;
+  subscriptionSource?: "stored";
   userId: string;
 }) => {
   const [membership] = await db
@@ -595,6 +603,11 @@ export const hasUserBillingFeature = async (input: {
 
   return await getOrganizationBillingEntitlement({
     feature: input.feature,
+    getSubscription:
+      input.subscriptionSource === "stored"
+        ? async (userId) =>
+            await getAccountSubscriptionRecord(userId, { storedOnly: true })
+        : undefined,
     organizationId: input.organizationId,
   });
 };

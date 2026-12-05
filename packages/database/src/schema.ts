@@ -4719,6 +4719,10 @@ export const semanticIndexRequest = pgTable(
       table.availableAt,
       table.leaseExpiresAt
     ),
+    index("semantic_index_request_mailbox_kind_idx").on(
+      table.mailboxId,
+      table.kind
+    ),
   ]
 );
 

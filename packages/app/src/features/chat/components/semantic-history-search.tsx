@@ -45,6 +45,7 @@ export const SemanticHistorySearch = ({
     active,
     kind: "chat",
     mailboxId,
+    poll: true,
     submitted,
   });
   const { search } = state;

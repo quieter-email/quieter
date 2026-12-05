@@ -593,11 +593,7 @@ export const MessageListSearchDropdown = ({
                           tone="muted"
                         />
                       }
-                      label={
-                        draftSearchState.text.trim().length > 0
-                          ? "Find related emails"
-                          : "Manage related email search"
-                      }
+                      label="Find related emails"
                       onClick={onFindRelated}
                     />
                   )}

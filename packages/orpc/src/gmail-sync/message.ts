@@ -49,12 +49,10 @@ import { reportAutoLabelUsage } from "../mail-automation/usage";
 import { writeGmailCapturedMessage } from "../mail-capture";
 import { runReceiveStage } from "../mail-receive";
 import type { ReceiveStageOutcome } from "../mail-receive";
+import { AI_ADMISSION_RETRY_MS } from "../mailbox/automation-timing";
 import { observeReminderMail } from "../reminders/service";
 import { handleSnoozeInbound } from "../snooze/service";
-import {
-  processMailVerificationCode,
-  AI_ADMISSION_RETRY_MS,
-} from "../verification-codes";
+import { processMailVerificationCode } from "../verification-codes";
 
 const AUTO_LABEL_RETRY_BASE_MS = 1000 * 60 * 5;
 const AUTO_LABEL_RETRY_MAX_MS = 1000 * 60 * 60 * 24;

@@ -35,7 +35,6 @@ import { useMessageListSelection } from "@quieter/app/features/message-list/comp
 import { MessageListSearch } from "@quieter/app/features/message-search/components/message-list-search";
 import { RelatedEmails } from "@quieter/app/features/message-search/components/related-emails";
 import { isPlainTextMailSearch } from "@quieter/app/features/message-search/state/message-list-search-state";
-import { useSemanticSearchPreparation } from "@quieter/app/features/semantic-search/use-semantic-search";
 import { useCharacterShortcutsEnabled } from "@quieter/app/features/settings/domain/shortcut-hints-setting";
 import { toastError } from "@quieter/app/lib/error-toast";
 import { buildThreadListEntries } from "@quieter/app/lib/gmail/thread-list";
@@ -1295,12 +1294,6 @@ export const MessageList = (props: MessageListProps) => {
     props.activeMailbox !== "drafts" &&
     !isSandboxMailboxId(props.mailboxId) &&
     props.mailboxId.trim() !== "";
-  useSemanticSearchPreparation({
-    active: canFindRelated,
-    kind: "mail",
-    mailboxId: props.mailboxId,
-    poll: false,
-  });
   // Related results belong to the submitted words in this mailbox and folder;
   // changing any of them returns to the ordinary list.
   const relatedScope = `${props.mailboxId}:${props.activeMailbox}`;
