@@ -5,6 +5,7 @@ import { z } from "zod";
 
 import type { OrpcContext } from "../context";
 import { authorizeAccountChange, mcpAuthorizationSchema } from "./approval";
+import { bulkMailTools, chatBulkMailPrepareSchema } from "./bulk-mail";
 import type { ActionPolicy } from "./catalog";
 import { orpcActions, parseActionInput, resolveOrpcAction } from "./catalog";
 import type {
@@ -128,6 +129,14 @@ const transactionalActions = [
     description: "Remove a transactional email suppression.",
   },
 ].map((entry) => ({ ...entry, domain: "transactional", tool: entry.action }));
+
+const bulkMailActions = Object.entries(bulkMailTools).map(([tool, config]) => ({
+  action: tool,
+  description: config.description,
+  domain: "mail",
+  inputSchema: config.inputSchema,
+  tool,
+}));
 
 const searchAliases = new Map([
   ["archive", "done"],
@@ -275,6 +284,19 @@ export const registerAccountActionTools = (
       : toolsByPolicy[policy];
 
   const describeAction = async (action: string) => {
+    const bulkAction = bulkMailActions.find((entry) => entry.action === action);
+    if (bulkAction !== undefined) {
+      const { inputSchema, ...entry } = bulkAction;
+      return {
+        ...entry,
+        inputSchema: describeInput(
+          action,
+          usesAppConfirmation && action === "prepare_bulk_mail"
+            ? chatBulkMailPrepareSchema
+            : inputSchema
+        ),
+      };
+    }
     const transactionalAction = availableTransactionalActions.find(
       (entry) => entry.action === action
     );
@@ -361,6 +383,12 @@ export const registerAccountActionTools = (
               ? "quieter_preview_change"
               : toolsByPolicy[entry.policy],
         })),
+        ...bulkMailActions.map((entry) => ({
+          action: entry.action,
+          description: entry.description,
+          domain: entry.domain,
+          tool: entry.tool,
+        })),
         ...availableTransactionalActions.map((entry) =>
           usesAppConfirmation
             ? {
@@ -417,6 +445,9 @@ export const registerAccountActionTools = (
   ): Promise<ActionResult> => {
     const entry = availableActions.get(args.action);
     if (entry === undefined) {
+      if (bulkMailActions.some((action) => action.action === args.action)) {
+        return errorResult(`Call ${args.action} directly for this action.`);
+      }
       return errorResult("Unknown action. Use quieter_find_actions first.");
     }
     if (

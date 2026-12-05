@@ -5,6 +5,7 @@ import {
   mcpMailWorkflowGuide,
   mcpWorkflowGuide,
   registerAccountActionTools,
+  registerBulkMailTools,
   workflowGuideUri,
 } from "@quieter/orpc/account-actions";
 import { createOrpcContext } from "@quieter/orpc/context";
@@ -47,7 +48,8 @@ export const registerAccountTools = (
       messages: [{ content: { text: guide, type: "text" }, role: "user" }],
     })
   );
-  registerAccountActionTools(mcpToolRegistrar(server), {
+  const registrar = mcpToolRegistrar(server);
+  registerAccountActionTools(registrar, {
     account,
     context: () =>
       createOrpcContext({
@@ -57,6 +59,12 @@ export const registerAccountTools = (
       }),
     mailOnly,
     principal,
+    webOrigin,
+  });
+  registerBulkMailTools(registrar, {
+    mcpClientId: account.clientId,
+    mcpConsentId: account.consentId,
+    userId: account.id,
     webOrigin,
   });
 };

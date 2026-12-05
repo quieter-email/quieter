@@ -16,6 +16,7 @@ fixtures.query.mockImplementation(
       rows: [
         [
           "client-a",
+          "consent-a",
           fixtures.consentScopes,
           "person@example.com",
           "user-a",

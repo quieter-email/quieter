@@ -42,6 +42,7 @@ export type MessageListProps = {
   mailboxId: string;
   mailboxProvider: "api" | "gmail" | "managed";
   error: unknown;
+  focusedBulkJobId?: string | null;
   hasNextPage: boolean;
   hasPendingSources?: boolean;
   headerAddon?: ReactNode;
@@ -56,6 +57,7 @@ export type MessageListProps = {
   listNotices?: ReactNode;
   scheduledSentSources?: readonly ScheduledSentSource[];
   onActivateMessage: (messageId: string, threadId?: string | null) => void;
+  onClearFocusedBulkJob?: () => void;
   /** Plain row click on the already-open thread closes the reading pane (same as back). */
   onDeactivateActiveMessage: () => void;
   onFilterByLabel?: (label: MailboxLabel, mailboxId: string) => void;
@@ -84,6 +86,19 @@ export type MessageListBulkLabels = {
   targets: readonly MessageLabelsTarget[];
 };
 
+export type MessageListMatchingLabels = {
+  disabledReason?: string;
+  isPending?: boolean;
+  labels?: readonly MailboxLabel[];
+  mailboxId: string;
+  onApply: (change: {
+    kind: "add-labels" | "remove-labels";
+    labelId: string;
+  }) => void;
+  onOpenChange: (open: boolean) => void;
+  open: boolean;
+};
+
 export type MessageListBulkAction = {
   destructive?: boolean;
   disabled?: boolean;
@@ -91,7 +106,7 @@ export type MessageListBulkAction = {
   icon: IconSvgElement;
   id: string;
   label: string;
-  onSelect: () => void | Promise<void>;
+  onSelect?: () => void | Promise<void>;
   /** Gets its own header button whenever the row is wide enough to hold one. */
   promoted?: boolean;
 };

@@ -166,6 +166,7 @@ const MUTATING_CHAT_TOOLS = new Set<string>([
 const CHAT_CREATION_RECEIPTS = new Set([
   "create_calendar_event",
   "create_reminder",
+  "prepare_bulk_mail",
   "quieter_change",
   "send_mail",
 ]);
@@ -1911,6 +1912,7 @@ const createAiChatResponseInRequest = async (
               userId: input.userId,
             });
           },
+          exchangeId: assistantMessageId,
           mailboxId,
           scheduleBackgroundTask: input.scheduleBackgroundTask,
           threadId,

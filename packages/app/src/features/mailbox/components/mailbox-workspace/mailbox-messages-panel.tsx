@@ -10,6 +10,7 @@ import { useMailboxListController } from "@quieter/app/features/mailbox/componen
 import {
   applyMailboxSearchPatch,
   getLabelSearchPatch,
+  useMailboxBulkJobId,
   useMailboxMessageId,
   useMailboxSearchActions,
   useMailboxThreadId,
@@ -84,6 +85,7 @@ export const MailboxMessagesPanel = ({
 }: MailboxMessagesPanelProps) => {
   const recordOpened = useRecordRecentConversation();
   const onePanelDesktop = mailLayout === "one-panel";
+  const bulkJobId = useMailboxBulkJobId() ?? null;
   const messageId = useMailboxMessageId() ?? null;
   const threadId = useMailboxThreadId() ?? null;
   const setMailboxSearch = useMailboxSearchActions();
@@ -217,6 +219,7 @@ export const MailboxMessagesPanel = ({
     const currentLocation = router.state.location;
     const currentSearch = mailboxSearchSchema.parse(currentLocation.search);
     const patch = {
+      bulkJobId: null,
       calendarConnectionId: null,
       calendarDate: null,
       calendarEventId: null,
@@ -321,7 +324,11 @@ export const MailboxMessagesPanel = ({
           layout="cell"
         >
           <MessageList
+            focusedBulkJobId={bulkJobId}
             headerAddon={headerAddon}
+            onClearFocusedBulkJob={() => {
+              void setMailboxSearch({ bulkJobId: null }, { replace: true });
+            }}
             scheduledSentSources={
               activeMailbox === "sent" && mailboxProvider !== "api"
                 ? [{ demo: isDemoMode || isManagedDemoMode, mailboxId }]

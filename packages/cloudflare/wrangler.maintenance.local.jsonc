@@ -15,6 +15,11 @@
         "name": "MailMaintenanceScheduler",
         "class_name": "MailMaintenanceScheduler",
       },
+      {
+        "name": "GmailProjectQuota",
+        "class_name": "GmailProjectQuota",
+        "script_name": "quieter-local-gmail-processing",
+      },
     ],
   },
   "migrations": [

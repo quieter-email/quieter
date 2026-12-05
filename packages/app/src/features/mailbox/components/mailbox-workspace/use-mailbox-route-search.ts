@@ -198,6 +198,7 @@ const MAILBOX_ROUTE_CATEGORIES = [
 type MailboxRouteCategory = (typeof MAILBOX_ROUTE_CATEGORIES)[number];
 
 export type MailboxSearchPatch = {
+  bulkJobId?: string | null;
   calendarConnectionId?: string | null;
   calendarDate?: string | null;
   calendarEventId?: string | null;
@@ -240,6 +241,7 @@ type MailboxSearchOptions = {
 };
 
 export type MailboxRouteState = {
+  bulkJobId?: string;
   calendarConnectionId?: string;
   calendarDate?: string;
   calendarEventId?: string;
@@ -277,6 +279,10 @@ export const applyMailboxSearchPatch = (
   }
 
   const next: MailboxRouteState = {
+    bulkJobId:
+      patch.bulkJobId === undefined
+        ? state.bulkJobId
+        : normalizeSearchValue(patch.bulkJobId),
     chatId:
       patch.chatId === undefined
         ? state.chatId
@@ -448,6 +454,7 @@ export const useMailSubviewNavigation = () => {
     const previous = lastDestinationSearchRef.current;
     void setMailboxSearch({
       ...previous,
+      bulkJobId: null,
       chatId:
         previous && previous.mailboxId !== search.mailboxId
           ? (previous.chatId ?? null)
@@ -470,6 +477,11 @@ export const useMailSubviewNavigation = () => {
     });
   }, [router, setMailboxSearch]);
 };
+
+export const useMailboxBulkJobId = () =>
+  inboxRouteApi.useSearch({
+    select: (search) => search.bulkJobId,
+  });
 
 export const useMailboxMessageId = () =>
   inboxRouteApi.useSearch({
@@ -522,6 +534,7 @@ export const useMailWorkspaceRouteSearch = () => {
       search.view === undefined &&
       search.mailboxId === undefined &&
       search.mailbox === "inbox" &&
+      !search.bulkJobId &&
       !search.chatId &&
       !search.compose &&
       !search.gmail &&

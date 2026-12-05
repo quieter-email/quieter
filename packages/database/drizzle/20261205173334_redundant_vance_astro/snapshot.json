@@ -1,0 +1,37 @@
+{
+  "type": "diff",
+  "version": "10",
+  "dialect": "postgres",
+  "id": "bcab3732-fbf9-419d-8d29-66f25efaa793",
+  "prevIds": ["c6a52e82-0fd0-4058-9bfa-d96a1c83a142"],
+  "footprints": [
+    {
+      "statementType": "add_column",
+      "statementTarget": ["column", "public", "bulkMailJob", "batchProgress"],
+      "writes": [
+        "s|col|public.bulkMailJob.batchProgress",
+        "n|col|public.bulkMailJob.batchProgress",
+        "e|col|public.bulkMailJob.batchProgress"
+      ],
+      "reads": ["n|tbl|public.bulkMailJob", "n|sch|public"]
+    }
+  ],
+  "deltas": [
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "bulkMailJob",
+        "name": "batchProgress",
+        "type": "jsonb",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    }
+  ]
+}

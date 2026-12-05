@@ -1,0 +1,111 @@
+import { ORPCError } from "@orpc/server";
+
+import {
+  applyGmailBulkMailBatch,
+  isFastGmailBulkDone,
+  planGmailBulkMailPage,
+  validateGmailBulkMailPlan,
+} from "./bulk-job-provider-gmail";
+import {
+  applyManagedBulkMailBatch,
+  planManagedBulkMailPage,
+  validateManagedBulkMailPlan,
+} from "./bulk-job-provider-managed";
+import { getBulkMailSearch } from "./bulk-job-provider-model";
+import type {
+  BulkMailBatchResult,
+  BulkMailProviderBatch,
+  BulkMailProviderPage,
+  BulkMailProviderPlan,
+} from "./bulk-job-provider-model";
+
+export { getBulkMailGmailBaseline } from "./bulk-job-provider-gmail";
+
+export type {
+  BulkMailBatchOutcome,
+  BulkMailBatchResult,
+  BulkMailProviderBatch,
+  BulkMailProviderContext,
+  BulkMailProviderPage,
+  BulkMailProviderPlan,
+  BulkMailTarget,
+} from "./bulk-job-provider-model";
+
+export const getBulkMailProviderBatchSize = (input: BulkMailProviderPlan) => {
+  if (input.context.provider === "managed") {
+    return 50;
+  }
+  if (
+    input.action.kind === "move-trash" ||
+    input.action.kind === "restore" ||
+    input.scope.folder === "done"
+  ) {
+    return 1;
+  }
+  return isFastGmailBulkDone(input) ? 50 : 3;
+};
+
+export const getBulkMailProviderTargetLimit = (input: BulkMailProviderPlan) => {
+  const { action, context } = input;
+  if (action.kind === "move-trash" || action.kind === "restore") {
+    return context.provider === "gmail" ? 500 : 10_000;
+  }
+  return context.provider === "gmail" && !isFastGmailBulkDone(input)
+    ? 25_000
+    : 1_000_000;
+};
+
+export const validateBulkMailPlan = async (input: BulkMailProviderPlan) => {
+  const { action, context, scope } = input;
+  const recoveryFolder = scope.folder === "spam" || scope.folder === "trash";
+  if (recoveryFolder !== (action.kind === "restore")) {
+    throw new ORPCError("BAD_REQUEST", {
+      message: "Only restore is available for messages in Spam or Trash.",
+    });
+  }
+  if (
+    (action.kind === "done" &&
+      (scope.folder === "done" || scope.folder === "sent")) ||
+    (action.kind === "mark-important" && scope.folder === "sent") ||
+    (action.kind === "return-to-inbox" &&
+      (scope.folder === "inbox" || scope.folder === "sent"))
+  ) {
+    throw new ORPCError("BAD_REQUEST", {
+      message: "Choose a folder with messages this action can change.",
+    });
+  }
+
+  if (action.kind === "move-spam" && scope.folder !== "inbox") {
+    throw new ORPCError("BAD_REQUEST", {
+      message: "Choose Inbox to mark matching messages as spam.",
+    });
+  }
+
+  getBulkMailSearch(input);
+  if (context.provider === "gmail") {
+    await validateGmailBulkMailPlan(input);
+  } else {
+    await validateManagedBulkMailPlan(input);
+  }
+};
+
+export const planBulkMailPage = async (
+  input: BulkMailProviderPlan & { cursor: string | null }
+): Promise<BulkMailProviderPage> =>
+  input.context.provider === "gmail"
+    ? await planGmailBulkMailPage(input)
+    : await planManagedBulkMailPage(input);
+
+export const applyBulkMailBatch = async (
+  input: BulkMailProviderBatch
+): Promise<BulkMailBatchResult> => {
+  if (input.targets.length > getBulkMailProviderBatchSize(input)) {
+    throw new Error("Bulk mail batch exceeds its provider limit.");
+  }
+  if (input.targets.length === 0) {
+    return { changed: 0, failed: 0, skipped: 0, uncertain: 0 };
+  }
+  return input.context.provider === "gmail"
+    ? await applyGmailBulkMailBatch(input)
+    : await applyManagedBulkMailBatch(input);
+};

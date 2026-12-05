@@ -18,6 +18,7 @@ import type {
   CalendarEventTime,
   CalendarSummary,
 } from "@quieter/calendar";
+import { bulkMailJobSchema } from "@quieter/mail/bulk-jobs";
 import {
   composeDraftAnchorSchema,
   composeSenderNameSchema,
@@ -374,6 +375,11 @@ export const quieterActionErrorSchema = z.object({
   status: z.literal("error"),
 });
 
+export const bulkMailChatReceiptSchema = z.object({
+  job: bulkMailJobSchema,
+  status: z.literal("success"),
+});
+
 export const resolveQuieterActionReview = ({
   input,
   transcript,
@@ -416,9 +422,11 @@ export const mutatingChatToolNames = [
   "linear_write",
   "modify_mail",
   "modify_mail_batch",
+  "prepare_bulk_mail",
   "quieter_change",
   "save_compose_draft",
   "send_mail",
+  "stop_bulk_mail",
   ...calendarWriteToolNames,
 ];
 

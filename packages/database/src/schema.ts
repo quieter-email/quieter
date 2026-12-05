@@ -1,5 +1,10 @@
 import type { AutoLabelSettings } from "@quieter/mail/auto-label";
 import type {
+  BulkMailAction,
+  BulkMailJobStatus,
+  BulkMailScope,
+} from "@quieter/mail/bulk-jobs";
+import type {
   CapturedMailSnapshot,
   MailCaptureHistoryPage,
   MailCaptureIdPage,
@@ -3406,6 +3411,78 @@ export const managedMailRuleBackfill = pgTable(
       table.ruleId,
       table.status
     ),
+  ]
+);
+
+export const bulkMailJob = pgTable(
+  "bulkMailJob",
+  {
+    action: jsonb("action").$type<BulkMailAction>().notNull(),
+    autoStart: boolean("autoStart").notNull(),
+    autoStartLimit: integer("autoStartLimit"),
+    batchCount: integer("batchCount").notNull().default(0),
+    batchProgress: jsonb("batchProgress").$type<{
+      offset: number;
+      attemptCount?: number;
+      restoreHistoryId?: string;
+    }>(),
+    changed: integer("changed").notNull().default(0),
+    createdAt: timestamp("createdAt").notNull(),
+    cursor: text("cursor"),
+    emailAddress: text("emailAddress").notNull(),
+    error: text("error"),
+    failed: integer("failed").notNull().default(0),
+    gmailHistoryId: text("gmailHistoryId"),
+    id: text("id").primaryKey(),
+    inFlight: boolean("inFlight").notNull().default(false),
+    leaseId: text("leaseId"),
+    leasedUntil: timestamp("leasedUntil"),
+    mailboxId: text("mailboxId")
+      .notNull()
+      .references(() => mailbox.id, { onDelete: "cascade" }),
+    matched: integer("matched").notNull().default(0),
+    mcpClientId: text("mcpClientId"),
+    mcpConsentId: text("mcpConsentId"),
+    nextBatch: integer("nextBatch").notNull().default(0),
+    nextRunAt: timestamp("nextRunAt").notNull(),
+    processed: integer("processed").notNull().default(0),
+    provider: text("provider").$type<PersistedMailboxProvider>().notNull(),
+    retries: integer("retries").notNull().default(0),
+    scope: jsonb("scope").$type<BulkMailScope>().notNull(),
+    skipped: integer("skipped").notNull().default(0),
+    status: text("status").$type<BulkMailJobStatus>().notNull(),
+    uncertain: integer("uncertain").notNull().default(0),
+    updatedAt: timestamp("updatedAt").notNull(),
+    userId: text("userId")
+      .notNull()
+      .references(() => user.id, { onDelete: "cascade" }),
+  },
+  (table) => [
+    index("bulk_mail_job_mailbox_created_idx").on(
+      table.mailboxId,
+      table.userId,
+      table.createdAt
+    ),
+    index("bulk_mail_job_next_run_idx")
+      .on(table.nextRunAt, table.mailboxId)
+      .where(
+        sql`${table.status} in ('preparing', 'queued', 'running', 'stopping')`
+      ),
+  ]
+);
+
+export const bulkMailBatch = pgTable(
+  "bulkMailBatch",
+  {
+    jobId: text("jobId")
+      .notNull()
+      .references(() => bulkMailJob.id, { onDelete: "cascade" }),
+    sequence: integer("sequence").notNull(),
+    targets: jsonb("targets").$type<Record<string, string | null>>().notNull(),
+  },
+  (table) => [
+    primaryKey({ columns: [table.jobId, table.sequence] }),
+    index("bulk_mail_batch_targets_idx").using("gin", table.targets),
   ]
 );
 

@@ -1,11 +1,11 @@
-import { createHash, randomUUID } from "node:crypto";
+import { createHash } from "node:crypto";
 
 import { ORPCError } from "@orpc/server";
 import { db } from "@quieter/database/client";
+import type { DatabaseTransaction } from "@quieter/database/client";
 import {
   mailMessageImportance,
   managedMailAttachment,
-  managedMailLabel,
   managedMailMessage,
   managedMailMessageLabel,
   organizationMailDeliveryRecipient,
@@ -59,6 +59,7 @@ import {
 } from "../../organization-mail-delivery";
 import { mailSnoozeVisibilityCondition } from "../../snooze/queries";
 import { appendManagedMailboxContentChange } from "../changes";
+import { updateManagedMessageLabelAssignments } from "../labels/repository";
 import {
   createManagedQueryCondition,
   createManagedSearchCondition,
@@ -234,7 +235,9 @@ const toMessageListItem = async (
   to: record.to ?? undefined,
 });
 
-const getCategoryCondition = (category: MailboxCategory) => {
+export const getManagedMessageCategoryCondition = (
+  category: MailboxCategory
+) => {
   if (category === "important") {
     return and(
       eq(managedMailMessage.direction, "inbound"),
@@ -563,7 +566,7 @@ export const listManagedMessages = async (input: {
   const categoryCondition =
     input.scope === "all_mail"
       ? inArray(managedMailMessage.mailboxState, ["active", "done"])
-      : getCategoryCondition(input.category);
+      : getManagedMessageCategoryCondition(input.category);
   if (!categoryCondition) {
     return { messages: [], resultSizeEstimate: 0 };
   }
@@ -913,6 +916,42 @@ const updateManagedMessageState = async (input: {
   };
 };
 
+export const patchManagedMessageState = async (
+  tx: DatabaseTransaction,
+  input: {
+    mailboxId: string;
+    messageIds: string[];
+    now: Date;
+    patch:
+      | { isRead: boolean }
+      | { mailboxState: ManagedMailMailboxState }
+      | { addIds: string[]; removeIds: string[] };
+    userId: string;
+  }
+) => {
+  const { patch } = input;
+  const baseCondition = and(
+    eq(managedMailMessage.mailboxId, input.mailboxId),
+    inArray(managedMailMessage.id, input.messageIds)
+  );
+  if (!("addIds" in patch)) {
+    await tx
+      .update(managedMailMessage)
+      .set({ ...patch, updatedAt: input.now })
+      .where(baseCondition);
+    return;
+  }
+  await updateManagedMessageLabelAssignments({
+    addLabelIds: patch.addIds,
+    database: tx,
+    mailboxId: input.mailboxId,
+    messageIds: input.messageIds,
+    removeLabelIds: patch.removeIds,
+    source: "manual",
+    userId: input.userId,
+  });
+};
+
 export const applyManagedMessageChanges = async (input: {
   command: Exclude<MailCommand, { kind: "set-importance" | "set-placement" }>;
   mailboxId: string;
@@ -994,86 +1033,29 @@ export const applyManagedMessageChanges = async (input: {
     if (appliedMessageIds.length === 0) {
       return { committed: null, targets };
     }
-    const baseCondition = and(
-      eq(managedMailMessage.mailboxId, input.mailboxId),
-      inArray(managedMailMessage.id, appliedMessageIds)
-    );
-
-    if (input.command.kind === "set-read") {
-      await tx
-        .update(managedMailMessage)
-        .set({ isRead: input.command.read, updatedAt: new Date() })
-        .where(baseCondition);
-    } else if (input.command.kind === "move") {
-      const mailboxState = resolveManagedMoveMailboxState(
-        input.command.destination
-      );
-      await tx
-        .update(managedMailMessage)
-        .set({ mailboxState, updatedAt: new Date() })
-        .where(baseCondition);
-    } else if (input.command.kind === "set-labels") {
-      const labelIds = [
-        ...new Set([...input.command.addIds, ...input.command.removeIds]),
-      ];
-      if (labelIds.length > 0) {
-        const labels = await tx
-          .select({ id: managedMailLabel.id })
-          .from(managedMailLabel)
-          .where(
-            and(
-              eq(managedMailLabel.mailboxId, input.mailboxId),
-              inArray(managedMailLabel.id, labelIds)
-            )
-          );
-        if (labels.length !== labelIds.length) {
-          throw new ORPCError("BAD_REQUEST", {
-            message: "One or more labels are unavailable.",
-          });
-        }
-      }
-      if (input.command.removeIds.length > 0) {
-        await tx
-          .delete(managedMailMessageLabel)
-          .where(
-            and(
-              eq(managedMailMessageLabel.mailboxId, input.mailboxId),
-              inArray(managedMailMessageLabel.messageId, appliedMessageIds),
-              inArray(managedMailMessageLabel.labelId, input.command.removeIds)
-            )
-          );
-      }
-      if (input.command.addIds.length > 0) {
-        await tx
-          .insert(managedMailMessageLabel)
-          .values(
-            appliedMessageIds.flatMap((messageId) =>
-              input.command.kind === "set-labels"
-                ? input.command.addIds.map((labelId) => ({
-                    assignedByUserId: input.userId,
-                    createdAt: new Date(),
-                    id: randomUUID(),
-                    labelId,
-                    mailboxId: input.mailboxId,
-                    messageId,
-                    ruleId: null,
-                    source: "manual" as const,
-                  }))
-                : []
-            )
-          )
-          .onConflictDoNothing({
-            target: [
-              managedMailMessageLabel.messageId,
-              managedMailMessageLabel.labelId,
-            ],
-          });
-      }
-    } else {
+    const { command } = input;
+    if (command.kind === "delete-permanently") {
       throw new ORPCError("BAD_REQUEST", {
         message: "This bulk action is not supported for managed mailboxes.",
       });
     }
+    let patch: Parameters<typeof patchManagedMessageState>[1]["patch"];
+    if (command.kind === "set-read") {
+      patch = { isRead: command.read };
+    } else if (command.kind === "move") {
+      patch = {
+        mailboxState: resolveManagedMoveMailboxState(command.destination),
+      };
+    } else {
+      patch = command;
+    }
+    await patchManagedMessageState(tx, {
+      mailboxId: input.mailboxId,
+      messageIds: appliedMessageIds,
+      now: new Date(),
+      patch,
+      userId: input.userId,
+    });
 
     const committed = await appendManagedMailboxContentChange(tx, {
       changes: records

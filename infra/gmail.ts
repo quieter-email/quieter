@@ -52,6 +52,10 @@ export const createGmailResources = (
     secretResources,
     "GMAIL_LIVE_SYNC_TOKEN_SECRET"
   );
+  const gmailProjectQuota = new sst.cloudflare.DurableObject(
+    "GmailProjectQuota",
+    { className: "GmailProjectQuota" }
+  );
   let gmailLiveSyncUrl: $util.Input<string> = "";
   let processingWorker: sst.cloudflare.Worker | undefined;
   let actionWorkers: {
@@ -85,10 +89,6 @@ export const createGmailResources = (
     const gmailFreshExecutor = new sst.cloudflare.DurableObject(
       "GmailFreshExecutor",
       { className: "GmailFreshExecutor" }
-    );
-    const gmailProjectQuota = new sst.cloudflare.DurableObject(
-      "GmailProjectQuota",
-      { className: "GmailProjectQuota" }
     );
     const gmailMailboxScheduler = new sst.cloudflare.DurableObject(
       "GmailMailboxScheduler",
@@ -384,5 +384,6 @@ export const createGmailResources = (
     gmailProcessingQueues,
     gmailPubSubIngressUrl,
     processingWorker,
+    projectQuota: gmailProjectQuota,
   };
 };

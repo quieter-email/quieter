@@ -194,6 +194,13 @@ const operations: Record<
     pending: "Updating your draft…",
     subject: "Draft",
   },
+  get_bulk_mail_status: {
+    category: "mail",
+    complete: "Checked bulk mail progress",
+    failed: "Couldn't check bulk mail progress",
+    pending: "Checking bulk mail progress…",
+    subject: "Bulk mail progress",
+  },
   get_calendar_event: {
     category: "calendar",
     complete: "Read the event",
@@ -320,6 +327,13 @@ const operations: Record<
     pending: "Opening a panel…",
     subject: "Panel",
   },
+  prepare_bulk_mail: {
+    category: "mail",
+    complete: "Created a bulk mail job",
+    failed: "Couldn't prepare the bulk mail job",
+    pending: "Preparing a bulk mail job…",
+    subject: "Bulk mail job",
+  },
   quieter_change: {
     category: "workspace",
     complete: "Made the change",
@@ -424,6 +438,13 @@ const operations: Record<
     failed: "Couldn't send your email",
     pending: "Sending your email…",
     subject: "Email",
+  },
+  stop_bulk_mail: {
+    category: "mail",
+    complete: "Sent the bulk mail stop request",
+    failed: "Couldn't stop the bulk mail job",
+    pending: "Stopping the bulk mail job…",
+    subject: "Bulk mail stop request",
   },
   update_calendar_event: {
     category: "calendar",

@@ -1,0 +1,1 @@
+ALTER TABLE "bulkMailJob" ADD COLUMN "batchProgress" jsonb;

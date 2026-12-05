@@ -21,6 +21,7 @@ import {
   drainMailAgentRuns,
   reportPendingMailAgentUsage,
 } from "@quieter/orpc/mail-agent";
+import { runBulkMailJobPage } from "@quieter/orpc/mail-bulk-jobs";
 import { cleanupMailCommandReceipts } from "@quieter/orpc/mail-command-retention";
 import {
   backfillMissingMailImportanceWork,
@@ -48,6 +49,8 @@ import {
 import { cleanupMailboxVerificationCodes } from "@quieter/orpc/verification-codes";
 import { and, eq, gt, isNotNull, isNull, sql } from "drizzle-orm";
 import { z } from "zod";
+
+import { withProjectGmailQuota } from "./gmail-project-quota";
 
 const globalTasks = [
   "send-recovery",
@@ -86,15 +89,17 @@ export const mailMaintenanceDispatchSchema = z
       "scheduled-send",
       "reminder-clock",
       "memory-enroll",
+      "bulk-mail-jobs",
     ]),
   })
-  .refine(
-    ({ scopeKey, task }) =>
-      task === "scheduled-send" ||
-      task === "reminder-clock" ||
-      task === "memory-enroll" ||
-      task === "semantic-index-enroll" ||
-      scopeKey === "global"
+  .refine(({ scopeKey, task }) =>
+    task === "bulk-mail-jobs"
+      ? scopeKey !== "global"
+      : task === "scheduled-send" ||
+        task === "reminder-clock" ||
+        task === "memory-enroll" ||
+        task === "semantic-index-enroll" ||
+        scopeKey === "global"
   );
 export type MailMaintenanceDispatch = z.infer<
   typeof mailMaintenanceDispatchSchema
@@ -110,13 +115,21 @@ const wakePageSize = 20;
 
 export const runMailMaintenance = async (
   { scopeKey, task }: MailMaintenanceDispatch,
-  cursor: string | null
+  cursor: string | null,
+  env: Pick<Env, "GmailProjectQuota">
 ): Promise<{ nextWakeAt: number | null; cursor?: string | null }> => {
   const mailboxLanes = serverEnv.QUIETER_GMAIL_MAILBOX_LANES === true;
   const scope = mailboxLanes ? managed : {};
   const local = serverEnv.QUIETER_DEPLOYMENT_ENV === "local";
   let commandReceiptWake: number | null = null;
   switch (task) {
+    case "bulk-mail-jobs": {
+      return await runBulkMailJobPage({
+        mailboxId: scopeKey,
+        runGmail: async (context, execute) =>
+          await withProjectGmailQuota(env, { ...context, task }, execute),
+      });
+    }
     case "scheduled-send":
     case "bootstrap-scheduled-sends": {
       let selection =

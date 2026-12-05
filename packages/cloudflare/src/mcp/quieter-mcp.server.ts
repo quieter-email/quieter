@@ -25,6 +25,7 @@ import {
 
 const accountSchema = z.object({
   clientId: z.string(),
+  consentId: z.string(),
   email: z.string(),
   id: z.string(),
   name: z.string(),
@@ -46,7 +47,7 @@ const createAccountMcpHandler = (
         {
           instructions:
             account.scope === MCP_MAIL_SCOPE
-              ? "Use quieter_find_actions to discover mail actions. Follow the workflow guide at quieter://guide/workflows for mail links and approvals."
+              ? "Use quieter_find_actions to discover mail actions. Use prepare_bulk_mail for changes to all messages matching one scope. Follow the workflow guide at quieter://guide/workflows for mail links and approvals."
               : mcpInstructions,
         }
       );

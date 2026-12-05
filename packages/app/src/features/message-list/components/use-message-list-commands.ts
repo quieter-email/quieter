@@ -6,6 +6,7 @@ import {
   Cancel01Icon,
   CheckListIcon,
   CheckmarkSquare02Icon,
+  Clock01Icon,
   MailOpen01Icon,
   Search01Icon,
   Tag01Icon,
@@ -38,6 +39,7 @@ const actionKeywords: ReadonlyMap<string, string> = new Map([
 export const useMessageListCommands = ({
   actions,
   activeMailbox,
+  allMatching,
   areLabelsPending = false,
   canFocusSearch,
   focusedSubject,
@@ -48,9 +50,11 @@ export const useMessageListCommands = ({
   hasPreviousConversation,
   hasUserLabels,
   isSelecting,
+  labelsDisabledReason,
   loadedCount,
   onClearSelection,
   onFocusSearch,
+  onOpenBulkActivity,
   onOpenFocusedThread,
   onOpenLabels,
   onOpenNextConversation,
@@ -58,11 +62,13 @@ export const useMessageListCommands = ({
   onSelectAll,
   onToggleFocusedSelection,
   scopeKey,
+  selectAllMatching,
   selectedCount,
   supportsSelection,
 }: {
   actions: readonly MessageListBulkAction[];
   activeMailbox: MailboxCategory;
+  allMatching: boolean;
   areLabelsPending?: boolean;
   canFocusSearch: boolean;
   focusedSubject: string;
@@ -74,9 +80,11 @@ export const useMessageListCommands = ({
   hasUserLabels: boolean;
   isPending?: boolean;
   isSelecting: boolean;
+  labelsDisabledReason?: string | null;
   loadedCount: number;
   onClearSelection: () => void;
   onFocusSearch: () => void;
+  onOpenBulkActivity?: () => void;
   onOpenFocusedThread: () => void;
   onOpenLabels: () => void;
   onOpenNextConversation: () => void;
@@ -84,6 +92,10 @@ export const useMessageListCommands = ({
   onSelectAll: () => void;
   onToggleFocusedSelection: () => void;
   scopeKey: string;
+  selectAllMatching:
+    | { execute: () => void; state: "available" }
+    | { reason: string; state: "unavailable" }
+    | null;
   selectedCount: number;
   supportsSelection: boolean;
 }) => {
@@ -107,6 +119,19 @@ export const useMessageListCommands = ({
         ? { execute: onFocusSearch, state: "available" }
         : { reason: searchReason, state: "unavailable" }),
     },
+    ...(onOpenBulkActivity === undefined
+      ? []
+      : [
+          {
+            execute: onOpenBulkActivity,
+            group: "Mail",
+            icon: Clock01Icon,
+            id: "open-bulk-activity",
+            keywords: "bulk jobs progress history status",
+            label: "Open bulk activity",
+            state: "available",
+          } satisfies AppCommand,
+        ]),
   ];
 
   if (hasActiveMessage) {
@@ -150,7 +175,9 @@ export const useMessageListCommands = ({
       });
     }
   } else {
-    if (selectedCount > 0) {
+    if (allMatching) {
+      contextLabel = "All matching messages";
+    } else if (selectedCount > 0) {
       contextLabel = `${selectedCount} selected ${selectedCount === 1 ? "conversation" : "conversations"}`;
     } else if (hasFocusedThread) {
       contextLabel = normalizedFocusedSubject;
@@ -171,7 +198,7 @@ export const useMessageListCommands = ({
     } else if (loadedCount === 0) {
       selectAllReason = "No conversations are loaded.";
     }
-    let labelsReason = actionReason;
+    let labelsReason = labelsDisabledReason ?? actionReason;
     if (labelsReason === null) {
       if (!supportsSelection) {
         labelsReason = "This mailbox does not support labels.";
@@ -189,7 +216,7 @@ export const useMessageListCommands = ({
         const unavailableReason =
           action.disabledReason ??
           actionReason ??
-          (action.disabled === true
+          (action.disabled === true || action.onSelect === undefined
             ? "Wait for the current action to finish."
             : null);
         return {
@@ -200,9 +227,12 @@ export const useMessageListCommands = ({
           label: action.label,
           shortcutId: actionShortcuts.get(action.id),
           tone: action.destructive === true ? "destructive" : undefined,
-          ...(unavailableReason === null
+          ...(unavailableReason === null && action.onSelect !== undefined
             ? { execute: action.onSelect, state: "available" }
-            : { reason: unavailableReason, state: "unavailable" }),
+            : {
+                reason: unavailableReason ?? "This action is unavailable.",
+                state: "unavailable",
+              }),
         };
       }),
       {
@@ -241,6 +271,18 @@ export const useMessageListCommands = ({
           ? { execute: onSelectAll, state: "available" }
           : { reason: selectAllReason, state: "unavailable" }),
       },
+      ...(selectAllMatching === null
+        ? []
+        : [
+            {
+              group: "Conversations",
+              icon: CheckListIcon,
+              id: "list-select-all-matching",
+              keywords: "bulk every all messages search",
+              label: "Select all matching messages",
+              ...selectAllMatching,
+            } satisfies AppCommand,
+          ]),
       {
         group: "Conversations",
         icon: Cancel01Icon,
