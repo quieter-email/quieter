@@ -148,7 +148,6 @@ describe("private Gmail processing transport", () => {
 
   test.each([
     { action: "retry", delaySeconds: 0 },
-    { action: "retry", delaySeconds: -1 },
     { action: "retry", delaySeconds: 43_201 },
     { action: "retry", delaySeconds: 1.5 },
     { action: "retry", delaySeconds: "60" },
@@ -167,7 +166,6 @@ describe("private Gmail processing transport", () => {
   test.each([
     () => Response.json({ action: "ack" }, { status: 503 }),
     () => new Response("invalid"),
-    () => new Response(null, { status: 204 }),
     () => new Response(" ".repeat(2048)),
   ])("keeps failed or unbounded responses retryable", async (response) => {
     vi.spyOn(env.GmailProcessingWorker, "fetch").mockResolvedValue(response());

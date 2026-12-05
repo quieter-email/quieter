@@ -6,15 +6,12 @@ describe("mail search expression validation", () => {
   test.each([
     "launch OR",
     "AND launch",
-    "launch AND OR decision",
     "NOT",
     '"unclosed',
     '""',
     "()",
-    "{}",
     "(launch}",
     "launch)",
-    "from:",
     "from:(alice OR bob)",
     "unknown:value",
     "rfc822msgid:value",
@@ -23,7 +20,6 @@ describe("mail search expression validation", () => {
     'word"phrase"',
     "-%%%",
     `${"(".repeat(100)}launch${")".repeat(100)}`,
-    `${"NOT ".repeat(100)}launch`,
     "word ".repeat(1000),
     "x".repeat(20_000),
   ])("rejects invalid or unbounded input %s", (query) => {

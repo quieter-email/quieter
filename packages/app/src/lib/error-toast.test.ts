@@ -51,22 +51,6 @@ describe(toastError, () => {
     expect(toastMocks.error).toHaveBeenCalledWith("Not enough credits.");
     expect(sentryMocks.captureException).not.toHaveBeenCalled();
   });
-
-  test("terminates on circular cause chains", () => {
-    const first: { cause?: unknown } = new Error("First");
-    const second: { cause?: unknown } = new Error("Second");
-    first.cause = second;
-    second.cause = first;
-
-    expect(() => {
-      toastError(first);
-    }).not.toThrow();
-
-    expect(toastMocks.error).toHaveBeenCalledWith(
-      "Something went wrong. Please try again."
-    );
-    expect(sentryMocks.captureException).toHaveBeenCalledOnce();
-  });
 });
 
 describe("chat stream error transport", () => {

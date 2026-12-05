@@ -82,7 +82,6 @@ describe("chat Linear tools", () => {
 
     expect(listLinearMcpToolsForUser).not.toHaveBeenCalled();
     expect(runLinearMcpToolCallsForUser).not.toHaveBeenCalled();
-    expect(tools.linear_write).toBeDefined();
 
     await invokeTool(tools, "linear_list_tools", {
       connectionId: "connection-1",

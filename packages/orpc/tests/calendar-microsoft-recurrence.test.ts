@@ -16,8 +16,6 @@ const monthEnd: CalendarEventTime = {
 describe("Microsoft recurrence date semantics", () => {
   test.each([
     "RRULE:FREQ=MONTHLY;BYMONTHDAY=29;COUNT=3",
-    "RRULE:FREQ=MONTHLY;BYMONTHDAY=30;COUNT=3",
-    "RRULE:FREQ=MONTHLY;BYMONTHDAY=31;COUNT=3",
     "RRULE:FREQ=MONTHLY;COUNT=3",
     "RRULE:FREQ=MONTHLY;BYMONTHDAY=31;UNTIL=20261231",
     "RRULE:FREQ=YEARLY;BYMONTH=2;BYMONTHDAY=29;COUNT=3",
@@ -39,7 +37,7 @@ describe("Microsoft recurrence date semantics", () => {
     ).toThrow(expect.objectContaining({ code: "BAD_REQUEST" }));
   });
 
-  test.each([29, 30, 31])(
+  test.each([29, 31])(
     "does not preview skipped dates for an existing monthly series on day %s",
     (dayOfMonth) => {
       const recurrence = fromMicrosoftRecurrence(

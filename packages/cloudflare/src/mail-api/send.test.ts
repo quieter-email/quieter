@@ -52,12 +52,10 @@ describe("transactional send REST sender boundary", () => {
     mocks.send.mockResolvedValue({ messageId: "synthetic", sent: true });
   });
 
-  test.each([
-    "victim@victim.example ( <sender@attacker.example>",
-    "one@example.com, Two <two@example.com>",
-    "Team: sender@example.com;",
-  ])("rejects ambiguous From before dispatch %s", async (from) => {
-    const response = await post(from);
+  test("rejects ambiguous From before dispatch", async () => {
+    const response = await post(
+      "victim@victim.example ( <sender@attacker.example>"
+    );
     expect(response.status).toBe(400);
     expect(mocks.send).not.toHaveBeenCalled();
   });

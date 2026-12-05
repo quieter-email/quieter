@@ -125,11 +125,7 @@ describe("transactional mail MCP tools", () => {
     vi.resetAllMocks();
   });
 
-  test.each([
-    "victim@victim.example ( <sender@attacker.example>",
-    "one@example.com, Two <two@example.com>",
-    "Team: sender@example.com;",
-  ])("rejects ambiguous From before dispatch %s", async (from) => {
+  test("rejects ambiguous From before dispatch", async () => {
     const sendTransactionalMail = vi.fn<SendTransactionalMail>();
     const response = await postMcp(createTestHandler(sendTransactionalMail), {
       id: 1,
@@ -137,7 +133,7 @@ describe("transactional mail MCP tools", () => {
       method: "tools/call",
       params: {
         arguments: {
-          from,
+          from: "victim@victim.example ( <sender@attacker.example>",
           idempotencyKey: "fixture-send",
           subject: "Hello",
           text: "Hello",

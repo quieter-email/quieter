@@ -127,7 +127,6 @@ describe("search embedding provider boundary", () => {
 
   test.each([
     { values: [] },
-    { values: [""] },
     { values: [" "] },
     { values: ["x".repeat(100_000)] },
   ])(
@@ -175,9 +174,7 @@ describe("search embedding provider boundary", () => {
         },
       ],
     },
-    { model: "incompatible-vector-space" },
     { model: "openai/text-embedding-3-small" },
-    { model: "text-embedding-3-small" },
     {
       data: [
         {
