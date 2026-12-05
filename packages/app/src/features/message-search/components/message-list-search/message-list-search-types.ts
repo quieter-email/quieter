@@ -1,3 +1,4 @@
+import type { SearchFilterChip } from "@quieter/app/features/message-search/state/message-list-search-state";
 import type { MailCategory } from "@quieter/mail/data-plane";
 import type { RefObject } from "react";
 
@@ -21,15 +22,7 @@ export type MessageListSearchProps = {
   }[];
 };
 
-export type PendingFocusTarget =
-  | { kind: "segment"; index: number; selectAll?: boolean; toEnd?: boolean }
-  | { kind: "text"; index?: number; toEnd?: boolean };
-
-export type DropdownDirection = "next" | "previous";
-
-export type SearchOverlayState = {
-  activeDateFilterIndex: number | null;
-  activeDropdownIndex: number | null;
-  datePopoverLeft: number;
-  isDropdownOpen: boolean;
+export type SearchFilterRow = {
+  id: string;
+  filter: SearchFilterChip;
 };

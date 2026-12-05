@@ -1,9 +1,22 @@
-import type { DropdownDirection } from "@quieter/app/features/message-search/components/message-list-search/message-list-search-types";
 import { normalizeLabelSelectionKey } from "@quieter/app/features/message-search/state/message-list-search-state";
 import type { SearchFilterChip } from "@quieter/app/features/message-search/state/message-list-search-state";
 import { isRepeatableMailSearchFilter } from "@quieter/mail/search";
 
 export { serializeStructuredSearchState } from "@quieter/mail/search";
+
+export const searchDateOperatorLabels = {
+  after: "After",
+  before: "Before",
+  newer_than: "Within last",
+  older_than: "Older than",
+};
+
+export type DateSearchFilterType = keyof typeof searchDateOperatorLabels;
+
+export const isSearchDateType = (
+  type: SearchFilterChip["type"]
+): type is DateSearchFilterType =>
+  Object.hasOwn(searchDateOperatorLabels, type);
 
 export const formatDateFilterValue = (date: Date) =>
   String(
@@ -13,59 +26,8 @@ export const formatDateFilterValue = (date: Date) =>
     )
   );
 
-export const parseDateFilterValue = (value: string): Date | undefined => {
-  if (/^-?\d{1,12}$/u.test(value.trim())) {
-    return new Date(Number(value) * 1000);
-  }
-  const match = /^(?<year>\d{4})\/(?<month>\d{1,2})\/(?<day>\d{1,2})$/u.exec(
-    value.trim()
-  );
-  if (!match) {
-    return undefined;
-  }
-
-  const year = Number(match.groups?.year);
-  const month = Number(match.groups?.month);
-  const day = Number(match.groups?.day);
-  const date = new Date(year, month - 1, day);
-  if (
-    Number.isNaN(date.getTime()) ||
-    date.getFullYear() !== year ||
-    date.getMonth() !== month - 1 ||
-    date.getDate() !== day
-  ) {
-    return undefined;
-  }
-
-  return date;
-};
-
-export const getDropdownDirection = (key: string): DropdownDirection | null => {
-  if (key === "ArrowDown") {
-    return "next";
-  }
-  if (key === "ArrowUp") {
-    return "previous";
-  }
-  return null;
-};
-
-export const isDateFilter = ({ type }: SearchFilterChip) =>
-  type === "after" || type === "before";
-
 export const isFixedValueFilter = ({ type }: SearchFilterChip) =>
   type === "has" || type === "is";
-
-export const shouldFocusFilterValueEnd = (
-  filter: SearchFilterChip | undefined
-) => !!filter && filter.type !== "label" && !isFixedValueFilter(filter);
-
-export const isCaretAtStart = (input: HTMLInputElement) =>
-  input.selectionStart === 0 && input.selectionEnd === 0;
-
-export const isCaretAtEnd = (input: HTMLInputElement) =>
-  input.selectionStart === input.value.length &&
-  input.selectionEnd === input.value.length;
 
 export const findLabelFilterIndex = (
   filters: readonly SearchFilterChip[],
