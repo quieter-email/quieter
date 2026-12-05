@@ -41,7 +41,8 @@ export const SidebarNavItem = ({
 }: SidebarNavItemProps) => (
   <div
     className={cn("group relative flex w-full items-center rounded-md py-px", {
-      "hover:bg-control-hover": active !== true,
+      "hover:bg-control-hover [[data-popover-popup]_&]:hover:bg-popover-highlight":
+        active !== true,
     })}
     onMouseEnter={onMouseEnter}
     onMouseLeave={onMouseLeave}
