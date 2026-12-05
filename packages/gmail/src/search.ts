@@ -5,14 +5,18 @@ import {
 import { parseMailSearchExpression } from "@quieter/mail/search-expression";
 import type { MailSearchExpression } from "@quieter/mail/search-expression";
 
-const serializeExpression = (
+export const serializeGmailSearchExpression = (
   expression: MailSearchExpression,
   negated = false,
   parent?: "and" | "or"
 ): string => {
   switch (expression.type) {
     case "not": {
-      return serializeExpression(expression.operand, !negated, parent);
+      return serializeGmailSearchExpression(
+        expression.operand,
+        !negated,
+        parent
+      );
     }
     case "and":
     case "or": {
@@ -22,7 +26,7 @@ const serializeExpression = (
         join = type === "and" ? "or" : "and";
       }
       const operator = join === "or" ? " OR " : " ";
-      const terms = `${serializeExpression(left, negated, join)}${operator}${serializeExpression(right, negated, join)}`;
+      const terms = `${serializeGmailSearchExpression(left, negated, join)}${operator}${serializeGmailSearchExpression(right, negated, join)}`;
       if (join === parent) {
         return terms;
       }
@@ -59,5 +63,7 @@ export const translateGmailSearchQuery = (query: string | undefined) => {
     return query;
   }
   const expression = parseMailSearchExpression(query);
-  return expression === null ? undefined : serializeExpression(expression);
+  return expression === null
+    ? undefined
+    : serializeGmailSearchExpression(expression);
 };

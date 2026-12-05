@@ -13,6 +13,7 @@ import {
   drainMailAgentRuns,
   reportPendingMailAgentUsage,
 } from "@quieter/orpc/mail-agent";
+import { listDueBulkMailboxes } from "@quieter/orpc/mail-bulk-jobs";
 import { cleanupMailCommandReceipts } from "@quieter/orpc/mail-command-retention";
 import {
   backfillMissingMailImportanceWork,
@@ -46,6 +47,8 @@ import type { MailMaintenanceDispatch } from "./mail-maintenance-tasks";
 import { requestErrorResponse } from "./request-error";
 import { reportWorkerError, withSentryReporting } from "./worker-runtime";
 
+export { GmailProjectQuota } from "./gmail-project-quota";
+
 type Pending = {
   cursor: string | null;
   dueAt: number | null;
@@ -54,14 +57,29 @@ type Pending = {
   task: MailMaintenanceDispatch["task"];
 };
 
+const wakeMaintenance = async (env: Env, dispatch: MailMaintenanceDispatch) => {
+  const identity = JSON.stringify([dispatch.task, dispatch.scopeKey]);
+  await env.MailMaintenanceScheduler.getByName(identity).wake(dispatch);
+};
+
 const wakeSearchEnrollment = async (env: Env) => {
-  const task = "semantic-index-enroll";
-  const scopeKey = "global";
   if (serverEnv.QUIETER_DEPLOYMENT_ENV !== "local") {
-    await env.MailMaintenanceScheduler.getByName(
-      JSON.stringify([task, scopeKey])
-    ).wake({ dueAt: Date.now() + searchEnrollmentIntervalMs, scopeKey, task });
+    await wakeMaintenance(env, {
+      dueAt: Date.now() + searchEnrollmentIntervalMs,
+      scopeKey: "global",
+      task: "semantic-index-enroll",
+    });
   }
+};
+
+const wakeDueBulkMailboxes = async (env: Env) => {
+  const mailboxIds = await listDueBulkMailboxes();
+  await Promise.all(
+    mailboxIds.map(async (scopeKey) => {
+      await wakeMaintenance(env, { scopeKey, task: "bulk-mail-jobs" });
+    })
+  );
+  return { mailboxesScheduled: mailboxIds.length };
 };
 
 export class MailMaintenanceScheduler extends DurableObject<Env> {
@@ -113,7 +131,8 @@ export class MailMaintenanceScheduler extends DurableObject<Env> {
         async () =>
           await runMailMaintenance(
             { scopeKey: pending.scopeKey, task: pending.task },
-            pending.cursor
+            pending.cursor,
+            this.env
           )
       );
       ({ nextWakeAt } = result);
@@ -158,6 +177,13 @@ export default withSentryReporting({
     if (request.method !== "POST") {
       return new Response(null, { status: 405 });
     }
+    if (pathname === "/internal/maintenance/bulk-mail-jobs") {
+      return Response.json(
+        await withRequestDatabaseClient(
+          async () => await wakeDueBulkMailboxes(env)
+        )
+      );
+    }
     let registrations: MailMaintenanceDispatch[];
     if (pathname === "/internal/maintenance/bootstrap") {
       registrations = mailMaintenanceBootstrap;
@@ -177,14 +203,8 @@ export default withSentryReporting({
       return new Response(null, { status: 404 });
     }
     await Promise.all(
-      registrations.map(async (registration) => {
-        const identity = JSON.stringify([
-          registration.task,
-          registration.scopeKey,
-        ]);
-        await env.MailMaintenanceScheduler.getByName(identity).wake(
-          registration
-        );
+      registrations.map(async (dispatch) => {
+        await wakeMaintenance(env, dispatch);
       })
     );
     return new Response(null, { status: 204 });
@@ -203,8 +223,10 @@ export default withSentryReporting({
           wakeSearchEnrollment(env),
           runMailMaintenance(
             { scopeKey: "global", task: "billing-recovery" },
-            null
+            null,
+            env
           ),
+          wakeDueBulkMailboxes(env),
           recoverMailSends(),
           processPendingAiMemoryEvents(globalScope),
           mailboxLanes

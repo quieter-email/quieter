@@ -27,18 +27,19 @@ export const createInfrastructure = async (input: {
     appDatabase,
     context.releaseEnvironment.MAIL_DISPATCH_URL
   );
-  const mailMaintenance = createMailMaintenanceResources(
-    context,
-    secretBindings,
-    appDatabase,
-    updates.url
-  );
   const gmail = createGmailResources(
     context,
     secretBindings,
     secretResources,
     appDatabase,
     updates
+  );
+  const mailMaintenance = createMailMaintenanceResources(
+    context,
+    secretBindings,
+    appDatabase,
+    updates.url,
+    gmail
   );
   if (
     context.env.QUIETER_GMAIL_EVENTS_ENABLED === true &&

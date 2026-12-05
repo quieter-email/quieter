@@ -143,6 +143,7 @@ export const orpcActions = {
       "write",
       "Snooze a conversation or bring it back to the inbox.",
     ],
+    bulkJobs: "internal",
     cancelManagedRuleBackfill: [
       "write",
       "Stop applying a managed mailbox rule to existing mail.",

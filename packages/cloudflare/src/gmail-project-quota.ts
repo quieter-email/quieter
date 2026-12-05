@@ -15,12 +15,20 @@ const MAX_QUOTA_SHARDS = 16;
 const MAX_REQUEST_UNITS = 3000;
 const CREDIT_TTL_MS = 2000;
 const LANE_SHARE = { background: 0.4, fresh: 0.55, watch: 0.05 } as const;
+const BULK_BACKGROUND_SHARE = 0.1;
+const BULK_ACCOUNT_UNITS_PER_MINUTE = 600;
+const BULK_BURST_UNITS = 400;
+const BULK_BACKGROUND_HEADROOM = 512;
 type QuotaLane = keyof typeof LANE_SHARE;
 type Credit = { units: number; validUntil: number };
 type QuotaPool = { available: number; updatedAt: number };
 type QuotaDecision =
   | { kind: "granted"; credit: Credit }
   | { kind: "deferred"; retryAt: number };
+type BulkQuotaContext = {
+  emailAddress: string;
+  task: "bulk-mail-jobs";
+};
 
 const gmailShardCount = () =>
   Math.min(
@@ -46,6 +54,27 @@ const modelShardCount = () =>
     )
   );
 
+const gmailLaneUnitsPerMinute = (lane: QuotaLane) =>
+  (serverEnv.QUIETER_GMAIL_BACKGROUND_QUOTA_UNITS_PER_MINUTE *
+    LANE_SHARE[lane]) /
+  gmailShardCount();
+
+const refillQuota = (
+  past: QuotaPool | undefined,
+  now: number,
+  burst: number,
+  unitsPerMinute: number
+) => {
+  const rate = (unitsPerMinute - burst) / (60_000 + CREDIT_TTL_MS);
+  const units = Math.min(
+    burst,
+    past === undefined
+      ? burst
+      : past.available + Math.max(0, now - past.updatedAt) * rate
+  );
+  return { rate, units };
+};
+
 export class GmailProjectQuota extends DurableObject<Env> {
   #acquire(input: {
     bucket: QuotaLane | "model";
@@ -68,14 +97,11 @@ export class GmailProjectQuota extends DurableObject<Env> {
           kind: "granted",
         };
       }
-      const rate =
-        (input.requestsPerMinute - input.burst) / (60_000 + CREDIT_TTL_MS);
-      const past = kv.get<QuotaPool>(input.bucket);
-      const units = Math.min(
+      const { rate, units } = refillQuota(
+        kv.get<QuotaPool>(input.bucket),
+        now,
         input.burst,
-        past === undefined
-          ? input.burst
-          : past.available + Math.max(0, now - past.updatedAt) * rate
+        input.requestsPerMinute
       );
       if (units < input.needed) {
         return {
@@ -102,10 +128,77 @@ export class GmailProjectQuota extends DurableObject<Env> {
       bucket: lane,
       burst: lane === "watch" ? 100 : MAX_REQUEST_UNITS,
       needed,
-      requestsPerMinute:
-        (serverEnv.QUIETER_GMAIL_BACKGROUND_QUOTA_UNITS_PER_MINUTE *
-          LANE_SHARE[lane]) /
-        gmailShardCount(),
+      requestsPerMinute: gmailLaneUnitsPerMinute(lane),
+    });
+  }
+
+  acquireBulk(accountHash: string, needed: number): number | null {
+    if (needed > BULK_BURST_UNITS) {
+      throw new Error("Bulk Gmail requests must fit the account quota burst.");
+    }
+
+    // oxlint-disable-next-line node/no-sync -- All three quota pools commit together in Cloudflare's SQLite storage.
+    return this.ctx.storage.transactionSync(() => {
+      const { kv } = this.ctx.storage;
+      const now = Date.now();
+      const blockedUntil = kv.get<number>("blockedUntil") ?? 0;
+      if (blockedUntil > now) {
+        return blockedUntil;
+      }
+
+      const background = gmailLaneUnitsPerMinute("background");
+      const pools = [
+        {
+          burst: MAX_REQUEST_UNITS,
+          headroom: BULK_BACKGROUND_HEADROOM,
+          key: "background",
+          unitsPerMinute: background,
+        },
+        {
+          burst: BULK_BURST_UNITS,
+          headroom: 0,
+          key: "bulk",
+          unitsPerMinute: background * BULK_BACKGROUND_SHARE,
+        },
+        {
+          burst: BULK_BURST_UNITS,
+          headroom: 0,
+          key: `bulk-account:${accountHash}`,
+          unitsPerMinute: BULK_ACCOUNT_UNITS_PER_MINUTE,
+        },
+      ].map(({ burst, headroom, key, unitsPerMinute }) => {
+        const { rate, units } = refillQuota(
+          kv.get<QuotaPool>(key),
+          now,
+          burst,
+          unitsPerMinute
+        );
+        return {
+          headroom,
+          key,
+          rate,
+          units,
+        };
+      });
+
+      if (pools.some(({ units, headroom }) => units < needed + headroom)) {
+        // A retried slice may repeat reads before it reaches the deferred call.
+        return (
+          now +
+          Math.ceil(
+            Math.max(
+              ...pools.map(
+                ({ headroom, rate, units }) =>
+                  (BULK_BURST_UNITS + headroom - units) / rate
+              )
+            )
+          )
+        );
+      }
+      for (const { key, units } of pools) {
+        kv.put(key, { available: units - needed, updatedAt: now });
+      }
+      return null;
     });
   }
 
@@ -172,13 +265,16 @@ const consumeQuota = async (input: {
 
 export const withProjectGmailQuota = async <T>(
   env: Pick<Env, "GmailProjectQuota">,
-  dispatch: GmailDispatch,
+  dispatch: GmailDispatch | BulkQuotaContext,
   execute: () => Promise<T>
 ) => {
+  const bulk = dispatch.task === "bulk-mail-jobs";
   const digest = new Uint8Array(
     await crypto.subtle.digest(
       "SHA-256",
-      new TextEncoder().encode(dispatch.mailboxId)
+      new TextEncoder().encode(
+        bulk ? dispatch.emailAddress.trim().toLowerCase() : dispatch.mailboxId
+      )
     )
   );
   const hash = digest[0] ?? 0;
@@ -210,7 +306,7 @@ export const withProjectGmailQuota = async <T>(
     if (failed !== undefined) {
       reportWorkerError(failed.reason, {
         category: "gmail_provider_quota_pause_failed",
-        route: "queue",
+        route: bulk ? dispatch.task : "queue",
       });
     }
   };
@@ -226,13 +322,25 @@ export const withProjectGmailQuota = async <T>(
         if (pausedUntil > now) {
           throw new GmailBackgroundQuotaDeferredError(pausedUntil);
         }
+        const shard = hash % gmailShardCount();
+        if (bulk) {
+          const retryAt = await quotaStub("gmail", shard).acquireBulk(
+            digest.toHex(),
+            needed
+          );
+          if (retryAt !== null) {
+            throw new GmailBackgroundQuotaDeferredError(
+              Math.max(now + 250, retryAt) + Math.floor(Math.random() * 1000)
+            );
+          }
+          return;
+        }
         const preferred = gmailDispatchUsesFreshQueue(dispatch)
           ? "fresh"
           : "background";
         const lane = purpose === "watch" ? "watch" : preferred;
         const choices: readonly QuotaLane[] =
           lane === "background" ? [lane] : [lane, "background"];
-        const shard = hash % gmailShardCount();
         let earliest = Infinity;
         for (const choice of choices) {
           const retryAt = await consumeQuota({
@@ -251,8 +359,11 @@ export const withProjectGmailQuota = async <T>(
         );
       },
     },
-    async () =>
-      await withAiProviderAdmission(
+    async () => {
+      if (bulk) {
+        return await execute();
+      }
+      return await withAiProviderAdmission(
         {
           observeRateLimit: async (retryAfterMs) => {
             await pause("model", Math.max(10_000, retryAfterMs));
@@ -284,6 +395,7 @@ export const withProjectGmailQuota = async <T>(
           },
         },
         execute
-      )
+      );
+    }
   );
 };

@@ -1,6 +1,7 @@
 import { COMPATIBILITY_DATE } from "@quieter/cloudflare/compatibility-date";
 
 import type { createAppDatabase } from "./database";
+import type { createGmailResources } from "./gmail";
 import {
   cloudflareWorkerBuild,
   cloudflareWorkerObservability,
@@ -13,7 +14,11 @@ export const createMailMaintenanceResources = (
   context: DeploymentContext,
   secretBindings: SecretBindings,
   appDatabase: ReturnType<typeof createAppDatabase>,
-  updatesUrl: $util.Input<string>
+  updatesUrl: $util.Input<string>,
+  gmail: Pick<
+    ReturnType<typeof createGmailResources>,
+    "processingWorker" | "projectQuota"
+  >
 ) => {
   const sentryDsnBinding = requireSecretBinding(secretBindings, "SENTRY_DSN");
   const eventsEnabled =
@@ -24,6 +29,7 @@ export const createMailMaintenanceResources = (
       className: "MailMaintenanceScheduler",
     }
   );
+  const gmailProcessingScript = gmail.processingWorker?.nodes.worker.scriptName;
   const worker = new sst.cloudflare.Worker("MailMaintenanceHandler", {
     build: {
       esbuild: {
@@ -44,6 +50,9 @@ export const createMailMaintenanceResources = (
       ),
       MAIL_UPDATES_URL: updatesUrl,
       QUIETER_GMAIL_AI_AUTOMATION_ENABLED: context.mailAutomationAiEnabled,
+      QUIETER_GMAIL_BACKGROUND_QUOTA_UNITS_PER_MINUTE: String(
+        context.env.QUIETER_GMAIL_BACKGROUND_QUOTA_UNITS_PER_MINUTE
+      ),
       QUIETER_GMAIL_MAILBOX_LANES: String(context.gmailPubSubEnabled),
       QUIETER_MAIL_MAINTENANCE_EVENTS_ENABLED: String(eventsEnabled),
       R2_ACCOUNT_ID: context.env.R2_ACCOUNT_ID ?? "",
@@ -53,6 +62,7 @@ export const createMailMaintenanceResources = (
     handler: "packages/cloudflare/src/mail-maintenance-worker.ts",
     link: [
       scheduler,
+      gmail.projectQuota,
       appDatabase,
       sentryDsnBinding,
       ...(
@@ -86,9 +96,24 @@ export const createMailMaintenanceResources = (
     ],
     migrations: [
       { newSqliteClasses: [scheduler.className], tag: "maintenance-v1" },
+      {
+        newSqliteClasses: [gmail.projectQuota.className],
+        tag: "maintenance-gmail-quota-v1",
+      },
     ],
     transform: {
       worker(args) {
+        if (gmailProcessingScript !== undefined) {
+          args.bindings = $util
+            .all([args.bindings, gmailProcessingScript])
+            .apply(([bindings, scriptName]) =>
+              (bindings ?? []).map((binding) =>
+                binding.name === "GmailProjectQuota"
+                  ? { ...binding, scriptName }
+                  : binding
+              )
+            );
+        }
         args.observability = cloudflareWorkerObservability;
       },
     },

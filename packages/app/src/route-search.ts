@@ -102,6 +102,7 @@ const connectorOAuthRetry = connectorOAuthRetryTicketSchema
   .catch(undefined);
 
 export const mailboxSearchSchema = z.object({
+  bulkJobId: optionalMinLengthSearchString(),
   calendarConnectionId: optionalMinLengthSearchString(),
   // oxlint-disable-next-line unicorn/no-useless-undefined -- Zod requires an explicit fallback for invalid optional URL fields.
   calendarDate: calendarDateSchema.optional().catch(undefined),

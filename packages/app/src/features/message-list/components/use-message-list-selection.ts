@@ -16,6 +16,7 @@ const SCROLL_WAIT_TIMEOUT_MS = 600;
 const FRAME_DELAY_MS = 32;
 
 type SelectionState = {
+  allMatching: boolean;
   scopeKey: string;
   selectedThreadIds: Set<string>;
   selectionAnchorThreadId: string | null;
@@ -54,6 +55,7 @@ export const useMessageListSelection = ({
     [threadedMessages]
   );
   const [selectionState, setSelectionState] = useState<SelectionState>(() => ({
+    allMatching: false,
     scopeKey: selectionScopeKey,
     selectedThreadIds: new Set(),
     selectionAnchorThreadId: null,
@@ -64,27 +66,34 @@ export const useMessageListSelection = ({
       selectionState.scopeKey === selectionScopeKey
         ? selectionState
         : {
+            allMatching: false,
             scopeKey: selectionScopeKey,
             selectedThreadIds: new Set<string>(),
             selectionAnchorThreadId: null,
           },
     [selectionScopeKey, selectionState]
   );
-  const selectedThreadIds = useMemo(
-    () =>
-      preserveSelectionWhileEmpty
-        ? scopedSelectionState.selectedThreadIds
-        : new Set(
-            [...scopedSelectionState.selectedThreadIds].filter((threadId) =>
-              loadedThreadIdSet.has(threadId)
-            )
-          ),
-    [
-      loadedThreadIdSet,
-      preserveSelectionWhileEmpty,
-      scopedSelectionState.selectedThreadIds,
-    ]
-  );
+  const allMatching =
+    scopedSelectionState.allMatching &&
+    (preserveSelectionWhileEmpty || loadedThreadIdSet.size > 0);
+  const selectedThreadIds = useMemo(() => {
+    if (preserveSelectionWhileEmpty) {
+      return scopedSelectionState.selectedThreadIds;
+    }
+    if (allMatching) {
+      return loadedThreadIdSet;
+    }
+    return new Set(
+      [...scopedSelectionState.selectedThreadIds].filter((threadId) =>
+        loadedThreadIdSet.has(threadId)
+      )
+    );
+  }, [
+    allMatching,
+    loadedThreadIdSet,
+    preserveSelectionWhileEmpty,
+    scopedSelectionState.selectedThreadIds,
+  ]);
   const selectionAnchorThreadId = (() => {
     const anchorId = scopedSelectionState.selectionAnchorThreadId;
     if (
@@ -97,10 +106,12 @@ export const useMessageListSelection = ({
   })();
   if (
     selectionState.scopeKey !== selectionScopeKey ||
+    selectionState.allMatching !== allMatching ||
     selectionState.selectedThreadIds.size !== selectedThreadIds.size ||
     selectionState.selectionAnchorThreadId !== selectionAnchorThreadId
   ) {
     setSelectionState({
+      allMatching,
       scopeKey: selectionScopeKey,
       selectedThreadIds,
       selectionAnchorThreadId,
@@ -222,11 +233,13 @@ export const useMessageListSelection = ({
           : null;
 
       return {
-        selectedThreadIds: new Set(
-          [...current.selectedThreadIds].filter((threadId) =>
-            loadedThreadIdSet.has(threadId)
-          )
-        ),
+        selectedThreadIds: current.allMatching
+          ? new Set(loadedThreadIdSet)
+          : new Set(
+              [...current.selectedThreadIds].filter((threadId) =>
+                loadedThreadIdSet.has(threadId)
+              )
+            ),
         selectionAnchorThreadId: resolvedAnchor,
       };
     },
@@ -244,6 +257,7 @@ export const useMessageListSelection = ({
       }
     ) => {
       setSelectionState((current) => ({
+        allMatching: false,
         scopeKey: selectionScopeKey,
         ...updater(getCurrentSelectionState(current)),
       }));
@@ -253,6 +267,7 @@ export const useMessageListSelection = ({
 
   const clearSelection = useCallback(() => {
     setSelectionState({
+      allMatching: false,
       scopeKey: selectionScopeKey,
       selectedThreadIds: new Set(),
       selectionAnchorThreadId: null,
@@ -262,6 +277,7 @@ export const useMessageListSelection = ({
   const selectSingleThread = useCallback(
     (threadId: string) => {
       setSelectionState({
+        allMatching: false,
         scopeKey: selectionScopeKey,
         selectedThreadIds: new Set([threadId]),
         selectionAnchorThreadId: threadId,
@@ -391,10 +407,11 @@ export const useMessageListSelection = ({
     [setSelection]
   );
 
-  const toggleAllLoadedThreads = useCallback(
-    (selected: boolean) => {
+  const setLoadedThreadsSelected = useCallback(
+    (selected: boolean, matching: boolean) => {
       const firstThreadId = threadedMessages[0]?.threadId ?? null;
       setSelectionState({
+        allMatching: selected && matching,
         scopeKey: selectionScopeKey,
         selectedThreadIds: selected
           ? new Set(threadedMessages.map((thread) => thread.threadId))
@@ -404,6 +421,15 @@ export const useMessageListSelection = ({
     },
     [selectionScopeKey, threadedMessages]
   );
+  const toggleAllLoadedThreads = useCallback(
+    (selected: boolean) => {
+      setLoadedThreadsSelected(selected, false);
+    },
+    [setLoadedThreadsSelected]
+  );
+  const selectAllMatching = useCallback(() => {
+    setLoadedThreadsSelected(true, true);
+  }, [setLoadedThreadsSelected]);
 
   const handleThreadSelectionPress = useCallback(
     (thread: ThreadListEntry, gesture: ThreadPressGesture) => {
@@ -611,6 +637,7 @@ export const useMessageListSelection = ({
   );
 
   return {
+    allMatching,
     allSelected,
     clearSelection,
     consumeFocusRingRequest,
@@ -627,6 +654,7 @@ export const useMessageListSelection = ({
     requestFocusRing,
     scrollListToTop,
     scrollRef,
+    selectAllMatching,
     selectSingleThread,
     selectedThreadIds,
     selectedThreads,

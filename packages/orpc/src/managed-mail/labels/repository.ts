@@ -11,7 +11,7 @@ import {
   managedMailMessage,
   managedMailMessageLabel,
 } from "@quieter/database/schema";
-import { and, eq, inArray, ne } from "drizzle-orm";
+import { and, asc, eq, inArray, ne } from "drizzle-orm";
 
 import { publishMailboxChange } from "../../mailbox-changes";
 import { appendManagedMailboxContentChange } from "../changes";
@@ -61,6 +61,22 @@ export const updateManagedMessageLabelAssignments = async (input: {
       ? []
       : [...new Set(input.removeLabelIds)];
   const { database } = input;
+  if (
+    input.messageIds.length > 0 &&
+    (addLabelIds.length > 0 || removeLabelIds.length > 0)
+  ) {
+    await database
+      .select({ id: managedMailMessage.id })
+      .from(managedMailMessage)
+      .where(
+        and(
+          eq(managedMailMessage.mailboxId, input.mailboxId),
+          inArray(managedMailMessage.id, input.messageIds)
+        )
+      )
+      .orderBy(asc(managedMailMessage.id))
+      .for("update");
+  }
   await assertManagedLabelsBelongToMailbox(
     input.mailboxId,
     [...addLabelIds, ...removeLabelIds],
@@ -68,6 +84,7 @@ export const updateManagedMessageLabelAssignments = async (input: {
   );
 
   const changedMessageIds = new Set<string>();
+  const createdAt = new Date();
   if (removeLabelIds.length > 0 && input.messageIds.length > 0) {
     const removed = await database
       .delete(managedMailMessageLabel)
@@ -91,7 +108,7 @@ export const updateManagedMessageLabelAssignments = async (input: {
         input.messageIds.flatMap((messageId) =>
           addLabelIds.map((labelId) => ({
             assignedByUserId: input.userId ?? null,
-            createdAt: new Date(),
+            createdAt,
             id: randomUUID(),
             labelId,
             mailboxId: input.mailboxId,
@@ -111,6 +128,18 @@ export const updateManagedMessageLabelAssignments = async (input: {
     for (const { messageId } of added) {
       changedMessageIds.add(messageId);
     }
+  }
+
+  if (changedMessageIds.size > 0) {
+    await database
+      .update(managedMailMessage)
+      .set({ updatedAt: new Date() })
+      .where(
+        and(
+          eq(managedMailMessage.mailboxId, input.mailboxId),
+          inArray(managedMailMessage.id, [...changedMessageIds])
+        )
+      );
   }
 
   const assignments =

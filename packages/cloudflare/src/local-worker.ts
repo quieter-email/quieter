@@ -66,6 +66,12 @@ export default {
       await repairMailDispatch(env);
       return new Response(null, { status: 204 });
     }
+    if (url.pathname === "/__dev/bulk-mail-jobs") {
+      return await env.MAIL_MAINTENANCE.fetch(
+        "https://maintenance.internal/internal/maintenance/bulk-mail-jobs",
+        { method: "POST" }
+      );
+    }
     if (url.pathname === "/__dev/mail/seed") {
       try {
         const input = z

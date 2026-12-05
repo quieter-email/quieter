@@ -1175,6 +1175,7 @@ const listMessages = async (
     mailbox?: MailboxCategory;
     query?: string;
     includeSpamTrash?: boolean;
+    labelIds?: string[];
     signal?: AbortSignal;
   }
 ) => {
@@ -1192,12 +1193,13 @@ const listMessages = async (
         fields: GMAIL_MESSAGE_LIST_FIELDS,
         includeSpamTrash: includesSpamTrash ? true : undefined,
         labelIds:
-          options?.mailbox !== undefined &&
+          options?.labelIds ??
+          (options?.mailbox !== undefined &&
           options.mailbox !== "important" &&
           options.mailbox !== "done" &&
           options.mailbox !== "later"
             ? [MAILBOX_LABELS[options.mailbox]]
-            : undefined,
+            : undefined),
         maxResults: options?.maxResults ?? 20,
         pageToken: options?.pageToken,
         q: getListMessagesQuery(options?.mailbox, options?.query),
@@ -1242,6 +1244,63 @@ const listThreads = async (
     }
   );
 };
+
+export { serializeGmailSearchExpression } from "./search";
+
+export const listGmailBulkCandidates = async (
+  accessToken: string,
+  options: {
+    includeSpamTrash: boolean;
+    labelIds: string[];
+    maxResults: number;
+    pageToken?: string;
+    query: string;
+  }
+) => await listMessages(accessToken, options);
+
+export const listGmailBulkChanges = async (
+  accessToken: string,
+  startHistoryId: string,
+  pageToken?: string
+) => {
+  const page = await requestGmail(
+    accessToken,
+    "/gmail/v1/users/me/history",
+    listHistorySchema,
+    {
+      query: {
+        fields: GMAIL_HISTORY_FIELDS,
+        historyTypes: ["messageAdded", "messageDeleted", "labelAdded"],
+        maxResults: 500,
+        pageToken,
+        startHistoryId,
+      },
+    }
+  );
+  return page;
+};
+
+export const getGmailBulkMessageState = async (
+  accessToken: string,
+  id: string
+) =>
+  await requestGmail(
+    accessToken,
+    `/gmail/v1/users/me/messages/${encodeURIComponent(id)}`,
+    gmailMessageSchema.pick({
+      historyId: true,
+      id: true,
+      internalDate: true,
+      labelIds: true,
+      threadId: true,
+    }),
+    {
+      query: {
+        fields: "historyId,id,internalDate,labelIds,threadId",
+        format: "metadata",
+      },
+    }
+  );
 
 export const listGmailMessageIds = async (
   accessToken: string,

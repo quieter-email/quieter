@@ -11,6 +11,7 @@ import {
 } from "@quieter/ai/chat-context";
 import type { ChatModel } from "@quieter/ai/chat-models";
 import {
+  bulkMailChatReceiptSchema,
   resolveLinearToolReview,
   resolveMailMutationReview,
   resolveConnectorWriteReview,
@@ -48,7 +49,7 @@ import {
   getThreadQueryKey,
 } from "@quieter/app/lib/mail/thread-query-keys";
 import { getMailboxesQueryKey } from "@quieter/app/lib/mailboxes-query";
-import { rpc } from "@quieter/app/lib/orpc";
+import { orpc, rpc } from "@quieter/app/lib/orpc";
 import { inboxRouteApi } from "@quieter/app/lib/route-apis";
 import { useDictation } from "@quieter/app/lib/use-dictation";
 import { appFetch, getApiUrl } from "@quieter/app/runtime";
@@ -530,6 +531,42 @@ const ChatSession = ({
             const failure = quieterActionErrorSchema.safeParse(part.output);
             if (failure.success) {
               appliedReceipts.current.add(part.toolCallId);
+              toastError(failure.data, {
+                fallback: failure.data.error,
+                report: false,
+              });
+            }
+          }
+          continue;
+        }
+        if (
+          toolName === "prepare_bulk_mail" ||
+          toolName === "get_bulk_mail_status" ||
+          toolName === "stop_bulk_mail"
+        ) {
+          appliedReceipts.current.add(part.toolCallId);
+          const receipt = bulkMailChatReceiptSchema.safeParse(part.output);
+          if (receipt.success) {
+            const { job } = receipt.data;
+            const { queryKey } = orpc.mail.bulkJobs.list.queryOptions({
+              input: { mailboxId: job.mailboxId },
+            });
+            queryClient.setQueryData(queryKey, (jobs) => {
+              const current = jobs?.find(({ id }) => id === job.id);
+              return current !== undefined && current.updatedAt >= job.updatedAt
+                ? jobs
+                : [job, ...(jobs ?? []).filter(({ id }) => id !== job.id)];
+            });
+            void refreshMailQueries([queryKey]);
+            if (job.changed > 0 || job.uncertain > 0) {
+              void refreshMailQueries([
+                getMessagesQueryKey(job.mailboxId, "inbox").slice(0, 2),
+                getMailboxThreadQueriesKey(job.mailboxId),
+              ]);
+            }
+          } else {
+            const failure = quieterActionErrorSchema.safeParse(part.output);
+            if (failure.success) {
               toastError(failure.data, {
                 fallback: failure.data.error,
                 report: false,

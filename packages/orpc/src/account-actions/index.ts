@@ -1,4 +1,5 @@
 export { registerAccountActionTools } from "./account";
+export { registerBulkMailTools } from "./bulk-mail";
 export type {
   AccountActionRegistrar,
   AccountActionToolConfig,

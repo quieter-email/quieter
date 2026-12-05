@@ -27,6 +27,7 @@ export const resolveMcpScope = (scopes: string[]): McpScope | null => {
 
 export type McpAccount = {
   clientId: string;
+  consentId: string;
   email: string;
   id: string;
   name: string;
@@ -79,6 +80,7 @@ export const getMcpAccount = async (
   const [grant] = await db
     .select({
       clientId: oauthAccessToken.clientId,
+      consentId: oauthConsent.id,
       consentScopes: oauthConsent.scopes,
       email: user.email,
       id: user.id,
@@ -140,6 +142,7 @@ export const getMcpAccount = async (
 
   return {
     clientId: grant.clientId,
+    consentId: grant.consentId,
     email: grant.email,
     id: grant.id,
     name: grant.name,

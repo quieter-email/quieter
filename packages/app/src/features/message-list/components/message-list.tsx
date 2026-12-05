@@ -29,6 +29,7 @@ import {
 import type {
   MessageListBulkAction,
   MessageListBulkLabels,
+  MessageListMatchingLabels,
   MessageListProps,
 } from "@quieter/app/features/message-list/components/message-list-types";
 import { useMessageListSelection } from "@quieter/app/features/message-list/components/use-message-list-selection";
@@ -41,19 +42,22 @@ import { buildThreadListEntries } from "@quieter/app/lib/gmail/thread-list";
 import type { ThreadListEntry } from "@quieter/app/lib/gmail/thread-list";
 import type { MailboxCategory, MessageListItem } from "@quieter/app/lib/mail";
 import { labelsQueryOptions } from "@quieter/app/lib/mail/labels-query";
+import { mailboxesQueryOptions } from "@quieter/app/lib/mailboxes-query";
 import { isSandboxMailboxId } from "@quieter/app/lib/sandbox-mailbox";
 import { useElementVisible } from "@quieter/app/lib/use-element-visible";
+import type { BulkMailAction } from "@quieter/mail/bulk-jobs";
 import type { MailboxLabel } from "@quieter/mail/mailbox-organization";
 import {
   getMailConversationFolder,
   isIncomingConversationMessage,
 } from "@quieter/mail/messages";
+import { getMailSearchIssue } from "@quieter/mail/search-expression";
 import { isMailSnoozeLiveStatus } from "@quieter/mail/snooze";
 import { Button } from "@quieter/ui/button";
 import { toast } from "@quieter/ui/toast";
 import { useHotkeys } from "@tanstack/react-hotkeys";
 import type { HotkeyChord } from "@tanstack/react-hotkeys";
-import { useQueries } from "@tanstack/react-query";
+import { useQueries, useQuery } from "@tanstack/react-query";
 import { useCallback, useMemo, useRef, useState } from "react";
 import type { RefObject } from "react";
 
@@ -61,6 +65,14 @@ import { MailSnoozePopover } from "../../mailbox/components/mail-snooze-popover"
 import { getMailSnoozeAction } from "../../mailbox/domain/mail-snooze";
 import type { MailSnoozeAction } from "../../mailbox/domain/mail-snooze";
 import { useScheduledSentRows } from "../../scheduled-send/components/use-scheduled-sent-rows";
+import {
+  bulkMailActionNeedsReview,
+  bulkMailFolderNames,
+  getBulkMailFolder,
+} from "../domain/bulk-mail-jobs";
+import type { BulkMailFolder } from "../domain/bulk-mail-jobs";
+import { BulkMailActivity, BulkMailScopeNotice } from "./bulk-mail-activity";
+import { useBulkMailJobs } from "./use-bulk-mail-jobs";
 import { useMessageListCommands } from "./use-message-list-commands";
 
 const buildDraftListEntry = (
@@ -123,25 +135,42 @@ const DONE_BULK_ACTION_IDS: ReadonlySet<string> = new Set([
 type MessageListHotkeyContext = {
   actionHotkeysEnabled: boolean;
   bulkActions: MessageListBulkAction[];
-  canMarkRead: boolean;
   canOpenBulkLabels: boolean;
-  activeMailbox: MailboxCategory;
   activeMessageId: string | null | undefined;
   listNavigationHotkeysEnabled: boolean;
-  mailboxActions: MessageListProps["mailboxActions"];
   onDeactivateActiveMessage: MessageListProps["onDeactivateActiveMessage"];
   openAdjacentThread: (offset: 1 | -1) => void;
   openBulkLabels: () => void;
   openFocusedThread: () => void;
-  runActionThreads: (
-    action: (
-      threads: ThreadListEntry[]
-    ) => Promise<BulkConversationOutcome | undefined> | Promise<void>,
-    successMessage: (threads: ThreadListEntry[]) => string,
-    options?: { closeActiveIfIncluded?: boolean }
-  ) => Promise<void>;
   selection: ReturnType<typeof useMessageListSelection>;
   threadedMessages: ThreadListEntry[];
+};
+
+/**
+ * Action shortcuts run the same tray action as a click, so an all-matching
+ * selection never falls back to the loaded-rows path.
+ */
+const buildBulkActionHotkey = (
+  context: MessageListHotkeyContext,
+  hotkey: HotkeyChord,
+  isMatch: (id: string) => boolean
+) => {
+  const action = context.bulkActions.find(
+    ({ disabled, id, onSelect }) =>
+      isMatch(id) && disabled !== true && onSelect !== undefined
+  );
+  return {
+    callback: (event: KeyboardEvent) => {
+      if (!claimAppShortcut(event)) {
+        return;
+      }
+      void action?.onSelect?.();
+    },
+    hotkey,
+    options: {
+      enabled: context.actionHotkeysEnabled && action !== undefined,
+    },
+  };
 };
 
 const buildMessageListHotkeys = (
@@ -239,72 +268,18 @@ const buildMessageListHotkeys = (
         (context.activeMessageId?.trim() ?? "") !== "",
     },
   },
-  {
-    callback: (event: KeyboardEvent) => {
-      if (!claimAppShortcut(event)) {
-        return;
-      }
-      void context.runActionThreads(
-        context.mailboxActions.moveThreadsToTrash,
-        threadActionSuccessMessage.moveToTrash,
-        { closeActiveIfIncluded: true }
-      );
-    },
-    hotkey: "Shift+3",
-    options: {
-      enabled:
-        context.actionHotkeysEnabled &&
-        context.bulkActions.some(
-          ({ id, disabled }) => id === "move-threads-trash" && disabled !== true
-        ),
-    },
-  },
-  {
-    callback: (event: KeyboardEvent) => {
-      if (!claimAppShortcut(event)) {
-        return;
-      }
-      void context.runActionThreads(
-        context.mailboxActions.markThreadsAsSpam,
-        threadActionSuccessMessage.markSpam,
-        { closeActiveIfIncluded: true }
-      );
-    },
-    hotkey: "Shift+1",
-    options: {
-      enabled:
-        context.actionHotkeysEnabled &&
-        context.bulkActions.some(
-          ({ id, disabled }) => id === "mark-threads-spam" && disabled !== true
-        ),
-    },
-  },
-  {
-    callback: (event: KeyboardEvent) => {
-      if (!claimAppShortcut(event)) {
-        return;
-      }
-      void context.runActionThreads(
-        context.mailboxActions.markThreadsAsRead,
-        threadActionSuccessMessage.markRead
-      );
-    },
-    hotkey: "Shift+I",
-    options: { enabled: context.actionHotkeysEnabled && context.canMarkRead },
-  },
-  {
-    callback: (event: KeyboardEvent) => {
-      if (!claimAppShortcut(event)) {
-        return;
-      }
-      void context.runActionThreads(
-        context.mailboxActions.markThreadsAsUnread,
-        threadActionSuccessMessage.markUnread
-      );
-    },
-    hotkey: "Shift+U",
-    options: { enabled: context.actionHotkeysEnabled && context.canMarkRead },
-  },
+  buildBulkActionHotkey(
+    context,
+    "Shift+3",
+    (id) => id === "move-threads-trash"
+  ),
+  buildBulkActionHotkey(context, "Shift+1", (id) => id === "mark-threads-spam"),
+  buildBulkActionHotkey(context, "Shift+I", (id) => id === "mark-threads-read"),
+  buildBulkActionHotkey(
+    context,
+    "Shift+U",
+    (id) => id === "mark-threads-unread"
+  ),
   {
     callback: (event: KeyboardEvent) => {
       if (!claimAppShortcut(event)) {
@@ -317,44 +292,8 @@ const buildMessageListHotkeys = (
       enabled: context.actionHotkeysEnabled && context.canOpenBulkLabels,
     },
   },
-  {
-    callback: (event: KeyboardEvent) => {
-      if (!claimAppShortcut(event)) {
-        return;
-      }
-      const action = context.bulkActions.find((entry) =>
-        DONE_BULK_ACTION_IDS.has(entry.id)
-      );
-      if (action?.disabled !== true) {
-        void action?.onSelect();
-      }
-    },
-    hotkey: "E",
-    options: {
-      enabled:
-        context.actionHotkeysEnabled &&
-        context.bulkActions.some(
-          (action) =>
-            DONE_BULK_ACTION_IDS.has(action.id) && action.disabled !== true
-        ),
-    },
-  },
-  {
-    callback: (event: KeyboardEvent) => {
-      if (!claimAppShortcut(event)) {
-        return;
-      }
-      void context.bulkActions
-        .find((action) => action.id === "toggle-importance")
-        ?.onSelect();
-    },
-    hotkey: "I",
-    options: {
-      enabled:
-        context.actionHotkeysEnabled &&
-        context.bulkActions.some((action) => action.id === "toggle-importance"),
-    },
-  },
+  buildBulkActionHotkey(context, "E", (id) => DONE_BULK_ACTION_IDS.has(id)),
+  buildBulkActionHotkey(context, "I", (id) => id === "toggle-importance"),
 ];
 
 const getActionThreads = (
@@ -705,7 +644,151 @@ const buildMessageListBulkActions = ({
   return actions;
 };
 
+const buildMatchingBulkActions = ({
+  canQuarantine,
+  folder,
+  mailboxActions,
+  mailboxProvider,
+  onRun,
+  pending,
+}: {
+  canQuarantine: boolean;
+  folder: BulkMailFolder;
+  mailboxActions: MessageListProps["mailboxActions"];
+  mailboxProvider: "gmail" | "managed";
+  onRun: (action: BulkMailAction) => void;
+  pending: boolean;
+}): MessageListBulkAction[] => {
+  const actions: MessageListBulkAction[] = [];
+  const shared =
+    mailboxActions.placementScope === "shared" ? " for everyone" : "";
+  const recoveryFolder = folder === "spam" || folder === "trash";
+  const recoveryReason = recoveryFolder
+    ? `Only restore works for all matching messages in ${bulkMailFolderNames[folder]}. Select loaded conversations instead.`
+    : undefined;
+
+  if (
+    mailboxActions.canSetPlacement &&
+    !["sent", "spam", "trash"].includes(folder)
+  ) {
+    const returnToInbox = folder === "done";
+    actions.push(
+      {
+        disabled: pending,
+        icon: returnToInbox ? InboxIcon : CheckmarkCircle02Icon,
+        id: returnToInbox ? "return-threads-to-inbox" : "mark-threads-done",
+        label: `${returnToInbox ? "Return to Inbox" : "Done"}${shared}`,
+        onSelect: () => {
+          onRun({ kind: returnToInbox ? "return-to-inbox" : "done" });
+        },
+        promoted: true,
+      },
+      {
+        disabled: true,
+        disabledReason: "Select loaded conversations to snooze.",
+        icon: AlarmClockIcon,
+        id: "snooze-threads",
+        label: `Snooze${shared}`,
+      }
+    );
+  }
+  if (mailboxActions.canSetImportance) {
+    actions.push({
+      disabled: true,
+      disabledReason:
+        recoveryReason ?? "Select loaded conversations to change importance.",
+      icon: Flag01Icon,
+      id: "toggle-importance",
+      label: "Mark as important",
+    });
+  }
+  if (mailboxActions.canMarkRead) {
+    actions.push(
+      {
+        disabled: pending || recoveryFolder,
+        disabledReason: recoveryReason,
+        icon: MailOpen02Icon,
+        id: "mark-threads-read",
+        label: "Mark as Read",
+        onSelect: () => {
+          onRun({ kind: "mark-read" });
+        },
+        promoted: !recoveryFolder,
+      },
+      {
+        disabled: pending || recoveryFolder,
+        disabledReason: recoveryReason,
+        icon: Mail01Icon,
+        id: "mark-threads-unread",
+        label: "Mark as Unread",
+        onSelect: () => {
+          onRun({ kind: "mark-unread" });
+        },
+        promoted: !recoveryFolder,
+      }
+    );
+  }
+  if (mailboxActions.canMoveToSpam && folder === "inbox") {
+    actions.push({
+      destructive: true,
+      disabled: pending || !canQuarantine,
+      disabledReason: canQuarantine
+        ? undefined
+        : "Only mailbox managers can mark all matching messages as Spam.",
+      icon: Delete02Icon,
+      id: "mark-threads-spam",
+      label: "Mark as Spam",
+      onSelect: () => {
+        onRun({ kind: "move-spam" });
+      },
+    });
+  }
+  if (mailboxActions.canMoveToInbox && recoveryFolder) {
+    const managedLabel =
+      folder === "trash" ? "Restore from Trash" : "Unmark as Spam";
+    actions.push({
+      disabled: pending,
+      icon: InboxIcon,
+      id: folder === "trash" ? "restore-threads-trash" : "unmark-threads-spam",
+      label: mailboxProvider === "managed" ? managedLabel : "Move to Inbox",
+      onSelect: () => {
+        onRun({ kind: "restore" });
+      },
+      promoted: true,
+    });
+  }
+  if (mailboxActions.canMoveToTrash && folder !== "trash") {
+    const trashDisabledReason =
+      recoveryReason ??
+      (canQuarantine
+        ? undefined
+        : "Only mailbox managers can move all matching messages to Trash.");
+    actions.push({
+      destructive: true,
+      disabled: pending || trashDisabledReason !== undefined,
+      disabledReason: trashDisabledReason,
+      icon: Delete01Icon,
+      id: "move-threads-trash",
+      label: "Move to Trash",
+      onSelect: () => {
+        onRun({ kind: "move-trash" });
+      },
+      promoted: trashDisabledReason === undefined,
+    });
+  }
+  return actions;
+};
+
 type MessageListSelection = ReturnType<typeof useMessageListSelection>;
+
+type MessageListMatchingScope = {
+  canManageLabels: boolean;
+  canQuarantine: boolean;
+  folder: BulkMailFolder;
+  mailboxProvider: "gmail" | "managed";
+  prepare: ReturnType<typeof useBulkMailJobs>["prepare"];
+  unavailableReason: string | null;
+};
 
 const useMessageListInteractions = ({
   actionMailboxProvider,
@@ -717,7 +800,9 @@ const useMessageListInteractions = ({
   labelMailboxActions,
   labelMailboxId,
   listContainerRef,
+  matchingScope,
   onFocusSearch,
+  onOpenBulkActivity,
   props,
   selection,
   suspendListHotkeys,
@@ -733,7 +818,9 @@ const useMessageListInteractions = ({
   labelMailboxActions: MessageListProps["mailboxActions"] | null;
   labelMailboxId: string | null;
   listContainerRef: RefObject<HTMLDivElement | null>;
+  matchingScope: MessageListMatchingScope | null;
   onFocusSearch: () => void;
+  onOpenBulkActivity?: () => void;
   props: MessageListProps;
   selection: MessageListSelection;
   suspendListHotkeys: boolean;
@@ -777,11 +864,24 @@ const useMessageListInteractions = ({
   });
   const isBulkActionPending =
     isBulkThreadActionPending || isBulkMessageActionPending;
+  const allMatching =
+    matchingScope !== null &&
+    matchingScope.unavailableReason === null &&
+    selection.allMatching;
+  let matchingLabelsDisabledReason: string | null = null;
+  if (allMatching) {
+    if (matchingScope.folder === "spam" || matchingScope.folder === "trash") {
+      matchingLabelsDisabledReason = `Only restore works for all matching messages in ${bulkMailFolderNames[matchingScope.folder]}.`;
+    } else if (!matchingScope.canManageLabels) {
+      matchingLabelsDisabledReason = "Only mailbox managers can change labels.";
+    }
+  }
   const canOpenBulkLabels =
     labelMailboxId !== null &&
     labelMailboxActions !== null &&
     actionMailboxProvider !== "api" &&
     props.activeMailbox !== "drafts" &&
+    matchingLabelsDisabledReason === null &&
     (labelCatalog === undefined || userLabels.length > 0);
 
   const runActionThreads = async (
@@ -935,9 +1035,27 @@ const useMessageListInteractions = ({
           props.mailboxActions
         )[capability]
     );
+  const runMatchingAction = (action: BulkMailAction) => {
+    if (matchingScope === null || matchingScope.unavailableReason !== null) {
+      return;
+    }
+    matchingScope.prepare.mutate(
+      {
+        action,
+        autoStart: !bulkMailActionNeedsReview(action),
+        folder: matchingScope.folder,
+        query: props.searchQuery,
+      },
+      {
+        onSuccess: () => {
+          selection.clearSelection();
+        },
+      }
+    );
+  };
   // Snooze reads the list ref only when the user selects the action.
   // oxlint-disable-next-line react/refs
-  const bulkActions = buildMessageListBulkActions({
+  const loadedBulkActions = buildMessageListBulkActions({
     actionThreads,
     activeMailbox: props.activeMailbox,
     canMarkRead,
@@ -979,6 +1097,20 @@ const useMessageListInteractions = ({
         ).placementScope === "shared"
     ),
   });
+  const loadedPlacementLimitExceeded = loadedBulkActions.some(
+    (action) =>
+      DONE_BULK_ACTION_IDS.has(action.id) && action.disabledReason !== undefined
+  );
+  const bulkActions = allMatching
+    ? buildMatchingBulkActions({
+        canQuarantine: matchingScope.canQuarantine,
+        folder: matchingScope.folder,
+        mailboxActions: props.mailboxActions,
+        mailboxProvider: matchingScope.mailboxProvider,
+        onRun: runMatchingAction,
+        pending: matchingScope.prepare.isPending,
+      })
+    : loadedBulkActions;
 
   const characterShortcutsEnabled = useCharacterShortcutsEnabled();
   useHotkeys(
@@ -986,18 +1118,14 @@ const useMessageListInteractions = ({
       // oxlint-disable-next-line react/refs
       buildMessageListHotkeys({
         actionHotkeysEnabled,
-        activeMailbox: props.activeMailbox,
         activeMessageId: props.activeMessageId,
         bulkActions,
-        canMarkRead,
         canOpenBulkLabels,
         listNavigationHotkeysEnabled,
-        mailboxActions: props.mailboxActions,
         onDeactivateActiveMessage: props.onDeactivateActiveMessage,
         openAdjacentThread,
         openBulkLabels,
         openFocusedThread,
-        runActionThreads,
         selection,
         threadedMessages,
       })
@@ -1031,10 +1159,56 @@ const useMessageListInteractions = ({
         })),
       }
     : null;
+  const matchingLabels: MessageListMatchingLabels | null =
+    allMatching &&
+    labelMailboxId !== null &&
+    props.activeMailbox !== "drafts" &&
+    (matchingLabelsDisabledReason !== null ||
+      labelCatalog === undefined ||
+      userLabels.length > 0)
+      ? {
+          disabledReason: matchingLabelsDisabledReason ?? undefined,
+          labels: labelCatalog,
+          mailboxId: labelMailboxId,
+          onApply: ({ kind, labelId }) => {
+            runMatchingAction({ kind, labelIds: [labelId] });
+          },
+          onOpenChange: setIsBulkLabelsOpen,
+          open: isBulkLabelsOpen,
+        }
+      : null;
+
+  let selectAllMatching: Parameters<
+    typeof useMessageListCommands
+  >[0]["selectAllMatching"] = null;
+  if (matchingScope !== null) {
+    if (allMatching) {
+      selectAllMatching = {
+        reason: "All matching messages are already selected.",
+        state: "unavailable",
+      };
+    } else if (matchingScope.unavailableReason !== null) {
+      selectAllMatching = {
+        reason: matchingScope.unavailableReason,
+        state: "unavailable",
+      };
+    } else if (threadedMessages.length === 0) {
+      selectAllMatching = {
+        reason: "No conversations are loaded.",
+        state: "unavailable",
+      };
+    } else {
+      selectAllMatching = {
+        execute: selection.selectAllMatching,
+        state: "available",
+      };
+    }
+  }
 
   useMessageListCommands({
     actions: bulkActions,
     activeMailbox: props.activeMailbox,
+    allMatching,
     areLabelsPending: areSelectedLabelsPending,
     canFocusSearch,
     focusedSubject: selection.focusedThread?.subject ?? "",
@@ -1048,9 +1222,11 @@ const useMessageListInteractions = ({
     hasUserLabels: userLabels.length > 0,
     isPending: isBulkActionPending,
     isSelecting,
+    labelsDisabledReason: matchingLabelsDisabledReason,
     loadedCount: threadedMessages.length,
     onClearSelection: selection.clearSelection,
     onFocusSearch,
+    onOpenBulkActivity,
     onOpenFocusedThread: openFocusedThread,
     onOpenLabels: openBulkLabels,
     onOpenNextConversation: () => {
@@ -1064,6 +1240,7 @@ const useMessageListInteractions = ({
     },
     onToggleFocusedSelection: selection.toggleFocusedThreadSelection,
     scopeKey: JSON.stringify([
+      allMatching,
       props.mailboxId,
       props.selectionScopeKey,
       props.activeMailbox,
@@ -1072,6 +1249,7 @@ const useMessageListInteractions = ({
       selection.focusedThread?.threadId,
       actionThreads.map((thread) => thread.threadId).toSorted(),
     ]),
+    selectAllMatching,
     selectedCount: selection.selectedThreads.length,
     supportsSelection: actionMailboxProvider !== "api",
   });
@@ -1086,12 +1264,17 @@ const useMessageListInteractions = ({
     [listContainerRef]
   );
   return {
+    allMatching,
     bulkActions,
     bulkLabels,
     handleClearSelection: selection.clearSelection,
     handleScrollListToTop: selection.scrollListToTop,
+    handleSelectAllMatching: selection.selectAllMatching,
     handleToggleAllLoadedThreads: selection.toggleAllLoadedThreads,
-    isBulkActionPending,
+    isBulkActionPending:
+      isBulkActionPending || matchingScope?.prepare.isPending === true,
+    loadedPlacementLimitExceeded,
+    matchingLabels,
     openThreadSnooze,
     snoozeDialog: (
       <MailSnoozePopover
@@ -1323,13 +1506,84 @@ export const MessageList = (props: MessageListProps) => {
   const isListVisible = useElementVisible(listContainerRef);
   const isSelecting =
     selection.selectedThreadIds.size > 0 && actionMailboxProvider !== "api";
+  const [bulkActivityScope, setBulkActivityScope] = useState<string | null>(
+    null
+  );
+  const bulkJobsProvider =
+    props.mailboxContextsByThreadId === undefined &&
+    props.searchMailboxes === undefined &&
+    props.mailboxProvider !== "api" &&
+    props.mailboxId.trim() !== "" &&
+    !isSandboxMailboxId(props.mailboxId)
+      ? props.mailboxProvider
+      : null;
+  const isBulkActivityOpen =
+    bulkJobsProvider !== null && bulkActivityScope === props.mailboxId;
+  const mailboxesQuery = useQuery(
+    mailboxesQueryOptions(bulkJobsProvider !== null)
+  );
+  const currentMailbox =
+    bulkJobsProvider === null
+      ? undefined
+      : mailboxesQuery.data?.groups
+          .flatMap((group) => group.mailboxes)
+          .find((mailbox) => mailbox.id === props.mailboxId);
+  let mailboxLabel: string | null = null;
+  if (currentMailbox !== undefined) {
+    const trimmedName = currentMailbox.displayName?.trim() ?? "";
+    mailboxLabel =
+      trimmedName === ""
+        ? currentMailbox.emailAddress
+        : `${trimmedName}, ${currentMailbox.emailAddress}`;
+  }
+  const bulkJobs = useBulkMailJobs({
+    enabled: bulkJobsProvider !== null,
+    focusedJobId: props.focusedBulkJobId,
+    mailboxId: props.mailboxId,
+  });
+  const bulkFolder = getBulkMailFolder(props.activeMailbox);
+  let matchingUnavailableReason: string | null = null;
+  if (bulkJobsProvider !== null) {
+    if (currentMailbox?.connectionStatus === "needs_reconnect") {
+      matchingUnavailableReason =
+        "Reconnect this mailbox to select all matching messages.";
+    } else {
+      matchingUnavailableReason = getMailSearchIssue(
+        props.searchQuery,
+        [bulkJobsProvider],
+        undefined,
+        { strict: true }
+      );
+    }
+  }
+  const matchingScope =
+    bulkJobsProvider !== null &&
+    bulkFolder !== null &&
+    activeRelatedSearch === null
+      ? {
+          canManageLabels:
+            bulkJobsProvider === "gmail" ||
+            currentMailbox?.capabilities.canManageLabels === true,
+          canQuarantine:
+            bulkJobsProvider === "gmail" ||
+            currentMailbox?.grantRole === "manager",
+          folder: bulkFolder,
+          mailboxProvider: bulkJobsProvider,
+          prepare: bulkJobs.prepare,
+          unavailableReason: matchingUnavailableReason,
+        }
+      : null;
   const {
+    allMatching,
     bulkActions,
     bulkLabels,
     handleClearSelection,
     handleScrollListToTop,
+    handleSelectAllMatching,
     handleToggleAllLoadedThreads,
     isBulkActionPending,
+    loadedPlacementLimitExceeded,
+    matchingLabels,
     openThreadSnooze,
     snoozeDialog,
   } = useMessageListInteractions({
@@ -1342,9 +1596,16 @@ export const MessageList = (props: MessageListProps) => {
     labelMailboxActions,
     labelMailboxId,
     listContainerRef,
+    matchingScope,
     onFocusSearch: () => {
       focusSearchRef.current?.();
     },
+    onOpenBulkActivity:
+      bulkJobsProvider !== null && bulkJobs.jobs.length > 0
+        ? () => {
+            setBulkActivityScope(props.mailboxId);
+          }
+        : undefined,
     props,
     selection,
     suspendListHotkeys: activeRelatedSearch !== null,
@@ -1421,6 +1682,43 @@ export const MessageList = (props: MessageListProps) => {
       {props.headerAddon !== undefined && props.headerAddon !== null && (
         <div className="px-2 pb-2 empty:hidden @sm:px-4">
           {props.headerAddon}
+        </div>
+      )}
+      {bulkJobsProvider !== null && (
+        <div className="space-y-2 px-2 pb-2 empty:hidden @sm:px-4">
+          {matchingScope !== null &&
+            isSelecting &&
+            (allMatching ||
+              (selection.allSelected &&
+                (props.hasNextPage || loadedPlacementLimitExceeded))) && (
+              <BulkMailScopeNotice
+                allMatching={allMatching}
+                folderName={bulkMailFolderNames[matchingScope.folder]}
+                hasSearch={props.searchQuery.trim() !== ""}
+                loadedCount={threadedMessages.length}
+                onSelectAllMatching={handleSelectAllMatching}
+                onSelectLoaded={() => {
+                  handleToggleAllLoadedThreads(true);
+                }}
+                unavailableReason={matchingScope.unavailableReason}
+              />
+            )}
+          <BulkMailActivity
+            activityOpen={isBulkActivityOpen}
+            control={bulkJobs.control}
+            dataUpdatedAt={bulkJobs.dataUpdatedAt}
+            focusedJobId={props.focusedBulkJobId}
+            focusedJobStatus={bulkJobs.focusedJobStatus}
+            jobs={bulkJobs.jobs}
+            labelNames={bulkJobs.labelNames}
+            mailboxLabel={mailboxLabel}
+            mailboxProvider={bulkJobsProvider}
+            onActivityOpenChange={(open) => {
+              setBulkActivityScope(open ? props.mailboxId : null);
+            }}
+            onClearFocusedJob={props.onClearFocusedBulkJob}
+            pendingControl={bulkJobs.pendingControl}
+          />
         </div>
       )}
       {props.listNotices !== undefined && props.listNotices !== null && (
@@ -1503,10 +1801,24 @@ export const MessageList = (props: MessageListProps) => {
               props.activeMailbox === "drafts" ? "drafts" : "conversations"
             }
             labels={bulkLabels}
+            matchingLabels={matchingLabels}
+            matchingScope={
+              allMatching && matchingScope !== null
+                ? `${props.searchQuery.trim() === "" ? "Messages" : "Search results"} in ${bulkMailFolderNames[matchingScope.folder]}`
+                : null
+            }
             onClearSelection={handleClearSelection}
             onToggleAll={handleToggleAllLoadedThreads}
             pending={isBulkActionPending}
             selectedCount={selection.selectedThreadIds.size}
+            selectionDetail={
+              !allMatching &&
+              matchingScope !== null &&
+              selection.allSelected &&
+              props.hasNextPage
+                ? "Loaded conversations"
+                : null
+            }
           />
         ) : null}
       </MessageListSelectionTray>

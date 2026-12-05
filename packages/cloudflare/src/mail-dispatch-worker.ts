@@ -265,6 +265,17 @@ export default withSentryReporting({
   fetch: handleMailDispatch,
   queue: processMailDispatchRepairQueue,
   async scheduled(_event, env) {
-    await repairMailDispatch(env);
+    await Promise.all([
+      repairMailDispatch(env),
+      (async () => {
+        const response = await env.MAIL_MAINTENANCE.fetch(
+          "https://maintenance.internal/internal/maintenance/bulk-mail-jobs",
+          { method: "POST" }
+        );
+        if (!response.ok) {
+          throw new Error("Bulk mail repair did not accept work.");
+        }
+      })(),
+    ]);
   },
 } satisfies ExportedHandler<Env>);

@@ -21,6 +21,7 @@ import { listRecipientSuggestions } from "../mail/recipient-suggestions";
 import { getHeldSend, undoHeldSend } from "../scheduled-send/service";
 import { applyMailSnooze } from "../snooze/service";
 import { protectedProcedure } from "./base";
+import { bulkMailJobProcedures } from "./mail/bulk-jobs";
 import { mailboxProcedures } from "./mail/mailboxes";
 import { managedOrganizationMailRouter } from "./mail/managed-organization";
 
@@ -44,6 +45,7 @@ export const mailRouter = {
     .handler(
       withMailUpdate(applyMailSnooze, "mailbox.changed", managedMessageChanges)
     ),
+  bulkJobs: bulkMailJobProcedures,
   createLabel: protectedProcedure
     .input(mailInputSchemas.createLabel)
     .handler(

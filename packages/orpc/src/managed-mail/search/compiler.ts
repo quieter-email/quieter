@@ -346,10 +346,11 @@ export const createManagedSearchCondition = (
 export const createManagedQueryCondition = (
   mailboxId: string,
   query: string | undefined,
-  search: StructuredMailSearch
+  search: StructuredMailSearch,
+  { now = new Date() }: { now?: Date } = {}
 ) => {
   if (!query || !hasGroupedMailSearch(query)) {
-    return createManagedSearchCondition(mailboxId, search);
+    return createManagedSearchCondition(mailboxId, search, { now });
   }
   let expression: MailSearchExpression | null;
   try {
@@ -362,7 +363,6 @@ export const createManagedQueryCondition = (
           : "Invalid search expression.",
     });
   }
-  const now = new Date();
   const compile = (term: MailSearchExpression): SQL | undefined => {
     switch (term.type) {
       case "and": {
