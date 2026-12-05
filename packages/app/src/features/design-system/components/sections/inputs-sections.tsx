@@ -2,7 +2,9 @@
 
 import {
   ArrowRight02Icon,
+  FilterHorizontalIcon,
   Mail01Icon,
+  Refresh01Icon,
   Search01Icon,
 } from "@hugeicons/core-free-icons";
 import type { ChatModel } from "@quieter/ai/chat-models";
@@ -191,6 +193,39 @@ export const TextFieldsShowcase = () => {
             placeholder="Search"
           />
         </InputGroup>
+      </ShowcaseRow>
+      <ShowcaseRow label="Toolbar search">
+        <div className="flex w-80 max-w-full items-center gap-2 tray-controls">
+          <InputGroup chrome="toolbar" className="min-w-0 flex-1">
+            <Input
+              aria-label="Search samples"
+              chrome="attached"
+              className="min-w-0 flex-1"
+              placeholder="Search Inbox"
+            />
+            <IconButtonTooltip label="Search filters">
+              <Button
+                aria-label="Search filters"
+                chrome="inset"
+                className="me-0.5"
+                size="xs"
+                variant="secondary"
+              >
+                <Icon aria-hidden icon={FilterHorizontalIcon} />3
+              </Button>
+            </IconButtonTooltip>
+          </InputGroup>
+          <IconButtonTooltip label="Refresh list">
+            <Button
+              aria-label="Refresh list"
+              chrome="toolbar"
+              size="icon"
+              variant="secondary"
+            >
+              <Icon aria-hidden icon={Refresh01Icon} />
+            </Button>
+          </IconButtonTooltip>
+        </div>
       </ShowcaseRow>
       <ShowcaseRow label="Compound address">
         <InputGroup className="w-80 max-w-full">

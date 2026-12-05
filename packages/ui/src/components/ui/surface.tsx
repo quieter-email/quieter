@@ -49,11 +49,11 @@ export const surfaceVariants = cva("", {
       snug: "p-3",
     },
     variant: {
-      detail: "rounded-md bg-detail",
+      detail: "rounded-md bg-detail on-control-fill",
       // Control tray that floats over scrolling content, e.g. the mail
       // selection actions. It shares the popup fill so it reads above the list.
-      floating: `${popupSurfaceClassName} flex min-w-0 items-center gap-1 rounded-section`,
-      section: "rounded-section bg-section",
+      floating: `${popupSurfaceClassName} flex min-w-0 items-center gap-1 rounded-section on-surface-fill`,
+      section: "rounded-section bg-section on-surface-fill",
     },
   },
 });

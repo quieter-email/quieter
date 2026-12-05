@@ -21,7 +21,7 @@ export const ProgressTrack = ({
 }: ComponentPropsWithoutRef<typeof ProgressPrimitive.Track>) => (
   <ProgressPrimitive.Track
     className={cn(
-      "relative h-2.5 overflow-hidden rounded-full bg-muted",
+      "relative h-2.5 overflow-hidden rounded-full bg-progress-track",
       className
     )}
     {...props}

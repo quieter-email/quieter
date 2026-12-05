@@ -107,9 +107,10 @@ const BulkMailJobControls = ({
   }
 
   return (
-    <div className="flex flex-wrap justify-end gap-1.5">
+    <div className="flex flex-wrap justify-end gap-1.5 tray-controls">
       {operations.map((operation) => (
         <Button
+          chrome="inset"
           disabled={isJobPending}
           key={operation}
           onClick={() => {
@@ -127,6 +128,7 @@ const BulkMailJobControls = ({
       ))}
       {canReview && (
         <Button
+          chrome="toolbar"
           disabled={isJobPending}
           onClick={onReview}
           size="sm"
@@ -534,7 +536,7 @@ const BulkMailActivityOverview = ({
               >
                 <Surface padding="snug" variant="detail">
                   <div className="space-y-2">
-                    <div className="flex min-w-0 items-start justify-between gap-2">
+                    <div className="flex min-w-0 items-center justify-between gap-2">
                       <Text size="sm" weight="normal">
                         {summary.title}
                       </Text>
@@ -556,7 +558,7 @@ const BulkMailActivityOverview = ({
                         </ProgressTrack>
                       </Progress>
                     )}
-                    <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-1 text-caption">
+                    <dl className="grid grid-cols-[--spacing(12)_minmax(0,1fr)] gap-x-3 gap-y-1 text-caption">
                       <dt className="text-muted-fg">Scope</dt>
                       <dd className="break-words text-fg">
                         {bulkMailFolderNames[job.scope.folder]}
@@ -620,7 +622,7 @@ const BulkMailActivityOverview = ({
 
   return (
     <Dialog onOpenChange={onOpenChange} open={open}>
-      <DialogContent className="max-w-lg">
+      <DialogContent>
         <DialogHeader>
           <DialogTitle>{title}</DialogTitle>
           <DialogDescription>{description}</DialogDescription>

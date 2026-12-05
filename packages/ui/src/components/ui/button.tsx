@@ -62,7 +62,7 @@ export const buttonVariants = cva(
       },
       {
         auxiliaryPress: false,
-        className: "active:bg-secondary-active",
+        className: "active:bg-secondary-control-active",
         variant: "secondary",
       },
       {
@@ -70,7 +70,21 @@ export const buttonVariants = cva(
         className: "rounded-tray-control",
       },
       {
-        className: "aria-pressed:bg-control-active",
+        chrome: "inset",
+        className: "rounded-tray-control border-0 font-normal shadow-none",
+      },
+      {
+        chrome: "inset",
+        className: "gap-1.5 px-2 text-body-sm/4 [&_svg]:size-3.5",
+        size: "xs",
+      },
+      {
+        chrome: "inset",
+        className: "px-3 text-body-sm/4",
+        size: "sm",
+      },
+      {
+        className: "aria-pressed:bg-secondary-control-active",
         size: "field",
         variant: "secondary",
       },
@@ -90,6 +104,7 @@ export const buttonVariants = cva(
       auxiliaryPress: { false: null, true: null },
       chrome: {
         default: null,
+        inset: null,
         toolbar: null,
       },
       focusRing: {
@@ -139,7 +154,7 @@ export const buttonVariants = cva(
           "h-auto gap-1 rounded-sm border-0 bg-fg/8 px-2 py-1 text-micro/none text-fg hover:bg-fg/12 [&_svg]:size-3",
         // Quiet secondary action, e.g. the stop-response button.
         secondary:
-          "bg-secondary text-secondary-fg shadow-sm hover:bg-secondary-hover",
+          "bg-secondary-control text-secondary-fg shadow-sm hover:bg-secondary-control-hover aria-expanded:bg-secondary-control-active",
       },
     },
   }
