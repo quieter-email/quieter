@@ -38,7 +38,7 @@ export const TEAM_SETTINGS_NAV = [
   { title: "Members & invitations", view: "members" },
   { title: "Divisions", view: "divisions" },
   { title: "Domains", view: "domains" },
-  { requiresOrganizationUpdate: true, title: "Delivery", view: "delivery" },
+  { title: "Delivery", view: "delivery" },
   {
     requiresOrganizationUpdate: true,
     title: "Blocked recipients",

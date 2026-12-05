@@ -35,7 +35,7 @@ import {
 import type { MessageListItem } from "@quieter/mail/messages";
 import { getFollowUpReminderTitle } from "@quieter/mail/reminders";
 import { reportError } from "@quieter/observability";
-import { and, eq, inArray } from "drizzle-orm";
+import { and, eq, inArray, sql } from "drizzle-orm";
 import { z } from "zod";
 
 import { decryptSecret, encryptSecret } from "./gmail-mailbox-access";
@@ -262,9 +262,15 @@ const acceptComposeOperation = async (
 ) => {
   await db
     .transaction(async (transaction) => {
+      const now = new Date();
       await transaction
         .update(gmailComposeOperation)
-        .set({ response, status: "accepted", updatedAt: new Date() })
+        .set({
+          acceptedAt: sql`coalesce(${gmailComposeOperation.acceptedAt}, ${sql.param(now, gmailComposeOperation.acceptedAt)})`,
+          response,
+          status: "accepted",
+          updatedAt: now,
+        })
         .where(eq(gmailComposeOperation.id, operation.id));
       if (
         operation.kind === "send" &&

@@ -1,5 +1,6 @@
 import { z } from "zod";
 
+import { getGmailMailActivity } from "../gmail-mail-activity";
 import { assertUserCanManageOrganizationSettings } from "../mail-domain/service";
 import { notifyMailboxAccess } from "../mail-updates";
 import { mailboxPreferenceKeySchema } from "../mailbox/preference-values";
@@ -28,6 +29,17 @@ import { protectedProcedure } from "./base";
 
 const recipientSchema = z.string().trim().pipe(z.email().max(320));
 const organizationIdSchema = z.string().trim().min(1);
+const mailActivityRangeSchema = z.enum(["7d", "30d"]);
+
+const getMailActivityRange = (
+  range: z.infer<typeof mailActivityRangeSchema>
+) => {
+  const to = new Date();
+  const from = new Date(to);
+  from.setUTCHours(0, 0, 0, 0);
+  from.setUTCDate(from.getUTCDate() - (range === "7d" ? 6 : 29));
+  return { from, to };
+};
 
 export const organizationRouter = {
   createDivision: protectedProcedure
@@ -52,6 +64,24 @@ export const organizationRouter = {
       await notifyMailboxAccess(context, affectedUserIds);
       return result;
     }),
+  getGmailMailActivity: protectedProcedure
+    .route({ method: "GET" })
+    .input(
+      z.object({
+        mailboxId: z.string().trim().min(1),
+        organizationId: organizationIdSchema,
+        range: mailActivityRangeSchema,
+      })
+    )
+    .handler(
+      async ({ context, input }) =>
+        await getGmailMailActivity({
+          ...getMailActivityRange(input.range),
+          mailboxId: input.mailboxId,
+          organizationId: input.organizationId,
+          userId: context.userId,
+        })
+    ),
   getMailDeliveryMetrics: protectedProcedure
     .route({ method: "GET" })
     .input(
@@ -59,7 +89,7 @@ export const organizationRouter = {
         from: z.coerce.date().optional(),
         mailboxId: z.string().trim().min(1).optional(),
         organizationId: organizationIdSchema,
-        range: z.enum(["7d", "30d"]).optional(),
+        range: mailActivityRangeSchema.optional(),
         to: z.coerce.date().optional(),
       })
     )
@@ -68,14 +98,8 @@ export const organizationRouter = {
         organizationId: input.organizationId,
         userId: context.userId,
       });
-      let { from } = input;
-      let { to } = input;
-      if (input.range !== undefined) {
-        to = new Date();
-        from = new Date(to);
-        from.setUTCHours(0, 0, 0, 0);
-        from.setUTCDate(from.getUTCDate() - (input.range === "7d" ? 6 : 29));
-      }
+      const { from, to } =
+        input.range === undefined ? input : getMailActivityRange(input.range);
       const metrics = await getOrganizationMailDeliveryMetrics({
         from,
         mailboxId: input.mailboxId,
