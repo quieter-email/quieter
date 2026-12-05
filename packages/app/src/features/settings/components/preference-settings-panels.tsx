@@ -1,9 +1,7 @@
 "use client";
 
-import { CodeIcon, KeyboardIcon } from "@hugeicons/core-free-icons";
+import { CodeIcon } from "@hugeicons/core-free-icons";
 import { ConsentPreferencesLink } from "@quieter/app/components/consent-preferences-link";
-import { useKeyboardShortcuts } from "@quieter/app/features/hotkeys/components/keyboard-shortcuts-context";
-import { ShortcutHint } from "@quieter/app/features/hotkeys/components/shortcut-hint";
 import {
   isDemoModeAvailable,
   setDemoModeEnabled,
@@ -11,32 +9,12 @@ import {
 } from "@quieter/app/features/settings/domain/demo-mode-setting";
 import { useExternalImagesPreference } from "@quieter/app/features/settings/domain/external-images-setting";
 import {
-  MAIL_LAYOUT_OPTIONS,
-  setMailLayout,
-  useMailLayout,
-} from "@quieter/app/features/settings/domain/mail-layout-setting";
-import {
   setManagedDemoModeEnabled,
   useManagedDemoModeEnabled,
 } from "@quieter/app/features/settings/domain/managed-demo-mode-setting";
 import { supportsCookiePreferences } from "@quieter/app/features/settings/domain/settings-destination";
-import {
-  setCharacterShortcutsEnabled,
-  setShortcutHintsEnabled,
-  useCharacterShortcutsEnabled,
-  useShortcutHintsEnabled,
-} from "@quieter/app/features/settings/domain/shortcut-hints-setting";
-import { Button } from "@quieter/ui/button";
 import { Icon } from "@quieter/ui/icon";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@quieter/ui/select";
 import { Switch, SwitchThumb } from "@quieter/ui/switch";
-import { ThemePicker } from "@quieter/ui/theme-picker";
 
 import { DateTimeSettings } from "./date-time-settings";
 import { DefaultMailboxSetting } from "./default-mailbox-setting";
@@ -50,115 +28,12 @@ import {
 } from "./settings-layout";
 
 export const PreferencesSettingsPanel = () => {
-  const mailLayout = useMailLayout();
-  const shortcutHintsEnabled = useShortcutHintsEnabled();
-  const characterShortcutsEnabled = useCharacterShortcutsEnabled();
   const externalImages = useExternalImagesPreference();
-  const { openKeyboardShortcuts } = useKeyboardShortcuts();
   return (
     <div className={settingsSurfaceVariants({ variant: "page" })}>
       <DefaultMailboxSetting />
       <DateTimeSettings />
       <SendingSettings />
-      <SettingsSection title="Appearance">
-        <SettingsRows>
-          <SettingsRow action={<ThemePicker />} anchor="theme" title="Theme" />
-          <SettingsRow
-            anchor="mail-layout"
-            title="Mail layout"
-            action={
-              <Select
-                items={MAIL_LAYOUT_OPTIONS}
-                value={mailLayout}
-                onValueChange={(value) => {
-                  const option = MAIL_LAYOUT_OPTIONS.find(
-                    (item) => item.value === value
-                  );
-                  if (option) {
-                    setMailLayout(option.value);
-                  }
-                }}
-              >
-                <SelectTrigger
-                  aria-label="Mail layout"
-                  className="w-36"
-                  size="sm"
-                >
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent align="end">
-                  {MAIL_LAYOUT_OPTIONS.map((option) => (
-                    <SelectItem key={option.value} value={option.value}>
-                      {option.label}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            }
-          >
-            Full view opens mail full width. Split view keeps your inbox beside
-            the message. Small screens use full view.
-          </SettingsRow>
-          <SettingsRow
-            action={
-              <Switch
-                aria-label="Show shortcut hints"
-                checked={shortcutHintsEnabled}
-                id="shortcut-hints-toggle"
-                onCheckedChange={setShortcutHintsEnabled}
-                size="sm"
-              >
-                <SwitchThumb />
-              </Switch>
-            }
-            anchor="show-shortcut-hints"
-            title="Show shortcut hints"
-          >
-            Show keyboard shortcuts beside buttons and sidebar items on this
-            device. Shortcuts still work when hints are hidden.
-          </SettingsRow>
-          <SettingsRow
-            action={
-              <Switch
-                aria-label="Character shortcuts"
-                checked={characterShortcutsEnabled}
-                onCheckedChange={setCharacterShortcutsEnabled}
-                size="sm"
-              >
-                <SwitchThumb />
-              </Switch>
-            }
-            anchor="character-shortcuts"
-            title="Character shortcuts"
-          >
-            Use letter, number, and punctuation shortcuts on this device.
-            Shortcuts that use Ctrl, Command, or Alt stay available.
-          </SettingsRow>
-          <SettingsRow
-            action={
-              <Button
-                onClick={openKeyboardShortcuts}
-                size="sm"
-                type="button"
-                variant="outline"
-              >
-                <Icon
-                  aria-hidden
-
-                  icon={KeyboardIcon}
-                />
-                View
-                <ShortcutHint
-                  className="ml-2"
-                  shortcutId="show-keyboard-shortcuts"
-                />
-              </Button>
-            }
-            anchor="keyboard-shortcuts"
-            title="Keyboard shortcuts"
-          />
-        </SettingsRows>
-      </SettingsSection>
       <SettingsSection title="Privacy and content">
         <SettingsRows>
           <SettingsRow

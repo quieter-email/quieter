@@ -69,6 +69,12 @@ const OrganizationSettingsPanel = createSettingsPanel(
   (module) => module.OrganizationSettingsPanel
 );
 
+const AppearanceSettingsPanel = createSettingsPanel(
+  async () =>
+    await import("@quieter/app/features/settings/components/appearance-settings-panel"),
+  (module) => module.AppearanceSettingsPanel
+);
+
 const loadPreferences = async () =>
   await import("@quieter/app/features/settings/components/preference-settings-panels");
 
@@ -88,7 +94,7 @@ const DevelopmentSettingsUnavailable = createSettingsPanel(
 export const settingsTabPanels = {
   account: AccountSettingsPanel,
   ai: AiSettingsPanel,
-  appearance: PreferencesSettingsPanel,
+  appearance: AppearanceSettingsPanel,
   billing: AccountBillingPanel,
   connectors: ConnectorsSettingsPanel,
   development: isDemoModeAvailable()
@@ -99,5 +105,5 @@ export const settingsTabPanels = {
   overview: PreferencesSettingsPanel,
   privacy: PreferencesSettingsPanel,
   reading: PreferencesSettingsPanel,
-  shortcuts: PreferencesSettingsPanel,
+  shortcuts: AppearanceSettingsPanel,
 } satisfies Record<SettingsTab, typeof AccountSettingsPanel>;

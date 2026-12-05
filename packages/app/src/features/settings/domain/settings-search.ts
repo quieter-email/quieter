@@ -74,23 +74,32 @@ export const SETTINGS_SEARCH_ENTRIES: readonly SettingsSearchEntry[] = [
     title: "Default mailbox",
   },
   {
-    description: "Preferences / Appearance",
+    description: "Appearance / Theme",
     id: "theme",
     keywords:
       "dark mode light theme system device colors obsidian paper atmosphere porcelain blue hour aurora ember lilac haze silver sand caustic eclipse",
     scope: "personal",
     section: "theme",
     tab: "appearance",
-    title: "Appearance",
+    title: "Theme",
   },
   {
-    description: "Preferences / Mail layout",
+    description: "Appearance / Mail layout",
     id: "mail-layout",
     keywords: "mail layout one two panels full split view reading inbox list",
     scope: "personal",
     section: "mail-layout",
     tab: "appearance",
     title: "Mail layout",
+  },
+  {
+    description: "Appearance / Label style",
+    id: "label-style",
+    keywords: "label labels pill chip tag outline filled style color look",
+    scope: "personal",
+    section: "label-style",
+    tab: "appearance",
+    title: "Label style",
   },
   {
     description: "Preferences / Allow external images",
@@ -102,7 +111,7 @@ export const SETTINGS_SEARCH_ENTRIES: readonly SettingsSearchEntry[] = [
     title: "Reading",
   },
   {
-    description: "Preferences / Appearance",
+    description: "Appearance / Show shortcut hints",
     id: "shortcut-hints",
     keywords:
       "keyboard keybind hotkeys hints buttons sidebar show hide display",
@@ -112,7 +121,7 @@ export const SETTINGS_SEARCH_ENTRIES: readonly SettingsSearchEntry[] = [
     title: "Show shortcut hints",
   },
   {
-    description: "Preferences / Appearance",
+    description: "Appearance / Character shortcuts",
     id: "character-shortcuts",
     keywords:
       "single key letter number punctuation hotkeys keyboard enable disable",
@@ -122,7 +131,7 @@ export const SETTINGS_SEARCH_ENTRIES: readonly SettingsSearchEntry[] = [
     title: "Character shortcuts",
   },
   {
-    description: "Preferences / Keyboard shortcuts",
+    description: "Appearance / Keyboard shortcuts",
     id: "shortcuts",
     keywords: "hotkeys keyboard bindings",
     scope: "personal",

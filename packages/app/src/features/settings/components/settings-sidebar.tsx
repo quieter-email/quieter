@@ -16,6 +16,7 @@ import {
   Plug01Icon,
   CodeIcon,
   MailSend02Icon,
+  PaintBoardIcon,
 } from "@hugeicons/core-free-icons";
 import { SidebarNavItem } from "@quieter/app/features/navigation/components/sidebar-nav-item";
 import {
@@ -33,6 +34,7 @@ import {
   TEAM_SETTINGS_NAV,
 } from "@quieter/app/features/settings/domain/settings-destination";
 import type { SettingsDestination } from "@quieter/app/features/settings/domain/settings-destination";
+import { SETTINGS_NAV_TAB } from "@quieter/app/features/settings/domain/settings-navigation";
 import { authClient } from "@quieter/app/lib/auth";
 import { warmInboxDestination } from "@quieter/app/lib/background-prefetch";
 import { usePreviewPersona } from "@quieter/app/lib/preview-personas";
@@ -65,6 +67,7 @@ import {
 const SETTINGS_ICONS: Record<string, typeof Settings01Icon> = {
   "API keys": Key01Icon,
   Account: UserIcon,
+  Appearance: PaintBoardIcon,
   Billing: CreditCardIcon,
   "Blocked recipients": MailSend02Icon,
   "Connected apps": Plug01Icon,
@@ -202,11 +205,7 @@ export const SettingsSidebar = ({
               navigationLink(
                 item.title,
                 { tab: item.tab },
-                item.tab === tab ||
-                  (item.tab === "appearance" &&
-                    ["overview", "reading", "privacy", "shortcuts"].includes(
-                      tab
-                    ))
+                item.tab === SETTINGS_NAV_TAB[tab]
               )
             )}
             {isDemoModeAvailable() &&

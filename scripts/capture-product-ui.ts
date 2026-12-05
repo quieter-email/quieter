@@ -137,11 +137,11 @@ const scenarios: readonly CaptureScenario[] = [
   {
     name: "preferences",
     path: "/settings?tab=overview",
-    ready: '[aria-label="Theme"]',
+    ready: '[aria-label="Default view"]',
   },
   {
     name: "shortcuts",
-    path: "/settings?tab=overview",
+    path: `/settings?tab=${phase === "before" ? "overview" : "appearance"}`,
     ready: '[aria-label="Theme"]',
     steps: [
       ["find", "role", "button", "click", "--name", "View", "--exact"],
@@ -258,7 +258,7 @@ try {
     );
     browser("wait", '[aria-label^="Open conversation:"]');
     if (phase === "after") {
-      browser("open", new URL("/settings?tab=overview", origin).href);
+      browser("open", new URL("/settings?tab=appearance", origin).href);
       browser("wait", '[aria-label="Mail layout"]');
       browser("click", '[aria-label="Mail layout"]');
       browser("wait", '[role="option"]');
@@ -296,7 +296,7 @@ try {
     }
     if (phase === "after") {
       browser("set", "viewport", "1440", "960");
-      browser("open", new URL("/settings?tab=overview", origin).href);
+      browser("open", new URL("/settings?tab=appearance", origin).href);
       browser("wait", '[aria-label="Mail layout"]');
       browser("click", '[aria-label="Mail layout"]');
       browser("wait", '[role="option"]');
@@ -332,7 +332,7 @@ try {
         },
         {
           name: "mail-layout-options",
-          path: "/settings?tab=overview",
+          path: "/settings?tab=appearance",
           ready: '[aria-label="Mail layout"]',
           steps: [
             ["click", '[aria-label="Mail layout"]'],
