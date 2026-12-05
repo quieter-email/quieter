@@ -29,8 +29,8 @@ describe("reported event preparation", () => {
       new Error(message)
     );
 
-    expect(event?.exception?.values?.[0]?.value).toBe("Database query failed.");
-    expect(event?.message).toBe("Database query failed.");
+    expect(event?.exception?.values?.[0]?.type).toBe("DrizzleQueryError");
+    expect(JSON.stringify(event)).not.toMatch(/select |person@example\.com/iu);
     expect(event?.extra).toBeUndefined();
     expect(event?.request).toBeUndefined();
     expect(event?.transaction).toBeUndefined();

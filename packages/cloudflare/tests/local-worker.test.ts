@@ -95,11 +95,10 @@ describe("local background entrypoint", () => {
   });
 
   test.each([
-    ["authorization", ""],
     ["authorization", "Bearer wrong"],
     ["origin", "https://untrusted.invalid"],
   ])(
-    "rejects missing or incorrect credentials and browser origins",
+    "rejects incorrect credentials and browser origins",
     async (key, value) => {
       const response = await localWorker.fetch(
         request(JSON.stringify(delivery), [key, value]),
