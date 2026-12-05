@@ -17,16 +17,35 @@ const CREDIT_TTL_MS = 2000;
 const LANE_SHARE = { background: 0.4, fresh: 0.55, watch: 0.05 } as const;
 const BULK_BACKGROUND_SHARE = 0.1;
 const BULK_ACCOUNT_UNITS_PER_MINUTE = 600;
-const BULK_BURST_UNITS = 400;
+const BULK_MAX_SLICE_UNITS = 400;
 const BULK_BACKGROUND_HEADROOM = 512;
+const BULK_WINDOW_MS = 60_000;
+const BULK_CREDIT_TTL_MS = 45_000;
+const BULK_RESERVATION_RECHECK_MS = 5000;
+const BULK_PROJECT_WINDOW_KEY = "bulk-project-window";
 type QuotaLane = keyof typeof LANE_SHARE;
 type Credit = { units: number; validUntil: number };
 type QuotaPool = { available: number; updatedAt: number };
 type QuotaDecision =
   | { kind: "granted"; credit: Credit }
   | { kind: "deferred"; retryAt: number };
+type BulkQuotaCharge = { expiresAt: number; units: number };
+type BulkQuotaReservation = BulkQuotaCharge & {
+  id: string;
+  spent: number;
+  lastSpentAt: number;
+  validUntil: number;
+};
+type BulkAccountQuota = {
+  charges: BulkQuotaCharge[];
+  reservations: BulkQuotaReservation[];
+};
+type BulkQuotaDecision =
+  | Extract<QuotaDecision, { kind: "deferred" }>
+  | { kind: "granted"; credit: BulkQuotaReservation };
 type BulkQuotaContext = {
   emailAddress: string;
+  quotaUnits: number;
   task: "bulk-mail-jobs";
 };
 
@@ -73,6 +92,47 @@ const refillQuota = (
       : past.available + Math.max(0, now - past.updatedAt) * rate
   );
   return { rate, units };
+};
+
+const bulkQuotaRetryAt = (
+  charges: BulkQuotaCharge[],
+  limit: number,
+  needed: number,
+  now: number
+) => {
+  let deficit =
+    charges.reduce((sum, charge) => sum + charge.units, needed) - limit;
+  if (deficit <= 0) {
+    return now;
+  }
+  for (const charge of charges.toSorted((a, b) => a.expiresAt - b.expiresAt)) {
+    deficit -= charge.units;
+    if (deficit <= 0) {
+      if (charge.expiresAt > now + BULK_WINDOW_MS + 1000) {
+        // A live reservation normally releases its unused units before expiry.
+        return Math.min(
+          charge.expiresAt - BULK_WINDOW_MS,
+          now + BULK_RESERVATION_RECHECK_MS
+        );
+      }
+      return charge.expiresAt;
+    }
+  }
+  throw new Error("Bulk Gmail slice exceeds the quota window.");
+};
+
+const updateBulkQuotaCharge = (
+  charges: BulkQuotaCharge[],
+  expiresAt: number,
+  delta: number
+) => {
+  const units =
+    (charges.find((charge) => charge.expiresAt === expiresAt)?.units ?? 0) +
+    delta;
+  const otherCharges = charges.filter(
+    (charge) => charge.expiresAt !== expiresAt
+  );
+  return units > 0 ? [...otherCharges, { expiresAt, units }] : otherCharges;
 };
 
 export class GmailProjectQuota extends DurableObject<Env> {
@@ -132,12 +192,83 @@ export class GmailProjectQuota extends DurableObject<Env> {
     });
   }
 
-  acquireBulk(accountHash: string, needed: number): number | null {
-    if (needed > BULK_BURST_UNITS) {
-      throw new Error("Bulk Gmail requests must fit the account quota burst.");
+  reserveBulkSlice(accountHash: string, quotaUnits: number): BulkQuotaDecision {
+    if (
+      !Number.isSafeInteger(quotaUnits) ||
+      quotaUnits <= 0 ||
+      quotaUnits > BULK_MAX_SLICE_UNITS
+    ) {
+      throw new Error("Bulk Gmail slice exceeds the allowed quote.");
     }
 
-    // oxlint-disable-next-line node/no-sync -- All three quota pools commit together in Cloudflare's SQLite storage.
+    // oxlint-disable-next-line node/no-sync -- Project and account reservations commit together in Cloudflare's SQLite storage.
+    return this.ctx.storage.transactionSync(() => {
+      const { kv } = this.ctx.storage;
+      const now = Date.now();
+      const blockedUntil = kv.get<number>("blockedUntil") ?? 0;
+      if (blockedUntil > now) {
+        return { kind: "deferred", retryAt: blockedUntil };
+      }
+
+      const projectLimit =
+        gmailLaneUnitsPerMinute("background") * BULK_BACKGROUND_SHARE;
+      const background = refillQuota(
+        kv.get<QuotaPool>("background"),
+        now,
+        MAX_REQUEST_UNITS,
+        gmailLaneUnitsPerMinute("background")
+      );
+      const accountKey = `bulk-account-window:${accountHash}`;
+      const account = kv.get<BulkAccountQuota>(accountKey);
+      const active = ({ expiresAt }: BulkQuotaCharge) => expiresAt > now;
+      const project = (
+        kv.get<BulkQuotaCharge[]>(BULK_PROJECT_WINDOW_KEY) ?? []
+      ).filter(active);
+      const charges = account?.charges.filter(active) ?? [];
+      const reservations = account?.reservations.filter(active) ?? [];
+      const retryAt = Math.max(
+        bulkQuotaRetryAt(project, projectLimit, quotaUnits, now),
+        bulkQuotaRetryAt(
+          [...charges, ...reservations],
+          BULK_ACCOUNT_UNITS_PER_MINUTE,
+          quotaUnits,
+          now
+        ),
+        now +
+          Math.ceil(
+            (quotaUnits + BULK_BACKGROUND_HEADROOM - background.units) /
+              background.rate
+          )
+      );
+      if (retryAt > now) {
+        return { kind: "deferred", retryAt };
+      }
+
+      const validUntil = now + BULK_CREDIT_TTL_MS;
+      const credit: BulkQuotaReservation = {
+        // An interrupted Worker can spend credit until its deadline.
+        expiresAt: Math.ceil(validUntil / 1000) * 1000 + BULK_WINDOW_MS,
+        id: crypto.randomUUID(),
+        lastSpentAt: now,
+        spent: 0,
+        units: quotaUnits,
+        validUntil,
+      };
+      kv.put(accountKey, { charges, reservations: [...reservations, credit] });
+      kv.put(
+        BULK_PROJECT_WINDOW_KEY,
+        updateBulkQuotaCharge(project, credit.expiresAt, quotaUnits)
+      );
+      return { credit, kind: "granted" };
+    });
+  }
+
+  consumeBulkSlice(
+    accountHash: string,
+    id: string,
+    needed: number
+  ): number | null {
+    // oxlint-disable-next-line node/no-sync -- Foreground usage and consumption of the reservation must commit together.
     return this.ctx.storage.transactionSync(() => {
       const { kv } = this.ctx.storage;
       const now = Date.now();
@@ -145,61 +276,101 @@ export class GmailProjectQuota extends DurableObject<Env> {
       if (blockedUntil > now) {
         return blockedUntil;
       }
-
-      const background = gmailLaneUnitsPerMinute("background");
-      const pools = [
-        {
-          burst: MAX_REQUEST_UNITS,
-          headroom: BULK_BACKGROUND_HEADROOM,
-          key: "background",
-          unitsPerMinute: background,
-        },
-        {
-          burst: BULK_BURST_UNITS,
-          headroom: 0,
-          key: "bulk",
-          unitsPerMinute: background * BULK_BACKGROUND_SHARE,
-        },
-        {
-          burst: BULK_BURST_UNITS,
-          headroom: 0,
-          key: `bulk-account:${accountHash}`,
-          unitsPerMinute: BULK_ACCOUNT_UNITS_PER_MINUTE,
-        },
-      ].map(({ burst, headroom, key, unitsPerMinute }) => {
-        const { rate, units } = refillQuota(
-          kv.get<QuotaPool>(key),
-          now,
-          burst,
-          unitsPerMinute
-        );
-        return {
-          headroom,
-          key,
-          rate,
-          units,
-        };
-      });
-
-      if (pools.some(({ units, headroom }) => units < needed + headroom)) {
-        // A retried slice may repeat reads before it reaches the deferred call.
+      const accountKey = `bulk-account-window:${accountHash}`;
+      const account = kv.get<BulkAccountQuota>(accountKey);
+      const credit = account?.reservations.find(
+        (reservation) => reservation.id === id
+      );
+      if (
+        account === undefined ||
+        credit === undefined ||
+        credit.validUntil <= now
+      ) {
+        return now + 250;
+      }
+      if (
+        !Number.isSafeInteger(needed) ||
+        needed <= 0 ||
+        credit.spent + needed > credit.units
+      ) {
+        throw new Error("Bulk Gmail slice exceeded its declared quota.");
+      }
+      const background = refillQuota(
+        kv.get<QuotaPool>("background"),
+        now,
+        MAX_REQUEST_UNITS,
+        gmailLaneUnitsPerMinute("background")
+      );
+      if (background.units < needed + BULK_BACKGROUND_HEADROOM) {
         return (
           now +
           Math.ceil(
-            Math.max(
-              ...pools.map(
-                ({ headroom, rate, units }) =>
-                  (BULK_BURST_UNITS + headroom - units) / rate
-              )
-            )
+            (credit.units + BULK_BACKGROUND_HEADROOM - background.units) /
+              background.rate
           )
         );
       }
-      for (const { key, units } of pools) {
-        kv.put(key, { available: units - needed, updatedAt: now });
-      }
+      credit.spent += needed;
+      credit.lastSpentAt = now;
+      kv.put(accountKey, account);
+      kv.put("background", {
+        available: background.units - needed,
+        updatedAt: now,
+      });
       return null;
     });
+  }
+
+  releaseBulkSlice(accountHash: string, id: string) {
+    // oxlint-disable-next-line node/no-sync -- Release of both accounting reservations must be atomic.
+    this.ctx.storage.transactionSync(() => {
+      const { kv } = this.ctx.storage;
+      const now = Date.now();
+      const accountKey = `bulk-account-window:${accountHash}`;
+      const account = kv.get<BulkAccountQuota>(accountKey);
+      const credit = account?.reservations.find(
+        (reservation) => reservation.id === id
+      );
+      if (account === undefined || credit === undefined) {
+        return;
+      }
+
+      account.reservations = account.reservations.filter(
+        (reservation) => reservation.id !== id && reservation.expiresAt > now
+      );
+      account.charges = account.charges.filter(
+        ({ expiresAt }) => expiresAt > now
+      );
+      let project = (
+        kv.get<BulkQuotaCharge[]>(BULK_PROJECT_WINDOW_KEY) ?? []
+      ).filter(({ expiresAt }) => expiresAt > now);
+      project = updateBulkQuotaCharge(project, credit.expiresAt, -credit.units);
+      const spentExpiresAt =
+        Math.ceil(credit.lastSpentAt / 1000) * 1000 + BULK_WINDOW_MS;
+      if (credit.spent > 0 && spentExpiresAt > now) {
+        project = updateBulkQuotaCharge(project, spentExpiresAt, credit.spent);
+        account.charges = updateBulkQuotaCharge(
+          account.charges,
+          spentExpiresAt,
+          credit.spent
+        );
+      }
+      kv.put(BULK_PROJECT_WINDOW_KEY, project);
+      kv.put(accountKey, account);
+    });
+  }
+
+  // An older maintenance Worker can still make single-request admissions during rollout.
+  acquireBulk(accountHash: string, needed: number): number | null {
+    const admission = this.reserveBulkSlice(accountHash, needed);
+    if (admission.kind === "deferred") {
+      return admission.retryAt;
+    }
+    try {
+      return this.consumeBulkSlice(accountHash, admission.credit.id, needed);
+    } finally {
+      this.releaseBulkSlice(accountHash, admission.credit.id);
+    }
   }
 
   acquireModel(): QuotaDecision {
@@ -311,6 +482,49 @@ export const withProjectGmailQuota = async <T>(
     }
   };
 
+  if (bulk) {
+    const account = digest.toHex();
+    const stub = quotaStub("gmail", hash % gmailShardCount());
+    const admission = await stub.reserveBulkSlice(account, dispatch.quotaUnits);
+    if (admission.kind === "deferred") {
+      throw new GmailBackgroundQuotaDeferredError(
+        admission.retryAt + Math.floor(Math.random() * 1000)
+      );
+    }
+
+    try {
+      return await withGmailBackgroundQuota(
+        {
+          observeProjectLimit: async (retryAfterMs) => {
+            await pause("gmail", Math.max(60_000, retryAfterMs));
+          },
+          reserve: async (needed) => {
+            const retryAt = await stub.consumeBulkSlice(
+              account,
+              admission.credit.id,
+              needed
+            );
+            if (retryAt !== null) {
+              throw new GmailBackgroundQuotaDeferredError(
+                retryAt + Math.floor(Math.random() * 1000)
+              );
+            }
+          },
+        },
+        execute
+      );
+    } finally {
+      try {
+        await stub.releaseBulkSlice(account, admission.credit.id);
+      } catch (error) {
+        reportWorkerError(error, {
+          category: "gmail_bulk_quota_release_failed",
+          route: dispatch.task,
+        });
+      }
+    }
+  }
+
   return await withGmailBackgroundQuota(
     {
       observeProjectLimit: async (retryAfterMs) => {
@@ -323,18 +537,6 @@ export const withProjectGmailQuota = async <T>(
           throw new GmailBackgroundQuotaDeferredError(pausedUntil);
         }
         const shard = hash % gmailShardCount();
-        if (bulk) {
-          const retryAt = await quotaStub("gmail", shard).acquireBulk(
-            digest.toHex(),
-            needed
-          );
-          if (retryAt !== null) {
-            throw new GmailBackgroundQuotaDeferredError(
-              Math.max(now + 250, retryAt) + Math.floor(Math.random() * 1000)
-            );
-          }
-          return;
-        }
         const preferred = gmailDispatchUsesFreshQueue(dispatch)
           ? "fresh"
           : "background";
@@ -359,11 +561,8 @@ export const withProjectGmailQuota = async <T>(
         );
       },
     },
-    async () => {
-      if (bulk) {
-        return await execute();
-      }
-      return await withAiProviderAdmission(
+    async () =>
+      await withAiProviderAdmission(
         {
           observeRateLimit: async (retryAfterMs) => {
             await pause("model", Math.max(10_000, retryAfterMs));
@@ -395,7 +594,6 @@ export const withProjectGmailQuota = async <T>(
           },
         },
         execute
-      );
-    }
+      )
   );
 };

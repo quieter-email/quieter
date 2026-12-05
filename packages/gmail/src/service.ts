@@ -1273,12 +1273,9 @@ export const listGmailBulkChanges = async (
     {
       query: {
         fields: GMAIL_HISTORY_FIELDS,
-        historyTypes: [
-          "messageAdded",
-          "messageDeleted",
-          "labelAdded",
-          "labelRemoved",
-        ],
+        // Fast Inbox Done only removes INBOX. Pure removals cannot reintroduce
+        // a sealed target, and including them rescans the job's own writes.
+        historyTypes: ["messageAdded", "messageDeleted", "labelAdded"],
         maxResults: 500,
         pageToken,
         startHistoryId,

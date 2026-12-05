@@ -16,11 +16,14 @@ import type { MessageListSearchController } from "@quieter/app/features/message-
 import { Button } from "@quieter/ui/button";
 import { Icon } from "@quieter/ui/icon";
 import { IconButtonTooltip } from "@quieter/ui/icon-button-tooltip";
+import type { ReactNode } from "react";
 
 export const MessageListSearchView = ({
   controller,
+  toolbarActions,
 }: {
   controller: MessageListSearchController;
+  toolbarActions?: ReactNode;
 }) => {
   const {
     appliedFilters,
@@ -219,6 +222,7 @@ export const MessageListSearchView = ({
           />
         </div>
 
+        {toolbarActions}
         <IconButtonTooltip label="Refresh list">
           <Button
             aria-label="Refresh list"

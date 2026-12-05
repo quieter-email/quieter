@@ -12,6 +12,7 @@ import type {
   MessageListBulkAction,
   MessageListBulkLabels,
   MessageListMatchingLabels,
+  MessageListSelectionScope,
 } from "@quieter/app/features/message-list/components/message-list-types";
 import { getUserLabels } from "@quieter/app/features/message-search/state/message-list-search-state";
 import { getAppPresenceMotion } from "@quieter/app/features/motion/app-motion";
@@ -35,6 +36,7 @@ import {
 import { Icon } from "@quieter/ui/icon";
 import { IconButtonTooltip } from "@quieter/ui/icon-button-tooltip";
 import { Surface } from "@quieter/ui/surface";
+import { Toggle, ToggleGroup } from "@quieter/ui/toggle";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   AnimatePresence,
@@ -234,12 +236,14 @@ const MessageListBulkActionsMenu = ({
 }) => (
   <DropdownMenu>
     <DropdownMenuTrigger
+      aria-label="Actions"
       render={<Button chrome="toolbar" variant="outline" />}
       disabled={disabled}
       type="button"
     >
       <Icon aria-hidden icon={MoreHorizontalIcon} />
-      <span>Actions</span>
+      {/* The scope selector needs the room on a narrow list. */}
+      <span className="hidden @md:inline">Actions</span>
     </DropdownMenuTrigger>
 
     <DropdownMenuContent align="center" className="max-w-72" side="top">
@@ -269,6 +273,65 @@ const MessageListBulkActionsMenu = ({
   </DropdownMenu>
 );
 
+const MessageListSelectionScopeToggle = ({
+  disabled,
+  itemLabelPlural,
+  scope,
+}: {
+  disabled: boolean;
+  itemLabelPlural: string;
+  scope: MessageListSelectionScope;
+}) => {
+  const matchingDisabled =
+    disabled || scope.disabled || scope.unavailableReason !== null;
+  // While the list refreshes, the loaded rows can briefly trail the picked set.
+  const loadedSettled = scope.loadedCount >= scope.pickedCount;
+  const pickedSummary = loadedSettled
+    ? `${scope.pickedCount} of ${scope.loadedCount} loaded ${itemLabelPlural}`
+    : `${scope.pickedCount} picked ${itemLabelPlural}, refreshing list`;
+  return (
+    <ToggleGroup
+      aria-label="Selection scope"
+      value={[scope.allMatching ? "matching" : "picked"]}
+    >
+      <IconButtonTooltip label={pickedSummary}>
+        <Toggle
+          aria-label={pickedSummary}
+          disabled={disabled || scope.disabled}
+          onClick={() => {
+            if (scope.allMatching) {
+              scope.onSelectPicked();
+            }
+          }}
+          value="picked"
+        >
+          <span className="tabular-nums">
+            {loadedSettled
+              ? `${scope.pickedCount} of ${scope.loadedCount}`
+              : `${scope.pickedCount} picked`}
+          </span>
+        </Toggle>
+      </IconButtonTooltip>
+      <IconButtonTooltip
+        label={scope.unavailableReason ?? scope.matchingDescription}
+      >
+        <Toggle
+          aria-label={scope.matchingDescription}
+          disabled={matchingDisabled}
+          onClick={() => {
+            if (!scope.allMatching) {
+              scope.onSelectMatching();
+            }
+          }}
+          value="matching"
+        >
+          {scope.matchingLabel}
+        </Toggle>
+      </IconButtonTooltip>
+    </ToggleGroup>
+  );
+};
+
 export const MessageListSelectionToolbar = ({
   actions,
   areTargetsReady,
@@ -277,13 +340,13 @@ export const MessageListSelectionToolbar = ({
   indeterminate,
   itemLabelPlural,
   labels,
+  loadedCount,
   matchingLabels,
-  matchingScope,
   onClearSelection,
   onToggleAll,
   pending,
+  scope,
   selectedCount,
-  selectionDetail,
 }: {
   actions: readonly MessageListBulkAction[];
   areTargetsReady: boolean;
@@ -292,38 +355,39 @@ export const MessageListSelectionToolbar = ({
   indeterminate: boolean;
   itemLabelPlural: string;
   labels: MessageListBulkLabels | null;
+  loadedCount: number;
   matchingLabels: MessageListMatchingLabels | null;
-  matchingScope: string | null;
   onClearSelection: () => void;
   onToggleAll: (selected: boolean) => void;
   pending: boolean;
+  scope: MessageListSelectionScope | null;
   selectedCount: number;
-  selectionDetail?: string | null;
 }) => {
   const inlineActions = actions
     .filter((action) => action.promoted === true)
     .slice(0, INLINE_ACTION_LIMIT);
   const actionsDisabled = disabled || !areTargetsReady || selectedCount === 0;
   const hasEnabledActions = actions.some((action) => action.disabled !== true);
-  const detail =
-    matchingScope ??
-    actions.find((action) => action.disabledReason !== undefined)
-      ?.disabledReason ??
-    selectionDetail ??
-    undefined;
+  const detail = actions.find(
+    (action) => action.disabledReason !== undefined
+  )?.disabledReason;
 
   return (
     <section aria-label={`Selected ${itemLabelPlural}`} data-selection-tray="">
       <Surface variant="floating">
         <div className="flex min-w-0 items-center gap-2.5 ps-2 pe-1.5">
           <IconButtonTooltip
-            label={allSelected ? "Clear selection" : "Select all"}
+            label={
+              allSelected
+                ? "Clear selection"
+                : `Select all ${loadedCount} loaded`
+            }
           >
             <Checkbox
               aria-label={
                 allSelected
                   ? `Clear selected ${itemLabelPlural}`
-                  : `Select all loaded ${itemLabelPlural}`
+                  : `Select all ${loadedCount} loaded ${itemLabelPlural}`
               }
               checked={allSelected}
               disabled={disabled}
@@ -337,11 +401,17 @@ export const MessageListSelectionToolbar = ({
           </IconButtonTooltip>
 
           <div className="min-w-0">
-            <p className="truncate text-body-sm font-medium text-fg tabular-nums">
-              {matchingScope === null
-                ? `${selectedCount} selected`
-                : "All matching"}
-            </p>
+            {scope === null ? (
+              <p className="truncate text-body-sm font-medium text-fg tabular-nums">
+                {`${selectedCount} selected`}
+              </p>
+            ) : (
+              <MessageListSelectionScopeToggle
+                disabled={disabled}
+                itemLabelPlural={itemLabelPlural}
+                scope={scope}
+              />
+            )}
             {detail !== undefined && (
               <output className="block truncate text-caption text-muted-fg">
                 {detail}

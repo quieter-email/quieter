@@ -284,7 +284,7 @@ const formatOutcomeIssues = (job: BulkMailJob) =>
     .join(", ");
 
 const getPacingNote = (job: BulkMailJob) =>
-  job.retryAt === null ? "" : " Waiting for mailbox capacity.";
+  job.retryAt === null ? "" : " Next batch scheduled.";
 
 const getCoarseProgressBucket = (processed: number, matched: number) => {
   if (matched <= 0 || processed <= 0) {

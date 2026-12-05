@@ -5,9 +5,9 @@ import { eq, sql } from "drizzle-orm";
 
 import { appendMailboxChange } from "../mailbox-changes";
 
-export const appendManagedMailboxContentChange = async (
+export const advanceManagedMailboxContentRevision = async (
   tx: DatabaseTransaction,
-  input: { changes: MailboxChange[]; mailboxId: string; updatedAt?: Date }
+  input: { mailboxId: string; updatedAt?: Date }
 ) => {
   const [{ contentRevision }] = await tx
     .update(mailbox)
@@ -17,6 +17,14 @@ export const appendManagedMailboxContentChange = async (
     })
     .where(eq(mailbox.id, input.mailboxId))
     .returning({ contentRevision: mailbox.contentRevision });
+  return contentRevision;
+};
+
+export const appendManagedMailboxContentChange = async (
+  tx: DatabaseTransaction,
+  input: { changes: MailboxChange[]; mailboxId: string; updatedAt?: Date }
+) => {
+  const contentRevision = await advanceManagedMailboxContentRevision(tx, input);
   const committed = await appendMailboxChange(tx, {
     changes: input.changes,
     contentRevision,

@@ -1,6 +1,6 @@
 import type { SearchFilterChip } from "@quieter/app/features/message-search/state/message-list-search-state";
 import type { MailCategory } from "@quieter/mail/data-plane";
-import type { RefObject } from "react";
+import type { ReactNode, RefObject } from "react";
 
 export type MessageListSearchProps = {
   activeMailbox: MailCategory;
@@ -16,6 +16,8 @@ export type MessageListSearchProps = {
   onSearch: (query: string) => void;
   onSearchScopeChange: (mailbox: MailCategory, query: string) => void;
   searchQuery: string;
+  /** Extra header controls rendered before Refresh. */
+  toolbarActions?: ReactNode;
   searchMailboxes?: readonly {
     mailboxId: string;
     mailboxProvider: "gmail" | "managed";

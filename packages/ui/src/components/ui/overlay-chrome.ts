@@ -5,8 +5,10 @@ export const overlayTriggerClassName =
 
 export const anchoredTriggerClassName = `${overlayTriggerClassName} active:scale-100`;
 
-export const overlayBackdropClassName =
-  "fixed inset-0 z-50 bg-black/50 backdrop-blur-xs transition-opacity duration-150 ease-(--app-motion-ease-out) data-ending-style:opacity-0 data-ending-style:duration-100 data-starting-style:opacity-0";
+export const overlayScrimClassName =
+  "fixed inset-0 z-50 bg-black/50 backdrop-blur-xs";
+
+export const overlayBackdropClassName = `${overlayScrimClassName} transition-opacity duration-150 ease-(--app-motion-ease-out) data-ending-style:opacity-0 data-ending-style:duration-100 data-starting-style:opacity-0`;
 
 export const overlaySurfaceClassName =
   "border border-transparent bg-panel text-fg shadow-lg";

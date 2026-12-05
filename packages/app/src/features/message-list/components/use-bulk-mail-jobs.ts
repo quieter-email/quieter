@@ -17,7 +17,7 @@ import type {
 } from "@quieter/mail/bulk-jobs";
 import { toast } from "@quieter/ui/toast";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useEffect, useEffectEvent, useMemo, useRef } from "react";
+import { useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
 
 import {
   describeBulkMailJob,
@@ -57,6 +57,10 @@ export const useBulkMailJobs = ({
   mailboxId: string;
 }) => {
   const queryClient = useQueryClient();
+  const [reviewTarget, setReviewTarget] = useState<{
+    jobId: string;
+    mailboxId: string;
+  } | null>(null);
   const listOptions = orpc.mail.bulkJobs.list.queryOptions({
     input: { mailboxId },
   });
@@ -180,7 +184,14 @@ export const useBulkMailJobs = ({
         job.status === "ready" &&
         job.matched > 0
       ) {
-        toast.message(`${title}. Open Review in the list header to confirm.`);
+        toast.message(`${title}. Ready to review.`, {
+          action: {
+            label: "Review",
+            onClick: () => {
+              setReviewTarget({ jobId: job.id, mailboxId });
+            },
+          },
+        });
         continue;
       }
       if (
@@ -335,10 +346,6 @@ export const useBulkMailJobs = ({
 
   return {
     control,
-    dataUpdatedAt: Math.max(
-      jobsQuery.dataUpdatedAt,
-      focusedJobQuery.dataUpdatedAt
-    ),
     focusedJobStatus,
     handleRetryFocusedJob,
     isRetryingFocusedJob:
@@ -347,6 +354,11 @@ export const useBulkMailJobs = ({
     labelNames,
     pendingControl,
     preparePending: prepare.isPending,
+    reviewJobId:
+      reviewTarget?.mailboxId === mailboxId ? reviewTarget.jobId : null,
+    setReviewJobId: (jobId: string | null) => {
+      setReviewTarget(jobId === null ? null : { jobId, mailboxId });
+    },
     submitPrepare,
   };
 };

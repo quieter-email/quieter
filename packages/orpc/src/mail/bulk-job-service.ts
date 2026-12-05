@@ -41,7 +41,13 @@ export const bulkMailJobView = (job: BulkMailJobRow): BulkMailJob => ({
   mailboxId: job.mailboxId,
   matched: job.matched,
   processed: job.processed,
-  retryAt: job.retries > 0 ? job.nextRunAt.toISOString() : null,
+  retryAt:
+    (job.status === "preparing" ||
+      job.status === "queued" ||
+      job.status === "running") &&
+    job.nextRunAt.getTime() > Date.now()
+      ? job.nextRunAt.toISOString()
+      : null,
   scope: job.scope,
   skipped: job.skipped,
   status: job.status,

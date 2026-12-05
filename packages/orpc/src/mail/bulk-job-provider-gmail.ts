@@ -45,7 +45,6 @@ import {
   writeGmailCapturedMessage,
 } from "../mail-capture";
 import { markBulkMailMessagesImportant } from "../mail-importance";
-import { appendMailboxChange, publishMailboxChange } from "../mailbox-changes";
 import { MAIL_SNOOZE_LIVE_STATUSES } from "../snooze/state";
 import {
   BulkMailWriteUnavailableError,
@@ -62,6 +61,7 @@ import type {
   BulkMailProviderPlan,
   BulkMailTarget,
 } from "./bulk-job-provider-model";
+import { deferBulkMailboxRefresh } from "./bulk-mail-refresh";
 import { isRejectedGmailWrite } from "./command-receipt";
 
 type GmailBulkState = { labelIds: string[]; receivedAt: number };
@@ -522,10 +522,7 @@ const getFastGmailConflictIds = async (
             conflicts.add(entry.message.id);
           }
         }
-        for (const entry of [
-          ...(record.labelsAdded ?? []),
-          ...(record.labelsRemoved ?? []),
-        ]) {
+        for (const entry of record.labelsAdded ?? []) {
           if (
             targetIds.has(entry.message.id) &&
             (!entry.labelIds ||
@@ -835,29 +832,27 @@ const writeGmailBulkBatch = async (
       result.uncertain > 0 ||
       checkpoint !== undefined
     ) {
-      try {
-        await refreshGmailCapturedMessageMetadata({
-          accessToken,
-          mailboxId,
-          messageIds: ids,
-          signal: AbortSignal.timeout(15_000),
-        });
-      } catch (error) {
-        if (!(error instanceof GmailBackgroundQuotaDeferredError)) {
-          reportError(error, {
-            operation: "bulk-mail-gmail-captured-metadata",
+      if (!isFastGmailBulkDone(input)) {
+        try {
+          await refreshGmailCapturedMessageMetadata({
+            accessToken,
+            bulkRefresh: "defer",
+            mailboxId,
+            messageIds: ids,
+            signal: AbortSignal.timeout(15_000),
           });
+        } catch (error) {
+          if (!(error instanceof GmailBackgroundQuotaDeferredError)) {
+            reportError(error, {
+              operation: "bulk-mail-gmail-captured-metadata",
+            });
+          }
         }
       }
       try {
-        const committed = await db.transaction(
-          async (tx) =>
-            await appendMailboxChange(tx, {
-              changes: [{ kind: "mailbox.reconcile" }],
-              mailboxId,
-            })
-        );
-        await publishMailboxChange(committed);
+        await db.transaction(async (tx) => {
+          await deferBulkMailboxRefresh(tx, mailboxId);
+        });
       } catch (error) {
         reportError(error, { operation: "bulk-mail-gmail-reconcile" });
       }
@@ -923,6 +918,7 @@ const markGmailBulkMessagesImportant = async (
           continue;
         }
         await writeGmailCapturedMessage({
+          bulkRefresh: "defer",
           mailboxId: context.mailboxId,
           snapshot,
           source: "on_demand",
@@ -936,9 +932,9 @@ const markGmailBulkMessagesImportant = async (
     }
     available.push(target);
   }
-  const { changed, change } =
+  const { changed } =
     available.length === 0
-      ? { change: null, changed: 0 }
+      ? { changed: 0 }
       : await db.transaction(
           async (tx) =>
             await markBulkMailMessagesImportant(tx, {
@@ -949,7 +945,6 @@ const markGmailBulkMessagesImportant = async (
               targets: available,
             })
         );
-  await publishMailboxChange(change);
   return {
     changed,
     failed: 0,
@@ -995,10 +990,8 @@ export const applyGmailBulkMailBatch = async (
           )
         : null;
       const fast = conflicts !== null;
-      // Leave room for captured metadata reads under the bulk quota burst.
-      const targets = canUseFastHistory
-        ? input.targets.slice(0, fast ? 10 : 3)
-        : input.targets;
+      const targets =
+        canUseFastHistory && !fast ? input.targets.slice(0, 3) : input.targets;
       const excluded = new Set(input.scope.excludedMessageIds);
       const candidates = targets.filter(
         ({ id, threadId }) =>

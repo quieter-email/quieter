@@ -1,5 +1,6 @@
 import { db } from "@quieter/database/client";
 import {
+  bulkMailJob,
   mailbox,
   mailboxGrant,
   mailboxDivisionGrant,
@@ -15,7 +16,10 @@ import {
 } from "@quieter/mail/updates";
 import type { MailUpdate } from "@quieter/mail/updates";
 import { reportError } from "@quieter/observability";
-import { and, eq, isNull } from "drizzle-orm";
+import { and, eq, gt, isNull, notExists, or } from "drizzle-orm";
+import type { SQL } from "drizzle-orm";
+
+export const BULK_MAIL_REFRESH_INTERVAL_MS = 15_000;
 
 export const listMailUpdateRecipients = async (
   mailboxId: string,
@@ -186,6 +190,42 @@ export const publishMailUpdate = async (
   }
 };
 
+const findChangingBulkMailJobs = (
+  database: Pick<typeof db, "select">,
+  mailboxMatches: SQL
+) =>
+  database
+    .select({ id: bulkMailJob.id })
+    .from(bulkMailJob)
+    .where(
+      and(
+        mailboxMatches,
+        or(
+          eq(bulkMailJob.status, "running"),
+          eq(bulkMailJob.inFlight, true),
+          and(
+            gt(bulkMailJob.changed, 0),
+            gt(
+              bulkMailJob.updatedAt,
+              new Date(Date.now() - BULK_MAIL_REFRESH_INTERVAL_MS)
+            )
+          )
+        )
+      )
+    )
+    .limit(1);
+
+export const isBulkMailChangingMailbox = async (
+  mailboxId: string,
+  database: Pick<typeof db, "select"> = db
+) => {
+  const [job] = await findChangingBulkMailJobs(
+    database,
+    eq(bulkMailJob.mailboxId, mailboxId)
+  );
+  return job !== undefined;
+};
+
 export const findGmailUpdateMailboxIds = async (emailAddress: string) =>
   await db
     .select({ id: mailbox.id })
@@ -194,7 +234,10 @@ export const findGmailUpdateMailboxIds = async (emailAddress: string) =>
       and(
         eq(mailbox.emailAddress, emailAddress.trim().toLowerCase()),
         eq(mailbox.provider, "gmail"),
-        eq(mailbox.status, "connected")
+        eq(mailbox.status, "connected"),
+        notExists(
+          findChangingBulkMailJobs(db, eq(bulkMailJob.mailboxId, mailbox.id))
+        )
       )
     );
 

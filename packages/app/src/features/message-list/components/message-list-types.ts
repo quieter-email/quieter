@@ -99,6 +99,18 @@ export type MessageListMatchingLabels = {
   open: boolean;
 };
 
+export type MessageListSelectionScope = {
+  allMatching: boolean;
+  disabled: boolean;
+  loadedCount: number;
+  matchingDescription: string;
+  matchingLabel: string;
+  onSelectMatching: () => void;
+  onSelectPicked: () => void;
+  pickedCount: number;
+  unavailableReason: string | null;
+};
+
 export type MessageListBulkAction = {
   destructive?: boolean;
   disabled?: boolean;

@@ -1,0 +1,1 @@
+ALTER TABLE "mailboxChangeHead" ADD COLUMN "bulkRefreshAt" timestamp;

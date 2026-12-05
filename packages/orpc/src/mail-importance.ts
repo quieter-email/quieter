@@ -77,6 +77,7 @@ import {
 } from "./gmail-captured-body";
 import { getMailAutomationAiBudgetStatus } from "./mail-automation/ai-budget";
 import type { BulkMailTarget } from "./mail/bulk-job-provider-model";
+import { deferBulkMailboxRefresh } from "./mail/bulk-mail-refresh";
 import { appendMailboxChange, publishMailboxChange } from "./mailbox-changes";
 import { mailboxAutomationFilter } from "./mailbox/automation-scope";
 import type { MailboxAutomationScope } from "./mailbox/automation-scope";
@@ -464,6 +465,14 @@ const writeManualMailImportance = async (
     })
     .where(eq(mailbox.id, mailboxId))
     .returning({ value: mailbox.contentRevision });
+  if (input.cutoffAt !== undefined) {
+    await deferBulkMailboxRefresh(tx, mailboxId);
+    return {
+      change: null,
+      changed: changed.length,
+      syncToken: String(revision.value),
+    };
+  }
   const change = await appendMailboxChange(tx, {
     changes: [...new Set(changed.map(({ threadId }) => threadId))].map(
       (threadId) => ({ kind: "importance.changed", threadId })

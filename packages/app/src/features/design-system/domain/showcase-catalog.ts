@@ -222,6 +222,8 @@ export const CATALOG_SECTIONS = [
       "dialog",
       "modal",
       "alert dialog",
+      "drawer",
+      "bottom sheet",
       "confirmation",
       "footer actions",
       "action footer",

@@ -44,10 +44,12 @@ import {
   stageGmailCapturedBody,
 } from "./gmail-captured-body";
 import { ensureMailImportanceWork } from "./mail-importance";
+import { deferBulkMailboxRefresh } from "./mail/bulk-mail-refresh";
 import { appendMailboxChange, publishMailboxChange } from "./mailbox-changes";
 import { assertAccessibleMailbox } from "./mailbox/service";
 
 type CaptureTransaction = Parameters<Parameters<typeof db.transaction>[0]>[0];
+type CaptureBulkRefresh = "defer" | "history";
 const LEASE_MS = 5 * 60 * 1000;
 
 const lockCaptureLease = async (
@@ -74,7 +76,8 @@ const lockCaptureLease = async (
 const recordCaptureChange = async (
   tx: CaptureTransaction,
   mailboxId: string,
-  changes: MailboxChange[]
+  changes: MailboxChange[],
+  bulkRefresh?: CaptureBulkRefresh
 ) => {
   const [revision] = await tx
     .update(mailbox)
@@ -84,6 +87,11 @@ const recordCaptureChange = async (
     })
     .where(eq(mailbox.id, mailboxId))
     .returning({ value: mailbox.contentRevision });
+  // Label history already emits a mailbox update when it is observed.
+  if (bulkRefresh !== undefined) {
+    await deferBulkMailboxRefresh(tx, mailboxId);
+    return null;
+  }
   return await appendMailboxChange(tx, {
     changes,
     contentRevision: revision.value,
@@ -92,6 +100,7 @@ const recordCaptureChange = async (
 };
 
 export const writeGmailCapturedMessage = async (input: {
+  bulkRefresh?: CaptureBulkRefresh;
   mailboxId: string;
   snapshot: CapturedMailSnapshot;
   source: typeof gmailCapturedMessage.$inferInsert.source;
@@ -208,9 +217,12 @@ export const writeGmailCapturedMessage = async (input: {
     if (staged !== null) {
       await finishGmailCapturedBody(tx, staged);
     }
-    return await recordCaptureChange(tx, input.mailboxId, [
-      { kind: "capture.changed", threadId: snapshot.threadId },
-    ]);
+    return await recordCaptureChange(
+      tx,
+      input.mailboxId,
+      [{ kind: "capture.changed", threadId: snapshot.threadId }],
+      input.bulkRefresh
+    );
   });
   await publishMailboxChange(update);
 };
@@ -364,6 +376,7 @@ const captureMessage = async (input: {
 };
 
 export const writeGmailCapturedMessageMetadata = async (input: {
+  bulkRefresh?: CaptureBulkRefresh;
   mailboxId: string;
   messageId: string;
   providerRevision: string;
@@ -403,16 +416,22 @@ export const writeGmailCapturedMessageMetadata = async (input: {
     if (accepted.length === 0) {
       return null;
     }
-    return await recordCaptureChange(tx, input.mailboxId, [
-      accepted[0].threadId
-        ? { kind: "capture.changed", threadId: accepted[0].threadId }
-        : { kind: "mailbox.reconcile" },
-    ]);
+    return await recordCaptureChange(
+      tx,
+      input.mailboxId,
+      [
+        accepted[0].threadId
+          ? { kind: "capture.changed", threadId: accepted[0].threadId }
+          : { kind: "mailbox.reconcile" },
+      ],
+      input.bulkRefresh
+    );
   });
   await publishMailboxChange(update);
 };
 
 const refreshRetainedMessage = async (input: {
+  bulkRefresh?: CaptureBulkRefresh;
   accessToken: string;
   mailboxId: string;
   messageId: string;
@@ -431,7 +450,12 @@ const refreshRetainedMessage = async (input: {
         isNull(gmailCapturedMessage.deletedAt)
       )
     );
-  if (retained === undefined) {
+  if (
+    retained === undefined ||
+    (input.bulkRefresh === "history" &&
+      input.providerRevision !== undefined &&
+      BigInt(retained.revision) >= BigInt(input.providerRevision))
+  ) {
     return;
   }
   try {
@@ -487,6 +511,7 @@ export const getUncapturedGmailMessageIds = async (
 };
 
 export const refreshGmailCapturedMessageMetadata = async (input: {
+  bulkRefresh?: CaptureBulkRefresh;
   accessToken: string;
   mailboxId: string;
   messageIds: string[];
@@ -620,7 +645,7 @@ export const processGmailMailCapture = async (input: {
           if (change.kind === "deleted") {
             await deleteGmailCapturedMessage(args);
           } else if (change.kind === "labels") {
-            await refreshRetainedMessage(args);
+            await refreshRetainedMessage({ ...args, bulkRefresh: "history" });
           } else {
             await captureMessage({ ...args, source: "history" });
           }
