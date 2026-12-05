@@ -25,6 +25,7 @@ export const mailboxDepartureOwnerIds = sql<string[]>`array(
   where ${mailboxGrant.mailboxId} = ${mailbox.id}
     and ${mailboxGrant.role} = 'manager'
     and ${member.organizationId} = ${mailbox.organizationId}
+    and ${mailbox.managedOwnerUserId} is null
     and not exists (
       select 1 from ${mailboxOwnership}
       where ${mailboxOwnership.mailboxId} = ${mailbox.id}

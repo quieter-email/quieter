@@ -878,10 +878,14 @@ export const changeManagedMailboxAccess = async (input: {
       tx
     );
     const scope = { mailboxId, organizationId: selectedMailbox.organizationId };
-    const [previousAccess] = await tx
-      .select({ soleOwnerId: managedMailboxSoleOwner })
-      .from(mailbox)
-      .where(eq(mailbox.id, mailboxId));
+    // Grant deletions also enroll through a database trigger for membership cascades.
+    const enqueueAfterChange = grant.role !== null || grant.kind === "everyone";
+    const [previousAccess] = enqueueAfterChange
+      ? await tx
+          .select({ soleOwnerId: managedMailboxSoleOwner })
+          .from(mailbox)
+          .where(eq(mailbox.id, mailboxId))
+      : [];
     const previousRecipients = await listMailUpdateRecipients(mailboxId, tx);
     if (selectedMailbox.ownerUserId !== null) {
       if (
@@ -943,11 +947,13 @@ export const changeManagedMailboxAccess = async (input: {
         set: { memberId: owner.id },
         target: mailboxOwnership.mailboxId,
       });
-    await enqueueManagedMailboxMemory(
-      tx,
-      mailboxId,
-      previousAccess?.soleOwnerId ?? null
-    );
+    if (enqueueAfterChange) {
+      await enqueueManagedMailboxMemory(
+        tx,
+        mailboxId,
+        previousAccess?.soleOwnerId ?? null
+      );
+    }
 
     return {
       affectedUserIds: [
