@@ -867,6 +867,7 @@ const requestGmail = async <T>(
     signal?: AbortSignal;
   }
 ): Promise<T> => {
+  options?.signal?.throwIfAborted();
   if (
     serverEnv.QUIETER_DEPLOYMENT_ENV === "local" &&
     options?.method !== undefined &&
@@ -890,7 +891,8 @@ const requestGmail = async <T>(
     const profile = await requestGmail(
       accessToken,
       "/gmail/v1/users/me/profile",
-      z.object({ emailAddress: z.email() })
+      z.object({ emailAddress: z.email() }),
+      { signal: options?.signal }
     );
     const accounts =
       serverEnv.QUIETER_LOCAL_GMAIL_WRITE_ACCOUNTS?.split(",").map((account) =>
@@ -924,6 +926,7 @@ const requestGmail = async <T>(
     );
   }
 
+  options?.signal?.throwIfAborted();
   const response = await fetch(url.toString(), {
     body,
     cache: "no-store",
@@ -1270,7 +1273,12 @@ export const listGmailBulkChanges = async (
     {
       query: {
         fields: GMAIL_HISTORY_FIELDS,
-        historyTypes: ["messageAdded", "messageDeleted", "labelAdded"],
+        historyTypes: [
+          "messageAdded",
+          "messageDeleted",
+          "labelAdded",
+          "labelRemoved",
+        ],
         maxResults: 500,
         pageToken,
         startHistoryId,
@@ -3041,7 +3049,12 @@ export const mutateGmailMessage = async (
       signal,
     }
   );
-  return toMessageMetadataUpdate(updated);
+  return {
+    ...toMessageMetadataUpdate(updated),
+    ...(updated.historyId === undefined
+      ? {}
+      : { historyId: updated.historyId }),
+  };
 };
 
 export const mutateGmailThread = async (

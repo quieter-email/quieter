@@ -13,7 +13,7 @@ import {
 } from "./bulk-job-provider-managed";
 import { getBulkMailSearch } from "./bulk-job-provider-model";
 import type {
-  BulkMailBatchOutcome,
+  BulkMailBatchResult,
   BulkMailProviderBatch,
   BulkMailProviderPage,
   BulkMailProviderPlan,
@@ -23,6 +23,7 @@ export { getBulkMailGmailBaseline } from "./bulk-job-provider-gmail";
 
 export type {
   BulkMailBatchOutcome,
+  BulkMailBatchResult,
   BulkMailProviderBatch,
   BulkMailProviderContext,
   BulkMailProviderPage,
@@ -97,7 +98,7 @@ export const planBulkMailPage = async (
 
 export const applyBulkMailBatch = async (
   input: BulkMailProviderBatch
-): Promise<BulkMailBatchOutcome> => {
+): Promise<BulkMailBatchResult> => {
   if (input.targets.length > getBulkMailProviderBatchSize(input)) {
     throw new Error("Bulk mail batch exceeds its provider limit.");
   }

@@ -778,7 +778,8 @@ type MessageListMatchingScope = {
   canQuarantine: boolean;
   folder: BulkMailFolder;
   mailboxProvider: "gmail" | "managed";
-  prepare: ReturnType<typeof useBulkMailJobs>["prepare"];
+  preparePending: boolean;
+  submitPrepare: ReturnType<typeof useBulkMailJobs>["submitPrepare"];
   unavailableReason: string | null;
 };
 
@@ -860,6 +861,7 @@ const useMessageListInteractions = ({
     matchingScope !== null &&
     matchingScope.unavailableReason === null &&
     selection.allMatching;
+  const isMatchingPreparePending = allMatching && matchingScope.preparePending;
   let matchingLabelsDisabledReason: string | null = null;
   if (allMatching) {
     if (matchingScope.folder === "spam" || matchingScope.folder === "trash") {
@@ -874,6 +876,7 @@ const useMessageListInteractions = ({
     actionMailboxProvider !== "api" &&
     props.activeMailbox !== "drafts" &&
     matchingLabelsDisabledReason === null &&
+    !isMatchingPreparePending &&
     (labelCatalog === undefined || userLabels.length > 0);
 
   const runActionThreads = async (
@@ -1028,10 +1031,15 @@ const useMessageListInteractions = ({
         )[capability]
     );
   const runMatchingAction = (action: BulkMailAction) => {
-    if (matchingScope === null || matchingScope.unavailableReason !== null) {
+    if (
+      matchingScope === null ||
+      matchingScope.unavailableReason !== null ||
+      matchingScope.preparePending
+    ) {
       return;
     }
-    matchingScope.prepare.mutate(
+    const submittedSelection = selection.selectionIdentity;
+    matchingScope.submitPrepare(
       {
         action,
         autoStart: !bulkMailActionNeedsReview(action),
@@ -1040,7 +1048,7 @@ const useMessageListInteractions = ({
       },
       {
         onSuccess: () => {
-          selection.clearSelection();
+          selection.clearSelectionIfUnchanged(submittedSelection);
         },
       }
     );
@@ -1100,7 +1108,7 @@ const useMessageListInteractions = ({
         mailboxActions: props.mailboxActions,
         mailboxProvider: matchingScope.mailboxProvider,
         onRun: runMatchingAction,
-        pending: matchingScope.prepare.isPending,
+        pending: matchingScope.preparePending,
       })
     : loadedBulkActions;
 
@@ -1160,9 +1168,11 @@ const useMessageListInteractions = ({
       userLabels.length > 0)
       ? {
           disabledReason: matchingLabelsDisabledReason ?? undefined,
+          isPending: matchingScope.preparePending,
           labels: labelCatalog,
           mailboxId: labelMailboxId,
           onApply: ({ kind, labelId }) => {
+            setIsBulkLabelsOpen(false);
             runMatchingAction({ kind, labelIds: [labelId] });
           },
           onOpenChange: setIsBulkLabelsOpen,
@@ -1212,9 +1222,13 @@ const useMessageListInteractions = ({
       activeThreadIndex < threadedMessages.length - 1,
     hasPreviousConversation: activeThreadIndex > 0,
     hasUserLabels: userLabels.length > 0,
-    isPending: isBulkActionPending,
+    isPending: isBulkActionPending || isMatchingPreparePending,
     isSelecting,
-    labelsDisabledReason: matchingLabelsDisabledReason,
+    labelsDisabledReason:
+      matchingLabelsDisabledReason ??
+      (isMatchingPreparePending
+        ? "Wait for the current action to finish."
+        : null),
     loadedCount: threadedMessages.length,
     onClearSelection: selection.clearSelection,
     onFocusSearch,
@@ -1264,7 +1278,7 @@ const useMessageListInteractions = ({
     handleSelectAllMatching: selection.selectAllMatching,
     handleToggleAllLoadedThreads: selection.toggleAllLoadedThreads,
     isBulkActionPending:
-      isBulkActionPending || matchingScope?.prepare.isPending === true,
+      isBulkActionPending || matchingScope?.preparePending === true,
     loadedPlacementLimitExceeded,
     matchingLabels,
     openThreadSnooze,
@@ -1561,7 +1575,8 @@ export const MessageList = (props: MessageListProps) => {
             currentMailbox?.grantRole === "manager",
           folder: bulkFolder,
           mailboxProvider: bulkJobsProvider,
-          prepare: bulkJobs.prepare,
+          preparePending: bulkJobs.preparePending,
+          submitPrepare: bulkJobs.submitPrepare,
           unavailableReason: matchingUnavailableReason,
         }
       : null;
@@ -1701,6 +1716,7 @@ export const MessageList = (props: MessageListProps) => {
             dataUpdatedAt={bulkJobs.dataUpdatedAt}
             focusedJobId={props.focusedBulkJobId}
             focusedJobStatus={bulkJobs.focusedJobStatus}
+            isRetryingFocusedJob={bulkJobs.isRetryingFocusedJob}
             jobs={bulkJobs.jobs}
             labelNames={bulkJobs.labelNames}
             mailboxLabel={mailboxLabel}
@@ -1709,6 +1725,7 @@ export const MessageList = (props: MessageListProps) => {
               setBulkActivityScope(open ? props.mailboxId : null);
             }}
             onClearFocusedJob={props.onClearFocusedBulkJob}
+            onRetryFocusedJob={bulkJobs.handleRetryFocusedJob}
             pendingControl={bulkJobs.pendingControl}
           />
         </div>

@@ -265,7 +265,7 @@ export default withSentryReporting({
   fetch: handleMailDispatch,
   queue: processMailDispatchRepairQueue,
   async scheduled(_event, env) {
-    await Promise.all([
+    const results = await Promise.allSettled([
       repairMailDispatch(env),
       (async () => {
         const response = await env.MAIL_MAINTENANCE.fetch(
@@ -277,5 +277,9 @@ export default withSentryReporting({
         }
       })(),
     ]);
+    const failed = results.find((result) => result.status === "rejected");
+    if (failed !== undefined) {
+      throw failed.reason;
+    }
   },
 } satisfies ExportedHandler<Env>);

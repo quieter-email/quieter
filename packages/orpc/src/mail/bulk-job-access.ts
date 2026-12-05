@@ -39,7 +39,7 @@ export const authorizeBulkMailMcpGrant = async (input: {
         eq(oauthConsent.userId, input.userId),
         eq(oauthConsent.id, input.mcpConsentId),
         or(isNull(oauthClient.disabled), eq(oauthClient.disabled, false)),
-        sql`${oauthConsent.scopes} && ARRAY['quieter:mail', 'quieter:account']::text[]`
+        sql`${oauthConsent.scopes} ?| ARRAY['quieter:mail', 'quieter:account']::text[]`
       )
     )
     .limit(1);

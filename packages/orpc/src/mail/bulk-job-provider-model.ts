@@ -29,9 +29,14 @@ export type BulkMailProviderPage = {
 };
 
 export type BulkMailProviderBatch = BulkMailProviderPlan & {
-  beforeWrite: (database?: DatabaseExecutor) => Promise<void>;
+  beforeWrite: (
+    database?: DatabaseExecutor,
+    attemptCount?: number
+  ) => Promise<void>;
+  leaseUntil: Date;
   targets: BulkMailTarget[];
   gmailHistoryId?: string | null;
+  restoreHistoryId?: string;
 };
 
 export type BulkMailBatchOutcome = {
@@ -40,6 +45,14 @@ export type BulkMailBatchOutcome = {
   failed: number;
   uncertain: number;
 };
+
+export type BulkMailBatchResult =
+  | BulkMailBatchOutcome
+  | { restoreHistoryId: string };
+
+export class BulkMailWriteUnavailableError extends Error {
+  override name = "BulkMailWriteUnavailableError";
+}
 
 export const getBulkMailActionLabelIds = (action: BulkMailAction) =>
   action.kind === "add-labels" || action.kind === "remove-labels"

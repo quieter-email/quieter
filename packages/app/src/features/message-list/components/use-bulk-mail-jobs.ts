@@ -1,5 +1,6 @@
 "use client";
 
+import { ORPCError } from "@orpc/client";
 import { toastError } from "@quieter/app/lib/error-toast";
 import { labelsQueryOptions } from "@quieter/app/lib/mail/labels-query";
 import {
@@ -7,12 +8,12 @@ import {
   getMailboxesQueryKey,
 } from "@quieter/app/lib/mailboxes-query";
 import { orpc, rpc } from "@quieter/app/lib/orpc";
+import { shouldRetryOrpcError } from "@quieter/app/lib/orpc-errors";
 import { bulkMailJobKeySchema } from "@quieter/mail/bulk-jobs";
 import type {
   BulkMailAction,
   BulkMailControl,
   BulkMailJob,
-  BulkMailJobStatus,
 } from "@quieter/mail/bulk-jobs";
 import { toast } from "@quieter/ui/toast";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -27,7 +28,12 @@ import type { BulkMailFolder } from "../domain/bulk-mail-jobs";
 
 const ACTIVE_JOB_POLL_MS = 2000;
 
-export type FocusedBulkMailJobStatus = "found" | "idle" | "loading" | "missing";
+export type FocusedBulkMailJobStatus =
+  | "error"
+  | "found"
+  | "idle"
+  | "loading"
+  | "missing";
 
 const upsertBulkMailJob = (
   jobs: readonly BulkMailJob[] | undefined,
@@ -65,7 +71,7 @@ export const useBulkMailJobs = ({
     ...listOptions,
     enabled,
     refetchInterval: (query) =>
-      query.state.data?.some((job) => isBulkMailJobPolling(job.status)) === true
+      query.state.data?.some((job) => isBulkMailJobPolling(job)) === true
         ? ACTIVE_JOB_POLL_MS
         : false,
     refetchIntervalInBackground: false,
@@ -98,12 +104,11 @@ export const useBulkMailJobs = ({
     enabled:
       enabled && validFocusedJobId !== null && focusedFromList === undefined,
     refetchInterval: (query) =>
-      query.state.data !== undefined &&
-      isBulkMailJobPolling(query.state.data.status)
+      query.state.data !== undefined && isBulkMailJobPolling(query.state.data)
         ? ACTIVE_JOB_POLL_MS
         : false,
     refetchIntervalInBackground: false,
-    retry: false,
+    retry: shouldRetryOrpcError,
   });
 
   const focusedFromGet =
@@ -129,36 +134,49 @@ export const useBulkMailJobs = ({
     } else if (focusedFromList !== undefined || focusedFromGet !== undefined) {
       focusedJobStatus = "found";
     } else if (focusedJobQuery.isError) {
-      focusedJobStatus = "missing";
+      focusedJobStatus =
+        focusedJobQuery.error instanceof ORPCError &&
+        focusedJobQuery.error.code === "NOT_FOUND"
+          ? "missing"
+          : "error";
     } else {
       focusedJobStatus = "loading";
     }
   }
 
   const previousSnapshotRef = useRef<{
+    jobs: Map<string, BulkMailJob>;
     mailboxId: string;
-    statuses: Map<string, BulkMailJobStatus>;
   } | null>(null);
 
   const handleJobTransitions = useEffectEvent((currentJobs: BulkMailJob[]) => {
     const previous = previousSnapshotRef.current;
-    const nextStatuses = new Map(
-      currentJobs.map((job) => [job.id, job.status] as const)
-    );
+    const nextJobs = new Map(currentJobs.map((job) => [job.id, job]));
     if (previous === null || previous.mailboxId !== mailboxId) {
-      previousSnapshotRef.current = { mailboxId, statuses: nextStatuses };
+      previousSnapshotRef.current = { jobs: nextJobs, mailboxId };
       return;
     }
 
     let shouldRefreshMailbox = false;
     for (const job of currentJobs) {
-      const priorStatus = previous.statuses.get(job.id);
-      if (priorStatus === undefined || priorStatus === job.status) {
+      const prior = previous.jobs.get(job.id);
+      if (prior === undefined) {
+        continue;
+      }
+      if (prior.status === job.status) {
+        if (
+          job.status === "paused" &&
+          prior.inFlight &&
+          !job.inFlight &&
+          (job.changed > prior.changed || job.uncertain > prior.uncertain)
+        ) {
+          shouldRefreshMailbox = true;
+        }
         continue;
       }
       const { detail, title } = describeBulkMailJob(job, labelNames);
       if (
-        priorStatus === "preparing" &&
+        prior.status === "preparing" &&
         job.status === "ready" &&
         job.matched > 0
       ) {
@@ -166,7 +184,7 @@ export const useBulkMailJobs = ({
         continue;
       }
       if (
-        isBulkMailJobActive(priorStatus) &&
+        isBulkMailJobActive(prior.status) &&
         !isBulkMailJobActive(job.status)
       ) {
         if (job.status === "failed") {
@@ -187,7 +205,7 @@ export const useBulkMailJobs = ({
       }
     }
 
-    previousSnapshotRef.current = { mailboxId, statuses: nextStatuses };
+    previousSnapshotRef.current = { jobs: nextJobs, mailboxId };
 
     if (shouldRefreshMailbox) {
       void Promise.all([
@@ -228,6 +246,8 @@ export const useBulkMailJobs = ({
     }
   };
 
+  const isPreparePendingRef = useRef(false);
+
   const prepare = useMutation({
     mutationFn: async ({
       action,
@@ -260,8 +280,24 @@ export const useBulkMailJobs = ({
         fallback: "Could not start this change. Please try again.",
       });
     },
+    onSettled: () => {
+      isPreparePendingRef.current = false;
+    },
     onSuccess: syncJobInCaches,
   });
+
+  const submitPrepare = (
+    variables: Parameters<typeof prepare.mutate>[0],
+    options?: { onSuccess?: (job: BulkMailJob) => void }
+  ) => {
+    if (prepare.isPending || isPreparePendingRef.current) {
+      return;
+    }
+    isPreparePendingRef.current = true;
+    prepare.mutate(variables, {
+      onSuccess: options?.onSuccess,
+    });
+  };
 
   const control = useMutation({
     mutationFn: async ({
@@ -286,6 +322,17 @@ export const useBulkMailJobs = ({
         }
       : null;
 
+  const handleRetryFocusedJob = async () => {
+    try {
+      await focusedJobQuery.refetch({ throwOnError: true });
+    } catch (error) {
+      toastError(error, {
+        boundary: "bulk-mail-job-link",
+        fallback: "Could not load this bulk action. Try again.",
+      });
+    }
+  };
+
   return {
     control,
     dataUpdatedAt: Math.max(
@@ -293,9 +340,13 @@ export const useBulkMailJobs = ({
       focusedJobQuery.dataUpdatedAt
     ),
     focusedJobStatus,
+    handleRetryFocusedJob,
+    isRetryingFocusedJob:
+      focusedJobStatus === "error" && focusedJobQuery.isFetching,
     jobs,
     labelNames,
     pendingControl,
-    prepare,
+    preparePending: prepare.isPending,
+    submitPrepare,
   };
 };

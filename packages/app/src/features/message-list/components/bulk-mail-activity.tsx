@@ -574,12 +574,14 @@ export const BulkMailActivity = ({
   dataUpdatedAt,
   focusedJobId = null,
   focusedJobStatus,
+  isRetryingFocusedJob = false,
   jobs,
   labelNames,
   mailboxLabel,
   mailboxProvider,
   onActivityOpenChange,
   onClearFocusedJob,
+  onRetryFocusedJob,
   pendingControl,
 }: Pick<
   BulkMailJobs,
@@ -592,28 +594,32 @@ export const BulkMailActivity = ({
 > & {
   activityOpen: boolean;
   focusedJobId?: string | null;
+  isRetryingFocusedJob?: boolean;
   mailboxLabel: string | null;
   mailboxProvider: "gmail" | "managed";
   onActivityOpenChange: (open: boolean) => void;
   onClearFocusedJob?: () => void;
+  onRetryFocusedJob?: BulkMailJobs["handleRetryFocusedJob"];
 }) => {
   const [dismissedIds, setDismissedIds] = useState<ReadonlySet<string>>(
     () => new Set()
   );
   const [reviewJobId, setReviewJobId] = useState<string | null>(null);
   const handledFocusRef = useRef<string | null>(null);
+  const normalizedFocusedJobId =
+    (focusedJobId?.trim() ?? "") === "" ? null : (focusedJobId?.trim() ?? null);
   const focusedJob =
-    focusedJobId === null
+    normalizedFocusedJobId === null
       ? undefined
-      : jobs.find((job) => job.id === focusedJobId);
+      : jobs.find((job) => job.id === normalizedFocusedJobId);
 
   const revealFocusedJob = useEffectEvent(() => {
-    if (focusedJobId === null) {
+    if (normalizedFocusedJobId === null) {
       handledFocusRef.current = null;
       return;
     }
     if (focusedJobStatus === "missing") {
-      const missingKey = `missing:${focusedJobId}`;
+      const missingKey = `missing:${normalizedFocusedJobId}`;
       if (handledFocusRef.current !== missingKey) {
         handledFocusRef.current = missingKey;
         toast.info("That bulk action could not be found in this mailbox.");
@@ -644,13 +650,13 @@ export const BulkMailActivity = ({
 
   useEffect(() => {
     revealFocusedJob();
-  }, [focusedJob, focusedJobId, focusedJobStatus]);
+  }, [focusedJob, focusedJobStatus, normalizedFocusedJobId]);
 
   const recentSince =
     dataUpdatedAt > 0 ? dataUpdatedAt - RECENT_JOB_WINDOW_MS : 0;
   const visibleJobs = jobs.filter(
     (job) =>
-      job.id === focusedJobId ||
+      job.id === normalizedFocusedJobId ||
       (!dismissedIds.has(job.id) &&
         (isBulkMailJobActive(job.status) ||
           Date.parse(job.updatedAt) >= recentSince))
@@ -667,32 +673,76 @@ export const BulkMailActivity = ({
 
   return (
     <>
-      {displayedJobs.length > 0 && (
+      {(displayedJobs.length > 0 || focusedJobStatus === "error") && (
         <section aria-label="Bulk activity">
           <Surface padding="compact">
             <div className="space-y-1">
-              <ul className="space-y-1">
-                {displayedJobs.map((job) => (
-                  <BulkMailJobRow
-                    control={control}
-                    job={job}
-                    key={job.id}
-                    labelNames={labelNames}
-                    onDismiss={() => {
-                      setDismissedIds(
-                        (current) => new Set([...current, job.id])
-                      );
-                      if (job.id === focusedJobId) {
-                        onClearFocusedJob?.();
-                      }
-                    }}
-                    onReview={() => {
-                      setReviewJobId(job.id);
-                    }}
-                    pendingControl={pendingControl}
-                  />
-                ))}
-              </ul>
+              {focusedJobStatus === "error" && (
+                <div className="flex min-w-0 flex-wrap items-center justify-between gap-2 px-1.5 py-1">
+                  <div className="min-w-0 flex-1 space-y-0.5">
+                    <Text size="sm" weight="normal">
+                      Could not load this bulk action
+                    </Text>
+                    <Text size="caption" tone="muted">
+                      Check your connection and try again.
+                    </Text>
+                  </div>
+                  <div className="flex shrink-0 items-center gap-1.5">
+                    {onRetryFocusedJob !== undefined && (
+                      <Button
+                        disabled={isRetryingFocusedJob}
+                        onClick={() => {
+                          void onRetryFocusedJob();
+                        }}
+                        pending={isRetryingFocusedJob}
+                        pendingLabel="Retrying…"
+                        size="sm"
+                        type="button"
+                        variant="secondary"
+                      >
+                        Retry
+                      </Button>
+                    )}
+                    {onClearFocusedJob !== undefined && (
+                      <IconButtonTooltip label="Dismiss">
+                        <Button
+                          aria-label="Dismiss"
+                          onClick={onClearFocusedJob}
+                          size="icon-sm"
+                          type="button"
+                          variant="ghost"
+                        >
+                          <Icon aria-hidden icon={Cancel01Icon} />
+                        </Button>
+                      </IconButtonTooltip>
+                    )}
+                  </div>
+                </div>
+              )}
+              {displayedJobs.length > 0 && (
+                <ul className="space-y-1">
+                  {displayedJobs.map((job) => (
+                    <BulkMailJobRow
+                      control={control}
+                      job={job}
+                      key={job.id}
+                      labelNames={labelNames}
+                      onDismiss={() => {
+                        setDismissedIds(
+                          (current) => new Set([...current, job.id])
+                        );
+                        if (job.id === normalizedFocusedJobId) {
+                          onClearFocusedJob?.();
+                        }
+                      }}
+                      onReview={() => {
+                        setReviewJobId(job.id);
+                      }}
+                      pendingControl={pendingControl}
+                    />
+                  ))}
+                </ul>
+              )}
               {hasMoreActivity && (
                 <div className="flex justify-end px-1.5 pt-0.5">
                   <Button
@@ -713,18 +763,21 @@ export const BulkMailActivity = ({
       )}
       <BulkMailActivityDialog
         control={control}
-        focusedJobId={focusedJobId}
+        focusedJobId={normalizedFocusedJobId}
         jobs={jobs}
         labelNames={labelNames}
         mailboxLabel={mailboxLabel}
         onOpenChange={(open) => {
           onActivityOpenChange(open);
-          if (!open && focusedJobId !== null) {
+          if (!open && focusedJob !== undefined) {
             onClearFocusedJob?.();
           }
         }}
         onReview={(jobId) => {
-          if (focusedJobId !== null && jobId !== focusedJobId) {
+          if (
+            normalizedFocusedJobId !== null &&
+            jobId !== normalizedFocusedJobId
+          ) {
             onClearFocusedJob?.();
           }
           onActivityOpenChange(false);
@@ -741,7 +794,10 @@ export const BulkMailActivity = ({
         mailboxProvider={mailboxProvider}
         onOpenChange={(open) => {
           if (!open) {
-            if (reviewJobId !== null && reviewJobId === focusedJobId) {
+            if (
+              reviewJobId !== null &&
+              reviewJobId === normalizedFocusedJobId
+            ) {
               onClearFocusedJob?.();
             }
             setReviewJobId(null);

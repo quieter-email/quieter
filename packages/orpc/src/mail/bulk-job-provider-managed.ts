@@ -167,6 +167,16 @@ const getManagedBulkCondition = (
           and ${mailSnooze.threadId} = ${managedMailMessage.threadId}
           and ${inArray(mailSnooze.status, MAIL_SNOOZE_LIVE_STATUSES)}
       )`
+      : undefined,
+    protectsBulkMailPlacement(input.action)
+      ? sql`not exists (
+        select 1 from ${mailPlacementOperation}
+        where ${mailPlacementOperation.mailboxId} = ${managedMailMessage.mailboxId}
+          and ${mailPlacementOperation.threadId} = ${managedMailMessage.threadId}
+          and ${ne(mailPlacementOperation.status, "superseded")}
+          and (${inArray(mailPlacementOperation.status, ["pending", "submitting"])} or
+            ${gte(mailPlacementOperation.updatedAt, cutoffAt)})
+      )`
       : undefined
   );
 };
@@ -329,7 +339,6 @@ export const applyManagedBulkMailBatch = async (
   const {
     action,
     context: { mailboxId, userId },
-    cutoffAt,
     targets,
   } = input;
   const targetById = new Map(targets.map((target) => [target.id, target]));
@@ -351,22 +360,7 @@ export const applyManagedBulkMailBatch = async (
         threadId: managedMailMessage.threadId,
       })
       .from(managedMailMessage)
-      .where(
-        and(
-          targetCondition,
-          getManagedBulkCondition(input, "apply"),
-          protectsBulkMailPlacement(input.action)
-            ? sql`not exists (
-            select 1 from ${mailPlacementOperation}
-            where ${mailPlacementOperation.mailboxId} = ${managedMailMessage.mailboxId}
-              and ${mailPlacementOperation.threadId} = ${managedMailMessage.threadId}
-              and ${ne(mailPlacementOperation.status, "superseded")}
-              and (${inArray(mailPlacementOperation.status, ["pending", "submitting"])} or
-                ${gte(mailPlacementOperation.updatedAt, cutoffAt)})
-          )`
-            : undefined
-        )
-      );
+      .where(and(targetCondition, getManagedBulkCondition(input, "apply")));
     const eligible = records.filter(({ id, threadId }) => {
       const expected = targetById.get(id)?.threadId;
       return expected === undefined || expected === threadId;
@@ -380,7 +374,7 @@ export const applyManagedBulkMailBatch = async (
         {
           actorUserId: userId,
           beforeWrite: input.beforeWrite,
-          cutoffAt,
+          cutoffAt: input.cutoffAt,
           mailboxId,
           targets: eligible,
         }

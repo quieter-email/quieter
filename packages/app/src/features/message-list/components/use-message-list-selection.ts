@@ -15,8 +15,14 @@ const SCROLL_TOP_EPSILON_PX = 2;
 const SCROLL_WAIT_TIMEOUT_MS = 600;
 const FRAME_DELAY_MS = 32;
 
+export type MessageListSelectionIdentity = {
+  revision: number;
+  scopeKey: string;
+};
+
 type SelectionState = {
   allMatching: boolean;
+  revision: number;
   scopeKey: string;
   selectedThreadIds: Set<string>;
   selectionAnchorThreadId: string | null;
@@ -56,22 +62,25 @@ export const useMessageListSelection = ({
   );
   const [selectionState, setSelectionState] = useState<SelectionState>(() => ({
     allMatching: false,
+    revision: 0,
     scopeKey: selectionScopeKey,
     selectedThreadIds: new Set(),
     selectionAnchorThreadId: null,
   }));
   const [focusedThreadId, setFocusedThreadId] = useState<string | null>(null);
+  const scopeChanged = selectionState.scopeKey !== selectionScopeKey;
   const scopedSelectionState = useMemo(
     () =>
-      selectionState.scopeKey === selectionScopeKey
-        ? selectionState
-        : {
+      scopeChanged
+        ? {
             allMatching: false,
+            revision: selectionState.revision + 1,
             scopeKey: selectionScopeKey,
             selectedThreadIds: new Set<string>(),
             selectionAnchorThreadId: null,
-          },
-    [selectionScopeKey, selectionState]
+          }
+        : selectionState,
+    [scopeChanged, selectionScopeKey, selectionState]
   );
   const allMatching =
     scopedSelectionState.allMatching &&
@@ -104,14 +113,19 @@ export const useMessageListSelection = ({
     }
     return anchorId;
   })();
+  const selectionRevision =
+    scopeChanged || selectionState.allMatching !== allMatching
+      ? selectionState.revision + 1
+      : selectionState.revision;
   if (
-    selectionState.scopeKey !== selectionScopeKey ||
+    scopeChanged ||
     selectionState.allMatching !== allMatching ||
     selectionState.selectedThreadIds.size !== selectedThreadIds.size ||
     selectionState.selectionAnchorThreadId !== selectionAnchorThreadId
   ) {
     setSelectionState({
       allMatching,
+      revision: selectionRevision,
       scopeKey: selectionScopeKey,
       selectedThreadIds,
       selectionAnchorThreadId,
@@ -153,6 +167,7 @@ export const useMessageListSelection = ({
   const onDeactivateActiveMessageRef = useRef(onDeactivateActiveMessage);
   const selectedThreadIdsRef = useRef(selectedThreadIds);
   const selectionAnchorThreadIdRef = useRef(selectionAnchorThreadId);
+  const selectionScopeKeyRef = useRef(selectionScopeKey);
   const threadedMessagesRef = useRef(threadedMessages);
 
   useLayoutEffect(() => {
@@ -162,6 +177,7 @@ export const useMessageListSelection = ({
     onDeactivateActiveMessageRef.current = onDeactivateActiveMessage;
     selectedThreadIdsRef.current = selectedThreadIds;
     selectionAnchorThreadIdRef.current = selectionAnchorThreadId;
+    selectionScopeKeyRef.current = selectionScopeKey;
     threadedMessagesRef.current = threadedMessages;
   }, [
     activeThreadId,
@@ -170,6 +186,7 @@ export const useMessageListSelection = ({
     onDeactivateActiveMessage,
     selectedThreadIds,
     selectionAnchorThreadId,
+    selectionScopeKey,
     threadedMessages,
   ]);
 
@@ -258,6 +275,7 @@ export const useMessageListSelection = ({
     ) => {
       setSelectionState((current) => ({
         allMatching: false,
+        revision: current.revision + 1,
         scopeKey: selectionScopeKey,
         ...updater(getCurrentSelectionState(current)),
       }));
@@ -266,22 +284,46 @@ export const useMessageListSelection = ({
   );
 
   const clearSelection = useCallback(() => {
-    setSelectionState({
+    setSelectionState((current) => ({
       allMatching: false,
+      revision: current.revision + 1,
       scopeKey: selectionScopeKey,
       selectedThreadIds: new Set(),
       selectionAnchorThreadId: null,
-    });
+    }));
   }, [selectionScopeKey]);
+
+  const clearSelectionIfUnchanged = useCallback(
+    (expected: MessageListSelectionIdentity) => {
+      setSelectionState((current) => {
+        if (
+          current.revision !== expected.revision ||
+          current.scopeKey !== expected.scopeKey ||
+          selectionScopeKeyRef.current !== expected.scopeKey
+        ) {
+          return current;
+        }
+        return {
+          allMatching: false,
+          revision: current.revision + 1,
+          scopeKey: current.scopeKey,
+          selectedThreadIds: new Set(),
+          selectionAnchorThreadId: null,
+        };
+      });
+    },
+    []
+  );
 
   const selectSingleThread = useCallback(
     (threadId: string) => {
-      setSelectionState({
+      setSelectionState((current) => ({
         allMatching: false,
+        revision: current.revision + 1,
         scopeKey: selectionScopeKey,
         selectedThreadIds: new Set([threadId]),
         selectionAnchorThreadId: threadId,
-      });
+      }));
     },
     [selectionScopeKey]
   );
@@ -410,14 +452,15 @@ export const useMessageListSelection = ({
   const setLoadedThreadsSelected = useCallback(
     (selected: boolean, matching: boolean) => {
       const firstThreadId = threadedMessages[0]?.threadId ?? null;
-      setSelectionState({
+      setSelectionState((current) => ({
         allMatching: selected && matching,
+        revision: current.revision + 1,
         scopeKey: selectionScopeKey,
         selectedThreadIds: selected
           ? new Set(threadedMessages.map((thread) => thread.threadId))
           : new Set(),
         selectionAnchorThreadId: selected ? firstThreadId : null,
-      });
+      }));
     },
     [selectionScopeKey, threadedMessages]
   );
@@ -636,10 +679,19 @@ export const useMessageListSelection = ({
     }
   );
 
+  const selectionIdentity = useMemo<MessageListSelectionIdentity>(
+    () => ({
+      revision: selectionRevision,
+      scopeKey: selectionScopeKey,
+    }),
+    [selectionRevision, selectionScopeKey]
+  );
+
   return {
     allMatching,
     allSelected,
     clearSelection,
+    clearSelectionIfUnchanged,
     consumeFocusRingRequest,
     focusThread,
     focusThreadByOffset,
@@ -658,6 +710,7 @@ export const useMessageListSelection = ({
     selectSingleThread,
     selectedThreadIds,
     selectedThreads,
+    selectionIdentity,
     selectionIndeterminate,
     toggleAllLoadedThreads,
     toggleFocusedThreadSelection,

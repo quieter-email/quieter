@@ -22,10 +22,12 @@ import {
 } from "./bulk-job-provider";
 import type {
   BulkMailBatchOutcome,
+  BulkMailBatchResult,
   BulkMailProviderContext,
   BulkMailProviderPlan,
   BulkMailTarget,
 } from "./bulk-job-provider";
+import { BulkMailWriteUnavailableError } from "./bulk-job-provider-model";
 import type { BulkMailJobRow } from "./bulk-job-service";
 
 const runnable = ["preparing", "queued", "running", "stopping"] as const;
@@ -35,11 +37,7 @@ const terminal = ["completed", "failed", "stopped"] as const;
 const manifestRetentionMs = 30 * 24 * 60 * 60_000;
 const cleanupBatchLimit = 250;
 
-type JobLease = BulkMailJobRow & { leaseId: string };
-
-class BulkMailLeaseUnavailableError extends Error {
-  override name = "BulkMailLeaseUnavailableError";
-}
+type JobLease = BulkMailJobRow & { leaseId: string; leasedUntil: Date };
 
 type BulkMailRun = {
   mailboxId: string;
@@ -51,6 +49,12 @@ type BulkMailRun = {
 
 const eligibleLease = (now: Date) =>
   or(isNull(bulkMailJob.leasedUntil), lte(bulkMailJob.leasedUntil, now));
+
+const runnableJobs = () =>
+  or(
+    inArray(bulkMailJob.status, runnable),
+    and(eq(bulkMailJob.status, "paused"), eq(bulkMailJob.inFlight, true))
+  );
 
 const ownedLease = (job: JobLease) =>
   and(
@@ -87,7 +91,7 @@ const claimBulkMailJob = async (mailboxId: string): Promise<JobLease | null> =>
       .where(
         and(
           eq(bulkMailJob.mailboxId, mailboxId),
-          inArray(bulkMailJob.status, runnable),
+          runnableJobs(),
           lte(bulkMailJob.nextRunAt, now),
           eligibleLease(now)
         )
@@ -99,12 +103,13 @@ const claimBulkMailJob = async (mailboxId: string): Promise<JobLease | null> =>
       return null;
     }
     const leaseId = crypto.randomUUID();
+    const leasedUntil = new Date(now.getTime() + leaseTimeMs);
     const [claimed] = await tx
       .update(bulkMailJob)
-      .set({ leaseId, leasedUntil: new Date(now.getTime() + leaseTimeMs) })
+      .set({ leaseId, leasedUntil })
       .where(eq(bulkMailJob.id, candidate.id))
       .returning();
-    return claimed === undefined ? null : { ...claimed, leaseId };
+    return claimed === undefined ? null : { ...claimed, leaseId, leasedUntil };
   });
 
 const getNextBulkMailWake = async (mailboxId: string) => {
@@ -113,7 +118,7 @@ const getNextBulkMailWake = async (mailboxId: string) => {
       active: sql<Date | null>`max(${bulkMailJob.leasedUntil})`.mapWith(
         bulkMailJob.leasedUntil
       ),
-      next: sql<Date | null>`min(${bulkMailJob.nextRunAt}) filter (where ${bulkMailJob.status} in ('preparing','queued','running','stopping'))`.mapWith(
+      next: sql<Date | null>`min(${bulkMailJob.nextRunAt}) filter (where ${runnableJobs()})`.mapWith(
         bulkMailJob.nextRunAt
       ),
       oldestRetained:
@@ -181,11 +186,7 @@ export const listDueBulkMailboxes = async () => {
     .select({ mailboxId: bulkMailJob.mailboxId })
     .from(bulkMailJob)
     .where(
-      and(
-        inArray(bulkMailJob.status, runnable),
-        lte(bulkMailJob.nextRunAt, now),
-        eligibleLease(now)
-      )
+      and(runnableJobs(), lte(bulkMailJob.nextRunAt, now), eligibleLease(now))
     )
     .groupBy(bulkMailJob.mailboxId)
     .orderBy(sql`min(${bulkMailJob.nextRunAt})`)
@@ -195,7 +196,8 @@ export const listDueBulkMailboxes = async () => {
 
 const dismissBulkMailLease = async (
   job: JobLease,
-  patch: Partial<typeof bulkMailJob.$inferInsert> = {}
+  patch: Partial<typeof bulkMailJob.$inferInsert> = {},
+  keepStopping = false
 ) => {
   await db
     .update(bulkMailJob)
@@ -205,8 +207,8 @@ const dismissBulkMailLease = async (
       leaseId: null,
       leasedUntil: null,
       status: sql`case
-        when ${bulkMailJob.status} = 'stopping' then 'stopped'
-        when ${patch.status ?? job.status} = 'completed' then 'completed'
+        when ${bulkMailJob.status} = 'stopping' then ${keepStopping ? "stopping" : "stopped"}
+        when ${patch.status ?? job.status} in ('completed', 'failed') then ${patch.status ?? job.status}
         when ${bulkMailJob.status} = 'paused' then 'paused'
         else ${patch.status ?? job.status}
       end`,
@@ -215,23 +217,52 @@ const dismissBulkMailLease = async (
     .where(ownedLease(job));
 };
 
+const uncertainBulkMailBatch = (count: number): BulkMailBatchOutcome => ({
+  changed: 0,
+  failed: 0,
+  skipped: 0,
+  uncertain: count,
+});
+
+const terminateBulkMailJob = async (
+  job: JobLease,
+  status: "failed" | "stopped",
+  error?: string
+) => {
+  const partialRestore = Number(
+    job.batchProgress?.restoreHistoryId !== undefined
+  );
+  await dismissBulkMailLease(job, {
+    batchProgress: null,
+    error: error ?? null,
+    processed: job.processed + partialRestore,
+    status,
+    uncertain: job.uncertain + partialRestore,
+  });
+};
+
 const finishBulkMailBatch = async (
   job: JobLease,
-  outcome: BulkMailBatchOutcome
+  outcome: BulkMailBatchOutcome,
+  remaining: number
 ) => {
-  const nextBatch = job.nextBatch + 1;
+  const processed =
+    outcome.changed + outcome.skipped + outcome.failed + outcome.uncertain;
+  if (processed <= 0 || processed > remaining) {
+    throw new Error("Bulk mail batch returned an invalid processed count.");
+  }
+  const batchFinished = processed === remaining;
+  const nextBatch = job.nextBatch + Number(batchFinished);
   await dismissBulkMailLease(job, {
+    batchProgress: batchFinished
+      ? null
+      : { offset: (job.batchProgress?.offset ?? 0) + processed },
     changed: job.changed + outcome.changed,
     error: null,
     failed: job.failed + outcome.failed,
     nextBatch,
     nextRunAt: new Date(),
-    processed:
-      job.processed +
-      outcome.changed +
-      outcome.skipped +
-      outcome.failed +
-      outcome.uncertain,
+    processed: job.processed + processed,
     retries: 0,
     skipped: job.skipped + outcome.skipped,
     status: nextBatch === job.batchCount ? "completed" : "running",
@@ -352,14 +383,18 @@ const retryBulkMailJob = async (
 ) => {
   const retries = job.retries + 1;
   const wait = Math.min(300_000, 2 ** retries * 1000);
-  await dismissBulkMailLease(job, {
-    error: message ?? null,
-    nextRunAt: new Date(
-      Math.max(Date.now() + wait + Math.random() * 1000, retryAt ?? 0)
-    ),
-    retries,
-    status: job.status,
-  });
+  await dismissBulkMailLease(
+    job,
+    {
+      error: message ?? null,
+      nextRunAt: new Date(
+        Math.max(Date.now() + wait + Math.random() * 1000, retryAt ?? 0)
+      ),
+      retries,
+      status: job.status,
+    },
+    job.batchProgress?.restoreHistoryId !== undefined
+  );
 };
 
 const applyJobStep = async (
@@ -380,29 +415,38 @@ const applyJobStep = async (
   if (batch === undefined) {
     throw new Error("Missing sealed bulk mail batch.");
   }
-  const targets: BulkMailTarget[] = Object.entries(batch.targets).map(
-    ([id, threadId]) => ({ id, ...(threadId === null ? {} : { threadId }) })
-  );
-  const uncertain = {
-    changed: 0,
-    failed: 0,
-    skipped: 0,
-    uncertain: targets.length,
-  };
+  const offset = job.batchProgress?.offset ?? 0;
+  const targets: BulkMailTarget[] = Object.entries(batch.targets)
+    .slice(offset)
+    .map(([id, threadId]) => ({
+      id,
+      ...(threadId === null ? {} : { threadId }),
+    }));
   if (job.inFlight) {
-    await finishBulkMailBatch(job, uncertain);
-    return;
-  }
-  if (job.status === "stopping") {
-    await dismissBulkMailLease(job);
+    await finishBulkMailBatch(
+      job,
+      uncertainBulkMailBatch(job.batchProgress?.attemptCount ?? targets.length),
+      targets.length
+    );
     return;
   }
 
   let writeAttempted = false;
-  const beforeWrite = async (database: DatabaseExecutor = db) => {
+  const beforeWrite = async (
+    database: DatabaseExecutor = db,
+    attemptCount = targets.length
+  ) => {
     const [started] = await database
       .update(bulkMailJob)
-      .set({ inFlight: true, status: "running" })
+      .set({
+        batchProgress: {
+          ...job.batchProgress,
+          attemptCount,
+          offset,
+        },
+        inFlight: true,
+        status: "running",
+      })
       .where(
         and(
           ownedLease(job),
@@ -412,7 +456,7 @@ const applyJobStep = async (
       )
       .returning({ id: bulkMailJob.id });
     if (started === undefined) {
-      throw new BulkMailLeaseUnavailableError(
+      throw new BulkMailWriteUnavailableError(
         "The bulk action is no longer running."
       );
     }
@@ -424,39 +468,86 @@ const applyJobStep = async (
       ...plan,
       beforeWrite,
       gmailHistoryId: job.gmailHistoryId,
+      leaseUntil: job.leasedUntil,
+      restoreHistoryId: job.batchProgress?.restoreHistoryId,
       targets,
     });
+  let outcome: BulkMailBatchResult;
   try {
-    const outcome =
+    outcome =
       plan.context.provider === "gmail"
         ? await run(plan.context, apply)
         : await apply();
-    await finishBulkMailBatch(job, outcome);
   } catch (error) {
-    if (error instanceof BulkMailLeaseUnavailableError) {
-      if (writeAttempted) {
-        await finishBulkMailBatch(job, uncertain);
-      } else {
-        await dismissBulkMailLease(job);
-      }
+    if (error instanceof BulkMailWriteUnavailableError) {
+      await dismissBulkMailLease(
+        job,
+        {},
+        job.batchProgress?.restoreHistoryId !== undefined
+      );
+      return;
+    }
+    if (!writeAttempted) {
+      throw error;
+    }
+
+    // A hosted rollback also rolls back the write marker. Resolve a lost
+    // commit response using the durable marker before deciding to retry.
+    const current = await db
+      .select({
+        batchProgress: bulkMailJob.batchProgress,
+        inFlight: bulkMailJob.inFlight,
+      })
+      .from(bulkMailJob)
+      .where(ownedLease(job))
+      .catch((readError: unknown) => {
+        reportError(readError, {
+          operation: "bulk-mail-job:read-write-marker",
+        });
+        return [];
+      });
+    const [durable] = current;
+    if (durable === undefined) {
       return;
     }
     if (
-      !writeAttempted ||
+      !durable.inFlight ||
       error instanceof GmailBackgroundQuotaDeferredError ||
       (isGmailRateLimitedError(error) && error.status < 500)
     ) {
       throw error;
     }
     reportError(error, { operation: "bulk-mail-job:apply" });
-    await finishBulkMailBatch(job, uncertain);
+    outcome = uncertainBulkMailBatch(
+      durable.batchProgress?.attemptCount ?? targets.length
+    );
+  }
+  try {
+    if ("restoreHistoryId" in outcome) {
+      await dismissBulkMailLease(
+        job,
+        {
+          batchProgress: { offset, restoreHistoryId: outcome.restoreHistoryId },
+          error: null,
+          nextRunAt: new Date(),
+          retries: 0,
+          status: "running",
+        },
+        true
+      );
+    } else {
+      await finishBulkMailBatch(job, outcome, targets.length);
+    }
+  } catch (error) {
+    // Leave the marker in place for lease recovery when saving a result fails.
+    reportError(error, { operation: "bulk-mail-job:save-result" });
   }
 };
 
 const runClaimedJob = async (job: JobLease, run: BulkMailRun["runGmail"]) => {
   try {
     if (job.status === "stopping" && !job.inFlight) {
-      await dismissBulkMailLease(job);
+      await terminateBulkMailJob(job, "stopped");
       return;
     }
     if (job.mcpClientId !== null && job.mcpConsentId !== null) {
@@ -513,10 +604,7 @@ const runClaimedJob = async (job: JobLease, run: BulkMailRun["runGmail"]) => {
         await retryBulkMailJob(job, Date.now() + 60_000, error.message);
         return;
       }
-      await dismissBulkMailLease(job, {
-        error: error.message,
-        status: "failed",
-      });
+      await terminateBulkMailJob(job, "failed", error.message);
       return;
     }
     reportError(error, { operation: "bulk-mail-job:step" });
@@ -524,10 +612,11 @@ const runClaimedJob = async (job: JobLease, run: BulkMailRun["runGmail"]) => {
       await retryBulkMailJob(job);
       return;
     }
-    await dismissBulkMailLease(job, {
-      error: "This bulk action could not continue.",
-      status: "failed",
-    });
+    await terminateBulkMailJob(
+      job,
+      "failed",
+      "This bulk action could not continue."
+    );
   }
 };
 

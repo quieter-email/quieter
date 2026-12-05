@@ -88,6 +88,7 @@ export type MessageListBulkLabels = {
 
 export type MessageListMatchingLabels = {
   disabledReason?: string;
+  isPending?: boolean;
   labels?: readonly MailboxLabel[];
   mailboxId: string;
   onApply: (change: {

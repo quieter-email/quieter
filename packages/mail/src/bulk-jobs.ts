@@ -64,6 +64,7 @@ export const bulkMailJobSchema = z.object({
   error: z.string().nullable(),
   failed: z.int().nonnegative(),
   id: bulkMailJobKeySchema.shape.jobId,
+  inFlight: z.boolean(),
   mailboxId: bulkMailJobKeySchema.shape.mailboxId,
   matched: z.int().nonnegative(),
   processed: z.int().nonnegative(),

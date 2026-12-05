@@ -7,7 +7,7 @@ import type {
   BulkMailJob,
   bulkMailPrepareSchema,
 } from "@quieter/mail/bulk-jobs";
-import { and, desc, eq } from "drizzle-orm";
+import { and, desc, eq, inArray, not, or } from "drizzle-orm";
 import type { z } from "zod";
 
 import { enqueueMailDispatch } from "../mail-dispatch";
@@ -37,6 +37,7 @@ export const bulkMailJobView = (job: BulkMailJobRow): BulkMailJob => ({
   error: job.error,
   failed: job.failed,
   id: job.id,
+  inFlight: job.inFlight,
   mailboxId: job.mailboxId,
   matched: job.matched,
   processed: job.processed,
@@ -158,17 +159,29 @@ export const listBulkMailJobs = async (input: {
   userId: string;
 }) => {
   await assertAccessibleMailbox(input);
+  const owner = and(
+    eq(bulkMailJob.mailboxId, input.mailboxId),
+    eq(bulkMailJob.userId, input.userId)
+  );
+  const isTerminal = inArray(bulkMailJob.status, [
+    "completed",
+    "failed",
+    "stopped",
+  ]);
+  const newestFirst = [desc(bulkMailJob.createdAt), desc(bulkMailJob.id)];
+  const recentHistoryIds = db
+    .select({ id: bulkMailJob.id })
+    .from(bulkMailJob)
+    .where(and(owner, isTerminal))
+    .orderBy(...newestFirst)
+    .limit(30);
   const rows = await db
     .select()
     .from(bulkMailJob)
     .where(
-      and(
-        eq(bulkMailJob.mailboxId, input.mailboxId),
-        eq(bulkMailJob.userId, input.userId)
-      )
+      and(owner, or(not(isTerminal), inArray(bulkMailJob.id, recentHistoryIds)))
     )
-    .orderBy(desc(bulkMailJob.createdAt))
-    .limit(30);
+    .orderBy(...newestFirst);
   return rows.map(bulkMailJobView);
 };
 

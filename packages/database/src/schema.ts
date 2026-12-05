@@ -3421,6 +3421,11 @@ export const bulkMailJob = pgTable(
     autoStart: boolean("autoStart").notNull(),
     autoStartLimit: integer("autoStartLimit"),
     batchCount: integer("batchCount").notNull().default(0),
+    batchProgress: jsonb("batchProgress").$type<{
+      offset: number;
+      attemptCount?: number;
+      restoreHistoryId?: string;
+    }>(),
     changed: integer("changed").notNull().default(0),
     createdAt: timestamp("createdAt").notNull(),
     cursor: text("cursor"),

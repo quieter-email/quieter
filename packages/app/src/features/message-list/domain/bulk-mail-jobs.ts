@@ -222,8 +222,11 @@ const bulkMailJobStatuses: Record<BulkMailJobStatus, StatusModel> = {
 export const isBulkMailJobActive = (status: BulkMailJobStatus) =>
   bulkMailJobStatuses[status].active;
 
-export const isBulkMailJobPolling = (status: BulkMailJobStatus) =>
-  bulkMailJobStatuses[status].polling;
+export const isBulkMailJobPolling = (
+  job: Pick<BulkMailJob, "inFlight" | "status">
+) =>
+  bulkMailJobStatuses[job.status].polling ||
+  (job.status === "paused" && job.inFlight);
 
 export const getBulkMailJobControls = (status: BulkMailJobStatus) =>
   bulkMailJobStatuses[status].controls;

@@ -151,7 +151,10 @@ const MessageListMatchingLabelsMenu = ({
   const resolvedLabels = queriedLabels ?? labels.labels ?? cachedLabels;
   const userLabels =
     resolvedLabels === undefined ? undefined : getUserLabels(resolvedLabels);
-  const isTriggerDisabled = disabled || labels.disabledReason !== undefined;
+  const isTriggerDisabled =
+    disabled ||
+    labels.isPending === true ||
+    labels.disabledReason !== undefined;
   const changes = [
     { icon: Add01Icon, kind: "add-labels", label: "Add label" },
     { icon: Cancel01Icon, kind: "remove-labels", label: "Remove label" },
@@ -204,6 +207,9 @@ const MessageListMatchingLabelsMenu = ({
                     disabled={isTriggerDisabled}
                     key={label.id}
                     onSelect={() => {
+                      if (isTriggerDisabled) {
+                        return;
+                      }
                       labels.onApply({ kind: change.kind, labelId: label.id });
                     }}
                   >
