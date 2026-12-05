@@ -215,16 +215,21 @@ const PanelLoading = ({ label }: { label: string }) => (
 const CalendarLoading = () => <LoadingState label="Loading calendar" />;
 
 const AssistantSidebarLoading = ({
+  focusClose,
   onMinimize,
-  open,
 }: {
+  focusClose: boolean;
   onMinimize: () => void;
-  open: boolean;
 }) => {
-  useEffect((): (() => void) | undefined => {
-    if (!open) {
-      return undefined;
+  const closeRef = useRef<HTMLButtonElement>(null);
+
+  useEffect(() => {
+    if (focusClose) {
+      closeRef.current?.focus({ preventScroll: true });
     }
+  }, [focusClose]);
+
+  useEffect(() => {
     const handleKeyDown = (event: KeyboardEvent) => {
       if (
         event.key === "Escape" &&
@@ -238,7 +243,7 @@ const AssistantSidebarLoading = ({
     return () => {
       window.removeEventListener("keydown", handleKeyDown);
     };
-  }, [onMinimize, open]);
+  }, [onMinimize]);
 
   return (
     <aside
@@ -254,6 +259,7 @@ const AssistantSidebarLoading = ({
               </Text>
               <Button
                 onClick={onMinimize}
+                ref={closeRef}
                 size="xs"
                 type="button"
                 variant="ghost"
@@ -1300,7 +1306,10 @@ const MailboxWorkspaceContentInner = ({
   );
 
   const assistantLoading = assistantOpen ? (
-    <AssistantSidebarLoading onMinimize={minimizeAssistant} open />
+    <AssistantSidebarLoading
+      focusClose={assistantFocusRequest > 0}
+      onMinimize={minimizeAssistant}
+    />
   ) : null;
   const pendingMailboxAssistant = isMailboxesPending ? assistantLoading : null;
 

@@ -64,20 +64,30 @@ export const WorkspaceDockShowcase = () => {
               )}
             >
               <WorkspaceSection className="h-full" layout="surface">
-                <div className="space-y-3 p-4">
-                  <Text weight="medium">Side panel</Text>
-                  <Text size="sm" tone="muted">
-                    The panel slides in at its full width.
-                  </Text>
-                  <Button
-                    onClick={() => {
-                      setOpen(false);
-                    }}
-                    variant="secondary"
-                  >
-                    Close panel
-                  </Button>
-                </div>
+                <WorkspaceHeader>
+                  <div className="flex items-center justify-between gap-2">
+                    <Text size="sm" weight="medium">
+                      Side panel
+                    </Text>
+                    <IconButtonTooltip label="Close panel">
+                      <Button
+                        aria-label="Close panel"
+                        chrome="toolbar"
+                        className="-me-1.75"
+                        onClick={() => {
+                          setOpen(false);
+                        }}
+                        size="icon-sm"
+                        variant="ghost"
+                      >
+                        <Icon aria-hidden icon={LayoutRightIcon} />
+                      </Button>
+                    </IconButtonTooltip>
+                  </div>
+                </WorkspaceHeader>
+                <Text className="mx-4 my-2" size="sm" tone="muted">
+                  The panel slides in at its full width.
+                </Text>
               </WorkspaceSection>
             </div>
           }
@@ -98,6 +108,7 @@ export const WorkspaceDockShowcase = () => {
                     <Button
                       aria-label="Open side panel"
                       chrome="toolbar"
+                      focusRing="inset"
                       onClick={() => {
                         setOpen(true);
                       }}

@@ -178,11 +178,12 @@ export const ReminderStackShowcase = () => {
                 <CheckboxIndicator />
               </Checkbox>
               <Button
-                className="min-w-0 flex-1"
+                className="min-w-0 flex-1 justify-start"
                 onClick={() => {
                   toast(card.title);
                 }}
-                variant="inline-edit"
+                size="text"
+                variant="ghost"
               >
                 <Text as="span" size="sm" truncate weight="normal">
                   {card.title}

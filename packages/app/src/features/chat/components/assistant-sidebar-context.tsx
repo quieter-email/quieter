@@ -58,6 +58,7 @@ export const AssistantSidebarTrigger = ({
           aria-expanded={sidebar.open}
           aria-label="Expand assistant sidebar"
           data-assistant-launcher
+          focusRing="inset"
           onClick={(event) => {
             sidebar.onOpen(event.currentTarget);
           }}

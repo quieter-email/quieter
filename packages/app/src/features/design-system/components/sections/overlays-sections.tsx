@@ -205,13 +205,15 @@ export const PopoversShowcase = () => {
             <Icon aria-hidden icon={CheckmarkCircle02Icon} />
           </PopoverTrigger>
           <PopoverContent align="start" size="compact">
-            <span className="ps-2 text-caption text-muted-fg">
-              Mark conversation Done
-            </span>
-            <Button size="xs" variant="secondary">
-              <Icon aria-hidden icon={AlarmClockIcon} />
-              Snooze
-            </Button>
+            <div className="flex items-center gap-2">
+              <span className="ps-2 text-caption text-muted-fg">
+                Mark conversation Done
+              </span>
+              <Button size="xs" variant="secondary">
+                <Icon aria-hidden icon={AlarmClockIcon} />
+                Snooze
+              </Button>
+            </div>
           </PopoverContent>
         </Popover>
       </ShowcaseRow>

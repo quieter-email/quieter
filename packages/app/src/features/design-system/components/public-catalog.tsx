@@ -288,7 +288,10 @@ export const PublicCatalog = ({
                   Try the components behind Quieter’s mail, calendar and chat.
                   Every example runs on sample data and works across themes.
                 </p>
-                <div className="mt-6 grid gap-3 @md:grid-cols-2 @3xl:grid-cols-3">
+                <nav
+                  aria-label="Component groups"
+                  className="mt-6 grid gap-2 @sm:grid-cols-2 @2xl:grid-cols-4"
+                >
                   {CATALOG_INDEX.map((group) => (
                     <Button
                       key={group.id}
@@ -298,19 +301,13 @@ export const PublicCatalog = ({
                       render={<a href={`#${group.id}`} />}
                       // oxlint-disable-next-line jsx-a11y/prefer-tag-over-role -- The shared Button renders an anchor through its render slot.
                       role="link"
-                      variant="card"
+                      size="sm"
+                      variant="secondary"
                     >
-                      <span className="text-body font-medium">
-                        {group.title}
-                      </span>
-                      <span className="text-body-sm text-muted-fg">
-                        {group.sections
-                          .map((section) => section.title)
-                          .join(", ")}
-                      </span>
+                      {group.title}
                     </Button>
                   ))}
-                </div>
+                </nav>
               </header>
               {CATALOG_INDEX.map((group) => (
                 <section

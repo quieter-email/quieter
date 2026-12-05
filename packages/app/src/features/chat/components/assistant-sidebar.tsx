@@ -36,6 +36,7 @@ import { Icon } from "@quieter/ui/icon";
 import { IconButtonTooltip } from "@quieter/ui/icon-button-tooltip";
 import { Input } from "@quieter/ui/input";
 import { Tabs, TabsList, TabsTab } from "@quieter/ui/tabs";
+import { Text } from "@quieter/ui/text";
 import {
   WorkspaceHeader,
   workspaceSectionVariants,
@@ -335,11 +336,11 @@ export const AssistantSidebar = ({
                     }
                     type="button"
                   >
-                    <span className="max-w-40 truncate">
+                    <Text as="span" className="max-w-40" size="sm" truncate>
                       {activeChat
                         ? activeChat.title?.trim() || "New chat"
                         : "New chat"}
-                    </span>
+                    </Text>
                     <Icon
                       aria-hidden
                       size={14}

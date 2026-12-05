@@ -574,6 +574,7 @@ export const ChoiceControlsShowcase = () => {
               >
                 <Radio
                   aria-describedby={`showcase-mode-description-${option.value}`}
+                  aria-labelledby={`showcase-mode-label-${option.value}`}
                   className="mt-1"
                   id={`showcase-mode-${option.value}`}
                   value={option.value}
@@ -581,7 +582,10 @@ export const ChoiceControlsShowcase = () => {
                   <RadioIndicator />
                 </Radio>
                 <span>
-                  <span className="block text-body font-medium text-fg">
+                  <span
+                    className="block text-body font-medium text-fg"
+                    id={`showcase-mode-label-${option.value}`}
+                  >
                     {option.label}
                   </span>
                   <span
