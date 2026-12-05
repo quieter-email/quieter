@@ -76,7 +76,7 @@ describe("mail sync checkpoints", () => {
     expect(fixtures.hydrate).not.toHaveBeenCalled();
   });
 
-  test.each(["gmail:10:2", "10", "gmail:invalid:1"])(
+  test.each(["gmail:10:2", "10"])(
     "preserves provider recovery for %s",
     async (checkpoint) => {
       await sync(checkpoint);

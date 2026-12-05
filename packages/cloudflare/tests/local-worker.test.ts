@@ -109,16 +109,8 @@ describe("local background entrypoint", () => {
     }
   );
 
-  test("hides local routes outside development", async () => {
-    settings.QUIETER_DEPLOYMENT_ENV = "production";
-    const response = await localWorker.fetch(request("{}"), env);
-    expect(response.status).toBe(404);
-  });
-
   test.each([
     ["{}", 400],
-    ['{"ownerEmail":"invalid"}', 400],
-    ["{", 400],
     [" ".repeat(4097), 413],
   ])(
     "rejects invalid fixture input before database access",

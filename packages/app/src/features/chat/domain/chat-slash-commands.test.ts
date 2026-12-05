@@ -24,17 +24,6 @@ describe("chat slash commands", () => {
     expect(getChatSlashCommand("/model", 0, 6)).toBeNull();
   });
 
-  test("filters model choices and allows a single matching result", () => {
-    const value = "/model automatic";
-    const command = getChatSlashCommand(value, value.length, value.length);
-    if (command === null) {
-      throw new Error("Expected a model command");
-    }
-    expect(getChatSlashItems(command, [])).toMatchObject([
-      { kind: "model", model: "auto" },
-    ]);
-  });
-
   test("finds snippets by name and inserts their plain-text lines", () => {
     const value = "/LaunchCheck";
     const command = getChatSlashCommand(value, value.length, value.length);

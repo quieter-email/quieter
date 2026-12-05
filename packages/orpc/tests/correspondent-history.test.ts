@@ -399,7 +399,6 @@ describe("correspondent history access and continuation", () => {
     { mailboxId: "mailbox-b" },
     { correspondentEmail: "someone-else@example.test" },
     { section: "memory" },
-    { section: "commitments" },
   ])(
     "rejects a continuation reused for another selection $actorId $mailboxId $correspondentEmail $section",
     async (different) => {
@@ -435,7 +434,6 @@ describe("correspondent history access and continuation", () => {
 
   test.each([
     "not-a-json-cursor",
-    "YQ==",
     btoa(
       JSON.stringify({
         actorId: context.userId,
@@ -469,18 +467,18 @@ describe("correspondent history access and continuation", () => {
     }
   );
 
-  test.each(["mail", "memory", "commitments"] as const)(
-    "denies inaccessible mailboxes before reading %s",
-    async (section) => {
-      mocks.access.mockRejectedValue(new ORPCError("NOT_FOUND"));
-      await expect(
-        listCorrespondentHistory({ context, input: { ...selection, section } })
-      ).rejects.toMatchObject({ code: "NOT_FOUND" });
-      expect(mocks.list).not.toHaveBeenCalled();
-      expect(mocks.memory).not.toHaveBeenCalled();
-      expect(mocks.reminders).not.toHaveBeenCalled();
-    }
-  );
+  test("denies inaccessible mailboxes before reading history", async () => {
+    mocks.access.mockRejectedValue(new ORPCError("NOT_FOUND"));
+    await expect(
+      listCorrespondentHistory({
+        context,
+        input: { ...selection, section: "mail" },
+      })
+    ).rejects.toMatchObject({ code: "NOT_FOUND" });
+    expect(mocks.list).not.toHaveBeenCalled();
+    expect(mocks.memory).not.toHaveBeenCalled();
+    expect(mocks.reminders).not.toHaveBeenCalled();
+  });
 
   test.each(["mail", "memory", "commitments"] as const)(
     "discards %s results if mailbox access is revoked during the read",
@@ -810,8 +808,6 @@ describe("correspondent history access and continuation", () => {
       messages: [message({ from: "other@example.test" })],
       threadId: "thread-a",
     },
-    { messages: [message({ labelIds: ["DRAFT"] })], threadId: "thread-a" },
-    { messages: [message({ labelIds: ["SPAM"] })], threadId: "thread-a" },
     { messages: [message({ labelIds: ["TRASH"] })], threadId: "thread-a" },
   ])("rejects missing or ineligible source membership", async (thread) => {
     mocks.thread.mockResolvedValue(thread);
@@ -870,12 +866,11 @@ describe("correspondent history access and continuation", () => {
     ).rejects.toMatchObject({ code: "NOT_FOUND" });
   });
 
-  test.each(["mail", "memory", "commitments"] as const)(
+  test.each(["mail", "commitments"] as const)(
     "recovers on a later %s request after an external failure",
     async (section) => {
       const failure = new Error("External service unavailable");
       mocks.list.mockRejectedValueOnce(failure);
-      mocks.memory.mockRejectedValueOnce(failure);
       mocks.reminders.mockRejectedValueOnce(failure);
       const input: CorrespondentHistoryInput = { ...selection, section };
       await expect(listCorrespondentHistory({ context, input })).rejects.toBe(

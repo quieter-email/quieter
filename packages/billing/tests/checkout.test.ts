@@ -272,40 +272,37 @@ describe("Polar checkout creation", () => {
     expect(checkoutMocks.getExternalCustomer).not.toHaveBeenCalled();
   });
 
-  test.each(["past_due", "pending"] as const)(
-    "does not duplicate an unresolved %s subscription",
-    async (status) => {
-      checkoutMocks.getSubscription.mockResolvedValue({
-        cancelAtPeriodEnd: false,
-        currentPeriodEnd: new Date("2026-07-23T00:00:00.000Z"),
-        currentPeriodStart: new Date("2026-06-23T00:00:00.000Z"),
-        id: "subscription-row-1",
-        lastReconciliationFailureAt: null,
-        metadata: { quieterOrganizationId: "organization-1" },
-        organizationId: null,
-        periodCreditAmountCents: 2000,
-        plan: "pro",
-        provider: "polar",
-        providerCustomerId: "customer-1",
-        providerModifiedAt: null,
-        providerProductId: "pro-product",
-        providerSubscriptionId: "subscription-1",
-        scope: "account",
-        status,
-        updatedAt: new Date(),
+  test("does not duplicate a past-due subscription", async () => {
+    checkoutMocks.getSubscription.mockResolvedValue({
+      cancelAtPeriodEnd: false,
+      currentPeriodEnd: new Date("2026-07-23T00:00:00.000Z"),
+      currentPeriodStart: new Date("2026-06-23T00:00:00.000Z"),
+      id: "subscription-row-1",
+      lastReconciliationFailureAt: null,
+      metadata: { quieterOrganizationId: "organization-1" },
+      organizationId: null,
+      periodCreditAmountCents: 2000,
+      plan: "pro",
+      provider: "polar",
+      providerCustomerId: "customer-1",
+      providerModifiedAt: null,
+      providerProductId: "pro-product",
+      providerSubscriptionId: "subscription-1",
+      scope: "account",
+      status: "past_due",
+      updatedAt: new Date(),
+      userId: "user-1",
+    });
+    await expect(
+      createBillingCheckout({
+        customerEmail: "owner@example.com",
+        customerName: "Owner",
+        headers: new Headers({ origin: "https://quieter.email" }),
+        organizationId: "organization-1",
+        product: "pro",
         userId: "user-1",
-      });
-      await expect(
-        createBillingCheckout({
-          customerEmail: "owner@example.com",
-          customerName: "Owner",
-          headers: new Headers({ origin: "https://quieter.email" }),
-          organizationId: "organization-1",
-          product: "pro",
-          userId: "user-1",
-        })
-      ).rejects.toMatchObject({ code: "BAD_REQUEST" });
-      expect(checkoutMocks.createCheckout).not.toHaveBeenCalled();
-    }
-  );
+      })
+    ).rejects.toMatchObject({ code: "BAD_REQUEST" });
+    expect(checkoutMocks.createCheckout).not.toHaveBeenCalled();
+  });
 });

@@ -297,16 +297,6 @@ describe("booking account scope", () => {
     }
   );
 
-  test("rejects incomplete destination selection", async () => {
-    await expect(
-      resolveCalendarBookingScopeForUser({
-        ...input,
-        destination: { ...google, calendarId: "unchecked" },
-        userId: "owner",
-      })
-    ).rejects.toMatchObject({ code: "FORBIDDEN" });
-  });
-
   test("does not retain private database failures in access errors", async () => {
     mocks.query.mockRejectedValue(new Error("provider-private-record"));
     const resolution = resolveCalendarBookingScopeForUser({

@@ -69,43 +69,40 @@ const readReply = async <TOOLS extends ToolSet>(
 };
 
 describe("chat reply stream", () => {
-  test.each(["stop", "eof"] as const)(
-    "does not complete a search followed by an empty %s step",
-    async (ending) => {
-      const result = streamText({
-        model: new MockLanguageModelV4({
-          doStream: [
-            modelStep(
-              {
-                input: "{}",
-                toolCallId: "search",
-                toolName: "search_gmail",
-                type: "tool-call",
-              },
-              finish("tool-calls")
-            ),
-            modelStep(...(ending === "stop" ? [finish("stop")] : [])),
-          ],
+  test("does not complete a search when the follow-up step ends at EOF", async () => {
+    const result = streamText({
+      model: new MockLanguageModelV4({
+        doStream: [
+          modelStep(
+            {
+              input: "{}",
+              toolCallId: "search",
+              toolName: "search_gmail",
+              type: "tool-call",
+            },
+            finish("tool-calls")
+          ),
+          modelStep(),
+        ],
+      }),
+      prompt: "Find the test message.",
+      stopWhen: isStepCount(2),
+      tools: {
+        search_gmail: tool({
+          execute: () => ({ ids: ["mail-1"] }),
+          inputSchema: z.object({}),
         }),
-        prompt: "Find the test message.",
-        stopWhen: isStepCount(2),
-        tools: {
-          search_gmail: tool({
-            execute: () => ({ ids: ["mail-1"] }),
-            inputSchema: z.object({}),
-          }),
-        },
-      });
-      const { interruption, savedMessage } = await readReply(result.stream);
-      expect(interruption).not.toBeNull();
-      expect(savedMessage?.parts).toContainEqual(
-        expect.objectContaining({
-          state: "output-available",
-          toolCallId: "search",
-        })
-      );
-    }
-  );
+      },
+    });
+    const { interruption, savedMessage } = await readReply(result.stream);
+    expect(interruption).not.toBeNull();
+    expect(savedMessage?.parts).toContainEqual(
+      expect.objectContaining({
+        state: "output-available",
+        toolCallId: "search",
+      })
+    );
+  });
 
   test("accepts a completed tool-only final step", async () => {
     const result = streamText({

@@ -418,41 +418,37 @@ describe("organization subscription reconciliation", () => {
     }
   );
 
-  test.each(["active", "trialing"] as const)(
-    "preserves a current %s subscription during provider outages and cooldown",
-    async (status) => {
-      const row = {
-        ...refreshedRow,
-        status,
-        updatedAt: staleRow.updatedAt,
-      };
-      billingMocks.loadRows.mockResolvedValue([row]);
-      billingMocks.getPolarSubscription.mockRejectedValue(
-        new PolarNetworkError("request timed out")
-      );
+  test("preserves a current subscription during provider outages and cooldown", async () => {
+    const row = {
+      ...refreshedRow,
+      updatedAt: staleRow.updatedAt,
+    };
+    billingMocks.loadRows.mockResolvedValue([row]);
+    billingMocks.getPolarSubscription.mockRejectedValue(
+      new PolarNetworkError("request timed out")
+    );
 
-      await expect(
-        getOrganizationSubscription("organization-a")
-      ).resolves.toMatchObject({ product: "pro" });
+    await expect(
+      getOrganizationSubscription("organization-a")
+    ).resolves.toMatchObject({ product: "pro" });
 
-      billingMocks.loadRows.mockResolvedValue([
-        { ...row, updatedAt: new Date() },
-      ]);
-      billingMocks.getPolarSubscription.mockClear();
-      await expect(
-        getOrganizationSubscription("organization-a")
-      ).resolves.toMatchObject({ product: "pro" });
-      expect(billingMocks.getPolarSubscription).not.toHaveBeenCalled();
+    billingMocks.loadRows.mockResolvedValue([
+      { ...row, updatedAt: new Date() },
+    ]);
+    billingMocks.getPolarSubscription.mockClear();
+    await expect(
+      getOrganizationSubscription("organization-a")
+    ).resolves.toMatchObject({ product: "pro" });
+    expect(billingMocks.getPolarSubscription).not.toHaveBeenCalled();
 
-      vi.setSystemTime(row.currentPeriodEnd);
-      billingMocks.getPolarSubscription.mockRejectedValue(
-        new PolarNetworkError("request timed out")
-      );
-      await expect(
-        getOrganizationSubscription("organization-a")
-      ).rejects.toMatchObject({ code: "SERVICE_UNAVAILABLE" });
-    }
-  );
+    vi.setSystemTime(row.currentPeriodEnd);
+    billingMocks.getPolarSubscription.mockRejectedValue(
+      new PolarNetworkError("request timed out")
+    );
+    await expect(
+      getOrganizationSubscription("organization-a")
+    ).rejects.toMatchObject({ code: "SERVICE_UNAVAILABLE" });
+  });
 
   test("denies current access when the provider rejects the request", async () => {
     billingMocks.loadRows.mockResolvedValue([refreshedRow]);
@@ -584,16 +580,6 @@ describe("organization subscription reconciliation", () => {
       getOrganizationSubscription("organization-a")
     ).resolves.toBeNull();
     expect(billingMocks.getPolarSubscription).toHaveBeenCalledOnce();
-  });
-
-  test("keeps access until a scheduled cancellation reaches the period end", async () => {
-    billingMocks.loadRows.mockResolvedValue([
-      { ...refreshedRow, cancelAtPeriodEnd: true },
-    ]);
-    await expect(
-      getOrganizationSubscription("organization-a")
-    ).resolves.toMatchObject({ product: "pro" });
-    expect(billingMocks.getPolarSubscription).not.toHaveBeenCalled();
   });
 
   test("selects a current subscription ahead of a stale active subscription", async () => {

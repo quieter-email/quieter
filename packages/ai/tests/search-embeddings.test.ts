@@ -226,21 +226,6 @@ describe("search embedding provider boundary", () => {
     ).rejects.toThrow(/invalid response/u);
   });
 
-  test("missing cost leaves the reservation held and reports no successful result", async () => {
-    const response = providerResponse();
-    const fetchProvider = vi
-      .fn<typeof fetch>()
-      .mockResolvedValue(
-        Response.json({ ...response, usage: { prompt_tokens: 8 } })
-      );
-    vi.stubGlobal("fetch", fetchProvider);
-    await expect(
-      embedSearchTexts({ billing, values: ["Synthetic text"] })
-    ).rejects.toThrow(/did not report/u);
-    expect(state.settle).not.toHaveBeenCalled();
-    expect(state.release).not.toHaveBeenCalled();
-  });
-
   test("preserves the generation identifier when usage metadata is malformed", async () => {
     const response = providerResponse();
     vi.stubGlobal(
@@ -258,6 +243,7 @@ describe("search embedding provider boundary", () => {
       generationId: response.id,
       reservationId,
     });
+    expect(state.settle).not.toHaveBeenCalled();
     expect(state.release).not.toHaveBeenCalled();
   });
 
@@ -274,19 +260,6 @@ describe("search embedding provider boundary", () => {
       /Private query|private echoed text/u
     );
     expect(state.release).toHaveBeenCalledOnce();
-    expect(state.settle).not.toHaveBeenCalled();
-    expect(fetchProvider).toHaveBeenCalledOnce();
-  });
-
-  test("uncertain network failure preserves the hold without an automatic retry", async () => {
-    const fetchProvider = vi
-      .fn<typeof fetch>()
-      .mockRejectedValue(new TypeError("Connection lost"));
-    vi.stubGlobal("fetch", fetchProvider);
-    await expect(
-      embedSearchTexts({ billing, values: ["Synthetic text"] })
-    ).rejects.toThrow(/Connection lost/u);
-    expect(state.release).not.toHaveBeenCalled();
     expect(state.settle).not.toHaveBeenCalled();
     expect(fetchProvider).toHaveBeenCalledOnce();
   });

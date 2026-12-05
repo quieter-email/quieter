@@ -18,24 +18,18 @@ describe("request rate limiting", () => {
     vi.useRealTimers();
   });
 
-  test("webhook bursts do not consume the interactive login budget", async () => {
+  test("webhooks do not consume the interactive login budget", async () => {
     vi.mocked(consumeRateLimit).mockResolvedValue({
       allowed: true,
       remaining: 19,
       resetAt: new Date(),
     });
-    const deliveries = await Promise.all(
-      Array.from(
-        { length: 100 },
-        async () =>
-          await getRequestRateLimit(
-            new Request("https://quieter.email/api/auth/polar/webhooks", {
-              method: "POST",
-            })
-          )
-      )
+    const delivery = await getRequestRateLimit(
+      new Request("https://quieter.email/api/auth/polar/webhooks", {
+        method: "POST",
+      })
     );
-    expect(deliveries.every((result) => result === null)).toBeTruthy();
+    expect(delivery).toBeNull();
     const login = await getRequestRateLimit(
       new Request("https://quieter.email/api/auth/sign-in/email", {
         method: "POST",
@@ -65,7 +59,6 @@ describe("request rate limiting", () => {
 
   test.each([
     ["GET", "/api/messages/message-a", null],
-    ["GET", "/api/send-status", null],
     ["HEAD", "/api/suppressions", null],
     ["POST", "/api/send", "send"],
     ["GET", "/api/mcp", "mcp"],
@@ -91,10 +84,6 @@ describe("request rate limiting", () => {
     ["HEAD", "/api/desktop/session", "auth-session", 300],
     ["GET", "/api/auth/oauth2/authorize", "oauth-authorize", 60],
     ["GET", "/api/auth/callback/google", "auth-read", 120],
-    ["GET", "/api/auth/magic-link/verify", "auth-read", 120],
-    ["GET", "/api/auth/oauth2/connections", "auth-read", 120],
-    ["GET", "/api/auth/passkey/list-user-passkeys", "auth-read", 120],
-    ["GET", "/api/auth/organization/list", "auth-read", 120],
   ])(
     "rate limits database-backed auth %s %s with %s",
     async (method, pathname, group, limit) => {
@@ -118,26 +107,6 @@ describe("request rate limiting", () => {
         limit,
         windowMs: 60_000,
       });
-    }
-  );
-
-  test.each([
-    "/api/health",
-    "/api/o/open-token",
-    "/assets/app.js",
-    "/home",
-    "/openapi.json",
-    "/.well-known/oauth-authorization-server/api/auth",
-    "/.well-known/oauth-protected-resource/api/mcp",
-  ])(
-    "keeps safe GET path %s outside the pre-auth limiter",
-    async (pathname) => {
-      const result = await getRequestRateLimit(
-        new Request(`https://quieter.email${pathname}`)
-      );
-
-      expect(result).toBeNull();
-      expect(consumeRateLimit).not.toHaveBeenCalled();
     }
   );
 

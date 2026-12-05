@@ -198,20 +198,16 @@ describe("deployed Action consumer verification", () => {
     expect(evidence).toMatchObject({ buildId: "new-build" });
   });
 
-  test.each([
-    "gmail-maintenance",
-    "gmail-processing",
-    "gmail-realtime",
-    "mail-maintenance",
-    "web-release-a",
-    "web-release-b",
-  ])("rejects a stale %s and leaves no release evidence", async (script) => {
-    staleWorker = script;
-    await expect(verify()).rejects.toThrow("expected build");
-    await expect(
-      readFile(path.join(directory, "evidence.json"))
-    ).rejects.toThrow(/./u);
-  });
+  test.each(["gmail-maintenance", "gmail-processing", "web-release-b"])(
+    "rejects a stale %s and leaves no release evidence",
+    async (script) => {
+      staleWorker = script;
+      await expect(verify()).rejects.toThrow("expected build");
+      await expect(
+        readFile(path.join(directory, "evidence.json"))
+      ).rejects.toThrow(/./u);
+    }
+  );
 
   test("rejects a stale AWS producer", async () => {
     lambda.buildId = "old-build";

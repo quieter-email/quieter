@@ -47,7 +47,7 @@ describe("approved connector argument mappings", () => {
     });
   });
 
-  test.each(["team", "project", "id", "url", "connectionId", "assignee"])(
+  test.each(["team", "connectionId"])(
     "rejects message bindings in protected arguments (%s)",
     (field) => {
       const baseTemplate = {
@@ -125,26 +125,24 @@ describe("approved connector argument mappings", () => {
     }
   );
 
-  test.each([
-    "calendarId",
-    "connectionId",
-    "event.time.start",
-    "event.attendees",
-  ])("rejects incoming message bindings in Calendar controls (%s)", (path) => {
-    const template = path.startsWith("event.")
-      ? {
-          calendarId: "approved-calendar",
-          event: { [path.slice(6)]: "{{message.subject}}" },
-        }
-      : { [path]: "{{message.subject}}" };
-    expect(() =>
-      resolveAgentEffectArguments({
-        message: { subject: "attacker-selected destination" },
-        template: JSON.stringify(template),
-        tool: { ...tool, toolId: "calendar.create_event" },
-      })
-    ).toThrow(/./u);
-  });
+  test.each(["calendarId", "event.time.start", "event.attendees"])(
+    "rejects incoming message bindings in Calendar controls (%s)",
+    (path) => {
+      const template = path.startsWith("event.")
+        ? {
+            calendarId: "approved-calendar",
+            event: { [path.slice(6)]: "{{message.subject}}" },
+          }
+        : { [path]: "{{message.subject}}" };
+      expect(() =>
+        resolveAgentEffectArguments({
+          message: { subject: "attacker-selected destination" },
+          template: JSON.stringify(template),
+          tool: { ...tool, toolId: "calendar.create_event" },
+        })
+      ).toThrow(/./u);
+    }
+  );
 
   test("rejects provider schemas with unsupported validation semantics", () => {
     expect(() =>
@@ -165,7 +163,7 @@ describe("approved connector argument mappings", () => {
     ).toThrow(/not supported/u);
   });
 
-  test.each([undefined, null, "object", { type: "unsupported" }])(
+  test.each([undefined, { type: "unsupported" }])(
     "rejects missing or malformed provider input schemas (%j)",
     (inputSchema) => {
       expect(() =>

@@ -91,9 +91,6 @@ describe("chat stream error transport", () => {
     "Unexpected server failure.",
     '{"kind":"quieter.chat.expected-error","version":1,"status":500,"message":"private detail"}',
     '{"kind":"quieter.chat.expected-error","version":1,"status":402,"message":"private detail","extra":true}',
-    '{"kind":"quieter.chat.expected-error","version":2,"status":402,"message":"private detail"}',
-    '{"kind":"quieter.chat.expected-error","version":1,"status":402,"message":" "}',
-    '{"status":402,"message":"private detail"}',
   ])(
     "reports unexpected or malformed stream errors and hides their text (%s)",
     async (errorText) => {

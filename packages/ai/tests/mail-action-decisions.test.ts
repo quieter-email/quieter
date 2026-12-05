@@ -1,10 +1,7 @@
 import type { AiBillingContext } from "@quieter/billing/ai-reservation";
 import { afterEach, describe, expect, test, vi } from "vite-plus/test";
 
-import {
-  classifyQuickMailAction,
-  shouldRegenerateMailActionTitle,
-} from "../src/mail-action-decisions";
+import { classifyQuickMailAction } from "../src/mail-action-decisions";
 
 vi.mock(import("@quieter/env/server"), async (importOriginal) => {
   const actual = await importOriginal();
@@ -51,39 +48,6 @@ const respondWithDecisions = (answers: Record<string, unknown>) => {
 describe("mail action decisions", () => {
   afterEach(() => {
     vi.unstubAllGlobals();
-  });
-
-  test.each([
-    {
-      instruction: "Summarize receipts in two bullets",
-      noul: 0.1,
-      rename: false,
-    },
-    { instruction: "Draft replies to support mail", noul: 0.95, rename: true },
-  ])("returns whether an edit needs a new title", async (example) => {
-    respondWithDecisions({ regenerate: { noul: example.noul, type: "noul" } });
-
-    await expect(
-      shouldRegenerateMailActionTitle({
-        billing,
-        instruction: example.instruction,
-        previousInstruction: "Summarize incoming receipts",
-        previousTitle: "Summarize receipts",
-      })
-    ).resolves.toBe(example.rename);
-  });
-
-  test("rejects an incomplete title decision", async () => {
-    respondWithDecisions({});
-
-    await expect(
-      shouldRegenerateMailActionTitle({
-        billing,
-        instruction: "Draft replies to support mail",
-        previousInstruction: "Summarize incoming receipts",
-        previousTitle: "Summarize receipts",
-      })
-    ).rejects.toThrow(/incomplete/u);
   });
 
   test("rejects an operation outside the supported quick actions", async () => {

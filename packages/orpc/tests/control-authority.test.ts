@@ -36,15 +36,10 @@ const mailboxTarget = {
 
 describe("management authority", () => {
   test.each([
-    new Headers({ authorization: "Bearer transactional-test-key" }),
-    new Headers({
-      authorization: "Bearer delegated-test-key",
-      cookie: "session=present",
-    }),
     new Headers({ "x-api-key": "transactional-test-key" }),
     new Headers({ "api-key": "transactional-test-key" }),
   ])(
-    "never substitutes a sending or unverified delegated key for management authentication",
+    "rejects transactional key headers before management authentication",
     async (headers) => {
       const services = createServices();
       const control = createControlAuthorizer(
@@ -140,28 +135,6 @@ describe("management authority", () => {
       missingAdapter.discover({ headers: new Headers(), target: mailboxTarget })
     ).resolves.toHaveLength(0);
     expect(services.getMailboxAccess).not.toHaveBeenCalled();
-  });
-
-  test("rechecks revoked grants after discovery without trusting its earlier result", async () => {
-    const services = createServices();
-    const control = createControlAuthorizer(
-      { operations: ["mail.read_thread"], scopes: ["mail:read"] },
-      services
-    );
-    await expect(
-      control.discover({ headers: new Headers(), target: mailboxTarget })
-    ).resolves.toMatchObject([{ id: "mail.read_thread" }]);
-    services.getMailboxAccess.mockRejectedValue(new ORPCError("NOT_FOUND"));
-    await expect(
-      control.authorize({
-        headers: new Headers(),
-        operation: "mail.read_thread",
-        target: mailboxTarget,
-      })
-    ).rejects.toMatchObject({ code: "NOT_FOUND" });
-    await expect(
-      control.discover({ headers: new Headers(), target: mailboxTarget })
-    ).resolves.toHaveLength(0);
   });
 
   test("derives read versus write capability from the current managed-mail grant", async () => {

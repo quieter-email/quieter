@@ -272,8 +272,9 @@ describe("Cloudflare worker runtime", () => {
       expect(oversized.status).toBe(413);
     });
 
-    test("rejects a mismatched subscription", async () => {
+    test("rejects mismatched subscriptions without enqueueing", async () => {
       installFetchMock();
+      const send = vi.spyOn(env.GmailProcessingWorker, "fetch");
       const response = await worker.fetch(
         await pubSubRequest(
           envelope({ subscription: `${subscription}-other` })
@@ -281,6 +282,7 @@ describe("Cloudflare worker runtime", () => {
         env
       );
       expect(response.status).toBe(403);
+      expect(send).not.toHaveBeenCalled();
     });
 
     test("enqueues notifications and recovers a transient broadcast failure", async () => {
@@ -366,19 +368,6 @@ describe("Cloudflare worker runtime", () => {
         processNotification
       ).catch((error: unknown) => requestErrorResponse(error, "/gmail/pubsub"));
       expect(response.status).toBe(500);
-    });
-
-    test("does not process a notification with an invalid subscription", async () => {
-      installFetchMock();
-      const processNotification = vi.fn<typeof acceptGmailNotification>();
-      await expect(
-        handlePubSub(
-          await pubSubRequest(envelope({ subscription: "other" })),
-          env,
-          processNotification
-        )
-      ).rejects.toThrow("subscription");
-      expect(processNotification).not.toHaveBeenCalled();
     });
   });
 

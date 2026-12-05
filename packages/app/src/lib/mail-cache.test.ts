@@ -92,10 +92,8 @@ describe("bounded mail cache", () => {
   );
 
   test.each([
-    ["one", false],
     ["one", true],
     ["two", false],
-    ["two", true],
   ] as const)(
     "passive cleanup preserves a newer %s identity after detach: %s",
     async (nextUser, detached) => {

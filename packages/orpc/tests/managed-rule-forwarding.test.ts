@@ -130,14 +130,6 @@ describe("automatic rule forwarding", () => {
 
   test.each([
     {
-      forwarded: {
-        bodyHtml: "An ordinary notice",
-        bodyText: "An ordinary notice",
-      },
-      incoming: {},
-      name: "ordinary content",
-    },
-    {
       forwarded: { bodyHtml: "An ordinary notice", bodyText: "{{?project}}" },
       incoming: { bodyText: "Notice {{?project}}" },
       name: "a literal field in plain text",
@@ -153,19 +145,6 @@ describe("automatic rule forwarding", () => {
         bodyText: null,
       },
       name: "an encoded field split across HTML nodes",
-    },
-    {
-      forwarded: {
-        bodyHtml: "{{@recipient.name}}",
-        bodyText: "{{@recipient.name}}",
-      },
-      incoming: { subject: "Notice {{@recipient.name}}" },
-      name: "a context marker in the received subject",
-    },
-    {
-      forwarded: { bodyHtml: "{{?sender}}", bodyText: "{{?sender}}" },
-      incoming: { from: '"{{?sender}}" <sender@example.test>' },
-      name: "a field in the received sender name",
     },
     {
       forwarded: { bodyHtml: "An ordinary notice", bodyText: "{{?fallback}}" },

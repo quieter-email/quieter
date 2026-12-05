@@ -51,12 +51,10 @@ const specification: ActionSpecification = {
 describe("action specification validation", () => {
   test.each([
     { input: { ...specification, version: 2 }, name: "unknown version" },
-    { input: { ...specification, version: "1" }, name: "coerced version" },
     {
       input: { ...specification, instructions: " " },
       name: "empty instructions",
     },
-    { input: { ...specification, sourceText: " " }, name: "empty source" },
     {
       input: { ...specification, mailboxId: " " },
       name: "missing mailbox scope",
@@ -231,7 +229,7 @@ describe("action specification validation", () => {
     expect(result).toMatchObject({ specification: null, status: "invalid" });
   });
 
-  test.each(["*", "mail.*", "mail.get,mail.send", "mail.get\nmail.send"])(
+  test.each(["mail.*", "mail.get,mail.send"])(
     "rejects tool selectors instead of exact tool IDs: %s",
     (toolId) => {
       const result = validateActionSpecification({

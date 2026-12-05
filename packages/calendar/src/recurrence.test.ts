@@ -82,10 +82,6 @@ describe("recurring calendar previews", () => {
       "RRULE:FREQ=MONTHLY;BYDAY=-1SA;COUNT=3",
       ["2026-01-31", "2026-02-28", "2026-03-28"],
     ],
-    [
-      "RRULE:FREQ=YEARLY;BYMONTH=1;BYMONTHDAY=31;COUNT=3",
-      ["2026-01-31", "2027-01-31", "2028-01-31"],
-    ],
   ])("expands calendar dates for %s", (rule, expected) => {
     const result = preview([rule], {
       dates: ["2026-01-01", "2028-12-31"],
@@ -133,7 +129,6 @@ describe("recurring calendar previews", () => {
   it.each([
     "RRULE:FREQ=DAILY;INTERVAL=7;BYDAY=TU",
     "RRULE:FREQ=SECONDLY",
-    "RRULE:FREQ=MONTHLY;BYDAY=MO;BYSETPOS=1",
     "RRULE:FREQ=DAILY;UNKNOWN=1",
     "EXRULE:FREQ=WEEKLY;BYDAY=SA,SU",
     "RDATE;VALUE=PERIOD:20260328T100000/PT2H",

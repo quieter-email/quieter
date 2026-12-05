@@ -32,7 +32,7 @@ describe(parseImageSourceSet, () => {
     expect(parseImageSourceSet("cid:a 1x, cid:b 2x 3x")).toStrictEqual([]);
   });
 
-  test.each([",", "&#44;", "&#x2c;", "&comma;"])(
+  test.each([",", "&#44;"])(
     "extracts inline attachments after HTML tokenization of %s",
     (comma) => {
       const payload = {

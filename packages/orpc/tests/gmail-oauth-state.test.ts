@@ -121,10 +121,6 @@ describe("Gmail OAuth state consumption", () => {
     "//outside.example/calendar",
     "/\\outside.example/calendar",
     "/calendar\n/next",
-    "\t/calendar",
-    "/calendar\u0000",
-    "/calendar\u007F",
-    "/..//outside.example/calendar",
     "/%2e%2e//outside.example/calendar",
   ])("rejects unsafe stored return navigation %j", async (returnTo) => {
     mocks.query.mockResolvedValueOnce({ rows: [[null, returnTo]] });

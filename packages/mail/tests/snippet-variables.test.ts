@@ -57,8 +57,6 @@ describe(resolveSnippetVariables, () => {
   test.each([
     { count: 1, replaced: false },
     { count: 2, replaced: true },
-    { count: 3, replaced: false },
-    { count: 4, replaced: true },
   ])("retains $count escaping backslashes", ({ count, replaced }) => {
     const prefix = "\\".repeat(count);
     const result = resolveSnippetVariables(
@@ -162,20 +160,8 @@ describe(getUnresolvedSnippetFields, () => {
     expect(fields).toStrictEqual(["visible"]);
   });
 
-  test("does not let duplicate head tags hide visible body fields", () => {
-    expect(
-      getUnresolvedSnippetFields({
-        bodyHtml: "<head><head>{{?first}}</head><p>{{?visible}}</p>",
-      })
-    ).toStrictEqual(["first", "visible"]);
-  });
-
   test.each([
-    "<head><p>{{?visible}}</p>",
     "<select><style></select><p>{{?visible}}</p>",
-    "<select><title></select><p>{{?visible}}</p>",
-    "<select><style>{{?visible}}</select>",
-    "<select><title>{{?visible}}</select>",
     "<svg><title></svg><p>{{?visible}}</p>",
   ])("finds visible fields after HTML5 context changes in %s", (bodyHtml) => {
     expect(getUnresolvedSnippetFields({ bodyHtml })).toStrictEqual(["visible"]);

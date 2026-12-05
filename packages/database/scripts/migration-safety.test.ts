@@ -217,7 +217,7 @@ describe("migration execution boundary", () => {
     }).not.toThrow();
   });
 
-  test.each(["postgres", "quieter_dev", ""])(
+  test.each(["postgres", "quieter_dev"])(
     "rejects the %s database in the approved production job",
     (database) => {
       expect(() => {

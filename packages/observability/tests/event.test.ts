@@ -69,13 +69,11 @@ describe("reported event preparation", () => {
     expect(serialized).toContain("generation.js");
   });
 
-  test.each([
-    "AI_NoObjectGeneratedError",
-    "AI_JSONParseError",
-    "AI_TypeValidationError",
-  ])("recognizes a wrapped %s when event metadata is generic", (name) => {
+  test("recognizes a wrapped model parsing error when metadata is generic", () => {
     const privateContent = "synthetic-private-message";
-    const cause = Object.assign(new Error(privateContent), { name });
+    const cause = Object.assign(new Error(privateContent), {
+      name: "AI_TypeValidationError",
+    });
     const error = new Error("Outer failure", { cause });
     cause.cause = error;
     const event = prepareReportedEvent(

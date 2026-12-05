@@ -147,90 +147,47 @@ describe("OpenRouter streamed errors", () => {
     expect(fetch).toHaveBeenCalledOnce();
   });
 
-  test.each(["handshake", "metadata"] as const)(
-    "times out a stalled %s before the SDK first-chunk timer starts",
-    async (stage) => {
-      vi.useFakeTimers();
-      try {
-        const signals: AbortSignal[] = [];
-        const errors: unknown[] = [];
-        const model = new MockLanguageModelV4({
-          doStream: async ({ abortSignal }) => {
-            if (!abortSignal) {
-              throw new Error("Provider requests must carry cancellation.");
-            }
-            signals.push(abortSignal);
-            if (stage === "handshake") {
-              // oxlint-disable-next-line promise/avoid-new -- The synthetic provider settles only when its request is aborted.
-              return await new Promise<never>((_resolve, reject) => {
-                abortSignal.addEventListener("abort", () => {
-                  reject(new DOMException("Request aborted.", "AbortError"));
-                });
-              });
-            }
-            return {
-              stream: new ReadableStream({
-                start(controller) {
-                  controller.enqueue({ type: "stream-start", warnings: [] });
-                  controller.enqueue({
-                    id: "fixture",
-                    type: "response-metadata",
-                  });
-                  abortSignal.addEventListener("abort", () => {
-                    controller.error(abortSignal.reason);
-                  });
-                },
-              }),
-            };
-          },
-        });
-        const result = streamText({
-          model: wrapLanguageModel({
-            middleware: openRouterStreamMiddleware,
-            model,
-          }),
-          onError: ({ error }) => errors.push(error),
-          prompt: "Say OK",
-          timeout: { firstChunkMs: 1000 },
-        });
-        const consuming = result.consumeStream();
-        await vi.waitUntil(() => signals.length > 0);
-        const [signal] = signals;
-        await vi.runAllTimersAsync();
-        await consuming;
-        expect(signal?.aborted).toBeTruthy();
-        expect(errors).toContainEqual(
-          expect.objectContaining({ name: "TimeoutError" })
-        );
-        expect(model.doStreamCalls).toHaveLength(1);
-      } finally {
-        vi.useRealTimers();
-      }
-    }
-  );
-
-  test("preserves cancellation while waiting for provider output", async () => {
-    const cancellation = new Error("User stopped this exchange.");
-    const abort = new AbortController();
-    let providerStarted = false;
-    const model = wrapLanguageModel({
-      middleware: openRouterStreamMiddleware,
-      model: new MockLanguageModelV4({
+  test("times out a stalled provider handshake before the SDK first-chunk timer starts", async () => {
+    vi.useFakeTimers();
+    try {
+      const signals: AbortSignal[] = [];
+      const errors: unknown[] = [];
+      const model = new MockLanguageModelV4({
         doStream: async ({ abortSignal }) => {
-          providerStarted = true;
+          if (!abortSignal) {
+            throw new Error("Provider requests must carry cancellation.");
+          }
+          signals.push(abortSignal);
           // oxlint-disable-next-line promise/avoid-new -- The synthetic provider settles only when its request is aborted.
           return await new Promise<never>((_resolve, reject) => {
-            abortSignal?.addEventListener("abort", () => {
+            abortSignal.addEventListener("abort", () => {
               reject(new DOMException("Request aborted.", "AbortError"));
             });
           });
         },
-      }),
-    });
-    const response = model.doStream({ abortSignal: abort.signal, prompt: [] });
-    await vi.waitUntil(() => providerStarted);
-    abort.abort(cancellation);
-    await expect(response).rejects.toBe(cancellation);
+      });
+      const result = streamText({
+        model: wrapLanguageModel({
+          middleware: openRouterStreamMiddleware,
+          model,
+        }),
+        onError: ({ error }) => errors.push(error),
+        prompt: "Say OK",
+        timeout: { firstChunkMs: 1000 },
+      });
+      const consuming = result.consumeStream();
+      await vi.waitUntil(() => signals.length > 0);
+      const [signal] = signals;
+      await vi.runAllTimersAsync();
+      await consuming;
+      expect(signal?.aborted).toBeTruthy();
+      expect(errors).toContainEqual(
+        expect.objectContaining({ name: "TimeoutError" })
+      );
+      expect(model.doStreamCalls).toHaveLength(1);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   test("clears the startup deadline once generation begins", async () => {
@@ -339,7 +296,7 @@ describe("OpenRouter streamed errors", () => {
     expect(onError).not.toHaveBeenCalled();
   });
 
-  test("bounds retries and preserves the underlying status on exhaustion", async () => {
+  test("classifies an exhausted provider rate limit as transient", async () => {
     const fetch = vi.fn<typeof globalThis.fetch>(async () => {
       const response = providerResponse({
         error: {

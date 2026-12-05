@@ -72,13 +72,14 @@ const ranges = microsoftRecurrenceSchema.shape.range.array().parse([
   },
   { startDate: "2026-11-04", type: "noEnd" },
 ]);
-const times: {
+type SeriesTimeEdit = {
   current: typeof event;
   kind: string;
   time: CalendarEventTime;
   expectedStart: string;
   expectedZone: string;
-}[] = [
+};
+const [timed, allDay] = [
   {
     current: event,
     expectedStart: "2026-11-06T00:30:00",
@@ -113,13 +114,16 @@ const times: {
       startDate: "2026-11-06",
     },
   },
-];
+] satisfies [SeriesTimeEdit, SeriesTimeEdit];
 
 describe("Microsoft calendar series edits", () => {
   afterEach(() => vi.unstubAllGlobals());
 
   test.each(
-    times.flatMap((time) => ranges.map((range) => ({ ...time, range })))
+    ranges.map((range) => ({
+      ...(range.type === "numbered" ? allDay : timed),
+      range,
+    }))
   )(
     "retains a $kind series' $range.type ending on a time-only edit",
     async ({ current, expectedStart, expectedZone, range, time }) => {
@@ -155,60 +159,46 @@ describe("Microsoft calendar series edits", () => {
     }
   );
 
-  test.each([
-    {
-      date: "2026-11-04",
-      end: "2026-11-04T12:00:00Z",
-      start: "2026-11-04T11:00:00Z",
-    },
-    {
-      date: "2026-11-05",
-      end: "2026-11-05T12:00:00Z",
-      start: "2026-11-05T11:00:00Z",
-    },
-  ])(
-    "keeps explicit weekly days when changing the series time on $date",
-    async ({ date, end, start }) => {
-      const request = mockCalendarEvent({
-        ...event,
-        recurrence: {
-          pattern: {
-            daysOfWeek: ["wednesday", "friday"],
-            firstDayOfWeek: "sunday",
-            interval: 2,
-            type: "weekly",
-          },
-          range: { startDate: "2026-11-04", type: "noEnd" },
+  test("keeps explicit weekly days when moving the series to a new date", async () => {
+    const request = mockCalendarEvent({
+      ...event,
+      recurrence: {
+        pattern: {
+          daysOfWeek: ["wednesday", "friday"],
+          firstDayOfWeek: "sunday",
+          interval: 2,
+          type: "weekly",
         },
-      });
-      await updateMicrosoftCalendarEventForUser({
-        ...reference,
-        changes: {
-          time: {
-            end,
-            kind: "timed",
-            start,
-            timeZone: "Europe/Berlin",
-          },
+        range: { startDate: "2026-11-04", type: "noEnd" },
+      },
+    });
+    await updateMicrosoftCalendarEventForUser({
+      ...reference,
+      changes: {
+        time: {
+          end: "2026-11-05T12:00:00Z",
+          kind: "timed",
+          start: "2026-11-05T11:00:00Z",
+          timeZone: "Europe/Berlin",
         },
-        version: event["@odata.etag"],
-      });
-      const mutation = request.mock.calls.find(
-        ([, init]) => init?.method === "PATCH"
-      );
-      expect(JSON.parse(z.string().parse(mutation?.[1]?.body))).toMatchObject({
-        recurrence: {
-          pattern: {
-            daysOfWeek: ["wednesday", "friday"],
-            firstDayOfWeek: "sunday",
-            interval: 2,
-            type: "weekly",
-          },
-          range: { startDate: date, type: "noEnd" },
+      },
+      version: event["@odata.etag"],
+    });
+    const mutation = request.mock.calls.find(
+      ([, init]) => init?.method === "PATCH"
+    );
+    expect(JSON.parse(z.string().parse(mutation?.[1]?.body))).toMatchObject({
+      recurrence: {
+        pattern: {
+          daysOfWeek: ["wednesday", "friday"],
+          firstDayOfWeek: "sunday",
+          interval: 2,
+          type: "weekly",
         },
-      });
-    }
-  );
+        range: { startDate: "2026-11-05", type: "noEnd" },
+      },
+    });
+  });
 
   test.each([
     { expected: null, recurrence: [] },

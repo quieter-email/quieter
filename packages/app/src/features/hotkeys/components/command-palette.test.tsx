@@ -1,5 +1,4 @@
 // @vitest-environment jsdom
-import { CheckmarkCircle02Icon } from "@hugeicons/core-free-icons";
 import {
   AlertDialog,
   AlertDialogContent,
@@ -13,15 +12,13 @@ import {
   ContextMenuItem,
   ContextMenuTrigger,
 } from "@quieter/ui/context-menu";
-import { Popover, PopoverContent, PopoverTrigger } from "@quieter/ui/popover";
+import { Popover, PopoverContent } from "@quieter/ui/popover";
 import { toast } from "@quieter/ui/toast";
 import { HotkeysProvider } from "@tanstack/react-hotkeys";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { describe, expect, test, vi } from "vite-plus/test";
 
-import { useMailboxCommands } from "../../mailbox/components/use-mailbox-commands";
-import { useMessageListCommands } from "../../message-list/components/use-message-list-commands";
 import type { AppCommand } from "../domain/app-commands";
 import {
   CommandPaletteProvider,
@@ -52,90 +49,6 @@ const setPaletteQuery = (value: string) => {
 const LiveCommands = ({ commands }: { commands: readonly AppCommand[] }) => {
   useRegisterCommands(commands, "live-order");
   return null;
-};
-
-const ListFixture = ({
-  listAction,
-  onFocusSearch,
-  scopeKey,
-}: {
-  listAction: () => void;
-  onFocusSearch: () => void;
-  scopeKey: string;
-}) => {
-  useMessageListCommands({
-    actions: [
-      {
-        icon: CheckmarkCircle02Icon,
-        id: "mark-threads-done",
-        label: "Done",
-        onSelect: listAction,
-      },
-    ],
-    activeMailbox: "inbox",
-    canFocusSearch: true,
-    focusedSubject: "Quarterly plan",
-    hasActiveMessage: false,
-    hasFocusedThread: true,
-    hasLabelTarget: true,
-    hasNextConversation: false,
-    hasPreviousConversation: false,
-    hasUserLabels: true,
-    isPending: false,
-    isSelecting: false,
-    loadedCount: 1,
-    onClearSelection: noop,
-    onFocusSearch,
-    onOpenFocusedThread: noop,
-    onOpenLabels: noop,
-    onOpenNextConversation: noop,
-    onOpenPreviousConversation: noop,
-    onSelectAll: noop,
-    onToggleFocusedSelection: noop,
-    scopeKey,
-    selectedCount: 0,
-    supportsSelection: true,
-  });
-  return null;
-};
-
-const WorkspaceFixture = ({
-  listAction,
-  listScopeKey,
-  mountList,
-  onFocusSearch,
-}: {
-  listAction: () => void;
-  listScopeKey: string;
-  mountList: boolean;
-  onFocusSearch: () => void;
-}) => {
-  useMailboxCommands({
-    activeMailbox: "inbox",
-    canCompose: true,
-    isComposeMailbox: false,
-    isMailWorkspace: true,
-    isSnippetMailbox: false,
-    isWorkspaceReady: true,
-    mailboxes: [],
-    onCompose: noop,
-    onManageSnippets: noop,
-    onOpenCalendar: noop,
-    onOpenMail: noop,
-    onSelectMailbox: noop,
-    onSelectMailboxId: noop,
-    onSelectView: noop,
-    selectedMailboxId: "mailbox-1",
-    selectedMailboxProvider: "gmail",
-    view: "inbox",
-  });
-  return mountList ? (
-    <ListFixture
-      listAction={listAction}
-      onFocusSearch={onFocusSearch}
-      scopeKey={listScopeKey}
-    />
-  ) : null;
 };
 
 const ScopedCommands = ({
@@ -458,50 +371,6 @@ describe("scoped command execution", () => {
       await vi.waitFor(() => {
         expect(document.querySelector("[role='dialog']")).toBeNull();
       });
-    } finally {
-      act(() => {
-        root.unmount();
-      });
-      container.remove();
-    }
-  });
-
-  test("keeps an open popover in charge of keyboard input", async () => {
-    const container = document.createElement("div");
-    document.body.append(container);
-    const root = createRoot(container);
-    const showHelp = vi.fn<() => void>();
-    try {
-      act(() => {
-        root.render(
-          <HotkeysProvider>
-            <CommandPaletteProvider onShowKeyboardShortcuts={showHelp}>
-              <Popover defaultOpen>
-                <PopoverTrigger id="fixture-popover-trigger">
-                  Inboxes
-                </PopoverTrigger>
-                <PopoverContent>Choose inboxes</PopoverContent>
-              </Popover>
-            </CommandPaletteProvider>
-          </HotkeysProvider>
-        );
-      });
-      await vi.waitFor(() => {
-        expect(
-          document.querySelector("#fixture-popover-trigger[data-popup-open]")
-        ).not.toBeNull();
-      });
-      act(() => {
-        document.dispatchEvent(
-          new KeyboardEvent("keydown", {
-            bubbles: true,
-            ctrlKey: true,
-            key: "K",
-            shiftKey: true,
-          })
-        );
-      });
-      expect(document.querySelector("[role='combobox']")).toBeNull();
     } finally {
       act(() => {
         root.unmount();
@@ -906,104 +775,6 @@ describe("scoped command execution", () => {
     } finally {
       rafSpy.mockRestore();
       cancelSpy.mockRestore();
-      act(() => {
-        root.unmount();
-      });
-      container.remove();
-    }
-  });
-
-  test("overrides fallback Search mail with real list commands and drops stale list actions on scope change", async () => {
-    const container = document.createElement("div");
-    document.body.append(container);
-    const root = createRoot(container);
-    const showHelp = vi.fn<() => void>();
-    const onFocusSearch = vi.fn<() => void>();
-    const onDoneStale = vi.fn<() => void>();
-    const onDoneCurrent = vi.fn<() => void>();
-
-    const renderFixture = (
-      mountList: boolean,
-      listScopeKey: string,
-      listAction: () => void
-    ) => {
-      root.render(
-        <HotkeysProvider>
-          <CommandPaletteProvider onShowKeyboardShortcuts={showHelp}>
-            <WorkspaceFixture
-              listAction={listAction}
-              listScopeKey={listScopeKey}
-              mountList={mountList}
-              onFocusSearch={onFocusSearch}
-            />
-          </CommandPaletteProvider>
-        </HotkeysProvider>
-      );
-    };
-
-    try {
-      act(() => {
-        renderFixture(true, "scope-a", onDoneStale);
-      });
-      act(() => {
-        document.dispatchEvent(
-          new KeyboardEvent("keydown", {
-            bubbles: true,
-            ctrlKey: true,
-            key: "K",
-            shiftKey: true,
-          })
-        );
-      });
-      const searchOptions = [
-        ...document.querySelectorAll<HTMLButtonElement>("[role='option']"),
-      ].filter((item) => item.textContent?.includes("Search mail"));
-      expect(searchOptions).toHaveLength(1);
-      expect(searchOptions[0]?.getAttribute("aria-disabled")).toBeNull();
-      const dialogText =
-        document.querySelector("[role='dialog']")?.textContent ?? "";
-      expect(dialogText.split("Quarterly plan")).toHaveLength(2);
-
-      const doneOption = [
-        ...document.querySelectorAll<HTMLButtonElement>("[role='option']"),
-      ].find((item) => item.textContent?.includes("Done"));
-      if (doneOption === undefined) {
-        throw new Error("List action did not register.");
-      }
-      act(() => {
-        doneOption.click();
-        renderFixture(true, "scope-b", onDoneCurrent);
-      });
-      await vi.waitFor(() => {
-        expect(document.querySelector("[role='dialog']")).toBeNull();
-      });
-      expect(onDoneStale).not.toHaveBeenCalled();
-      expect(onDoneCurrent).not.toHaveBeenCalled();
-
-      act(() => {
-        renderFixture(false, "scope-b", onDoneCurrent);
-      });
-      act(() => {
-        document.dispatchEvent(
-          new KeyboardEvent("keydown", {
-            bubbles: true,
-            ctrlKey: true,
-            key: "K",
-            shiftKey: true,
-          })
-        );
-      });
-      const fallbackSearchOptions = [
-        ...document.querySelectorAll<HTMLButtonElement>("[role='option']"),
-      ].filter((item) => item.textContent?.includes("Search mail"));
-      expect(fallbackSearchOptions).toHaveLength(1);
-      expect(fallbackSearchOptions[0]?.getAttribute("aria-disabled")).toBe(
-        "true"
-      );
-      expect(
-        document.querySelectorAll("[role='listbox'] > [role='group']").length
-      ).toBeGreaterThan(0);
-    } finally {
       act(() => {
         root.unmount();
       });

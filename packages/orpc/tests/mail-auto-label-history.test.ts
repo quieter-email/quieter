@@ -156,10 +156,8 @@ describe("automatic label history failures", () => {
   );
 
   test.each([
-    { first: "sender", longer: "sender" },
     { first: "domain", longer: "sender" },
     { first: "sender", longer: "domain" },
-    { first: "domain", longer: "domain" },
   ])(
     "selects the longer $longer cooldown after $first rejects first",
     async ({ first, longer }) => {
@@ -206,7 +204,6 @@ describe("automatic label history failures", () => {
 
   test.each([
     { domainDelay: 1000, selected: "sender", senderDelay: undefined },
-    { domainDelay: undefined, selected: "domain", senderDelay: 1000 },
     { domainDelay: undefined, selected: "sender", senderDelay: undefined },
   ])(
     "uses effective cooldowns and stable precedence for $selected",

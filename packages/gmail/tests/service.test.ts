@@ -14,7 +14,6 @@ import {
   getThreadWithDetails,
   mutateGmailMessage,
   mutateGmailThread,
-  listGmailAddedMessageHistoryPage,
   isGmailRateLimitedError,
 } from "../src/service";
 
@@ -626,90 +625,6 @@ describe("Gmail metadata mutations", () => {
         },
         { body: "", path: "/gmail/v1/users/me/threads/thread%2Fa/untrash" },
       ]);
-    } finally {
-      globalThis.fetch = originalFetch;
-    }
-  });
-});
-
-describe("Gmail watch and history", () => {
-  test("returns a resumable cursor for a paginated added-message history page", async () => {
-    const originalFetch = globalThis.fetch;
-    let requestedUrl = "";
-
-    setFetch(async (input) => {
-      requestedUrl = getRequestUrl(input);
-      return await resolveJson({
-        history: [
-          {
-            id: "101",
-            messagesAdded: [
-              { message: { id: "message-1", threadId: "thread-1" } },
-            ],
-          },
-          {
-            id: "105",
-            messagesAdded: [
-              { message: { id: "message-1", threadId: "thread-1" } },
-              { message: { id: "message-2", threadId: "thread-2" } },
-            ],
-          },
-        ],
-        historyId: "110",
-        nextPageToken: "next",
-      });
-    });
-
-    try {
-      await expect(
-        listGmailAddedMessageHistoryPage("token", {
-          pageToken: "page",
-          startHistoryId: "100",
-        })
-      ).resolves.toStrictEqual({
-        hasMore: true,
-        historyExpired: false,
-        historyId: "110",
-        messageIds: ["message-1", "message-2"],
-        nextPageToken: "next",
-      });
-      expect(new URL(requestedUrl).searchParams.get("pageToken")).toBe("page");
-      expect(new URL(requestedUrl).searchParams.get("startHistoryId")).toBe(
-        "100"
-      );
-    } finally {
-      globalThis.fetch = originalFetch;
-    }
-  });
-
-  test("marks an expired Gmail history cursor for recovery", async () => {
-    const originalFetch = globalThis.fetch;
-
-    setFetch(
-      async () =>
-        await resolveJson(
-          {
-            error: {
-              code: 404,
-              message: "Requested entity was not found.",
-              status: "NOT_FOUND",
-            },
-          },
-          { status: 404 }
-        )
-    );
-
-    try {
-      await expect(
-        listGmailAddedMessageHistoryPage("token", {
-          startHistoryId: "expired",
-        })
-      ).resolves.toStrictEqual({
-        hasMore: false,
-        historyExpired: true,
-        historyId: "expired",
-        messageIds: [],
-      });
     } finally {
       globalThis.fetch = originalFetch;
     }

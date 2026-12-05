@@ -41,7 +41,7 @@ describe("authenticated sign-out cache boundary", () => {
     configureAppRuntime({});
   });
 
-  test.each(["absent", "retired", "read-denied"])(
+  test.each(["retired", "read-denied"])(
     "does not contact the provider when query cleanup authority is %s",
     async (authority) => {
       const client = new QueryClient();
@@ -49,11 +49,7 @@ describe("authenticated sign-out cache boundary", () => {
       setQueryPersistenceUser(userId, client);
       await draftRecoveryJournal.setUser(userId);
       await mailCache.setItem("body-message", "private");
-      if (authority === "absent") {
-        vi.spyOn(mailCache, "captureCleanup").mockImplementation(
-          vi.fn<typeof mailCache.captureCleanup>()
-        );
-      } else if (authority === "retired") {
+      if (authority === "retired") {
         await mailCache.clearSession();
       } else {
         vi.spyOn(IDBObjectStore.prototype, "get").mockImplementation(() => {

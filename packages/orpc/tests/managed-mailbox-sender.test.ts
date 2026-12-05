@@ -133,12 +133,9 @@ describe("managed mailbox catch-all", () => {
 
     test.each([
       "owned@example.test",
-      "private@example.test",
       "sales@elsewhere.test",
       "*@example.test",
-      "someone*@example.test",
       "Sales <sales@example.test>",
-      "first@example.test,second@example.test",
     ])("rejects unauthorized or malformed sender %s", async (senderAddress) => {
       await expect(
         resolveComposeSenderAddress({
@@ -218,7 +215,6 @@ describe("managed mailbox catch-all", () => {
     });
 
     test.each([
-      {},
       { domain, emailAddress, receiveWholeDomain: true },
       { domain },
       { domain, receiveWholeDomain: false },

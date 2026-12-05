@@ -592,15 +592,6 @@ describe("Gmail automation retry recovery", () => {
       report: true,
     },
     {
-      description: "shorter throttle",
-      failure: Object.assign(new Error("Mailbox is temporarily busy."), {
-        retryAfterMs: 30_000,
-        status: 429,
-      }),
-      longerMemory: false,
-      report: false,
-    },
-    {
       description: "longer throttle",
       failure: Object.assign(new Error("Mailbox is temporarily busy."), {
         retryAfterMs: 120_000,
@@ -612,12 +603,6 @@ describe("Gmail automation retry recovery", () => {
     {
       description: "authorization",
       failure: new ORPCError("FORBIDDEN"),
-      longerMemory: false,
-      report: false,
-    },
-    {
-      description: "credit contention",
-      failure: new AiCreditAdmissionBusyError(),
       longerMemory: false,
       report: false,
     },

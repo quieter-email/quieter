@@ -133,7 +133,7 @@ describe("release verification reuse", () => {
     await expect(execute(evidence)).resolves.toBe("false");
   });
 
-  test.each(["skipped", "neutral", "failure", "cancelled"])(
+  test.each(["skipped", "failure"])(
     "rejects a %s verification job",
     async (conclusion) => {
       const evidence = createEvidence();

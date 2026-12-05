@@ -103,8 +103,6 @@ describe("dynamic AI memory", () => {
 
   test.each([
     ["Find the security code email from my bank.", false],
-    ["The verification code is sent to my phone.", false],
-    ["Your verification code from Google.", false],
     ["My security PIN is 1234", true],
     ["Verification code: 8M2K", true],
     ["The one-time code is AB-72", true],

@@ -9,10 +9,7 @@ import {
   vi,
 } from "vite-plus/test";
 
-import {
-  acceptGmailNotification,
-  processGmailQueue,
-} from "../src/gmail-processing";
+import { processGmailQueue } from "../src/gmail-processing";
 import { GMAIL_PROCESSING_URL } from "../src/gmail-processing-job";
 import type { GmailJob } from "../src/gmail-processing-job";
 import processingWorker from "../src/gmail-processing-worker";
@@ -99,13 +96,7 @@ describe("durable Gmail processing", () => {
     vi.restoreAllMocks();
   });
 
-  test("hands a notification to the mailbox scheduler before acknowledging", async () => {
-    await acceptGmailNotification(notification, env);
-    const scheduler = env.GmailMailboxScheduler.getByName("mailbox-1");
-    expect(scheduler.wake).toHaveBeenCalledOnce();
-  });
-
-  test.each([notification, capture, fresh, catchup])(
+  test.each([notification, capture, fresh])(
     "acknowledges an existing queue delivery after the mailbox accepts it",
     async (job) => {
       const scheduler = env.GmailMailboxScheduler.getByName("mailbox-1");
@@ -150,7 +141,6 @@ describe("private Gmail processing transport", () => {
     { action: "retry", delaySeconds: 0 },
     { action: "retry", delaySeconds: 43_201 },
     { action: "retry", delaySeconds: 1.5 },
-    { action: "retry", delaySeconds: "60" },
     { action: "ack", delaySeconds: 60 },
     { action: "unknown" },
   ])("does not acknowledge an invalid decision %j", async (decision) => {

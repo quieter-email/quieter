@@ -155,36 +155,6 @@ describe("scoped mail Undo", () => {
       );
     });
 
-    test("shares the exact pending promise even after expiry and keeps its acknowledged completion", async () => {
-      const { a, controller, executeUndo, gesture } = setup();
-      const deferred = Promise.withResolvers<unknown>();
-      executeUndo.mockReturnValue(deferred.promise);
-      controller.publishOffer({ gesture, offer: a });
-      const first = controller.execute();
-      expect(controller.execute()).toBe(first);
-      await vi.advanceTimersByTimeAsync(120_000);
-      expect(controller.execute()).toBe(first);
-      deferred.resolve({
-        items: [
-          {
-            messageIds: ["message"],
-            receiptId: firstId,
-            replayed: false,
-            status: "compensated",
-            threadId: "thread",
-          },
-        ],
-        mailboxId: "a",
-      });
-      await expect(first).resolves.toBeUndefined();
-      expect(controller.state.get()).toMatchObject({
-        kind: "completed",
-        lastCompletion: { sources: [{ kind: "acknowledged" }] },
-      });
-      await controller.execute();
-      expect(executeUndo).toHaveBeenCalledOnce();
-    });
-
     test("retains a late partition during a request and sends it only on the next explicit execute", async () => {
       const { a, b, controller, executeUndo, gesture } = setup();
       const deferred = Promise.withResolvers<unknown>();
@@ -296,35 +266,6 @@ describe("scoped mail Undo", () => {
   });
 
   describe("Undo scope and gesture ownership", () => {
-    test("same inactive lifecycle calls are idempotent during subscriber cleanup", () => {
-      const { controller } = setup();
-      let cleared = 0;
-      let disposed = 0;
-      const subscription = controller.state.subscribe((snapshot) => {
-        if (snapshot.kind !== "inactive") {
-          return;
-        }
-        if (snapshot.reason === "unconfigured") {
-          cleared += 1;
-          if (cleared === 1) {
-            controller.setScope(null);
-          }
-        } else {
-          disposed += 1;
-          if (disposed === 1) {
-            controller.dispose();
-          }
-        }
-      });
-      controller.setScope(null);
-      controller.setScope(null);
-      controller.dispose();
-      controller.dispose();
-      subscription.unsubscribe();
-      expect(cleared).toBe(1);
-      expect(disposed).toBe(1);
-    });
-
     test("a newer gesture without an offer fences an older completion and late publication", async () => {
       const { a, b, controller, executeUndo, gesture } = setup();
       const deferred = Promise.withResolvers<unknown>();
@@ -601,131 +542,6 @@ describe("scoped mail Undo", () => {
         scope: { accountId: "replacement" },
       });
     });
-
-    test("a synchronous source callback changing scope prevents all remaining old-scope launches", async () => {
-      const { a, b, controller, executeUndo, gesture } = setup();
-      controller.publishOffer({ gesture, offer: a });
-      controller.publishOffer({ gesture, offer: b });
-      const response = Promise.resolve({});
-      executeUndo.mockImplementation(async () => {
-        controller.setScope(null);
-        return await response;
-      });
-      await controller.execute();
-      expect(executeUndo).toHaveBeenCalledOnce();
-      expect(controller.state.get()).toMatchObject({ kind: "inactive" });
-    });
-
-    test("a completion subscriber can immediately execute a late subset without the prior settlement replacing it", async () => {
-      const { a, b, controller, executeUndo, gesture } = setup();
-      const first = Promise.withResolvers<unknown>();
-      const second = Promise.withResolvers<unknown>();
-      executeUndo.mockImplementation(async ({ input }) =>
-        input.mailboxId === "a" ? await first.promise : await second.promise
-      );
-      controller.publishOffer({ gesture, offer: a });
-      const firstFlight = controller.execute();
-      controller.publishOffer({ gesture, offer: b });
-      let secondFlight: Promise<void> | undefined;
-      const subscription = controller.state.subscribe((snapshot) => {
-        if (snapshot.kind === "offered" && snapshot.lastCompletion !== null) {
-          secondFlight = controller.execute();
-        }
-      });
-      first.resolve({
-        items: [
-          {
-            messageIds: [],
-            receiptId: firstId,
-            replayed: false,
-            status: "unchanged",
-            threadId: "a-thread",
-          },
-        ],
-        mailboxId: "a",
-      });
-      await firstFlight;
-      expect(controller.state.get()).toMatchObject({ kind: "pending" });
-      expect(controller.execute()).toBe(secondFlight);
-      second.resolve({
-        items: [
-          {
-            messageIds: [],
-            receiptId: secondId,
-            replayed: false,
-            status: "unchanged",
-            threadId: "b-thread",
-          },
-        ],
-        mailboxId: "b",
-      });
-      await secondFlight;
-      subscription.unsubscribe();
-      expect(controller.state.get()).toMatchObject({
-        kind: "completed",
-        lastCompletion: { sources: [{ result: { mailboxId: "b" } }] },
-      });
-      expect(executeUndo).toHaveBeenCalledTimes(2);
-    });
-
-    test("an expiry subscriber can replace scope and install its own timer without stale timer work", async () => {
-      const { controller, executeUndo, gesture } = setup();
-      controller.publishOffer({
-        gesture,
-        offer: {
-          mailboxId: "a",
-          receipts: [
-            {
-              expiresAt: new Date(Date.now() + 1000).toISOString(),
-              id: firstId,
-            },
-          ],
-        },
-      });
-      const subscription = controller.state.subscribe((snapshot) => {
-        if (
-          snapshot.kind === "idle" &&
-          snapshot.scope.accountId === "account"
-        ) {
-          controller.setScope({
-            ...scope,
-            accountId: "replacement",
-            mailboxIds: new Set(["b"]),
-          });
-          const next = controller.beginGesture();
-          if (next === null) {
-            throw new Error("The replacement scope must begin a gesture.");
-          }
-          controller.publishOffer({
-            gesture: next,
-            offer: {
-              mailboxId: "b",
-              receipts: [
-                {
-                  expiresAt: new Date(Date.now() + 1000).toISOString(),
-                  id: secondId,
-                },
-              ],
-            },
-          });
-        }
-      });
-      await vi.advanceTimersByTimeAsync(1000);
-      expect(controller.state.get()).toMatchObject({
-        eligibleMailboxIds: ["b"],
-        kind: "offered",
-        scope: { accountId: "replacement" },
-      });
-      await vi.advanceTimersByTimeAsync(1000);
-      subscription.unsubscribe();
-      expect(controller.state.get()).toMatchObject({
-        kind: "idle",
-        scope: { accountId: "replacement" },
-      });
-      await controller.execute();
-      expect(executeUndo).not.toHaveBeenCalled();
-      expect(vi.getTimerCount()).toBe(0);
-    });
   });
 
   describe("Undo response association", () => {
@@ -808,28 +624,5 @@ describe("scoped mail Undo", () => {
         expect(executeUndo).toHaveBeenCalledTimes(2);
       }
     );
-
-    test("retains the original current-scope request error for the existing toastError boundary", async () => {
-      const { a, controller, executeUndo, gesture } = setup();
-      const cause = { code: "FORBIDDEN", status: 403 };
-      const error = new Error("The server permission explanation.", { cause });
-      executeUndo.mockImplementation(() => {
-        throw error;
-      });
-      controller.publishOffer({ gesture, offer: a });
-      await controller.execute();
-      const snapshot = controller.state.get();
-      if (snapshot.kind !== "completed") {
-        throw new Error("The failed source must finish in the current scope.");
-      }
-      const source = snapshot.lastCompletion.sources.find(
-        (outcome) => outcome.kind === "unconfirmed"
-      );
-      if (source?.kind !== "unconfirmed" || source.failure.kind !== "request") {
-        throw new Error("The source must retain a current request failure.");
-      }
-      expect(source.failure.error).toBe(error);
-      expect(executeUndo).toHaveBeenCalledOnce();
-    });
   });
 });

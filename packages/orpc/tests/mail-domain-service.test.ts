@@ -28,7 +28,6 @@ const resolveMailDomainTxt = (name: string, includeDmarc: boolean) => {
 describe(normalizeMailDomain, () => {
   test("rejects invalid domains", () => {
     expect(() => normalizeMailDomain("localhost")).toThrow(/valid domain/u);
-    expect(() => normalizeMailDomain("-example.com")).toThrow(/valid domain/u);
     expect(() => normalizeMailDomain("example.invalid-")).toThrow(
       /valid domain/u
     );

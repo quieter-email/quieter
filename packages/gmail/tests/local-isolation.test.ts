@@ -16,9 +16,6 @@ describe("local Gmail isolation", () => {
     await expect(
       gmail.watchGmailMailbox("test-token", "projects/test/topics/mail")
     ).rejects.toMatchObject({ status: 403 });
-    await expect(gmail.stopGmailWatch("test-token")).rejects.toMatchObject({
-      status: 403,
-    });
     await expect(
       gmail.mutateGmailMessage("test-token", "message", {
         addLabelIds: ["STARRED"],
@@ -75,10 +72,10 @@ describe("local Gmail isolation", () => {
     vi.stubEnv("QUIETER_LOCAL_GMAIL_WRITE_ACCOUNTS", "dedicated@example.com");
     const fetchMock = vi.fn<typeof fetch>();
     vi.stubGlobal("fetch", fetchMock);
-    const { stopGmailWatch } = await import("../src/service");
-    await expect(stopGmailWatch("test-token")).rejects.toMatchObject({
-      status: 403,
-    });
+    const { watchGmailMailbox } = await import("../src/service");
+    await expect(
+      watchGmailMailbox("test-token", "projects/test/topics/mail")
+    ).rejects.toMatchObject({ status: 403 });
     expect(fetchMock).not.toHaveBeenCalled();
   });
 

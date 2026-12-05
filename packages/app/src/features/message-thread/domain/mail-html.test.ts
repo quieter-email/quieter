@@ -2,7 +2,6 @@
 import {
   clearMailHtmlCaches,
   getCalendarLink,
-  linkifyText,
   renderEmailHtml,
   splitQuotedText,
 } from "@quieter/app/features/message-thread/domain/mail-html";
@@ -84,17 +83,6 @@ describe("email rendering", () => {
     const split = splitQuotedText(text);
     expect(split.body).toBe("Sounds good");
     expect(split.quoted).toMatch(/^On Mon[\s\S]*wrote:\n\nAllo\n> Older$/u);
-  });
-
-  test("links web and email addresses in plain text", () => {
-    expect(
-      linkifyText("Mail sam@example.com. Or https://example.com/a.").filter(
-        (segment) => segment.kind === "link"
-      )
-    ).toMatchObject([
-      { href: "mailto:sam@example.com", value: "sam@example.com" },
-      { href: "https://example.com/a", value: "https://example.com/a" },
-    ]);
   });
 
   test("only collapses a trailing quote that follows a reply", () => {

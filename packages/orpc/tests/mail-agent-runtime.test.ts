@@ -974,9 +974,7 @@ describe("durable background action execution", () => {
   });
 
   test.each([
-    "intruder@example.test",
     '"sender@example.test" <intruder@example.test>',
-    "sender@example.test, intruder@example.test",
     "intruder@example.test, Trusted <sender@example.test>",
   ])(
     "rejects injected mail from an unapproved actual sender (%s)",

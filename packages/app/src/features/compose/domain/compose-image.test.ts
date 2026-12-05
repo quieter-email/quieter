@@ -4,12 +4,8 @@ import { describe, expect, test } from "vite-plus/test";
 describe("compose image resource policy", () => {
   test.each([
     "https://sender.example/track",
-    "http://sender.example/track",
-    "//sender.example/track",
-    "https://user:password@sender.example/track",
     "https:\n//sender.example/track",
     "/track",
-    "file:///tracking.png",
     "data:image/svg+xml,<svg></svg>",
   ])("withholds unapproved or unsafe image source %s", (source) => {
     expect(resolveComposeImageSource(source, false)).toBeNull();

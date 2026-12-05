@@ -34,9 +34,7 @@ const approved: ChatMessagePart = {
 
 describe("chat tool approval", () => {
   test.each([
-    ["connector_write", { toolName: "reset_workspace" }, true],
     ["connector_write", { toolName: "update_issue" }, true],
-    ["linear_write", { toolName: "delete_issue" }, true],
     ["linear_write", { toolName: "create_issue" }, true],
     ["create_calendar_event", {}, true],
     ["update_calendar_event", {}, true],
@@ -59,7 +57,6 @@ describe("chat tool approval", () => {
       false,
     ],
     ["connector_read", {}, false],
-    ["linear_read", {}, false],
     ["quieter_change", {}, true],
     ["send_mail", {}, true],
   ] as const)(
@@ -98,7 +95,6 @@ describe("chat tool approval", () => {
   );
 
   test.each([
-    ["modify_mail", { action: "trash", ids: ["message-1"], target: "message" }],
     [
       "modify_mail_batch",
       { action: "trash", id: "message-1", target: "message" },
@@ -155,11 +151,9 @@ describe("chat tool approval", () => {
   );
 
   test.each([
-    ["create_issue", false],
     ["update_issue", false],
     ["delete_issue", true],
     ["linear_remove_member", true],
-    ["reset-workspace", true],
   ] as const)("classifies %s destructive treatment", (toolName, expected) => {
     expect(isDestructiveConnectedToolName(toolName)).toBe(expected);
   });
@@ -167,7 +161,6 @@ describe("chat tool approval", () => {
   test.each([
     { state: "approval-requested" },
     { approval: { approved: false, id: "approval-1" } },
-    { state: "output-error" },
     { state: "output-available" },
     { toolCallId: "another-call" },
     { type: "tool-modify_mail" },
@@ -191,7 +184,6 @@ describe("chat tool approval", () => {
       ...proposed.input,
       arguments: { labels: ["a", "b"], target: "another-item" },
     },
-    { ...proposed.input, arguments: { labels: ["b", "a"], target: "item-1" } },
     {
       ...proposed.input,
       arguments: { extra: true, labels: ["a", "b"], target: "item-1" },

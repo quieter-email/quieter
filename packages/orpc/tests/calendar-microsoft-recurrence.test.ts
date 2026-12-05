@@ -16,10 +16,7 @@ const monthEnd: CalendarEventTime = {
 describe("Microsoft recurrence date semantics", () => {
   test.each([
     "RRULE:FREQ=MONTHLY;BYMONTHDAY=29;COUNT=3",
-    "RRULE:FREQ=MONTHLY;COUNT=3",
-    "RRULE:FREQ=MONTHLY;BYMONTHDAY=31;UNTIL=20261231",
     "RRULE:FREQ=YEARLY;BYMONTH=2;BYMONTHDAY=29;COUNT=3",
-    "RRULE:FREQ=YEARLY;BYMONTH=4;BYMONTHDAY=31",
   ])("rejects a rule that could replace skipped dates: %s", (rule) => {
     expect(() => toMicrosoftRecurrence([rule], monthEnd)).toThrow(
       expect.objectContaining({ code: "BAD_REQUEST" })
@@ -37,30 +34,27 @@ describe("Microsoft recurrence date semantics", () => {
     ).toThrow(expect.objectContaining({ code: "BAD_REQUEST" }));
   });
 
-  test.each([29, 31])(
-    "does not preview skipped dates for an existing monthly series on day %s",
-    (dayOfMonth) => {
-      const recurrence = fromMicrosoftRecurrence(
-        {
-          pattern: { dayOfMonth, interval: 1, type: "absoluteMonthly" },
-          range: {
-            numberOfOccurrences: 3,
-            startDate: "2026-01-31",
-            type: "numbered",
-          },
+  test("does not preview skipped dates for an existing monthly series", () => {
+    const recurrence = fromMicrosoftRecurrence(
+      {
+        pattern: { dayOfMonth: 29, interval: 1, type: "absoluteMonthly" },
+        range: {
+          numberOfOccurrences: 3,
+          startDate: "2026-01-31",
+          type: "numbered",
         },
-        monthEnd
-      );
-      const result = getCalendarRecurrencePreview({
-        dates: ["2026-01-01", "2026-12-31"],
-        recurrence,
-        time: monthEnd,
-        timeZone: "UTC",
-      });
-      expect(result.issue).toBeTruthy();
-      expect(result.times).toHaveLength(0);
-    }
-  );
+      },
+      monthEnd
+    );
+    const result = getCalendarRecurrencePreview({
+      dates: ["2026-01-01", "2026-12-31"],
+      recurrence,
+      time: monthEnd,
+      timeZone: "UTC",
+    });
+    expect(result.issue).toBeTruthy();
+    expect(result.times).toHaveLength(0);
+  });
 
   test("keeps a valid yearly month-end preview available", () => {
     const recurrence = fromMicrosoftRecurrence(

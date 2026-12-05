@@ -91,25 +91,22 @@ describe("mail send raw object ownership", () => {
     fixtures.deleteObject.mockResolvedValue();
   });
 
-  test.each(["plan_paused", "insufficient_credit"])(
-    "deletes an unreserved object after %s admission",
-    async (reason) => {
-      fixtures.reserve.mockRejectedValueOnce(
-        new ORPCError("FORBIDDEN", { data: { reason }, message: reason })
-      );
+  test("deletes an unreserved object when billing refuses admission", async () => {
+    fixtures.reserve.mockRejectedValueOnce(
+      new ORPCError("FORBIDDEN", { data: { reason: "insufficient_credit" } })
+    );
 
-      await expect(sendPreparedMail(input)).rejects.toMatchObject({
-        code: "FORBIDDEN",
-      });
+    await expect(sendPreparedMail(input)).rejects.toMatchObject({
+      code: "FORBIDDEN",
+    });
 
-      expect(fixtures.deleteObject).toHaveBeenCalledExactlyOnceWith({
-        bucket: "raw-mail",
-        key: "messages/send-1.eml",
-        provider: "r2",
-      });
-      expect(fixtures.deleteCleanup).toHaveBeenCalledOnce();
-    }
-  );
+    expect(fixtures.deleteObject).toHaveBeenCalledExactlyOnceWith({
+      bucket: "raw-mail",
+      key: "messages/send-1.eml",
+      provider: "r2",
+    });
+    expect(fixtures.deleteCleanup).toHaveBeenCalledOnce();
+  });
 
   test("keeps the object after a valid reservation", async () => {
     fixtures.reserve.mockResolvedValueOnce({

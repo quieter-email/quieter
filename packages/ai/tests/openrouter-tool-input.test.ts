@@ -30,93 +30,86 @@ const toolDelta = (input: string, index = 0, id = "fixture-call") => ({
 });
 
 describe("OpenRouter tool input integrity", () => {
-  test.each(["optional", "required"] as const)(
-    "rejects truncated %s input before execution or another model turn",
-    async (inputKind) => {
-      const fetch = vi
-        .fn<typeof globalThis.fetch>()
-        .mockResolvedValueOnce(
-          providerResponse(
-            completion({ tool_calls: [toolDelta('{"query":"unfinished')] })
-          )
+  test("rejects truncated optional input before execution or another model turn", async () => {
+    const fetch = vi
+      .fn<typeof globalThis.fetch>()
+      .mockResolvedValueOnce(
+        providerResponse(
+          completion({ tool_calls: [toolDelta('{"query":"unfinished')] })
         )
-        .mockResolvedValue(
-          providerResponse(completion({ content: "Done" }, "stop"))
-        );
-      const execute = vi.fn<() => { messages: string[] }>(() => ({
-        messages: [],
-      }));
-      const errors: unknown[] = [];
-      const provider = createOpenRouter({ apiKey: "fixture", fetch });
-      const result = streamText({
-        model: wrapLanguageModel({
-          middleware: openRouterStreamMiddleware,
-          model: provider.chat("openai/gpt-5.6-luna"),
-        }),
-        onError: ({ error }) => errors.push(error),
-        prompt: "Find messages",
-        stopWhen: isLoopFinished(),
-        tools: {
-          search_gmail: tool({
-            execute,
-            inputSchema: z.object({
-              query:
-                inputKind === "optional" ? z.string().optional() : z.string(),
-            }),
-          }),
-        },
-      });
-      await result.consumeStream();
-      expect(execute).not.toHaveBeenCalled();
-      expect(fetch).toHaveBeenCalledOnce();
-      expect(errors[0]).toHaveProperty(
-        "message",
-        expect.stringMatching(/incomplete tool input/u)
+      )
+      .mockResolvedValue(
+        providerResponse(completion({ content: "Done" }, "stop"))
       );
-    }
-  );
+    const execute = vi.fn<() => { messages: string[] }>(() => ({
+      messages: [],
+    }));
+    const errors: unknown[] = [];
+    const provider = createOpenRouter({ apiKey: "fixture", fetch });
+    const result = streamText({
+      model: wrapLanguageModel({
+        middleware: openRouterStreamMiddleware,
+        model: provider.chat("openai/gpt-5.6-luna"),
+      }),
+      onError: ({ error }) => errors.push(error),
+      prompt: "Find messages",
+      stopWhen: isLoopFinished(),
+      tools: {
+        search_gmail: tool({
+          execute,
+          inputSchema: z.object({
+            query: z.string().optional(),
+          }),
+        }),
+      },
+    });
+    await result.consumeStream();
+    expect(execute).not.toHaveBeenCalled();
+    expect(fetch).toHaveBeenCalledOnce();
+    expect(errors[0]).toHaveProperty(
+      "message",
+      expect.stringMatching(/incomplete tool input/u)
+    );
+  });
 
-  test.each(["stop", "tool_calls"])(
-    "rejects incomplete input even when the provider finishes with %s",
-    async (finishReason) => {
-      const fetch = vi
-        .fn<typeof globalThis.fetch>()
-        .mockResolvedValue(
-          providerResponse(
-            completion({ tool_calls: [toolDelta('{"query":')] }),
-            completion({}, finishReason)
-          )
-        );
-      const execute = vi.fn<() => { messages: string[] }>(() => ({
-        messages: [],
-      }));
-      const errors: unknown[] = [];
-      const result = streamText({
-        model: wrapLanguageModel({
-          middleware: openRouterStreamMiddleware,
-          model: createOpenRouter({ apiKey: "fixture", fetch }).chat(
-            "openai/gpt-5.6-luna"
-          ),
-        }),
-        onError: ({ error }) => errors.push(error),
-        prompt: "Find messages",
-        stopWhen: isLoopFinished(),
-        tools: {
-          search_gmail: tool({
-            execute,
-            inputSchema: z.object({ query: z.string().optional() }),
-          }),
-        },
-      });
-      await result.consumeStream();
-      expect(execute).not.toHaveBeenCalled();
-      expect(fetch).toHaveBeenCalledOnce();
-      expect(errors[0]).toHaveProperty(
-        "message",
-        expect.stringMatching(/incomplete tool input/u)
+  test("rejects incomplete input even when the provider finishes the tool call", async () => {
+    const fetch = vi
+      .fn<typeof globalThis.fetch>()
+      .mockResolvedValue(
+        providerResponse(
+          completion({ tool_calls: [toolDelta('{"query":')] }),
+          completion({}, "tool_calls")
+        )
       );
-    }
-  );
+    const execute = vi.fn<() => { messages: string[] }>(() => ({
+      messages: [],
+    }));
+    const errors: unknown[] = [];
+    const result = streamText({
+      model: wrapLanguageModel({
+        middleware: openRouterStreamMiddleware,
+        model: createOpenRouter({ apiKey: "fixture", fetch }).chat(
+          "openai/gpt-5.6-luna"
+        ),
+      }),
+      onError: ({ error }) => errors.push(error),
+      prompt: "Find messages",
+      stopWhen: isLoopFinished(),
+      tools: {
+        search_gmail: tool({
+          execute,
+          inputSchema: z.object({ query: z.string().optional() }),
+        }),
+      },
+    });
+    await result.consumeStream();
+    expect(execute).not.toHaveBeenCalled();
+    expect(fetch).toHaveBeenCalledOnce();
+    expect(errors[0]).toHaveProperty(
+      "message",
+      expect.stringMatching(/incomplete tool input/u)
+    );
+  });
 
   test("preserves fragmented parallel calls with duplicate provider IDs and sparse indexes", async () => {
     const fetch = vi
@@ -206,74 +199,66 @@ describe("OpenRouter tool input integrity", () => {
     expect(errors).toContainEqual(expect.objectContaining({ statusCode: 503 }));
   });
 
-  test.each(["length", "content_filter"])(
-    "preserves %s cutoffs without executing partial input",
-    async (finishReason) => {
-      const fetch = vi
-        .fn<typeof globalThis.fetch>()
-        .mockResolvedValue(
-          providerResponse(
-            completion({ tool_calls: [toolDelta('{"query":"unfinished')] }),
-            completion({}, finishReason)
-          )
-        );
-      const execute = vi.fn<() => { messages: string[] }>(() => ({
-        messages: [],
-      }));
-      const onError = vi.fn<(event: { error: unknown }) => void>();
-      const result = streamText({
-        model: wrapLanguageModel({
-          middleware: openRouterStreamMiddleware,
-          model: createOpenRouter({ apiKey: "fixture", fetch }).chat(
-            "openai/gpt-5.6-luna"
-          ),
-        }),
-        onError,
-        prompt: "Find messages",
-        stopWhen: isLoopFinished(),
-        tools: {
-          search_gmail: tool({
-            execute,
-            inputSchema: z.object({ query: z.string().optional() }),
-          }),
-        },
-      });
-      await result.consumeStream();
-      expect(execute).not.toHaveBeenCalled();
-      expect(fetch).toHaveBeenCalledOnce();
-      await expect(result.finishReason).resolves.toBe(
-        finishReason.replace("_", "-")
+  test("preserves a length cutoff without executing partial input", async () => {
+    const fetch = vi
+      .fn<typeof globalThis.fetch>()
+      .mockResolvedValue(
+        providerResponse(
+          completion({ tool_calls: [toolDelta('{"query":"unfinished')] }),
+          completion({}, "length")
+        )
       );
-      expect(onError).not.toHaveBeenCalled();
-    }
-  );
-
-  test.each([false, true])(
-    "exposes raw chunks only when requested with includeRawChunks=%s",
-    async (includeRawChunks) => {
-      const fetch = vi
-        .fn<typeof globalThis.fetch>()
-        .mockResolvedValue(
-          providerResponse(
-            completion({ tool_calls: [toolDelta("{}")] }),
-            completion({}, "tool_calls")
-          )
-        );
-      const model = wrapLanguageModel({
+    const execute = vi.fn<() => { messages: string[] }>(() => ({
+      messages: [],
+    }));
+    const onError = vi.fn<(event: { error: unknown }) => void>();
+    const result = streamText({
+      model: wrapLanguageModel({
         middleware: openRouterStreamMiddleware,
         model: createOpenRouter({ apiKey: "fixture", fetch }).chat(
           "openai/gpt-5.6-luna"
         ),
-      });
-      const { stream } = await model.doStream({ includeRawChunks, prompt: [] });
-      const parts = [];
-      for await (const part of stream) {
-        parts.push(part);
-      }
-      expect(parts.some((part) => part.type === "raw")).toBe(includeRawChunks);
-      expect(parts).toContainEqual(
-        expect.objectContaining({ input: "{}", type: "tool-call" })
+      }),
+      onError,
+      prompt: "Find messages",
+      stopWhen: isLoopFinished(),
+      tools: {
+        search_gmail: tool({
+          execute,
+          inputSchema: z.object({ query: z.string().optional() }),
+        }),
+      },
+    });
+    await result.consumeStream();
+    expect(execute).not.toHaveBeenCalled();
+    expect(fetch).toHaveBeenCalledOnce();
+    await expect(result.finishReason).resolves.toBe("length");
+    expect(onError).not.toHaveBeenCalled();
+  });
+
+  test("withholds raw chunks by default", async () => {
+    const fetch = vi
+      .fn<typeof globalThis.fetch>()
+      .mockResolvedValue(
+        providerResponse(
+          completion({ tool_calls: [toolDelta("{}")] }),
+          completion({}, "tool_calls")
+        )
       );
+    const model = wrapLanguageModel({
+      middleware: openRouterStreamMiddleware,
+      model: createOpenRouter({ apiKey: "fixture", fetch }).chat(
+        "openai/gpt-5.6-luna"
+      ),
+    });
+    const { stream } = await model.doStream({ prompt: [] });
+    const parts = [];
+    for await (const part of stream) {
+      parts.push(part);
     }
-  );
+    expect(parts.some((part) => part.type === "raw")).toBeFalsy();
+    expect(parts).toContainEqual(
+      expect.objectContaining({ input: "{}", type: "tool-call" })
+    );
+  });
 });

@@ -3,7 +3,6 @@ import { describe, expect, test } from "vite-plus/test";
 import {
   composeDraftInputSchema,
   composeMessageEnvelopeSchema,
-  composeMessageInputSchema,
   composeSendDraftInputSchema,
 } from "../src/compose/schema";
 import { createScheduledSendSchema } from "../src/scheduled-send";
@@ -36,9 +35,6 @@ describe("snippet send admission", () => {
         composeDraftInputSchema.safeParse(incomplete).success
       ).toBeTruthy();
       expect(
-        composeMessageInputSchema.safeParse(incomplete).success
-      ).toBeFalsy();
-      expect(
         composeSendDraftInputSchema.safeParse(incomplete).success
       ).toBeFalsy();
       expect(
@@ -52,7 +48,7 @@ describe("snippet send admission", () => {
       ).toBeTruthy();
     }
     expect(
-      composeMessageInputSchema.safeParse({
+      composeSendDraftInputSchema.safeParse({
         ...draft,
         bodyHtml: "<p>Use {{name}} or \\{{?literal}} in the example.</p>",
         bodyText: "Use {{name}} or \\{{?literal}} in the example.",
@@ -66,7 +62,13 @@ describe("snippet send admission", () => {
 
   test.each([
     { recipients: { bcc: "", cc: "", to: "" } },
-    { recipients: { bcc: "", cc: "", to: "not-an-address" } },
+    {
+      recipients: {
+        bcc: "",
+        cc: "",
+        to: "Reader <reader@example.test> unparsed",
+      },
+    },
     { recipients: { bcc: "", cc: "bad-copy", to: "reader@example.test" } },
     { headers: [{ name: "From", value: "other@example.test" }] },
     {

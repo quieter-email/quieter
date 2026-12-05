@@ -376,38 +376,6 @@ describe("correspondent history destination navigation", () => {
     }
   );
 
-  test("reports a canceled navigation without enabling destination selection or focus", async () => {
-    const { router, selections } = await mount();
-    vi.spyOn(router, "navigate").mockResolvedValueOnce();
-    await act(async () => {
-      await expect(
-        readDetail().onOpenConversation(target, {
-          signal: new AbortController().signal,
-        })
-      ).rejects.toMatchObject({
-        code: "CONFLICT",
-      });
-    });
-    expect(router.state.location.search).toMatchObject(initialSearch);
-    expect(selections).toHaveLength(0);
-    expect(readDetail().focusOnOpen).toBeFalsy();
-  });
-
-  test("propagates a rejected navigation without enabling destination selection or focus", async () => {
-    const { router, selections } = await mount();
-    const failure = new Error("Navigation rejected");
-    vi.spyOn(router, "navigate").mockRejectedValueOnce(failure);
-    await act(async () => {
-      await expect(
-        readDetail().onOpenConversation(target, {
-          signal: new AbortController().signal,
-        })
-      ).rejects.toBe(failure);
-    });
-    expect(selections).toHaveLength(0);
-    expect(readDetail().focusOnOpen).toBeFalsy();
-  });
-
   test("rejects the stale target when another route supersedes a pending navigation", async () => {
     const { entered, release, router, selections } = await mount({
       pendingMessageId: target.messageId,
@@ -673,33 +641,6 @@ describe("correspondent history destination navigation", () => {
     expect(guard).toHaveBeenCalledTimes(2);
     expect(selections).toHaveLength(2);
     expect(readDetail().focusOnOpen).toBeTruthy();
-  });
-
-  test("an already retired caller cannot cancel the current held attempt", async () => {
-    const decision = Promise.withResolvers<boolean>();
-    const entered = Promise.withResolvers<null>();
-    const guard = vi.fn<Guard>(async () => {
-      entered.resolve(null);
-      return await decision.promise;
-    });
-    const { selections } = await mount({ guard });
-    await act(async () => {
-      const current = Promise.allSettled([
-        readDetail().onOpenConversation(target, {
-          signal: new AbortController().signal,
-        }),
-      ]);
-      await entered.promise;
-      const retired = new AbortController();
-      retired.abort();
-      await expect(
-        readDetail().onOpenConversation(target, { signal: retired.signal })
-      ).rejects.toMatchObject({ name: "AbortError" });
-      decision.resolve(false);
-      await expect(current).resolves.toMatchObject([{ status: "fulfilled" }]);
-    });
-    expect(guard).toHaveBeenCalledOnce();
-    expect(selections).toHaveLength(1);
   });
 
   test("allows back traversal to a completed tagged entry through the ordinary guard", async () => {

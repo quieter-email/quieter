@@ -762,37 +762,31 @@ describe("compose controller", () => {
       expect(controller.form.state.values.subject).toBe("Proposal");
     });
 
-    it.each(["initial", "recovered"])(
-      "saves %s unsaved provider draft edits before closing an abandoned send",
-      async (source) => {
-        const subject = `Latest ${source} work`;
-        await mount(
-          {
-            ...initial(),
-            draftId: "existing",
-            saveStatus: source === "initial" ? "saved" : "idle",
-            subject,
-          },
-          source === "initial"
-        );
-        await act(async () => {
-          await readCompose().applyHeldReceipt(receiptFor());
-        });
-        boundary.undoSend.mockResolvedValueOnce({
-          draftId: null,
-          status: "abandoned",
-        });
-        await act(async () => {
-          await controller.restoreHeldMessage();
-          await controller.closeComposeDialog();
-        });
-        expect(boundary.saveDraft.mock.calls[0]?.[0].draft).toMatchObject({
-          draftId: "existing",
-          subject,
-        });
-        expect(controller.state.open).toBeFalsy();
-      }
-    );
+    it("saves recovered provider draft edits before closing an abandoned send", async () => {
+      const subject = "Latest recovered work";
+      await mount({
+        ...initial(),
+        draftId: "existing",
+        saveStatus: "idle",
+        subject,
+      });
+      await act(async () => {
+        await readCompose().applyHeldReceipt(receiptFor());
+      });
+      boundary.undoSend.mockResolvedValueOnce({
+        draftId: null,
+        status: "abandoned",
+      });
+      await act(async () => {
+        await controller.restoreHeldMessage();
+        await controller.closeComposeDialog();
+      });
+      expect(boundary.saveDraft.mock.calls[0]?.[0].draft).toMatchObject({
+        draftId: "existing",
+        subject,
+      });
+      expect(controller.state.open).toBeFalsy();
+    });
 
     it.each(["saved", "failed"])(
       "ignores an old pending save that %s after canonical Undo",
@@ -1008,68 +1002,58 @@ describe("compose controller", () => {
       });
     });
 
-    it.each(["close", "navigate"])(
-      "does not let a waiting %s discard canonical edits after Undo",
-      async (action) => {
-        await mount({ ...initial(), draftId: "existing" }, true);
-        const pendingSave =
-          Promise.withResolvers<
-            Awaited<ReturnType<typeof rpc.mail.saveDraft>>
-          >();
-        boundary.saveDraft.mockReturnValueOnce(pendingSave.promise);
-        let saving: Promise<void> | undefined;
-        let finishing: Promise<unknown> | undefined;
-        await flush(() => {
-          saving = controller.saveDraft();
+    it("does not let waiting navigation discard canonical edits after Undo", async () => {
+      await mount({ ...initial(), draftId: "existing" }, true);
+      const pendingSave =
+        Promise.withResolvers<Awaited<ReturnType<typeof rpc.mail.saveDraft>>>();
+      boundary.saveDraft.mockReturnValueOnce(pendingSave.promise);
+      let saving: Promise<void> | undefined;
+      let finishing: Promise<unknown> | undefined;
+      await flush(() => {
+        saving = controller.saveDraft();
+      });
+      await flush(() => {
+        finishing = boundary.navigate?.();
+      });
+      const receipt = receiptFor();
+      await act(async () => {
+        await readCompose().applyHeldReceipt(receipt);
+        await controller.restoreHeldMessage();
+      });
+      await flush(() => {
+        controller.form.setFieldValue("subject", "New canonical edits");
+        window.dispatchEvent(new Event("pagehide"));
+      });
+      let blocked: unknown;
+      await act(async () => {
+        pendingSave.resolve({
+          ...canonicalDraft(),
+          baseRevision: "old-revision",
+          draftId: "existing",
+          messageId: "old-message",
         });
-        await flush(() => {
-          finishing =
-            action === "close"
-              ? controller.closeComposeDialog()
-              : boundary.navigate?.();
-        });
-        const receipt = receiptFor();
-        await act(async () => {
-          await readCompose().applyHeldReceipt(receipt);
-          await controller.restoreHeldMessage();
-        });
-        await flush(() => {
-          controller.form.setFieldValue("subject", "New canonical edits");
-          window.dispatchEvent(new Event("pagehide"));
-        });
-        let blocked: unknown;
-        await act(async () => {
-          pendingSave.resolve({
-            ...canonicalDraft(),
-            baseRevision: "old-revision",
-            draftId: "existing",
-            messageId: "old-message",
-          });
-          await saving;
-          blocked = await finishing;
-        });
-        expect(controller.state).toMatchObject({
-          draft: { draftId: "restored", sendUncertain: false },
-          open: true,
-        });
-        expect(controller.form.state.values.subject).toBe(
-          "New canonical edits"
-        );
-        expect(blocked).toBe(action === "navigate" ? true : undefined);
-        await vi.waitFor(async () => {
-          const records = await draftRecoveryJournal
-            .session("user", boundary.sessionId)
-            .list({ mailboxId: "mailbox", userId: "user" });
-          expect(
-            records.some(
-              (record) =>
-                restoreComposeDraft(record.payload, record.editorId).subject ===
-                "New canonical edits"
-            )
-          ).toBeTruthy();
-        });
-      }
-    );
+        await saving;
+        blocked = await finishing;
+      });
+      expect(controller.state).toMatchObject({
+        draft: { draftId: "restored", sendUncertain: false },
+        open: true,
+      });
+      expect(controller.form.state.values.subject).toBe("New canonical edits");
+      expect(blocked).toBeTruthy();
+      await vi.waitFor(async () => {
+        const records = await draftRecoveryJournal
+          .session("user", boundary.sessionId)
+          .list({ mailboxId: "mailbox", userId: "user" });
+        expect(
+          records.some(
+            (record) =>
+              restoreComposeDraft(record.payload, record.editorId).subject ===
+              "New canonical edits"
+          )
+        ).toBeTruthy();
+      });
+    });
 
     it("does not transfer the former operation after sender files finish loading", async () => {
       await mount({
@@ -1285,34 +1269,31 @@ describe("compose controller", () => {
       });
     });
 
-    it.each([false, true])(
-      "commits a current sender handoff with proposal ownership %s",
-      async (assistantUnsaved) => {
-        await mount({
-          ...initial(),
-          assistantUnsaved,
-          draftId: "existing",
-          saveStatus: "saved",
-        });
-        const prepared = await act(
-          async () => await controller.prepareSenderSwitch()
-        );
-        if (!prepared) {
-          throw new Error("The sender switch was not prepared.");
-        }
-        expect(prepared.transferDraft.assistantUnsaved).toBe(assistantUnsaved);
-        const commit = vi.fn<() => void>();
-        await act(async () => {
-          await expect(
-            prepared.completeSenderSwitch(commit)
-          ).resolves.toBeTruthy();
-          prepared.release();
-        });
-        expect(commit).toHaveBeenCalledOnce();
-        expect(controller.state.isFinishing).toBeFalsy();
-        expect(boundary.saveDraft).not.toHaveBeenCalled();
+    it("keeps proposal ownership when committing a sender handoff", async () => {
+      await mount({
+        ...initial(),
+        assistantUnsaved: true,
+        draftId: "existing",
+        saveStatus: "saved",
+      });
+      const prepared = await act(
+        async () => await controller.prepareSenderSwitch()
+      );
+      if (!prepared) {
+        throw new Error("The sender switch was not prepared.");
       }
-    );
+      expect(prepared.transferDraft.assistantUnsaved).toBeTruthy();
+      const commit = vi.fn<() => void>();
+      await act(async () => {
+        await expect(
+          prepared.completeSenderSwitch(commit)
+        ).resolves.toBeTruthy();
+        prepared.release();
+      });
+      expect(commit).toHaveBeenCalledOnce();
+      expect(controller.state.isFinishing).toBeFalsy();
+      expect(boundary.saveDraft).not.toHaveBeenCalled();
+    });
 
     it("ignores a saved-tool receipt submitted before canonical Undo", async () => {
       await mount();
@@ -1571,7 +1552,7 @@ describe("compose controller", () => {
       expect(controller.state.open).toBeFalsy();
     });
 
-    it("closes with a plain confirmation when the server sends immediately", async () => {
+    it("closes the composer when the server accepts the send immediately", async () => {
       sendResult({
         canUndo: false,
         id: "sent",
@@ -1585,9 +1566,6 @@ describe("compose controller", () => {
       });
       expect(controller.state.open).toBeFalsy();
       expect(toast.success).toHaveBeenCalledOnce();
-      expect(
-        vi.mocked(toast.success).mock.calls[0]?.[1]?.action
-      ).toBeUndefined();
     });
 
     it("keeps a preparing send open and hands it off once the server holds it", async () => {

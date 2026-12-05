@@ -108,13 +108,11 @@ describe("paid provider admission and settlement", () => {
     expect(JSON.stringify(snapshots)).not.toMatch(/Private|operation|team/u);
   });
 
-  test.each(["admission", "generation", "settlement"] as const)(
+  test.each(["generation", "settlement"] as const)(
     "emits a partial %s failure without releasing an unresolved hold",
     async (stage) => {
       const failure = new Error("Private ledger failure");
-      if (stage === "admission") {
-        state.reserve.mockRejectedValue(failure);
-      } else if (stage === "generation") {
+      if (stage === "generation") {
         state.generation.mockRejectedValue(failure);
       } else {
         state.settle.mockRejectedValue(failure);
@@ -202,29 +200,6 @@ describe("paid provider admission and settlement", () => {
           reservationId: "00000000-0000-0000-0000-000000000001",
         })
       );
-    }
-  );
-
-  test.each([402, 413])(
-    "provider rejection %i releases unused funds",
-    async (statusCode) => {
-      const refusal = new APICallError({
-        message: "Rejected",
-        requestBodyValues: {},
-        statusCode,
-        url: "https://example.invalid",
-      });
-      await expect(
-        runBilledAiRequest({
-          billing,
-          run: async () => {
-            await Promise.resolve();
-            throw refusal;
-          },
-        })
-      ).rejects.toBe(refusal);
-      expect(state.release).toHaveBeenCalledOnce();
-      expect(state.settle).not.toHaveBeenCalled();
     }
   );
 

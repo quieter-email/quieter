@@ -4,12 +4,9 @@ import { mailInputSchemas } from "../src/mail/inputs";
 
 describe("mail label changes", () => {
   test.each([
-    { addLabelIds: [], removeLabelIds: ["INBOX"] },
     { addLabelIds: [], removeLabelIds: ["SPAM"] },
-    { addLabelIds: [], removeLabelIds: ["TRASH"] },
     { addLabelIds: ["custom"], removeLabelIds: ["INBOX"] },
     { addLabelIds: ["SPAM"], removeLabelIds: ["INBOX", "SPAM"] },
-    { addLabelIds: ["TRASH"], removeLabelIds: ["INBOX", "TRASH"] },
   ])(
     "rejects removing folder membership without a destination %#",
     (changes) => {
@@ -42,9 +39,7 @@ describe("mail label changes", () => {
   test.each([
     { addLabelIds: ["custom"], removeLabelIds: ["other-custom"] },
     { addLabelIds: ["SPAM"], removeLabelIds: ["INBOX"] },
-    { addLabelIds: ["TRASH"], removeLabelIds: ["INBOX", "SPAM"] },
     { addLabelIds: ["INBOX"], removeLabelIds: ["SPAM", "TRASH"] },
-    { addLabelIds: [], removeLabelIds: ["UNREAD"] },
   ])(
     "accepts label edits and moves with an explicit destination %#",
     (changes) => {

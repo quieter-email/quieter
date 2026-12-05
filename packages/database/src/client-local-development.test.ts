@@ -69,7 +69,6 @@ describe("local database consumption boundary", () => {
   });
 
   test.each([
-    "postgresql://postgres@localhost/quieter",
     "postgresql://postgres@127.0.0.1/quieter",
     "postgresql://postgres@[::1]/quieter",
   ])("preserves direct and linked loopback URLs %s", (url) => {

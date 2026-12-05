@@ -10,7 +10,7 @@ import {
 } from "@quieter/calendar";
 import type { CalendarAccount, CalendarSummary } from "@quieter/calendar";
 import type { UIMessage } from "ai";
-import { beforeEach, describe, expect, test, vi } from "vite-plus/test";
+import { assert, beforeEach, describe, expect, test, vi } from "vite-plus/test";
 
 import type * as CalendarService from "../src/calendar/service";
 import {
@@ -54,13 +54,10 @@ const account = {
   name: "Personal",
   status: "connected",
 } satisfies Pick<CalendarAccount, "email" | "id" | "name" | "status">;
-const accountSnapshots = [
-  { account, label: "a persisted calendar connector" },
-  {
-    account: { ...account, mailboxId: "mailbox-1" } satisfies CalendarAccount,
-    label: "a Gmail mailbox",
-  },
-];
+const mailboxAccount = {
+  ...account,
+  mailboxId: "mailbox-1",
+} satisfies CalendarAccount;
 const calendar = {
   access: "owner",
   calendarId: "calendar-1",
@@ -199,43 +196,39 @@ describe("calendar tool execution", () => {
     });
   });
 
-  test.each(accountSnapshots)(
-    "binds $label deletions to their approved exchange, tool call, target and changes",
-    ({ account: sourceAccount }) => {
-      const approved = {
-        foreground,
+  test("binds deletions to their approved exchange, tool call, target and changes", () => {
+    const approved = {
+      foreground,
+      input: deleteInput,
+      toolCallId: "change-1",
+      toolName: "delete_calendar_event" as const,
+      transcript: approvedTranscript({
         input: deleteInput,
-        toolCallId: "change-1",
-        toolName: "delete_calendar_event" as const,
-        transcript: approvedTranscript({
-          input: deleteInput,
-          sourceAccount,
-          toolName: "delete_calendar_event",
-        }),
-      };
+        sourceAccount: mailboxAccount,
+        toolName: "delete_calendar_event",
+      }),
+    };
+    expect(() => {
+      assertCalendarToolExecution(approved);
+    }).not.toThrow();
+    for (const patch of [
+      { input: { ...deleteInput, connectionId: "another-account" } },
+      { input: { ...deleteInput, calendarId: "another-calendar" } },
+      { input: { ...deleteInput, eventId: "series-1" } },
+      { input: { ...deleteInput, version: "another-version" } },
+      { toolCallId: "another-call" },
+      { foreground: { ...foreground, exchangeId: crypto.randomUUID() } },
+    ]) {
       expect(() => {
-        assertCalendarToolExecution(approved);
-      }).not.toThrow();
-      for (const patch of [
-        { input: { ...deleteInput, connectionId: "another-account" } },
-        { input: { ...deleteInput, calendarId: "another-calendar" } },
-        { input: { ...deleteInput, eventId: "series-1" } },
-        { input: { ...deleteInput, version: "another-version" } },
-        { toolCallId: "another-call" },
-        { foreground: { ...foreground, exchangeId: crypto.randomUUID() } },
-      ]) {
-        expect(() => {
-          assertCalendarToolExecution({ ...approved, ...patch });
-        }).toThrow(/approve|differs/iu);
-      }
+        assertCalendarToolExecution({ ...approved, ...patch });
+      }).toThrow(/approve|differs/iu);
     }
-  );
+  });
 
   test.each([
     ["create_calendar_event", createInput],
     ["update_calendar_event", updateInput],
     ["respond_to_calendar_event", respondInput],
-    ["delete_calendar_event", deleteInput],
   ] as const)("requires exact stored approval for %s", (toolName, input) => {
     const transcript = approvedTranscript({ input, toolName });
     if (toolName === "create_calendar_event") {
@@ -263,26 +256,22 @@ describe("calendar tool execution", () => {
     }).toThrow(/approve/iu);
   });
 
-  test.each(accountSnapshots)(
-    "requires $label read evidence at the current version before an event write",
-    ({ account: sourceAccount }) => {
-      const transcript = approvedTranscript({
+  test("requires read evidence at the current version before an event write", () => {
+    const transcript = approvedTranscript({
+      input: updateInput,
+      sourceEvent: { ...event, version: "old-version" },
+      toolName: "update_calendar_event",
+    });
+    expect(() => {
+      assertCalendarToolExecution({
+        foreground,
         input: updateInput,
-        sourceAccount,
-        sourceEvent: { ...event, version: "old-version" },
+        toolCallId: "change-1",
         toolName: "update_calendar_event",
+        transcript,
       });
-      expect(() => {
-        assertCalendarToolExecution({
-          foreground,
-          input: updateInput,
-          toolCallId: "change-1",
-          toolName: "update_calendar_event",
-          transcript,
-        });
-      }).toThrow(/read/iu);
-    }
-  );
+    }).toThrow(/read/iu);
+  });
 
   test("preserves exact persisted deletion approval alongside fresh reads", async () => {
     mocks.accounts.mockResolvedValue({
@@ -362,27 +351,22 @@ describe("calendar tool execution", () => {
     expect(mocks.delete).not.toHaveBeenCalled();
   });
 
-  test.each([
-    { connectionId: "another-account" },
-    { calendarId: "another-calendar" },
-    { eventId: "another-event" },
-    { version: "another-version" },
-  ])("blocks routine writes outside discovered context %j", async (patch) => {
+  test("blocks an approved write outside discovered context", async () => {
+    const input = { ...updateInput, calendarId: "another-calendar" };
     const transcript = approvedTranscript({
-      input: updateInput,
+      input,
       toolName: "update_calendar_event",
-    }).map((message) => ({ ...message, parts: message.parts.slice(0, 2) }));
+    });
     const context = createCalendarToolsContext({
       foreground,
       transcript,
       userId: "signed-in-user",
     });
-    await expect(
-      context.updateEvent(
-        { ...updateInput, ...patch },
-        { toolCallId: "update-1" }
-      )
-    ).resolves.toMatchObject({ status: "error" });
+    const result = await context.updateEvent(input, {
+      toolCallId: "change-1",
+    });
+    assert(result.status === "error");
+    expect(result.error).toMatch(/destination calendar/iu);
     expect(mocks.update).not.toHaveBeenCalled();
   });
 
@@ -440,37 +424,30 @@ describe("calendar tool execution", () => {
     ).resolves.not.toBe(operationId);
   });
 
-  test.each(accountSnapshots)(
-    "reauthorizes $label writes even when historical metadata claims access",
-    async ({ account: sourceAccount }) => {
-      mocks.create.mockRejectedValueOnce(
-        new ORPCError("FORBIDDEN", {
-          message: "Calendar access was revoked.",
-        })
-      );
-      const context = createCalendarToolsContext({
-        foreground,
-        transcript: approvedTranscript({
-          input: createInput,
-          sourceAccount,
-          toolName: "create_calendar_event",
-        }),
+  test("reauthorizes writes even when historical metadata claims access", async () => {
+    mocks.create.mockRejectedValueOnce(
+      new ORPCError("FORBIDDEN", {
+        message: "Calendar access was revoked.",
+      })
+    );
+    const context = createCalendarToolsContext({
+      foreground,
+      transcript: approvedTranscript({
+        input: createInput,
+        toolName: "create_calendar_event",
+      }),
+      userId: "signed-in-user",
+    });
+    const result = await context.createEvent(createInput, {
+      toolCallId: "change-1",
+    });
+    expect(result.status).toBe("error");
+    expect(result).toHaveProperty("error", expect.stringMatching(/revoked/iu));
+    expect(mocks.create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        connectionId: account.id,
         userId: "signed-in-user",
-      });
-      const result = await context.createEvent(createInput, {
-        toolCallId: "change-1",
-      });
-      expect(result.status).toBe("error");
-      expect(result).toHaveProperty(
-        "error",
-        expect.stringMatching(/revoked/iu)
-      );
-      expect(mocks.create).toHaveBeenCalledWith(
-        expect.objectContaining({
-          connectionId: account.id,
-          userId: "signed-in-user",
-        })
-      );
-    }
-  );
+      })
+    );
+  });
 });

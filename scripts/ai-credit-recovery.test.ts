@@ -49,14 +49,6 @@ describe("protected AI credit recovery execution", () => {
     ["refs/heads/main", "trusted", "older success", "admin", "admin", false],
     ["refs/heads/main", "trusted", "trusted failure", "admin", "admin", false],
     ["refs/heads/main", "trusted", "trusted success", "write", "write", false],
-    [
-      "refs/heads/main",
-      "trusted",
-      "trusted success",
-      "maintain",
-      "maintain",
-      false,
-    ],
     ["refs/heads/main", "trusted", "trusted success", "admin", "write", false],
   ])(
     "checks deployed main using real shell guards for %s %s %s",

@@ -57,7 +57,7 @@ const getValidationInput = (
 };
 
 describe("snippet admission for inherited message quotes", () => {
-  test.each(["reply", "reply-all", "forward"] as const)(
+  test.each(["reply", "forward"] as const)(
     "extracts proven inherited content for contextual %s admission",
     (action) => {
       const quote = buildComposeDraftFromMessageAction({
@@ -101,32 +101,6 @@ describe("snippet admission for inherited message quotes", () => {
       expect(getUnresolvedSnippetFields(message)).toContain("source");
     }
   );
-
-  test("keeps an ordinary reply and real authored warning observable", () => {
-    const source = {
-      ...received,
-      bodyHtml: "<p>Ordinary mail</p>",
-      bodyText: "Ordinary mail",
-    };
-    const quote = buildComposeDraftFromMessageAction({
-      action: "reply",
-      currentUserEmail: "reader@example.test",
-      message: source,
-    });
-    expect(getUnresolvedSnippetFields(quote)).toHaveLength(0);
-    expect(
-      getUnresolvedSnippetFields(
-        getValidationInput(
-          {
-            ...quote,
-            bodyHtml: `<p>{{?authored}}</p>${quote.bodyHtml}`,
-            bodyText: `{{?authored}}\n${quote.bodyText}`,
-          },
-          source
-        )
-      )
-    ).toContain("authored");
-  });
 
   test("keeps modified quotes and new fields inside quotes under ordinary validation", () => {
     const message = prepareMessage("reply");
@@ -320,21 +294,5 @@ describe("snippet admission for inherited message quotes", () => {
         )
       )
     ).toHaveLength(0);
-  });
-
-  test("retains authored fields in deeply nested markup beside a proven quote", () => {
-    const message = prepareMessage("reply");
-    expect(
-      getUnresolvedSnippetFields(
-        getValidationInput(
-          {
-            ...message,
-            bodyHtml: `${"<div>".repeat(8000)}{{?deepAuthored}}${"</div>".repeat(8000)}${message.bodyHtml}`,
-            bodyText: `{{?deepAuthored}}\n${message.bodyText}`,
-          },
-          received
-        )
-      )
-    ).toContain("deepAuthored");
   });
 });

@@ -266,6 +266,13 @@ describe("management HTTP reads", () => {
       { runtime }
     );
     expect(denied.status).toBe(404);
+    const rediscovery = await handleControlHttpRequest(
+      controlRequest("capabilities", mailboxTarget),
+      { runtime }
+    );
+    expect(
+      controlDiscoveryOutputSchema.parse(await rediscovery.json()).operations
+    ).toHaveLength(0);
   });
 
   test("does not let a client scope claim or a registered mutation bypass the server's read-only policy", async () => {
