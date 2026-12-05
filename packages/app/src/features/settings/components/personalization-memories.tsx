@@ -185,7 +185,7 @@ export const PersonalizationMemories = ({
   };
 
   return (
-    <div className="w-full max-w-xl space-y-4">
+    <div className="space-y-4">
       <div className="flex items-center gap-2">
         <Input
           aria-label="Search memories"

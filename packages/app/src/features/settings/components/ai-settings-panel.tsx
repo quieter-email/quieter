@@ -4,7 +4,7 @@ import { MoreHorizontalIcon } from "@hugeicons/core-free-icons";
 import { PersonalizationMemories } from "@quieter/app/features/settings/components/personalization-memories";
 import {
   SettingsErrorState,
-  SettingsRow,
+  SettingsRowText,
   SettingsSection,
 } from "@quieter/app/features/settings/components/settings-layout";
 import { SettingsPanelLoading } from "@quieter/app/features/settings/components/settings-loading-page";
@@ -142,9 +142,12 @@ export const AiSettingsPanel = () => {
 
   return (
     <SettingsSection>
-      <SettingsRow
-        title="Learn automatically"
-        action={
+      <div className="w-full max-w-xl space-y-4">
+        <div className="flex items-center gap-4">
+          <SettingsRowText className="flex-1" title="Learn automatically">
+            Learn from eligible mail and chat to personalize future answers.
+            Turning this off keeps memories you already saved.
+          </SettingsRowText>
           <Switch
             aria-label="Learn automatically"
             checked={settings.data.memory.enabled}
@@ -159,17 +162,15 @@ export const AiSettingsPanel = () => {
           >
             <SwitchThumb />
           </Switch>
-        }
-      >
-        Learn from eligible mail and chat to personalize future answers. Turning
-        this off keeps memories you already saved.
-      </SettingsRow>
-      {blockedLearning.map((item) => (
-        <SettingsRow
-          key={item.mailboxId}
-          title={item.emailAddress}
-          action={
-            item.needsBalance ? null : (
+        </div>
+        {blockedLearning.map((item) => (
+          <div className="flex items-center gap-4" key={item.mailboxId}>
+            <SettingsRowText className="flex-1" title={item.emailAddress}>
+              {item.needsBalance
+                ? "Waiting for available AI credits."
+                : "Could not finish reviewing recent mail."}
+            </SettingsRowText>
+            {item.needsBalance ? null : (
               <Button
                 disabled={retryLearning.isPending}
                 onClick={() => {
@@ -180,47 +181,43 @@ export const AiSettingsPanel = () => {
               >
                 Try again
               </Button>
-            )
+            )}
+          </div>
+        ))}
+        <PersonalizationMemories
+          actions={
+            <DropdownMenu>
+              <IconButtonTooltip label="Memory settings">
+                <DropdownMenuTrigger
+                  aria-label="Memory settings"
+                  render={<Button size="icon" variant="ghost" />}
+                >
+                  <Icon aria-hidden icon={MoreHorizontalIcon} />
+                </DropdownMenuTrigger>
+              </IconButtonTooltip>
+              <DropdownMenuContent align="end" size="compact">
+                <DropdownMenuItem
+                  disabled={exportMemory.isPending}
+                  onSelect={() => {
+                    exportMemory.mutate();
+                  }}
+                >
+                  Export memories
+                </DropdownMenuItem>
+                <DropdownMenuSeparator />
+                <DropdownMenuItem
+                  onSelect={() => {
+                    setResetOpen(true);
+                  }}
+                  tone="destructive"
+                >
+                  Delete all memories
+                </DropdownMenuItem>
+              </DropdownMenuContent>
+            </DropdownMenu>
           }
-        >
-          {item.needsBalance
-            ? "Waiting for available AI credits."
-            : "Could not finish reviewing recent mail."}
-        </SettingsRow>
-      ))}
-      <PersonalizationMemories
-        actions={
-          <DropdownMenu>
-            <IconButtonTooltip label="Memory settings">
-              <DropdownMenuTrigger
-                aria-label="Memory settings"
-                render={<Button size="icon" variant="ghost" />}
-              >
-                <Icon aria-hidden icon={MoreHorizontalIcon} />
-              </DropdownMenuTrigger>
-            </IconButtonTooltip>
-            <DropdownMenuContent align="end" size="compact">
-              <DropdownMenuItem
-                disabled={exportMemory.isPending}
-                onSelect={() => {
-                  exportMemory.mutate();
-                }}
-              >
-                Export memories
-              </DropdownMenuItem>
-              <DropdownMenuSeparator />
-              <DropdownMenuItem
-                onSelect={() => {
-                  setResetOpen(true);
-                }}
-                tone="destructive"
-              >
-                Delete all memories
-              </DropdownMenuItem>
-            </DropdownMenuContent>
-          </DropdownMenu>
-        }
-      />
+        />
+      </div>
       <AlertDialog
         onOpenChange={(open) => {
           if (!reset.isPending) {
