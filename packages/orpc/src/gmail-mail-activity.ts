@@ -51,7 +51,8 @@ export const getGmailMailActivity = async (input: {
       )
   );
 
-  const sentDate = sql<string>`to_char(${gmailComposeOperation.updatedAt}, 'YYYY-MM-DD')`;
+  const sentAt = sql`coalesce(${gmailComposeOperation.acceptedAt}, ${gmailComposeOperation.createdAt})`;
+  const sentDate = sql<string>`to_char(${sentAt}, 'YYYY-MM-DD')`;
   const openedDate = sql<string>`to_char(${gmailMessageOpenTracking.firstLoadedAt}, 'YYYY-MM-DD')`;
   const sentByDay = db
     .select({
@@ -69,7 +70,11 @@ export const getGmailMailActivity = async (input: {
         eq(gmailComposeOperation.kind, "send"),
         eq(gmailComposeOperation.status, "accepted"),
         like(gmailComposeOperation.operationKey, "send:%"),
-        between(gmailComposeOperation.updatedAt, input.from, input.to)
+        between(
+          sentAt,
+          sql.param(input.from, gmailComposeOperation.createdAt),
+          sql.param(input.to, gmailComposeOperation.createdAt)
+        )
       )
     )
     .groupBy(sentDate);

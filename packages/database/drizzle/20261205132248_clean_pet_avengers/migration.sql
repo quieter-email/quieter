@@ -1,0 +1,1 @@
+ALTER TABLE "gmailComposeOperation" ADD COLUMN "acceptedAt" timestamp;

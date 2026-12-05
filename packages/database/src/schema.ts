@@ -3998,6 +3998,7 @@ export const mailReminderSuggestion = pgTable(
 export const gmailComposeOperation = pgTable(
   "gmailComposeOperation",
   {
+    acceptedAt: timestamp("acceptedAt"),
     createdAt: timestamp("createdAt").notNull(),
     draftId: text("draftId"),
     followUpReminder: jsonb("followUpReminder").$type<{

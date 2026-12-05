@@ -1,0 +1,42 @@
+{
+  "type": "diff",
+  "version": "10",
+  "dialect": "postgres",
+  "id": "ce92d0e3-25be-464e-8b1a-a109fc7c8883",
+  "prevIds": ["2dc4169e-f41c-4670-ad2e-950758758d37"],
+  "footprints": [
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "gmailComposeOperation",
+        "acceptedAt"
+      ],
+      "writes": [
+        "s|col|public.gmailComposeOperation.acceptedAt",
+        "n|col|public.gmailComposeOperation.acceptedAt",
+        "e|col|public.gmailComposeOperation.acceptedAt"
+      ],
+      "reads": ["n|tbl|public.gmailComposeOperation", "n|sch|public"]
+    }
+  ],
+  "deltas": [
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "gmailComposeOperation",
+        "name": "acceptedAt",
+        "type": "timestamp",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    }
+  ]
+}
