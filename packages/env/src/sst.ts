@@ -78,6 +78,8 @@ export const createSstConfigEnv = (
         runtimeEnv.QUIETER_GMAIL_BACKGROUND_QUOTA_UNITS_PER_MINUTE,
       QUIETER_GMAIL_EVENTS_ENABLED: runtimeEnv.QUIETER_GMAIL_EVENTS_ENABLED,
       QUIETER_MAIL_DISPATCH_ENABLED: runtimeEnv.QUIETER_MAIL_DISPATCH_ENABLED,
+      QUIETER_MAIL_DISPATCH_REQUIRE_TLS_13:
+        runtimeEnv.QUIETER_MAIL_DISPATCH_REQUIRE_TLS_13,
       QUIETER_MAIL_MAINTENANCE_EVENTS_ENABLED:
         runtimeEnv.QUIETER_MAIL_MAINTENANCE_EVENTS_ENABLED,
       R2_ACCOUNT_ID: runtimeEnv.R2_ACCOUNT_ID,
@@ -109,6 +111,7 @@ export const createSstConfigEnv = (
         .default(600_000),
       QUIETER_GMAIL_EVENTS_ENABLED: optionalBooleanString,
       QUIETER_MAIL_DISPATCH_ENABLED: optionalBooleanString,
+      QUIETER_MAIL_DISPATCH_REQUIRE_TLS_13: optionalBooleanString,
       QUIETER_MAIL_MAINTENANCE_EVENTS_ENABLED: optionalBooleanString,
       R2_ACCOUNT_ID: optionalString,
       R2_BUCKET: optionalString,
