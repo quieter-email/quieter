@@ -21,6 +21,7 @@ export type BarChartPoint = {
 
 type ChartStyle = CSSProperties & {
   "--chart-color"?: string;
+  "--chart-column"?: string;
   "--chart-columns"?: string;
   "--chart-height"?: string;
 };
@@ -52,7 +53,23 @@ export const BarChart = ({
     2 * axisStep,
     Math.ceil(maximum / (2 * axisStep)) * 2 * axisStep
   );
-  const tickEvery = Math.max(1, Math.ceil((data.length - 1) / 4));
+  const dense = data.length > 14;
+  const tickLayouts = [5, 4, 3]
+    .filter((count) => count <= data.length)
+    .map((count) => {
+      const indexes = Array.from({ length: count }, (_, tick) =>
+        Math.round((tick * (data.length - 1)) / (count - 1))
+      );
+      const gaps = indexes
+        .slice(1)
+        .map((index, tick) => index - (indexes[tick] ?? 0));
+      return { indexes, unevenness: Math.max(...gaps) - Math.min(...gaps) };
+    });
+  const ticks = new Set(
+    tickLayouts.toSorted(
+      (first, second) => first.unevenness - second.unevenness
+    )[0]?.indexes ?? data.keys()
+  );
 
   return (
     <figure
@@ -96,13 +113,24 @@ export const BarChart = ({
               <p className="sr-only" id={navigationHint}>
                 Use the left and right arrow keys to explore dates.
               </p>
-              <div className="relative grid h-full grid-cols-(--chart-columns) gap-1">
+              <div
+                className={cn(
+                  "relative grid h-full grid-cols-(--chart-columns)",
+                  {
+                    "gap-1": !dense,
+                    "gap-px": dense,
+                  }
+                )}
+              >
                 {data.map((point, index) => (
                   <Tooltip key={point.label}>
                     <TooltipTrigger
                       aria-describedby={navigationHint}
                       aria-label={`${point.label}, ${series.map((item) => `${item.label} ${(point.values[item.key] ?? 0).toLocaleString(undefined, item.valueFormat)}`).join(", ")}`}
-                      className="flex h-full min-w-0 items-end justify-center gap-px rounded-sm px-0.5 hover:bg-fg/5 focus-visible:outline-1 focus-visible:outline-offset-2 focus-visible:outline-ring"
+                      className={cn(
+                        "flex h-full min-w-0 items-end justify-center gap-px rounded-sm hover:bg-fg/5 focus-visible:outline-1 focus-visible:outline-offset-2 focus-visible:outline-ring",
+                        { "px-0.5": !dense, "px-px": dense }
+                      )}
                       onFocus={() => {
                         setActiveIndex(index);
                       }}
@@ -178,20 +206,36 @@ export const BarChart = ({
           )}
         </div>
       </div>
+      {/* Grid items overflow their alignment area symmetrically, so interior
+          labels center on their column while the outer labels stay inside the
+          plot edges. */}
       <div
         aria-hidden="true"
-        className="ml-11 grid grid-cols-(--chart-columns) gap-1 text-micro text-muted-fg"
+        className={cn(
+          "ml-11 grid grid-cols-(--chart-columns) text-micro text-muted-fg",
+          { "gap-1": !dense, "gap-px": dense }
+        )}
       >
-        {data.map((point, index) => (
-          <span
-            className={cn("text-center whitespace-nowrap", {
-              invisible: index % tickEvery !== 0 && index !== data.length - 1,
-            })}
-            key={point.label}
-          >
-            {point.shortLabel}
-          </span>
-        ))}
+        {data.map((point, index) =>
+          ticks.has(index) ? (
+            <span
+              className={cn(
+                "col-start-(--chart-column) row-start-1 whitespace-nowrap",
+                {
+                  "justify-self-center":
+                    data.length === 1 || (index > 0 && index < data.length - 1),
+                  "justify-self-end":
+                    data.length > 1 && index === data.length - 1,
+                  "justify-self-start": data.length > 1 && index === 0,
+                }
+              )}
+              key={point.label}
+              style={{ "--chart-column": String(index + 1) } as ChartStyle}
+            >
+              {point.shortLabel}
+            </span>
+          ) : null
+        )}
       </div>
       <div className="flex flex-wrap items-center justify-center gap-x-5 gap-y-2 text-caption text-muted-fg">
         {series.map((item) => (
