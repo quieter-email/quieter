@@ -177,7 +177,7 @@ export const ThreadRailShowcase = () => {
     .map((item) => item.id);
 
   return (
-    <Surface id="thread-rail" padding="compact" variant="panel">
+    <div className="rounded-panel bg-canvas p-2" id="thread-rail">
       <div className="flex flex-wrap items-center justify-between gap-3 px-4 pt-3 pb-2">
         <fieldset aria-label="Example conversation" className="flex gap-1">
           <Button
@@ -186,7 +186,7 @@ export const ThreadRailShowcase = () => {
               setExample("mail");
               setSelectedId(null);
             }}
-            variant="chip"
+            variant="option"
           >
             Mail thread
           </Button>
@@ -196,7 +196,7 @@ export const ThreadRailShowcase = () => {
               setExample("chat");
               setSelectedId(null);
             }}
-            variant="chip"
+            variant="option"
           >
             AI conversation
           </Button>
@@ -262,6 +262,6 @@ export const ThreadRailShowcase = () => {
           </>
         )}
       </div>
-    </Surface>
+    </div>
   );
 };
