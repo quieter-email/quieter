@@ -67,6 +67,9 @@ const customColorClassName = {
 } as const;
 
 export type PillTone = NonNullable<VariantProps<typeof pillVariants>["tone"]>;
+export type PillChrome = NonNullable<
+  VariantProps<typeof pillVariants>["chrome"]
+>;
 
 type PillProps = ComponentPropsWithoutRef<"span"> &
   VariantProps<typeof pillVariants> & { customColor?: string };

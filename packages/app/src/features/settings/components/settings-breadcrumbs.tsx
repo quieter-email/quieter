@@ -64,7 +64,7 @@ export const SettingsBreadcrumbs = () => {
     organizationId: "",
     organizationView: "overview" as const,
     section: "",
-    tab: "appearance" as const,
+    tab: "overview" as const,
   };
   const crumbs: Crumb[] = [{ id: "settings", label: "Settings", search: {} }];
 
