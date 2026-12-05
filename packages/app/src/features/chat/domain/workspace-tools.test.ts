@@ -1,3 +1,4 @@
+import { getWorkspaceOutputSchema } from "@quieter/ai/chat-tools";
 import type { WorkspaceBridge } from "@quieter/app/features/chat/components/agent-workspace";
 import { createForegroundControl } from "@quieter/app/features/chat/domain/foreground-control";
 import { executeWorkspaceTool } from "@quieter/app/features/chat/domain/workspace-tools";
@@ -85,6 +86,23 @@ const createCompose = () => {
 };
 
 describe("workspace tools", () => {
+  test("returns the active mailbox and workspace to the chat tool", async () => {
+    const workspace = createWorkspace();
+    const generation = workspace.control.begin();
+    const result = await executeWorkspaceTool(
+      workspace,
+      "get_workspace",
+      {},
+      generation
+    );
+
+    expect(getWorkspaceOutputSchema.parse(result)).toMatchObject({
+      generation,
+      mailboxId: "mailbox-a",
+      workspace: "mail",
+    });
+  });
+
   test("does not dispatch commands for a stale generation", async () => {
     const workspace = createWorkspace();
     const staleGeneration = workspace.control.begin();

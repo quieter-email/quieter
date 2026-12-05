@@ -1,6 +1,7 @@
-import { describe, expect, test } from "vite-plus/test";
+import { describe, expect, test, vi } from "vite-plus/test";
 
 import { createBimiResolver, sanitizeBimiSvg } from "../src/bimi";
+import { getSenderAvatarUrls } from "../src/sender-avatar";
 
 const VALID_SVG = (label: string) => `
   <svg xmlns="http://www.w3.org/2000/svg" version="1.2" baseProfile="tiny-ps" viewBox="0 0 128 128">
@@ -36,6 +37,24 @@ const authHeaders = (domain: string) => [
     value: `mx.example; dmarc=pass header.from=${domain}`,
   },
 ];
+
+describe(getSenderAvatarUrls, () => {
+  test("falls back to the personal avatar without fetching BIMI by default", async () => {
+    const fetch = vi
+      .spyOn(globalThis, "fetch")
+      .mockRejectedValue(new Error("Unexpected avatar request"));
+    try {
+      const avatar = await getSenderAvatarUrls("Sender <sender@gmail.com>", {
+        headers: authHeaders("gmail.com"),
+      });
+
+      expect(avatar?.light).toMatch(/^https:\/\/gravatar\.com\/avatar\//u);
+      expect(fetch).not.toHaveBeenCalled();
+    } finally {
+      fetch.mockRestore();
+    }
+  });
+});
 
 describe(sanitizeBimiSvg, () => {
   test("rejects scripts, external references, missing titles, and unsafe dimensions", () => {

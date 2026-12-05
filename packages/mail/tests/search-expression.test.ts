@@ -12,7 +12,7 @@ describe("mail search expression validation", () => {
     "()",
     "(launch}",
     "launch)",
-    "from:(alice OR bob)",
+    "from:",
     "unknown:value",
     "rfc822msgid:value",
     "has:unknown",
