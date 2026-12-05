@@ -295,7 +295,7 @@ export const AssistantSidebar = ({
                   }
                 }}
               >
-                <TabsList aria-label="Assistant view" variant="plain">
+                <TabsList aria-label="Assistant view">
                   <TabsTab value="chat">Chat</TabsTab>
                   <TabsTab value="reminders">
                     Reminders

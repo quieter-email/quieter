@@ -53,7 +53,7 @@ export const TabsAndToolbarsShowcase = () => {
     <>
       <ShowcaseRow label="Tabs">
         <Tabs className="w-full" defaultValue="reminders">
-          <TabsList aria-label="Sample assistant view" variant="plain">
+          <TabsList aria-label="Sample assistant view">
             <TabsTab value="chat">Chat</TabsTab>
             <TabsTab value="reminders">
               Reminders

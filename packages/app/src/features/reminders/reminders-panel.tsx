@@ -428,7 +428,7 @@ export const RemindersPanel = ({
               }
             }}
           >
-            <TabsList aria-label="Reminder view" variant="plain">
+            <TabsList aria-label="Reminder view">
               <TabsTab value="active">Upcoming</TabsTab>
               <TabsTab value="history">History</TabsTab>
             </TabsList>
