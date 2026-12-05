@@ -47,6 +47,7 @@ const calendarNavButtonVariants = cva(
 );
 
 export type CalendarProps = ComponentProps<typeof DayPicker> & {
+  density?: "default" | "compact";
   highlightedRange?: { from: Date; to: Date };
   navPlacement?: "around" | "end";
 };
@@ -56,6 +57,7 @@ export const Calendar = ({
   className,
   classNames,
   components,
+  density = "default",
   fixedWeeks = true,
   formatters,
   highlightedRange,
@@ -67,10 +69,11 @@ export const Calendar = ({
   ...props
 }: CalendarProps) => {
   const { weekStartsOn } = useDateTimePreferences();
+  const compact = density === "compact";
   return (
     <DayPicker
       animate={animate}
-      className={cn("w-fit", className)}
+      className={cn("w-fit", { "w-70 max-w-full": compact }, className)}
       classNames={{
         ...defaultClassNames,
         button_next: cn(
@@ -88,6 +91,7 @@ export const Calendar = ({
         chevron: cn("text-current", defaultClassNames.chevron),
         day: cn(
           "flex size-8 items-center justify-center p-0 text-body",
+          { "h-8 w-full": compact },
           defaultClassNames.day
         ),
         day_button: cn(
@@ -101,6 +105,7 @@ export const Calendar = ({
         hidden: cn("invisible", defaultClassNames.hidden),
         month: cn(
           "relative flex w-full flex-col gap-4",
+          { "gap-1": compact },
           defaultClassNames.month
         ),
         month_caption: cn(
@@ -121,7 +126,7 @@ export const Calendar = ({
           "text-muted-fg [&>button]:text-muted-fg",
           defaultClassNames.outside
         ),
-        root: cn("w-fit text-body text-fg", defaultClassNames.root),
+        root: cn("text-body text-fg", defaultClassNames.root),
         selected: cn(
           "[&:not([data-today])>button]:bg-secondary [&:not([data-today])>button]:text-secondary-fg [&:not([data-today])>button]:shadow-sm [&:not([data-today])>button]:hover:bg-secondary-hover [&:not([data-today])>button]:hover:text-secondary-fg [&:not([data-today])>button]:focus:bg-secondary [&:not([data-today])>button]:focus:text-secondary-fg",
           defaultClassNames.selected
@@ -133,6 +138,7 @@ export const Calendar = ({
         week: cn("grid grid-cols-7 gap-0.5", defaultClassNames.week),
         weekday: cn(
           "flex h-8 items-center justify-center text-micro font-medium text-muted-fg",
+          { "h-6": compact },
           defaultClassNames.weekday
         ),
         weekdays: cn("grid grid-cols-7 gap-0.5", defaultClassNames.weekdays),
