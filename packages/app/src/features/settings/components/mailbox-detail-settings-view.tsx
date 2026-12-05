@@ -141,9 +141,6 @@ export const MailboxDetailSettingsView = ({
       }}
       organizations={organizations}
       placementItems={placementItems}
-      setGmailAutoLabelingMutation={asSettingsMutation(
-        mutations.setGmailAutoLabelingMutation
-      )}
     />
   );
 };

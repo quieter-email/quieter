@@ -6,10 +6,7 @@ import {
   SettingsRowText,
 } from "@quieter/app/features/settings/components/settings-layout";
 import { MAILBOX_PREFERENCES } from "@quieter/app/features/settings/domain/mailbox-preferences";
-import type {
-  MailboxPreferenceKey,
-  MailboxPreferenceState,
-} from "@quieter/app/features/settings/domain/mailbox-preferences";
+import type { MailboxPreferenceKey } from "@quieter/app/features/settings/domain/mailbox-preferences";
 import {
   Select,
   SelectContent,
@@ -62,7 +59,9 @@ export const MailboxPreferenceSwitchRow = ({
 
 type OverrideChoice = "default" | "off" | "on";
 
-export const MailboxPreferenceOverrideRow = ({
+export const MailboxPreferenceOverrideRow = <Key extends MailboxPreferenceKey>({
+  canTurnOn = true,
+  description,
   emailAddress,
   hasAutomationAccess,
   onChange,
@@ -70,15 +69,21 @@ export const MailboxPreferenceOverrideRow = ({
   preferenceKey,
   preferences,
 }: {
+  canTurnOn?: boolean;
+  description?: string;
   emailAddress: string;
   hasAutomationAccess: boolean;
   onChange: (enabled: boolean | null) => void;
   pending: boolean;
-  preferenceKey: MailboxPreferenceKey;
-  preferences: MailboxPreferenceState;
+  preferenceKey: Key;
+  preferences: {
+    defaults: Record<Key, boolean>;
+    overrides: Record<Key, boolean | null>;
+  };
 }) => {
   const preference = MAILBOX_PREFERENCES[preferenceKey];
-  const canEnable = hasAutomationAccess || !preference.requiresAutomationAccess;
+  const hasAccess = hasAutomationAccess || !preference.requiresAutomationAccess;
+  const canEnable = canTurnOn && hasAccess;
   const defaultEnabled = preferences.defaults[preferenceKey];
   const override = preferences.overrides[preferenceKey];
   let value: OverrideChoice = "default";
@@ -131,10 +136,11 @@ export const MailboxPreferenceOverrideRow = ({
       label={preference.title}
       value={
         <>
-          {"mailboxDescription" in preference
-            ? preference.mailboxDescription
-            : preference.description}
-          {!canEnable && PRO_ACCESS_NOTE}
+          {description ??
+            ("mailboxDescription" in preference
+              ? preference.mailboxDescription
+              : preference.description)}
+          {!hasAccess && PRO_ACCESS_NOTE}
         </>
       }
     />

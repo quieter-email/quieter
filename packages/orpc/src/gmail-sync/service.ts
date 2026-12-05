@@ -7,7 +7,6 @@ import {
   gmailCaptureState,
   gmailSchedulerEnrollment,
   gmailWatchState,
-  mailboxAutomationSettings,
   mailbox,
 } from "@quieter/database/schema";
 import { serverEnv } from "@quieter/env/server";
@@ -42,6 +41,7 @@ import { autoLabelBudgetDeferred } from "../mail-automation/auto-label-events";
 import { reportAutoLabelUsage } from "../mail-automation/usage";
 import { processGmailMailCapture } from "../mail-capture";
 import { appendMailboxChange, publishMailboxChange } from "../mailbox-changes";
+import { getEffectiveMailboxAutomationPreference } from "../mailbox/preference-values";
 import {
   listPendingMailboxVerificationCodeMessageIds,
   reportPendingMailboxVerificationCodeUsage,
@@ -772,15 +772,11 @@ const processMailboxHistory = async ({
         const recoveryPending =
           historyExpired ||
           (await processHistoryRecoveryPage(accessToken, mailboxId, leaseId));
-        const [automationSettings] = await db
-          .select({
-            autoLabelEnabled: mailboxAutomationSettings.autoLabelEnabled,
-          })
-          .from(mailboxAutomationSettings)
-          .where(eq(mailboxAutomationSettings.mailboxId, mailboxId))
-          .limit(1);
         await retryPendingAutomationMessages({
-          autoLabelEnabled: automationSettings?.autoLabelEnabled ?? false,
+          autoLabelEnabled: await getEffectiveMailboxAutomationPreference(
+            mailboxId,
+            "autoLabelEnabled"
+          ),
           mailboxId,
           organizationId,
           userId,
