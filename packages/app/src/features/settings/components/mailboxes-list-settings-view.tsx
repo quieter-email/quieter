@@ -1,6 +1,6 @@
 "use client";
 
-import { Add01Icon } from "@hugeicons/core-free-icons";
+import { Add01Icon, MailSetting01Icon } from "@hugeicons/core-free-icons";
 import {
   getMailboxDisplayTitle,
   getProviderLabel,
@@ -23,6 +23,7 @@ import {
 } from "@quieter/app/features/settings/components/settings-layout";
 import { prefetchMailboxSettingsDetail } from "@quieter/app/features/settings/components/settings-prefetch";
 import { useSettingsTeam } from "@quieter/app/features/settings/components/use-settings-team";
+import { settingsDestinationSearch } from "@quieter/app/features/settings/domain/settings-destination";
 import { authClient } from "@quieter/app/lib/auth";
 import { mailboxesQueryOptions } from "@quieter/app/lib/mailboxes-query";
 import { orpc } from "@quieter/app/lib/orpc";
@@ -265,6 +266,38 @@ export const MailboxesListSettingsView = ({
       >
         Each mailbox is visible only to the people who have access to it.
       </SettingsPageHeader>
+
+      <SettingsRows>
+        <SettingsNavigationRow
+          description="Preferences for team mailboxes that use the team default."
+          disabled={teamId === ""}
+          icon={<Icon aria-hidden icon={MailSetting01Icon} />}
+          onClick={() => {
+            void navigate({
+              search: (previous) => ({
+                ...previous,
+                ...settingsDestinationSearch(
+                  { organizationView: "mailbox-defaults", tab: "organization" },
+                  teamId
+                ),
+              }),
+              to: ".",
+            });
+          }}
+          onIntent={() => {
+            if (teamId !== "") {
+              void Promise.allSettled([
+                queryClient.query(
+                  orpc.organization.getMailboxPreferences.queryOptions({
+                    input: { organizationId: teamId },
+                  })
+                ),
+              ]);
+            }
+          }}
+          title="Mailbox defaults"
+        />
+      </SettingsRows>
 
       <SettingsSection title="Your mailboxes">
         {renderMailboxSection()}

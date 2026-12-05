@@ -8,7 +8,6 @@ import {
   Settings01Icon,
   UserIcon,
   Mail01Icon,
-  MailSetting01Icon,
   UserGroupIcon,
   Key01Icon,
   GlobeIcon,
@@ -74,7 +73,6 @@ const SETTINGS_ICONS: Record<string, typeof Settings01Icon> = {
   Divisions: UserGroupIcon,
   Domains: GlobeIcon,
   General: Settings01Icon,
-  "Mailbox defaults": MailSetting01Icon,
   Mailboxes: Mail01Icon,
   "Members & invitations": UserGroupIcon,
   Memories: AiChat01Icon,
@@ -323,7 +321,9 @@ export const SettingsSidebar = ({
                     navigationLink(
                       "Mailboxes",
                       { tab: "mailboxes" },
-                      tab === "mailboxes"
+                      tab === "mailboxes" ||
+                        (tab === "organization" &&
+                          organizationView === "mailbox-defaults")
                     )}
                 </m.div>
               ))}

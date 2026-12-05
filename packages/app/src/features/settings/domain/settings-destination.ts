@@ -35,7 +35,6 @@ export type SettingsDestination = {
 export const TEAM_SETTINGS_NAV = [
   { title: "General", view: "overview" },
   { title: "Members & invitations", view: "members" },
-  { title: "Mailbox defaults", view: "mailbox-defaults" },
   { title: "Divisions", view: "divisions" },
   { title: "Domains", view: "domains" },
   { requiresOrganizationUpdate: true, title: "Delivery", view: "delivery" },
