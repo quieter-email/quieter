@@ -1,9 +1,17 @@
 import { createHash } from "node:crypto";
 
 import { db } from "@quieter/database/client";
-import { mailbox, mailDomain, member, user } from "@quieter/database/schema";
+import { managedMailboxSoleOwner } from "@quieter/database/mailbox-ownership";
+import {
+  mailbox,
+  mailboxGrant,
+  mailboxOwnership,
+  mailDomain,
+  member,
+  user,
+} from "@quieter/database/schema";
 import { serverEnv } from "@quieter/env/server";
-import { and, asc, eq } from "drizzle-orm";
+import { and, asc, eq, sql } from "drizzle-orm";
 
 import { getLocalMailStorage, LOCAL_MAIL_BUCKET } from "./local-storage";
 import { recordInboundManagedMessage } from "./messages/ingestion";
@@ -24,7 +32,11 @@ export const seedLocalManagedMail = async (
   }
   const storage = getLocalMailStorage();
   const [owner] = await db
-    .select({ organizationId: member.organizationId, userId: user.id })
+    .select({
+      memberId: member.id,
+      organizationId: member.organizationId,
+      userId: user.id,
+    })
     .from(user)
     .innerJoin(member, eq(member.userId, user.id))
     .where(and(eq(user.email, ownerEmail), eq(member.role, "owner")))
@@ -59,31 +71,51 @@ export const seedLocalManagedMail = async (
         verifiedAt: now,
       })
       .onConflictDoNothing();
-    await tx
+    const [createdMailbox] = await tx
       .insert(mailbox)
       .values({
-        accessMode: "private",
         createdAt: now,
         displayName: "Local mail fixtures",
         emailAddress: address,
         id: mailboxId,
-        managedOwnerUserId: owner.userId,
         organizationId: owner.organizationId,
         provider: "managed",
         status: "connected",
         updatedAt: now,
       })
-      .onConflictDoNothing();
+      .onConflictDoNothing()
+      .returning({ id: mailbox.id });
+    if (createdMailbox !== undefined) {
+      await tx.execute(
+        sql`select set_config('quieter.action_protocol', 'personal-actions-v1', true)`
+      );
+      await tx.insert(mailboxGrant).values({
+        createdAt: now,
+        id: `local-owner-${suffix}`,
+        mailboxId,
+        memberId: owner.memberId,
+        role: "manager",
+        updatedAt: now,
+        userId: owner.userId,
+      });
+      await tx
+        .insert(mailboxOwnership)
+        .values({ mailboxId, memberId: owner.memberId });
+    }
   });
   const [fixtureMailbox] = await db
-    .select()
+    .select({
+      emailAddress: mailbox.emailAddress,
+      organizationId: mailbox.organizationId,
+      ownerUserId: managedMailboxSoleOwner,
+      provider: mailbox.provider,
+    })
     .from(mailbox)
     .where(eq(mailbox.id, mailboxId))
     .limit(1);
   if (
     fixtureMailbox?.provider !== "managed" ||
-    fixtureMailbox.accessMode !== "private" ||
-    fixtureMailbox.managedOwnerUserId !== owner.userId ||
+    fixtureMailbox.ownerUserId !== owner.userId ||
     fixtureMailbox.organizationId !== owner.organizationId ||
     fixtureMailbox.emailAddress !== address
   ) {

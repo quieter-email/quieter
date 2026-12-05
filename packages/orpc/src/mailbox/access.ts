@@ -116,7 +116,6 @@ export const getAuthorizedManagedMailbox = async (
       : sql<null>`null`;
   const [direct] = await database
     .select({
-      accessMode: mailbox.accessMode,
       contentRevision: mailbox.contentRevision,
       displayName: mailbox.displayName,
       emailAddress: mailbox.emailAddress,
@@ -184,11 +183,11 @@ export const getAuthorizedManagedMailbox = async (
       )
     );
 
-  const { accessMode, everyoneRole, ...selectedMailbox } = direct;
+  const { everyoneRole, ...selectedMailbox } = direct;
   const effectiveRole = resolveManagedMailboxAccess({
     directRoles: [
       direct.role,
-      accessMode === "shared" ? everyoneRole : null,
+      direct.ownerUserId === null ? everyoneRole : null,
     ].filter((role) => role !== null),
     divisionRoles: divisionRows.map((row) => row.role),
     hasCandidateRow: true,

@@ -1,12 +1,8 @@
 import { ORPCError } from "@orpc/server";
 import { db } from "@quieter/database/client";
-import {
-  mailbox,
-  mailboxDivisionGrant,
-  mailboxGrant,
-  member,
-} from "@quieter/database/schema";
-import { and, eq, ne } from "drizzle-orm";
+import { mailboxPersonalContextOwner } from "@quieter/database/mailbox-ownership";
+import { mailbox, member } from "@quieter/database/schema";
+import { and, eq } from "drizzle-orm";
 
 import { getAuthorizedManagedMailbox } from "../mailbox/access";
 
@@ -16,11 +12,9 @@ export const assertAgentMailboxAccess = async (
 ) => {
   const [record] = await database
     .select({
-      accessMode: mailbox.accessMode,
       emailAddress: mailbox.emailAddress,
-      managedOwnerUserId: mailbox.managedOwnerUserId,
       organizationId: mailbox.organizationId,
-      ownerUserId: mailbox.ownerUserId,
+      personalContextOwnerId: mailboxPersonalContextOwner,
       provider: mailbox.provider,
       status: mailbox.status,
     })
@@ -42,7 +36,8 @@ export const assertAgentMailboxAccess = async (
       : null;
   if (
     authorized === null &&
-    (record.provider !== "gmail" || record.ownerUserId !== input.userId)
+    (record.provider !== "gmail" ||
+      record.personalContextOwnerId !== input.userId)
   ) {
     throw new ORPCError("NOT_FOUND", { message: "Mailbox not found." });
   }
@@ -62,39 +57,13 @@ export const assertAgentMailboxAccess = async (
   if (record.provider === "managed" && membership === undefined) {
     throw new ORPCError("NOT_FOUND", { message: "Mailbox not found." });
   }
-  const otherGrants =
-    record.provider === "managed"
-      ? await database
-          .select({ id: mailboxGrant.id })
-          .from(mailboxGrant)
-          .where(
-            and(
-              eq(mailboxGrant.mailboxId, input.mailboxId),
-              ne(mailboxGrant.userId, input.userId)
-            )
-          )
-          .limit(1)
-      : [];
-  const divisionGrants =
-    record.provider === "managed"
-      ? await database
-          .select({ id: mailboxDivisionGrant.id })
-          .from(mailboxDivisionGrant)
-          .where(eq(mailboxDivisionGrant.mailboxId, input.mailboxId))
-          .limit(1)
-      : [];
   return {
     canSaveDraft: authorized === null || authorized.role !== "reader",
     emailAddress: record.emailAddress,
     memberId: membership?.id ?? null,
     organizationId: record.organizationId,
     provider: record.provider,
-    shared:
-      record.provider === "managed" &&
-      (record.accessMode === "shared" ||
-        record.managedOwnerUserId !== input.userId ||
-        otherGrants.length > 0 ||
-        divisionGrants.length > 0),
+    shared: record.personalContextOwnerId !== input.userId,
     status: record.status,
   };
 };

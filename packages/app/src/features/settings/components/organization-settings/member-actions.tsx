@@ -73,8 +73,8 @@ export const MemberActions = ({
     enabled: confirmRemoval,
   });
   const ownedMailboxes =
-    mailboxes.data?.mailboxes.filter(
-      (record) => record.ownerUserId === member.userId
+    mailboxes.data?.mailboxes.filter((record) =>
+      record.departureOwnerUserIds.includes(member.userId)
     ) ?? [];
   const memberDivisions =
     divisions.data?.divisions.filter((division) =>

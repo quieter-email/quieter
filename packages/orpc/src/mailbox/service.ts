@@ -3,8 +3,8 @@ import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { ORPCError } from "@orpc/server";
 import { db } from "@quieter/database/client";
 import type { DatabaseTransaction } from "@quieter/database/client";
+import { managedMailboxSoleOwner } from "@quieter/database/mailbox-ownership";
 import type {
-  MailboxAccessMode,
   MailboxConnectionStatus,
   MailboxGrantRole,
   PersistedMailboxProvider,
@@ -173,7 +173,7 @@ const assertOrganizationMembership = async (
 
 const toMailboxListItem = (
   record: {
-    accessMode?: MailboxAccessMode | null;
+    hasOtherAccess?: boolean;
     directGrantRole?: MailboxGrantRole | null;
     displayName: string | null;
     divisionGrantRoles?: {
@@ -198,10 +198,6 @@ const toMailboxListItem = (
   },
   group: MailboxGroupMetadata
 ): MailboxListItem => ({
-  accessMode:
-    record.provider === MAILBOX_PROVIDER_MANAGED
-      ? (record.accessMode ?? "shared")
-      : null,
   autoLabelEnabled: record.autoLabelEnabled ?? false,
   capabilities: getMailboxCapabilities({
     provider: record.provider,
@@ -225,6 +221,7 @@ const toMailboxListItem = (
   groupId: group.groupId,
   groupKind: group.groupKind,
   groupName: group.groupName,
+  hasOtherAccess: record.hasOtherAccess ?? false,
   id: record.id,
   includeApiSentMessages: record.includeApiSentMessages ?? false,
   organizationId: record.organizationId ?? "",
@@ -303,7 +300,6 @@ export const listAccessibleMailboxState = async (input: { userId: string }) => {
       .orderBy(asc(mailbox.emailAddress)),
     db
       .select({
-        accessMode: mailbox.accessMode,
         autoLabelEnabled: effectiveMailboxPreference("autoLabelEnabled"),
         directGrantRole: mailboxGrant.role,
         displayName: mailbox.displayName,
@@ -311,6 +307,7 @@ export const listAccessibleMailboxState = async (input: { userId: string }) => {
         divisionName: organizationDivision.name,
         emailAddress: mailbox.emailAddress,
         everyoneRole: mailbox.everyoneRole,
+        hasOtherAccess: sql<boolean>`${managedMailboxSoleOwner} is null`,
         id: mailbox.id,
         includeApiSentMessages: effectiveMailboxPreference(
           "includeApiSentMessages"
@@ -355,7 +352,7 @@ export const listAccessibleMailboxState = async (input: { userId: string }) => {
           or(
             isNotNull(mailboxGrant.role),
             and(
-              eq(mailbox.accessMode, "shared"),
+              isNull(mailbox.managedOwnerUserId),
               isNotNull(mailbox.everyoneRole)
             )
           ),
@@ -367,7 +364,6 @@ export const listAccessibleMailboxState = async (input: { userId: string }) => {
       .select({
         accessDivisionId: organizationDivision.id,
         accessDivisionName: organizationDivision.name,
-        accessMode: mailbox.accessMode,
         autoLabelEnabled: effectiveMailboxPreference("autoLabelEnabled"),
         directGrantRole: mailboxGrant.role,
         displayName: mailbox.displayName,
@@ -376,6 +372,7 @@ export const listAccessibleMailboxState = async (input: { userId: string }) => {
         divisionName: organizationDivision.name,
         emailAddress: mailbox.emailAddress,
         grantRole: mailboxDivisionGrant.role,
+        hasOtherAccess: sql<boolean>`${managedMailboxSoleOwner} is null`,
         id: mailbox.id,
         includeApiSentMessages: effectiveMailboxPreference(
           "includeApiSentMessages"
@@ -432,12 +429,12 @@ export const listAccessibleMailboxState = async (input: { userId: string }) => {
       .orderBy(asc(mailbox.emailAddress)),
     db
       .select({
-        accessMode: mailbox.accessMode,
         autoLabelEnabled: effectiveMailboxPreference("autoLabelEnabled"),
         displayName: mailbox.displayName,
         divisionId: mailbox.divisionId,
         divisionName: organizationDivision.name,
         emailAddress: mailbox.emailAddress,
+        hasOtherAccess: sql<boolean>`${managedMailboxSoleOwner} is null`,
         id: mailbox.id,
         includeApiSentMessages: effectiveMailboxPreference(
           "includeApiSentMessages"
@@ -520,7 +517,7 @@ export const listAccessibleMailboxState = async (input: { userId: string }) => {
   );
 
   type ManagedMailboxRecord = {
-    accessMode: MailboxAccessMode;
+    hasOtherAccess: boolean;
     directGrantRole: MailboxGrantRole | null;
     displayName: string | null;
     divisionGrantRoles: {
@@ -549,7 +546,7 @@ export const listAccessibleMailboxState = async (input: { userId: string }) => {
       divisionGrantRoles: [],
       grantRole: getStrongestMailboxGrantRole([
         record.directGrantRole,
-        record.accessMode === "shared" ? record.everyoneRole : null,
+        record.ownerUserId === null ? record.everyoneRole : null,
       ]),
     });
   }

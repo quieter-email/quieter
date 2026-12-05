@@ -83,7 +83,7 @@ export const listMailUpdateRecipients = async (
             )
           )
       : Promise.resolve([]),
-    selected.accessMode !== "shared" || selected.everyoneRole === null
+    selected.managedOwnerUserId !== null || selected.everyoneRole === null
       ? Promise.resolve([])
       : database
           .select({ userId: member.userId })

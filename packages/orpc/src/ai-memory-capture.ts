@@ -2,13 +2,13 @@ import { createHash } from "node:crypto";
 
 import { ORPCError } from "@orpc/server";
 import { db } from "@quieter/database/client";
+import { mailboxPersonalContextOwner } from "@quieter/database/mailbox-ownership";
 import { retryIdempotentDatabaseQuery } from "@quieter/database/retry";
 import {
   aiMemoryMailboxState,
   aiMemoryScopeConfig,
   mailbox,
   managedMailMessage,
-  member,
 } from "@quieter/database/schema";
 import { serverEnv } from "@quieter/env/server";
 import {
@@ -71,13 +71,10 @@ type MailMemorySource =
 
 type MemoryMailbox = Pick<
   typeof mailbox.$inferSelect,
-  | "id"
-  | "accessMode"
-  | "emailAddress"
-  | "provider"
-  | "ownerUserId"
-  | "managedOwnerUserId"
->;
+  "id" | "emailAddress" | "provider"
+> & {
+  personalContextOwnerId: string | null;
+};
 
 const BOOTSTRAP_MESSAGE_LIMIT = 50;
 const BOOTSTRAP_PAGE_SIZE = 10;
@@ -96,11 +93,9 @@ export const listMemoryCorrespondents = (addresses: string | undefined) => [
 const loadMemoryMailbox = async (mailboxId: string) => {
   const [selected] = await db
     .select({
-      accessMode: mailbox.accessMode,
       emailAddress: mailbox.emailAddress,
       id: mailbox.id,
-      managedOwnerUserId: mailbox.managedOwnerUserId,
-      ownerUserId: mailbox.ownerUserId,
+      personalContextOwnerId: mailboxPersonalContextOwner,
       provider: mailbox.provider,
     })
     .from(mailbox)
@@ -113,25 +108,21 @@ const resolveMemoryActor = async (
   selected: MemoryMailbox,
   actorUserId?: string
 ) => {
+  const { personalContextOwnerId } = selected;
   if (selected.provider === "gmail") {
-    if (
-      !selected.ownerUserId ||
-      (actorUserId !== undefined && actorUserId !== selected.ownerUserId)
-    ) {
-      return null;
-    }
-    return { userId: selected.ownerUserId };
+    return personalContextOwnerId !== null &&
+      (actorUserId === undefined || actorUserId === personalContextOwnerId)
+      ? { userId: personalContextOwnerId }
+      : null;
   }
   if (
-    selected.accessMode === "private" &&
+    personalContextOwnerId !== null &&
     actorUserId !== undefined &&
-    actorUserId !== selected.managedOwnerUserId
+    actorUserId !== personalContextOwnerId
   ) {
     return null;
   }
-  const userId =
-    actorUserId ??
-    (selected.accessMode === "private" ? selected.managedOwnerUserId : null);
+  const userId = actorUserId ?? personalContextOwnerId;
   if (!userId) {
     return null;
   }
@@ -216,13 +207,10 @@ const buildMailMemoryEvidence = async ({
   let authorship = "third_party";
   if (isSent) {
     observationKind = "sent_message";
-    const ownerUserId =
-      selected.provider === "gmail"
-        ? selected.ownerUserId
-        : selected.managedOwnerUserId;
     authorship =
       source === "sent" ||
-      (selected.accessMode === "private" && ownerUserId === userId)
+      (selected.provider === "gmail" &&
+        selected.personalContextOwnerId === userId)
         ? "observed_outbound"
         : "unattributed_outbound";
   }
@@ -519,14 +507,9 @@ const assertPrivateMemoryMailbox = async (input: {
   userId: string;
 }) => {
   const selected = await loadMemoryMailbox(input.mailboxId);
-  const ownerUserId =
-    selected?.provider === "gmail"
-      ? selected.ownerUserId
-      : selected?.managedOwnerUserId;
   if (
     selected === undefined ||
-    ownerUserId !== input.userId ||
-    (selected.provider === "managed" && selected.accessMode !== "private")
+    selected.personalContextOwnerId !== input.userId
   ) {
     throw new ORPCError("NOT_FOUND", { message: "Mailbox not found." });
   }
@@ -569,25 +552,7 @@ export const listMailboxMemoryBootstraps = async (userId: string) => {
     .where(
       and(
         eq(mailbox.status, "connected"),
-        or(
-          and(eq(mailbox.provider, "gmail"), eq(mailbox.ownerUserId, userId)),
-          and(
-            eq(mailbox.provider, "managed"),
-            eq(mailbox.accessMode, "private"),
-            eq(mailbox.managedOwnerUserId, userId),
-            exists(
-              db
-                .select({ id: member.id })
-                .from(member)
-                .where(
-                  and(
-                    eq(member.userId, userId),
-                    eq(member.organizationId, mailbox.organizationId)
-                  )
-                )
-            )
-          )
-        )
+        eq(mailboxPersonalContextOwner, userId)
       )
     );
   return await Promise.all(
@@ -787,9 +752,7 @@ export const seedMissingMailMemoryBootstrap = async (
       await db
         .select({
           id: mailbox.id,
-          managedOwnerUserId: mailbox.managedOwnerUserId,
-          ownerUserId: mailbox.ownerUserId,
-          provider: mailbox.provider,
+          personalContextOwnerId: mailboxPersonalContextOwner,
         })
         .from(mailbox)
         .leftJoin(
@@ -800,7 +763,7 @@ export const seedMissingMailMemoryBootstrap = async (
           aiMemoryScopeConfig,
           eq(
             aiMemoryScopeConfig.scopeKey,
-            sql`'user:' || case when ${mailbox.provider} = 'gmail' then ${mailbox.ownerUserId} else ${mailbox.managedOwnerUserId} end`
+            sql`'user:' || (${mailboxPersonalContextOwner})`
           )
         )
         .where(
@@ -814,47 +777,20 @@ export const seedMissingMailMemoryBootstrap = async (
               : eq(mailbox.provider, input.provider),
             or(
               isNull(aiMemoryMailboxState.mailboxId),
-              sql`${aiMemoryMailboxState.userId} is distinct from case when ${mailbox.provider} = 'gmail' then ${mailbox.ownerUserId} else ${mailbox.managedOwnerUserId} end`
+              sql`${aiMemoryMailboxState.userId} is distinct from (${mailboxPersonalContextOwner})`
             ),
             eq(aiMemoryScopeConfig.activeLearningEnabled, true),
-            or(
-              and(
-                eq(mailbox.provider, "gmail"),
-                isNotNull(mailbox.ownerUserId),
-                userId === undefined
-                  ? undefined
-                  : eq(mailbox.ownerUserId, userId)
-              ),
-              and(
-                eq(mailbox.provider, "managed"),
-                eq(mailbox.accessMode, "private"),
-                isNotNull(mailbox.managedOwnerUserId),
-                exists(
-                  db
-                    .select({ id: member.id })
-                    .from(member)
-                    .where(
-                      and(
-                        eq(member.userId, mailbox.managedOwnerUserId),
-                        eq(member.organizationId, mailbox.organizationId)
-                      )
-                    )
-                ),
-                userId === undefined
-                  ? undefined
-                  : eq(mailbox.managedOwnerUserId, userId)
-              )
-            )
+            isNotNull(mailboxPersonalContextOwner),
+            userId === undefined
+              ? undefined
+              : eq(mailboxPersonalContextOwner, userId)
           )
         )
         .orderBy(asc(mailbox.createdAt), asc(mailbox.id))
         .limit(limit)
   );
   for (const selected of missing) {
-    const ownerId =
-      selected.provider === "gmail"
-        ? selected.ownerUserId
-        : selected.managedOwnerUserId;
+    const ownerId = selected.personalContextOwnerId;
     if (ownerId) {
       try {
         await queueMailboxMemoryBootstrap({

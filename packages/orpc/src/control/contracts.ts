@@ -152,7 +152,6 @@ const mailboxListOrganizationIdSchema = z
   .describe("Team ID. Empty for personal mailboxes.");
 
 const mailboxSchema = z.object({
-  accessMode: z.enum(["private", "shared"]).nullable(),
   autoLabelEnabled: z.boolean(),
   capabilities: mailboxCapabilitiesSchema,
   connectionStatus: z.enum(["connected", "needs_reconnect"]),
@@ -172,6 +171,7 @@ const mailboxSchema = z.object({
   groupId: identifierSchema,
   groupKind: z.enum(["division", "organization", "unassigned"]),
   groupName: z.string(),
+  hasOtherAccess: z.boolean(),
   id: identifierSchema,
   includeApiSentMessages: z.boolean(),
   organizationId: mailboxListOrganizationIdSchema,

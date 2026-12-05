@@ -1,5 +1,6 @@
 import { ORPCError } from "@orpc/server";
 import { db } from "@quieter/database/client";
+import { mailboxPersonalContextOwner } from "@quieter/database/mailbox-ownership";
 import { mailbox, semanticIndexRequest } from "@quieter/database/schema";
 import { reportError } from "@quieter/observability";
 import { and, eq, gt, inArray, isNotNull, notExists, sql } from "drizzle-orm";
@@ -13,8 +14,7 @@ export const enrollMailboxSearch = async (input: {
 }) => {
   const [box] = await db
     .select({
-      managedOwnerUserId: mailbox.managedOwnerUserId,
-      ownerUserId: mailbox.ownerUserId,
+      personalContextOwnerId: mailboxPersonalContextOwner,
       provider: mailbox.provider,
     })
     .from(mailbox)
@@ -30,7 +30,7 @@ export const enrollMailboxSearch = async (input: {
     return false;
   }
 
-  const ownerId = box.ownerUserId ?? box.managedOwnerUserId;
+  const ownerId = box.personalContextOwnerId;
   const userIds =
     box.provider === "managed" || ownerId === null
       ? await listMailUpdateRecipients(input.mailboxId)
@@ -101,7 +101,7 @@ export const enrollMailboxSearchPage = async (cursor: string | null) => {
               and(
                 eq(semanticIndexRequest.mailboxId, mailbox.id),
                 eq(semanticIndexRequest.kind, "mail"),
-                sql`${semanticIndexRequest.userId} = coalesce(${mailbox.ownerUserId}, ${mailbox.managedOwnerUserId})`
+                sql`${semanticIndexRequest.userId} = (${mailboxPersonalContextOwner})`
               )
             )
         )

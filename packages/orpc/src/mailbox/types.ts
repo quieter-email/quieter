@@ -1,5 +1,4 @@
 import type {
-  MailboxAccessMode,
   MailboxGrantRole,
   PersistedMailboxProvider,
 } from "@quieter/database/schema";
@@ -18,7 +17,7 @@ export type MailboxDivisionGrantSummary = {
 };
 
 export type MailboxListItem = MailboxGroupMetadata & {
-  accessMode: MailboxAccessMode | null;
+  hasOtherAccess: boolean;
   capabilities: MailboxCapabilities;
   connectionStatus: "connected" | "needs_reconnect";
   directGrantRole: MailboxGrantRole | null;

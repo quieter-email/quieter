@@ -28,6 +28,7 @@ import { getBillingCreditUsage } from "@quieter/billing/credits";
 import { hasUserBillingFeature } from "@quieter/billing/entitlements";
 import { db } from "@quieter/database/client";
 import type { DatabaseExecutor } from "@quieter/database/client";
+import { mailboxPersonalContextOwner } from "@quieter/database/mailbox-ownership";
 import { retryIdempotentDatabaseQuery } from "@quieter/database/retry";
 import {
   aiMemory,
@@ -217,19 +218,7 @@ const completeAiMemoryBootstrap = async (
   const targets = await executor
     .select({ id: mailbox.id })
     .from(mailbox)
-    .where(
-      or(
-        and(
-          eq(mailbox.provider, "gmail"),
-          eq(mailbox.ownerUserId, scope.userId)
-        ),
-        and(
-          eq(mailbox.provider, "managed"),
-          eq(mailbox.accessMode, "private"),
-          eq(mailbox.managedOwnerUserId, scope.userId)
-        )
-      )
-    )
+    .where(eq(mailboxPersonalContextOwner, scope.userId))
     .orderBy(asc(mailbox.id))
     .for("update", { noWait: true })
     .catch((error: unknown) => {
