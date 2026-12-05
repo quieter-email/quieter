@@ -4,7 +4,7 @@ import { MoreHorizontalIcon } from "@hugeicons/core-free-icons";
 import { PersonalizationMemories } from "@quieter/app/features/settings/components/personalization-memories";
 import {
   SettingsErrorState,
-  SettingsRow,
+  SettingsRowText,
   SettingsSection,
 } from "@quieter/app/features/settings/components/settings-layout";
 import { SettingsPanelLoading } from "@quieter/app/features/settings/components/settings-loading-page";
@@ -36,17 +36,6 @@ import { Switch, SwitchThumb } from "@quieter/ui/switch";
 import { toast } from "@quieter/ui/toast";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
-
-const learningStatusText = {
-  completed: "Recent mail review complete.",
-  failed: "Could not finish reviewing recent mail.",
-  not_started: "Recent mail review hasn’t started.",
-  pending: "Recent mail is queued for review.",
-  processing: "Reviewing recent mail.",
-} satisfies Record<
-  RouterOutputs["ai"]["settings"]["memory"]["learning"][number]["status"],
-  string
->;
 
 export const AiSettingsPanel = () => {
   const queryClient = useQueryClient();
@@ -144,11 +133,21 @@ export const AiSettingsPanel = () => {
     );
   }
 
+  const { memory } = settings.data;
+  const blockedLearning = memory.enabled
+    ? memory.learning.filter(
+        (item) => item.status === "failed" || item.needsBalance
+      )
+    : [];
+
   return (
     <SettingsSection>
-      <SettingsRow
-        title="Learn automatically"
-        action={
+      <div className="w-full max-w-xl space-y-4">
+        <div className="flex items-center gap-4">
+          <SettingsRowText className="flex-1" title="Learn automatically">
+            Learn from eligible mail and chat to personalize future answers.
+            Turning this off keeps memories you already saved.
+          </SettingsRowText>
           <Switch
             aria-label="Learn automatically"
             checked={settings.data.memory.enabled}
@@ -163,79 +162,62 @@ export const AiSettingsPanel = () => {
           >
             <SwitchThumb />
           </Switch>
-        }
-      >
-        Learn from eligible mail and chat to personalize future answers. Turning
-        this off keeps memories you already saved.
-      </SettingsRow>
-      {settings.data.memory.enabled
-        ? settings.data.memory.learning.map((item) => {
-            const failed = item.status === "failed";
-            let status = learningStatusText[item.status];
-            if (item.needsBalance) {
-              status = "Waiting for available AI credits.";
-            } else if (!failed && item.failedCount > 0) {
-              status = `${status} Some observations will be retried.`;
-            } else if (!failed && item.pendingCount > 0) {
-              status = `${status} New observations are still being processed.`;
-            }
-            return (
-              <SettingsRow
-                key={item.mailboxId}
-                title={item.emailAddress}
-                action={
-                  failed && !item.needsBalance ? (
-                    <Button
-                      disabled={retryLearning.isPending}
-                      onClick={() => {
-                        retryLearning.mutate({ mailboxId: item.mailboxId });
-                      }}
-                      size="sm"
-                      variant="secondary"
-                    >
-                      Try again
-                    </Button>
-                  ) : null
-                }
-              >
-                {status}
-              </SettingsRow>
-            );
-          })
-        : null}
-      <PersonalizationMemories
-        actions={
-          <DropdownMenu>
-            <IconButtonTooltip label="Memory settings">
-              <DropdownMenuTrigger
-                aria-label="Memory settings"
-                render={<Button size="icon" variant="ghost" />}
-              >
-                <Icon aria-hidden icon={MoreHorizontalIcon} />
-              </DropdownMenuTrigger>
-            </IconButtonTooltip>
-            <DropdownMenuContent align="end" size="compact">
-              <DropdownMenuItem
-                disabled={exportMemory.isPending}
-                onSelect={() => {
-                  exportMemory.mutate();
+        </div>
+        {blockedLearning.map((item) => (
+          <div className="flex items-center gap-4" key={item.mailboxId}>
+            <SettingsRowText className="flex-1" title={item.emailAddress}>
+              {item.needsBalance
+                ? "Waiting for available AI credits."
+                : "Could not finish reviewing recent mail."}
+            </SettingsRowText>
+            {item.needsBalance ? null : (
+              <Button
+                disabled={retryLearning.isPending}
+                onClick={() => {
+                  retryLearning.mutate({ mailboxId: item.mailboxId });
                 }}
+                size="sm"
+                variant="secondary"
               >
-                Export memories
-              </DropdownMenuItem>
-              <DropdownMenuSeparator />
-              <DropdownMenuItem
-                onSelect={() => {
-                  setResetOpen(true);
-                }}
-                tone="destructive"
-              >
-                Delete all memories
-              </DropdownMenuItem>
-            </DropdownMenuContent>
-          </DropdownMenu>
-        }
-      />
+                Try again
+              </Button>
+            )}
+          </div>
+        ))}
+        <PersonalizationMemories
+          actions={
+            <DropdownMenu>
+              <IconButtonTooltip label="Memory settings">
+                <DropdownMenuTrigger
+                  aria-label="Memory settings"
+                  render={<Button size="icon" variant="ghost" />}
+                >
+                  <Icon aria-hidden icon={MoreHorizontalIcon} />
+                </DropdownMenuTrigger>
+              </IconButtonTooltip>
+              <DropdownMenuContent align="end" size="compact">
+                <DropdownMenuItem
+                  disabled={exportMemory.isPending}
+                  onSelect={() => {
+                    exportMemory.mutate();
+                  }}
+                >
+                  Export memories
+                </DropdownMenuItem>
+                <DropdownMenuSeparator />
+                <DropdownMenuItem
+                  onSelect={() => {
+                    setResetOpen(true);
+                  }}
+                  tone="destructive"
+                >
+                  Delete all memories
+                </DropdownMenuItem>
+              </DropdownMenuContent>
+            </DropdownMenu>
+          }
+        />
+      </div>
       <AlertDialog
         onOpenChange={(open) => {
           if (!reset.isPending) {
