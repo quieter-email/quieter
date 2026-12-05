@@ -26,9 +26,8 @@ import { QueryBuilder } from "drizzle-orm/pg-core";
 import { z } from "zod";
 
 import { markBulkMailMessagesImportant } from "../mail-importance";
-import { publishMailboxChange } from "../mailbox-changes";
 import { getAuthorizedManagedMailbox } from "../mailbox/access";
-import { appendManagedMailboxContentChange } from "../managed-mail/changes";
+import { advanceManagedMailboxContentRevision } from "../managed-mail/changes";
 import {
   getManagedMessageCategoryCondition,
   patchManagedMessageState,
@@ -49,6 +48,7 @@ import type {
   BulkMailProviderPage,
   BulkMailProviderPlan,
 } from "./bulk-job-provider-model";
+import { deferBulkMailboxRefresh } from "./bulk-mail-refresh";
 
 const MANAGED_PAGE_SIZE = 250;
 const queryBuilder = new QueryBuilder();
@@ -342,7 +342,7 @@ export const applyManagedBulkMailBatch = async (
     targets,
   } = input;
   const targetById = new Map(targets.map((target) => [target.id, target]));
-  const { changed, committed } = await db.transaction(async (tx) => {
+  const changed = await db.transaction(async (tx) => {
     await authorizeManagedBulkMail(input, tx);
     const targetCondition = and(
       eq(managedMailMessage.mailboxId, mailboxId),
@@ -366,20 +366,17 @@ export const applyManagedBulkMailBatch = async (
       return expected === undefined || expected === threadId;
     });
     if (eligible.length === 0) {
-      return { changed: 0, committed: null };
+      return 0;
     }
     if (action.kind === "mark-important") {
-      const { change, changed: marked } = await markBulkMailMessagesImportant(
-        tx,
-        {
-          actorUserId: userId,
-          beforeWrite: input.beforeWrite,
-          cutoffAt: input.cutoffAt,
-          mailboxId,
-          targets: eligible,
-        }
-      );
-      return { changed: marked, committed: change };
+      const { changed: marked } = await markBulkMailMessagesImportant(tx, {
+        actorUserId: userId,
+        beforeWrite: input.beforeWrite,
+        cutoffAt: input.cutoffAt,
+        mailboxId,
+        targets: eligible,
+      });
+      return marked;
     }
     await input.beforeWrite(tx);
     const now = new Date();
@@ -390,18 +387,13 @@ export const applyManagedBulkMailBatch = async (
       patch: getManagedBulkPatch(action),
       userId,
     });
-    const change = await appendManagedMailboxContentChange(tx, {
-      changes: eligible.map(({ id, threadId }) => ({
-        kind: "message.labels",
-        messageId: id,
-        threadId,
-      })),
+    await advanceManagedMailboxContentRevision(tx, {
       mailboxId,
       updatedAt: now,
     });
-    return { changed: eligible.length, committed: change };
+    await deferBulkMailboxRefresh(tx, mailboxId);
+    return eligible.length;
   });
-  await publishMailboxChange(committed);
   return {
     changed,
     failed: 0,

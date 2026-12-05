@@ -40,6 +40,10 @@ import { getMailAutomationAiBudgetStatus } from "../mail-automation/ai-budget";
 import { autoLabelBudgetDeferred } from "../mail-automation/auto-label-events";
 import { reportAutoLabelUsage } from "../mail-automation/usage";
 import { processGmailMailCapture } from "../mail-capture";
+import {
+  deferBulkMailboxRefresh,
+  isBulkMailChangingMailbox,
+} from "../mail/bulk-mail-refresh";
 import { appendMailboxChange, publishMailboxChange } from "../mailbox-changes";
 import { getEffectiveMailboxAutomationPreference } from "../mailbox/preference-values";
 import {
@@ -551,6 +555,13 @@ const stageMailboxHistoryPage = async ({
       tx
     );
     if (observed.length > 0) {
+      if (
+        observed.every(({ kind }) => kind === "labels") &&
+        (await isBulkMailChangingMailbox(mailboxId, tx))
+      ) {
+        await deferBulkMailboxRefresh(tx, mailboxId);
+        return null;
+      }
       return await appendMailboxChange(tx, {
         changes: observed.map(({ kind, messageId, threadId }) => ({
           kind: `message.${kind}`,

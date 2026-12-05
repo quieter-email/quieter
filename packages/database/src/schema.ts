@@ -736,6 +736,7 @@ export const mailboxOwnership = pgTable(
 );
 
 export const mailboxChangeHead = pgTable("mailboxChangeHead", {
+  bulkRefreshAt: timestamp("bulkRefreshAt"),
   mailboxId: text("mailboxId")
     .primaryKey()
     .references(() => mailbox.id, { onDelete: "cascade" }),

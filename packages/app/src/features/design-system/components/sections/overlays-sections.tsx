@@ -43,6 +43,17 @@ import {
   DialogTitle,
   DialogTrigger,
 } from "@quieter/ui/dialog";
+import {
+  Drawer,
+  DrawerBody,
+  DrawerCloseButton,
+  DrawerContent,
+  DrawerDescription,
+  DrawerFooter,
+  DrawerHeader,
+  DrawerTitle,
+  DrawerTrigger,
+} from "@quieter/ui/drawer";
 import { Field, FieldLabel } from "@quieter/ui/field";
 import { Icon } from "@quieter/ui/icon";
 import { Input } from "@quieter/ui/input";
@@ -86,6 +97,30 @@ export const DialogsShowcase = () => {
             </DialogFooter>
           </DialogContent>
         </Dialog>
+      </ShowcaseRow>
+      <ShowcaseRow label="Drawer">
+        <Drawer>
+          <DrawerTrigger asChild>
+            <Button variant="secondary">Open drawer</Button>
+          </DrawerTrigger>
+          <DrawerContent>
+            <DrawerHeader>
+              <DrawerTitle>Bulk activity</DrawerTitle>
+              <DrawerDescription>
+                Recent and active bulk actions for this mailbox.
+              </DrawerDescription>
+            </DrawerHeader>
+            <DrawerBody spacing="3">
+              <Text size="sm" tone="muted">
+                Narrow screens open overviews as a bottom drawer. Drag the
+                handle down or press Escape to close it.
+              </Text>
+            </DrawerBody>
+            <DrawerFooter>
+              <DrawerCloseButton variant="default">Close</DrawerCloseButton>
+            </DrawerFooter>
+          </DrawerContent>
+        </Drawer>
       </ShowcaseRow>
       <ShowcaseRow label="Confirmation">
         <AlertDialog onOpenChange={setConfirmOpen} open={confirmOpen}>

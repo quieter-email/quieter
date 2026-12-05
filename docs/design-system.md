@@ -41,6 +41,7 @@ Before changing a UI, read the relevant component and its closest existing calle
 | Choice or boolean | `Select`, `Checkbox`, `Switch`, `RadioGroup`, `Toggle` |
 | Category or status badge | `Pill`, with domain-to-tone mapping in the app |
 | Modal, destructive confirmation, full-page editor | `Dialog`, `AlertDialog`, `FullPageDialog` |
+| Narrow-screen overview sheet | `Drawer` (bottom only; keep `Dialog` on wider screens and `AlertDialog` for confirmations) |
 | Overlay finishing actions | Shared overlay footer or `ActionFooter` |
 | Workspace panel | `WorkspaceSection`, `WorkspaceSidebar` |
 | Sliding workspace sidebar | `WorkspaceDock` |

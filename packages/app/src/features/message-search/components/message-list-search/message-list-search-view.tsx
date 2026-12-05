@@ -29,7 +29,11 @@ import { Icon } from "@quieter/ui/icon";
 import { IconButtonTooltip } from "@quieter/ui/icon-button-tooltip";
 import { PopupMenuButton, PopupMenuSurface } from "@quieter/ui/popup-menu";
 import { AnimatePresence, LazyMotion, domAnimation, m } from "motion/react";
-import type { CSSProperties, PointerEvent as ReactPointerEvent } from "react";
+import type {
+  CSSProperties,
+  ReactNode,
+  PointerEvent as ReactPointerEvent,
+} from "react";
 
 const getFilterLabel = (type: string) => {
   switch (type) {
@@ -62,8 +66,10 @@ const getFilterLabel = (type: string) => {
 
 export const MessageListSearchView = ({
   controller,
+  toolbarActions,
 }: {
   controller: MessageListSearchController;
+  toolbarActions?: ReactNode;
 }) => {
   const {
     activeDateFilter,
@@ -610,6 +616,8 @@ export const MessageListSearchView = ({
             userLabels={userLabels}
           />
         </div>
+
+        {toolbarActions}
 
         <div className="flex self-stretch">
           <IconButtonTooltip label="Refresh list">

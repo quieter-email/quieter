@@ -42,7 +42,23 @@ export const getBulkMailProviderBatchSize = (input: BulkMailProviderPlan) => {
   ) {
     return 1;
   }
-  return isFastGmailBulkDone(input) ? 50 : 3;
+  return isFastGmailBulkDone(input) ? 200 : 3;
+};
+
+export const getBulkMailGmailApplyQuotaUnits = (
+  input: BulkMailProviderPlan
+) => {
+  if (isFastGmailBulkDone(input)) {
+    // Include enough for a bounded per-message fallback when history expires.
+    return 122;
+  }
+  if (input.action.kind === "mark-important") {
+    return 365;
+  }
+  if (input.action.kind === "move-trash") {
+    return input.scope.folder === "done" ? 105 : 65;
+  }
+  return input.action.kind === "restore" ? 65 : 175;
 };
 
 export const getBulkMailProviderTargetLimit = (input: BulkMailProviderPlan) => {

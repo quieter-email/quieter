@@ -71,7 +71,7 @@ import {
   getBulkMailFolder,
 } from "../domain/bulk-mail-jobs";
 import type { BulkMailFolder } from "../domain/bulk-mail-jobs";
-import { BulkMailActivity, BulkMailScopeNotice } from "./bulk-mail-activity";
+import { BulkMailActivity, BulkMailActivityButton } from "./bulk-mail-activity";
 import { useBulkMailJobs } from "./use-bulk-mail-jobs";
 import { useMessageListCommands } from "./use-message-list-commands";
 
@@ -783,6 +783,20 @@ type MessageListMatchingScope = {
   unavailableReason: string | null;
 };
 
+const describeMatchingScope = (folder: BulkMailFolder, searchQuery: string) => {
+  const folderName = bulkMailFolderNames[folder];
+  if (searchQuery.trim() !== "") {
+    return {
+      matchingDescription: `Every search result in ${folderName}, including mail that isn't loaded`,
+      matchingLabel: "All results",
+    };
+  }
+  return {
+    matchingDescription: `Every message in ${folderName}, including mail that isn't loaded`,
+    matchingLabel: folder === "all" ? "All mail" : `All in ${folderName}`,
+  };
+};
+
 const useMessageListInteractions = ({
   actionMailboxProvider,
   activeThreadId,
@@ -1097,10 +1111,6 @@ const useMessageListInteractions = ({
         ).placementScope === "shared"
     ),
   });
-  const loadedPlacementLimitExceeded = loadedBulkActions.some(
-    (action) =>
-      DONE_BULK_ACTION_IDS.has(action.id) && action.disabledReason !== undefined
-  );
   const bulkActions = allMatching
     ? buildMatchingBulkActions({
         canQuarantine: matchingScope.canQuarantine,
@@ -1275,11 +1285,9 @@ const useMessageListInteractions = ({
     bulkLabels,
     handleClearSelection: selection.clearSelection,
     handleScrollListToTop: selection.scrollListToTop,
-    handleSelectAllMatching: selection.selectAllMatching,
     handleToggleAllLoadedThreads: selection.toggleAllLoadedThreads,
     isBulkActionPending:
       isBulkActionPending || matchingScope?.preparePending === true,
-    loadedPlacementLimitExceeded,
     matchingLabels,
     openThreadSnooze,
     snoozeDialog: (
@@ -1586,10 +1594,8 @@ export const MessageList = (props: MessageListProps) => {
     bulkLabels,
     handleClearSelection,
     handleScrollListToTop,
-    handleSelectAllMatching,
     handleToggleAllLoadedThreads,
     isBulkActionPending,
-    loadedPlacementLimitExceeded,
     matchingLabels,
     openThreadSnooze,
     snoozeDialog,
@@ -1682,6 +1688,17 @@ export const MessageList = (props: MessageListProps) => {
             }}
             searchQuery={props.searchQuery}
             searchMailboxes={props.searchMailboxes}
+            toolbarActions={
+              bulkJobsProvider !== null && bulkJobs.jobs.length > 0 ? (
+                <BulkMailActivityButton
+                  jobs={bulkJobs.jobs}
+                  labelNames={bulkJobs.labelNames}
+                  onOpen={() => {
+                    setBulkActivityScope(props.mailboxId);
+                  }}
+                />
+              ) : null
+            }
           />
         }
       />
@@ -1693,27 +1710,9 @@ export const MessageList = (props: MessageListProps) => {
       )}
       {bulkJobsProvider !== null && (
         <div className="space-y-2 px-2 pb-2 empty:hidden @sm:px-4">
-          {matchingScope !== null &&
-            isSelecting &&
-            (allMatching ||
-              (selection.allSelected &&
-                (props.hasNextPage || loadedPlacementLimitExceeded))) && (
-              <BulkMailScopeNotice
-                allMatching={allMatching}
-                folderName={bulkMailFolderNames[matchingScope.folder]}
-                hasSearch={props.searchQuery.trim() !== ""}
-                loadedCount={threadedMessages.length}
-                onSelectAllMatching={handleSelectAllMatching}
-                onSelectLoaded={() => {
-                  handleToggleAllLoadedThreads(true);
-                }}
-                unavailableReason={matchingScope.unavailableReason}
-              />
-            )}
           <BulkMailActivity
             activityOpen={isBulkActivityOpen}
             control={bulkJobs.control}
-            dataUpdatedAt={bulkJobs.dataUpdatedAt}
             focusedJobId={props.focusedBulkJobId}
             focusedJobStatus={bulkJobs.focusedJobStatus}
             isRetryingFocusedJob={bulkJobs.isRetryingFocusedJob}
@@ -1727,6 +1726,8 @@ export const MessageList = (props: MessageListProps) => {
             onClearFocusedJob={props.onClearFocusedBulkJob}
             onRetryFocusedJob={bulkJobs.handleRetryFocusedJob}
             pendingControl={bulkJobs.pendingControl}
+            reviewJobId={bulkJobs.reviewJobId}
+            setReviewJobId={bulkJobs.setReviewJobId}
           />
         </div>
       )}
@@ -1810,24 +1811,32 @@ export const MessageList = (props: MessageListProps) => {
               props.activeMailbox === "drafts" ? "drafts" : "conversations"
             }
             labels={bulkLabels}
+            loadedCount={threadedMessages.length}
             matchingLabels={matchingLabels}
-            matchingScope={
-              allMatching && matchingScope !== null
-                ? `${props.searchQuery.trim() === "" ? "Messages" : "Search results"} in ${bulkMailFolderNames[matchingScope.folder]}`
-                : null
-            }
             onClearSelection={handleClearSelection}
             onToggleAll={handleToggleAllLoadedThreads}
             pending={isBulkActionPending}
-            selectedCount={selection.selectedThreadIds.size}
-            selectionDetail={
-              !allMatching &&
-              matchingScope !== null &&
-              selection.allSelected &&
-              props.hasNextPage
-                ? "Loaded conversations"
-                : null
+            scope={
+              matchingScope === null
+                ? null
+                : {
+                    allMatching,
+                    disabled: matchingScope.preparePending,
+                    loadedCount: threadedMessages.length,
+                    ...describeMatchingScope(
+                      matchingScope.folder,
+                      props.searchQuery
+                    ),
+                    onSelectMatching: selection.selectAllMatching,
+                    onSelectPicked: selection.selectPickedThreads,
+                    // Outside the matching scope the tray counts what the rows show.
+                    pickedCount: allMatching
+                      ? selection.pickedCount
+                      : selection.selectedThreadIds.size,
+                    unavailableReason: matchingScope.unavailableReason,
+                  }
             }
+            selectedCount={selection.selectedThreadIds.size}
           />
         ) : null}
       </MessageListSelectionTray>

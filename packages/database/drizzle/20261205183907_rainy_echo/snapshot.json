@@ -1,0 +1,42 @@
+{
+  "type": "diff",
+  "version": "10",
+  "dialect": "postgres",
+  "id": "f76b313c-d313-4ea5-afed-9d73ad5bb1fa",
+  "prevIds": ["bcab3732-fbf9-419d-8d29-66f25efaa793"],
+  "footprints": [
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "mailboxChangeHead",
+        "bulkRefreshAt"
+      ],
+      "writes": [
+        "s|col|public.mailboxChangeHead.bulkRefreshAt",
+        "n|col|public.mailboxChangeHead.bulkRefreshAt",
+        "e|col|public.mailboxChangeHead.bulkRefreshAt"
+      ],
+      "reads": ["n|tbl|public.mailboxChangeHead", "n|sch|public"]
+    }
+  ],
+  "deltas": [
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "mailboxChangeHead",
+        "name": "bulkRefreshAt",
+        "type": "timestamp",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    }
+  ]
+}

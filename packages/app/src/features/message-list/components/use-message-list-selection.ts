@@ -20,11 +20,16 @@ export type MessageListSelectionIdentity = {
   scopeKey: string;
 };
 
+/**
+ * `selectedThreadIds` keeps every picked ID, loaded or not, so refetches and
+ * new pages never drop a pick. `allMatching` is a separate scope over it, so
+ * returning to the loaded scope restores the same picks.
+ */
 type SelectionState = {
   allMatching: boolean;
   revision: number;
   scopeKey: string;
-  selectedThreadIds: Set<string>;
+  selectedThreadIds: ReadonlySet<string>;
   selectionAnchorThreadId: string | null;
 };
 
@@ -85,24 +90,25 @@ export const useMessageListSelection = ({
   const allMatching =
     scopedSelectionState.allMatching &&
     (preserveSelectionWhileEmpty || loadedThreadIdSet.size > 0);
-  const selectedThreadIds = useMemo(() => {
-    if (preserveSelectionWhileEmpty) {
-      return scopedSelectionState.selectedThreadIds;
-    }
-    if (allMatching) {
-      return loadedThreadIdSet;
-    }
-    return new Set(
-      [...scopedSelectionState.selectedThreadIds].filter((threadId) =>
-        loadedThreadIdSet.has(threadId)
-      )
-    );
-  }, [
-    allMatching,
-    loadedThreadIdSet,
-    preserveSelectionWhileEmpty,
-    scopedSelectionState.selectedThreadIds,
-  ]);
+  const pickedThreadIds = useMemo(
+    () =>
+      preserveSelectionWhileEmpty
+        ? scopedSelectionState.selectedThreadIds
+        : new Set(
+            [...scopedSelectionState.selectedThreadIds].filter((threadId) =>
+              loadedThreadIdSet.has(threadId)
+            )
+          ),
+    [
+      loadedThreadIdSet,
+      preserveSelectionWhileEmpty,
+      scopedSelectionState.selectedThreadIds,
+    ]
+  );
+  const selectedThreadIds =
+    allMatching && !preserveSelectionWhileEmpty
+      ? loadedThreadIdSet
+      : pickedThreadIds;
   const selectionAnchorThreadId = (() => {
     const anchorId = scopedSelectionState.selectionAnchorThreadId;
     if (
@@ -113,23 +119,9 @@ export const useMessageListSelection = ({
     }
     return anchorId;
   })();
-  const selectionRevision =
-    scopeChanged || selectionState.allMatching !== allMatching
-      ? selectionState.revision + 1
-      : selectionState.revision;
-  if (
-    scopeChanged ||
-    selectionState.allMatching !== allMatching ||
-    selectionState.selectedThreadIds.size !== selectedThreadIds.size ||
-    selectionState.selectionAnchorThreadId !== selectionAnchorThreadId
-  ) {
-    setSelectionState({
-      allMatching,
-      revision: selectionRevision,
-      scopeKey: selectionScopeKey,
-      selectedThreadIds,
-      selectionAnchorThreadId,
-    });
+  const selectionRevision = scopedSelectionState.revision;
+  if (scopeChanged) {
+    setSelectionState(scopedSelectionState);
   }
   const selectedThreads = useMemo(
     () =>
@@ -250,13 +242,11 @@ export const useMessageListSelection = ({
           : null;
 
       return {
-        selectedThreadIds: current.allMatching
-          ? new Set(loadedThreadIdSet)
-          : new Set(
-              [...current.selectedThreadIds].filter((threadId) =>
-                loadedThreadIdSet.has(threadId)
-              )
-            ),
+        // Editing one row of an all-matching selection narrows it to the
+        // loaded rows, the ones the person can see and adjust.
+        selectedThreadIds: new Set(
+          current.allMatching ? loadedThreadIdSet : current.selectedThreadIds
+        ),
         selectionAnchorThreadId: resolvedAnchor,
       };
     },
@@ -449,30 +439,52 @@ export const useMessageListSelection = ({
     [setSelection]
   );
 
-  const setLoadedThreadsSelected = useCallback(
-    (selected: boolean, matching: boolean) => {
-      const firstThreadId = threadedMessages[0]?.threadId ?? null;
-      setSelectionState((current) => ({
-        allMatching: selected && matching,
-        revision: current.revision + 1,
-        scopeKey: selectionScopeKey,
-        selectedThreadIds: selected
-          ? new Set(threadedMessages.map((thread) => thread.threadId))
-          : new Set(),
-        selectionAnchorThreadId: selected ? firstThreadId : null,
-      }));
-    },
-    [selectionScopeKey, threadedMessages]
-  );
   const toggleAllLoadedThreads = useCallback(
     (selected: boolean) => {
-      setLoadedThreadsSelected(selected, false);
+      setSelectionState((current) => ({
+        allMatching: false,
+        revision: current.revision + 1,
+        scopeKey: selectionScopeKey,
+        selectedThreadIds: selected ? new Set(loadedThreadIdSet) : new Set(),
+        selectionAnchorThreadId: selected
+          ? (threadedMessages[0]?.threadId ?? null)
+          : null,
+      }));
     },
-    [setLoadedThreadsSelected]
+    [loadedThreadIdSet, selectionScopeKey, threadedMessages]
+  );
+  // Switching scope keeps the picks, so the person can move between the
+  // loaded picks and all matching messages without rebuilding either.
+  const setAllMatching = useCallback(
+    (matching: boolean) => {
+      setSelectionState((current) => {
+        const inScope = current.scopeKey === selectionScopeKey;
+        const hasLoadedPick =
+          inScope &&
+          [...current.selectedThreadIds].some((threadId) =>
+            loadedThreadIdSet.has(threadId)
+          );
+        return {
+          allMatching: matching,
+          revision: current.revision + 1,
+          scopeKey: selectionScopeKey,
+          selectedThreadIds: hasLoadedPick
+            ? current.selectedThreadIds
+            : new Set(loadedThreadIdSet),
+          selectionAnchorThreadId: hasLoadedPick
+            ? current.selectionAnchorThreadId
+            : (threadedMessages[0]?.threadId ?? null),
+        };
+      });
+    },
+    [loadedThreadIdSet, selectionScopeKey, threadedMessages]
   );
   const selectAllMatching = useCallback(() => {
-    setLoadedThreadsSelected(true, true);
-  }, [setLoadedThreadsSelected]);
+    setAllMatching(true);
+  }, [setAllMatching]);
+  const selectPickedThreads = useCallback(() => {
+    setAllMatching(false);
+  }, [setAllMatching]);
 
   const handleThreadSelectionPress = useCallback(
     (thread: ThreadListEntry, gesture: ThreadPressGesture) => {
@@ -703,10 +715,12 @@ export const useMessageListSelection = ({
     keyboardFocusedThreadId: focusedThreadId,
     openFocusedThread,
     openThread,
+    pickedCount: pickedThreadIds.size,
     requestFocusRing,
     scrollListToTop,
     scrollRef,
     selectAllMatching,
+    selectPickedThreads,
     selectSingleThread,
     selectedThreadIds,
     selectedThreads,

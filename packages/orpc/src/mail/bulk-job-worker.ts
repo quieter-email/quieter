@@ -1,7 +1,11 @@
 import { ORPCError } from "@orpc/server";
 import { db } from "@quieter/database/client";
 import type { DatabaseExecutor } from "@quieter/database/client";
-import { bulkMailBatch, bulkMailJob } from "@quieter/database/schema";
+import {
+  bulkMailBatch,
+  bulkMailJob,
+  mailboxChangeHead,
+} from "@quieter/database/schema";
 import {
   GmailBackgroundQuotaDeferredError,
   isGmailRateLimitedError,
@@ -15,6 +19,7 @@ import {
 } from "./bulk-job-access";
 import {
   applyBulkMailBatch,
+  getBulkMailGmailApplyQuotaUnits,
   getBulkMailProviderBatchSize,
   getBulkMailProviderTargetLimit,
   planBulkMailPage,
@@ -29,6 +34,7 @@ import type {
 } from "./bulk-job-provider";
 import { BulkMailWriteUnavailableError } from "./bulk-job-provider-model";
 import type { BulkMailJobRow } from "./bulk-job-service";
+import { flushBulkMailboxRefresh } from "./bulk-mail-refresh";
 
 const runnable = ["preparing", "queued", "running", "stopping"] as const;
 const leaseTimeMs = 180_000;
@@ -42,7 +48,7 @@ type JobLease = BulkMailJobRow & { leaseId: string; leasedUntil: Date };
 type BulkMailRun = {
   mailboxId: string;
   runGmail: <T>(
-    context: { mailboxId: string; emailAddress: string },
+    context: { mailboxId: string; emailAddress: string; quotaUnits: number },
     execute: () => Promise<T>
   ) => Promise<T>;
 };
@@ -113,28 +119,38 @@ const claimBulkMailJob = async (mailboxId: string): Promise<JobLease | null> =>
   });
 
 const getNextBulkMailWake = async (mailboxId: string) => {
-  const [wake] = await db
-    .select({
-      active: sql<Date | null>`max(${bulkMailJob.leasedUntil})`.mapWith(
-        bulkMailJob.leasedUntil
-      ),
-      next: sql<Date | null>`min(${bulkMailJob.nextRunAt}) filter (where ${runnableJobs()})`.mapWith(
-        bulkMailJob.nextRunAt
-      ),
-      oldestRetained:
-        sql<Date | null>`min(${bulkMailJob.updatedAt}) filter (where ${inArray(bulkMailJob.status, terminal)} and ${bulkMailJob.batchCount} > 0)`.mapWith(
-          bulkMailJob.updatedAt
+  const [[wake], [refresh]] = await Promise.all([
+    db
+      .select({
+        active: sql<Date | null>`max(${bulkMailJob.leasedUntil})`.mapWith(
+          bulkMailJob.leasedUntil
         ),
-    })
-    .from(bulkMailJob)
-    .where(eq(bulkMailJob.mailboxId, mailboxId));
+        next: sql<Date | null>`min(${bulkMailJob.nextRunAt}) filter (where ${runnableJobs()})`.mapWith(
+          bulkMailJob.nextRunAt
+        ),
+        oldestRetained:
+          sql<Date | null>`min(${bulkMailJob.updatedAt}) filter (where ${inArray(bulkMailJob.status, terminal)} and ${bulkMailJob.batchCount} > 0)`.mapWith(
+            bulkMailJob.updatedAt
+          ),
+      })
+      .from(bulkMailJob)
+      .where(eq(bulkMailJob.mailboxId, mailboxId)),
+    db
+      .select({ dueAt: mailboxChangeHead.bulkRefreshAt })
+      .from(mailboxChangeHead)
+      .where(eq(mailboxChangeHead.mailboxId, mailboxId)),
+  ]);
   const nextRun = wake?.next?.getTime() ?? Number.POSITIVE_INFINITY;
   const oldestRetained =
     wake?.oldestRetained?.getTime() ?? Number.POSITIVE_INFINITY;
-  const next = Math.min(nextRun, oldestRetained + manifestRetentionMs);
-  return Number.isFinite(next)
-    ? Math.max(Date.now() + 500, next, wake?.active?.getTime() ?? 0)
-    : null;
+  const next = Math.min(
+    Math.max(
+      Math.min(nextRun, oldestRetained + manifestRetentionMs),
+      wake?.active?.getTime() ?? 0
+    ),
+    refresh?.dueAt?.getTime() ?? Number.POSITIVE_INFINITY
+  );
+  return Number.isFinite(next) ? Math.max(Date.now() + 500, next) : null;
 };
 
 const pruneBulkMailManifest = async (mailboxId: string) => {
@@ -182,16 +198,26 @@ const pruneBulkMailManifest = async (mailboxId: string) => {
 
 export const listDueBulkMailboxes = async () => {
   const now = new Date();
-  const due = await db
-    .select({ mailboxId: bulkMailJob.mailboxId })
-    .from(bulkMailJob)
-    .where(
-      and(runnableJobs(), lte(bulkMailJob.nextRunAt, now), eligibleLease(now))
-    )
-    .groupBy(bulkMailJob.mailboxId)
-    .orderBy(sql`min(${bulkMailJob.nextRunAt})`)
-    .limit(32);
-  return due.map(({ mailboxId }) => mailboxId);
+  const [jobs, refreshes] = await Promise.all([
+    db
+      .select({ mailboxId: bulkMailJob.mailboxId })
+      .from(bulkMailJob)
+      .where(
+        and(runnableJobs(), lte(bulkMailJob.nextRunAt, now), eligibleLease(now))
+      )
+      .groupBy(bulkMailJob.mailboxId)
+      .orderBy(sql`min(${bulkMailJob.nextRunAt})`)
+      .limit(32),
+    db
+      .select({ mailboxId: mailboxChangeHead.mailboxId })
+      .from(mailboxChangeHead)
+      .where(lte(mailboxChangeHead.bulkRefreshAt, now))
+      .orderBy(asc(mailboxChangeHead.bulkRefreshAt))
+      .limit(32),
+  ]);
+  return [
+    ...new Set([...jobs, ...refreshes].map(({ mailboxId }) => mailboxId)),
+  ];
 };
 
 const dismissBulkMailLease = async (
@@ -397,6 +423,18 @@ const retryBulkMailJob = async (
   );
 };
 
+const deferBulkMailJob = async (job: JobLease, retryAt: number) => {
+  await dismissBulkMailLease(
+    job,
+    {
+      error: null,
+      nextRunAt: new Date(Math.max(Date.now() + 500, retryAt)),
+      status: job.status,
+    },
+    job.batchProgress?.restoreHistoryId !== undefined
+  );
+};
+
 const applyJobStep = async (
   job: JobLease,
   plan: BulkMailProviderPlan,
@@ -476,7 +514,13 @@ const applyJobStep = async (
   try {
     outcome =
       plan.context.provider === "gmail"
-        ? await run(plan.context, apply)
+        ? await run(
+            {
+              ...plan.context,
+              quotaUnits: getBulkMailGmailApplyQuotaUnits(plan),
+            },
+            apply
+          )
         : await apply();
   } catch (error) {
     if (error instanceof BulkMailWriteUnavailableError) {
@@ -584,19 +628,19 @@ const runClaimedJob = async (job: JobLease, run: BulkMailRun["runGmail"]) => {
     };
     const page =
       context.provider === "gmail"
-        ? await run(context, prepare)
+        ? await run({ ...context, quotaUnits: 90 }, prepare)
         : await prepare();
     await persistBulkMailPage(job, plan, page);
   } catch (error) {
     if (error instanceof GmailBackgroundQuotaDeferredError) {
-      await retryBulkMailJob(job, error.retryAt);
+      await deferBulkMailJob(job, error.retryAt);
       return;
     }
     if (
       isGmailRateLimitedError(error) &&
       (job.status === "preparing" || error.status < 500)
     ) {
-      await retryBulkMailJob(job, Date.now() + (error.retryAfterMs ?? 60_000));
+      await deferBulkMailJob(job, Date.now() + (error.retryAfterMs ?? 60_000));
       return;
     }
     if (error instanceof ORPCError) {
@@ -624,6 +668,7 @@ export const runBulkMailJobPage = async ({
   mailboxId,
   runGmail,
 }: BulkMailRun) => {
+  await flushBulkMailboxRefresh(mailboxId);
   const job = await claimBulkMailJob(mailboxId);
   if (job === null) {
     await pruneBulkMailManifest(mailboxId);

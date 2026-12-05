@@ -31,6 +31,7 @@
     "./date-time-preferences": "./src/components/ui/date-time-preferences.tsx",
     "./time-picker": "./src/components/ui/time-picker.tsx",
     "./dialog": "./src/components/ui/dialog.tsx",
+    "./drawer": "./src/components/ui/drawer.tsx",
     "./dropdown-menu": "./src/components/ui/dropdown-menu.tsx",
     "./field": "./src/components/ui/field.tsx",
     "./fieldset": "./src/components/ui/fieldset.tsx",
@@ -92,7 +93,8 @@
     "react-colorful": "^5.8.1",
     "react-day-picker": "^10.0.2",
     "tailwind-merge": "^3.7.1",
-    "tailwindcss": "catalog:"
+    "tailwindcss": "catalog:",
+    "vaul": "^1.1.2"
   },
   "devDependencies": {
     "@quieter/config": "workspace:*",
