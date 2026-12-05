@@ -21,6 +21,7 @@ import { orpc } from "@quieter/app/lib/orpc";
 import { MAX_OVERAGE_LIMIT_CENTS } from "@quieter/billing/plans";
 import { ActionFooter } from "@quieter/ui/action-footer";
 import { Button } from "@quieter/ui/button";
+import { cn } from "@quieter/ui/cn";
 import {
   Collapsible,
   CollapsiblePanel,
@@ -315,39 +316,47 @@ const UsageBreakdown = ({
                     {formatMoney(category.costCents)}
                   </span>
                 </div>
-                {category.activities.length > 1 && (
-                  <dl className="mt-1.5 space-y-1.5 ps-4 text-caption">
+                {(category.activities.length > 1 ||
+                  category.activities.some(
+                    (activity) => activity.teams.length > 0
+                  )) && (
+                  <ul className="mt-1.5 space-y-1.5 ps-4 text-caption">
                     {category.activities.map((activity) => (
-                      <div
-                        className="grid grid-cols-[minmax(0,1fr)_auto] gap-x-3"
-                        key={activity.kind}
-                      >
-                        <dt className="break-words text-muted-fg">
-                          {activity.label}
-                        </dt>
-                        <dd className="font-mono text-fg">
-                          {formatMoney(activity.costCents)}
-                        </dd>
+                      <li key={activity.kind}>
+                        {category.activities.length > 1 && (
+                          <div className="flex items-start gap-3">
+                            <span className="min-w-0 flex-1 break-words text-muted-fg">
+                              {activity.label}
+                            </span>
+                            <span className="font-mono text-fg">
+                              {formatMoney(activity.costCents)}
+                            </span>
+                          </div>
+                        )}
                         {activity.teams.length > 0 && (
-                          <dd className="col-span-2 mt-0.5 space-y-0.5 ps-3 text-muted-fg">
+                          <dl
+                            className={cn("space-y-0.5 text-muted-fg", {
+                              "mt-0.5 ps-3": category.activities.length > 1,
+                            })}
+                          >
                             {activity.teams.map((team) => (
                               <div
                                 className="flex items-start gap-3"
                                 key={team.id}
                               >
-                                <span className="min-w-0 flex-1 break-words">
+                                <dt className="min-w-0 flex-1 break-words">
                                   {team.name}
-                                </span>
-                                <span className="font-mono">
+                                </dt>
+                                <dd className="font-mono">
                                   {formatMoney(team.costCents)}
-                                </span>
+                                </dd>
                               </div>
                             ))}
-                          </dd>
+                          </dl>
                         )}
-                      </div>
+                      </li>
                     ))}
-                  </dl>
+                  </ul>
                 )}
               </section>
             ))}
