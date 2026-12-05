@@ -9,6 +9,7 @@ import {
 } from "@hugeicons/core-free-icons";
 import { buildLabelPickerSections } from "@quieter/app/features/message-labels/domain/conversation-label-picker";
 import { mailboxLabelPillToneByColor } from "@quieter/app/features/message-labels/domain/mailbox-label-presentation";
+import { useLabelStyle } from "@quieter/app/features/settings/domain/label-style-setting";
 import { toastError } from "@quieter/app/lib/error-toast";
 import { labelOrganizationQueryOptions } from "@quieter/app/lib/mail/label-organization-query";
 import { labelSuggestionsQueryOptions } from "@quieter/app/lib/mail/label-suggestions-query";
@@ -114,6 +115,7 @@ const ConversationLabelsInner = ({
   setOpen: (open: boolean) => void;
 }) => {
   const queryClient = useQueryClient();
+  const labelStyle = useLabelStyle();
   const canEdit = onUpdateLabels !== undefined;
   const isRow = layout !== "header";
   const pillSize = (
@@ -468,7 +470,7 @@ const ConversationLabelsInner = ({
 
   const renderPill = (label: MailboxLabel): ReactNode => {
     const appearance = {
-      chrome: "outline",
+      chrome: labelStyle,
       className: cn("min-w-0", {
         "@3xl:max-w-36": layout === "adaptive",
         "max-w-24 shrink": isRow,

@@ -3,7 +3,8 @@ import type { ReactNode } from "react";
 export const SETTINGS_PERSONAL_NAV = [
   { tab: "account", title: "Account" },
   { tab: "billing", title: "Billing" },
-  { tab: "appearance", title: "Preferences" },
+  { tab: "overview", title: "Preferences" },
+  { tab: "appearance", title: "Appearance" },
   { tab: "ai", title: "Memories" },
   { tab: "connectors", title: "Connected apps" },
 ] as const;
