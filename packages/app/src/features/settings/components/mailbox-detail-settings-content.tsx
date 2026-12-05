@@ -4,10 +4,7 @@ import { ArrowRight01Icon } from "@hugeicons/core-free-icons";
 import { GmailMailboxDetailSections } from "@quieter/app/features/settings/components/gmail-mailbox-detail-sections";
 import { GmailMailboxNameSettings } from "@quieter/app/features/settings/components/gmail-mailbox-name-settings";
 import { MailboxDetailGeneralSection } from "@quieter/app/features/settings/components/mailbox-detail-general-section";
-import type {
-  ManagedMailboxToggleInput,
-  SettingsMutation,
-} from "@quieter/app/features/settings/components/mailbox-detail-mutation-types";
+import type { SettingsMutation } from "@quieter/app/features/settings/components/mailbox-detail-mutation-types";
 import { MailboxRemovalSettings } from "@quieter/app/features/settings/components/mailbox-removal-settings";
 import {
   getMailboxDisplayTitle,
@@ -44,7 +41,6 @@ export const MailboxDetailSettingsContent = ({
   onStartGmailConnection,
   organizations,
   placementItems,
-  setGmailAutoLabelingMutation,
 }: {
   deleteManagedMailboxMutation: SettingsMutation<{ mailboxId: string }>;
   detailGroupName: string | undefined;
@@ -63,7 +59,6 @@ export const MailboxDetailSettingsContent = ({
   }) => Promise<void>;
   organizations: { id: string; name: string }[];
   placementItems: { label: string; value: string }[];
-  setGmailAutoLabelingMutation: SettingsMutation<ManagedMailboxToggleInput>;
 }) => {
   const navigate = useNavigate({ from: "/settings" });
   const title = getMailboxDisplayTitle(
@@ -74,7 +69,6 @@ export const MailboxDetailSettingsContent = ({
   const address = isCatchAll
     ? mailbox.emailAddress.slice(2)
     : mailbox.emailAddress;
-  const autoLabelSwitchId = `gmail-auto-label-${mailbox.id}`;
   const isGmail = mailbox.provider === "gmail";
   const isManagedManager =
     mailbox.provider === "managed" && mailbox.grantRole === "manager";
@@ -112,20 +106,11 @@ export const MailboxDetailSettingsContent = ({
 
       {isGmail && (
         <GmailMailboxDetailSections
-          autoLabelEnabled={mailbox.autoLabelEnabled}
-          autoLabelSwitchId={autoLabelSwitchId}
           connectionStatus={mailbox.connectionStatus}
           disconnectPending={disconnectMailboxMutation.isPending}
           emailAddress={mailbox.emailAddress}
           hasAutomationAccess={hasAutomationAccess}
           mailboxId={mailbox.id}
-          onAutoLabelChange={(enabled) => {
-            // Optimistic; the mutation owns rollback and the failure toast.
-            setGmailAutoLabelingMutation.mutate({
-              enabled,
-              mailboxId: mailbox.id,
-            });
-          }}
           onDisconnect={() => {
             disconnectMailboxMutation.mutate(
               { mailboxId: mailbox.id },

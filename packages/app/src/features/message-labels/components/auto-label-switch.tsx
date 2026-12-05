@@ -61,6 +61,11 @@ export const AutoLabelSwitch = ({
         queryClient.invalidateQueries({
           queryKey: getManagedMailboxSettingsQueryKey(mailboxId),
         }),
+        queryClient.invalidateQueries({
+          queryKey: orpc.mail.getGmailMailboxPreferences.queryKey({
+            input: { mailboxId },
+          }),
+        }),
       ]);
     } catch (error) {
       toastError(error, {

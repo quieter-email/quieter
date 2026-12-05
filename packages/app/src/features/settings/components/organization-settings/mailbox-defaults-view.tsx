@@ -51,6 +51,9 @@ export const MailboxDefaultsView = ({
           queryClient.invalidateQueries({
             queryKey: managedMailboxSettingsQueryKeyRoot,
           }),
+          queryClient.invalidateQueries({
+            queryKey: orpc.mail.getGmailMailboxPreferences.key(),
+          }),
           input.key === "includeApiSentMessages" &&
             invalidateMailboxMessageQueries(
               queryClient,
@@ -108,7 +111,8 @@ export const MailboxDefaultsView = ({
   return (
     <div className={settingsSurfaceVariants({ variant: "page" })}>
       <SettingsPageHeader title="Mailbox defaults">
-        These preferences apply to team mailboxes that use the team default.
+        Team mailboxes and Gmail accounts in this team use these preferences
+        unless they choose their own.
       </SettingsPageHeader>
       {content}
     </div>

@@ -89,13 +89,16 @@ export const SettingsScreen = ({
   const contentKey = isAddingMailbox
     ? "add-mailbox"
     : `${tab}-${routeSearch.organizationId}-${routeSearch.mailboxId}`;
-  const loadingTitle =
-    tab === "organization" && routeSearch.organizationId !== ""
-      ? (TEAM_SETTINGS_NAV.find(
-          ({ view }) =>
-            view === settingsTeamSection(routeSearch.organizationView)
-        )?.title ?? title)
-      : title;
+  let loadingTitle: string = title;
+  if (tab === "organization" && routeSearch.organizationId !== "") {
+    loadingTitle =
+      routeSearch.organizationView === "mailbox-defaults"
+        ? "Mailbox defaults"
+        : (TEAM_SETTINGS_NAV.find(
+            ({ view }) =>
+              view === settingsTeamSection(routeSearch.organizationView)
+          )?.title ?? title);
+  }
   return (
     <SettingsSearch
       scope={contentKey}

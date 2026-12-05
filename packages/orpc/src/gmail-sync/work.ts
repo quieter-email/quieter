@@ -5,6 +5,7 @@ import {
   gmailMessageWork,
   mailbox,
   mailboxAutomationSettings,
+  organizationMailboxPreferences,
 } from "@quieter/database/schema";
 import {
   GmailBackgroundQuotaDeferredError,
@@ -19,6 +20,10 @@ import { getMailboxMemoryActor } from "../ai-memory-capture";
 import { syncGmailLabels } from "../gmail-labels";
 import { runAuthorizedGmailMailbox } from "../gmail-mailbox-access";
 import { getMailAutomationAiBudgetStatus } from "../mail-automation/ai-budget";
+import {
+  effectiveMailboxPreference,
+  mailboxAutomationPreferenceDefaultsJoin,
+} from "../mailbox/preference-values";
 import { processGmailMessage } from "./message";
 import type {
   AutoLabelContext,
@@ -275,11 +280,20 @@ export const processNextGmailMessageWork = async (input: {
     try {
       stage = "account";
       const [account] = await db
-        .select({ account: mailbox, settings: mailboxAutomationSettings })
+        .select({
+          account: mailbox,
+          settings: {
+            autoLabelEnabled: effectiveMailboxPreference("autoLabelEnabled"),
+          },
+        })
         .from(mailbox)
         .leftJoin(
           mailboxAutomationSettings,
           eq(mailboxAutomationSettings.mailboxId, mailbox.id)
+        )
+        .leftJoin(
+          organizationMailboxPreferences,
+          mailboxAutomationPreferenceDefaultsJoin
         )
         .where(
           and(eq(mailbox.id, work.mailboxId), eq(mailbox.provider, "gmail"))
@@ -335,8 +349,7 @@ export const processNextGmailMessageWork = async (input: {
                 accessToken,
                 assertWorkActive,
                 autoLabelEnabled:
-                  !criticalComplete &&
-                  (account.settings?.autoLabelEnabled ?? false),
+                  !criticalComplete && account.settings.autoLabelEnabled,
                 automationRuntime: (
                   input.automationRuntime ?? createGmailAutomationRuntime
                 )({
