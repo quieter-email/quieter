@@ -16,6 +16,7 @@ export type SettingsSectionId =
   | "default-mailbox"
   | "default-view"
   | "keyboard-shortcuts"
+  | "label-style"
   | "mail-layout"
   | "show-shortcut-hints"
   | "start-of-week"
