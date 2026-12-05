@@ -58,4 +58,6 @@ The public API exposes recipient delivery history at `GET /api/messages/{message
 
 Dashboard counts are distinct message-recipient pairs for each event type observed during the selected period. They are activity counts, not delivery rates for a cohort of sent messages. Opened-message counts use the same mailbox filter and count messages, not recipients. Queued and unsubscribe event contracts are available for future producers; there is no unsubscribe endpoint in this change.
 
+Gmail mailbox owners can select their connected mailbox in the team's Delivery overview. This report counts compose sends accepted by Gmail and first tracking-image loads as separate daily events. Both counts are per message. The report reads Quieter's send receipts and tracking records, so mail sent directly from Gmail does not appear.
+
 The database-gated organization mail delivery suite was removed during test cleanup. SQL conflict updates, duplicate reconciliation, suppression history, ownership, and open attribution no longer have that integration coverage.

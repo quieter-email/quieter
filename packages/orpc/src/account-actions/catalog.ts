@@ -423,6 +423,7 @@ export const orpcActions = {
   organization: {
     createDivision: ["write", "Create a division within a team."],
     deleteDivision: ["delete", "Delete a team division."],
+    getGmailMailActivity: "internal",
     getMailDeliveryMetrics: [
       "read",
       "Read transactional delivery metrics for a team.",
