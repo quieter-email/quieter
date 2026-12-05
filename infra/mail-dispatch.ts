@@ -14,6 +14,7 @@ export const createMailDispatchWorker = (input: {
   appDatabase: ReturnType<typeof createAppDatabase>;
   gmailProcessor: sst.cloudflare.Worker | undefined;
   maintenanceScript: $util.Output<string>;
+  requireTls13: boolean;
   secretBindings: SecretBindings;
   secretResources: SecretResources;
   updates: ReturnType<typeof createMailUpdateResources>;
@@ -68,7 +69,7 @@ export const createMailDispatchWorker = (input: {
     }
     return id;
   });
-  if (production) {
+  if (production && input.requireTls13) {
     const zoneId = cloudflare
       .getZonesOutput({
         account: { id: workerAccountId },

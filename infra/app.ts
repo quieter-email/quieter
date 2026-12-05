@@ -63,6 +63,8 @@ export const createInfrastructure = async (input: {
           appDatabase,
           gmailProcessor: gmail.processingWorker,
           maintenanceScript: mailMaintenance.worker.nodes.worker.scriptName,
+          requireTls13:
+            context.env.QUIETER_MAIL_DISPATCH_REQUIRE_TLS_13 === true,
           secretBindings,
           secretResources,
           updates,
