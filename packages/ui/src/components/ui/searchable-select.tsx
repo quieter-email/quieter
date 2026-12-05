@@ -36,6 +36,7 @@ export type SearchableSelectProps<Value extends string | null = string> = Pick<
   "aria-label" | "chrome" | "className" | "disabled" | "id" | "size" | "variant"
 > & {
   emptyMessage?: string;
+  matchTriggerWidth?: boolean;
   onValueChange: (value: string) => void;
   options: SearchableSelectOption[];
   placeholder?: string;
@@ -50,6 +51,7 @@ export const SearchableSelect = ({
   disabled,
   emptyMessage = "No matches found.",
   id,
+  matchTriggerWidth = false,
   onValueChange,
   options,
   placeholder,
@@ -168,7 +170,13 @@ export const SearchableSelect = ({
             className={cn(
               anchoredPopupMotionClassName,
               menuSurfaceClassName,
-              "flex max-h-[min(16rem,var(--available-height))] w-80 max-w-(--available-width) min-w-(--anchor-width) flex-col overflow-hidden"
+              "flex max-w-(--available-width) flex-col overflow-hidden",
+              {
+                "max-h-[min(16rem,var(--available-height))]": !isGrouped,
+                "max-h-[min(20rem,var(--available-height))]": isGrouped,
+                "w-(--anchor-width)": matchTriggerWidth,
+                "w-80 min-w-(--anchor-width)": !matchTriggerWidth,
+              }
             )}
           >
             <PopupMenuSearch>

@@ -133,10 +133,7 @@ export const ManagedMailboxAccessSection = ({
   );
 
   return (
-    <SettingsSection
-      description="Choose who can use this mailbox. Owners can change its settings and access."
-      title="Access"
-    >
+    <SettingsSection title="Access">
       <SettingsCard>
         {canManageAccess ? (
           <div className={settingsSurfaceVariants({ variant: "body" })}>
@@ -151,7 +148,10 @@ export const ManagedMailboxAccessSection = ({
             />
           </div>
         ) : null}
-        <SettingsInsetRows density="compact">
+        <SettingsInsetRows
+          className={cn("mb-2.5", { "mt-2.5": !canManageAccess })}
+          density="compact"
+        >
           {ownerUserId === null ? null : (
             <MailboxAccessRow
               description={getPersonDescription(ownerUserId, ownerEmail ?? "")}

@@ -1292,6 +1292,7 @@ export const DesignSystemShowcase = ({
           <SearchableSelect
             aria-label="Sample grouped choice"
             className="w-64 max-w-full"
+            matchTriggerWidth
             onValueChange={setGroupedChoice}
             options={[
               { group: "Team", label: "Everyone on the team", value: "team" },

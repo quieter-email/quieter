@@ -137,6 +137,7 @@ export const MailboxAccessPicker = ({
       choices.length === 0 ? "No one left to add." : "No matches found."
     }
     id={id}
+    matchTriggerWidth
     onValueChange={(value) => {
       const choice = choices.find((item) => item.option.value === value);
       if (choice !== undefined) {
@@ -217,9 +218,9 @@ export const MailboxAccessRow = ({
           <SelectTrigger
             aria-description={description || undefined}
             aria-label={`${title} access`}
+            className="w-auto"
             disabled={disabled}
             size="sm"
-            variant="ghost"
           >
             <SelectValue />
           </SelectTrigger>
