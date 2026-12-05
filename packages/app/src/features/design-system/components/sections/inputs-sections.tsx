@@ -206,12 +206,12 @@ export const TextFieldsShowcase = () => {
             <IconButtonTooltip label="Search filters">
               <Button
                 aria-label="Search filters"
-                chrome="toolbar"
+                chrome="inset"
                 className="me-0.5"
-                size="icon-xs"
+                size="xs"
                 variant="secondary"
               >
-                <Icon aria-hidden icon={FilterHorizontalIcon} />
+                <Icon aria-hidden icon={FilterHorizontalIcon} />3
               </Button>
             </IconButtonTooltip>
           </InputGroup>

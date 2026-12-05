@@ -101,7 +101,7 @@ export const MessageListSearchView = ({
               type="text"
               value={currentState.text}
             />
-            <div className="me-0.5 flex shrink-0 items-center gap-0.5">
+            <div className="me-0.5 flex shrink-0 items-center gap-1">
               {canOpenFilters && (
                 <IconButtonTooltip label="Search filters">
                   <Button
@@ -109,7 +109,7 @@ export const MessageListSearchView = ({
                     aria-expanded={isDropdownOpen}
                     aria-haspopup="dialog"
                     aria-label={filterButtonLabel}
-                    chrome="toolbar"
+                    chrome="inset"
                     onClick={(event) => {
                       toggleDropdown(event.detail === 0);
                     }}

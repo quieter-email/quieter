@@ -163,9 +163,9 @@ export const SurfaceCompositionShowcase = () => (
               Delivery
             </Text>
             <Surface variant="detail">
-              <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center justify-between gap-2 tray-controls">
                 <Text size="sm">Accepted by the receiving server.</Text>
-                <Button size="sm" variant="secondary">
+                <Button chrome="inset" size="sm" variant="secondary">
                   Pause
                 </Button>
               </div>

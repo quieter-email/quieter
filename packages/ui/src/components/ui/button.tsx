@@ -70,6 +70,20 @@ export const buttonVariants = cva(
         className: "rounded-tray-control",
       },
       {
+        chrome: "inset",
+        className: "rounded-tray-control border-0 font-normal shadow-none",
+      },
+      {
+        chrome: "inset",
+        className: "gap-1.5 px-2 text-body-sm/4 [&_svg]:size-3.5",
+        size: "xs",
+      },
+      {
+        chrome: "inset",
+        className: "px-3 text-body-sm/4",
+        size: "sm",
+      },
+      {
         className: "aria-pressed:bg-secondary-control-active",
         size: "field",
         variant: "secondary",
@@ -90,6 +104,7 @@ export const buttonVariants = cva(
       auxiliaryPress: { false: null, true: null },
       chrome: {
         default: null,
+        inset: null,
         toolbar: null,
       },
       focusRing: {

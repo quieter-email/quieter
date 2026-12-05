@@ -110,7 +110,7 @@ const BulkMailJobControls = ({
     <div className="flex flex-wrap justify-end gap-1.5 tray-controls">
       {operations.map((operation) => (
         <Button
-          chrome="toolbar"
+          chrome="inset"
           disabled={isJobPending}
           key={operation}
           onClick={() => {
