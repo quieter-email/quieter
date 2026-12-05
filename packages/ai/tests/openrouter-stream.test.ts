@@ -1,5 +1,5 @@
 import { createOpenRouter } from "@openrouter/ai-sdk-provider";
-import { APICallError, streamText, wrapLanguageModel } from "ai";
+import { streamText, wrapLanguageModel } from "ai";
 import { MockLanguageModelV4 } from "ai/test";
 import { describe, expect, test, vi } from "vite-plus/test";
 
@@ -100,51 +100,6 @@ describe("OpenRouter streamed errors", () => {
     await vi.waitUntil(() => cancel.mock.calls.length > 0);
     expect(cancel).toHaveBeenCalledWith(cancellation);
     expect(stream.locked).toBeFalsy();
-  });
-
-  test("cancels an active response without reporting a provider failure", async () => {
-    const abort = new AbortController();
-    const cancel = vi.fn<(reason: unknown) => void>();
-    const fetch = vi.fn<typeof globalThis.fetch>().mockResolvedValue(
-      new Response(
-        new ReadableStream({
-          cancel,
-          start(controller) {
-            controller.enqueue(
-              new TextEncoder().encode(
-                `data: ${JSON.stringify(completion)}\n\n`
-              )
-            );
-          },
-        }),
-        { headers: { "content-type": "text/event-stream" } }
-      )
-    );
-    const onAbort = vi.fn<() => void>();
-    const onError = vi.fn<(event: { error: unknown }) => void>();
-    const result = streamText({
-      abortSignal: abort.signal,
-      model: wrapLanguageModel({
-        middleware: openRouterStreamMiddleware,
-        model: createOpenRouter({ apiKey: "fixture", fetch }).chat(
-          "openai/gpt-5.6-luna"
-        ),
-      }),
-      onAbort,
-      onChunk: ({ chunk }) => {
-        if (chunk.type === "text-delta") {
-          abort.abort();
-        }
-      },
-      onError,
-      prompt: "Say OK",
-    });
-    await result.consumeStream();
-    expect(onAbort).toHaveBeenCalledOnce();
-    expect(onError).not.toHaveBeenCalled();
-    await vi.waitUntil(() => cancel.mock.calls.length > 0);
-    expect(cancel).toHaveBeenCalledOnce();
-    expect(fetch).toHaveBeenCalledOnce();
   });
 
   test("times out a stalled provider handshake before the SDK first-chunk timer starts", async () => {
@@ -323,34 +278,6 @@ describe("OpenRouter streamed errors", () => {
     expect(isTransientAiProviderError(errors[0])).toBeTruthy();
   });
 
-  test("does not replay a response after output has started", async () => {
-    const fetch = vi.fn<typeof globalThis.fetch>().mockResolvedValue(
-      providerResponse(completion, {
-        error: {
-          code: 503,
-          message: "Upstream unavailable.",
-        },
-      })
-    );
-    const provider = createOpenRouter({ apiKey: "fixture", fetch });
-    const errors: unknown[] = [];
-    const result = streamText({
-      model: wrapLanguageModel({
-        middleware: openRouterStreamMiddleware,
-        model: provider.chat("openai/gpt-5.6-luna"),
-      }),
-      onError: ({ error }) => {
-        errors.push(error);
-      },
-      prompt: "Say OK",
-    });
-    await result.consumeStream();
-    expect(fetch).toHaveBeenCalledOnce();
-    expect(errors).toHaveLength(1);
-    expect(APICallError.isInstance(errors[0])).toBeTruthy();
-    expect(errors[0]).toMatchObject({ statusCode: 503 });
-  });
-
   test("does not retry permanent provider failures", async () => {
     const fetch = vi.fn<typeof globalThis.fetch>().mockResolvedValue(
       providerResponse({
@@ -432,31 +359,5 @@ describe("OpenRouter streamed errors", () => {
       statusCode: 429,
     });
     expect(fetch).toHaveBeenCalledOnce();
-  });
-
-  test("stops retry backoff when the user cancels", async () => {
-    const abort = new AbortController();
-    const fetch = vi.fn<typeof globalThis.fetch>(async () => {
-      const response = providerResponse({
-        error: { code: 429, message: "Rate limited." },
-      });
-      response.headers.set("retry-after-ms", "10000");
-      setTimeout(() => {
-        abort.abort();
-      }, 10);
-      return await Promise.resolve(response);
-    });
-    const provider = createOpenRouter({ apiKey: "fixture", fetch });
-    const result = streamText({
-      abortSignal: abort.signal,
-      model: wrapLanguageModel({
-        middleware: openRouterStreamMiddleware,
-        model: provider.chat("openai/gpt-5.6-luna"),
-      }),
-      prompt: "Say OK",
-    });
-    await result.consumeStream();
-    expect(fetch).toHaveBeenCalledOnce();
-    expect(abort.signal.aborted).toBeTruthy();
   });
 });

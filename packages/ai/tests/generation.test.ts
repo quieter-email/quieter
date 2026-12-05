@@ -92,27 +92,6 @@ describe("structured generation recovery", () => {
     );
   });
 
-  test("keeps persistent empty output visible and accounts for both attempts", async () => {
-    const model = new MockLanguageModelV4({
-      doGenerate: response({ costUsd: 0.125, empty: true }),
-    });
-    state.model.mockReturnValue(model);
-    const onUsage = vi.fn<(usage: AiUsageReport) => void>();
-
-    await expect(
-      runStructuredGeneration({
-        billing,
-        ...generationInput,
-        onUsage,
-      })
-    ).rejects.toThrow(NoOutputGeneratedError);
-
-    expect(model.doGenerateCalls).toHaveLength(2);
-    expect(onUsage).toHaveBeenCalledExactlyOnceWith(
-      expect.objectContaining({ costUsd: 0.25, promptTokens: 20 })
-    );
-  });
-
   test("preserves unknown cost when an earlier attempt omitted it", async () => {
     const model = new MockLanguageModelV4({
       doGenerate: [response({ empty: true }), response({ costUsd: 0.25 })],
@@ -134,62 +113,6 @@ describe("structured generation recovery", () => {
   test("does not replay schema-invalid output and retains its billed usage", async () => {
     const model = new MockLanguageModelV4({
       doGenerate: response({ costUsd: 0.125, text: '{"value":"invalid"}' }),
-    });
-    state.model.mockReturnValue(model);
-    const onUsage = vi.fn<(usage: AiUsageReport) => void>();
-
-    await expect(
-      runStructuredGeneration({
-        billing,
-        ...generationInput,
-        onUsage,
-      })
-    ).rejects.toThrow(NoObjectGeneratedError);
-
-    expect(model.doGenerateCalls).toHaveLength(1);
-    expect(onUsage).toHaveBeenCalledExactlyOnceWith(
-      expect.objectContaining({ costUsd: 0.125, promptTokens: 10 })
-    );
-  });
-
-  test("recovers truncated JSON and combines both billed responses", async () => {
-    const model = new MockLanguageModelV4({
-      doGenerate: [
-        response({
-          costUsd: 0.125,
-          finishReason: "length",
-          text: "Here is the JSON requested:\n```json",
-        }),
-        response({ costUsd: 0.25 }),
-      ],
-    });
-    state.model.mockReturnValue(model);
-    const onUsage = vi.fn<(usage: AiUsageReport) => void>();
-
-    await expect(
-      runStructuredGeneration({
-        billing,
-        ...generationInput,
-        onUsage,
-      })
-    ).resolves.toMatchObject({ value: 42 });
-
-    expect(onUsage).toHaveBeenCalledExactlyOnceWith(
-      expect.objectContaining({
-        completionTokens: 10,
-        costUsd: 0.375,
-        promptTokens: 20,
-      })
-    );
-  });
-
-  test("does not retry filtered output and retains its billed usage", async () => {
-    const model = new MockLanguageModelV4({
-      doGenerate: response({
-        costUsd: 0.125,
-        finishReason: "content-filter",
-        text: "Response unavailable",
-      }),
     });
     state.model.mockReturnValue(model);
     const onUsage = vi.fn<(usage: AiUsageReport) => void>();

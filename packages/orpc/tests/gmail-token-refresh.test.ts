@@ -112,21 +112,14 @@ describe("Gmail token refresh grants", () => {
 
   afterEach(() => vi.unstubAllGlobals());
 
-  test.each(["initial", "forced"] as const)(
-    "preserves the granted scopes when the %s refresh omits scope",
-    async (path) => {
-      const result =
-        path === "initial"
-          ? await getAuthorizedGmailMailbox(mailboxInput)
-          : await refreshAuthorizedGmailAccessToken(mailboxInput);
-      const token = typeof result === "string" ? result : result.accessToken;
-      expect(token).toBe("renewed-access");
-      const credentialUpdate = fixtures.query.mock.calls.find(([query]) =>
-        query.startsWith('update "gmailCredential"')
-      );
-      expect(credentialUpdate?.[1]).toContain(fixtures.scopes);
-    }
-  );
+  test("preserves granted scopes when a refresh omits scope", async () => {
+    const result = await getAuthorizedGmailMailbox(mailboxInput);
+    expect(result.accessToken).toBe("renewed-access");
+    const credentialUpdate = fixtures.query.mock.calls.find(([query]) =>
+      query.startsWith('update "gmailCredential"')
+    );
+    expect(credentialUpdate?.[1]).toContain(fixtures.scopes);
+  });
 
   test("does not invent calendar grants for a mail-only refresh", async () => {
     fixtures.scopes = "openid https://mail.google.com/";

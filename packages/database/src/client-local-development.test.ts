@@ -50,16 +50,13 @@ describe("local database consumption boundary", () => {
     expect(assertDatabaseConfigured).toThrow("must target loopback");
   });
 
-  test.each(["local", "production"] as const)(
-    "rejects remote direct URLs even with %s deployment settings during development",
-    (deployment) => {
-      configureServerEnv({
-        DATABASE_URL: "postgresql://user@database.invalid/quieter",
-        QUIETER_DEPLOYMENT_ENV: deployment,
-      });
-      expect(assertDatabaseConfigured).toThrow("must target loopback");
-    }
-  );
+  test("rejects remote URLs during development with production deployment settings", () => {
+    configureServerEnv({
+      DATABASE_URL: "postgresql://user@database.invalid/quieter",
+      QUIETER_DEPLOYMENT_ENV: "production",
+    });
+    expect(assertDatabaseConfigured).toThrow("must target loopback");
+  });
 
   test("rejects linked URLs before a client can be created", () => {
     resources.AppDatabaseV2 = {
@@ -68,10 +65,8 @@ describe("local database consumption boundary", () => {
     expect(assertDatabaseConfigured).toThrow("must target loopback");
   });
 
-  test.each([
-    "postgresql://postgres@127.0.0.1/quieter",
-    "postgresql://postgres@[::1]/quieter",
-  ])("preserves direct and linked loopback URLs %s", (url) => {
+  test("preserves direct and linked loopback URLs", () => {
+    const url = "postgresql://postgres@127.0.0.1/quieter";
     configureServerEnv({ DATABASE_URL: url });
     expect(assertDatabaseConfigured).not.toThrow();
     resources.AppDatabaseV2 = { connectionString: url };

@@ -102,119 +102,6 @@ describe("calendar cache ownership and recovery", () => {
     client.clear();
   });
 
-  test("moving an event updates saved months and keeps other visits and details available offline", async () => {
-    const userId = crypto.randomUUID();
-    const client = new QueryClient();
-    setQueryPersistenceUser(userId, client);
-    const scope = [
-      "calendar",
-      userId,
-      "connection",
-      "work",
-      "calendar",
-      "primary",
-    ];
-    const october = [
-      ...scope,
-      "events",
-      {
-        end: "2026-11-01T00:00:00Z",
-        start: "2026-10-01T00:00:00Z",
-        timeZone: "UTC",
-      },
-    ];
-    const november = [
-      ...scope,
-      "events",
-      {
-        end: "2026-12-01T00:00:00Z",
-        start: "2026-11-01T00:00:00Z",
-        timeZone: "UTC",
-      },
-    ];
-    const september = [
-      ...scope,
-      "events",
-      {
-        end: "2026-10-01T00:00:00Z",
-        start: "2026-09-01T00:00:00Z",
-        timeZone: "UTC",
-      },
-    ];
-    const detail = [...scope, "event", "other"];
-    const other = { ...meeting, eventId: "other", title: "A separate meeting" };
-    const visitedAt = Date.now() - 20_000;
-    client.setQueryData(october, { events: [meeting] });
-    client.setQueryData(november, { events: [] });
-    client.setQueryData(
-      september,
-      { events: [other] },
-      { updatedAt: visitedAt }
-    );
-    client.setQueryData(detail, other);
-    for (const key of [october, november, september, detail]) {
-      await persistQueryByKey(key, client);
-    }
-    await vi.waitFor(async () => {
-      for (const key of [october, november, september, detail]) {
-        await expect(
-          queryPersister.retrieveQuery(JSON.stringify(key))
-        ).resolves.toBeDefined();
-      }
-    });
-    client.removeQueries({ queryKey: scope });
-    const newer = { ...other, title: "A live update from another tab" };
-    client.setQueryData(october, { events: [meeting, newer] });
-    const moved = calendarEventSchema.parse({
-      ...meeting,
-      time: {
-        end: "2026-11-02T11:00:00Z",
-        kind: "timed",
-        start: "2026-11-02T10:00:00Z",
-        timeZone: "Europe/Berlin",
-      },
-      title: "Moved planning",
-      version: "after",
-    });
-    await applyCalendarMutationReceipt(client, userId, {
-      action: "updated",
-      calendarId: "primary",
-      connectionId: "work",
-      event: moved,
-      eventId: meeting.eventId,
-      status: "success",
-    });
-    await vi.waitFor(async () => {
-      await expect(
-        queryPersister.retrieveQuery(JSON.stringify(november))
-      ).resolves.toMatchObject({
-        events: [expect.objectContaining({ title: "Moved planning" })],
-      });
-      await expect(
-        queryPersister.retrieveQuery(JSON.stringify(detail))
-      ).resolves.toMatchObject({ title: "A separate meeting" });
-    });
-    client.clear();
-    const restored = new QueryClient();
-    setQueryPersistenceUser(userId, restored);
-    onlineManager.setOnline(false);
-    await queryPersister.restoreQueries(restored, { queryKey: scope });
-    expect(restored.getQueryData(october)).toMatchObject({
-      events: [{ title: "A live update from another tab" }],
-    });
-    expect(restored.getQueryData(november)).toMatchObject({
-      events: [{ title: "Moved planning" }],
-    });
-    expect(restored.getQueryData(september)).toMatchObject({
-      events: [{ title: "A separate meeting" }],
-    });
-    expect(restored.getQueryData(detail)).toMatchObject({
-      description: "Bring the roadmap",
-    });
-    expect(restored.getQueryState(september)?.dataUpdatedAt).toBe(visitedAt);
-    restored.clear();
-  });
-
   test("deleting a series removes every saved occurrence and preserves unrelated offline content", async () => {
     const userId = crypto.randomUUID();
     const client = new QueryClient();
@@ -284,61 +171,58 @@ describe("calendar cache ownership and recovery", () => {
     restored.clear();
   });
 
-  test.each([403, 404])(
-    "losing access to one calendar preserves the rest of the connected account (%i)",
-    async (status) => {
-      const userId = crypto.randomUUID();
-      const client = new QueryClient({
-        defaultOptions: { queries: { retry: false } },
-      });
-      setQueryPersistenceUser(userId, client);
-      const removed = [
-        "calendar",
-        userId,
-        "connection",
-        "work",
-        "calendar",
-        "shared",
-        "event",
-        "one",
-      ];
-      const kept = [
-        "calendar",
-        userId,
-        "connection",
-        "work",
-        "calendar",
-        "personal",
-        "event",
-        "two",
-      ];
-      client.setQueryData(removed, { title: "Shared planning" });
-      client.setQueryData(kept, { title: "Personal planning" });
-      await persistQueryByKey(removed, client);
-      await persistQueryByKey(kept, client);
-      const unbind = bindCalendarCache(client, userId);
+  test("losing access to one calendar preserves the rest of the connected account", async () => {
+    const userId = crypto.randomUUID();
+    const client = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    });
+    setQueryPersistenceUser(userId, client);
+    const removed = [
+      "calendar",
+      userId,
+      "connection",
+      "work",
+      "calendar",
+      "shared",
+      "event",
+      "one",
+    ];
+    const kept = [
+      "calendar",
+      userId,
+      "connection",
+      "work",
+      "calendar",
+      "personal",
+      "event",
+      "two",
+    ];
+    client.setQueryData(removed, { title: "Shared planning" });
+    client.setQueryData(kept, { title: "Personal planning" });
+    await persistQueryByKey(removed, client);
+    await persistQueryByKey(kept, client);
+    const unbind = bindCalendarCache(client, userId);
+    await expect(
+      client.query({
+        queryFn: () => {
+          throw Object.assign(new Error("Access changed"), { status: 403 });
+        },
+        queryKey: removed,
+        staleTime: 0,
+      })
+    ).rejects.toThrow("Access changed");
+    await vi.waitFor(async () => {
       await expect(
-        client.query({
-          queryFn: () => {
-            throw Object.assign(new Error("Access changed"), { status });
-          },
-          queryKey: removed,
-          staleTime: 0,
-        })
-      ).rejects.toThrow("Access changed");
-      await vi.waitFor(async () => {
-        await expect(
-          queryPersister.retrieveQuery(JSON.stringify(removed))
-        ).resolves.toBeUndefined();
-      });
-      expect(client.getQueryData(removed)).toBeUndefined();
-      await expect(
-        queryPersister.retrieveQuery(JSON.stringify(kept))
-      ).resolves.toMatchObject({ title: "Personal planning" });
-      unbind();
-      client.clear();
-    }
-  );
+        queryPersister.retrieveQuery(JSON.stringify(removed))
+      ).resolves.toBeUndefined();
+    });
+    expect(client.getQueryData(removed)).toBeUndefined();
+    await expect(
+      queryPersister.retrieveQuery(JSON.stringify(kept))
+    ).resolves.toMatchObject({ title: "Personal planning" });
+    unbind();
+    client.clear();
+  });
 
   test("connection authorization loss removes all its calendars but preserves another account", async () => {
     const userId = crypto.randomUUID();

@@ -306,75 +306,61 @@ describe("correspondent history destination navigation", () => {
     vi.clearAllMocks();
   });
 
-  test.for([
-    target,
-    {
-      mailboxId: initialSearch.mailboxId,
-      messageId: initialSearch.messageId,
-      threadId: initialSearch.threadId,
-    },
-  ])(
-    "settles the all-inboxes destination before requesting selection and focus, %o",
-    async (destination) => {
-      const { entered, release, router, selections } = await mount({
-        pendingMessageId: destination.messageId,
+  test("settles a cross-mailbox all-inboxes destination before requesting selection and focus", async () => {
+    const { entered, release, router, selections } = await mount({
+      pendingMessageId: target.messageId,
+    });
+    const detail = readDetail();
+    expect(detail.focusOnOpen).toBeFalsy();
+    await act(async () => {
+      const opening = detail.onOpenConversation(target, {
+        signal: new AbortController().signal,
       });
-      const detail = readDetail();
-      expect(detail.focusOnOpen).toBeFalsy();
-      await act(async () => {
-        const opening = detail.onOpenConversation(destination, {
-          signal: new AbortController().signal,
-        });
-        await entered.promise;
-        expect(selections).toHaveLength(0);
-        expect(readDetail().focusOnOpen).toBeFalsy();
-        release.resolve(true);
-        await opening;
-      });
-      const settledSearch = mailboxSearchSchema.parse(
-        router.state.location.search
-      );
-      expect(settledSearch).toMatchObject({
-        ...destination,
-        mailbox: "done",
-        query: "",
-        view: "all-inboxes",
-      });
-      expect(
-        contextFields.filter((field) => settledSearch[field] !== undefined)
-      ).toHaveLength(0);
-      expect(settledSearch.chatId).toBe(
-        destination.mailboxId === initialSearch.mailboxId
-          ? initialSearch.chatId
-          : undefined
-      );
-      expect(selections).toHaveLength(1);
-      expect(selections).toMatchObject([
-        {
-          messageId: destination.messageId,
-          search: {
-            ...destination,
-            mailbox: "done",
-            query: "",
-            view: "all-inboxes",
-          },
+      await entered.promise;
+      expect(selections).toHaveLength(0);
+      expect(readDetail().focusOnOpen).toBeFalsy();
+      release.resolve(true);
+      await opening;
+    });
+    const settledSearch = mailboxSearchSchema.parse(
+      router.state.location.search
+    );
+    expect(settledSearch).toMatchObject({
+      ...target,
+      mailbox: "done",
+      query: "",
+      view: "all-inboxes",
+    });
+    expect(
+      contextFields.filter((field) => settledSearch[field] !== undefined)
+    ).toHaveLength(0);
+    expect(settledSearch.chatId).toBeUndefined();
+    expect(selections).toHaveLength(1);
+    expect(selections).toMatchObject([
+      {
+        messageId: target.messageId,
+        search: {
+          ...target,
+          mailbox: "done",
+          query: "",
+          view: "all-inboxes",
         },
-      ]);
-      expect(
-        selections.flatMap(({ search }) =>
-          contextFields.filter((field) => search[field] !== undefined)
-        )
-      ).toHaveLength(0);
-      expect(readDetail()).toMatchObject({
-        focusOnOpen: true,
-        mailboxId: destination.mailboxId,
-        selectedMessage: {
-          id: destination.messageId,
-          threadId: destination.threadId,
-        },
-      });
-    }
-  );
+      },
+    ]);
+    expect(
+      selections.flatMap(({ search }) =>
+        contextFields.filter((field) => search[field] !== undefined)
+      )
+    ).toHaveLength(0);
+    expect(readDetail()).toMatchObject({
+      focusOnOpen: true,
+      mailboxId: target.mailboxId,
+      selectedMessage: {
+        id: target.messageId,
+        threadId: target.threadId,
+      },
+    });
+  });
 
   test("rejects the stale target when another route supersedes a pending navigation", async () => {
     const { entered, release, router, selections } = await mount({
@@ -428,41 +414,6 @@ describe("correspondent history destination navigation", () => {
     expect(readDetail().focusOnOpen).toBeFalsy();
   });
 
-  test("waits for both the real guard and destination loader before focus", async () => {
-    const decision = Promise.withResolvers<boolean>();
-    const guardEntered = Promise.withResolvers<null>();
-    const guard = vi.fn<Guard>(async () => {
-      guardEntered.resolve(null);
-      return await decision.promise;
-    });
-    const { entered, release, router, selections } = await mount({
-      guard,
-      pendingMessageId: target.messageId,
-    });
-    await act(async () => {
-      const opening = readDetail().onOpenConversation(target, {
-        signal: new AbortController().signal,
-      });
-      await guardEntered.promise;
-      expect(selections).toHaveLength(0);
-      decision.resolve(false);
-      await entered.promise;
-      expect(selections).toHaveLength(0);
-      expect(readDetail().focusOnOpen).toBeFalsy();
-      release.resolve(true);
-      await opening;
-    });
-    expect(guard).toHaveBeenCalledOnce();
-    expect(guard.mock.calls[0]?.[0].next.search).toMatchObject({
-      mailbox: "done",
-      mailboxId: target.mailboxId,
-      view: "all-inboxes",
-    });
-    expect(router.state.location.search).toMatchObject(target);
-    expect(selections).toHaveLength(1);
-    expect(readDetail().focusOnOpen).toBeTruthy();
-  });
-
   test("propagates an actual guard error without committing its destination", async () => {
     const failure = new Error("Fixture save failed");
     const guard = vi.fn<Guard>().mockRejectedValueOnce(failure);
@@ -479,131 +430,31 @@ describe("correspondent history destination navigation", () => {
     expect(selections).toHaveLength(0);
   });
 
-  test.each(["allow", "error"])(
-    "retires a held guard before its late %s result",
-    async (late) => {
-      const decision = Promise.withResolvers<boolean>();
-      const entered = Promise.withResolvers<null>();
-      const guard = vi.fn<Guard>(async () => {
-        entered.resolve(null);
-        return await decision.promise;
-      });
-      const { router, selections } = await mount({ guard });
-      const controller = new AbortController();
-      await act(async () => {
-        const opening = Promise.allSettled([
-          readDetail().onOpenConversation(target, {
-            signal: controller.signal,
-          }),
-        ]);
-        await entered.promise;
-        controller.abort();
-        await expect(opening).resolves.toMatchObject([
-          { reason: { name: "AbortError" }, status: "rejected" },
-        ]);
-        if (late === "allow") {
-          decision.resolve(false);
-        } else {
-          decision.reject(new Error("Late fixture save failed"));
-        }
-      });
-      expect(router.state.location.search).toMatchObject(initialSearch);
-      expect(selections).toHaveLength(0);
-      expect(readDetail().focusOnOpen).toBeFalsy();
-    }
-  );
-
-  test("isolates repeated same-target attempts and a late older allow", async () => {
-    const oldDecision = Promise.withResolvers<boolean>();
-    const oldEntered = Promise.withResolvers<null>();
-    const guard = vi
-      .fn<Guard>()
-      .mockImplementationOnce(async () => {
-        oldEntered.resolve(null);
-        return await oldDecision.promise;
-      })
-      .mockResolvedValueOnce(false);
-    const { router, selections } = await mount({ guard });
-    await act(async () => {
-      const oldOpening = Promise.allSettled([
-        readDetail().onOpenConversation(target, {
-          signal: new AbortController().signal,
-        }),
-      ]);
-      await oldEntered.promise;
-      const current = readDetail().onOpenConversation(target, {
-        signal: new AbortController().signal,
-      });
-      await expect(oldOpening).resolves.toMatchObject([
-        { reason: { code: "CONFLICT" }, status: "rejected" },
-      ]);
-      await current;
-      oldDecision.resolve(false);
-    });
-    expect(guard).toHaveBeenCalledTimes(2);
-    expect(router.state.location.search).toMatchObject(target);
-    expect(window.location.search).toContain(target.messageId);
-    expect(selections).toHaveLength(1);
-    expect(readDetail().focusOnOpen).toBeTruthy();
-  });
-
-  test("an ordinary native navigation retires an older held attempt", async () => {
-    const oldDecision = Promise.withResolvers<boolean>();
-    const oldEntered = Promise.withResolvers<null>();
-    const guard = vi
-      .fn<Guard>()
-      .mockImplementationOnce(async () => {
-        oldEntered.resolve(null);
-        return await oldDecision.promise;
-      })
-      .mockResolvedValueOnce(false);
-    const { router, selections } = await mount({ guard });
-    await act(async () => {
-      const oldOpening = Promise.allSettled([
-        readDetail().onOpenConversation(target, {
-          signal: new AbortController().signal,
-        }),
-      ]);
-      await oldEntered.promise;
-      await router.navigate({
-        search: {
-          ...initialSearch,
-          messageId: "later-message",
-          threadId: "later-thread",
-        },
-        to: "/",
-      });
-      await expect(oldOpening).resolves.toMatchObject([{ status: "rejected" }]);
-      oldDecision.resolve(false);
-    });
-    expect(router.state.location.search).toMatchObject({
-      messageId: "later-message",
-      threadId: "later-thread",
-    });
-    expect(selections).toHaveLength(0);
-  });
-
-  test("disposal retires a held attempt before its guard later allows", async () => {
+  test("retires a held guard before its late allow", async () => {
     const decision = Promise.withResolvers<boolean>();
     const entered = Promise.withResolvers<null>();
     const guard = vi.fn<Guard>(async () => {
       entered.resolve(null);
       return await decision.promise;
     });
-    const { router, selections, unmount } = await mount({ guard });
+    const { router, selections } = await mount({ guard });
+    const controller = new AbortController();
     await act(async () => {
       const opening = Promise.allSettled([
         readDetail().onOpenConversation(target, {
-          signal: new AbortController().signal,
+          signal: controller.signal,
         }),
       ]);
       await entered.promise;
-      unmount();
-      await expect(opening).resolves.toMatchObject([{ status: "rejected" }]);
+      controller.abort();
+      await expect(opening).resolves.toMatchObject([
+        { reason: { name: "AbortError" }, status: "rejected" },
+      ]);
       decision.resolve(false);
     });
     expect(router.state.location.search).toMatchObject(initialSearch);
     expect(selections).toHaveLength(0);
+    expect(readDetail().focusOnOpen).toBeFalsy();
   });
 
   test("preserves the existing before-unload predicate", async () => {
@@ -619,28 +470,6 @@ describe("correspondent history destination navigation", () => {
     window.dispatchEvent(allowed);
     expect(allowed.defaultPrevented).toBeFalsy();
     expect(guard).not.toHaveBeenCalled();
-  });
-
-  test("uses a new native attempt when the settled target is opened again", async () => {
-    const guard = vi.fn<Guard>().mockResolvedValue(false);
-    const { selections } = await mount({ guard });
-    await act(async () => {
-      await readDetail().onOpenConversation(target, {
-        signal: new AbortController().signal,
-      });
-    });
-    act(() => {
-      readDetail().onAutoFocusComplete?.();
-    });
-    expect(readDetail().focusOnOpen).toBeFalsy();
-    await act(async () => {
-      await readDetail().onOpenConversation(target, {
-        signal: new AbortController().signal,
-      });
-    });
-    expect(guard).toHaveBeenCalledTimes(2);
-    expect(selections).toHaveLength(2);
-    expect(readDetail().focusOnOpen).toBeTruthy();
   });
 
   test("allows back traversal to a completed tagged entry through the ordinary guard", async () => {

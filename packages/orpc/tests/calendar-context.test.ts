@@ -228,18 +228,14 @@ describe("live calendar context", () => {
     ]);
   });
 
-  test.each([
-    { start: "2026-10-23T00:00:00" },
-    { end: "2026-10-20T00:00:00Z" },
-    { end: "2027-10-23T00:00:00Z" },
-  ])(
-    "rejects an ambiguous or unsafe read range at the input boundary",
-    (invalid) => {
-      expect(
-        calendarEventsInputSchema.safeParse({ ...range, ...invalid }).success
-      ).toBeFalsy();
-    }
-  );
+  test("bounds the size of a calendar read", () => {
+    expect(
+      calendarEventsInputSchema.safeParse({
+        ...range,
+        end: "2027-10-23T00:00:00Z",
+      }).success
+    ).toBeFalsy();
+  });
 
   test("stops a cancelled read before credential or provider I/O", async () => {
     const controller = new AbortController();

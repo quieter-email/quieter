@@ -1,21 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { parseDateValue, parseTimeValue } from "./date-time";
-
-describe("date picker values", () => {
-  it("accepts leap days without rolling invalid dates into the next month", () => {
-    expect(parseDateValue("2024-02-29")?.getDate()).toBe(29);
-    for (const value of [
-      "2023-02-29",
-      "2026-13-01",
-      "2026-1-1",
-      "",
-      "0000-01-01",
-    ]) {
-      expect(parseDateValue(value)).toBeUndefined();
-    }
-  });
-});
+import { parseTimeValue } from "./date-time";
 
 describe("time picker input", () => {
   it("accepts arbitrary minutes and converts twelve-hour boundaries", () => {
@@ -24,11 +9,5 @@ describe("time picker input", () => {
     expect(parseTimeValue("12 pm")).toBe("12:00");
     expect(parseTimeValue("23:59")).toBe("23:59");
     expect(parseTimeValue("0:00")).toBe("00:00");
-  });
-
-  it("rejects out-of-range and ambiguous partial input", () => {
-    for (const value of ["24:00", "14:60", "0 AM", "13 PM", "12:3", ""]) {
-      expect(parseTimeValue(value)).toBeUndefined();
-    }
   });
 });

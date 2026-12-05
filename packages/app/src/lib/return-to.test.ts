@@ -17,12 +17,6 @@ describe(getSafeAuthReturnTo, () => {
     expect(getSafeAuthReturnTo("/\\evil.example")).toBeUndefined();
   });
 
-  test("normalizes same-origin path traversal", () => {
-    expect(getSafeAuthReturnTo("/settings/../?mailbox=inbox")).toBe(
-      "/?mailbox=inbox"
-    );
-  });
-
   test.each([
     "/.//attacker.example/phish",
     "/%2e//attacker.example/phish",

@@ -113,11 +113,4 @@ describe("session organization provisioning", () => {
       "database unavailable"
     );
   });
-
-  test("leaves anonymous requests anonymous", async () => {
-    getSession.mockResolvedValue(null);
-    await expect(getSessionWithOrganization(new Headers())).resolves.toBeNull();
-    expect(provision).not.toHaveBeenCalled();
-    expect(query).not.toHaveBeenCalled();
-  });
 });

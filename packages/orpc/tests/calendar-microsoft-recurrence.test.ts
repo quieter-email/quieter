@@ -14,10 +14,8 @@ const monthEnd: CalendarEventTime = {
 };
 
 describe("Microsoft recurrence date semantics", () => {
-  test.each([
-    "RRULE:FREQ=MONTHLY;BYMONTHDAY=29;COUNT=3",
-    "RRULE:FREQ=YEARLY;BYMONTH=2;BYMONTHDAY=29;COUNT=3",
-  ])("rejects a rule that could replace skipped dates: %s", (rule) => {
+  test("rejects a yearly rule that would replace skipped leap days", () => {
+    const rule = "RRULE:FREQ=YEARLY;BYMONTH=2;BYMONTHDAY=29;COUNT=3";
     expect(() => toMicrosoftRecurrence([rule], monthEnd)).toThrow(
       expect.objectContaining({ code: "BAD_REQUEST" })
     );

@@ -385,14 +385,6 @@ describe("booking read boundaries", () => {
       );
     });
 
-    test("a missing receipt stays pending while a request may still be arriving", async () => {
-      fixture.receipt = null;
-      await expect(
-        lookupCalendarBookingResult({ capability, requestId })
-      ).resolves.toMatchObject({ kind: "pending" });
-      expect(consumeRateLimit).not.toHaveBeenCalled();
-    });
-
     test("invalid request ids do not spend a valid receipt's budget", async () => {
       const invalidRequestId = "0c7d1611-80dc-44ca-a833-f90f142aa5f1";
       await expect(

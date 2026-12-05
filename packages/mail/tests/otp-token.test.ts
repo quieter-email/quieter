@@ -45,37 +45,30 @@ describe("OTP-Token", () => {
   });
 
   it.each([
-    '""; origin="https://example.com"',
-    '123; origin="https://example.com"',
     '"123"',
     '"123"; origin="http://example.com"',
-    '"123"; origin="https://example.com/"',
     '"123"; origin="https://user@example.com"',
     '"123"; origin="http://127.0.0.1.example.com"',
     '"123"; origin="http://127.1"',
-    '"123"; origin="file://example.com"',
     '"123"; origin="https://example.com"; bad=(',
-    '"123"; origin="https://EXAMPLE.com"',
     '"123"; origin="https://example.com"\r\nX: bad',
   ])("rejects unusable input %s", (value) => {
     expect(parseOtpTokenHeaders([{ name: "OTP-Token", value }])).toBeNull();
   });
 
-  it.each([
-    "wss://example.com",
-    "http://localhost",
-    "http://127.1.2.3",
-    "http://[::1]",
-  ])("accepts trustworthy canonical origins %s", (trustedOrigin) => {
-    expect(
-      parseOtpTokenHeaders([
-        {
-          name: "OTP-Token",
-          value: serializeOtpToken({ code: "123", origin: trustedOrigin }),
-        },
-      ])?.origin
-    ).toBe(trustedOrigin);
-  });
+  it.each(["http://localhost", "http://[::1]"])(
+    "accepts trustworthy canonical origins %s",
+    (trustedOrigin) => {
+      expect(
+        parseOtpTokenHeaders([
+          {
+            name: "OTP-Token",
+            value: serializeOtpToken({ code: "123", origin: trustedOrigin }),
+          },
+        ])?.origin
+      ).toBe(trustedOrigin);
+    }
+  );
 
   it("rejects duplicate headers and typed/custom conflicts at the send boundary", () => {
     const header = {

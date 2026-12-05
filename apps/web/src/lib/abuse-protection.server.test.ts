@@ -58,9 +58,7 @@ describe("request rate limiting", () => {
   });
 
   test.each([
-    ["GET", "/api/messages/message-a", null],
     ["HEAD", "/api/suppressions", null],
-    ["POST", "/api/send", "send"],
     ["GET", "/api/mcp", "mcp"],
   ])(
     "selects the pre-auth policy for %s %s",

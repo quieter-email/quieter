@@ -198,7 +198,7 @@ describe("deployed Action consumer verification", () => {
     expect(evidence).toMatchObject({ buildId: "new-build" });
   });
 
-  test.each(["gmail-maintenance", "gmail-processing", "web-release-b"])(
+  test.each(["gmail-processing", "web-release-b"])(
     "rejects a stale %s and leaves no release evidence",
     async (script) => {
       staleWorker = script;

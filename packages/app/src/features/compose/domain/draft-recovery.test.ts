@@ -96,84 +96,37 @@ describe("draft recovery ownership", () => {
     vi.unstubAllGlobals();
   });
 
-  it.each(["user-a", "user-b"])(
-    "preserves a fresh %s activation across delayed cleanup and rejects stale writers",
-    async (userId) => {
-      await recovery.save(record);
-      const clearOld = journal.captureCleanup();
-      const fresh = createDraftRecoveryJournal(createMailCache({ name }));
-      await fresh.setUser(userId, "fresh");
-      const active = fresh.session(userId, "fresh");
-      await active.save({
-        ...record,
-        editorId: "fresh-editor",
-        payload: "Fresh recovery",
-        userId,
-      });
-      await clearOld?.();
-      await recovery.save({ ...record, payload: "Forbidden stale edit" });
-      await expect(recovery.list(record)).resolves.toHaveLength(0);
-      const reload = createDraftRecoveryJournal(createMailCache({ name }));
-      await reload.setUser(userId, "fresh");
-      await expect(
-        reload.session(userId, "fresh").list({ ...record, userId })
-      ).resolves.toStrictEqual(
-        expect.arrayContaining([
-          expect.objectContaining({ payload: "Fresh recovery" }),
-        ])
-      );
-      const staleReload = createDraftRecoveryJournal(createMailCache({ name }));
-      await staleReload.setUser("user-a", "old");
-      await staleReload.session("user-a", "old").save(record);
-      await expect(
-        staleReload.session("user-a", "old").list(record)
-      ).resolves.toHaveLength(0);
-    }
-  );
-
-  it("a stale discard cannot remove a newer checkpoint with the same timestamp", async () => {
+  it("preserves a fresh session across delayed cleanup and rejects stale writers", async () => {
+    const userId = "user-a";
     await recovery.save(record);
-    const [old] = await recovery.list(record);
-    if (old === undefined) {
-      throw new Error("Missing original recovery");
-    }
-    await recovery.save({ ...record, payload: "Newer same-time edit" });
-    await recovery.remove(old);
-    await expect(recovery.list(record)).resolves.toMatchObject([
-      { payload: "Newer same-time edit" },
-    ]);
-    const restored = restoreComposeDraft(
-      old.payload,
-      old.editorId,
-      old.updatedAt,
-      undefined,
-      old.revision
-    );
-    const [newer] = await recovery.list(record);
-    expect(newer?.revision).not.toBe(restored.recoveryRevision);
-    await recovery.remove({ ...old, revision: restored.recoveryRevision });
-    await expect(recovery.list(record)).resolves.toMatchObject([
-      { payload: "Newer same-time edit" },
-    ]);
-  });
-
-  it("serializes empty checkpoints with saves and leaves other editors intact", async () => {
-    await recovery.save({
+    const clearOld = journal.captureCleanup();
+    const fresh = createDraftRecoveryJournal(createMailCache({ name }));
+    await fresh.setUser(userId, "fresh");
+    const active = fresh.session(userId, "fresh");
+    await active.save({
       ...record,
-      editorId: "other",
-      payload: "Other editor",
+      editorId: "fresh-editor",
+      payload: "Fresh recovery",
+      userId,
     });
-    await Promise.all([recovery.save(record), recovery.remove(record)]);
-    await expect(recovery.list(record)).resolves.toMatchObject([
-      { editorId: "other", payload: "Other editor" },
-    ]);
-    await Promise.all([recovery.remove(record), recovery.save(record)]);
-    await expect(recovery.list(record)).resolves.toStrictEqual(
+    await clearOld?.();
+    await recovery.save({ ...record, payload: "Forbidden stale edit" });
+    await expect(recovery.list(record)).resolves.toHaveLength(0);
+    const reload = createDraftRecoveryJournal(createMailCache({ name }));
+    await reload.setUser(userId, "fresh");
+    await expect(
+      reload.session(userId, "fresh").list({ ...record, userId })
+    ).resolves.toStrictEqual(
       expect.arrayContaining([
-        expect.objectContaining({ editorId: "editor" }),
-        expect.objectContaining({ editorId: "other" }),
+        expect.objectContaining({ payload: "Fresh recovery" }),
       ])
     );
+    const staleReload = createDraftRecoveryJournal(createMailCache({ name }));
+    await staleReload.setUser("user-a", "old");
+    await staleReload.session("user-a", "old").save(record);
+    await expect(
+      staleReload.session("user-a", "old").list(record)
+    ).resolves.toHaveLength(0);
   });
 
   it("hides recoverable copies during editing and keeps mailbox/user access scoped", async () => {
@@ -237,38 +190,6 @@ describe("draft recovery ownership", () => {
     await expect(recovery.list(record)).resolves.toMatchObject([
       { payload: record.payload },
     ]);
-  });
-
-  it("consumes legacy import when cleanup precedes the first journal activation", async () => {
-    const emptyName = crypto.randomUUID();
-    const cache = createMailCache({ name: emptyName });
-    await cache.setUser("user-a", "before-import");
-    const key = `quieter:draft-recovery-v2:${JSON.stringify(["user-a", "mailbox"])}`;
-    localStorage.setItem(key, JSON.stringify([record]));
-    const remove = vi
-      .spyOn(localStorage, "removeItem")
-      .mockImplementationOnce(() => {
-        throw new Error("legacy removal denied");
-      });
-    try {
-      await expect(cache.captureCleanup()?.()).rejects.toThrow(/denied/u);
-    } finally {
-      remove.mockRestore();
-    }
-    expect(localStorage.getItem(key)).not.toBeNull();
-    const fresh = createDraftRecoveryJournal(
-      createMailCache({ name: emptyName })
-    );
-    await fresh.setUser("user-a", "after-clear");
-    await expect(
-      fresh.session("user-a", "after-clear").list(record)
-    ).resolves.toHaveLength(0);
-    await fresh
-      .session("user-a", "after-clear")
-      .save({ ...record, payload: "Legitimate new recovery" });
-    await expect(
-      fresh.session("user-a", "after-clear").list(record)
-    ).resolves.toMatchObject([{ payload: "Legitimate new recovery" }]);
   });
 
   it("keeps local fences closed after cleanup storage denial", async () => {

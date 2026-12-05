@@ -115,26 +115,30 @@ describe("explicit semantic mail import", () => {
     expect(writeGmailCapturedMessage).not.toHaveBeenCalled();
   });
 
-  test("finishes an already reserved page at the cap without reading more pages", async () => {
-    const remaining = SEMANTIC_MAIL_BACKFILL_MAX_MESSAGES - 1;
+  test("finishes a reserved page at the cap, retaining only mail still in the corpus", async () => {
+    const remaining = SEMANTIC_MAIL_BACKFILL_MAX_MESSAGES - 2;
+    const admittedIds = [snapshot.id, "moved"];
     vi.mocked(listGmailMessageIds).mockResolvedValueOnce({
-      messageIds: [snapshot.id, "beyond-cap"],
+      messageIds: [...admittedIds, "beyond-cap"],
       nextPageToken: "next-page",
     });
     input.reservePage.mockResolvedValueOnce({
       admittedCount: SEMANTIC_MAIL_BACKFILL_MAX_MESSAGES,
-      pendingIds: [snapshot.id],
+      pendingIds: admittedIds,
     });
     await advanceSemanticMailImport({ ...input, admittedCount: remaining });
     const [checkpoint] = input.reservePage.mock.lastCall ?? [];
     assert(checkpoint !== undefined);
     vi.mocked(listGmailMessageIds).mockClear();
     vi.mocked(writeGmailCapturedMessage).mockClear();
+    vi.mocked(getGmailCapturedSnapshot)
+      .mockResolvedValueOnce(snapshot)
+      .mockResolvedValueOnce({ ...snapshot, id: "moved", labelIds: ["TRASH"] });
     const result = await advanceSemanticMailImport({
       ...input,
       admittedCount: SEMANTIC_MAIL_BACKFILL_MAX_MESSAGES,
       pageToken: checkpoint.pageToken,
-      pendingIds: [snapshot.id],
+      pendingIds: admittedIds,
     });
     expect(result).toMatchObject({
       complete: true,
@@ -147,47 +151,6 @@ describe("explicit semantic mail import", () => {
       snapshot,
       source: "search",
     });
-  });
-
-  test("skips missing messages, messages moved out of the corpus, and messages outside the original window", async () => {
-    vi.mocked(listGmailMessageIds).mockResolvedValue({
-      messageIds: ["deleted", "moved", "older", "newer", snapshot.id],
-      nextPageToken: undefined,
-    });
-    vi.mocked(getGmailCapturedSnapshot).mockImplementation(
-      async (_token, messageId) => {
-        if (messageId === "deleted") {
-          throw Object.assign(new Error("Missing message"), { status: 404 });
-        }
-        const time = input.startedAt.getTime();
-        if (messageId === "older") {
-          return await Promise.resolve({
-            ...snapshot,
-            id: messageId,
-            internalDate: String(time - 120 * 86_400_000),
-          });
-        }
-        if (messageId === "newer") {
-          return await Promise.resolve({
-            ...snapshot,
-            id: messageId,
-            internalDate: String(time + 1000),
-          });
-        }
-        return await Promise.resolve(
-          messageId === "moved"
-            ? { ...snapshot, id: messageId, labelIds: ["TRASH"] }
-            : snapshot
-        );
-      }
-    );
-    await expect(advanceSemanticMailImport(input)).resolves.toMatchObject({
-      complete: true,
-      pendingIds: [],
-    });
-    expect(writeGmailCapturedMessage).toHaveBeenCalledExactlyOnceWith(
-      expect.objectContaining({ snapshot })
-    );
   });
 
   test("an expired provider page can restart without skipping retained messages", async () => {

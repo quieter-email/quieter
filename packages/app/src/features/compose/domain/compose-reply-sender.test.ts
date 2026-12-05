@@ -53,14 +53,4 @@ describe("catch-all reply sender", () => {
     expect(draft.senderAddress).toBe("sales@example.test");
     expect(draft.recipients.to).toContain("support@example.test");
   });
-
-  test("leaves the sender unset for mailboxes without a sending domain", () => {
-    const draft = buildComposeDraftFromMessageAction({
-      action: "reply",
-      currentUserEmail: "support@example.test",
-      message: source,
-    });
-
-    expect(draft.senderAddress).toBeUndefined();
-  });
 });

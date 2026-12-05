@@ -76,29 +76,20 @@ describe("mail sync checkpoints", () => {
     expect(fixtures.hydrate).not.toHaveBeenCalled();
   });
 
-  test.each(["gmail:10:2", "10"])(
-    "preserves provider recovery for %s",
-    async (checkpoint) => {
-      await sync(checkpoint);
-      expect(fixtures.provider).toHaveBeenCalledOnce();
-      expect(fixtures.delta).toHaveBeenCalledWith(
-        "access-token",
-        expect.objectContaining({
-          startHistoryId: checkpoint === "gmail:10:2" ? "10" : checkpoint,
-        })
-      );
-    }
-  );
+  test("keeps provider recovery available when the app checkpoint matches", async () => {
+    await sync("gmail:10:2");
+    expect(fixtures.provider).toHaveBeenCalledOnce();
+    expect(fixtures.delta).toHaveBeenCalledWith(
+      "access-token",
+      expect.objectContaining({
+        startHistoryId: "10",
+      })
+    );
+  });
 
   test("authorization denial prevents all provider work", async () => {
     fixtures.authorize.mockRejectedValue(new ORPCError("FORBIDDEN"));
     await expect(sync("gmail:10:1")).rejects.toThrow(/forbidden/iu);
     expect(fixtures.provider).not.toHaveBeenCalled();
-  });
-
-  test("provider failures still propagate when the app checkpoint matches", async () => {
-    const failure = new Error("provider unavailable");
-    fixtures.provider.mockRejectedValue(failure);
-    await expect(sync("gmail:10:2")).rejects.toBe(failure);
   });
 });

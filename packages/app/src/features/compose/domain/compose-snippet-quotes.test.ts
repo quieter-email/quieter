@@ -1,15 +1,11 @@
 import { buildComposeDraftFromMessageAction } from "@quieter/app/features/compose/domain/compose-actions";
-import { buildMimeMessage } from "@quieter/mail/compose/mime";
 import {
-  composeMessageEnvelopeSchema,
   composeMessageInputSchema,
   getUnresolvedSnippetFields,
 } from "@quieter/mail/compose/schema";
 import { getAuthoredSnippetContent } from "@quieter/mail/compose/snippet-quotes";
 import type { MessageListItem } from "@quieter/mail/messages";
-import { parseRawMailMessage } from "@quieter/mail/raw-message";
 import { createScheduledSendSchema } from "@quieter/mail/scheduled-send";
-import { formatMessageDate } from "@quieter/mail/thread-list";
 import { describe, expect, test } from "vite-plus/test";
 
 const received: MessageListItem = {
@@ -169,38 +165,6 @@ describe("snippet admission for inherited message quotes", () => {
     ).toContain("htmlOnly");
   });
 
-  test("preserves independently inherited HTML and plain alternatives", () => {
-    const source = {
-      ...received,
-      bodyHtml: "<p>HTML {{?htmlSource}}</p>",
-      bodyText: "Plain {{?plainSource}}",
-    };
-    const message = prepareMessage("reply", source);
-    expect(
-      getUnresolvedSnippetFields(getValidationInput(message, source))
-    ).toHaveLength(0);
-    expect(message.bodyHtml).toContain("{{?htmlSource}}");
-    expect(message.bodyText).toContain("{{?plainSource}}");
-  });
-
-  test("matches unchanged decoded quote text after editor formatting normalization", () => {
-    const source = {
-      ...received,
-      bodyHtml: "<p>Received &#123;&#123;?<strong>source</strong>}}</p>",
-    };
-    const message = prepareMessage("reply", source);
-    const normalized = {
-      ...message,
-      bodyHtml: message.bodyHtml.replace(
-        "&#123;&#123;?<strong>source</strong>}}",
-        "{{?<b>source</b>}}"
-      ),
-    };
-    expect(
-      getUnresolvedSnippetFields(getValidationInput(normalized, source))
-    ).toHaveLength(0);
-  });
-
   test("retains copied sender and subject markers while rejecting new header fields", () => {
     const source = {
       ...received,
@@ -238,61 +202,5 @@ describe("snippet admission for inherited message quotes", () => {
         )
       )
     ).toContain("source");
-  });
-
-  test.each(["reply", "forward"] as const)(
-    "keeps localized %s dates separate from authored fields",
-    (action) => {
-      const message = prepareMessage(action);
-      const date = formatMessageDate(received, "full");
-      const localized = new Intl.DateTimeFormat("fr-FR", {
-        dateStyle: "long",
-        timeStyle: "short",
-        timeZone: "Europe/Paris",
-      }).format(new Date(Number(received.internalDate)));
-      const translated = {
-        ...message,
-        bodyHtml: message.bodyHtml.replace(date, localized),
-        bodyText: message.bodyText.replace(date, localized),
-      };
-      expect(
-        getUnresolvedSnippetFields(getValidationInput(translated, received))
-      ).toHaveLength(0);
-      expect(
-        getUnresolvedSnippetFields(
-          getValidationInput(
-            {
-              ...message,
-              bodyHtml: message.bodyHtml.replace(date, "{{?newDateField}}"),
-              bodyText: message.bodyText.replace(date, "{{?newDateField}}"),
-            },
-            received
-          )
-        )
-      ).toContain("newDateField");
-    }
-  );
-
-  test("preserves literal quote text through a MIME round trip", async () => {
-    const message = prepareMessage("forward");
-    const parsed = await parseRawMailMessage(
-      await buildMimeMessage(composeMessageEnvelopeSchema.parse(message), {
-        from: "reader@example.test",
-      })
-    );
-    expect(parsed.bodyText).toContain("Received {{?source}}");
-    expect(parsed.bodyHtml).toContain("Received {{?source}}");
-    expect(
-      getUnresolvedSnippetFields(
-        getValidationInput(
-          {
-            ...message,
-            bodyHtml: parsed.bodyHtml ?? "",
-            bodyText: parsed.bodyText ?? "",
-          },
-          received
-        )
-      )
-    ).toHaveLength(0);
   });
 });

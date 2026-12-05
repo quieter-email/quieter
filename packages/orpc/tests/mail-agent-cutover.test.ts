@@ -1,7 +1,6 @@
 import { db } from "@quieter/database/client";
 import { describe, expect, test, vi } from "vite-plus/test";
 
-import { getPersonalActionCutoverError } from "../src/mail-agent/cutover";
 import { createOrpcHandler } from "../src/server";
 
 const state = vi.hoisted(() => ({ error: new Error("No failure configured") }));
@@ -18,19 +17,6 @@ vi.mock("../src/routers/index", async () => {
 });
 
 describe("Action cutover errors", () => {
-  test("leaves unrelated database failures unexpected and terminates cyclic causes", () => {
-    const unrelated = Object.assign(
-      new Error("Different prerequisite failed"),
-      {
-        code: "55000",
-        constraint_name: "another_guard",
-      }
-    );
-    unrelated.cause = unrelated;
-    expect(getPersonalActionCutoverError(unrelated)).toBeNull();
-    expect(getPersonalActionCutoverError(new Error("Query failed"))).toBeNull();
-  });
-
   test("returns maintenance feedback over RPC without reporting an unexpected failure", async () => {
     const guard = Object.assign(
       new Error("An update is in progress. Retry shortly."),

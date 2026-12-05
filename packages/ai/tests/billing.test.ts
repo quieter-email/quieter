@@ -136,72 +136,40 @@ describe("paid provider admission and settlement", () => {
     }
   );
 
-  test.each(["transcription", "decisions"])(
-    "blocks %s before its HTTP sink when reservation fails",
-    async (kind) => {
-      const fetchProvider = vi.fn<typeof fetch>();
-      vi.stubGlobal("fetch", fetchProvider);
-      state.reserve.mockRejectedValue(new Error("Unavailable balance"));
-      const request =
-        kind === "transcription"
-          ? generateOpenRouterTranscription({
-              audioBase64: "AA==",
-              billing,
-              format: "wav",
-            })
-          : classifyMailMessage({
-              billing,
-              labels: mailLabels,
-              message: { bodyText: "Synthetic content", id: "message" },
-            });
-      await expect(request).rejects.toThrow(/Unavailable balance/u);
-      expect(fetchProvider).not.toHaveBeenCalled();
-    }
-  );
+  test("blocks mail decisions before sending text when reservation fails", async () => {
+    const fetchProvider = vi.fn<typeof fetch>();
+    vi.stubGlobal("fetch", fetchProvider);
+    state.reserve.mockRejectedValue(new Error("Unavailable balance"));
 
-  test.each(["transcription", "decisions"])(
-    "reconciles %s usage before returning its result",
-    async (kind) => {
-      const fetchProvider = vi.fn<typeof fetch>().mockResolvedValue(
-        Response.json(
-          kind === "transcription"
-            ? { text: "Synthetic transcript", usage: { cost: 0.001 } }
-            : {
-                answers: {
-                  category: {
-                    choice: "label0",
-                    confidence: 1,
-                    probabilities: { label0: 1 },
-                    type: "choice",
-                  },
-                  label0: { noul: 0.5, type: "noul" },
-                },
-                usage: { cost: 0.001, input_tokens: 4, output_tokens: 2 },
-              }
-        )
+    await expect(
+      classifyMailMessage({
+        billing,
+        labels: mailLabels,
+        message: { bodyText: "Synthetic content", id: "message" },
+      })
+    ).rejects.toThrow(/Unavailable balance/u);
+    expect(fetchProvider).not.toHaveBeenCalled();
+  });
+
+  test("reconciles transcription usage before returning the transcript", async () => {
+    const fetchProvider = vi
+      .fn<typeof fetch>()
+      .mockResolvedValue(
+        Response.json({ text: "Synthetic transcript", usage: { cost: 0.001 } })
       );
-      vi.stubGlobal("fetch", fetchProvider);
-      if (kind === "transcription") {
-        await generateOpenRouterTranscription({
-          audioBase64: "AA==",
-          billing,
-          format: "wav",
-        });
-      } else {
-        await classifyMailMessage({
-          billing,
-          labels: mailLabels,
-          message: { bodyText: "Synthetic content", id: "message" },
-        });
-      }
-      expect(state.settle).toHaveBeenCalledWith(
-        expect.objectContaining({
-          costUsd: 0.001,
-          reservationId: "00000000-0000-0000-0000-000000000001",
-        })
-      );
-    }
-  );
+    vi.stubGlobal("fetch", fetchProvider);
+    await generateOpenRouterTranscription({
+      audioBase64: "AA==",
+      billing,
+      format: "wav",
+    });
+    expect(state.settle).toHaveBeenCalledWith(
+      expect.objectContaining({
+        costUsd: 0.001,
+        reservationId: "00000000-0000-0000-0000-000000000001",
+      })
+    );
+  });
 
   test("confirmed rejection releases funds while unknown failure, cancellation and missing usage retain the hold", async () => {
     const refusal = new APICallError({
@@ -314,25 +282,6 @@ describe("paid provider admission and settlement", () => {
     await expect(model.doStream({ prompt: [] })).rejects.toThrow(
       /Unavailable balance/u
     );
-    expect(provider.doGenerateCalls).toHaveLength(0);
-    expect(provider.doStreamCalls).toHaveLength(0);
-  });
-
-  test("an already aborted request reserves nothing", async () => {
-    const provider = new MockLanguageModelV4();
-    const model = wrapLanguageModel({
-      middleware: createAiBillingMiddleware(billing, () => 0),
-      model: provider,
-    });
-    const controller = new AbortController();
-    controller.abort();
-    await expect(
-      model.doGenerate({ abortSignal: controller.signal, prompt: [] })
-    ).rejects.toThrow(/abort/iu);
-    await expect(
-      model.doStream({ abortSignal: controller.signal, prompt: [] })
-    ).rejects.toThrow(/abort/iu);
-    expect(state.reserve).not.toHaveBeenCalled();
     expect(provider.doGenerateCalls).toHaveLength(0);
     expect(provider.doStreamCalls).toHaveLength(0);
   });

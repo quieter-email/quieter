@@ -106,21 +106,7 @@ describe("chat Linear tools", () => {
     });
   });
 
-  test("does not dispatch to a connection outside a plain mention", async () => {
-    const tools = createLinearChatTools({
-      latestUserRequest: "Use @Linear to create an issue.",
-      userId: "user-1",
-    });
-    const result = await invokeTool(tools, "linear_write", {
-      arguments: { title: "Test issue" },
-      connectionId: "another-connection",
-      toolName: "create_issue",
-    });
-    expect(result).toMatchObject({ status: "rejected" });
-    expect(runLinearMcpToolCallsForUser).not.toHaveBeenCalled();
-  });
-
-  test("can write to the single Linear account discovered through a plain mention", async () => {
+  test("allows a write only to the Linear account discovered through a plain mention", async () => {
     vi.mocked(listLinearMcpToolsForUser).mockResolvedValue([
       { name: "create_issue" },
     ]);
@@ -141,6 +127,13 @@ describe("chat Linear tools", () => {
       connection: { connectionId: "connection-1" },
       status: "success",
     });
+    const denied = await invokeTool(tools, "linear_write", {
+      arguments: { title: "Test issue" },
+      connectionId: "another-connection",
+      toolName: "create_issue",
+    });
+    expect(denied).toMatchObject({ status: "rejected" });
+    expect(runLinearMcpToolCallsForUser).not.toHaveBeenCalled();
     const result = await invokeTool(tools, "linear_write", {
       arguments: { title: "Test issue" },
       connectionId: "connection-1",

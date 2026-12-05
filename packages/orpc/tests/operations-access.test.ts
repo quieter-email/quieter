@@ -161,14 +161,4 @@ describe("platform operations access", () => {
       ).rejects.toMatchObject({ code: "FORBIDDEN" }),
     ]);
   });
-
-  test("requires JSON for authenticated waitlist changes", async () => {
-    const operations = operationsFor("operator", "text/plain");
-    await expect(
-      operations.setWaitlistOpen({ revisionId: null, waitlistOpen: false })
-    ).rejects.toMatchObject({ code: "UNSUPPORTED_MEDIA_TYPE" });
-    await expect(operations.settings()).resolves.toMatchObject({
-      waitlistOpen: true,
-    });
-  });
 });

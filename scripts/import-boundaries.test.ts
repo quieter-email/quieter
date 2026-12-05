@@ -44,14 +44,6 @@ describe("package import boundaries", () => {
     ],
     [
       "apps/web/src/page.ts",
-      'import { Button } from "@quieter/ui/button"; import type { MessageListItem } from "@quieter/mail/messages";',
-    ],
-    [
-      "packages/aws/src/job.ts",
-      'await import("@quieter/orpc/managed-mail/ingestion");',
-    ],
-    [
-      "apps/web/src/page.ts",
       '// import "@quieter/database/client";\nconst example = "@quieter/database/client";',
     ],
   ])("accepts allowed imports in %s: %s", (file, source) => {

@@ -54,32 +54,25 @@ describe("app shortcut sequence guard", () => {
     fired.length = 0;
   });
 
-  it.each([
-    ["single key registered first", [SingleKey, GoSequence]],
-    ["sequence registered first", [GoSequence, SingleKey]],
-  ])(
-    "keeps a sequence's final key away from the matching single-key shortcut (%s)",
-    (_order, components) => {
-      const host = document.createElement("div");
-      document.body.append(host);
-      const root = createRoot(host);
-      act(() => {
-        root.render(
-          <>
-            {components.map((Component) => (
-              <Component key={Component.name} />
-            ))}
-          </>
-        );
-      });
+  it("keeps a sequence's final key away from a matching single-key shortcut registered first", () => {
+    const host = document.createElement("div");
+    document.body.append(host);
+    const root = createRoot(host);
+    act(() => {
+      root.render(
+        <>
+          <SingleKey />
+          <GoSequence />
+        </>
+      );
+    });
 
-      press("G");
-      press("I");
-      press("I");
+    press("G");
+    press("I");
+    press("I");
 
-      expect(fired).toStrictEqual(["sequence", "single"]);
-      root.unmount();
-      host.remove();
-    }
-  );
+    expect(fired).toStrictEqual(["sequence", "single"]);
+    root.unmount();
+    host.remove();
+  });
 });

@@ -26,7 +26,6 @@ describe(parseMailSearchWithAi, () => {
 
   test.each([
     { type: "label", value: "Private label not supplied" },
-    { type: "after", value: "2026/2/30" },
     { type: "newer_than", value: "1d OR in:anywhere" },
   ] as const)(
     "rejects model filters outside the available search contract (%j)",

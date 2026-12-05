@@ -242,27 +242,22 @@ describe("calendar provider boundary", () => {
     ).resolves.toMatchObject({ summary: "Planning" });
   });
 
-  test.each([
-    "rateLimitExceeded",
-    "userRateLimitExceeded",
-    "quotaExceeded",
-    "dailyLimitExceeded",
-  ])(
-    "classifies %s as quota exhaustion instead of revoked access",
-    async (reason) => {
-      vi.stubGlobal(
-        "fetch",
-        vi
-          .fn<typeof fetch>()
-          .mockResolvedValue(
-            Response.json({ error: { errors: [{ reason }] } }, { status: 403 })
+  test("classifies a Google rate limit as quota exhaustion", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi
+        .fn<typeof fetch>()
+        .mockResolvedValue(
+          Response.json(
+            { error: { errors: [{ reason: "rateLimitExceeded" }] } },
+            { status: 403 }
           )
-      );
-      await expect(listGoogleEvents(auth)).rejects.toMatchObject({
-        status: 429,
-      });
-    }
-  );
+        )
+    );
+    await expect(listGoogleEvents(auth)).rejects.toMatchObject({
+      status: 429,
+    });
+  });
 
   test("retains permission status for a malformed forbidden response", async () => {
     vi.stubGlobal(

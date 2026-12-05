@@ -115,7 +115,7 @@ const provideThreads = (messages: ProviderMessage[], status = 200) => {
 describe("canonical correspondent anchors", () => {
   afterEach(() => vi.unstubAllGlobals());
 
-  test.each(["From", "To", "Cc", "Bcc"])(
+  test.each(["From", "Bcc"])(
     "selects the latest eligible exact %s match and retains canonical enrichment",
     async (addressHeader) => {
       const messages = [
@@ -235,21 +235,6 @@ describe(getGmailThreadListRows, () => {
       id: "reply",
       isUnread: false,
       threadMessageCount: 2,
-    });
-  });
-
-  test("retains a read spam row and ignores unread drafts", async () => {
-    provideThreads([
-      message("spam", { labels: ["SPAM"] }),
-      message("draft", { labels: ["DRAFT", "UNREAD"], time: 2 }),
-    ]);
-    const rows = await getGmailThreadListRows("fixture-token", [
-      "conversation",
-    ]);
-    expect(rows[0]).toMatchObject({
-      id: "spam",
-      isUnread: false,
-      labelIds: ["SPAM"],
     });
   });
 

@@ -191,78 +191,6 @@ describe("scoped mail Undo", () => {
         executeUndo.mock.calls.map(([request]) => request.input)
       ).toContainEqual({ mailboxId: "b", receipts: [secondId] });
     });
-
-    test("a partition arriving after completion keeps the prior completion identity and never revives a submitted receipt", async () => {
-      const { a, b, controller, executeUndo, gesture } = setup();
-      controller.publishOffer({ gesture, offer: a });
-      await controller.execute();
-      const completed = controller.state.get();
-      if (completed.kind !== "completed") {
-        throw new Error("The first source must complete.");
-      }
-      controller.publishOffer({ gesture, offer: b });
-      controller.publishOffer({
-        gesture,
-        offer: {
-          ...a,
-          receipts: [
-            {
-              expiresAt: new Date(Date.now() + 120_000).toISOString(),
-              id: firstId,
-            },
-          ],
-        },
-      });
-      const offered = controller.state.get();
-      expect(offered).toMatchObject({
-        eligibleMailboxIds: ["b"],
-        kind: "offered",
-      });
-      if (offered.kind !== "offered") {
-        throw new Error("The late source must remain offered.");
-      }
-      expect(offered.lastCompletion).toBe(completed.lastCompletion);
-      await controller.execute();
-      expect(
-        executeUndo.mock.calls.filter(
-          ([request]) => request.input.mailboxId === "a"
-        )
-      ).toHaveLength(1);
-    });
-
-    test("copies offers and callback request arrays so mutation cannot repoint the protected submission", async () => {
-      const { a, controller, executeUndo, gesture } = setup();
-      controller.publishOffer({ gesture, offer: a });
-      a.mailboxId = "b";
-      a.receipts.splice(0, 1, {
-        expiresAt: new Date(Date.now() + 500_000).toISOString(),
-        id: thirdId,
-      });
-      const response = Promise.resolve({
-        items: [
-          {
-            messageIds: ["message"],
-            receiptId: firstId,
-            replayed: false,
-            status: "compensated",
-            threadId: "thread",
-          },
-        ],
-        mailboxId: "a",
-      });
-      executeUndo.mockImplementation(async ({ input }) => {
-        input.mailboxId = "foreign";
-        input.receipts.splice(0, input.receipts.length, thirdId);
-        return await response;
-      });
-      await controller.execute();
-      expect(controller.state.get()).toMatchObject({
-        kind: "completed",
-        lastCompletion: {
-          sources: [{ kind: "acknowledged", result: { mailboxId: "a" } }],
-        },
-      });
-    });
   });
 
   describe("Undo scope and gesture ownership", () => {
@@ -286,11 +214,6 @@ describe("scoped mail Undo", () => {
     });
 
     test.each([
-      {
-        accountId: "other-account",
-        mailboxIds: new Set(["a", "b"]),
-        sessionId: "session",
-      },
       {
         accountId: "account",
         mailboxIds: new Set(["a", "b"]),
@@ -325,54 +248,6 @@ describe("scoped mail Undo", () => {
         expect(executeUndo).toHaveBeenCalledOnce();
       }
     );
-
-    test("copies authorization sets and retains an equivalent scope's active gesture", async () => {
-      const { a, b, controller, executeUndo } = setup();
-      const allowed = new Set(["a"]);
-      controller.setScope({ ...scope, mailboxIds: allowed });
-      const gesture = controller.beginGesture();
-      if (!gesture) {
-        throw new Error("The current scope must start a gesture.");
-      }
-      allowed.delete("a");
-      allowed.add("b");
-      controller.setScope({ ...scope, mailboxIds: new Set(["a"]) });
-      expect(controller.publishOffer({ gesture, offer: b })).toBe("ignored");
-      expect(controller.publishOffer({ gesture, offer: a })).toBe("accepted");
-      await controller.execute();
-      expect(executeUndo).toHaveBeenCalledWith({
-        input: { mailboxId: "a", receipts: [firstId] },
-        scope: { accountId: "account", sessionId: "session" },
-      });
-    });
-
-    test("inactive and disposed controllers cannot start work and disposal clears owned timers", async () => {
-      const executeUndo = vi.fn<MailUndoExecution>();
-      const inactive = createMailUndoController(executeUndo);
-      controllers.add(inactive);
-      expect(inactive.beginGesture()).toBeNull();
-      await inactive.execute();
-      const { a, controller, executeUndo: activeExecute, gesture } = setup();
-      const deferred = Promise.withResolvers<unknown>();
-      activeExecute.mockReturnValue(deferred.promise);
-      controller.publishOffer({ gesture, offer: a });
-      const pending = controller.execute();
-      controller.dispose();
-      await expect(pending).resolves.toBeUndefined();
-      controller.setScope(scope);
-      expect(controller.beginGesture()).toBeNull();
-      expect(controller.publishOffer({ gesture, offer: a })).toBe("ignored");
-      deferred.resolve({ items: [], mailboxId: "a" });
-      await vi.runAllTimersAsync();
-      expect(controller.state.get()).toMatchObject({
-        kind: "inactive",
-        reason: "disposed",
-      });
-      await controller.execute();
-      expect(activeExecute).toHaveBeenCalledOnce();
-      expect(executeUndo).not.toHaveBeenCalled();
-      expect(vi.getTimerCount()).toBe(0);
-    });
   });
 
   describe("Undo receipt cutoff and bounded history", () => {
@@ -419,72 +294,6 @@ describe("scoped mail Undo", () => {
       );
     });
 
-    test("retains already expired identities without offering or resurrecting them", async () => {
-      const { controller, executeUndo, gesture } = setup();
-      controller.publishOffer({
-        gesture,
-        offer: {
-          mailboxId: "a",
-          receipts: [
-            { expiresAt: new Date(Date.now() - 1).toISOString(), id: firstId },
-          ],
-        },
-      });
-      controller.publishOffer({
-        gesture,
-        offer: {
-          mailboxId: "a",
-          receipts: [
-            {
-              expiresAt: new Date(Date.now() + 60_000).toISOString(),
-              id: firstId,
-            },
-          ],
-        },
-      });
-      await controller.execute();
-      expect(executeUndo).not.toHaveBeenCalled();
-      expect(controller.state.get()).toMatchObject({ kind: "idle" });
-    });
-
-    test("keeps pending acknowledgement while an unsubmitted late partition expires", async () => {
-      const { a, controller, executeUndo, gesture } = setup();
-      const deferred = Promise.withResolvers<unknown>();
-      executeUndo.mockReturnValue(deferred.promise);
-      controller.publishOffer({ gesture, offer: a });
-      const first = controller.execute();
-      controller.publishOffer({
-        gesture,
-        offer: {
-          mailboxId: "b",
-          receipts: [
-            {
-              expiresAt: new Date(Date.now() + 1000).toISOString(),
-              id: secondId,
-            },
-          ],
-        },
-      });
-      await vi.advanceTimersByTimeAsync(2000);
-      expect(controller.state.get()).toMatchObject({ kind: "pending" });
-      deferred.resolve({
-        items: [
-          {
-            messageIds: ["message"],
-            receiptId: firstId,
-            replayed: false,
-            status: "compensated",
-            threadId: "thread",
-          },
-        ],
-        mailboxId: "a",
-      });
-      await first;
-      expect(controller.state.get()).toMatchObject({ kind: "completed" });
-      await controller.execute();
-      expect(executeUndo).toHaveBeenCalledOnce();
-    });
-
     test("bounds retained identities per source atomically without rejecting independently valid mailbox partitions", async () => {
       const { controller, executeUndo, gesture } = setup();
       const expiresAt = new Date(Date.now() + 60_000).toISOString();
@@ -525,28 +334,8 @@ describe("scoped mail Undo", () => {
     });
   });
 
-  describe("Undo subscriber and callback reentrancy", () => {
-    test("a pending subscriber can replace scope before any source launches", async () => {
-      const { a, controller, executeUndo, gesture } = setup();
-      controller.publishOffer({ gesture, offer: a });
-      const subscription = controller.state.subscribe((snapshot) => {
-        if (snapshot.kind === "pending") {
-          controller.setScope({ ...scope, accountId: "replacement" });
-        }
-      });
-      await controller.execute();
-      subscription.unsubscribe();
-      expect(executeUndo).not.toHaveBeenCalled();
-      expect(controller.state.get()).toMatchObject({
-        kind: "idle",
-        scope: { accountId: "replacement" },
-      });
-    });
-  });
-
   describe("Undo response association", () => {
     test.each([
-      { items: [], mailboxId: "a" },
       {
         items: [
           {

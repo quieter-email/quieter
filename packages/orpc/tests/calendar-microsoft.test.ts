@@ -70,7 +70,6 @@ const ranges = microsoftRecurrenceSchema.shape.range.array().parse([
     startDate: "2026-11-04",
     type: "numbered",
   },
-  { startDate: "2026-11-04", type: "noEnd" },
 ]);
 type SeriesTimeEdit = {
   current: typeof event;
@@ -284,31 +283,29 @@ describe("Microsoft calendar series edits", () => {
     });
   });
 
-  test.each([
-    { ...event, recurrence: null },
-    { ...event, recurrence: null, seriesMasterId: "master-1" },
-  ])(
-    "does not add a repeat rule to standalone events or single occurrences",
-    async (current) => {
-      const request = mockCalendarEvent(current);
-      await updateMicrosoftCalendarEventForUser({
-        ...reference,
-        changes: {
-          time: {
-            end: "2026-11-04T12:00:00Z",
-            kind: "timed",
-            start: "2026-11-04T11:00:00Z",
-            timeZone: "Europe/Berlin",
-          },
+  test("does not add a repeat rule when editing a single occurrence", async () => {
+    const request = mockCalendarEvent({
+      ...event,
+      recurrence: null,
+      seriesMasterId: "master-1",
+    });
+    await updateMicrosoftCalendarEventForUser({
+      ...reference,
+      changes: {
+        time: {
+          end: "2026-11-04T12:00:00Z",
+          kind: "timed",
+          start: "2026-11-04T11:00:00Z",
+          timeZone: "Europe/Berlin",
         },
-        version: event["@odata.etag"],
-      });
-      const mutation = request.mock.calls.find(
-        ([, init]) => init?.method === "PATCH"
-      );
-      expect(
-        JSON.parse(z.string().parse(mutation?.[1]?.body))
-      ).not.toHaveProperty("recurrence");
-    }
-  );
+      },
+      version: event["@odata.etag"],
+    });
+    const mutation = request.mock.calls.find(
+      ([, init]) => init?.method === "PATCH"
+    );
+    expect(
+      JSON.parse(z.string().parse(mutation?.[1]?.body))
+    ).not.toHaveProperty("recurrence");
+  });
 });

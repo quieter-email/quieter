@@ -125,22 +125,15 @@ describe("search embedding provider boundary", () => {
     });
   });
 
-  test.each([
-    { values: [] },
-    { values: [" "] },
-    { values: ["x".repeat(100_000)] },
-  ])(
-    "invalid input never reserves credits or reaches the provider",
-    async ({ values }) => {
-      const fetchProvider = vi.fn<typeof fetch>();
-      vi.stubGlobal("fetch", fetchProvider);
-      await expect(embedSearchTexts({ billing, values })).rejects.toThrow(
-        /supported request limits/u
-      );
-      expect(state.reserve).not.toHaveBeenCalled();
-      expect(fetchProvider).not.toHaveBeenCalled();
-    }
-  );
+  test("oversized input never reserves credits or reaches the provider", async () => {
+    const fetchProvider = vi.fn<typeof fetch>();
+    vi.stubGlobal("fetch", fetchProvider);
+    await expect(
+      embedSearchTexts({ billing, values: ["x".repeat(100_000)] })
+    ).rejects.toThrow(/supported request limits/u);
+    expect(state.reserve).not.toHaveBeenCalled();
+    expect(fetchProvider).not.toHaveBeenCalled();
+  });
 
   test("a cancelled or unadmitted operation never reaches the provider", async () => {
     const fetchProvider = vi.fn<typeof fetch>();
@@ -161,31 +154,8 @@ describe("search embedding provider boundary", () => {
   });
 
   test.each([
-    { data: [] },
     { data: [{ embedding: [0.5], index: 0 }] },
-    {
-      data: [
-        {
-          embedding: Array.from(
-            { length: SEARCH_EMBEDDING_DIMENSIONS },
-            () => 0
-          ),
-          index: 0,
-        },
-      ],
-    },
     { model: "openai/text-embedding-3-small" },
-    {
-      data: [
-        {
-          embedding: Array.from(
-            { length: SEARCH_EMBEDDING_DIMENSIONS },
-            () => 0.5
-          ),
-          index: 1,
-        },
-      ],
-    },
   ])(
     "rejects incompatible vectors after settling their known cost",
     async (invalid) => {

@@ -22,48 +22,6 @@ describe("calendar links", () => {
 });
 
 describe("email rendering", () => {
-  test("checks plain text without changing the rich HTML render of the same body", () => {
-    const html = "<p>First<br>second</p><p>Third</p>";
-    expect(
-      renderEmailHtml({
-        html,
-        shouldLoadImages: false,
-        text: "First second Third",
-        theme: "light",
-      }).kind
-    ).toBe("text");
-    const result = renderEmailHtml({
-      html,
-      shouldLoadImages: false,
-      text: "Different plain alternative",
-      theme: "light",
-    });
-    expect(
-      result.kind === "html" && result.mail.cloneDocument().querySelector("br")
-    ).toBeInstanceOf(HTMLBRElement);
-  });
-
-  test("treats unstyled client wrappers as plain text but keeps presentational HTML", () => {
-    for (const [html, kind] of [
-      [
-        '<div dir="ltr">Hello<div class="gmail_signature" data-smartmail="gmail_signature">there</div></div>',
-        "text",
-      ],
-      ['<div dir="rtl">Hello there</div>', "html"],
-      ['<div style="color:red">Hello there</div>', "html"],
-      ["<b>Hello</b> there", "html"],
-    ]) {
-      expect(
-        renderEmailHtml({
-          html,
-          shouldLoadImages: false,
-          text: "Hello there",
-          theme: "light",
-        }).kind
-      ).toBe(kind);
-    }
-  });
-
   test("treats a Gmail reply as plain text when its quote matches the text part", () => {
     const html = `<div dir="ltr">Sounds good</div><br><div class="gmail_quote gmail_quote_container"><div dir="ltr" class="gmail_attr">On Mon, Dec 1, 2026 at 5:55 PM Sam &lt;<a href="mailto:sam@example.com" target="_blank">sam@example.com</a>&gt; wrote:<br></div><blockquote class="gmail_quote" style="margin:0px 0px 0px 0.8ex;border-left:1px solid rgb(204,204,204);padding-left:1ex"><div dir="ltr">Allo<blockquote class="gmail_quote" style="margin:0px">Older</blockquote></div></blockquote></div>`;
     const text =

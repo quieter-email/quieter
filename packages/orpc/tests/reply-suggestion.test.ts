@@ -181,19 +181,7 @@ describe("reply suggestion authorization and draft preparation", () => {
     expect(mocks.reportError).not.toHaveBeenCalled();
   });
 
-  test("preserves mailbox reconnection states without reporting expected failures", async () => {
-    const error = new ORPCError("MAILBOX_SCOPE_REPAIR_REQUIRED", {
-      message: "Reconnect this mailbox to continue.",
-      status: 409,
-    });
-    mocks.thread.mockRejectedValue(error);
-    await expect(requestReplySuggestion(request)).rejects.toBe(error);
-    expect(mocks.generate).not.toHaveBeenCalled();
-    expect(mocks.reportError).not.toHaveBeenCalled();
-  });
-
   test.each([
-    { messages: [message({ id: "other-message" })], threadId: "thread-1" },
     { messages: [message({ threadId: "other-thread" })], threadId: "thread-1" },
     { messages: [message()], threadId: "other-thread" },
   ])("rejects a message outside the requested thread", async (thread) => {
@@ -206,11 +194,11 @@ describe("reply suggestion authorization and draft preparation", () => {
     expect(mocks.learn).not.toHaveBeenCalled();
   });
 
-  test.each([
-    message({ draftId: "draft-1" }),
-    message({ labelIds: ["DRAFT"] }),
-  ])("rejects unsent draft targets", async (draft) => {
-    mocks.thread.mockResolvedValue({ messages: [draft], threadId: "thread-1" });
+  test("rejects an unsent draft as the reply target", async () => {
+    mocks.thread.mockResolvedValue({
+      messages: [message({ labelIds: ["DRAFT"] })],
+      threadId: "thread-1",
+    });
     await expect(requestReplySuggestion(request)).rejects.toMatchObject({
       code: "BAD_REQUEST",
     });

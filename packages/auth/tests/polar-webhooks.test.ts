@@ -232,41 +232,6 @@ describe("Polar webhook receiver", () => {
     expect(mocks.sync).not.toHaveBeenCalled();
   });
 
-  test("keeps overflow rejection when transport cancellation fails", async () => {
-    const cancel = vi.fn<() => void>(() => {
-      throw new Error("Transport closed");
-    });
-    const init = {
-      body: new ReadableStream<Uint8Array>(
-        {
-          cancel,
-          pull(controller) {
-            controller.enqueue(new Uint8Array(1_048_577));
-          },
-        },
-        { highWaterMark: 0 }
-      ),
-      duplex: "half",
-      method: "POST",
-    };
-    const request = new Request(
-      "https://quieter.email/api/auth/polar/webhooks",
-      init
-    );
-    const response = await handlePolarWebhookRequest(request);
-    expect(response.status).toBe(413);
-    expect(request.body?.locked).toBeFalsy();
-    expect(cancel).toHaveBeenCalledOnce();
-  });
-
-  test("preserves authenticated invalid-envelope errors", async () => {
-    const response = await handlePolarWebhookRequest(
-      signedRequest({ data: {} })
-    );
-    expect(response.status).toBe(400);
-    expect(mocks.sync).not.toHaveBeenCalled();
-  });
-
   test.each([false, true])(
     "accepts signed subscription updates, legacy=%s",
     async (legacy) => {

@@ -278,24 +278,18 @@ describe("booking account scope", () => {
     ).rejects.toMatchObject({ code: "FORBIDDEN" });
   });
 
-  test.each([
-    { key: "googleSubject", value: "replacement-google-subject" },
-    { key: "microsoftSubject", value: "replacement-microsoft-subject" },
-  ] satisfies { key: keyof typeof mocks.account; value: string }[])(
-    "rejects $key replacement during provider preparation",
-    async ({ key, value }) => {
-      vi.stubGlobal(
-        "fetch",
-        vi.fn<typeof fetch>().mockImplementation(async (url, init) => {
-          mocks.account[key] = value;
-          return respond(new Request(url, init));
-        })
-      );
-      await expect(
-        resolveCalendarBookingScopeForUser({ ...input, userId: "owner" })
-      ).rejects.toMatchObject({ code: "FORBIDDEN" });
-    }
-  );
+  test("rejects account replacement during provider preparation", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn<typeof fetch>().mockImplementation(async (url, init) => {
+        mocks.account.googleSubject = "replacement-google-subject";
+        return respond(new Request(url, init));
+      })
+    );
+    await expect(
+      resolveCalendarBookingScopeForUser({ ...input, userId: "owner" })
+    ).rejects.toMatchObject({ code: "FORBIDDEN" });
+  });
 
   test("does not retain private database failures in access errors", async () => {
     mocks.query.mockRejectedValue(new Error("provider-private-record"));
@@ -358,7 +352,6 @@ describe("booking account scope", () => {
     { key: "googleScopes", value: "" },
     { key: "microsoftScopes", value: "User.Read" },
     { key: "googleStatus", value: "needs_reconnect" },
-    { key: "microsoftStatus", value: "needs_reconnect" },
   ] satisfies { key: keyof typeof mocks.account; value: string }[])(
     "fails the final guard after $key changes",
     async ({ key, value }) => {

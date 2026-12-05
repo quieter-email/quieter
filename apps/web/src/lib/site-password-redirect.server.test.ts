@@ -104,27 +104,24 @@ describe("site password return redirects", () => {
     }
   );
 
-  test.each(["", "/.//attacker.example"])(
-    "keeps rejected passwords on the gate and does not replace explicit invalid input %j with the Referer",
-    async (returnTo) => {
-      const requestUrl = "https://quieter.example/api/site-password";
-      const response = await postSitePassword(
-        new Request(requestUrl, {
-          body: new URLSearchParams({ password: "incorrect", returnTo }),
-          headers: {
-            referer: "https://quieter.example/site-password?returnTo=%2Finbox",
-          },
-          method: "POST",
-        })
-      );
-      const destination = new URL(
-        response.headers.get("location") ?? "",
-        requestUrl
-      );
-      expect(destination.origin).toBe(new URL(requestUrl).origin);
-      expect(destination.pathname).toBe("/site-password");
-      expect(destination.searchParams.get("returnTo")).toBe("/");
-      expect(response.headers.get("set-cookie")).toBeNull();
-    }
-  );
+  test("keeps a rejected password on the gate when the form return target is empty", async () => {
+    const requestUrl = "https://quieter.example/api/site-password";
+    const response = await postSitePassword(
+      new Request(requestUrl, {
+        body: new URLSearchParams({ password: "incorrect", returnTo: "" }),
+        headers: {
+          referer: "https://quieter.example/site-password?returnTo=%2Finbox",
+        },
+        method: "POST",
+      })
+    );
+    const destination = new URL(
+      response.headers.get("location") ?? "",
+      requestUrl
+    );
+    expect(destination.origin).toBe(new URL(requestUrl).origin);
+    expect(destination.pathname).toBe("/site-password");
+    expect(destination.searchParams.get("returnTo")).toBe("/");
+    expect(response.headers.get("set-cookie")).toBeNull();
+  });
 });

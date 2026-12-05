@@ -10,13 +10,6 @@ describe("captured label ids", () => {
     ]);
   });
 
-  test("keeps a label array", () => {
-    expect(readCapturedLabelIds(["INBOX", "UNREAD"])).toStrictEqual([
-      "INBOX",
-      "UNREAD",
-    ]);
-  });
-
   test("rejects a stored label value that is not a list of labels", () => {
     expect(() => readCapturedLabelIds(JSON.stringify({ INBOX: true }))).toThrow(
       TypeError

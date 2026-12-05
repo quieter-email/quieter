@@ -1,4 +1,3 @@
-import { createChatSuggestionTool } from "@quieter/ai/chat-agent";
 import {
   isStepCount,
   readUIMessageStream,
@@ -69,40 +68,58 @@ const readReply = async <TOOLS extends ToolSet>(
 };
 
 describe("chat reply stream", () => {
-  test("does not complete a search when the follow-up step ends at EOF", async () => {
-    const result = streamText({
-      model: new MockLanguageModelV4({
-        doStream: [
-          modelStep(
-            {
-              input: "{}",
-              toolCallId: "search",
-              toolName: "search_gmail",
-              type: "tool-call",
-            },
-            finish("tool-calls")
-          ),
-          modelStep(),
-        ],
-      }),
-      prompt: "Find the test message.",
-      stopWhen: isStepCount(2),
-      tools: {
-        search_gmail: tool({
-          execute: () => ({ ids: ["mail-1"] }),
-          inputSchema: z.object({}),
+  test.each([
+    ["EOF", modelStep()],
+    [
+      "reasoning only",
+      modelStep(
+        { id: "thought-1", type: "reasoning-start" },
+        {
+          delta: "Considering the result.",
+          id: "thought-1",
+          type: "reasoning-delta",
+        },
+        { id: "thought-1", type: "reasoning-end" },
+        finish("stop")
+      ),
+    ],
+  ] as const)(
+    "keeps the search result and marks a %s follow-up interrupted",
+    async (_ending, followUp) => {
+      const result = streamText({
+        model: new MockLanguageModelV4({
+          doStream: [
+            modelStep(
+              {
+                input: "{}",
+                toolCallId: "search",
+                toolName: "search_gmail",
+                type: "tool-call",
+              },
+              finish("tool-calls")
+            ),
+            followUp,
+          ],
         }),
-      },
-    });
-    const { interruption, savedMessage } = await readReply(result.stream);
-    expect(interruption).not.toBeNull();
-    expect(savedMessage?.parts).toContainEqual(
-      expect.objectContaining({
-        state: "output-available",
-        toolCallId: "search",
-      })
-    );
-  });
+        prompt: "Find the test message.",
+        stopWhen: isStepCount(2),
+        tools: {
+          search_gmail: tool({
+            execute: () => ({ ids: ["mail-1"] }),
+            inputSchema: z.object({}),
+          }),
+        },
+      });
+      const { interruption, savedMessage } = await readReply(result.stream);
+      expect(interruption).not.toBeNull();
+      expect(savedMessage?.parts).toContainEqual(
+        expect.objectContaining({
+          state: "output-available",
+          toolCallId: "search",
+        })
+      );
+    }
+  );
 
   test("accepts a completed tool-only final step", async () => {
     const result = streamText({
@@ -239,122 +256,6 @@ describe("chat reply stream", () => {
     expect(savedMessage?.parts).not.toContainEqual(
       expect.objectContaining({ toolCallId: "unfinished" })
     );
-  });
-
-  test("marks a completed search followed only by reasoning as interrupted", async () => {
-    const result = streamText({
-      model: new MockLanguageModelV4({
-        doStream: [
-          modelStep(
-            { id: "preamble", type: "text-start" },
-            {
-              delta: "I will search for those messages.",
-              id: "preamble",
-              type: "text-delta",
-            },
-            { id: "preamble", type: "text-end" },
-            {
-              input: '{"query":"latency tests"}',
-              toolCallId: "search-1",
-              toolName: "search_gmail",
-              type: "tool-call",
-            },
-            finish("tool-calls")
-          ),
-          modelStep(
-            { id: "thought-1", type: "reasoning-start" },
-            {
-              delta: "Internal reasoning about the search results.",
-              id: "thought-1",
-              type: "reasoning-delta",
-            },
-            { id: "thought-1", type: "reasoning-end" },
-            finish("stop")
-          ),
-        ],
-      }),
-      prompt: "Find latency tests.",
-      stopWhen: isStepCount(2),
-      tools: {
-        search_gmail: tool({
-          execute: ({ query }) => ({
-            category: "inbox",
-            fetchedAt: new Date().toISOString(),
-            messages: [
-              {
-                id: "mail-1",
-                subject: "Latency test 1",
-                threadId: "thread-1",
-              },
-              {
-                id: "mail-2",
-                subject: "Latency test 2",
-                threadId: "thread-2",
-              },
-            ],
-            query,
-            status: "success",
-          }),
-          inputSchema: z.object({ query: z.string() }),
-        }),
-      },
-    });
-    const { interruption, savedMessage, visibleMessage } = await readReply(
-      result.stream
-    );
-
-    expect(interruption).not.toBeNull();
-
-    expect(visibleMessage?.parts).toContainEqual(
-      expect.objectContaining({
-        state: "output-available",
-        type: "tool-search_gmail",
-      })
-    );
-    expect(savedMessage?.parts).toContainEqual(
-      expect.objectContaining({
-        state: "output-available",
-        type: "tool-search_gmail",
-      })
-    );
-    expect(visibleText(visibleMessage)).toContain(
-      "I will search for those messages."
-    );
-    expect(visibleText(savedMessage)).toContain(
-      "I will search for those messages."
-    );
-  });
-
-  test("keeps an answer followed only by optional suggestions", async () => {
-    const answer = "There are two latency tests.";
-    const result = streamText({
-      model: new MockLanguageModelV4({
-        doStream: [
-          modelStep(
-            { id: "answer", type: "text-start" },
-            { delta: answer, id: "answer", type: "text-delta" },
-            { id: "answer", type: "text-end" },
-            {
-              input: JSON.stringify({
-                suggestions: [{ label: "Open both", text: "Open both tests." }],
-              }),
-              toolCallId: "suggestions",
-              toolName: "suggest_replies",
-              type: "tool-call",
-            },
-            finish("tool-calls")
-          ),
-          modelStep(finish("stop")),
-        ],
-      }),
-      prompt: "How many latency tests are there?",
-      stopWhen: isStepCount(2),
-      tools: createChatSuggestionTool(),
-    });
-    const { interruption, visibleMessage } = await readReply(result.stream);
-
-    expect(interruption).toBeNull();
-    expect(visibleText(visibleMessage)).toStrictEqual([answer]);
   });
 
   test.each([

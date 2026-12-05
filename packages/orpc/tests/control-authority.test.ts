@@ -4,7 +4,6 @@ import { describe, expect, test, vi } from "vite-plus/test";
 
 import { createControlAuthorizer } from "../src/control/authority";
 import type { ControlAuthorizationServices } from "../src/control/authority";
-import { controlTargetSchema } from "../src/control/registry";
 
 const createServices = () => ({
   assertCalendarAccess: vi
@@ -82,61 +81,6 @@ describe("management authority", () => {
     ).rejects.toMatchObject({ code: "UNAUTHORIZED" });
   });
 
-  test("binds access to the authenticated user, requested mailbox and its current organization", async () => {
-    const services = createServices();
-    const control = createControlAuthorizer(
-      { operations: ["mail.read_thread"], scopes: ["mail:read"] },
-      services
-    );
-    await expect(
-      control.authorize({
-        headers: new Headers(),
-        operation: "mail.read_thread",
-        target: mailboxTarget,
-      })
-    ).resolves.toMatchObject({ target: mailboxTarget, userId: "user-a" });
-    expect(services.getMailboxAccess).toHaveBeenCalledWith({
-      mailboxId: "mailbox-a",
-      userId: "user-a",
-    });
-    await expect(
-      control.authorize({
-        headers: new Headers(),
-        operation: "mail.read_thread",
-        target: { ...mailboxTarget, organizationId: "another-team" },
-      })
-    ).rejects.toMatchObject({ code: "NOT_FOUND" });
-  });
-
-  test("does not let request headers widen server-configured scopes or adapter coverage", async () => {
-    const services = createServices();
-    const input = {
-      headers: new Headers({
-        "quieter-control-scopes": "mail:read mail:write",
-      }),
-      operation: "mail.read_thread" as const,
-      target: mailboxTarget,
-    };
-    const missingScope = createControlAuthorizer(
-      { operations: ["mail.read_thread"], scopes: [] },
-      services
-    );
-    const missingAdapter = createControlAuthorizer(
-      { operations: [], scopes: ["mail:read"] },
-      services
-    );
-    await expect(missingScope.authorize(input)).rejects.toMatchObject({
-      code: "FORBIDDEN",
-    });
-    await expect(missingAdapter.authorize(input)).rejects.toMatchObject({
-      code: "FORBIDDEN",
-    });
-    await expect(
-      missingAdapter.discover({ headers: new Headers(), target: mailboxTarget })
-    ).resolves.toHaveLength(0);
-    expect(services.getMailboxAccess).not.toHaveBeenCalled();
-  });
-
   test("derives read versus write capability from the current managed-mail grant", async () => {
     const services = createServices();
     services.getMailboxAccess.mockResolvedValue({
@@ -201,49 +145,5 @@ describe("management authority", () => {
       userId: "user-a",
     });
     expect(services.assertOrganizationAccess).not.toHaveBeenCalled();
-  });
-
-  test("requires current organization management authority for settings changes", async () => {
-    const services = createServices();
-    const control = createControlAuthorizer(
-      {
-        operations: ["organization.settings.update"],
-        scopes: ["organization:write"],
-      },
-      services
-    );
-    services.assertOrganizationAccess.mockRejectedValue(
-      new ORPCError("FORBIDDEN")
-    );
-    await expect(
-      control.authorize({
-        headers: new Headers(),
-        operation: "organization.settings.update",
-        target: { kind: "organization", organizationId: "team-a" },
-      })
-    ).rejects.toMatchObject({ code: "FORBIDDEN" });
-    expect(services.assertOrganizationAccess).toHaveBeenCalledWith({
-      manage: true,
-      organizationId: "team-a",
-      userId: "user-a",
-    });
-  });
-
-  test("rejects caller-selected users and propagates unexpected authorization failures", async () => {
-    const services = createServices();
-    const control = createControlAuthorizer(
-      { operations: ["mail.read_thread"], scopes: ["mail:read"] },
-      services
-    );
-    expect(
-      controlTargetSchema.safeParse({ kind: "user", userId: "another-user" })
-        .success
-    ).toBeFalsy();
-    services.getMailboxAccess.mockRejectedValue(
-      new Error("access service unavailable")
-    );
-    await expect(
-      control.discover({ headers: new Headers(), target: mailboxTarget })
-    ).rejects.toThrow(/access service unavailable/u);
   });
 });

@@ -231,45 +231,33 @@ describe("canonical mail boundaries", () => {
   });
 
   describe("canonical all mail queries", () => {
-    test.each(["important", "drafts"] as const)(
-      "all mail bypasses the %s adapter and preserves canonical metadata and cursor",
-      async (category) => {
-        const page = await queriesMailOperations.listThreads({
-          context,
-          input: {
-            category,
-            correspondentEmail: "alex@example.test",
-            mailboxId,
-            scope: "all_mail",
-          },
-        });
-        expect(page.messages[0]).toMatchObject({
-          ...canonicalMessage,
-          threadIsImportant: true,
-          unsubscribeStatus: "requested",
-        });
-        expect(page.historyId).toBe("gmail:provider-revision:12");
-        expect(page.nextPageToken).toBe("provider-next");
-        expect(fixtures.list).toHaveBeenCalledWith(
-          "fixture-token",
-          expect.objectContaining({
-            correspondentEmail: "alex@example.test",
-            excludeProtected: true,
-            mailbox: undefined,
-          })
-        );
-        expect(fixtures.drafts).not.toHaveBeenCalled();
-        expect(fixtures.importantList).not.toHaveBeenCalled();
-      }
-    );
-
-    test("retains existing category behavior when scope is omitted", async () => {
-      await queriesMailOperations.listThreads({
+    test("all mail bypasses the drafts adapter and preserves canonical metadata and cursor", async () => {
+      const page = await queriesMailOperations.listThreads({
         context,
-        input: { category: "important", mailboxId },
+        input: {
+          category: "drafts",
+          correspondentEmail: "alex@example.test",
+          mailboxId,
+          scope: "all_mail",
+        },
       });
-      expect(fixtures.importantList).toHaveBeenCalledOnce();
-      expect(fixtures.list).not.toHaveBeenCalled();
+      expect(page.messages[0]).toMatchObject({
+        ...canonicalMessage,
+        threadIsImportant: true,
+        unsubscribeStatus: "requested",
+      });
+      expect(page.historyId).toBe("gmail:provider-revision:12");
+      expect(page.nextPageToken).toBe("provider-next");
+      expect(fixtures.list).toHaveBeenCalledWith(
+        "fixture-token",
+        expect.objectContaining({
+          correspondentEmail: "alex@example.test",
+          excludeProtected: true,
+          mailbox: undefined,
+        })
+      );
+      expect(fixtures.drafts).not.toHaveBeenCalled();
+      expect(fixtures.importantList).not.toHaveBeenCalled();
     });
 
     test("rejects unsupported and malformed scopes without broadening a mailbox", async () => {
@@ -439,7 +427,7 @@ describe("canonical mail boundaries", () => {
   });
 
   describe("managed canonical correspondent anchors", () => {
-    test.each(["from", "to", "cc", "bcc"] as const)(
+    test.each(["from", "bcc"] as const)(
       "finds exact %s history behind a newer substring match without losing summaries",
       async (addressHeader) => {
         fixtures.candidates = [

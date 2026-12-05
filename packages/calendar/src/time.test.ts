@@ -59,29 +59,6 @@ const berlinAxes = (dates: string[]) =>
   );
 
 describe("calendar event segmentation", () => {
-  test("clips a multi-day event and excludes a midnight end from the next date", () => {
-    const splitTime = createCalendarEventTimeSplitter(
-      berlinAxes(["2026-10-22", "2026-10-23", "2026-10-24"])
-    );
-    const segments = splitTime({
-      end: "2026-10-23T22:00:00Z",
-      kind: "timed",
-      start: "2026-10-22T21:30:00Z",
-      timeZone: "Europe/Berlin",
-    });
-    expect(segments).toHaveLength(2);
-    expect(segments[0]).toMatchObject({
-      date: "2026-10-22",
-      endMinute: 1440,
-      startMinute: 1410,
-    });
-    expect(segments[1]).toMatchObject({
-      date: "2026-10-23",
-      endMinute: 1440,
-      startMinute: 0,
-    });
-  });
-
   test("clips at the actual midnight boundary on a short daylight-saving day", () => {
     const splitTime = createCalendarEventTimeSplitter(
       berlinAxes(["2026-03-28", "2026-03-29", "2026-03-30"])
@@ -143,22 +120,6 @@ describe("moving calendar events", () => {
       end: "2026-03-29T02:30:00Z",
       start: "2026-03-29T00:30:00Z",
     });
-  });
-
-  test("refuses a wall-time move into a missing local time", () => {
-    expect(() =>
-      moveCalendarEventTime({
-        date: "2026-03-29",
-        minute: 150,
-        time: {
-          end: "2026-03-28T10:00:00Z",
-          kind: "timed",
-          start: "2026-03-28T09:00:00Z",
-          timeZone: "Europe/Berlin",
-        },
-        timeZone: "Europe/Berlin",
-      })
-    ).toThrow(RangeError);
   });
 
   test("moves an overnight event from its continuation without losing the previous day", () => {

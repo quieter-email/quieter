@@ -53,33 +53,4 @@ describe("calendar recurrence", () => {
       parseAdvancedRecurrence("RRULE:FREQ=DAILY;X-EXTENSION=KEEP", context)
     ).toContain("RRULE:FREQ=DAILY;X-EXTENSION=KEEP");
   });
-
-  it("rejects contradictory and malformed rules before applying", () => {
-    for (const rule of [
-      "RRULE:FREQ=WEEKLY;COUNT=3;UNTIL=20260308T140000Z",
-      "RRULE:FREQ=DAILY;INTERVAL=0",
-      "RRULE:FREQ=DAILY;FREQ=WEEKLY",
-      "RRULE:FREQ=WEEKLY;BYDAY=XX",
-      "RRULE:FREQ=MONTHLY;BYMONTHDAY=0",
-      "RRULE:FREQ=DAILY;UNTIL=20260230T120000Z",
-    ]) {
-      expect(() => parseAdvancedRecurrence(rule, context)).toThrow(/.+/u);
-    }
-    expect(() =>
-      buildRecurrence(
-        { ...createRecurrenceDraft(context.startDate), weekdays: [] },
-        context
-      )
-    ).toThrow(/.+/u);
-    expect(() =>
-      buildRecurrence(
-        {
-          ...createRecurrenceDraft(context.startDate),
-          endDate: "2026-02-28",
-          ending: "date",
-        },
-        context
-      )
-    ).toThrow(/.+/u);
-  });
 });

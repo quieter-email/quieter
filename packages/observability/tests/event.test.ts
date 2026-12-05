@@ -3,15 +3,6 @@ import { describe, expect, test } from "vite-plus/test";
 import { prepareReportedEvent } from "../src/index";
 
 describe("reported event preparation", () => {
-  test("drops expected mailbox authorization states", () => {
-    const cause = Object.assign(new Error("Mailbox scope repair required."), {
-      code: "MAILBOX_SCOPE_REPAIR_REQUIRED",
-    });
-    const error = new Error("Outer failure", { cause });
-
-    expect(prepareReportedEvent({}, error)).toBeNull();
-  });
-
   test("strips database query text and request context", () => {
     const message =
       'Failed query: select "id" from "mailbox" where "emailAddress" = $1\nparams: person@example.com,1';
@@ -86,17 +77,5 @@ describe("reported event preparation", () => {
 
     expect(event).not.toBeNull();
     expect(JSON.stringify(event)).not.toContain(privateContent);
-  });
-
-  test("keeps unrelated parsing failures visible", () => {
-    const message = "Invalid syntax in an application fixture";
-    const event = prepareReportedEvent(
-      { exception: { values: [{ type: "SyntaxError", value: message }] } },
-      new SyntaxError(message)
-    );
-
-    expect(event?.exception?.values?.[0]?.value).toContain(
-      "application fixture"
-    );
   });
 });

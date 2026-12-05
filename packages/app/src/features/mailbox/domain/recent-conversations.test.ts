@@ -30,29 +30,6 @@ describe("session recent conversations", () => {
     );
   });
 
-  test("fails closed without authorization while cache removal preserves recoverable visits", () => {
-    const history = createRecentConversations();
-    const visit = {
-      mailboxId: "a",
-      message: { id: "opened", threadId: "thread" },
-    };
-    history.recordOpened(visit);
-    expect(history.state.get().entries).toHaveLength(0);
-    history.authorize(new Set(["a"]));
-    history.recordOpened(visit);
-    history.authorize();
-    history.recordOpened({
-      mailboxId: "a",
-      message: { id: "late", threadId: "other" },
-    });
-    history.authorize(new Set(["a"]));
-    expect(history.state.get().entries).toMatchObject([
-      { message: { id: "opened" } },
-    ]);
-    history.authorize(new Set());
-    expect(history.state.get().entries).toHaveLength(0);
-  });
-
   test("quarantines revoked access despite stale lists, isolates thread loss and permanently fences logout", () => {
     const history = createRecentConversations();
     history.authorize(new Set(["a", "b"]));

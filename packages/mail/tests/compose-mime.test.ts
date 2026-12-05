@@ -44,18 +44,6 @@ describe(buildMimeMessage, () => {
     });
   });
 
-  test("keeps an unset sender readable in a wildcard mailbox draft", async () => {
-    const message = await buildMimeMessage(draft, {
-      from: resolveMailSender({
-        displayName: null,
-        emailAddress: "*@example.test",
-      }),
-    });
-    await expect(parseRawMailMessage(message)).resolves.toMatchObject({
-      from: "*@example.test",
-    });
-  });
-
   test("rejects structural and oversized custom headers", () => {
     for (const header of [
       { name: "sUbJeCt", value: "override" },

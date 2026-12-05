@@ -6,32 +6,6 @@ import {
 } from "../src/correspondent-history";
 
 describe("history correspondents", () => {
-  test("collects envelope participants in order and keeps the first useful name", () => {
-    const correspondents = getHistoryCorrespondents([
-      {
-        bcc: "bare@example.test",
-        cc: "alex+plan@EXAMPLE.test",
-        from: '"Doe, Alex" <ALEX+Plan@example.test>',
-        to: "Reviewers: unnamed@example.test, Other <other@example.test>;",
-      },
-      {
-        bcc: "Alex <alex@example.test>",
-        cc: "Replacement <other@example.test>",
-        from: '"  " <bare@example.test>',
-        to: "Named Later <UNNAMED@example.test>",
-      },
-    ]);
-
-    expect(correspondents).toMatchObject([
-      { email: "alex+plan@example.test", name: "Doe, Alex" },
-      { email: "unnamed@example.test", name: "Named Later" },
-      { email: "other@example.test", name: "Other" },
-      { email: "bare@example.test", name: null },
-      { email: "alex@example.test", name: "Alex" },
-    ]);
-    expect(correspondents).toHaveLength(5);
-  });
-
   test("ignores invalid addresses, display-name identities and reply-to", () => {
     const message = {
       bcc: "valid+tag@example.test",

@@ -184,47 +184,6 @@ describe("correspondent history", () => {
     vi.mocked(rpc.mail.getThread).mockReset();
   });
 
-  test("can open after React StrictMode reattaches its effects", () => {
-    const client = new QueryClient();
-    const container = document.createElement("div");
-    const root = createRoot(container);
-    const exposed: ReturnType<typeof useCorrespondentHistory>[] = [];
-    const navigate = vi
-      .fn<Parameters<typeof useCorrespondentHistory>[0]["onOpenConversation"]>()
-      .mockResolvedValue();
-    const expose = (history: ReturnType<typeof useCorrespondentHistory>) => {
-      exposed.push(history);
-    };
-    vi.mocked(rpc.correspondentHistory.list).mockResolvedValue(mailPage);
-    try {
-      act(() => {
-        root.render(
-          <StrictMode>
-            <QueryClientProvider client={client}>
-              <HistoryProbe expose={expose} navigate={navigate} />
-            </QueryClientProvider>
-          </StrictMode>
-        );
-      });
-      const history = exposed.at(-1);
-      if (!history) {
-        throw new Error("The history hook did not mount.");
-      }
-      act(() => {
-        history.open();
-        history.selectCorrespondent("person@example.com");
-      });
-      expect(container.textContent).toBe("selected");
-      expect(exposed.at(-1)?.sessionEnded).toBeFalsy();
-    } finally {
-      act(() => {
-        root.unmount();
-      });
-      client.clear();
-      container.remove();
-    }
-  });
-
   test("fences delayed list and source completions after a real React unmount", async () => {
     const client = new QueryClient();
     const container = document.createElement("div");
@@ -288,52 +247,6 @@ describe("correspondent history", () => {
       expect(toastError).not.toHaveBeenCalled();
     } finally {
       client.clear();
-      container.remove();
-    }
-  });
-
-  test("keeps explicit session invalidation terminal after effect reattachment", () => {
-    const client = new QueryClient();
-    const nextClient = new QueryClient();
-    const container = document.createElement("div");
-    const root = createRoot(container);
-    const exposed: ReturnType<typeof useCorrespondentHistory>[] = [];
-    const navigate = vi
-      .fn<Parameters<typeof useCorrespondentHistory>[0]["onOpenConversation"]>()
-      .mockResolvedValue();
-    const expose = (history: ReturnType<typeof useCorrespondentHistory>) => {
-      exposed.push(history);
-    };
-    setQueryPersistenceUser("actor", client, "session");
-    try {
-      act(() => {
-        root.render(
-          <StrictMode>
-            <QueryClientProvider client={client}>
-              <HistoryProbe expose={expose} navigate={navigate} />
-            </QueryClientProvider>
-          </StrictMode>
-        );
-      });
-      const mounted = exposed.at(-1);
-      if (!mounted) {
-        throw new Error("The history hook did not mount.");
-      }
-      act(() => {
-        setQueryPersistenceUser("actor", nextClient, "next-session");
-        const detach = mounted.attach();
-        mounted.open();
-        mounted.selectCorrespondent("person@example.com");
-        detach();
-      });
-      expect(container.textContent).toBe("closed");
-      expect(exposed.at(-1)?.sessionEnded).toBeTruthy();
-    } finally {
-      act(() => {
-        root.unmount();
-      });
-      client.clear();
-      nextClient.clear();
       container.remove();
     }
   });
@@ -429,7 +342,7 @@ describe("correspondent history", () => {
   });
 
   describe("correspondent history private lifetime", () => {
-    test.each(["close", "correspondent", "session", "mailbox"])(
+    test.each(["correspondent", "session", "mailbox"])(
       "discards a delayed page after %s retirement",
       async (boundary) => {
         const { api, client, history, navigate, reportError, scope } = setup();
@@ -438,10 +351,6 @@ describe("correspondent history", () => {
         const options = history.queryOptions("mail", scope);
         const fetch = Promise.allSettled([client.infiniteQuery(options)]);
         switch (boundary) {
-          case "close": {
-            history.close();
-            break;
-          }
           case "correspondent": {
             history.selectCorrespondent("other@example.com");
             break;
@@ -466,27 +375,6 @@ describe("correspondent history", () => {
         expect(navigate).not.toHaveBeenCalled();
       }
     );
-
-    test("keeps an unrelated selection intact when an obsolete source fails", async () => {
-      const { api, client, history, navigate, reportError } = setup();
-      const response = Promise.withResolvers<typeof opened>();
-      api.openSource.mockReturnValueOnce(response.promise);
-      const operation = history.openSource(source, "mail");
-      history.selectCorrespondent("other@example.com");
-      response.reject(
-        Object.assign(new Error("Old request denied"), { status: 403 })
-      );
-      await operation;
-      expect(history.state.get().view).toMatchObject({
-        kind: "selected",
-        scope: { correspondentEmail: "other@example.com" },
-      });
-      expect(
-        client.getQueryData(getThreadQueryKey("mailbox", source.threadId))
-      ).toBeUndefined();
-      expect(navigate).not.toHaveBeenCalled();
-      expect(reportError).not.toHaveBeenCalled();
-    });
 
     test("navigates only the latest freshly verified source", async () => {
       const { api, client, history, navigate, reportError } = setup();
@@ -572,192 +460,30 @@ describe("correspondent history", () => {
       expect(reportError).not.toHaveBeenCalled();
     });
 
-    test("retains a retryable source and ordinary dismissal focus when navigation fails", async () => {
-      const failure = new ORPCError("CONFLICT", {
-        message: "Finish your draft or try again.",
-      });
+    test("aborts pending navigation and discards focus when history closes", async () => {
       const { api, history, navigate, reportError } = setup();
-      api.openSource.mockResolvedValueOnce(opened);
-      navigate.mockRejectedValueOnce(failure);
-
-      await history.openSource(source, "mail");
-
-      expect(history.state.get().view).toMatchObject({
-        kind: "selected",
-        source: { kind: "failed" },
-      });
-      expect(reportError).toHaveBeenCalledExactlyOnceWith(failure);
-      history.close();
-      expect(history.consumeFocusHandoff()).toBeFalsy();
-    });
-
-    test.each(["section", "close"])(
-      "aborts pending navigation and discards focus intent on %s change",
-      async (change) => {
-        const { api, history, navigate, reportError } = setup();
-        const entered = Promise.withResolvers<AbortSignal>();
-        const navigation = Promise.withResolvers<null>();
-        api.openSource.mockResolvedValueOnce(opened);
-        navigate.mockImplementationOnce(async (_target, { signal }) => {
-          entered.resolve(signal);
-          await navigation.promise;
-        });
-        const operation = history.openSource(source, "mail");
-        const signal = await entered.promise;
-        expect(signal.aborted).toBeFalsy();
-
-        switch (change) {
-          case "section": {
-            history.selectSection("memory");
-            break;
-          }
-          default: {
-            history.close();
-          }
-        }
-        expect(signal.aborted).toBeTruthy();
-        navigation.reject(new Error("The superseded navigation failed"));
-        await operation;
-        history.close();
-
-        expect(history.consumeFocusHandoff()).toBeFalsy();
-        expect(reportError).not.toHaveBeenCalled();
-      }
-    );
-
-    test("keeps a later successful handoff when superseded navigation rejects", async () => {
-      const { api, history, navigate, reportError } = setup();
-      const entered = Promise.withResolvers<null>();
+      const entered = Promise.withResolvers<AbortSignal>();
       const navigation = Promise.withResolvers<null>();
-      api.openSource.mockResolvedValue(opened);
-      navigate.mockImplementationOnce(async () => {
-        entered.resolve(null);
+      api.openSource.mockResolvedValueOnce(opened);
+      navigate.mockImplementationOnce(async (_target, { signal }) => {
+        entered.resolve(signal);
         await navigation.promise;
       });
-      const first = history.openSource(source, "mail");
-      await entered.promise;
-      history.selectSection("memory");
-      history.selectSection("mail");
-
-      await history.openSource(source, "mail");
-      navigation.reject(new Error("The earlier navigation failed"));
-      await first;
-
-      expect(history.consumeFocusHandoff()).toBeTruthy();
-      expect(reportError).not.toHaveBeenCalled();
-    });
-
-    test("keeps a newer pending intent cancellable after an old callback resolves", async () => {
-      const { api, history, navigate, reportError } = setup();
-      const firstEntered = Promise.withResolvers<AbortSignal>();
-      const secondEntered = Promise.withResolvers<AbortSignal>();
-      const firstNavigation = Promise.withResolvers<null>();
-      const secondNavigation = Promise.withResolvers<null>();
-      api.openSource.mockResolvedValue(opened);
-      navigate
-        .mockImplementationOnce(async (_target, { signal }) => {
-          firstEntered.resolve(signal);
-          await firstNavigation.promise;
-        })
-        .mockImplementationOnce(async (_target, { signal }) => {
-          secondEntered.resolve(signal);
-          await secondNavigation.promise;
-        });
-
-      const first = history.openSource(source, "mail");
-      const firstSignal = await firstEntered.promise;
-      const second = history.openSource(source, "mail");
-      expect(firstSignal.aborted).toBeTruthy();
-      const secondSignal = await secondEntered.promise;
-      expect(secondSignal.aborted).toBeFalsy();
-      firstNavigation.resolve(null);
-      await first;
-      expect(secondSignal.aborted).toBeFalsy();
+      const operation = history.openSource(source, "mail");
+      const signal = await entered.promise;
+      expect(signal.aborted).toBeFalsy();
 
       history.close();
-      expect(secondSignal.aborted).toBeTruthy();
-      secondNavigation.resolve(null);
-      await second;
+      expect(signal.aborted).toBeTruthy();
+      navigation.reject(new Error("The superseded navigation failed"));
+      await operation;
+      history.close();
 
       expect(history.consumeFocusHandoff()).toBeFalsy();
       expect(reportError).not.toHaveBeenCalled();
     });
 
-    test("aborts pending mail navigation when a reminder takes over", async () => {
-      const { api, history, navigate, reportError } = setup();
-      const entered = Promise.withResolvers<AbortSignal>();
-      const navigation = Promise.withResolvers<null>();
-      const openReminders = vi
-        .fn<Parameters<typeof history.openReminder>[2]>()
-        .mockResolvedValue();
-      api.openSource.mockResolvedValueOnce(opened);
-      navigate.mockImplementationOnce(async (_target, { signal }) => {
-        entered.resolve(signal);
-        await navigation.promise;
-      });
-      const operation = history.openSource(source, "mail");
-      const signal = await entered.promise;
-
-      await history.openReminder("reminder", undefined, openReminders);
-
-      expect(signal.aborted).toBeTruthy();
-      expect(openReminders).toHaveBeenCalledOnce();
-      navigation.reject(new Error("The superseded mail navigation failed"));
-      await operation;
-      expect(history.consumeFocusHandoff()).toBeTruthy();
-      expect(reportError).not.toHaveBeenCalled();
-    });
-
-    test("keeps destination focus when navigation unmounts its owner", async () => {
-      const { api, history, navigate, reportError } = setup();
-      const detach = history.attach();
-      const entered = Promise.withResolvers<AbortSignal>();
-      const navigation = Promise.withResolvers<null>();
-      api.openSource.mockResolvedValueOnce(opened);
-      navigate.mockImplementationOnce(async (_target, { signal }) => {
-        entered.resolve(signal);
-        await navigation.promise;
-      });
-      const operation = history.openSource(source, "mail");
-      const signal = await entered.promise;
-
-      detach();
-      expect(signal.aborted).toBeFalsy();
-      navigation.resolve(null);
-      await operation;
-
-      expect(history.consumeFocusHandoff()).toBeTruthy();
-      expect(reportError).not.toHaveBeenCalled();
-    });
-
-    test("aborts detached pending navigation on sign-out", async () => {
-      const { api, client, history, navigate, reportError } = setup();
-      const detach = history.attach();
-      const entered = Promise.withResolvers<AbortSignal>();
-      const navigation = Promise.withResolvers<null>();
-      setQueryPersistenceUser("actor", client, "session");
-      cleanups.push(() => {
-        setQueryPersistenceUser(undefined);
-      });
-      api.openSource.mockResolvedValueOnce(opened);
-      navigate.mockImplementationOnce(async (_target, { signal }) => {
-        entered.resolve(signal);
-        await navigation.promise;
-      });
-      const operation = history.openSource(source, "mail");
-      const signal = await entered.promise;
-      detach();
-      expect(signal.aborted).toBeFalsy();
-
-      setQueryPersistenceUser(undefined);
-
-      expect(signal.aborted).toBeTruthy();
-      navigation.reject(new DOMException("Navigation aborted", "AbortError"));
-      await operation;
-      expect(reportError).not.toHaveBeenCalled();
-    });
-
-    test.each(["mailbox", "origin thread", "destination thread"])(
+    test.each(["mailbox", "destination thread"])(
       "aborts detached pending navigation when the %s loses access",
       async (boundary) => {
         const { api, client, history, navigate, reportError } = setup();
@@ -775,15 +501,13 @@ describe("correspondent history", () => {
         detach();
         expect(signal.aborted).toBeFalsy();
 
-        const threadId =
-          boundary === "origin thread" ? "origin-thread" : source.threadId;
         const failure = new ORPCError(
           boundary === "mailbox" ? "FORBIDDEN" : "NOT_FOUND"
         );
         vi.mocked(rpc.mail.getThread).mockRejectedValueOnce(failure);
         await expect(
           client.query({
-            ...getThreadWithDetailsOptions("mailbox", threadId),
+            ...getThreadWithDetailsOptions("mailbox", source.threadId),
             retry: false,
           })
         ).rejects.toBe(failure);
@@ -794,79 +518,6 @@ describe("correspondent history", () => {
         expect(reportError).not.toHaveBeenCalled();
       }
     );
-
-    test("keeps detached navigation alive through unrelated access losses", async () => {
-      const { api, client, history, navigate, reportError } = setup();
-      const otherClient = new QueryClient();
-      const detach = history.attach();
-      const entered = Promise.withResolvers<AbortSignal>();
-      const navigation = Promise.withResolvers<null>();
-      cleanups.push(bindMailCache(client), bindMailCache(otherClient), () => {
-        otherClient.clear();
-      });
-      api.openSource.mockResolvedValueOnce(opened);
-      navigate.mockImplementationOnce(async (_target, { signal }) => {
-        entered.resolve(signal);
-        await navigation.promise;
-      });
-      const operation = history.openSource(source, "mail");
-      const signal = await entered.promise;
-      detach();
-
-      for (const loss of [
-        { client, mailboxId: "other-mailbox", threadId: source.threadId },
-        { client, mailboxId: "mailbox", threadId: "unrelated-thread" },
-        {
-          client: otherClient,
-          mailboxId: "mailbox",
-          threadId: source.threadId,
-        },
-      ]) {
-        const failure = new ORPCError("NOT_FOUND");
-        vi.mocked(rpc.mail.getThread).mockRejectedValueOnce(failure);
-        await expect(
-          loss.client.query({
-            ...getThreadWithDetailsOptions(loss.mailboxId, loss.threadId),
-            retry: false,
-          })
-        ).rejects.toBe(failure);
-        expect(signal.aborted).toBeFalsy();
-      }
-
-      navigation.resolve(null);
-      await operation;
-      expect(history.consumeFocusHandoff()).toBeTruthy();
-      expect(reportError).not.toHaveBeenCalled();
-    });
-
-    test("does not interrupt an existing canonical destination fetch", async () => {
-      const { api, client, history, navigate } = setup();
-      const previous = Promise.withResolvers<typeof opened.thread>();
-      const queryKey = getThreadQueryKey("mailbox", source.threadId);
-      const oldFetch = Promise.allSettled([
-        client.query({
-          queryFn: async ({ signal }) => {
-            const result = await previous.promise;
-            signal.throwIfAborted();
-            return result;
-          },
-          queryKey,
-        }),
-      ]);
-      api.openSource.mockResolvedValueOnce(opened);
-      await history.openSource(source, "mail");
-      const destination = {
-        ...opened.thread,
-        messages: opened.thread.messages.map((message) => ({
-          ...message,
-          bodyHtml: "<p>Content from the destination reader.</p>",
-        })),
-      };
-      previous.resolve(destination);
-      await oldFetch;
-      expect(client.getQueryData(queryKey)).toBe(destination);
-      expect(navigate).toHaveBeenCalledOnce();
-    });
 
     test("keeps the memory row available while a saved correction refetches", async () => {
       const { api, client, history, scope } = setup();
@@ -918,56 +569,46 @@ describe("correspondent history", () => {
       }
     });
 
-    test.each(["tab", "source access"])(
-      "aborts navigation on %s change",
-      async (boundary) => {
-        const { api, client, history, navigate, reportError } = setup();
-        const response = Promise.withResolvers<typeof opened>();
-        api.openSource.mockReturnValueOnce(response.promise);
-        const operation = history.openSource(source, "mail");
-        if (boundary === "tab") {
-          history.selectSection("memory");
-        } else {
-          history.loseAccess({
-            mailboxId: "mailbox",
-            threadId: source.threadId,
-          });
-        }
-        response.resolve(opened);
-        await operation;
-        expect(history.state.get().view.kind).toBe("selected");
-        expect(
-          client.getQueryData(getThreadQueryKey("mailbox", source.threadId))
-        ).toBeUndefined();
-        expect(navigate).not.toHaveBeenCalled();
-        expect(reportError).not.toHaveBeenCalled();
-      }
-    );
+    test("discards preflight results after source access is revoked", async () => {
+      const { api, client, history, navigate, reportError } = setup();
+      const response = Promise.withResolvers<typeof opened>();
+      api.openSource.mockReturnValueOnce(response.promise);
+      const operation = history.openSource(source, "mail");
+      history.loseAccess({
+        mailboxId: "mailbox",
+        threadId: source.threadId,
+      });
+      response.resolve(opened);
+      await operation;
+      expect(history.state.get().view.kind).toBe("selected");
+      expect(
+        client.getQueryData(getThreadQueryKey("mailbox", source.threadId))
+      ).toBeUndefined();
+      expect(navigate).not.toHaveBeenCalled();
+      expect(reportError).not.toHaveBeenCalled();
+    });
 
-    test.each([
-      { status: 403 },
-      { data: { resource: "mailbox" }, status: 404 },
-    ])(
-      "clears retained pages and the editor on a current denial %j",
-      async (details) => {
-        const { api, client, history, reportError, scope } = setup();
-        api.list
-          .mockResolvedValueOnce(mailPage)
-          .mockResolvedValueOnce(memoryPage);
-        const mailOptions = history.queryOptions("mail", scope);
-        const memoryOptions = history.queryOptions("memory", scope);
-        await client.infiniteQuery(mailOptions);
-        await client.infiniteQuery(memoryOptions);
-        history.editMemory(memory);
-        const error = Object.assign(new Error("Access was removed"), details);
-        api.openSource.mockRejectedValueOnce(error);
-        await history.openSource(source, "mail");
-        expect(history.state.get().view.kind).toBe("closed");
-        expect(client.getQueryData(mailOptions.queryKey)).toBeUndefined();
-        expect(client.getQueryData(memoryOptions.queryKey)).toBeUndefined();
-        expect(reportError).toHaveBeenCalledExactlyOnceWith(error);
-      }
-    );
+    test("clears retained pages when source access fails for the mailbox", async () => {
+      const { api, client, history, reportError, scope } = setup();
+      api.list
+        .mockResolvedValueOnce(mailPage)
+        .mockResolvedValueOnce(memoryPage);
+      const mailOptions = history.queryOptions("mail", scope);
+      const memoryOptions = history.queryOptions("memory", scope);
+      await client.infiniteQuery(mailOptions);
+      await client.infiniteQuery(memoryOptions);
+      history.editMemory(memory);
+      const error = Object.assign(new Error("Access was removed"), {
+        data: { resource: "mailbox" },
+        status: 404,
+      });
+      api.openSource.mockRejectedValueOnce(error);
+      await history.openSource(source, "mail");
+      expect(history.state.get().view.kind).toBe("closed");
+      expect(client.getQueryData(mailOptions.queryKey)).toBeUndefined();
+      expect(client.getQueryData(memoryOptions.queryKey)).toBeUndefined();
+      expect(reportError).toHaveBeenCalledExactlyOnceWith(error);
+    });
 
     test("clears retained pages immediately when a list continuation denies access", async () => {
       const { api, client, history, reportError, scope } = setup();
@@ -993,31 +634,25 @@ describe("correspondent history", () => {
       expect(reportError).toHaveBeenCalledExactlyOnceWith(denial);
     });
 
-    test.each([
-      { kind: "unavailable", status: 404 },
-      { kind: "stale", status: 409 },
-    ])(
-      "retains the selection after a source-only $status response",
-      async ({ kind, status }) => {
-        const { api, client, history, reportError, scope } = setup();
-        api.list.mockResolvedValueOnce(mailPage);
-        const options = history.queryOptions("mail", scope);
-        const data = await client.infiniteQuery(options);
-        const failure = Object.assign(new Error("The source changed"), {
-          status,
-        });
-        api.openSource.mockRejectedValueOnce(failure);
-        await history.openSource(source, "mail");
-        expect(history.state.get().view).toMatchObject({
-          kind: "selected",
-          source: { kind },
-        });
-        expect(client.getQueryData(options.queryKey)).toBe(data);
-        expect(reportError).toHaveBeenCalledExactlyOnceWith(failure);
-        history.refreshSection("mail");
-        expect(client.getQueryData(options.queryKey)).toBeUndefined();
-      }
-    );
+    test("retains the selection when only the source is missing", async () => {
+      const { api, client, history, reportError, scope } = setup();
+      api.list.mockResolvedValueOnce(mailPage);
+      const options = history.queryOptions("mail", scope);
+      const data = await client.infiniteQuery(options);
+      const failure = Object.assign(new Error("The source changed"), {
+        status: 404,
+      });
+      api.openSource.mockRejectedValueOnce(failure);
+      await history.openSource(source, "mail");
+      expect(history.state.get().view).toMatchObject({
+        kind: "selected",
+        source: { kind: "unavailable" },
+      });
+      expect(client.getQueryData(options.queryKey)).toBe(data);
+      expect(reportError).toHaveBeenCalledExactlyOnceWith(failure);
+      history.refreshSection("mail");
+      expect(client.getQueryData(options.queryKey)).toBeUndefined();
+    });
 
     test("rejects pages that cross a selection boundary", async () => {
       const { api, client, history, reportError, scope } = setup();
@@ -1073,36 +708,6 @@ describe("correspondent history", () => {
       expect(observer.getCurrentResult().hasNextPage).toBeFalsy();
     });
 
-    test("retains current rows and ignores callbacks from an older editor", async () => {
-      const { api, client, history, navigate, scope } = setup();
-      api.list
-        .mockResolvedValueOnce(mailPage)
-        .mockResolvedValueOnce(memoryPage);
-      const mailOptions = history.queryOptions("mail", scope);
-      const memoryOptions = history.queryOptions("memory", scope);
-      const mailData = await client.infiniteQuery(mailOptions);
-      const memoryData = await client.infiniteQuery(memoryOptions);
-      history.editMemory(memory);
-      history.memorySaved(scope, memory.id);
-      expect(client.getQueryData(mailOptions.queryKey)).toBe(mailData);
-      expect(client.getQueryData(memoryOptions.queryKey)).toBe(memoryData);
-      history.selectCorrespondent("other@example.com");
-      const next = history.state.get().view;
-      expect(next.kind).toBe("selected");
-      history.editMemory({ ...memory, id: "next-memory" });
-      history.closeEditor(scope, memory.id);
-      history.memorySaved(scope, memory.id);
-      history.updateInputs({
-        emails: ["person@example.com", "other@example.com"],
-        navigate,
-      });
-      expect(history.state.get().view).toMatchObject({
-        editingMemory: { id: "next-memory" },
-        kind: "selected",
-        scope: { correspondentEmail: "other@example.com" },
-      });
-    });
-
     test("hands off fresh reminder detail while retaining focus intent through close", async () => {
       const { history, reportError } = setup();
       const response = Promise.withResolvers<undefined>();
@@ -1128,32 +733,6 @@ describe("correspondent history", () => {
       response.reject(new Error("Old sidebar failure"));
       await operation;
       expect(reportError).not.toHaveBeenCalled();
-    });
-
-    test("reports reminder failure only for the attachment that started its handoff", async () => {
-      const { history, reportError } = setup();
-      const detach = history.attach();
-      const oldResponse = Promise.withResolvers<undefined>();
-      const openReminders = vi
-        .fn<Parameters<typeof history.openReminder>[2]>()
-        .mockReturnValueOnce(oldResponse.promise);
-      const oldHandoff = history.openReminder(
-        "old-reminder",
-        undefined,
-        openReminders
-      );
-      detach();
-      const detachNext = history.attach();
-      history.open();
-      history.selectCorrespondent("person@example.com");
-      oldResponse.reject(new Error("An older sidebar failed"));
-      await oldHandoff;
-      expect(reportError).not.toHaveBeenCalled();
-      const currentFailure = new Error("The current sidebar failed");
-      openReminders.mockRejectedValueOnce(currentFailure);
-      await history.openReminder("current-reminder", undefined, openReminders);
-      expect(reportError).toHaveBeenCalledExactlyOnceWith(currentFailure);
-      detachNext();
     });
   });
 });

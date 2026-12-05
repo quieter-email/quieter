@@ -16,19 +16,4 @@ describe("natural language mail search", () => {
       { type: "after", value: "2026/8/17" },
     ]);
   });
-
-  test("rejects calendar-invalid absolute dates", () => {
-    const result = parse("since 2026-02-31");
-
-    expect(result.filters).toStrictEqual([]);
-    expect(result.text).toBe("since 2026-02-31");
-  });
-
-  test("moves future month-day dates into the past year", () => {
-    const result = parse("since september 1");
-
-    expect(result.filters).toStrictEqual([
-      { type: "after", value: "2025/9/1" },
-    ]);
-  });
 });

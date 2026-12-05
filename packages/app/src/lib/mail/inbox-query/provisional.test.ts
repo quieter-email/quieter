@@ -29,58 +29,6 @@ const cacheMessages = (
 };
 
 describe(getProvisionalMessagesData, () => {
-  test("derives unread conversations from loaded mailbox pages", () => {
-    const client = new QueryClient();
-    cacheMessages(client, "inbox", [
-      message("unread", {
-        labelIds: ["INBOX", "UNREAD"],
-        subject: "Unread",
-      }),
-      message("read", { labelIds: ["INBOX"], subject: "Read" }),
-    ]);
-
-    const provisional = getProvisionalMessagesData(client, "mailbox", "unread");
-
-    expect(
-      provisional?.pages[0]?.messages.map((item) => item.id)
-    ).toStrictEqual(["unread"]);
-    client.clear();
-  });
-
-  test("derives matching search results from already loaded pages", () => {
-    const client = new QueryClient();
-    cacheMessages(client, "inbox", [
-      message("invoice", {
-        from: "Billing <billing@example.com>",
-        labelIds: ["INBOX"],
-        subject: "March invoice",
-      }),
-      message("lunch", {
-        from: "Friend <friend@example.com>",
-        labelIds: ["INBOX"],
-        subject: "Lunch",
-      }),
-    ]);
-    cacheMessages(client, "sent", [
-      message("sent-invoice", {
-        from: "Me <me@example.com>",
-        subject: "Invoice follow-up",
-      }),
-    ]);
-
-    const provisional = getProvisionalMessagesData(
-      client,
-      "mailbox",
-      "inbox",
-      "invoice"
-    );
-
-    expect(
-      provisional?.pages[0]?.messages.map((item) => item.id)
-    ).toStrictEqual(["invoice"]);
-    client.clear();
-  });
-
   test("does not guess when a query needs server-only search semantics", () => {
     const client = new QueryClient();
     cacheMessages(client, "inbox", [

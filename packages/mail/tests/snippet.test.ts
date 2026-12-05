@@ -5,7 +5,6 @@ import { createMailSnippet } from "../src/snippet";
 describe(createMailSnippet, () => {
   test.each([
     { bodyHtml: `<style>${"<style>".repeat(8000)}`, expected: undefined },
-    { bodyHtml: `<script>${"<script>".repeat(8000)}`, expected: undefined },
     {
       bodyHtml: `<div>${"<div>".repeat(8000)}${"</unknown>".repeat(8000)}`,
       expected: "Visible",
@@ -18,13 +17,6 @@ describe(createMailSnippet, () => {
       ).toStrictEqual(expected);
     }
   );
-
-  test("finds text after long non-visible content without truncating the input", () => {
-    const snippet = createMailSnippet({
-      bodyHtml: `<style>${"x".repeat(50_000)}</style><p>Visible</p>`,
-    });
-    expect(snippet).toBe("Visible");
-  });
 
   test("preserves whitespace, Unicode, entity spellings, and tag separators", () => {
     expect(

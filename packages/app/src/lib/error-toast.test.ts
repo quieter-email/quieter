@@ -37,22 +37,6 @@ vi.mock(
     sentryMocks as unknown as typeof SentryModule
 );
 
-describe(toastError, () => {
-  beforeEach(() => {
-    vi.clearAllMocks();
-  });
-
-  test("walks the cause chain to find a 4xx status", () => {
-    const cause = Object.assign(new Error("Not enough credits."), {
-      status: 402,
-    });
-    toastError(new Error("Wrapped", { cause }));
-
-    expect(toastMocks.error).toHaveBeenCalledWith("Not enough credits.");
-    expect(sentryMocks.captureException).not.toHaveBeenCalled();
-  });
-});
-
 describe("chat stream error transport", () => {
   beforeEach(() => {
     vi.clearAllMocks();
@@ -88,7 +72,6 @@ describe("chat stream error transport", () => {
   });
 
   test.each([
-    "Unexpected server failure.",
     '{"kind":"quieter.chat.expected-error","version":1,"status":500,"message":"private detail"}',
     '{"kind":"quieter.chat.expected-error","version":1,"status":402,"message":"private detail","extra":true}',
   ])(

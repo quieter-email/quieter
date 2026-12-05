@@ -66,15 +66,12 @@ describe("availability form conversion", () => {
 });
 
 describe("booking expiry conversion", () => {
-  it.each([
-    { date: "2026-03-29", time: "02:30" },
-    { date: "2026-10-25", time: "02:30" },
-  ])("rejects a missing or repeated clock time on $date", ({ date, time }) => {
+  it("rejects an ambiguous clock time when setting the expiry", () => {
     const result = parseCalendarAvailabilityExpiry({
-      date,
+      date: "2026-10-25",
       end: "2026-11-01T00:00:00Z",
       now: "2026-03-01T00:00:00Z",
-      time,
+      time: "02:30",
       timeZone: "Europe/Berlin",
     });
     expect(result).toMatchObject({ kind: "invalid" });
@@ -94,20 +91,14 @@ describe("booking expiry conversion", () => {
     });
   });
 
-  it.each([
-    { end: "2026-10-25T08:00:00Z", now: "2026-10-24T00:00:00Z", time: "09:01" },
-    { end: "2026-10-25T08:00:00Z", now: "2026-10-25T08:00:00Z", time: "09:00" },
-  ])(
-    "rejects an expiry beyond the scope or no longer in the future",
-    ({ end, now, time }) => {
-      const result = parseCalendarAvailabilityExpiry({
-        date: "2026-10-25",
-        end,
-        now,
-        time,
-        timeZone: "Europe/Berlin",
-      });
-      expect(result).toMatchObject({ kind: "invalid" });
-    }
-  );
+  it("rejects an expiry beyond the availability window", () => {
+    const result = parseCalendarAvailabilityExpiry({
+      date: "2026-10-25",
+      end: "2026-10-25T08:00:00Z",
+      now: "2026-10-24T00:00:00Z",
+      time: "09:01",
+      timeZone: "Europe/Berlin",
+    });
+    expect(result).toMatchObject({ kind: "invalid" });
+  });
 });

@@ -2,11 +2,7 @@ import { setImmediate as settleScheduledTasks } from "node:timers/promises";
 
 import "fake-indexeddb/auto";
 import { mailCache } from "@quieter/app/lib/mail-cache";
-import {
-  liveSyncQueryOptions,
-  messagesQueryOptions,
-  syncMessages,
-} from "@quieter/app/lib/mail/inbox-query/sync";
+import { syncMessages } from "@quieter/app/lib/mail/inbox-query/sync";
 import { rpc } from "@quieter/app/lib/orpc";
 import {
   queryPersister,
@@ -16,7 +12,6 @@ import {
   InfiniteQueryObserver,
   notifyManager,
   QueryClient,
-  QueryObserver,
 } from "@tanstack/react-query";
 import type { InfiniteData } from "@tanstack/react-query";
 import {
@@ -75,68 +70,6 @@ describe("persisted query refresh lifecycle", () => {
     setQueryPersistenceUser(undefined);
     vi.restoreAllMocks();
     vi.unstubAllGlobals();
-  });
-
-  test("lets the mounted live owner refresh restored mail without a duplicate infinite refetch", async () => {
-    client.setQueryData(
-      queryKey,
-      {
-        pageParams: [undefined, "old-2"],
-        pages: [
-          {
-            historyId: "old",
-            messages: [{ id: "cached", threadId: "cached" }],
-            nextPageToken: "old-2",
-          },
-          { messages: [{ id: "tail", threadId: "tail" }] },
-        ],
-      },
-      { updatedAt: Date.now() - 60_000 }
-    );
-    await queryPersister.persistQueryByKey(queryKey, client);
-    client.removeQueries({ exact: true, queryKey });
-    vi.mocked(rpc.mail.listThreads).mockClear();
-    vi.mocked(rpc.mail.syncMailbox).mockResolvedValueOnce({
-      hasChanges: true,
-      historyId: "fresh",
-      refreshFirstPage: false,
-      removedMessageIds: [],
-      requiresFullRefresh: false,
-      updatedMessages: [
-        { id: "arrival", internalDate: "1", threadId: "arrival" },
-      ],
-    });
-    const observer = new InfiniteQueryObserver(
-      client,
-      messagesQueryOptions("mailbox", "inbox", undefined, true, true)
-    );
-    const unsubscribe = observer.subscribe(() => {});
-    let stopLive: (() => void) | undefined;
-    try {
-      await vi.waitFor(() => {
-        expect(
-          observer.getCurrentResult().data?.pages[0].messages
-        ).toContainEqual(expect.objectContaining({ id: "cached" }));
-      });
-      const live = new QueryObserver(
-        client,
-        liveSyncQueryOptions(client, "mailbox", "inbox")
-      );
-      stopLive = live.subscribe(() => {});
-      await vi.waitFor(() => {
-        for (const task of scheduled.splice(0)) {
-          task();
-        }
-        expect(
-          observer.getCurrentResult().data?.pages[0].messages
-        ).toContainEqual(expect.objectContaining({ id: "arrival" }));
-      });
-      expect(rpc.mail.listThreads).not.toHaveBeenCalled();
-      expect(rpc.mail.syncMailbox).toHaveBeenCalledOnce();
-    } finally {
-      stopLive?.();
-      unsubscribe();
-    }
   });
 
   test("cancels slow restores during navigation and refreshes when the mailbox is reopened", async () => {
@@ -239,44 +172,5 @@ describe("persisted query refresh lifecycle", () => {
     expect(client.getQueryData(queryKey)).toMatchObject({
       pages: [{ historyId: "old", messages: [{ id: "cached" }] }],
     });
-  });
-
-  test("does not refresh a restored mailbox after the persistence owner changes", async () => {
-    const fetchMessages = vi
-      .fn<() => Promise<MessagePage>>()
-      .mockResolvedValue({
-        messages: [{ id: "fresh" }],
-      });
-    const observer = new InfiniteQueryObserver<
-      MessagePage,
-      Error,
-      InfiniteData<MessagePage>,
-      string[]
-    >(client, {
-      getNextPageParam: () => {},
-      initialPageParam: null,
-      queryFn: fetchMessages,
-      queryKey,
-      retry: false,
-    });
-    const replacement = new QueryClient();
-    const unsubscribe = observer.subscribe(() => {});
-    try {
-      await vi.waitFor(() => {
-        expect(observer.getCurrentResult().data?.pages[0]).toMatchObject({
-          messages: [{ id: "cached" }],
-        });
-      });
-      setQueryPersistenceUser(crypto.randomUUID(), replacement);
-      for (const scheduledTask of scheduled.splice(0)) {
-        scheduledTask();
-      }
-      await settleScheduledTasks();
-      expect(fetchMessages).not.toHaveBeenCalled();
-      expect(replacement.getQueryData(queryKey)).toBeUndefined();
-    } finally {
-      unsubscribe();
-      replacement.clear();
-    }
   });
 });

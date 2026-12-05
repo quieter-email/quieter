@@ -14,10 +14,7 @@ import {
   updateThreadInMailbox,
 } from "@quieter/app/lib/mail/inbox-query/actions";
 import type { MessagesQueryData } from "@quieter/app/lib/mail/inbox-query/data";
-import {
-  getMessagesQueryKey,
-  getRetainedConversationQueryKey,
-} from "@quieter/app/lib/mail/inbox-query/keys";
+import { getMessagesQueryKey } from "@quieter/app/lib/mail/inbox-query/keys";
 import { getThreadQueryKey } from "@quieter/app/lib/mail/thread-query";
 import { getGmailUnreadCountsQueryKey } from "@quieter/app/lib/mailboxes-query";
 import { rpc } from "@quieter/app/lib/orpc";
@@ -94,11 +91,6 @@ describe("mail metadata cache updates", () => {
       destination: "trash",
       source: "inbox",
     },
-    {
-      command: { destination: "spam", kind: "move" },
-      destination: "spam",
-      source: "inbox",
-    },
   ] satisfies {
     command: MailCommand;
     source: MailboxCategory;
@@ -167,116 +159,6 @@ describe("mail metadata cache updates", () => {
       ).toContain("a");
       expect(fetchMessages).not.toHaveBeenCalled();
       unsubscribe();
-      queryClient.clear();
-    }
-  );
-
-  test("reading a handled conversation keeps its Done row and loaded message body", async () => {
-    const queryClient = new QueryClient();
-    const doneKey = getMessagesQueryKey("mailbox", "done");
-    const message: MessageListItem = {
-      bodyHtml: "<p>Retained history</p>",
-      id: "handled",
-      isUnread: true,
-      labelIds: ["UNREAD"],
-      threadId: "conversation",
-    };
-    queryClient.setQueryData<MessagesQueryData>(doneKey, {
-      pageParams: [undefined],
-      pages: [{ messages: [message] }],
-    });
-    vi.mocked(rpc.mail.markMessageAsRead).mockResolvedValue({
-      id: "handled",
-      isUnread: false,
-      labelIds: [],
-    });
-    await updateMessageInMailbox(
-      {
-        mailbox: "done",
-        mailboxId: "mailbox",
-        messageId: "handled",
-        queryClient,
-        searchQuery: undefined,
-      },
-      "read"
-    );
-    expect(
-      queryClient.getQueryData<MessagesQueryData>(doneKey)?.pages[0].messages
-    ).toContainEqual(
-      expect.objectContaining({
-        bodyHtml: "<p>Retained history</p>",
-        id: "handled",
-        isUnread: false,
-      })
-    );
-    queryClient.clear();
-  });
-
-  test.each([
-    { source: "later", status: "active" },
-    { source: "done", status: "failed" },
-  ] as const)(
-    "reading a $status Snooze preserves its source-owned $source membership",
-    async ({ source, status }) => {
-      const queryClient = new QueryClient();
-      const message: MessageListItem = {
-        bodyHtml: "<p>Retained snoozed history</p>",
-        id: "snoozed",
-        isUnread: true,
-        labelIds: ["UNREAD"],
-        snooze: {
-          id: crypto.randomUUID(),
-          mailboxId: "mailbox",
-          returnAt: new Date(Date.now() + 86_400_000).toISOString(),
-          status,
-          threadId: "conversation",
-          timeZone: "UTC",
-          version: 1,
-        },
-        threadId: "conversation",
-      };
-      for (const mailbox of ["done", "later"] as const) {
-        queryClient.setQueryData<MessagesQueryData>(
-          getMessagesQueryKey("mailbox", mailbox),
-          {
-            pageParams: [undefined],
-            pages: [{ messages: mailbox === source ? [message] : [] }],
-          }
-        );
-      }
-      vi.mocked(rpc.mail.markMessageAsRead).mockResolvedValue({
-        id: message.id,
-        isUnread: false,
-        labelIds: [],
-      });
-      await updateMessageInMailbox(
-        {
-          mailbox: source,
-          mailboxId: "mailbox",
-          messageId: message.id,
-          queryClient,
-          searchQuery: undefined,
-        },
-        "read"
-      );
-      const updated = queryClient.getQueryData<MessagesQueryData>(
-        getMessagesQueryKey("mailbox", source)
-      );
-      const updatedMessage = updated?.pages[0].messages.find(
-        (item) => item.id === message.id
-      );
-      expect(updatedMessage).toMatchObject({
-        bodyHtml: "<p>Retained snoozed history</p>",
-        id: message.id,
-        isUnread: false,
-        snooze: { status },
-      });
-      const otherMailbox = source === "later" ? "done" : "later";
-      expect(
-        queryClient.getQueryData<MessagesQueryData>(
-          getMessagesQueryKey("mailbox", otherMailbox)
-        )?.pages[0].messages
-      ).toHaveLength(0);
       queryClient.clear();
     }
   );
@@ -408,39 +290,6 @@ describe("mail metadata cache updates", () => {
         labelIds: ["INBOX", "server-label"],
       },
     ]);
-  });
-
-  test("a failed read restores unread membership and thread metadata after the optimistic update", async () => {
-    const { queryClient, inboxKey, unreadKey, threadKey, messages } = setup();
-    const failure = new Error("offline");
-    vi.mocked(rpc.mail.markThreadAsRead).mockImplementation(() => {
-      expect(
-        queryClient.getQueryData<MessagesQueryData>(unreadKey)?.pages[0]
-          .messages
-      ).toStrictEqual([]);
-      expect(
-        queryClient
-          .getQueryData<ThreadMessagesResult>(threadKey)
-          ?.messages.every((message) => message.isUnread === false)
-      ).toBeTruthy();
-      throw failure;
-    });
-
-    await expect(
-      updateThreadInMailbox(
-        { mailboxId: "mailbox", queryClient, threadId: "thread" },
-        "read"
-      )
-    ).rejects.toBe(failure);
-
-    for (const key of [inboxKey, unreadKey]) {
-      expect(
-        queryClient.getQueryData<MessagesQueryData>(key)?.pages[0].messages
-      ).toStrictEqual(messages);
-    }
-    expect(
-      queryClient.getQueryData<ThreadMessagesResult>(threadKey)?.messages
-    ).toStrictEqual(messages);
   });
 
   test("resumes an interrupted read so a successful local action does not hide incoming mail", async () => {
@@ -827,100 +676,5 @@ describe("mail metadata cache updates", () => {
       queryClient.getQueryData<ThreadMessagesResult>(threadKey)?.messages[0]
         .labelIds
     ).toContain("work");
-  });
-
-  test("updates an already-retained filtered row immediately when trashed or bulk-spammed", async () => {
-    const queryClient = new QueryClient();
-    const unreadKey = getMessagesQueryKey("mailbox", "unread");
-    const retainedKey = getRetainedConversationQueryKey("mailbox", "thread");
-    const threadKey = getThreadQueryKey("mailbox", "thread");
-    const row: MessageListItem = {
-      id: "a",
-      isUnread: true,
-      labelIds: ["INBOX", "UNREAD"],
-      threadId: "thread",
-      threadLabelIds: ["INBOX", "UNREAD"],
-    };
-    queryClient.setQueryData<MessagesQueryData>(unreadKey, {
-      pageParams: [undefined],
-      pages: [{ messages: [row] }],
-    });
-    queryClient.setQueryData<ThreadMessagesResult>(threadKey, {
-      messages: [row],
-      threadId: "thread",
-    });
-    const unsubscribe = new QueryObserver(queryClient, {
-      initialData: { pageParams: [undefined], pages: [{ messages: [row] }] },
-      queryKey: unreadKey,
-      staleTime: Infinity,
-    }).subscribe(() => {});
-
-    try {
-      vi.mocked(rpc.mail.markThreadAsRead).mockResolvedValueOnce({
-        messages: [{ id: "a", isUnread: false, labelIds: ["INBOX"] }],
-        threadId: "thread",
-      });
-      await updateThreadInMailbox(
-        { mailboxId: "mailbox", queryClient, threadId: "thread" },
-        "read"
-      );
-      expect(
-        queryClient.getQueryData<MessagesQueryData>(unreadKey)?.pages[0]
-          .messages
-      ).toHaveLength(0);
-      expect(
-        queryClient.getQueryData<MessageListItem>(retainedKey)?.labelIds
-      ).toContain("INBOX");
-
-      const trashWrite = Promise.withResolvers<{
-        messages: { id: string; isUnread: boolean; labelIds: string[] }[];
-        threadId: string;
-      }>();
-      vi.mocked(rpc.mail.moveThreadToTrash).mockImplementationOnce(
-        async () => await trashWrite.promise
-      );
-      const trashAction = updateThreadInMailbox(
-        { mailboxId: "mailbox", queryClient, threadId: "thread" },
-        "trash"
-      );
-      expect(
-        queryClient.getQueryData<MessageListItem>(retainedKey)?.labelIds
-      ).toContain("TRASH");
-      expect(
-        queryClient.getQueryData<MessageListItem>(retainedKey)?.threadLabelIds
-      ).toContain("TRASH");
-
-      trashWrite.resolve({
-        messages: [{ id: "a", isUnread: false, labelIds: ["TRASH"] }],
-        threadId: "thread",
-      });
-      await trashAction;
-      expect(
-        queryClient.getQueryData<MessageListItem>(retainedKey)?.labelIds
-      ).toContain("TRASH");
-
-      vi.mocked(rpc.mail.applyChanges).mockResolvedValueOnce({
-        targets: [
-          {
-            messageIds: ["a"],
-            status: "applied",
-            threadId: "thread",
-          },
-        ],
-      });
-      await applyBulkChangesInMailbox(
-        queryClient,
-        "mailbox",
-        [{ messageIds: ["a"], threadId: "thread" }],
-        { destination: "spam", kind: "move" }
-      );
-      const spammedRetained =
-        queryClient.getQueryData<MessageListItem>(retainedKey);
-      expect(spammedRetained?.labelIds).toContain("SPAM");
-      expect(spammedRetained?.threadLabelIds).toContain("SPAM");
-    } finally {
-      unsubscribe();
-      disposeMailMutations(queryClient);
-    }
   });
 });

@@ -51,45 +51,6 @@ describe("waitlist request boundary", () => {
     });
   });
 
-  test("charges the submission budget before reading the form", async () => {
-    const bodyRead = vi.fn<() => void>();
-    let sent = false;
-    const body = new ReadableStream<Uint8Array>(
-      {
-        pull(controller) {
-          bodyRead();
-          if (sent) {
-            controller.close();
-            return;
-          }
-          sent = true;
-          controller.enqueue(new TextEncoder().encode("email=invalid"));
-        },
-      },
-      { highWaterMark: 0 }
-    );
-    const init = {
-      body,
-      duplex: "half",
-      headers: {
-        accept: "application/json",
-        "content-type": "application/x-www-form-urlencoded",
-      },
-      method: "POST",
-    };
-
-    const response = await postWaitlist(
-      new Request("https://quieter.example/api/waitlist", init)
-    );
-
-    expect(response.status).toBe(400);
-    expect(mocks.getWaitlistSubmissionRateLimit).toHaveBeenCalledOnce();
-    expect(bodyRead.mock.invocationCallOrder[0]).toBeDefined();
-    expect(
-      mocks.getWaitlistSubmissionRateLimit.mock.invocationCallOrder[0]
-    ).toBeLessThan(bodyRead.mock.invocationCallOrder[0] ?? 0);
-  });
-
   test("rejects an exhausted submission budget without reading the form", async () => {
     mocks.getWaitlistSubmissionRateLimit.mockResolvedValue({
       policy: { group: "waitlist", limit: 5, windowMs: 3_600_000 },

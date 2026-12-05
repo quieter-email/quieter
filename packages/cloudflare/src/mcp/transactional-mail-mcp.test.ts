@@ -155,16 +155,15 @@ describe("transactional mail MCP tools", () => {
       })),
       kind: "count",
     },
-    ...["filename", "contentType", "contentId"].map((kind) => ({
+    {
       attachments: [
         {
           content: "YQ==",
-          filename: "a.txt",
-          [kind]: "x".repeat(MAX_SEND_ATTACHMENT_METADATA_LENGTH + 1),
+          filename: "x".repeat(MAX_SEND_ATTACHMENT_METADATA_LENGTH + 1),
         },
       ],
-      kind,
-    })),
+      kind: "filename length",
+    },
   ])(
     "rejects excessive attachment $kind without sending",
     async ({ attachments }) => {

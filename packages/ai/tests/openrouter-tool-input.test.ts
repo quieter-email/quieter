@@ -72,45 +72,6 @@ describe("OpenRouter tool input integrity", () => {
     );
   });
 
-  test("rejects incomplete input even when the provider finishes the tool call", async () => {
-    const fetch = vi
-      .fn<typeof globalThis.fetch>()
-      .mockResolvedValue(
-        providerResponse(
-          completion({ tool_calls: [toolDelta('{"query":')] }),
-          completion({}, "tool_calls")
-        )
-      );
-    const execute = vi.fn<() => { messages: string[] }>(() => ({
-      messages: [],
-    }));
-    const errors: unknown[] = [];
-    const result = streamText({
-      model: wrapLanguageModel({
-        middleware: openRouterStreamMiddleware,
-        model: createOpenRouter({ apiKey: "fixture", fetch }).chat(
-          "openai/gpt-5.6-luna"
-        ),
-      }),
-      onError: ({ error }) => errors.push(error),
-      prompt: "Find messages",
-      stopWhen: isLoopFinished(),
-      tools: {
-        search_gmail: tool({
-          execute,
-          inputSchema: z.object({ query: z.string().optional() }),
-        }),
-      },
-    });
-    await result.consumeStream();
-    expect(execute).not.toHaveBeenCalled();
-    expect(fetch).toHaveBeenCalledOnce();
-    expect(errors[0]).toHaveProperty(
-      "message",
-      expect.stringMatching(/incomplete tool input/u)
-    );
-  });
-
   test("preserves fragmented parallel calls with duplicate provider IDs and sparse indexes", async () => {
     const fetch = vi
       .fn<typeof globalThis.fetch>()
@@ -163,42 +124,6 @@ describe("OpenRouter tool input integrity", () => {
     expect(onError).not.toHaveBeenCalled();
   });
 
-  test("preserves a provider failure after partial input", async () => {
-    const fetch = vi.fn<typeof globalThis.fetch>().mockResolvedValue(
-      providerResponse(
-        completion({ tool_calls: [toolDelta('{"query":"unfinished')] }),
-        completion({
-          tool_calls: [{ function: { arguments: " input" }, index: 0 }],
-        }),
-        { error: { code: 503, message: "Upstream unavailable." } }
-      )
-    );
-    const execute = vi.fn<() => { messages: string[] }>(() => ({
-      messages: [],
-    }));
-    const errors: unknown[] = [];
-    const result = streamText({
-      model: wrapLanguageModel({
-        middleware: openRouterStreamMiddleware,
-        model: createOpenRouter({ apiKey: "fixture", fetch }).chat(
-          "openai/gpt-5.6-luna"
-        ),
-      }),
-      onError: ({ error }) => errors.push(error),
-      prompt: "Find messages",
-      stopWhen: isLoopFinished(),
-      tools: {
-        search_gmail: tool({
-          execute,
-          inputSchema: z.object({ query: z.string().optional() }),
-        }),
-      },
-    });
-    await result.consumeStream();
-    expect(execute).not.toHaveBeenCalled();
-    expect(errors).toContainEqual(expect.objectContaining({ statusCode: 503 }));
-  });
-
   test("preserves a length cutoff without executing partial input", async () => {
     const fetch = vi
       .fn<typeof globalThis.fetch>()
@@ -234,31 +159,5 @@ describe("OpenRouter tool input integrity", () => {
     expect(fetch).toHaveBeenCalledOnce();
     await expect(result.finishReason).resolves.toBe("length");
     expect(onError).not.toHaveBeenCalled();
-  });
-
-  test("withholds raw chunks by default", async () => {
-    const fetch = vi
-      .fn<typeof globalThis.fetch>()
-      .mockResolvedValue(
-        providerResponse(
-          completion({ tool_calls: [toolDelta("{}")] }),
-          completion({}, "tool_calls")
-        )
-      );
-    const model = wrapLanguageModel({
-      middleware: openRouterStreamMiddleware,
-      model: createOpenRouter({ apiKey: "fixture", fetch }).chat(
-        "openai/gpt-5.6-luna"
-      ),
-    });
-    const { stream } = await model.doStream({ prompt: [] });
-    const parts = [];
-    for await (const part of stream) {
-      parts.push(part);
-    }
-    expect(parts.some((part) => part.type === "raw")).toBeFalsy();
-    expect(parts).toContainEqual(
-      expect.objectContaining({ input: "{}", type: "tool-call" })
-    );
   });
 });

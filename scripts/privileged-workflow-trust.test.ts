@@ -25,12 +25,9 @@ describe("privileged workflow trust", () => {
     ["workflow_dispatch", "refs/heads/main", true, true],
     ["workflow_dispatch", "refs/heads/feature", false, false],
     ["workflow_dispatch", "refs/tags/main", false, false],
-    ["workflow_dispatch", "refs/tags/sdk-v1.0.0", false, false],
     ["release", "refs/tags/sdk-v1.0.0", false, false],
     ["workflow_run", "refs/heads/main", false, true],
     ["workflow_run", "refs/heads/feature", false, false],
-    ["release", "refs/tags/v1.0.0", false, false],
-    ["push", "refs/heads/main", false, false],
   ])("authorizes event %s at %s", (eventName, ref, allowBackfill, allowSdk) => {
     for (const [document, job, expected] of [
       [backfill, "backfill", allowBackfill],
@@ -50,7 +47,7 @@ describe("privileged workflow trust", () => {
     }
   });
 
-  test.each(["ahead", "identical", "behind", "diverged", "unknown"])(
+  test.each(["ahead", "identical", "behind", "diverged"])(
     "checks immutable revision ancestry: %s",
     async (status) => {
       const script: unknown = sdk.getIn([

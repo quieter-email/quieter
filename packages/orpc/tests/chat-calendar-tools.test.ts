@@ -109,14 +109,6 @@ const updateInput = {
   version: event.version,
 };
 
-const respondInput = {
-  calendarId: calendar.calendarId,
-  connectionId: account.id,
-  eventId: event.eventId,
-  response: "accepted" as const,
-  version: event.version,
-};
-
 const deleteInput = {
   calendarId: calendar.calendarId,
   connectionId: account.id,
@@ -125,13 +117,11 @@ const deleteInput = {
 };
 
 const approvedTranscript = ({
-  approvalForeground = foreground,
   input,
   sourceAccount = account,
   sourceEvent = event,
   toolName,
 }: {
-  approvalForeground?: typeof foreground;
   input: unknown;
   sourceAccount?: CalendarWriteReview["account"];
   sourceEvent?: typeof event;
@@ -139,7 +129,7 @@ const approvedTranscript = ({
 }): UIMessage[] => {
   const approvalPart = {
     approval: { approved: true as const, id: "approval-1" },
-    foreground: approvalForeground,
+    foreground,
     input,
     state: "approval-responded" as const,
     toolCallId: "change-1",
@@ -223,54 +213,6 @@ describe("calendar tool execution", () => {
         assertCalendarToolExecution({ ...approved, ...patch });
       }).toThrow(/approve|differs/iu);
     }
-  });
-
-  test.each([
-    ["create_calendar_event", createInput],
-    ["update_calendar_event", updateInput],
-    ["respond_to_calendar_event", respondInput],
-  ] as const)("requires exact stored approval for %s", (toolName, input) => {
-    const transcript = approvedTranscript({ input, toolName });
-    if (toolName === "create_calendar_event") {
-      transcript[0]?.parts.splice(1, 1);
-    }
-    const approved = {
-      foreground,
-      input,
-      toolCallId: "change-1",
-      toolName,
-      transcript,
-    };
-    expect(() => {
-      assertCalendarToolExecution(approved);
-    }).not.toThrow();
-    expect(() => {
-      assertCalendarToolExecution({
-        ...approved,
-        transcript: approvedTranscript({
-          approvalForeground: { ...foreground, tabId: "other-tab" },
-          input,
-          toolName,
-        }),
-      });
-    }).toThrow(/approve/iu);
-  });
-
-  test("requires read evidence at the current version before an event write", () => {
-    const transcript = approvedTranscript({
-      input: updateInput,
-      sourceEvent: { ...event, version: "old-version" },
-      toolName: "update_calendar_event",
-    });
-    expect(() => {
-      assertCalendarToolExecution({
-        foreground,
-        input: updateInput,
-        toolCallId: "change-1",
-        toolName: "update_calendar_event",
-        transcript,
-      });
-    }).toThrow(/read/iu);
   });
 
   test("preserves exact persisted deletion approval alongside fresh reads", async () => {

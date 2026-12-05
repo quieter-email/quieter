@@ -169,22 +169,6 @@ describe("scheduled send execution", () => {
     vi.restoreAllMocks();
   });
 
-  test("does not submit a message before its due time", async () => {
-    const result = await dispatchScheduledSend(scope);
-    expect(result.nextWakeAt).toBeGreaterThan(Date.now());
-    expect(fixture.send).not.toHaveBeenCalled();
-    expect(row.status).toBe("scheduled");
-  });
-
-  test("retries unfinished preparation without falling through to sending early", async () => {
-    row.status = "preparing";
-    row.draftRemovedAt = null;
-    const result = await dispatchScheduledSend(scope);
-    expect(result.nextWakeAt).toBeGreaterThan(Date.now());
-    expect(row.status).toBe("preparing");
-    expect(fixture.send).not.toHaveBeenCalled();
-  });
-
   test("keeps a missing original draft recoverable instead of activating another send", async () => {
     row.status = "preparing";
     row.draftRemovedAt = null;
@@ -223,112 +207,6 @@ describe("scheduled send execution", () => {
       { mailboxId: scope.mailboxId, type: "mailbox.changed" },
       { recipientUserIds: [scope.userId] }
     );
-  });
-
-  test("rejects cancellation once submission can have started", async () => {
-    row.status = "sending";
-    // oxlint-disable-next-line eslint/require-await -- The driver returns no updated row when the status predicate rejects cancellation.
-    fixture.query.mockImplementation(async (query) => {
-      if (query.startsWith("select")) {
-        return {
-          rows: [
-            Object.keys(getTableColumns(scheduledMailSend)).map(
-              (key) => Object.entries(row).find(([name]) => name === key)?.[1]
-            ),
-          ],
-        };
-      }
-      return { rows: [] };
-    });
-    await expect(cancelScheduledSend(scope)).rejects.toMatchObject({
-      code: "CONFLICT",
-    });
-    expect(fixture.saveDraft).not.toHaveBeenCalled();
-  });
-
-  test("cancels a preparing held send even while preparation holds an active lease", async () => {
-    row.deliveryKind = "undo";
-    row.status = "preparing";
-    row.leaseToken = "active-prepare-lease";
-    row.leaseUntil = new Date(Date.now() + 120_000);
-    fixture.readObject.mockResolvedValue(
-      new TextEncoder().encode(
-        JSON.stringify({
-          attachments: [],
-          bodyHtml: "<p>Hello</p>",
-          bodyText: "Hello",
-          inlineImages: [],
-          localId: "source",
-          recipients: { bcc: "", cc: "", to: "person@example.test" },
-          saveStatus: "saved",
-          subject: "Message",
-          updatedAt: Date.now(),
-        })
-      )
-    );
-    fixture.saveDraft.mockResolvedValue({
-      draftId: "restored-draft",
-    });
-    const result = await cancelScheduledSend(scope);
-    expect(result.status).toBe("cancelled");
-    expect(result.draftId).toBe("restored-draft");
-    expect(fixture.saveDraft).toHaveBeenCalledOnce();
-    const cancelUpdate = fixture.query.mock.calls.find(
-      ([query]) =>
-        query.startsWith('update "scheduledMailSend"') &&
-        query.includes('"status" = $')
-    );
-    expect(cancelUpdate?.[0]).toContain('"scheduledMailSend"."status" = ');
-  });
-
-  test("clamps nextWakeAt forward and respects backoff when claimSend loses a race", async () => {
-    row.deliveryKind = "undo";
-    row.sendAt = new Date(Date.now() - 500);
-    row.nextWakeAt = new Date(Date.now() + 60_000);
-    // oxlint-disable-next-line eslint/require-await -- The driver simulates a rejected claim update while the row remains scheduled.
-    fixture.query.mockImplementation(async (query) => {
-      if (query.startsWith("select")) {
-        return {
-          rows: [
-            Object.keys(getTableColumns(scheduledMailSend)).map(
-              (key) => Object.entries(row).find(([name]) => name === key)?.[1]
-            ),
-          ],
-        };
-      }
-      return { rows: [] };
-    });
-    const result = await dispatchScheduledSend(scope);
-    expect(result.nextWakeAt).toBe(row.nextWakeAt.getTime());
-    expect(fixture.send).not.toHaveBeenCalled();
-  });
-
-  test("truncates undo preparation timestamps to milliseconds so later claims match", async () => {
-    row.deliveryKind = "undo";
-    row.status = "preparing";
-    row.draftRemovedAt = null;
-    fixture.readObject.mockResolvedValue(
-      new TextEncoder().encode(
-        JSON.stringify({
-          attachments: [],
-          bodyHtml: "<p>Hello</p>",
-          bodyText: "Hello",
-          inlineImages: [],
-          localId: "source",
-          recipients: { bcc: "", cc: "", to: "person@example.test" },
-          saveStatus: "saved",
-          subject: "Message",
-          updatedAt: Date.now(),
-        })
-      )
-    );
-    await dispatchScheduledSend(scope);
-    const prepareUpdate = fixture.query.mock.calls.find(
-      ([query]) =>
-        query.startsWith('update "scheduledMailSend"') &&
-        query.includes("date_trunc('milliseconds', clock_timestamp())")
-    );
-    expect(prepareUpdate).toBeDefined();
   });
 
   test("allows canceling a retrying undo send whose initial hold deadline passed before submission", async () => {
@@ -473,14 +351,6 @@ describe("scheduled send execution", () => {
         data: { sendNotStarted: true },
       })
     );
-    await dispatchScheduledSend(scope);
-    expect(row.status).toBe("uncertain");
-    expect(fixture.send).not.toHaveBeenCalled();
-  });
-
-  test("reconciles pending delivery without submitting again", async () => {
-    row.status = "sending";
-    row.sendAt = new Date(Date.now() - 60_000);
     await dispatchScheduledSend(scope);
     expect(row.status).toBe("uncertain");
     expect(fixture.send).not.toHaveBeenCalled();

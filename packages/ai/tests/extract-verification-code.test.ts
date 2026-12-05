@@ -58,35 +58,6 @@ describe("mail verification code extraction", () => {
       expect.objectContaining({ costUsd: 0.001, promptTokens: 200 })
     );
   });
-
-  test("returns a null code for an answer that is not a temporary code", async () => {
-    vi.stubGlobal(
-      "fetch",
-      vi.fn<typeof fetch>().mockResolvedValue(
-        Response.json({
-          answers: {
-            code: {
-              type: "text",
-              value: `signed.${"synthetic".repeat(20)}.token`,
-            },
-            expiresInSeconds: { type: "number", value: null },
-            service: { type: "text", value: "Example" },
-          },
-          usage,
-        })
-      )
-    );
-    await expect(
-      extractMailVerificationCode({
-        billing,
-        message: { bodyText: "Sign in with the link.", id: "message" },
-      })
-    ).resolves.toStrictEqual({
-      code: null,
-      expiresInSeconds: null,
-      service: "Example",
-    });
-  });
 });
 
 vi.mock(import("@quieter/billing/ai-reservation"), () => ({

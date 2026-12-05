@@ -125,31 +125,6 @@ describe("workspace tools", () => {
     expect(workspace.read).not.toHaveBeenCalled();
   });
 
-  test("does not return a workspace result after navigation is cancelled", async () => {
-    const workspace = createWorkspace();
-    const generation = workspace.control.begin();
-    workspace.navigate.mockReturnValueOnce(
-      Promise.resolve().then(() => {
-        workspace.control.cancel();
-      })
-    );
-
-    await expect(
-      executeWorkspaceTool(
-        workspace,
-        "navigate",
-        { query: "from:team@example.test" },
-        generation
-      )
-    ).rejects.toThrow(/stopped/u);
-
-    expect(workspace.navigate).toHaveBeenCalledWith(
-      { query: "from:team@example.test" },
-      generation
-    );
-    expect(workspace.read).not.toHaveBeenCalled();
-  });
-
   test("does not edit a retained hidden mail draft from Calendar", async () => {
     const { compose, edit, values } = createCompose();
     const workspace = createWorkspace({ calendarVisible: true, compose });

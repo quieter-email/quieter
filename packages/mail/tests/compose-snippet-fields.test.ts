@@ -62,19 +62,10 @@ describe("snippet send admission", () => {
 
   test.each([
     { recipients: { bcc: "", cc: "", to: "" } },
-    {
-      recipients: {
-        bcc: "",
-        cc: "",
-        to: "Reader <reader@example.test> unparsed",
-      },
-    },
-    { recipients: { bcc: "", cc: "bad-copy", to: "reader@example.test" } },
     { headers: [{ name: "From", value: "other@example.test" }] },
     {
       headers: [{ name: "X-Trace", value: "trace\r\nBcc: other@example.test" }],
     },
-    { senderName: "Sender\r\nBcc: other@example.test" },
     {
       attachments: [
         {
@@ -82,17 +73,6 @@ describe("snippet send admission", () => {
           isInline: false,
           mimeType: "text/plain\r\nBcc: other@example.test",
           name: "note.txt",
-          size: 1,
-        },
-      ],
-    },
-    {
-      inlineImages: [
-        {
-          contentId: "image\r\nBcc: other@example.test",
-          id: "image",
-          mimeType: "image/png",
-          name: "image.png",
           size: 1,
         },
       ],

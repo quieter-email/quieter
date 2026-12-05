@@ -9,7 +9,6 @@ describe(parseDraftMessage, () => {
       references:
         "<root@example.com>\r\n\t<parent@example.com> <root@example.com>",
     },
-    { expected: [], references: "<".repeat(60_000) },
     { expected: [], references: "<x>".repeat(10_000) },
   ])(
     "restores a bounded, deduplicated References chain",

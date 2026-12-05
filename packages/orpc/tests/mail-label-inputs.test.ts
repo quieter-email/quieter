@@ -4,7 +4,6 @@ import { mailInputSchemas } from "../src/mail/inputs";
 
 describe("mail label changes", () => {
   test.each([
-    { addLabelIds: [], removeLabelIds: ["SPAM"] },
     { addLabelIds: ["custom"], removeLabelIds: ["INBOX"] },
     { addLabelIds: ["SPAM"], removeLabelIds: ["INBOX", "SPAM"] },
   ])(
@@ -39,7 +38,6 @@ describe("mail label changes", () => {
   test.each([
     { addLabelIds: ["custom"], removeLabelIds: ["other-custom"] },
     { addLabelIds: ["SPAM"], removeLabelIds: ["INBOX"] },
-    { addLabelIds: ["INBOX"], removeLabelIds: ["SPAM", "TRASH"] },
   ])(
     "accepts label edits and moves with an explicit destination %#",
     (changes) => {

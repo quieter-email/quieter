@@ -7,19 +7,12 @@ import { describe, expect, test } from "vite-plus/test";
 const SECRET = "test-signing-secret";
 
 describe("open tracking tokens", () => {
-  test("round-trips a message header id", () => {
+  test("accepts a signed message header ID and rejects tampering or the wrong secret", () => {
     const token = buildOpenTrackingToken({
       messageHeaderId: "<abc@quieter.email>",
       secret: SECRET,
     });
     expect(verifyOpenTrackingToken(token, SECRET)).toBe("<abc@quieter.email>");
-  });
-
-  test("rejects tampered payloads and wrong secrets", () => {
-    const token = buildOpenTrackingToken({
-      messageHeaderId: "<abc@quieter.email>",
-      secret: SECRET,
-    });
     const [payload, signature] = token.split(".");
     expect(payload).toBeTruthy();
     expect(signature).toBeTruthy();

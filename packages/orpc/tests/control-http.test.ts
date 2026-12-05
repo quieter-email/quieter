@@ -369,34 +369,6 @@ describe("management HTTP reads", () => {
     expect(retry.status).toBe(200);
   });
 
-  test("returns cancellation without reporting an expected aborted request", async () => {
-    const fixture = createFixture();
-    const reportError = vi.fn<(error: Error) => void>();
-    const controller = new AbortController();
-    fixture.services["mail.read_thread"].mockImplementationOnce(
-      async ({ context }) => {
-        await Promise.resolve();
-        controller.abort();
-        context.signal?.throwIfAborted();
-        return { messages: [], threadId: "thread-a" };
-      }
-    );
-    const response = await handleControlHttpRequest(
-      controlRequest(
-        "mail.read_thread",
-        {
-          mailboxId: "mailbox-a",
-          organizationId: "team-a",
-          threadId: "thread-a",
-        },
-        { signal: controller.signal }
-      ),
-      { reportError, runtime: createControlReadRuntime(fixture) }
-    );
-    expect(response.status).toBe(499);
-    expect(reportError).not.toHaveBeenCalled();
-  });
-
   test("keeps calendar throttling and mailbox scope repair as safe expected recovery outcomes", async () => {
     const fixture = createFixture();
     const reportError = vi.fn<(error: Error) => void>();

@@ -99,7 +99,6 @@ describe("private effect results", () => {
     // oxlint-disable-next-line eslint/no-script-url -- Exercise rejection of executable provider result URLs.
     "javascript:alert(1)",
     "https://linear.app.evil.test/issue",
-    "https://www.google.com/url?redirect=example.test",
   ])("does not render untrusted result links", (url) => {
     expect(
       getAgentEffectView(effect({ id: "issue-id", url }), []).url

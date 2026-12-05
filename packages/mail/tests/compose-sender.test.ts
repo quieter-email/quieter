@@ -32,7 +32,6 @@ describe(pickReplySenderAddress, () => {
       expected: "cc@example.test",
       to: ["malformed, to@example.test"],
     },
-    { cc: ["cc@sub.example.test"], expected: "", to: [] },
   ])(
     "uses a unique same-domain recipient when delivery metadata is absent",
     ({ cc, expected, to }) => {

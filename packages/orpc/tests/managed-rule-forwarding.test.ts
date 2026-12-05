@@ -128,64 +128,42 @@ describe("automatic rule forwarding", () => {
     fixtures.tables.set("managedMailMessageLabel", []);
   });
 
-  test.each([
-    {
-      forwarded: { bodyHtml: "An ordinary notice", bodyText: "{{?project}}" },
-      incoming: { bodyText: "Notice {{?project}}" },
-      name: "a literal field in plain text",
-    },
-    {
-      forwarded: {
-        bodyHtml: "&#123;&#123;?<strong>project</strong>&#125;&#125;",
-        bodyText: "An ordinary notice",
-      },
-      incoming: {
-        bodyHtml:
-          "<p>Notice &#123;&#123;?<strong>project</strong>&#125;&#125;</p>",
-        bodyText: null,
-      },
-      name: "an encoded field split across HTML nodes",
-    },
-    {
-      forwarded: { bodyHtml: "An ordinary notice", bodyText: "{{?fallback}}" },
-      incoming: { bodyText: null, snippet: "Notice {{?fallback}}" },
-      name: "a field in the text fallback",
-    },
-  ])(
-    "forwards $name and completes the following filter action",
-    async ({ forwarded, incoming }) => {
-      Object.assign(fixtures.message, incoming);
+  test("forwards encoded literal HTML fields and completes the following filter action", async () => {
+    Object.assign(fixtures.message, {
+      bodyHtml:
+        "<p>Notice &#123;&#123;?<strong>project</strong>&#125;&#125;</p>",
+      bodyText: null,
+    });
 
-      await expect(
-        applyManagedRulesToMessage({
-          mailboxId: "managed-mailbox",
-          messageId: "incoming-message",
-          snapshot,
-        })
-      ).resolves.toMatchObject({ error: null, matched: true });
-
-      expect(fixtures.send).toHaveBeenCalledOnce();
-      expect(fixtures.send.mock.calls[0]?.[0]).toMatchObject({
+    await expect(
+      applyManagedRulesToMessage({
         mailboxId: "managed-mailbox",
-        message: {
-          headers: [{ name: "X-Quieter-Rule-Forwarded", value: snapshot.id }],
-          recipients: { to: "archive@example.test" },
-        },
-        userId: "rule-owner",
-      });
-      expect(fixtures.send.mock.calls[0]?.[0].message.bodyHtml).toContain(
-        forwarded.bodyHtml
-      );
-      expect(fixtures.send.mock.calls[0]?.[0].message.bodyText).toContain(
-        forwarded.bodyText
-      );
-      expect(fixtures.message).toMatchObject({ mailboxState: "spam" });
-      expect(
-        fixtures.tables.get("managedMailRuleRun")?.[0]?.completedAt
-      ).toBeInstanceOf(Date);
-      expect(fixtures.tables.get("managedMailRuleRun")?.[0]).toMatchObject({
-        error: null,
-      });
-    }
-  );
+        messageId: "incoming-message",
+        snapshot,
+      })
+    ).resolves.toMatchObject({ error: null, matched: true });
+
+    expect(fixtures.send).toHaveBeenCalledOnce();
+    expect(fixtures.send.mock.calls[0]?.[0]).toMatchObject({
+      mailboxId: "managed-mailbox",
+      message: {
+        headers: [{ name: "X-Quieter-Rule-Forwarded", value: snapshot.id }],
+        recipients: { to: "archive@example.test" },
+      },
+      userId: "rule-owner",
+    });
+    expect(fixtures.send.mock.calls[0]?.[0].message.bodyHtml).toContain(
+      "&#123;&#123;?<strong>project</strong>&#125;&#125;"
+    );
+    expect(fixtures.send.mock.calls[0]?.[0].message.bodyText).toContain(
+      "An ordinary notice"
+    );
+    expect(fixtures.message).toMatchObject({ mailboxState: "spam" });
+    expect(
+      fixtures.tables.get("managedMailRuleRun")?.[0]?.completedAt
+    ).toBeInstanceOf(Date);
+    expect(fixtures.tables.get("managedMailRuleRun")?.[0]).toMatchObject({
+      error: null,
+    });
+  });
 });

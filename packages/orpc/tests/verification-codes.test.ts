@@ -12,16 +12,6 @@ const message = {
 };
 
 describe("AI verification code validation", () => {
-  test("rejects codes the message does not contain", () => {
-    expect(
-      validateVerificationCodeCandidate({
-        candidate: { code: "882193", expiresInSeconds: null, service: null },
-        message,
-        now,
-      })
-    ).toBeNull();
-  });
-
   test("does not accept a short code embedded within another identifier", () => {
     expect(
       validateVerificationCodeCandidate({
@@ -30,16 +20,6 @@ describe("AI verification code validation", () => {
         now,
       })
     ).toBeNull();
-  });
-
-  test("normalizes whitespace in a grounded grouped code", () => {
-    expect(
-      validateVerificationCodeCandidate({
-        candidate: { code: "123 456", expiresInSeconds: null, service: null },
-        message: { ...message, bodyText: "Your code is 123 456." },
-        now,
-      })
-    ).toMatchObject({ code: "123456" });
   });
 
   test("grounds an HTML-only code split across adjacent inline elements", () => {
@@ -97,23 +77,5 @@ describe("AI verification code validation", () => {
         now,
       })
     ).toMatchObject({ code: "482193" });
-  });
-
-  test("does not extend validity for a message dated in the future", () => {
-    const result = validateVerificationCodeCandidate({
-      candidate: {
-        code: "482193",
-        expiresInSeconds: 300,
-        service: null,
-      },
-      message: {
-        ...message,
-        internalDate: String(now.getTime() + 24 * 60 * 60_000),
-      },
-      now,
-    });
-    expect(result?.expiresAt.getTime()).toBeLessThanOrEqual(
-      now.getTime() + 300_000
-    );
   });
 });

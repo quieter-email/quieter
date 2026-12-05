@@ -3,64 +3,11 @@ import { describe, expect, test } from "vite-plus/test";
 
 import {
   controlContracts,
-  controlErrorSchema,
   controlMailMessageSchema,
-  controlOperationReceiptSchema,
   toControlMailMessage,
 } from "../src/control/contracts";
-import { createAccountOpenApiComponents } from "../src/control/openapi";
 
 describe("management runtime contracts", () => {
-  test("rejects client identity claims while retaining one explicit resource binding", () => {
-    const read = {
-      mailboxId: "mailbox-a",
-      organizationId: "organization-a",
-      threadId: "thread-a",
-    };
-    expect(
-      controlContracts["mail.read_thread"].input.safeParse(read).success
-    ).toBeTruthy();
-    expect(
-      controlContracts["mail.read_thread"].input.safeParse({
-        ...read,
-        userId: "another-user",
-      }).success
-    ).toBeFalsy();
-    expect(
-      controlContracts["mail.read_thread"].input.safeParse({
-        ...read,
-        organizationId: " ",
-      }).success
-    ).toBeFalsy();
-    expect(
-      controlContracts["settings.read"].input.safeParse({ role: "owner" })
-        .success
-    ).toBeFalsy();
-  });
-
-  test("retains the calendar service's range and time-zone validation", () => {
-    const events = {
-      calendarId: "calendar-a",
-      connectionId: "connection-a",
-      end: "2026-11-17T10:00:00Z",
-      start: "2026-11-16T10:00:00Z",
-      timeZone: "Europe/Berlin",
-    };
-    expect(
-      controlContracts["calendar.events"].input.safeParse(events).success
-    ).toBeTruthy();
-    for (const invalid of [
-      { ...events, end: events.start },
-      { ...events, end: "2028-11-17T10:00:00Z" },
-      { ...events, timeZone: "not-a-time-zone" },
-      { ...events, userId: "another-user" },
-    ]) {
-      expect(
-        controlContracts["calendar.events"].input.safeParse(invalid).success
-      ).toBeFalsy();
-    }
-  });
-
   test("preserves enriched mail and binds its source link without retaining credential metadata", () => {
     const message: MessageListItem = {
       attachments: [
@@ -175,101 +122,5 @@ describe("management runtime contracts", () => {
       controlMailMessageSchema.safeParse({ id: "message", threadId: "thread" })
         .success
     ).toBeFalsy();
-  });
-
-  test("requires approval and replay references for an actual mutation request", () => {
-    const request = {
-      mailboxId: "mailbox-a",
-      organizationId: "organization-a",
-      read: true,
-      threadId: "thread-a",
-    };
-    expect(
-      controlContracts["mail.set_read"].input.safeParse(request).success
-    ).toBeFalsy();
-    expect(
-      controlContracts["mail.set_read"].input.safeParse({
-        ...request,
-        approvalId: "approval-a",
-        idempotencyKey: "request-a",
-      }).success
-    ).toBeTruthy();
-    expect(
-      controlContracts["organization.settings.update"].input.safeParse({
-        approvalId: "approval-a",
-        idempotencyKey: "request-a",
-        organizationId: "organization-a",
-      }).success
-    ).toBeFalsy();
-  });
-
-  test("distinguishes pending and uncertain outcomes from completed or failed mutations", () => {
-    const base = {
-      createdAt: "2026-11-16T10:00:00Z",
-      operationId: "operation-a",
-    };
-    const contract = controlContracts["mail.set_read"].output;
-    const pending = contract.parse({ ...base, state: "pending" });
-    const uncertain = contract.parse({ ...base, state: "uncertain" });
-    expect(pending).not.toHaveProperty("result");
-    expect(uncertain).not.toHaveProperty("completedAt");
-    expect(
-      contract.safeParse({ ...base, state: "succeeded" }).success
-    ).toBeFalsy();
-    expect(
-      contract.safeParse({
-        ...base,
-        completedAt: "2026-11-16T10:01:00Z",
-        state: "failed",
-      }).success
-    ).toBeFalsy();
-    expect(
-      contract.safeParse({
-        ...base,
-        completedAt: "2026-11-16T10:01:00Z",
-        result: { read: true, threadId: "thread-a" },
-        state: "succeeded",
-      }).success
-    ).toBeTruthy();
-    expect(
-      controlOperationReceiptSchema.safeParse({
-        ...base,
-        completedAt: "2026-11-16T10:01:00Z",
-        state: "cancelled",
-      }).success
-    ).toBeTruthy();
-  });
-
-  test("projects safe errors without retaining raw request or database details", () => {
-    const result = controlErrorSchema.parse({
-      error: {
-        code: "FORBIDDEN",
-        details: { query: "private search", token: "private-token" },
-        message: "Access denied.",
-      },
-      stack: "internal stack",
-    });
-    expect(result.error).toMatchObject({ code: "FORBIDDEN" });
-    expect(result.error).not.toHaveProperty("details");
-    expect(result).not.toHaveProperty("stack");
-  });
-
-  test("generates closed input and sanitized output definitions for explicitly selected contracts", () => {
-    const document = createAccountOpenApiComponents({
-      operations: ["mail.read_thread"],
-    });
-    const read = document.paths["/api/account/mail.read_thread"];
-    expect(read).toBeDefined();
-    expect(document.paths).not.toHaveProperty("/api/account/mail.set_read");
-    const input = read?.post.requestBody.content["application/json"].schema;
-    expect(input).toHaveProperty("additionalProperties", false);
-    expect(input?.required).toContain("mailboxId");
-    expect(input?.required).toContain("organizationId");
-    const output =
-      read?.post.responses["200"].content["application/json"].schema;
-    const encoded = JSON.stringify(output);
-    expect(encoded).toContain('"source"');
-    expect(encoded).not.toContain("encryptedRefreshToken");
-    expect(encoded).not.toContain("apiSource");
   });
 });

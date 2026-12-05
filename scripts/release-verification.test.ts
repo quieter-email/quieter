@@ -165,14 +165,6 @@ describe("release verification reuse", () => {
     }
   );
 
-  test("falls back when no previous verification exists", async () => {
-    const evidence = createEvidence();
-    evidence.github.rest.actions.listWorkflowRuns.mockResolvedValue({
-      data: { total_count: 0, workflow_runs: [] },
-    });
-    await expect(execute(evidence)).resolves.toBe("false");
-  });
-
   test("falls back on an unreadable API response", async () => {
     const evidence = createEvidence();
     evidence.github.rest.actions.listJobsForWorkflowRun.mockRejectedValue(

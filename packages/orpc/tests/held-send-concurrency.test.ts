@@ -92,6 +92,56 @@ let message: Parameters<typeof createHeldSend>[0]["message"];
 const scope = { mailboxId: "mailbox", userId: "owner" };
 const objects = new Map<string, Uint8Array>();
 
+const resetMailbox = async (provider: "gmail" | "managed") => {
+  vi.clearAllMocks();
+  await database.client`
+  TRUNCATE "scheduledMailSend", "scheduledMailSendAbandonment",
+    "gmailComposeOperation", "managedMailMessage"
+`;
+  objects.clear();
+  message = {
+    attachments: [],
+    bodyHtml: "<p>Hello</p>",
+    bodyText: "Hello",
+    inlineImages: [],
+    localId: crypto.randomUUID(),
+    recipients: { bcc: "", cc: "", to: "recipient@example.test" },
+    saveStatus: "idle",
+    sendOperationId: crypto.randomUUID(),
+    subject: "A held message",
+    updatedAt: Date.now(),
+  };
+  fixture.access.mockResolvedValue({
+    capabilities: getMailboxCapabilities({ provider, role: "responder" }),
+    contentRevision: 0,
+    emailAddress: "mailbox@example.test",
+    id: scope.mailboxId,
+    organizationId: "organization",
+    provider,
+  });
+  fixture.getStatus.mockResolvedValue({ status: "rejected" });
+  fixture.send.mockResolvedValue({
+    draftCleanupHandled: true,
+    id: "sent-message",
+    idempotent: false,
+  });
+  fixture.saveDraft.mockResolvedValue({ draftId: "restored-draft" });
+  // oxlint-disable-next-line eslint/require-await -- The storage transport retains the actual captured payload without remote I/O.
+  fixture.storeObject.mockImplementation(async (raw) => {
+    const key = crypto.randomUUID();
+    objects.set(key, raw);
+    return { bucket: "test", key, provider: "r2" };
+  });
+  // oxlint-disable-next-line eslint/require-await -- The storage transport returns the actual captured payload without remote I/O.
+  fixture.readObject.mockImplementation(async ({ rawObjectKey }) => {
+    const raw = rawObjectKey === null ? undefined : objects.get(rawObjectKey);
+    if (raw === undefined) {
+      throw new Error("The test snapshot is missing.");
+    }
+    return new Uint8Array(raw);
+  });
+};
+
 describe.skipIf(!canRunHeldSendDatabase())("held-send concurrency", () => {
   beforeAll(async () => {
     database = await createHeldSendDatabase();
@@ -106,58 +156,185 @@ describe.skipIf(!canRunHeldSendDatabase())("held-send concurrency", () => {
     await database?.dispose();
   });
 
+  describe("database arbitration shared by delivery providers", () => {
+    beforeEach(async () => {
+      await resetMailbox("managed");
+    });
+
+    test("the database deadline prevents early delivery despite a fast application clock", async () => {
+      const held = await createHeldSend({ ...scope, message });
+      const operation = { ...scope, sendOperationId: held.sendOperationId };
+      vi.spyOn(Date, "now").mockReturnValue(Date.now() + 86_400_000);
+      await dispatchScheduledSend({ ...scope, id: held.id });
+      expect(fixture.send).not.toHaveBeenCalled();
+      vi.restoreAllMocks();
+      await expect(undoHeldSend(operation)).resolves.toMatchObject({
+        status: "canceled",
+      });
+    });
+
+    test("undo waiting on a row lock cannot cancel after the deadline", async () => {
+      const held = await createHeldSend({ ...scope, message });
+      const operation = { ...scope, sendOperationId: held.sendOperationId };
+      await database.client`
+        UPDATE "scheduledMailSend"
+        SET "sendAt" = date_trunc('milliseconds', clock_timestamp()) + interval '2 seconds'
+        WHERE id = ${held.id}
+      `;
+      const pending = await database.client.begin(async (transaction) => {
+        await transaction`
+          SELECT id FROM "scheduledMailSend" WHERE id = ${held.id} FOR UPDATE
+        `;
+        const cancellation = Promise.allSettled([undoHeldSend(operation)]);
+        let blocked = false;
+        for (let attempt = 0; attempt < 100; attempt += 1) {
+          await transaction`SELECT pg_stat_clear_snapshot()`;
+          const [waiting] = await transaction<{ blocked: boolean }[]>`
+            SELECT EXISTS (
+              SELECT 1 FROM pg_stat_activity
+              WHERE datname = current_database()
+                AND query LIKE '%"scheduledMailSend"%'
+                AND wait_event_type = 'Lock'
+            ) AS blocked
+          `;
+          if (waiting?.blocked) {
+            blocked = true;
+            break;
+          }
+          await transaction`SELECT pg_sleep(0.01)`;
+        }
+        expect(blocked).toBeTruthy();
+        await transaction`
+          SELECT pg_sleep(
+            GREATEST(0, EXTRACT(EPOCH FROM ("sendAt" - clock_timestamp()))) + 0.05
+          ) FROM "scheduledMailSend" WHERE id = ${held.id}
+        `;
+        return { cancellation };
+      });
+      await expect(pending.cancellation).resolves.toMatchObject([
+        { reason: { code: "CONFLICT" }, status: "rejected" },
+      ]);
+      await expect(getHeldSend(operation)).resolves.toMatchObject({
+        canUndo: false,
+        status: "dispatching",
+      });
+      expect(fixture.saveDraft).not.toHaveBeenCalled();
+    });
+
+    test("cancellation fences an expired dispatcher lease before provider submission", async () => {
+      const scheduled = await createScheduledSend({
+        ...scope,
+        message,
+        sendAt: new Date(Date.now() + 3_600_000).toISOString(),
+        timeZone: "UTC",
+      });
+      await database.client`
+      UPDATE "scheduledMailSend"
+      SET "sendAt" = date_trunc('milliseconds', clock_timestamp()) - interval '1 second'
+      WHERE id = ${scheduled.id}
+    `;
+      const reading = Promise.withResolvers<"paused">();
+      const resume = Promise.withResolvers<boolean>();
+      const read = fixture.readObject.getMockImplementation();
+      if (read === undefined) {
+        throw new Error("The test storage must be initialized.");
+      }
+      fixture.readObject.mockImplementationOnce(async (...input) => {
+        reading.resolve("paused");
+        await resume.promise;
+        return await read(...input);
+      });
+      const dispatch = dispatchScheduledSend({
+        ...scope,
+        id: scheduled.id,
+      });
+      try {
+        await expect(Promise.race([reading.promise, dispatch])).resolves.toBe(
+          "paused"
+        );
+        await database.client`
+        UPDATE "scheduledMailSend"
+        SET "leaseUntil" = clock_timestamp() - interval '1 second'
+        WHERE id = ${scheduled.id}
+      `;
+        await cancelScheduledSend({ ...scope, id: scheduled.id });
+      } finally {
+        resume.resolve(true);
+        await dispatch;
+      }
+      await expect(
+        getScheduledSendByOperation({
+          ...scope,
+          sendOperationId: scheduled.sendOperationId,
+        })
+      ).resolves.toMatchObject({
+        restoredDraftId: "restored-draft",
+        status: "cancelled",
+      });
+      expect(fixture.send).not.toHaveBeenCalled();
+    });
+
+    test("an expired lease does not allow cancellation once provider submission starts", async () => {
+      const scheduled = await createScheduledSend({
+        ...scope,
+        message,
+        sendAt: new Date(Date.now() + 3_600_000).toISOString(),
+        timeZone: "UTC",
+      });
+      await database.client`
+        UPDATE "scheduledMailSend"
+        SET "sendAt" = date_trunc('milliseconds', clock_timestamp()) - interval '1 second'
+        WHERE id = ${scheduled.id}
+      `;
+      const submitting = Promise.withResolvers<"paused">();
+      const resume = Promise.withResolvers<boolean>();
+      fixture.send.mockImplementationOnce(async () => {
+        submitting.resolve("paused");
+        await resume.promise;
+        return {
+          draftCleanupHandled: true,
+          id: "sent-message",
+          idempotent: false,
+        };
+      });
+      const dispatch = dispatchScheduledSend({
+        ...scope,
+        id: scheduled.id,
+      });
+      try {
+        await expect(
+          Promise.race([submitting.promise, dispatch])
+        ).resolves.toBe("paused");
+        await database.client`
+          UPDATE "scheduledMailSend"
+          SET "leaseUntil" = clock_timestamp() - interval '1 second'
+          WHERE id = ${scheduled.id}
+        `;
+        await expect(
+          cancelScheduledSend({ ...scope, id: scheduled.id })
+        ).rejects.toMatchObject({
+          code: "CONFLICT",
+        });
+        expect(fixture.saveDraft).not.toHaveBeenCalled();
+      } finally {
+        resume.resolve(true);
+        await dispatch;
+      }
+      await expect(
+        getScheduledSendByOperation({
+          ...scope,
+          sendOperationId: scheduled.sendOperationId,
+        })
+      ).resolves.toMatchObject({ status: "sent" });
+      expect(fixture.send).toHaveBeenCalledOnce();
+    });
+  });
+
   describe.each(["gmail", "managed"] as const)(
     "%s held delivery with real database arbitration",
     (provider) => {
       beforeEach(async () => {
-        vi.clearAllMocks();
-        await database.client`
-        TRUNCATE "scheduledMailSend", "scheduledMailSendAbandonment",
-          "gmailComposeOperation", "managedMailMessage"
-      `;
-        objects.clear();
-        message = {
-          attachments: [],
-          bodyHtml: "<p>Hello</p>",
-          bodyText: "Hello",
-          inlineImages: [],
-          localId: crypto.randomUUID(),
-          recipients: { bcc: "", cc: "", to: "recipient@example.test" },
-          saveStatus: "idle",
-          sendOperationId: crypto.randomUUID(),
-          subject: "A held message",
-          updatedAt: Date.now(),
-        };
-        fixture.access.mockResolvedValue({
-          capabilities: getMailboxCapabilities({ provider, role: "responder" }),
-          contentRevision: 0,
-          emailAddress: "mailbox@example.test",
-          id: scope.mailboxId,
-          organizationId: "organization",
-          provider,
-        });
-        fixture.getStatus.mockResolvedValue({ status: "rejected" });
-        fixture.send.mockResolvedValue({
-          draftCleanupHandled: true,
-          id: "sent-message",
-          idempotent: false,
-        });
-        fixture.saveDraft.mockResolvedValue({ draftId: "restored-draft" });
-        // oxlint-disable-next-line eslint/require-await -- The storage transport retains the actual captured payload without remote I/O.
-        fixture.storeObject.mockImplementation(async (raw) => {
-          const key = crypto.randomUUID();
-          objects.set(key, raw);
-          return { bucket: "test", key, provider: "r2" };
-        });
-        // oxlint-disable-next-line eslint/require-await -- The storage transport returns the actual captured payload without remote I/O.
-        fixture.readObject.mockImplementation(async ({ rawObjectKey }) => {
-          const raw =
-            rawObjectKey === null ? undefined : objects.get(rawObjectKey);
-          if (raw === undefined) {
-            throw new Error("The test snapshot is missing.");
-          }
-          return new Uint8Array(raw);
-        });
+        await resetMailbox(provider);
       });
 
       test("undo before the deadline restores the draft and prevents delivery", async () => {
@@ -203,18 +380,6 @@ describe.skipIf(!canRunHeldSendDatabase())("held-send concurrency", () => {
         expect(fixture.send).not.toHaveBeenCalled();
       });
 
-      test("the database deadline prevents early delivery despite a fast application clock", async () => {
-        const held = await createHeldSend({ ...scope, message });
-        const operation = { ...scope, sendOperationId: held.sendOperationId };
-        vi.spyOn(Date, "now").mockReturnValue(Date.now() + 86_400_000);
-        await dispatchScheduledSend({ ...scope, id: held.id });
-        expect(fixture.send).not.toHaveBeenCalled();
-        vi.restoreAllMocks();
-        await expect(undoHeldSend(operation)).resolves.toMatchObject({
-          status: "canceled",
-        });
-      });
-
       test("a passed cutoff refuses cancellation and allows one delivery", async () => {
         const held = await createHeldSend({ ...scope, message });
         const operation = { ...scope, sendOperationId: held.sendOperationId };
@@ -237,54 +402,6 @@ describe.skipIf(!canRunHeldSendDatabase())("held-send concurrency", () => {
           status: "accepted",
         });
         expect(fixture.send).toHaveBeenCalledOnce();
-      });
-
-      test("undo waiting on a row lock cannot cancel after the deadline", async () => {
-        const held = await createHeldSend({ ...scope, message });
-        const operation = { ...scope, sendOperationId: held.sendOperationId };
-        await database.client`
-          UPDATE "scheduledMailSend"
-          SET "sendAt" = date_trunc('milliseconds', clock_timestamp()) + interval '2 seconds'
-          WHERE id = ${held.id}
-        `;
-        const pending = await database.client.begin(async (transaction) => {
-          await transaction`
-            SELECT id FROM "scheduledMailSend" WHERE id = ${held.id} FOR UPDATE
-          `;
-          const cancellation = Promise.allSettled([undoHeldSend(operation)]);
-          let blocked = false;
-          for (let attempt = 0; attempt < 100; attempt += 1) {
-            await transaction`SELECT pg_stat_clear_snapshot()`;
-            const [waiting] = await transaction<{ blocked: boolean }[]>`
-              SELECT EXISTS (
-                SELECT 1 FROM pg_stat_activity
-                WHERE datname = current_database()
-                  AND query LIKE '%"scheduledMailSend"%'
-                  AND wait_event_type = 'Lock'
-              ) AS blocked
-            `;
-            if (waiting?.blocked) {
-              blocked = true;
-              break;
-            }
-            await transaction`SELECT pg_sleep(0.01)`;
-          }
-          expect(blocked).toBeTruthy();
-          await transaction`
-            SELECT pg_sleep(
-              GREATEST(0, EXTRACT(EPOCH FROM ("sendAt" - clock_timestamp()))) + 0.05
-            ) FROM "scheduledMailSend" WHERE id = ${held.id}
-          `;
-          return { cancellation };
-        });
-        await expect(pending.cancellation).resolves.toMatchObject([
-          { reason: { code: "CONFLICT" }, status: "rejected" },
-        ]);
-        await expect(getHeldSend(operation)).resolves.toMatchObject({
-          canUndo: false,
-          status: "dispatching",
-        });
-        expect(fixture.saveDraft).not.toHaveBeenCalled();
       });
 
       test("ambiguous submission reconciles without submitting the message again", async () => {
@@ -450,108 +567,6 @@ describe.skipIf(!canRunHeldSendDatabase())("held-send concurrency", () => {
           status: "canceled",
         });
         expect(fixture.send).not.toHaveBeenCalled();
-      });
-
-      test("cancellation fences an expired dispatcher lease before provider submission", async () => {
-        const scheduled = await createScheduledSend({
-          ...scope,
-          message,
-          sendAt: new Date(Date.now() + 3_600_000).toISOString(),
-          timeZone: "UTC",
-        });
-        await database.client`
-        UPDATE "scheduledMailSend"
-        SET "sendAt" = date_trunc('milliseconds', clock_timestamp()) - interval '1 second'
-        WHERE id = ${scheduled.id}
-      `;
-        const reading = Promise.withResolvers<"paused">();
-        const resume = Promise.withResolvers<boolean>();
-        const read = fixture.readObject.getMockImplementation();
-        if (read === undefined) {
-          throw new Error("The test storage must be initialized.");
-        }
-        fixture.readObject.mockImplementationOnce(async (...input) => {
-          reading.resolve("paused");
-          await resume.promise;
-          return await read(...input);
-        });
-        const dispatch = dispatchScheduledSend({ ...scope, id: scheduled.id });
-        try {
-          await expect(Promise.race([reading.promise, dispatch])).resolves.toBe(
-            "paused"
-          );
-          await database.client`
-          UPDATE "scheduledMailSend"
-          SET "leaseUntil" = clock_timestamp() - interval '1 second'
-          WHERE id = ${scheduled.id}
-        `;
-          await cancelScheduledSend({ ...scope, id: scheduled.id });
-        } finally {
-          resume.resolve(true);
-          await dispatch;
-        }
-        await expect(
-          getScheduledSendByOperation({
-            ...scope,
-            sendOperationId: scheduled.sendOperationId,
-          })
-        ).resolves.toMatchObject({
-          restoredDraftId: "restored-draft",
-          status: "cancelled",
-        });
-        expect(fixture.send).not.toHaveBeenCalled();
-      });
-
-      test("an expired lease does not allow cancellation once provider submission starts", async () => {
-        const scheduled = await createScheduledSend({
-          ...scope,
-          message,
-          sendAt: new Date(Date.now() + 3_600_000).toISOString(),
-          timeZone: "UTC",
-        });
-        await database.client`
-          UPDATE "scheduledMailSend"
-          SET "sendAt" = date_trunc('milliseconds', clock_timestamp()) - interval '1 second'
-          WHERE id = ${scheduled.id}
-        `;
-        const submitting = Promise.withResolvers<"paused">();
-        const resume = Promise.withResolvers<boolean>();
-        fixture.send.mockImplementationOnce(async () => {
-          submitting.resolve("paused");
-          await resume.promise;
-          return {
-            draftCleanupHandled: true,
-            id: "sent-message",
-            idempotent: false,
-          };
-        });
-        const dispatch = dispatchScheduledSend({ ...scope, id: scheduled.id });
-        try {
-          await expect(
-            Promise.race([submitting.promise, dispatch])
-          ).resolves.toBe("paused");
-          await database.client`
-            UPDATE "scheduledMailSend"
-            SET "leaseUntil" = clock_timestamp() - interval '1 second'
-            WHERE id = ${scheduled.id}
-          `;
-          await expect(
-            cancelScheduledSend({ ...scope, id: scheduled.id })
-          ).rejects.toMatchObject({
-            code: "CONFLICT",
-          });
-          expect(fixture.saveDraft).not.toHaveBeenCalled();
-        } finally {
-          resume.resolve(true);
-          await dispatch;
-        }
-        await expect(
-          getScheduledSendByOperation({
-            ...scope,
-            sendOperationId: scheduled.sendOperationId,
-          })
-        ).resolves.toMatchObject({ status: "sent" });
-        expect(fixture.send).toHaveBeenCalledOnce();
       });
     }
   );

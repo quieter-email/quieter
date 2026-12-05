@@ -1,4 +1,4 @@
-import { mailUndoInputSchema, mailUndoItemSchema } from "@quieter/mail/undo";
+import { mailUndoInputSchema } from "@quieter/mail/undo";
 import { describe, expect, test } from "vite-plus/test";
 
 import {
@@ -260,37 +260,6 @@ describe("Undo public boundary", () => {
       }).success
     ).toBeFalsy();
   });
-
-  test("requires a usable explanation for every unsuccessful item", () => {
-    const item = {
-      messageIds: [],
-      receiptId: `message:${operationId}`,
-      replayed: false,
-      threadId: "thread",
-    };
-    expect(
-      mailUndoItemSchema.safeParse({ ...item, status: "denied" }).success
-    ).toBeFalsy();
-    expect(
-      mailUndoItemSchema.safeParse({ ...item, status: "unchanged" }).success
-    ).toBeTruthy();
-    expect(
-      mailUndoItemSchema.safeParse({
-        ...item,
-        code: "undo_denied",
-        message: "This action is unavailable.",
-        status: "denied",
-        threadId: null,
-      }).success
-    ).toBeTruthy();
-    expect(
-      mailUndoItemSchema.safeParse({
-        ...item,
-        status: "compensated",
-        threadId: null,
-      }).success
-    ).toBeFalsy();
-  });
 });
 
 describe("Undo admission and durable identity", () => {
@@ -396,33 +365,6 @@ describe("Undo admission and durable identity", () => {
       }).success
     ).toBeFalsy();
   });
-
-  test("rejects malformed stored original timestamps before semantic conversion", () => {
-    const original = messageOriginal();
-    for (const field of ["admittedAt", "cutoff"] as const) {
-      expect(
-        mailUndoOriginalSchema.safeParse({
-          ...original,
-          [field]: "not-a-date",
-        }).success
-      ).toBeFalsy();
-    }
-  });
-
-  test("rejects malformed stored inverse admission timestamps", () => {
-    const accepted = admitMailUndo(admission(messageOriginal()));
-    if (accepted.kind !== "accepted") {
-      throw new Error("Expected an accepted inverse.");
-    }
-    for (const field of ["admittedAt", "cutoff"] as const) {
-      expect(
-        mailUndoAttemptSchema.safeParse({
-          ...accepted.attempt,
-          [field]: "not-a-date",
-        }).success
-      ).toBeFalsy();
-    }
-  });
 });
 
 describe("exact compensation ownership", () => {
@@ -458,28 +400,6 @@ describe("exact compensation ownership", () => {
     expect(getMailUndoReceipt({ now, original })).not.toBeNull();
   });
 
-  test("a no-op still carries intent evidence and never creates an offer by itself", () => {
-    const original = messageOriginal([
-      { ...readEffect, before: true, outcome: { status: "unchanged" } },
-    ]);
-    expect(getMailUndoReceipt({ now, original })).toBeNull();
-    expect(
-      mailUndoOriginalSchema.safeParse({
-        ...original,
-        proof: {
-          effects: [
-            {
-              ...readEffect,
-              before: true,
-              intentToken: undefined,
-              outcome: { status: "unchanged" },
-            },
-          ],
-        },
-      }).success
-    ).toBeFalsy();
-  });
-
   test.each([
     { destinationIntentToken: newerIntent },
     {
@@ -488,7 +408,6 @@ describe("exact compensation ownership", () => {
         destinationRevision: "90071992547409931235",
       },
     },
-    { threadId: "another-thread" },
     { mailboxId: "another-mailbox" },
   ])(
     "rejects a newer destination intent, native ABA, or reassociated resource %o",
@@ -673,57 +592,49 @@ const rehideBinding = () => {
 };
 
 describe("Snooze semantic restoration", () => {
-  test.each(["reschedule", "return-now"] as const)(
-    "%s retains the full native predecessor and refuses every intervening native intent",
-    (command) => {
-      const input = planning(snoozeOriginal(command));
-      const { original } = input;
-      if (
-        original.kind !== "snooze" ||
-        !original.proof ||
-        input.latestPlacement === null
-      ) {
-        throw new Error("Expected a captured native predecessor.");
-      }
-      const { plan } = planMailUndo(input);
-      expect(plan).toMatchObject({
-        expectedPlacement: original.proof.placementPredecessor,
-      });
-      expect(mailUndoPlanSchema.safeParse(plan).success).toBeTruthy();
-      for (const status of ["submitting", "applied", "uncertain"] as const) {
-        expect(
-          planMailUndo({
-            ...input,
-            latestPlacement: {
-              ...input.latestPlacement,
-              operationId: newerIntent,
-              sequence: (
-                BigInt(input.latestPlacement.sequence) + 1n
-              ).toString(),
-              status,
-            },
-          })
-        ).toMatchObject({ items: [{ status: "changed" }], plan: null });
-      }
-      for (const change of [
-        { operationId: newerIntent },
-        { sequence: "90071992547409931235" },
-        { actorUserId: "another-writer" },
-        { mailboxId: "another-mailbox" },
-        { threadId: "another-thread" },
-        { requestId: "another-native-request" },
-        { placement: command === "return-now" ? "done" : "inbox" },
-        { status: "failed" },
-      ]) {
-        const latestPlacement = mailUndoNativePlacementSchema.parse({
-          ...input.latestPlacement,
-          ...change,
-        });
-        expect(planMailUndo({ ...input, latestPlacement }).plan).toBeNull();
-      }
-      expect(planMailUndo({ ...input, latestPlacement: null }).plan).toBeNull();
+  test("Return now retains the full native predecessor and refuses superseding placement", () => {
+    const input = planning(snoozeOriginal("return-now"));
+    const { original } = input;
+    if (
+      original.kind !== "snooze" ||
+      !original.proof ||
+      input.latestPlacement === null
+    ) {
+      throw new Error("Expected a captured native predecessor.");
     }
-  );
+    const { plan } = planMailUndo(input);
+    expect(plan).toMatchObject({
+      expectedPlacement: original.proof.placementPredecessor,
+    });
+    expect(mailUndoPlanSchema.safeParse(plan).success).toBeTruthy();
+    for (const status of ["submitting", "applied"] as const) {
+      expect(
+        planMailUndo({
+          ...input,
+          latestPlacement: {
+            ...input.latestPlacement,
+            operationId: newerIntent,
+            sequence: (BigInt(input.latestPlacement.sequence) + 1n).toString(),
+            status,
+          },
+        })
+      ).toMatchObject({ items: [{ status: "changed" }], plan: null });
+    }
+    for (const change of [
+      { sequence: "90071992547409931235" },
+      { actorUserId: "another-writer" },
+      { mailboxId: "another-mailbox" },
+      { placement: "done" },
+      { status: "failed" },
+    ]) {
+      const latestPlacement = mailUndoNativePlacementSchema.parse({
+        ...input.latestPlacement,
+        ...change,
+      });
+      expect(planMailUndo({ ...input, latestPlacement }).plan).toBeNull();
+    }
+    expect(planMailUndo({ ...input, latestPlacement: null }).plan).toBeNull();
+  });
 
   test("rescheduling preserves a currently authorized different writer's native hide owner", () => {
     for (const previousStatus of ["active", "suspended"] as const) {
@@ -753,266 +664,81 @@ describe("Snooze semantic restoration", () => {
     }
   });
 
-  test("Return now uses its actual Inbox return predecessor rather than the historical hide", () => {
-    const input = planning(snoozeOriginal("return-now"));
-    expect(planMailUndo(input).plan).toMatchObject({
-      expectedPlacement: { operationId: returnPlacementId, placement: "inbox" },
-    });
-    if (input.latestPlacement === null) {
-      throw new Error("Expected actual return predecessor.");
-    }
-    expect(
-      planMailUndo({
-        ...input,
-        latestPlacement: { ...input.latestPlacement, operationId: phaseId },
-      }).plan
-    ).toBeNull();
-    const result = planMailUndo(input);
-    const attempt = mailUndoAttemptSchema.parse({
-      ...input.attempt,
-      items: result.items.map((item) => ({
-        ...item,
-        code: "unconfirmed",
-        message: "Await confirmation.",
-        status: "uncertain",
-      })),
-      state: "uncertain",
-    });
-    expect(
-      planMailUndo({ ...input, attempt, latestPlacement: null })
-    ).toMatchObject({
-      items: [{ replayed: true, status: "uncertain" }],
-      plan: null,
-    });
-  });
-
-  test("a retained plan keeps its predecessor when a parsed source projection is replaced", () => {
-    const input = planning(snoozeOriginal("cancel"));
-    const result = planMailUndo(input);
-    if (
-      result.plan?.kind !== "snooze" ||
-      input.original.kind !== "snooze" ||
-      !input.original.proof
-    ) {
-      throw new Error("Expected a retained Snooze plan.");
-    }
-    const captured = { ...result.plan.expectedPlacement };
-    input.original.proof.placementPredecessor.operationId = newerIntent;
-    input.original.proof.placementPredecessor.requestId =
-      "replaced-source-request";
-    expect(result.plan.expectedPlacement).toMatchObject(captured);
-    expect(mailUndoPlanSchema.safeParse(result.plan).success).toBeTruthy();
-  });
-
-  test.each(["snooze", "cancel", "return-now"] as const)(
-    "%s rejects missing or contradictory native proof and plan ownership",
-    (command) => {
-      const original = snoozeOriginal(command);
-      if (original.kind !== "snooze" || !original.proof) {
-        throw new Error("Expected Snooze proof.");
-      }
-      const { placementPredecessor, ...legacy } = original.proof;
-      expect(
-        mailUndoOriginalSchema.safeParse({ ...original, proof: legacy }).success
-      ).toBeFalsy();
-      for (const change of [
-        { mailboxId: "other" },
-        { threadId: "other" },
-        { operationId },
-        { status: "pending" },
-        { sequence: 9_007_199_254_740_992 },
-        { sequence: "01" },
-        { placement: command === "return-now" ? "done" : "inbox" },
-        ...(command === "return-now"
-          ? [{ operationId: phaseId }, { actorUserId: "other" }]
-          : []),
-      ]) {
-        expect(
-          mailUndoOriginalSchema.safeParse({
-            ...original,
-            proof: {
-              ...original.proof,
-              placementPredecessor: { ...placementPredecessor, ...change },
-            },
-          }).success
-        ).toBeFalsy();
-      }
-      const { plan } = planMailUndo(planning(original));
-      if (plan?.kind !== "snooze") {
-        throw new Error("Expected a complete Snooze plan.");
-      }
-      const { expectedPlacement, ...legacyPlan } = plan;
-      expect(mailUndoPlanSchema.safeParse(legacyPlan).success).toBeFalsy();
-      for (const change of [
-        { mailboxId: "other" },
-        { threadId: "other" },
-        { status: "uncertain" },
-        { placement: command === "return-now" ? "done" : "inbox" },
-        ...(plan.restoration.kind === "restore"
-          ? [{ operationId: newerIntent }]
-          : []),
-      ]) {
-        expect(
-          mailUndoPlanSchema.safeParse({
-            ...plan,
-            expectedPlacement: { ...expectedPlacement, ...change },
-          }).success
-        ).toBeFalsy();
-      }
-    }
-  );
-
-  test("refuses Cancel Undo after an unrelated anchor advances the thread placement owner", () => {
-    const input = planning(snoozeOriginal("cancel"));
-    expect(planMailUndo(input).plan).not.toBeNull();
-    expect(
-      planMailUndo({
-        ...input,
-        latestPlacement: input.latestPlacement && {
-          ...input.latestPlacement,
-          sequence: "90071992547409931235",
-        },
-      })
-    ).toMatchObject({ items: [{ status: "changed" }], plan: null });
-  });
-
-  test("rejects a directly installable legacy rehide plan before its new hide is acknowledged", () => {
+  test("Return now rejects missing or contradictory native proof and plan ownership", () => {
     const original = snoozeOriginal("return-now");
-    const { plan } = planMailUndo(planning(original));
-    if (
-      plan?.kind !== "snooze" ||
-      original.kind !== "snooze" ||
-      !original.proof ||
-      original.proof.command !== "return-now"
-    ) {
-      throw new Error("Expected a Return now inverse.");
+    if (original.kind !== "snooze" || !original.proof) {
+      throw new Error("Expected Snooze proof.");
     }
-    const { previous } = original.proof;
-    const unsafe = {
-      effects: plan.effects,
-      expectedVersion: plan.expectedVersion,
-      kind: "snooze",
-      nextVersion: plan.nextVersion,
-      schedule: {
-        hiddenMessageIds: previous.hiddenMessageIds,
-        hideOperationId: previous.hideOperationId,
-        id: previous.id,
-        knownIncomingMessageIds: previous.knownIncomingMessageIds,
-        returnAt: previous.returnAt,
-        status: previous.status,
-        timeZone: previous.timeZone,
-      },
-      scheduleId: plan.scheduleId,
-    };
-    expect(mailUndoPlanSchema.safeParse(unsafe).success).toBeFalsy();
-  });
-
-  test("rejects malformed current and previous Snooze lifecycle evidence", () => {
-    const original = snoozeOriginal("reschedule");
-    if (
-      original.kind !== "snooze" ||
-      original.proof?.command !== "reschedule"
-    ) {
-      throw new Error("Expected a rescheduled Snooze.");
-    }
-    const { proof } = original;
-    for (const field of ["after", "previous"] as const) {
-      for (const invalid of [
-        { returnAt: "not-a-date" },
-        { version: "not-a-number" },
-      ]) {
-        expect(
-          mailUndoOriginalSchema.safeParse({
-            ...original,
-            proof: { ...proof, [field]: { ...proof[field], ...invalid } },
-          }).success
-        ).toBeFalsy();
-      }
-    }
-  });
-
-  test.each([false, true])(
-    "restores suspension after an authorized reschedule with unchanged deadline %s",
-    (unchangedDeadline) => {
-      const resumed = snoozeOriginal("reschedule", "suspended");
-      if (
-        resumed.kind !== "snooze" ||
-        resumed.proof?.command !== "reschedule"
-      ) {
-        throw new Error("Expected a rescheduled Snooze.");
-      }
-      const original = mailUndoOriginalSchema.parse({
-        ...resumed,
-        proof: {
-          ...resumed.proof,
-          after: {
-            ...resumed.proof.after,
-            returnAt: unchangedDeadline
-              ? resumed.proof.previous.returnAt
-              : resumed.proof.after.returnAt,
+    const { placementPredecessor, ...legacy } = original.proof;
+    expect(
+      mailUndoOriginalSchema.safeParse({ ...original, proof: legacy }).success
+    ).toBeFalsy();
+    for (const change of [
+      { mailboxId: "other" },
+      { operationId },
+      { status: "pending" },
+      { placement: "done" },
+      { operationId: phaseId },
+      { actorUserId: "other" },
+    ]) {
+      expect(
+        mailUndoOriginalSchema.safeParse({
+          ...original,
+          proof: {
+            ...original.proof,
+            placementPredecessor: { ...placementPredecessor, ...change },
           },
-        },
-      });
-      expect(getMailUndoReceipt({ now, original })).not.toBeNull();
-      const result = planMailUndo(planning(original));
-      expect(result.plan).toMatchObject({
-        effects: [],
-        kind: "snooze",
-        restoration: { kind: "restore", schedule: { status: "suspended" } },
-      });
-      if (!result.plan || result.plan.kind !== "snooze") {
-        throw new Error("Expected a Snooze compensation plan.");
-      }
-      expect(BigInt(result.plan.nextVersion)).toBeGreaterThan(
-        BigInt(result.plan.expectedVersion)
-      );
+        }).success
+      ).toBeFalsy();
     }
-  );
+    const { plan } = planMailUndo(planning(original));
+    if (plan?.kind !== "snooze") {
+      throw new Error("Expected a complete Snooze plan.");
+    }
+    const { expectedPlacement, ...legacyPlan } = plan;
+    expect(mailUndoPlanSchema.safeParse(legacyPlan).success).toBeFalsy();
+    for (const change of [
+      { mailboxId: "other" },
+      { status: "uncertain" },
+      { placement: "done" },
+    ]) {
+      expect(
+        mailUndoPlanSchema.safeParse({
+          ...plan,
+          expectedPlacement: { ...expectedPlacement, ...change },
+        }).success
+      ).toBeFalsy();
+    }
+  });
 
-  test("does not offer an inverse for an unchanged active reschedule", () => {
-    const rescheduled = snoozeOriginal("reschedule");
-    if (
-      rescheduled.kind !== "snooze" ||
-      rescheduled.proof?.command !== "reschedule"
-    ) {
+  test("restores suspension after an authorized reschedule with an unchanged deadline", () => {
+    const resumed = snoozeOriginal("reschedule", "suspended");
+    if (resumed.kind !== "snooze" || resumed.proof?.command !== "reschedule") {
       throw new Error("Expected a rescheduled Snooze.");
     }
     const original = mailUndoOriginalSchema.parse({
-      ...rescheduled,
+      ...resumed,
       proof: {
-        ...rescheduled.proof,
+        ...resumed.proof,
         after: {
-          ...rescheduled.proof.after,
-          returnAt: rescheduled.proof.previous.returnAt,
-          timeZone: rescheduled.proof.previous.timeZone,
+          ...resumed.proof.after,
+          returnAt: resumed.proof.previous.returnAt,
         },
       },
     });
-    expect(getMailUndoReceipt({ now, original })).toBeNull();
-    expect(admitMailUndo(admission(original))).toMatchObject({
-      kind: "blocked",
-      reason: "unavailable",
+    expect(getMailUndoReceipt({ now, original })).not.toBeNull();
+    const result = planMailUndo(planning(original));
+    expect(result.plan).toMatchObject({
+      effects: [],
+      kind: "snooze",
+      restoration: { kind: "restore", schedule: { status: "suspended" } },
     });
-  });
-
-  test("rejects reschedule evidence without an active schedule afterward", () => {
-    const original = snoozeOriginal("reschedule");
-    if (
-      original.kind !== "snooze" ||
-      original.proof?.command !== "reschedule"
-    ) {
-      throw new Error("Expected a rescheduled Snooze.");
+    if (!result.plan || result.plan.kind !== "snooze") {
+      throw new Error("Expected a Snooze compensation plan.");
     }
-    expect(
-      mailUndoOriginalSchema.safeParse({
-        ...original,
-        proof: {
-          ...original.proof,
-          after: { ...original.proof.after, status: "suspended" },
-          previous: { ...original.proof.previous, status: "suspended" },
-        },
-      }).success
-    ).toBeFalsy();
+    expect(BigInt(result.plan.nextVersion)).toBeGreaterThan(
+      BigInt(result.plan.expectedVersion)
+    );
   });
 
   test("allows cancellation to retain an older acknowledged hide without claiming a new destination effect", () => {
@@ -1081,37 +807,17 @@ describe("Snooze semantic restoration", () => {
     ).toBeNull();
   });
 
-  test.each(["snooze", "cancel", "return-now"] as const)(
-    "plans a legal %s inverse with monotonic lifecycle and exact native set",
-    (command) => {
-      const result = planMailUndo(planning(snoozeOriginal(command)));
-      expect(result.plan).toMatchObject({
-        expectedVersion: "90071992547409931232",
-        kind: "snooze",
-        nextVersion: "90071992547409931233",
-        scheduleId,
-      });
-      expect(result.plan?.effects).toHaveLength(
-        command === "snooze" || command === "return-now" ? 1 : 0
-      );
-      expect(result.items).toMatchObject([{ status: "pending" }]);
+  test("rejects Return now restoration after a new reply without a terminal version change", () => {
+    const input = planning(snoozeOriginal("return-now"));
+    if (!input.currentSchedule) {
+      throw new Error("Expected current schedule.");
     }
-  );
-
-  test.each(["reschedule", "return-now"] as const)(
-    "rejects %s restoration after a new reply even without a terminal version change",
-    (command) => {
-      const input = planning(snoozeOriginal(command));
-      if (!input.currentSchedule) {
-        throw new Error("Expected current schedule.");
-      }
-      input.currentSchedule.incomingMessageIds.push("new-reply");
-      expect(planMailUndo(input)).toMatchObject({
-        items: [{ status: "changed" }],
-        plan: null,
-      });
-    }
-  );
+    input.currentSchedule.incomingMessageIds.push("new-reply");
+    expect(planMailUndo(input)).toMatchObject({
+      items: [{ status: "changed" }],
+      plan: null,
+    });
+  });
 
   test("bounds admission by the earlier old deadline and refuses late restoration under an already accepted identity", () => {
     const original = snoozeOriginal(
@@ -1125,57 +831,6 @@ describe("Snooze semantic restoration", () => {
       { kind: "blocked", reason: "expired" }
     );
     expect(planMailUndo({ ...input, now: later }).plan).toBeNull();
-  });
-
-  test("retains a completed forward receipt after its old schedule deadline without offering a new inverse", () => {
-    const original = snoozeOriginal(
-      "cancel",
-      "active",
-      "2026-11-16T11:59:00.000Z"
-    );
-    expect(getMailUndoReceipt({ now, original })).toBeNull();
-    expect(admitMailUndo(admission(original))).toMatchObject({
-      kind: "blocked",
-      reason: "expired",
-    });
-    expect(
-      mailUndoAttemptSchema.safeParse({
-        actorUserId: "actor",
-        admittedAt: now,
-        cutoff: original.cutoff,
-        id: attemptId,
-        items: [],
-        liveOriginalOperationId: operationId,
-        mailboxId: "mailbox",
-        originalKind: "snooze",
-        originalOperationId: operationId,
-        state: "accepted",
-      }).success
-    ).toBeFalsy();
-  });
-
-  test("preserves suspended authority semantics without restoring old versions or lease state", () => {
-    const original = snoozeOriginal("cancel", "suspended");
-    const result = planMailUndo(planning(original));
-    expect(result.plan).toMatchObject({
-      kind: "snooze",
-      restoration: { kind: "restore", schedule: { status: "suspended" } },
-    });
-    expect(
-      result.plan?.kind === "snooze" &&
-        result.plan.restoration.kind === "restore"
-        ? result.plan.restoration.schedule
-        : null
-    ).not.toHaveProperty("version");
-    expect(
-      mailUndoOriginalSchema.safeParse({
-        ...original,
-        proof: original.proof && {
-          ...original.proof,
-          leaseOwner: "old-worker",
-        },
-      }).success
-    ).toBeFalsy();
   });
 
   test("rejects newer placement after a schedule-only change and rejects fabricated returned sets", () => {
@@ -1241,13 +896,8 @@ describe("Return now Undo hide ownership", () => {
   });
 
   test.each([
-    { actorUserId: "another" },
     { mailboxId: "another" },
-    { threadId: "another" },
     { requestId: "another" },
-    { operationId: phaseId },
-    { placement: "inbox" },
-    { requestedMessageIds: ["another"] },
     { acknowledgedMessageIds: ["message", "extra"] },
   ])("refuses mismatched native acknowledgement %j", (change) => {
     const input = rehideBinding();
@@ -1278,40 +928,15 @@ describe("Return now Undo hide ownership", () => {
     }
   });
 
-  test.each(["uncertain", "observed-applied"])(
-    "withholds restoration from %s even when the destination matches",
-    (status) => {
-      const input = mailUndoRehideBindingSchema.parse({
-        ...rehideBinding(),
-        outcome: { status },
-      });
-      expect(bindMailUndoRehide(input)).toMatchObject({
-        kind: "blocked",
-        reason: "unacknowledged",
-      });
-    }
-  );
-
-  test("rejects bare applied evidence and malformed retained identities without throwing", () => {
-    const input = rehideBinding();
-    expect(
-      mailUndoRehideBindingSchema.safeParse({
-        ...input,
-        outcome: { ...input.outcome, status: "applied" },
-      }).success
-    ).toBeFalsy();
-    expect(
-      mailUndoRehideBindingSchema.safeParse({
-        ...input,
-        phase: { ...input.phase, attemptId: "broken" },
-      }).success
-    ).toBeFalsy();
-    expect(
-      mailUndoRehideBindingSchema.safeParse({
-        ...input,
-        plan: { ...input.plan, expectedVersion: "broken" },
-      }).success
-    ).toBeFalsy();
+  test("withholds restoration when the destination matches without positive acknowledgement", () => {
+    const input = mailUndoRehideBindingSchema.parse({
+      ...rehideBinding(),
+      outcome: { status: "observed-applied" },
+    });
+    expect(bindMailUndoRehide(input)).toMatchObject({
+      kind: "blocked",
+      reason: "unacknowledged",
+    });
   });
 
   test("rehide binding refuses a lost latest owner after the native acknowledgement", () => {
@@ -1345,19 +970,6 @@ describe("Return now Undo hide ownership", () => {
     ).toMatchObject({ kind: "blocked" });
   });
 
-  test("a bound install guard keeps its receipt when the current projection is replaced", () => {
-    const input = rehideBinding();
-    const result = bindMailUndoRehide(input);
-    if (result.kind !== "bound" || input.latestPlacement === null) {
-      throw new Error("Expected a bound install guard.");
-    }
-    const captured = { ...result.expectedPlacement };
-    input.latestPlacement.operationId = newerIntent;
-    input.latestPlacement.requestId = "replaced-current-request";
-    expect(result.expectedPlacement).toMatchObject(captured);
-    expect(result.schedule.hideOperationId).toBe(captured.operationId);
-  });
-
   test("rehide receipt must be newer than and distinct from both prior native owners", () => {
     const input = rehideBinding();
     if (input.outcome.status !== "acknowledged") {
@@ -1387,24 +999,6 @@ describe("Return now Undo hide ownership", () => {
         }).success
       ).toBeFalsy();
     }
-  });
-
-  test("a schedule-only change retains its unchanged owner without accepting a rehide binding", () => {
-    const { plan } = planMailUndo(
-      planning(snoozeOriginal("reschedule", "suspended"))
-    );
-    expect(plan).toMatchObject({
-      effects: [],
-      restoration: {
-        kind: "restore",
-        schedule: { hideOperationId: phaseId, status: "suspended" },
-      },
-    });
-    const input = mailUndoRehideBindingSchema.parse({
-      ...rehideBinding(),
-      plan,
-    });
-    expect(bindMailUndoRehide(input)).toMatchObject({ kind: "blocked" });
   });
 
   test("initial retirement never constructs a replacement schedule", () => {

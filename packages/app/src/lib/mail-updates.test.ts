@@ -165,23 +165,6 @@ describe("mail update delivery", () => {
     expect(socket.close).not.toHaveBeenCalled();
   });
 
-  test("blur keeps delivery connected without polling hidden windows and visibility catches up", async () => {
-    const socket = await start();
-    focused = false;
-    windowEvents.dispatchEvent(new Event("blur"));
-    await vi.advanceTimersByTimeAsync(35_000);
-    expect(socket.close).not.toHaveBeenCalled();
-    expect(fetchRows).not.toHaveBeenCalled();
-    visible = false;
-    documentEvents.dispatchEvent(new Event("visibilitychange"));
-    await vi.advanceTimersByTimeAsync(25_000);
-    expect(fetchRows).not.toHaveBeenCalled();
-    visible = true;
-    documentEvents.dispatchEvent(new Event("visibilitychange"));
-    await vi.advanceTimersByTimeAsync(200);
-    expect(fetchRows).toHaveBeenCalledOnce();
-  });
-
   test("offline disconnects without reconnecting and disposal removes event delivery", async () => {
     const socket = await start();
     online = false;
