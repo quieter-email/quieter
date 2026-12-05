@@ -3,13 +3,11 @@ import { createHash } from "node:crypto";
 import { ORPCError } from "@orpc/server";
 import type { DatabaseTransaction } from "@quieter/database/client";
 import { db } from "@quieter/database/client";
+import { mailboxPersonalContextOwner } from "@quieter/database/mailbox-ownership";
 import {
   mailbox,
-  mailboxGrant,
-  mailboxDivisionGrant,
   managedMailAttachment,
   managedMailMessage,
-  member,
   organizationMailSendIdempotency,
 } from "@quieter/database/schema";
 import { createRenderedMailBodyText } from "@quieter/mail/capture";
@@ -21,7 +19,7 @@ import {
   parseRawMailMessage,
 } from "@quieter/mail/raw-message";
 import { reportError } from "@quieter/observability";
-import { and, asc, eq, inArray, ne, sql } from "drizzle-orm";
+import { and, asc, eq, inArray, sql } from "drizzle-orm";
 import type { z } from "zod";
 
 import { publishMailboxChange } from "../../mailbox-changes";
@@ -133,49 +131,16 @@ const assertPrivateDraftContext = async (
   if (input.privateContext !== true) {
     return;
   }
-  const [record] = await tx
-    .select({
-      accessMode: mailbox.accessMode,
-      ownerId: mailbox.managedOwnerUserId,
-    })
+  await tx
+    .select({ id: mailbox.id })
     .from(mailbox)
     .where(eq(mailbox.id, input.mailboxId))
     .for("no key update");
-  const [otherGrant] = await tx
-    .select({ id: mailboxGrant.id })
-    .from(mailboxGrant)
-    .innerJoin(
-      member,
-      and(
-        eq(member.id, mailboxGrant.memberId),
-        eq(member.userId, mailboxGrant.userId)
-      )
-    )
-    .innerJoin(
-      mailbox,
-      and(
-        eq(mailbox.id, mailboxGrant.mailboxId),
-        eq(mailbox.organizationId, member.organizationId)
-      )
-    )
-    .where(
-      and(
-        eq(mailboxGrant.mailboxId, input.mailboxId),
-        ne(mailboxGrant.userId, input.userId)
-      )
-    )
-    .limit(1);
-  const [divisionGrant] = await tx
-    .select({ id: mailboxDivisionGrant.id })
-    .from(mailboxDivisionGrant)
-    .where(eq(mailboxDivisionGrant.mailboxId, input.mailboxId))
-    .limit(1);
-  if (
-    record?.accessMode !== "private" ||
-    record.ownerId !== input.userId ||
-    otherGrant !== undefined ||
-    divisionGrant !== undefined
-  ) {
+  const [record] = await tx
+    .select({ ownerId: mailboxPersonalContextOwner })
+    .from(mailbox)
+    .where(eq(mailbox.id, input.mailboxId));
+  if (record?.ownerId !== input.userId) {
     throw new ORPCError("FORBIDDEN", {
       message:
         "Personal context cannot be saved into a draft visible to other inbox members. Review this prompt again.",

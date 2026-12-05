@@ -147,6 +147,10 @@ export const orpcActions = {
       "write",
       "Stop applying a managed mailbox rule to existing mail.",
     ],
+    changeManagedMailboxAccess: [
+      "write",
+      "Change access to a managed mailbox.",
+    ],
     createLabel: ["write", "Create a mailbox label."],
     createManagedMailbox: [
       "write",
@@ -211,7 +215,7 @@ export const orpcActions = {
     listConversationRows: "internal",
     listDomainCatchAllTargets: [
       "read",
-      "List shared inboxes eligible for whole-domain routing.",
+      "List mailboxes eligible for whole-domain routing.",
     ],
     listGmailThreadUsefulDetails: [
       "read",
@@ -272,14 +276,6 @@ export const orpcActions = {
       "read",
       "Read changes for several views of the same mailbox.",
     ],
-    removeManagedMailboxDivisionGrant: [
-      "delete",
-      "Remove a division's managed mailbox access.",
-    ],
-    removeManagedMailboxGrant: [
-      "delete",
-      "Remove a member's managed mailbox access.",
-    ],
     reorderManagedLabels: ["write", "Reorder a managed mailbox's labels."],
     reorderManagedRules: ["write", "Reorder a managed mailbox's rules."],
     saveDraft: ["write", "Save or edit a draft without sending it."],
@@ -302,15 +298,6 @@ export const orpcActions = {
       "Change automatic extraction of useful details from Gmail.",
     ],
     setMailboxVerificationCodeExtraction: "internal",
-    setManagedMailboxAccessMode: [
-      "write",
-      "Set how team members access a managed mailbox.",
-    ],
-    setManagedMailboxDivisionGrant: [
-      "write",
-      "Set a division's managed mailbox access.",
-    ],
-    setManagedMailboxGrant: ["write", "Set a member's managed mailbox access."],
     setManagedMailboxPreference: "internal",
     setManagedRuleEnabled: "internal",
     startGmailConnection: [

@@ -39,7 +39,6 @@ type AdminMailbox =
   RouterOutputs["mail"]["listManagedMailboxAdministration"]["mailboxes"][number];
 
 const getAdminMailboxRowDescription = ({
-  accessMode,
   catchAllDomain,
   displayName,
   emailAddress,
@@ -52,7 +51,6 @@ const getAdminMailboxRowDescription = ({
     hasTrimmedDisplayName(displayName) && displayName?.trim() !== domain
       ? domain
       : null,
-    getProviderLabel("managed", accessMode),
     catchAllDomain === null ? "catch-all off" : null,
   ];
   return parts.filter((part): part is string => part !== null).join(", ");
@@ -76,8 +74,7 @@ const getMailboxRowDescription = (
   displayName: string | null | undefined,
   emailAddress: string,
   provider: string,
-  grantRole: string | null | undefined,
-  accessMode: string | null
+  grantRole: string | null | undefined
 ) => {
   const address = emailAddress.startsWith("*@")
     ? emailAddress.slice(2)
@@ -86,7 +83,7 @@ const getMailboxRowDescription = (
     hasTrimmedDisplayName(displayName) && displayName?.trim() !== address
       ? address
       : null,
-    getProviderLabel(provider, accessMode),
+    getProviderLabel(provider),
     provider === "managed" && (grantRole ?? "") !== ""
       ? `${grantRole} access`
       : null,
@@ -135,8 +132,7 @@ const MailboxesListContent = ({
                   mailbox.displayName,
                   mailbox.emailAddress,
                   mailbox.provider,
-                  mailbox.grantRole,
-                  mailbox.accessMode
+                  mailbox.grantRole
                 )}
                 key={mailbox.id}
                 meta={getMailboxRowMeta(
@@ -267,7 +263,7 @@ export const MailboxesListSettingsView = ({
         }
         title="Mailboxes"
       >
-        Private mailboxes remain private to their owner.
+        Each mailbox is visible only to the people who have access to it.
       </SettingsPageHeader>
 
       <SettingsSection title="Your mailboxes">

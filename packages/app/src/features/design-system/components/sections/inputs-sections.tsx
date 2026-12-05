@@ -40,6 +40,7 @@ import {
   NumberFieldInput,
 } from "@quieter/ui/number-field";
 import { Radio, RadioGroup, RadioIndicator } from "@quieter/ui/radio-group";
+import { SearchableSelect } from "@quieter/ui/searchable-select";
 import {
   Select,
   SelectContent,
@@ -302,6 +303,7 @@ export const PickersShowcase = () => {
   const [availability, setAvailability] = useState("busy");
   const [contact, setContact] = useState("alice@example.test");
   const [timeZone, setTimeZone] = useState("Europe/Berlin");
+  const [groupedChoice, setGroupedChoice] = useState<string | null>(null);
   const [date, setDate] = useState("2026-10-27");
   const [time, setTime] = useState("14:35");
   const [day, setDay] = useState<Date | undefined>(new Date(2026, 10, 18));
@@ -417,6 +419,35 @@ export const PickersShowcase = () => {
           disabled
           onValueChange={setTimeZone}
           value={timeZone}
+        />
+      </ShowcaseRow>
+      <ShowcaseRow label="Searchable grouped choice">
+        <SearchableSelect
+          aria-label="Sample grouped choice"
+          className="w-64 max-w-full"
+          matchTriggerWidth
+          onValueChange={setGroupedChoice}
+          options={[
+            { group: "Team", label: "Everyone on the team", value: "team" },
+            { group: "Divisions", label: "Support", value: "support" },
+            {
+              detail: "alex@example.test",
+              group: "People",
+              keywords: ["alex@example.test"],
+              label: "Alex Morgan",
+              value: "alex",
+            },
+            {
+              detail: "alex.m@example.test",
+              group: "People",
+              keywords: ["alex.m@example.test"],
+              label: "Alex Morgan",
+              value: "alex-m",
+            },
+          ]}
+          placeholder="Choose access"
+          searchPlaceholder="Search groups and people"
+          value={groupedChoice}
         />
       </ShowcaseRow>
       <ShowcaseRow label="Date and time">

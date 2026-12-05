@@ -38,7 +38,7 @@ export const listMailUpdateRecipients = async (
     return [];
   }
   const { organizationId } = selected;
-  const [direct, division, owners] = await Promise.all([
+  const [direct, division, owners, everyone] = await Promise.all([
     database
       .select({ userId: member.userId })
       .from(mailboxGrant)
@@ -83,9 +83,17 @@ export const listMailUpdateRecipients = async (
             )
           )
       : Promise.resolve([]),
+    selected.managedOwnerUserId !== null || selected.everyoneRole === null
+      ? Promise.resolve([])
+      : database
+          .select({ userId: member.userId })
+          .from(member)
+          .where(eq(member.organizationId, organizationId)),
   ]);
   return [
-    ...new Set([...direct, ...division, ...owners].map((row) => row.userId)),
+    ...new Set(
+      [...direct, ...division, ...owners, ...everyone].map((row) => row.userId)
+    ),
   ];
 };
 

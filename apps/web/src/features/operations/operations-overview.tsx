@@ -802,14 +802,9 @@ export const OperationsOverview = () => {
                       value: current.mailboxMix.gmail,
                     },
                     {
-                      color: "var(--q-cyan)",
-                      label: "Managed private",
-                      value: current.mailboxMix.managedPrivate,
-                    },
-                    {
                       color: "var(--q-purple)",
-                      label: "Managed shared",
-                      value: current.mailboxMix.managedShared,
+                      label: "Managed mailboxes",
+                      value: current.mailboxMix.managed,
                     },
                   ]}
                   title="Mailbox mix"

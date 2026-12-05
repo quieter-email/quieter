@@ -574,7 +574,7 @@ const CustomInboxPlaybook = ({
     return (
       <div className="space-y-2">
         <p className="text-body-sm text-muted-fg">
-          Verify a domain that can receive mail, then add shared inboxes on it.
+          Verify a domain that can receive mail, then add mailboxes on it.
         </p>
         <PlaybookBillingAction
           billingState={billingState}
@@ -1089,7 +1089,11 @@ export const OnboardingScreen = () => {
           managedMailboxes={state?.managedMailboxes ?? []}
           onCreateMailbox={(emailAddress) => {
             if (organizationId !== null) {
-              createMailboxMutation.mutate({ emailAddress, organizationId });
+              createMailboxMutation.mutate({
+                emailAddress,
+                grants: [],
+                organizationId,
+              });
             }
           }}
           onContinueInSettings={continueInTeamSettings}

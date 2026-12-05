@@ -41,7 +41,7 @@ const modeOptions = [
   },
   {
     description:
-      "Send mail and create shared inboxes that receive messages addressed to this domain.",
+      "Send mail and create mailboxes that receive messages addressed to this domain.",
     label: "Send and receive",
     value: "send_and_receive",
   },

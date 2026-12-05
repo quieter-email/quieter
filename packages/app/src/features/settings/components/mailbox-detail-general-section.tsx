@@ -26,7 +26,7 @@ import { useQuery } from "@tanstack/react-query";
 
 const getGrantRoleDescription = (grantRole: MailboxGrantRole) => {
   if (grantRole === "manager") {
-    return "You can configure this shared inbox and its access.";
+    return "You can configure this mailbox and its access.";
   }
   if (grantRole === "responder") {
     return "You can read and reply, but only managers can change mailbox settings.";

@@ -3,8 +3,8 @@ import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { ORPCError } from "@orpc/server";
 import { db } from "@quieter/database/client";
 import type { DatabaseTransaction } from "@quieter/database/client";
+import { managedMailboxSoleOwner } from "@quieter/database/mailbox-ownership";
 import type {
-  MailboxAccessMode,
   MailboxConnectionStatus,
   MailboxGrantRole,
   PersistedMailboxProvider,
@@ -40,7 +40,9 @@ import {
   eq,
   gt,
   inArray,
+  isNotNull,
   isNull,
+  or,
   lt,
   ne,
   sql,
@@ -171,7 +173,7 @@ const assertOrganizationMembership = async (
 
 const toMailboxListItem = (
   record: {
-    accessMode?: MailboxAccessMode | null;
+    hasOtherAccess?: boolean;
     directGrantRole?: MailboxGrantRole | null;
     displayName: string | null;
     divisionGrantRoles?: {
@@ -196,10 +198,6 @@ const toMailboxListItem = (
   },
   group: MailboxGroupMetadata
 ): MailboxListItem => ({
-  accessMode:
-    record.provider === MAILBOX_PROVIDER_MANAGED
-      ? (record.accessMode ?? "shared")
-      : null,
   autoLabelEnabled: record.autoLabelEnabled ?? false,
   capabilities: getMailboxCapabilities({
     provider: record.provider,
@@ -223,6 +221,7 @@ const toMailboxListItem = (
   groupId: group.groupId,
   groupKind: group.groupKind,
   groupName: group.groupName,
+  hasOtherAccess: record.hasOtherAccess ?? false,
   id: record.id,
   includeApiSentMessages: record.includeApiSentMessages ?? false,
   organizationId: record.organizationId ?? "",
@@ -301,14 +300,14 @@ export const listAccessibleMailboxState = async (input: { userId: string }) => {
       .orderBy(asc(mailbox.emailAddress)),
     db
       .select({
-        accessMode: mailbox.accessMode,
         autoLabelEnabled: effectiveMailboxPreference("autoLabelEnabled"),
         directGrantRole: mailboxGrant.role,
         displayName: mailbox.displayName,
         divisionId: mailbox.divisionId,
         divisionName: organizationDivision.name,
         emailAddress: mailbox.emailAddress,
-        grantRole: mailboxGrant.role,
+        everyoneRole: mailbox.everyoneRole,
+        hasOtherAccess: sql<boolean>`${managedMailboxSoleOwner} is null`,
         id: mailbox.id,
         includeApiSentMessages: effectiveMailboxPreference(
           "includeApiSentMessages"
@@ -319,8 +318,7 @@ export const listAccessibleMailboxState = async (input: { userId: string }) => {
         senderDomain: mailDomain.domain,
         status: mailbox.status,
       })
-      .from(mailboxGrant)
-      .innerJoin(mailbox, eq(mailbox.id, mailboxGrant.mailboxId))
+      .from(mailbox)
       .leftJoin(mailDomain, mailboxSenderDomainJoin)
       .leftJoin(
         organizationMailboxPreferences,
@@ -337,15 +335,27 @@ export const listAccessibleMailboxState = async (input: { userId: string }) => {
       .innerJoin(
         member,
         and(
-          eq(member.id, mailboxGrant.memberId),
-          eq(member.userId, mailboxGrant.userId),
           eq(member.userId, input.userId),
           eq(member.organizationId, mailbox.organizationId)
         )
       )
+      .leftJoin(
+        mailboxGrant,
+        and(
+          eq(mailboxGrant.mailboxId, mailbox.id),
+          eq(mailboxGrant.memberId, member.id),
+          eq(mailboxGrant.userId, member.userId)
+        )
+      )
       .where(
         and(
-          eq(mailboxGrant.userId, input.userId),
+          or(
+            isNotNull(mailboxGrant.role),
+            and(
+              isNull(mailbox.managedOwnerUserId),
+              isNotNull(mailbox.everyoneRole)
+            )
+          ),
           eq(mailbox.provider, MAILBOX_PROVIDER_MANAGED)
         )
       )
@@ -354,7 +364,6 @@ export const listAccessibleMailboxState = async (input: { userId: string }) => {
       .select({
         accessDivisionId: organizationDivision.id,
         accessDivisionName: organizationDivision.name,
-        accessMode: mailbox.accessMode,
         autoLabelEnabled: effectiveMailboxPreference("autoLabelEnabled"),
         directGrantRole: mailboxGrant.role,
         displayName: mailbox.displayName,
@@ -363,6 +372,7 @@ export const listAccessibleMailboxState = async (input: { userId: string }) => {
         divisionName: organizationDivision.name,
         emailAddress: mailbox.emailAddress,
         grantRole: mailboxDivisionGrant.role,
+        hasOtherAccess: sql<boolean>`${managedMailboxSoleOwner} is null`,
         id: mailbox.id,
         includeApiSentMessages: effectiveMailboxPreference(
           "includeApiSentMessages"
@@ -419,12 +429,12 @@ export const listAccessibleMailboxState = async (input: { userId: string }) => {
       .orderBy(asc(mailbox.emailAddress)),
     db
       .select({
-        accessMode: mailbox.accessMode,
         autoLabelEnabled: effectiveMailboxPreference("autoLabelEnabled"),
         displayName: mailbox.displayName,
         divisionId: mailbox.divisionId,
         divisionName: organizationDivision.name,
         emailAddress: mailbox.emailAddress,
+        hasOtherAccess: sql<boolean>`${managedMailboxSoleOwner} is null`,
         id: mailbox.id,
         includeApiSentMessages: effectiveMailboxPreference(
           "includeApiSentMessages"
@@ -507,7 +517,7 @@ export const listAccessibleMailboxState = async (input: { userId: string }) => {
   );
 
   type ManagedMailboxRecord = {
-    accessMode: MailboxAccessMode;
+    hasOtherAccess: boolean;
     directGrantRole: MailboxGrantRole | null;
     displayName: string | null;
     divisionGrantRoles: {
@@ -531,7 +541,14 @@ export const listAccessibleMailboxState = async (input: { userId: string }) => {
   const managedMailboxRecords = new Map<string, ManagedMailboxRecord>();
 
   for (const record of directManagedMailboxes) {
-    managedMailboxRecords.set(record.id, { ...record, divisionGrantRoles: [] });
+    managedMailboxRecords.set(record.id, {
+      ...record,
+      divisionGrantRoles: [],
+      grantRole: getStrongestMailboxGrantRole([
+        record.directGrantRole,
+        record.ownerUserId === null ? record.everyoneRole : null,
+      ]),
+    });
   }
 
   for (const record of divisionManagedMailboxes) {

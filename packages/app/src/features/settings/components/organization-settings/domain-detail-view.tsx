@@ -277,7 +277,7 @@ export const DomainDetailView = ({
     onError: (mutationError) => {
       toastError(mutationError, {
         boundary: "domain-settings",
-        fallback: "Could not create a shared inbox.",
+        fallback: "Could not create a mailbox.",
       });
     },
     onSuccess: async () => {
@@ -285,7 +285,7 @@ export const DomainDetailView = ({
         invalidateCatchAll(),
         queryClient.invalidateQueries({ queryKey: getMailboxesQueryKey() }),
       ]);
-      toast.success("Whole-domain shared inbox created.");
+      toast.success("Whole-domain mailbox created.");
     },
   });
   const startDomainConnectMutation = useMutation({

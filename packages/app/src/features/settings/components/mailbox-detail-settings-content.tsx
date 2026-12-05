@@ -162,9 +162,7 @@ export const MailboxDetailSettingsContent = ({
       {!isApi && mailbox.connectionStatus === "connected" && (
         <MailboxSearchSettings
           mailboxId={mailbox.id}
-          shared={
-            mailbox.provider === "managed" && mailbox.accessMode === "shared"
-          }
+          shared={mailbox.hasOtherAccess}
         />
       )}
 

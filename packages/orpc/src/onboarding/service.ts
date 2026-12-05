@@ -1,15 +1,15 @@
 import { ORPCError } from "@orpc/server";
 import { db } from "@quieter/database/client";
+import { mailboxPersonalContextOwner } from "@quieter/database/mailbox-ownership";
 import {
   account,
   mailbox,
-  mailboxGrant,
   member,
   organization,
   user,
 } from "@quieter/database/schema";
 import { reportError } from "@quieter/observability";
-import { and, asc, eq, exists, or } from "drizzle-orm";
+import { and, asc, eq } from "drizzle-orm";
 
 import { assertAgentMailboxAccess } from "../mail-agent/access";
 import type { StarterMailActionSelection } from "../mail-agent/contracts";
@@ -18,10 +18,8 @@ import {
   prepareStarterMailActions,
 } from "../mail-agent/quick-actions";
 import { assertUserCanManageOrganizationSettings } from "../mail-domain/service";
-import {
-  MAILBOX_PROVIDER_GMAIL,
-  MAILBOX_PROVIDER_MANAGED,
-} from "../mailbox/access";
+import { MAILBOX_PROVIDER_GMAIL } from "../mailbox/access";
+import { listAccessibleMailboxState } from "../mailbox/service";
 
 const GOOGLE_IDENTITY_PROVIDER_ID = "google";
 
@@ -50,39 +48,14 @@ const getSetupState = async (organizationId: string | null, userId: string) => {
       .orderBy(asc(mailbox.createdAt)),
     organizationId === null
       ? []
-      : db
-          .select({ emailAddress: mailbox.emailAddress, id: mailbox.id })
-          .from(mailbox)
-          .where(
-            and(
-              eq(mailbox.organizationId, organizationId),
-              eq(mailbox.provider, MAILBOX_PROVIDER_MANAGED),
-              or(
-                eq(mailbox.accessMode, "shared"),
-                eq(mailbox.managedOwnerUserId, userId),
-                exists(
-                  db
-                    .select({ id: mailboxGrant.id })
-                    .from(mailboxGrant)
-                    .innerJoin(
-                      member,
-                      and(
-                        eq(member.id, mailboxGrant.memberId),
-                        eq(member.userId, mailboxGrant.userId),
-                        eq(member.organizationId, mailbox.organizationId)
-                      )
-                    )
-                    .where(
-                      and(
-                        eq(mailboxGrant.mailboxId, mailbox.id),
-                        eq(mailboxGrant.userId, userId)
-                      )
-                    )
-                )
-              )
-            )
+      : listAccessibleMailboxState({ userId }).then(({ groups }) =>
+          (
+            groups.find((group) => group.organizationId === organizationId)
+              ?.mailboxes ?? []
           )
-          .orderBy(asc(mailbox.createdAt)),
+            .filter((record) => record.provider === "managed")
+            .map(({ emailAddress, id }) => ({ emailAddress, id }))
+        ),
   ]);
 
   return { gmailMailboxes, managedMailboxes };
@@ -268,27 +241,7 @@ export const completeOnboarding = async (input: {
       .where(
         and(
           eq(mailbox.status, "connected"),
-          or(
-            and(
-              eq(mailbox.provider, "gmail"),
-              eq(mailbox.ownerUserId, input.userId)
-            ),
-            and(
-              eq(mailbox.provider, "managed"),
-              eq(mailbox.managedOwnerUserId, input.userId),
-              exists(
-                db
-                  .select({ id: member.id })
-                  .from(member)
-                  .where(
-                    and(
-                      eq(member.userId, input.userId),
-                      eq(member.organizationId, mailbox.organizationId)
-                    )
-                  )
-              )
-            )
-          )
+          eq(mailboxPersonalContextOwner, input.userId)
         )
       );
     const { queueMailboxMemoryBootstrap } =

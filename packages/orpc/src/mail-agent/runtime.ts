@@ -525,7 +525,7 @@ const executeRun = async (
       if (access.shared && personalContextUsed) {
         throw new ORPCError("FORBIDDEN", {
           message:
-            "This inbox became shared while personal context was in use. Review the prompt for a shared inbox before running it again.",
+            "Mailbox access changed while the action was using personal context. Review the prompt before running it again.",
         });
       }
       return access;
@@ -556,7 +556,7 @@ const executeRun = async (
       if (access.shared) {
         throw new ORPCError("FORBIDDEN", {
           message:
-            "Personal context is private to you. Remove personal context from this prompt or use a private inbox.",
+            "Use personal context in a mailbox only you can access, or remove it from this prompt.",
         });
       }
       memoryReads += 1;
@@ -581,7 +581,7 @@ const executeRun = async (
       if (currentAccess.shared) {
         throw new ORPCError("FORBIDDEN", {
           message:
-            "This inbox became shared while personal context was loading. Review the prompt for a shared inbox before running it again.",
+            "Mailbox access changed while the action was loading personal context. Review the prompt before running it again.",
         });
       }
       personalContextUsed ||= selected !== null;
@@ -812,7 +812,7 @@ const executeRun = async (
         ) {
           throw new ORPCError("FORBIDDEN", {
             message:
-              "Personal context and connected account information cannot be saved into a shared inbox draft.",
+              "Use a mailbox only you can access to save drafts with personal context or connected account information.",
           });
         }
         await tx.insert(mailboxAgentEffect).values({

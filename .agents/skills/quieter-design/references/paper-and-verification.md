@@ -8,6 +8,8 @@ For an explicit Paper-to-code task, preserve equivalent structure, type, colors,
 
 Use the connected Paper MCP when available. Prefer service plugins and APIs over browser automation. Inspect the actual tool list and access before assuming a tool is connected. Repair authentication or connector setup when practical within the task. If Paper is unavailable, continue useful independent work and state exactly what could not be changed or verified.
 
+Put Quieter sketches in the [Main Quieter Design File](https://app.paper.design/file/01M67920912B7N0WCQ8N924QN0) by default. Use the relevant product page, or a Concept page in that file when the sketch needs its own space. Create a separate file when the user requests one.
+
 ## Inspect before drawing
 
 Read the current token/component source and existing approved view. Identify the surface role, content hierarchy, control family, viewport, and states. For new design questions, search Mobbin for real product patterns when available, as the repository requests. Use it for inspiration and interaction precedents. Keep Quieter's system and do not copy another product one-to-one.

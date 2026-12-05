@@ -1,4 +1,3 @@
-import type { MailboxGrantRole } from "@quieter/app/features/mailbox/components/mailbox-access-pill";
 import { getSafeAuthReturnTo } from "@quieter/app/lib/return-to";
 
 export const getSettingsReturnTo = (mailboxId = "", from?: string) => {
@@ -13,35 +12,12 @@ export const getSettingsReturnTo = (mailboxId = "", from?: string) => {
   return `/settings?${search}`;
 };
 
-export const parseMailboxGrantRole = (
-  value: string
-): MailboxGrantRole | null => {
-  if (value === "manager" || value === "reader" || value === "responder") {
-    return value;
-  }
-  return null;
-};
-
-export const mailboxGrantRoleOptions = [
-  { label: "Reader", value: "reader" },
-  { label: "Responder", value: "responder" },
-  { label: "Manager", value: "manager" },
-] as const;
-
-export const mailboxGrantSelectItems = [
-  { label: "No access", value: "none" },
-  ...mailboxGrantRoleOptions,
-];
-
-export const getProviderLabel = (
-  provider: string,
-  accessMode?: string | null
-) => {
+export const getProviderLabel = (provider: string) => {
   if (provider === "gmail") {
     return "Gmail";
   }
   if (provider === "managed") {
-    return accessMode === "private" ? "Private mailbox" : "Shared inbox";
+    return null;
   }
   return "Send-only mailbox";
 };

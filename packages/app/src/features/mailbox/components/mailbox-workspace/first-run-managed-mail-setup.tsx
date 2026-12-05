@@ -730,6 +730,7 @@ export const FirstRunManagedMailSetup = ({
               createMailboxMutation.mutate(
                 {
                   emailAddress: `${trimmedLocalPart}@${domain}`,
+                  grants: [],
                   organizationId,
                 },
                 {

@@ -67,7 +67,7 @@ export const DomainDangerSection = ({
                 label="Remove"
                 reason={
                   manageReason ??
-                  "Shared inboxes must be removed or migrated before removing this domain."
+                  "Mailboxes must be removed or migrated before removing this domain."
                 }
                 variant="destructive"
               />

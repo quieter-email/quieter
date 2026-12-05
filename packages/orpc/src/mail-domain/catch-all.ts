@@ -1,6 +1,7 @@
 import { ORPCError } from "@orpc/server";
 import { db } from "@quieter/database/client";
 import { readMailDomainStatus } from "@quieter/database/mail-domain-state";
+import { managedMailboxSoleOwner } from "@quieter/database/mailbox-ownership";
 import { mailbox, mailDomain } from "@quieter/database/schema";
 import { and, eq } from "drizzle-orm";
 
@@ -18,6 +19,7 @@ export const setMailDomainCatchAll = async (input: {
   expectedMailboxId?: string | null;
   mailboxId: string | null;
   organizationId: string;
+  userId?: string;
 }): Promise<{ catchAll: MailDomainCatchAll | null }> => {
   if (input.mailboxId !== null) {
     await assertDomainBillingAccess(input.organizationId);
@@ -27,21 +29,37 @@ export const setMailDomainCatchAll = async (input: {
       input.mailboxId === null
         ? []
         : await tx
-            .select({ emailAddress: mailbox.emailAddress, id: mailbox.id })
+            .select({
+              emailAddress: mailbox.emailAddress,
+              id: mailbox.id,
+            })
             .from(mailbox)
             .where(
               and(
                 eq(mailbox.id, input.mailboxId),
                 eq(mailbox.organizationId, input.organizationId),
-                eq(mailbox.provider, MAILBOX_PROVIDER_MANAGED),
-                eq(mailbox.accessMode, "shared")
+                eq(mailbox.provider, MAILBOX_PROVIDER_MANAGED)
               )
             )
             .for("update");
     if (input.mailboxId !== null && targetMailbox === undefined) {
       throw new ORPCError("BAD_REQUEST", {
-        message: "Choose a shared inbox in this team.",
+        message: "Choose an eligible mailbox in this team.",
       });
+    }
+    if (targetMailbox !== undefined) {
+      const [access] = await tx
+        .select({ soleOwnerId: managedMailboxSoleOwner })
+        .from(mailbox)
+        .where(eq(mailbox.id, targetMailbox.id));
+      if (
+        access === undefined ||
+        (access.soleOwnerId !== null && access.soleOwnerId !== input.userId)
+      ) {
+        throw new ORPCError("BAD_REQUEST", {
+          message: "Choose an eligible mailbox in this team.",
+        });
+      }
     }
 
     const [storedDomain] = await tx
@@ -83,7 +101,7 @@ export const setMailDomainCatchAll = async (input: {
       }
       if (targetMailbox.emailAddress.split("@")[1] !== storedDomain.domain) {
         throw new ORPCError("BAD_REQUEST", {
-          message: "The shared inbox address must use this domain.",
+          message: "The mailbox address must use this domain.",
         });
       }
       catchAll = {

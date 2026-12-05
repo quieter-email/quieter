@@ -24,13 +24,10 @@ import type { getAuthorizedManagedMailbox } from "../src/mailbox/access";
 
 type MailboxFixture = Pick<
   typeof mailbox.$inferSelect,
-  | "id"
-  | "accessMode"
-  | "emailAddress"
-  | "provider"
-  | "ownerUserId"
-  | "managedOwnerUserId"
->;
+  "id" | "emailAddress" | "provider"
+> & {
+  personalContextOwnerId: string | null;
+};
 const state = vi.hoisted(() => ({
   authorizeManaged: vi.fn<typeof getAuthorizedManagedMailbox>(),
   getMessage: vi.fn<typeof getMessageWithDetails>(),
@@ -96,11 +93,9 @@ const message = {
 describe("mail evidence capture", () => {
   beforeEach(() => {
     state.selected = {
-      accessMode: "private",
       emailAddress: "owner@example.test",
       id: "mailbox-1",
-      managedOwnerUserId: null,
-      ownerUserId: "owner-1",
+      personalContextOwnerId: "owner-1",
       provider: "gmail",
     };
     state.record.mockReset().mockResolvedValue(null);
@@ -130,21 +125,19 @@ describe("mail evidence capture", () => {
 
   test.each(["owner-1", null])(
     "skips inaccessible managed mail without blocking durable captures, owner %s",
-    async (managedOwnerUserId) => {
+    async (personalContextOwnerId) => {
       state.selected = {
         ...state.selected,
-        accessMode: managedOwnerUserId === null ? "shared" : "private",
         emailAddress: "managed@example.test",
         id: "mailbox-1",
-        managedOwnerUserId,
-        ownerUserId: null,
+        personalContextOwnerId,
         provider: "managed",
       };
       state.authorizeManaged.mockRejectedValue(new ORPCError("NOT_FOUND"));
       for (const source of ["received", "sync", "bootstrap"] as const) {
         await expect(
           captureMailboxMessageMemory({
-            actorUserId: managedOwnerUserId ?? "manager-1",
+            actorUserId: personalContextOwnerId ?? "manager-1",
             mailboxId: "mailbox-1",
             message,
             source,
@@ -159,11 +152,9 @@ describe("mail evidence capture", () => {
   test("preserves unexpected managed authorization failures on durable capture", async () => {
     state.selected = {
       ...state.selected,
-      accessMode: "private",
       emailAddress: "managed@example.test",
       id: "mailbox-1",
-      managedOwnerUserId: "owner-1",
-      ownerUserId: null,
+      personalContextOwnerId: "owner-1",
       provider: "managed",
     };
     const error = new ORPCError("INTERNAL_SERVER_ERROR");
@@ -226,11 +217,9 @@ describe("mail evidence capture", () => {
   test("captures a shared mailbox only for an explicit authorized actor", async () => {
     state.selected = {
       ...state.selected,
-      accessMode: "shared",
       emailAddress: "team@example.test",
       id: "mailbox-1",
-      managedOwnerUserId: null,
-      ownerUserId: null,
+      personalContextOwnerId: null,
       provider: "managed",
     };
     state.authorizeManaged.mockResolvedValue({
@@ -271,11 +260,9 @@ describe("mail evidence capture", () => {
 
   test("does not attribute shared outbound writing to the reader", async () => {
     state.selected = {
-      accessMode: "shared",
       emailAddress: "team@example.test",
       id: "mailbox-1",
-      managedOwnerUserId: null,
-      ownerUserId: null,
+      personalContextOwnerId: null,
       provider: "managed",
     };
     state.authorizeManaged.mockResolvedValue({

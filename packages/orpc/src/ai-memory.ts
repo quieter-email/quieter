@@ -28,6 +28,7 @@ import { getBillingCreditUsage } from "@quieter/billing/credits";
 import { hasUserBillingFeature } from "@quieter/billing/entitlements";
 import { db } from "@quieter/database/client";
 import type { DatabaseExecutor } from "@quieter/database/client";
+import { mailboxPersonalContextOwner } from "@quieter/database/mailbox-ownership";
 import { retryIdempotentDatabaseQuery } from "@quieter/database/retry";
 import {
   aiMemory,
@@ -209,28 +210,22 @@ const discardPendingAiMemoryEvents = async (
     );
 };
 
-const completeAiMemoryBootstrap = async (
+const lockPersonalMemoryMailboxes = async (
   executor: DatabaseExecutor,
-  scope: UserMemoryOwner
-) => {
-  // Reset holds the user lock, while mailbox deletion locks the mailbox first.
-  const targets = await executor
+  scope: UserMemoryOwner,
+  connectedOnly = false
+) =>
+  await executor
     .select({ id: mailbox.id })
     .from(mailbox)
     .where(
-      or(
-        and(
-          eq(mailbox.provider, "gmail"),
-          eq(mailbox.ownerUserId, scope.userId)
-        ),
-        and(
-          eq(mailbox.provider, "managed"),
-          eq(mailbox.accessMode, "private"),
-          eq(mailbox.managedOwnerUserId, scope.userId)
-        )
+      and(
+        eq(mailboxPersonalContextOwner, scope.userId),
+        connectedOnly ? eq(mailbox.status, "connected") : undefined
       )
     )
     .orderBy(asc(mailbox.id))
+    // Memory settings hold the user lock, while mailbox deletion locks the mailbox first.
     .for("update", { noWait: true })
     .catch((error: unknown) => {
       if (
@@ -246,6 +241,50 @@ const completeAiMemoryBootstrap = async (
       }
       throw error;
     });
+
+export const queueAiMemoryMailboxBootstraps = async (
+  executor: DatabaseExecutor,
+  input: { mailboxIds: string[]; userId: string }
+) => {
+  if (input.mailboxIds.length === 0) {
+    return;
+  }
+  const now = new Date();
+  await executor
+    .insert(aiMemoryMailboxState)
+    .values(
+      input.mailboxIds.map((mailboxId) => ({
+        createdAt: now,
+        mailboxId,
+        updatedAt: now,
+        userId: input.userId,
+      }))
+    )
+    .onConflictDoUpdate({
+      set: {
+        createdAt: now,
+        lastError: null,
+        processingAt: null,
+        receivedComplete: false,
+        receivedCount: 0,
+        receivedCursor: null,
+        sentComplete: false,
+        sentCount: 0,
+        sentCursor: null,
+        status: "pending",
+        updatedAt: now,
+        userId: input.userId,
+      },
+      setWhere: sql`${aiMemoryMailboxState.userId} is distinct from ${input.userId}`,
+      target: aiMemoryMailboxState.mailboxId,
+    });
+};
+
+const completeAiMemoryBootstrap = async (
+  executor: DatabaseExecutor,
+  scope: UserMemoryOwner
+) => {
+  const targets = await lockPersonalMemoryMailboxes(executor, scope);
   if (targets.length === 0) {
     return;
   }
@@ -300,7 +339,7 @@ export const updateAiMemoryScopeConfig = async ({
     .trimEnd();
   const now = new Date();
   const record = await db.transaction(async (tx) => {
-    await lockAiMemoryScope(tx, scope);
+    const previous = await lockAiMemoryScope(tx, scope);
     const [updated] =
       revision === 0
         ? await tx
@@ -338,6 +377,12 @@ export const updateAiMemoryScopeConfig = async ({
     }
     if (!activeLearningEnabled) {
       await discardPendingAiMemoryEvents(tx, scope);
+    } else if (!previous.activeLearningEnabled) {
+      const targets = await lockPersonalMemoryMailboxes(tx, scope, true);
+      await queueAiMemoryMailboxBootstraps(tx, {
+        mailboxIds: targets.map(({ id }) => id),
+        userId,
+      });
     }
     return updated;
   });

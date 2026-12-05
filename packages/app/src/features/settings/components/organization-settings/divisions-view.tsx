@@ -503,7 +503,7 @@ const DivisionDetailView = ({
         </SettingsCard>
       </SettingsSection>
 
-      <SettingsSection description="Shared mailbox access" title="Members">
+      <SettingsSection description="Mailbox access" title="Members">
         <SettingsCard>
           {members.length > 0 ? (
             <SettingsInsetRows>

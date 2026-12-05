@@ -77,7 +77,7 @@ vi.mock(import("../src/operations-metrics"), () => ({
       waitlistAwaitingNotice: 0,
       waitlistPending: 0,
     },
-    mailboxMix: { gmail: 0, managedPrivate: 0, managedShared: 0 },
+    mailboxMix: { gmail: 0, managed: 0 },
     startDate: "2026-11-11",
     subscriptionMix: { managed: 0, pro: 0 },
   }),

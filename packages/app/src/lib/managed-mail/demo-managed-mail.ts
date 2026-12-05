@@ -325,7 +325,6 @@ export const getManagedDemoMailboxes = () => ({
       kind: "organization" as const,
       mailboxes: [
         {
-          accessMode: "shared" as const,
           autoLabelEnabled: false,
           capabilities: getMailboxCapabilities({
             provider: "managed",
@@ -338,6 +337,7 @@ export const getManagedDemoMailboxes = () => ({
           groupId: "demo-managed-team",
           groupKind: "organization" as const,
           groupName: "Demo",
+          hasOtherAccess: true,
           id: DEMO_MANAGED_MAILBOX_ID,
           organizationId: "demo-managed-team",
           ownerUserId: null,

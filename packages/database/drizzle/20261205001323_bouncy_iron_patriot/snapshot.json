@@ -1,0 +1,239 @@
+{
+  "type": "diff",
+  "version": "10",
+  "dialect": "postgres",
+  "id": "bcdb3599-3c1b-41a0-9c41-725268cd202f",
+  "prevIds": ["b36e2da9-dd77-4fc2-b962-1f401e8640ad"],
+  "footprints": [
+    {
+      "statementType": "create_enum",
+      "statementTarget": ["enum", "public", "mailbox_everyone_role"],
+      "writes": [
+        "s|enum|public.mailbox_everyone_role",
+        "n|enum|public.mailbox_everyone_role",
+        "e|enum|public.mailbox_everyone_role",
+        "n|type|public.mailbox_everyone_role"
+      ],
+      "reads": ["n|sch|public"]
+    },
+    {
+      "statementType": "create_table",
+      "statementTarget": ["table", "public", "mailboxOwnership"],
+      "writes": [
+        "s|tbl|public.mailboxOwnership",
+        "n|tbl|public.mailboxOwnership",
+        "e|tbl|public.mailboxOwnership",
+        "n|rel|public.mailboxOwnership",
+        "n|type|public.mailboxOwnership",
+        "n|rel|public.mailboxOwnership_pkey"
+      ],
+      "reads": ["n|sch|public"]
+    },
+    {
+      "statementType": "add_column",
+      "statementTarget": ["column", "public", "mailbox", "everyoneRole"],
+      "writes": [
+        "s|col|public.mailbox.everyoneRole",
+        "n|col|public.mailbox.everyoneRole",
+        "e|col|public.mailbox.everyoneRole"
+      ],
+      "reads": [
+        "n|tbl|public.mailbox",
+        "n|sch|public",
+        "n|enum|public.mailbox_everyone_role"
+      ]
+    },
+    {
+      "statementType": "create_index",
+      "statementTarget": [
+        "index",
+        "public",
+        "mailboxOwnership",
+        "mailbox_ownership_member_id_idx"
+      ],
+      "writes": [
+        "s|idx|public.mailbox_ownership_member_id_idx",
+        "n|idx|public.mailbox_ownership_member_id_idx",
+        "e|idx|public.mailbox_ownership_member_id_idx",
+        "n|rel|public.mailbox_ownership_member_id_idx"
+      ],
+      "reads": [
+        "n|tbl|public.mailboxOwnership",
+        "n|sch|public",
+        "n|col|public.mailboxOwnership.memberId"
+      ]
+    },
+    {
+      "statementType": "create_fk",
+      "statementTarget": ["table", "public", "mailboxOwnership"],
+      "writes": [
+        "s|fk|public.mailboxOwnership.mailboxOwnership_mailboxId_mailbox_id_fkey",
+        "n|fk|public.mailboxOwnership.mailboxOwnership_mailboxId_mailbox_id_fkey",
+        "e|fk|public.mailboxOwnership.mailboxOwnership_mailboxId_mailbox_id_fkey",
+        "n|con|public.mailboxOwnership.mailboxOwnership_mailboxId_mailbox_id_fkey"
+      ],
+      "reads": [
+        "n|tbl|public.mailboxOwnership",
+        "n|sch|public",
+        "n|tbl|public.mailbox",
+        "n|sch|public",
+        "n|col|public.mailboxOwnership.mailboxId",
+        "n|col|public.mailbox.id",
+        "e|uniqueness|public.mailbox.id"
+      ]
+    },
+    {
+      "statementType": "create_fk",
+      "statementTarget": ["table", "public", "mailboxOwnership"],
+      "writes": [
+        "s|fk|public.mailboxOwnership.mailboxOwnership_memberId_member_id_fkey",
+        "n|fk|public.mailboxOwnership.mailboxOwnership_memberId_member_id_fkey",
+        "e|fk|public.mailboxOwnership.mailboxOwnership_memberId_member_id_fkey",
+        "n|con|public.mailboxOwnership.mailboxOwnership_memberId_member_id_fkey"
+      ],
+      "reads": [
+        "n|tbl|public.mailboxOwnership",
+        "n|sch|public",
+        "n|tbl|public.member",
+        "n|sch|public",
+        "n|col|public.mailboxOwnership.memberId",
+        "n|col|public.member.id",
+        "e|uniqueness|public.member.id"
+      ]
+    }
+  ],
+  "deltas": [
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "name": "mailboxOwnership",
+        "isRlsEnabled": false,
+        "entityType": "tables"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "name": "mailbox_everyone_role",
+        "values": ["reader", "responder"],
+        "entityType": "enums"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "mailbox",
+        "name": "everyoneRole",
+        "type": "mailbox_everyone_role",
+        "typeSchema": "public",
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "mailboxOwnership",
+        "name": "mailboxId",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "mailboxOwnership",
+        "name": "memberId",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "mailboxOwnership",
+        "name": "mailbox_ownership_member_id_idx",
+        "nameExplicit": true,
+        "columns": [
+          {
+            "value": "memberId",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          }
+        ],
+        "isUnique": false,
+        "where": null,
+        "with": "",
+        "method": "btree",
+        "entityType": "indexes"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "mailboxOwnership",
+        "name": "mailboxOwnership_mailboxId_mailbox_id_fkey",
+        "nameExplicit": false,
+        "columns": ["mailboxId"],
+        "schemaTo": "public",
+        "tableTo": "mailbox",
+        "columnsTo": ["id"],
+        "onUpdate": "NO ACTION",
+        "onDelete": "CASCADE",
+        "entityType": "fks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "mailboxOwnership",
+        "name": "mailboxOwnership_memberId_member_id_fkey",
+        "nameExplicit": false,
+        "columns": ["memberId"],
+        "schemaTo": "public",
+        "tableTo": "member",
+        "columnsTo": ["id"],
+        "onUpdate": "NO ACTION",
+        "onDelete": "NO ACTION",
+        "entityType": "fks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "mailboxOwnership",
+        "name": "mailboxOwnership_pkey",
+        "columns": ["mailboxId"],
+        "nameExplicit": false,
+        "entityType": "pks"
+      }
+    }
+  ]
+}

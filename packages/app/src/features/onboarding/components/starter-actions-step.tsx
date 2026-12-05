@@ -102,7 +102,7 @@ export const StarterActionsStep = ({
               <span className="mt-0.5 block text-body-sm text-muted-fg">
                 {available
                   ? preset.description
-                  : "Not available for shared inboxes."}
+                  : "Requires an inbox only you can access."}
               </span>
             </span>
           </label>

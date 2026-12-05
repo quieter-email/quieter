@@ -235,33 +235,13 @@ export const useMailboxDetailMutations = (
       ]);
     },
   });
-  const setManagedMailboxGrantMutation = useMutation({
-    ...orpc.mail.setManagedMailboxGrant.mutationOptions(),
-    mutationKey: ["mail", "set-managed-mailbox-grant"],
-    onSuccess: invalidateSelectedManagedMailbox,
-  });
-  const removeManagedMailboxGrantMutation = useMutation({
-    ...orpc.mail.removeManagedMailboxGrant.mutationOptions(),
-    mutationKey: ["mail", "remove-managed-mailbox-grant"],
-    onSuccess: invalidateSelectedManagedMailbox,
-  });
-  const setManagedMailboxDivisionGrantMutation = useMutation({
-    ...orpc.mail.setManagedMailboxDivisionGrant.mutationOptions(),
-    mutationKey: ["mail", "set-managed-mailbox-division-grant"],
-    onSuccess: invalidateSelectedManagedMailbox,
-  });
-  const removeManagedMailboxDivisionGrantMutation = useMutation({
-    ...orpc.mail.removeManagedMailboxDivisionGrant.mutationOptions(),
-    mutationKey: ["mail", "remove-managed-mailbox-division-grant"],
-    onSuccess: invalidateSelectedManagedMailbox,
-  });
-  const setManagedMailboxAccessModeMutation = useMutation({
-    ...orpc.mail.setManagedMailboxAccessMode.mutationOptions(),
-    mutationKey: ["mail", "set-managed-mailbox-access-mode", selectedMailboxId],
+  const changeManagedMailboxAccessMutation = useMutation({
+    ...orpc.mail.changeManagedMailboxAccess.mutationOptions(),
+    mutationKey: ["mail", "change-managed-mailbox-access", selectedMailboxId],
     onError: (error) => {
       toastError(error, {
         boundary: "mailbox-settings",
-        fallback: "Could not change mailbox access.",
+        fallback: "Could not update access.",
       });
     },
     onSettled: async (_data, _error, input) => {
@@ -346,16 +326,12 @@ export const useMailboxDetailMutations = (
   };
 
   return {
+    changeManagedMailboxAccessMutation,
     deleteManagedMailboxMutation,
     disconnectMailboxMutation,
     isStartingGmail: startingGmailMailboxId === selectedMailboxId,
     moveGmailMailboxMutation,
-    removeManagedMailboxDivisionGrantMutation,
-    removeManagedMailboxGrantMutation,
     setGmailAutoLabelingMutation,
-    setManagedMailboxAccessModeMutation,
-    setManagedMailboxDivisionGrantMutation,
-    setManagedMailboxGrantMutation,
     setManagedMailboxPreferenceMutation,
     startGmailConnection,
     updateManagedMailboxMutation,

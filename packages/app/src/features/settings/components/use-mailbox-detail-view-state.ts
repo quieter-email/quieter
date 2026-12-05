@@ -1,15 +1,11 @@
 import { managedMailboxSettingsQueryOptions } from "@quieter/app/features/settings/components/managed-mailbox-settings-query";
 import { organizationDivisionsQueryOptions } from "@quieter/app/features/settings/components/organization-settings/divisions-query";
-import {
-  fullOrganizationQueryOptions,
-  hasOrganizationRole,
-} from "@quieter/app/features/settings/components/organization-settings/domain";
+import { fullOrganizationQueryOptions } from "@quieter/app/features/settings/components/organization-settings/domain";
 import { useMailboxDetailMutations } from "@quieter/app/features/settings/components/use-mailbox-detail-mutations";
 import {
   hasOrganizationAiAccess,
   userBillingQueryOptions,
 } from "@quieter/app/features/settings/domain/billing";
-import { authClient } from "@quieter/app/lib/auth";
 import { mailboxesQueryOptions } from "@quieter/app/lib/mailboxes-query";
 import { useOrderedOrganizations } from "@quieter/app/lib/use-ordered-organizations";
 import { useQuery } from "@tanstack/react-query";
@@ -24,8 +20,7 @@ const findMailboxGroup = (
 
 const useManagedMailboxManagerData = (
   organizationId: string,
-  enabled: boolean,
-  viewerUserId: string | undefined
+  enabled: boolean
 ) => {
   const { data: detailManagedOrganization, isPending: isOrganizationPending } =
     useQuery({
@@ -37,16 +32,8 @@ const useManagedMailboxManagerData = (
       ...organizationDivisionsQueryOptions(organizationId),
       enabled,
     });
-  const viewerMember = detailManagedOrganization?.members.find(
-    (member) => member.userId === viewerUserId
-  );
-  const canMakeMailboxPrivate =
-    viewerMember !== undefined &&
-    (hasOrganizationRole(viewerMember.role, "owner") ||
-      hasOrganizationRole(viewerMember.role, "admin"));
 
   return {
-    canMakeMailboxPrivate,
     detailManagedDivisions: detailManagedDivisionsData?.divisions ?? [],
     detailManagedMembers: detailManagedOrganization?.members ?? [],
     isManagedDataPending:
@@ -56,7 +43,6 @@ const useManagedMailboxManagerData = (
 
 export const useMailboxDetailViewState = (mailboxId: string) => {
   const organizations = useOrderedOrganizations().data ?? [];
-  const session = authClient.useSession().data;
   const placementItems = organizations.map((organization) => ({
     label: organization.name,
     value: organization.id,
@@ -89,16 +75,11 @@ export const useMailboxDetailViewState = (mailboxId: string) => {
     ? ""
     : (managedMailboxQuery.data?.mailbox.organizationId ??
       knownManagerOrganizationId);
-  const {
-    canMakeMailboxPrivate,
-    detailManagedDivisions,
-    detailManagedMembers,
-    isManagedDataPending,
-  } = useManagedMailboxManagerData(
-    managedOrganizationId,
-    managedOrganizationId !== "",
-    session?.user.id
-  );
+  const { detailManagedDivisions, detailManagedMembers, isManagedDataPending } =
+    useManagedMailboxManagerData(
+      managedOrganizationId,
+      managedOrganizationId !== ""
+    );
   const mutations = useMailboxDetailMutations(mailboxId);
   const detailGroup =
     selectedMailbox === null
@@ -106,7 +87,6 @@ export const useMailboxDetailViewState = (mailboxId: string) => {
       : findMailboxGroup(groups, selectedMailbox.id);
 
   return {
-    canMakeMailboxPrivate,
     detailGroup,
     detailManagedDivisions,
     detailManagedMembers,

@@ -13,7 +13,7 @@ export const assertQuickActionDraftAccess = (input: {
   if (input.savesDraft && input.shared) {
     throw new ORPCError("FORBIDDEN", {
       message:
-        "Quick actions can prepare reply drafts only in a private inbox. In this shared inbox, ask for a summary or specific details instead.",
+        "Quick actions can prepare reply drafts when only you have mailbox access. For this mailbox, ask for a summary or specific details.",
     });
   }
 };

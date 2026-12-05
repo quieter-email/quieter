@@ -196,8 +196,7 @@ export const DomainMailModeSection = ({
             value: "send_only" as const,
           },
           {
-            description:
-              "Sending plus shared inboxes and incoming message routing.",
+            description: "Sending plus mailboxes and incoming message routing.",
             label: "Send and receive",
             value: "send_and_receive" as const,
           },
@@ -308,10 +307,6 @@ export const DomainCatchAllSection = ({
     description = catchAll.emailAddress.startsWith("*@")
       ? `Mail to addresses without their own mailbox goes to the ${domainName} catch-all inbox.`
       : `Mail to addresses without their own mailbox goes to ${catchAll.emailAddress}.`;
-    if (catchAll.accessMode === "private") {
-      description +=
-        " This destination is a private mailbox. Change it to a shared inbox or disable whole-domain delivery.";
-    }
   }
 
   return (
@@ -376,9 +371,9 @@ export const DomainCatchAllSection = ({
               if (dialog.action === "create" && actionReason === null) {
                 createCatchAllMutation.mutate(
                   {
-                    accessMode: "shared",
                     displayName: domainName,
                     domain: domainName,
+                    grants: [],
                     organizationId,
                     receiveWholeDomain: true,
                   },
@@ -426,16 +421,16 @@ export const DomainCatchAllSection = ({
               <DialogDescription>
                 {dialog?.action === "disable"
                   ? "Mail to addresses without a mailbox will stop being delivered. Named inboxes keep receiving mail at their own addresses."
-                  : `Mail to addresses without a mailbox at ${domainName} goes to this shared inbox. People with sending access can send from addresses at this domain that have no mailbox of their own.`}
+                  : `Mail to addresses without a mailbox at ${domainName} goes to this mailbox. People with sending access can send from addresses at this domain that have no mailbox of their own.`}
               </DialogDescription>
             </DialogHeader>
             <DialogBody spacing="3">
               {dialog?.action === "choose" && isPending ? (
-                <SettingsLoadingState label="Loading shared inboxes" />
+                <SettingsLoadingState label="Loading mailboxes" />
               ) : null}
               {dialog?.action === "choose" && isError ? (
                 <div className="flex flex-wrap items-center justify-between gap-2">
-                  <Text tone="destructive">Could not load shared inboxes.</Text>
+                  <Text tone="destructive">Could not load mailboxes.</Text>
                   <Button
                     onClick={() => {
                       void refetch();
@@ -450,8 +445,8 @@ export const DomainCatchAllSection = ({
               {showPicker && candidates.length === 0 ? (
                 <Text tone="muted">
                   {previous === null
-                    ? "There are no shared inboxes to choose from yet."
-                    : "Create another shared inbox on this domain before changing the destination."}
+                    ? "There are no mailboxes to choose from yet."
+                    : "Create another mailbox on this domain before changing the destination."}
                 </Text>
               ) : null}
               {showPicker && candidates.length > 0 ? (
@@ -465,8 +460,8 @@ export const DomainCatchAllSection = ({
                   onValueChange={setSelectedMailboxId}
                   value={target?.id ?? null}
                 >
-                  <SelectTrigger aria-label="Shared inbox">
-                    <SelectValue placeholder="Choose a shared inbox" />
+                  <SelectTrigger aria-label="Mailbox">
+                    <SelectValue placeholder="Choose a mailbox" />
                   </SelectTrigger>
                   <SelectContent>
                     {candidates.map((mailbox) => (
@@ -548,7 +543,7 @@ export const DomainCatchAllSection = ({
                   pending={isSubmitting}
                   type="submit"
                 >
-                  Create shared inbox
+                  Create mailbox
                 </Button>
               ) : null}
               {dialog?.action === "choose" ? (

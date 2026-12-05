@@ -36,8 +36,7 @@ const sampleSchema = z.object({
   completedOnboardingUsers: nonnegativeCount,
   connectedMailboxes: nonnegativeCount,
   gmailMailboxes: nonnegativeCount,
-  managedPrivateMailboxes: nonnegativeCount,
-  managedSharedMailboxes: nonnegativeCount,
+  managedMailboxes: nonnegativeCount,
   managedSubscriptions: nonnegativeCount,
   managedSubscriptionsInRange: nonnegativeCount,
   proSubscriptions: nonnegativeCount,
@@ -187,10 +186,8 @@ export const getOperationsOverview = async ({
       select (count(*) filter (where ${mailbox.status} = 'connected'))::double precision as "connectedMailboxes",
              (count(*) filter (where ${mailbox.provider} = 'gmail' and ${mailbox.createdAt} >= utc_start_at and ${mailbox.createdAt} < utc_end_at))::double precision
                as "gmailMailboxes",
-             (count(*) filter (where ${mailbox.provider} = 'managed' and ${mailbox.accessMode} = 'private' and ${mailbox.createdAt} >= utc_start_at and ${mailbox.createdAt} < utc_end_at))::double precision
-               as "managedPrivateMailboxes",
-             (count(*) filter (where ${mailbox.provider} = 'managed' and ${mailbox.accessMode} = 'shared' and ${mailbox.createdAt} >= utc_start_at and ${mailbox.createdAt} < utc_end_at))::double precision
-               as "managedSharedMailboxes"
+             (count(*) filter (where ${mailbox.provider} = 'managed' and ${mailbox.createdAt} >= utc_start_at and ${mailbox.createdAt} < utc_end_at))::double precision
+               as "managedMailboxes"
       from ${mailbox}, bounds
       where ${realMailbox} and ${mailbox.createdAt} < utc_as_of
     ), account_totals as (
@@ -235,8 +232,7 @@ export const getOperationsOverview = async ({
     },
     mailboxMix: {
       gmail: sample.gmailMailboxes,
-      managedPrivate: sample.managedPrivateMailboxes,
-      managedShared: sample.managedSharedMailboxes,
+      managed: sample.managedMailboxes,
     },
     startDate: sample.startDate,
     subscriptionMix: {

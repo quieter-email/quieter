@@ -65,7 +65,6 @@ const countManagedMailboxesForDomain = async (input: {
 };
 
 const buildMailDomainCatchAll = (row: {
-  catchAllMailboxAccessMode: (typeof mailbox.$inferSelect)["accessMode"] | null;
   catchAllMailboxAddress: string | null;
   catchAllMailboxId: string | null;
   domain: string;
@@ -74,7 +73,6 @@ const buildMailDomainCatchAll = (row: {
     return null;
   }
   return {
-    accessMode: row.catchAllMailboxAccessMode,
     emailAddress: row.catchAllMailboxAddress,
     mailboxId: row.catchAllMailboxId,
     pattern: `*@${row.domain}`,
@@ -227,7 +225,6 @@ export const mailDomainsRouter = {
       });
       const [domain] = await db
         .select({
-          catchAllMailboxAccessMode: mailbox.accessMode,
           catchAllMailboxAddress: mailbox.emailAddress,
           catchAllMailboxId: mailDomain.catchAllMailboxId,
           createdAt: mailDomain.createdAt,
@@ -264,15 +261,10 @@ export const mailDomainsRouter = {
         domain: domain.domain,
         organizationId: input.organizationId,
       });
-      const {
-        catchAllMailboxAccessMode,
-        catchAllMailboxAddress,
-        catchAllMailboxId,
-        ...domainDetail
-      } = domain;
+      const { catchAllMailboxAddress, catchAllMailboxId, ...domainDetail } =
+        domain;
       return {
         catchAll: buildMailDomainCatchAll({
-          catchAllMailboxAccessMode,
           catchAllMailboxAddress,
           catchAllMailboxId,
           domain: domainDetail.domain,
@@ -320,7 +312,6 @@ export const mailDomainsRouter = {
 
       const domains = await db
         .select({
-          catchAllMailboxAccessMode: mailbox.accessMode,
           catchAllMailboxAddress: mailbox.emailAddress,
           catchAllMailboxId: mailDomain.catchAllMailboxId,
           createdAt: mailDomain.createdAt,
@@ -344,14 +335,8 @@ export const mailDomainsRouter = {
 
       return {
         domains: domains.map(
-          ({
-            catchAllMailboxAccessMode,
-            catchAllMailboxAddress,
-            catchAllMailboxId,
-            ...domain
-          }) => ({
+          ({ catchAllMailboxAddress, catchAllMailboxId, ...domain }) => ({
             catchAll: buildMailDomainCatchAll({
-              catchAllMailboxAccessMode,
               catchAllMailboxAddress,
               catchAllMailboxId,
               domain: domain.domain,
@@ -464,7 +449,7 @@ export const mailDomainsRouter = {
         organizationId: input.organizationId,
         userId: context.userId,
       });
-      return await setMailDomainCatchAll(input);
+      return await setMailDomainCatchAll({ ...input, userId: context.userId });
     }),
 
   startDomainConnect: protectedProcedure

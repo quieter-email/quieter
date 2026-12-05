@@ -757,7 +757,7 @@ export const createMailboxActionHandlers = ({
       return queryClient
         .getQueryData(mailboxesQueryOptions().queryKey)
         ?.groups.flatMap((group) => group.mailboxes)
-        .find((mailbox) => mailbox.id === mailboxId)?.accessMode === "shared"
+        .find((mailbox) => mailbox.id === mailboxId)?.hasOtherAccess === true
         ? "shared"
         : "personal";
     },
