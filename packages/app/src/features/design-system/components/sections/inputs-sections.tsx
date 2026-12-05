@@ -481,6 +481,7 @@ export const PickersShowcase = () => {
       <ShowcaseRow label="Mini calendar">
         <Calendar
           defaultMonth={new Date(2026, 10, 18)}
+          density="compact"
           highlightedRange={{
             from: new Date(2026, 10, 16),
             to: new Date(2026, 10, 22),
