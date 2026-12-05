@@ -419,6 +419,18 @@ jobs:
         timeout-minutes: 5
         run: vp exec node scripts/check-deployment.ts https://quieter.email --public-apis
 
+      - name: Verify mail dispatch TLS policy
+        if: vars.QUIETER_MAIL_DISPATCH_ENABLED == 'true' && steps.deploy.outcome == 'success'
+        timeout-minutes: 2
+        run: |
+          for delay in 0 5 10 15 20; do
+            sleep "$delay"
+            if vp exec node scripts/check-mail-dispatch-tls.ts https://dispatch.quieter.email; then
+              exit 0
+            fi
+          done
+          exit 1
+
       - name: Verify hosted mail dispatch
         if: vars.QUIETER_MAIL_DISPATCH_ENABLED == 'true' && steps.deploy.outcome == 'success'
         timeout-minutes: 2

@@ -205,19 +205,19 @@ Run `inspect-ai-memory-usage` for the exact account payer. The report uses a rea
 
 `costMicroCents` is the amount recorded as usage. Divide it by 100,000,000 to get dollars. `recordedCostOperations` counts cost entries. A legacy ledger entry may cover several model calls. Released reservations, attempts with unknown cost, and known costs missing from the usage total have their own fields. Rows marked `current-funded-team` lack a frozen payer. They can include usage from before a funding change. `memory-recall` includes search and background indexing because they share the same recorded operation.
 
-The public workflow log contains ciphertext. The operator decrypts the report with the matching private key. Pass only the random request ID as a workflow input. Keep the payer ID in the protected request secret.
+The public workflow log contains ciphertext. The workflow accepts an age hybrid ML-KEM-768 and X25519 recipient. Keep the matching private identity on your machine, put the payer ID in the protected request secret, and pass only the random request ID as a workflow input.
 
-Use OpenSSL 3 to create a fresh local key and certificate. Enter the approved internal user ID at the prompt. Set the protected request only when the incident owner authorizes production configuration and no other report is using the secret.
+Install [age 1.4 or newer](https://github.com/FiloSottile/age/releases) and generate a fresh identity for the report. Enter the approved internal user ID at the prompt. Set the protected request only when the incident owner authorizes production configuration and no other report is using the secret.
 
 ```bash
 report_dir=$(mktemp -d)
 report_request_id=$(openssl rand -hex 16)
-openssl req -x509 -newkey rsa:3072 -noenc -days 1 -subj '/CN=Quieter AI memory report' \
-  -keyout "$report_dir/key.pem" -out "$report_dir/cert.pem"
+age-keygen -o "$report_dir/identity.txt"
+report_recipient=$(age-keygen -y "$report_dir/identity.txt")
 read -r -s -p 'Internal billing user ID: ' report_user_id
 printf '%s' "$report_user_id" |
-  jq -Rsc --arg requestId "$report_request_id" --rawfile recipientCertificate "$report_dir/cert.pem" \
-    '{requestId: $requestId, userId: ., recipientCertificate: $recipientCertificate}' |
+  jq -Rsc --arg requestId "$report_request_id" --arg recipient "$report_recipient" \
+    '{requestId: $requestId, userId: ., recipient: $recipient}' |
   gh secret set BILLING_AI_MEMORY_REPORT_REQUEST --env production
 unset report_user_id
 gh workflow run billing-operations.yml --ref main \
@@ -230,11 +230,13 @@ After the run succeeds, use its run ID to decrypt the report locally. The reques
 gh run view "$report_run_id" --log |
   awk '/Encrypted AI memory report [A-Za-z0-9+/=]+$/ {print $NF}' |
   base64 --decode |
-  openssl cms -decrypt -binary -inform DER -recip "$report_dir/cert.pem" -inkey "$report_dir/key.pem"
+  age --decrypt --identity "$report_dir/identity.txt"
 gh secret delete BILLING_AI_MEMORY_REPORT_REQUEST --env production
-rm -f "$report_dir/key.pem" "$report_dir/cert.pem"
+rm -f "$report_dir/identity.txt"
 rmdir "$report_dir"
 ```
+
+Requests created before this change must be recreated with an age recipient. Use the OpenSSL command from the workflow run's revision to decrypt any earlier CMS reports.
 
 For local manual verification, use the approved `quieter_dev` configuration or a disposable loopback database, with synthetic users and organizations. Run `vp run @quieter/env#build`, then `vp exec node --env-file=.env.local packages/database/scripts/billing-account-admin.ts --user-id synthetic-user`. A local grant also requires `--operator local:restricted-reference`, `--reason`, and an explicit duration. Keep the configured database URL within the existing allowlist. Remove the synthetic overrides and settings before deleting fixture organizations and users. Financial records retain opaque payer IDs, so deleting a user alone does not clean up a financial fixture.
 

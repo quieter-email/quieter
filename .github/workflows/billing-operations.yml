@@ -138,6 +138,18 @@ jobs:
           if [[ -n "$BILLING_EXPIRES_AT" ]]; then args+=(--expires-at "$BILLING_EXPIRES_AT"); fi
           if [[ "$BILLING_ACCEPT_FUNDING" == true ]]; then args+=(--accept-unfunded-owned-organizations); fi
           vp exec node packages/database/scripts/billing-account-admin.ts "${args[@]}"
+      - name: Install report encryption tool
+        if: inputs.action == 'inspect-ai-memory-usage'
+        run: |
+          set -euo pipefail
+          age_dir=$(mktemp -d "$RUNNER_TEMP/age.XXXXXX")
+          curl --fail --silent --show-error --location --retry 3 \
+            --output "$age_dir/age.tar.gz" \
+            https://github.com/FiloSottile/age/releases/download/v1.4.0/age-v1.4.0-linux-amd64.tar.gz
+          printf '%s  %s\n' 63d2f666efd5456eff86c956449ecb322f2b6eb6c5a5af4714ebb318650867cd "$age_dir/age.tar.gz" |
+            sha256sum --check
+          tar -xzf "$age_dir/age.tar.gz" -C "$age_dir" age/age
+          printf '%s\n' "$age_dir/age" >> "$GITHUB_PATH"
       - name: Encrypt the AI memory usage report
         if: inputs.action == 'inspect-ai-memory-usage'
         env:
@@ -153,24 +165,21 @@ jobs:
             echo '::error::Set the protected BILLING_AI_MEMORY_REPORT_REQUEST secret before running the report.'
             exit 1
           fi
-          recipient=$(mktemp)
-          trap 'rm -f "$recipient"' EXIT
           if [[ ! "$BILLING_REPORT_REQUEST_ID" =~ ^[a-f0-9]{32}$ ]] ||
             ! jq -e --arg id "$BILLING_REPORT_REQUEST_ID" '.requestId == $id' <<< "$BILLING_AI_MEMORY_REPORT_REQUEST" >/dev/null 2>&1; then
             echo '::error::The report request ID must match the protected AI memory report request.'
             exit 1
           fi
           if ! user_id=$(jq -er '.userId | strings | select(test("^[a-zA-Z0-9_-]{1,200}$"))' <<< "$BILLING_AI_MEMORY_REPORT_REQUEST" 2>/dev/null) ||
-            ! jq -er '.recipientCertificate | strings' <<< "$BILLING_AI_MEMORY_REPORT_REQUEST" > "$recipient" 2>/dev/null ||
-            ! openssl x509 -in "$recipient" -noout 2>/dev/null; then
-            echo '::error::The protected AI memory report request must contain an internal user ID and a PEM recipient certificate.'
+            ! recipient=$(jq -er '.recipient | strings | select(test("^age1pq1[0-9a-z]+$"))' <<< "$BILLING_AI_MEMORY_REPORT_REQUEST" 2>/dev/null); then
+            echo '::error::The protected AI memory report request must contain an internal user ID and a post-quantum age recipient.'
             exit 1
           fi
           printf '::add-mask::%s\n' "$user_id"
           unset BILLING_AI_MEMORY_REPORT_REQUEST
           encrypted_report=$(
             vp exec node packages/database/scripts/billing-account-admin.ts --action inspect-ai-memory-usage --user-id "$user_id" |
-              openssl cms -encrypt -binary -aes-256-gcm -outform DER -recip "$recipient" |
+              age --encrypt --recipient "$recipient" |
               base64 -w0
           )
           printf 'Encrypted AI memory report %s\n' "$encrypted_report"
