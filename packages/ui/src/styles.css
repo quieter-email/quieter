@@ -357,6 +357,7 @@
   );
   --color-muted: var(--muted);
   --color-muted-fg: var(--muted-fg);
+  --color-progress-track: var(--progress-track, var(--muted));
   --color-disclosure-fg: color-mix(in oklch, var(--fg), var(--muted-fg));
   --color-accent: var(--accent);
   --color-accent-fg: var(--accent-fg);
@@ -516,9 +517,10 @@
 }
 
 /* Containers painted with the control fill (inputs, detail surfaces). Every
-   theme maps --secondary to that same fill, so secondary controls inside use
-   the next control shade. */
+   theme maps --secondary to that same fill, and some map --muted to it, so
+   secondary controls and progress tracks inside use the next control shade. */
 @utility on-control-fill {
+  --progress-track: var(--control-hover);
   --secondary-control: var(--control-active);
   --secondary-control-hover: color-mix(
     in srgb,
@@ -533,6 +535,7 @@
 }
 
 @utility on-surface-fill {
+  --progress-track: initial;
   --secondary-control: initial;
   --secondary-control-hover: initial;
   --secondary-control-active: initial;
