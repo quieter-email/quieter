@@ -2,614 +2,805 @@
 
 import {
   ArrowRight01Icon,
+  ArrowTurnBackwardIcon,
+  Calendar01Icon,
   Cancel01Icon,
+  FileAttachmentIcon,
+  FileEditIcon,
+  Mail01Icon,
   MailSearch01Icon,
+  MinusSignCircleIcon,
   Tag01Icon,
+  UserGroupIcon,
 } from "@hugeicons/core-free-icons";
 import { MailboxLabelSwatch } from "@quieter/app/features/message-labels/components/mailbox-label-swatch";
 import type { searchFilterOptions } from "@quieter/app/features/message-search/components/message-list-search-filter-options";
+import type { SearchFilterRow } from "@quieter/app/features/message-search/components/message-list-search/message-list-search-types";
+import {
+  isSearchDateType,
+  searchDateOperatorLabels,
+} from "@quieter/app/features/message-search/components/message-list-search/message-list-search-utils";
+import type { DateSearchFilterType } from "@quieter/app/features/message-search/components/message-list-search/message-list-search-utils";
 import { normalizeLabelSelectionKey } from "@quieter/app/features/message-search/state/message-list-search-state";
-import type {
-  SearchFilterChip,
-  StructuredSearchState,
-} from "@quieter/app/features/message-search/state/message-list-search-state";
+import type { SearchFilterChip } from "@quieter/app/features/message-search/state/message-list-search-state";
 import type { MailboxLabel } from "@quieter/mail/mailbox-organization";
+import { parseAbsoluteDate } from "@quieter/mail/search";
 import { ActionFooter } from "@quieter/ui/action-footer";
 import { Button } from "@quieter/ui/button";
 import { cn } from "@quieter/ui/cn";
 import { Icon } from "@quieter/ui/icon";
+import { IconButtonTooltip } from "@quieter/ui/icon-button-tooltip";
 import {
   PopupMenuButton,
   PopupMenuGroupLabel,
   PopupMenuSurface,
 } from "@quieter/ui/popup-menu";
-import { LazyMotion, domAnimation, AnimatePresence, m } from "motion/react";
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import type { ReactNode } from "react";
-import { createPortal } from "react-dom";
+import { AnimatePresence, LazyMotion, domAnimation, m } from "motion/react";
+import { useLayoutEffect, useRef, useState } from "react";
+import type { KeyboardEvent, ReactNode } from "react";
 
-const createSearchFilterSections = (
-  options: typeof searchFilterOptions
-): readonly { label: string; options: typeof searchFilterOptions }[] => [
+import {
+  MessageSearchDateControls,
+  MessageSearchFilterEditor,
+} from "./message-list-search/message-search-filter-editor";
+
+const filterGroups: readonly {
+  icon: typeof Mail01Icon;
+  label: string;
+  types: readonly SearchFilterChip["type"][];
+}[] = [
+  { icon: Mail01Icon, label: "Status", types: ["is"] },
   {
-    label: "Status",
-    options: options.filter((option) => option.filter.type === "is"),
-  },
-  {
+    icon: Calendar01Icon,
     label: "Date",
-    options: options.filter((option) =>
-      ["after", "before", "newer_than", "older_than"].includes(
-        option.filter.type
-      )
-    ),
+    types: ["before", "after", "older_than", "newer_than"],
   },
+  { icon: UserGroupIcon, label: "People", types: ["from", "to", "cc", "bcc"] },
   {
-    label: "People",
-    options: options.filter((option) =>
-      ["bcc", "cc", "from", "to"].includes(option.filter.type)
-    ),
-  },
-  {
+    icon: FileEditIcon,
     label: "Content",
-    options: options.filter((option) =>
-      ["content", "filename", "has", "subject"].includes(option.filter.type)
-    ),
+    types: ["subject", "content", "filename", "has", "header"],
   },
+  { icon: Tag01Icon, label: "Labels", types: ["label"] },
 ];
 
-const getSearchFilterOptionState = (
-  filters: readonly SearchFilterChip[],
-  optionFilter: SearchFilterChip
-) => {
-  const filter = filters.find(
-    (candidateFilter) =>
-      candidateFilter.type === optionFilter.type &&
-      (optionFilter.value.length === 0 ||
-        candidateFilter.value === optionFilter.value)
-  );
-  if (filter === undefined) {
-    return null;
+const filterRowNames = {
+  ...searchDateOperatorLabels,
+  bcc: "Bcc",
+  cc: "Cc",
+  content: "Content",
+  filename: "File name",
+  from: "From",
+  has: "Has",
+  header: "Header",
+  is: "Status",
+  label: "Label",
+  subject: "Subject",
+  to: "To",
+} satisfies Record<SearchFilterChip["type"], string>;
+
+const durationUnits = { d: "day", m: "month", y: "year" } as const;
+const shortDate = new Intl.DateTimeFormat("en", {
+  day: "numeric",
+  month: "short",
+  year: "numeric",
+});
+
+const formatFilterValue = (filter: SearchFilterChip) => {
+  if (filter.type === "after" || filter.type === "before") {
+    const date = parseAbsoluteDate(filter.value);
+    if (date !== null) {
+      return shortDate.format(date);
+    }
   }
-  return filter.negated === true ? "exclude" : "include";
+  if (filter.type === "older_than" || filter.type === "newer_than") {
+    const duration = /^(?<amount>\d+)(?<unit>[dmy])$/u.exec(
+      filter.value
+    )?.groups;
+    if (
+      duration?.unit === "d" ||
+      duration?.unit === "m" ||
+      duration?.unit === "y"
+    ) {
+      const unit = durationUnits[duration.unit];
+      return `${duration.amount} ${unit}${Number(duration.amount) === 1 ? "" : "s"}`;
+    }
+  }
+  if (filter.type === "is" || filter.type === "has") {
+    return filter.value.charAt(0).toUpperCase() + filter.value.slice(1);
+  }
+  return filter.value;
 };
 
-const MotionPopupMenuSurface = m.create(PopupMenuSurface);
-
-const SearchDropdownRow = ({
-  active = false,
-  highlighted = false,
+const FilterMenuRow = ({
+  expanded,
   hint,
   icon,
   label,
   onClick,
+  pressed,
 }: {
-  active?: boolean;
-  highlighted?: boolean;
+  expanded?: boolean;
   hint?: string;
   icon: ReactNode;
   label: string;
   onClick: () => void;
+  pressed?: boolean;
 }) => (
   <PopupMenuButton
-    aria-pressed={active}
-    data-search-highlighted={highlighted || undefined}
-    highlighted={highlighted}
+    aria-expanded={expanded}
+    aria-pressed={pressed}
+    data-search-menu-item=""
     onClick={onClick}
   >
     {icon}
     <span className="min-w-0 flex-1 truncate">{label}</span>
-    {!!hint && <span className="text-micro text-muted-fg">{hint}</span>}
+    {hint && (
+      <span className="min-w-0 truncate text-caption text-muted-fg">
+        {hint}
+      </span>
+    )}
+    {expanded !== undefined && (
+      <Icon
+        aria-hidden
+        className={cn({ "rotate-90": expanded })}
+        icon={ArrowRight01Icon}
+        size={14}
+        tone="muted"
+      />
+    )}
   </PopupMenuButton>
 );
 
-type LabelsSubmenuLayout = {
-  coneHeight: number;
-  coneOriginY: number;
-  left: number;
-  top: number;
-};
-
-const initialLabelsSubmenuLayout: LabelsSubmenuLayout = {
-  coneHeight: 224,
-  coneOriginY: 16,
-  left: 0,
-  top: 0,
-};
-
-export const MessageListSearchDropdown = ({
-  draftSearchState,
-  dropdownId,
-  filterOptions,
-  highlightedItemKey,
-  isOpen,
-  isLoadingLabels,
-  labelsErrorMessage,
-  onDismiss,
-  onFindRelated,
-  onSelectFilter,
-  onToggleLabel,
-  userLabels,
-}: {
-  draftSearchState: StructuredSearchState;
+type FilterRowProps = {
+  applied?: SearchFilterChip;
+  availableDateTypes: readonly DateSearchFilterType[];
   dropdownId: string;
+  editing: boolean;
+  filter: SearchFilterChip;
   filterOptions: typeof searchFilterOptions;
-  highlightedItemKey: string | null;
-  isOpen: boolean;
-  isLoadingLabels: boolean;
-  labelsErrorMessage: string | null;
-  onDismiss: () => void;
-  onFindRelated: (() => void) | null;
-  onSelectFilter: (filter: SearchFilterChip) => void;
-  onToggleLabel: (labelName: string) => void;
-  userLabels: readonly MailboxLabel[];
-}) => {
-  const searchFilterSections = createSearchFilterSections(filterOptions);
-  const [isLabelsSubmenuOpen, setIsLabelsSubmenuOpen] = useState(false);
-  const [labelsLayout, setLabelsLayout] = useState<LabelsSubmenuLayout>(
-    initialLabelsSubmenuLayout
+  id: string;
+  mailboxId: string | null;
+  mailboxLabel?: MailboxLabel;
+  onClose: () => void;
+  onOpen?: () => void;
+  onRemove?: () => void;
+  onReset?: () => void;
+  onUpdate?: (filter: SearchFilterChip) => void;
+  removed?: boolean;
+};
+
+const FilterRow = ({
+  applied,
+  availableDateTypes,
+  dropdownId,
+  editing,
+  filter,
+  filterOptions,
+  id,
+  mailboxId,
+  mailboxLabel,
+  onClose,
+  onOpen,
+  onRemove,
+  onReset,
+  onUpdate,
+  removed = false,
+}: FilterRowProps) => {
+  const rowRef = useRef<HTMLDivElement>(null);
+  const title = filterRowNames[filter.type];
+  const value = mailboxLabel?.name ?? formatFilterValue(filter);
+  const isNegated = filter.negated === true;
+  const label = `${title}: ${isNegated ? "Not " : ""}${value}`;
+  const option = filterOptions.find(
+    ({ filter: candidate }) =>
+      candidate.type === filter.type &&
+      (!candidate.value || candidate.value === filter.value)
   );
-  const closeLabelsSubmenuTimeoutRef = useRef<ReturnType<
-    typeof setTimeout
-  > | null>(null);
-  const scrollContainerRef = useRef<HTMLDivElement>(null);
-  const labelsInlineRef = useRef<HTMLDivElement>(null);
-  const labelsSubmenuRef = useRef<HTMLDivElement>(null);
-  const labelsTriggerRef = useRef<HTMLButtonElement>(null);
-  const selectedUserLabelStates = new Map<string, "exclude" | "include">();
-  for (const filter of draftSearchState.filters) {
-    if (filter.type === "label") {
-      selectedUserLabelStates.set(
-        normalizeLabelSelectionKey(filter.value),
-        filter.negated === true ? "exclude" : "include"
+  const group = filterGroups.find(({ types }) => types.includes(filter.type));
+  const icon = mailboxLabel ? (
+    <MailboxLabelSwatch color={mailboxLabel.color} />
+  ) : (
+    <Icon
+      aria-hidden
+      icon={option?.icon ?? group?.icon ?? FileAttachmentIcon}
+      size={14}
+      tone="muted"
+    />
+  );
+  const canEdit =
+    filter.type !== "is" && filter.type !== "has" && filter.type !== "label";
+  const editingDate =
+    editing && isSearchDateType(filter.type) && onUpdate !== undefined;
+  const rowName = editingDate ? "Date" : title;
+  const rowTitle = (
+    <>
+      <span className="grid size-3.5 shrink-0 place-items-center">{icon}</span>
+      <span className="w-11 shrink-0 text-muted-fg">{rowName}</span>
+    </>
+  );
+  const rowValue = (
+    <span className="min-w-0 flex-1 wrap-anywhere">
+      {removed && <span className="text-muted-fg">Remove </span>}
+      {isNegated && <span className="text-muted-fg">Not </span>}
+      {value || <span className="text-muted-fg">Enter a value</span>}
+    </span>
+  );
+
+  useLayoutEffect(() => {
+    if (editing) {
+      const field = rowRef.current?.querySelector<HTMLElement>(
+        "[data-search-editor-input]"
       );
+      field?.focus({ preventScroll: true });
+      field?.scrollIntoView({ block: "nearest" });
     }
-  }
-  const isLabelHighlighted = highlightedItemKey?.startsWith("label:") ?? false;
-  const showLabelsSubmenu = isLabelsSubmenuOpen || isLabelHighlighted;
+  }, [editing]);
 
-  const closeLabelsSubmenu = () => {
-    setIsLabelsSubmenuOpen(false);
-  };
-
-  const cancelCloseLabelsSubmenu = () => {
-    if (!closeLabelsSubmenuTimeoutRef.current) {
-      return;
-    }
-
-    clearTimeout(closeLabelsSubmenuTimeoutRef.current);
-    closeLabelsSubmenuTimeoutRef.current = null;
-  };
-
-  const scheduleCloseLabelsSubmenu = () => {
-    cancelCloseLabelsSubmenu();
-    closeLabelsSubmenuTimeoutRef.current = setTimeout(() => {
-      closeLabelsSubmenu();
-      closeLabelsSubmenuTimeoutRef.current = null;
-    }, 80);
-  };
-
-  useEffect(() => cancelCloseLabelsSubmenu, []);
-
-  useLayoutEffect((): (() => void) | undefined => {
-    if (!isOpen) {
-      return undefined;
-    }
-
-    const container = scrollContainerRef.current;
-    const isDesktop = window.matchMedia("(min-width: 1024px)").matches;
-    const revealHighlightedRow = () => {
-      const highlightedRow = container?.querySelector<HTMLElement>(
-        "[data-search-highlighted]"
-      );
-      const target =
-        isDesktop &&
-        (isLabelHighlighted || (showLabelsSubmenu && !highlightedItemKey))
-          ? labelsTriggerRef.current
-          : (highlightedRow ??
-            (!isDesktop && showLabelsSubmenu
-              ? (labelsInlineRef.current?.querySelector<HTMLElement>(
-                  "button"
-                ) ?? labelsInlineRef.current)
-              : null));
-      if (container && target) {
-        const containerRect = container.getBoundingClientRect();
-        const targetRect = target.getBoundingClientRect();
-        if (targetRect.top < containerRect.top) {
-          container.scrollTop += targetRect.top - containerRect.top;
-        } else if (targetRect.bottom > containerRect.bottom) {
-          container.scrollTop += targetRect.bottom - containerRect.bottom;
-        }
-      }
-    };
-    revealHighlightedRow();
-
-    if (isLabelHighlighted && isDesktop) {
-      const submenu = labelsSubmenuRef.current;
-      const row = submenu?.querySelector<HTMLElement>(
-        "[data-search-highlighted]"
-      );
-      if (submenu && row) {
-        const submenuRect = submenu.getBoundingClientRect();
-        const rowRect = row.getBoundingClientRect();
-        if (rowRect.top < submenuRect.top) {
-          submenu.scrollTop += rowRect.top - submenuRect.top;
-        } else if (rowRect.bottom > submenuRect.bottom) {
-          submenu.scrollTop += rowRect.bottom - submenuRect.bottom;
-        }
-      }
-    }
-    const inlineViewport = labelsInlineRef.current?.parentElement;
-    if (!isDesktop && inlineViewport) {
-      const observer = new ResizeObserver(revealHighlightedRow);
-      observer.observe(inlineViewport);
-      return () => {
-        observer.disconnect();
-      };
-    }
-    return undefined;
-  }, [highlightedItemKey, isLabelHighlighted, isOpen, showLabelsSubmenu]);
-
-  useLayoutEffect((): (() => void) | undefined => {
-    if (!isOpen || !showLabelsSubmenu) {
-      return undefined;
-    }
-
-    const submenu = labelsSubmenuRef.current;
-    const trigger = labelsTriggerRef.current;
-    if (!submenu || !trigger) {
-      return undefined;
-    }
-
-    const updateLayout = () => {
-      if (!window.matchMedia("(min-width: 1024px)").matches) {
-        return;
-      }
-      const triggerRect = trigger.getBoundingClientRect();
-      const submenuWidth = submenu.offsetWidth;
-      const submenuHeight = submenu.offsetHeight;
-      const viewportGap = 8;
-      const top = Math.max(
-        viewportGap,
-        Math.min(
-          triggerRect.top,
-          window.innerHeight - submenuHeight - viewportGap
-        )
-      );
-      setLabelsLayout({
-        coneHeight: submenuHeight,
-        coneOriginY: Math.max(
-          0,
-          Math.min(
-            submenuHeight,
-            triggerRect.top + triggerRect.height / 2 - top
-          )
-        ),
-        left: Math.max(
-          viewportGap,
-          Math.min(
-            triggerRect.right + viewportGap,
-            window.innerWidth - submenuWidth - viewportGap
-          )
-        ),
-        top,
-      });
-    };
-    updateLayout();
-    window.addEventListener("scroll", updateLayout, true);
-    window.addEventListener("resize", updateLayout);
-    const observer = new ResizeObserver(updateLayout);
-    observer.observe(submenu);
-    return () => {
-      window.removeEventListener("scroll", updateLayout, true);
-      window.removeEventListener("resize", updateLayout);
-      observer.disconnect();
-    };
-  }, [isOpen, showLabelsSubmenu, highlightedItemKey]);
-
-  let labelsContent: ReactNode;
-  if (labelsErrorMessage) {
-    labelsContent = (
-      <div className="px-2.5 py-2 text-body-sm text-fg">
-        {labelsErrorMessage}
+  let heading: ReactNode;
+  if (editingDate) {
+    heading = (
+      <div className="flex min-h-8 min-w-0 flex-1 items-center gap-2 px-2.5 text-body-sm">
+        {rowTitle}
+        <MessageSearchDateControls
+          dateTypes={availableDateTypes}
+          dropdownId={dropdownId}
+          filter={filter}
+          onChange={onUpdate}
+        />
       </div>
     );
-  } else if (isLoadingLabels) {
-    labelsContent = (
-      <div className="px-2.5 py-2 text-body-sm text-muted-fg">
-        Loading labels…
-      </div>
-    );
-  } else if (userLabels.length > 0) {
-    labelsContent = (
-      <div className="flex flex-col gap-0.5">
-        {userLabels.map((label) => {
-          const selectionState =
-            selectedUserLabelStates.get(normalizeLabelSelectionKey(label.id)) ??
-            selectedUserLabelStates.get(normalizeLabelSelectionKey(label.name));
-          return (
-            <SearchDropdownRow
-              active={selectionState !== undefined}
-              highlighted={
-                highlightedItemKey ===
-                `label:${normalizeLabelSelectionKey(label.name)}`
-              }
-              icon={<MailboxLabelSwatch color={label.color} />}
-              key={label.id}
-              label={
-                selectionState === "exclude" ? `Not ${label.name}` : label.name
-              }
-              onClick={() => {
-                onToggleLabel(label.name);
-              }}
-            />
-          );
-        })}
-      </div>
-    );
-  } else {
-    labelsContent = (
-      <div className="px-2.5 py-2 text-body-sm text-muted-fg">
-        No custom labels.
-      </div>
-    );
-  }
-
-  const labelsSubmenu =
-    showLabelsSubmenu &&
-    typeof document !== "undefined" &&
-    createPortal(
-      <div
-        className="pointer-events-none fixed z-50 hidden lg:block"
-        data-search-dropdown-content={dropdownId}
-        style={{
-          // oxlint-disable-next-line shadcn/no-inline-styles -- Dropdown rect is measured from the anchor element.
-          height: labelsLayout.coneHeight,
-          // oxlint-disable-next-line shadcn/no-inline-styles -- Dropdown rect is measured from the anchor element.
-          left: labelsLayout.left - 8,
-          // oxlint-disable-next-line shadcn/no-inline-styles -- Dropdown rect is measured from the anchor element.
-          top: labelsLayout.top,
-          // oxlint-disable-next-line shadcn/no-inline-styles -- Dropdown rect is measured from the anchor element.
-          width: 296,
+  } else if (onOpen || onUpdate) {
+    const negationAction = isNegated ? "Include" : "Exclude";
+    heading = (
+      <PopupMenuButton
+        aria-expanded={canEdit && onOpen ? editing : undefined}
+        aria-label={canEdit ? label : `${negationAction} ${label}`}
+        aria-pressed={!canEdit && onUpdate ? isNegated : undefined}
+        className="min-w-0 flex-1"
+        data-search-menu-item=""
+        onClick={() => {
+          if (editing) {
+            onClose();
+          } else if (canEdit) {
+            onOpen?.();
+          } else {
+            onUpdate?.({ ...filter, negated: !isNegated });
+          }
         }}
       >
-        <svg
-          aria-hidden
-          className="pointer-events-none absolute top-0 left-0"
-          height={labelsLayout.coneHeight}
-          viewBox={`0 0 8 ${labelsLayout.coneHeight}`}
-          width="8"
-        >
-          <polygon
-            className="pointer-events-auto"
-            fill="transparent"
-            onPointerEnter={(event) => {
-              if (event.pointerType === "mouse") {
-                cancelCloseLabelsSubmenu();
-              }
-            }}
-            onPointerLeave={(event) => {
-              if (event.pointerType === "mouse") {
-                scheduleCloseLabelsSubmenu();
-              }
-            }}
-            points={`0 ${labelsLayout.coneOriginY} 8 0 8 ${labelsLayout.coneHeight}`}
-          />
-        </svg>
-        <PopupMenuSurface
-          aria-label="Labels"
-          className="pointer-events-auto absolute top-0 left-2 max-h-[calc(100dvh-1rem)] w-72 overflow-x-hidden overflow-y-auto overscroll-contain"
-          onPointerEnter={(event) => {
-            if (event.pointerType === "mouse") {
-              cancelCloseLabelsSubmenu();
-            }
-          }}
-          onPointerLeave={(event) => {
-            if (event.pointerType === "mouse") {
-              scheduleCloseLabelsSubmenu();
-            }
-          }}
-          ref={labelsSubmenuRef}
-        >
-          {labelsContent}
-        </PopupMenuSurface>
-      </div>,
-      document.body
+        {rowTitle}
+        {rowValue}
+      </PopupMenuButton>
     );
+  } else {
+    heading = (
+      <div className="flex min-h-8 min-w-0 flex-1 items-center gap-2 px-2.5 py-1.5 text-body-sm">
+        {rowTitle}
+        {rowValue}
+      </div>
+    );
+  }
 
   return (
-    <LazyMotion features={domAnimation}>
-      <AnimatePresence initial={false}>
-        {isOpen && (
-          <MotionPopupMenuSurface
-            animate={{ opacity: 1, scale: 1, transformOrigin: "top", y: 0 }}
-            exit={{
-              opacity: 0,
-              scale: 0.95,
-              transformOrigin: "top",
-              y: -10,
-            }}
-            initial={{
-              opacity: 0,
-              scale: 0.95,
-              transformOrigin: "top",
-              y: -10,
-            }}
-            transition={{ duration: 0.1, ease: "easeOut" }}
-            aria-label="Search filters"
-            id={dropdownId}
-            // The shared popover stays anchored and non-modal.
-            // oxlint-disable-next-line jsx-a11y/prefer-tag-over-role
-            role="dialog"
-            className="fixed inset-x-2 top-[calc(env(safe-area-inset-top)+4.5rem)] z-30 flex max-h-[min(22rem,calc(100dvh-6rem-env(safe-area-inset-top)-env(safe-area-inset-bottom)))] flex-col overflow-hidden lg:absolute lg:inset-x-0 lg:top-full lg:mt-2 lg:max-h-[min(28rem,calc(100dvh-6rem))]"
-            data-blocking-overlay=""
-            data-search-dropdown-content={dropdownId}
-            onMouseDown={(event) => {
-              event.preventDefault();
-            }}
+    <div
+      className={cn("min-w-0 rounded-md", {
+        "bg-popover-highlight": editing,
+        "my-1 py-2": editingDate,
+      })}
+      data-search-row-id={id}
+      ref={rowRef}
+    >
+      <div className="flex min-w-0 items-center gap-0.5 pe-1">
+        {heading}
+        {editing && onUpdate && (
+          <IconButtonTooltip
+            label={isNegated ? "Include filter" : "Exclude filter"}
           >
-            <div
-              className="min-h-0 flex-1 overflow-x-hidden overflow-y-auto overscroll-contain"
-              ref={scrollContainerRef}
+            <Button
+              aria-label={
+                isNegated
+                  ? `Include ${title} filter`
+                  : `Exclude ${title} filter`
+              }
+              aria-pressed={isNegated}
+              onClick={() => {
+                onUpdate({ ...filter, negated: !isNegated });
+              }}
+              size="icon-xs"
+              variant="ghost"
             >
-              <div className="flex flex-col gap-2.5">
-                {onFindRelated !== null && (
-                  <SearchDropdownRow
-                    highlighted={highlightedItemKey === "related"}
-                    hint="Shift+Enter"
+              <Icon aria-hidden icon={MinusSignCircleIcon} />
+            </Button>
+          </IconButtonTooltip>
+        )}
+        {onReset && !editing && (
+          <IconButtonTooltip label="Undo filter change">
+            <Button
+              aria-label={`Undo change to ${title} filter`}
+              onClick={onReset}
+              size="icon-xs"
+              variant="ghost"
+            >
+              <Icon aria-hidden icon={ArrowTurnBackwardIcon} />
+            </Button>
+          </IconButtonTooltip>
+        )}
+        {onRemove && (
+          <IconButtonTooltip label="Remove filter">
+            <Button
+              aria-label={`Remove ${title} filter`}
+              onClick={onRemove}
+              size="icon-xs"
+              variant="ghost"
+            >
+              <Icon aria-hidden icon={Cancel01Icon} />
+            </Button>
+          </IconButtonTooltip>
+        )}
+      </div>
+      {editing && onUpdate && (
+        <div className={cn("px-2 pt-1 pb-2", { "pt-2": editingDate })}>
+          {applied && (
+            <p className="px-2 pb-1 text-caption wrap-anywhere text-muted-fg">
+              Applied: {applied.negated === true ? "Not " : ""}
+              {filterRowNames[applied.type]} {formatFilterValue(applied)}
+            </p>
+          )}
+          <MessageSearchFilterEditor
+            filter={filter}
+            mailboxId={mailboxId}
+            onChange={onUpdate}
+            onFinish={onClose}
+          />
+        </div>
+      )}
+    </div>
+  );
+};
+
+type MessageListSearchDropdownProps = {
+  appliedFilters: readonly SearchFilterRow[];
+  draftFilters: readonly SearchFilterRow[];
+  editingFilterId: string | null;
+  filterOptions: typeof searchFilterOptions;
+  id: string;
+  isLoadingLabels: boolean;
+  isOpen: boolean;
+  labelsErrorMessage: string | null;
+  mailboxId: string | null;
+  onClearFilters: () => void;
+  onCloseFilter: () => void;
+  onDismiss: () => void;
+  onFindRelated: (() => void) | null;
+  onOpenFilter: (id: string) => void;
+  onRemoveFilter: (id: string) => void;
+  onResetFilter: (id: string) => void;
+  onRunSearch: () => void;
+  onSelectFilter: (filter: SearchFilterChip) => void;
+  onToggleLabel: (labelName: string) => void;
+  onUpdateFilter: (id: string, filter: SearchFilterChip) => void;
+  userLabels: readonly MailboxLabel[];
+};
+
+const MotionPopupMenuSurface = m.create(PopupMenuSurface);
+const filterMatch = (left: SearchFilterChip, right: SearchFilterChip) =>
+  left.type === right.type &&
+  left.value === right.value &&
+  Boolean(left.negated) === Boolean(right.negated);
+
+const MessageListSearchDropdownContent = ({
+  appliedFilters,
+  draftFilters,
+  editingFilterId,
+  filterOptions,
+  id,
+  isLoadingLabels,
+  labelsErrorMessage,
+  mailboxId,
+  onClearFilters,
+  onCloseFilter,
+  onDismiss,
+  onFindRelated,
+  onOpenFilter,
+  onRemoveFilter,
+  onResetFilter,
+  onRunSearch,
+  onSelectFilter,
+  onToggleLabel,
+  onUpdateFilter,
+  userLabels,
+}: Omit<MessageListSearchDropdownProps, "isOpen">) => {
+  const [expandedGroup, setExpandedGroup] = useState<string | null>(null);
+  const popupRef = useRef<HTMLDivElement>(null);
+  const appliedById = new Map(
+    appliedFilters.map((row) => [row.id, row.filter])
+  );
+  const draftById = new Map(draftFilters.map((row) => [row.id, row.filter]));
+  const labelsByValue = new Map<string, MailboxLabel>();
+  for (const label of userLabels) {
+    labelsByValue.set(normalizeLabelSelectionKey(label.id), label);
+    labelsByValue.set(normalizeLabelSelectionKey(label.name), label);
+  }
+  const labelsByFilter = new Map<string, SearchFilterChip>();
+  for (const { filter } of draftFilters) {
+    if (filter.type === "label") {
+      const key = normalizeLabelSelectionKey(filter.value);
+      labelsByFilter.set(labelsByValue.get(key)?.id ?? key, filter);
+    }
+  }
+  const dateTypes = filterOptions
+    .map(({ filter }) => filter.type)
+    .filter(isSearchDateType);
+  const pendingFilters = draftFilters.filter(({ id: rowId, filter }) => {
+    const appliedFilter = appliedById.get(rowId);
+    return appliedFilter === undefined || !filterMatch(appliedFilter, filter);
+  });
+  const removedFilters = appliedFilters.filter(
+    ({ id: rowId }) => !draftById.has(rowId)
+  );
+  const pendingRows = pendingFilters.filter(
+    (row) => row.id !== editingFilterId || !appliedById.has(row.id)
+  );
+  const hasChanges = pendingFilters.length + removedFilters.length > 0;
+
+  const restoreRowFocus = (rowId?: string) => {
+    requestAnimationFrame(() => {
+      const popup = popupRef.current;
+      if (!popup || document.activeElement !== document.body) {
+        return;
+      }
+
+      const row =
+        rowId === undefined
+          ? null
+          : popup.querySelector<HTMLDivElement>(
+              `[data-search-row-id="${CSS.escape(rowId)}"]:has([data-search-menu-item])`
+            );
+      const target =
+        row?.querySelector<HTMLButtonElement>("[data-search-menu-item]") ??
+        popup.querySelector<HTMLButtonElement>("[data-search-menu-item]");
+      target?.focus();
+    });
+  };
+
+  const renderFilter = ({
+    row,
+    previous,
+    state = "applied",
+  }: {
+    previous?: SearchFilterChip;
+    row: SearchFilterRow;
+    state?: "applied" | "pending" | "removing" | "superseded";
+  }) => {
+    const canChange = state === "applied" || state === "pending";
+    const editing = canChange && editingFilterId === row.id;
+    return (
+      <FilterRow
+        applied={previous}
+        availableDateTypes={dateTypes}
+        dropdownId={id}
+        editing={editing}
+        filter={row.filter}
+        filterOptions={filterOptions}
+        id={row.id}
+        key={row.id}
+        mailboxId={mailboxId}
+        mailboxLabel={
+          row.filter.type === "label"
+            ? labelsByValue.get(normalizeLabelSelectionKey(row.filter.value))
+            : undefined
+        }
+        onClose={() => {
+          onCloseFilter();
+          restoreRowFocus(row.id);
+        }}
+        onOpen={
+          canChange
+            ? () => {
+                onOpenFilter(row.id);
+              }
+            : undefined
+        }
+        onRemove={
+          canChange
+            ? () => {
+                onRemoveFilter(row.id);
+                restoreRowFocus(row.id);
+              }
+            : undefined
+        }
+        onReset={
+          (state === "pending" && appliedById.has(row.id)) ||
+          state === "removing"
+            ? () => {
+                onResetFilter(row.id);
+                restoreRowFocus(row.id);
+              }
+            : undefined
+        }
+        onUpdate={
+          canChange
+            ? (filter) => {
+                onUpdateFilter(row.id, filter);
+                if (!editing) {
+                  restoreRowFocus(row.id);
+                }
+              }
+            : undefined
+        }
+        removed={state === "removing"}
+      />
+    );
+  };
+
+  const handleKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
+    if (event.defaultPrevented || event.nativeEvent.isComposing) {
+      return;
+    }
+    if (event.key === "Escape") {
+      event.stopPropagation();
+      onDismiss();
+      return;
+    }
+    const { target } = event;
+    if (event.key === "Enter" && target instanceof HTMLInputElement) {
+      event.preventDefault();
+      onRunSearch();
+      return;
+    }
+    if (
+      !(target instanceof HTMLButtonElement) ||
+      !target.matches("[data-search-menu-item]")
+    ) {
+      return;
+    }
+    if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+      const rows = [
+        ...event.currentTarget.querySelectorAll<HTMLButtonElement>(
+          "[data-search-menu-item]:enabled"
+        ),
+      ];
+      const index = rows.indexOf(target);
+      const offset = event.key === "ArrowDown" ? 1 : -1;
+      if (index !== -1) {
+        event.preventDefault();
+        rows[(index + offset + rows.length) % rows.length]?.focus();
+      }
+    }
+  };
+
+  return (
+    <MotionPopupMenuSurface
+      animate={{ opacity: 1, y: 0 }}
+      aria-label="Search filters"
+      className="absolute start-0 top-full z-30 mt-2 flex max-h-[calc(100dvh-6rem-env(safe-area-inset-bottom))] w-[100cqw] flex-col overflow-hidden @lg:start-auto @lg:end-0 @lg:w-90"
+      data-blocking-overlay=""
+      data-search-dropdown-content={id}
+      exit={{ opacity: 0, y: -4 }}
+      id={id}
+      initial={{ opacity: 0, y: -4 }}
+      onKeyDown={handleKeyDown}
+      ref={popupRef}
+      // oxlint-disable-next-line jsx-a11y/prefer-tag-over-role -- The shared popup stays nonmodal and anchored.
+      role="dialog"
+      transition={{ duration: 0.1, ease: "easeOut" }}
+    >
+      <div className="min-h-0 flex-1 overflow-x-hidden overflow-y-auto overscroll-contain">
+        {appliedFilters.length > 0 && (
+          <div>
+            <div className="flex items-center justify-between pe-2.5">
+              <PopupMenuGroupLabel>Applied</PopupMenuGroupLabel>
+              {draftFilters.length > 0 && (
+                <Button
+                  onClick={() => {
+                    onClearFilters();
+                    restoreRowFocus();
+                  }}
+                  size="text"
+                  variant="ghost"
+                >
+                  Clear all
+                </Button>
+              )}
+            </div>
+            {appliedFilters.map((row) => {
+              const draft = draftById.get(row.id);
+              const changed =
+                draft === undefined || !filterMatch(row.filter, draft);
+              if (draft && editingFilterId === row.id) {
+                return renderFilter({
+                  previous: changed ? row.filter : undefined,
+                  row: { ...row, filter: draft },
+                });
+              }
+              return renderFilter({
+                row,
+                state: changed ? "superseded" : "applied",
+              });
+            })}
+          </div>
+        )}
+        {(pendingRows.length > 0 || removedFilters.length > 0) && (
+          <div
+            className={cn({
+              "mt-1.5 border-t border-fg/10 pt-1.5": appliedFilters.length > 0,
+            })}
+          >
+            <PopupMenuGroupLabel>Not applied yet</PopupMenuGroupLabel>
+            {pendingRows.map((row) => renderFilter({ row, state: "pending" }))}
+            {removedFilters.map((row) =>
+              renderFilter({ row, state: "removing" })
+            )}
+          </div>
+        )}
+        {(filterOptions.length > 0 ||
+          userLabels.length > 0 ||
+          isLoadingLabels ||
+          labelsErrorMessage) && (
+          <div
+            className={cn({
+              "mt-1.5 border-t border-fg/10 pt-1.5":
+                appliedFilters.length > 0 || hasChanges,
+            })}
+          >
+            <PopupMenuGroupLabel>Add filter</PopupMenuGroupLabel>
+            {filterGroups.map((group) => {
+              const options = filterOptions.filter(({ filter }) =>
+                group.types.includes(filter.type)
+              );
+              const isLabels = group.label === "Labels";
+              if (!isLabels && options.length === 0) {
+                return null;
+              }
+              const expanded = group.label === expandedGroup;
+              const hint = isLabels
+                ? `${userLabels.length} ${userLabels.length === 1 ? "label" : "labels"}`
+                : options
+                    .slice(0, 3)
+                    .map((option) => option.label)
+                    .join(", ");
+              return (
+                <div key={group.label}>
+                  <FilterMenuRow
+                    expanded={expanded}
+                    hint={hint}
                     icon={
                       <Icon
                         aria-hidden
-                        icon={MailSearch01Icon}
+                        icon={group.icon}
                         size={14}
                         tone="muted"
                       />
                     }
-                    label="Related emails"
-                    onClick={onFindRelated}
+                    label={group.label}
+                    onClick={() => {
+                      setExpandedGroup(expanded ? null : group.label);
+                    }}
                   />
-                )}
-                {searchFilterSections.map((section) => (
-                  <div className="flex flex-col gap-0.5" key={section.label}>
-                    <PopupMenuGroupLabel>{section.label}</PopupMenuGroupLabel>
-                    {section.options.map((option) => {
-                      const selectionState = getSearchFilterOptionState(
-                        draftSearchState.filters,
-                        option.filter
-                      );
-                      return (
-                        <SearchDropdownRow
-                          active={selectionState !== null}
-                          highlighted={
-                            highlightedItemKey ===
-                            `filter:${option.filter.type}:${option.filter.value}`
-                          }
-                          hint={
-                            selectionState === "exclude"
-                              ? `-${option.hint}`
-                              : option.hint
-                          }
-                          icon={
-                            <Icon
-                              aria-hidden
-                              icon={option.icon}
-                              size={14}
-                              tone="muted"
+                  {expanded && (
+                    <div className="ms-4">
+                      {isLabels ? (
+                        <>
+                          {labelsErrorMessage && (
+                            <p className="px-2.5 py-1.5 text-body-sm">
+                              {labelsErrorMessage}
+                            </p>
+                          )}
+                          {isLoadingLabels && (
+                            <PopupMenuGroupLabel>
+                              Loading labels…
+                            </PopupMenuGroupLabel>
+                          )}
+                          {!labelsErrorMessage &&
+                            !isLoadingLabels &&
+                            userLabels.length === 0 && (
+                              <PopupMenuGroupLabel>
+                                No custom labels
+                              </PopupMenuGroupLabel>
+                            )}
+                          {userLabels.map((label) => {
+                            const selected = labelsByFilter.get(label.id);
+                            return (
+                              <FilterMenuRow
+                                icon={
+                                  <MailboxLabelSwatch color={label.color} />
+                                }
+                                key={label.id}
+                                label={
+                                  selected?.negated === true
+                                    ? `Not ${label.name}`
+                                    : label.name
+                                }
+                                onClick={() => {
+                                  onToggleLabel(label.name);
+                                }}
+                                pressed={selected !== undefined}
+                              />
+                            );
+                          })}
+                        </>
+                      ) : (
+                        options.map((option) => {
+                          const selected = draftFilters.find(
+                            ({ filter }) =>
+                              filter.type === option.filter.type &&
+                              (!option.filter.value ||
+                                filter.value === option.filter.value)
+                          );
+                          return (
+                            <FilterMenuRow
+                              hint={option.hint}
+                              icon={
+                                <Icon
+                                  aria-hidden
+                                  icon={option.icon}
+                                  size={14}
+                                  tone="muted"
+                                />
+                              }
+                              key={option.hint}
+                              label={
+                                selected?.filter.negated === true
+                                  ? `Not ${option.label}`
+                                  : option.label
+                              }
+                              onClick={() => {
+                                onSelectFilter(option.filter);
+                                if (option.filter.value === "") {
+                                  setExpandedGroup(null);
+                                }
+                              }}
+                              pressed={selected !== undefined}
                             />
-                          }
-                          key={`${option.filter.type}:${option.filter.value}`}
-                          label={
-                            selectionState === "exclude"
-                              ? `Not ${option.label}`
-                              : option.label
-                          }
-                          onClick={() => {
-                            onSelectFilter(option.filter);
-                          }}
-                        />
-                      );
-                    })}
-                  </div>
-                ))}
-
-                <div className="flex flex-col gap-1">
-                  <PopupMenuGroupLabel>More</PopupMenuGroupLabel>
-                  <div
-                    className="relative"
-                    onPointerEnter={(event) => {
-                      if (event.pointerType !== "mouse") {
-                        return;
-                      }
-                      cancelCloseLabelsSubmenu();
-                      setIsLabelsSubmenuOpen(true);
-                    }}
-                    onPointerLeave={(event) => {
-                      if (event.pointerType === "mouse") {
-                        scheduleCloseLabelsSubmenu();
-                      }
-                    }}
-                  >
-                    <PopupMenuButton
-                      aria-expanded={showLabelsSubmenu}
-                      aria-haspopup="true"
-                      aria-pressed={selectedUserLabelStates.size > 0}
-                      className="z-50"
-                      highlighted={isLabelHighlighted || showLabelsSubmenu}
-                      onClick={() => {
-                        setIsLabelsSubmenuOpen((open) => !open);
-                      }}
-                      ref={labelsTriggerRef}
-                    >
-                      <Icon
-                        aria-hidden
-                        size={14}
-                        tone="muted"
-
-                        icon={Tag01Icon}
-                      />
-                      <span className="min-w-0 flex-1 truncate">Labels</span>
-                      <Icon
-                        aria-hidden
-                        className={cn("", {
-                          "rotate-90 lg:rotate-0": showLabelsSubmenu,
-                        })}
-                        size={14}
-                        tone="muted"
-                        icon={ArrowRight01Icon}
-                      />
-                    </PopupMenuButton>
-
-                    <AnimatePresence initial={false}>
-                      {showLabelsSubmenu && (
-                        <m.div
-                          animate={{ gridTemplateRows: "1fr", opacity: 1 }}
-                          className="grid lg:hidden"
-                          exit={{ gridTemplateRows: "0fr", opacity: 0 }}
-                          initial={{ gridTemplateRows: "0fr", opacity: 0 }}
-                          transition={{ duration: 0.16, ease: "easeOut" }}
-                        >
-                          <div className="min-h-0 overflow-hidden">
-                            <PopupMenuSurface
-                              aria-label="Labels"
-                              className="mt-1"
-                              ref={labelsInlineRef}
-                            >
-                              {labelsContent}
-                            </PopupMenuSurface>
-                          </div>
-                        </m.div>
+                          );
+                        })
                       )}
-                    </AnimatePresence>
-                    {labelsSubmenu}
-                  </div>
-                  {onFindRelated !== null && (
-                    <SearchDropdownRow
-                      highlighted={highlightedItemKey === "related"}
-                      hint="Shift+Enter"
-                      icon={
-                        <Icon
-                          aria-hidden
-                          icon={MailSearch01Icon}
-                          size={14}
-                          tone="muted"
-                        />
-                      }
-                      label="Find related emails"
-                      onClick={onFindRelated}
-                    />
+                    </div>
                   )}
                 </div>
-              </div>
-            </div>
-
-            <ActionFooter className="mt-1 shrink-0 lg:hidden">
-              <Button onClick={onDismiss} size="sm" type="button">
-                <Icon aria-hidden size={14} icon={Cancel01Icon} />
-                Close search
-              </Button>
-            </ActionFooter>
-          </MotionPopupMenuSurface>
+              );
+            })}
+          </div>
         )}
-      </AnimatePresence>
-    </LazyMotion>
+        {onFindRelated && (
+          <div className="mt-1.5 border-t border-fg/10 pt-1.5">
+            <FilterMenuRow
+              hint="Shift+Enter"
+              icon={
+                <Icon
+                  aria-hidden
+                  icon={MailSearch01Icon}
+                  size={14}
+                  tone="muted"
+                />
+              }
+              label="Find related emails"
+              onClick={onFindRelated}
+            />
+          </div>
+        )}
+      </div>
+      {hasChanges && (
+        <div className="mt-1.5 shrink-0 border-t border-fg/10 pt-1.5">
+          <ActionFooter>
+            <Button onClick={onRunSearch} size="sm">
+              Search
+            </Button>
+          </ActionFooter>
+        </div>
+      )}
+    </MotionPopupMenuSurface>
   );
 };
+
+export const MessageListSearchDropdown = ({
+  isOpen,
+  ...props
+}: MessageListSearchDropdownProps) => (
+  <LazyMotion features={domAnimation}>
+    <AnimatePresence initial={false}>
+      {isOpen && <MessageListSearchDropdownContent {...props} />}
+    </AnimatePresence>
+  </LazyMotion>
+);
