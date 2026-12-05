@@ -14,9 +14,9 @@ Run `vp run dev:trigger mail-dispatch` to process the enrollment and to exercise
 
 ## Hosted rollout
 
-The production dispatch custom domain requires TLS 1.3. The deployment checks that it accepts `X25519MLKEM768` and refuses TLS 1.2 before it checks the signed wake. Cloudflare can still negotiate a classical TLS 1.3 group for this hostname. The zone needs Advanced Certificate Manager and TLS 1.3 enabled. The deployment token needs SSL and Certificates Write on the `quieter.email` zone to manage the hostname setting. The production dispatch Worker uses the custom domain for public ingress.
+The production dispatch Worker uses the custom domain for public ingress. Before setting the production variable `QUIETER_MAIL_DISPATCH_REQUIRE_TLS_13=true`, confirm that the zone has Advanced Certificate Manager and TLS 1.3 enabled. The deployment token needs SSL and Certificates Write on the `quieter.email` zone. With the variable enabled, the deployment checks that the dispatch hostname accepts `X25519MLKEM768` and refuses TLS 1.2 before it checks the signed wake. Cloudflare can still negotiate a classical TLS 1.3 group for this hostname.
 
-If you revert the TLS policy, remove the hostname override in Cloudflare as part of the protected rollback. Production retains resources removed from the SST configuration.
+To revert an applied TLS policy, unset the variable and remove the hostname override in Cloudflare as part of the protected rollback. Production retains resources removed from the SST configuration.
 
 1. Set `QUIETER_MAIL_DISPATCH_ENABLED=true` and deploy with both scan-removal flags off. After the signed deployment check passes, run **Administer production mail dispatch and capture** with `enable-dispatch` to open the database gate and record the enrollment events.
 2. The deploy verifies that Hyperdrive forwards notices to the mail updates Worker and the resulting signed dispatch reaches the database. With both fallbacks running, confirm the outbox drains and both enrollments finish. The deploy preflight checks enrollment and checks for stale outbox entries before turning off the old scans.

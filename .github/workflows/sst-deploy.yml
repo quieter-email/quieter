@@ -155,6 +155,7 @@ jobs:
       GMAIL_BODY_STORAGE_ENABLED: ${{ vars.GMAIL_BODY_STORAGE_ENABLED }}
       QUIETER_GMAIL_EVENTS_ENABLED: ${{ vars.QUIETER_GMAIL_EVENTS_ENABLED }}
       QUIETER_MAIL_DISPATCH_ENABLED: ${{ vars.QUIETER_MAIL_DISPATCH_ENABLED }}
+      QUIETER_MAIL_DISPATCH_REQUIRE_TLS_13: ${{ vars.QUIETER_MAIL_DISPATCH_REQUIRE_TLS_13 == 'true' && 'true' || 'false' }}
       QUIETER_MAIL_MAINTENANCE_EVENTS_ENABLED: ${{ vars.QUIETER_MAIL_MAINTENANCE_EVENTS_ENABLED }}
       QUIETER_PREVIEW_PERSONAS_ENABLED: ${{ vars.QUIETER_PREVIEW_PERSONAS_ENABLED }}
       R2_ACCOUNT_ID: ${{ vars.R2_ACCOUNT_ID }}
@@ -420,7 +421,7 @@ jobs:
         run: vp exec node scripts/check-deployment.ts https://quieter.email --public-apis
 
       - name: Verify mail dispatch TLS policy
-        if: vars.QUIETER_MAIL_DISPATCH_ENABLED == 'true' && steps.deploy.outcome == 'success'
+        if: vars.QUIETER_MAIL_DISPATCH_ENABLED == 'true' && env.QUIETER_MAIL_DISPATCH_REQUIRE_TLS_13 == 'true' && steps.deploy.outcome == 'success'
         timeout-minutes: 2
         run: |
           for delay in 0 5 10 15 20; do
