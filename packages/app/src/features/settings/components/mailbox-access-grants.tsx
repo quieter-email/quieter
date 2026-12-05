@@ -69,15 +69,41 @@ export const getMailboxAccessChoices = ({
   divisions,
   grantedKeys,
   members,
+  needsOwner = false,
 }: {
   divisions: AccessDivision[];
   grantedKeys: ReadonlySet<string>;
   members: AccessMember[];
+  needsOwner?: boolean;
 }): MailboxAccessChoice[] => {
   const nameCounts = new Map<string, number>();
   for (const member of members) {
     const name = getMemberDisplayName(member).toLocaleLowerCase();
     nameCounts.set(name, (nameCounts.get(name) ?? 0) + 1);
+  }
+  const people = members.map<MailboxAccessChoice>((member) => {
+    const label = getMemberDisplayName(member);
+    return {
+      grant: {
+        kind: "person",
+        role: needsOwner ? "manager" : "reader",
+        userId: member.userId,
+      },
+      option: {
+        detail:
+          (nameCounts.get(label.toLocaleLowerCase()) ?? 0) > 1 &&
+          label !== member.user.email
+            ? member.user.email
+            : undefined,
+        group: "People",
+        keywords: [member.user.email],
+        label,
+        value: `person:${member.userId}`,
+      },
+    };
+  });
+  if (needsOwner) {
+    return people;
   }
   const choices: MailboxAccessChoice[] = [
     {
@@ -97,23 +123,7 @@ export const getMailboxAccessChoices = ({
         value: `division:${division.id}`,
       },
     })),
-    ...members.map((member): MailboxAccessChoice => {
-      const label = getMemberDisplayName(member);
-      return {
-        grant: { kind: "person", role: "reader", userId: member.userId },
-        option: {
-          detail:
-            (nameCounts.get(label.toLocaleLowerCase()) ?? 0) > 1 &&
-            label !== member.user.email
-              ? member.user.email
-              : undefined,
-          group: "People",
-          keywords: [member.user.email],
-          label,
-          value: `person:${member.userId}`,
-        },
-      };
-    }),
+    ...people,
   ];
   return choices.filter((choice) => !grantedKeys.has(choice.option.value));
 };
@@ -122,34 +132,41 @@ export const MailboxAccessPicker = ({
   choices,
   disabled,
   id,
+  needsOwner = false,
   onAdd,
 }: {
   choices: MailboxAccessChoice[];
   disabled?: boolean;
   id?: string;
+  needsOwner?: boolean;
   onAdd: (grant: MailboxAccessGrant) => void;
-}) => (
-  <SearchableSelect
-    aria-label="Add access"
-    className="w-full"
-    disabled={disabled}
-    emptyMessage={
-      choices.length === 0 ? "No one left to add." : "No matches found."
-    }
-    id={id}
-    matchTriggerWidth
-    onValueChange={(value) => {
-      const choice = choices.find((item) => item.option.value === value);
-      if (choice !== undefined) {
-        onAdd(choice.grant);
+}) => {
+  const label = needsOwner ? "Choose an owner" : "Add access";
+  return (
+    <SearchableSelect
+      aria-label={label}
+      className="w-full"
+      disabled={disabled}
+      emptyMessage={
+        choices.length === 0 ? "No one left to add." : "No matches found."
       }
-    }}
-    options={choices.map((choice) => choice.option)}
-    placeholder="Add access"
-    searchPlaceholder="Search people or divisions"
-    value={null}
-  />
-);
+      id={id}
+      matchTriggerWidth
+      onValueChange={(value) => {
+        const choice = choices.find((item) => item.option.value === value);
+        if (choice !== undefined) {
+          onAdd(choice.grant);
+        }
+      }}
+      options={choices.map((choice) => choice.option)}
+      placeholder={label}
+      searchPlaceholder={
+        needsOwner ? "Search people" : "Search people or divisions"
+      }
+      value={null}
+    />
+  );
+};
 
 export const MailboxAccessRow = ({
   description,

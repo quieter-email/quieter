@@ -101,6 +101,9 @@ export const ManagedMailboxAccessSection = ({
   const directGrants = details.directGrants.filter(
     (grant) => grant.userId !== ownerUserId
   );
+  const needsOwner =
+    ownerUserId === null &&
+    !directGrants.some((grant) => grant.role === "manager");
   const grantedKeys = new Set([
     ...(ownerUserId === null ? [] : [`person:${ownerUserId}`]),
     ...directGrants.map((grant) => `person:${grant.userId}`),
@@ -127,13 +130,20 @@ export const ManagedMailboxAccessSection = ({
       grant={grant}
       key={getMailboxAccessGrantKey(grant)}
       onChange={onAccessChange}
-      readOnly={!canManageAccess}
+      readOnly={!canManageAccess || needsOwner}
       title={title}
     />
   );
 
   return (
-    <SettingsSection title="Access">
+    <SettingsSection
+      description={
+        canManageAccess && needsOwner
+          ? "Choose an owner to manage access to this mailbox."
+          : undefined
+      }
+      title="Access"
+    >
       <SettingsCard>
         {canManageAccess ? (
           <div className={settingsSurfaceVariants({ variant: "body" })}>
@@ -142,8 +152,10 @@ export const ManagedMailboxAccessSection = ({
                 divisions: detailManagedDivisions,
                 grantedKeys,
                 members: detailManagedMembers,
+                needsOwner,
               })}
               disabled={isAccessPending}
+              needsOwner={needsOwner}
               onAdd={onAccessChange}
             />
           </div>
