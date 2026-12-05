@@ -26,7 +26,7 @@ export const SemanticSearchStatus = ({
   if (preparation.data?.paused === true) {
     status = `Indexing paused, ${indexed} of ${total} indexed`;
   } else if (preparation.data?.waiting === true) {
-    status = "Indexing waits for AI balance";
+    status = "Indexing will retry";
   } else if (coverageReady && preparation.data?.complete !== false) {
     if (coverage.totalSources === 0) {
       status = "Nothing to search yet";
@@ -77,15 +77,16 @@ export const SemanticSearchResults = ({
   onRetry: () => void;
   state: SemanticSearchState;
 }) => {
-  const { coverage, kind, search } = state;
-  const snapshot = search.data?.coverage;
-  const hasNewMailToSearch =
-    kind === "mail" &&
-    snapshot !== undefined &&
-    coverage !== undefined &&
-    coverage.indexedSources > snapshot.indexedSources;
+  const { kind, payer, preparation, search } = state;
+  const isUnavailable =
+    payer.data === undefined && payer.isError && !payer.isFetching;
+  const importPending =
+    preparation.data?.importRequested === true &&
+    !preparation.data.importComplete;
   let announcement = "";
-  if (search.isFetching) {
+  if (isUnavailable) {
+    announcement = "Search is unavailable right now.";
+  } else if (search.isFetching) {
     announcement = kind === "mail" ? "Finding related emails" : "Searching";
   } else if (search.isError) {
     announcement = "Search could not finish.";
@@ -104,7 +105,27 @@ export const SemanticSearchResults = ({
       <output aria-live="polite" className="sr-only">
         {announcement}
       </output>
-      {idleHint !== undefined && !search.isFetched && !search.isFetching ? (
+      {isUnavailable ? (
+        <div className="flex items-center justify-between gap-3 px-3 py-2">
+          <Text size="sm" tone="muted">
+            Search is unavailable right now.
+          </Text>
+          <Button
+            onClick={() => {
+              void payer.refetch();
+            }}
+            size="compact"
+            type="button"
+            variant="secondary"
+          >
+            Try again
+          </Button>
+        </div>
+      ) : null}
+      {idleHint !== undefined &&
+      !isUnavailable &&
+      !search.isFetched &&
+      !search.isFetching ? (
         <Text className="mx-3 my-2" size="sm" tone="muted">
           {idleHint}
         </Text>
@@ -137,28 +158,20 @@ export const SemanticSearchResults = ({
               specific terms to narrow your search.
             </Text>
           ) : null}
-          {hasNewMailToSearch ? (
-            <div className="flex items-center justify-between gap-3 px-3 py-2">
-              <Text size="caption" tone="muted">
-                More emails are indexed.
-              </Text>
-              <Button
-                className="shrink-0"
-                onClick={onRetry}
-                size="compact"
-                type="button"
-                variant="secondary"
-              >
-                Refresh
-              </Button>
-            </div>
-          ) : null}
           {search.data.items.length === 0 ? (
-            <Text className="mx-3 my-2" size="sm" tone="muted">
-              {kind === "mail"
-                ? "No related emails found."
-                : "No matches found."}
-            </Text>
+            <div className="mx-3 my-2 flex flex-col gap-0.5">
+              <Text size="sm" tone="muted">
+                {kind === "mail"
+                  ? "No related emails found."
+                  : "No matches found."}
+              </Text>
+              {kind === "mail" &&
+              (!search.data.coverage.complete || importPending) ? (
+                <Text size="caption" tone="muted">
+                  Some emails aren&apos;t searchable yet.
+                </Text>
+              ) : null}
+            </div>
           ) : (
             <ul className="flex flex-col gap-0.5">
               {search.data.items.map((item) => {

@@ -3,10 +3,12 @@ import {
   isAiCreditAdmissionBusy,
   isTransientAiProviderError,
 } from "@quieter/ai/errors";
+import { AiProviderDeferredError } from "@quieter/ai/provider-admission";
 import { createMailboxAiBillingContext } from "@quieter/billing/ai-reservation";
 import { db } from "@quieter/database/client";
 import { semanticIndexRequest } from "@quieter/database/schema";
 import { serverEnv } from "@quieter/env/server";
+import { GmailBackgroundQuotaDeferredError } from "@quieter/gmail";
 import { reportError } from "@quieter/observability";
 import {
   and,
@@ -24,6 +26,7 @@ import { z } from "zod";
 
 import { mailboxAutomationFilter } from "./mailbox/automation-scope";
 import type { MailboxAutomationScope } from "./mailbox/automation-scope";
+import { AI_ADMISSION_RETRY_MS } from "./mailbox/automation-timing";
 import { assertAccessibleMailbox } from "./mailbox/service";
 import {
   assertSearchPayer,
@@ -31,17 +34,56 @@ import {
   reserveMailBackfillMessages,
 } from "./semantic-index-request";
 import { advanceSemanticMailImport } from "./semantic-mail-import";
-import { indexSemanticSources } from "./semantic-search";
+import {
+  indexSemanticSources,
+  SemanticSearchPreparationBusyError,
+} from "./semantic-search";
 
+export {
+  enrollMailboxSearch,
+  enrollMailboxSearchPage,
+} from "./semantic-index-enrollment";
 export {
   requestSearchPreparation,
   requestSemanticIndex,
 } from "./semantic-index-request";
 
+const activeRegistration = or(
+  eq(semanticIndexRequest.kind, "memory"),
+  isNotNull(semanticIndexRequest.preparationPayer)
+);
+const incompleteRegistration = or(
+  isNull(semanticIndexRequest.completedAt),
+  gt(semanticIndexRequest.requestedAt, semanticIndexRequest.completedAt)
+);
+
+export const readNextSemanticIndexWake = async (
+  scope: MailboxAutomationScope
+) => {
+  const [wake] = await db
+    .select({
+      at: sql<
+        number | null
+      >`ceil(extract(epoch from min(greatest(${semanticIndexRequest.availableAt}, ${semanticIndexRequest.leaseExpiresAt}))) * 1000)`.mapWith(
+        Number
+      ),
+    })
+    .from(semanticIndexRequest)
+    .where(
+      and(
+        mailboxAutomationFilter(semanticIndexRequest.mailboxId, scope),
+        activeRegistration,
+        incompleteRegistration
+      )
+    );
+  return wake?.at ?? null;
+};
+
 export const processPendingSemanticIndexes = async (
   input: MailboxAutomationScope & {
     allowLocal?: boolean;
     eventDriven?: boolean;
+    kind?: "chat" | "mail" | "memory";
     limit?: number;
     userId?: string;
   } = {}
@@ -50,6 +92,7 @@ export const processPendingSemanticIndexes = async (
     .object({
       allowLocal: z.boolean().default(false),
       eventDriven: z.boolean().default(false),
+      kind: z.enum(["chat", "mail", "memory"]).optional(),
       limit: z.number().int().min(1).max(10).default(3),
       mailboxId: z.string().min(1).optional(),
       provider: z.enum(["gmail", "managed"]).optional(),
@@ -69,6 +112,9 @@ export const processPendingSemanticIndexes = async (
   }
   const now = new Date();
   const eligible = and(
+    options.kind === undefined
+      ? undefined
+      : eq(semanticIndexRequest.kind, options.kind),
     options.allowLocal
       ? or(
           lte(semanticIndexRequest.availableAt, now),
@@ -86,14 +132,10 @@ export const processPendingSemanticIndexes = async (
       ? undefined
       : eq(semanticIndexRequest.userId, options.userId),
     mailboxAutomationFilter(semanticIndexRequest.mailboxId, options),
-    or(
-      eq(semanticIndexRequest.kind, "memory"),
-      isNotNull(semanticIndexRequest.preparationPayer)
-    ),
+    activeRegistration,
     or(
       eventDriven ? undefined : eq(semanticIndexRequest.kind, "memory"),
-      isNull(semanticIndexRequest.completedAt),
-      gt(semanticIndexRequest.requestedAt, semanticIndexRequest.completedAt)
+      incompleteRegistration
     )
   );
   const pending = await db
@@ -253,6 +295,30 @@ export const processPendingSemanticIndexes = async (
         .returning({ kind: semanticIndexRequest.kind });
       result.processed += completed.length;
     } catch (error) {
+      let deferredUntil: number | undefined;
+      if (
+        error instanceof AiProviderDeferredError ||
+        error instanceof GmailBackgroundQuotaDeferredError
+      ) {
+        deferredUntil = error.retryAt;
+      } else if (
+        isAiCreditAdmissionBusy(error) ||
+        error instanceof SemanticSearchPreparationBusyError
+      ) {
+        deferredUntil = Date.now() + AI_ADMISSION_RETRY_MS;
+      }
+      if (deferredUntil !== undefined) {
+        await db
+          .update(semanticIndexRequest)
+          .set({
+            availableAt: new Date(deferredUntil),
+            lastError: "Search preparation is waiting for capacity.",
+            leaseExpiresAt: null,
+            leaseToken: null,
+          })
+          .where(ownedLease);
+        continue;
+      }
       let accessRevoked = false;
       try {
         await assertAccessibleMailbox(request);
@@ -273,7 +339,6 @@ export const processPendingSemanticIndexes = async (
         continue;
       }
       const expected =
-        isAiCreditAdmissionBusy(error) ||
         isTransientAiProviderError(error) ||
         (error instanceof ORPCError && error.status < 500);
       const delay = Math.min(

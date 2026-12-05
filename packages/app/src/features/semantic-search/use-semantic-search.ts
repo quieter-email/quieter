@@ -19,9 +19,6 @@ export const useSemanticSearchPayer = (mailboxId: string, active: boolean) =>
     retry: false,
   });
 
-// Search preparation starts on its own: once a scope has a payer, background
-// batches keep it current. The start is a query so every observer of the
-// same mailbox shares one request.
 export const useSemanticSearchPreparation = ({
   active,
   kind,
@@ -54,6 +51,7 @@ export const useSemanticSearchPreparation = ({
   useQuery({
     enabled:
       active &&
+      kind === "chat" &&
       payer.data !== undefined &&
       status !== undefined &&
       !status.active &&
@@ -86,36 +84,30 @@ export const useSemanticSearchPreparation = ({
   return { payer, preparation };
 };
 
-export const useSemanticSearch = ({
-  active,
+export const useSemanticIndexingActions = ({
+  importRecent,
   kind,
   mailboxId,
-  submitted,
+  payer,
 }: {
-  active: boolean;
+  importRecent: boolean | undefined;
   kind: SemanticSearchKind;
   mailboxId: string;
-  submitted: SubmittedSemanticSearch | null;
+  payer: Awaited<ReturnType<typeof rpc.search.payer>>["payer"] | undefined;
 }) => {
   const queryClient = useQueryClient();
-  const { payer, preparation } = useSemanticSearchPreparation({
-    active,
-    kind,
-    mailboxId,
-    poll: true,
-  });
-  const indexing = useMutation({
+  return useMutation({
     mutationFn: async (action: "pause" | "resume") => {
       if (action === "pause") {
         await rpc.search.pause({ kind, mailboxId });
         return;
       }
-      if (payer.data !== undefined) {
+      if (payer !== undefined) {
         await rpc.search.prepare({
-          importRecent: preparation.data?.canImport,
+          importRecent,
           kind,
           mailboxId,
-          payer: payer.data.payer,
+          payer,
         });
       }
     },
@@ -131,6 +123,34 @@ export const useSemanticSearch = ({
         queryKey: ["mailbox", mailboxId, "semantic-index-status", kind],
       });
     },
+  });
+};
+
+export const useSemanticSearch = ({
+  active,
+  kind,
+  mailboxId,
+  poll,
+  submitted,
+}: {
+  active: boolean;
+  kind: SemanticSearchKind;
+  mailboxId: string;
+  poll: boolean;
+  submitted: SubmittedSemanticSearch | null;
+}) => {
+  const queryClient = useQueryClient();
+  const { payer, preparation } = useSemanticSearchPreparation({
+    active,
+    kind,
+    mailboxId,
+    poll,
+  });
+  const indexing = useSemanticIndexingActions({
+    importRecent: preparation.data?.canImport,
+    kind,
+    mailboxId,
+    payer: payer.data?.payer,
   });
   const searchKey = [
     "mailbox",

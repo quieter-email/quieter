@@ -39,7 +39,12 @@ import {
 } from "@quieter/orpc/reminders/runtime";
 import { requestReminderWake } from "@quieter/orpc/reminders/wake";
 import { requestScheduledSendWake } from "@quieter/orpc/scheduled-send/wake";
-import { processPendingSemanticIndexes } from "@quieter/orpc/semantic-index";
+import {
+  enrollMailboxSearch,
+  enrollMailboxSearchPage,
+  processPendingSemanticIndexes,
+  readNextSemanticIndexWake,
+} from "@quieter/orpc/semantic-index";
 import { cleanupMailboxVerificationCodes } from "@quieter/orpc/verification-codes";
 import { and, eq, gt, isNotNull, isNull, sql } from "drizzle-orm";
 import { z } from "zod";
@@ -63,6 +68,7 @@ const globalTasks = [
   "memory-events",
   "memory-bootstrap",
   "semantic-index",
+  "semantic-index-enroll",
   "gmail-body-backfill",
   "bootstrap-scheduled-sends",
   "bootstrap-reminders",
@@ -87,6 +93,7 @@ export const mailMaintenanceDispatchSchema = z
       task === "scheduled-send" ||
       task === "reminder-clock" ||
       task === "memory-enroll" ||
+      task === "semantic-index-enroll" ||
       scopeKey === "global"
   );
 export type MailMaintenanceDispatch = z.infer<
@@ -96,13 +103,15 @@ export type MailMaintenanceDispatch = z.infer<
 export const mailMaintenanceBootstrap: MailMaintenanceDispatch[] =
   globalTasks.map((task) => ({ scopeKey: "global", task }));
 
+export const searchEnrollmentIntervalMs = 5 * 60_000;
+
 const managed = { provider: "managed" } as const;
 const wakePageSize = 20;
 
 export const runMailMaintenance = async (
   { scopeKey, task }: MailMaintenanceDispatch,
   cursor: string | null
-): Promise<{ nextWakeAt: number | null; cursor?: string }> => {
+): Promise<{ nextWakeAt: number | null; cursor?: string | null }> => {
   const mailboxLanes = serverEnv.QUIETER_GMAIL_MAILBOX_LANES === true;
   const scope = mailboxLanes ? managed : {};
   const local = serverEnv.QUIETER_DEPLOYMENT_ENV === "local";
@@ -308,7 +317,27 @@ export const runMailMaintenance = async (
         return { nextWakeAt: null };
       }
       await processPendingSemanticIndexes({ eventDriven: true, ...scope });
-      break;
+      const nextWakeAt = await readNextSemanticIndexWake(scope);
+      return {
+        nextWakeAt:
+          nextWakeAt === null ? null : Math.max(Date.now() + 1000, nextWakeAt),
+      };
+    }
+    case "semantic-index-enroll": {
+      if (local) {
+        return { nextWakeAt: null };
+      }
+      if (scopeKey !== "global") {
+        await enrollMailboxSearch({ mailboxId: scopeKey });
+        return { nextWakeAt: null };
+      }
+      const nextCursor = await enrollMailboxSearchPage(cursor);
+      return {
+        cursor: nextCursor,
+        nextWakeAt:
+          Date.now() +
+          (nextCursor === null ? searchEnrollmentIntervalMs : 1000),
+      };
     }
     case "gmail-body-backfill": {
       if (serverEnv.GMAIL_BODY_STORAGE_ENABLED !== true) {

@@ -47,6 +47,18 @@ export type SemanticSearchCoverage = {
   complete: boolean;
 };
 
+export class SemanticSearchPreparationBusyError extends ORPCError<
+  "CONFLICT",
+  undefined
+> {
+  constructor() {
+    super("CONFLICT", {
+      message: "Search is already being prepared. Try again shortly.",
+    });
+    this.name = "SemanticSearchPreparationBusyError";
+  }
+}
+
 const mailBackfillIdentity = (input: SemanticSearchScope) =>
   and(
     eq(semanticIndexRequest.kind, "mail"),
@@ -339,9 +351,7 @@ const runSemanticPreparation = async (
     recordStage(null);
     const ownsPreparation = lease.length > 0;
     if (!ownsPreparation && input.operation.kind === "index") {
-      throw new ORPCError("CONFLICT", {
-        message: "Search is already being prepared. Try again shortly.",
-      });
+      throw new SemanticSearchPreparationBusyError();
     }
     try {
       recordStage("pending");

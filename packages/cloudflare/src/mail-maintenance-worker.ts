@@ -40,6 +40,7 @@ import {
   mailMaintenanceBootstrap,
   mailMaintenanceDispatchSchema,
   runMailMaintenance,
+  searchEnrollmentIntervalMs,
 } from "./mail-maintenance-tasks";
 import type { MailMaintenanceDispatch } from "./mail-maintenance-tasks";
 import { requestErrorResponse } from "./request-error";
@@ -51,6 +52,16 @@ type Pending = {
   retries: number;
   scopeKey: string;
   task: MailMaintenanceDispatch["task"];
+};
+
+const wakeSearchEnrollment = async (env: Env) => {
+  const task = "semantic-index-enroll";
+  const scopeKey = "global";
+  if (serverEnv.QUIETER_DEPLOYMENT_ENV !== "local") {
+    await env.MailMaintenanceScheduler.getByName(
+      JSON.stringify([task, scopeKey])
+    ).wake({ dueAt: Date.now() + searchEnrollmentIntervalMs, scopeKey, task });
+  }
 };
 
 export class MailMaintenanceScheduler extends DurableObject<Env> {
@@ -106,7 +117,14 @@ export class MailMaintenanceScheduler extends DurableObject<Env> {
           )
       );
       ({ nextWakeAt } = result);
-      cursor = result.cursor ?? (result.nextWakeAt === null ? null : cursor);
+      if (result.cursor !== undefined) {
+        ({ cursor } = result);
+      } else if (nextWakeAt === null) {
+        cursor = null;
+      }
+      if (pending.task === "billing-recovery") {
+        await wakeSearchEnrollment(this.env);
+      }
     } catch (error) {
       reportWorkerError(error, {
         category: "mail_maintenance_error",
@@ -171,7 +189,7 @@ export default withSentryReporting({
     );
     return new Response(null, { status: 204 });
   },
-  async scheduled() {
+  async scheduled(_controller, env) {
     if (serverEnv.QUIETER_MAIL_MAINTENANCE_EVENTS_ENABLED === true) {
       return;
     }
@@ -182,6 +200,7 @@ export default withSentryReporting({
           ? ({ provider: "managed" } as const)
           : {};
         const results = await Promise.allSettled([
+          wakeSearchEnrollment(env),
           runMailMaintenance(
             { scopeKey: "global", task: "billing-recovery" },
             null
