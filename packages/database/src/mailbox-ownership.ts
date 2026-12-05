@@ -41,12 +41,15 @@ export const managedMailboxSoleOwner = sql<string | null>`(
   where ${member.organizationId} = ${mailbox.organizationId}
     and (
       ${member.userId} = ${mailbox.managedOwnerUserId}
-      or exists (
-        select 1 from ${mailboxGrant}
-        where ${mailboxGrant.mailboxId} = ${mailbox.id}
-          and ${mailboxGrant.memberId} = ${member.id}
-          and ${mailboxGrant.userId} = ${member.userId}
-          and ${mailboxGrant.role} = 'manager'
+      or (
+        ${mailbox.managedOwnerUserId} is null
+        and exists (
+          select 1 from ${mailboxGrant}
+          where ${mailboxGrant.mailboxId} = ${mailbox.id}
+            and ${mailboxGrant.memberId} = ${member.id}
+            and ${mailboxGrant.userId} = ${member.userId}
+            and ${mailboxGrant.role} = 'manager'
+        )
       )
     )
     and not exists (

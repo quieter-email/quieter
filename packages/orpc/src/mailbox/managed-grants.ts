@@ -254,6 +254,25 @@ const writeMailboxAccessGrant = async (
   }
 };
 
+const enqueueManagedMailboxMemory = async (
+  tx: DatabaseTransaction,
+  mailboxId: string,
+  previousOwnerId: string | null
+) => {
+  await tx.execute(sql`
+    select
+      public.mail_maintenance_enqueue('memory-enroll', extract(epoch from statement_timestamp()) * 1000, ${mailboxId}),
+      public.mail_maintenance_enqueue('memory-bootstrap', extract(epoch from statement_timestamp()) * 1000)
+    from (
+      select ${managedMailboxSoleOwner} as owner_id
+      from ${mailbox}
+      where ${mailbox.id} = ${mailboxId} and ${mailbox.status} = 'connected'
+    ) as eligibility
+    where eligibility.owner_id is not null
+      and eligibility.owner_id is distinct from ${previousOwnerId}::text
+  `);
+};
+
 export const createManagedMailboxInputSchema =
   managedMailboxAddressSchema.safeExtend({
     displayName: z.string().trim().max(120).nullable().optional(),
@@ -408,6 +427,7 @@ export const createManagedMailbox = async (
         })
         .where(eq(mailDomain.id, receivingDomain.id));
     }
+    await enqueueManagedMailboxMemory(tx, mailboxId, null);
     return await listMailUpdateRecipients(mailboxId, tx);
   });
   return { affectedUserIds, mailboxId };
@@ -858,6 +878,10 @@ export const changeManagedMailboxAccess = async (input: {
       tx
     );
     const scope = { mailboxId, organizationId: selectedMailbox.organizationId };
+    const [previousAccess] = await tx
+      .select({ soleOwnerId: managedMailboxSoleOwner })
+      .from(mailbox)
+      .where(eq(mailbox.id, mailboxId));
     const previousRecipients = await listMailUpdateRecipients(mailboxId, tx);
     if (selectedMailbox.ownerUserId !== null) {
       if (
@@ -919,6 +943,11 @@ export const changeManagedMailboxAccess = async (input: {
         set: { memberId: owner.id },
         target: mailboxOwnership.mailboxId,
       });
+    await enqueueManagedMailboxMemory(
+      tx,
+      mailboxId,
+      previousAccess?.soleOwnerId ?? null
+    );
 
     return {
       affectedUserIds: [
