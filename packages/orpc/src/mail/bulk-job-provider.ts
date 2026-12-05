@@ -65,6 +65,7 @@ export const validateBulkMailPlan = async (input: BulkMailProviderPlan) => {
   if (
     (action.kind === "done" &&
       (scope.folder === "done" || scope.folder === "sent")) ||
+    (action.kind === "mark-important" && scope.folder === "sent") ||
     (action.kind === "return-to-inbox" &&
       (scope.folder === "inbox" || scope.folder === "sent"))
   ) {

@@ -672,34 +672,26 @@ const buildMatchingBulkActions = ({
     !["sent", "spam", "trash"].includes(folder)
   ) {
     const returnToInbox = folder === "done";
-    actions.push(
-      {
-        disabled: pending,
-        icon: returnToInbox ? InboxIcon : CheckmarkCircle02Icon,
-        id: returnToInbox ? "return-threads-to-inbox" : "mark-threads-done",
-        label: `${returnToInbox ? "Return to Inbox" : "Done"}${shared}`,
-        onSelect: () => {
-          onRun({ kind: returnToInbox ? "return-to-inbox" : "done" });
-        },
-        promoted: true,
-      },
-      {
-        disabled: true,
-        disabledReason: "Select loaded conversations to snooze.",
-        icon: AlarmClockIcon,
-        id: "snooze-threads",
-        label: `Snooze${shared}`,
-      }
-    );
-  }
-  if (mailboxActions.canSetImportance) {
     actions.push({
-      disabled: true,
-      disabledReason:
-        recoveryReason ?? "Select loaded conversations to change importance.",
+      disabled: pending,
+      icon: returnToInbox ? InboxIcon : CheckmarkCircle02Icon,
+      id: returnToInbox ? "return-threads-to-inbox" : "mark-threads-done",
+      label: `${returnToInbox ? "Return to Inbox" : "Done"}${shared}`,
+      onSelect: () => {
+        onRun({ kind: returnToInbox ? "return-to-inbox" : "done" });
+      },
+      promoted: true,
+    });
+  }
+  if (mailboxActions.canSetImportance && folder !== "sent" && !recoveryFolder) {
+    actions.push({
+      disabled: pending,
       icon: Flag01Icon,
       id: "toggle-importance",
       label: "Mark as important",
+      onSelect: () => {
+        onRun({ kind: "mark-important" });
+      },
     });
   }
   if (mailboxActions.canMarkRead) {

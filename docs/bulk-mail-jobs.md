@@ -4,7 +4,7 @@ Use the existing Inbox search and selection controls. Select the loaded conversa
 
 Routine actions prepare the target set and start automatically. Moving matches to Spam or Trash waits in **Bulk activity** for review. Review shows the exact prepared count. A change to the live mailbox can cause an approved target to be skipped. **Stop** prevents new batches from starting. A batch that is already writing may finish.
 
-Bulk jobs support Done, Return to Inbox, read state, adding and removing labels, Spam, Trash, and restore where applicable. Snooze and importance still use the loaded-selection controls. Assistant and connected apps can prepare, inspect, and stop jobs through the same service. Connected apps use the consent that authorized the request. External connected apps can run supported jobs on Quieter-hosted mail. Gmail jobs from those apps open the owning mailbox in Quieter.
+Bulk jobs support Done, Return to Inbox, Mark as important, read state, adding and removing labels, Spam, Trash, and restore where applicable. Select loaded conversations to use Snooze. Assistant and connected apps can prepare, inspect, and stop jobs through the same service. Connected apps use the consent that authorized the request. External connected apps can run supported jobs on Quieter-hosted mail. Gmail jobs from those apps open the owning mailbox in Quieter.
 
 ## Execution
 

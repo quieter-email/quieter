@@ -9,7 +9,10 @@ import { resolveBackgroundModel } from "@quieter/ai/model-config";
 import { reportAiUsage } from "@quieter/billing";
 import { createMailboxAiBillingContext } from "@quieter/billing/ai-reservation";
 import { db } from "@quieter/database/client";
-import type { DatabaseExecutor } from "@quieter/database/client";
+import type {
+  DatabaseExecutor,
+  DatabaseTransaction,
+} from "@quieter/database/client";
 import {
   gmailCapturedMessage,
   mailbox,
@@ -73,6 +76,7 @@ import {
   hydrateGmailCapturedSnapshot,
 } from "./gmail-captured-body";
 import { getMailAutomationAiBudgetStatus } from "./mail-automation/ai-budget";
+import type { BulkMailTarget } from "./mail/bulk-job-provider-model";
 import { appendMailboxChange, publishMailboxChange } from "./mailbox-changes";
 import { mailboxAutomationFilter } from "./mailbox/automation-scope";
 import type { MailboxAutomationScope } from "./mailbox/automation-scope";
@@ -378,6 +382,132 @@ export const hydrateMailImportance = async <T extends MessageListItem>(
   }));
 };
 
+const writeManualMailImportance = async (
+  tx: DatabaseTransaction,
+  input: {
+    actorUserId: string;
+    cutoffAt?: Date;
+    important: boolean;
+    mailboxId: string;
+    sources: Awaited<ReturnType<typeof loadImportanceSources>>;
+  }
+) => {
+  const { mailboxId, sources } = input;
+  const applied = and(
+    eq(mailMessageImportance.mailboxId, mailboxId),
+    inArray(
+      mailMessageImportance.messageId,
+      sources.map(({ message }) => message.id)
+    )
+  );
+  const recorded = await tx
+    .select({ messageId: mailMessageImportance.messageId })
+    .from(mailMessageImportance)
+    .where(applied);
+  const existing = new Set(recorded.map(({ messageId }) => messageId));
+  const missing: ReturnType<typeof importanceWorkValues>[] = [];
+  for (const source of sources) {
+    if (existing.has(source.message.id)) {
+      continue;
+    }
+    const snapshot = source.captured
+      ? await hydrateGmailCapturedSnapshot(source.captured)
+      : null;
+    missing.push(
+      importanceWorkValues({
+        mailboxId,
+        message: snapshot ?? source.message,
+        messageId: source.message.id,
+        receivedAt: source.receivedAt,
+        threadId: source.message.threadId,
+      })
+    );
+  }
+  if (missing.length > 0) {
+    await tx
+      .insert(mailMessageImportance)
+      .values(missing)
+      .onConflictDoNothing();
+  }
+  const now = new Date();
+  const changed = await tx
+    .update(mailMessageImportance)
+    .set({
+      manualActorUserId: input.actorUserId,
+      manualImportant: input.important,
+      manualUpdatedAt: now,
+      updatedAt: now,
+    })
+    .where(
+      and(
+        applied,
+        input.cutoffAt === undefined
+          ? undefined
+          : and(
+              sql`${mailMessageImportance.manualImportant} is distinct from ${input.important}`,
+              or(
+                isNull(mailMessageImportance.manualUpdatedAt),
+                lt(mailMessageImportance.manualUpdatedAt, input.cutoffAt)
+              )
+            )
+      )
+    )
+    .returning({ threadId: mailMessageImportance.threadId });
+  if (changed.length === 0) {
+    return { change: null, changed: 0, syncToken: undefined };
+  }
+  const [revision] = await tx
+    .update(mailbox)
+    .set({
+      contentRevision: sql`${mailbox.contentRevision} + 1`,
+      updatedAt: now,
+    })
+    .where(eq(mailbox.id, mailboxId))
+    .returning({ value: mailbox.contentRevision });
+  const change = await appendMailboxChange(tx, {
+    changes: [...new Set(changed.map(({ threadId }) => threadId))].map(
+      (threadId) => ({ kind: "importance.changed", threadId })
+    ),
+    contentRevision: revision.value,
+    mailboxId,
+  });
+  return { change, changed: changed.length, syncToken: String(revision.value) };
+};
+
+export const markBulkMailMessagesImportant = async (
+  tx: DatabaseTransaction,
+  input: {
+    actorUserId: string;
+    beforeWrite: (database: DatabaseExecutor) => Promise<void>;
+    cutoffAt: Date;
+    mailboxId: string;
+    targets: BulkMailTarget[];
+  }
+) => {
+  const targets = new Map(
+    input.targets.map(({ id, threadId }) => [id, threadId])
+  );
+  const found = await loadImportanceSources(tx, input.mailboxId, [
+    ...targets.keys(),
+  ]);
+  const sources = found
+    .filter(
+      (source) =>
+        source.eligible &&
+        targets.get(source.message.id) === source.message.threadId
+    )
+    .toSorted((left, right) => left.message.id.localeCompare(right.message.id));
+  if (sources.length === 0) {
+    return { change: null, changed: 0 };
+  }
+  await input.beforeWrite(tx);
+  return await writeManualMailImportance(tx, {
+    ...input,
+    important: true,
+    sources,
+  });
+};
+
 export const setMailImportance = async (input: {
   actorUserId: string;
   mailboxId: string;
@@ -439,70 +569,14 @@ export const setMailImportance = async (input: {
       .toSorted((left, right) =>
         left.message.id.localeCompare(right.message.id)
       );
-    const applied = and(
-      eq(mailMessageImportance.mailboxId, input.mailboxId),
-      inArray(mailMessageImportance.messageId, [...appliedIds])
-    );
-    const recorded = await tx
-      .select({ messageId: mailMessageImportance.messageId })
-      .from(mailMessageImportance)
-      .where(applied);
-    const existing = new Set(recorded.map(({ messageId }) => messageId));
-    const missing: ReturnType<typeof importanceWorkValues>[] = [];
-    for (const source of appliedSources) {
-      if (existing.has(source.message.id)) {
-        continue;
-      }
-      const snapshot = source.captured
-        ? await hydrateGmailCapturedSnapshot(source.captured)
-        : null;
-      missing.push(
-        importanceWorkValues({
-          mailboxId: input.mailboxId,
-          message: snapshot ?? source.message,
-          messageId: source.message.id,
-          receivedAt: source.receivedAt,
-          threadId: source.message.threadId,
-        })
-      );
-    }
-    if (missing.length > 0) {
-      await tx
-        .insert(mailMessageImportance)
-        .values(missing)
-        .onConflictDoNothing();
-    }
-    const now = new Date();
-    await tx
-      .update(mailMessageImportance)
-      .set({
-        manualActorUserId: input.actorUserId,
-        manualImportant: input.important,
-        manualUpdatedAt: now,
-        updatedAt: now,
-      })
-      .where(applied);
-    const [revision] = await tx
-      .update(mailbox)
-      .set({
-        contentRevision: sql`${mailbox.contentRevision} + 1`,
-        updatedAt: new Date(),
-      })
-      .where(eq(mailbox.id, input.mailboxId))
-      .returning({ value: mailbox.contentRevision });
-    const change = await appendMailboxChange(tx, {
-      changes: targets.flatMap((target) =>
-        target.status === "applied"
-          ? [{ kind: "importance.changed", threadId: target.threadId }]
-          : []
-      ),
-      contentRevision: revision.value,
-      mailboxId: input.mailboxId,
+    const { change, syncToken } = await writeManualMailImportance(tx, {
+      ...input,
+      sources: appliedSources,
     });
     return {
       change,
       sources: appliedSources,
-      syncToken: String(revision.value),
+      syncToken,
       targets,
     };
   });

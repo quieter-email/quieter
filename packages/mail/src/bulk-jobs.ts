@@ -13,6 +13,7 @@ export const bulkMailScopeSchema = z.object({
 export const bulkMailActionSchema = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("done") }),
   z.object({ kind: z.literal("return-to-inbox") }),
+  z.object({ kind: z.literal("mark-important") }),
   z.object({ kind: z.literal("mark-read") }),
   z.object({ kind: z.literal("mark-unread") }),
   z.object({ kind: z.literal("add-labels"), labelIds: labelIdsSchema }),

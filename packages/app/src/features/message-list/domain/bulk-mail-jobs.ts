@@ -62,6 +62,15 @@ const bulkMailActionCopy: Record<BulkMailAction["kind"], ActionCopy> = {
     shortLabel: () => "Mark Done",
     stoppedAfter: (subject) => `Stopped after marking ${subject} Done`,
   },
+  "mark-important": {
+    finished: (subject) => `Marked ${subject} as important`,
+    imperative: (subject) => `Mark ${subject} as important`,
+    preparing: () => "Finding messages to mark as important…",
+    review: false,
+    running: (subject) => `Marking ${subject} as important`,
+    shortLabel: () => "Mark as important",
+    stoppedAfter: (subject) => `Stopped after marking ${subject} as important`,
+  },
   "mark-read": {
     finished: (subject) => `Marked ${subject} as Read`,
     imperative: (subject) => `Mark ${subject} as Read`,

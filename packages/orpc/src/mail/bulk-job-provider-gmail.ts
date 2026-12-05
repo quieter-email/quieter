@@ -4,6 +4,7 @@ import { mailPlacementOperation, mailSnooze } from "@quieter/database/schema";
 import {
   batchModifyMessages,
   getGmailBulkMessageState,
+  getGmailCapturedSnapshot,
   getGmailTargetLabelState,
   GmailBackgroundQuotaDeferredError,
   getGmailProfile,
@@ -33,6 +34,11 @@ import { and, eq, gte, inArray, ne, or } from "drizzle-orm";
 import { z } from "zod";
 
 import { runAuthorizedGmailMailbox } from "../gmail-mailbox-access";
+import {
+  getUncapturedGmailMessageIds,
+  writeGmailCapturedMessage,
+} from "../mail-capture";
+import { markBulkMailMessagesImportant } from "../mail-importance";
 import { appendMailboxChange, publishMailboxChange } from "../mailbox-changes";
 import { MAIL_SNOOZE_LIVE_STATUSES } from "../snooze/state";
 import {
@@ -53,6 +59,9 @@ import { isRejectedGmailWrite } from "./command-receipt";
 type GmailBulkState = { labelIds: string[]; receivedAt: number };
 type GmailLocalCheck = (state: GmailBulkState) => boolean;
 type GmailLabel = Awaited<ReturnType<typeof listLabels>>[number];
+type GmailBulkMutation = BulkMailProviderBatch & {
+  action: Exclude<BulkMailProviderPlan["action"], { kind: "mark-important" }>;
+};
 
 const gmailDateTypes = new Set(["after", "before", "newer_than", "older_than"]);
 const historyIdSchema = z.string().regex(/^\d+$/u);
@@ -326,6 +335,7 @@ const prepareGmailBulkSearch = async (
       : []),
     ...(scope.folder === "done" ||
     action.kind === "done" ||
+    action.kind === "mark-important" ||
     action.kind === "move-spam" ||
     action.kind === "return-to-inbox"
       ? ["-in:sent"]
@@ -576,6 +586,9 @@ const matchesGmailBulkTarget = (
     case "return-to-inbox": {
       return incoming && !inbox;
     }
+    case "mark-important": {
+      return incoming;
+    }
     case "mark-read":
     case "mark-unread": {
       return (
@@ -635,7 +648,7 @@ const getGmailBulkState = async (
 
 const applyGmailBulkChanges = async (
   accessToken: string,
-  { action, scope }: BulkMailProviderPlan,
+  { action, scope }: Pick<GmailBulkMutation, "action" | "scope">,
   ids: string[]
 ): Promise<"changed" | "uncertain" | "restore-inbox"> => {
   switch (action.kind) {
@@ -700,7 +713,7 @@ const applyGmailBulkChanges = async (
 
 const writeGmailBulkBatch = async (
   accessToken: string,
-  input: BulkMailProviderBatch,
+  input: GmailBulkMutation,
   ids: string[],
   result: BulkMailBatchOutcome
 ) => {
@@ -771,6 +784,79 @@ const writeGmailBulkBatch = async (
   }
 };
 
+const markGmailBulkMessagesImportant = async (
+  accessToken: string,
+  input: BulkMailProviderBatch & {
+    baselineRevision: bigint;
+    check?: GmailLocalCheck;
+    eligible: BulkMailTarget[];
+  }
+): Promise<BulkMailBatchOutcome> => {
+  const { baselineRevision, check, context, eligible } = input;
+  const uncaptured = new Set(
+    await getUncapturedGmailMessageIds(
+      context.mailboxId,
+      eligible.map(({ id }) => id)
+    )
+  );
+  const available: BulkMailTarget[] = [];
+  for (const target of eligible) {
+    if (uncaptured.has(target.id)) {
+      try {
+        const snapshot = await getGmailCapturedSnapshot(accessToken, target.id);
+        const revision = historyIdSchema.safeParse(snapshot.providerRevision);
+        if (
+          snapshot.id !== target.id ||
+          snapshot.threadId !== target.threadId ||
+          !revision.success ||
+          BigInt(revision.data) > baselineRevision ||
+          !matchesGmailBulkTarget(
+            input,
+            {
+              labelIds: snapshot.labelIds,
+              receivedAt: Number(snapshot.internalDate),
+            },
+            check
+          )
+        ) {
+          continue;
+        }
+        await writeGmailCapturedMessage({
+          mailboxId: context.mailboxId,
+          snapshot,
+          source: "on_demand",
+        });
+      } catch (error) {
+        if (isGmailServiceError(error) && error.status === 404) {
+          continue;
+        }
+        throw error;
+      }
+    }
+    available.push(target);
+  }
+  const { changed, change } =
+    available.length === 0
+      ? { change: null, changed: 0 }
+      : await db.transaction(
+          async (tx) =>
+            await markBulkMailMessagesImportant(tx, {
+              actorUserId: context.userId,
+              beforeWrite: input.beforeWrite,
+              cutoffAt: input.cutoffAt,
+              mailboxId: context.mailboxId,
+              targets: available,
+            })
+        );
+  await publishMailboxChange(change);
+  return {
+    changed,
+    failed: 0,
+    skipped: input.targets.length - changed,
+    uncertain: 0,
+  };
+};
+
 export const applyGmailBulkMailBatch = async (
   input: BulkMailProviderBatch
 ): Promise<BulkMailBatchOutcome> =>
@@ -836,9 +922,19 @@ export const applyGmailBulkMailBatch = async (
         }
       }
       const blocked = await getGmailBulkBlockedThreads(input, eligible);
-      const ids = eligible.flatMap(({ id, threadId }) =>
-        threadId !== undefined && !blocked.has(threadId) ? [id] : []
+      const ready = eligible.filter(
+        ({ threadId }) => threadId !== undefined && !blocked.has(threadId)
       );
+      const { action } = input;
+      if (action.kind === "mark-important") {
+        return await markGmailBulkMessagesImportant(accessToken, {
+          ...input,
+          baselineRevision,
+          check,
+          eligible: ready,
+        });
+      }
+      const ids = ready.map(({ id }) => id);
       const result = {
         changed: 0,
         failed: 0,
@@ -846,7 +942,12 @@ export const applyGmailBulkMailBatch = async (
         uncertain: 0,
       };
       if (ids.length > 0) {
-        await writeGmailBulkBatch(accessToken, input, ids, result);
+        await writeGmailBulkBatch(
+          accessToken,
+          { ...input, action },
+          ids,
+          result
+        );
       }
       return result;
     }

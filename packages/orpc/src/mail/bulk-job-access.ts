@@ -11,6 +11,7 @@ import { assertAccessibleMailbox } from "../mailbox/service";
 export const bulkMailActionCapability = {
   "add-labels": "canManageLabels",
   done: "canSetPlacement",
+  "mark-important": "canSetImportance",
   "mark-read": "canMarkRead",
   "mark-unread": "canMarkRead",
   "move-spam": "canMoveToSpam",
