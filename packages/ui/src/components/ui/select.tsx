@@ -19,10 +19,7 @@ import {
   menuListPaddingClassName,
   menuSurfaceClassName,
 } from "./menu-chrome";
-import {
-  anchoredPopupMotionClassName,
-  overlayBackdropClassName,
-} from "./overlay-chrome";
+import { anchoredPopupMotionClassName } from "./overlay-chrome";
 import { popupSideOffset } from "./popup-surface";
 import {
   useAnchorTrigger,
@@ -92,16 +89,6 @@ export const Select = <Value, Multiple extends boolean | undefined = false>({
 
 export const SelectPortal = SelectPrimitive.Portal;
 export const SelectGroup = SelectPrimitive.Group;
-export const SelectBackdrop = ({
-  className,
-  ...props
-}: ComponentPropsWithoutRef<typeof SelectPrimitive.Backdrop>) => (
-  <SelectPrimitive.Backdrop
-    className={cn(overlayBackdropClassName, className)}
-    {...props}
-  />
-);
-
 export const SelectValue = ({
   className,
   ...props

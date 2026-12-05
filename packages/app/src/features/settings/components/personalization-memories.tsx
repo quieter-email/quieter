@@ -246,7 +246,8 @@ export const PersonalizationMemories = ({
             onClick={() => {
               chooseCategory();
             }}
-            variant="chip"
+            size="sm"
+            variant="option"
           >
             All <span>{allCount}</span>
           </Button>
@@ -259,7 +260,8 @@ export const PersonalizationMemories = ({
                 onClick={() => {
                   chooseCategory(item.category);
                 }}
-                variant="chip"
+                size="sm"
+                variant="option"
               >
                 {memoryCategoryLabels[item.category]} <span>{item.count}</span>
               </Button>
@@ -350,7 +352,7 @@ export const PersonalizationMemories = ({
                 ) : null}
               </div>
             ) : null}
-            <ul className={settingsSurfaceVariants({ variant: "divide" })}>
+            <ul>
               {visibleItems.map((memory) => {
                 if (editor !== "new" && editor?.id === memory.id) {
                   return (

@@ -261,11 +261,6 @@ export const useColorMode = () => {
   return context;
 };
 
-export const useColorModeValue = <T,>(light: T, dark: T) => {
-  const { colorMode } = useColorMode();
-  return colorMode === "dark" ? dark : light;
-};
-
 export const ColorModeScript = ({
   forcedTheme,
   initialColorMode = "system",

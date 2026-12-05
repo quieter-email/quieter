@@ -36,6 +36,7 @@ import { Icon } from "@quieter/ui/icon";
 import { IconButtonTooltip } from "@quieter/ui/icon-button-tooltip";
 import { Input } from "@quieter/ui/input";
 import { Tabs, TabsList, TabsTab } from "@quieter/ui/tabs";
+import { Text } from "@quieter/ui/text";
 import {
   WorkspaceHeader,
   workspaceSectionVariants,
@@ -295,7 +296,7 @@ export const AssistantSidebar = ({
                   }
                 }}
               >
-                <TabsList aria-label="Assistant view" variant="plain">
+                <TabsList aria-label="Assistant view">
                   <TabsTab value="chat">Chat</TabsTab>
                   <TabsTab value="reminders">
                     Reminders
@@ -329,16 +330,17 @@ export const AssistantSidebar = ({
               <div className="flex items-center gap-2">
                 <DropdownMenu key={open ? "visible" : "hidden"}>
                   <DropdownMenuTrigger
-                    chrome="toolbar"
-                    appearance="row-strong"
                     aria-label="Open conversation history"
+                    render={
+                      <Button chrome="toolbar" size="sm" variant="ghost" />
+                    }
                     type="button"
                   >
-                    <span className="max-w-40 truncate">
+                    <Text as="span" className="max-w-40" size="sm" truncate>
                       {activeChat
                         ? activeChat.title?.trim() || "New chat"
                         : "New chat"}
-                    </span>
+                    </Text>
                     <Icon
                       aria-hidden
                       size={14}

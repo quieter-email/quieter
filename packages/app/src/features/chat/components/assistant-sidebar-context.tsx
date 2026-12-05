@@ -31,11 +31,11 @@ export const AssistantSidebarContext = createContext<{
 export const AssistantSidebarTrigger = ({
   className,
   size = "icon",
-  variant = "toolbar",
+  variant = "secondary",
 }: {
   className?: string;
   size?: "icon" | "icon-sm";
-  variant?: "toolbar" | "ghost";
+  variant?: "secondary" | "ghost";
 }) => {
   const sidebar = use(AssistantSidebarContext);
   if (!sidebar) {
@@ -45,7 +45,7 @@ export const AssistantSidebarTrigger = ({
   return (
     <WorkspaceHeaderActionSlot
       className={className}
-      reserveSpace
+      data-sidebar-open={sidebar.open}
       size={size}
       visible={!sidebar.open}
     >
@@ -58,6 +58,7 @@ export const AssistantSidebarTrigger = ({
           aria-expanded={sidebar.open}
           aria-label="Expand assistant sidebar"
           data-assistant-launcher
+          focusRing="inset"
           onClick={(event) => {
             sidebar.onOpen(event.currentTarget);
           }}

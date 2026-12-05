@@ -1,8 +1,6 @@
 "use client";
 
 import { Menu as MenuPrimitive } from "@base-ui/react/menu";
-import { cva } from "class-variance-authority";
-import type { VariantProps } from "class-variance-authority";
 import { createContext, useContext } from "react";
 import type {
   ComponentProps,
@@ -89,35 +87,9 @@ type DropdownMenuDensity = "default" | "compact";
 const DropdownMenuDensityContext =
   createContext<DropdownMenuDensity>("default");
 
-const dropdownMenuTriggerVariants = cva(anchoredTriggerClassName, {
-  defaultVariants: { chrome: "default" },
-  variants: {
-    appearance: {
-      // Muted square icon button, e.g. row overflow menus.
-      icon: "inline-flex size-8 shrink-0 items-center justify-center rounded-md text-muted-fg transition-colors hover:bg-control-hover hover:text-fg disabled:pointer-events-none disabled:opacity-50",
-      // Transparent square icon button that stays invisible while its menu
-      // is open, e.g. the sidebar help menu.
-      "icon-transparent":
-        "inline-flex size-7 shrink-0 items-center justify-center rounded-md bg-transparent text-muted-fg hover:bg-transparent hover:text-fg focus-visible:bg-transparent focus-visible:text-fg data-popup-open:bg-transparent data-popup-open:text-fg",
-      // Caption-muted row, e.g. the chat composer policy picker.
-      row: "flex min-w-0 items-center gap-2 rounded-md py-1 text-caption text-muted-fg transition-colors hover:text-fg",
-      // Strong row, e.g. the conversation history picker.
-      "row-strong":
-        "flex min-w-0 items-center gap-2 rounded-md text-left text-body-sm font-medium text-fg",
-    },
-    chrome: {
-      default: null,
-      toolbar: "rounded-tray-control",
-    },
-  },
-});
-
-type DropdownMenuTriggerProps = ComponentProps<typeof MenuPrimitive.Trigger> &
-  VariantProps<typeof dropdownMenuTriggerVariants>;
+type DropdownMenuTriggerProps = ComponentProps<typeof MenuPrimitive.Trigger>;
 
 export const DropdownMenuTrigger = ({
-  appearance,
-  chrome = "default",
   className,
   ref,
   ...props
@@ -129,10 +101,7 @@ export const DropdownMenuTrigger = ({
 
   return (
     <MenuPrimitive.Trigger
-      className={cn(
-        dropdownMenuTriggerVariants({ appearance, chrome }),
-        className
-      )}
+      className={cn(anchoredTriggerClassName, className)}
       ref={triggerRef}
       {...props}
     />

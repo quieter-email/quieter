@@ -2,6 +2,7 @@
 
 import { MoreVerticalIcon } from "@hugeicons/core-free-icons";
 import type { Reminder } from "@quieter/mail/reminders";
+import { Button } from "@quieter/ui/button";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -97,11 +98,11 @@ export const ReminderActions = ({
     <DropdownMenu>
       <IconButtonTooltip label="Reminder actions">
         <DropdownMenuTrigger
-          appearance="icon-transparent"
           aria-label="Reminder actions"
           disabled={mutation.isPending}
+          render={<Button size="icon-sm" variant="ghost" />}
         >
-          <Icon size={14} icon={MoreVerticalIcon} />
+          <Icon aria-hidden icon={MoreVerticalIcon} />
         </DropdownMenuTrigger>
       </IconButtonTooltip>
       <DropdownMenuContent align="end">

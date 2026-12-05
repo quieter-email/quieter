@@ -49,7 +49,7 @@ export const SidebarSectionItems = <T extends { id: string }>({
           <PopoverContent
             align="start"
             aria-label={`More in ${sectionLabel}`}
-            className="w-(--anchor-width)"
+            className="w-(--anchor-width) min-w-52"
             onClick={(event) => {
               // Plain activation of a row closes the list; modified clicks keep
               // their new-tab affordance, and portalled context menus bubble
@@ -69,7 +69,8 @@ export const SidebarSectionItems = <T extends { id: string }>({
                 setMoreOpen(false);
               }
             }}
-            size="list"
+            scrollable
+            size="compact"
           >
             {secondary.map(renderRow)}
           </PopoverContent>

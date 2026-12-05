@@ -44,7 +44,7 @@ export const ReminderMailContext = ({
   }
   if (layout === "summary") {
     return (
-      <Surface chrome="compact" padding="snug" variant="section">
+      <Surface padding="snug" variant="section">
         <div className="space-y-1.5">
           <p className="text-body-sm break-words">
             {sender?.name || sender?.email}

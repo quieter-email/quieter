@@ -83,7 +83,7 @@ export const AutoLabelSwitch = ({
           onCheckedChange={(nextEnabled) => {
             void toggleAutoLabeling(nextEnabled);
           }}
-          size="xs"
+          size="sm"
         >
           <SwitchThumb />
         </Switch>

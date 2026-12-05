@@ -86,8 +86,6 @@ export const MembersView = ({
             className={cn(
               // oxlint-disable-next-line shadcn/require-static-classes -- Shared surface scale lives in settings-layout.
               settingsSurfaceVariants({ variant: "insetRow" }),
-              // oxlint-disable-next-line shadcn/require-static-classes -- Shared surface scale lives in settings-layout.
-              settingsSurfaceVariants({ variant: "divider" }),
               "relative"
             )}
           >

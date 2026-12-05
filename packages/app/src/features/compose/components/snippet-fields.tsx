@@ -232,7 +232,7 @@ export const SnippetEditor = ({
       ref={editorRef}
     >
       <ComposerEditorFrame className="@container">
-        <ComposerFieldGroup bare>
+        <ComposerFieldGroup>
           <ComposerFieldRow label="Name">
             <FieldControl
               // oxlint-disable-next-line jsx-a11y/no-autofocus -- A new snippet starts by naming it.

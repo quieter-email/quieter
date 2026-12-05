@@ -10,9 +10,6 @@
     "./action-footer": "./src/components/ui/action-footer.tsx",
     "./alert-dialog": "./src/components/ui/alert-dialog.tsx",
     "./autocomplete": "./src/components/ui/autocomplete.tsx",
-    "./avatar": "./src/components/ui/avatar.tsx",
-    "./avatar-fallback": "./src/components/ui/avatar-fallback.tsx",
-    "./avatar-image": "./src/components/ui/avatar-image.tsx",
     "./bar-chart": "./src/components/ui/bar-chart.tsx",
     "./brand": "./src/components/ui/brand.tsx",
     "./breadcrumbs": "./src/components/ui/breadcrumbs.tsx",
@@ -34,7 +31,6 @@
     "./date-time-preferences": "./src/components/ui/date-time-preferences.tsx",
     "./time-picker": "./src/components/ui/time-picker.tsx",
     "./dialog": "./src/components/ui/dialog.tsx",
-    "./drawer": "./src/components/ui/drawer.tsx",
     "./dropdown-menu": "./src/components/ui/dropdown-menu.tsx",
     "./field": "./src/components/ui/field.tsx",
     "./fieldset": "./src/components/ui/fieldset.tsx",
@@ -55,7 +51,6 @@
     "./progress": "./src/components/ui/progress.tsx",
     "./radio-group": "./src/components/ui/radio-group.tsx",
     "./reorder-motion": "./src/lib/reorder-motion.ts",
-    "./scroll-area": "./src/components/ui/scroll-area.tsx",
     "./select": "./src/components/ui/select.tsx",
     "./sender-avatar": "./src/components/ui/sender-avatar.tsx",
     "./separator": "./src/components/ui/separator.tsx",
@@ -82,8 +77,7 @@
     "./workspace-section": "./src/components/ui/workspace-section.tsx",
     "./tooltip": "./src/components/ui/tooltip.tsx",
     "./schedule": "./src/components/ui/schedule.tsx",
-    "./searchable-select": "./src/components/ui/searchable-select.tsx",
-    "./success-pulse": "./src/components/ui/success-pulse.tsx"
+    "./searchable-select": "./src/components/ui/searchable-select.tsx"
   },
   "dependencies": {
     "@base-ui/react": "catalog:",
@@ -98,8 +92,7 @@
     "react-colorful": "^5.8.1",
     "react-day-picker": "^10.0.2",
     "tailwind-merge": "^3.7.1",
-    "tailwindcss": "catalog:",
-    "vaul": "catalog:"
+    "tailwindcss": "catalog:"
   },
   "devDependencies": {
     "@quieter/config": "workspace:*",

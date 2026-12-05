@@ -1,21 +1,10 @@
 "use client";
 
 import { Checkbox as CheckboxPrimitive } from "@base-ui/react/checkbox";
-import { CheckboxGroup as CheckboxGroupPrimitive } from "@base-ui/react/checkbox-group";
 import type { ComponentPropsWithoutRef } from "react";
 
 import { cn } from "../../lib/cn";
 import { CheckIcon, MinusIcon } from "./icons";
-
-export const CheckboxGroup = ({
-  className,
-  ...props
-}: ComponentPropsWithoutRef<typeof CheckboxGroupPrimitive>) => (
-  <CheckboxGroupPrimitive
-    className={cn("grid gap-2.5", className)}
-    {...props}
-  />
-);
 
 export const Checkbox = ({
   className,

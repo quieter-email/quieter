@@ -64,12 +64,6 @@ export const ChevronUpIcon = (props: SvgIconProps) => (
   </SvgIcon>
 );
 
-export const DotIcon = (props: SvgIconProps) => (
-  <SvgIcon {...props}>
-    <circle cx="8" cy="8" fill="currentColor" r="2.5" />
-  </SvgIcon>
-);
-
 export const MinusIcon = (props: SvgIconProps) => (
   <SvgIcon {...props}>
     <path

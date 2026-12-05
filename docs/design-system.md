@@ -30,7 +30,7 @@ Before changing a UI, read the relevant component and its closest existing calle
 | Static content group | `Surface` with Section or Detail appearance |
 | Inset workspace header | `WorkspaceHeader` |
 | Shortcut key | `Kbd` |
-| Compact toggle chip or segmented option | `Button variant="chip"` or `variant="option"` with `aria-pressed` |
+| Compact toggle or segmented option | `Button variant="option"` with `aria-pressed` |
 | Icon action | Icon-sized `Button`, concise `aria-label`, `IconButtonTooltip` |
 | Product icon | `Icon` from `@quieter/ui/icon`, with `size`, `tone`, and `animation` props |
 | Product heading or text treatment | `Text`, with semantic `as`, `size`, `tone`, `weight`, and `truncate` props |
@@ -40,7 +40,7 @@ Before changing a UI, read the relevant component and its closest existing calle
 | Compound mailbox address | `InputGroup`, `Input chrome="attached"`, `InputAddon`, attached `SelectTrigger` |
 | Choice or boolean | `Select`, `Checkbox`, `Switch`, `RadioGroup`, `Toggle` |
 | Category or status badge | `Pill`, with domain-to-tone mapping in the app |
-| Modal, destructive confirmation, mobile panel | `Dialog`, `AlertDialog`, `Drawer` |
+| Modal, destructive confirmation, full-page editor | `Dialog`, `AlertDialog`, `FullPageDialog` |
 | Overlay finishing actions | Shared overlay footer or `ActionFooter` |
 | Workspace panel | `WorkspaceSection`, `WorkspaceSidebar` |
 | Sliding workspace sidebar | `WorkspaceDock` |

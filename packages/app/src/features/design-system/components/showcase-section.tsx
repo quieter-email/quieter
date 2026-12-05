@@ -30,11 +30,7 @@ export const ShowcaseSection = ({
         >
           {section.title}
         </Text>
-        {section.description === undefined ? null : (
-          <p className="mt-1 text-body-sm text-muted-fg">
-            {section.description}
-          </p>
-        )}
+        <p className="mt-1 text-body-sm text-muted-fg">{section.description}</p>
       </div>
       {action}
     </div>

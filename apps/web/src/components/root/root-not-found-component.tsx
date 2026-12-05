@@ -27,7 +27,7 @@ export const RootNotFoundComponent = () => {
               onClick={() => {
                 router.history.back();
               }}
-              variant="overlay"
+              variant="secondary"
             >
               Go back
             </Button>

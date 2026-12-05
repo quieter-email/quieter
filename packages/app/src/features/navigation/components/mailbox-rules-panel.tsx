@@ -157,7 +157,6 @@ const ManagedRuleActionEditor = (props: MailboxOrganizerContentProps) => {
         <ToggleGroup
           aria-label="Rule action"
           className="grid grid-cols-2 sm:grid-cols-4"
-          size="flush"
           variant="plain"
           value={[ruleActionKind]}
         >
@@ -170,7 +169,6 @@ const ManagedRuleActionEditor = (props: MailboxOrganizerContentProps) => {
             ] as const
           ).map(([kind, label]) => (
             <Toggle
-              size="sm"
               key={kind}
               onClick={() => {
                 setRuleActionKind(kind);
@@ -186,13 +184,11 @@ const ManagedRuleActionEditor = (props: MailboxOrganizerContentProps) => {
           <ToggleGroup
             aria-label="Read state"
             className="grid grid-cols-2"
-            size="flush"
             variant="plain"
             value={[String(ruleReadState)]}
           >
             {[true, false].map((read) => (
               <Toggle
-                size="sm"
                 key={String(read)}
                 onClick={() => {
                   setRuleReadState(read);
@@ -209,13 +205,11 @@ const ManagedRuleActionEditor = (props: MailboxOrganizerContentProps) => {
           <ToggleGroup
             aria-label="Move destination"
             className="grid grid-cols-2"
-            size="flush"
             variant="plain"
             value={[ruleMoveDestination]}
           >
             {(["inbox", "spam", "trash"] as const).map((destination) => (
               <Toggle
-                size="sm"
                 key={destination}
                 onClick={() => {
                   setRuleMoveDestination(destination);
@@ -473,13 +467,11 @@ const ManagedRuleBuilder = (props: MailboxOrganizerContentProps) => {
           <ToggleGroup
             aria-label="Rule match"
             className="grid grid-cols-2"
-            size="compact"
             variant="subtle"
             value={[ruleMatchMode]}
           >
             {(["all", "any"] as const).map((mode) => (
               <Toggle
-                size="sm"
                 key={mode}
                 onClick={() => {
                   setRuleMatchMode(mode);

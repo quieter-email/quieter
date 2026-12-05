@@ -114,7 +114,7 @@ export const SemanticSearchResults = ({
             onClick={() => {
               void payer.refetch();
             }}
-            size="compact"
+            size="sm"
             type="button"
             variant="secondary"
           >
@@ -140,12 +140,7 @@ export const SemanticSearchResults = ({
           <Text size="sm" tone="muted">
             Search could not finish.
           </Text>
-          <Button
-            onClick={onRetry}
-            size="compact"
-            type="button"
-            variant="secondary"
-          >
+          <Button onClick={onRetry} size="sm" type="button" variant="secondary">
             Try again
           </Button>
         </div>

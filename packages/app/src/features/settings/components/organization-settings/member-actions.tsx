@@ -174,7 +174,6 @@ export const MemberActions = ({
       <div
         className={cn(
           settingsSurfaceVariants({ variant: "insetRow" }),
-          settingsSurfaceVariants({ variant: "divider" }),
           "gap-3"
         )}
       >

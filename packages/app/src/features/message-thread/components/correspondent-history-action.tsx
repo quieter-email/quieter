@@ -766,7 +766,6 @@ const CorrespondentHistoryOwner = ({
                   activateOnFocus={false}
                   aria-label="History section"
                   className="mx-2 flex shrink-0"
-                  variant="plain"
                 >
                   {sectionOrder.map((section) => (
                     <TabsTab

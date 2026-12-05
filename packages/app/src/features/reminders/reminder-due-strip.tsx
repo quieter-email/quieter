@@ -49,10 +49,11 @@ const ReminderDueRow = ({
         <CheckboxIndicator />
       </Checkbox>
       <Button
-        className="min-w-0 flex-1"
+        className="min-w-0 flex-1 justify-start"
         onClick={onOpen}
+        size="text"
         title={reminder.title}
-        variant="inline-edit"
+        variant="ghost"
       >
         <Text as="span" size="sm" truncate weight="normal">
           {reminder.title}

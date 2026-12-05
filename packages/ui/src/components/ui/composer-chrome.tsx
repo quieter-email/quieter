@@ -149,17 +149,13 @@ export const ComposerFrame = ({
 );
 
 export const ComposerFieldGroup = ({
-  bare = false,
   children,
   className,
   ...props
-}: ComponentPropsWithoutRef<"div"> & {
-  bare?: boolean;
-}) => (
+}: ComponentPropsWithoutRef<"div">) => (
   <div
     className={cn(
-      "flex w-full shrink-0 flex-col gap-2 overflow-hidden rounded-section border border-transparent bg-section p-4",
-      { "rounded-none border-0 bg-transparent pb-0 shadow-none": bare },
+      "flex w-full shrink-0 flex-col gap-2 overflow-hidden px-4 pt-4",
       className
     )}
     {...props}

@@ -105,7 +105,12 @@ const ReminderItem = ({
         </Checkbox>
       </div>
       <div className="min-w-0 flex-1 space-y-1">
-        <Button className="max-w-full" onClick={onOpen} variant="inline-edit">
+        <Button
+          className="max-w-full"
+          onClick={onOpen}
+          size="text"
+          variant="ghost"
+        >
           <Text as="span" size="sm" tone="default" truncate weight="normal">
             {reminder.title}
           </Text>
@@ -423,7 +428,7 @@ export const RemindersPanel = ({
               }
             }}
           >
-            <TabsList aria-label="Reminder view" variant="plain">
+            <TabsList aria-label="Reminder view">
               <TabsTab value="active">Upcoming</TabsTab>
               <TabsTab value="history">History</TabsTab>
             </TabsList>
