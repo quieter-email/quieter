@@ -136,6 +136,7 @@ import {
 } from "@quieter/ui/popover";
 import { Schedule } from "@quieter/ui/schedule";
 import type { ScheduleItem, ScheduleProps } from "@quieter/ui/schedule";
+import { SearchableSelect } from "@quieter/ui/searchable-select";
 import {
   Select,
   SelectContent,
@@ -664,6 +665,7 @@ export const DesignSystemShowcase = ({
     new Date(Date.now() + 86_400_000).toISOString()
   );
   const [timeZone, setTimeZone] = useState("Europe/Berlin");
+  const [groupedChoice, setGroupedChoice] = useState("");
 
   const sections: Record<CatalogSectionId, ReactNode> = {
     borders: (
@@ -1284,6 +1286,34 @@ export const DesignSystemShowcase = ({
             disabled
             onValueChange={setTimeZone}
             value={timeZone}
+          />
+        </Row>
+        <Row label="Searchable grouped choice">
+          <SearchableSelect
+            aria-label="Sample grouped choice"
+            className="w-64 max-w-full"
+            onValueChange={setGroupedChoice}
+            options={[
+              { group: "Team", label: "Everyone on the team", value: "team" },
+              { group: "Divisions", label: "Support", value: "support" },
+              {
+                detail: "alex@example.test",
+                group: "People",
+                keywords: ["alex@example.test"],
+                label: "Alex Morgan",
+                value: "alex",
+              },
+              {
+                detail: "alex.m@example.test",
+                group: "People",
+                keywords: ["alex.m@example.test"],
+                label: "Alex Morgan",
+                value: "alex-m",
+              },
+            ]}
+            placeholder="Choose access"
+            searchPlaceholder="Search groups and people"
+            value={groupedChoice}
           />
         </Row>
         <Row label="Compact notes">

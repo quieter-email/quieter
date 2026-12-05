@@ -303,8 +303,8 @@ export const MemberActions = ({
             {ownedMailboxes.length > 0 && (
               <div className="space-y-2">
                 <p className="text-body text-muted-fg">
-                  Transfer these private inboxes or make them shared before
-                  removing this member.
+                  Give these mailboxes another owner before removing this
+                  member.
                 </p>
                 {ownedMailboxes.map((record) => (
                   <Button

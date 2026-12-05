@@ -34,6 +34,7 @@ import {
   index,
   integer,
   jsonb,
+  pgEnum,
   pgTable,
   primaryKey,
   text,
@@ -635,6 +636,11 @@ export const organizationDivisionMember = pgTable(
   ]
 );
 
+export const mailboxEveryoneRole = pgEnum("mailbox_everyone_role", [
+  "reader",
+  "responder",
+]);
+
 export const mailbox = pgTable(
   "mailbox",
   {
@@ -651,6 +657,7 @@ export const mailbox = pgTable(
       onDelete: "set null",
     }),
     emailAddress: text("emailAddress").notNull(),
+    everyoneRole: mailboxEveryoneRole("everyoneRole"),
     id: text("id").primaryKey(),
     includeApiSentMessages: boolean("includeApiSentMessages")
       .notNull()
@@ -708,6 +715,19 @@ export const mailbox = pgTable(
     index("mailbox_division_id_idx").on(table.divisionId),
     unique("mailbox_email_address_unique").on(table.emailAddress),
   ]
+);
+
+export const mailboxOwnership = pgTable(
+  "mailboxOwnership",
+  {
+    mailboxId: text("mailboxId")
+      .primaryKey()
+      .references(() => mailbox.id, { onDelete: "cascade" }),
+    memberId: text("memberId")
+      .notNull()
+      .references(() => member.id),
+  },
+  (table) => [index("mailbox_ownership_member_id_idx").on(table.memberId)]
 );
 
 export const mailboxChangeHead = pgTable("mailboxChangeHead", {

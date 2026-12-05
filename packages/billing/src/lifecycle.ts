@@ -2,6 +2,7 @@ import { ORPCError } from "@orpc/server";
 import type { Polar } from "@polar-sh/sdk/2026-04";
 import { db } from "@quieter/database/client";
 import type { DatabaseTransaction } from "@quieter/database/client";
+import { blocksMailboxOwnerDeparture } from "@quieter/database/mailbox-ownership";
 import {
   aiCreditReservation,
   billingAccountSettings,
@@ -136,8 +137,8 @@ const checkAccountDeletion = async (userId: string, close: boolean) =>
       .leftJoin(organization, eq(organization.id, mailbox.organizationId))
       .where(
         and(
-          eq(mailbox.managedOwnerUserId, userId),
           eq(mailbox.provider, "managed"),
+          blocksMailboxOwnerDeparture(userId),
           or(
             isNull(organization.billingOwnerUserId),
             ne(organization.billingOwnerUserId, userId)
@@ -146,7 +147,7 @@ const checkAccountDeletion = async (userId: string, close: boolean) =>
       )
       .limit(1);
     if (ownedMailbox !== undefined) {
-      return "Ask a team admin to transfer your private mailboxes before deleting your account.";
+      return "Assign another owner to your team mailboxes and remove your owner access before deleting your account.";
     }
     const fundedTeams = await transaction
       .select({ id: organization.id })

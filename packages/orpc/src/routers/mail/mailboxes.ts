@@ -10,16 +10,13 @@ import {
 } from "../../mail-updates";
 import { deleteManagedMailbox } from "../../mailbox/deletion";
 import {
+  changeManagedMailboxAccess,
   createManagedMailbox,
   createManagedMailboxInputSchema,
   getManagedMailboxDetails,
   listDomainCatchAllTargets,
   listManagedMailboxAdministration,
-  removeManagedMailboxDivisionGrant,
-  removeManagedMailboxGrant,
-  setManagedMailboxAccessMode,
-  setManagedMailboxDivisionGrant,
-  setManagedMailboxGrant,
+  managedMailboxAccessGrantSchema,
   updateManagedMailbox,
 } from "../../mailbox/managed-grants";
 import { mailboxPreferenceKeySchema } from "../../mailbox/preference-values";
@@ -52,12 +49,31 @@ import {
 } from "../base";
 
 export const mailboxProcedures = {
+  changeManagedMailboxAccess: protectedProcedure
+    .input(
+      z.object({
+        grant: managedMailboxAccessGrantSchema,
+        mailboxId: mailboxIdSchema,
+      })
+    )
+    .handler(async ({ context, input }) => {
+      const { affectedUserIds, ...result } = await changeManagedMailboxAccess({
+        ...input,
+        userId: context.userId,
+      });
+      await notifyMailboxAccess(context, affectedUserIds);
+      return result;
+    }),
   createManagedMailbox: setupProcedure
     .input(createManagedMailboxInputSchema)
-    .handler(
-      async ({ context, input }) =>
-        await createManagedMailbox({ ...input, userId: context.userId })
-    ),
+    .handler(async ({ context, input }) => {
+      const { affectedUserIds, mailboxId } = await createManagedMailbox({
+        ...input,
+        userId: context.userId,
+      });
+      await notifyMailboxAccess(context, affectedUserIds);
+      return { mailboxId };
+    }),
   createManagedMailboxForApiMessage: protectedProcedure
     .input(
       z.object({
@@ -230,38 +246,6 @@ export const mailboxProcedures = {
       async ({ context, input }) =>
         await moveGmailMailbox({ ...input, userId: context.userId })
     ),
-  removeManagedMailboxDivisionGrant: protectedProcedure
-    .input(
-      z.object({
-        divisionId: z.string().trim().min(1),
-        mailboxId: mailboxIdSchema,
-      })
-    )
-    .handler(async ({ context, input }) => {
-      const { affectedUserIds, ...result } =
-        await removeManagedMailboxDivisionGrant({
-          ...input,
-          userId: context.userId,
-        });
-      await notifyMailboxAccess(context, affectedUserIds);
-      return result;
-    }),
-  removeManagedMailboxGrant: protectedProcedure
-    .input(
-      z.object({
-        mailboxId: mailboxIdSchema,
-        userId: z.string().trim().min(1),
-      })
-    )
-    .handler(async ({ context, input }) => {
-      const result = await removeManagedMailboxGrant({
-        mailboxId: input.mailboxId,
-        targetUserId: input.userId,
-        userId: context.userId,
-      });
-      await notifyMailboxAccess(context, [input.userId]);
-      return result;
-    }),
   setDefaultMailbox: protectedProcedure
     .input(z.object({ mailboxId: mailboxIdSchema.nullable() }))
     .handler(async ({ context, input }) => {
@@ -323,57 +307,6 @@ export const mailboxProcedures = {
         ...input,
         userId: context.userId,
       });
-    }),
-  setManagedMailboxAccessMode: protectedProcedure
-    .input(
-      z.object({
-        accessMode: z.enum(["private", "shared"]),
-        mailboxId: mailboxIdSchema,
-        ownerUserId: z.string().trim().min(1).nullish(),
-      })
-    )
-    .handler(async ({ context, input }) => {
-      const { affectedUserIds, ...result } = await setManagedMailboxAccessMode({
-        ...input,
-        userId: context.userId,
-      });
-      await notifyMailboxAccess(context, affectedUserIds);
-      return result;
-    }),
-  setManagedMailboxDivisionGrant: protectedProcedure
-    .input(
-      z.object({
-        divisionId: z.string().trim().min(1),
-        mailboxId: mailboxIdSchema,
-        role: z.enum(["reader", "responder", "manager"]),
-      })
-    )
-    .handler(async ({ context, input }) => {
-      const { affectedUserIds, ...result } =
-        await setManagedMailboxDivisionGrant({
-          ...input,
-          userId: context.userId,
-        });
-      await notifyMailboxAccess(context, affectedUserIds);
-      return result;
-    }),
-  setManagedMailboxGrant: protectedProcedure
-    .input(
-      z.object({
-        mailboxId: mailboxIdSchema,
-        role: z.enum(["reader", "responder", "manager"]),
-        userId: z.string().trim().min(1),
-      })
-    )
-    .handler(async ({ context, input }) => {
-      const result = await setManagedMailboxGrant({
-        mailboxId: input.mailboxId,
-        role: input.role,
-        targetUserId: input.userId,
-        userId: context.userId,
-      });
-      await notifyMailboxAccess(context, [input.userId]);
-      return result;
     }),
   setManagedMailboxPreference: protectedProcedure
     .input(

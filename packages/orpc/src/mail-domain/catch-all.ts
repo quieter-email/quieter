@@ -2,9 +2,10 @@ import { ORPCError } from "@orpc/server";
 import { db } from "@quieter/database/client";
 import { readMailDomainStatus } from "@quieter/database/mail-domain-state";
 import { mailbox, mailDomain } from "@quieter/database/schema";
-import { and, eq } from "drizzle-orm";
+import { and, eq, or, sql } from "drizzle-orm";
 
 import { MAILBOX_PROVIDER_MANAGED } from "../mailbox/access";
+import { allowMailboxCollaboration } from "../mailbox/managed-grants";
 import { assertDomainBillingAccess } from "./billing";
 
 export type MailDomainCatchAll = {
@@ -18,6 +19,7 @@ export const setMailDomainCatchAll = async (input: {
   expectedMailboxId?: string | null;
   mailboxId: string | null;
   organizationId: string;
+  userId?: string;
 }): Promise<{ catchAll: MailDomainCatchAll | null }> => {
   if (input.mailboxId !== null) {
     await assertDomainBillingAccess(input.organizationId);
@@ -27,20 +29,29 @@ export const setMailDomainCatchAll = async (input: {
       input.mailboxId === null
         ? []
         : await tx
-            .select({ emailAddress: mailbox.emailAddress, id: mailbox.id })
+            .select({
+              emailAddress: mailbox.emailAddress,
+              id: mailbox.id,
+              ownerUserId: mailbox.managedOwnerUserId,
+            })
             .from(mailbox)
             .where(
               and(
                 eq(mailbox.id, input.mailboxId),
                 eq(mailbox.organizationId, input.organizationId),
                 eq(mailbox.provider, MAILBOX_PROVIDER_MANAGED),
-                eq(mailbox.accessMode, "shared")
+                or(
+                  eq(mailbox.accessMode, "shared"),
+                  input.userId === undefined
+                    ? undefined
+                    : eq(mailbox.managedOwnerUserId, input.userId)
+                )
               )
             )
             .for("update");
     if (input.mailboxId !== null && targetMailbox === undefined) {
       throw new ORPCError("BAD_REQUEST", {
-        message: "Choose a shared inbox in this team.",
+        message: "Choose an eligible mailbox in this team.",
       });
     }
 
@@ -83,8 +94,18 @@ export const setMailDomainCatchAll = async (input: {
       }
       if (targetMailbox.emailAddress.split("@")[1] !== storedDomain.domain) {
         throw new ORPCError("BAD_REQUEST", {
-          message: "The shared inbox address must use this domain.",
+          message: "The mailbox address must use this domain.",
         });
+      }
+      if (targetMailbox.ownerUserId !== null) {
+        await tx.execute(
+          sql`select set_config('quieter.action_protocol', 'personal-actions-v1', true)`
+        );
+        await allowMailboxCollaboration(
+          tx,
+          { mailboxId: targetMailbox.id, organizationId: input.organizationId },
+          targetMailbox.ownerUserId
+        );
       }
       catchAll = {
         emailAddress: targetMailbox.emailAddress,

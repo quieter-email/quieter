@@ -1,9 +1,7 @@
 "use client";
 
 import type {
-  ManagedMailboxAccessModeInput,
-  ManagedMailboxDivisionGrantInput,
-  ManagedMailboxGrantInput,
+  ManagedMailboxAccessChangeInput,
   ManagedMailboxPreferenceInput,
   ManagedMailboxUpdateInput,
   SettingsMutation,
@@ -13,7 +11,6 @@ import {
   SettingsCard,
   settingsSurfaceVariants,
 } from "@quieter/app/features/settings/components/settings-layout";
-import { toastError } from "@quieter/app/lib/error-toast";
 import type { RouterOutputs } from "@quieter/orpc";
 import { cn } from "@quieter/ui/cn";
 import type { UseQueryResult } from "@tanstack/react-query";
@@ -21,7 +18,7 @@ import type { UseQueryResult } from "@tanstack/react-query";
 type ManagedMailboxDetails = RouterOutputs["mail"]["getManagedMailboxDetails"];
 
 export const ManagedMailboxManagerSettingsSection = ({
-  canMakePrivate,
+  changeManagedMailboxAccessMutation,
   detailManagedDivisions,
   detailManagedMembers,
   emailAddress,
@@ -29,15 +26,10 @@ export const ManagedMailboxManagerSettingsSection = ({
   isContentManager,
   mailboxId,
   managedMailboxQuery,
-  removeManagedMailboxDivisionGrantMutation,
-  removeManagedMailboxGrantMutation,
-  setManagedMailboxAccessModeMutation,
-  setManagedMailboxDivisionGrantMutation,
-  setManagedMailboxGrantMutation,
   setManagedMailboxPreferenceMutation,
   updateManagedMailboxMutation,
 }: {
-  canMakePrivate: boolean;
+  changeManagedMailboxAccessMutation: SettingsMutation<ManagedMailboxAccessChangeInput>;
   detailManagedDivisions: { id: string; name: string }[];
   detailManagedMembers: {
     id: string;
@@ -52,17 +44,6 @@ export const ManagedMailboxManagerSettingsSection = ({
     UseQueryResult<ManagedMailboxDetails>,
     "data" | "error"
   >;
-  removeManagedMailboxDivisionGrantMutation: SettingsMutation<{
-    divisionId: string;
-    mailboxId: string;
-  }>;
-  removeManagedMailboxGrantMutation: SettingsMutation<{
-    mailboxId: string;
-    userId: string;
-  }>;
-  setManagedMailboxAccessModeMutation: SettingsMutation<ManagedMailboxAccessModeInput>;
-  setManagedMailboxDivisionGrantMutation: SettingsMutation<ManagedMailboxDivisionGrantInput>;
-  setManagedMailboxGrantMutation: SettingsMutation<ManagedMailboxGrantInput>;
   setManagedMailboxPreferenceMutation: SettingsMutation<ManagedMailboxPreferenceInput>;
   updateManagedMailboxMutation: SettingsMutation<ManagedMailboxUpdateInput>;
 }) => {
@@ -84,76 +65,18 @@ export const ManagedMailboxManagerSettingsSection = ({
 
   return (
     <ManagedMailboxDetailSettings
-      canMakePrivate={canMakePrivate}
       detailManagedDivisions={detailManagedDivisions}
       detailManagedMembers={detailManagedMembers}
       details={managedMailboxQuery.data}
       emailAddress={emailAddress}
       hasAutomationAccess={hasAutomationAccess}
       isContentManager={isContentManager}
-      isAccessModePending={setManagedMailboxAccessModeMutation.isPending}
+      isAccessPending={changeManagedMailboxAccessMutation.isPending}
       isPreferencePending={setManagedMailboxPreferenceMutation.isPending}
       isUpdatePending={updateManagedMailboxMutation.isPending}
       mailboxId={mailboxId}
-      onAccessModeChange={(input) => {
-        setManagedMailboxAccessModeMutation.mutate({
-          ...input,
-          mailboxId,
-        });
-      }}
-      onDivisionGrantChange={(divisionId, role) => {
-        if (role === null) {
-          removeManagedMailboxDivisionGrantMutation.mutate(
-            { divisionId, mailboxId },
-            {
-              onError: (error) => {
-                toastError(error, {
-                  boundary: "mailbox-settings",
-                  fallback: "Could not remove access.",
-                });
-              },
-            }
-          );
-          return;
-        }
-        setManagedMailboxDivisionGrantMutation.mutate(
-          { divisionId, mailboxId, role },
-          {
-            onError: (error) => {
-              toastError(error, {
-                boundary: "mailbox-settings",
-                fallback: "Could not update access.",
-              });
-            },
-          }
-        );
-      }}
-      onMemberGrantChange={(userId, role) => {
-        if (role === null) {
-          removeManagedMailboxGrantMutation.mutate(
-            { mailboxId, userId },
-            {
-              onError: (error) => {
-                toastError(error, {
-                  boundary: "mailbox-settings",
-                  fallback: "Could not remove access.",
-                });
-              },
-            }
-          );
-          return;
-        }
-        setManagedMailboxGrantMutation.mutate(
-          { mailboxId, role, userId },
-          {
-            onError: (error) => {
-              toastError(error, {
-                boundary: "mailbox-settings",
-                fallback: "Could not update access.",
-              });
-            },
-          }
-        );
+      onAccessChange={(grant) => {
+        changeManagedMailboxAccessMutation.mutate({ grant, mailboxId });
       }}
       onPreferenceChange={(key, enabled) => {
         setManagedMailboxPreferenceMutation.mutate({ enabled, key, mailboxId });

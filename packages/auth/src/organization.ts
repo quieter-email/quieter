@@ -5,6 +5,7 @@ import {
   withOrganizationDeletion,
 } from "@quieter/billing/lifecycle";
 import { db } from "@quieter/database/client";
+import { blocksMailboxOwnerDeparture } from "@quieter/database/mailbox-ownership";
 import {
   billingAccountSettings,
   invitation,
@@ -579,15 +580,14 @@ export const assertCanRemoveOrganizationMember = async (input: {
       and(
         eq(mailbox.organizationId, input.organizationId),
         eq(mailbox.provider, "managed"),
-        eq(mailbox.accessMode, "private"),
-        eq(mailbox.managedOwnerUserId, input.userId)
+        blocksMailboxOwnerDeparture(input.userId)
       )
     )
     .limit(1);
   if (ownedMailbox !== undefined) {
     throw new APIError("BAD_REQUEST", {
       message:
-        "Transfer private inboxes or make them shared before removing their owner from the team.",
+        "Assign another mailbox owner and remove this person’s owner access before removing them from the team.",
     });
   }
 };

@@ -70,6 +70,8 @@ After SST finishes, `scripts/check-deployment.ts` verifies the server build ID, 
 
 After deployment, `scripts/check-mail-updates.ts` uses the stage's SST-linked signing secret to submit an event for a random nonexistent mailbox. Cloudflare Worker shell targets do not export linked secrets, so this check uses the stage-wide shell. Omitting explicit recipients exercises the deployed recipient database lookup without sending notifications. A non-204 response fails the release workflow. Both the mail check and public release check run after a successful deployment, even if the other check fails.
 
+Apply the mailbox access migration before deploying the unified access settings. It adds team-wide grants and a required owner record for new and edited mailboxes. Existing individual and division grants continue to authorize access. Users who receive access through **Everyone on the team** need the new release to see the mailbox. The former mailbox mode remains in storage so older releases can read it and personal context retains its existing access rules.
+
 ### Legacy open tabs and retained releases
 
 Cloudflare's [version overrides](https://developers.cloudflare.com/workers/versions-and-deployments/version-overrides/) target only versions in the active deployment, with a limit of two versions. SST's regular script upload immediately promotes a version. Two private release Workers avoid a gap in old-version routing during that upload, while SST continues to own deployment and bindings. Requests between the router and app Workers use [HTTP service bindings](https://developers.cloudflare.com/workers/runtime-apis/bindings/service-bindings/http/).

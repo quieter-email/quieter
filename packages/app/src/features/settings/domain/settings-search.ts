@@ -202,7 +202,7 @@ export const SETTINGS_SEARCH_ENTRIES: readonly SettingsSearchEntry[] = [
     title: "Members and invitations",
   },
   {
-    description: "Shared mailbox access",
+    description: "Mailbox access",
     id: "divisions",
     keywords: "division groups permissions mailbox members",
     organizationView: "divisions",

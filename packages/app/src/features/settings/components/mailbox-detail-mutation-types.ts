@@ -1,4 +1,3 @@
-import type { MailboxGrantRole } from "@quieter/app/features/mailbox/components/mailbox-access-pill";
 import type { RouterInputs } from "@quieter/orpc";
 import type { UseMutationResult } from "@tanstack/react-query";
 
@@ -19,23 +18,10 @@ export type ManagedMailboxUpdateInput = {
 export type ManagedMailboxPreferenceInput =
   RouterInputs["mail"]["setManagedMailboxPreference"];
 
-export type ManagedMailboxGrantInput = {
-  mailboxId: string;
-  role: MailboxGrantRole;
-  userId: string;
-};
+export type ManagedMailboxAccessChangeInput =
+  RouterInputs["mail"]["changeManagedMailboxAccess"];
 
-export type ManagedMailboxDivisionGrantInput = {
-  divisionId: string;
-  mailboxId: string;
-  role: MailboxGrantRole;
-};
-
-export type ManagedMailboxAccessModeInput = {
-  accessMode: "private" | "shared";
-  mailboxId: string;
-  ownerUserId?: string;
-};
+export type MailboxAccessGrant = ManagedMailboxAccessChangeInput["grant"];
 
 export type ManagedMailboxToggleInput = {
   enabled: boolean;

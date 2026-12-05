@@ -464,7 +464,7 @@ export const mailDomainsRouter = {
         organizationId: input.organizationId,
         userId: context.userId,
       });
-      return await setMailDomainCatchAll(input);
+      return await setMailDomainCatchAll({ ...input, userId: context.userId });
     }),
 
   startDomainConnect: protectedProcedure

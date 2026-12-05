@@ -40,7 +40,9 @@ import {
   eq,
   gt,
   inArray,
+  isNotNull,
   isNull,
+  or,
   lt,
   ne,
   sql,
@@ -308,7 +310,7 @@ export const listAccessibleMailboxState = async (input: { userId: string }) => {
         divisionId: mailbox.divisionId,
         divisionName: organizationDivision.name,
         emailAddress: mailbox.emailAddress,
-        grantRole: mailboxGrant.role,
+        everyoneRole: mailbox.everyoneRole,
         id: mailbox.id,
         includeApiSentMessages: effectiveMailboxPreference(
           "includeApiSentMessages"
@@ -319,8 +321,7 @@ export const listAccessibleMailboxState = async (input: { userId: string }) => {
         senderDomain: mailDomain.domain,
         status: mailbox.status,
       })
-      .from(mailboxGrant)
-      .innerJoin(mailbox, eq(mailbox.id, mailboxGrant.mailboxId))
+      .from(mailbox)
       .leftJoin(mailDomain, mailboxSenderDomainJoin)
       .leftJoin(
         organizationMailboxPreferences,
@@ -337,15 +338,27 @@ export const listAccessibleMailboxState = async (input: { userId: string }) => {
       .innerJoin(
         member,
         and(
-          eq(member.id, mailboxGrant.memberId),
-          eq(member.userId, mailboxGrant.userId),
           eq(member.userId, input.userId),
           eq(member.organizationId, mailbox.organizationId)
         )
       )
+      .leftJoin(
+        mailboxGrant,
+        and(
+          eq(mailboxGrant.mailboxId, mailbox.id),
+          eq(mailboxGrant.memberId, member.id),
+          eq(mailboxGrant.userId, member.userId)
+        )
+      )
       .where(
         and(
-          eq(mailboxGrant.userId, input.userId),
+          or(
+            isNotNull(mailboxGrant.role),
+            and(
+              eq(mailbox.accessMode, "shared"),
+              isNotNull(mailbox.everyoneRole)
+            )
+          ),
           eq(mailbox.provider, MAILBOX_PROVIDER_MANAGED)
         )
       )
@@ -531,7 +544,14 @@ export const listAccessibleMailboxState = async (input: { userId: string }) => {
   const managedMailboxRecords = new Map<string, ManagedMailboxRecord>();
 
   for (const record of directManagedMailboxes) {
-    managedMailboxRecords.set(record.id, { ...record, divisionGrantRoles: [] });
+    managedMailboxRecords.set(record.id, {
+      ...record,
+      divisionGrantRoles: [],
+      grantRole: getStrongestMailboxGrantRole([
+        record.directGrantRole,
+        record.accessMode === "shared" ? record.everyoneRole : null,
+      ]),
+    });
   }
 
   for (const record of divisionManagedMailboxes) {

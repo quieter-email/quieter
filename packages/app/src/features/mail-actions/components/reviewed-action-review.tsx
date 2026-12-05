@@ -188,8 +188,8 @@ export const MailboxActionsReview = ({
               (grant) => grant.toolId === "mail.save_draft"
             ) ? (
               <p className="text-caption text-warning">
-                Reply drafts saved in this shared inbox are visible to its
-                members.
+                People with access to this mailbox can see reply drafts saved
+                here.
               </p>
             ) : null}
           </div>

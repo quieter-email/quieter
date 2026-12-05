@@ -24,7 +24,6 @@ export const MailboxDetailSettingsView = ({
 }) => {
   const navigate = useNavigate({ from: "/settings" });
   const {
-    canMakeMailboxPrivate,
     detailGroup,
     detailManagedDivisions,
     detailManagedMembers,
@@ -52,7 +51,9 @@ export const MailboxDetailSettingsView = ({
   const managedSettings =
     managedDetails !== undefined || isContentManager ? (
       <ManagedMailboxManagerSettingsSection
-        canMakePrivate={canMakeMailboxPrivate}
+        changeManagedMailboxAccessMutation={asSettingsMutation(
+          mutations.changeManagedMailboxAccessMutation
+        )}
         detailManagedDivisions={detailManagedDivisions}
         detailManagedMembers={detailManagedMembers}
         emailAddress={
@@ -64,21 +65,6 @@ export const MailboxDetailSettingsView = ({
         isContentManager={isContentManager}
         mailboxId={mailboxId}
         managedMailboxQuery={managedMailboxQuery}
-        removeManagedMailboxDivisionGrantMutation={asSettingsMutation(
-          mutations.removeManagedMailboxDivisionGrantMutation
-        )}
-        removeManagedMailboxGrantMutation={asSettingsMutation(
-          mutations.removeManagedMailboxGrantMutation
-        )}
-        setManagedMailboxAccessModeMutation={asSettingsMutation(
-          mutations.setManagedMailboxAccessModeMutation
-        )}
-        setManagedMailboxDivisionGrantMutation={asSettingsMutation(
-          mutations.setManagedMailboxDivisionGrantMutation
-        )}
-        setManagedMailboxGrantMutation={asSettingsMutation(
-          mutations.setManagedMailboxGrantMutation
-        )}
         setManagedMailboxPreferenceMutation={asSettingsMutation(
           mutations.setManagedMailboxPreferenceMutation
         )}

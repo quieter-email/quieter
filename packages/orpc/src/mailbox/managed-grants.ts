@@ -2,16 +2,15 @@ import { randomUUID } from "node:crypto";
 
 import { ORPCError } from "@orpc/server";
 import { db } from "@quieter/database/client";
+import type { DatabaseTransaction } from "@quieter/database/client";
 import { inboundMailDomainReady } from "@quieter/database/mail-domain-state";
-import type {
-  MailboxAccessMode,
-  MailboxGrantRole,
-} from "@quieter/database/schema";
+import type { MailboxGrantRole } from "@quieter/database/schema";
 import {
   mailbox,
   mailboxAutomationSettings,
   mailboxDivisionGrant,
   mailboxGrant,
+  mailboxOwnership,
   mailDomain,
   member,
   organizationDivision,
@@ -19,7 +18,7 @@ import {
   organizationMailboxPreferences,
   user,
 } from "@quieter/database/schema";
-import { and, asc, eq, sql } from "drizzle-orm";
+import { and, asc, eq, or, sql } from "drizzle-orm";
 import { z } from "zod";
 
 import { assertDomainBillingAccess } from "../mail-domain/billing";
@@ -54,6 +53,7 @@ const getManagedMailboxRecord = async (
       displayName: mailbox.displayName,
       divisionId: mailbox.divisionId,
       emailAddress: mailbox.emailAddress,
+      everyoneRole: mailbox.everyoneRole,
       id: mailbox.id,
       organizationId: mailbox.organizationId,
       ownerUserId: mailbox.managedOwnerUserId,
@@ -121,11 +121,142 @@ const managedMailboxAddressSchema = z
     }
   });
 
+const mailboxGrantRoleSchema = z.enum(["reader", "responder", "manager"]);
+const targetIdSchema = z.string().trim().min(1);
+
+export const managedMailboxAccessGrantSchema = z.discriminatedUnion("kind", [
+  z.object({
+    kind: z.literal("person"),
+    role: mailboxGrantRoleSchema.nullable(),
+    userId: targetIdSchema,
+  }),
+  z.object({
+    divisionId: targetIdSchema,
+    kind: z.literal("division"),
+    role: mailboxGrantRoleSchema.nullable(),
+  }),
+  z.object({
+    kind: z.literal("everyone"),
+    role: z.enum(["reader", "responder"]).nullable(),
+  }),
+]);
+
+type ManagedMailboxAccessGrant = z.infer<
+  typeof managedMailboxAccessGrantSchema
+>;
+
+const writeMailboxAccessGrant = async (
+  tx: DatabaseTransaction,
+  scope: { mailboxId: string; organizationId: string },
+  grant: ManagedMailboxAccessGrant
+) => {
+  const { mailboxId, organizationId } = scope;
+  const now = new Date();
+  switch (grant.kind) {
+    case "person": {
+      const [target] = await tx
+        .select({ id: member.id })
+        .from(member)
+        .where(
+          and(
+            eq(member.organizationId, organizationId),
+            eq(member.userId, grant.userId)
+          )
+        )
+        .for("key share");
+      if (target === undefined) {
+        if (grant.role === null) {
+          return;
+        }
+        throw new ORPCError("BAD_REQUEST", {
+          message: "Choose someone who belongs to this team.",
+        });
+      }
+      if (grant.role === null) {
+        await tx
+          .delete(mailboxGrant)
+          .where(
+            and(
+              eq(mailboxGrant.mailboxId, mailboxId),
+              eq(mailboxGrant.memberId, target.id),
+              eq(mailboxGrant.userId, grant.userId)
+            )
+          );
+        return;
+      }
+      await tx
+        .insert(mailboxGrant)
+        .values({
+          createdAt: now,
+          id: randomUUID(),
+          mailboxId,
+          memberId: target.id,
+          role: grant.role,
+          updatedAt: now,
+          userId: grant.userId,
+        })
+        .onConflictDoUpdate({
+          set: { memberId: target.id, role: grant.role, updatedAt: now },
+          target: [mailboxGrant.mailboxId, mailboxGrant.userId],
+        });
+      return;
+    }
+    case "division": {
+      if (grant.role === null) {
+        await tx
+          .delete(mailboxDivisionGrant)
+          .where(
+            and(
+              eq(mailboxDivisionGrant.mailboxId, mailboxId),
+              eq(mailboxDivisionGrant.divisionId, grant.divisionId)
+            )
+          );
+        return;
+      }
+      await assertDivisionBelongsToOrganization(
+        grant.divisionId,
+        organizationId,
+        tx
+      );
+      await tx
+        .insert(mailboxDivisionGrant)
+        .values({
+          createdAt: now,
+          divisionId: grant.divisionId,
+          id: randomUUID(),
+          mailboxId,
+          role: grant.role,
+          updatedAt: now,
+        })
+        .onConflictDoUpdate({
+          set: { role: grant.role, updatedAt: now },
+          target: [
+            mailboxDivisionGrant.mailboxId,
+            mailboxDivisionGrant.divisionId,
+          ],
+        });
+      return;
+    }
+    case "everyone": {
+      await tx
+        .update(mailbox)
+        .set({ everyoneRole: grant.role, updatedAt: now })
+        .where(eq(mailbox.id, mailboxId));
+      return;
+    }
+    default: {
+      const exhaustive: never = grant;
+      throw new ORPCError("BAD_REQUEST", { cause: exhaustive });
+    }
+  }
+};
+
 export const createManagedMailboxInputSchema =
   managedMailboxAddressSchema.safeExtend({
     accessMode: z.enum(["private", "shared"]).optional(),
     displayName: z.string().trim().max(120).nullable().optional(),
-    divisionId: z.string().trim().min(1).nullable().optional(),
+    divisionId: targetIdSchema.nullable().optional(),
+    grants: z.array(managedMailboxAccessGrantSchema).optional(),
     includeApiSentMessages: z.boolean().optional(),
     organizationId: z.string().trim().min(1),
     ownerUserId: z.string().trim().min(1).nullish(),
@@ -147,21 +278,52 @@ export const createManagedMailbox = async (
   if (input.receiveWholeDomain === true) {
     await assertDomainBillingAccess(input.organizationId);
   }
-  const accessMode = input.accessMode ?? "shared";
+  const grants = input.grants ?? [];
+  if (
+    input.grants !== undefined &&
+    (input.accessMode !== undefined ||
+      (input.ownerUserId !== null && input.ownerUserId !== undefined) ||
+      (input.divisionId !== null && input.divisionId !== undefined))
+  ) {
+    throw new ORPCError("BAD_REQUEST", {
+      message: "Choose mailbox access in one place.",
+    });
+  }
+  if (
+    grants.some(
+      (grant) => grant.kind === "person" && grant.userId === input.userId
+    )
+  ) {
+    throw new ORPCError("BAD_REQUEST", {
+      message: "The mailbox creator already has owner access.",
+    });
+  }
+  const accessMode =
+    input.accessMode ??
+    (input.grants !== undefined &&
+    input.receiveWholeDomain !== true &&
+    !grants.some((grant) => grant.role !== null)
+      ? "private"
+      : "shared");
+  const ownerId =
+    accessMode === "private"
+      ? (input.ownerUserId ??
+        (input.grants === undefined ? null : input.userId))
+      : null;
   if (accessMode === "private") {
     if (input.receiveWholeDomain === true) {
       throw new ORPCError("BAD_REQUEST", {
-        message: "Whole-domain mail must go to a shared inbox.",
+        message: "Choose a mailbox set up to receive the whole domain.",
       });
     }
-    if (!input.ownerUserId) {
+    if (ownerId === null) {
       throw new ORPCError("BAD_REQUEST", {
-        message: "Choose a team member who owns this private mailbox.",
+        message: "Choose a team member as the mailbox owner.",
       });
     }
     if (input.divisionId) {
       throw new ORPCError("BAD_REQUEST", {
-        message: "Private mailboxes cannot belong to a division.",
+        message: "Use Access to give a division mailbox access.",
       });
     }
   }
@@ -171,10 +333,9 @@ export const createManagedMailbox = async (
     input.ownerUserId !== undefined
   ) {
     throw new ORPCError("BAD_REQUEST", {
-      message: "Shared inboxes do not have an individual owner.",
+      message: "Use Access to give a team member owner access.",
     });
   }
-  const ownerId = accessMode === "private" ? (input.ownerUserId ?? null) : null;
 
   await assertDivisionBelongsToOrganization(
     accessMode === "private" ? null : input.divisionId,
@@ -187,7 +348,7 @@ export const createManagedMailbox = async (
 
   const mailboxId = randomUUID();
   const now = new Date();
-  await db.transaction(async (tx) => {
+  const affectedUserIds = await db.transaction(async (tx) => {
     await tx.execute(
       sql`select set_config('quieter.action_protocol', 'personal-actions-v1', true)`
     );
@@ -242,12 +403,12 @@ export const createManagedMailbox = async (
       !["admin", "owner"].includes(lockedCreatorMembership.role)
     ) {
       throw new ORPCError("FORBIDDEN", {
-        message: "Only team owners and admins can manage divisions.",
+        message: "Only team owners and admins can create mailboxes.",
       });
     }
 
     let managerMemberId = creatorMembership.id;
-    if (ownerId !== null) {
+    if (ownerId !== null && ownerId !== input.userId) {
       const [ownerMembership] = await tx
         .select({ id: member.id })
         .from(member)
@@ -293,8 +454,6 @@ export const createManagedMailbox = async (
             : "A mailbox already exists for the whole domain. You can turn on catch-all delivery in the domain settings.",
       });
     }
-    // Shared mailboxes start with their creator; private mailboxes start with
-    // exactly one user, the assigned owner.
     await tx.insert(mailboxGrant).values({
       createdAt: now,
       id: randomUUID(),
@@ -304,6 +463,17 @@ export const createManagedMailbox = async (
       updatedAt: now,
       userId: ownerId ?? input.userId,
     });
+    await tx
+      .insert(mailboxOwnership)
+      .values({ mailboxId, memberId: managerMemberId });
+    for (const grant of grants) {
+      // oxlint-disable-next-line eslint/no-await-in-loop -- Keep each grant in the mailbox creation transaction.
+      await writeMailboxAccessGrant(
+        tx,
+        { mailboxId, organizationId: input.organizationId },
+        grant
+      );
+    }
     if (input.receiveWholeDomain === true) {
       await tx
         .update(mailDomain)
@@ -314,8 +484,9 @@ export const createManagedMailbox = async (
         })
         .where(eq(mailDomain.id, receivingDomain.id));
     }
+    return await listMailUpdateRecipients(mailboxId, tx);
   });
-  return { mailboxId };
+  return { affectedUserIds, mailboxId };
 };
 
 const assertManagedMailboxConfigurator = async (
@@ -441,7 +612,10 @@ export const listDomainCatchAllTargets = async (input: {
       and(
         eq(mailbox.organizationId, mailDomain.organizationId),
         eq(mailbox.provider, MAILBOX_PROVIDER_MANAGED),
-        eq(mailbox.accessMode, "shared"),
+        or(
+          eq(mailbox.accessMode, "shared"),
+          eq(mailbox.managedOwnerUserId, input.userId)
+        ),
         sql`lower(split_part(${mailbox.emailAddress}, '@', -1)) = ${mailDomain.domain}`
       )
     )
@@ -464,6 +638,7 @@ export const getManagedMailboxDetails = async (input: {
     input.userId
   );
   const [
+    authorized,
     directGrants,
     divisionGrants,
     inheritedGrants,
@@ -472,6 +647,12 @@ export const getManagedMailboxDetails = async (input: {
     catchAllDomain,
     preferenceRows,
   ] = await Promise.all([
+    getAuthorizedManagedMailbox(input).catch((error: unknown) => {
+      if (error instanceof ORPCError && error.code === "NOT_FOUND") {
+        return null;
+      }
+      throw error;
+    }),
     db
       .select({
         email: user.email,
@@ -602,6 +783,7 @@ export const getManagedMailboxDetails = async (input: {
     accessByUser.set(userId, access);
   }
   return {
+    canManageAccess: authorized?.role === "manager",
     directGrants,
     divisionGrants,
     mailbox: {
@@ -609,6 +791,10 @@ export const getManagedMailboxDetails = async (input: {
       autoLabelEnabled: preferences.autoLabelEnabled,
       catchAllDomain: catchAllDomain[0]?.domain ?? null,
       divisionName: selectedDivision[0]?.name ?? null,
+      everyoneRole:
+        selectedMailbox.accessMode === "shared"
+          ? selectedMailbox.everyoneRole
+          : null,
       includeApiSentMessages: preferences.includeApiSentMessages,
       ownerEmail: ownerProfile[0]?.email ?? null,
       ownerName: ownerProfile[0]?.name ?? null,
@@ -621,6 +807,7 @@ export const getManagedMailboxDetails = async (input: {
       divisionGrants: access.divisionGrants,
       role: getStrongestMailboxGrantRole([
         access.directRole,
+        selectedMailbox.everyoneRole,
         ...access.divisionGrants.map((grant) => grant.role),
       ]),
       userId,
@@ -664,7 +851,7 @@ export const updateManagedMailbox = async (input: {
       input.divisionId !== undefined
     ) {
       throw new ORPCError("BAD_REQUEST", {
-        message: "Private mailboxes cannot belong to a division.",
+        message: "Use Access to give a division mailbox access.",
       });
     }
     await assertDivisionBelongsToOrganization(
@@ -696,457 +883,116 @@ export const updateManagedMailbox = async (input: {
     return { mailboxId: input.mailboxId };
   });
 
-export const setManagedMailboxAccessMode = async (input: {
-  accessMode: MailboxAccessMode;
-  mailboxId: string;
-  ownerUserId?: string | null;
-  userId: string;
-}) =>
-  await db.transaction(async (tx) => {
-    await tx.execute(
-      sql`select set_config('quieter.action_protocol', 'personal-actions-v1', true)`
-    );
-    await tx
-      .select({ id: mailbox.id })
-      .from(mailbox)
-      .where(eq(mailbox.id, input.mailboxId))
-      .for("update");
-    const selectedMailbox = await assertManagedMailboxConfigurator(
-      input.mailboxId,
-      input.userId,
-      tx
-    );
-    const ownerId =
-      input.accessMode === "private"
-        ? (input.ownerUserId ?? selectedMailbox.ownerUserId)
-        : null;
-    if (
-      input.accessMode === "shared" &&
-      input.ownerUserId !== null &&
-      input.ownerUserId !== undefined
-    ) {
-      throw new ORPCError("BAD_REQUEST", {
-        message: "Shared inboxes do not have an individual owner.",
-      });
-    }
-    if (
-      input.accessMode === selectedMailbox.accessMode &&
-      ownerId === selectedMailbox.ownerUserId
-    ) {
-      return {
-        accessMode: input.accessMode,
-        affectedUserIds: [],
-        mailboxId: input.mailboxId,
-        ownerUserId: ownerId,
-      };
-    }
-    const managerId = ownerId ?? selectedMailbox.ownerUserId;
-    let managerMembership: { id: string } | undefined;
-    if (input.accessMode === "private") {
-      await assertOrganizationManager(
-        {
-          organizationId: selectedMailbox.organizationId,
-          userId: input.userId,
-        },
-        tx
-      );
-      const [routedDomain] = await tx
-        .select({ id: mailDomain.id })
-        .from(mailDomain)
-        .where(eq(mailDomain.catchAllMailboxId, input.mailboxId))
-        .limit(1);
-      if (routedDomain !== undefined) {
-        throw new ORPCError("CONFLICT", {
-          message:
-            "Change or disable the whole-domain route before making this inbox private.",
-        });
-      }
-      if (!ownerId) {
-        throw new ORPCError("BAD_REQUEST", {
-          message: "Choose a team member who owns this private mailbox.",
-        });
-      }
-    }
-    if (managerId !== null) {
-      [managerMembership] = await tx
-        .select({ id: member.id })
-        .from(member)
-        .where(
-          and(
-            eq(member.organizationId, selectedMailbox.organizationId),
-            eq(member.userId, managerId)
-          )
-        )
-        .limit(1)
-        .for("key share");
-      if (managerMembership === undefined && input.accessMode === "private") {
-        throw new ORPCError("BAD_REQUEST", {
-          message: "The mailbox owner must be a member of this team.",
-        });
-      }
-    }
-    const previousRecipients = await listMailUpdateRecipients(
-      input.mailboxId,
-      tx
-    );
-    const now = new Date();
-    // Clear latent division grants in both directions so changing mode cannot revive access.
-    await tx
-      .delete(mailboxDivisionGrant)
-      .where(eq(mailboxDivisionGrant.mailboxId, input.mailboxId));
-    if (input.accessMode === "private") {
-      await tx
-        .delete(mailboxGrant)
-        .where(eq(mailboxGrant.mailboxId, input.mailboxId));
-    }
-    if (managerId !== null && managerMembership !== undefined) {
-      await tx
-        .insert(mailboxGrant)
-        .values({
-          createdAt: now,
-          id: randomUUID(),
-          mailboxId: input.mailboxId,
-          memberId: managerMembership.id,
-          role: "manager",
-          updatedAt: now,
-          userId: managerId,
-        })
-        .onConflictDoUpdate({
-          set: {
-            memberId: managerMembership.id,
-            role: "manager",
-            updatedAt: now,
-          },
-          target: [mailboxGrant.mailboxId, mailboxGrant.userId],
-        });
-    }
-    await tx
-      .update(mailbox)
-      .set({
-        accessMode: input.accessMode,
-        divisionId: null,
-        managedOwnerUserId: ownerId,
-        updatedAt: now,
-      })
-      .where(eq(mailbox.id, input.mailboxId));
-    return {
-      accessMode: input.accessMode,
-      affectedUserIds: [
-        ...previousRecipients,
-        ...(managerId === null ? [] : [managerId]),
-      ],
-      mailboxId: input.mailboxId,
-      ownerUserId: ownerId,
-    };
-  });
-
-const assertCanReduceDirectManager = async (
-  input: { mailboxId: string; memberId: string; organizationId: string },
-  tx: Pick<typeof db, "select">
+export const allowMailboxCollaboration = async (
+  tx: DatabaseTransaction,
+  scope: { mailboxId: string; organizationId: string },
+  ownerUserId: string
 ) => {
-  const [targetGrant] = await tx
-    .select({ role: mailboxGrant.role })
-    .from(mailboxGrant)
-    .where(
-      and(
-        eq(mailboxGrant.mailboxId, input.mailboxId),
-        eq(mailboxGrant.memberId, input.memberId)
-      )
-    )
-    .limit(1);
-  if (targetGrant?.role !== "manager") {
-    return;
-  }
-  const [remainingManager] = await tx
-    .select({ userId: member.userId })
-    .from(member)
-    .where(
-      and(
-        eq(member.organizationId, input.organizationId),
-        sql`(
-      exists (
-        select 1 from ${mailboxGrant}
-        where ${mailboxGrant.mailboxId} = ${input.mailboxId}
-          and ${mailboxGrant.role} = 'manager'
-          and ${mailboxGrant.memberId} = ${member.id}
-          and ${mailboxGrant.userId} = ${member.userId}
-          and ${mailboxGrant.memberId} <> ${input.memberId}
-      ) or exists (
-        select 1 from ${mailboxDivisionGrant}
-        join ${organizationDivision} on ${organizationDivision.id} = ${mailboxDivisionGrant.divisionId}
-          and ${organizationDivision.organizationId} = ${input.organizationId}
-        join ${organizationDivisionMember} on ${organizationDivisionMember.divisionId} = ${organizationDivision.id}
-        where ${mailboxDivisionGrant.mailboxId} = ${input.mailboxId}
-          and ${mailboxDivisionGrant.role} = 'manager'
-          and ${organizationDivisionMember.memberId} = ${member.id}
-      )
-    )`
-      )
-    )
-    .limit(1);
-  if (remainingManager === undefined) {
-    throw new ORPCError("BAD_REQUEST", {
-      message:
-        "Assign another inbox manager before changing the last manager’s access.",
-    });
-  }
+  await writeMailboxAccessGrant(tx, scope, {
+    kind: "person",
+    role: "manager",
+    userId: ownerUserId,
+  });
+  // Grants ignored by the former owner-only policy must never become active.
+  await tx
+    .delete(mailboxDivisionGrant)
+    .where(eq(mailboxDivisionGrant.mailboxId, scope.mailboxId));
+  await tx
+    .update(mailbox)
+    .set({
+      accessMode: "shared",
+      everyoneRole: null,
+      managedOwnerUserId: null,
+      updatedAt: new Date(),
+    })
+    .where(eq(mailbox.id, scope.mailboxId));
 };
 
-export const setManagedMailboxGrant = async (input: {
+export const changeManagedMailboxAccess = async (input: {
+  grant: ManagedMailboxAccessGrant;
   mailboxId: string;
-  role: MailboxGrantRole;
-  targetUserId: string;
   userId: string;
 }) =>
   await db.transaction(async (tx) => {
+    const { grant, mailboxId, userId } = input;
     await tx.execute(
       sql`select set_config('quieter.action_protocol', 'personal-actions-v1', true)`
     );
     await tx
       .select({ id: mailbox.id })
       .from(mailbox)
-      .where(eq(mailbox.id, input.mailboxId))
+      .where(eq(mailbox.id, mailboxId))
       .for("update");
-    const selectedMailbox = await assertManagedMailboxConfigurator(
-      input.mailboxId,
-      input.userId,
+    const selectedMailbox = await getAuthorizedManagedMailbox(
+      { mailboxId, requiredRoles: ["manager"], userId },
       tx
     );
-    if (selectedMailbox.accessMode === "private") {
-      await getAuthorizedManagedMailbox(
-        {
-          mailboxId: input.mailboxId,
-          requiredRoles: ["manager"],
-          userId: input.userId,
-        },
-        tx
-      );
+    const scope = { mailboxId, organizationId: selectedMailbox.organizationId };
+    const previousRecipients = await listMailUpdateRecipients(mailboxId, tx);
+    if (selectedMailbox.ownerUserId !== null) {
+      if (
+        grant.kind === "person" &&
+        selectedMailbox.ownerUserId === grant.userId
+      ) {
+        throw new ORPCError("BAD_REQUEST", {
+          message: "Add another owner before changing this owner's access.",
+        });
+      }
+      if (grant.role !== null) {
+        await allowMailboxCollaboration(tx, scope, selectedMailbox.ownerUserId);
+      }
     }
-    if (
-      selectedMailbox.accessMode === "private" &&
-      selectedMailbox.ownerUserId === input.targetUserId
-    ) {
-      throw new ORPCError("BAD_REQUEST", {
-        message:
-          "The mailbox owner always keeps manager access to a private mailbox.",
-      });
-    }
-    const [target] = await tx
-      .select({ memberId: member.id })
+    await writeMailboxAccessGrant(tx, scope, grant);
+
+    const [owner] = await tx
+      .select({ id: member.id })
       .from(mailbox)
-      .innerJoin(
-        member,
+      .innerJoin(member, eq(member.organizationId, mailbox.organizationId))
+      .leftJoin(
+        mailboxGrant,
         and(
-          eq(member.organizationId, mailbox.organizationId),
-          eq(member.userId, input.targetUserId)
+          eq(mailboxGrant.mailboxId, mailbox.id),
+          eq(mailboxGrant.memberId, member.id),
+          eq(mailboxGrant.userId, member.userId)
         )
       )
-      .where(eq(mailbox.id, input.mailboxId))
+      .leftJoin(mailboxOwnership, eq(mailboxOwnership.mailboxId, mailbox.id))
+      .where(
+        and(
+          eq(mailbox.id, mailboxId),
+          or(
+            eq(member.userId, mailbox.managedOwnerUserId),
+            eq(mailboxGrant.role, "manager")
+          )
+        )
+      )
+      .orderBy(
+        sql`case when ${mailboxOwnership.memberId} = ${member.id} then 0 else 1 end`,
+        asc(mailboxGrant.createdAt),
+        asc(member.id)
+      )
       .limit(1)
       .for("key share", { of: member });
-    if (target === undefined) {
+    if (owner === undefined) {
       throw new ORPCError("BAD_REQUEST", {
-        message: "Mailbox grants can only be assigned to team members.",
+        message: "Give someone owner access before removing the last owner.",
       });
     }
-
-    if (selectedMailbox.accessMode === "shared" && input.role !== "manager") {
-      await assertCanReduceDirectManager(
-        {
-          mailboxId: input.mailboxId,
-          memberId: target.memberId,
-          organizationId: selectedMailbox.organizationId,
-        },
-        tx
-      );
-    }
-
-    const now = new Date();
     await tx
-      .insert(mailboxGrant)
-      .values({
-        createdAt: now,
-        id: randomUUID(),
-        mailboxId: input.mailboxId,
-        memberId: target.memberId,
-        role: input.role,
-        updatedAt: now,
-        userId: input.targetUserId,
-      })
+      .insert(mailboxOwnership)
+      .values({ mailboxId, memberId: owner.id })
       .onConflictDoUpdate({
-        set: { memberId: target.memberId, role: input.role, updatedAt: now },
-        target: [mailboxGrant.mailboxId, mailboxGrant.userId],
+        set: { memberId: owner.id },
+        target: mailboxOwnership.mailboxId,
       });
+
     return {
-      mailboxId: input.mailboxId,
-      role: input.role,
-      userId: input.targetUserId,
+      affectedUserIds: [
+        ...new Set([
+          ...previousRecipients,
+          ...(await listMailUpdateRecipients(mailboxId, tx)),
+        ]),
+      ],
+      mailboxId,
     };
-  });
-
-export const removeManagedMailboxGrant = async (input: {
-  mailboxId: string;
-  targetUserId: string;
-  userId: string;
-}) =>
-  await db.transaction(async (tx) => {
-    await tx.execute(
-      sql`select set_config('quieter.action_protocol', 'personal-actions-v1', true)`
-    );
-    await tx
-      .select({ id: mailbox.id })
-      .from(mailbox)
-      .where(eq(mailbox.id, input.mailboxId))
-      .for("update");
-    const selectedMailbox = await assertManagedMailboxConfigurator(
-      input.mailboxId,
-      input.userId,
-      tx
-    );
-    if (selectedMailbox.accessMode === "private") {
-      await getAuthorizedManagedMailbox(
-        {
-          mailboxId: input.mailboxId,
-          requiredRoles: ["manager"],
-          userId: input.userId,
-        },
-        tx
-      );
-    }
-    if (
-      selectedMailbox.accessMode === "private" &&
-      selectedMailbox.ownerUserId === input.targetUserId
-    ) {
-      throw new ORPCError("BAD_REQUEST", {
-        message:
-          "The mailbox owner cannot lose access. Transfer ownership or make the mailbox shared first.",
-      });
-    }
-    const [targetMembership] = await tx
-      .select({ id: member.id })
-      .from(member)
-      .where(
-        and(
-          eq(member.organizationId, selectedMailbox.organizationId),
-          eq(member.userId, input.targetUserId)
-        )
-      )
-      .limit(1)
-      .for("key share");
-    if (targetMembership === undefined) {
-      return { removed: true };
-    }
-    if (selectedMailbox.accessMode === "shared") {
-      await assertCanReduceDirectManager(
-        {
-          mailboxId: input.mailboxId,
-          memberId: targetMembership.id,
-          organizationId: selectedMailbox.organizationId,
-        },
-        tx
-      );
-    }
-
-    await tx
-      .delete(mailboxGrant)
-      .where(
-        and(
-          eq(mailboxGrant.mailboxId, input.mailboxId),
-          eq(mailboxGrant.memberId, targetMembership.id),
-          eq(mailboxGrant.userId, input.targetUserId)
-        )
-      );
-    return { removed: true };
-  });
-
-export const setManagedMailboxDivisionGrant = async (input: {
-  divisionId: string;
-  mailboxId: string;
-  role: MailboxGrantRole;
-  userId: string;
-}) =>
-  await db.transaction(async (tx) => {
-    await tx.execute(
-      sql`select set_config('quieter.action_protocol', 'personal-actions-v1', true)`
-    );
-    await tx
-      .select({ id: mailbox.id })
-      .from(mailbox)
-      .where(eq(mailbox.id, input.mailboxId))
-      .for("update");
-    const selectedMailbox = await assertManagedMailboxConfigurator(
-      input.mailboxId,
-      input.userId,
-      tx
-    );
-    if (selectedMailbox.accessMode === "private") {
-      throw new ORPCError("BAD_REQUEST", {
-        message: "Division access isn't available for private mailboxes.",
-      });
-    }
-    await assertDivisionBelongsToOrganization(
-      input.divisionId,
-      selectedMailbox.organizationId,
-      tx
-    );
-    const now = new Date();
-    await tx
-      .insert(mailboxDivisionGrant)
-      .values({
-        createdAt: now,
-        divisionId: input.divisionId,
-        id: randomUUID(),
-        mailboxId: input.mailboxId,
-        role: input.role,
-        updatedAt: now,
-      })
-      .onConflictDoUpdate({
-        set: { role: input.role, updatedAt: now },
-        target: [
-          mailboxDivisionGrant.mailboxId,
-          mailboxDivisionGrant.divisionId,
-        ],
-      });
-    return {
-      affectedUserIds: await listMailUpdateRecipients(input.mailboxId, tx),
-      divisionId: input.divisionId,
-      mailboxId: input.mailboxId,
-      role: input.role,
-    };
-  });
-
-export const removeManagedMailboxDivisionGrant = async (input: {
-  divisionId: string;
-  mailboxId: string;
-  userId: string;
-}) =>
-  await db.transaction(async (tx) => {
-    await tx.execute(
-      sql`select set_config('quieter.action_protocol', 'personal-actions-v1', true)`
-    );
-    await tx
-      .select({ id: mailbox.id })
-      .from(mailbox)
-      .where(eq(mailbox.id, input.mailboxId))
-      .for("update");
-    const selectedMailbox = await assertManagedMailboxConfigurator(
-      input.mailboxId,
-      input.userId,
-      tx
-    );
-    if (selectedMailbox.accessMode === "private") {
-      throw new ORPCError("BAD_REQUEST", {
-        message: "Division access isn't available for private mailboxes.",
-      });
-    }
-    const affectedUserIds = await listMailUpdateRecipients(input.mailboxId, tx);
-    await tx
-      .delete(mailboxDivisionGrant)
-      .where(
-        and(
-          eq(mailboxDivisionGrant.mailboxId, input.mailboxId),
-          eq(mailboxDivisionGrant.divisionId, input.divisionId)
-        )
-      );
-    return { affectedUserIds, removed: true };
   });

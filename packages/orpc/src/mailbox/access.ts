@@ -50,12 +50,6 @@ const roleSatisfies = (
     (requiredRole) => mailboxRoleRank[role] >= mailboxRoleRank[requiredRole]
   );
 
-/**
- * The single decision point for managed mailbox access. Division roles only
- * reach this function for shared mailboxes; the caller filters private ones.
- * Owning a private managed mailbox implies manager-level access so ownership
- * can never be accidentally revoked through grant changes.
- */
 export const resolveManagedMailboxAccess = (input: {
   divisionRoles: MailboxGrantRole[];
   directRoles: MailboxGrantRole[];
@@ -120,11 +114,13 @@ export const getAuthorizedManagedMailbox = async (
           mailboxChangeHead.version
         )
       : sql<null>`null`;
-  const directRows = await database
+  const [direct] = await database
     .select({
+      accessMode: mailbox.accessMode,
       contentRevision: mailbox.contentRevision,
       displayName: mailbox.displayName,
       emailAddress: mailbox.emailAddress,
+      everyoneRole: mailbox.everyoneRole,
       id: mailbox.id,
       mailChangeVersion,
       organizationId: mailbox.organizationId,
@@ -132,37 +128,35 @@ export const getAuthorizedManagedMailbox = async (
       provider: mailbox.provider,
       role: mailboxGrant.role,
     })
-    .from(mailboxGrant)
-    .innerJoin(mailbox, eq(mailbox.id, mailboxGrant.mailboxId))
+    .from(mailbox)
     .innerJoin(
       member,
       and(
-        eq(member.id, mailboxGrant.memberId),
-        eq(member.userId, mailboxGrant.userId),
         eq(member.userId, input.userId),
         eq(member.organizationId, mailbox.organizationId)
+      )
+    )
+    .leftJoin(
+      mailboxGrant,
+      and(
+        eq(mailboxGrant.mailboxId, mailbox.id),
+        eq(mailboxGrant.memberId, member.id),
+        eq(mailboxGrant.userId, member.userId)
       )
     )
     .where(
       and(
         eq(mailbox.id, input.mailboxId),
-        eq(mailboxGrant.userId, input.userId),
         eq(mailbox.provider, MAILBOX_PROVIDER_MANAGED)
       )
-    );
+    )
+    .limit(1);
+  if (direct === undefined || direct.organizationId === null) {
+    throw new ORPCError("NOT_FOUND", { message: "Managed mailbox not found." });
+  }
 
   const divisionRows = await database
-    .select({
-      contentRevision: mailbox.contentRevision,
-      displayName: mailbox.displayName,
-      emailAddress: mailbox.emailAddress,
-      id: mailbox.id,
-      mailChangeVersion,
-      organizationId: mailbox.organizationId,
-      ownerUserId: mailbox.managedOwnerUserId,
-      provider: mailbox.provider,
-      role: mailboxDivisionGrant.role,
-    })
+    .select({ role: mailboxDivisionGrant.role })
     .from(mailboxDivisionGrant)
     .innerJoin(mailbox, eq(mailbox.id, mailboxDivisionGrant.mailboxId))
     .innerJoin(
@@ -185,80 +179,29 @@ export const getAuthorizedManagedMailbox = async (
       and(
         eq(mailbox.id, input.mailboxId),
         eq(mailbox.provider, MAILBOX_PROVIDER_MANAGED),
-        // Private managed mailboxes never grant access through divisions;
-        // organization membership alone must never reveal the mailbox.
         isNull(mailbox.managedOwnerUserId),
         eq(organizationDivision.organizationId, mailbox.organizationId)
       )
     );
 
-  const selectedMailbox = directRows[0] ?? divisionRows[0] ?? null;
+  const { accessMode, everyoneRole, ...selectedMailbox } = direct;
   const effectiveRole = resolveManagedMailboxAccess({
-    directRoles: directRows.map((row) => row.role),
+    directRoles: [
+      direct.role,
+      accessMode === "shared" ? everyoneRole : null,
+    ].filter((role) => role !== null),
     divisionRoles: divisionRows.map((row) => row.role),
-    hasCandidateRow: selectedMailbox !== null,
-    isOwner: selectedMailbox?.ownerUserId === input.userId,
+    hasCandidateRow: true,
+    isOwner: direct.ownerUserId === input.userId,
     requiredRoles: input.requiredRoles,
   });
-
-  if (
-    selectedMailbox !== null &&
-    selectedMailbox.organizationId !== null &&
-    effectiveRole !== null
-  ) {
-    return {
-      ...selectedMailbox,
-      organizationId: selectedMailbox.organizationId,
-      role: effectiveRole,
-    };
-  }
-
-  // The owner of a private managed mailbox keeps full access even without a
-  // grant row, so ownership can never be accidentally revoked.
-  const [ownedPrivateMailbox] = await database
-    .select({
-      contentRevision: mailbox.contentRevision,
-      displayName: mailbox.displayName,
-      emailAddress: mailbox.emailAddress,
-      id: mailbox.id,
-      mailChangeVersion,
-      organizationId: mailbox.organizationId,
-      ownerUserId: mailbox.managedOwnerUserId,
-      provider: mailbox.provider,
-    })
-    .from(mailbox)
-    .innerJoin(
-      member,
-      and(
-        eq(member.userId, input.userId),
-        eq(member.organizationId, mailbox.organizationId)
-      )
-    )
-    .where(
-      and(
-        eq(mailbox.id, input.mailboxId),
-        eq(mailbox.managedOwnerUserId, input.userId),
-        eq(mailbox.provider, MAILBOX_PROVIDER_MANAGED)
-      )
-    )
-    .limit(1);
-  if (
-    ownedPrivateMailbox === undefined ||
-    ownedPrivateMailbox.organizationId === null ||
-    resolveManagedMailboxAccess({
-      directRoles: [],
-      divisionRoles: [],
-      hasCandidateRow: true,
-      isOwner: true,
-      requiredRoles: input.requiredRoles,
-    }) === null
-  ) {
+  if (effectiveRole === null) {
     throw new ORPCError("NOT_FOUND", { message: "Managed mailbox not found." });
   }
 
   return {
-    ...ownedPrivateMailbox,
-    organizationId: ownedPrivateMailbox.organizationId,
-    role: "manager" as const,
+    ...selectedMailbox,
+    organizationId: direct.organizationId,
+    role: effectiveRole,
   };
 };

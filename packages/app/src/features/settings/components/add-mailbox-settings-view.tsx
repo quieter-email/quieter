@@ -3,6 +3,16 @@
 import { ArrowLeft01Icon, Mail01Icon } from "@hugeicons/core-free-icons";
 import { useAddMailboxSettingsStore } from "@quieter/app/features/settings/components/add-mailbox-settings-store";
 import {
+  everyoneAccessDescription,
+  everyoneAccessTitle,
+  getMailboxAccessChoices,
+  getMailboxAccessGrantKey,
+  getMemberDisplayName,
+  MailboxAccessPicker,
+  MailboxAccessRow,
+} from "@quieter/app/features/settings/components/mailbox-access-grants";
+import type { MailboxAccessGrant } from "@quieter/app/features/settings/components/mailbox-detail-mutation-types";
+import {
   getSettingsReturnTo,
   runDetached,
 } from "@quieter/app/features/settings/components/mailboxes-settings-shared";
@@ -15,6 +25,7 @@ import { organizationMailDomainsQueryOptions } from "@quieter/app/features/setti
 import {
   SettingsCard,
   SettingsInsetRow,
+  SettingsInsetRows,
   SettingsNavigationRow,
   SettingsPageHeader,
   SettingsRows,
@@ -72,11 +83,9 @@ const AddMailboxTeamForm = ({
   const workflowStore = useAddMailboxSettingsStore();
   const {
     isStartingGmail,
-    managedAccessMode,
     managedAddressMode,
-    managedOwnerUserId,
     managedDisplayName,
-    managedDivisionId,
+    managedGrants,
     managedLocalPart,
     receiveWholeDomain,
   } = useSelector(workflowStore, (state) => state);
@@ -128,6 +137,52 @@ const AddMailboxTeamForm = ({
     (hasOrganizationRole(createManagedMember.role, "owner") ||
       hasOrganizationRole(createManagedMember.role, "admin"));
 
+  const managedDivisions = managedDivisionsData?.divisions ?? [];
+  const grantableMembers = (createManagedOrganization?.members ?? []).filter(
+    (member) => member.userId !== session?.user.id
+  );
+  const updateManagedGrant = (grant: MailboxAccessGrant) => {
+    const key = getMailboxAccessGrantKey(grant);
+    const isRevoked = grant.role === null;
+    workflowStore.setState((state) => ({
+      ...state,
+      managedGrants: isRevoked
+        ? state.managedGrants.filter(
+            (item) => getMailboxAccessGrantKey(item) !== key
+          )
+        : [
+            ...state.managedGrants.filter(
+              (item) => getMailboxAccessGrantKey(item) !== key
+            ),
+            grant,
+          ],
+    }));
+  };
+  const getPendingGrantLabels = (grant: MailboxAccessGrant) => {
+    if (grant.kind === "person") {
+      const member = grantableMembers.find(
+        (item) => item.userId === grant.userId
+      );
+      return {
+        description: member?.user.email,
+        title:
+          member === undefined ? "Team member" : getMemberDisplayName(member),
+      };
+    }
+    if (grant.kind === "division") {
+      return {
+        description: "Division",
+        title:
+          managedDivisions.find((division) => division.id === grant.divisionId)
+            ?.name ?? "Division",
+      };
+    }
+    return {
+      description: everyoneAccessDescription,
+      title: everyoneAccessTitle,
+    };
+  };
+
   const createManagedMailboxMutation = useMutation({
     ...orpc.mail.createManagedMailbox.mutationOptions(),
     mutationKey: ["mail", "create-managed-mailbox"],
@@ -139,13 +194,14 @@ const AddMailboxTeamForm = ({
             .queryKey,
         }),
       ]);
-      toast.success(
-        input.accessMode === "private"
-          ? "Private mailbox created."
-          : "Shared inbox created."
-      );
+      toast.success("Mailbox created.");
     },
   });
+
+  const hasFormMessage =
+    wholeDomainUnavailable ||
+    !(isCreateManagedOrganizationPending || canCreateManagedMailbox) ||
+    createManagedMailboxMutation.isError;
 
   const startGmailConnection = async () => {
     workflowStore.setState((state) => ({
@@ -253,83 +309,6 @@ const AddMailboxTeamForm = ({
             <SettingsCard>
               <div className={settingsSurfaceVariants({ variant: "body" })}>
                 <Field>
-                  <FieldLabel htmlFor="mailbox-access-mode">Access</FieldLabel>
-                  <Select
-                    items={[
-                      { label: "Shared inbox", value: "shared" },
-                      { label: "Private mailbox", value: "private" },
-                    ]}
-                    value={managedAccessMode}
-                    onValueChange={(value) => {
-                      if (value === "private" || value === "shared") {
-                        workflowStore.setState((state) => ({
-                          ...state,
-                          managedAccessMode: value,
-                          managedAddressMode:
-                            value === "private"
-                              ? "single"
-                              : state.managedAddressMode,
-                          managedDivisionId: null,
-                          receiveWholeDomain:
-                            value === "private"
-                              ? false
-                              : state.receiveWholeDomain,
-                        }));
-                      }
-                    }}
-                  >
-                    <SelectTrigger id="mailbox-access-mode">
-                      <SelectValue />
-                    </SelectTrigger>
-                    <SelectContent>
-                      <SelectItem value="shared">Shared inbox</SelectItem>
-                      <SelectItem value="private">Private mailbox</SelectItem>
-                    </SelectContent>
-                  </Select>
-                  <FieldDescription>
-                    {managedAccessMode === "private"
-                      ? "Only the selected owner can use this mailbox initially. You can grant individual access later."
-                      : "Work together with people who have direct or division access."}
-                  </FieldDescription>
-                </Field>
-                {managedAccessMode === "private" && (
-                  <Field>
-                    <FieldLabel htmlFor="mailbox-owner">Owner</FieldLabel>
-                    <Select
-                      items={(createManagedOrganization?.members ?? []).map(
-                        (member) => ({
-                          label: member.user.name || member.user.email,
-                          value: member.userId,
-                        })
-                      )}
-                      value={managedOwnerUserId || null}
-                      onValueChange={(value) => {
-                        workflowStore.setState((state) => ({
-                          ...state,
-                          managedOwnerUserId: value ?? "",
-                        }));
-                      }}
-                    >
-                      <SelectTrigger id="mailbox-owner">
-                        <SelectValue placeholder="Choose a team member" />
-                      </SelectTrigger>
-                      <SelectContent>
-                        {(createManagedOrganization?.members ?? []).map(
-                          (member) => (
-                            <SelectItem
-                              key={member.userId}
-                              value={member.userId}
-                            >
-                              {member.user.name || member.user.email}
-                            </SelectItem>
-                          )
-                        )}
-                      </SelectContent>
-                    </Select>
-                  </Field>
-                )}
-
-                <Field>
                   <FieldLabel htmlFor="display-name">Display name</FieldLabel>
                   <TextFieldInput
                     id="display-name"
@@ -353,14 +332,7 @@ const AddMailboxTeamForm = ({
                   <Select
                     items={[
                       { label: "One address", value: "single" },
-                      ...(managedAccessMode === "shared"
-                        ? [
-                            {
-                              label: "Every address at a domain",
-                              value: "domain",
-                            },
-                          ]
-                        : []),
+                      { label: "Every address at a domain", value: "domain" },
                     ]}
                     onValueChange={(value) => {
                       if (value === "domain" || value === "single") {
@@ -378,11 +350,9 @@ const AddMailboxTeamForm = ({
                     </SelectTrigger>
                     <SelectContent>
                       <SelectItem value="single">One address</SelectItem>
-                      {managedAccessMode === "shared" ? (
-                        <SelectItem value="domain">
-                          Every address at a domain
-                        </SelectItem>
-                      ) : null}
+                      <SelectItem value="domain">
+                        Every address at a domain
+                      </SelectItem>
                     </SelectContent>
                   </Select>
                   {isDomainMode ? (
@@ -510,47 +480,7 @@ const AddMailboxTeamForm = ({
                   </Field>
                 )}
 
-                {managedAccessMode === "shared" && (
-                  <Field>
-                    <FieldLabel htmlFor="division">Division</FieldLabel>
-                    <Select
-                      items={[
-                        { label: "No division", value: "none" },
-                        ...(managedDivisionsData?.divisions ?? []).map(
-                          (division) => ({
-                            label: division.name,
-                            value: division.id,
-                          })
-                        ),
-                      ]}
-                      onValueChange={(value) => {
-                        workflowStore.setState((state) => ({
-                          ...state,
-                          managedDivisionId:
-                            value === "none" ? null : (value ?? null),
-                        }));
-                      }}
-                      value={managedDivisionId ?? "none"}
-                    >
-                      <SelectTrigger id="division">
-                        <SelectValue />
-                      </SelectTrigger>
-                      <SelectContent align="start">
-                        <SelectItem value="none">No division</SelectItem>
-                        {(managedDivisionsData?.divisions ?? []).map(
-                          (division) => (
-                            <SelectItem key={division.id} value={division.id}>
-                              {division.name}
-                            </SelectItem>
-                          )
-                        )}
-                      </SelectContent>
-                    </Select>
-                  </Field>
-                )}
-
                 {isDomainMode ||
-                managedAccessMode === "private" ||
                 selectedDomain === "" ||
                 (selectedDomainRecord?.catchAll !== null &&
                   !receiveWholeDomain) ? null : (
@@ -579,27 +509,62 @@ const AddMailboxTeamForm = ({
                   </label>
                 )}
 
-                {wholeDomainUnavailable ? (
-                  <Text tone="destructive">
-                    This domain already has a whole-domain inbox. Clear that
-                    option to create a single-address inbox or choose another
-                    domain.
-                  </Text>
-                ) : null}
-                {isCreateManagedOrganizationPending ||
-                canCreateManagedMailbox ? null : (
-                  <Text tone="muted">
-                    Only team owners and admins can create mailboxes.
-                  </Text>
-                )}
-
-                {createManagedMailboxMutation.isError ? (
-                  <Text tone="destructive">
-                    {createManagedMailboxMutation.error?.message ??
-                      "Could not create mailbox."}
-                  </Text>
-                ) : null}
+                <Field>
+                  <FieldLabel htmlFor="mailbox-access">Access</FieldLabel>
+                  <FieldDescription>
+                    You’re the owner. You can give others access now or later.
+                  </FieldDescription>
+                  <MailboxAccessPicker
+                    choices={getMailboxAccessChoices({
+                      divisions: managedDivisions,
+                      grantedKeys: new Set(
+                        managedGrants.map(getMailboxAccessGrantKey)
+                      ),
+                      members: grantableMembers,
+                    })}
+                    id="mailbox-access"
+                    onAdd={(grant) => {
+                      updateManagedGrant(grant);
+                    }}
+                  />
+                </Field>
               </div>
+              {managedGrants.length > 0 ? (
+                <SettingsInsetRows density="compact">
+                  {managedGrants.map((grant) => (
+                    <MailboxAccessRow
+                      key={getMailboxAccessGrantKey(grant)}
+                      onChange={updateManagedGrant}
+                      {...getPendingGrantLabels(grant)}
+                      grant={grant}
+                    />
+                  ))}
+                </SettingsInsetRows>
+              ) : null}
+              {hasFormMessage ? (
+                <div className={settingsSurfaceVariants({ variant: "body" })}>
+                  {wholeDomainUnavailable ? (
+                    <Text tone="destructive">
+                      This domain already has a whole-domain inbox. Clear that
+                      option to create a single-address inbox or choose another
+                      domain.
+                    </Text>
+                  ) : null}
+                  {isCreateManagedOrganizationPending ||
+                  canCreateManagedMailbox ? null : (
+                    <Text tone="muted">
+                      Only team owners and admins can create mailboxes.
+                    </Text>
+                  )}
+
+                  {createManagedMailboxMutation.isError ? (
+                    <Text tone="destructive">
+                      {createManagedMailboxMutation.error?.message ??
+                        "Could not create mailbox."}
+                    </Text>
+                  ) : null}
+                </div>
+              ) : null}
               <SettingsInsetRow>
                 <ActionFooter>
                   <Button onClick={goBack} variant="secondary">
@@ -613,32 +578,22 @@ const AddMailboxTeamForm = ({
                           trimmedLocalPart.includes("@"))) ||
                       selectedDomain === "" ||
                       wholeDomainUnavailable ||
-                      !canCreateManagedMailbox ||
-                      (managedAccessMode === "private" &&
-                        managedOwnerUserId === "")
+                      !canCreateManagedMailbox
                     }
                     onClick={() => {
                       createManagedMailboxMutation.mutate(
                         {
-                          accessMode: managedAccessMode,
                           displayName:
                             isDomainMode && managedDisplayName.trim() === ""
                               ? selectedDomain
                               : managedDisplayName,
-                          divisionId:
-                            managedAccessMode === "private"
-                              ? null
-                              : managedDivisionId,
                           ...(isDomainMode
                             ? { domain: selectedDomain }
                             : {
                                 emailAddress: `${trimmedLocalPart}@${selectedDomain}`,
                               }),
+                          grants: managedGrants,
                           organizationId: teamId,
-                          ownerUserId:
-                            managedAccessMode === "private"
-                              ? managedOwnerUserId
-                              : null,
                           receiveWholeDomain:
                             isDomainMode || receiveWholeDomain,
                         },
@@ -649,13 +604,8 @@ const AddMailboxTeamForm = ({
                               fallback: "Could not create mailbox.",
                             });
                           },
-                          onSuccess: ({ mailboxId }, input) => {
-                            void onNavigateToMailbox(
-                              input.accessMode === "private" &&
-                                input.ownerUserId !== session?.user.id
-                                ? ""
-                                : mailboxId
-                            );
+                          onSuccess: ({ mailboxId }) => {
+                            void onNavigateToMailbox(mailboxId);
                           },
                         }
                       );
