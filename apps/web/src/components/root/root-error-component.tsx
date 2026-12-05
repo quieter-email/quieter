@@ -37,7 +37,7 @@ export const RootErrorComponent = ({ error, reset }: ErrorComponentProps) => {
           >
             {reloadRequired ? "Reload page" : "Try again"}
           </Button>
-          <LinkButton to="/" variant="overlay">
+          <LinkButton to="/" variant="secondary">
             Back to inbox
           </LinkButton>
           <Button
@@ -48,7 +48,7 @@ export const RootErrorComponent = ({ error, reset }: ErrorComponentProps) => {
                 href="mailto:support@quieter.email"
               />
             }
-            variant="overlay"
+            variant="secondary"
           >
             Contact support
           </Button>

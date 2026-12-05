@@ -193,7 +193,7 @@ const ColorField = ({
         </SliderPrimitive.Root>
       </div>
       <ActionFooter>
-        <PopoverClose render={<Button size="compact" />}>Done</PopoverClose>
+        <PopoverClose render={<Button size="sm" />}>Done</PopoverClose>
       </ActionFooter>
     </div>
   );

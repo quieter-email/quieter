@@ -864,7 +864,7 @@ export const CalendarEventEditor = ({
                           void respond(response.value);
                         }}
                         size="sm"
-                        variant="chip"
+                        variant="option"
                       >
                         {response.label}
                       </Button>
@@ -887,7 +887,7 @@ export const CalendarEventEditor = ({
                 <span className="flex h-9 items-center">
                   <Icon icon={TextAlignLeftIcon} tone="muted" />
                 </span>
-                <Field className="ml-1.5">
+                <Field className="ml-2.5">
                   <FieldLabel
                     className="sr-only"
                     htmlFor="calendar-event-description"
@@ -895,7 +895,7 @@ export const CalendarEventEditor = ({
                     Description
                   </FieldLabel>
                   <Textarea
-                    variant="compact-prompt"
+                    variant="prompt"
                     rows={1}
                     disabled={meetingDetailsLocked}
                     id="calendar-event-description"
@@ -1079,7 +1079,7 @@ export const CalendarEventEditor = ({
                                   }));
                                 }}
                                 size="icon-sm"
-                                variant="chip"
+                                variant="option"
                               >
                                 <ColorSwatch
                                   color={color}

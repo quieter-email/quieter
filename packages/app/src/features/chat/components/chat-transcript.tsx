@@ -276,7 +276,7 @@ export const ChatTranscript = ({
                 }}
                 pending={olderMessages.status === "loading"}
                 pendingLabel={olderMessagesLabel}
-                size="compact"
+                size="sm"
                 type="button"
                 variant="secondary"
               >
@@ -329,7 +329,7 @@ export const ChatTranscript = ({
               {onRetry === undefined ? null : (
                 <Button
                   onClick={onRetry}
-                  size="compact"
+                  size="sm"
                   type="button"
                   variant="ghost"
                 >

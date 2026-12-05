@@ -1,29 +1,205 @@
 export const CATALOG_GROUPS = [
   { id: "foundations", title: "Foundations" },
-  { id: "actions", title: "Actions and feedback" },
+  { id: "actions", title: "Actions" },
   { id: "inputs", title: "Inputs" },
-  { id: "navigation", title: "Menus and navigation" },
+  { id: "navigation", title: "Navigation" },
+  { id: "overlays", title: "Overlays and feedback" },
   { id: "mail", title: "Mail" },
   { id: "layouts", title: "Layouts" },
-  { id: "data", title: "Data and time" },
+  { id: "data", title: "Data" },
 ] as const;
 
 export type CatalogGroupId = (typeof CATALOG_GROUPS)[number]["id"];
 
 export type CatalogSection = {
-  description?: string;
+  description: string;
   group: CatalogGroupId;
   id: string;
   keywords: readonly string[];
   title: string;
 };
 
-// Listed in the internal route's reading order. The public catalog regroups
-// them by `CATALOG_GROUPS` without changing the order inside each group.
+// The single source for both the public catalog and the internal route. Each
+// section holds one component family, listed in reading order within its group.
 export const CATALOG_SECTIONS = [
   {
     description:
-      "The command palette lists grouped actions with leading icons, compact keycaps and reasons for unavailable actions. Editor suggestions use the popup chrome of the same component.",
+      "Canvas, Panel, Section and Detail build the hierarchy of every view. Action, state and edge colors keep their own roles.",
+    group: "foundations",
+    id: "surfaces",
+    keywords: [
+      "colors",
+      "tokens",
+      "canvas",
+      "panel",
+      "section",
+      "detail",
+      "selection",
+      "border",
+      "divider",
+      "outline",
+    ],
+    title: "Colors and surfaces",
+  },
+  {
+    description:
+      "How the surfaces nest in real views. Each layer sits 8px inside its parent and keeps its own content padding.",
+    group: "foundations",
+    id: "surface-composition",
+    keywords: [
+      "surface",
+      "workspace header",
+      "nesting",
+      "inset",
+      "tray",
+      "chat bubble",
+    ],
+    title: "Surface composition",
+  },
+  {
+    description:
+      "Every size in the product comes from this scale. When a design lands between two steps, take the smaller one.",
+    group: "foundations",
+    id: "typography",
+    keywords: [
+      "type scale",
+      "fonts",
+      "text",
+      "headings",
+      "truncation",
+      "chat message",
+    ],
+    title: "Typography",
+  },
+  {
+    description:
+      "Icons share one stroke weight. Small controls use 14px icons, standard controls 16px.",
+    group: "foundations",
+    id: "icons",
+    keywords: ["icon", "stroke", "sizes", "tone"],
+    title: "Icons",
+  },
+  {
+    description:
+      "One primary action per area. Secondary supports it, ghost stays quiet, destructive marks real loss.",
+    group: "actions",
+    id: "buttons",
+    keywords: [
+      "button",
+      "variants",
+      "icon button",
+      "tooltip",
+      "option",
+      "toolbar",
+      "copy",
+      "disabled",
+      "pending",
+      "link",
+    ],
+    title: "Buttons",
+  },
+  {
+    description:
+      "Categorical colors describe labels and roles. Semantic tones describe status.",
+    group: "actions",
+    id: "pills",
+    keywords: ["pill", "badge", "tag", "chip", "status", "label"],
+    title: "Pills",
+  },
+  {
+    description:
+      "Keycaps list shortcuts in help and menus. Hints sit inside the control they trigger.",
+    group: "actions",
+    id: "keyboard-shortcuts",
+    keywords: ["kbd", "keycaps", "keyboard shortcut", "hint"],
+    title: "Keyboard shortcuts",
+  },
+  {
+    description:
+      "Single and multiline entry, with visible labels and errors at the field.",
+    group: "inputs",
+    id: "text-fields",
+    keywords: [
+      "input",
+      "input group",
+      "field",
+      "label",
+      "textarea",
+      "inline edit",
+      "search",
+      "invalid",
+      "address",
+    ],
+    title: "Text fields",
+  },
+  {
+    description:
+      "Selects, searchable lists, dates, times and colors share one popup surface.",
+    group: "inputs",
+    id: "pickers",
+    keywords: [
+      "select",
+      "searchable select",
+      "time zone",
+      "date picker",
+      "time picker",
+      "calendar",
+      "autocomplete",
+      "color picker",
+      "model picker",
+    ],
+    title: "Pickers and selects",
+  },
+  {
+    description:
+      "Switches apply a setting at once. Checkboxes select items. Toggle groups pick one option.",
+    group: "inputs",
+    id: "choice-controls",
+    keywords: ["switch", "checkbox", "toggle", "toggle group", "segmented"],
+    title: "Choice controls",
+  },
+  {
+    description:
+      "Recipient, prompt and mention fields used while writing mail and chatting.",
+    group: "inputs",
+    id: "composer-fields",
+    keywords: [
+      "composer",
+      "prompt composer",
+      "chat",
+      "token field",
+      "mentions",
+      "recipient",
+      "dictation",
+      "autocomplete field",
+    ],
+    title: "Composer fields",
+  },
+  {
+    description:
+      "Tabs switch views inside a panel. Toolbars hold actions that operate on content.",
+    group: "navigation",
+    id: "tabs-and-toolbars",
+    keywords: ["tabs", "toolbar", "inset toolbar", "editor toolbar"],
+    title: "Tabs and toolbars",
+  },
+  {
+    description:
+      "Dropdown and context menus share item geometry, dividers and highlight.",
+    group: "navigation",
+    id: "menus",
+    keywords: [
+      "dropdown menu",
+      "submenu",
+      "context menu",
+      "scrolling menu",
+      "right click",
+    ],
+    title: "Menus",
+  },
+  {
+    description:
+      "The command palette lists grouped actions with icons, compact keycaps and reasons for unavailable actions.",
     group: "navigation",
     id: "command-menu",
     keywords: ["command palette", "keyboard", "shortcuts", "actions"],
@@ -39,25 +215,82 @@ export const CATALOG_SECTIONS = [
   },
   {
     description:
-      "Canvas, Panel, Section and Detail establish the same hierarchy across every view. Semantic action and state roles remain independent.",
-    group: "foundations",
-    id: "surfaces",
+      "Dialogs and confirmations end in a full-width footer: cancel first, the completing action last.",
+    group: "overlays",
+    id: "dialogs",
     keywords: [
-      "colors",
-      "tokens",
-      "canvas",
-      "panel",
-      "section",
-      "detail",
-      "selection",
+      "dialog",
+      "modal",
+      "alert dialog",
+      "confirmation",
+      "footer actions",
+      "action footer",
     ],
-    title: "Surfaces",
+    title: "Dialogs",
   },
   {
-    group: "foundations",
-    id: "surface-composition",
-    keywords: ["surface", "workspace header", "nesting", "inset", "panel"],
-    title: "Surface composition",
+    description:
+      "Anchored panels for short editors, hover actions and link lists.",
+    group: "overlays",
+    id: "popovers",
+    keywords: ["popover", "hover actions", "anchored editor", "link list"],
+    title: "Popovers",
+  },
+  {
+    description:
+      "Short confirmations after an action, and placeholders while content loads.",
+    group: "overlays",
+    id: "toasts",
+    keywords: [
+      "toast",
+      "notification",
+      "undo",
+      "snackbar",
+      "spinner",
+      "steps",
+      "skeleton",
+      "loading",
+    ],
+    title: "Toasts and progress",
+  },
+  {
+    description: "Expandable details that keep their surrounding layout.",
+    group: "overlays",
+    id: "disclosures",
+    keywords: ["accordion", "collapsible", "transcript", "details"],
+    title: "Disclosures",
+  },
+  {
+    description:
+      "Content enters with a short fade, pop or slide, and holds still under reduced motion.",
+    group: "overlays",
+    id: "motion",
+    keywords: ["entrance", "animation", "reveal", "fade", "slide"],
+    title: "Motion",
+  },
+  {
+    description:
+      "Stacked rows keep two lines, or three with a compact footer. Adaptive rows move onto one line when the list is wide enough.",
+    group: "mail",
+    id: "mail-list-rows",
+    keywords: ["inbox", "list", "row", "attachments", "hover actions"],
+    title: "Mail list rows",
+  },
+  {
+    description:
+      "Sender logos with a letter fallback, sized for rows, headers and references.",
+    group: "mail",
+    id: "sender-avatars",
+    keywords: ["avatar", "sender", "profile picture", "initials"],
+    title: "Sender avatars",
+  },
+  {
+    description:
+      "Due reminders stack at the edge of the sidebar. Hover or pin the stack to see every card.",
+    group: "mail",
+    id: "reminder-stack",
+    keywords: ["reminders", "card stack", "due"],
+    title: "Reminder stack",
   },
   {
     description:
@@ -69,170 +302,7 @@ export const CATALOG_SECTIONS = [
   },
   {
     description:
-      "Sample shared account usage. Hover or focus a category for each team's contribution, or a team for its breakdown.",
-    group: "data",
-    id: "usage-summary",
-    keywords: ["usage", "billing", "bar chart", "breakdown", "teams"],
-    title: "Usage summary",
-  },
-  {
-    group: "data",
-    id: "composition-chart",
-    keywords: ["chart", "share", "donut", "subscriptions"],
-    title: "Composition chart",
-  },
-  {
-    group: "foundations",
-    id: "borders",
-    keywords: ["border", "divider", "separator", "outline"],
-    title: "Borders",
-  },
-  {
-    description:
-      "Product icons share one stroke weight. Small controls use 14px icons, standard controls use 16px, and prominent actions use 20px.",
-    group: "foundations",
-    id: "icons",
-    keywords: ["icon", "stroke", "sizes"],
-    title: "Icons",
-  },
-  {
-    description:
-      "Every size in the product comes from this scale. No arbitrary sizes: if a design lands between two steps, take the smaller one.",
-    group: "foundations",
-    id: "typography",
-    keywords: [
-      "type scale",
-      "fonts",
-      "text",
-      "headings",
-      "truncation",
-      "chat message",
-    ],
-    title: "Typography",
-  },
-  {
-    group: "mail",
-    id: "sender-avatars",
-    keywords: ["avatar", "sender", "profile picture", "initials"],
-    title: "Sender avatars",
-  },
-  {
-    description:
-      "Stacked rows keep two lines, or three with a compact footer. Adaptive rows place the sender, subject, and metadata on one line when their list container is wide enough.",
-    group: "mail",
-    id: "mail-list-rows",
-    keywords: ["inbox", "list", "row", "attachments", "hover actions"],
-    title: "Mail list rows",
-  },
-  {
-    group: "actions",
-    id: "success-feedback",
-    keywords: ["success pulse", "confirmation", "animation"],
-    title: "Success feedback",
-  },
-  {
-    group: "actions",
-    id: "toasts",
-    keywords: ["toast", "notification", "undo", "snackbar"],
-    title: "Toasts",
-  },
-  {
-    group: "actions",
-    id: "buttons",
-    keywords: [
-      "button",
-      "variants",
-      "icon button",
-      "tooltip",
-      "footer actions",
-      "action footer",
-      "copy",
-      "disabled",
-      "dialog",
-      "drawer",
-      "alert dialog",
-    ],
-    title: "Buttons",
-  },
-  {
-    group: "navigation",
-    id: "motion-and-disclosures",
-    keywords: [
-      "dropdown menu",
-      "submenu",
-      "context menu",
-      "accordion",
-      "collapsible",
-      "entrance",
-      "animation",
-      "transcript",
-    ],
-    title: "Motion and disclosures",
-  },
-  {
-    group: "inputs",
-    id: "form-controls",
-    keywords: [
-      "autocomplete",
-      "date picker",
-      "time picker",
-      "calendar",
-      "skeleton",
-      "input",
-      "input group",
-      "inline edit",
-      "color picker",
-      "search",
-      "select",
-      "searchable select",
-      "time zone",
-      "textarea",
-      "dictation",
-      "prompt composer",
-      "chat",
-      "token field",
-      "mentions",
-      "field",
-      "label",
-      "switch",
-      "checkbox",
-    ],
-    title: "Form controls",
-  },
-  {
-    group: "inputs",
-    id: "selection-and-keyboard-controls",
-    keywords: [
-      "link",
-      "tabs",
-      "vertical tabs",
-      "reminders",
-      "card stack",
-      "popover",
-      "model picker",
-      "toggle",
-      "toggle group",
-      "toolbar",
-      "kbd",
-      "keycaps",
-      "keyboard shortcut",
-      "slider",
-      "usage metric",
-      "hover actions",
-    ],
-    title: "Selection and keyboard controls",
-  },
-  {
-    description:
-      "Categorical colors describe labels and roles. Semantic tones describe status.",
-    group: "actions",
-    id: "pills",
-    keywords: ["pill", "badge", "tag", "chip", "status", "label"],
-    title: "Pills",
-  },
-  {
-    description:
-      "Settings wrappers add domain behavior and anchors. Shared layouts own the spacing, type, borders, and row treatments.",
+      "Shared layouts own the spacing, type and row treatments of every settings page.",
     group: "layouts",
     id: "settings-layouts",
     keywords: [
@@ -247,13 +317,7 @@ export const CATALOG_SECTIONS = [
   },
   {
     description:
-      "A shared schedule with overlapping events, all-day rows, keyboard navigation, drag and resize. This example uses sample events.",
-    group: "data",
-    id: "schedule",
-    keywords: ["calendar", "agenda", "week", "month", "day", "events"],
-    title: "Schedule",
-  },
-  {
+      "Small screens replace the sidebar with a compact header and a menu or back button.",
     group: "layouts",
     id: "mobile-header",
     keywords: ["mobile", "header", "back", "sidebar"],
@@ -262,14 +326,48 @@ export const CATALOG_SECTIONS = [
   {
     description:
       "One mark, one statement, one optional next action. Holds still under reduced motion.",
-    group: "actions",
+    group: "layouts",
     id: "empty-state",
     keywords: ["empty", "placeholder", "zero state"],
     title: "Empty state",
   },
+  {
+    description:
+      "Sample shared account usage. Hover or focus a category for each team's contribution, or a team for its breakdown.",
+    group: "data",
+    id: "usage-summary",
+    keywords: ["usage", "billing", "bar chart", "breakdown", "teams"],
+    title: "Usage summary",
+  },
+  {
+    description: "The share and count of each part of a whole.",
+    group: "data",
+    id: "composition-chart",
+    keywords: ["chart", "share", "donut", "subscriptions"],
+    title: "Composition chart",
+  },
+  {
+    description:
+      "Overlapping events, all-day rows, keyboard navigation, drag and resize, on sample events.",
+    group: "data",
+    id: "schedule",
+    keywords: ["calendar", "agenda", "week", "month", "day", "events"],
+    title: "Schedule",
+  },
 ] as const satisfies readonly CatalogSection[];
 
 export type CatalogSectionId = (typeof CATALOG_SECTIONS)[number]["id"];
+
+// Earlier section anchors, so shared links still land on the same content.
+export const CATALOG_ANCHOR_ALIASES: Readonly<
+  Record<string, CatalogSectionId>
+> = {
+  borders: "surfaces",
+  "form-controls": "text-fields",
+  "motion-and-disclosures": "menus",
+  "selection-and-keyboard-controls": "tabs-and-toolbars",
+  "success-feedback": "toasts",
+};
 
 export const CATALOG_INDEX = CATALOG_GROUPS.map((group) => ({
   ...group,

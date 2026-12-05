@@ -40,10 +40,11 @@ export const MailSubviewHeader = ({
           <Button
             aria-label={closeAction.label}
             disabled={closeAction.disabled}
+            chrome="toolbar"
             onClick={handleClose}
             size="icon"
             type="button"
-            variant="toolbar"
+            variant="secondary"
           >
             <Icon aria-hidden icon={Cancel01Icon} />
           </Button>
@@ -54,10 +55,11 @@ export const MailSubviewHeader = ({
           <IconButtonTooltip label="Open sidebar">
             <Button
               aria-label="Open sidebar"
+              chrome="toolbar"
               onClick={onOpenSidebar}
               size="icon"
               type="button"
-              variant="toolbar"
+              variant="secondary"
             >
               <Icon aria-hidden icon={SidebarLeftIcon} />
             </Button>
@@ -77,7 +79,7 @@ export const MailSubviewHeader = ({
         {titleAccessory}
       </div>
       {children}
-      <AssistantSidebarTrigger className="ms-auto" />
+      <AssistantSidebarTrigger className="data-[sidebar-open=true]:-ms-2" />
     </div>
   );
 };

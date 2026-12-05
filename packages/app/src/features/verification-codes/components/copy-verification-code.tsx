@@ -12,7 +12,7 @@ import type { VerificationCode } from "../use-thread-verification-codes";
 
 export const CopyVerificationCode = ({
   verificationCode,
-  size = "compact",
+  size = "sm",
 }: {
   verificationCode: VerificationCode;
   size?: ButtonProps["size"];

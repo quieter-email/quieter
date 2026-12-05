@@ -762,7 +762,7 @@ export const UnifiedInboxPanel = ({
       <Popover>
         <PopoverTrigger
           aria-label="Choose inboxes"
-          render={<Button size="compact" variant="ghost" />}
+          render={<Button size="sm" variant="ghost" />}
         >
           Inboxes ({selectedMailboxes.length})
         </PopoverTrigger>

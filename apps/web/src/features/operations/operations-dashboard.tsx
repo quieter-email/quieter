@@ -41,7 +41,7 @@ export const OperationsDashboard = () => (
             Monitor activity and manage Quieter’s operational settings.
           </SettingsPageHeader>
           <Tabs defaultValue="overview">
-            <TabsList aria-label="Operations views" variant="plain">
+            <TabsList aria-label="Operations views">
               <TabsTab value="overview">
                 <Icon icon={DashboardSquare01Icon} size={15} />
                 Overview

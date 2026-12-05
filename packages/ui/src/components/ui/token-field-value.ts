@@ -80,9 +80,6 @@ export const parseTokenFieldSegments = (
   return segments;
 };
 
-export const serializeTokenFieldSegments = (segments: TokenFieldSegment[]) =>
-  segments.map((segment) => segment.text).join("");
-
 const getTokenRanges = (segments: TokenFieldSegment[]) => {
   const ranges: { end: number; start: number }[] = [];
   let cursor = 0;

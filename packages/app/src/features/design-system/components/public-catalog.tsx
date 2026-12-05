@@ -21,9 +21,13 @@ import { toast } from "@quieter/ui/toast";
 import { WorkspaceSection } from "@quieter/ui/workspace-section";
 import { WorkspaceSidebar } from "@quieter/ui/workspace-sidebar";
 import { useEffect, useState } from "react";
-import type { ReactNode } from "react";
+import type { MouseEvent, ReactNode } from "react";
 
-import { CATALOG_INDEX, searchCatalog } from "../domain/showcase-catalog";
+import {
+  CATALOG_ANCHOR_ALIASES,
+  CATALOG_INDEX,
+  searchCatalog,
+} from "../domain/showcase-catalog";
 import type { CatalogSectionId } from "../domain/showcase-catalog";
 import { ShowcaseSection } from "./showcase-section";
 
@@ -48,10 +52,25 @@ const copySectionLink = async (id: CatalogSectionId, title: string) => {
   }
 };
 
-const goToSection = (id: CatalogSectionId, close?: () => void) => {
-  window.location.assign(`#${id}`);
-  document.querySelector(`#${id}`)?.scrollIntoView();
-  close?.();
+// Scrolls only the catalog's own scroll root. Native fragment navigation and
+// scrollIntoView also scroll clipped ancestors when an example overflows
+// sideways, which shifts the whole panel.
+const scrollToAnchor = (scrollRoot: HTMLElement | null, hash: string) => {
+  const id = CATALOG_ANCHOR_ALIASES[hash] ?? hash;
+  if (scrollRoot === null || !catalogAnchors.has(id)) {
+    return;
+  }
+  const target = document.querySelector(`#${id}`);
+  if (target === null) {
+    return;
+  }
+  scrollRoot.scrollTo({
+    top:
+      target.getBoundingClientRect().top -
+      scrollRoot.getBoundingClientRect().top +
+      scrollRoot.scrollTop -
+      24,
+  });
 };
 
 export const PublicCatalog = ({
@@ -65,6 +84,25 @@ export const PublicCatalog = ({
   const [activeId, setActiveId] = useState<CatalogSectionId>();
   const [scrollRoot, setScrollRoot] = useState<HTMLDivElement | null>(null);
   const results = searchCatalog(query);
+  const goToSection = (id: string) => {
+    window.history.pushState(null, "", `#${id}`);
+    scrollToAnchor(scrollRoot, id);
+  };
+  const onAnchorClick =
+    (id: string, close?: () => void) => (event: MouseEvent<HTMLElement>) => {
+      if (
+        event.button !== 0 ||
+        event.metaKey ||
+        event.ctrlKey ||
+        event.shiftKey ||
+        event.altKey
+      ) {
+        return;
+      }
+      event.preventDefault();
+      goToSection(id);
+      close?.();
+    };
 
   // Sections render on the client, after the browser's own fragment scroll,
   // so a shared link scrolls once here. The observer keeps the index in step
@@ -73,10 +111,11 @@ export const PublicCatalog = ({
     if (scrollRoot === null) {
       return undefined;
     }
-    const hash = window.location.hash.slice(1);
-    if (catalogAnchors.has(hash)) {
-      document.querySelector(`#${hash}`)?.scrollIntoView();
-    }
+    scrollToAnchor(scrollRoot, window.location.hash.slice(1));
+    const onHashChange = () => {
+      scrollToAnchor(scrollRoot, window.location.hash.slice(1));
+    };
+    window.addEventListener("hashchange", onHashChange);
     const visible = new Set<string>();
     const observer = new IntersectionObserver(
       (entries) => {
@@ -102,6 +141,7 @@ export const PublicCatalog = ({
     }
     return () => {
       observer.disconnect();
+      window.removeEventListener("hashchange", onHashChange);
     };
   }, [scrollRoot]);
 
@@ -147,7 +187,8 @@ export const PublicCatalog = ({
                   const first = results[0]?.matches[0];
                   if (event.key === "Enter" && first !== undefined) {
                     event.preventDefault();
-                    goToSection(first.section.id, close);
+                    goToSection(first.section.id);
+                    close?.();
                   }
                 }}
                 placeholder="Search components"
@@ -178,7 +219,7 @@ export const PublicCatalog = ({
                       }
                       key={section.id}
                       nativeButton={false}
-                      onClick={close}
+                      onClick={onAnchorClick(section.id, close)}
                       // oxlint-disable-next-line jsx-a11y/control-has-associated-label -- The shared Button gives the anchor its visible text.
                       render={<a href={`#${section.id}`} />}
                       // oxlint-disable-next-line jsx-a11y/prefer-tag-over-role -- The shared Button renders an anchor through its render slot.
@@ -247,28 +288,26 @@ export const PublicCatalog = ({
                   Try the components behind Quieter’s mail, calendar and chat.
                   Every example runs on sample data and works across themes.
                 </p>
-                <div className="mt-6 grid gap-3 @md:grid-cols-2 @3xl:grid-cols-3">
+                <nav
+                  aria-label="Component groups"
+                  className="mt-6 grid gap-2 @sm:grid-cols-2 @2xl:grid-cols-4"
+                >
                   {CATALOG_INDEX.map((group) => (
                     <Button
                       key={group.id}
                       nativeButton={false}
+                      onClick={onAnchorClick(group.id)}
                       // oxlint-disable-next-line jsx-a11y/control-has-associated-label -- The shared Button gives the anchor its visible text.
                       render={<a href={`#${group.id}`} />}
                       // oxlint-disable-next-line jsx-a11y/prefer-tag-over-role -- The shared Button renders an anchor through its render slot.
                       role="link"
-                      variant="card"
+                      size="sm"
+                      variant="secondary"
                     >
-                      <span className="text-body font-medium">
-                        {group.title}
-                      </span>
-                      <span className="text-body-sm text-muted-fg">
-                        {group.sections
-                          .map((section) => section.title)
-                          .join(", ")}
-                      </span>
+                      {group.title}
                     </Button>
                   ))}
-                </div>
+                </nav>
               </header>
               {CATALOG_INDEX.map((group) => (
                 <section

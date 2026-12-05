@@ -74,12 +74,9 @@ export const AlertDialogCloseButton = ({
   variant = "secondary",
   ...props
 }: ComponentPropsWithoutRef<typeof AlertDialogPrimitive.Close> & {
-  // Close buttons support the core button looks; card, chip, and the other
+  // Close buttons support the core button looks; card, option, and the other
   // special-purpose treatments do not belong in dialog footers.
-  variant?: Exclude<
-    ButtonProps["variant"],
-    "card" | "chip" | "option" | "overlay" | "result"
-  >;
+  variant?: Exclude<ButtonProps["variant"], "card" | "option" | "result">;
 }) => (
   <AlertDialogPrimitive.Close
     className={cn(

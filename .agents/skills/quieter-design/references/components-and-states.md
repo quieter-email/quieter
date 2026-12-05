@@ -26,13 +26,12 @@ The catalog below describes each family's design job. Variant names are examples
 | Boolean | `Switch`, `SwitchThumb` | Familiar track and thumb for an immediate setting |
 | Checkable item | `Checkbox` | Selection or opt-in, including indeterminate state where applicable |
 | One-of-many | `RadioGroup` | Use an actual mutually exclusive choice |
-| Pressed mode or segmented choice | `Toggle`, `ToggleGroup`, button `chip` or `option` | Preserve pressed state and a quiet selection treatment |
+| Pressed mode or segmented choice | `Toggle`, `ToggleGroup`, button `option` | Preserve pressed state and a quiet selection treatment |
 | Tab navigation | `Tabs`, `SelectionIndicator` | Distinguish the selected page without inventing another control style |
 | Slider | `Slider` | Keep thumb, track, range, keyboard support, and state as one control |
 | Status or category | `Pill` | Use state tones for state and categorical tones for labels |
-| User and sender identity | `Avatar`, image/fallback parts, `SenderAvatar` | Prefer sender-specific sizing for mail; preserve robust fallback |
+| Sender identity | `SenderAvatar` | Use `xs` for mail rows and `sm` for message headers; preserve the logo fallback |
 | Modals | `Dialog`, `AlertDialog`, `FullPageDialog` | Ordinary dialog, irreversible confirmation, or full-page editing respectively |
-| Mobile panels | `Drawer` | Use shared mobile geometry and dismissal behavior |
 | Anchored UI | `Popover`, `Tooltip`, dropdown/context menus | Use floating fill, shared edges, motion, and keyboard management |
 | Searchable command surface | `CommandMenu` | Shared command hierarchy, shortcut presentation, and selection behavior |
 | Completing actions | `ActionFooter`, overlay-specific footers | Full-width, equal-share actions in consistent order |
@@ -40,13 +39,12 @@ The catalog below describes each family's design job. Variant names are examples
 | Mail editing | `composer-chrome` exports | Shared field group, writing frame, prompt frame, and action bars |
 | Mail presentation | `MailListRowDetails`, row recipes, selection/metadata parts | Shared row geometry and responsive information order |
 | Thread navigation | `ThreadRail` on current main | Shared proximity, drag, highlight, keyboard, and reduced-motion behavior |
-| Shortcut | `Kbd`, button `keycap` for interactive demos | Static key notation differs from an actual clickable demo key |
+| Shortcut | `Kbd` | Static key notation; buttons show their shortcut through the app's shortcut hint |
 | Disclosure | `Accordion`, `Collapsible` | Preserve expansion semantics and layout behavior |
 | Hierarchy | `Breadcrumbs` | Use navigable hierarchy, not decorative chip rows |
-| Scrolling | `ScrollArea` | Keep the content's scroll owner and overflow behavior deliberate |
 | Visual separation | `Separator` | Use for a meaningful division, not after every row |
 | Data | `BarChart`, `Progress` | Reuse established chart/track treatment and accessible values |
-| Feedback | toast/toaster, `SpinnerIcon`, `SuccessPulse` | Use transient feedback where it explains real state |
+| Feedback | toast/toaster, `SpinnerIcon` | Use transient feedback where it explains real state |
 | User color | `ColorPicker`, `ColorSwatch`, `ThemePicker`, color-mode control | Keep user-supplied colors and app theme choice distinct |
 | Brand | `Brand` and established assets | Preserve artwork proportions and source ownership |
 
@@ -59,17 +57,14 @@ The catalog below describes each family's design job. Variant names are examples
 | Irreversible deletion, removal, or reset | `variant="destructive"` |
 | Quiet inline or icon action | Established `ghost` usage, with clear hover and keyboard state |
 | Intentional edged control | `outline`; do not use it as a generic footer fallback |
-| Header action with Detail-like fill | `variant="toolbar"` |
+| Header action with a filled background | `chrome="toolbar" variant="secondary"` |
 | Header control geometry independent of fill | `chrome="toolbar"` |
 | Large selectable setup option | `variant="card"` |
-| Compact optional field toggle | `variant="chip"` with `aria-pressed` |
-| Segmented option | `variant="option"` with `aria-pressed` |
+| Compact toggle or segmented option | `variant="option"` with `aria-pressed` |
 | Settings or command result | Existing `result` recipe and active state |
 | Inline editable title | Existing `inline-edit` only for its actual inline-edit interaction |
-| Large clickable keyboard demo | `keycap` |
-| Dark atmospheric backdrop | Existing `overlay` treatment when the established caller needs it |
 
-The default button is 32px high with 13px text. The default icon-button box is 32px, with a 16px icon. `sm`, `xs`, `compact`, `lg`, icon sizes, and `auto` exist for different density needs. Do not change a screen's density by selecting smaller controls just to solve a radius defect.
+The default button is 32px high with 13px text. The default icon-button box is 32px, with a 16px icon. `sm`, `xs`, `field`, `text`, icon sizes, and `auto` exist for different density needs. Do not change a screen's density by selecting smaller controls just to solve a radius defect.
 
 Use `size="auto"` for multiline actions. `pending` on a normal button preserves its width while showing progress. It is useful for an actual action that must complete. It is not a reason to add a spinner to every boolean preference.
 

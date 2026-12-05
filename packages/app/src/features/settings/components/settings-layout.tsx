@@ -20,7 +20,6 @@ export {
   SettingsInsetFieldRow,
   SettingsInsetRow,
   SettingsInsetRows,
-  SettingsInsetStackedRow,
   SettingsNavigationRow,
   SettingsPageHeader,
   SettingsRows,

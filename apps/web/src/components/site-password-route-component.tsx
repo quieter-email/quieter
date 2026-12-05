@@ -36,7 +36,7 @@ export const SitePasswordRouteComponent = ({
         {hasSitePasswordError && (
           <Text tone="destructive">That password did not work.</Text>
         )}
-        <Button size="lg" type="submit">
+        <Button size="field" type="submit">
           Unlock site
         </Button>
       </form>

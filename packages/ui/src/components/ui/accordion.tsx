@@ -1,7 +1,7 @@
 "use client";
 
 import { Accordion as AccordionPrimitive } from "@base-ui/react/accordion";
-import type { ComponentPropsWithoutRef, ReactNode } from "react";
+import type { ComponentPropsWithoutRef } from "react";
 
 import { cn } from "../../lib/cn";
 import { measurePressScale, pressScaleClassName } from "../../lib/press-scale";
@@ -32,13 +32,10 @@ export const AccordionHeader = ({
 export const AccordionTrigger = ({
   children,
   className,
-  indicator,
   onKeyDown,
   onPointerDown,
   ...props
-}: ComponentPropsWithoutRef<typeof AccordionPrimitive.Trigger> & {
-  indicator?: ReactNode;
-}) => (
+}: ComponentPropsWithoutRef<typeof AccordionPrimitive.Trigger>) => (
   <AccordionPrimitive.Trigger
     className={cn(
       "group/accordion-trigger flex w-full items-center justify-between gap-3 rounded-section px-4 py-3 text-left text-body font-medium text-fg transition-transform duration-100 ease-out hover:bg-muted focus-visible:bg-muted focus-visible:ring-1 focus-visible:ring-ring focus-visible:outline-hidden motion-reduce:transition-none",
@@ -60,11 +57,7 @@ export const AccordionTrigger = ({
     {...props}
   >
     <span className="min-w-0 flex-1">{children}</span>
-    <span className="shrink-0 text-muted-fg">
-      {indicator ?? (
-        <ChevronDownIcon className="size-4 transition-transform duration-(--app-motion-duration-feedback) ease-(--app-motion-ease-out) group-data-panel-open/accordion-trigger:rotate-180 motion-reduce:transition-none" />
-      )}
-    </span>
+    <ChevronDownIcon className="size-4 shrink-0 text-muted-fg transition-transform duration-(--app-motion-duration-feedback) ease-(--app-motion-ease-out) group-data-panel-open/accordion-trigger:rotate-180 motion-reduce:transition-none" />
   </AccordionPrimitive.Trigger>
 );
 

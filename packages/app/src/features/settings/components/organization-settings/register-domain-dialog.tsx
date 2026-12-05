@@ -165,6 +165,7 @@ export const RegisterDomainForm = ({
                   >
                     <Radio
                       aria-describedby={`domain-mode-description-${option.value}`}
+                      aria-labelledby={`domain-mode-label-${option.value}`}
                       className="mt-1"
                       id={`domain-mode-${option.value}`}
                       value={option.value}
@@ -172,7 +173,10 @@ export const RegisterDomainForm = ({
                       <RadioIndicator />
                     </Radio>
                     <span>
-                      <span className="block text-body font-medium text-fg">
+                      <span
+                        className="block text-body font-medium text-fg"
+                        id={`domain-mode-label-${option.value}`}
+                      >
                         {option.label}
                       </span>
                       <span

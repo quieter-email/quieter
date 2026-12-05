@@ -137,8 +137,7 @@ const rowClassName =
 // The 24px drag handle overflows the narrower gutter into the row padding so
 // the group caret can sit closer to it without the two targets overlapping.
 const gutterCellClassName = "flex w-4 shrink-0 justify-center";
-const caretCellClassName =
-  "me-0.5 flex w-3 shrink-0 items-center justify-center";
+const caretCellClassName = "flex w-4 shrink-0 items-center justify-center";
 const nameCellClassName =
   "flex min-w-0 flex-1 items-center gap-1.5 self-stretch @sm:w-1/3 @sm:flex-none";
 const promptCellClassName = "hidden min-w-0 flex-1 items-center @sm:flex";
@@ -815,7 +814,6 @@ export const LabelsWorkspacePanel = ({
                 onClick={() => {
                   setEditor({ id: label.id, kind: "label", mode: "rename" });
                 }}
-                size="inline-field"
                 variant="inline-edit"
               >
                 <span className="truncate">{label.name}</span>
@@ -859,7 +857,6 @@ export const LabelsWorkspacePanel = ({
                 onClick={() => {
                   setAutomationLabelId(label.id);
                 }}
-                size="inline-field"
                 variant="inline-edit"
               >
                 <Text as="span" size="sm" tone="muted" truncate>
@@ -890,7 +887,7 @@ export const LabelsWorkspacePanel = ({
                     enabled,
                   });
                 }}
-                size="xs"
+                size="sm"
               >
                 <SwitchThumb />
               </Switch>
@@ -1145,7 +1142,7 @@ export const LabelsWorkspacePanel = ({
                           onClick={() => {
                             toggleGroup(group.id);
                           }}
-                          size="icon-2xs"
+                          size="icon-xs"
                           className="shrink-0"
                           variant="ghost"
                         >
@@ -1155,7 +1152,7 @@ export const LabelsWorkspacePanel = ({
                               { "rotate-90": showChildren }
                             )}
                           >
-                            <ChevronRightIcon viewBox="-4 -4 24 24" />
+                            <ChevronRightIcon />
                           </span>
                         </Button>
                       </IconButtonTooltip>
@@ -1221,7 +1218,6 @@ export const LabelsWorkspacePanel = ({
                             mode: "rename",
                           });
                         }}
-                        size="inline-field"
                         variant="inline-edit"
                       >
                         <span className="truncate">{group.name}</span>

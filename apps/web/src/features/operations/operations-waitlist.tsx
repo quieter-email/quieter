@@ -112,12 +112,11 @@ export const OperationsWaitlist = () => {
                 setPages([]);
               }
             }}
-            size="compact"
             value={[filter]}
             variant="subtle"
           >
             {filters.map(({ label, value }) => (
-              <Toggle key={value} size="compact" value={value}>
+              <Toggle key={value} value={value}>
                 {label}
               </Toggle>
             ))}

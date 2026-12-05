@@ -8,8 +8,6 @@ import { buttonVariants } from "./button";
 import { overlaySurfaceClassName } from "./overlay-chrome";
 
 export const FullPageDialog = DialogPrimitive.Root;
-export const FullPageDialogTrigger = DialogPrimitive.Trigger;
-
 export const FullPageDialogContent = ({
   children,
   className,
@@ -56,16 +54,6 @@ export const FullPageDialogTitle = ({
 }: ComponentPropsWithoutRef<typeof DialogPrimitive.Title>) => (
   <DialogPrimitive.Title
     className={cn("text-body-lg font-medium", className)}
-    {...props}
-  />
-);
-
-export const FullPageDialogDescription = ({
-  className,
-  ...props
-}: ComponentPropsWithoutRef<typeof DialogPrimitive.Description>) => (
-  <DialogPrimitive.Description
-    className={cn("text-body text-muted-fg", className)}
     {...props}
   />
 );

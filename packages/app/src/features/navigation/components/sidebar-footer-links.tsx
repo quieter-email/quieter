@@ -70,17 +70,14 @@ const SidebarHelpMenu = ({
       ]}
     >
       <DropdownMenu onOpenChange={setIsOpen} open={isOpen}>
-        <div className="relative shrink-0 rounded-md hover:bg-control-hover">
-          <IconButtonTooltip label="Help and legal">
-            <DropdownMenuTrigger
-              appearance="icon-transparent"
-              aria-label="Help and legal"
-              className="relative z-10"
-            >
-              <Icon aria-hidden icon={HelpCircleIcon} />
-            </DropdownMenuTrigger>
-          </IconButtonTooltip>
-        </div>
+        <IconButtonTooltip label="Help and legal">
+          <DropdownMenuTrigger
+            aria-label="Help and legal"
+            render={<Button size="icon-sm" variant="ghost" />}
+          >
+            <Icon aria-hidden icon={HelpCircleIcon} />
+          </DropdownMenuTrigger>
+        </IconButtonTooltip>
         <DropdownMenuContent align="end" side="top" size="compact">
           <DropdownMenuItem
             onSelect={() => {

@@ -297,7 +297,7 @@ export const MessageAttachments = ({
                     setCalendarAttachment(attachment);
                   }}
                   title={attachment.fileName}
-                  size="compact"
+                  size="sm"
                   type="button"
                   variant="secondary"
                 >
@@ -337,7 +337,7 @@ export const MessageAttachments = ({
                       ? `Downloading ${attachment.fileName}`
                       : attachment.fileName
                   }
-                  size="compact"
+                  size="sm"
                   type="button"
                   variant="secondary"
                 >

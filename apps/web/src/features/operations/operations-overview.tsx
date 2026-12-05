@@ -287,7 +287,7 @@ const BreakdownCard = ({
 }) => {
   if (loading) {
     return (
-      <Surface className="min-w-0" padding="comfortable">
+      <Surface className="min-w-0">
         <div className="space-y-4">
           <header className="space-y-1">
             <Text as="h3" size="sm" weight="medium">
@@ -304,7 +304,7 @@ const BreakdownCard = ({
   }
   if (failed) {
     return (
-      <Surface className="min-w-0" padding="comfortable">
+      <Surface className="min-w-0">
         <Text size="caption" tone="muted">
           {label} didn’t load.
         </Text>
@@ -459,7 +459,7 @@ const CurrentTotals = ({
     },
   ];
   return (
-    <Surface padding="comfortable">
+    <Surface>
       <section aria-labelledby="operations-totals" className="space-y-3">
         <Text as="h2" id="operations-totals" size="sm" weight="medium">
           Current totals
@@ -735,12 +735,11 @@ export const OperationsOverview = () => {
                   setView(next.value);
                 }
               }}
-              size="compact"
               value={[view]}
               variant="subtle"
             >
               {activityViews.map(({ label, value }) => (
-                <Toggle key={value} size="compact" value={value}>
+                <Toggle key={value} value={value}>
                   {label}
                 </Toggle>
               ))}
@@ -748,7 +747,7 @@ export const OperationsOverview = () => {
           </div>
           <div className="grid gap-3 lg:grid-cols-2">
             {activityCharts.map(({ description, series, title }) => (
-              <Surface className="min-w-0" key={title} padding="comfortable">
+              <Surface className="min-w-0" key={title}>
                 <div className="space-y-4">
                   <header className="space-y-1">
                     <Text as="h3" size="sm" weight="medium">

@@ -67,7 +67,7 @@ export const RelatedEmails = ({
                 void state.cancelSearch();
                 onClose();
               }}
-              size="compact"
+              size="sm"
               type="button"
               variant="secondary"
             >

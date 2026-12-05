@@ -26,7 +26,7 @@ export const CompositionChart = ({
     return { label, style, value };
   });
   return (
-    <Surface padding="comfortable">
+    <Surface>
       <figure className="space-y-4">
         <figcaption className="space-y-1">
           <Text as="h3" size="sm" weight="medium">
