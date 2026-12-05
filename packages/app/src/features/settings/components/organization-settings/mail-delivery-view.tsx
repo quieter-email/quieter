@@ -3,11 +3,15 @@
 import type { FullOrganization } from "@quieter/app/features/settings/components/organization-settings/domain";
 import {
   getMailTrackingSettingsQueryKey,
+  gmailMailActivityQueryOptions,
   mailDeliveryMetricsQueryOptions,
   mailTrackingSettingsQueryOptions,
 } from "@quieter/app/features/settings/components/organization-settings/mail-delivery";
 import type { MailDeliveryMetricsRange } from "@quieter/app/features/settings/components/organization-settings/mail-delivery";
-import { MailDeliveryMetrics } from "@quieter/app/features/settings/components/organization-settings/mail-delivery-metrics";
+import {
+  GmailMailActivity,
+  MailDeliveryMetrics,
+} from "@quieter/app/features/settings/components/organization-settings/mail-delivery-metrics";
 import {
   SettingsCard,
   SettingsLoadingState,
@@ -23,6 +27,8 @@ import { cn } from "@quieter/ui/cn";
 import {
   Select,
   SelectContent,
+  SelectGroup,
+  SelectGroupLabel,
   SelectItem,
   SelectList,
   SelectScrollDownArrow,
@@ -36,6 +42,18 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { ReactNode } from "react";
 import { useState } from "react";
 
+type DeliverySource =
+  | { kind: "team" }
+  | { kind: "managed"; mailboxId: string }
+  | { kind: "gmail"; mailboxId: string };
+
+type DeliverySourceOption = {
+  label: string;
+  source: DeliverySource;
+  triggerLabel: string;
+  value: string;
+};
+
 export const MailDeliveryView = ({
   canManage,
   organization,
@@ -46,19 +64,52 @@ export const MailDeliveryView = ({
 }) => {
   const queryClient = useQueryClient();
   const [range, setRange] = useState<MailDeliveryMetricsRange>("7d");
-  const [mailboxId, setMailboxId] = useState<string>("");
+  const [selectedValue, setSelectedValue] = useState("");
 
-  const { data: mailboxes } = useQuery({
-    ...mailboxesQueryOptions(),
-    enabled: canManage,
-  });
-  const managedMailboxes = (mailboxes?.groups ?? [])
+  const { data: mailboxes } = useQuery(mailboxesQueryOptions());
+  const teamMailboxes = (mailboxes?.groups ?? [])
     .flatMap((group) => group.mailboxes)
+    .filter((mailbox) => mailbox.organizationId === organization.id);
+  const teamOptions: DeliverySourceOption[] = canManage
+    ? [
+        {
+          label: "All team mail",
+          source: { kind: "team" },
+          triggerLabel: "All team mail",
+          value: "",
+        },
+        ...teamMailboxes
+          .filter((mailbox) => mailbox.provider === "managed")
+          .map((mailbox): DeliverySourceOption => {
+            const label = mailbox.displayName ?? mailbox.emailAddress;
+            return {
+              label,
+              source: { kind: "managed", mailboxId: mailbox.id },
+              triggerLabel: label,
+              value: mailbox.id,
+            };
+          }),
+      ]
+    : [];
+  const gmailOptions = teamMailboxes
     .filter(
       (mailbox) =>
-        mailbox.provider === "managed" &&
-        mailbox.organizationId === organization.id
-    );
+        mailbox.provider === "gmail" && mailbox.connectionStatus === "connected"
+    )
+    .map((mailbox): DeliverySourceOption => {
+      const label = mailbox.displayName ?? mailbox.emailAddress;
+      return {
+        label,
+        source: { kind: "gmail", mailboxId: mailbox.id },
+        triggerLabel: `Gmail: ${label}`,
+        value: mailbox.id,
+      };
+    });
+  const sourceOptions = [...teamOptions, ...gmailOptions];
+  const selectedOption =
+    sourceOptions.find((option) => option.value === selectedValue) ??
+    sourceOptions[0];
+  const source = selectedOption?.source;
 
   const {
     data: trackingSettings,
@@ -70,10 +121,24 @@ export const MailDeliveryView = ({
     enabled: canManage,
   });
 
-  const { data: metrics, isError: isMetricsError } = useQuery({
-    ...mailDeliveryMetricsQueryOptions(organization.id, range, mailboxId),
-    enabled: canManage,
+  const managedMetricsQuery = useQuery({
+    ...mailDeliveryMetricsQueryOptions(
+      organization.id,
+      range,
+      source?.kind === "managed" ? source.mailboxId : undefined
+    ),
+    enabled: canManage && source !== undefined && source.kind !== "gmail",
   });
+  const gmailActivityQuery = useQuery({
+    ...gmailMailActivityQueryOptions(
+      organization.id,
+      source?.kind === "gmail" ? source.mailboxId : "",
+      range
+    ),
+    enabled: source?.kind === "gmail",
+  });
+  const sourceQuery =
+    source?.kind === "gmail" ? gmailActivityQuery : managedMetricsQuery;
 
   const invalidate = async () => {
     await queryClient.invalidateQueries({
@@ -102,7 +167,7 @@ export const MailDeliveryView = ({
             settingsSurfaceVariants({ variant: "padding" })
           )}
         >
-          Only admins and owners can manage delivery settings and metrics.
+          Only admins and owners can manage delivery settings and team metrics.
         </p>
       </SettingsCard>
     );
@@ -179,14 +244,7 @@ export const MailDeliveryView = ({
     );
   }
 
-  const showMetrics = metrics !== undefined && !isMetricsError;
-  const mailboxOptions = [
-    { label: "All team mail", value: "" },
-    ...managedMailboxes.map((mailbox) => ({
-      label: mailbox.displayName ?? mailbox.emailAddress ?? mailbox.id,
-      value: mailbox.id,
-    })),
-  ];
+  const showMetrics = sourceQuery.data !== undefined && !sourceQuery.isError;
   const rangeOptions = [
     { label: "Last 7 days", value: "7d" },
     { label: "Last 30 days", value: "30d" },
@@ -195,25 +253,30 @@ export const MailDeliveryView = ({
   return (
     <div className={settingsSurfaceVariants({ variant: "page" })}>
       <SettingsPageHeader title="Delivery">
-        Delivery and engagement for your team mail.
+        {source?.kind === "gmail"
+          ? "Activity for your Gmail mailbox."
+          : "Delivery and engagement for your team mail."}
       </SettingsPageHeader>
 
-      {canManage ? (
+      {selectedOption === undefined ? null : (
         <section className="flex flex-col gap-4">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <Text as="h2" size="sm" truncate weight="medium">
               Overview
             </Text>
             <div className="flex min-w-0 flex-wrap items-center gap-2">
-              {managedMailboxes.length > 0 ? (
+              {sourceOptions.some((option) => option.value !== "") ? (
                 <Select
-                  items={mailboxOptions}
+                  items={sourceOptions.map((option) => ({
+                    label: option.triggerLabel,
+                    value: option.value,
+                  }))}
                   onValueChange={(value) => {
                     if (value !== null) {
-                      setMailboxId(value);
+                      setSelectedValue(value);
                     }
                   }}
-                  value={mailboxId}
+                  value={selectedOption.value}
                 >
                   <SelectTrigger
                     aria-label="Mailbox"
@@ -225,11 +288,28 @@ export const MailDeliveryView = ({
                   <SelectContent>
                     <SelectScrollUpArrow />
                     <SelectList>
-                      {mailboxOptions.map((option) => (
-                        <SelectItem key={option.value} value={option.value}>
-                          {option.label}
-                        </SelectItem>
-                      ))}
+                      {teamOptions.length > 0 ? (
+                        <SelectGroup>
+                          {gmailOptions.length > 0 ? (
+                            <SelectGroupLabel>Team</SelectGroupLabel>
+                          ) : null}
+                          {teamOptions.map((option) => (
+                            <SelectItem key={option.value} value={option.value}>
+                              {option.label}
+                            </SelectItem>
+                          ))}
+                        </SelectGroup>
+                      ) : null}
+                      {gmailOptions.length > 0 ? (
+                        <SelectGroup>
+                          <SelectGroupLabel>Your Gmail</SelectGroupLabel>
+                          {gmailOptions.map((option) => (
+                            <SelectItem key={option.value} value={option.value}>
+                              {option.label}
+                            </SelectItem>
+                          ))}
+                        </SelectGroup>
+                      ) : null}
                     </SelectList>
                     <SelectScrollDownArrow />
                   </SelectContent>
@@ -246,7 +326,7 @@ export const MailDeliveryView = ({
               >
                 <SelectTrigger
                   aria-label="Time range"
-                  className="w-30"
+                  className="w-32"
                   size="sm"
                 >
                   <SelectValue />
@@ -270,13 +350,25 @@ export const MailDeliveryView = ({
               })}
               inert={!showMetrics}
             >
-              <MailDeliveryMetrics metrics={metrics} range={range} />
+              {source?.kind === "gmail" ? (
+                <GmailMailActivity
+                  activity={gmailActivityQuery.data}
+                  range={range}
+                />
+              ) : (
+                <MailDeliveryMetrics
+                  metrics={managedMetricsQuery.data}
+                  range={range}
+                />
+              )}
             </div>
             {!showMetrics && (
               <div className="col-start-1 row-start-1 grid place-items-center">
-                {isMetricsError ? (
+                {sourceQuery.isError ? (
                   <Text role="alert" tone="destructive">
-                    Could not load delivery metrics.
+                    {source?.kind === "gmail"
+                      ? "Could not load Gmail activity."
+                      : "Could not load delivery metrics."}
                   </Text>
                 ) : (
                   <SettingsLoadingState label="Loading metrics" />
@@ -285,7 +377,7 @@ export const MailDeliveryView = ({
             )}
           </div>
         </section>
-      ) : null}
+      )}
 
       <SettingsSection title="Tracking">{content}</SettingsSection>
     </div>

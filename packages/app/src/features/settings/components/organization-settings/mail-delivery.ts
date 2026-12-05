@@ -48,3 +48,24 @@ export const mailDeliveryMetricsQueryOptions = (
     queryKey: getMailDeliveryMetricsQueryKey(organizationId, range, mailboxId),
     staleTime: 60_000,
   });
+
+export const gmailMailActivityQueryOptions = (
+  organizationId: string,
+  mailboxId: string,
+  range: MailDeliveryMetricsRange
+) =>
+  queryOptions({
+    queryFn: async ({ signal }) =>
+      await rpc.organization.getGmailMailActivity(
+        { mailboxId, organizationId, range },
+        { signal }
+      ),
+    queryKey: [
+      "organization",
+      organizationId,
+      "gmail-mail-activity",
+      mailboxId,
+      range,
+    ] as const,
+    staleTime: 60_000,
+  });

@@ -128,6 +128,7 @@ export const createHeldSendDatabase = async () => {
         PRIMARY KEY ("mailboxId", "userId", "sendOperationId")
       );
       CREATE TABLE "gmailComposeOperation" (
+        "acceptedAt" timestamp,
         "createdAt" timestamp NOT NULL,
         "draftId" text,
         "followUpReminder" jsonb,
