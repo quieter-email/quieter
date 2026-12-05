@@ -34,6 +34,10 @@ const targetsSchema = z.object({
     .string()
     .regex(/^[\w-]+$/u)
     .optional(),
+  mailDispatchWorker: z
+    .string()
+    .regex(/^[\w-]+$/u)
+    .optional(),
   publicSiteWorker: z
     .string()
     .regex(/^[\w-]+$/u)
@@ -307,6 +311,7 @@ export const securePrivateReleaseWorkers = async (input: {
   const {
     actionDeploymentTargets: targets,
     mailApiWorker,
+    mailDispatchWorker,
     publicSiteWorker,
   } = targetsSchema.parse(
     JSON.parse(await readFile(input.outputsFile, "utf-8"))
@@ -316,9 +321,12 @@ export const securePrivateReleaseWorkers = async (input: {
     [
       ...WEB_RELEASE_SLOTS.map(({ serviceName }) => serviceName),
       targets.workers.gmailProcessing,
-      ...[mailApiWorker, publicSiteWorker, targets.workers.mcp].filter(
-        (worker) => worker !== undefined
-      ),
+      ...[
+        mailApiWorker,
+        mailDispatchWorker,
+        publicSiteWorker,
+        targets.workers.mcp,
+      ].filter((worker) => worker !== undefined),
     ].map(async (serviceName) => {
       const route = `scripts/${serviceName}/subdomain`;
       const subdomain = subdomainSchema.parse(await api(route));

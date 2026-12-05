@@ -57,16 +57,17 @@ export const createInfrastructure = async (input: {
       "Mail maintenance event cutover requires the mail dispatch Worker."
     );
   }
-  if (context.env.QUIETER_MAIL_DISPATCH_ENABLED === true) {
-    createMailDispatchWorker({
-      appDatabase,
-      gmailProcessor: gmail.processingWorker,
-      maintenanceScript: mailMaintenance.worker.nodes.worker.scriptName,
-      secretBindings,
-      secretResources,
-      updates,
-    });
-  }
+  const mailDispatchWorker =
+    context.env.QUIETER_MAIL_DISPATCH_ENABLED === true
+      ? createMailDispatchWorker({
+          appDatabase,
+          gmailProcessor: gmail.processingWorker,
+          maintenanceScript: mailMaintenance.worker.nodes.worker.scriptName,
+          secretBindings,
+          secretResources,
+          updates,
+        })
+      : undefined;
   const mail = await createMailResources(context, secretResources, updates.url);
   await createMailDomainCleanup(context, secretResources);
   const web = createWeb(
@@ -134,6 +135,7 @@ export const createInfrastructure = async (input: {
       context.gmailPubSubEnvironment.GMAIL_PUBSUB_PUSH_AUDIENCE || null,
     mailApiWorker: web.mailApiWorker,
     mailBucket: mail.mailBucket.name,
+    mailDispatchWorker,
     mailIngestTokenSecretName: mail.mailIngressToken.name,
     mailIngressUrl: mail.mailIngress.url,
     mailOutboundConfigurationSetName:
