@@ -164,18 +164,15 @@ export const ManagedMailboxAccessSection = ({
           className={cn("mb-2.5", { "mt-2.5": !canManageAccess })}
           density="compact"
         >
-          {ownerUserId === null ? null : (
-            <MailboxAccessRow
-              description={getPersonDescription(ownerUserId, ownerEmail ?? "")}
-              grant={{ kind: "person", role: "manager", userId: ownerUserId }}
-              readOnly
-              title={
+          {ownerUserId === null
+            ? null
+            : renderRow(
+                { kind: "person", role: "manager", userId: ownerUserId },
                 [ownerName?.trim() ?? "", ownerEmail ?? ""].find(
                   (value) => value !== ""
-                ) ?? "Unknown owner"
-              }
-            />
-          )}
+                ) ?? "Unknown owner",
+                getPersonDescription(ownerUserId, ownerEmail ?? "")
+              )}
           {directGrants.map((grant) =>
             renderRow(
               { kind: "person", role: grant.role, userId: grant.userId },

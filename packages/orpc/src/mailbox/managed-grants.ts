@@ -53,6 +53,31 @@ const getManagedMailboxRecord = async (
 ) => {
   const [record] = await database
     .select({
+      canAssignFirstOwner: sql<boolean>`(
+        ${mailbox.managedOwnerUserId} is null
+        and not exists (
+          select 1 from ${mailboxOwnership}
+          where ${mailboxOwnership.mailboxId} = ${mailbox.id}
+        )
+        and not exists (
+          select 1 from ${mailboxGrant}
+          join ${member} on ${member.id} = ${mailboxGrant.memberId}
+            and ${member.userId} = ${mailboxGrant.userId}
+          where ${mailboxGrant.mailboxId} = ${mailbox.id}
+            and ${mailboxGrant.role} = 'manager'
+            and ${member.organizationId} = ${mailbox.organizationId}
+        )
+        and not exists (
+          select 1 from ${mailboxDivisionGrant}
+          join ${organizationDivision} on ${organizationDivision.id} = ${mailboxDivisionGrant.divisionId}
+          join ${organizationDivisionMember} on ${organizationDivisionMember.divisionId} = ${organizationDivision.id}
+          join ${member} on ${member.id} = ${organizationDivisionMember.memberId}
+          where ${mailboxDivisionGrant.mailboxId} = ${mailbox.id}
+            and ${mailboxDivisionGrant.role} = 'manager'
+            and ${organizationDivision.organizationId} = ${mailbox.organizationId}
+            and ${member.organizationId} = ${mailbox.organizationId}
+        )
+      )`,
       displayName: mailbox.displayName,
       divisionId: mailbox.divisionId,
       emailAddress: mailbox.emailAddress,
@@ -579,10 +604,8 @@ export const getManagedMailboxDetails = async (input: {
   mailboxId: string;
   userId: string;
 }) => {
-  const selectedMailbox = await assertManagedMailboxConfigurator(
-    input.mailboxId,
-    input.userId
-  );
+  const { canAssignFirstOwner, ...selectedMailbox } =
+    await assertManagedMailboxConfigurator(input.mailboxId, input.userId);
   const [
     authorized,
     directGrants,
@@ -731,7 +754,7 @@ export const getManagedMailboxDetails = async (input: {
     accessByUser.set(userId, access);
   }
   return {
-    canManageAccess: authorized?.role === "manager",
+    canManageAccess: authorized?.role === "manager" || canAssignFirstOwner,
     directGrants,
     divisionGrants: selectedMailbox.ownerUserId === null ? divisionGrants : [],
     mailbox: {
@@ -896,7 +919,24 @@ export const changeManagedMailboxAccess = async (input: {
     const selectedMailbox = await getAuthorizedManagedMailbox(
       { mailboxId, requiredRoles: ["manager"], userId },
       tx
-    );
+    ).catch(async (error: unknown) => {
+      if (
+        !(error instanceof ORPCError && error.code === "NOT_FOUND") ||
+        grant.kind !== "person" ||
+        grant.role !== "manager"
+      ) {
+        throw error;
+      }
+      const record = await getManagedMailboxRecord(mailboxId, tx);
+      if (!record.canAssignFirstOwner) {
+        throw error;
+      }
+      await assertOrganizationManager(
+        { organizationId: record.organizationId, userId },
+        tx
+      );
+      return record;
+    });
     const scope = { mailboxId, organizationId: selectedMailbox.organizationId };
     // Grant deletions also enroll through a database trigger for membership cascades.
     const enqueueAfterChange = grant.role !== null || grant.kind === "everyone";
@@ -907,22 +947,17 @@ export const changeManagedMailboxAccess = async (input: {
           .where(eq(mailbox.id, mailboxId))
       : [];
     const previousRecipients = await listMailUpdateRecipients(mailboxId, tx);
-    if (selectedMailbox.ownerUserId !== null) {
-      if (
-        grant.kind === "person" &&
-        selectedMailbox.ownerUserId === grant.userId
-      ) {
-        throw new ORPCError("BAD_REQUEST", {
-          message: "Add another owner before changing this owner's access.",
-        });
-      }
-      if (grant.role !== null) {
-        await materializeLegacyMailboxOwner(
-          tx,
-          scope,
-          selectedMailbox.ownerUserId
-        );
-      }
+    if (
+      selectedMailbox.ownerUserId !== null &&
+      (grant.role !== null ||
+        (grant.kind === "person" &&
+          grant.userId === selectedMailbox.ownerUserId))
+    ) {
+      await materializeLegacyMailboxOwner(
+        tx,
+        scope,
+        selectedMailbox.ownerUserId
+      );
     }
     await writeMailboxAccessGrant(tx, scope, grant);
 
