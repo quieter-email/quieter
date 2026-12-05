@@ -72,7 +72,7 @@ const filterRowNames = {
   bcc: "Bcc",
   cc: "Cc",
   content: "Content",
-  filename: "File name",
+  filename: "File",
   from: "From",
   has: "Has",
   header: "Header",
@@ -215,17 +215,25 @@ const FilterRow = ({
     filter.type !== "is" && filter.type !== "has" && filter.type !== "label";
   const editingDate =
     editing && isSearchDateType(filter.type) && onUpdate !== undefined;
-  const rowName = editingDate ? "Date" : title;
+  const isRelativeDate =
+    filter.type === "older_than" || filter.type === "newer_than";
+  const rowName = editingDate || isRelativeDate ? "Date" : title;
   const rowTitle = (
-    <>
-      <span className="grid size-3.5 shrink-0 place-items-center">{icon}</span>
-      <span className="w-11 shrink-0 text-muted-fg">{rowName}</span>
-    </>
+    <span
+      className={cn("flex shrink-0 items-center gap-2 self-start", {
+        "h-7": editingDate,
+        "h-lh": !editingDate,
+      })}
+    >
+      <span className="grid size-3.5 place-items-center">{icon}</span>
+      <span className="w-13 whitespace-nowrap text-muted-fg">{rowName}</span>
+    </span>
   );
   const rowValue = (
     <span className="min-w-0 flex-1 wrap-anywhere">
       {removed && <span className="text-muted-fg">Remove </span>}
       {isNegated && <span className="text-muted-fg">Not </span>}
+      {isRelativeDate && <span className="text-muted-fg">{title} </span>}
       {value || <span className="text-muted-fg">Enter a value</span>}
     </span>
   );
@@ -243,7 +251,7 @@ const FilterRow = ({
   let heading: ReactNode;
   if (editingDate) {
     heading = (
-      <div className="flex min-h-8 min-w-0 flex-1 items-center gap-2 px-2.5 text-body-sm">
+      <div className="flex min-h-8 min-w-0 flex-1 items-center gap-2 px-2.5 py-0.5 text-body-sm">
         {rowTitle}
         <MessageSearchDateControls
           dateTypes={availableDateTypes}
@@ -294,53 +302,55 @@ const FilterRow = ({
       data-search-row-id={id}
       ref={rowRef}
     >
-      <div className="flex min-w-0 items-center gap-0.5 pe-1">
+      <div className="flex min-w-0 items-start gap-0.5 pe-1">
         {heading}
-        {editing && onUpdate && (
-          <IconButtonTooltip
-            label={isNegated ? "Include filter" : "Exclude filter"}
-          >
-            <Button
-              aria-label={
-                isNegated
-                  ? `Include ${title} filter`
-                  : `Exclude ${title} filter`
-              }
-              aria-pressed={isNegated}
-              onClick={() => {
-                onUpdate({ ...filter, negated: !isNegated });
-              }}
-              size="icon-xs"
-              variant="ghost"
+        <div className="flex h-8 shrink-0 items-center gap-0.5 empty:hidden">
+          {editing && onUpdate && (
+            <IconButtonTooltip
+              label={isNegated ? "Include filter" : "Exclude filter"}
             >
-              <Icon aria-hidden icon={MinusSignCircleIcon} />
-            </Button>
-          </IconButtonTooltip>
-        )}
-        {onReset && !editing && (
-          <IconButtonTooltip label="Undo filter change">
-            <Button
-              aria-label={`Undo change to ${title} filter`}
-              onClick={onReset}
-              size="icon-xs"
-              variant="ghost"
-            >
-              <Icon aria-hidden icon={ArrowTurnBackwardIcon} />
-            </Button>
-          </IconButtonTooltip>
-        )}
-        {onRemove && (
-          <IconButtonTooltip label="Remove filter">
-            <Button
-              aria-label={`Remove ${title} filter`}
-              onClick={onRemove}
-              size="icon-xs"
-              variant="ghost"
-            >
-              <Icon aria-hidden icon={Cancel01Icon} />
-            </Button>
-          </IconButtonTooltip>
-        )}
+              <Button
+                aria-label={
+                  isNegated
+                    ? `Include ${title} filter`
+                    : `Exclude ${title} filter`
+                }
+                aria-pressed={isNegated}
+                onClick={() => {
+                  onUpdate({ ...filter, negated: !isNegated });
+                }}
+                size="icon-xs"
+                variant="ghost"
+              >
+                <Icon aria-hidden icon={MinusSignCircleIcon} />
+              </Button>
+            </IconButtonTooltip>
+          )}
+          {onReset && !editing && (
+            <IconButtonTooltip label="Undo filter change">
+              <Button
+                aria-label={`Undo change to ${title} filter`}
+                onClick={onReset}
+                size="icon-xs"
+                variant="ghost"
+              >
+                <Icon aria-hidden icon={ArrowTurnBackwardIcon} />
+              </Button>
+            </IconButtonTooltip>
+          )}
+          {onRemove && (
+            <IconButtonTooltip label="Remove filter">
+              <Button
+                aria-label={`Remove ${title} filter`}
+                onClick={onRemove}
+                size="icon-xs"
+                variant="ghost"
+              >
+                <Icon aria-hidden icon={Cancel01Icon} />
+              </Button>
+            </IconButtonTooltip>
+          )}
+        </div>
       </div>
       {editing && onUpdate && (
         <div className={cn("px-2 pt-1 pb-2", { "pt-2": editingDate })}>
