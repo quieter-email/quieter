@@ -6,6 +6,7 @@ import {
   organizationMailboxPreferences,
 } from "@quieter/database/schema";
 import { and, eq, exists, or, sql } from "drizzle-orm";
+import { QueryBuilder } from "drizzle-orm/pg-core";
 import { z } from "zod";
 
 export const mailboxPreferenceKeySchema = z.enum([
@@ -51,7 +52,7 @@ export const mailboxAutomationPreferenceDefaultsJoin = and(
     and(
       eq(mailbox.provider, "gmail"),
       exists(
-        db
+        new QueryBuilder()
           .select({ id: member.id })
           .from(member)
           .where(
