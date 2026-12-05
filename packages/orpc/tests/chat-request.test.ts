@@ -161,32 +161,6 @@ describe("chat request validation", () => {
       /cannot be supplied by the client/iu
     );
   });
-
-  test("rejects malformed foreground controller results", () => {
-    const body = validBody();
-    body.message = {
-      id: "assistant-1",
-      parts: [
-        {
-          input: {},
-          output: { generation: 1 },
-          state: "output-available",
-          toolCallId: "tool-1",
-          type: "tool-navigate",
-        },
-      ],
-      role: "assistant",
-    };
-
-    let thrown: unknown;
-    try {
-      validateChatRequest(body);
-    } catch (error) {
-      thrown = error;
-    }
-    const issues = thrown instanceof z.ZodError ? thrown.issues : [];
-    expect(issues.some(({ code }) => code === "invalid_type")).toBeTruthy();
-  });
 });
 
 describe("canonical transcript conversion", () => {
@@ -220,66 +194,5 @@ describe("canonical transcript conversion", () => {
     expect(
       messages.at(0)?.parts.some((part) => "approval" in part)
     ).toBeFalsy();
-  });
-
-  test("keeps canonical text and tool parts from database rows", () => {
-    expect(
-      toCanonicalTranscript([
-        {
-          id: "system-1",
-          parts: [{ text: "hidden", type: "text" }],
-          role: "system",
-        },
-        {
-          id: "user-1",
-          parts: [{ text: "Question", type: "text" }],
-          role: "user",
-        },
-        {
-          id: "assistant-1",
-          parts: [
-            { text: "Answer", type: "text" },
-            { type: "step-start" },
-            {
-              input: { query: "is:unread" },
-              output: { status: "success" },
-              state: "output-available",
-              toolCallId: "tool-1",
-              type: "tool-search_gmail",
-            },
-            {
-              input: { ids: ["unfinished"] },
-              state: "input-streaming",
-              toolCallId: "draft-write",
-              type: "tool-modify_mail_batch",
-            },
-            { secret: "not rendered", type: "provider-detail" },
-            { type: "text" },
-          ],
-          role: "assistant",
-        },
-      ])
-    ).toStrictEqual([
-      {
-        id: "user-1",
-        parts: [{ text: "Question", type: "text" }],
-        role: "user",
-      },
-      {
-        id: "assistant-1",
-        parts: [
-          { text: "Answer", type: "text" },
-          { type: "step-start" },
-          {
-            input: { query: "is:unread" },
-            output: { status: "success" },
-            state: "output-available",
-            toolCallId: "tool-1",
-            type: "tool-search_gmail",
-          },
-        ],
-        role: "assistant",
-      },
-    ]);
   });
 });

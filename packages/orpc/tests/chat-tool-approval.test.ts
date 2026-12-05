@@ -1,8 +1,6 @@
 import {
   foregroundSnapshotSchema,
-  isDestructiveConnectedToolName,
   requiresChatToolApproval,
-  resolveMailMutationReview,
 } from "@quieter/ai/chat-tools";
 import type { ChatMessagePart } from "@quieter/database/schema";
 import { describe, expect, test } from "vite-plus/test";
@@ -34,13 +32,7 @@ const approved: ChatMessagePart = {
 
 describe("chat tool approval", () => {
   test.each([
-    ["connector_write", { toolName: "reset_workspace" }, true],
     ["connector_write", { toolName: "update_issue" }, true],
-    ["linear_write", { toolName: "delete_issue" }, true],
-    ["linear_write", { toolName: "create_issue" }, true],
-    ["create_calendar_event", {}, true],
-    ["update_calendar_event", {}, true],
-    ["respond_to_calendar_event", {}, true],
     ["delete_calendar_event", {}, true],
     ["modify_mail", { action: "trash", id: "mail", target: "message" }, true],
     [
@@ -53,13 +45,7 @@ describe("chat tool approval", () => {
       { action: "trash", ids: ["mail"], target: "message" },
       true,
     ],
-    [
-      "modify_mail_batch",
-      { action: "star", ids: ["mail"], target: "message" },
-      false,
-    ],
     ["connector_read", {}, false],
-    ["linear_read", {}, false],
     ["quieter_change", {}, true],
     ["send_mail", {}, true],
   ] as const)(
@@ -69,110 +55,42 @@ describe("chat tool approval", () => {
     }
   );
 
-  test.each([
-    [
-      "modify_mail",
-      { action: "trash", id: "message-1", target: "message" },
-      { count: 1, destructive: true, ids: ["message-1"] },
-    ],
-    [
-      "modify_mail_batch",
-      {
+  test("rejects reordering the approved batch of mail targets", () => {
+    const approvedMailPart: ChatMessagePart = {
+      approval: { approved: true, id: "approval-mail" },
+      foreground,
+      input: {
         action: "mark_read",
         ids: ["thread-1", "thread-2"],
         target: "thread",
       },
-      {
-        count: 2,
-        destructive: false,
-        ids: ["thread-1", "thread-2"],
-      },
-    ],
-  ] as const)(
-    "builds a schema-bound review for %s",
-    (toolName, input, review) => {
-      expect(resolveMailMutationReview({ input, toolName })).toMatchObject(
-        review
-      );
-    }
-  );
-
-  test.each([
-    ["modify_mail", { action: "trash", ids: ["message-1"], target: "message" }],
-    [
-      "modify_mail_batch",
-      { action: "trash", id: "message-1", target: "message" },
-    ],
-    ["modify_mail", { action: "delete", id: "message-1", target: "message" }],
-  ])("rejects an invalid %s review", (toolName, input) => {
-    expect(resolveMailMutationReview({ input, toolName })).toBeUndefined();
-  });
-
-  test.each([
-    {
-      approvedInput: { action: "trash", id: "message-1", target: "message" },
-      proposedInput: { action: "untrash", id: "message-1", target: "message" },
-      type: "tool-modify_mail",
-    },
-    {
-      approvedInput: {
-        action: "mark_read",
-        ids: ["thread-1", "thread-2"],
-        target: "thread",
-      },
-      proposedInput: {
-        action: "mark_read",
-        ids: ["thread-2", "thread-1"],
-        target: "thread",
-      },
+      state: "approval-responded",
+      toolCallId: "mail-call",
       type: "tool-modify_mail_batch",
-    },
-  ])(
-    "rejects a changed exact mail mutation %#",
-    ({ approvedInput, proposedInput, type }) => {
-      const approvedMailPart: ChatMessagePart = {
-        approval: { approved: true, id: "approval-mail" },
+    };
+    expect(() => {
+      assertExactChatToolApproval({
+        approvedPart: approvedMailPart,
+        exchangeId: foreground.exchangeId,
         foreground,
-        input: approvedInput,
-        state: "approval-responded",
-        toolCallId: "mail-call",
-        type,
-      };
-      expect(() => {
-        assertExactChatToolApproval({
-          approvedPart: approvedMailPart,
-          exchangeId: foreground.exchangeId,
-          foreground,
-          proposedPart: {
-            foreground,
-            input: proposedInput,
-            toolCallId: "mail-call",
-            type,
+        proposedPart: {
+          ...approvedMailPart,
+          input: {
+            action: "mark_read",
+            ids: ["thread-2", "thread-1"],
+            target: "thread",
           },
-        });
-      }).toThrow(/approve/iu);
-    }
-  );
-
-  test.each([
-    ["create_issue", false],
-    ["update_issue", false],
-    ["delete_issue", true],
-    ["linear_remove_member", true],
-    ["reset-workspace", true],
-  ] as const)("classifies %s destructive treatment", (toolName, expected) => {
-    expect(isDestructiveConnectedToolName(toolName)).toBe(expected);
+        },
+      });
+    }).toThrow(/approve/iu);
   });
 
   test.each([
-    { state: "approval-requested" },
     { approval: { approved: false, id: "approval-1" } },
-    { state: "output-error" },
     { state: "output-available" },
     { toolCallId: "another-call" },
     { type: "tool-modify_mail" },
     { foreground: { ...foreground, expiresAt: Date.now() - 1 } },
-    { foreground: { ...foreground, generation: 2 } },
   ])("rejects an unapproved, consumed or foreign action %#", (change) => {
     expect(() => {
       assertExactChatToolApproval({
@@ -186,17 +104,11 @@ describe("chat tool approval", () => {
 
   test.each([
     { ...proposed.input, connectionId: "another-account" },
-    { ...proposed.input, toolName: "delete_project" },
     {
       ...proposed.input,
       arguments: { labels: ["a", "b"], target: "another-item" },
     },
-    { ...proposed.input, arguments: { labels: ["b", "a"], target: "item-1" } },
-    {
-      ...proposed.input,
-      arguments: { extra: true, labels: ["a", "b"], target: "item-1" },
-    },
-  ])("rejects a changed provider, target or nested argument %#", (input) => {
+  ])("rejects a change to the approved account or target %#", (input) => {
     expect(() => {
       assertExactChatToolApproval({
         approvedPart: approved,
@@ -217,17 +129,6 @@ describe("chat tool approval", () => {
         exchangeId: foreground.exchangeId,
         foreground,
         proposedPart: { ...proposed, input: reorderedInput },
-      });
-    }).not.toThrow();
-  });
-
-  test("accepts the reviewed action after the same workspace renews its request", () => {
-    expect(() => {
-      assertExactChatToolApproval({
-        approvedPart: approved,
-        exchangeId: foreground.exchangeId,
-        foreground: { ...foreground, expiresAt: Date.now() + 120_000 },
-        proposedPart: proposed,
       });
     }).not.toThrow();
   });

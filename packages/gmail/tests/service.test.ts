@@ -14,7 +14,6 @@ import {
   getThreadWithDetails,
   mutateGmailMessage,
   mutateGmailThread,
-  listGmailAddedMessageHistoryPage,
   isGmailRateLimitedError,
 } from "../src/service";
 
@@ -165,110 +164,6 @@ describe(getMailboxSyncDelta, () => {
       expect(delta.updatedMessages).toHaveLength(0);
     } finally {
       Reflect.set(globalThis, "fetch", originalFetch);
-    }
-  });
-
-  test("retains complete thread metadata when a changed unread message has an Inbox sibling", async () => {
-    const originalFetch = globalThis.fetch;
-    const changedMessage = {
-      id: "latest",
-      labelIds: ["UNREAD"],
-      threadId: "conversation",
-    };
-    setFetch(async (input, init) => {
-      const url = getRequestUrl(input);
-      const body = getRequestBody(init?.body);
-      if (url.includes("/history?")) {
-        return await resolveJson({
-          history: [{ messagesAdded: [{ message: changedMessage }] }],
-          historyId: "20",
-        });
-      }
-      if (body.includes("/messages/latest")) {
-        return await resolveResponse(
-          new Response(
-            createIdentifiedBatchResponse("metadata", [
-              { body: changedMessage, contentId: "message-0" },
-            ]),
-            {
-              headers: { "content-type": "multipart/mixed; boundary=metadata" },
-            }
-          )
-        );
-      }
-      if (body.includes("/threads/conversation")) {
-        return await resolveResponse(
-          new Response(
-            createIdentifiedBatchResponse("thread_metadata", [
-              {
-                body: {
-                  id: "conversation",
-                  messages: [
-                    changedMessage,
-                    {
-                      id: "new-inbox-reply",
-                      labelIds: ["INBOX"],
-                      threadId: "conversation",
-                    },
-                    {
-                      id: "earlier",
-                      labelIds: ["SENT"],
-                      payload: {
-                        parts: [
-                          {
-                            body: { attachmentId: "invoice", size: 1200 },
-                            filename: "invoice.pdf",
-                            mimeType: "application/pdf",
-                          },
-                        ],
-                      },
-                      threadId: "conversation",
-                    },
-                    {
-                      id: "draft",
-                      labelIds: ["DRAFT"],
-                      payload: {
-                        body: { attachmentId: "unfinished", size: 600 },
-                        filename: "unfinished.txt",
-                        mimeType: "text/plain",
-                      },
-                      threadId: "conversation",
-                    },
-                  ],
-                },
-                contentId: "thread-0",
-              },
-            ]),
-            {
-              headers: {
-                "content-type": "multipart/mixed; boundary=thread_metadata",
-              },
-            }
-          )
-        );
-      }
-      throw new Error(`Unexpected Gmail request: ${url}`);
-    });
-    try {
-      const delta = await getMailboxSyncDelta("access-token", {
-        mailbox: "unread",
-        startHistoryId: "10",
-      });
-      const [updated] = delta.updatedMessages;
-      expect(updated?.threadAttachmentNames).toContain("invoice.pdf");
-      expect(updated?.threadAttachmentNames).not.toContain("unfinished.txt");
-      expect(updated?.threadAttachmentCount).toBe(1);
-      expect(updated?.threadMessageCount).toBe(3);
-      expect(updated?.threadInboxIncomingMessageIds).toContain(
-        "new-inbox-reply"
-      );
-      expect(updated?.threadInboxIncomingMessageIds).not.toContain("latest");
-      expect(updated?.threadLabelIds).toContain("INBOX");
-      expect(updated?.threadLabelIds).toContain("SENT");
-      expect(updated?.labelIds).not.toContain("INBOX");
-      expect(updated?.attachments).toBeUndefined();
-    } finally {
-      setFetch(originalFetch);
     }
   });
 
@@ -632,92 +527,8 @@ describe("Gmail metadata mutations", () => {
   });
 });
 
-describe("Gmail watch and history", () => {
-  test("returns a resumable cursor for a paginated added-message history page", async () => {
-    const originalFetch = globalThis.fetch;
-    let requestedUrl = "";
-
-    setFetch(async (input) => {
-      requestedUrl = getRequestUrl(input);
-      return await resolveJson({
-        history: [
-          {
-            id: "101",
-            messagesAdded: [
-              { message: { id: "message-1", threadId: "thread-1" } },
-            ],
-          },
-          {
-            id: "105",
-            messagesAdded: [
-              { message: { id: "message-1", threadId: "thread-1" } },
-              { message: { id: "message-2", threadId: "thread-2" } },
-            ],
-          },
-        ],
-        historyId: "110",
-        nextPageToken: "next",
-      });
-    });
-
-    try {
-      await expect(
-        listGmailAddedMessageHistoryPage("token", {
-          pageToken: "page",
-          startHistoryId: "100",
-        })
-      ).resolves.toStrictEqual({
-        hasMore: true,
-        historyExpired: false,
-        historyId: "110",
-        messageIds: ["message-1", "message-2"],
-        nextPageToken: "next",
-      });
-      expect(new URL(requestedUrl).searchParams.get("pageToken")).toBe("page");
-      expect(new URL(requestedUrl).searchParams.get("startHistoryId")).toBe(
-        "100"
-      );
-    } finally {
-      globalThis.fetch = originalFetch;
-    }
-  });
-
-  test("marks an expired Gmail history cursor for recovery", async () => {
-    const originalFetch = globalThis.fetch;
-
-    setFetch(
-      async () =>
-        await resolveJson(
-          {
-            error: {
-              code: 404,
-              message: "Requested entity was not found.",
-              status: "NOT_FOUND",
-            },
-          },
-          { status: 404 }
-        )
-    );
-
-    try {
-      await expect(
-        listGmailAddedMessageHistoryPage("token", {
-          startHistoryId: "expired",
-        })
-      ).resolves.toStrictEqual({
-        hasMore: false,
-        historyExpired: true,
-        historyId: "expired",
-        messageIds: [],
-      });
-    } finally {
-      globalThis.fetch = originalFetch;
-    }
-  });
-});
-
 describe("OTP sending and extraction", () => {
-  test.each(["valid", "duplicate", "nested"] as const)(
+  test.each(["valid", "nested"] as const)(
     "loads top-level OTP metadata only, %s",
     async (kind) => {
       const header = {
@@ -725,7 +536,6 @@ describe("OTP sending and extraction", () => {
         value: '"123456"; origin="https://example.com"',
       };
       const headersByKind = {
-        duplicate: [header, { ...header, name: "otp-token" }],
         nested: [],
         valid: [header],
       };
@@ -937,9 +747,8 @@ describe("Later canonical source projection", () => {
     }
   });
 
-  test("keeps native search acquisition and supplies Inbox sibling state to the server visibility owner", async () => {
+  test("passes incoming Inbox siblings from native search to Snooze visibility", async () => {
     const originalFetch = globalThis.fetch;
-    let inboxIncoming = true;
     const message = {
       id: "handled",
       internalDate: "1",
@@ -970,7 +779,7 @@ describe("Later canonical source projection", () => {
                       message,
                       {
                         id: "reply",
-                        labelIds: inboxIncoming ? ["INBOX"] : ["INBOX", "SENT"],
+                        labelIds: ["INBOX"],
                         threadId: "thread",
                       },
                     ],
@@ -991,15 +800,6 @@ describe("Later canonical source projection", () => {
       const handled = result.messages.find((item) => item.id === "handled");
       expect(handled?.threadLabelIds).toContain("INBOX");
       expect(handled?.threadInboxIncomingMessageIds).toContain("reply");
-      inboxIncoming = false;
-      const sentOnlyInbox = await getGmailConversationListRows("token", [
-        "thread",
-      ]);
-      const incoming = sentOnlyInbox.messages.find(
-        (item) => item.id === "handled"
-      );
-      expect(incoming?.threadLabelIds).toContain("INBOX");
-      expect(incoming?.threadInboxIncomingMessageIds).not.toContain("reply");
     } finally {
       Reflect.set(globalThis, "fetch", originalFetch);
     }

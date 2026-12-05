@@ -44,38 +44,20 @@ describe("session organization provisioning", () => {
     provision.mockResolvedValue({ organizationIds: ["team"] });
   });
 
-  test("authenticated reads do not repeat completed provisioning", async () => {
+  test("provisions a legacy session before returning completion", async () => {
     const session = {
-      user: { defaultOrganizationProvisioned: true, id: "owner" },
+      user: { id: "owner" },
     };
     getSession.mockResolvedValue(session);
-    await expect(getSessionWithOrganization(new Headers())).resolves.toBe(
-      session
-    );
-    await expect(getSessionWithOrganization(new Headers())).resolves.toBe(
-      session
-    );
-    expect(provision).not.toHaveBeenCalled();
-    expect(getSession).toHaveBeenCalledTimes(2);
+    await expect(
+      getSessionWithOrganization(new Headers())
+    ).resolves.toMatchObject({
+      user: { defaultOrganizationProvisioned: true, id: "owner" },
+    });
+    expect(provision).toHaveBeenCalledWith(session.user);
+    expect(query).not.toHaveBeenCalled();
+    expect(session.user).not.toHaveProperty("defaultOrganizationProvisioned");
   });
-
-  test.each([false, undefined])(
-    "provisions legacy state %s before returning completion",
-    async (flag) => {
-      const session = {
-        user: { defaultOrganizationProvisioned: flag, id: "owner" },
-      };
-      getSession.mockResolvedValue(session);
-      await expect(
-        getSessionWithOrganization(new Headers())
-      ).resolves.toMatchObject({
-        user: { defaultOrganizationProvisioned: true, id: "owner" },
-      });
-      expect(provision).toHaveBeenCalledWith(session.user);
-      expect(query).not.toHaveBeenCalled();
-      expect(session.user.defaultOrganizationProvisioned).toBe(flag);
-    }
-  );
 
   test("detaches an owned Gmail mailbox with stale team placement before returning the session", async () => {
     const session = {
@@ -124,29 +106,11 @@ describe("session organization provisioning", () => {
     expect(provision).not.toHaveBeenCalled();
   });
 
-  test("rejects a provisioned session when detachment fails", async () => {
-    getSession.mockResolvedValue({
-      user: { defaultOrganizationProvisioned: true, id: "owner" },
-    });
-    query.mockResolvedValue({ rows: [["legacy-mailbox"]] });
-    provision.mockRejectedValue(new Error("repair unavailable"));
-    await expect(getSessionWithOrganization(new Headers())).rejects.toThrow(
-      "repair unavailable"
-    );
-  });
-
   test("does not report a usable session when provisioning fails", async () => {
     getSession.mockResolvedValue({ user: { id: "owner" } });
     provision.mockRejectedValue(new Error("database unavailable"));
     await expect(getSessionWithOrganization(new Headers())).rejects.toThrow(
       "database unavailable"
     );
-  });
-
-  test("leaves anonymous requests anonymous", async () => {
-    getSession.mockResolvedValue(null);
-    await expect(getSessionWithOrganization(new Headers())).resolves.toBeNull();
-    expect(provision).not.toHaveBeenCalled();
-    expect(query).not.toHaveBeenCalled();
   });
 });

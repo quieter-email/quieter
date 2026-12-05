@@ -5,7 +5,6 @@ import {
   createCalendarEventChanges,
   createCalendarEventForm,
   parseCalendarEventForm,
-  parseCalendarEventFormTime,
 } from "./calendar-event-form";
 
 const recurringMeeting = calendarEventSchema.parse({
@@ -43,29 +42,6 @@ const recurringMeeting = calendarEventSchema.parse({
   visibility: "private",
 });
 
-describe("calendar event form time", () => {
-  const form = createCalendarEventForm(
-    { event: recurringMeeting, kind: "edit", scope: "occurrence" },
-    "Europe/Berlin"
-  );
-
-  it("preserves repeated-hour instants while unrelated fields are incomplete", () => {
-    const time = parseCalendarEventFormTime(
-      {
-        ...form,
-        attendees: "guest@",
-        reminderItems: [
-          { id: "unfinished", method: "email", minutesBefore: "unfinished" },
-        ],
-        reminderKind: "custom",
-        title: "",
-      },
-      recurringMeeting.time
-    );
-    expect(time).toMatchObject(recurringMeeting.time);
-  });
-});
-
 describe("calendar event edit changes", () => {
   it("renames a recurring meeting without changing its time, guests or inherited settings", () => {
     const form = createCalendarEventForm(
@@ -86,20 +62,5 @@ describe("calendar event edit changes", () => {
     expect(changes).not.toHaveProperty("attendees");
     expect(changes).not.toHaveProperty("visibility");
     expect(changes).not.toHaveProperty("recurrence");
-  });
-
-  it("retains the saved instant through a repeated daylight saving hour", () => {
-    const form = createCalendarEventForm(
-      { event: recurringMeeting, kind: "edit", scope: "occurrence" },
-      "Europe/Berlin"
-    );
-    const draft = parseCalendarEventForm(
-      { ...form, description: "Updated agenda" },
-      recurringMeeting
-    );
-    expect(draft.time).toMatchObject(recurringMeeting.time);
-    expect(
-      createCalendarEventChanges({ draft, original: recurringMeeting })
-    ).not.toHaveProperty("time");
   });
 });

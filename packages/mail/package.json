@@ -34,7 +34,6 @@
     "./thread-list": "./src/thread-list.ts",
     "./updates": "./src/updates.ts",
     "./dispatch": "./src/dispatch.ts",
-    "./visual-email": "./src/visual-email.ts",
     "./auto-label": "./src/auto-label.ts",
     "./auto-label-matching": "./src/auto-label-matching.ts",
     "./unsubscribe": "./src/unsubscribe.ts",

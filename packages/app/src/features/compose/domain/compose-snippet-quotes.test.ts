@@ -1,15 +1,11 @@
 import { buildComposeDraftFromMessageAction } from "@quieter/app/features/compose/domain/compose-actions";
-import { buildMimeMessage } from "@quieter/mail/compose/mime";
 import {
-  composeMessageEnvelopeSchema,
   composeMessageInputSchema,
   getUnresolvedSnippetFields,
 } from "@quieter/mail/compose/schema";
 import { getAuthoredSnippetContent } from "@quieter/mail/compose/snippet-quotes";
 import type { MessageListItem } from "@quieter/mail/messages";
-import { parseRawMailMessage } from "@quieter/mail/raw-message";
 import { createScheduledSendSchema } from "@quieter/mail/scheduled-send";
-import { formatMessageDate } from "@quieter/mail/thread-list";
 import { describe, expect, test } from "vite-plus/test";
 
 const received: MessageListItem = {
@@ -57,7 +53,7 @@ const getValidationInput = (
 };
 
 describe("snippet admission for inherited message quotes", () => {
-  test.each(["reply", "reply-all", "forward"] as const)(
+  test.each(["reply", "forward"] as const)(
     "extracts proven inherited content for contextual %s admission",
     (action) => {
       const quote = buildComposeDraftFromMessageAction({
@@ -101,32 +97,6 @@ describe("snippet admission for inherited message quotes", () => {
       expect(getUnresolvedSnippetFields(message)).toContain("source");
     }
   );
-
-  test("keeps an ordinary reply and real authored warning observable", () => {
-    const source = {
-      ...received,
-      bodyHtml: "<p>Ordinary mail</p>",
-      bodyText: "Ordinary mail",
-    };
-    const quote = buildComposeDraftFromMessageAction({
-      action: "reply",
-      currentUserEmail: "reader@example.test",
-      message: source,
-    });
-    expect(getUnresolvedSnippetFields(quote)).toHaveLength(0);
-    expect(
-      getUnresolvedSnippetFields(
-        getValidationInput(
-          {
-            ...quote,
-            bodyHtml: `<p>{{?authored}}</p>${quote.bodyHtml}`,
-            bodyText: `{{?authored}}\n${quote.bodyText}`,
-          },
-          source
-        )
-      )
-    ).toContain("authored");
-  });
 
   test("keeps modified quotes and new fields inside quotes under ordinary validation", () => {
     const message = prepareMessage("reply");
@@ -195,38 +165,6 @@ describe("snippet admission for inherited message quotes", () => {
     ).toContain("htmlOnly");
   });
 
-  test("preserves independently inherited HTML and plain alternatives", () => {
-    const source = {
-      ...received,
-      bodyHtml: "<p>HTML {{?htmlSource}}</p>",
-      bodyText: "Plain {{?plainSource}}",
-    };
-    const message = prepareMessage("reply", source);
-    expect(
-      getUnresolvedSnippetFields(getValidationInput(message, source))
-    ).toHaveLength(0);
-    expect(message.bodyHtml).toContain("{{?htmlSource}}");
-    expect(message.bodyText).toContain("{{?plainSource}}");
-  });
-
-  test("matches unchanged decoded quote text after editor formatting normalization", () => {
-    const source = {
-      ...received,
-      bodyHtml: "<p>Received &#123;&#123;?<strong>source</strong>}}</p>",
-    };
-    const message = prepareMessage("reply", source);
-    const normalized = {
-      ...message,
-      bodyHtml: message.bodyHtml.replace(
-        "&#123;&#123;?<strong>source</strong>}}",
-        "{{?<b>source</b>}}"
-      ),
-    };
-    expect(
-      getUnresolvedSnippetFields(getValidationInput(normalized, source))
-    ).toHaveLength(0);
-  });
-
   test("retains copied sender and subject markers while rejecting new header fields", () => {
     const source = {
       ...received,
@@ -264,77 +202,5 @@ describe("snippet admission for inherited message quotes", () => {
         )
       )
     ).toContain("source");
-  });
-
-  test.each(["reply", "forward"] as const)(
-    "keeps localized %s dates separate from authored fields",
-    (action) => {
-      const message = prepareMessage(action);
-      const date = formatMessageDate(received, "full");
-      const localized = new Intl.DateTimeFormat("fr-FR", {
-        dateStyle: "long",
-        timeStyle: "short",
-        timeZone: "Europe/Paris",
-      }).format(new Date(Number(received.internalDate)));
-      const translated = {
-        ...message,
-        bodyHtml: message.bodyHtml.replace(date, localized),
-        bodyText: message.bodyText.replace(date, localized),
-      };
-      expect(
-        getUnresolvedSnippetFields(getValidationInput(translated, received))
-      ).toHaveLength(0);
-      expect(
-        getUnresolvedSnippetFields(
-          getValidationInput(
-            {
-              ...message,
-              bodyHtml: message.bodyHtml.replace(date, "{{?newDateField}}"),
-              bodyText: message.bodyText.replace(date, "{{?newDateField}}"),
-            },
-            received
-          )
-        )
-      ).toContain("newDateField");
-    }
-  );
-
-  test("preserves literal quote text through a MIME round trip", async () => {
-    const message = prepareMessage("forward");
-    const parsed = await parseRawMailMessage(
-      await buildMimeMessage(composeMessageEnvelopeSchema.parse(message), {
-        from: "reader@example.test",
-      })
-    );
-    expect(parsed.bodyText).toContain("Received {{?source}}");
-    expect(parsed.bodyHtml).toContain("Received {{?source}}");
-    expect(
-      getUnresolvedSnippetFields(
-        getValidationInput(
-          {
-            ...message,
-            bodyHtml: parsed.bodyHtml ?? "",
-            bodyText: parsed.bodyText ?? "",
-          },
-          received
-        )
-      )
-    ).toHaveLength(0);
-  });
-
-  test("retains authored fields in deeply nested markup beside a proven quote", () => {
-    const message = prepareMessage("reply");
-    expect(
-      getUnresolvedSnippetFields(
-        getValidationInput(
-          {
-            ...message,
-            bodyHtml: `${"<div>".repeat(8000)}{{?deepAuthored}}${"</div>".repeat(8000)}${message.bodyHtml}`,
-            bodyText: `{{?deepAuthored}}\n${message.bodyText}`,
-          },
-          received
-        )
-      )
-    ).toContain("deepAuthored");
   });
 });

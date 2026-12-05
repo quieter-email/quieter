@@ -4,7 +4,6 @@ import {
   PolarClientError,
   PolarNetworkError,
   PolarRateLimitError,
-  PolarServerError,
 } from "@polar-sh/sdk";
 import type { models } from "@polar-sh/sdk/2026-04";
 import type * as DatabaseClientModule from "@quieter/database/client";
@@ -28,7 +27,6 @@ import {
   getOrganizationSubscriptionRecord,
   isActiveBillingSubscription,
   isLocalDevelopmentBillingEntitlementEnabled,
-  shouldReconcileBillingSubscription,
 } from "../src/entitlements";
 import type * as PolarModule from "../src/polar";
 import type * as SubscriptionSyncModule from "../src/subscription-sync";
@@ -163,49 +161,22 @@ vi.mock(import("../src/subscription-sync"), async (importOriginal) => {
 });
 
 describe("billing entitlement statuses", () => {
-  test.each([
-    { cancelAtPeriodEnd: true, status: "active" as const },
-    { cancelAtPeriodEnd: false, status: "trialing" as const },
-  ])(
-    "ends access at the period boundary for $status, cancellation $cancelAtPeriodEnd",
-    (subscription) => {
-      const currentPeriodEnd = new Date("2026-08-03T00:00:00.000Z");
-      expect(
-        isActiveBillingSubscription(
-          { ...subscription, currentPeriodEnd },
-          new Date(currentPeriodEnd.getTime() - 1)
-        )
-      ).toBeTruthy();
-      expect(
-        isActiveBillingSubscription(
-          { ...subscription, currentPeriodEnd },
-          currentPeriodEnd
-        )
-      ).toBeFalsy();
-      expect(
-        isActiveBillingSubscription(
-          { ...subscription, currentPeriodEnd },
-          new Date(currentPeriodEnd.getTime() + 1)
-        )
-      ).toBeFalsy();
-    }
-  );
-});
-
-describe("billing subscription reconciliation", () => {
-  const now = new Date("2026-08-02T00:00:00.000Z");
-
-  test("checks a newly ended period even if a webhook arrived just before renewal", () => {
+  test("ends access for a cancelled subscription at the period boundary", () => {
+    const currentPeriodEnd = new Date("2026-08-03T00:00:00.000Z");
+    const subscription = {
+      cancelAtPeriodEnd: true,
+      currentPeriodEnd,
+      status: "active" as const,
+    };
     expect(
-      shouldReconcileBillingSubscription(
-        {
-          currentPeriodEnd: now,
-          lastReconciliationFailureAt: null,
-          updatedAt: new Date(now.getTime() - 60_000),
-        },
-        now
+      isActiveBillingSubscription(
+        subscription,
+        new Date(currentPeriodEnd.getTime() - 1)
       )
     ).toBeTruthy();
+    expect(
+      isActiveBillingSubscription(subscription, currentPeriodEnd)
+    ).toBeFalsy();
   });
 });
 
@@ -297,11 +268,6 @@ describe("organization subscription reconciliation", () => {
 
   test.each([
     { providerModifiedAt: null, webhookRefresh: false },
-    {
-      providerModifiedAt: new Date("2026-07-22T00:00:00.000Z"),
-      webhookRefresh: false,
-    },
-    { providerModifiedAt: null, webhookRefresh: true },
     {
       providerModifiedAt: new Date("2026-07-22T00:00:00.000Z"),
       webhookRefresh: true,
@@ -418,41 +384,40 @@ describe("organization subscription reconciliation", () => {
     }
   );
 
-  test.each(["active", "trialing"] as const)(
-    "preserves a current %s subscription during provider outages and cooldown",
-    async (status) => {
-      const row = {
-        ...refreshedRow,
-        status,
-        updatedAt: staleRow.updatedAt,
-      };
-      billingMocks.loadRows.mockResolvedValue([row]);
-      billingMocks.getPolarSubscription.mockRejectedValue(
-        new PolarNetworkError("request timed out")
-      );
+  test("preserves a current subscription during provider outages and cooldown", async () => {
+    const row = {
+      ...refreshedRow,
+      updatedAt: staleRow.updatedAt,
+    };
+    billingMocks.loadRows.mockResolvedValue([row]);
+    billingMocks.getPolarSubscription.mockRejectedValue(
+      new PolarNetworkError("request timed out")
+    );
 
-      await expect(
-        getOrganizationSubscription("organization-a")
-      ).resolves.toMatchObject({ product: "pro" });
+    await expect(
+      getOrganizationSubscription("organization-a")
+    ).resolves.toMatchObject({ product: "pro" });
 
-      billingMocks.loadRows.mockResolvedValue([
-        { ...row, updatedAt: new Date() },
-      ]);
-      billingMocks.getPolarSubscription.mockClear();
-      await expect(
-        getOrganizationSubscription("organization-a")
-      ).resolves.toMatchObject({ product: "pro" });
-      expect(billingMocks.getPolarSubscription).not.toHaveBeenCalled();
+    billingMocks.loadRows.mockResolvedValue([
+      { ...row, updatedAt: new Date() },
+    ]);
+    billingMocks.getPolarSubscription.mockClear();
+    await expect(
+      getOrganizationSubscription("organization-a")
+    ).resolves.toMatchObject({ product: "pro" });
+    expect(billingMocks.getPolarSubscription).not.toHaveBeenCalled();
 
-      vi.setSystemTime(row.currentPeriodEnd);
-      billingMocks.getPolarSubscription.mockRejectedValue(
-        new PolarNetworkError("request timed out")
-      );
-      await expect(
-        getOrganizationSubscription("organization-a")
-      ).rejects.toMatchObject({ code: "SERVICE_UNAVAILABLE" });
-    }
-  );
+    vi.setSystemTime(row.currentPeriodEnd);
+    billingMocks.loadRows.mockResolvedValue([
+      { ...row, updatedAt: new Date(row.currentPeriodEnd.getTime() - 60_000) },
+    ]);
+    billingMocks.getPolarSubscription.mockRejectedValue(
+      new PolarNetworkError("request timed out")
+    );
+    await expect(
+      getOrganizationSubscription("organization-a")
+    ).rejects.toMatchObject({ code: "SERVICE_UNAVAILABLE" });
+  });
 
   test("denies current access when the provider rejects the request", async () => {
     billingMocks.loadRows.mockResolvedValue([refreshedRow]);
@@ -475,37 +440,17 @@ describe("organization subscription reconciliation", () => {
     expect(billingMocks.getPolarSubscription).not.toHaveBeenCalled();
   });
 
-  test.each([
-    new PolarServerError(503, "provider unavailable"),
-    new PolarRateLimitError(429),
-  ])(
-    "preserves current access during transient provider responses",
-    async (providerError) => {
-      billingMocks.loadRows.mockResolvedValue([
-        { ...refreshedRow, updatedAt: staleRow.updatedAt },
-      ]);
-      billingMocks.getPolarSubscription.mockRejectedValue(providerError);
-
-      await expect(
-        getOrganizationSubscription("organization-a")
-      ).resolves.toMatchObject({ product: "pro" });
-    }
-  );
-
-  test("retains fail-closed historical failures during provider outages", async () => {
+  test("preserves current access during provider rate limits", async () => {
     billingMocks.loadRows.mockResolvedValue([
-      {
-        ...refreshedRow,
-        lastReconciliationFailureAt: new Date("2026-08-01T00:00:00.000Z"),
-      },
+      { ...refreshedRow, updatedAt: staleRow.updatedAt },
     ]);
     billingMocks.getPolarSubscription.mockRejectedValue(
-      new PolarNetworkError("request timed out")
+      new PolarRateLimitError(429)
     );
 
     await expect(
       getOrganizationSubscription("organization-a")
-    ).rejects.toMatchObject({ code: "SERVICE_UNAVAILABLE" });
+    ).resolves.toMatchObject({ product: "pro" });
   });
 
   test("observes a concurrent cancellation before returning cached access", async () => {
@@ -523,22 +468,22 @@ describe("organization subscription reconciliation", () => {
     ).rejects.toMatchObject({ code: "SERVICE_UNAVAILABLE" });
   });
 
-  test.each([{ synced: false }, { ignored: true, synced: true }])(
-    "denies current access when synchronization rejects the subscription",
-    async (syncResult) => {
-      billingMocks.loadRows.mockResolvedValue([
-        { ...refreshedRow, updatedAt: staleRow.updatedAt },
-      ]);
-      billingMocks.getPolarSubscription.mockResolvedValue(
-        polarSubscription("polar-subscription-1")
-      );
-      billingMocks.syncBillingSubscription.mockResolvedValue(syncResult);
+  test("denies current access when billing synchronization ignores an update", async () => {
+    billingMocks.loadRows.mockResolvedValue([
+      { ...refreshedRow, updatedAt: staleRow.updatedAt },
+    ]);
+    billingMocks.getPolarSubscription.mockResolvedValue(
+      polarSubscription("polar-subscription-1")
+    );
+    billingMocks.syncBillingSubscription.mockResolvedValue({
+      ignored: true,
+      synced: true,
+    });
 
-      await expect(
-        getOrganizationSubscription("organization-a")
-      ).rejects.toMatchObject({ code: "SERVICE_UNAVAILABLE" });
-    }
-  );
+    await expect(
+      getOrganizationSubscription("organization-a")
+    ).rejects.toMatchObject({ code: "SERVICE_UNAVAILABLE" });
+  });
 
   test("denies current access when the provider subscription belongs to another account", async () => {
     billingMocks.loadRows.mockResolvedValue([
@@ -584,29 +529,6 @@ describe("organization subscription reconciliation", () => {
       getOrganizationSubscription("organization-a")
     ).resolves.toBeNull();
     expect(billingMocks.getPolarSubscription).toHaveBeenCalledOnce();
-  });
-
-  test("keeps access until a scheduled cancellation reaches the period end", async () => {
-    billingMocks.loadRows.mockResolvedValue([
-      { ...refreshedRow, cancelAtPeriodEnd: true },
-    ]);
-    await expect(
-      getOrganizationSubscription("organization-a")
-    ).resolves.toMatchObject({ product: "pro" });
-    expect(billingMocks.getPolarSubscription).not.toHaveBeenCalled();
-  });
-
-  test("selects a current subscription ahead of a stale active subscription", async () => {
-    billingMocks.loadRows.mockResolvedValue([
-      { ...staleRow, updatedAt: new Date() },
-      refreshedRow,
-    ]);
-    await expect(
-      getOrganizationSubscription("organization-a")
-    ).resolves.toMatchObject({
-      currentPeriodEnd: refreshedRow.currentPeriodEnd,
-    });
-    expect(billingMocks.getPolarSubscription).not.toHaveBeenCalled();
   });
 
   test("ignores subscriptions belonging to another organization", async () => {

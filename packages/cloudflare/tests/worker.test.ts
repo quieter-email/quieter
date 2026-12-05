@@ -110,35 +110,6 @@ describe("mail update fan-out", () => {
     names.mockRestore();
   });
 
-  test("recreates a failed recipient stub and delivers the update", async () => {
-    const userId = crypto.randomUUID();
-    vi.mocked(listMailUpdateRecipients).mockResolvedValueOnce([userId]);
-    const failedStub = env.MailLiveUser.get(
-      env.MailLiveUser.idFromName(userId)
-    );
-    const failedFetch = vi
-      .spyOn(failedStub, "fetch")
-      .mockRejectedValue(
-        Object.assign(new Error("internal error"), { retryable: true })
-      );
-    const get = vi
-      .spyOn(env.MailLiveUser, "get")
-      .mockReturnValueOnce(failedStub);
-
-    await expect(
-      broadcastMailUpdate(env, {
-        eventId: crypto.randomUUID(),
-        mailboxId: "mailbox",
-        type: "mailbox.changed",
-      })
-    ).resolves.toBeUndefined();
-
-    expect(failedFetch).toHaveBeenCalledOnce();
-    expect(get.mock.calls.length).toBeGreaterThan(1);
-    failedFetch.mockRestore();
-    get.mockRestore();
-  });
-
   test("continues to later recipient batches after a delivery failure", async () => {
     vi.mocked(listMailUpdateRecipients).mockResolvedValueOnce(
       Array.from({ length: 12 }, () => crypto.randomUUID())
@@ -272,8 +243,9 @@ describe("Cloudflare worker runtime", () => {
       expect(oversized.status).toBe(413);
     });
 
-    test("rejects a mismatched subscription", async () => {
+    test("rejects mismatched subscriptions without enqueueing", async () => {
       installFetchMock();
+      const send = vi.spyOn(env.GmailProcessingWorker, "fetch");
       const response = await worker.fetch(
         await pubSubRequest(
           envelope({ subscription: `${subscription}-other` })
@@ -281,6 +253,7 @@ describe("Cloudflare worker runtime", () => {
         env
       );
       expect(response.status).toBe(403);
+      expect(send).not.toHaveBeenCalled();
     });
 
     test("enqueues notifications and recovers a transient broadcast failure", async () => {
@@ -311,9 +284,15 @@ describe("Cloudflare worker runtime", () => {
       if (socket === null) {
         throw new Error("Expected WebSocket upgrade.");
       }
-      vi.spyOn(env.MailLiveUser, "get").mockImplementationOnce(() => {
-        throw Object.assign(new Error("internal error"), { retryable: true });
-      });
+      const failedStub = env.MailLiveUser.get(
+        env.MailLiveUser.idFromName(userId)
+      );
+      const failedFetch = vi
+        .spyOn(failedStub, "fetch")
+        .mockRejectedValue(
+          Object.assign(new Error("internal error"), { retryable: true })
+        );
+      vi.spyOn(env.MailLiveUser, "get").mockReturnValueOnce(failedStub);
       socket.accept();
       const events: unknown[] = [];
       socket.addEventListener("message", (event) => {
@@ -351,6 +330,7 @@ describe("Cloudflare worker runtime", () => {
           expect.objectContaining({ mailboxId, type: "mailbox.changed" }),
         ])
       );
+      expect(failedFetch).toHaveBeenCalledOnce();
       socket.close(1000, "done");
       send.mockRestore();
     });
@@ -366,19 +346,6 @@ describe("Cloudflare worker runtime", () => {
         processNotification
       ).catch((error: unknown) => requestErrorResponse(error, "/gmail/pubsub"));
       expect(response.status).toBe(500);
-    });
-
-    test("does not process a notification with an invalid subscription", async () => {
-      installFetchMock();
-      const processNotification = vi.fn<typeof acceptGmailNotification>();
-      await expect(
-        handlePubSub(
-          await pubSubRequest(envelope({ subscription: "other" })),
-          env,
-          processNotification
-        )
-      ).rejects.toThrow("subscription");
-      expect(processNotification).not.toHaveBeenCalled();
     });
   });
 

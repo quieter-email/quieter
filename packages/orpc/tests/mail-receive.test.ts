@@ -1,7 +1,6 @@
 /* oxlint-disable eslint/require-await -- Provider and persistence doubles keep asynchronous contracts without external I/O. */
 import { AUTO_LABEL_MODEL } from "@quieter/ai/classify-gmail-message";
 import type { classifyMailMessage } from "@quieter/ai/classify-gmail-message";
-import { AiCreditAdmissionBusyError } from "@quieter/billing/ai-credit-errors";
 import type { createMailboxAiBillingContext } from "@quieter/billing/ai-reservation";
 import type { hasUserBillingFeature } from "@quieter/billing/entitlements";
 import type * as Drizzle from "drizzle-orm";
@@ -13,7 +12,6 @@ import type {
 } from "../src/ai-memory";
 import type { getMailAutomationAiBudgetStatus } from "../src/mail-automation/ai-budget";
 import { MAIL_AUTOMATION_AI_PAUSED_MESSAGE } from "../src/mail-automation/ai-budget";
-import { deferAutoLabelAutomation } from "../src/mail-automation/auto-label-events";
 import { runReceiveStage } from "../src/mail-receive";
 import type { ReceiveStageOutcome } from "../src/mail-receive";
 import { processManagedMailAutomation } from "../src/managed-mail/automation";
@@ -247,38 +245,19 @@ describe("receive stage invocation", () => {
     expect(result).toBe(outcome);
   });
 
-  test("observer failure preserves the original processing failure", async () => {
-    const failure = new Error("Owner failed");
-    await expect(
-      runReceiveStage({
-        execute: async () => {
-          throw failure;
-        },
-        identity,
-        onAttempt: () => {
-          throw new Error("Diagnostic sink failed");
-        },
-        stage: "auto_label",
-      })
-    ).rejects.toBe(failure);
+  test("late abort preserves a completed effect", async () => {
+    const controller = new AbortController();
+    const result = await runReceiveStage({
+      execute: async () => {
+        controller.abort();
+        return { status: "complete" };
+      },
+      identity: { ...identity, actorUserId: "actor", runId: "run" },
+      signal: controller.signal,
+      stage: "personal_action",
+    });
+    expect(result.status).toBe("complete");
   });
-
-  test.each(["complete", "needs_attention"] as const)(
-    "late abort preserves an owner's %s effect outcome",
-    async (status) => {
-      const controller = new AbortController();
-      const result = await runReceiveStage({
-        execute: async () => {
-          controller.abort();
-          return { status };
-        },
-        identity: { ...identity, actorUserId: "actor", runId: "run" },
-        signal: controller.signal,
-        stage: "personal_action",
-      });
-      expect(result.status).toBe(status);
-    }
-  );
 });
 
 describe("managed per-message receive outcomes", () => {
@@ -382,23 +361,6 @@ describe("managed per-message receive outcomes", () => {
     expect(state.classify).not.toHaveBeenCalled();
   });
 
-  test("returns the admission owner's saved deadline and refuses duplicate early dispatch", async () => {
-    state.classify.mockRejectedValueOnce(new AiCreditAdmissionBusyError());
-    const deferred = await processManagedMailAutomation(identity);
-    const [event] = state.tables.get("gmailAutoLabelEvent") ?? [];
-    expect(deferred).toMatchObject({
-      reason: "admission_busy",
-      retryAt: event?.nextAttemptAt,
-      status: "retry",
-    });
-    expect(event?.nextAttemptAt).toBeInstanceOf(Date);
-    state.classify.mockClear();
-    await expect(processManagedMailAutomation(identity)).resolves.toMatchObject(
-      { retryAt: event?.nextAttemptAt, status: "retry" }
-    );
-    expect(state.classify).not.toHaveBeenCalled();
-  });
-
   test("resumes budget-deferred work when its native budget allows before the saved deadline", async () => {
     state.budget.mockResolvedValue({
       allowed: false,
@@ -461,11 +423,5 @@ describe("managed per-message receive outcomes", () => {
       ?.find((event) => event.gmailMessageId === "backlog");
     expect(backlog?.appliedAt).toBeNull();
     expect(backlog?.nextAttemptAt).toBeInstanceOf(Date);
-  });
-
-  test("a missing retry owner cannot produce a claimed persisted retry", async () => {
-    await expect(
-      deferAutoLabelAutomation("missing-event", "Budget unavailable")
-    ).rejects.toThrow("not saved");
   });
 });

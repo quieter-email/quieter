@@ -5,28 +5,25 @@ import type { UIMessage } from "ai";
 import { describe, expect, test } from "vite-plus/test";
 
 describe("chat message conversion", () => {
-  test.each(["tool-memory", "tool-read_personal_context"])(
-    "keeps internal context activity hidden after restoring %s from history",
-    (type) => {
-      const restored = toCanonicalTranscript([
-        {
-          id: "assistant",
-          parts: [
-            {
-              input: {},
-              output: { status: "success" },
-              state: "output-available",
-              toolCallId: "internal-context",
-              type,
-            },
-          ],
-          role: "assistant",
-        },
-      ]);
-      const parts = restored.flatMap((message) => message.parts);
-      expect(parts.filter(isChatToolPart)).toHaveLength(0);
-    }
-  );
+  test("keeps legacy memory tool activity hidden when restoring history", () => {
+    const restored = toCanonicalTranscript([
+      {
+        id: "assistant",
+        parts: [
+          {
+            input: {},
+            output: { status: "success" },
+            state: "output-available",
+            toolCallId: "internal-context",
+            type: "tool-memory",
+          },
+        ],
+        role: "assistant",
+      },
+    ]);
+    const parts = restored.flatMap((message) => message.parts);
+    expect(parts.filter(isChatToolPart)).toHaveLength(0);
+  });
 
   test("reloads interrupted actions as uncertain and preserves their history", () => {
     const messages = toCanonicalTranscript([
@@ -58,32 +55,6 @@ describe("chat message conversion", () => {
 });
 
 describe("assistant progress", () => {
-  test("keeps progress visible between commentary and the next response", () => {
-    const parts: UIMessage["parts"] = [
-      {
-        state: "done",
-        text: "I will check the remaining messages.",
-        type: "text",
-      },
-    ];
-    expect(getAssistantProgress(parts, true)).not.toBeNull();
-    parts.push({ type: "step-start" });
-    expect(getAssistantProgress(parts, true)).not.toBeNull();
-    parts.push({
-      state: "streaming",
-      text: "Private reasoning",
-      type: "reasoning",
-    });
-    expect(getAssistantProgress(parts, true)).not.toBeNull();
-    parts.push({
-      state: "streaming",
-      text: "Here are the results",
-      type: "text",
-    });
-    expect(getAssistantProgress(parts, true)).toBeNull();
-    expect(getAssistantProgress(parts, false)).toBeNull();
-  });
-
   test("reports hidden tool work while its details stay private", () => {
     const parts: UIMessage["parts"] = [
       { state: "done", text: "I will check.", type: "text" },

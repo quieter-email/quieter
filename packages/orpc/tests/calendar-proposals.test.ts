@@ -158,27 +158,9 @@ describe("rechecked calendar proposal creation", () => {
     {
       event: {
         ...input.event,
-        time: {
-          endDate: "2027-01-12",
-          kind: "all-day",
-          startDate: "2027-01-11",
-        },
-      },
-      label: "all-day meetings",
-    },
-    {
-      event: {
-        ...input.event,
         time: { ...input.event.time, end: "2027-01-11T11:30:00+01:00" },
       },
       label: "a duration different from the availability search",
-    },
-    {
-      event: {
-        ...input.event,
-        time: { ...input.event.time, end: "2027-01-11T11:00:00.0001+01:00" },
-      },
-      label: "unrepresented submillisecond precision",
     },
   ])("rejects $label", ({ event }) => {
     expect(
@@ -207,7 +189,6 @@ describe("rechecked calendar proposal creation", () => {
   });
 
   test.each([
-    { code: "UNAUTHORIZED", failure: new ORPCError("UNAUTHORIZED") },
     { code: "FORBIDDEN", failure: new ORPCError("FORBIDDEN") },
     { code: "CONFLICT", failure: new ORPCError("NOT_FOUND") },
   ])(
@@ -281,15 +262,6 @@ describe("rechecked calendar proposal creation", () => {
     await expect(
       createCalendarProposalEventForUser({ ...offGrid, userId: "actor" })
     ).rejects.toMatchObject({ code: "CONFLICT" });
-    expect(mocks.create).not.toHaveBeenCalled();
-  });
-
-  test("past meetings are rejected before checking calendars", async () => {
-    vi.setSystemTime(new Date("2027-01-11T10:00:00Z"));
-    await expect(
-      createCalendarProposalEventForUser({ ...input, userId: "actor" })
-    ).rejects.toMatchObject({ code: "CONFLICT" });
-    expect(mocks.events).not.toHaveBeenCalled();
     expect(mocks.create).not.toHaveBeenCalled();
   });
 

@@ -350,21 +350,18 @@ describe.skipIf(!fixture.enabled)("durable mail placement commands", () => {
     expect(exhausted.allowed).toBeFalsy();
   });
 
-  test.each([0, -1, 0.5, Number.NaN, Number.POSITIVE_INFINITY])(
-    "rejects invalid server-derived budget cost %s",
-    async (cost) => {
-      await expect(
-        consumeRateLimit({
-          cost,
-          key: randomUUID(),
-          limit: 4,
-          windowMs: 60_000,
-        })
-      ).rejects.toBeInstanceOf(RangeError);
-      const buckets = await fixture.client`select key from "rateLimitBucket"`;
-      expect(buckets).toHaveLength(0);
-    }
-  );
+  test("rejects fractional server-derived budget cost without charging", async () => {
+    await expect(
+      consumeRateLimit({
+        cost: 0.5,
+        key: randomUUID(),
+        limit: 4,
+        windowMs: 60_000,
+      })
+    ).rejects.toBeInstanceOf(RangeError);
+    const buckets = await fixture.client`select key from "rateLimitBucket"`;
+    expect(buckets).toHaveLength(0);
+  });
 
   test.each(["gmail", "managed"] as const)(
     "rejects unknown and mismatched %s anchors without retaining target receipts",

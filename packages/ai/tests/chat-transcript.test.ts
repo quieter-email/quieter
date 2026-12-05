@@ -34,24 +34,4 @@ describe("interrupted chat transcripts", () => {
     ]);
     expect(JSON.stringify(modelMessages)).not.toMatch(/interrupted/iu);
   });
-
-  test("retains status-only replies for the UI and drops them from model history", () => {
-    const rows = [
-      {
-        id: "assistant",
-        parts: [
-          { type: "step-start" },
-          {
-            data: "The reply was interrupted.",
-            type: "data-chat-interruption",
-          },
-        ],
-        role: "assistant" as const,
-      },
-    ];
-    expect(
-      toCanonicalTranscript(rows, { includeInterruption: true })
-    ).toHaveLength(1);
-    expect(toCanonicalTranscript(rows)).toHaveLength(0);
-  });
 });

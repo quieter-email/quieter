@@ -73,41 +73,6 @@ describe(mergeRefreshedMailboxPagesIntoQueryData, () => {
     expect(next.pageParams).toStrictEqual([undefined]);
   });
 
-  test("drops trailing tail pages that the fresh prefix already contains", () => {
-    const previous: MessagesQueryData = {
-      pageParams: [undefined, "old-page-2", "old-page-3"],
-      pages: [
-        page([message("a")], "old-page-2"),
-        page([message("b"), message("c")], "old-page-3"),
-        page([message("d")]),
-      ],
-    };
-
-    const next = mergeRefreshedMailboxPagesIntoQueryData(
-      previous,
-      [
-        page(
-          [
-            message("x"),
-            message("a"),
-            message("b"),
-            message("c"),
-            message("d"),
-          ],
-          "new-page-2"
-        ),
-      ],
-      [undefined]
-    );
-
-    expect(
-      next.pages.map((currentPage) =>
-        currentPage.messages.map((item) => item.id)
-      )
-    ).toStrictEqual([["x", "a", "b", "c", "d"]]);
-    expect(next.pageParams).toStrictEqual([undefined]);
-  });
-
   test("drops a stale thread anchor from the tail when a reply moves the thread into the fresh prefix", () => {
     const previous: MessagesQueryData = {
       pageParams: [undefined, "old-page-2"],

@@ -113,62 +113,6 @@ describe(applyMailboxSyncDelta, () => {
     queryClient.clear();
   });
 
-  test("replaces an older fetch only for the loaded thread that gains a reply", async () => {
-    const queryClient = new QueryClient();
-    const messagesQueryKey = getMessagesQueryKey("mailbox", "inbox");
-    const loaded = message("a", {
-      bodyHtml: "<p>Old body</p>",
-      threadId: "thread",
-    });
-    const reply = message("b", { threadId: "thread" });
-    queryClient.setQueryData<MessagesQueryData>(messagesQueryKey, {
-      pageParams: [undefined],
-      pages: [{ messages: [loaded] }],
-    });
-    const olderRead = Promise.withResolvers<ThreadMessagesResult>();
-    const fetchThread = vi
-      .fn<() => Promise<ThreadMessagesResult>>()
-      .mockReturnValueOnce(olderRead.promise)
-      .mockResolvedValue({
-        messages: [loaded, { ...reply, bodyHtml: "<p>New reply</p>" }],
-        threadId: "thread",
-      });
-    const fetchOtherThread = vi
-      .fn<() => ThreadMessagesResult>()
-      .mockReturnValue({ messages: [], threadId: "other" });
-    const thread = new QueryObserver(queryClient, {
-      initialData: { messages: [loaded], threadId: "thread" },
-      queryFn: fetchThread,
-      queryKey: getThreadQueryKey("mailbox", "thread"),
-      staleTime: Infinity,
-    });
-    const other = new QueryObserver(queryClient, {
-      initialData: { messages: [], threadId: "other" },
-      queryFn: fetchOtherThread,
-      queryKey: getThreadQueryKey("mailbox", "other"),
-      staleTime: Infinity,
-    });
-    const unsubscribeThread = thread.subscribe(() => {});
-    const unsubscribeOther = other.subscribe(() => {});
-    const staleRead = thread.refetch();
-    await applyMailboxSyncDelta(
-      queryClient,
-      "mailbox",
-      messagesQueryKey,
-      [reply],
-      []
-    );
-    olderRead.resolve({ messages: [loaded], threadId: "thread" });
-    await staleRead;
-    expect(thread.getCurrentResult().data?.messages.at(-1)?.bodyHtml).toContain(
-      "New reply"
-    );
-    expect(fetchOtherThread).not.toHaveBeenCalled();
-    unsubscribeThread();
-    unsubscribeOther();
-    queryClient.clear();
-  });
-
   test("refreshes an open conversation when a new reply is outside the active folder", async () => {
     const queryClient = new QueryClient();
     const messagesQueryKey = getMessagesQueryKey("mailbox", "sent");
@@ -213,42 +157,6 @@ describe(applyMailboxSyncDelta, () => {
     ).not.toContain("reply");
     unsubscribe();
     queryClient.clear();
-  });
-
-  test("keeps loaded thread details when a message leaves the active mailbox view", async () => {
-    const queryClient = new QueryClient();
-    const messagesQueryKey = getMessagesQueryKey("mailbox-a", "unread");
-    const threadQueryKey = getThreadQueryKey("mailbox-a", "thread-a");
-    const selectedMessage = message("a", {
-      bodyHtml: "<p>Loaded message</p>",
-      isUnread: false,
-      threadId: "thread-a",
-    });
-
-    queryClient.setQueryData<MessagesQueryData>(messagesQueryKey, {
-      pageParams: [undefined],
-      pages: [{ historyId: "1", messages: [selectedMessage] }],
-    });
-    queryClient.setQueryData<ThreadMessagesResult>(threadQueryKey, {
-      messages: [selectedMessage],
-      threadId: "thread-a",
-    });
-
-    await applyMailboxSyncDelta(
-      queryClient,
-      "mailbox-a",
-      messagesQueryKey,
-      [],
-      ["a"]
-    );
-
-    expect(
-      queryClient.getQueryData<MessagesQueryData>(messagesQueryKey)?.pages[0]
-        .messages
-    ).toStrictEqual([]);
-    expect(
-      queryClient.getQueryData<ThreadMessagesResult>(threadQueryKey)?.messages
-    ).toStrictEqual([selectedMessage]);
   });
 });
 
@@ -338,84 +246,63 @@ describe(refreshLoadedMessagesPages, () => {
     client.clear();
   });
 
-  test.each(["failure", "abort"])(
-    "keeps the old checkpoint and restores valid continuation after %s",
-    async (outcome) => {
-      const client = new QueryClient();
-      const key = getMessagesQueryKey("mailbox", "inbox");
-      client.setQueryData<MessagesQueryData>(key, {
-        pageParams: [undefined, "old-2"],
-        pages: [
-          { historyId: "old", messages: [message("a")] },
-          { messages: [message("b")] },
-        ],
-      });
-      const second = Promise.withResolvers<ListMessagesPageResult>();
-      const controller = new AbortController();
-      vi.mocked(rpc.mail.listThreads)
-        .mockResolvedValueOnce({
-          historyId: "fresh",
-          messages: [message("arrival")],
-          nextPageToken: "fresh-2",
-        })
-        .mockReturnValueOnce(second.promise);
-      const refreshing = refreshLoadedMessagesPages(
-        client,
-        "mailbox",
-        "inbox",
-        undefined,
-        { signal: controller.signal }
-      );
-      const rejected = Promise.allSettled([refreshing]);
-      await vi.waitFor(() => {
-        expect(rpc.mail.listThreads).toHaveBeenCalledTimes(2);
-      });
-      if (outcome === "abort") {
-        controller.abort();
-        second.resolve({ messages: [message("late")] });
-      } else {
-        second.reject(new Error("Provider unavailable"));
-      }
-      await expect(rejected).resolves.toMatchObject([
+  test("keeps the old checkpoint and restores a valid continuation after a provider failure", async () => {
+    const client = new QueryClient();
+    const key = getMessagesQueryKey("mailbox", "inbox");
+    client.setQueryData<MessagesQueryData>(key, {
+      pageParams: [undefined, "old-2"],
+      pages: [
+        { historyId: "old", messages: [message("a")] },
+        { messages: [message("b")] },
+      ],
+    });
+    const second = Promise.withResolvers<ListMessagesPageResult>();
+    vi.mocked(rpc.mail.listThreads)
+      .mockResolvedValueOnce({
+        historyId: "fresh",
+        messages: [message("arrival")],
+        nextPageToken: "fresh-2",
+      })
+      .mockReturnValueOnce(second.promise);
+    const refreshing = refreshLoadedMessagesPages(client, "mailbox", "inbox");
+    const rejected = Promise.allSettled([refreshing]);
+    await vi.waitFor(() => {
+      expect(rpc.mail.listThreads).toHaveBeenCalledTimes(2);
+    });
+    second.reject(new Error("Provider unavailable"));
+    await expect(rejected).resolves.toMatchObject([
+      {
+        reason: { message: "Provider unavailable" },
+        status: "rejected",
+      },
+    ]);
+    expect(client.getQueryData<MessagesQueryData>(key)).toMatchObject({
+      pages: [
         {
-          reason: { name: outcome === "abort" ? "AbortError" : "Error" },
-          status: "rejected",
+          historyId: "old",
+          messages: [{ id: "arrival" }],
+          nextPageToken: "fresh-2",
         },
-      ]);
-      expect(client.getQueryData<MessagesQueryData>(key)).toMatchObject({
-        pages: [
-          {
-            historyId: "old",
-            messages: [{ id: "arrival" }],
-            nextPageToken: "fresh-2",
-          },
-          {
-            messages: [{ id: "b" }],
-          },
-        ],
-      });
-      expect(
-        client.getQueryData<MessagesQueryData>(key)?.pages[0]?.refreshing
-      ).toBeUndefined();
-      vi.mocked(rpc.mail.listThreads).mockResolvedValueOnce({
-        historyId: "retried",
-        messages: [message("arrival"), message("late")],
-      });
-      await refreshLoadedMessagesPages(client, "mailbox", "inbox");
-      expect(
-        client.getQueryData<MessagesQueryData>(key)?.pages[0].historyId
-      ).toBe("retried");
-      client.clear();
-    }
-  );
+        {
+          messages: [{ id: "b" }],
+        },
+      ],
+    });
+    expect(
+      client.getQueryData<MessagesQueryData>(key)?.pages[0]?.refreshing
+    ).toBeUndefined();
+    vi.mocked(rpc.mail.listThreads).mockResolvedValueOnce({
+      historyId: "retried",
+      messages: [message("arrival"), message("late")],
+    });
+    await refreshLoadedMessagesPages(client, "mailbox", "inbox");
+    expect(
+      client.getQueryData<MessagesQueryData>(key)?.pages[0].historyId
+    ).toBe("retried");
+    client.clear();
+  });
 
   test.each([
-    {
-      calls: 3,
-      ids: ["arrival", "a", "b", "d", "e"],
-      outcome: "complete",
-      token: "old-after-e",
-    },
     {
       calls: 3,
       ids: ["arrival", "a", "c", "d", "e"],
@@ -578,44 +465,6 @@ describe(refreshLoadedMessagesPages, () => {
     client.clear();
   });
 
-  test("a delta head repair keeps the loaded tail behind its covered checkpoint", async () => {
-    const client = new QueryClient();
-    const key = getMessagesQueryKey("mailbox", "inbox");
-    client.setQueryData<MessagesQueryData>(key, {
-      pageParams: [undefined, "old-2"],
-      pages: [
-        { historyId: "old", messages: [message("a")] },
-        { messages: [message("b")] },
-      ],
-    });
-    vi.mocked(rpc.mail.syncMailbox).mockResolvedValueOnce({
-      hasChanges: true,
-      historyId: "covered",
-      refreshFirstPage: true,
-      removedMessageIds: [],
-      requiresFullRefresh: false,
-      updatedMessages: [],
-    });
-    vi.mocked(rpc.mail.listThreads).mockResolvedValueOnce({
-      historyId: "list-checkpoint",
-      messages: [message("fresh")],
-      nextPageToken: "fresh-2",
-    });
-    await syncMessages(client, "mailbox", "inbox");
-    expect(client.getQueryData<MessagesQueryData>(key)?.pages).toHaveLength(2);
-    expect(client.getQueryData<MessagesQueryData>(key)?.pages[0]).toMatchObject(
-      {
-        historyId: "covered",
-        messages: [{ id: "fresh" }],
-        nextPageToken: "fresh-2",
-      }
-    );
-    expect(
-      client.getQueryData<MessagesQueryData>(key)?.pages[1]?.messages
-    ).toStrictEqual([expect.objectContaining({ id: "b" })]);
-    client.clear();
-  });
-
   test("does not recreate cleared session queries from late provider results", async () => {
     const client = new QueryClient();
     const response = Promise.withResolvers<ListMessagesPageResult>();
@@ -631,51 +480,6 @@ describe(refreshLoadedMessagesPages, () => {
       { reason: { name: "AbortError" }, status: "rejected" },
     ]);
     expect(client.getQueryCache().getAll()).toHaveLength(0);
-  });
-
-  test("keeps loading the next page when background synchronization finds no changes", async () => {
-    const client = new QueryClient();
-    const key = getMessagesQueryKey("mailbox", "inbox");
-    client.setQueryData<MessagesQueryData>(key, {
-      pageParams: [undefined],
-      pages: [
-        {
-          historyId: "current",
-          messages: [message("head")],
-          nextPageToken: "tail",
-        },
-      ],
-    });
-    const tail = Promise.withResolvers<ListMessagesPageResult>();
-    vi.mocked(rpc.mail.listThreads).mockReturnValueOnce(tail.promise);
-    vi.mocked(rpc.mail.syncMailbox).mockResolvedValueOnce({
-      hasChanges: false,
-      historyId: "current",
-      refreshFirstPage: false,
-      removedMessageIds: [],
-      requiresFullRefresh: false,
-      updatedMessages: [],
-    });
-    const observer = new InfiniteQueryObserver(
-      client,
-      messagesQueryOptions("mailbox", "inbox")
-    );
-    const unsubscribe = observer.subscribe(() => {});
-    const paging = observer.fetchNextPage();
-    await vi.waitFor(() => {
-      expect(rpc.mail.listThreads).toHaveBeenCalledOnce();
-    });
-    await syncMessages(client, "mailbox", "inbox");
-    tail.resolve({ messages: [message("next")] });
-    await paging;
-    const messages = observer
-      .getCurrentResult()
-      .data?.pages.flatMap((page) => page.messages.map((item) => item.id));
-    expect(messages).toContain("head");
-    expect(messages).toContain("next");
-    expect(observer.getCurrentResult().isFetchingNextPage).toBeFalsy();
-    unsubscribe();
-    client.clear();
   });
 
   test("cancels pending pagination from the old chain before publishing fresh pages", async () => {

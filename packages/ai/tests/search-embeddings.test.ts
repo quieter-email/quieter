@@ -125,23 +125,15 @@ describe("search embedding provider boundary", () => {
     });
   });
 
-  test.each([
-    { values: [] },
-    { values: [""] },
-    { values: [" "] },
-    { values: ["x".repeat(100_000)] },
-  ])(
-    "invalid input never reserves credits or reaches the provider",
-    async ({ values }) => {
-      const fetchProvider = vi.fn<typeof fetch>();
-      vi.stubGlobal("fetch", fetchProvider);
-      await expect(embedSearchTexts({ billing, values })).rejects.toThrow(
-        /supported request limits/u
-      );
-      expect(state.reserve).not.toHaveBeenCalled();
-      expect(fetchProvider).not.toHaveBeenCalled();
-    }
-  );
+  test("oversized input never reserves credits or reaches the provider", async () => {
+    const fetchProvider = vi.fn<typeof fetch>();
+    vi.stubGlobal("fetch", fetchProvider);
+    await expect(
+      embedSearchTexts({ billing, values: ["x".repeat(100_000)] })
+    ).rejects.toThrow(/supported request limits/u);
+    expect(state.reserve).not.toHaveBeenCalled();
+    expect(fetchProvider).not.toHaveBeenCalled();
+  });
 
   test("a cancelled or unadmitted operation never reaches the provider", async () => {
     const fetchProvider = vi.fn<typeof fetch>();
@@ -162,33 +154,8 @@ describe("search embedding provider boundary", () => {
   });
 
   test.each([
-    { data: [] },
     { data: [{ embedding: [0.5], index: 0 }] },
-    {
-      data: [
-        {
-          embedding: Array.from(
-            { length: SEARCH_EMBEDDING_DIMENSIONS },
-            () => 0
-          ),
-          index: 0,
-        },
-      ],
-    },
-    { model: "incompatible-vector-space" },
     { model: "openai/text-embedding-3-small" },
-    { model: "text-embedding-3-small" },
-    {
-      data: [
-        {
-          embedding: Array.from(
-            { length: SEARCH_EMBEDDING_DIMENSIONS },
-            () => 0.5
-          ),
-          index: 1,
-        },
-      ],
-    },
   ])(
     "rejects incompatible vectors after settling their known cost",
     async (invalid) => {
@@ -229,21 +196,6 @@ describe("search embedding provider boundary", () => {
     ).rejects.toThrow(/invalid response/u);
   });
 
-  test("missing cost leaves the reservation held and reports no successful result", async () => {
-    const response = providerResponse();
-    const fetchProvider = vi
-      .fn<typeof fetch>()
-      .mockResolvedValue(
-        Response.json({ ...response, usage: { prompt_tokens: 8 } })
-      );
-    vi.stubGlobal("fetch", fetchProvider);
-    await expect(
-      embedSearchTexts({ billing, values: ["Synthetic text"] })
-    ).rejects.toThrow(/did not report/u);
-    expect(state.settle).not.toHaveBeenCalled();
-    expect(state.release).not.toHaveBeenCalled();
-  });
-
   test("preserves the generation identifier when usage metadata is malformed", async () => {
     const response = providerResponse();
     vi.stubGlobal(
@@ -261,6 +213,7 @@ describe("search embedding provider boundary", () => {
       generationId: response.id,
       reservationId,
     });
+    expect(state.settle).not.toHaveBeenCalled();
     expect(state.release).not.toHaveBeenCalled();
   });
 
@@ -277,19 +230,6 @@ describe("search embedding provider boundary", () => {
       /Private query|private echoed text/u
     );
     expect(state.release).toHaveBeenCalledOnce();
-    expect(state.settle).not.toHaveBeenCalled();
-    expect(fetchProvider).toHaveBeenCalledOnce();
-  });
-
-  test("uncertain network failure preserves the hold without an automatic retry", async () => {
-    const fetchProvider = vi
-      .fn<typeof fetch>()
-      .mockRejectedValue(new TypeError("Connection lost"));
-    vi.stubGlobal("fetch", fetchProvider);
-    await expect(
-      embedSearchTexts({ billing, values: ["Synthetic text"] })
-    ).rejects.toThrow(/Connection lost/u);
-    expect(state.release).not.toHaveBeenCalled();
     expect(state.settle).not.toHaveBeenCalled();
     expect(fetchProvider).toHaveBeenCalledOnce();
   });

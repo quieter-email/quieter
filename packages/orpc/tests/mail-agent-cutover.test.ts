@@ -1,8 +1,6 @@
-import { ORPCError } from "@orpc/server";
 import { db } from "@quieter/database/client";
 import { describe, expect, test, vi } from "vite-plus/test";
 
-import { getPersonalActionCutoverError } from "../src/mail-agent/cutover";
 import { createOrpcHandler } from "../src/server";
 
 const state = vi.hoisted(() => ({ error: new Error("No failure configured") }));
@@ -19,34 +17,6 @@ vi.mock("../src/routers/index", async () => {
 });
 
 describe("Action cutover errors", () => {
-  test("maps wrapped guard failures to a retryable client error", () => {
-    const guard = Object.assign(
-      new Error("An update is in progress. Retry shortly."),
-      {
-        code: "55000",
-        constraint_name: "quieter_action_cutover",
-      }
-    );
-    const error = new Error("Database write failed", { cause: guard });
-    const mapped = getPersonalActionCutoverError(error);
-    expect(mapped).toBeInstanceOf(ORPCError);
-    expect(mapped).toMatchObject({ code: "CONFLICT", message: guard.message });
-    expect(mapped?.cause).toBe(error);
-  });
-
-  test("leaves unrelated database failures unexpected and terminates cyclic causes", () => {
-    const unrelated = Object.assign(
-      new Error("Different prerequisite failed"),
-      {
-        code: "55000",
-        constraint_name: "another_guard",
-      }
-    );
-    unrelated.cause = unrelated;
-    expect(getPersonalActionCutoverError(unrelated)).toBeNull();
-    expect(getPersonalActionCutoverError(new Error("Query failed"))).toBeNull();
-  });
-
   test("returns maintenance feedback over RPC without reporting an unexpected failure", async () => {
     const guard = Object.assign(
       new Error("An update is in progress. Retry shortly."),

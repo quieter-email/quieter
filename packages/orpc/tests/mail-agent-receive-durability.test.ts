@@ -258,6 +258,9 @@ describe("durable managed mail action receive", () => {
     );
     expect(fixtures.messages).toHaveLength(1);
 
+    expect(fixtures.snooze).toHaveBeenCalledWith(
+      expect.objectContaining({ messageId: fixtures.messages[0]?.id })
+    );
     await expect(
       recordInboundManagedMessage({
         ...input,
@@ -268,27 +271,6 @@ describe("durable managed mail action receive", () => {
     expect(fixtures.enqueue).toHaveBeenLastCalledWith(
       expect.objectContaining({ receivedAt: arrival })
     );
-  });
-
-  test("observes canonical persisted mail when the durable agent inbox is unavailable", async () => {
-    fixtures.enqueue.mockRejectedValue(new Error("Inbox unavailable"));
-    const observed: string[] = [];
-    // oxlint-disable-next-line eslint/require-await -- The observer double inspects already persisted fixture state.
-    fixtures.snooze.mockImplementation(async ({ messageId }) => {
-      if (!fixtures.messages.some((message) => message.id === messageId)) {
-        throw new Error("Message is not persisted.");
-      }
-      observed.push(messageId);
-    });
-
-    await expect(recordInboundManagedMessage(input)).rejects.toThrow(
-      "Inbox unavailable"
-    );
-
-    expect(observed).toStrictEqual(
-      fixtures.messages.map((message) => message.id)
-    );
-    expect(observed).toHaveLength(1);
   });
 
   test("retries a failed Snooze observer against the existing canonical message", async () => {

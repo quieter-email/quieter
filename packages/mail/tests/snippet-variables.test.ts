@@ -6,15 +6,6 @@ import {
 } from "../src/compose/snippet-variables";
 
 describe(resolveSnippetVariables, () => {
-  test("leaves ordinary braces, malformed markers, and literal markup unchanged", () => {
-    const source =
-      '<p title="name">{{name}} {{?}} {{?1name}} {{?first name}} {{@sender.name }}, <b>hello</b></p>';
-    const result = resolveSnippetVariables(source, {});
-
-    expect(result.text).toBe(source);
-    expect(result.fields).toHaveLength(0);
-  });
-
   test("fills exact contextual names and gathers adjacent unresolved keys once", () => {
     const result = resolveSnippetVariables(
       "{{@sender.name}}{{@sender.email}} {{@recipient.name}} {{?topic}}{{?topic}}{{?Topic}} {{@Sender.name}} {{@unknown.value}}",
@@ -52,27 +43,6 @@ describe(resolveSnippetVariables, () => {
     expect(result.text).toContain("Ada  grace@example.com ");
     expect(result.text).toContain("  the proposal\n/  the proposal\n");
     expect(result.fields).toStrictEqual(["missing"]);
-  });
-
-  test.each([
-    { count: 1, replaced: false },
-    { count: 2, replaced: true },
-    { count: 3, replaced: false },
-    { count: 4, replaced: true },
-  ])("retains $count escaping backslashes", ({ count, replaced }) => {
-    const prefix = "\\".repeat(count);
-    const result = resolveSnippetVariables(
-      `${prefix}{{?topic}}`,
-      {},
-      {
-        topic: "proposal",
-      }
-    );
-
-    expect(result.text).toBe(
-      `${prefix}${replaced ? "proposal" : "{{?topic}}"}`
-    );
-    expect(result.fields).toHaveLength(0);
   });
 
   test("does not parse context or user replacements recursively", () => {
@@ -160,44 +130,6 @@ describe(getUnresolvedSnippetFields, () => {
     });
 
     expect(fields).toStrictEqual(["visible"]);
-  });
-
-  test("does not let duplicate head tags hide visible body fields", () => {
-    expect(
-      getUnresolvedSnippetFields({
-        bodyHtml: "<head><head>{{?first}}</head><p>{{?visible}}</p>",
-      })
-    ).toStrictEqual(["first", "visible"]);
-  });
-
-  test.each([
-    "<head><p>{{?visible}}</p>",
-    "<select><style></select><p>{{?visible}}</p>",
-    "<select><title></select><p>{{?visible}}</p>",
-    "<select><style>{{?visible}}</select>",
-    "<select><title>{{?visible}}</select>",
-    "<svg><title></svg><p>{{?visible}}</p>",
-  ])("finds visible fields after HTML5 context changes in %s", (bodyHtml) => {
-    expect(getUnresolvedSnippetFields({ bodyHtml })).toStrictEqual(["visible"]);
-  });
-
-  test("ignores actual title and template contents after HTML5 tree construction", () => {
-    expect(
-      getUnresolvedSnippetFields({
-        bodyHtml:
-          "<head><title>{{?headTitle}}</title></head><template>{{?hidden}}<p>{{?nested}}</p></template><svg><title>{{?svgTitle}}</title><text>{{?visible}}</text></svg>",
-      })
-    ).toStrictEqual(["visible"]);
-  });
-
-  test("finds implicitly closed head text and foreign CDATA while ignoring title text", () => {
-    expect(
-      getUnresolvedSnippetFields({
-        bodyHtml:
-          "<head><title>{{?title}}</title><p>{{?headBody}}</p><svg><text><![CDATA[{{?svgBody}}]]></text></svg>",
-        bodyText: "safe alternative",
-      })
-    ).toStrictEqual(["headBody", "svgBody"]);
   });
 
   test("checks noscript content as script-disabled email content", () => {

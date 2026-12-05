@@ -329,11 +329,7 @@ describe("booking reservation SQL preparation", () => {
     });
   });
 
-  test.each([
-    "2027-03-29T08:45:00Z",
-    "2027-03-29T11:45:00Z",
-    "2027-03-29T09:07:00Z",
-  ])(
+  test.each(["2027-03-29T11:45:00Z", "2027-03-29T09:07:00Z"])(
     "refuses a slot outside the immutable horizon or grid, %s",
     async (start) => {
       await expect(

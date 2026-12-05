@@ -116,37 +116,35 @@ describe("mail automation settings", () => {
     });
   });
 
-  test.each(["gmail", "managed"] as const)(
-    "allows enabling %s automation while AI credits are exhausted",
-    async (provider) => {
-      fixtures.access.mockResolvedValue({
-        capabilities: getMailboxCapabilities({ provider, role: "manager" }),
-        contentRevision: 0,
-        emailAddress: "mailbox@example.test",
-        id: input.mailboxId,
+  test("allows enabling automation while AI credits are exhausted", async () => {
+    const provider = "managed";
+    fixtures.access.mockResolvedValue({
+      capabilities: getMailboxCapabilities({ provider, role: "manager" }),
+      contentRevision: 0,
+      emailAddress: "mailbox@example.test",
+      id: input.mailboxId,
+      organizationId: "organization-1",
+      provider,
+    });
+    await expect(
+      getMailAutomationAiBudgetStatus({
         organizationId: "organization-1",
-        provider,
-      });
-      await expect(
-        getMailAutomationAiBudgetStatus({
-          organizationId: "organization-1",
-          userId: input.userId,
-        })
-      ).resolves.toMatchObject({ allowed: false, reason: "credits_exhausted" });
-
-      await expect(setMailboxAutoLabeling(input)).resolves.toMatchObject({
-        enabled: true,
-        mailboxId: input.mailboxId,
-      });
-      expect(fixtures.saved).toContainEqual(
-        expect.objectContaining({ enabled: true, mailboxId: input.mailboxId })
-      );
-      expect(fixtures.access).toHaveBeenCalledWith({
-        mailboxId: input.mailboxId,
         userId: input.userId,
-      });
-    }
-  );
+      })
+    ).resolves.toMatchObject({ allowed: false, reason: "credits_exhausted" });
+
+    await expect(setMailboxAutoLabeling(input)).resolves.toMatchObject({
+      enabled: true,
+      mailboxId: input.mailboxId,
+    });
+    expect(fixtures.saved).toContainEqual(
+      expect.objectContaining({ enabled: true, mailboxId: input.mailboxId })
+    );
+    expect(fixtures.access).toHaveBeenCalledWith({
+      mailboxId: input.mailboxId,
+      userId: input.userId,
+    });
+  });
 
   test("does not save settings for an inaccessible mailbox", async () => {
     fixtures.access.mockRejectedValue(new ORPCError("NOT_FOUND"));

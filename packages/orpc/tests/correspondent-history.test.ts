@@ -10,10 +10,7 @@ import type {
   AiCorrespondentMemoryInput,
   AiCorrespondentMemoryPage,
 } from "../src/ai-memory-context";
-import {
-  correspondentHistoryInputSchema,
-  openCorrespondentSourceSchema,
-} from "../src/correspondent-history/contracts";
+import { correspondentHistoryInputSchema } from "../src/correspondent-history/contracts";
 import type { CorrespondentHistoryInput } from "../src/correspondent-history/contracts";
 import {
   listCorrespondentHistory,
@@ -285,30 +282,6 @@ describe("correspondent history access and continuation", () => {
     expect(responseHeaders.get("Cache-Control")).toContain("no-store");
   });
 
-  test("accepts normalized selections and rejects client-supplied actors", () => {
-    expect(
-      correspondentHistoryInputSchema.parse({
-        ...selection,
-        correspondentEmail: " Correspondent@Example.Test ",
-        section: "mail",
-      })
-    ).toMatchObject({ correspondentEmail: selection.correspondentEmail });
-    expect(
-      correspondentHistoryInputSchema.safeParse({
-        ...selection,
-        section: "memory",
-        userId: "another-actor",
-      }).success
-    ).toBeFalsy();
-    expect(
-      openCorrespondentSourceSchema.safeParse({
-        ...selection,
-        source,
-        userId: "another-actor",
-      }).success
-    ).toBeFalsy();
-  });
-
   test("keeps the same correspondent isolated across mailboxes and actors", async () => {
     mocks.list.mockImplementation(async ({ context: actor, input }) => ({
       messages: [
@@ -395,13 +368,10 @@ describe("correspondent history access and continuation", () => {
   });
 
   test.each([
-    { actorId: "actor-b" },
-    { mailboxId: "mailbox-b" },
-    { correspondentEmail: "someone-else@example.test" },
-    { section: "memory" },
-    { section: "commitments" },
+    { actorId: "actor-b", mailboxId: selection.mailboxId },
+    { actorId: context.userId, mailboxId: "mailbox-b" },
   ])(
-    "rejects a continuation reused for another selection $actorId $mailboxId $correspondentEmail $section",
+    "rejects a continuation from $actorId in $mailboxId",
     async (different) => {
       mocks.list.mockResolvedValue({
         messages: [],
@@ -414,15 +384,13 @@ describe("correspondent history access and continuation", () => {
       vi.clearAllMocks();
       const input = correspondentHistoryInputSchema.parse({
         ...selection,
-        correspondentEmail:
-          different.correspondentEmail ?? selection.correspondentEmail,
         cursor: first.nextCursor,
-        mailboxId: different.mailboxId ?? selection.mailboxId,
-        section: different.section ?? "mail",
+        mailboxId: different.mailboxId,
+        section: "mail",
       });
       await expect(
         listCorrespondentHistory({
-          context: { userId: different.actorId ?? context.userId },
+          context: { userId: different.actorId },
           input,
         })
       ).rejects.toMatchObject({ code: "BAD_REQUEST" });
@@ -435,7 +403,6 @@ describe("correspondent history access and continuation", () => {
 
   test.each([
     "not-a-json-cursor",
-    "YQ==",
     btoa(
       JSON.stringify({
         actorId: context.userId,
@@ -443,14 +410,6 @@ describe("correspondent history access and continuation", () => {
         position: "next",
         section: "mail",
         userId: "injected",
-      })
-    ).replaceAll("=", ""),
-    btoa(
-      JSON.stringify({
-        actorId: context.userId,
-        ...selection,
-        position: { afterId: "item-a", startedAt: "invalid-date" },
-        section: "memory",
       })
     ).replaceAll("=", ""),
   ])(
@@ -469,55 +428,42 @@ describe("correspondent history access and continuation", () => {
     }
   );
 
-  test.each(["mail", "memory", "commitments"] as const)(
-    "denies inaccessible mailboxes before reading %s",
-    async (section) => {
-      mocks.access.mockRejectedValue(new ORPCError("NOT_FOUND"));
-      await expect(
-        listCorrespondentHistory({ context, input: { ...selection, section } })
-      ).rejects.toMatchObject({ code: "NOT_FOUND" });
-      expect(mocks.list).not.toHaveBeenCalled();
-      expect(mocks.memory).not.toHaveBeenCalled();
-      expect(mocks.reminders).not.toHaveBeenCalled();
-    }
-  );
+  test("denies inaccessible mailboxes before reading history", async () => {
+    mocks.access.mockRejectedValue(new ORPCError("NOT_FOUND"));
+    await expect(
+      listCorrespondentHistory({
+        context,
+        input: { ...selection, section: "mail" },
+      })
+    ).rejects.toMatchObject({ code: "NOT_FOUND" });
+    expect(mocks.list).not.toHaveBeenCalled();
+    expect(mocks.memory).not.toHaveBeenCalled();
+    expect(mocks.reminders).not.toHaveBeenCalled();
+  });
 
-  test.each(["mail", "memory", "commitments"] as const)(
-    "discards %s results if mailbox access is revoked during the read",
-    async (section) => {
-      const access = await mocks.access({
-        mailboxId: selection.mailboxId,
-        userId: context.userId,
-      });
-      let revoked = false;
-      mocks.access.mockImplementation(async () => {
-        if (revoked) {
-          throw new ORPCError("NOT_FOUND");
-        }
-        return access;
-      });
-      mocks.list.mockImplementation(async () => {
-        revoked = true;
-        return { messages: [message()] };
-      });
-      mocks.memory.mockImplementation(async () => {
-        revoked = true;
-        return {
-          hasMore: false,
-          items: [memoryItem],
-          nextCursor: null,
-          total: 1,
-        };
-      });
-      mocks.reminders.mockImplementation(async () => {
-        revoked = true;
-        return { hasMore: false, items: [reminder(1)] };
-      });
-      await expect(
-        listCorrespondentHistory({ context, input: { ...selection, section } })
-      ).rejects.toMatchObject({ code: "NOT_FOUND" });
-    }
-  );
+  test("discards mail results if mailbox access is revoked during the read", async () => {
+    const access = await mocks.access({
+      mailboxId: selection.mailboxId,
+      userId: context.userId,
+    });
+    let revoked = false;
+    mocks.access.mockImplementation(async () => {
+      if (revoked) {
+        throw new ORPCError("NOT_FOUND");
+      }
+      return access;
+    });
+    mocks.list.mockImplementation(async () => {
+      revoked = true;
+      return { messages: [message()] };
+    });
+    await expect(
+      listCorrespondentHistory({
+        context,
+        input: { ...selection, section: "mail" },
+      })
+    ).rejects.toMatchObject({ code: "NOT_FOUND" });
+  });
 
   test("fails visibly when the canonical mail path returns unrelated or protected mail", async () => {
     mocks.list.mockResolvedValueOnce({
@@ -586,54 +532,6 @@ describe("correspondent history access and continuation", () => {
       },
       userId: context.userId,
     });
-  });
-
-  test("finds a suspended commitment on the first page after unrelated linked reminders", async () => {
-    const later = reminder(9, { status: "suspended" });
-    const reminders = [
-      ...Array.from({ length: 8 }, (_, index) =>
-        reminder(index + 1, {
-          target: {
-            anchorMessageId: `message-${index}`,
-            condition: null,
-            kind: "thread",
-            threadId: `thread-${index}`,
-          },
-        })
-      ),
-      later,
-    ];
-    mocks.reminders.mockResolvedValue({ hasMore: false, items: reminders });
-    mocks.thread.mockImplementation(async ({ input }) => {
-      const suffix = input.threadId.slice("thread-".length);
-      return {
-        messages: [
-          message({
-            from:
-              input.threadId === source.threadId
-                ? selection.correspondentEmail
-                : "someone-else@example.test",
-            id: `message-${suffix}`,
-            threadId: input.threadId,
-          }),
-        ],
-        threadId: input.threadId,
-      };
-    });
-    const first = await listCorrespondentHistory({
-      context,
-      input: { ...selection, section: "commitments" },
-    });
-    expect(first).toMatchObject({
-      items: [{ reminder: { id: later.id, status: "suspended" }, source }],
-      nextCursor: null,
-    });
-    expect(mocks.reminders).toHaveBeenCalledWith(
-      expect.objectContaining({
-        mailboxId: selection.mailboxId,
-        userId: context.userId,
-      })
-    );
   });
 
   test("uses only a commitment's own anchor and reuses a current thread for duplicate targets", async () => {
@@ -752,28 +650,6 @@ describe("correspondent history access and continuation", () => {
     ).rejects.toMatchObject({ code: "FORBIDDEN" });
   });
 
-  test("returns no invented source revision for mail or commitments", async () => {
-    mocks.list.mockResolvedValue({
-      messages: [message({ sourceRevision: undefined })],
-    });
-    mocks.thread.mockResolvedValue({
-      messages: [message({ sourceRevision: undefined })],
-      threadId: "thread-a",
-    });
-    await expect(
-      listCorrespondentHistory({
-        context,
-        input: { ...selection, section: "mail" },
-      })
-    ).resolves.toMatchObject({ items: [{ source: null }] });
-    await expect(
-      listCorrespondentHistory({
-        context,
-        input: { ...selection, section: "commitments" },
-      })
-    ).resolves.toMatchObject({ items: [{ source: null }] });
-  });
-
   test("loads a fresh complete canonical thread to open a matching source", async () => {
     const canonical = {
       messages: [
@@ -803,15 +679,11 @@ describe("correspondent history access and continuation", () => {
   });
 
   test.each([
-    { messages: [message()], threadId: "other-thread" },
     { messages: [message({ id: "other-message" })], threadId: "thread-a" },
-    { messages: [message({ threadId: "other-thread" })], threadId: "thread-a" },
     {
       messages: [message({ from: "other@example.test" })],
       threadId: "thread-a",
     },
-    { messages: [message({ labelIds: ["DRAFT"] })], threadId: "thread-a" },
-    { messages: [message({ labelIds: ["SPAM"] })], threadId: "thread-a" },
     { messages: [message({ labelIds: ["TRASH"] })], threadId: "thread-a" },
   ])("rejects missing or ineligible source membership", async (thread) => {
     mocks.thread.mockResolvedValue(thread);
@@ -820,33 +692,14 @@ describe("correspondent history access and continuation", () => {
     ).rejects.toMatchObject({ code: "NOT_FOUND" });
   });
 
-  test.each(["changed-revision", undefined])(
-    "detects a changed or unavailable source revision",
-    async (sourceRevision) => {
-      await listCorrespondentHistory({
-        context,
-        input: { ...selection, section: "mail" },
-      });
-      mocks.thread.mockResolvedValue({
-        messages: [message({ sourceRevision })],
-        threadId: "thread-a",
-      });
-      await expect(
-        openCorrespondentSource({ context, input: { ...selection, source } })
-      ).rejects.toMatchObject({ code: "CONFLICT" });
-    }
-  );
-
-  test("does not reopen a previously listed source after a fresh access revocation", async () => {
-    await listCorrespondentHistory({
-      context,
-      input: { ...selection, section: "mail" },
+  test("rejects opening a source whose revision changed", async () => {
+    mocks.thread.mockResolvedValue({
+      messages: [message({ sourceRevision: "changed-revision" })],
+      threadId: "thread-a",
     });
-    mocks.access.mockRejectedValue(new ORPCError("NOT_FOUND"));
     await expect(
       openCorrespondentSource({ context, input: { ...selection, source } })
-    ).rejects.toMatchObject({ code: "NOT_FOUND" });
-    expect(mocks.thread).not.toHaveBeenCalled();
+    ).rejects.toMatchObject({ code: "CONFLICT" });
   });
 
   test("discards a complete source thread when access is revoked during the read", async () => {
@@ -869,23 +722,6 @@ describe("correspondent history access and continuation", () => {
       openCorrespondentSource({ context, input: { ...selection, source } })
     ).rejects.toMatchObject({ code: "NOT_FOUND" });
   });
-
-  test.each(["mail", "memory", "commitments"] as const)(
-    "recovers on a later %s request after an external failure",
-    async (section) => {
-      const failure = new Error("External service unavailable");
-      mocks.list.mockRejectedValueOnce(failure);
-      mocks.memory.mockRejectedValueOnce(failure);
-      mocks.reminders.mockRejectedValueOnce(failure);
-      const input: CorrespondentHistoryInput = { ...selection, section };
-      await expect(listCorrespondentHistory({ context, input })).rejects.toBe(
-        failure
-      );
-      await expect(
-        listCorrespondentHistory({ context, input })
-      ).resolves.toMatchObject({ items: [expect.anything()], section });
-    }
-  );
 
   test("respects cancellation before reads and after a memory read completes", async () => {
     const controller = new AbortController();

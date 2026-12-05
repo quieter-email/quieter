@@ -205,14 +205,47 @@ describe("Gmail message work", () => {
     expect(fixtures.authorize).not.toHaveBeenCalled();
   });
 
-  test("finishes late action observations without rerunning completed critical work", async () => {
+  test("preserves critical completion after a failed followup with actions pending", async () => {
     fixtures.claim.mockResolvedValue({
       status: "claimed",
-      work: { ...work(), completedAt: new Date() },
+      work: work(),
+    });
+    const failure = new Error("Ancillary failure");
+    fixtures.process.mockImplementation(async ({ onCriticalComplete }) => {
+      await onCriticalComplete?.({
+        autoLabelMs: 0,
+        totalMs: 0,
+        verificationCodeMs: 0,
+      });
+      throw failure;
+    });
+    await expect(
+      processNextGmailMessageWork({ mailboxId: "mailbox", priority: "fresh" })
+    ).rejects.toBe(failure);
+    expect(fixtures.finish).toHaveBeenCalledWith(
+      expect.objectContaining({
+        actionsComplete: false,
+        criticalComplete: true,
+        lastError: failure.message,
+      })
+    );
+    expect(fixtures.finish.mock.calls[0]?.[0].retryAt).toBeInstanceOf(Date);
+    fixtures.claim.mockResolvedValue({
+      status: "claimed",
+      work: {
+        ...work(),
+        completedAt: new Date(),
+        lastError: failure.message,
+        triggerActions: true,
+      },
+    });
+    fixtures.process.mockReset().mockResolvedValue({
+      autoLabel: { status: "disabled" },
+      verificationCode: { status: "disabled" },
     });
     await processNextGmailMessageWork({
       mailboxId: "mailbox",
-      priority: "fresh",
+      priority: "catchup",
     });
     expect(fixtures.process).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -221,69 +254,12 @@ describe("Gmail message work", () => {
         triggerActions: true,
       })
     );
-    expect(fixtures.finish).toHaveBeenCalledWith(
-      expect.objectContaining({ actionsComplete: true, criticalComplete: true })
+    expect(fixtures.finish).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        criticalComplete: true,
+        lastError: null,
+        retryAt: null,
+      })
     );
   });
-
-  test.each([false, true])(
-    "preserves critical completion after a failed followup, actions requested %s",
-    async (triggerActions) => {
-      fixtures.claim.mockResolvedValue({
-        status: "claimed",
-        work: { ...work(), triggerActions },
-      });
-      const failure = new Error("Ancillary failure");
-      fixtures.process.mockImplementation(async ({ onCriticalComplete }) => {
-        await onCriticalComplete?.({
-          autoLabelMs: 0,
-          totalMs: 0,
-          verificationCodeMs: 0,
-        });
-        throw failure;
-      });
-      await expect(
-        processNextGmailMessageWork({ mailboxId: "mailbox", priority: "fresh" })
-      ).rejects.toBe(failure);
-      expect(fixtures.finish).toHaveBeenCalledWith(
-        expect.objectContaining({
-          actionsComplete: false,
-          criticalComplete: true,
-          lastError: failure.message,
-        })
-      );
-      expect(fixtures.finish.mock.calls[0]?.[0].retryAt).toBeInstanceOf(Date);
-      fixtures.claim.mockResolvedValue({
-        status: "claimed",
-        work: {
-          ...work(),
-          completedAt: new Date(),
-          lastError: failure.message,
-          triggerActions,
-        },
-      });
-      fixtures.process.mockReset().mockResolvedValue({
-        autoLabel: { status: "disabled" },
-        verificationCode: { status: "disabled" },
-      });
-      await processNextGmailMessageWork({
-        mailboxId: "mailbox",
-        priority: "catchup",
-      });
-      expect(fixtures.process).toHaveBeenCalledWith(
-        expect.objectContaining({
-          autoLabelEnabled: false,
-          extractCodes: false,
-          triggerActions,
-        })
-      );
-      expect(fixtures.finish).toHaveBeenLastCalledWith(
-        expect.objectContaining({
-          criticalComplete: true,
-          lastError: null,
-          retryAt: null,
-        })
-      );
-    }
-  );
 });

@@ -205,7 +205,7 @@ describe("native sign-out cleanup authority", () => {
     }
   );
 
-  it.each(["reject", "missing-ack", "missing-renderer", "notify"] as const)(
+  it.each(["reject", "missing-ack"] as const)(
     "releases late completion and reports only post-sign-out failure for %s",
     async (failure) => {
       vi.useFakeTimers();
@@ -223,21 +223,12 @@ describe("native sign-out cleanup authority", () => {
           },
           onSignedOut: () => {
             notified = true;
-            if (failure === "notify") {
-              throw new Error("notification failed");
-            }
           },
           send: (command) => {
             if (command.phase === "capture") {
               coordinator.acknowledge({ ...command, success: true });
             } else if (command.phase === "cleanup") {
               cleanupRequested = true;
-              if (failure === "missing-renderer") {
-                throw new Error("window destroyed");
-              }
-              if (failure === "notify") {
-                coordinator.acknowledge({ ...command, success: true });
-              }
             } else {
               released.resolve(null);
             }

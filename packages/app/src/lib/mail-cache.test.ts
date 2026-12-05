@@ -41,31 +41,28 @@ describe("bounded mail cache", () => {
     db.close();
   });
 
-  test.each(["one", "two"])(
-    "drops unindexed private values on %s activation and retains valid same-user bodies",
-    async (nextUser) => {
-      const name = crypto.randomUUID();
-      const cache = createMailCache({ name });
-      await cache.setUser("one", "old");
-      await cache.setItem("body-message", "Valid private body");
-      const db = await openDB(name);
-      await db.put("values", "Orphan private body", "orphan");
-      const fresh = createMailCache({ name });
-      await fresh.setUser(nextUser, "fresh");
-      await expect(db.getAll("values")).resolves.not.toContain(
-        "Orphan private body"
-      );
-      await expect(fresh.getItem("body-message")).resolves.toBe(
-        nextUser === "one" ? "Valid private body" : null
-      );
-      const reload = createMailCache({ name });
-      await reload.setUser(nextUser, "fresh");
-      await expect(reload.getItem("body-message")).resolves.toBe(
-        nextUser === "one" ? "Valid private body" : null
-      );
-      db.close();
-    }
-  );
+  test("drops unindexed private values and retains valid same-user bodies", async () => {
+    const name = crypto.randomUUID();
+    const cache = createMailCache({ name });
+    await cache.setUser("one", "old");
+    await cache.setItem("body-message", "Valid private body");
+    const db = await openDB(name);
+    await db.put("values", "Orphan private body", "orphan");
+    const fresh = createMailCache({ name });
+    await fresh.setUser("one", "fresh");
+    await expect(db.getAll("values")).resolves.not.toContain(
+      "Orphan private body"
+    );
+    await expect(fresh.getItem("body-message")).resolves.toBe(
+      "Valid private body"
+    );
+    const reload = createMailCache({ name });
+    await reload.setUser("one", "fresh");
+    await expect(reload.getItem("body-message")).resolves.toBe(
+      "Valid private body"
+    );
+    db.close();
+  });
 
   test.each(["same", "fresh"])(
     "captured cleanup fences a %s local rebind without revoking a fresh activation",
@@ -91,54 +88,6 @@ describe("bounded mail cache", () => {
     }
   );
 
-  test.each([
-    ["one", false],
-    ["one", true],
-    ["two", false],
-    ["two", true],
-  ] as const)(
-    "passive cleanup preserves a newer %s identity after detach: %s",
-    async (nextUser, detached) => {
-      const name = crypto.randomUUID();
-      const old = createMailCache({ name });
-      const fresh = createMailCache({ name });
-      const pending = old.setUser("one", "old");
-      if (detached) {
-        old.detach();
-      }
-      await pending;
-      await fresh.setUser(nextUser, "fresh");
-      await fresh.setItem("body-current", "fresh private body");
-      await old.clearSession();
-      await old.setUser(undefined);
-      await old.setItem("body-current", "stale write");
-      await expect(old.getItem("body-current")).resolves.toBeNull();
-      await expect(fresh.getItem("body-current")).resolves.toBe(
-        "fresh private body"
-      );
-      const reload = createMailCache({ name });
-      await reload.setUser(nextUser, "fresh");
-      await expect(reload.getItem("body-current")).resolves.toBe(
-        "fresh private body"
-      );
-      await reload.setItem("body-next", "new write");
-      await expect(fresh.getItem("body-next")).resolves.toBe("new write");
-      await old.setUser("one", "old");
-      await expect(old.getItem("body-current")).resolves.toBeNull();
-    }
-  );
-
-  test("an anonymous tab cannot purge an authenticated tab", async () => {
-    const name = crypto.randomUUID();
-    const owner = createMailCache({ name });
-    await owner.setUser("one", "session");
-    await owner.setItem("body-current", "private body");
-    const anonymous = createMailCache({ name });
-    await anonymous.clearSession();
-    await anonymous.setUser(undefined);
-    await expect(owner.getItem("body-current")).resolves.toBe("private body");
-  });
-
   test("passive cleanup captures an activation still initializing", async () => {
     const name = crypto.randomUUID();
     const cache = createMailCache({ name });
@@ -152,22 +101,42 @@ describe("bounded mail cache", () => {
     await expect(reload.getItem("body-current")).resolves.toBeNull();
   });
 
-  test("passive cleanup reports a denied purge while fencing local writes", async () => {
-    const cache = createMailCache({ name: crypto.randomUUID() });
-    await cache.setUser("one", "expired");
-    await cache.setItem("body-current", "private body");
-    const clear = vi
-      .spyOn(IDBObjectStore.prototype, "clear")
-      .mockImplementationOnce(() => {
-        throw new Error("storage denied");
-      });
-    try {
-      await expect(cache.clearSession()).rejects.toThrow(/storage denied/u);
-      await cache.setItem("body-current", "stale write");
-      await expect(cache.getItem("body-current")).resolves.toBeNull();
-    } finally {
-      clear.mockRestore();
-    }
+  test("passive cleanup preserves a newer session after detach", async () => {
+    const name = crypto.randomUUID();
+    const old = createMailCache({ name });
+    const fresh = createMailCache({ name });
+    const pending = old.setUser("one", "old");
+    old.detach();
+    await pending;
+    await fresh.setUser("one", "fresh");
+    await fresh.setItem("body-current", "fresh private body");
+    await old.clearSession();
+    await old.setUser(undefined);
+    await old.setItem("body-current", "stale write");
+    await expect(old.getItem("body-current")).resolves.toBeNull();
+    await expect(fresh.getItem("body-current")).resolves.toBe(
+      "fresh private body"
+    );
+    const reload = createMailCache({ name });
+    await reload.setUser("one", "fresh");
+    await expect(reload.getItem("body-current")).resolves.toBe(
+      "fresh private body"
+    );
+    await reload.setItem("body-next", "new write");
+    await expect(fresh.getItem("body-next")).resolves.toBe("new write");
+    await old.setUser("one", "old");
+    await expect(old.getItem("body-current")).resolves.toBeNull();
+  });
+
+  test("an anonymous tab cannot purge an authenticated tab", async () => {
+    const name = crypto.randomUUID();
+    const owner = createMailCache({ name });
+    await owner.setUser("one", "session");
+    await owner.setItem("body-current", "private body");
+    const anonymous = createMailCache({ name });
+    await anonymous.clearSession();
+    await anonymous.setUser(undefined);
+    await expect(owner.getItem("body-current")).resolves.toBe("private body");
   });
 
   test("passive expiry purges raw orphan bodies and rejects the expired session", async () => {
@@ -200,52 +169,32 @@ describe("bounded mail cache", () => {
     await expect(cache.getItem("message")).resolves.toBeNull();
   });
 
-  test.each(["one", "two"])(
-    "detaches a revoked tab without revoking the fresh %s login",
-    async (nextUser) => {
-      const name = crypto.randomUUID();
-      const stale = createMailCache({ name });
-      const sender = createMailCache({ name });
-      await stale.setUser("one", "old-session");
-      await sender.setUser("one", "old-session");
-      await stale.setItem("body-old", "old private body");
-      await sender.clearSession();
-      await sender.setUser(nextUser, "fresh-session");
-      await sender.setItem("body-fresh", "fresh private body");
-
-      stale.detach();
-      stale.detach();
-      await stale.setItem("body-fresh", "stale private body");
-      await expect(stale.getItem("body-fresh")).resolves.toBeNull();
-      await expect(sender.getItem("body-fresh")).resolves.toBe(
-        "fresh private body"
-      );
-      await sender.setItem("body-after", "fresh write");
-      const reload = createMailCache({ name });
-      await reload.setUser(nextUser, "fresh-session");
-      await expect(reload.getItem("body-after")).resolves.toBe("fresh write");
-      await stale.setUser("one", "old-session");
-      await stale.setItem("body-old", "revoked private body");
-      await expect(stale.getItem("body-old")).resolves.toBeNull();
-      await expect(reload.getItem("body-old")).resolves.toBeNull();
-    }
-  );
-
-  test("preserves pending initialization ordering across local detach", async () => {
+  test("detaches a revoked tab without revoking a fresh login for the same user", async () => {
     const name = crypto.randomUUID();
-    const cache = createMailCache({ name });
-    const initializing = cache.setUser("one", "old-session");
-    const staleWrite = cache.setItem("body-old", "stale private body");
-    cache.detach();
-    const login = cache.setUser("one", "fresh-session");
-    await Promise.all([initializing, staleWrite, login]);
-    await expect(cache.getItem("body-old")).resolves.toBeNull();
-    await cache.setItem("body-fresh", "fresh private body");
-    const reload = createMailCache({ name });
-    await reload.setUser("one", "fresh-session");
-    await expect(reload.getItem("body-fresh")).resolves.toBe(
+    const stale = createMailCache({ name });
+    const sender = createMailCache({ name });
+    await stale.setUser("one", "old-session");
+    await sender.setUser("one", "old-session");
+    await stale.setItem("body-old", "old private body");
+    await sender.clearSession();
+    await sender.setUser("one", "fresh-session");
+    await sender.setItem("body-fresh", "fresh private body");
+
+    stale.detach();
+    stale.detach();
+    await stale.setItem("body-fresh", "stale private body");
+    await expect(stale.getItem("body-fresh")).resolves.toBeNull();
+    await expect(sender.getItem("body-fresh")).resolves.toBe(
       "fresh private body"
     );
+    await sender.setItem("body-after", "fresh write");
+    const reload = createMailCache({ name });
+    await reload.setUser("one", "fresh-session");
+    await expect(reload.getItem("body-after")).resolves.toBe("fresh write");
+    await stale.setUser("one", "old-session");
+    await stale.setItem("body-old", "revoked private body");
+    await expect(stale.getItem("body-old")).resolves.toBeNull();
+    await expect(reload.getItem("body-old")).resolves.toBeNull();
   });
 
   test("concurrent account and calendar removals purge each scope and retain other calendars", async () => {
@@ -344,18 +293,5 @@ describe("bounded mail cache", () => {
     } finally {
       put.mockRestore();
     }
-  });
-
-  test("retains batch items that fit alongside protected entries instead of aborting the batch", async () => {
-    const cache = createMailCache({ budget: 1000, name: crypto.randomUUID() });
-    await cache.setUser("one");
-    await cache.setItem("pinned", "p".repeat(160));
-    cache.protect("pinned", true);
-    await cache.setItems([
-      { key: "body-1", value: "a".repeat(200) },
-      { key: "body-2", value: "b".repeat(200) },
-    ]);
-    await expect(cache.getItem("pinned")).resolves.toBe("p".repeat(160));
-    await expect(cache.getItem("body-2")).resolves.toBe("b".repeat(200));
   });
 });

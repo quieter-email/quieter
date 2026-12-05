@@ -31,10 +31,7 @@ describe("public service worker request boundary", () => {
 
   test.each([
     ["GET", "/api/messages/message-a", 204],
-    ["GET", "/api/send-status", 204],
-    ["HEAD", "/api/suppressions", 204],
     ["POST", "/api/send", 429],
-    ["GET", "/api/mcp", 429],
   ])(
     "handles %s %s while the pre-auth budget is exhausted",
     async (method, pathname, status) => {

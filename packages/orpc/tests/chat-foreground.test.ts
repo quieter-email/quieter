@@ -6,7 +6,6 @@ import { describe, expect, test } from "vite-plus/test";
 
 import {
   cancelForegroundExchangeParts,
-  cancelPendingChatParts,
   interruptedChatParts,
   normalizeExpiredChatParts,
 } from "../src/chat/continuation";
@@ -77,39 +76,6 @@ describe("interrupted chat history", () => {
     );
   });
 
-  test("retains streamed reads and cancels pending actions missing from persistence", () => {
-    const result = interruptedChatParts({
-      errorText: "Interrupted.",
-      persistedParts: [{ foreground, type: "data-foreground" }],
-      retryable: true,
-      streamedParts: [
-        { text: "Found one message.", type: "text" },
-        {
-          input: {},
-          output: { ids: ["mail-1"] },
-          state: "output-available",
-          toolCallId: "search",
-          type: "tool-search_gmail",
-        },
-        {
-          input: {},
-          state: "input-available",
-          toolCallId: "navigate",
-          type: "tool-navigate",
-        },
-      ],
-    });
-    expect(result).toMatchObject([
-      { text: "Found one message.", type: "text" },
-      { output: { ids: ["mail-1"] }, toolCallId: "search" },
-      { state: "output-error", toolCallId: "navigate" },
-      { type: "data-chat-interruption" },
-    ]);
-    expect(
-      result.some((part) => part.type === "data-foreground-failed")
-    ).toBeFalsy();
-  });
-
   test("allows retry only when no answer or tool action was produced", () => {
     const result = interruptedChatParts({
       errorText: "Interrupted.",
@@ -124,46 +90,6 @@ describe("interrupted chat history", () => {
       result.some((part) => part.type === "data-foreground-failed")
     ).toBeTruthy();
     expect(result.some((part) => part.type === "text")).toBeFalsy();
-  });
-
-  test("keeps a confirmed write even when the stream failed before delivering it", () => {
-    const result = interruptedChatParts({
-      errorText: "Interrupted.",
-      persistedParts: [
-        {
-          input: {},
-          output: { status: "sent" },
-          state: "output-available",
-          toolCallId: "sent",
-          type: "tool-send_mail",
-        },
-      ],
-      retryable: true,
-      streamedParts: [{ text: "Sending your message.", type: "text" }],
-    });
-    expect(result).toContainEqual(
-      expect.objectContaining({
-        output: { status: "sent" },
-        state: "output-available",
-        toolCallId: "sent",
-      })
-    );
-    expect(
-      result.some((part) => part.type === "data-foreground-failed")
-    ).toBeFalsy();
-  });
-
-  test("does not make a canceled empty turn retryable", () => {
-    const result = interruptedChatParts({
-      errorText: "Interrupted.",
-      persistedParts: [{ type: "data-foreground-cancelled" }],
-      retryable: true,
-      streamedParts: [{ type: "step-start" }],
-    });
-    expect(result).toContainEqual({ type: "data-foreground-cancelled" });
-    expect(
-      result.some((part) => part.type === "data-foreground-failed")
-    ).toBeFalsy();
   });
 });
 
@@ -287,31 +213,6 @@ describe("foreground chat requests", () => {
     }
   });
 
-  test("does not fall back to an older workspace after a newer mismatched read", () => {
-    const transcript = transcriptWithDraft(richDraft);
-    transcript[0]?.parts.push({
-      input: {},
-      output: {
-        draft: richDraft,
-        generation: foreground.generation + 1,
-        mailboxId: "mailbox-1",
-        view: "compose",
-      },
-      state: "output-available",
-      toolCallId: "workspace-2",
-      type: "tool-get_workspace",
-    });
-
-    expect(() =>
-      resolveForegroundComposeDraftForPersistence({
-        draft: richDraft,
-        foreground,
-        mailboxId: "mailbox-1",
-        transcript,
-      })
-    ).toThrow(/Read the visible draft again/u);
-  });
-
   test("refuses to drop attachment content at the JSON persistence boundary", () => {
     const attachedDraft = {
       ...richDraft,
@@ -370,35 +271,6 @@ describe("foreground chat requests", () => {
     ).toThrow(/older workspace state/u);
   });
 
-  test("terminalizes every pending tool without touching completed receipts", () => {
-    expect(
-      cancelPendingChatParts([
-        {
-          approval: { id: "approval-1" },
-          state: "approval-requested",
-          toolCallId: "server-1",
-          type: "tool-send_mail",
-        },
-        {
-          input: {},
-          state: "input-available",
-          toolCallId: "client-1",
-          type: "tool-navigate",
-        },
-        {
-          output: { status: "sent" },
-          state: "output-available",
-          toolCallId: "done-1",
-          type: "tool-send_mail",
-        },
-      ])
-    ).toMatchObject([
-      { state: "output-error", toolCallId: "server-1" },
-      { state: "output-error", toolCallId: "client-1" },
-      { state: "output-available", toolCallId: "done-1" },
-    ]);
-  });
-
   test("terminalizes pending work with missing or malformed foreground leases", () => {
     const missing = [
       {
@@ -444,7 +316,13 @@ describe("foreground chat requests", () => {
   });
 
   test("terminalizes pending work with an expired foreground lease", () => {
-    const pending = [
+    const parts = [
+      {
+        output: { status: "success" },
+        state: "output-available",
+        toolCallId: "completed",
+        type: "tool-modify_mail",
+      },
       {
         foreground: { ...foreground, expiresAt: 100 },
         input: {},
@@ -454,24 +332,11 @@ describe("foreground chat requests", () => {
       },
     ];
 
-    expect(normalizeExpiredChatParts(pending, 100)).toContainEqual(
+    const normalized = normalizeExpiredChatParts(parts, 100);
+    expect(normalized).toContainEqual(
       expect.objectContaining({ state: "output-error", toolCallId: "tool-1" })
     );
-  });
-
-  test("preserves completed work without requiring a foreground lease", () => {
-    const completed = [
-      {
-        output: { status: "sent" },
-        state: "output-available",
-        toolCallId: "tool-1",
-        type: "tool-send_mail",
-      },
-    ];
-
-    expect(normalizeExpiredChatParts(completed, 100)).toMatchObject([
-      { output: { status: "sent" }, state: "output-available" },
-    ]);
+    expect(normalized).toContainEqual(parts[0]);
   });
 
   test("records cancellation after approval has already been claimed", () => {

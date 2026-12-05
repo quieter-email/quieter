@@ -101,8 +101,24 @@ describe("queriesMailOperations Later short-circuits and scan bounds", () => {
     expect(mocks.callGmailSpy).not.toHaveBeenCalled();
   });
 
-  test("short-circuits Later search without calling Gmail when no visible snoozes exist", async () => {
-    mocks.countVisibleMailSnoozes.mockResolvedValue(0);
+  test("bounds Later search scans and returns their continuation token", async () => {
+    mocks.countVisibleMailSnoozes.mockResolvedValue(2);
+    mocks.filterMailSnoozeVisibility.mockResolvedValue(new Set());
+    const listSpy = vi
+      .spyOn(gmail, "listMessagesWithDetails")
+      .mockImplementation(async (_token, options) => {
+        const next = Number(options?.pageToken ?? "0") + 1;
+        const message: MessageListItem = {
+          id: `msg-${next}`,
+          labelIds: [],
+          threadId: `thread-${next}`,
+        };
+        return await Promise.resolve({
+          historyId: "100",
+          messages: [message],
+          nextPageToken: String(next),
+        });
+      });
 
     const result = await queriesMailOperations.listThreads({
       context: { userId: "user-1" },
@@ -114,46 +130,10 @@ describe("queriesMailOperations Later short-circuits and scan bounds", () => {
       },
     });
 
-    expect(result).toStrictEqual({ messages: [] });
-    expect(mocks.callGmailSpy).not.toHaveBeenCalled();
+    expect(listSpy).toHaveBeenCalledTimes(5);
+    expect(result).toMatchObject({
+      messages: [],
+      nextPageToken: "5",
+    });
   });
-
-  test.each(["later", "done"] as const)(
-    "caps %s search scans at 5 pages and preserves nextPageToken",
-    async (category) => {
-      mocks.countVisibleMailSnoozes.mockResolvedValue(2);
-      mocks.filterMailSnoozeVisibility.mockResolvedValue(new Set());
-      const listSpy = vi
-        .spyOn(gmail, "listMessagesWithDetails")
-        .mockImplementation(async (_token, options) => {
-          const next = Number(options?.pageToken ?? "0") + 1;
-          const message: MessageListItem = {
-            id: `msg-${next}`,
-            labelIds: [],
-            threadId: `thread-${next}`,
-          };
-          return await Promise.resolve({
-            historyId: "100",
-            messages: [message],
-            nextPageToken: String(next),
-          });
-        });
-
-      const result = await queriesMailOperations.listThreads({
-        context: { userId: "user-1" },
-        input: {
-          category,
-          mailboxId: "mbx-1",
-          maxResults: 20,
-          query: "invoice",
-        },
-      });
-
-      expect(listSpy).toHaveBeenCalledTimes(5);
-      expect(result).toMatchObject({
-        messages: [],
-        nextPageToken: "5",
-      });
-    }
-  );
 });

@@ -3,12 +3,6 @@ import { describe, expect, test, vi } from "vite-plus/test";
 import { createBimiResolver, sanitizeBimiSvg } from "../src/bimi";
 import { getSenderAvatarUrls } from "../src/sender-avatar";
 
-// Disable the logo.dev fallback so getSenderAvatarUrls returns undefined whether
-// or not VITE_LOGO_DEV_PUBLISHABLE_KEY is configured in the local or CI env.
-vi.mock(import("@quieter/env/public"), () => ({
-  publicEnv: { VITE_LOGO_DEV_PUBLISHABLE_KEY: "" },
-}));
-
 const VALID_SVG = (label: string) => `
   <svg xmlns="http://www.w3.org/2000/svg" version="1.2" baseProfile="tiny-ps" viewBox="0 0 128 128">
     <title>${label}</title>
@@ -43,6 +37,24 @@ const authHeaders = (domain: string) => [
     value: `mx.example; dmarc=pass header.from=${domain}`,
   },
 ];
+
+describe(getSenderAvatarUrls, () => {
+  test("falls back to the personal avatar without fetching BIMI by default", async () => {
+    const fetch = vi
+      .spyOn(globalThis, "fetch")
+      .mockRejectedValue(new Error("Unexpected avatar request"));
+    try {
+      const avatar = await getSenderAvatarUrls("Sender <sender@gmail.com>", {
+        headers: authHeaders("gmail.com"),
+      });
+
+      expect(avatar?.light).toMatch(/^https:\/\/gravatar\.com\/avatar\//u);
+      expect(fetch).not.toHaveBeenCalled();
+    } finally {
+      fetch.mockRestore();
+    }
+  });
+});
 
 describe(sanitizeBimiSvg, () => {
   test("rejects scripts, external references, missing titles, and unsafe dimensions", () => {
@@ -122,8 +134,10 @@ describe(createBimiResolver, () => {
     expect(calls).toHaveLength(callsWithoutAuthentication);
 
     const noEnforcementResolver = createBimiResolver({
+      assetHostnames: ["assets.none.example"],
       fetch: async (input) => {
         const url = new URL(getRequestUrl(input));
+        calls.push(url.href);
         if (url.searchParams.get("type") === "TXT") {
           if (url.searchParams.get("name") === "default._bimi.none.example") {
             return await Promise.resolve(
@@ -144,6 +158,12 @@ describe(createBimiResolver, () => {
         headers: authHeaders("none.example"),
       })
     ).resolves.toBeUndefined();
+    expect(
+      calls.some(
+        (url) => new URL(url).searchParams.get("name") === "_dmarc.none.example"
+      )
+    ).toBeTruthy();
+    expect(calls).not.toContain("https://assets.none.example/logo.svg");
   });
 
   test("does not fetch a BIMI asset from an untrusted hostname", async () => {
@@ -175,51 +195,5 @@ describe(createBimiResolver, () => {
       })
     ).resolves.toBeUndefined();
     expect(assetRequests).toStrictEqual([]);
-  });
-});
-
-describe(getSenderAvatarUrls, () => {
-  test("does not fetch an untrusted BIMI asset", async () => {
-    const originalFetch = globalThis.fetch;
-    const assetRequests: string[] = [];
-    globalThis.fetch = async (input) => {
-      const url = new URL(getRequestUrl(input));
-      if (url.searchParams.get("type") === "TXT") {
-        if (
-          url.searchParams.get("name") === "default._bimi.integration.example"
-        ) {
-          return await Promise.resolve(
-            txtAnswer(
-              "v=BIMI1; l=https://assets.integration.example/integration.svg"
-            )
-          );
-        }
-        if (url.searchParams.get("name") === "_dmarc.integration.example") {
-          return await Promise.resolve(txtAnswer("v=DMARC1; p=reject"));
-        }
-      }
-      if (url.href === "https://assets.integration.example/integration.svg") {
-        assetRequests.push(url.href);
-        return await Promise.resolve(
-          new Response(VALID_SVG("Integration"), {
-            headers: { "content-type": "image/svg+xml" },
-          })
-        );
-      }
-      return await Promise.resolve(new Response(null, { status: 404 }));
-    };
-
-    try {
-      const result = await getSenderAvatarUrls(
-        "Brand <sender@integration.example>",
-        {
-          headers: authHeaders("integration.example"),
-        }
-      );
-      expect(result).toBeUndefined();
-      expect(assetRequests).toStrictEqual([]);
-    } finally {
-      globalThis.fetch = originalFetch;
-    }
   });
 });

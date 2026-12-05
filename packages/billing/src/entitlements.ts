@@ -130,7 +130,7 @@ type SubscriptionRow = {
 const BILLING_RECONCILIATION_INTERVAL_MS = 5 * 60 * 1000;
 const BILLING_RECONCILIATION_TIMEOUT_MS = 5000;
 
-export const shouldReconcileBillingSubscription = (
+const shouldReconcileBillingSubscription = (
   row: Pick<
     SubscriptionRow,
     "currentPeriodEnd" | "lastReconciliationFailureAt" | "updatedAt"

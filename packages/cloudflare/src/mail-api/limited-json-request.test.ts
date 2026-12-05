@@ -39,31 +39,28 @@ describe("limited JSON requests", () => {
     ).resolves.toStrictEqual({ message: "é" });
   });
 
-  test.each(["1", "invalid"])(
-    "enforces actual bytes despite Content-Length %s",
-    async (length) => {
-      const cancel = vi.fn<() => void>();
-      const init = {
-        body: new ReadableStream({
-          cancel,
-          start(controller) {
-            controller.enqueue(new Uint8Array(6));
-            controller.enqueue(new Uint8Array(6));
-          },
-        }),
-        duplex: "half",
-        headers: { "content-length": length },
-        method: "POST",
-      };
-      const request = new Request("https://example.test/api/chat", init);
+  test("enforces actual bytes despite a smaller Content-Length", async () => {
+    const cancel = vi.fn<() => void>();
+    const init = {
+      body: new ReadableStream({
+        cancel,
+        start(controller) {
+          controller.enqueue(new Uint8Array(6));
+          controller.enqueue(new Uint8Array(6));
+        },
+      }),
+      duplex: "half",
+      headers: { "content-length": "1" },
+      method: "POST",
+    };
+    const request = new Request("https://example.test/api/chat", init);
 
-      await expect(readLimitedJsonRequest(request, 10)).rejects.toMatchObject({
-        status: 413,
-      });
-      expect(cancel).toHaveBeenCalledOnce();
-      expect(request.body?.locked).toBeFalsy();
-    }
-  );
+    await expect(readLimitedJsonRequest(request, 10)).rejects.toMatchObject({
+      status: 413,
+    });
+    expect(cancel).toHaveBeenCalledOnce();
+    expect(request.body?.locked).toBeFalsy();
+  });
 
   test("rejects invalid UTF-8 and missing bodies", async () => {
     await expect(

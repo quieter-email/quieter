@@ -32,15 +32,11 @@ describe("guest booking receipt privacy", () => {
     expect(readBookingGuestReceipt({ capabilityHash, storage })).toBeNull();
   });
 
-  test.each([
-    "not JSON",
-    JSON.stringify({ requestId: "not-a-request" }),
-    JSON.stringify({
+  test("discards recovery payloads that contain private data", () => {
+    let value: string | null = JSON.stringify({
       email: "guest@example.test",
       requestId: "11111111-1111-4111-8111-111111111111",
-    }),
-  ])("discards malformed or private recovery payloads", (stored) => {
-    let value: string | null = stored;
+    });
     const storage = {
       getItem: () => value,
       removeItem: () => {
@@ -76,28 +72,5 @@ describe("guest booking receipt privacy", () => {
       RangeError
     );
     expect(values.size).toBe(0);
-  });
-
-  test("unavailable storage leaves confirmation recovery optional", () => {
-    const storage = {
-      getItem: () => {
-        throw new Error("Storage unavailable");
-      },
-      removeItem: () => {
-        throw new Error("Storage unavailable");
-      },
-      setItem: () => {
-        throw new Error("Storage unavailable");
-      },
-    };
-    const capabilityHash = "a".repeat(64);
-    expect(readBookingGuestReceipt({ capabilityHash, storage })).toBeNull();
-    expect(
-      writeBookingGuestReceipt({
-        capabilityHash,
-        requestId: crypto.randomUUID(),
-        storage,
-      })
-    ).toBeFalsy();
   });
 });

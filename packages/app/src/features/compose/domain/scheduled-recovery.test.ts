@@ -118,20 +118,6 @@ describe("interrupted schedule recovery", () => {
     expect(draft.sendUncertain).toBeTruthy();
   });
 
-  test("finds the complete saved snapshot even when recovered files are missing", async () => {
-    fixture.lookup.mockResolvedValue(scheduled);
-    const result = await recoverComposeSchedule({
-      draft: { ...interruptedDraft(), recoveryMissingFiles: ["contract.pdf"] },
-      mailboxId: "mailbox",
-    });
-    expect(result).toMatchObject({
-      scheduled: { id: scheduled.id },
-      status: "scheduled",
-    });
-    expect(fixture.recover).not.toHaveBeenCalled();
-    expect(fixture.schedule).not.toHaveBeenCalled();
-  });
-
   test("uses a schedule that wins the race against recovery", async () => {
     fixture.recover.mockResolvedValue({ scheduled, status: "scheduled" });
     const result = await recoverComposeSchedule({

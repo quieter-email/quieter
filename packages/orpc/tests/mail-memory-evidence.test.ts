@@ -123,33 +123,7 @@ describe("mail evidence capture", () => {
     expect(state.record).not.toHaveBeenCalled();
   });
 
-  test.each(["owner-1", null])(
-    "skips inaccessible managed mail without blocking durable captures, owner %s",
-    async (personalContextOwnerId) => {
-      state.selected = {
-        ...state.selected,
-        emailAddress: "managed@example.test",
-        id: "mailbox-1",
-        personalContextOwnerId,
-        provider: "managed",
-      };
-      state.authorizeManaged.mockRejectedValue(new ORPCError("NOT_FOUND"));
-      for (const source of ["received", "sync", "bootstrap"] as const) {
-        await expect(
-          captureMailboxMessageMemory({
-            actorUserId: personalContextOwnerId ?? "manager-1",
-            mailboxId: "mailbox-1",
-            message,
-            source,
-          })
-        ).resolves.toBeNull();
-      }
-      expect(state.record).not.toHaveBeenCalled();
-      expect(state.report).not.toHaveBeenCalled();
-    }
-  );
-
-  test("preserves unexpected managed authorization failures on durable capture", async () => {
+  test("skips inaccessible managed mail without blocking durable captures", async () => {
     state.selected = {
       ...state.selected,
       emailAddress: "managed@example.test",
@@ -157,16 +131,19 @@ describe("mail evidence capture", () => {
       personalContextOwnerId: "owner-1",
       provider: "managed",
     };
-    const error = new ORPCError("INTERNAL_SERVER_ERROR");
-    state.authorizeManaged.mockRejectedValue(error);
-    await expect(
-      captureMailboxMessageMemory({
-        mailboxId: "mailbox-1",
-        message,
-        source: "received",
-      })
-    ).rejects.toBe(error);
+    state.authorizeManaged.mockRejectedValue(new ORPCError("NOT_FOUND"));
+    for (const source of ["received", "sync", "bootstrap"] as const) {
+      await expect(
+        captureMailboxMessageMemory({
+          actorUserId: "owner-1",
+          mailboxId: "mailbox-1",
+          message,
+          source,
+        })
+      ).resolves.toBeNull();
+    }
     expect(state.record).not.toHaveBeenCalled();
+    expect(state.report).not.toHaveBeenCalled();
   });
 
   test("contains mailbox lookup failures when queuing after a mail action", async () => {

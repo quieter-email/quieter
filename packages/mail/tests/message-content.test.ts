@@ -1,6 +1,6 @@
 import { describe, expect, test } from "vite-plus/test";
 
-import { decodePartBody } from "../src/message-content";
+import { decodeMimeHeaderValue, decodePartBody } from "../src/message-content";
 
 const base64UrlEncode = (value: string, encoding: BufferEncoding = "utf-8") =>
   Buffer.from(value, encoding).toString("base64url");
@@ -48,5 +48,13 @@ describe(decodePartBody, () => {
         encoding: "latin1",
       })
     ).toBe("Zukünftige Hybrid-Vorlesungen");
+  });
+
+  test("preserves unrelated Unicode when a message resembles mojibake", () => {
+    const text = "Ã© 漢字";
+    expect(decodeMimeHeaderValue(text)).toBe(text);
+    expect(decodePartBody({ body: { data: base64UrlEncode(text) } })).toBe(
+      text
+    );
   });
 });

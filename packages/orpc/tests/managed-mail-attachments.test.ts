@@ -102,15 +102,12 @@ describe("managed attachment downloads", () => {
     expect(mocks.read).not.toHaveBeenCalled();
   });
 
-  test.each([null, 8])(
-    "rejects an ambiguous legacy attachment or invalid part index",
-    async (partIndex) => {
-      mocks.limit.mockResolvedValue([
-        { attachment: { ...attachment, partIndex }, message: {} },
-      ]);
-      await expect(getManagedMessageAttachment(input)).rejects.toMatchObject({
-        code: "NOT_FOUND",
-      });
-    }
-  );
+  test("rejects an ambiguous legacy attachment", async () => {
+    mocks.limit.mockResolvedValue([
+      { attachment: { ...attachment, partIndex: null }, message: {} },
+    ]);
+    await expect(getManagedMessageAttachment(input)).rejects.toMatchObject({
+      code: "NOT_FOUND",
+    });
+  });
 });

@@ -21,12 +21,13 @@ describe("AI credit recovery command boundary", () => {
   });
 
   test("retains recovery evidence locally when preparing external billing reports", () => {
+    const createdAt = new Date("2026-08-05T12:00:00Z");
     const event = createPolarCreditUsageEvent({
       account: { externalCustomerId: "synthetic-team" },
-      billableCostMicroCents: 0,
+      billableCostMicroCents: 1_000_000,
       category: "ai",
-      costMicroCents: 1,
-      createdAt: new Date(),
+      costMicroCents: 2_500_000,
+      createdAt,
       eventId: "synthetic-event",
       metadata: {
         recoveryEvidence: "private-incident:123",
@@ -34,7 +35,17 @@ describe("AI credit recovery command boundary", () => {
         usageKind: "aiChat",
       },
     });
-    expect(event.metadata).toMatchObject({ usageKind: "aiChat" });
+    expect(event).toMatchObject({
+      externalCustomerId: "synthetic-team",
+      externalId: "credit-usage:synthetic-event",
+      metadata: {
+        billableCostCents: 1,
+        credits: 2.5,
+        totalCostCents: 2.5,
+        usageKind: "aiChat",
+      },
+      timestamp: createdAt,
+    });
     expect(JSON.stringify(event)).not.toContain("private-incident");
     expect(JSON.stringify(event)).not.toContain("github-run");
   });

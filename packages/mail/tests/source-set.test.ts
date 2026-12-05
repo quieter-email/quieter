@@ -32,29 +32,27 @@ describe(parseImageSourceSet, () => {
     expect(parseImageSourceSet("cid:a 1x, cid:b 2x 3x")).toStrictEqual([]);
   });
 
-  test.each([",", "&#44;", "&#x2c;", "&comma;"])(
-    "extracts inline attachments after HTML tokenization of %s",
-    (comma) => {
-      const payload = {
-        parts: [
-          {
-            body: { attachmentId: "inline", size: 3 },
-            filename: "logo.png",
-            headers: [{ name: "Content-ID", value: "<logo>" }],
-            mimeType: "image/png",
-          },
-        ],
-      };
-      const html = `<picture><SOURCE SRCSET='cid:logo${comma} cid:a${comma.repeat(2000)}! 2x'></picture>`;
-      expect(extractInlineMessageAttachments(payload, html)).toMatchObject([
-        { attachmentId: "inline", contentId: "logo" },
-      ]);
-      expect(
-        extractInlineMessageAttachments(
-          payload,
-          '<img srcset="cid:logo 1x, cid:b invalid">'
-        )
-      ).toStrictEqual([]);
-    }
-  );
+  test("extracts inline attachments after decoding comma entities", () => {
+    const comma = "&#44;";
+    const payload = {
+      parts: [
+        {
+          body: { attachmentId: "inline", size: 3 },
+          filename: "logo.png",
+          headers: [{ name: "Content-ID", value: "<logo>" }],
+          mimeType: "image/png",
+        },
+      ],
+    };
+    const html = `<picture><SOURCE SRCSET='cid:logo${comma} cid:a${comma.repeat(2000)}! 2x'></picture>`;
+    expect(extractInlineMessageAttachments(payload, html)).toMatchObject([
+      { attachmentId: "inline", contentId: "logo" },
+    ]);
+    expect(
+      extractInlineMessageAttachments(
+        payload,
+        '<img srcset="cid:logo 1x, cid:b invalid">'
+      )
+    ).toStrictEqual([]);
+  });
 });

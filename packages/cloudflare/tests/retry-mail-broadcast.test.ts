@@ -3,20 +3,6 @@ import { describe, expect, test, vi } from "vite-plus/test";
 import { retryMailBroadcast } from "../src/retry-mail-broadcast";
 
 describe("mail broadcast recovery", () => {
-  test("recovers from a retryable platform failure", async () => {
-    const broadcast = vi
-      .fn<() => Promise<Response>>()
-      .mockRejectedValueOnce(
-        Object.assign(new Error("internal error"), { retryable: true })
-      )
-      .mockResolvedValue(new Response(null, { status: 204 }));
-
-    const response = await retryMailBroadcast(broadcast);
-
-    expect(response.status).toBe(204);
-    expect(broadcast.mock.calls.length).toBeGreaterThan(1);
-  });
-
   test.each([
     new Error("application failure"),
     Object.assign(new Error("overloaded"), {

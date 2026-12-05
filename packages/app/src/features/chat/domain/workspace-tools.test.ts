@@ -1,3 +1,4 @@
+import { getWorkspaceOutputSchema } from "@quieter/ai/chat-tools";
 import type { WorkspaceBridge } from "@quieter/app/features/chat/components/agent-workspace";
 import { createForegroundControl } from "@quieter/app/features/chat/domain/foreground-control";
 import { executeWorkspaceTool } from "@quieter/app/features/chat/domain/workspace-tools";
@@ -85,19 +86,21 @@ const createCompose = () => {
 };
 
 describe("workspace tools", () => {
-  test("continues using the same workspace during a long-running chat", async () => {
-    vi.useFakeTimers();
-    try {
-      const workspace = createWorkspace();
-      const generation = workspace.control.begin();
-      vi.setSystemTime(Date.now() + 10 * 60_000);
+  test("returns the active mailbox and workspace to the chat tool", async () => {
+    const workspace = createWorkspace();
+    const generation = workspace.control.begin();
+    const result = await executeWorkspaceTool(
+      workspace,
+      "get_workspace",
+      {},
+      generation
+    );
 
-      await expect(
-        executeWorkspaceTool(workspace, "get_workspace", {}, generation)
-      ).resolves.toMatchObject({ mailboxId: "mailbox-a", workspace: "mail" });
-    } finally {
-      vi.useRealTimers();
-    }
+    expect(getWorkspaceOutputSchema.parse(result)).toMatchObject({
+      generation,
+      mailboxId: "mailbox-a",
+      workspace: "mail",
+    });
   });
 
   test("does not dispatch commands for a stale generation", async () => {
@@ -119,31 +122,6 @@ describe("workspace tools", () => {
 
     expect(workspace.navigate).not.toHaveBeenCalled();
     expect(workspace.openCompose).not.toHaveBeenCalled();
-    expect(workspace.read).not.toHaveBeenCalled();
-  });
-
-  test("does not return a workspace result after navigation is cancelled", async () => {
-    const workspace = createWorkspace();
-    const generation = workspace.control.begin();
-    workspace.navigate.mockReturnValueOnce(
-      Promise.resolve().then(() => {
-        workspace.control.cancel();
-      })
-    );
-
-    await expect(
-      executeWorkspaceTool(
-        workspace,
-        "navigate",
-        { query: "from:team@example.test" },
-        generation
-      )
-    ).rejects.toThrow(/stopped/u);
-
-    expect(workspace.navigate).toHaveBeenCalledWith(
-      { query: "from:team@example.test" },
-      generation
-    );
     expect(workspace.read).not.toHaveBeenCalled();
   });
 

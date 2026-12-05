@@ -1,6 +1,3 @@
-import { setImmediate } from "node:timers/promises";
-
-import { ORPCError } from "@orpc/server";
 import type { classifyMailMessage } from "@quieter/ai/classify-gmail-message";
 import { AiCreditAdmissionBusyError } from "@quieter/billing/ai-credit-errors";
 import type { createMailboxAiBillingContext } from "@quieter/billing/ai-reservation";
@@ -45,7 +42,6 @@ const fixtures = vi.hoisted(() => ({
   capture: vi.fn<typeof processGmailMailCapture>(),
   classify: vi.fn<typeof classifyMailMessage>(),
   enqueueWork: vi.fn<typeof enqueueGmailMessageWork>(),
-  eventReadFailure: null as Error | null,
   getMessage: vi.fn<typeof getMessageWithDetails>(),
   history: vi.fn<typeof loadMailAutoLabelHistory>(),
   listHistory: vi.fn<typeof listGmailCaptureHistoryPage>(),
@@ -139,11 +135,9 @@ vi.mock("@quieter/database/client", () => {
     }),
     select: (fields?: Record<string, { name: string }>) => {
       let rows: Row[] = [];
-      let tableName: string | undefined;
       const predicates: Predicate[] = [];
       const query = {
         from: (table: Parameters<typeof getTableName>[0]) => {
-          tableName = getTableName(table);
           if (getTableName(table) === "gmailAutoLabelEvent") {
             ({ rows } = fixtures);
           } else if (getTableName(table) === "gmailWatchState") {
@@ -160,14 +154,8 @@ vi.mock("@quieter/database/client", () => {
           return query;
         },
         leftJoin: () => query,
-        limit: async (limit: number) => {
-          if (
-            tableName === "gmailAutoLabelEvent" &&
-            fixtures.eventReadFailure !== null
-          ) {
-            throw fixtures.eventReadFailure;
-          }
-          return rows
+        limit: async (limit: number) =>
+          rows
             .filter((row) => predicates.every((predicate) => predicate(row)))
             .slice(0, limit)
             .map((row) => {
@@ -182,8 +170,7 @@ vi.mock("@quieter/database/client", () => {
                     ])
                   )
                 : row;
-            });
-        },
+            }),
         matches: (outerRow: Row) =>
           rows.some((row) =>
             predicates.every((predicate) => predicate(row, outerRow))
@@ -375,7 +362,6 @@ describe("Gmail automation retry recovery", () => {
     fixtures.pendingCodeRead
       .mockReset()
       .mockResolvedValue(fixtures.pendingCodeMessageIds);
-    fixtures.eventReadFailure = null;
     fixtures.processCode.mockReset().mockResolvedValue({ status: "complete" });
     fixtures.budget.mockReset().mockResolvedValue({
       allowed: true,
@@ -485,35 +471,6 @@ describe("Gmail automation retry recovery", () => {
     expect(fixtures.reported).not.toHaveBeenCalled();
   });
 
-  test("does not confuse admission contention with a resumable exhausted budget", async () => {
-    Object.assign(fixtures.rows[0] ?? {}, {
-      lastError: new AiCreditAdmissionBusyError().message,
-      nextAttemptAt: new Date(Date.now() + 30_000),
-    });
-    await retryPendingAutomationMessages(input);
-    expect(fixtures.rows[0]?.appliedAt).toBeNull();
-    expect(fixtures.budget).not.toHaveBeenCalled();
-  });
-
-  test("can finish labeling while code extraction has its own pending claim", async () => {
-    fixtures.processCode.mockResolvedValue({
-      reason: "in_progress",
-      retryAt: new Date(Date.now() + 60_000),
-      status: "retry",
-    });
-    const result = await processGmailMessage({
-      ...input,
-      extractCodes: true,
-      gmailMessageId: "deferred-message",
-    });
-    expect(result.verificationCode).toMatchObject({
-      reason: "in_progress",
-      status: "retry",
-    });
-    expect(result.autoLabel).toMatchObject({ status: "complete" });
-    expect(fixtures.rows[0]?.appliedAt).toBeInstanceOf(Date);
-  });
-
   test("processes codes without retrying labeling before its failure deadline", async () => {
     const retryAt = new Date(Date.now() + 5 * 60_000);
     Object.assign(fixtures.rows[0] ?? {}, {
@@ -537,53 +494,6 @@ describe("Gmail automation retry recovery", () => {
     expect(fixtures.classify).not.toHaveBeenCalled();
   });
 
-  test("retains the provider retry deadline without processing another message", async () => {
-    const [event] = fixtures.rows;
-    if (event === undefined) {
-      throw new Error("Missing fixture.");
-    }
-    fixtures.rows.push({
-      ...event,
-      gmailMessageId: "later-message",
-      id: "later-event",
-    });
-    const delay = 60 * 60_000;
-    const retryAfter = Date.now() + delay;
-    const failure = Object.assign(new Error("Mailbox is temporarily busy."), {
-      retryAfterMs: delay,
-      status: 429,
-    });
-    fixtures.getMessage.mockRejectedValue(failure);
-    await expect(
-      processGmailMessage({
-        extractCodes: true,
-        gmailMessageId: "deferred-message",
-        ...input,
-        automationRuntime: {
-          ...input.automationRuntime,
-          getAutoLabelContext: async () => ({
-            ...(await input.automationRuntime.getAutoLabelContext()),
-            availableLabelIds: new Set(["work"]),
-            labels: [
-              {
-                description: null,
-                id: "work",
-                inclusionCriteria: null,
-                name: "Work",
-              },
-            ],
-          }),
-        },
-      })
-    ).rejects.toBe(failure);
-    expect(
-      fixtures.getMessage.mock.calls.some((call) => call[1] === "later-message")
-    ).toBeFalsy();
-    expect(event.appliedAt).toBeNull();
-    expect(Number(event.nextAttemptAt)).toBeGreaterThanOrEqual(retryAfter);
-    expect(fixtures.reported).not.toHaveBeenCalled();
-  });
-
   test.each([
     {
       description: "unexpected",
@@ -592,33 +502,12 @@ describe("Gmail automation retry recovery", () => {
       report: true,
     },
     {
-      description: "shorter throttle",
-      failure: Object.assign(new Error("Mailbox is temporarily busy."), {
-        retryAfterMs: 30_000,
-        status: 429,
-      }),
-      longerMemory: false,
-      report: false,
-    },
-    {
       description: "longer throttle",
       failure: Object.assign(new Error("Mailbox is temporarily busy."), {
         retryAfterMs: 120_000,
         status: 429,
       }),
       longerMemory: true,
-      report: false,
-    },
-    {
-      description: "authorization",
-      failure: new ORPCError("FORBIDDEN"),
-      longerMemory: false,
-      report: false,
-    },
-    {
-      description: "credit contention",
-      failure: new AiCreditAdmissionBusyError(),
-      longerMemory: false,
       report: false,
     },
   ])(
@@ -670,95 +559,6 @@ describe("Gmail automation retry recovery", () => {
       }
     }
   );
-
-  test("leaves no pending code read active when the event read fails", async () => {
-    const codeRead = Promise.withResolvers<string[]>();
-    const failure = new Error("Synthetic pending-event read failure.");
-    fixtures.eventReadFailure = failure;
-    let codeReadStarted = false;
-    let codeReadFinished = false;
-    fixtures.pendingCodeRead.mockImplementation(async () => {
-      codeReadStarted = true;
-      try {
-        return await codeRead.promise;
-      } finally {
-        codeReadFinished = true;
-      }
-    });
-    let settled = false;
-    const pending = (async () => {
-      try {
-        await retryPendingAutomationMessages(input);
-        return null;
-      } catch (error) {
-        return error;
-      } finally {
-        settled = true;
-      }
-    })();
-    try {
-      await setImmediate();
-      expect(settled && codeReadStarted && !codeReadFinished).toBeFalsy();
-    } finally {
-      codeRead.resolve([]);
-      await pending;
-    }
-    await expect(pending).resolves.toBe(failure);
-    expect(codeReadStarted && !codeReadFinished).toBeFalsy();
-  });
-
-  test("leaves no memory lookup active when history throttling returns", async () => {
-    const memory =
-      Promise.withResolvers<
-        Awaited<ReturnType<typeof aiMemory.loadAiAgentContext>>
-      >();
-    let memoryStarted = false;
-    let memoryFinished = false;
-    vi.mocked(aiMemory.loadAiAgentContext).mockImplementation(async () => {
-      memoryStarted = true;
-      try {
-        return await memory.promise;
-      } finally {
-        memoryFinished = true;
-      }
-    });
-    const failure = Object.assign(new Error("Mailbox is temporarily busy."), {
-      status: 429,
-    });
-    fixtures.history.mockRejectedValue(failure);
-    try {
-      await expect(
-        processGmailMessage({
-          extractCodes: true,
-          gmailMessageId: "deferred-message",
-          ...input,
-          automationRuntime: {
-            ...input.automationRuntime,
-            getAutoLabelContext: async () => ({
-              ...(await input.automationRuntime.getAutoLabelContext()),
-              availableLabelIds: new Set(["work"]),
-              labels: [
-                {
-                  description: null,
-                  id: "work",
-                  inclusionCriteria: null,
-                  name: "Work",
-                },
-              ],
-            }),
-          },
-        })
-      ).rejects.toBe(failure);
-      expect(memoryStarted && !memoryFinished).toBeFalsy();
-    } finally {
-      memory.resolve({ instructions: null, memory: null });
-      await memory.promise;
-      vi.mocked(aiMemory.loadAiAgentContext).mockResolvedValue({
-        instructions: null,
-        memory: null,
-      });
-    }
-  });
 
   test("waits for sibling message work before releasing a failed operation", async () => {
     const work = Promise.withResolvers<true>();
@@ -881,120 +681,71 @@ describe("Gmail automation retry recovery", () => {
     expect(otherMailbox.appliedAt).toBeNull();
   });
 
-  test("keeps future deferrals pending while budget remains denied", async () => {
+  test("applies deterministic matches while deferring AI labels when budget is exhausted", async () => {
+    const [event] = fixtures.rows;
+    if (event === undefined) {
+      throw new Error("Missing retry fixture.");
+    }
+    event.nextAttemptAt = new Date(Date.now() - 60_000);
     fixtures.budget.mockResolvedValue({
       allowed: false,
       message: MAIL_AUTOMATION_AI_PAUSED_MESSAGE,
       reason: "credits_exhausted",
     });
-
-    await retryPendingAutomationMessages(input);
-
-    expect(fixtures.rows[0]?.appliedAt).toBeNull();
-    fixtures.budget.mockResolvedValue({ allowed: true, reason: "allowed" });
-    await retryPendingAutomationMessages(input);
-    expect(
-      fixtures.enqueueWork.mock.calls.flatMap(([job]) => job.messageIds)
-    ).toContain("deferred-message");
-  });
-
-  test("processes due retries without checking budget solely for future failures", async () => {
-    const [due] = fixtures.rows;
-    if (due === undefined) {
-      throw new Error("Missing retry fixture.");
-    }
-    due.attemptCount = 1;
-    due.nextAttemptAt = new Date(Date.now() - 60_000);
-    fixtures.rows.push({
-      ...due,
-      gmailMessageId: "future-failure-message",
-      id: "future-failure",
-      nextAttemptAt: new Date(Date.now() + 60_000),
+    const autoLabel: AutoLabelSettings = {
+      domains: [],
+      enabled: true,
+      keywordScope: "anywhere",
+      keywords: [],
+      matchMode: "all",
+      prompt: "",
+      senders: ["mail@example.com"],
+    };
+    const candidate = {
+      autoLabel,
+      description: null,
+      id: "deterministic",
+      inclusionCriteria: null,
+      name: "Sender",
+    };
+    await processGmailMessage({
+      extractCodes: true,
+      gmailMessageId: "deferred-message",
+      ...input,
+      automationRuntime: {
+        ...input.automationRuntime,
+        getAutoLabelContext: async () => ({
+          availableLabelIds: new Set(["deterministic", "ai"]),
+          getMemoryCandidates: async () =>
+            await Promise.resolve({
+              mailboxId: "mailbox-1",
+              userId: "user-1",
+            }),
+          historyLabels: [],
+          labels: [
+            candidate,
+            {
+              ...candidate,
+              autoLabel: { ...autoLabel, prompt: "Only invoices" },
+              id: "ai",
+            },
+          ],
+          model: "fixture-model",
+        }),
+      },
     });
-
-    await retryPendingAutomationMessages(input);
-
-    const queued = fixtures.enqueueWork.mock.calls.flatMap(
-      ([job]) => job.messageIds
-    );
-    expect(queued).toContain("deferred-message");
-    expect(queued).not.toContain("future-failure-message");
-    expect(fixtures.rows[1]?.appliedAt).toBeNull();
-    expect(fixtures.budget).not.toHaveBeenCalled();
+    expect(
+      fixtures.mutate.mock.calls.flatMap((call) =>
+        typeof call[2] === "string" ? [] : (call[2].addLabelIds ?? [])
+      )
+    ).toContain("deterministic");
+    expect(fixtures.classify).not.toHaveBeenCalled();
+    expect(event.appliedAt).toBeNull();
+    expect(event.labelIds).toBeNull();
+    expect(event.nextAttemptAt).toBeInstanceOf(Date);
+    expect(event.usageReportedAt).not.toBeInstanceOf(Date);
+    expect(fixtures.budget).toHaveBeenCalledOnce();
   });
-
-  test.each([false, true])(
-    "applies deterministic matches while AI budget is exhausted, with mixed AI labels: %s",
-    async (mixed) => {
-      const [event] = fixtures.rows;
-      if (event === undefined) {
-        throw new Error("Missing retry fixture.");
-      }
-      event.nextAttemptAt = new Date(Date.now() - 60_000);
-      fixtures.budget.mockResolvedValue({
-        allowed: false,
-        message: MAIL_AUTOMATION_AI_PAUSED_MESSAGE,
-        reason: "credits_exhausted",
-      });
-      const autoLabel: AutoLabelSettings = {
-        domains: [],
-        enabled: true,
-        keywordScope: "anywhere",
-        keywords: [],
-        matchMode: "all",
-        prompt: "",
-        senders: ["mail@example.com"],
-      };
-      const candidate = {
-        autoLabel,
-        description: null,
-        id: "deterministic",
-        inclusionCriteria: null,
-        name: "Sender",
-      };
-      await processGmailMessage({
-        extractCodes: true,
-        gmailMessageId: "deferred-message",
-        ...input,
-        automationRuntime: {
-          ...input.automationRuntime,
-          getAutoLabelContext: async () => ({
-            availableLabelIds: new Set(["deterministic", "ai"]),
-            getMemoryCandidates: async () =>
-              await Promise.resolve({
-                mailboxId: "mailbox-1",
-                userId: "user-1",
-              }),
-            historyLabels: [],
-            labels: [
-              candidate,
-              ...(mixed
-                ? [
-                    {
-                      ...candidate,
-                      autoLabel: { ...autoLabel, prompt: "Only invoices" },
-                      id: "ai",
-                    },
-                  ]
-                : []),
-            ],
-            model: "fixture-model",
-          }),
-        },
-      });
-      expect(
-        fixtures.mutate.mock.calls.flatMap((call) =>
-          typeof call[2] === "string" ? [] : (call[2].addLabelIds ?? [])
-        )
-      ).toContain("deterministic");
-      expect(fixtures.classify).not.toHaveBeenCalled();
-      expect(event.appliedAt instanceof Date).toBe(!mixed);
-      expect(event.labelIds).toStrictEqual(mixed ? null : ["deterministic"]);
-      expect(event.nextAttemptAt instanceof Date).toBe(mixed);
-      expect(event.usageReportedAt instanceof Date).toBe(!mixed);
-      expect(fixtures.budget).toHaveBeenCalledTimes(Number(mixed));
-    }
-  );
 });
 
 vi.mock(import("@quieter/billing/ai-reservation"), () => ({

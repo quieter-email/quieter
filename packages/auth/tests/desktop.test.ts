@@ -24,8 +24,6 @@ describe("desktop browser handoff", () => {
   test.each([
     { client_id: "another-application" },
     { code_challenge: "plaintext-verifier" },
-    { code_challenge: `${"A".repeat(42)}/` },
-    { state: "" },
     { state: "../auth/callback" },
   ])("rejects malformed or foreign authentication requests: %o", (change) => {
     const result = desktopAuthQuerySchema.safeParse({

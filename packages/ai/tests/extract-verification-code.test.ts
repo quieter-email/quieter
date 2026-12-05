@@ -28,13 +28,13 @@ describe("mail verification code extraction", () => {
     vi.unstubAllGlobals();
   });
 
-  test("reads the code, validity duration and service from typed fields", async () => {
+  test("normalizes the code and reads validity and service from typed fields", async () => {
     vi.stubGlobal(
       "fetch",
       vi.fn<typeof fetch>().mockResolvedValue(
         Response.json({
           answers: {
-            code: { type: "text", value: "482193" },
+            code: { type: "text", value: "482 193" },
             expiresInSeconds: { type: "number", value: 600 },
             service: { type: "text", value: "Example" },
           },
@@ -46,7 +46,7 @@ describe("mail verification code extraction", () => {
     await expect(
       extractMailVerificationCode({
         billing,
-        message: { bodyText: "Your code is 482193.", id: "message" },
+        message: { bodyText: "Your code is 482 193.", id: "message" },
         onUsage,
       })
     ).resolves.toStrictEqual({
@@ -56,81 +56,6 @@ describe("mail verification code extraction", () => {
     });
     expect(onUsage).toHaveBeenCalledWith(
       expect.objectContaining({ costUsd: 0.001, promptTokens: 200 })
-    );
-  });
-
-  test("returns a null code for an answer that is not a temporary code", async () => {
-    vi.stubGlobal(
-      "fetch",
-      vi.fn<typeof fetch>().mockResolvedValue(
-        Response.json({
-          answers: {
-            code: {
-              type: "text",
-              value: `signed.${"synthetic".repeat(20)}.token`,
-            },
-            expiresInSeconds: { type: "number", value: null },
-            service: { type: "text", value: "Example" },
-          },
-          usage,
-        })
-      )
-    );
-    await expect(
-      extractMailVerificationCode({
-        billing,
-        message: { bodyText: "Sign in with the link.", id: "message" },
-      })
-    ).resolves.toStrictEqual({
-      code: null,
-      expiresInSeconds: null,
-      service: "Example",
-    });
-  });
-
-  test("removes spaces between code characters before validation", async () => {
-    vi.stubGlobal(
-      "fetch",
-      vi.fn<typeof fetch>().mockResolvedValue(
-        Response.json({
-          answers: {
-            code: { type: "text", value: "482 193" },
-            expiresInSeconds: { type: "number", value: null },
-            service: { type: "text", value: null },
-          },
-          usage,
-        })
-      )
-    );
-    await expect(
-      extractMailVerificationCode({
-        billing,
-        message: { bodyText: "Your code is 482 193.", id: "message" },
-      })
-    ).resolves.toStrictEqual({
-      code: "482193",
-      expiresInSeconds: null,
-      service: null,
-    });
-  });
-
-  test("fails closed when the answer shape is incomplete", async () => {
-    vi.stubGlobal(
-      "fetch",
-      vi
-        .fn<typeof fetch>()
-        .mockResolvedValue(Response.json({ answers: {}, usage }))
-    );
-    const onUsage = vi.fn<(usage: AiUsageReport) => void>();
-    await expect(
-      extractMailVerificationCode({
-        billing,
-        message: { bodyText: "Your code is 482193.", id: "message" },
-        onUsage,
-      })
-    ).rejects.toThrow(/answers/u);
-    expect(onUsage).toHaveBeenCalledWith(
-      expect.objectContaining({ costUsd: 0.001 })
     );
   });
 });

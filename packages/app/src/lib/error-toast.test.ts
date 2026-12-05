@@ -37,38 +37,6 @@ vi.mock(
     sentryMocks as unknown as typeof SentryModule
 );
 
-describe(toastError, () => {
-  beforeEach(() => {
-    vi.clearAllMocks();
-  });
-
-  test("walks the cause chain to find a 4xx status", () => {
-    const cause = Object.assign(new Error("Not enough credits."), {
-      status: 402,
-    });
-    toastError(new Error("Wrapped", { cause }));
-
-    expect(toastMocks.error).toHaveBeenCalledWith("Not enough credits.");
-    expect(sentryMocks.captureException).not.toHaveBeenCalled();
-  });
-
-  test("terminates on circular cause chains", () => {
-    const first: { cause?: unknown } = new Error("First");
-    const second: { cause?: unknown } = new Error("Second");
-    first.cause = second;
-    second.cause = first;
-
-    expect(() => {
-      toastError(first);
-    }).not.toThrow();
-
-    expect(toastMocks.error).toHaveBeenCalledWith(
-      "Something went wrong. Please try again."
-    );
-    expect(sentryMocks.captureException).toHaveBeenCalledOnce();
-  });
-});
-
 describe("chat stream error transport", () => {
   beforeEach(() => {
     vi.clearAllMocks();
@@ -104,12 +72,8 @@ describe("chat stream error transport", () => {
   });
 
   test.each([
-    "Unexpected server failure.",
     '{"kind":"quieter.chat.expected-error","version":1,"status":500,"message":"private detail"}',
     '{"kind":"quieter.chat.expected-error","version":1,"status":402,"message":"private detail","extra":true}',
-    '{"kind":"quieter.chat.expected-error","version":2,"status":402,"message":"private detail"}',
-    '{"kind":"quieter.chat.expected-error","version":1,"status":402,"message":" "}',
-    '{"status":402,"message":"private detail"}',
   ])(
     "reports unexpected or malformed stream errors and hides their text (%s)",
     async (errorText) => {

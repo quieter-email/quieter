@@ -32,32 +32,28 @@ describe(extractMessageIds, () => {
     ).toStrictEqual([]);
   });
 
-  test.each([
-    "<root@example.com>\r\n\t<parent@example.com>",
-    "=?UTF-8?Q?=3Croot=40example.com=3E_=3Cparent=40example.com=3E?=",
-  ])(
-    "uses the decoded MIME representation for threading",
-    async (references) => {
-      const parsed = await parseRawMailMessage(
-        [
-          "From: sender@example.com",
-          "In-Reply-To: =?UTF-8?Q?=3Cparent=40example.com=3E?=",
-          `References: ${references}`,
-          "Content-Type: text/plain",
-          "",
-          "Preserved body",
-        ].join("\r\n")
-      );
-      expect(getReplyReferenceIds(parsed)).toStrictEqual([
-        "<parent@example.com>",
-        "<root@example.com>",
-      ]);
-      expect(parsed.bodyText).toBe("Preserved body");
-      expect(
-        parsed.headers.find((header) => header.name === "References")?.value
-      ).toBeTruthy();
-    }
-  );
+  test("uses the decoded MIME representation for threading", async () => {
+    const references =
+      "=?UTF-8?Q?=3Croot=40example.com=3E_=3Cparent=40example.com=3E?=";
+    const parsed = await parseRawMailMessage(
+      [
+        "From: sender@example.com",
+        "In-Reply-To: =?UTF-8?Q?=3Cparent=40example.com=3E?=",
+        `References: ${references}`,
+        "Content-Type: text/plain",
+        "",
+        "Preserved body",
+      ].join("\r\n")
+    );
+    expect(getReplyReferenceIds(parsed)).toStrictEqual([
+      "<parent@example.com>",
+      "<root@example.com>",
+    ]);
+    expect(parsed.bodyText).toBe("Preserved body");
+    expect(
+      parsed.headers.find((header) => header.name === "References")?.value
+    ).toBeTruthy();
+  });
 
   test("does not change stored metadata when decoded threading fields are unsafe", async () => {
     const references = "<".repeat(70_000);

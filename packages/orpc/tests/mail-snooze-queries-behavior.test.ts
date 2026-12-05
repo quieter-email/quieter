@@ -1,4 +1,3 @@
-import type { MessageListItem } from "@quieter/mail/messages";
 import type { MailSnoozeState } from "@quieter/mail/snooze";
 import { beforeEach, describe, expect, test, vi } from "vite-plus/test";
 
@@ -22,53 +21,12 @@ vi.mock(import("../src/snooze/state"), async (importOriginal) => {
   };
 });
 
-describe("attachMailSnoozeStates lock-avoidance behavior", () => {
+describe("mail Snooze state reconciliation", () => {
   beforeEach(() => {
     vi.resetAllMocks();
   });
 
-  test("skips FOR UPDATE reconciliation when inbox messages are already in knownIncomingMessageIds", async () => {
-    const activeState: MailSnoozeState = {
-      id: "00000000-0000-4000-8000-000000000001",
-      mailboxId: "mbx-1",
-      returnAt: new Date(Date.now() + 60_000).toISOString(),
-      status: "active",
-      threadId: "thread-1",
-      timeZone: "Etc/UTC",
-      version: 2,
-    };
-    mocks.getMailSnoozeStateEntries.mockResolvedValue(
-      new Map([
-        [
-          "thread-1",
-          {
-            knownIncomingMessageIds: ["msg-known"],
-            state: activeState,
-          },
-        ],
-      ])
-    );
-
-    const messages: MessageListItem[] = [
-      {
-        id: "msg-known",
-        labelIds: ["INBOX"],
-        threadId: "thread-1",
-        threadInboxIncomingMessageIds: ["msg-known"],
-      },
-    ];
-
-    const attached = await attachMailSnoozeStates({
-      mailboxId: "mbx-1",
-      messages,
-      userId: "user-1",
-    });
-
-    expect(mocks.reconcileMailSnoozeSource).not.toHaveBeenCalled();
-    expect(attached[0]?.snooze).toMatchObject({ status: "active", version: 2 });
-  });
-
-  test("reconciles only when an unseen incoming inbox message arrives", async () => {
+  test("supersedes a Snooze when an unseen incoming Inbox message arrives", async () => {
     const activeState: MailSnoozeState = {
       id: "00000000-0000-4000-8000-000000000002",
       mailboxId: "mbx-1",

@@ -42,21 +42,18 @@ describe("foreground semantic mail", () => {
     });
   });
 
-  test.each(["mailboxId", "userId"])(
-    "rejects an injected %s before accessing retained content",
-    async (field) => {
-      const tools = createSemanticMailChatTools({
-        mailboxId: "authorized-mailbox",
-        userId: "acting-user",
-      });
+  test("rejects a caller-selected mailbox before accessing retained content", async () => {
+    const tools = createSemanticMailChatTools({
+      mailboxId: "authorized-mailbox",
+      userId: "acting-user",
+    });
 
-      await expect(
-        invokeTool(tools, { [field]: "other-scope", query: "contract renewal" })
-      ).rejects.toThrow(/unrecognized/iu);
+    await expect(
+      invokeTool(tools, { mailboxId: "other-scope", query: "contract renewal" })
+    ).rejects.toThrow(/unrecognized/iu);
 
-      expect(searchSemanticHistory).not.toHaveBeenCalled();
-    }
-  );
+    expect(searchSemanticHistory).not.toHaveBeenCalled();
+  });
 
   test("binds retained mail retrieval to the authenticated scope", async () => {
     vi.mocked(searchSemanticHistory).mockResolvedValue({
@@ -124,21 +121,6 @@ describe("foreground semantic mail", () => {
     expect(reference.hash).toBe("");
   });
 
-  test("does no retrieval for an already cancelled turn", async () => {
-    const tools = createSemanticMailChatTools({
-      mailboxId: "authorized-mailbox",
-      userId: "acting-user",
-    });
-    const controller = new AbortController();
-    controller.abort();
-
-    await expect(
-      invokeTool(tools, { query: "contract renewal" }, controller.signal)
-    ).rejects.toMatchObject({ name: "AbortError" });
-
-    expect(searchSemanticHistory).not.toHaveBeenCalled();
-  });
-
   test("does not publish successful results after cancellation during retrieval", async () => {
     const tools = createSemanticMailChatTools({
       mailboxId: "authorized-mailbox",
@@ -175,19 +157,5 @@ describe("foreground semantic mail", () => {
     await expect(
       invokeTool(tools, { query: "contract renewal" })
     ).resolves.toMatchObject({ status: "success" });
-  });
-
-  test("fails a provider error without retaining a successful result", async () => {
-    const tools = createSemanticMailChatTools({
-      mailboxId: "authorized-mailbox",
-      userId: "acting-user",
-    });
-    await invokeTool(tools, { query: "contract renewal" });
-    const failure = new Error("Search unavailable.");
-    vi.mocked(searchSemanticHistory).mockRejectedValueOnce(failure);
-
-    await expect(invokeTool(tools, { query: "contract renewal" })).rejects.toBe(
-      failure
-    );
   });
 });

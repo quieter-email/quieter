@@ -309,13 +309,6 @@ export type GmailServiceError = Error & {
   retryAfterMs?: number;
 };
 
-export type GmailAddedMessageHistoryPage = {
-  hasMore: boolean;
-  historyExpired: boolean;
-  historyId: string;
-  messageIds: string[];
-  nextPageToken?: string;
-};
 export type GmailMessageIdPage = {
   messageIds: string[];
   nextPageToken?: string;
@@ -1643,77 +1636,6 @@ export const watchGmailMailbox = async (
     expiration: new Date(Number(response.expiration)),
     historyId: response.historyId,
   };
-};
-
-export const stopGmailWatch = async (
-  accessToken: string,
-  signal?: AbortSignal
-): Promise<void> => {
-  await requestGmail(
-    accessToken,
-    "/gmail/v1/users/me/stop",
-    emptyGmailResponseSchema,
-    {
-      method: "POST",
-      signal,
-    }
-  );
-};
-
-export const listGmailAddedMessageHistoryPage = async (
-  accessToken: string,
-  options: {
-    maxResults?: number;
-    pageToken?: string;
-    signal?: AbortSignal;
-    startHistoryId: string;
-  }
-): Promise<GmailAddedMessageHistoryPage> => {
-  try {
-    const response = await requestGmail(
-      accessToken,
-      "/gmail/v1/users/me/history",
-      listHistorySchema,
-      {
-        query: {
-          fields:
-            "history(id,messagesAdded(message(id,threadId))),historyId,nextPageToken",
-          historyTypes: ["messageAdded"],
-          maxResults: options.maxResults ?? 25,
-          pageToken: options.pageToken,
-          startHistoryId: options.startHistoryId,
-        },
-        signal: options.signal,
-      }
-    );
-    const history = response.history ?? [];
-    const messageIds = [
-      ...new Set(
-        history.flatMap((record) =>
-          (record.messagesAdded ?? []).map((entry) => entry.message.id)
-        )
-      ),
-    ];
-
-    return {
-      hasMore: isNonEmptyString(response.nextPageToken),
-      historyExpired: false,
-      historyId: response.historyId ?? options.startHistoryId,
-      messageIds,
-      nextPageToken: response.nextPageToken,
-    };
-  } catch (error) {
-    if (isErrorWithStatus(error) && error.status === 404) {
-      return {
-        hasMore: false,
-        historyExpired: true,
-        historyId: options.startHistoryId,
-        messageIds: [],
-      };
-    }
-
-    throw error;
-  }
 };
 
 const getGmailMessagesMetadata = async (

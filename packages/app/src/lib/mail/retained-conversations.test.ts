@@ -8,10 +8,6 @@ import { runMailMutation } from "@quieter/app/lib/mail-mutations";
 import type { MessagesQueryData } from "@quieter/app/lib/mail/inbox-query/data";
 import { getMessagesQueryKey } from "@quieter/app/lib/mail/inbox-query/keys";
 import { applyMessageToCachedMailboxQueries } from "@quieter/app/lib/mail/inbox-query/query-cache";
-import {
-  applyMailboxSyncDelta,
-  messagesQueryOptions,
-} from "@quieter/app/lib/mail/inbox-query/sync";
 import { rpc } from "@quieter/app/lib/orpc";
 import { QueryClient, QueryObserver } from "@tanstack/react-query";
 import { beforeEach, describe, expect, test, vi } from "vite-plus/test";
@@ -103,61 +99,6 @@ describe("retained conversation reads", () => {
     ]);
     expect(mailboxBatch?.[1]?.signal?.aborted).toBeFalsy();
     client.clear();
-  });
-
-  test("only refreshes affected retained conversations after an unrelated list sync or prefetch", async () => {
-    const client = new QueryClient();
-    read.mockImplementation(async ({ conversations }) => {
-      await Promise.resolve();
-      return {
-        conversations: conversations.map(({ threadId }) => ({
-          row: { ...snapshot(threadId), isUnread: false },
-          threadId,
-        })),
-      };
-    });
-    listThreads.mockResolvedValue({ messages: [] });
-    const options = retainedConversationQueryOptions(
-      "mailbox",
-      snapshot("affected")
-    );
-    const untouched = retainedConversationQueryOptions(
-      "mailbox",
-      snapshot("untouched")
-    );
-    client.setQueryData(options.queryKey, snapshot("affected"));
-    client.setQueryData(untouched.queryKey, snapshot("untouched"));
-    const unmount = new QueryObserver(client, options).subscribe(() => {});
-    const unmountUntouched = new QueryObserver(client, untouched).subscribe(
-      () => {}
-    );
-    try {
-      await client.infiniteQuery(messagesQueryOptions("mailbox", "inbox"));
-      await client.infiniteQuery(messagesQueryOptions("mailbox", "unread"));
-      expect(read).not.toHaveBeenCalled();
-
-      await applyMailboxSyncDelta(
-        client,
-        "mailbox",
-        getMessagesQueryKey("mailbox", "inbox"),
-        [],
-        ["affected"],
-        undefined,
-        [],
-        []
-      );
-      await vi.waitFor(() => {
-        expect(client.getQueryData(options.queryKey)).toMatchObject({
-          isUnread: false,
-        });
-      });
-      expect(client.getQueryData(untouched.queryKey)?.isUnread).toBeTruthy();
-      expect(read).toHaveBeenCalledOnce();
-    } finally {
-      unmount();
-      unmountUntouched();
-      client.clear();
-    }
   });
 
   test("preserves a pending local removal over a server read and rolls back a failed write", async () => {

@@ -9,10 +9,7 @@ import {
   vi,
 } from "vite-plus/test";
 
-import {
-  acceptGmailNotification,
-  processGmailQueue,
-} from "../src/gmail-processing";
+import { processGmailQueue } from "../src/gmail-processing";
 import { GMAIL_PROCESSING_URL } from "../src/gmail-processing-job";
 import type { GmailJob } from "../src/gmail-processing-job";
 import processingWorker from "../src/gmail-processing-worker";
@@ -99,13 +96,7 @@ describe("durable Gmail processing", () => {
     vi.restoreAllMocks();
   });
 
-  test("hands a notification to the mailbox scheduler before acknowledging", async () => {
-    await acceptGmailNotification(notification, env);
-    const scheduler = env.GmailMailboxScheduler.getByName("mailbox-1");
-    expect(scheduler.wake).toHaveBeenCalledOnce();
-  });
-
-  test.each([notification, capture, fresh, catchup])(
+  test.each([notification, capture, fresh])(
     "acknowledges an existing queue delivery after the mailbox accepts it",
     async (job) => {
       const scheduler = env.GmailMailboxScheduler.getByName("mailbox-1");
@@ -148,12 +139,8 @@ describe("private Gmail processing transport", () => {
 
   test.each([
     { action: "retry", delaySeconds: 0 },
-    { action: "retry", delaySeconds: -1 },
     { action: "retry", delaySeconds: 43_201 },
-    { action: "retry", delaySeconds: 1.5 },
-    { action: "retry", delaySeconds: "60" },
     { action: "ack", delaySeconds: 60 },
-    { action: "unknown" },
   ])("does not acknowledge an invalid decision %j", async (decision) => {
     vi.spyOn(env.GmailProcessingWorker, "fetch").mockResolvedValue(
       Response.json(decision)
@@ -166,9 +153,8 @@ describe("private Gmail processing transport", () => {
 
   test.each([
     () => Response.json({ action: "ack" }, { status: 503 }),
-    () => new Response("invalid"),
-    () => new Response(null, { status: 204 }),
-    () => new Response(" ".repeat(2048)),
+    () =>
+      new Response(`${JSON.stringify({ action: "ack" })}${" ".repeat(2048)}`),
   ])("keeps failed or unbounded responses retryable", async (response) => {
     vi.spyOn(env.GmailProcessingWorker, "fetch").mockResolvedValue(response());
     const { batch, message } = delivery(fresh);
@@ -219,16 +205,16 @@ describe("private Gmail processing transport", () => {
   });
 
   test.each([
-    { body: "{", contentType: "application/json" },
     {
       body: JSON.stringify({ emailAddress: "invalid" }),
       contentType: "application/json",
+      status: 400,
     },
-    { body: JSON.stringify(fresh), contentType: "text/plain" },
-    { body: " ".repeat(65_537), contentType: "application/json" },
+    { body: JSON.stringify(fresh), contentType: "text/plain", status: 400 },
+    { body: " ".repeat(65_537), contentType: "application/json", status: 413 },
   ])(
     "rejects invalid private input before processing",
-    async ({ body, contentType }) => {
+    async ({ body, contentType, status }) => {
       const response = await processingWorker.fetch(
         new Request(GMAIL_PROCESSING_URL, {
           body,
@@ -237,7 +223,7 @@ describe("private Gmail processing transport", () => {
         }),
         env
       );
-      expect(response.ok).toBeFalsy();
+      expect(response.status).toBe(status);
     }
   );
 

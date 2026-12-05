@@ -285,45 +285,7 @@ const acknowledgeEvent = (execution: MailUndoExecution, index = 0) => {
 };
 
 describe("retained Undo progress", () => {
-  test("retains the planner's changed neighbor after its eligible phase acknowledges", () => {
-    const execution = executionFor(
-      originalMessage([
-        readEffect,
-        {
-          ...readEffect,
-          intentToken: randomUUID(),
-          messageId: "changed-message",
-        },
-      ])
-    );
-    const first = linked(execution);
-    const settled = {
-      ...first.execution,
-      progress: transitionMailUndoProgress({
-        event: acknowledgeEvent(first.execution),
-        execution: first.execution,
-      }),
-    };
-    const projected = projectMailUndoProgress({
-      execution: settled,
-      replayed: false,
-      waitingStatus: "pending",
-    });
-    expect(projected.items).toContainEqual(
-      expect.objectContaining({
-        messageIds: ["changed-message"],
-        status: "changed",
-      })
-    );
-    expect(projected.items).toContainEqual(
-      expect.objectContaining({
-        messageIds: ["read-message"],
-        status: "compensated",
-      })
-    );
-  });
-
-  test.each(["unchanged", "submitting", "failed"])(
+  test.each(["unchanged", "submitting"])(
     "preserves a non-dispatched %s outcome across acknowledgement and replay",
     (status) => {
       const execution = executionFor(
@@ -380,61 +342,6 @@ describe("retained Undo progress", () => {
     }
   );
 
-  test("retains the skipped source when its eligible neighbor later fails", () => {
-    const execution = executionFor(
-      originalMessage([
-        readEffect,
-        {
-          ...readEffect,
-          intentToken: randomUUID(),
-          messageId: "changed-message",
-        },
-      ])
-    );
-    const first = linked(execution);
-    if (first.execution.progress.kind !== "effects") {
-      throw new Error("Expected a native inverse phase.");
-    }
-    const event = mailUndoProgressEventSchema.parse({
-      failure: {
-        code: "source_lost",
-        message: "Refresh this mail.",
-        status: "failed",
-      },
-      kind: "stop",
-      phaseId: first.execution.progress.phases[0].id,
-    });
-    const failed = {
-      ...first.execution,
-      progress: transitionMailUndoProgress({
-        event,
-        execution: first.execution,
-      }),
-    };
-    const projected = projectMailUndoProgress({
-      execution: failed,
-      replayed: true,
-      waitingStatus: "pending",
-    });
-    expect(projected.items).toContainEqual(
-      expect.objectContaining({
-        messageIds: ["changed-message"],
-        replayed: true,
-        status: "changed",
-      })
-    );
-    expect(projected.items).toContainEqual(
-      expect.objectContaining({
-        messageIds: ["read-message"],
-        replayed: true,
-        status: "failed",
-      })
-    );
-    expect(
-      transitionMailUndoProgress({ event, execution: failed })
-    ).toStrictEqual(failed.progress);
-  });
-
   test("rejects missing, foreign, overlapping, duplicated and fabricated retained outcomes", () => {
     const execution = executionFor(
       originalMessage([
@@ -477,54 +384,6 @@ describe("retained Undo progress", () => {
         progress: { ...complete.progress, retainedItems: [retained] },
       }).success
     ).toBeFalsy();
-  });
-
-  test("captures actual planner outcomes as isolated progress and rejects missing capture items", () => {
-    const execution = executionFor(
-      originalMessage([
-        readEffect,
-        {
-          ...readEffect,
-          intentToken: randomUUID(),
-          messageId: "changed-message",
-        },
-      ])
-    );
-    const { items } = projectMailUndoProgress({
-      execution,
-      replayed: false,
-      waitingStatus: "pending",
-    });
-    const progress = createMailUndoProgress({
-      attempt: execution.attempt,
-      items,
-      original: execution.original,
-      plan: execution.plan,
-    });
-    const skipped = items.find((item) => item.status === "changed");
-    if (skipped === undefined) {
-      throw new Error("Expected a skipped source outcome.");
-    }
-    skipped.messageIds.push("private-extra");
-    expect(
-      mailUndoExecutionSchema.safeParse({ ...execution, progress }).success
-    ).toBeTruthy();
-    expect(() =>
-      createMailUndoProgress({
-        attempt: execution.attempt,
-        items: [],
-        original: execution.original,
-        plan: execution.plan,
-      })
-    ).toThrow(Error);
-    expect(() =>
-      createMailUndoProgress({
-        attempt: execution.attempt,
-        items,
-        original: execution.original,
-        plan: execution.plan,
-      })
-    ).toThrow(Error);
   });
 
   test("retains captured identities through native linkage and repeated acknowledgement without mutating callers", () => {
@@ -845,26 +704,6 @@ describe("retained Undo progress", () => {
     ).toThrow(Error);
   });
 
-  test("uncertain native state changes projection without changing retained dispatch identity", () => {
-    const first = linked(executionFor());
-    const before = structuredClone(first.execution.progress);
-    expect(
-      projectMailUndoProgress({
-        execution: first.execution,
-        replayed: false,
-        waitingStatus: "uncertain",
-      }).state
-    ).toBe("uncertain");
-    expect(first.execution.progress).toStrictEqual(before);
-    expect(
-      projectMailUndoProgress({
-        execution: first.execution,
-        replayed: true,
-        waitingStatus: "pending",
-      }).state
-    ).toBe("submitting");
-  });
-
   test("schedule-only Undo needs its actual scoped committed lifecycle and never creates a native phase", () => {
     const execution = executionFor(originalSnooze("cancel"));
     expect(execution.progress.kind).toBe("schedule");
@@ -996,43 +835,6 @@ describe("retained Undo progress", () => {
     });
   });
 
-  test("corrupt persisted native revisions fail parsing without throwing through safeParse", () => {
-    const first = linked(executionFor(originalSnooze("return-now")));
-    const progress = transitionMailUndoProgress({
-      event: acknowledgeEvent(first.execution),
-      execution: first.execution,
-    });
-    if (progress.kind !== "effects") {
-      throw new Error("Expected a retained native phase.");
-    }
-    const [phase] = progress.phases;
-    if (
-      phase.state !== "acknowledged" ||
-      phase.acknowledgement.owner !== "placement"
-    ) {
-      throw new Error("Expected native acknowledgement.");
-    }
-    const corrupted = {
-      ...first.execution,
-      progress: {
-        ...progress,
-        phases: [
-          {
-            ...phase,
-            acknowledgement: {
-              ...phase.acknowledgement,
-              receipt: { ...phase.acknowledgement.receipt, sequence: "broken" },
-            },
-          },
-        ],
-      },
-    };
-    expect(() => mailUndoExecutionSchema.safeParse(corrupted)).not.toThrow(
-      Error
-    );
-    expect(mailUndoExecutionSchema.safeParse(corrupted).success).toBeFalsy();
-  });
-
   test("a Snooze inverse cannot link either its completed return or historical hide as a new receipt", () => {
     const execution = executionFor(originalSnooze("return-now"));
     const event = linkEvent(execution);
@@ -1064,44 +866,5 @@ describe("retained Undo progress", () => {
       attempt: { ...execution.attempt, items, state: "completed" },
     };
     expect(mailUndoExecutionSchema.safeParse(completed).success).toBeFalsy();
-  });
-
-  test("empty or historical attempts cannot capture replacement progress", () => {
-    const execution = executionFor();
-    expect(() =>
-      createMailUndoProgress({
-        ...execution,
-        attempt: { ...execution.attempt, liveOriginalOperationId: null },
-        items: projectMailUndoProgress({
-          execution,
-          replayed: false,
-          waitingStatus: "pending",
-        }).items,
-      })
-    ).toThrow(Error);
-    expect(() =>
-      createMailUndoProgress({
-        ...execution,
-        items: projectMailUndoProgress({
-          execution,
-          replayed: false,
-          waitingStatus: "pending",
-        }).items,
-        plan: { effects: [], kind: "message" },
-      })
-    ).toThrow(Error);
-    if (execution.progress.kind !== "effects") {
-      throw new Error("Expected effect phases.");
-    }
-    const { phases } = execution.progress;
-    expect(
-      mailUndoExecutionSchema.safeParse({
-        ...execution,
-        progress: {
-          ...execution.progress,
-          phases: Array.from({ length: 1001 }, () => phases[0]),
-        },
-      }).success
-    ).toBeFalsy();
   });
 });

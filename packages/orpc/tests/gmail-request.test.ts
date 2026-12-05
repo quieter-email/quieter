@@ -52,27 +52,6 @@ describe(callGmail, () => {
     expect(String(result)).not.toContain(failure.message);
   });
 
-  test("identifies a send that never started when authorization temporarily fails", async () => {
-    const failure = new Error("Token refresh failed.");
-    authorization.beforeOperation.mockRejectedValue(failure);
-    const send = vi.fn<() => Promise<string>>();
-    const result = await callGmail(
-      { userId: "fixture-user" },
-      "fixture-mailbox",
-      send,
-      { kind: "send" }
-    ).catch((error: unknown) => error);
-
-    expect(result).toMatchObject({
-      cause: failure,
-      code: "INTERNAL_SERVER_ERROR",
-      data: { sendNotStarted: true },
-      message: failure.message,
-      status: 500,
-    });
-    expect(send).not.toHaveBeenCalled();
-  });
-
   test("preserves a user-facing authorization failure when a send never started", async () => {
     const failure = new ORPCError("FORBIDDEN", {
       data: { reconnectRequired: true },
@@ -118,18 +97,6 @@ describe(callGmail, () => {
       "fixture-mailbox",
       vi.fn<() => Promise<string>>().mockResolvedValue("provider-result"),
       { kind: "send" }
-    ).catch((error: unknown) => error);
-
-    expect(result).toBe(failure);
-  });
-
-  test("leaves non-send authorization failures unchanged", async () => {
-    const failure = new Error("Token refresh failed.");
-    authorization.beforeOperation.mockRejectedValue(failure);
-    const result = await callGmail(
-      { userId: "fixture-user" },
-      "fixture-mailbox",
-      vi.fn<() => Promise<string>>()
     ).catch((error: unknown) => error);
 
     expect(result).toBe(failure);

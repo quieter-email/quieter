@@ -24,7 +24,6 @@ import { normalizeComposeBodyHtml } from "@quieter/app/features/compose/domain/d
 import { SlashCommands } from "@quieter/app/features/compose/domain/slash-commands";
 import { useExternalImagesPreference } from "@quieter/app/features/settings/domain/external-images-setting";
 import type { SnippetContextValues } from "@quieter/mail/compose/schema";
-import type { VisualEmailDocument } from "@quieter/mail/visual-email";
 import { ActionFooter } from "@quieter/ui/action-footer";
 import { Button } from "@quieter/ui/button";
 import { cn } from "@quieter/ui/cn";
@@ -98,7 +97,6 @@ const EMPTY_SNIPPETS: NonNullable<ComposeEditorProps["snippets"]> = [];
 type ComposeEditorProps = {
   children: ReactNode;
   html: string;
-  document?: VisualEmailDocument | null;
   density?: "comfortable" | "compact";
   disabled?: boolean;
   onChange: (payload: { html: string; text: string }) => void;
@@ -126,7 +124,6 @@ type ComposeEditorProps = {
 export type ComposeEditorHandle = {
   focus: () => void;
   focusFirstSnippetField: () => boolean;
-  getDocument: () => unknown;
   normalizeHtml: (html: string) => string;
   getTextFromHtml: (html: string) => string;
   insertHtml: (html: string) => void;
@@ -166,7 +163,6 @@ export const ComposeEditor = ({
   children,
   density = "comfortable",
   disabled,
-  document,
   html,
   onBlur,
   onChange,
@@ -225,7 +221,7 @@ export const ComposeEditor = ({
   const externalImages = useExternalImagesPreference();
   const editor = useEditor({
     autofocus: false,
-    content: document?.content ?? html.trim(),
+    content: html.trim(),
     editable:
       disabled !== true && !recording && !recordingStarting && !transcribing,
     editorProps: {
@@ -332,8 +328,6 @@ export const ComposeEditor = ({
       }
       return true;
     },
-    getDocument: () =>
-      editor ? { content: editor.getJSON(), version: 1 } : null,
     getTextFromHtml: (value) => {
       if (!editor) {
         return (
@@ -404,10 +398,10 @@ export const ComposeEditor = ({
     if (current === next) {
       return;
     }
-    editor.commands.setContent(document?.content ?? (next || "<p></p>"), {
+    editor.commands.setContent(next || "<p></p>", {
       emitUpdate: false,
     });
-  }, [document, editor, html]);
+  }, [editor, html]);
 
   useEffect((): (() => void) | undefined => {
     if (!editor || !onReadyChange) {

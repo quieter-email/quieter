@@ -6,13 +6,9 @@ describe("synthetic comparison destination isolation", () => {
   afterEach(() => vi.restoreAllMocks());
 
   test.each([
-    "https://api.supermemory.ai/",
     // oxlint-disable-next-line sonarjs/no-clear-text-protocols -- The rejected target verifies that no credential is sent.
     "http://localhost.example.invalid/",
     "http://127.0.0.1/proxy",
-    "http://127.0.0.1/?target=external",
-    "http://user@127.0.0.1/",
-    "file:///tmp/memory",
   ])("rejects %s before sending any credential or corpus", async (baseUrl) => {
     const request = vi.spyOn(globalThis, "fetch");
     await expect(

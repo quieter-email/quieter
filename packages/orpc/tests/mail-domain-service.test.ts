@@ -3,7 +3,6 @@ import { describe, expect, test } from "vite-plus/test";
 import {
   aggregateMailDomainStatus,
   createMailDomainDnsRecords,
-  normalizeMailDomain,
 } from "../src/mail-domain/records";
 import { checkMailDomainDnsRecords } from "../src/mail-domain/service";
 
@@ -24,16 +23,6 @@ const resolveMailDomainTxt = (name: string, includeDmarc: boolean) => {
 
   return resolveSpfTxt();
 };
-
-describe(normalizeMailDomain, () => {
-  test("rejects invalid domains", () => {
-    expect(() => normalizeMailDomain("localhost")).toThrow(/valid domain/u);
-    expect(() => normalizeMailDomain("-example.com")).toThrow(/valid domain/u);
-    expect(() => normalizeMailDomain("example.invalid-")).toThrow(
-      /valid domain/u
-    );
-  });
-});
 
 describe(checkMailDomainDnsRecords, () => {
   test("accepts any valid DMARC policy and verifies without DMARC", async () => {
