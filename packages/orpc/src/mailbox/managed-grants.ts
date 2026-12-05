@@ -770,6 +770,26 @@ const materializeLegacyMailboxOwner = async (
     role: "manager",
     userId: ownerUserId,
   });
+  await tx
+    .insert(mailboxOwnership)
+    .select(
+      tx
+        .select({
+          mailboxId: mailboxGrant.mailboxId,
+          memberId: mailboxGrant.memberId,
+        })
+        .from(mailboxGrant)
+        .where(
+          and(
+            eq(mailboxGrant.mailboxId, scope.mailboxId),
+            eq(mailboxGrant.userId, ownerUserId)
+          )
+        )
+    )
+    .onConflictDoUpdate({
+      set: { memberId: sql`excluded."memberId"` },
+      target: mailboxOwnership.mailboxId,
+    });
   // Grants ignored by the former owner-only policy must never become active.
   await tx
     .delete(mailboxDivisionGrant)
@@ -929,7 +949,10 @@ export const changeManagedMailboxAccess = async (input: {
         )
       )
       .orderBy(
-        sql`case when ${mailboxOwnership.memberId} = ${member.id} then 0 else 1 end`,
+        sql`case
+          when ${mailbox.managedOwnerUserId} = ${member.userId} then 0
+          when ${mailboxOwnership.memberId} = ${member.id} then 1
+          else 2 end`,
         asc(mailboxGrant.createdAt),
         asc(member.id)
       )
