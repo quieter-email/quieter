@@ -21,6 +21,11 @@ import { orpc } from "@quieter/app/lib/orpc";
 import { MAX_OVERAGE_LIMIT_CENTS } from "@quieter/billing/plans";
 import { ActionFooter } from "@quieter/ui/action-footer";
 import { Button } from "@quieter/ui/button";
+import {
+  Collapsible,
+  CollapsiblePanel,
+  CollapsibleTrigger,
+} from "@quieter/ui/collapsible";
 import { Fieldset } from "@quieter/ui/fieldset";
 import { Icon } from "@quieter/ui/icon";
 import {
@@ -109,83 +114,47 @@ const Price = ({
 
 // Categorical, so it uses the q-* palette. Those tokens carry their own
 // light/dark values, so no `dark:` variant is needed here.
-const usageBreakdownConfig = [
+const usageCategories = [
+  { className: "bg-q-blue", id: "assistant", label: "Assistant" },
+  { className: "bg-q-purple", id: "search", label: "Search" },
+  { className: "bg-q-yellow", id: "inbox", label: "Inbox automation" },
+  { className: "bg-q-green", id: "mail", label: "Mail delivery" },
+  { className: "bg-q-gray", id: "other", label: "Other" },
+] as const;
+
+const usageActivities = [
+  { category: "assistant", kind: "aiChat", label: "AI chat" },
+  { category: "assistant", kind: "aiMemory", label: "AI memory" },
+  { category: "assistant", kind: "dictation", label: "Dictation" },
   {
-    className: "bg-q-blue",
-    kind: "aiChat",
-    label: "AI chat",
-  },
-  {
-    className: "bg-q-cyan",
-    kind: "aiMemory",
-    label: "AI memory",
-  },
-  {
-    className: "bg-q-blue",
-    kind: "dictation",
-    label: "Dictation",
-  },
-  {
-    className: "bg-q-cyan",
+    category: "assistant",
     kind: "replySuggestion",
     label: "Reply suggestions",
   },
+  { category: "search", kind: "semanticSearch", label: "History search" },
   {
-    className: "bg-q-violet",
-    kind: "semanticSearch",
-    label: "History search",
-  },
-  {
-    className: "bg-q-indigo",
+    category: "search",
     kind: "searchPreparation",
     label: "Search preparation",
   },
+  { category: "inbox", kind: "importance", label: "Important mail" },
+  { category: "inbox", kind: "autoLabel", label: "Auto-label" },
+  { category: "inbox", kind: "mailAction", label: "Inbox actions" },
   {
-    className: "bg-q-yellow",
-    kind: "importance",
-    label: "Important mail",
-  },
-  {
-    className: "bg-q-blue",
+    category: "inbox",
     kind: "reminderSuggestion",
     label: "Reminder suggestions",
   },
-  {
-    className: "bg-q-yellow",
-    kind: "usefulDetails",
-    label: "Previous inbox details",
-  },
-  {
-    className: "bg-q-pink",
-    kind: "verificationCode",
-    label: "Verification codes",
-  },
-  {
-    className: "bg-q-purple",
-    kind: "autoLabel",
-    label: "Auto-label",
-  },
-  {
-    className: "bg-q-red",
-    kind: "mailAction",
-    label: "Inbox actions",
-  },
-  {
-    className: "bg-q-green",
-    kind: "inboundMail",
-    label: "Inbound mail",
-  },
-  {
-    className: "bg-q-orange",
-    kind: "outboundMail",
-    label: "Outbound mail",
-  },
-  {
-    className: "bg-q-gray",
-    kind: "other",
-    label: "Other",
-  },
-] as const;
+  { category: "inbox", kind: "usefulDetails", label: "Previous inbox details" },
+  { category: "inbox", kind: "verificationCode", label: "Verification codes" },
+  { category: "mail", kind: "inboundMail", label: "Inbound mail" },
+  { category: "mail", kind: "outboundMail", label: "Outbound mail" },
+  { category: "other", kind: "other", label: "Other" },
+] as const satisfies readonly {
+  category: (typeof usageCategories)[number]["id"];
+  kind: string;
+  label: string;
+}[];
 
 type UsageOrganizations = NonNullable<
   UserBillingOverview["account"]["usage"]
@@ -197,17 +166,47 @@ const UsageBreakdown = ({
 }: {
   breakdown: {
     costCents: number;
-    kind: (typeof usageBreakdownConfig)[number]["kind"];
+    kind: (typeof usageActivities)[number]["kind"];
   }[];
   organizations?: UsageOrganizations;
 }) => {
   const costs = new Map(breakdown.map((item) => [item.kind, item.costCents]));
-  const items = usageBreakdownConfig.map((item) => ({
-    ...item,
-    costCents: costs.get(item.kind) ?? 0,
-  }));
-  const totalCostCents = items.reduce(
-    (total, item) => total + item.costCents,
+  const showTeamSplit = organizations !== undefined && organizations.length > 1;
+  const categories = usageCategories.map((category) => {
+    const activities = usageActivities
+      .filter((activity) => activity.category === category.id)
+      .map((activity) => ({
+        ...activity,
+        costCents: costs.get(activity.kind) ?? 0,
+        teams: showTeamSplit
+          ? organizations.flatMap((organization) => {
+              const costCents =
+                organization.breakdown.find(
+                  (entry) => entry.kind === activity.kind
+                )?.costCents ?? 0;
+              return costCents > 0
+                ? [
+                    {
+                      costCents,
+                      id: organization.organizationId ?? "deleted",
+                      name: organization.organizationName,
+                    },
+                  ]
+                : [];
+            })
+          : [],
+      }));
+    return {
+      ...category,
+      activities,
+      costCents: activities.reduce(
+        (total, activity) => total + activity.costCents,
+        0
+      ),
+    };
+  });
+  const totalCostCents = categories.reduce(
+    (total, category) => total + category.costCents,
     0
   );
   return (
@@ -217,67 +216,56 @@ const UsageBreakdown = ({
       </p>
       <div className="flex h-8 overflow-hidden rounded-xl bg-detail">
         <div className="flex h-full w-full overflow-hidden">
-          {items.flatMap((item) => {
-            if (item.costCents <= 0) {
+          {categories.flatMap((category) => {
+            if (category.costCents <= 0) {
               return [];
             }
 
             const percentage =
               totalCostCents > 0
-                ? Math.round((item.costCents / totalCostCents) * 100)
+                ? Math.round((category.costCents / totalCostCents) * 100)
                 : 0;
 
             return [
-              <Tooltip key={item.kind}>
+              <Tooltip key={category.id}>
                 <TooltipTrigger
-                  aria-label={`${item.label}, ${formatMoney(item.costCents)}`}
+                  aria-label={`${category.label}, ${formatMoney(category.costCents)}`}
                   delay={0}
                   // oxlint-disable-next-line shadcn/no-arbitrary-values, shadcn/no-restyle -- Segments are measured per cost slice with a brightness hover.
-                  className={`${item.className} min-w-1 transition-[filter] hover:brightness-110`}
+                  className={`${category.className} min-w-1 transition-[filter] hover:brightness-110`}
                   // oxlint-disable-next-line shadcn/no-inline-styles -- Segment flex is measured from cost data.
-                  style={{ flexBasis: 0, flexGrow: item.costCents }}
+                  style={{ flexBasis: 0, flexGrow: category.costCents }}
                 />
                 <TooltipContent
                   // oxlint-disable-next-line shadcn/no-restyle -- Usage tooltip keeps its card metrics.
                   className="min-w-40 px-3 py-2"
                 >
                   <div className="flex items-center justify-between gap-5">
-                    <span>{item.label}</span>
+                    <span>{category.label}</span>
                     <span className="font-mono font-medium">
-                      {moneyFormatter.format(item.costCents / centsPerDollar)}
+                      {formatMoney(category.costCents)}
                     </span>
                   </div>
                   <p className="mt-0.5 text-muted-fg">
                     {percentage}% of measured cost
                   </p>
-                  {organizations && (
-                    <div className="mt-2 space-y-1">
-                      {organizations.map((organization) => {
-                        const contribution =
-                          organization.breakdown.find(
-                            (entry) => entry.kind === item.kind
-                          )?.costCents ?? 0;
-                        return (
-                          <div
-                            className="flex items-start justify-between gap-5"
-                            key={organization.organizationId ?? "deleted"}
-                          >
-                            <span className="min-w-0 break-words">
-                              {organization.organizationName}
-                            </span>
-                            <div className="shrink-0 text-right">
-                              <p className="font-mono">
-                                {formatMoney(contribution)}
-                              </p>
-                              <p className="text-muted-fg">
-                                {formatMoney(organization.costCents)} team total
-                              </p>
-                            </div>
-                          </div>
-                        );
-                      })}
-                    </div>
-                  )}
+                  <div className="mt-2 space-y-1">
+                    {category.activities.map((activity) =>
+                      activity.costCents > 0 ? (
+                        <div
+                          className="flex justify-between gap-5"
+                          key={activity.kind}
+                        >
+                          <span className="text-muted-fg">
+                            {activity.label}
+                          </span>
+                          <span className="font-mono">
+                            {formatMoney(activity.costCents)}
+                          </span>
+                        </div>
+                      ) : null
+                    )}
+                  </div>
                 </TooltipContent>
               </Tooltip>,
             ];
@@ -286,23 +274,86 @@ const UsageBreakdown = ({
       </div>
 
       <div className="mt-4 grid gap-x-5 gap-y-2 @sm:grid-cols-2 @md:grid-cols-3">
-        {items.map((item) => (
+        {categories.map((category) => (
           <div
             className="flex min-w-0 items-center gap-2 text-caption"
-            key={item.kind}
+            key={category.id}
           >
             <span
-              className={`size-2 shrink-0 rounded-full ${item.className}`}
+              className={`size-2 shrink-0 rounded-full ${category.className}`}
             />
             <span className="min-w-0 flex-1 truncate text-muted-fg">
-              {item.label}
+              {category.label}
             </span>
             <span className="font-mono text-fg">
-              {moneyFormatter.format(item.costCents / centsPerDollar)}
+              {formatMoney(category.costCents)}
             </span>
           </div>
         ))}
       </div>
+
+      <Collapsible>
+        <CollapsibleTrigger className="mt-3" variant="text">
+          All activities
+        </CollapsibleTrigger>
+        <CollapsiblePanel>
+          <div className="gap-x-5 pt-3 @md:columns-2">
+            {categories.map((category) => (
+              <section
+                aria-label={category.label}
+                className="mb-4 break-inside-avoid"
+                key={category.id}
+              >
+                <div className="flex items-center gap-2 text-caption font-medium">
+                  <span
+                    className={`size-2 shrink-0 rounded-full ${category.className}`}
+                  />
+                  <span className="min-w-0 flex-1 truncate text-fg">
+                    {category.label}
+                  </span>
+                  <span className="font-mono text-fg">
+                    {formatMoney(category.costCents)}
+                  </span>
+                </div>
+                {category.activities.length > 1 && (
+                  <dl className="mt-1.5 space-y-1.5 ps-4 text-caption">
+                    {category.activities.map((activity) => (
+                      <div
+                        className="grid grid-cols-[minmax(0,1fr)_auto] gap-x-3"
+                        key={activity.kind}
+                      >
+                        <dt className="break-words text-muted-fg">
+                          {activity.label}
+                        </dt>
+                        <dd className="font-mono text-fg">
+                          {formatMoney(activity.costCents)}
+                        </dd>
+                        {activity.teams.length > 0 && (
+                          <dd className="col-span-2 mt-0.5 space-y-0.5 ps-3 text-muted-fg">
+                            {activity.teams.map((team) => (
+                              <div
+                                className="flex items-start gap-3"
+                                key={team.id}
+                              >
+                                <span className="min-w-0 flex-1 break-words">
+                                  {team.name}
+                                </span>
+                                <span className="font-mono">
+                                  {formatMoney(team.costCents)}
+                                </span>
+                              </div>
+                            ))}
+                          </dd>
+                        )}
+                      </div>
+                    ))}
+                  </dl>
+                )}
+              </section>
+            ))}
+          </div>
+        </CollapsiblePanel>
+      </Collapsible>
     </div>
   );
 };
@@ -431,17 +482,17 @@ export const ManagedUsageSummary = ({
                     {organization.organizationName}
                   </p>
                   <div className="space-y-1">
-                    {usageBreakdownConfig.map((category) => {
+                    {usageActivities.map((activity) => {
                       const cost =
                         organization.breakdown.find(
-                          (item) => item.kind === category.kind
+                          (item) => item.kind === activity.kind
                         )?.costCents ?? 0;
                       return cost > 0 ? (
                         <div
                           className="flex justify-between gap-5"
-                          key={category.kind}
+                          key={activity.kind}
                         >
-                          <span>{category.label}</span>
+                          <span>{activity.label}</span>
                           <span className="font-mono">{formatMoney(cost)}</span>
                         </div>
                       ) : null;
