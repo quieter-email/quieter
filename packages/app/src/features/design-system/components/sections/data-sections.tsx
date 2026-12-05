@@ -1,0 +1,328 @@
+"use client";
+
+import { ManagedUsageSummary } from "@quieter/app/features/settings/components/organization-settings/organization-mail-usage-settings";
+import { Button } from "@quieter/ui/button";
+import { CompositionChart } from "@quieter/ui/composition-chart";
+import { Schedule } from "@quieter/ui/schedule";
+import type { ScheduleItem, ScheduleProps } from "@quieter/ui/schedule";
+import { WorkspaceSection } from "@quieter/ui/workspace-section";
+import { useState } from "react";
+
+export const UsageSummaryShowcase = () => (
+  <ManagedUsageSummary
+    includedUsageCents={2000}
+    organizations={[
+      {
+        breakdown: [
+          { costCents: 365, kind: "aiChat" },
+          { costCents: 95, kind: "aiMemory" },
+          { costCents: 48, kind: "importance" },
+          { costCents: 62, kind: "autoLabel" },
+          { costCents: 56, kind: "inboundMail" },
+          { costCents: 84, kind: "outboundMail" },
+        ],
+        costCents: 710,
+        organizationId: "sample-studio",
+        organizationName: "Design studio",
+      },
+      {
+        breakdown: [
+          { costCents: 200, kind: "aiChat" },
+          { costCents: 50, kind: "aiMemory" },
+          { costCents: 40, kind: "importance" },
+          { costCents: 50, kind: "autoLabel" },
+          { costCents: 40, kind: "inboundMail" },
+          { costCents: 94, kind: "outboundMail" },
+        ],
+        costCents: 474,
+        organizationId: "sample-project",
+        organizationName: "Side project",
+      },
+    ]}
+    rates={{
+      attachmentDataPerGbUsd: 0.24,
+      inboundProcessingPerThousandUsd: 0.18,
+      messagesPerThousandUsd: 0.2,
+    }}
+    usage={{
+      billableCostCents: 0,
+      breakdown: [
+        { costCents: 565, kind: "aiChat" },
+        { costCents: 145, kind: "aiMemory" },
+        { costCents: 88, kind: "importance" },
+        { costCents: 112, kind: "autoLabel" },
+        { costCents: 96, kind: "inboundMail" },
+        { costCents: 178, kind: "outboundMail" },
+      ],
+      managedUsageCostCents: 1184,
+    }}
+  />
+);
+
+export const CompositionChartShowcase = () => (
+  <CompositionChart
+    description="The share and count for each subscription plan."
+    segments={[
+      { color: "var(--q-purple)", label: "Pro", value: 38 },
+      { color: "var(--q-cyan)", label: "Managed", value: 12 },
+    ]}
+    title="Sample subscriptions"
+  />
+);
+
+const scheduleDates = {
+  agenda: Array.from({ length: 30 }, (_, offset) =>
+    new Date(Date.UTC(2026, 9, 19 + offset)).toISOString().slice(0, 10)
+  ),
+  day: ["2026-10-23"],
+  month: Array.from({ length: 35 }, (_, offset) =>
+    new Date(Date.UTC(2026, 8, 28 + offset)).toISOString().slice(0, 10)
+  ),
+  week: Array.from({ length: 7 }, (_, offset) =>
+    new Date(Date.UTC(2026, 9, 19 + offset)).toISOString().slice(0, 10)
+  ),
+};
+
+const sampleScheduleItems: ScheduleItem[] = [
+  {
+    allDay: true,
+    color: "#33b679",
+    date: "2026-10-21",
+    endMinute: 1440,
+    id: "sample-release",
+    startMinute: 0,
+    title: "Release day",
+    tone: "success",
+  },
+  {
+    allDay: false,
+    color: "#039be5",
+    date: "2026-10-20",
+    detail: "Studio",
+    endMinute: 660,
+    id: "sample-design",
+    startMinute: 570,
+    title: "Design review",
+    tone: "primary",
+  },
+  {
+    allDay: false,
+    date: "2026-10-20",
+    endMinute: 690,
+    id: "sample-overlap",
+    startMinute: 630,
+    title: "Customer conversation",
+    tone: "warning",
+  },
+  {
+    allDay: false,
+    date: "2026-10-22",
+    detail: "Time to think",
+    endMinute: 900,
+    id: "sample-focus",
+    startMinute: 780,
+    title: "Focus time",
+    tone: "muted",
+  },
+  {
+    allDay: false,
+    date: "2026-10-23",
+    endMinute: 630,
+    id: "sample-planning",
+    startMinute: 570,
+    title: "Weekly planning",
+    tone: "primary",
+  },
+  {
+    allDay: false,
+    date: "2026-10-23",
+    endMinute: 720,
+    id: "sample-walk",
+    startMinute: 690,
+    title: "A walk outside",
+    tone: "success",
+  },
+  {
+    allDay: false,
+    date: "2026-10-23",
+    endMinute: 810,
+    id: "sample-lunch",
+    startMinute: 750,
+    title: "Lunch with the team",
+    tone: "warning",
+  },
+  {
+    allDay: false,
+    date: "2026-10-23",
+    endMinute: 960,
+    id: "sample-wrap",
+    startMinute: 900,
+    title: "Wrap up the week",
+    tone: "muted",
+  },
+  {
+    allDay: false,
+    color: "#000000",
+    date: "2026-10-21",
+    endMinute: 555,
+    id: "sample-short-black",
+    startMinute: 540,
+    title: "Quick check-in",
+  },
+  {
+    allDay: false,
+    color: "#ffffff",
+    date: "2026-10-21",
+    endMinute: 600,
+    id: "sample-short-white",
+    startMinute: 570,
+    title: "Review notes and next steps with the team",
+  },
+  {
+    allDay: false,
+    color: "#ffff00",
+    date: "2026-10-22",
+    endMinute: 585,
+    id: "sample-short-yellow",
+    startMinute: 540,
+    title: "Project catch-up",
+  },
+  {
+    allDay: false,
+    color: "#800080",
+    date: "2026-10-22",
+    detail: "A longer conversation",
+    endMinute: 705,
+    id: "sample-purple",
+    startMinute: 615,
+    title: "Planning the next chapter of the product together",
+  },
+];
+
+export const ScheduleShowcase = () => {
+  const [view, setView] = useState<ScheduleProps["view"]>("week");
+  const [items, setItems] = useState(sampleScheduleItems);
+  const [selectedId, setSelectedId] = useState<string>();
+  const [showPreview, setShowPreview] = useState(false);
+  const creationPreview: ScheduleItem = {
+    allDay: false,
+    date: "2026-10-23",
+    detail: "Still being configured",
+    endMinute: 675,
+    id: "sample-creation-preview",
+    preview: true,
+    startMinute: 630,
+    title: "Draft appointment",
+    tone: "purple",
+  };
+
+  return (
+    <div className="space-y-3">
+      <div className="flex flex-wrap items-center gap-2">
+        {(
+          ["day", "week", "month", "agenda"] satisfies ScheduleProps["view"][]
+        ).map((option) => (
+          <Button
+            aria-pressed={view === option}
+            key={option}
+            onClick={() => {
+              setView(option);
+            }}
+            size="sm"
+            variant="option"
+          >
+            {option.charAt(0).toUpperCase() + option.slice(1)}
+          </Button>
+        ))}
+        <Button
+          aria-pressed={showPreview}
+          onClick={() => {
+            setShowPreview((previous) => !previous);
+          }}
+          size="sm"
+          variant="option"
+        >
+          Preview a new event
+        </Button>
+        <Button
+          onClick={() => {
+            setItems(sampleScheduleItems);
+            setSelectedId(undefined);
+            setShowPreview(false);
+          }}
+          size="sm"
+          variant="secondary"
+        >
+          Reset example
+        </Button>
+      </div>
+      <WorkspaceSection
+        className={view === "month" ? "h-180" : "h-112"}
+        layout="surface"
+      >
+        <Schedule
+          currentMinute={640}
+          dates={scheduleDates[view]}
+          items={showPreview ? [...items, creationPreview] : items}
+          onEventClick={setSelectedId}
+          onEventMove={({ allDay, date, id, minute }) => {
+            setItems((previous) =>
+              previous.map((item) =>
+                item.id === id
+                  ? {
+                      ...item,
+                      allDay,
+                      date,
+                      endMinute: allDay
+                        ? 1440
+                        : minute +
+                          Math.max(
+                            30,
+                            item.allDay ? 60 : item.endMinute - item.startMinute
+                          ),
+                      startMinute: allDay ? 0 : minute,
+                    }
+                  : item
+              )
+            );
+          }}
+          onEventResize={({ endMinute, id }) => {
+            setItems((previous) =>
+              previous.map((item) =>
+                item.id === id ? { ...item, endMinute } : item
+              )
+            );
+          }}
+          onSlotCreate={({ allDay, date, endMinute, minute }) => {
+            setItems((previous) => [
+              ...previous,
+              {
+                allDay,
+                date,
+                endMinute: allDay
+                  ? 1440
+                  : (endMinute ?? Math.min(1440, minute + 30)),
+                id: crypto.randomUUID(),
+                startMinute: minute,
+                title: "New event",
+                tone: "primary",
+              },
+            ]);
+          }}
+          selectedDate={view === "day" ? "2026-10-23" : "2026-10-22"}
+          selectedId={showPreview ? creationPreview.id : selectedId}
+          timeZoneLabel="UTC"
+          today="2026-10-23"
+          view={view}
+          // A fresh grid per view starts at its own first row.
+          key={view}
+        />
+      </WorkspaceSection>
+      <p className="text-caption text-muted-fg">
+        {selectedId
+          ? `Selected ${items.find((item) => item.id === selectedId)?.title ?? "event"}.`
+          : "Choose a slot to add an event. Drag events to move them, or use the bottom handle and arrow keys to resize."}
+      </p>
+    </div>
+  );
+};
