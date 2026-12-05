@@ -37,17 +37,6 @@ import { toast } from "@quieter/ui/toast";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 
-const learningStatusText = {
-  completed: "Recent mail review complete.",
-  failed: "Could not finish reviewing recent mail.",
-  not_started: "Recent mail review hasn’t started.",
-  pending: "Recent mail is queued for review.",
-  processing: "Reviewing recent mail.",
-} satisfies Record<
-  RouterOutputs["ai"]["settings"]["memory"]["learning"][number]["status"],
-  string
->;
-
 export const AiSettingsPanel = () => {
   const queryClient = useQueryClient();
   const [resetOpen, setResetOpen] = useState(false);
@@ -144,6 +133,13 @@ export const AiSettingsPanel = () => {
     );
   }
 
+  const { memory } = settings.data;
+  const blockedLearning = memory.enabled
+    ? memory.learning.filter(
+        (item) => item.status === "failed" || item.needsBalance
+      )
+    : [];
+
   return (
     <SettingsSection>
       <SettingsRow
@@ -168,41 +164,30 @@ export const AiSettingsPanel = () => {
         Learn from eligible mail and chat to personalize future answers. Turning
         this off keeps memories you already saved.
       </SettingsRow>
-      {settings.data.memory.enabled
-        ? settings.data.memory.learning.map((item) => {
-            const failed = item.status === "failed";
-            let status = learningStatusText[item.status];
-            if (item.needsBalance) {
-              status = "Waiting for available AI credits.";
-            } else if (!failed && item.failedCount > 0) {
-              status = `${status} Some observations will be retried.`;
-            } else if (!failed && item.pendingCount > 0) {
-              status = `${status} New observations are still being processed.`;
-            }
-            return (
-              <SettingsRow
-                key={item.mailboxId}
-                title={item.emailAddress}
-                action={
-                  failed && !item.needsBalance ? (
-                    <Button
-                      disabled={retryLearning.isPending}
-                      onClick={() => {
-                        retryLearning.mutate({ mailboxId: item.mailboxId });
-                      }}
-                      size="sm"
-                      variant="secondary"
-                    >
-                      Try again
-                    </Button>
-                  ) : null
-                }
+      {blockedLearning.map((item) => (
+        <SettingsRow
+          key={item.mailboxId}
+          title={item.emailAddress}
+          action={
+            item.needsBalance ? null : (
+              <Button
+                disabled={retryLearning.isPending}
+                onClick={() => {
+                  retryLearning.mutate({ mailboxId: item.mailboxId });
+                }}
+                size="sm"
+                variant="secondary"
               >
-                {status}
-              </SettingsRow>
-            );
-          })
-        : null}
+                Try again
+              </Button>
+            )
+          }
+        >
+          {item.needsBalance
+            ? "Waiting for available AI credits."
+            : "Could not finish reviewing recent mail."}
+        </SettingsRow>
+      ))}
       <PersonalizationMemories
         actions={
           <DropdownMenu>
