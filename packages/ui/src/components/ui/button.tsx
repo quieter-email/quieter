@@ -62,7 +62,7 @@ export const buttonVariants = cva(
       },
       {
         auxiliaryPress: false,
-        className: "active:bg-secondary-active",
+        className: "active:bg-secondary-control-active",
         variant: "secondary",
       },
       {
@@ -70,7 +70,7 @@ export const buttonVariants = cva(
         className: "rounded-tray-control",
       },
       {
-        className: "aria-pressed:bg-control-active",
+        className: "aria-pressed:bg-secondary-control-active",
         size: "field",
         variant: "secondary",
       },
@@ -139,7 +139,7 @@ export const buttonVariants = cva(
           "h-auto gap-1 rounded-sm border-0 bg-fg/8 px-2 py-1 text-micro/none text-fg hover:bg-fg/12 [&_svg]:size-3",
         // Quiet secondary action, e.g. the stop-response button.
         secondary:
-          "bg-secondary text-secondary-fg shadow-sm hover:bg-secondary-hover",
+          "bg-secondary-control text-secondary-fg shadow-sm hover:bg-secondary-control-hover aria-expanded:bg-secondary-control-active",
       },
     },
   }
