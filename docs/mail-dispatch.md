@@ -14,6 +14,10 @@ Run `vp run dev:trigger mail-dispatch` to process the enrollment and to exercise
 
 ## Hosted rollout
 
+The production dispatch custom domain requires TLS 1.3. The deployment checks that it accepts `X25519MLKEM768` and refuses TLS 1.2 before it checks the signed wake. Cloudflare can still negotiate a classical TLS 1.3 group for this hostname. The zone needs Advanced Certificate Manager and TLS 1.3 enabled. The deployment token needs SSL and Certificates Write on the `quieter.email` zone to manage the hostname setting. The production dispatch Worker uses the custom domain for public ingress.
+
+If you revert the TLS policy, remove the hostname override in Cloudflare as part of the protected rollback. Production retains resources removed from the SST configuration.
+
 1. Set `QUIETER_MAIL_DISPATCH_ENABLED=true` and deploy with both scan-removal flags off. After the signed deployment check passes, run **Administer production mail dispatch and capture** with `enable-dispatch` to open the database gate and record the enrollment events.
 2. The deploy verifies that Hyperdrive forwards notices to the mail updates Worker and the resulting signed dispatch reaches the database. With both fallbacks running, confirm the outbox drains and both enrollments finish. The deploy preflight checks enrollment and checks for stale outbox entries before turning off the old scans.
 3. Set `QUIETER_GMAIL_EVENTS_ENABLED` and `QUIETER_MAIL_MAINTENANCE_EVENTS_ENABLED` for the scans you intend to retire. Allow older executors to drain before retiring their resources. If you enable encrypted storage later, rerun the protected activation after old capture writers finish to schedule legacy body backfill.

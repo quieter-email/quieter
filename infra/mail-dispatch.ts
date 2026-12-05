@@ -7,7 +7,7 @@ import {
   cloudflareWorkerObservability,
 } from "./runtime";
 import { requireSecretBinding, requireSecretResource } from "./secrets";
-import { deploymentEnvironment, mailDispatchDomain } from "./stage";
+import { deploymentEnvironment, mailDispatchDomain, production } from "./stage";
 import type { SecretBindings, SecretResources } from "./types";
 
 export const createMailDispatchWorker = (input: {
@@ -59,9 +59,38 @@ export const createMailDispatchWorker = (input: {
         args.observability = cloudflareWorkerObservability;
       },
     },
-    url: true,
+    url: !production,
   });
   const { accountId, scriptName } = worker.nodes.worker;
+  const workerAccountId = accountId.apply((id) => {
+    if (id === undefined) {
+      throw new Error("Mail dispatch Worker is missing its account ID.");
+    }
+    return id;
+  });
+  if (production) {
+    const zoneId = cloudflare
+      .getZonesOutput({
+        account: { id: workerAccountId },
+        name: "quieter.email",
+      })
+      .results.apply((zones) => {
+        const zone = zones.at(0);
+        if (zones.length !== 1 || zone === undefined) {
+          throw new Error(
+            "Mail dispatch requires exactly one quieter.email zone."
+          );
+        }
+        return zone.id;
+      });
+    // oxlint-disable-next-line no-new -- Declare the hostname's edge policy.
+    new cloudflare.HostnameTlsSetting("MailDispatchMinimumTls", {
+      hostname: mailDispatchDomain,
+      settingId: "min_tls_version",
+      value: "1.3",
+      zoneId,
+    });
+  }
   // oxlint-disable-next-line no-new -- Register a consumer on the existing Worker.
   new cloudflare.QueueConsumer("MailDispatchRepairConsumer", {
     accountId: repairQueue.nodes.queue.accountId.apply((id) => {
@@ -83,14 +112,10 @@ export const createMailDispatchWorker = (input: {
     },
     type: "worker",
   });
-  return new cloudflare.WorkersCronTrigger("MailDispatchRepair", {
-    accountId: accountId.apply((id) => {
-      if (id === undefined) {
-        throw new Error("Mail dispatch Worker is missing its account ID.");
-      }
-      return id;
-    }),
+  void new cloudflare.WorkersCronTrigger("MailDispatchRepair", {
+    accountId: workerAccountId,
     schedules: [{ cron: "*/5 * * * *" }],
     scriptName,
   });
+  return scriptName;
 };
