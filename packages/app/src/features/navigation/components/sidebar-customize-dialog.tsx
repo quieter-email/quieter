@@ -76,17 +76,23 @@ const SidebarSortEntry = ({
 }) => {
   const section = group === SIDEBAR_SECTIONS;
   const enabled = ids.length > 1;
-  const { handleRef, ref, targetRef } = useSortable<SidebarDragData>({
-    accept: group,
-    data: { group, ids },
-    disabled: enabled ? { draggable: entry === null } : true,
-    group,
-    id: JSON.stringify([group, entry?.id ?? null]),
-    index,
-    modifiers: verticalAxis,
-    transition: reorderAnimation,
-    type: group,
-  });
+  const { handleRef, isDragSource, ref, sortable, targetRef } =
+    useSortable<SidebarDragData>({
+      accept: group,
+      data: { group, ids },
+      disabled: enabled ? { draggable: entry === null } : true,
+      group,
+      id: JSON.stringify([group, entry?.id ?? null]),
+      index,
+      modifiers: verticalAxis,
+      transition: reorderAnimation,
+      type: group,
+    });
+  // While dragging, the row moves optimistically, so its inset follows the
+  // projected slot relative to More instead of the slot it was rendered in.
+  const moreIndex = isDragSource ? ids.toSpliced(index, 1).indexOf(null) : -1;
+  const isNested =
+    moreIndex === -1 ? nested === true : sortable.index > moreIndex;
 
   if (entry === null) {
     return (
@@ -118,10 +124,11 @@ const SidebarSortEntry = ({
     >
       <div
         className={cn("flex min-w-0 items-center gap-2", {
-          "pe-2": !section,
-          "ps-2": !section && nested !== true,
-          "ps-5": nested === true,
-          "py-1.25": !section,
+          "ps-2": !section && !isNested,
+          "ps-5": isNested,
+          // oxlint-disable-next-line shadcn/no-arbitrary-values -- Only the More inset should ease while the row crosses levels.
+          "py-1.25 pe-2 transition-[padding-inline-start] duration-(--app-motion-duration-layout) ease-(--app-motion-ease-out) motion-reduce:transition-none":
+            !section,
         })}
         ref={enabled && section ? targetRef : undefined}
       >

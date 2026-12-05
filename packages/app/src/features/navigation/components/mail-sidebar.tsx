@@ -37,8 +37,10 @@ import type { MailboxCapabilities } from "@quieter/mail/data-plane";
 import { Button } from "@quieter/ui/button";
 import { Icon } from "@quieter/ui/icon";
 import { IconButtonTooltip } from "@quieter/ui/icon-button-tooltip";
+import { reorderLayoutTransition } from "@quieter/ui/reorder-motion";
 import { WorkspaceSidebar } from "@quieter/ui/workspace-sidebar";
 import { useQueryClient } from "@tanstack/react-query";
+import { LayoutGroup, LazyMotion, domMax, m } from "motion/react";
 import { useCallback, useState } from "react";
 import type { ReactNode } from "react";
 
@@ -60,7 +62,10 @@ import {
 } from "./sidebar-context-menu";
 import { SidebarCustomizeDialog } from "./sidebar-customize-dialog";
 import { SidebarFooterLinks } from "./sidebar-footer-links";
-import { SidebarSectionItems } from "./sidebar-section-items";
+import {
+  SidebarCustomizeMotionContext,
+  SidebarSectionItems,
+} from "./sidebar-section-items";
 import { UnifiedSidebarLabelNav } from "./unified-sidebar-label-nav";
 
 type MailSidebarProps = {
@@ -490,13 +495,29 @@ const SidebarInboxSection = ({
           ) : null}
         </Button>
       </div>
-      <div className="mt-2 min-h-0 flex-1 overflow-y-auto p-1">
-        {orderSidebarEntries(sections, preferences.order[SIDEBAR_SECTIONS]).map(
-          (section) => (
-            <div key={section.id}>{section.content}</div>
-          )
-        )}
-      </div>
+      <LazyMotion features={domMax}>
+        <LayoutGroup>
+          <SidebarCustomizeMotionContext value={customizing}>
+            <m.div
+              className="relative mt-2 min-h-0 flex-1 overflow-y-auto p-1"
+              layoutScroll
+            >
+              {orderSidebarEntries(
+                sections,
+                preferences.order[SIDEBAR_SECTIONS]
+              ).map((section) => (
+                <m.div
+                  key={section.id}
+                  layout="position"
+                  transition={reorderLayoutTransition}
+                >
+                  {section.content}
+                </m.div>
+              ))}
+            </m.div>
+          </SidebarCustomizeMotionContext>
+        </LayoutGroup>
+      </LazyMotion>
       <SidebarCustomizeDialog
         open={customizing}
         onOpenChange={setCustomizing}
