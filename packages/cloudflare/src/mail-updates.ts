@@ -11,7 +11,6 @@ import {
   verifyMailPayload,
 } from "@quieter/mail/updates";
 import type { MailUpdate } from "@quieter/mail/updates";
-import { isBulkMailChangingMailbox } from "@quieter/orpc/mail-bulk-refresh";
 import {
   findGmailUpdateMailboxIds,
   listMailUpdateRecipients,
@@ -176,13 +175,9 @@ export const broadcastGmailUpdate = async (
   revision?: string
 ) => {
   try {
-    const mailboxes = await withRequestDatabaseClient(async () => {
-      const candidates = await findGmailUpdateMailboxIds(emailAddress);
-      const active = await Promise.all(
-        candidates.map(async ({ id }) => await isBulkMailChangingMailbox(id))
-      );
-      return candidates.filter((_, index) => !active[index]);
-    });
+    const mailboxes = await withRequestDatabaseClient(
+      async () => await findGmailUpdateMailboxIds(emailAddress)
+    );
     for (const box of mailboxes) {
       await broadcastMailUpdate(env, {
         eventId: crypto.randomUUID(),

@@ -2,7 +2,7 @@ import { withRequestDatabaseClient } from "@quieter/database/client";
 import { serverEnv } from "@quieter/env/server";
 import { gmailAutomationKindSchema } from "@quieter/mail/updates";
 import { getGmailMailboxAutomationWakes } from "@quieter/orpc/gmail-mailbox-automation/readiness";
-import { isBulkMailChangingMailbox } from "@quieter/orpc/mail-bulk-refresh";
+import { isBulkMailChangingMailbox } from "@quieter/orpc/mail-updates";
 
 import {
   gmailDispatchSchema,

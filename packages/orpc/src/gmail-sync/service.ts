@@ -40,10 +40,8 @@ import { getMailAutomationAiBudgetStatus } from "../mail-automation/ai-budget";
 import { autoLabelBudgetDeferred } from "../mail-automation/auto-label-events";
 import { reportAutoLabelUsage } from "../mail-automation/usage";
 import { processGmailMailCapture } from "../mail-capture";
-import {
-  deferBulkMailboxRefresh,
-  isBulkMailChangingMailbox,
-} from "../mail/bulk-mail-refresh";
+import { isBulkMailChangingMailbox } from "../mail-updates";
+import { deferBulkMailboxRefresh } from "../mail/bulk-mail-refresh";
 import { appendMailboxChange, publishMailboxChange } from "../mailbox-changes";
 import { getEffectiveMailboxAutomationPreference } from "../mailbox/preference-values";
 import {
