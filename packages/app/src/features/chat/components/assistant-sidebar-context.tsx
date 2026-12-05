@@ -45,7 +45,7 @@ export const AssistantSidebarTrigger = ({
   return (
     <WorkspaceHeaderActionSlot
       className={className}
-      reserveSpace
+      data-sidebar-open={sidebar.open}
       size={size}
       visible={!sidebar.open}
     >

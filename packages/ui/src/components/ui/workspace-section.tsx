@@ -58,12 +58,10 @@ export const WorkspaceHeader = ({
 
 export const WorkspaceHeaderActionSlot = ({
   className,
-  reserveSpace = false,
   size = "icon",
   visible,
   ...props
 }: ComponentPropsWithoutRef<"div"> & {
-  reserveSpace?: boolean;
   size?: "icon" | "icon-sm";
   visible: boolean;
 }) => (
@@ -71,12 +69,12 @@ export const WorkspaceHeaderActionSlot = ({
     {...props}
     aria-hidden={!visible}
     className={cn(
-      "flex shrink-0 items-center self-stretch overflow-hidden transition-opacity duration-(--app-motion-duration-layout) ease-(--app-motion-ease-out) motion-reduce:transition-none",
+      // oxlint-disable-next-line shadcn/no-arbitrary-values -- The slot animates its layout width, surrounding gap offset, and visibility together.
+      "flex shrink-0 items-center self-stretch overflow-hidden transition-[width,margin-inline-start,opacity] duration-(--app-motion-duration-layout) ease-(--app-motion-ease-out) motion-reduce:transition-none",
       {
-        "pointer-events-none opacity-0": !visible,
-        "w-0": !visible && !reserveSpace,
-        "w-7": (visible || reserveSpace) && size === "icon-sm",
-        "w-8": (visible || reserveSpace) && size === "icon",
+        "pointer-events-none w-0 opacity-0": !visible,
+        "w-7 opacity-100": visible && size === "icon-sm",
+        "w-8 opacity-100": visible && size === "icon",
       },
       className
     )}

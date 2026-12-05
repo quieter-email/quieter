@@ -1554,7 +1554,11 @@ const CalendarWorkspaceContent = ({
                   <Icon aria-hidden icon={RefreshIcon} />
                 </Button>
               </IconButtonTooltip>
-              <AssistantSidebarTrigger size="icon-sm" variant="ghost" />
+              <AssistantSidebarTrigger
+                className="data-[sidebar-open=true]:-ms-2"
+                size="icon-sm"
+                variant="ghost"
+              />
               {!preview && !online ? (
                 <Pill size="xs" tone="orange">
                   Offline
