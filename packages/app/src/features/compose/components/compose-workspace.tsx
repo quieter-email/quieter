@@ -1090,7 +1090,7 @@ const ReadyComposeSurface = ({
                       "min-h-64 flex-none": isInline,
                     })}
                   >
-                    <ComposerFieldGroup bare>
+                    <ComposerFieldGroup>
                       {canSwitchSender || editableSender ? (
                         <form.Field name="senderName">
                           {(senderField) => {
@@ -1155,10 +1155,7 @@ const ReadyComposeSurface = ({
                                         <PopoverTrigger
                                           disabled={senderDetailsDisabled}
                                           render={
-                                            <Button
-                                              size="compact"
-                                              variant="ghost"
-                                            />
+                                            <Button size="sm" variant="ghost" />
                                           }
                                         >
                                           Edit name
@@ -1601,7 +1598,7 @@ const ReadyComposeSurface = ({
                                   render={
                                     <Button
                                       className="max-w-full min-w-0"
-                                      size="compact"
+                                      size="sm"
                                       type="button"
                                       variant="secondary"
                                     />

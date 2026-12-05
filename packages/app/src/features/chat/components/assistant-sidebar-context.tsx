@@ -31,11 +31,11 @@ export const AssistantSidebarContext = createContext<{
 export const AssistantSidebarTrigger = ({
   className,
   size = "icon",
-  variant = "toolbar",
+  variant = "secondary",
 }: {
   className?: string;
   size?: "icon" | "icon-sm";
-  variant?: "toolbar" | "ghost";
+  variant?: "secondary" | "ghost";
 }) => {
   const sidebar = use(AssistantSidebarContext);
   if (!sidebar) {

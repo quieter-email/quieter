@@ -329,9 +329,10 @@ export const AssistantSidebar = ({
               <div className="flex items-center gap-2">
                 <DropdownMenu key={open ? "visible" : "hidden"}>
                   <DropdownMenuTrigger
-                    chrome="toolbar"
-                    appearance="row-strong"
                     aria-label="Open conversation history"
+                    render={
+                      <Button chrome="toolbar" size="sm" variant="ghost" />
+                    }
                     type="button"
                   >
                     <span className="max-w-40 truncate">

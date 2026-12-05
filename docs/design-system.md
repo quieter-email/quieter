@@ -30,7 +30,7 @@ Before changing a UI, read the relevant component and its closest existing calle
 | Static content group | `Surface` with Section or Detail appearance |
 | Inset workspace header | `WorkspaceHeader` |
 | Shortcut key | `Kbd` |
-| Compact toggle chip or segmented option | `Button variant="chip"` or `variant="option"` with `aria-pressed` |
+| Compact toggle or segmented option | `Button variant="option"` with `aria-pressed` |
 | Icon action | Icon-sized `Button`, concise `aria-label`, `IconButtonTooltip` |
 | Product icon | `Icon` from `@quieter/ui/icon`, with `size`, `tone`, and `animation` props |
 | Product heading or text treatment | `Text`, with semantic `as`, `size`, `tone`, `weight`, and `truncate` props |

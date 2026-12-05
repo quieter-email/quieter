@@ -105,7 +105,6 @@ const MessageListBulkLabelsMenu = ({
     trigger={
       <IconButtonTooltip label="Labels">
         <DropdownMenuTrigger
-          chrome="toolbar"
           aria-label="Modify labels"
           render={<Button chrome="toolbar" size="icon" variant="ghost" />}
           disabled={disabled}
@@ -127,7 +126,6 @@ const MessageListBulkActionsMenu = ({
 }) => (
   <DropdownMenu>
     <DropdownMenuTrigger
-      chrome="toolbar"
       render={<Button chrome="toolbar" variant="outline" />}
       disabled={disabled}
       type="button"
@@ -190,7 +188,7 @@ export const MessageListSelectionToolbar = ({
 
   return (
     <section aria-label={`Selected ${itemLabelPlural}`} data-selection-tray="">
-      <Surface padding="tray" variant="floating">
+      <Surface variant="floating">
         <div className="flex min-w-0 items-center gap-2.5 ps-2 pe-1.5">
           <IconButtonTooltip
             label={allSelected ? "Clear selection" : "Select all"}

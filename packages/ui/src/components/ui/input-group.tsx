@@ -12,7 +12,7 @@ export const InputGroup = ({
   ...props
 }: ComponentPropsWithoutRef<"div"> & {
   chrome?: "default" | "toolbar";
-  surface?: "input" | "page" | "panel";
+  surface?: "input" | "page";
   size?: "default" | "lg";
 }) => (
   <div
@@ -20,7 +20,6 @@ export const InputGroup = ({
       "flex h-8 min-w-0 items-center rounded-md border border-border bg-input shadow-none transition-colors has-aria-invalid:border-destructive has-[:focus-visible]:ring-1 has-[:focus-visible]:ring-ring has-[:focus-visible]:outline-hidden has-aria-invalid:has-[:focus-visible]:ring-destructive dark:border-transparent",
       {
         "bg-bg": surface === "page",
-        "bg-panel": surface === "panel",
         "h-10": size === "lg",
         "rounded-tray-control": chrome === "toolbar",
       },

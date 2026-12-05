@@ -119,12 +119,7 @@ export const SemanticSearchResults = ({
           <Text size="sm" tone="muted">
             Search could not finish.
           </Text>
-          <Button
-            onClick={onRetry}
-            size="compact"
-            type="button"
-            variant="secondary"
-          >
+          <Button onClick={onRetry} size="sm" type="button" variant="secondary">
             Try again
           </Button>
         </div>
@@ -145,7 +140,7 @@ export const SemanticSearchResults = ({
               <Button
                 className="shrink-0"
                 onClick={onRetry}
-                size="compact"
+                size="sm"
                 type="button"
                 variant="secondary"
               >

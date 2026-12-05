@@ -615,10 +615,11 @@ export const MessageListSearchView = ({
           <IconButtonTooltip label="Refresh list">
             <Button
               aria-label="Refresh list"
+              chrome="toolbar"
               disabled={isRefreshing}
               onClick={() => void onRefresh()}
               size="icon"
-              variant="toolbar"
+              variant="secondary"
             >
               <SpinWhileActive active={isRefreshing}>
                 <Icon icon={Refresh01Icon} />
@@ -631,10 +632,11 @@ export const MessageListSearchView = ({
           <IconButtonTooltip label="Scroll to top">
             <ArrowInteractionButton
               aria-label="Scroll to top"
+              chrome="toolbar"
               onClick={onScrollToTop}
               size="icon"
               type="button"
-              variant="toolbar"
+              variant="secondary"
             />
           </IconButtonTooltip>
         </div>

@@ -70,9 +70,9 @@ const ExistingMessageReminder = ({
     <DropdownMenu>
       <IconButtonTooltip label={`Reminder set for ${date}`}>
         <DropdownMenuTrigger
-          appearance="row"
           aria-label={`Reminder set for ${date}`}
           disabled={mutation.isPending}
+          render={<Button size="text" variant="ghost" />}
         >
           <Icon icon={Clock01Icon} size={14} />
           <span>{date}</span>
@@ -340,7 +340,7 @@ export const MessageReminderSuggestion = ({
           onClick={() => {
             action.mutate({ kind: "accept", suggestionId: suggestion.id });
           }}
-          size="compact"
+          size="sm"
           variant="ghost"
         >
           <Icon icon={Clock01Icon} tone="muted" />

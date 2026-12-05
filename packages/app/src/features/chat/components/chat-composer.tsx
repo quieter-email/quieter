@@ -309,7 +309,7 @@ export const ChatComposer = ({
                   onClick={() => {
                     queue.onResume();
                   }}
-                  size="compact"
+                  size="sm"
                   type="button"
                   variant="secondary"
                 >

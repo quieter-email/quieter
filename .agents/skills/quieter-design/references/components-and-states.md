@@ -26,7 +26,7 @@ The catalog below describes each family's design job. Variant names are examples
 | Boolean | `Switch`, `SwitchThumb` | Familiar track and thumb for an immediate setting |
 | Checkable item | `Checkbox` | Selection or opt-in, including indeterminate state where applicable |
 | One-of-many | `RadioGroup` | Use an actual mutually exclusive choice |
-| Pressed mode or segmented choice | `Toggle`, `ToggleGroup`, button `chip` or `option` | Preserve pressed state and a quiet selection treatment |
+| Pressed mode or segmented choice | `Toggle`, `ToggleGroup`, button `option` | Preserve pressed state and a quiet selection treatment |
 | Tab navigation | `Tabs`, `SelectionIndicator` | Distinguish the selected page without inventing another control style |
 | Slider | `Slider` | Keep thumb, track, range, keyboard support, and state as one control |
 | Status or category | `Pill` | Use state tones for state and categorical tones for labels |
@@ -57,16 +57,14 @@ The catalog below describes each family's design job. Variant names are examples
 | Irreversible deletion, removal, or reset | `variant="destructive"` |
 | Quiet inline or icon action | Established `ghost` usage, with clear hover and keyboard state |
 | Intentional edged control | `outline`; do not use it as a generic footer fallback |
-| Header action with Detail-like fill | `variant="toolbar"` |
+| Header action with a filled background | `chrome="toolbar" variant="secondary"` |
 | Header control geometry independent of fill | `chrome="toolbar"` |
 | Large selectable setup option | `variant="card"` |
-| Compact optional field toggle | `variant="chip"` with `aria-pressed` |
-| Segmented option | `variant="option"` with `aria-pressed` |
+| Compact toggle or segmented option | `variant="option"` with `aria-pressed` |
 | Settings or command result | Existing `result` recipe and active state |
 | Inline editable title | Existing `inline-edit` only for its actual inline-edit interaction |
-| Dark atmospheric backdrop | Existing `overlay` treatment when the established caller needs it |
 
-The default button is 32px high with 13px text. The default icon-button box is 32px, with a 16px icon. `sm`, `xs`, `compact`, `lg`, icon sizes, and `auto` exist for different density needs. Do not change a screen's density by selecting smaller controls just to solve a radius defect.
+The default button is 32px high with 13px text. The default icon-button box is 32px, with a 16px icon. `sm`, `xs`, `field`, `text`, icon sizes, and `auto` exist for different density needs. Do not change a screen's density by selecting smaller controls just to solve a radius defect.
 
 Use `size="auto"` for multiline actions. `pending` on a normal button preserves its width while showing progress. It is useful for an actual action that must complete. It is not a reason to add a spinner to every boolean preference.
 

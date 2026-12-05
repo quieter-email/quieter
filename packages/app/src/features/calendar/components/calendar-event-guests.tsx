@@ -2,6 +2,7 @@
 
 import { MoreHorizontalIcon, UserGroupIcon } from "@hugeicons/core-free-icons";
 import type { CalendarEvent } from "@quieter/calendar";
+import { Button } from "@quieter/ui/button";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -104,9 +105,9 @@ export const CalendarEventGuests = ({
                 <DropdownMenu>
                   <IconButtonTooltip label={`Manage ${guest?.name ?? email}`}>
                     <DropdownMenuTrigger
-                      appearance="icon-transparent"
                       aria-label={`Manage guest ${email}`}
                       disabled={disabled}
+                      render={<Button size="icon-sm" variant="ghost" />}
                     >
                       <Icon icon={MoreHorizontalIcon} />
                     </DropdownMenuTrigger>

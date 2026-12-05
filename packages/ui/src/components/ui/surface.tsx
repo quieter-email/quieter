@@ -9,7 +9,6 @@ import { popupSurfaceClassName } from "./popup-surface";
 
 export const surfaceVariants = cva("", {
   compoundVariants: [
-    { chrome: "compact", className: "rounded-lg" },
     {
       chrome: "bubble",
       className: "rounded-section",
@@ -22,11 +21,8 @@ export const surfaceVariants = cva("", {
       chrome: "inset",
       className: "rounded-[calc(var(--radius-section)_-_var(--spacing)*0.5)]",
     },
-    {
-      className: "tray-controls",
-      padding: "tray",
-      variant: "floating",
-    },
+    // Keeps floating tray controls concentric with its corners.
+    { className: "p-1 tray-controls", variant: "floating" },
   ],
   defaultVariants: {
     bubbleStack: "single",
@@ -43,18 +39,14 @@ export const surfaceVariants = cva("", {
     },
     chrome: {
       bubble: null,
-      compact: null,
       default: null,
       inset: null,
     },
     padding: {
-      comfortable: "p-6",
       compact: "p-2",
       default: "p-4",
       none: "p-0",
       snug: "p-3",
-      // Keeps floating tray controls concentric with its corners.
-      tray: "p-1",
     },
     variant: {
       detail: "rounded-md bg-detail",

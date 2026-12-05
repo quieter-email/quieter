@@ -99,22 +99,24 @@ export const ConversationPlacementAction = ({
         size="compact"
       >
         <PopoverTitle className="sr-only">{label}</PopoverTitle>
-        <span aria-hidden className="ps-2 text-caption text-muted-fg">
-          {label}
-        </span>
-        <Button
-          onClick={() => {
-            keyboardFocusRef.current = false;
-            setOpen(false);
-            snooze.onOpen();
-          }}
-          ref={snoozeButtonRef}
-          size="xs"
-          variant="secondary"
-        >
-          <Icon aria-hidden icon={AlarmClockIcon} />
-          {snooze.label}
-        </Button>
+        <div className="flex items-center gap-2">
+          <span aria-hidden className="ps-2 text-caption text-muted-fg">
+            {label}
+          </span>
+          <Button
+            onClick={() => {
+              keyboardFocusRef.current = false;
+              setOpen(false);
+              snooze.onOpen();
+            }}
+            ref={snoozeButtonRef}
+            size="xs"
+            variant="secondary"
+          >
+            <Icon aria-hidden icon={AlarmClockIcon} />
+            {snooze.label}
+          </Button>
+        </div>
       </PopoverContent>
     </Popover>
   );

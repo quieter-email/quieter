@@ -12,24 +12,15 @@ export const settingsSurfaceVariants = cva("", {
   variants: {
     variant: {
       body: "space-y-3 px-4 py-(--settings-row-padding) @md:px-6",
-      divide: "",
-      divider: "relative",
-      fieldRowShell:
-        "relative flex w-full flex-col items-start justify-between gap-4 px-4 py-(--settings-row-padding) @md:flex-row @md:items-center @md:px-6",
-      footer:
-        "flex flex-wrap items-center justify-between gap-3 px-4 py-(--settings-row-padding) @md:px-6",
       form: "grid min-w-0 grid-cols-[minmax(0,1fr)_auto] items-start gap-2",
       insetFieldRow:
         "flex w-full flex-col gap-4 px-4 py-(--settings-row-padding) @md:flex-row @md:items-center @md:justify-between @md:px-6",
       insetRow:
         "flex w-full items-center gap-4 px-4 py-(--settings-row-padding) @md:px-6",
-      insetSection: "relative px-4 py-(--settings-row-padding) @md:px-6",
       insetStackedRow:
         "flex w-full flex-col gap-3 px-4 py-(--settings-row-padding) @md:flex-row @md:items-center @md:px-6",
       padding: "px-4 py-(--settings-row-padding) @md:px-6",
       page: "@container space-y-6",
-      rowShell:
-        "relative flex w-full items-center gap-4 px-4 py-(--settings-row-padding) @md:px-6",
       title: "truncate text-body-sm font-medium text-fg",
       value: "text-body-sm/5 text-muted-fg",
     },
@@ -102,16 +93,14 @@ export const SettingsCard = ({
 }: {
   children: ReactNode;
   className?: string;
-  variant?: "default" | "detail" | "error";
+  variant?: "default" | "error";
 }) => (
   <div
     className={cn(
-      "@container overflow-hidden",
+      "@container overflow-hidden rounded-section bg-section",
       {
         "flex min-h-15 items-center justify-between gap-4 px-4 py-(--settings-row-padding) @md:px-6":
           variant === "error",
-        "rounded-md bg-detail": variant === "detail",
-        "rounded-section bg-section": variant !== "detail",
       },
       className
     )}
@@ -130,7 +119,7 @@ export const SettingsInsetRows = ({
   density?: "default" | "compact";
 }) => (
   <div
-    className={cn(settingsSurfaceVariants({ variant: "divide" }), className, {
+    className={cn(className, {
       "[--settings-row-padding:--spacing(1.5)]": density === "compact",
     })}
   >
@@ -162,23 +151,6 @@ export const SettingsInsetFieldRow = ({
   <div
     className={cn(
       settingsSurfaceVariants({ variant: "insetFieldRow" }),
-      className
-    )}
-  >
-    {children}
-  </div>
-);
-
-export const SettingsInsetStackedRow = ({
-  children,
-  className,
-}: {
-  children: ReactNode;
-  className?: string;
-}) => (
-  <div
-    className={cn(
-      settingsSurfaceVariants({ variant: "insetStackedRow" }),
       className
     )}
   >
@@ -222,7 +194,7 @@ export const SettingsFieldRow = ({
   label: string;
   value: ReactNode;
 }) => (
-  <div className={settingsSurfaceVariants({ variant: "fieldRowShell" })}>
+  <div className={settingsSurfaceVariants({ variant: "insetFieldRow" })}>
     <SettingsRowText title={label}>{value}</SettingsRowText>
     <div className="w-full min-w-0 @md:w-auto @md:shrink-0">{action}</div>
   </div>
@@ -245,7 +217,7 @@ export const SettingsRowLayout = ({
 }) => (
   <div
     ref={anchorRef}
-    className={cn(settingsSurfaceVariants({ variant: "rowShell" }), {
+    className={cn(settingsSurfaceVariants({ variant: "insetRow" }), {
       "bg-selection": selected,
     })}
   >
@@ -284,7 +256,7 @@ export const SettingsNavigationRow = ({
 }) => (
   <button
     className={cn(
-      settingsSurfaceVariants({ variant: "rowShell" }),
+      settingsSurfaceVariants({ variant: "insetRow" }),
       "group border border-transparent text-left transition-colors first:rounded-t-section last:rounded-b-section hover:bg-detail focus-visible:border-ring focus-visible:outline-hidden",
       { "pointer-events-none": disabled }
     )}

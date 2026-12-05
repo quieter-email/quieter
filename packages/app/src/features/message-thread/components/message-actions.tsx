@@ -39,6 +39,7 @@ import {
 } from "@quieter/app/lib/mail";
 import type { MailboxCategory, MessageListItem } from "@quieter/app/lib/mail";
 import { isMailSnoozeLiveStatus } from "@quieter/mail/snooze";
+import { Button } from "@quieter/ui/button";
 import {
   ContextMenu,
   ContextMenuContent,
@@ -568,12 +569,11 @@ export const MessageActionsDropdown = ({
     <DropdownMenu>
       <IconButtonTooltip label="Message actions">
         <DropdownMenuTrigger
-          chrome="toolbar"
-          appearance="icon"
           aria-label="Open message actions"
+          render={<Button chrome="toolbar" size="icon" variant="ghost" />}
           type="button"
         >
-          <Icon aria-hidden size={14} icon={MoreVerticalIcon} />
+          <Icon aria-hidden icon={MoreVerticalIcon} />
         </DropdownMenuTrigger>
       </IconButtonTooltip>
 

@@ -209,7 +209,7 @@ export const AiSettingsPanel = () => {
             <IconButtonTooltip label="Memory settings">
               <DropdownMenuTrigger
                 aria-label="Memory settings"
-                appearance="icon"
+                render={<Button size="icon" variant="ghost" />}
               >
                 <Icon aria-hidden icon={MoreHorizontalIcon} />
               </DropdownMenuTrigger>

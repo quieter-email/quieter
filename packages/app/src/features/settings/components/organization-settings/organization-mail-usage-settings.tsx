@@ -73,7 +73,7 @@ const formatPeriodDate = (value: string) => {
 };
 
 const ManagedUsageLoading = ({ message }: { message: string }) => (
-  <section className={settingsSurfaceVariants({ variant: "insetSection" })}>
+  <section className={settingsSurfaceVariants({ variant: "padding" })}>
     <SettingsRowText title="Usage">
       <span className="inline-flex items-center gap-2">
         <Icon aria-hidden animation="spin" icon={Loading03Icon} />
@@ -84,7 +84,7 @@ const ManagedUsageLoading = ({ message }: { message: string }) => (
 );
 
 const ManagedUsageUnavailable = ({ message }: { message: string }) => (
-  <section className={settingsSurfaceVariants({ variant: "insetSection" })}>
+  <section className={settingsSurfaceVariants({ variant: "padding" })}>
     <SettingsRowText title="Usage">{message}</SettingsRowText>
   </section>
 );

@@ -106,10 +106,10 @@ export const PopoverContent = ({
      */
     followAnchorChanges?: boolean;
     /**
-     * `compact` is a one-row action strip, e.g. Snooze beside Done. `list`
-     * holds full-width rows such as navigation links that are not menu items.
+     * `compact` keeps tight padding around its own content, e.g. a one-row
+     * action strip or full-width rows such as navigation links.
      */
-    size?: "compact" | "default" | "list" | "sm";
+    size?: "compact" | "default" | "sm";
     scrollable?: boolean;
   }) => (
   <PopoverPortal>
@@ -128,16 +128,13 @@ export const PopoverContent = ({
           anchoredPopupMotionClassName,
           "z-50",
           {
-            "flex items-center gap-2 p-1.5": size === "compact",
             "flex max-h-(--available-height) flex-col outline-none":
               chrome === "bare",
-            "max-h-(--available-height) overflow-y-auto":
-              scrollable || size === "list",
+            "max-h-(--available-height) overflow-y-auto": scrollable,
             "max-w-sm min-w-52": chrome === "default" && size !== "compact",
-            [menuListPaddingClassName]: size === "list",
+            [menuListPaddingClassName]: size === "compact",
             [menuSurfaceClassName]: chrome === "default",
-            "p-4":
-              chrome === "default" && size !== "compact" && size !== "list",
+            "p-4": chrome === "default" && size !== "compact",
             "w-80 max-w-(--available-width)": size === "sm",
           },
           className

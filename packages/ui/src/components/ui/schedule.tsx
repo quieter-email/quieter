@@ -890,7 +890,7 @@ export const Schedule = ({
                             onSlotCreate({ allDay: true, date, minute: 0 });
                           }
                         }}
-                        size="compact"
+                        size="sm"
                         variant={date === today ? "default" : dateVariant}
                       >
                         <span
@@ -919,7 +919,7 @@ export const Schedule = ({
                           }}
                         >
                           <PopoverTrigger
-                            render={<Button size="compact" variant="ghost" />}
+                            render={<Button size="xs" variant="ghost" />}
                           >
                             +{dayItems.length - 3} more
                           </PopoverTrigger>

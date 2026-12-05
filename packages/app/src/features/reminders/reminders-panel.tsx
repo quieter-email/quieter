@@ -105,7 +105,12 @@ const ReminderItem = ({
         </Checkbox>
       </div>
       <div className="min-w-0 flex-1 space-y-1">
-        <Button className="max-w-full" onClick={onOpen} variant="inline-edit">
+        <Button
+          className="max-w-full"
+          onClick={onOpen}
+          size="text"
+          variant="ghost"
+        >
           <Text as="span" size="sm" tone="default" truncate weight="normal">
             {reminder.title}
           </Text>

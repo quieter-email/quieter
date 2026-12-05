@@ -244,7 +244,7 @@ const CustomRecurrence = ({
                         aria-label={weekdays[index]?.label}
                         aria-pressed={draft.weekdays.includes(day)}
                         size="sm"
-                        variant="chip"
+                        variant="option"
                         onClick={() => {
                           update({
                             weekdays: draft.weekdays.includes(day)

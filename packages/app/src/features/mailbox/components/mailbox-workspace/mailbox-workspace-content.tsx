@@ -1154,7 +1154,9 @@ const MailboxWorkspaceContentInner = ({
             interruptedDrafts.length > 0 ? (
               <DropdownMenu>
                 <DropdownMenuTrigger
-                  render={<Button size="sm" variant="toolbar" />}
+                  render={
+                    <Button chrome="toolbar" size="sm" variant="secondary" />
+                  }
                 >
                   Resume interrupted compose
                 </DropdownMenuTrigger>

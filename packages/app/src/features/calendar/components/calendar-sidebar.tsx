@@ -357,8 +357,8 @@ const CalendarSidebarContent = ({
                         <DropdownMenu>
                           <IconButtonTooltip label={`Manage ${account.name}`}>
                             <DropdownMenuTrigger
-                              appearance="icon-transparent"
                               aria-label={`Manage ${account.name}`}
+                              render={<Button size="icon-sm" variant="ghost" />}
                             >
                               <Icon aria-hidden icon={MoreHorizontalIcon} />
                             </DropdownMenuTrigger>
@@ -401,7 +401,7 @@ const CalendarSidebarContent = ({
                             pendingConnection?.kind === "account" &&
                             pendingConnection.accountId === account.id
                           }
-                          size="compact"
+                          size="sm"
                           title={
                             account.provider === "microsoft_calendar"
                               ? "Reconnect this Outlook account to refresh its calendars."
