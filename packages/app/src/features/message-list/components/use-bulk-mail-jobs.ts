@@ -2,7 +2,9 @@
 
 import { ORPCError } from "@orpc/client";
 import { toastError } from "@quieter/app/lib/error-toast";
+import { syncBulkMailJobCache } from "@quieter/app/lib/mail/bulk-job-cache";
 import { labelsQueryOptions } from "@quieter/app/lib/mail/labels-query";
+import { getMailboxThreadQueriesKey } from "@quieter/app/lib/mail/thread-query-keys";
 import {
   getGmailUnreadCountsQueryKey,
   getMailboxesQueryKey,
@@ -34,18 +36,6 @@ export type FocusedBulkMailJobStatus =
   | "idle"
   | "loading"
   | "missing";
-
-const upsertBulkMailJob = (
-  jobs: readonly BulkMailJob[] | undefined,
-  next: BulkMailJob
-): BulkMailJob[] => {
-  if (jobs === undefined) {
-    return [next];
-  }
-  return jobs.some((entry) => entry.id === next.id)
-    ? jobs.map((entry) => (entry.id === next.id ? next : entry))
-    : [next, ...jobs];
-};
 
 export const useBulkMailJobs = ({
   enabled,
@@ -222,6 +212,9 @@ export const useBulkMailJobs = ({
       void Promise.all([
         queryClient.invalidateQueries({ queryKey: ["messages", mailboxId] }),
         queryClient.invalidateQueries({
+          queryKey: getMailboxThreadQueriesKey(mailboxId),
+        }),
+        queryClient.invalidateQueries({
           queryKey: ["managed-label-counts", mailboxId],
         }),
         queryClient.invalidateQueries({ queryKey: getMailboxesQueryKey() }),
@@ -241,21 +234,6 @@ export const useBulkMailJobs = ({
       handleJobTransitions(jobs);
     }
   }, [enabled, focusedFromGet, jobs, listJobs, mailboxId]);
-
-  const syncJobInCaches = (job: BulkMailJob) => {
-    const targetListKey = orpc.mail.bulkJobs.list.queryOptions({
-      input: { mailboxId: job.mailboxId },
-    }).queryKey;
-    queryClient.setQueryData<BulkMailJob[]>(targetListKey, (current) =>
-      upsertBulkMailJob(current, job)
-    );
-    const targetGetKey = orpc.mail.bulkJobs.get.queryOptions({
-      input: { jobId: job.id, mailboxId: job.mailboxId },
-    }).queryKey;
-    if (queryClient.getQueryData(targetGetKey) !== undefined) {
-      queryClient.setQueryData<BulkMailJob>(targetGetKey, job);
-    }
-  };
 
   const isPreparePendingRef = useRef(false);
 
@@ -294,7 +272,9 @@ export const useBulkMailJobs = ({
     onSettled: () => {
       isPreparePendingRef.current = false;
     },
-    onSuccess: syncJobInCaches,
+    onSuccess: (job) => {
+      syncBulkMailJobCache(queryClient, job);
+    },
   });
 
   const submitPrepare = (
@@ -322,7 +302,9 @@ export const useBulkMailJobs = ({
         fallback: "Could not update this change. Please try again.",
       });
     },
-    onSuccess: syncJobInCaches,
+    onSuccess: (job) => {
+      syncBulkMailJobCache(queryClient, job);
+    },
   });
 
   const pendingControl =

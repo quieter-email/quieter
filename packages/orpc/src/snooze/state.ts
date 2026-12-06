@@ -111,7 +111,7 @@ export const reconcileMailSnoozeSource = async (input: {
       .select({ provider: mailbox.provider })
       .from(mailbox)
       .where(eq(mailbox.id, input.mailboxId))
-      .for("update");
+      .for("no key update");
     const [current] = await tx
       .select()
       .from(mailSnooze)

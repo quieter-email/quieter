@@ -3,12 +3,37 @@ import { z } from "zod";
 const mailIdSchema = z.string().trim().min(1).max(255);
 const labelIdsSchema = z.array(mailIdSchema).min(1).max(50);
 
-export const bulkMailScopeSchema = z.object({
+const matchingBulkMailScopeSchema = z.object({
   excludedMessageIds: z.array(mailIdSchema).max(250).default([]),
   folder: z.enum(["all", "inbox", "done", "unread", "sent", "spam", "trash"]),
   labelId: mailIdSchema.optional(),
   query: z.string().trim().max(8192),
 });
+
+const bulkMailScopeSchema = matchingBulkMailScopeSchema.extend({
+  selection: z.literal("conversations").optional(),
+});
+
+export const MAX_PLACEMENT_MESSAGES = 1000;
+export const GMAIL_FOREGROUND_PLACEMENT_LIMIT = 25;
+
+export const bulkMailPlacementTargetsSchema = z
+  .array(
+    z.object({
+      messageIds: z.array(mailIdSchema).min(1).max(MAX_PLACEMENT_MESSAGES),
+      threadId: mailIdSchema,
+    })
+  )
+  .min(1)
+  .max(MAX_PLACEMENT_MESSAGES)
+  .refine(
+    (targets) =>
+      new Set(targets.map(({ threadId }) => threadId)).size ===
+        targets.length &&
+      targets.reduce((count, { messageIds }) => count + messageIds.length, 0) <=
+        MAX_PLACEMENT_MESSAGES,
+    { message: "Choose up to 1,000 messages in distinct conversations." }
+  );
 
 export const bulkMailActionSchema = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("done") }),
@@ -28,8 +53,19 @@ export const bulkMailPrepareSchema = z.object({
   autoStart: z.boolean().optional(),
   mailboxId: mailIdSchema,
   requestId: z.uuid(),
-  scope: bulkMailScopeSchema,
+  scope: matchingBulkMailScopeSchema,
 });
+
+export const bulkMailPreparePlacementSchema = bulkMailPrepareSchema
+  .pick({ mailboxId: true, requestId: true })
+  .extend({
+    placement: z.enum(["done", "inbox"]),
+    targets: bulkMailPlacementTargetsSchema,
+  });
+
+export type BulkMailPlacementTargets = z.infer<
+  typeof bulkMailPlacementTargetsSchema
+>;
 
 export const bulkMailJobKeySchema = z.object({
   jobId: z.uuid(),

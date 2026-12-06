@@ -446,9 +446,20 @@ const buildMessageListBulkActions = ({
                     kind: "return-now",
                   });
                 }
-                if (ordinary.length > 0) {
-                  await mailboxActions.returnThreadsToInbox(ordinary);
-                }
+                const result =
+                  ordinary.length === 0
+                    ? undefined
+                    : await mailboxActions.returnThreadsToInbox(ordinary);
+                return {
+                  appliedThreadIds: [
+                    ...scheduled.map(({ threadId }) => threadId),
+                    ...(result?.appliedThreadIds ??
+                      ordinary.map(({ threadId }) => threadId)),
+                  ],
+                  failed: result?.failed ?? 0,
+                  queuedJobs: result?.queuedJobs,
+                  uncertain: result?.uncertain ?? 0,
+                };
               }
             : mailboxActions.markThreadsDone,
           (threads) =>
@@ -810,6 +821,7 @@ const useMessageListInteractions = ({
   matchingScope,
   onFocusSearch,
   onOpenBulkActivity,
+  onViewBulkJob,
   props,
   selection,
   suspendListHotkeys,
@@ -828,6 +840,7 @@ const useMessageListInteractions = ({
   matchingScope: MessageListMatchingScope | null;
   onFocusSearch: () => void;
   onOpenBulkActivity?: () => void;
+  onViewBulkJob: (job: { id: string; mailboxId: string }) => void;
   props: MessageListProps;
   selection: MessageListSelection;
   suspendListHotkeys: boolean;
@@ -917,16 +930,31 @@ const useMessageListInteractions = ({
       return;
     }
 
+    const submittedSelection = selection.selectionIdentity;
     try {
       const pending = action(threads);
       if (
         options?.closeActiveIfIncluded === true &&
         activeThreadId !== null &&
-        threads.some((thread) => thread.threadId === activeThreadId)
+        threads.some(({ threadId }) => threadId === activeThreadId)
       ) {
         props.onDeactivateActiveMessage();
       }
       const result = await pending;
+      const jobs = result?.queuedJobs ?? [];
+      if (jobs.length > 0) {
+        selection.clearSelectionIfUnchanged(submittedSelection);
+        for (const job of jobs) {
+          toast.message("Updating selected conversations in the background.", {
+            action: {
+              label: "View activity",
+              onClick: () => {
+                onViewBulkJob(job);
+              },
+            },
+          });
+        }
+      }
       const appliedIds =
         result === undefined ? undefined : new Set(result.appliedThreadIds);
       const applied =
@@ -1619,6 +1647,23 @@ export const MessageList = (props: MessageListProps) => {
             setBulkActivityScope(props.mailboxId);
           }
         : undefined,
+    onViewBulkJob: (job) => {
+      if (bulkJobsProvider !== null && props.mailboxId === job.mailboxId) {
+        setBulkActivityScope(job.mailboxId);
+        return;
+      }
+      void setMailboxSearch(
+        {
+          bulkJobId: job.id,
+          mailbox: "inbox",
+          mailboxId: job.mailboxId,
+          messageId: null,
+          query: null,
+          threadId: null,
+        },
+        { replace: false }
+      );
+    },
     props,
     selection,
     suspendListHotkeys: activeRelatedSearch !== null,

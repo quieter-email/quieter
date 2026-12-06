@@ -10,6 +10,7 @@ import {
   batchModifyMessages,
   getGmailBulkMessageState,
   getGmailCapturedSnapshot,
+  getGmailPlacementMessages,
   getGmailTargetLabelState,
   GmailBackgroundQuotaDeferredError,
   getGmailProfile,
@@ -21,6 +22,7 @@ import {
   mutateGmailMessage,
   serializeGmailSearchExpression,
 } from "@quieter/gmail";
+import { bulkMailPlacementTargetsSchema } from "@quieter/mail/bulk-jobs";
 import {
   getMailConversationFolder,
   isInboxPlacementMessage,
@@ -64,6 +66,10 @@ import type {
 } from "./bulk-job-provider-model";
 import { deferBulkMailboxRefresh } from "./bulk-mail-refresh";
 import { isRejectedGmailWrite } from "./command-receipt";
+import {
+  getGmailMessagePlacement,
+  resolvePlacementMessageIds,
+} from "./placement-model";
 
 type GmailBulkState = { labelIds: string[]; receivedAt: number };
 type GmailLocalCheck = (state: GmailBulkState) => boolean | undefined;
@@ -86,6 +92,9 @@ const gmailPlacementLabels = new Set([
   "SENT",
 ]);
 
+const placementThreadsPerPage = 7;
+export const gmailPlacementPlanQuota = 1 + placementThreadsPerPage * 40;
+
 const usesOnlyGmailDates = (expression: MailSearchExpression | null): boolean =>
   expression === null ||
   (expression.type === "filter" &&
@@ -96,9 +105,10 @@ const usesOnlyGmailDates = (expression: MailSearchExpression | null): boolean =>
 
 export const isFastGmailBulkDone = ({ action, scope }: BulkMailProviderPlan) =>
   action.kind === "done" &&
-  scope.folder === "inbox" &&
-  scope.labelId === undefined &&
-  usesOnlyGmailDates(parseMailSearchExpression(scope.query));
+  (scope.selection === "conversations" ||
+    (scope.folder === "inbox" &&
+      scope.labelId === undefined &&
+      usesOnlyGmailDates(parseMailSearchExpression(scope.query))));
 
 const verifyGmailAccount = async (
   accessToken: string,
@@ -431,11 +441,70 @@ export const validateGmailBulkMailPlan = async (
   });
 };
 
+const planSelectedGmailPlacement = async (
+  accessToken: string,
+  input: BulkMailProviderPlan & { cursor: string | null }
+): Promise<BulkMailProviderPage> => {
+  const selection = bulkMailPlacementTargetsSchema.parse(
+    JSON.parse(input.cursor ?? "null")
+  );
+  const page = selection.slice(0, placementThreadsPerPage);
+  const remaining = selection.slice(placementThreadsPerPage);
+  const threads = await getGmailPlacementMessages(
+    accessToken,
+    page.map(({ threadId }) => threadId),
+    AbortSignal.timeout(15_000)
+  );
+  const done = input.action.kind === "done";
+  let unavailable = 0;
+  const targets = page.flatMap(({ messageIds, threadId }, index) => {
+    const thread = threads[index];
+    if (thread?.id !== threadId) {
+      unavailable += new Set(messageIds).size;
+      return [];
+    }
+    const messages = (thread.messages ?? []).map((message) => ({
+      id: message.id,
+      placement: getGmailMessagePlacement(message, done),
+      receivedAt: Number(message.internalDate ?? Number.NaN),
+      threadId: message.threadId,
+    }));
+    if (messages.some(({ receivedAt }) => !Number.isSafeInteger(receivedAt))) {
+      unavailable += new Set(messageIds).size;
+      return [];
+    }
+    const selected = resolvePlacementMessageIds({
+      messages,
+      placement: done ? "done" : "inbox",
+      requestedMessageIds: messageIds,
+      threadId,
+    });
+    if (selected === null) {
+      unavailable += new Set(messageIds).size;
+      return [];
+    }
+    const allowed = new Set(selected);
+    return messages.flatMap(({ id, receivedAt }) =>
+      allowed.has(id) && receivedAt < input.cutoffAt.getTime()
+        ? [{ id, threadId }]
+        : []
+    );
+  });
+  return {
+    nextCursor: remaining.length === 0 ? null : JSON.stringify(remaining),
+    targets,
+    unavailable,
+  };
+};
+
 export const planGmailBulkMailPage = async (
   input: BulkMailProviderPlan & { cursor: string | null }
 ): Promise<BulkMailProviderPage> =>
   await runAuthorizedGmailMailbox(input.context, async (accessToken) => {
     const { historyId } = await verifyGmailAccount(accessToken, input.context);
+    if (input.scope.selection === "conversations") {
+      return await planSelectedGmailPlacement(accessToken, input);
+    }
     if (
       input.cursor === null &&
       !historyIdSchema.safeParse(historyId).success
@@ -512,7 +581,10 @@ const getFastGmailConflictIds = async (
     const conflicts = new Set<string>();
     const targetIds = new Set(input.targets.map(({ id }) => id));
     for (let index = 0; index < 5; index += 1) {
-      const page = await listGmailBulkChanges(accessToken, baseline, pageToken);
+      const page = await listGmailBulkChanges(accessToken, baseline, {
+        includeLabelRemovals: input.scope.selection === "conversations",
+        pageToken,
+      });
       for (const record of page.history ?? []) {
         for (const entry of [
           ...(record.messagesAdded ?? []),
@@ -527,6 +599,15 @@ const getFastGmailConflictIds = async (
             targetIds.has(entry.message.id) &&
             (!entry.labelIds ||
               entry.labelIds.some((id) => gmailPlacementLabels.has(id)))
+          ) {
+            conflicts.add(entry.message.id);
+          }
+        }
+        for (const entry of record.labelsRemoved ?? []) {
+          if (
+            targetIds.has(entry.message.id) &&
+            (entry.labelIds === undefined ||
+              entry.labelIds.includes(MAILBOX_LABELS.inbox))
           ) {
             conflicts.add(entry.message.id);
           }
@@ -820,7 +901,7 @@ const writeGmailBulkBatch = async (
           .select({ id: mailbox.id })
           .from(mailbox)
           .where(eq(mailbox.id, mailboxId))
-          .for("update");
+          .for("no key update");
         await submit(tx);
       });
     } else {

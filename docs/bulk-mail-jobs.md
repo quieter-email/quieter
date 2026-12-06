@@ -4,6 +4,8 @@ Use the existing Inbox search and select a conversation to open the action tray.
 
 Routine actions prepare the target set and start automatically. Open **Bulk activity** from the list header to see the progress, controls, and history. It opens as a dialog on desktop and a bottom drawer on mobile. Moving matches to Spam or Trash waits for review with the exact prepared count. A change to the live mailbox can cause an approved target to be skipped. **Stop** prevents new batches from starting. A batch that is already writing may finish.
 
+Done and Return to Inbox use a background job when you select multiple Gmail conversations with more than 25 loaded messages in one mailbox. In All inboxes, each Gmail mailbox is evaluated separately. The job resolves each conversation through its latest selected message and leaves later replies alone. Conversations with live snoozes use the foreground action so the existing snooze rules apply.
+
 Bulk jobs support Done, Return to Inbox, Mark as important, read state, adding and removing labels, Spam, Trash, and restore where applicable. Select loaded conversations to use Snooze. Assistant and connected apps can prepare, inspect, and stop jobs through the same service. Connected apps use the consent that authorized the request. External connected apps can run supported jobs on Quieter-hosted mail. Gmail jobs from those apps open the owning mailbox in Quieter.
 
 ## Execution
@@ -22,6 +24,8 @@ Bulk writes store one pending mailbox refresh per mailbox. Maintenance publishes
 
 Apply the additive mailbox refresh migration before deploying. Deploy the Worker that hosts `GmailProjectQuota` before the maintenance Worker starts calling its new slice admission methods. With a separate Gmail processor, deploy the processor first. Otherwise, maintenance hosts both the quota object and its caller. The quota object accepts the prior single-request admission method during rollout. The Gmail quota binding and secrets continue to use their existing configuration.
 
+Deploy the maintenance Worker that supports selected-conversation jobs before the web app exposes automatic background placement.
+
 ## Local verification
 
 Use a disposable loopback database for write verification. Apply migrations with `vp run db:migrate` and start the web app and `vp run dev:workers`. Sign in with a local managed mail persona, disable demo mailboxes in Development settings, and use `vp run dev:fixtures managed.preview@quieter.email` for the real local fixture mailbox. Add synthetic messages to exercise pagination.
@@ -29,3 +33,5 @@ Use a disposable loopback database for write verification. Apply migrations with
 To exercise committed wakes locally, use the dispatch setup in [Mail event dispatch](mail-dispatch.md#local-verification). With that setup disabled, run `vp run dev:trigger bulk-mail-jobs` to schedule due jobs. The trigger uses the existing local Worker bearer token. A scheduled mailbox continues processing through its alarms.
 
 Verify an age-filtered Done job preserves newer replies and other mailboxes. For Trash, check that preparation changes nothing until you confirm. Then inspect the count and check activity after closing and reopening the mailbox. Use a dedicated test Gmail account for provider writes.
+
+For automatic placement, select more than 25 loaded messages and choose **Done**. Open **Bulk activity** to check the selected-conversation job. Verify that only the selected conversations move and that a reply newer than its selected message stays in Inbox. Verify **Return to Inbox** the same way from Done.

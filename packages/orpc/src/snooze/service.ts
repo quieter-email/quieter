@@ -65,7 +65,7 @@ const finishSnoozeFailure = async (input: {
       .select({ provider: mailbox.provider })
       .from(mailbox)
       .where(eq(mailbox.id, input.mailboxId))
-      .for("update");
+      .for("no key update");
     const changed = await tx
       .update(mailSnooze)
       .set({
@@ -403,7 +403,7 @@ export const applyMailSnooze = async ({
       .select({ id: mailbox.id })
       .from(mailbox)
       .where(eq(mailbox.id, input.mailboxId))
-      .for("update");
+      .for("no key update");
     const won = await readExisting(tx);
     if (won.length > 0) {
       return { committed: null, operations: won, ownedIds: new Set<string>() };
@@ -902,7 +902,7 @@ const confirmObservedPlacement = async (input: {
       .select({ provider: mailbox.provider })
       .from(mailbox)
       .where(eq(mailbox.id, input.row.mailboxId))
-      .for("update");
+      .for("no key update");
     const [current] = await tx
       .select()
       .from(mailSnooze)
@@ -1148,7 +1148,7 @@ export const dispatchMailSnooze = async (
       .select({ id: mailbox.id })
       .from(mailbox)
       .where(eq(mailbox.id, scope.mailboxId))
-      .for("update");
+      .for("no key update");
     const [current] = await tx
       .select()
       .from(mailSnooze)
@@ -1436,7 +1436,7 @@ export const dispatchMailSnooze = async (
             .select({ id: mailbox.id })
             .from(mailbox)
             .where(eq(mailbox.id, dispatchRow.mailboxId))
-            .for("update");
+            .for("no key update");
           const [current] = await tx
             .select()
             .from(mailSnooze)
@@ -1802,7 +1802,7 @@ export const dispatchMailSnooze = async (
           .select({ id: mailbox.id })
           .from(mailbox)
           .where(eq(mailbox.id, scope.mailboxId))
-          .for("update");
+          .for("no key update");
       }
       const changed = await tx
         .update(mailSnooze)
@@ -1913,7 +1913,7 @@ export const handleSnoozeInbound = async (input: {
       .select({ id: mailbox.id })
       .from(mailbox)
       .where(eq(mailbox.id, input.mailboxId))
-      .for("update");
+      .for("no key update");
     const [current] = await tx
       .select()
       .from(mailSnooze)

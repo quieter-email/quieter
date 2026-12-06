@@ -142,6 +142,7 @@ export const createUnifiedInboxActions = ({
     const outcome: BulkConversationOutcome = {
       appliedThreadIds: [],
       failed: 0,
+      queuedJobs: [],
       uncertain: 0,
     };
     const results = await Promise.allSettled(
@@ -165,6 +166,9 @@ export const createUnifiedInboxActions = ({
               }
             }
             outcome.failed += result?.failed ?? 0;
+            if (result?.queuedJobs !== undefined) {
+              outcome.queuedJobs?.push(...result.queuedJobs);
+            }
             outcome.uncertain += result?.uncertain ?? 0;
           } catch (error) {
             outcome.failed += sourceThreads.length;
@@ -176,10 +180,10 @@ export const createUnifiedInboxActions = ({
     const failure = results.find((result) => result.status === "rejected");
     if (
       failure &&
-      (outcome.appliedThreadIds.length === 0 ||
-        action === "deleteDrafts" ||
-        action === "markThreadsDone" ||
-        action === "returnThreadsToInbox")
+      (action === "deleteDrafts" ||
+        (outcome.appliedThreadIds.length === 0 &&
+          outcome.queuedJobs?.length === 0 &&
+          outcome.uncertain === 0))
     ) {
       throw failure.reason instanceof Error
         ? failure.reason
@@ -347,9 +351,8 @@ export const createUnifiedInboxActions = ({
       await runBulkAction("markThreadsAsSpam", threads),
     markThreadsAsUnread: async (threads) =>
       await runBulkAction("markThreadsAsUnread", threads),
-    markThreadsDone: async (threads) => {
-      await runBulkAction("markThreadsDone", threads);
-    },
+    markThreadsDone: async (threads) =>
+      await runBulkAction("markThreadsDone", threads),
     moveMessageToTrash: async (id) => {
       await runMessageAction("moveMessageToTrash", id);
     },
@@ -368,9 +371,8 @@ export const createUnifiedInboxActions = ({
     returnThreadToInbox: async (id) => {
       await runThreadAction("returnThreadToInbox", id);
     },
-    returnThreadsToInbox: async (threads) => {
-      await runBulkAction("returnThreadsToInbox", threads);
-    },
+    returnThreadsToInbox: async (threads) =>
+      await runBulkAction("returnThreadsToInbox", threads),
     setThreadImportance: async (id, important) => {
       const context = contextsByThreadId.get(id);
       const original = originalThreadById.get(id);

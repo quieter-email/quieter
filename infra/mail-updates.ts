@@ -60,6 +60,7 @@ export const createMailUpdateResources = (
       appDatabase,
       requireSecretResource(secretResources, "GMAIL_LIVE_SYNC_TOKEN_SECRET"),
       requireSecretBinding(secretBindings, "GMAIL_LIVE_SYNC_TOKEN_SECRET"),
+      requireSecretResource(secretResources, "SENTRY_DSN"),
       requireSecretBinding(secretBindings, "SENTRY_DSN"),
     ],
     migrations: [

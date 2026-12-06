@@ -32,6 +32,7 @@ import type {
   BulkMailProviderPlan,
   BulkMailTarget,
 } from "./bulk-job-provider";
+import { gmailPlacementPlanQuota } from "./bulk-job-provider-gmail";
 import { BulkMailWriteUnavailableError } from "./bulk-job-provider-model";
 import type { BulkMailJobRow } from "./bulk-job-service";
 import { flushBulkMailboxRefresh } from "./bulk-mail-refresh";
@@ -260,6 +261,7 @@ const terminateBulkMailJob = async (
   );
   await dismissBulkMailLease(job, {
     batchProgress: null,
+    cursor: null,
     error: error ?? null,
     processed: job.processed + partialRestore,
     status,
@@ -322,6 +324,7 @@ const persistBulkMailPage = async (
       await tx
         .update(bulkMailJob)
         .set({
+          cursor: null,
           leaseId: null,
           leasedUntil: null,
           status: "stopped",
@@ -350,15 +353,45 @@ const persistBulkMailPage = async (
         }
       }
     }
-    const matched = job.matched + candidates.size;
+    const unavailable = page.unavailable ?? 0;
+    const matched = job.matched + candidates.size + unavailable;
     if (matched > getBulkMailProviderTargetLimit(input)) {
       throw new ORPCError("BAD_REQUEST", {
         message: "Too many messages match this action. Narrow your search.",
       });
     }
-    const targets = [...candidates.entries()];
     const batchSize = getBulkMailProviderBatchSize(input);
     let { batchCount } = job;
+    if (
+      input.scope.selection === "conversations" &&
+      batchCount > 0 &&
+      candidates.size > 0
+    ) {
+      const lastBatch = and(
+        eq(bulkMailBatch.jobId, job.id),
+        eq(bulkMailBatch.sequence, batchCount - 1)
+      );
+      const [last] = await tx
+        .select({ targets: bulkMailBatch.targets })
+        .from(bulkMailBatch)
+        .where(lastBatch);
+      if (last !== undefined) {
+        const available = batchSize - Object.keys(last.targets).length;
+        const appended = [...candidates.entries()].slice(0, available);
+        if (appended.length > 0) {
+          await tx
+            .update(bulkMailBatch)
+            .set({
+              targets: { ...last.targets, ...Object.fromEntries(appended) },
+            })
+            .where(lastBatch);
+          for (const [id] of appended) {
+            candidates.delete(id);
+          }
+        }
+      }
+    }
+    const targets = [...candidates.entries()];
     const batches: (typeof bulkMailBatch.$inferInsert)[] = [];
     for (let offset = 0; offset < targets.length; offset += batchSize) {
       batches.push({
@@ -373,7 +406,7 @@ const persistBulkMailPage = async (
     }
     let status: BulkMailJobRow["status"] = "preparing";
     if (page.nextCursor === null) {
-      if (matched === 0) {
+      if (batchCount === 0) {
         status = "completed";
       } else {
         status =
@@ -394,7 +427,9 @@ const persistBulkMailPage = async (
         leasedUntil: null,
         matched,
         nextRunAt: now,
+        processed: job.processed + unavailable,
         retries: 0,
+        skipped: job.skipped + unavailable,
         status,
         updatedAt: now,
       })
@@ -628,7 +663,16 @@ const runClaimedJob = async (job: JobLease, run: BulkMailRun["runGmail"]) => {
     };
     const page =
       context.provider === "gmail"
-        ? await run({ ...context, quotaUnits: 90 }, prepare)
+        ? await run(
+            {
+              ...context,
+              quotaUnits:
+                plan.scope.selection === "conversations"
+                  ? gmailPlacementPlanQuota
+                  : 90,
+            },
+            prepare
+          )
         : await prepare();
     await persistBulkMailPage(job, plan, page);
   } catch (error) {

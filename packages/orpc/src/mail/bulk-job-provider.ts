@@ -1,4 +1,5 @@
 import { ORPCError } from "@orpc/server";
+import { MAX_PLACEMENT_MESSAGES } from "@quieter/mail/bulk-jobs";
 
 import {
   applyGmailBulkMailBatch,
@@ -62,7 +63,10 @@ export const getBulkMailGmailApplyQuotaUnits = (
 };
 
 export const getBulkMailProviderTargetLimit = (input: BulkMailProviderPlan) => {
-  const { action, context } = input;
+  const { action, context, scope } = input;
+  if (scope.selection === "conversations") {
+    return MAX_PLACEMENT_MESSAGES;
+  }
   if (action.kind === "move-trash" || action.kind === "restore") {
     return context.provider === "gmail" ? 500 : 10_000;
   }
