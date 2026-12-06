@@ -76,7 +76,10 @@ export const shouldRetryOrpcError = (failureCount: number, error: unknown) => {
   }
 
   const candidate = error as OrpcErrorLike;
-  if (candidate.code === "NOT_FOUND") {
+  if (
+    candidate.code === "NOT_FOUND" ||
+    candidate.code === "MAIL_PROVIDER_UNAVAILABLE"
+  ) {
     return false;
   }
   if (typeof candidate.status === "number" && candidate.status < 500) {

@@ -664,16 +664,25 @@ const runClaimedJob = async (job: JobLease, run: BulkMailRun["runGmail"]) => {
       return;
     }
     reportError(error, { operation: "bulk-mail-job:step" });
+    const failure = classifyGmailRequestError(error, { automaticRetry: true });
+    const outage =
+      failure?.code === "MAIL_PROVIDER_UNAVAILABLE" ? failure : undefined;
     if (job.retries < maxRetries) {
-      await retryBulkMailJob(job);
+      const delay = outage?.data.retryAfter;
+      await retryBulkMailJob(
+        job,
+        delay === undefined ? undefined : Date.now() + delay * 1000,
+        outage?.message
+      );
       return;
     }
-    await terminateBulkMailJob(
-      job,
-      "failed",
-      classifyGmailRequestError(error)?.message ??
-        "This bulk action could not continue."
-    );
+    let message = "This bulk action could not continue.";
+    if (outage !== undefined) {
+      message = "Gmail was temporarily unavailable. The bulk action stopped.";
+    } else if (failure?.code === "FORBIDDEN") {
+      ({ message } = failure);
+    }
+    await terminateBulkMailJob(job, "failed", message);
   }
 };
 
