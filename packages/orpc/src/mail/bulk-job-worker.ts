@@ -13,6 +13,7 @@ import {
 import { reportError } from "@quieter/observability";
 import { and, asc, eq, gt, inArray, isNull, lte, or, sql } from "drizzle-orm";
 
+import { classifyGmailRequestError } from "../gmail-errors";
 import {
   authorizeBulkMail,
   authorizeBulkMailMcpGrant,
@@ -423,11 +424,15 @@ const retryBulkMailJob = async (
   );
 };
 
-const deferBulkMailJob = async (job: JobLease, retryAt: number) => {
+const deferBulkMailJob = async (
+  job: JobLease,
+  retryAt: number,
+  message?: string
+) => {
   await dismissBulkMailLease(
     job,
     {
-      error: null,
+      error: message ?? null,
       nextRunAt: new Date(Math.max(Date.now() + 500, retryAt)),
       status: job.status,
     },
@@ -640,7 +645,14 @@ const runClaimedJob = async (job: JobLease, run: BulkMailRun["runGmail"]) => {
       isGmailRateLimitedError(error) &&
       (job.status === "preparing" || error.status < 500)
     ) {
-      await deferBulkMailJob(job, Date.now() + (error.retryAfterMs ?? 60_000));
+      const failure = classifyGmailRequestError(error, {
+        automaticRetry: true,
+      });
+      await deferBulkMailJob(
+        job,
+        Date.now() + (error.retryAfterMs ?? 60_000),
+        failure?.message
+      );
       return;
     }
     if (error instanceof ORPCError) {
@@ -652,15 +664,25 @@ const runClaimedJob = async (job: JobLease, run: BulkMailRun["runGmail"]) => {
       return;
     }
     reportError(error, { operation: "bulk-mail-job:step" });
+    const failure = classifyGmailRequestError(error, { automaticRetry: true });
+    const outage =
+      failure?.code === "MAIL_PROVIDER_UNAVAILABLE" ? failure : undefined;
     if (job.retries < maxRetries) {
-      await retryBulkMailJob(job);
+      const delay = outage?.data.retryAfter;
+      await retryBulkMailJob(
+        job,
+        delay === undefined ? undefined : Date.now() + delay * 1000,
+        outage?.message
+      );
       return;
     }
-    await terminateBulkMailJob(
-      job,
-      "failed",
-      "This bulk action could not continue."
-    );
+    let message = "This bulk action could not continue.";
+    if (outage !== undefined) {
+      message = "Gmail was temporarily unavailable. The bulk action stopped.";
+    } else if (failure?.code === "FORBIDDEN") {
+      ({ message } = failure);
+    }
+    await terminateBulkMailJob(job, "failed", message);
   }
 };
 

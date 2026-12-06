@@ -1,3 +1,5 @@
+import { ORPCError } from "@orpc/client";
+import { mailProviderUnavailableErrorDataSchema } from "@quieter/orpc/errors";
 import type { MailboxScopeRepairRequiredErrorData } from "@quieter/orpc/errors";
 
 type OrpcErrorLike = {
@@ -67,6 +69,18 @@ export const isSuppressedRecipientError = (error: unknown) => {
   return candidate.code === "UNPROCESSABLE_CONTENT" || candidate.status === 422;
 };
 
+export const getMailProviderUnavailableData = (error: unknown) => {
+  if (
+    !(error instanceof ORPCError) ||
+    error.code !== "MAIL_PROVIDER_UNAVAILABLE" ||
+    error.status !== 503
+  ) {
+    return null;
+  }
+  const parsed = mailProviderUnavailableErrorDataSchema.safeParse(error.data);
+  return parsed.success ? parsed.data : null;
+};
+
 export const shouldRetryOrpcError = (failureCount: number, error: unknown) => {
   if (isMailboxScopeRepairRequiredError(error)) {
     return false;
@@ -76,7 +90,10 @@ export const shouldRetryOrpcError = (failureCount: number, error: unknown) => {
   }
 
   const candidate = error as OrpcErrorLike;
-  if (candidate.code === "NOT_FOUND") {
+  if (
+    candidate.code === "NOT_FOUND" ||
+    candidate.code === "MAIL_PROVIDER_UNAVAILABLE"
+  ) {
     return false;
   }
   if (typeof candidate.status === "number" && candidate.status < 500) {

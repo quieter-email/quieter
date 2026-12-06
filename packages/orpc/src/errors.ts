@@ -5,6 +5,11 @@ export const rateLimitedErrorDataSchema = z.object({
   retryAfter: z.number().int().nonnegative(),
 });
 
+export const mailProviderUnavailableErrorDataSchema = z.object({
+  provider: z.literal("gmail"),
+  retryAfter: z.number().int().nonnegative().optional(),
+});
+
 export const mailboxScopeRepairRequiredErrorDataSchema = z.object({
   emailAddress: z.string().min(1),
   mailboxId: z.string().min(1),
@@ -15,6 +20,10 @@ export const orpcErrorMap = {
   MAILBOX_SCOPE_REPAIR_REQUIRED: {
     data: mailboxScopeRepairRequiredErrorDataSchema,
     status: 409,
+  },
+  MAIL_PROVIDER_UNAVAILABLE: {
+    data: mailProviderUnavailableErrorDataSchema,
+    status: 503,
   },
   NOT_FOUND: {},
   RATE_LIMITED: {

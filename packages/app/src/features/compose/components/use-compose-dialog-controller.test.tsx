@@ -132,7 +132,8 @@ vi.mock(import("@quieter/app/lib/auth"), async (importOriginal) => {
     },
   } satisfies typeof actual;
 });
-vi.mock(import("@quieter/app/lib/error-toast"), () => ({
+vi.mock(import("@quieter/app/lib/error-toast"), async (importOriginal) => ({
+  ...(await importOriginal()),
   toastError: boundary.toastError,
 }));
 vi.mock(import("@quieter/ui/toast"), async (importOriginal) => {
