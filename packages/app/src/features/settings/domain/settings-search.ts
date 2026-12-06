@@ -74,6 +74,15 @@ export const SETTINGS_SEARCH_ENTRIES: readonly SettingsSearchEntry[] = [
     title: "Default mailbox",
   },
   {
+    description: "Preferences / Mail",
+    id: "important-mail",
+    keywords: "important mail priority flag ai automatic classification",
+    scope: "personal",
+    section: "important-mail",
+    tab: "overview",
+    title: "Important mail",
+  },
+  {
     description: "Appearance / Theme",
     id: "theme",
     keywords:

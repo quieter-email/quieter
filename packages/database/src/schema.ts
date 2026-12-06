@@ -402,6 +402,7 @@ export const user = pgTable("user", {
   emailVerified: boolean("emailVerified").notNull(),
   id: text("id").primaryKey(),
   image: text("image"),
+  importantMailEnabled: boolean("importantMailEnabled"),
   mailboxSwitcherOrder: jsonb(
     "mailboxSwitcherOrder"
   ).$type<MailboxSwitcherOrder>(),

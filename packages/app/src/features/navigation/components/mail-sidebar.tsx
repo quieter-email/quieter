@@ -44,6 +44,7 @@ import { LayoutGroup, LazyMotion, domMax, m } from "motion/react";
 import { useCallback, useState } from "react";
 import type { ReactNode } from "react";
 
+import { useAccountPreferences } from "../../settings/components/account-date-time-provider";
 import {
   SIDEBAR_MAIL,
   SIDEBAR_SECTIONS,
@@ -156,6 +157,11 @@ const SidebarInboxSection = ({
   | "selectedView"
 > & { customizing: boolean; setCustomizing: (open: boolean) => void }) => {
   const queryClient = useQueryClient();
+  const { data: accountPreferences } = useAccountPreferences();
+  const mailboxItems = getSidebarMailItems(
+    selectedMailboxProvider,
+    accountPreferences?.importantMailEnabled ?? true
+  );
   const { preferences, updatePreferences } = useSidebarPreferences(userId);
   const [labelItems, setLabelItems] = useState<
     Record<string, readonly SidebarEntry[]>
@@ -371,14 +377,14 @@ const SidebarInboxSection = ({
         }}
         embedded={embedded === true}
         mailboxId={selectedMailboxId}
-        mailboxProvider={selectedMailboxProvider}
+        mailboxItems={mailboxItems}
         onRequestClose={onRequestClose}
         onSelectMailbox={onSelectMailbox}
         selectedMailbox={selectedMailbox}
       />
     ),
     id: SIDEBAR_MAIL,
-    items: getSidebarMailItems(selectedMailboxProvider),
+    items: mailboxItems,
     label: "Mail",
     orderKey: SIDEBAR_MAIL,
   });

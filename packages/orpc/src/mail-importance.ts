@@ -81,6 +81,10 @@ import { deferBulkMailboxRefresh } from "./mail/bulk-mail-refresh";
 import { appendMailboxChange, publishMailboxChange } from "./mailbox-changes";
 import { mailboxAutomationFilter } from "./mailbox/automation-scope";
 import type { MailboxAutomationScope } from "./mailbox/automation-scope";
+import {
+  isMailboxImportanceEnabled,
+  mailboxAllowsImportance,
+} from "./mailbox/importance-preference";
 import { assertAccessibleMailbox } from "./mailbox/service";
 
 const CLASSIFIER_VERSION = "1";
@@ -169,6 +173,9 @@ export const ensureMailImportanceWork = async (
   database: DatabaseExecutor,
   input: ImportanceSource
 ) => {
+  if (!(await isMailboxImportanceEnabled(database, input.mailboxId))) {
+    return false;
+  }
   const values = importanceWorkValues(input);
   const { contentHash, updatedAt: now } = values;
   await database
@@ -195,6 +202,7 @@ export const ensureMailImportanceWork = async (
         mailMessageImportance.messageId,
       ],
     });
+  return true;
 };
 
 const loadImportanceSources = async (
@@ -768,6 +776,7 @@ export const backfillMissingMailImportanceWork = async (
         input.provider === undefined
           ? undefined
           : eq(mailbox.provider, input.provider),
+        mailboxAllowsImportance(mailbox.id),
         sql`(
     exists (select 1 from ${gmailCapturedMessage} c where c."mailboxId" = ${mailbox.id} and c."deletedAt" is null and c.source <> 'search' and not (${gmailCapturedLabelIds(sql`c.snapshot`)} ?| array['SENT','DRAFT']) and not exists (select 1 from ${mailMessageImportance} i where i."mailboxId" = c."mailboxId" and i."messageId" = c."messageId"))
     or exists (select 1 from ${managedMailMessage} m where m."mailboxId" = ${mailbox.id} and m.direction = 'inbound' and not exists (select 1 from ${mailMessageImportance} i where i."mailboxId" = m."mailboxId" and i."messageId" = m.id))
@@ -811,14 +820,14 @@ export const backfillMissingMailImportanceWork = async (
       if (labelIds.some((label) => ["SENT", "DRAFT"].includes(label))) {
         continue;
       }
-      await ensureMailImportanceWork(db, {
+      const queued = await ensureMailImportanceWork(db, {
         mailboxId: box.id,
         message: { ...snapshot, labelIds },
         messageId: source.messageId,
         receivedAt: new Date(Number(snapshot.internalDate) || Date.now()),
         threadId: snapshot.threadId,
       });
-      created += 1;
+      created += Number(queued);
     }
     const managed = await db
       .select({ source: managedMailMessage })
@@ -839,14 +848,14 @@ export const backfillMissingMailImportanceWork = async (
       )
       .limit(limit);
     for (const { source } of managed) {
-      await ensureMailImportanceWork(db, {
+      const queued = await ensureMailImportanceWork(db, {
         mailboxId: box.id,
         message: source,
         messageId: source.id,
         receivedAt: source.sentAt,
         threadId: source.threadId,
       });
-      created += 1;
+      created += Number(queued);
     }
   }
   return created;
@@ -868,6 +877,7 @@ export const processPendingMailImportance = async (
         .where(
           and(
             mailboxAutomationFilter(mailMessageImportance.mailboxId, input),
+            mailboxAllowsImportance(mailMessageImportance.mailboxId),
             inArray(mailMessageImportance.state, [
               "pending",
               "processing",
@@ -914,6 +924,16 @@ export const processPendingMailImportance = async (
       eq(mailMessageImportance.contentHash, job.contentHash),
       gt(mailMessageImportance.leaseExpiresAt, sql`now()`)
     );
+    const releaseIfDisabled = async () => {
+      if (await isMailboxImportanceEnabled(db, job.mailboxId)) {
+        return false;
+      }
+      await db
+        .update(mailMessageImportance)
+        .set({ leaseExpiresAt: null, leaseId: null, state: job.state })
+        .where(claim);
+      return true;
+    };
     let usage: AiUsageReport | undefined;
     let attemptId: string | undefined;
     try {
@@ -967,6 +987,9 @@ export const processPendingMailImportance = async (
       const memoryActor = await getMailboxMemoryActor({
         mailboxId: job.mailboxId,
       });
+      if (await releaseIfDisabled()) {
+        continue;
+      }
       const context =
         memoryActor === null
           ? null
@@ -977,7 +1000,17 @@ export const processPendingMailImportance = async (
               semantic: { billingMailboxId: job.mailboxId },
               userId: memoryActor.userId,
             });
-      attemptId = randomUUID();
+      const classificationId = randomUUID();
+      const billing = await createMailboxAiBillingContext({
+        externalId: `importance:${classificationId}`,
+        mailboxId: job.mailboxId,
+        usageKind: "importance",
+        userId: owner.userId,
+      });
+      if (await releaseIfDisabled()) {
+        continue;
+      }
+      attemptId = classificationId;
       await db.insert(mailImportanceAttempt).values({
         createdAt: new Date(),
         id: attemptId,
@@ -988,12 +1021,7 @@ export const processPendingMailImportance = async (
         userId: owner.userId,
       });
       const decision = await classifyMailImportance({
-        billing: await createMailboxAiBillingContext({
-          externalId: `importance:${attemptId}`,
-          mailboxId: job.mailboxId,
-          usageKind: "importance",
-          userId: owner.userId,
-        }),
+        billing,
         context: context === null ? null : serializeAiAgentContext(context),
         message: source.message,
         onUsage: (report) => {

@@ -26,8 +26,8 @@ type Actions = {
 
 export const orpcActions = {
   accountPreferences: {
-    get: ["read", "Read account time and date preferences."],
-    update: ["write", "Set account time format or first day of the week."],
+    get: ["read", "Read account preferences."],
+    update: ["write", "Change account preferences."],
   },
   ai: {
     deleteMemory: ["bulk_delete", "Delete all personal AI memory."],

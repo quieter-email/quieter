@@ -24,11 +24,23 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@quieter/ui/select";
+import { Switch, SwitchThumb } from "@quieter/ui/switch";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+
+import {
+  useAccountPreferences,
+  useUpdateAccountPreferences,
+} from "./account-date-time-provider";
 
 export const DefaultMailboxSetting = () => {
   const userId = authClient.useSession().data?.user.id ?? "";
   const defaultView = useDefaultView(userId);
+  const { data: preferences } = useAccountPreferences(Boolean(userId));
+  const updatePreferences = useUpdateAccountPreferences("important-mail");
+  const importantMailEnabled = preferences?.importantMailEnabled ?? true;
+  const defaultViewOptions = importantMailEnabled
+    ? DEFAULT_VIEW_OPTIONS
+    : DEFAULT_VIEW_OPTIONS.filter((option) => option.value !== "important");
   const queryClient = useQueryClient();
   const { data, error, isError, isPending, refetch } = useQuery(
     mailboxesQueryOptions()
@@ -73,16 +85,20 @@ export const DefaultMailboxSetting = () => {
             action={
               <Select
                 disabled={!userId}
-                items={DEFAULT_VIEW_OPTIONS}
+                items={defaultViewOptions}
                 onValueChange={(value) => {
-                  const option = DEFAULT_VIEW_OPTIONS.find(
+                  const option = defaultViewOptions.find(
                     (item) => item.value === value
                   );
                   if (option) {
                     setDefaultView(userId, option.value);
                   }
                 }}
-                value={defaultView}
+                value={
+                  !importantMailEnabled && defaultView === "important"
+                    ? "inbox"
+                    : defaultView
+                }
               >
                 <SelectTrigger
                   aria-label="Default view"
@@ -93,7 +109,7 @@ export const DefaultMailboxSetting = () => {
                 </SelectTrigger>
                 <SelectContent align="end">
                   <SelectList>
-                    {DEFAULT_VIEW_OPTIONS.map((option) => (
+                    {defaultViewOptions.map((option) => (
                       <SelectItem key={option.value} value={option.value}>
                         {option.label}
                       </SelectItem>
@@ -147,6 +163,27 @@ export const DefaultMailboxSetting = () => {
             title="Default mailbox"
           >
             Choose which mailbox to use when opening mail.
+          </SettingsRow>
+          <SettingsRow
+            action={
+              <Switch
+                aria-label="Important mail"
+                checked={importantMailEnabled}
+                disabled={preferences === undefined}
+                onCheckedChange={(enabled) => {
+                  updatePreferences.mutate({ importantMailEnabled: enabled });
+                }}
+                pending={updatePreferences.isPending}
+                size="sm"
+              >
+                <SwitchThumb />
+              </Switch>
+            }
+            anchor="important-mail"
+            title="Important mail"
+          >
+            Show the Important view and let AI identify important messages in
+            mailboxes you own and shared mailboxes you pay for.
           </SettingsRow>
         </SettingsRows>
       )}
