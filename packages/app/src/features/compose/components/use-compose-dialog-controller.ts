@@ -61,6 +61,7 @@ import {
 } from "@quieter/app/lib/managed-mail/demo-managed-mail";
 import { orpc, rpc } from "@quieter/app/lib/orpc";
 import {
+  getMailProviderUnavailableData,
   isSuppressedRecipientError,
   shouldRetryOrpcError,
 } from "@quieter/app/lib/orpc-errors";
@@ -338,7 +339,7 @@ export const useComposeDialogController = ({
   const senderSourceUnavailableRef = useRef(false);
   const draftRevisionRef = useRef(0);
   const restoredDraftRevisionRef = useRef(0);
-  const retryableSaveErrorRef = useRef(false);
+  const nextDraftSaveRetryAtRef = useRef<number | null>(null);
   const saveErrorReportedRef = useRef(false);
   const saveConflictRef = useRef(false);
   const scheduleSucceededRef = useRef(false);
@@ -1186,7 +1187,11 @@ export const useComposeDialogController = ({
       if (!isCurrentComposeAction(action, { allowNewerEdits: true })) {
         return false;
       }
-      retryableSaveErrorRef.current = shouldRetryOrpcError(0, error);
+      const outage = getMailProviderUnavailableData(error);
+      nextDraftSaveRetryAtRef.current =
+        outage !== null || shouldRetryOrpcError(0, error)
+          ? Date.now() + (outage?.retryAfter ?? 0) * 1000
+          : null;
       const data =
         typeof error === "object" && error !== null && "data" in error
           ? error.data
@@ -1232,7 +1237,7 @@ export const useComposeDialogController = ({
     lastSavedDraftRef.current = saved;
     needsSaveRef.current = false;
     recoveredChangesRef.current = false;
-    retryableSaveErrorRef.current = false;
+    nextDraftSaveRetryAtRef.current = null;
     saveErrorReportedRef.current = false;
     saveConflictRef.current = false;
     setCanSaveDraftCopy(false);
@@ -1312,17 +1317,23 @@ export const useComposeDialogController = ({
         return false;
       }
     }
-    if (
-      background &&
-      (finishingRef.current ||
+    if (background) {
+      if (
+        finishingRef.current ||
         draftClosedRef.current ||
         activeDraftRef.current.assistantUnsaved === true ||
         activeDraftRef.current.sendUncertain === true ||
-        activeDraftRef.current.saveStatus === "sending" ||
-        (activeDraftRef.current.saveStatus === "error" &&
-          !retryableSaveErrorRef.current))
-    ) {
-      return true;
+        activeDraftRef.current.saveStatus === "sending"
+      ) {
+        return true;
+      }
+      const retryAt = nextDraftSaveRetryAtRef.current;
+      if (activeDraftRef.current.saveStatus === "error" && retryAt === null) {
+        return true;
+      }
+      if (retryAt !== null && Date.now() < retryAt) {
+        return false;
+      }
     }
     const saving = persistDraftSnapshot(hydrateAttachments, authorizeProposal);
     savingRef.current = saving;
@@ -1505,7 +1516,7 @@ export const useComposeDialogController = ({
         activeDraftRef.current.sendUncertain !== true &&
         activeDraftRef.current.saveStatus !== "sending" &&
         (activeDraftRef.current.saveStatus !== "error" ||
-          retryableSaveErrorRef.current)
+          nextDraftSaveRetryAtRef.current !== null)
       ) {
         return await persistCurrentDraft({ background: true });
       }

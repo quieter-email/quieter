@@ -1,6 +1,5 @@
-import { ORPCError } from "@orpc/client";
 import { isExpectedClientError } from "@quieter/app/lib/client-error-reporting";
-import { mailProviderUnavailableErrorDataSchema } from "@quieter/orpc/errors";
+import { getMailProviderUnavailableData } from "@quieter/app/lib/orpc-errors";
 import { toast } from "@quieter/ui/toast";
 import * as Sentry from "@sentry/react";
 
@@ -36,12 +35,7 @@ export const describeActionError = (
       ) {
         return { expected: true, message: candidate.message };
       }
-      if (
-        candidate.status === 503 &&
-        current instanceof ORPCError &&
-        current.code === "MAIL_PROVIDER_UNAVAILABLE" &&
-        mailProviderUnavailableErrorDataSchema.safeParse(current.data).success
-      ) {
+      if (getMailProviderUnavailableData(current) !== null) {
         return {
           expected: true,
           message: `Gmail is temporarily unavailable. ${confirmationGuidance ?? "Try again shortly."}`,
