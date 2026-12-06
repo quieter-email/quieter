@@ -23,6 +23,7 @@ import {
 } from "@quieter/gmail";
 import {
   getMailConversationFolder,
+  isInboxPlacementMessage,
   isIncomingConversationMessage,
   isIncomingInboxMessage,
   MAILBOX_LABELS,
@@ -327,7 +328,6 @@ const prepareGmailBulkSearch = async (
       ? ["-in:inbox"]
       : []),
     ...(scope.folder === "done" ||
-    action.kind === "done" ||
     action.kind === "mark-important" ||
     action.kind === "move-spam" ||
     action.kind === "return-to-inbox"
@@ -575,7 +575,7 @@ const matchesGmailBulkTarget = (
   }
   switch (action.kind) {
     case "done": {
-      return isIncomingInboxMessage({ labelIds });
+      return isInboxPlacementMessage({ labelIds });
     }
     case "return-to-inbox": {
       return incoming && !inbox;
