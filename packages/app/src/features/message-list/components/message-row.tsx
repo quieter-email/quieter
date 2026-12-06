@@ -717,7 +717,7 @@ const MessageRowSurface = ({
                 : scheduledLabel
             }
             aria-current={isActive ? "true" : undefined}
-            className={mailListRowParts.trigger}
+            className={mailListRowParts.listTrigger}
             data-message-row-trigger
             onClick={handleRowClick}
             onKeyDown={handleRowKeyDown}
