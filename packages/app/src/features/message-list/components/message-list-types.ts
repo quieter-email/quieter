@@ -47,6 +47,7 @@ export type MessageListProps = {
   hasNextPage: boolean;
   hasPendingSources?: boolean;
   headerAddon?: ReactNode;
+  inboxZeroMailboxIds?: readonly string[];
   isError: boolean;
   isFetchingNextPage: boolean;
   isPending: boolean;

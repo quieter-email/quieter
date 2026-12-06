@@ -40,6 +40,8 @@ import {
   useState,
 } from "react";
 
+import { InboxZeroState } from "./inbox-zero-state";
+import { useInboxZero } from "./use-inbox-zero";
 import {
   getEmptyMessageLabel,
   getMessageListScrollAnchor as getScrollAnchor,
@@ -87,6 +89,7 @@ export const MessageListScrollPane = ({
   const queryClient = useQueryClient();
   const mobileDoneAction = useMobileDoneActionForViewport();
   const isLoadingEmptyMessages = threadedMessages.length === 0 && isPending;
+  const inboxZero = useInboxZero(list, threadedMessages.length > 0);
   const preloaderRef = useRef<ReturnType<typeof attachThreadPreloader> | null>(
     null
   );
@@ -809,6 +812,37 @@ export const MessageListScrollPane = ({
     list.activeMailbox,
     list.searchQuery
   );
+  const showEmptyState =
+    !isLoadingEmptyMessages &&
+    !list.isError &&
+    !list.hasNextPage &&
+    list.suppressEmptyState !== true &&
+    leadingRowsHeight === 0 &&
+    threadedMessages.length === 0;
+  let emptyState: ReactNode = null;
+  if (showEmptyState && inboxZero?.pending !== true) {
+    if (inboxZero !== null) {
+      emptyState = (
+        <InboxZeroState
+          animate={inboxZero.animate}
+          variant={inboxZero.variant}
+        />
+      );
+    } else if (emptyAction === undefined || emptyAction === null) {
+      emptyState = (
+        <p className="px-2 py-8 text-center text-body text-muted-fg">
+          {emptyMessageLabel}
+        </p>
+      );
+    } else {
+      emptyState = (
+        <div className="flex flex-col items-center gap-3 px-4 py-8 text-center">
+          <p className="text-body text-muted-fg">{emptyMessageLabel}</p>
+          {emptyAction}
+        </div>
+      );
+    }
+  }
 
   return (
     <div
@@ -1030,22 +1064,12 @@ export const MessageListScrollPane = ({
         </div>
       )}
 
-      {!isLoadingEmptyMessages &&
-        !list.isError &&
-        !list.hasNextPage &&
-        list.suppressEmptyState !== true &&
-        leadingRowsHeight === 0 &&
-        threadedMessages.length === 0 &&
-        (emptyAction === undefined || emptyAction === null ? (
-          <p className="px-2 py-8 text-center text-body text-muted-fg">
-            {emptyMessageLabel}
-          </p>
-        ) : (
-          <div className="flex flex-col items-center gap-3 px-4 py-8 text-center">
-            <p className="text-body text-muted-fg">{emptyMessageLabel}</p>
-            {emptyAction}
-          </div>
-        ))}
+      {emptyState}
+      <output className="sr-only">
+        {showEmptyState && inboxZero?.animate === true && !inboxZero.pending
+          ? "Inbox Zero. Everything is handled."
+          : ""}
+      </output>
 
       {!list.isError &&
         list.hasNextPage &&
