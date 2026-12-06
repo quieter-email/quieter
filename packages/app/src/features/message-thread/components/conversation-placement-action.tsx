@@ -2,6 +2,7 @@
 
 import { AlarmClockIcon } from "@hugeicons/core-free-icons";
 import type { IconSvgElement } from "@hugeicons/react";
+import { ShortcutHint } from "@quieter/app/features/hotkeys/components/shortcut-hint";
 import { Button } from "@quieter/ui/button";
 import { Icon } from "@quieter/ui/icon";
 import { IconButtonTooltip } from "@quieter/ui/icon-button-tooltip";
@@ -35,7 +36,10 @@ export const ConversationPlacementAction = ({
 
   if (snooze === undefined) {
     return (
-      <IconButtonTooltip label={label}>
+      <IconButtonTooltip
+        label={label}
+        shortcut={!disabled && <ShortcutHint shortcutId="detail-done" />}
+      >
         <Button
           aria-label={label}
           chrome="toolbar"
@@ -100,8 +104,12 @@ export const ConversationPlacementAction = ({
       >
         <PopoverTitle className="sr-only">{label}</PopoverTitle>
         <div className="flex items-center gap-2">
-          <span aria-hidden className="ps-2 text-caption text-muted-fg">
+          <span
+            aria-hidden
+            className="inline-flex items-center gap-2 ps-2 text-caption text-muted-fg"
+          >
             {label}
+            <ShortcutHint shortcutId="detail-done" />
           </span>
           <Button
             onClick={() => {

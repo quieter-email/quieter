@@ -15,18 +15,7 @@ import type { MailboxCategory } from "@quieter/app/lib/mail";
 
 import { useRegisterCommands } from "../../hotkeys/components/command-palette-context";
 import type { AppCommand } from "../../hotkeys/domain/app-commands";
-import type { KeyboardShortcutId } from "../../hotkeys/domain/keyboard-shortcuts";
 import type { MessageListBulkAction } from "./message-list-types";
-
-const actionShortcuts: ReadonlyMap<string, KeyboardShortcutId> = new Map([
-  ["mark-threads-done", "list-done"],
-  ["return-threads-to-inbox", "list-done"],
-  ["toggle-importance", "list-important"],
-  ["mark-threads-read", "list-mark-read"],
-  ["mark-threads-unread", "list-mark-unread"],
-  ["mark-threads-spam", "list-spam"],
-  ["move-threads-trash", "list-trash"],
-]);
 
 const actionKeywords: ReadonlyMap<string, string> = new Map([
   ["mark-threads-done", "done archive finish"],
@@ -225,7 +214,7 @@ export const useMessageListCommands = ({
           id: action.id,
           keywords: actionKeywords.get(action.id),
           label: action.label,
-          shortcutId: actionShortcuts.get(action.id),
+          shortcutId: action.shortcutId,
           tone: action.destructive === true ? "destructive" : undefined,
           ...(unavailableReason === null && action.onSelect !== undefined
             ? { execute: action.onSelect, state: "available" }

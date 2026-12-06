@@ -148,8 +148,8 @@ export const AppearanceSettingsPanel = () => {
           anchor="show-shortcut-hints"
           title="Show shortcut hints"
         >
-          Show keyboard shortcuts beside buttons and sidebar items on this
-          device. Shortcuts still work when hints are hidden.
+          Show keyboard shortcuts beside actions in menus, toolbars, and the
+          sidebar on this device. Shortcuts still work when hints are hidden.
         </SettingsRow>
         <SettingsRow
           action={

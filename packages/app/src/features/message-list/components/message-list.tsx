@@ -16,7 +16,10 @@ import {
   APP_SHORTCUT_EVENT_OPTIONS,
   claimAppShortcut,
 } from "@quieter/app/features/hotkeys/domain/hotkey-guards";
-import { isCharacterShortcut } from "@quieter/app/features/hotkeys/domain/keyboard-shortcuts";
+import {
+  isCharacterShortcut,
+  KEYBOARD_SHORTCUTS,
+} from "@quieter/app/features/hotkeys/domain/keyboard-shortcuts";
 import { getPlacementLimitReason } from "@quieter/app/features/mailbox/components/mailbox-action-handlers";
 import type { BulkConversationOutcome } from "@quieter/app/features/mailbox/components/mailbox-action-handlers";
 import { useMailboxSearchActions } from "@quieter/app/features/mailbox/components/mailbox-workspace/use-mailbox-route-search";
@@ -127,11 +130,6 @@ const threadActionSuccessMessage = {
     `${formatConversationCount(threads.length)} removed from Spam.`,
 } as const;
 
-const DONE_BULK_ACTION_IDS: ReadonlySet<string> = new Set([
-  "mark-threads-done",
-  "return-threads-to-inbox",
-]);
-
 type MessageListHotkeyContext = {
   actionHotkeysEnabled: boolean;
   bulkActions: MessageListBulkAction[];
@@ -144,33 +142,6 @@ type MessageListHotkeyContext = {
   openFocusedThread: () => void;
   selection: ReturnType<typeof useMessageListSelection>;
   threadedMessages: ThreadListEntry[];
-};
-
-/**
- * Action shortcuts run the same tray action as a click, so an all-matching
- * selection never falls back to the loaded-rows path.
- */
-const buildBulkActionHotkey = (
-  context: MessageListHotkeyContext,
-  hotkey: HotkeyChord,
-  isMatch: (id: string) => boolean
-) => {
-  const action = context.bulkActions.find(
-    ({ disabled, id, onSelect }) =>
-      isMatch(id) && disabled !== true && onSelect !== undefined
-  );
-  return {
-    callback: (event: KeyboardEvent) => {
-      if (!claimAppShortcut(event)) {
-        return;
-      }
-      void action?.onSelect?.();
-    },
-    hotkey,
-    options: {
-      enabled: context.actionHotkeysEnabled && action !== undefined,
-    },
-  };
 };
 
 const buildMessageListHotkeys = (
@@ -268,18 +239,6 @@ const buildMessageListHotkeys = (
         (context.activeMessageId?.trim() ?? "") !== "",
     },
   },
-  buildBulkActionHotkey(
-    context,
-    "Shift+3",
-    (id) => id === "move-threads-trash"
-  ),
-  buildBulkActionHotkey(context, "Shift+1", (id) => id === "mark-threads-spam"),
-  buildBulkActionHotkey(context, "Shift+I", (id) => id === "mark-threads-read"),
-  buildBulkActionHotkey(
-    context,
-    "Shift+U",
-    (id) => id === "mark-threads-unread"
-  ),
   {
     callback: (event: KeyboardEvent) => {
       if (!claimAppShortcut(event)) {
@@ -292,8 +251,24 @@ const buildMessageListHotkeys = (
       enabled: context.actionHotkeysEnabled && context.canOpenBulkLabels,
     },
   },
-  buildBulkActionHotkey(context, "E", (id) => DONE_BULK_ACTION_IDS.has(id)),
-  buildBulkActionHotkey(context, "I", (id) => id === "toggle-importance"),
+  ...context.bulkActions.flatMap(({ disabled, onSelect, shortcutId }) => {
+    if (!context.actionHotkeysEnabled || disabled === true || !onSelect) {
+      return [];
+    }
+    const shortcut = KEYBOARD_SHORTCUTS.find(({ id }) => id === shortcutId);
+    if (shortcut?.scope !== "message-list") {
+      return [];
+    }
+    return shortcut.keys.map((hotkey) => ({
+      callback: (event: KeyboardEvent) => {
+        if (claimAppShortcut(event)) {
+          void onSelect();
+        }
+      },
+      hotkey,
+      options: { enabled: true },
+    }));
+  }),
 ];
 
 const getActionThreads = (
@@ -460,6 +435,7 @@ const buildMessageListBulkActions = ({
         );
       },
       promoted: true,
+      shortcutId: "list-done",
     });
   }
   const snoozeAction = getThreadsSnoozeAction(actionThreads);
@@ -533,6 +509,7 @@ const buildMessageListBulkActions = ({
         );
       },
       promoted: true,
+      shortcutId: "list-important",
     });
   }
 
@@ -550,6 +527,7 @@ const buildMessageListBulkActions = ({
           );
         },
         promoted: true,
+        shortcutId: "list-mark-read",
       },
       {
         disabled: isThreadActionPending,
@@ -563,6 +541,7 @@ const buildMessageListBulkActions = ({
           );
         },
         promoted: true,
+        shortcutId: "list-mark-unread",
       }
     );
   }
@@ -588,6 +567,7 @@ const buildMessageListBulkActions = ({
           { closeActiveIfIncluded: true }
         );
       },
+      shortcutId: "list-spam",
     });
   }
 
@@ -638,6 +618,7 @@ const buildMessageListBulkActions = ({
         );
       },
       promoted: true,
+      shortcutId: "list-trash",
     });
   }
 
@@ -681,6 +662,7 @@ const buildMatchingBulkActions = ({
         onRun({ kind: returnToInbox ? "return-to-inbox" : "done" });
       },
       promoted: true,
+      shortcutId: "list-done",
     });
   }
   if (mailboxActions.canSetImportance && folder !== "sent" && !recoveryFolder) {
@@ -692,6 +674,7 @@ const buildMatchingBulkActions = ({
       onSelect: () => {
         onRun({ kind: "mark-important" });
       },
+      shortcutId: "list-important",
     });
   }
   if (mailboxActions.canMarkRead) {
@@ -706,6 +689,7 @@ const buildMatchingBulkActions = ({
           onRun({ kind: "mark-read" });
         },
         promoted: !recoveryFolder,
+        shortcutId: "list-mark-read",
       },
       {
         disabled: pending || recoveryFolder,
@@ -717,6 +701,7 @@ const buildMatchingBulkActions = ({
           onRun({ kind: "mark-unread" });
         },
         promoted: !recoveryFolder,
+        shortcutId: "list-mark-unread",
       }
     );
   }
@@ -733,6 +718,7 @@ const buildMatchingBulkActions = ({
       onSelect: () => {
         onRun({ kind: "move-spam" });
       },
+      shortcutId: "list-spam",
     });
   }
   if (mailboxActions.canMoveToInbox && recoveryFolder) {
@@ -766,6 +752,7 @@ const buildMatchingBulkActions = ({
         onRun({ kind: "move-trash" });
       },
       promoted: trashDisabledReason === undefined,
+      shortcutId: "list-trash",
     });
   }
   return actions;
