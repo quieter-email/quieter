@@ -660,9 +660,7 @@ export const useComposeDialogController = ({
     });
     toastError(error, {
       boundary: scheduling ? "compose-schedule" : "compose-send",
-      fallback: scheduling
-        ? "Could not schedule message. Please try again."
-        : "Could not send message. Please try again.",
+      fallback: errorMessage,
     });
     // oxlint-disable-next-line no-use-before-define -- The form invokes this handler after recovery initializes.
     recovery.checkpoint();

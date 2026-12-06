@@ -13,12 +13,12 @@ export const toastError = (
   error: unknown,
   {
     boundary,
-    fallback = "Something went wrong. Please try again.",
+    fallback,
     report = true,
   }: { boundary?: string; fallback?: string; report?: boolean } = {}
 ) => {
   let current: unknown = error;
-  let fallbackMessage = fallback;
+  let fallbackMessage = fallback ?? "Something went wrong. Please try again.";
   const visited = new Set<unknown>();
   while (
     current !== null &&
@@ -48,8 +48,8 @@ export const toastError = (
         current.code === "MAIL_PROVIDER_UNAVAILABLE" &&
         mailProviderUnavailableErrorDataSchema.safeParse(current.data).success
       ) {
-        fallbackMessage =
-          "Gmail is temporarily unavailable. Try again shortly.";
+        const guidance = current === error ? undefined : fallback;
+        fallbackMessage = `Gmail is temporarily unavailable. ${guidance ?? "Try again shortly."}`;
       }
       break;
     }
