@@ -315,6 +315,7 @@ const MessageRowSelectionButton = ({
     }
     event.preventDefault();
     event.stopPropagation();
+    event.currentTarget.focus({ preventScroll: true });
     onThreadSelectionPress(thread, getSelectionGesture(event));
   };
   const handleSelectionKeyDown = (event: KeyboardEvent<HTMLButtonElement>) => {

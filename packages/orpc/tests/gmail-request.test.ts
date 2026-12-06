@@ -1,4 +1,5 @@
 import { ORPCError } from "@orpc/server";
+import { getGmailProfile } from "@quieter/gmail";
 import { beforeEach, describe, expect, test, vi } from "vite-plus/test";
 
 import type { runAuthorizedGmailMailbox } from "../src/gmail-mailbox-access";
@@ -30,26 +31,32 @@ describe(callGmail, () => {
 
   test("returns a retryable response without exposing the provider's error text", async () => {
     const headers = new Headers();
-    const failure = Object.assign(
-      new Error("Private provider quota details."),
-      {
-        retryAfterMs: 2500,
+    const providerMessage = "Private provider quota details.";
+    const fetch = vi
+      .spyOn(globalThis, "fetch")
+      .mockResolvedValue(
+        Response.json(
+          { error: { message: providerMessage } },
+          { headers: { "Retry-After": "2.5" }, status: 429 }
+        )
+      );
+    try {
+      const result = await callGmail(
+        { resHeaders: headers, userId: "fixture-user" },
+        "fixture-mailbox",
+        getGmailProfile
+      ).catch((error: unknown) => error);
+      expect(result).toBeInstanceOf(ORPCError);
+      expect(result).toMatchObject({
+        code: "RATE_LIMITED",
+        data: { retryAfter: 3 },
         status: 429,
-      }
-    );
-    const result = await callGmail(
-      { resHeaders: headers, userId: "fixture-user" },
-      "fixture-mailbox",
-      vi.fn<() => Promise<never>>().mockRejectedValue(failure)
-    ).catch((error: unknown) => error);
-    expect(result).toBeInstanceOf(ORPCError);
-    expect(result).toMatchObject({
-      code: "RATE_LIMITED",
-      data: { retryAfter: 3 },
-      status: 429,
-    });
-    expect(headers.get("retry-after")).toBe("3");
-    expect(String(result)).not.toContain(failure.message);
+      });
+      expect(headers.get("retry-after")).toBe("3");
+      expect(String(result)).not.toContain(providerMessage);
+    } finally {
+      fetch.mockRestore();
+    }
   });
 
   test("preserves a user-facing authorization failure when a send never started", async () => {

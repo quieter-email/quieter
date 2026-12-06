@@ -2,7 +2,6 @@
 
 import { Cancel01Icon, Mail01Icon } from "@hugeicons/core-free-icons";
 import { APP_SHORTCUT_BLOCKING_OVERLAY_SELECTOR } from "@quieter/app/features/hotkeys/domain/hotkey-guards";
-import { useCharacterShortcutsEnabled } from "@quieter/app/features/settings/domain/shortcut-hints-setting";
 import { toastError } from "@quieter/app/lib/error-toast";
 import { Button } from "@quieter/ui/button";
 import { CommandMenu } from "@quieter/ui/command-menu";
@@ -16,10 +15,8 @@ import {
 import { Icon } from "@quieter/ui/icon";
 import { IconButtonTooltip } from "@quieter/ui/icon-button-tooltip";
 import { Input } from "@quieter/ui/input";
-import { Kbd } from "@quieter/ui/kbd";
 import { PopupMenuSearch } from "@quieter/ui/popup-menu";
 import { toast } from "@quieter/ui/toast";
-import { detectPlatform } from "@tanstack/hotkeys";
 import type { RegisterableHotkey } from "@tanstack/react-hotkeys";
 import { useHotkey } from "@tanstack/react-hotkeys";
 import { useSelector } from "@tanstack/react-store";
@@ -30,16 +27,13 @@ import {
   useLayoutEffect,
   useRef,
   useState,
-  useSyncExternalStore,
 } from "react";
 import type { RefObject } from "react";
 
 import type { AppCommand } from "../domain/app-commands";
-import {
-  getShortcutDisplay,
-  KEYBOARD_SHORTCUTS,
-} from "../domain/keyboard-shortcuts";
+import { KEYBOARD_SHORTCUTS } from "../domain/keyboard-shortcuts";
 import type { AppCommandRegistry } from "./command-palette-context";
+import { ShortcutHint } from "./shortcut-hint";
 
 const COMMAND_GROUP_ORDER: ReadonlyMap<string, number> = new Map([
   ["Conversation actions", 0],
@@ -51,21 +45,13 @@ const COMMAND_GROUP_ORDER: ReadonlyMap<string, number> = new Map([
   ["Global", 6],
 ]);
 
-const shortcutById = new Map(
-  KEYBOARD_SHORTCUTS.map((shortcut) => [shortcut.id, shortcut])
+const commandPaletteShortcut = KEYBOARD_SHORTCUTS.find(
+  (shortcut) => shortcut.id === "show-command-palette"
 );
-
-const commandPaletteShortcut = shortcutById.get("show-command-palette");
 const commandPaletteHotkey: RegisterableHotkey =
-  commandPaletteShortcut !== undefined &&
-  "keys" in commandPaletteShortcut &&
-  commandPaletteShortcut.keys[0] !== undefined
+  commandPaletteShortcut && "keys" in commandPaletteShortcut
     ? commandPaletteShortcut.keys[0]
     : "Mod+Shift+K";
-
-const subscribeToPlatform = () => () => {
-  // The operating system does not change during a page's lifetime.
-};
 
 const hasBlockingOverlayOutsidePalette = () =>
   [
@@ -104,11 +90,6 @@ const CommandPaletteBody = ({
   registry: AppCommandRegistry;
 }) => {
   useSelector(registry.versionStore, (version) => version);
-  const platform = useSyncExternalStore(
-    subscribeToPlatform,
-    detectPlatform,
-    () => "windows" as const
-  );
   const [query, setQuery] = useState("");
   const [activeKey, setActiveKey] = useState<string | null>(null);
   const menuId = useId();
@@ -188,7 +169,6 @@ const CommandPaletteBody = ({
       left.command.id.localeCompare(right.command.id)
     );
   });
-  const characterShortcutsEnabled = useCharacterShortcutsEnabled();
   const activeKeyIndex =
     activeKey === null
       ? -1
@@ -294,45 +274,20 @@ const CommandPaletteBody = ({
         activeIndex={highlightedIndex}
         chrome="dialog"
         id={menuId}
-        items={filtered.map(({ command, sourceId }) => {
-          const shortcut =
-            command.shortcutId === undefined
-              ? undefined
-              : shortcutById.get(command.shortcutId);
-          const binding =
-            shortcut &&
-            getShortcutDisplay(
-              shortcut,
-              platform,
-              characterShortcutsEnabled
-            )[0];
-          return {
-            ...command,
-            disabledReason:
-              command.state === "unavailable" ? command.reason : undefined,
-            icon:
-              command.icon === undefined ? undefined : (
-                <Icon icon={command.icon} />
-              ),
-            id: `${sourceId}-${command.id}`,
-            shortcut:
-              binding === undefined ? undefined : (
-                <span aria-hidden className="flex shrink-0 items-center gap-1">
-                  {binding.map((key, keyIndex, steps) => (
-                    <span
-                      className="flex items-center gap-1"
-                      key={steps.slice(0, keyIndex + 1).join(" ")}
-                    >
-                      {keyIndex > 0 ? (
-                        <span className="text-micro text-muted-fg">→</span>
-                      ) : null}
-                      <Kbd variant="hint">{key}</Kbd>
-                    </span>
-                  ))}
-                </span>
-              ),
-          };
-        })}
+        items={filtered.map(({ command, sourceId }) => ({
+          ...command,
+          disabledReason:
+            command.state === "unavailable" ? command.reason : undefined,
+          icon:
+            command.icon === undefined ? undefined : (
+              <Icon icon={command.icon} />
+            ),
+          id: `${sourceId}-${command.id}`,
+          shortcut:
+            command.shortcutId === undefined ? undefined : (
+              <ShortcutHint shortcutId={command.shortcutId} />
+            ),
+        }))}
         label="Available commands"
         onHighlight={(index) => {
           const entry = filtered[index];

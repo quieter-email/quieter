@@ -45,6 +45,11 @@ export const createMessageRowHandlers = ({
       range: event.shiftKey,
     };
 
+    if (gesture.additive || gesture.range || showSelectionControl) {
+      event.currentTarget.focus({ preventScroll: true });
+    } else if (document.activeElement instanceof HTMLElement) {
+      document.activeElement.blur();
+    }
     if (gesture.additive || gesture.range) {
       onThreadPress(thread, gesture);
     }
@@ -103,10 +108,7 @@ export const createMessageRowHandlers = ({
     });
   };
   const handleRowFocusCapture = (event: FocusEvent<HTMLDivElement>) => {
-    if (!(event.target instanceof HTMLButtonElement)) {
-      return;
-    }
-    if (!Object.hasOwn(event.target.dataset, "messageRowTrigger")) {
+    if (!event.currentTarget.contains(event.target)) {
       return;
     }
 

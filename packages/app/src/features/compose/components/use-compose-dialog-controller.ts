@@ -41,7 +41,7 @@ import {
 } from "@quieter/app/features/compose/domain/draft";
 import type { ComposeDraftState } from "@quieter/app/features/compose/domain/draft";
 import { useMailboxNavigationBlocker } from "@quieter/app/features/mailbox/components/mailbox-workspace/use-mailbox-route-search";
-import { toastError } from "@quieter/app/lib/error-toast";
+import { describeActionError, toastError } from "@quieter/app/lib/error-toast";
 import {
   deleteDemoDraft,
   saveDemoDraft,
@@ -61,6 +61,7 @@ import {
 } from "@quieter/app/lib/managed-mail/demo-managed-mail";
 import { orpc, rpc } from "@quieter/app/lib/orpc";
 import {
+  getMailProviderUnavailableData,
   isSuppressedRecipientError,
   shouldRetryOrpcError,
 } from "@quieter/app/lib/orpc-errors";
@@ -338,7 +339,7 @@ export const useComposeDialogController = ({
   const senderSourceUnavailableRef = useRef(false);
   const draftRevisionRef = useRef(0);
   const restoredDraftRevisionRef = useRef(0);
-  const retryableSaveErrorRef = useRef(false);
+  const nextDraftSaveRetryAtRef = useRef<number | null>(null);
   const saveErrorReportedRef = useRef(false);
   const saveConflictRef = useRef(false);
   const scheduleSucceededRef = useRef(false);
@@ -646,9 +647,13 @@ export const useComposeDialogController = ({
       errorMessage =
         "This draft changed elsewhere. Save a copy to keep your changes.";
     }
+    const copy = {
+      confirmationGuidance: deliveryUncertain ? errorMessage : undefined,
+      fallback: errorMessage,
+    };
     setDraft({
       ...activeDraftRef.current,
-      errorMessage,
+      errorMessage: describeActionError(error, copy).message,
       holdAttempt: deliveryUncertain
         ? activeDraftRef.current.holdAttempt
         : undefined,
@@ -659,10 +664,8 @@ export const useComposeDialogController = ({
       sendUncertain: deliveryUncertain,
     });
     toastError(error, {
+      ...copy,
       boundary: scheduling ? "compose-schedule" : "compose-send",
-      fallback: scheduling
-        ? "Could not schedule message. Please try again."
-        : "Could not send message. Please try again.",
     });
     // oxlint-disable-next-line no-use-before-define -- The form invokes this handler after recovery initializes.
     recovery.checkpoint();
@@ -1184,7 +1187,11 @@ export const useComposeDialogController = ({
       if (!isCurrentComposeAction(action, { allowNewerEdits: true })) {
         return false;
       }
-      retryableSaveErrorRef.current = shouldRetryOrpcError(0, error);
+      const outage = getMailProviderUnavailableData(error);
+      nextDraftSaveRetryAtRef.current =
+        outage !== null || shouldRetryOrpcError(0, error)
+          ? Date.now() + (outage?.retryAfter ?? 0) * 1000
+          : null;
       const data =
         typeof error === "object" && error !== null && "data" in error
           ? error.data
@@ -1200,11 +1207,15 @@ export const useComposeDialogController = ({
         data !== null &&
         "deliveryUncertain" in data &&
         data.deliveryUncertain === true;
+      const copy = {
+        confirmationGuidance: deliveryUncertain
+          ? "Delivery could not be confirmed. Check Sent before sending again."
+          : undefined,
+        fallback: "Your draft could not be saved. Please try again.",
+      };
       setDraft({
         ...activeDraftRef.current,
-        errorMessage: deliveryUncertain
-          ? "Delivery could not be confirmed. Check Sent before sending again."
-          : "Your draft could not be saved. Please try again.",
+        errorMessage: describeActionError(error, copy).message,
         saveStatus:
           activeDraftRef.current.saveStatus === "sending" ? "sending" : "error",
         sendUncertain:
@@ -1213,8 +1224,8 @@ export const useComposeDialogController = ({
       if (!saveErrorReportedRef.current) {
         saveErrorReportedRef.current = true;
         toastError(error, {
+          ...copy,
           boundary: "compose-save",
-          fallback: "Your draft could not be saved. Please try again.",
         });
       }
       return false;
@@ -1226,7 +1237,7 @@ export const useComposeDialogController = ({
     lastSavedDraftRef.current = saved;
     needsSaveRef.current = false;
     recoveredChangesRef.current = false;
-    retryableSaveErrorRef.current = false;
+    nextDraftSaveRetryAtRef.current = null;
     saveErrorReportedRef.current = false;
     saveConflictRef.current = false;
     setCanSaveDraftCopy(false);
@@ -1306,17 +1317,23 @@ export const useComposeDialogController = ({
         return false;
       }
     }
-    if (
-      background &&
-      (finishingRef.current ||
+    if (background) {
+      if (
+        finishingRef.current ||
         draftClosedRef.current ||
         activeDraftRef.current.assistantUnsaved === true ||
         activeDraftRef.current.sendUncertain === true ||
-        activeDraftRef.current.saveStatus === "sending" ||
-        (activeDraftRef.current.saveStatus === "error" &&
-          !retryableSaveErrorRef.current))
-    ) {
-      return true;
+        activeDraftRef.current.saveStatus === "sending"
+      ) {
+        return true;
+      }
+      const retryAt = nextDraftSaveRetryAtRef.current;
+      if (activeDraftRef.current.saveStatus === "error" && retryAt === null) {
+        return true;
+      }
+      if (retryAt !== null && Date.now() < retryAt) {
+        return false;
+      }
     }
     const saving = persistDraftSnapshot(hydrateAttachments, authorizeProposal);
     savingRef.current = saving;
@@ -1499,7 +1516,7 @@ export const useComposeDialogController = ({
         activeDraftRef.current.sendUncertain !== true &&
         activeDraftRef.current.saveStatus !== "sending" &&
         (activeDraftRef.current.saveStatus !== "error" ||
-          retryableSaveErrorRef.current)
+          nextDraftSaveRetryAtRef.current !== null)
       ) {
         return await persistCurrentDraft({ background: true });
       }
