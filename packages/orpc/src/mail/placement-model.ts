@@ -1,8 +1,32 @@
+import {
+  isInboxPlacementMessage,
+  MAILBOX_LABELS,
+} from "@quieter/mail/messages";
+
 export type PlacementMessage = {
   id: string;
   threadId: string;
   receivedAt: number;
   placement: "inbox" | "done" | "protected";
+};
+
+export const getGmailMessagePlacement = (
+  message: { labelIds?: readonly string[] },
+  includeSentInbox: boolean
+): PlacementMessage["placement"] => {
+  const isSent = message.labelIds?.includes(MAILBOX_LABELS.sent) === true;
+  if ((!isSent || includeSentInbox) && isInboxPlacementMessage(message)) {
+    return "inbox";
+  }
+  if (
+    isSent ||
+    message.labelIds?.some((label) =>
+      ["DRAFT", "SPAM", "TRASH"].includes(label)
+    ) === true
+  ) {
+    return "protected";
+  }
+  return "done";
 };
 
 export const resolvePlacementMessageIds = (input: {

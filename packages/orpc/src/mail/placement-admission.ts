@@ -12,6 +12,7 @@ import { consumeRateLimit } from "../abuse-protection";
 import { callGmail } from "../gmail-request";
 import type { MailRequestContext } from "../gmail-request";
 import { writeGmailCapturedMessage } from "../mail-capture";
+import { getGmailMessagePlacement } from "./placement-model";
 import type { PlacementMessage } from "./placement-model";
 
 export const loadMailPlacementAssociations = async (input: {
@@ -62,6 +63,7 @@ export const loadMailPlacementSnapshot = async (input: {
   anchorCount: number;
   budget: { remaining: number };
   chargeRateLimit?: boolean;
+  includeSentInbox?: boolean;
 }): Promise<{ messages: PlacementMessage[]; incomingMessageIds: string[] }> => {
   input.context.signal?.throwIfAborted();
   if (input.budget.remaining === 0) {
@@ -198,23 +200,14 @@ export const loadMailPlacementSnapshot = async (input: {
           ) !== true
       )
       .map((message) => message.id),
-    messages: thread.messages.map((message) => {
-      let placement: PlacementMessage["placement"] = "done";
-      if (
-        message.labelIds?.some((label) =>
-          ["SENT", "DRAFT", "SPAM", "TRASH"].includes(label)
-        ) === true
-      ) {
-        placement = "protected";
-      } else if (message.labelIds?.includes("INBOX") === true) {
-        placement = "inbox";
-      }
-      return {
-        id: message.id,
-        placement,
-        receivedAt: Number(message.internalDate ?? 0),
-        threadId: message.threadId,
-      };
-    }),
+    messages: thread.messages.map((message) => ({
+      id: message.id,
+      placement: getGmailMessagePlacement(
+        message,
+        input.includeSentInbox === true
+      ),
+      receivedAt: Number(message.internalDate ?? 0),
+      threadId: message.threadId,
+    })),
   };
 };

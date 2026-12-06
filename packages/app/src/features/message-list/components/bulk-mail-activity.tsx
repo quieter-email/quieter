@@ -3,6 +3,8 @@
 import {
   Alert02Icon,
   Cancel01Icon,
+  Loading03Icon,
+  PauseIcon,
   TaskDaily01Icon,
   Tick01Icon,
 } from "@hugeicons/core-free-icons";
@@ -63,6 +65,7 @@ import {
   formatMessageCount,
   getBulkMailJobControls,
   isBulkMailJobActive,
+  isBulkMailJobPolling,
 } from "../domain/bulk-mail-jobs";
 import type { BulkMailJobOperation } from "../domain/bulk-mail-jobs";
 import type { useBulkMailJobs } from "./use-bulk-mail-jobs";
@@ -331,56 +334,39 @@ const getProgressPercent = (job: BulkMailJob) =>
     ? Math.min(99, Math.round((job.processed / job.matched) * 100))
     : 0;
 
-const BulkMailProgressRing = ({ percent }: { percent: number }) => (
-  <svg aria-hidden className="-rotate-90" fill="none" viewBox="0 0 16 16">
-    <circle
-      className="opacity-25"
-      cx="8"
-      cy="8"
-      r="6"
-      stroke="currentColor"
-      strokeWidth="2"
-    />
-    <circle
-      className="transition-all duration-200 ease-out motion-reduce:transition-none"
-      cx="8"
-      cy="8"
-      pathLength={100}
-      r="6"
-      stroke="currentColor"
-      strokeDasharray={`${percent} 100`}
-      strokeLinecap="round"
-      strokeWidth="2"
-    />
-  </svg>
-);
-
 export const BulkMailActivityButton = ({
   jobs,
   labelNames,
   onOpen,
 }: Pick<BulkMailJobs, "jobs" | "labelNames"> & { onOpen: () => void }) => {
-  const progressJob =
-    jobs.find((job) => job.status === "running" && job.matched > 0) ??
-    jobs.find((job) => progressStatuses.has(job.status) && job.matched > 0);
-  const attentionJob = jobs.find(
-    (job) =>
-      job.status === "preparing" || (job.status === "ready" && job.matched > 0)
-  );
-  const statusJob = progressJob ?? attentionJob;
-
-  let status: string | null = null;
-  if (progressJob !== undefined) {
-    status =
-      progressJob.status === "running"
-        ? `${getProgressPercent(progressJob)}%`
-        : progressJob.status;
-  } else if (attentionJob?.status === "ready") {
-    status = "ready to review";
-  } else if (attentionJob !== undefined) {
-    status = "counting";
+  const workingJob =
+    jobs.find((job) => job.status === "running") ??
+    jobs.find(isBulkMailJobPolling);
+  const statusJob =
+    workingJob ??
+    jobs.find((job) => job.status === "failed") ??
+    jobs.find(
+      (job) =>
+        job.status === "paused" || (job.status === "ready" && job.matched > 0)
+    );
+  if (statusJob === undefined) {
+    return null;
   }
-  const label = status === null ? "Bulk activity" : `Bulk activity, ${status}`;
+
+  const summary = describeBulkMailJob(statusJob, labelNames);
+  const status =
+    statusJob.status === "running" && statusJob.matched > 0
+      ? `${getProgressPercent(statusJob)}%`
+      : summary.badgeLabel.toLowerCase();
+  const label = `Bulk activity, ${status}`;
+  let icon = TaskDaily01Icon;
+  if (workingJob !== undefined) {
+    icon = Loading03Icon;
+  } else if (statusJob.status === "failed") {
+    icon = Alert02Icon;
+  } else if (statusJob.status === "paused") {
+    icon = PauseIcon;
+  }
 
   return (
     <div
@@ -396,29 +382,15 @@ export const BulkMailActivityButton = ({
           type="button"
           variant="secondary"
         >
-          <span
-            className={cn("relative flex", {
-              "text-muted-fg": progressJob?.status === "paused",
-            })}
-          >
-            {progressJob === undefined ? (
-              <Icon aria-hidden icon={TaskDaily01Icon} />
-            ) : (
-              <BulkMailProgressRing percent={getProgressPercent(progressJob)} />
-            )}
-            {attentionJob !== undefined && (
-              <span
-                aria-hidden
-                className="absolute -end-1 -top-0.5 size-1.5 rounded-full bg-primary"
-              />
-            )}
-          </span>
+          <Icon
+            animation={workingJob === undefined ? undefined : "spin"}
+            icon={icon}
+            tone={statusJob.status === "failed" ? "destructive" : undefined}
+          />
         </Button>
       </IconButtonTooltip>
       <output aria-live="polite" className="sr-only">
-        {statusJob === undefined
-          ? ""
-          : describeBulkMailJob(statusJob, labelNames).announcement}
+        {summary.announcement}
       </output>
     </div>
   );
