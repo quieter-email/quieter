@@ -312,6 +312,7 @@ export const orpcActions = {
       "Apply a managed mailbox rule to existing mail.",
     ],
     syncMailbox: ["read", "Read mailbox changes since a specific revision."],
+    undoChanges: "internal",
     undoSend: ["write", "Undo a send during its hold period."],
     unsubscribeFromMessage: [
       "send",
