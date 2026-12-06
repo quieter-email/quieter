@@ -1511,7 +1511,7 @@ export const recordAiMemoryEvent = async (input: {
       .select({ id: memoryUser.id })
       .from(memoryUser)
       .where(eq(memoryUser.id, input.userId))
-      .for("update");
+      .for("no key update");
     const [config] = await tx
       .select({
         activeLearningEnabled: aiMemoryScopeConfig.activeLearningEnabled,

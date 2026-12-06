@@ -1537,8 +1537,8 @@ const getGmailMetadataBatch = async <T>(
   accessToken: string,
   ids: readonly string[],
   signal?: AbortSignal,
-  format: "full" | "minimal" = "full",
-  attempt = 0
+  format: "full" | "minimal" | "metadata" = "full",
+  retry: "inline" | "defer" = "inline"
 ): Promise<(T | null)[]> => {
   if (ids.length === 0) {
     return [];
@@ -1564,7 +1564,13 @@ const getGmailMetadataBatch = async <T>(
   ].join("\r\n");
 
   await gmailBackgroundQuotaMeter()?.reserve(
-    ids.length * (resource === "message" ? 60 : 120),
+    ids.length *
+      gmailRequestQuotaUnits(
+        new URL(
+          `https://gmail.googleapis.com/gmail/v1/users/me/${resource}s/placeholder?format=${format}`
+        ),
+        "GET"
+      ),
     "work"
   );
 
@@ -1620,7 +1626,7 @@ const getGmailMetadataBatch = async <T>(
         : undefined;
       if (
         (part.status === 429 || part.status === 503) &&
-        attempt === 0 &&
+        retry === "inline" &&
         (providerRetryAfterMs ?? 0) <= GMAIL_METADATA_MAX_INLINE_DELAY_MS &&
         !isAborted(signal)
       ) {
@@ -1649,7 +1655,7 @@ const getGmailMetadataBatch = async <T>(
       retryIndexes.map((index) => ids[index]),
       signal,
       format,
-      attempt + 1
+      "defer"
     );
     for (const [retryIndex, resultIndex] of retryIndexes.entries()) {
       results[resultIndex] = retried[retryIndex] ?? null;
@@ -1754,6 +1760,22 @@ export const getGmailConversationMessageAssociations = async (
   }
   return messages;
 };
+
+export const getGmailPlacementMessages = async (
+  accessToken: string,
+  threadIds: readonly string[],
+  signal: AbortSignal
+) =>
+  await getGmailMetadataBatch(
+    "thread",
+    gmailThreadSchema,
+    "id,messages(id,threadId,labelIds,internalDate)",
+    accessToken,
+    threadIds,
+    signal,
+    "metadata",
+    "defer"
+  );
 
 export const getGmailThreadMessageCount = async (
   accessToken: string,

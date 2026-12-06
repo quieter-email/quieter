@@ -8,7 +8,10 @@ import { createMailboxAiBillingContext } from "@quieter/billing/ai-reservation";
 import { db } from "@quieter/database/client";
 import { semanticIndexRequest } from "@quieter/database/schema";
 import { serverEnv } from "@quieter/env/server";
-import { GmailBackgroundQuotaDeferredError } from "@quieter/gmail";
+import {
+  GmailBackgroundQuotaDeferredError,
+  isGmailRateLimitedError,
+} from "@quieter/gmail";
 import { reportError } from "@quieter/observability";
 import {
   and,
@@ -190,6 +193,7 @@ export const processPendingSemanticIndexes = async (
         sql`timezone('UTC', clock_timestamp())`
       )
     );
+    let stage: "import" | "index" | "complete" = "import";
     try {
       const signal = AbortSignal.timeout(
         Math.max(1, Math.min(30_000, deadline - Date.now()))
@@ -250,6 +254,7 @@ export const processPendingSemanticIndexes = async (
         }
         imported = progress.complete;
       }
+      stage = "index";
       signal.throwIfAborted();
       const [active] = await db
         .select({ payer: semanticIndexRequest.preparationPayer })
@@ -269,6 +274,7 @@ export const processPendingSemanticIndexes = async (
         signal,
         userId: request.userId,
       });
+      stage = "complete";
       const complete = coverage.complete && imported;
       const finishedAt = new Date();
       const unchanged = sql`${semanticIndexRequest.requestedAt} = ${claimed.requestedAt}::timestamp`;
@@ -301,6 +307,12 @@ export const processPendingSemanticIndexes = async (
         error instanceof GmailBackgroundQuotaDeferredError
       ) {
         deferredUntil = error.retryAt;
+      } else if (
+        !(error instanceof ORPCError) &&
+        isGmailRateLimitedError(error)
+      ) {
+        deferredUntil =
+          Date.now() + Math.max(1000, error.retryAfterMs ?? 60_000);
       } else if (
         isAiCreditAdmissionBusy(error) ||
         error instanceof SemanticSearchPreparationBusyError
@@ -360,7 +372,10 @@ export const processPendingSemanticIndexes = async (
         .returning({ kind: semanticIndexRequest.kind });
       if (!expected) {
         reportError(new Error("Pending search preparation failed."), {
+          errorType: error instanceof Error ? error.name : typeof error,
+          indexKind: request.kind,
           operation: "semantic-index:process-pending",
+          stage,
         });
       }
       result.failed += failed.length;

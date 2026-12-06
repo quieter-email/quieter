@@ -5,6 +5,8 @@ import { bulkMailJob } from "@quieter/database/schema";
 import type {
   BulkMailControl,
   BulkMailJob,
+  BulkMailPlacementTargets,
+  BulkMailScope,
   bulkMailPrepareSchema,
 } from "@quieter/mail/bulk-jobs";
 import { and, desc, eq, inArray, not, or } from "drizzle-orm";
@@ -89,11 +91,24 @@ export const prepareBulkMailJob = async (
     maxAutoStartMatched?: number;
     mcpClientId?: string;
     mcpConsentId?: string;
+    selectedThreads?: BulkMailPlacementTargets;
     userId: string;
   }
 ): Promise<BulkMailJob> => {
-  const { action, mailboxId, mcpClientId, requestId, scope, userId } = input;
+  const submittedAt = new Date();
+  const { action, mailboxId, mcpClientId, requestId, selectedThreads, userId } =
+    input;
   const context = await authorizeBulkMail({ action, mailboxId, userId });
+  if (
+    selectedThreads !== undefined &&
+    (context.provider !== "gmail" ||
+      mcpClientId !== undefined ||
+      (action.kind !== "done" && action.kind !== "return-to-inbox"))
+  ) {
+    throw new ORPCError("BAD_REQUEST", {
+      message: "This action is unavailable for the selected conversations.",
+    });
+  }
   if (mcpClientId !== undefined && context.provider === "gmail") {
     throw new ORPCError("FORBIDDEN", {
       data: { kind: "mcp-gmail-bulk-unavailable", mailboxId },
@@ -116,6 +131,10 @@ export const prepareBulkMailJob = async (
   const gmailHistoryId = await getBulkMailGmailBaseline(context);
   const now = new Date();
   const autoStart = input.autoStart === true && !isBulkMailQuarantine(action);
+  const scope: BulkMailScope =
+    selectedThreads === undefined
+      ? input.scope
+      : { ...input.scope, selection: "conversations" };
   return await db.transaction(async (tx) => {
     const [created] = await tx
       .insert(bulkMailJob)
@@ -124,7 +143,11 @@ export const prepareBulkMailJob = async (
         action,
         autoStart,
         autoStartLimit: input.maxAutoStartMatched ?? null,
-        createdAt: now,
+        createdAt: selectedThreads === undefined ? now : submittedAt,
+        cursor:
+          selectedThreads === undefined
+            ? null
+            : JSON.stringify(selectedThreads),
         gmailHistoryId,
         id: requestId,
         mcpClientId,

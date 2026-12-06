@@ -19,6 +19,8 @@ import { reportError } from "@quieter/observability";
 import { and, eq, gt, isNull, notExists, or } from "drizzle-orm";
 import type { SQL } from "drizzle-orm";
 
+import type { MailRequestContext } from "./gmail-request";
+
 export const BULK_MAIL_REFRESH_INTERVAL_MS = 15_000;
 
 export const listMailUpdateRecipients = async (
@@ -158,6 +160,7 @@ export const publishMailUpdate = async (
     for (let offset = 0; offset < (recipients?.length ?? 1); offset += 100) {
       try {
         const body = JSON.stringify({
+          deferDelivery: options?.reliable === true ? undefined : true,
           event,
           expiresAt: Date.now() + 30_000,
           purpose: "mail-event",
@@ -173,7 +176,9 @@ export const publishMailUpdate = async (
           signal: AbortSignal.timeout(3000),
         });
         if (!response.ok) {
-          throw new Error("Mail update delivery failed.");
+          throw new Error(
+            `Mail update delivery failed (HTTP ${response.status}).`
+          );
         }
       } catch (error) {
         if (options?.reliable === true) {
@@ -242,10 +247,10 @@ export const findGmailUpdateMailboxIds = async (emailAddress: string) =>
     );
 
 export const withMailUpdate =
-  <TInput extends { mailboxId: string }, TContext, TResult>(
+  <TInput extends { mailboxId: string }, TResult>(
     handler: (options: {
       input: TInput;
-      context: TContext;
+      context: MailRequestContext;
     }) => Promise<TResult>,
     type: MailUpdate["type"] = "mailbox.changed",
     options?: {
@@ -253,7 +258,7 @@ export const withMailUpdate =
       trackedByManaged?: boolean;
     }
   ) =>
-  async (request: { input: TInput; context: TContext }) => {
+  async (request: { input: TInput; context: MailRequestContext }) => {
     const result = await handler(request);
     const { mailboxId } = request.input;
     const gmailRule = options?.trackedByGmail;
@@ -278,7 +283,12 @@ export const withMailUpdate =
         reportError(error, { boundary: "mail-update-lookup" });
       }
     }
-    await publishMailUpdate({ mailboxId, type });
+    const publication = publishMailUpdate({ mailboxId, type });
+    if (request.context.scheduleBackgroundTask) {
+      request.context.scheduleBackgroundTask(publication);
+    } else {
+      await publication;
+    }
     return result;
   };
 

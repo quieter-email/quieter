@@ -2,6 +2,7 @@ import {
   bulkMailControlSchema,
   bulkMailJobKeySchema,
   bulkMailListSchema,
+  bulkMailPreparePlacementSchema,
   bulkMailPrepareSchema,
 } from "@quieter/mail/bulk-jobs";
 
@@ -39,5 +40,21 @@ export const bulkMailJobProcedures = {
     .handler(
       async ({ context, input }) =>
         await prepareBulkMailJob({ ...input, userId: context.userId })
+    ),
+  preparePlacement: browserSessionProcedure
+    .input(bulkMailPreparePlacementSchema)
+    .handler(
+      async ({ context, input }) =>
+        await prepareBulkMailJob({
+          action: {
+            kind: input.placement === "done" ? "done" : "return-to-inbox",
+          },
+          autoStart: true,
+          mailboxId: input.mailboxId,
+          requestId: input.requestId,
+          scope: { excludedMessageIds: [], folder: "all", query: "" },
+          selectedThreads: input.targets,
+          userId: context.userId,
+        })
     ),
 };

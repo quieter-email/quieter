@@ -312,6 +312,7 @@
     "./lib/mail-mutations": "./src/lib/mail-mutations.ts",
     "./lib/mail-undo": "./src/lib/mail-undo.ts",
     "./lib/mail-updates": "./src/lib/mail-updates.ts",
+    "./lib/mail/bulk-job-cache": "./src/lib/mail/bulk-job-cache.ts",
     "./lib/mail/inbox-query/actions": "./src/lib/mail/inbox-query/actions.ts",
     "./lib/mail/inbox-query/data": "./src/lib/mail/inbox-query/data.ts",
     "./lib/mail/inbox-query/index": "./src/lib/mail/inbox-query/index.ts",

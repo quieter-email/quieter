@@ -416,6 +416,17 @@ export const describeBulkMailJob = (
     }
     case "completed": {
       if (job.matched === 0) {
+        if (job.scope.selection === "conversations") {
+          return {
+            announcement: "No messages changed",
+            badgeLabel: statusMeta.badgeLabel,
+            badgeTone: "neutral",
+            detail:
+              "No eligible messages were found in the selected conversations.",
+            hasSealedTotal: true,
+            title: "No messages changed",
+          };
+        }
         return {
           announcement: "No matching messages",
           badgeLabel: "No matches",

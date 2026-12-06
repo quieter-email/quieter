@@ -8,9 +8,9 @@ export { ReminderMailbox } from "./reminder-mailbox";
 export { ScheduledSend } from "./scheduled-send";
 
 export default withSentryReporting({
-  async fetch(request, env) {
+  async fetch(request, env, ctx) {
     try {
-      return await handleMailUpdates(request, env);
+      return await handleMailUpdates(request, env, ctx);
     } catch (error) {
       return requestErrorResponse(error, "/mail");
     }

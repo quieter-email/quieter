@@ -65,7 +65,11 @@ export const broadcastMailUpdate = async (
   }
 };
 
-export const handleMailUpdates = async (request: Request, env: Env) => {
+export const handleMailUpdates = async (
+  request: Request,
+  env: Env,
+  ctx?: Pick<ExecutionContext, "waitUntil">
+) => {
   const url = new URL(request.url);
   if (url.pathname === "/mail/snooze/wake") {
     return await handleMailSnoozeWake(request, env);
@@ -152,6 +156,7 @@ export const handleMailUpdates = async (request: Request, env: Env) => {
   }
   const payload = z
     .object({
+      deferDelivery: z.literal(true).optional(),
       event: mailUpdateSchema,
       expiresAt: z.number(),
       purpose: z.literal("mail-event"),
@@ -164,7 +169,24 @@ export const handleMailUpdates = async (request: Request, env: Env) => {
   ) {
     return new Response(null, { status: 401 });
   }
-  await broadcastMailUpdate(env, payload.event, payload.recipientUserIds);
+  const delivery = broadcastMailUpdate(
+    env,
+    payload.event,
+    payload.recipientUserIds
+  );
+  if (payload.deferDelivery === true && ctx !== undefined) {
+    ctx.waitUntil(
+      (async () => {
+        try {
+          await delivery;
+        } catch (error) {
+          reportWorkerError(error, { route: "/mail/events" });
+        }
+      })()
+    );
+    return new Response(null, { status: 202 });
+  }
+  await delivery;
   return new Response(null, { status: 204 });
 };
 

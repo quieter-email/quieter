@@ -62,11 +62,12 @@ export const getBulkMailGmailApplyQuotaUnits = (
 };
 
 export const getBulkMailProviderTargetLimit = (input: BulkMailProviderPlan) => {
-  const { action, context } = input;
+  const { action, context, scope } = input;
   if (action.kind === "move-trash" || action.kind === "restore") {
     return context.provider === "gmail" ? 500 : 10_000;
   }
-  return context.provider === "gmail" && !isFastGmailBulkDone(input)
+  return context.provider === "gmail" &&
+    (scope.selection === "conversations" || !isFastGmailBulkDone(input))
     ? 25_000
     : 1_000_000;
 };

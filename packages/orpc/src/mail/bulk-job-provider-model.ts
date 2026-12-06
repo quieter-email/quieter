@@ -26,6 +26,7 @@ export type BulkMailProviderPage = {
   targets: BulkMailTarget[];
   nextCursor: string | null;
   gmailHistoryId?: string;
+  unavailable?: number;
 };
 
 export type BulkMailProviderBatch = BulkMailProviderPlan & {

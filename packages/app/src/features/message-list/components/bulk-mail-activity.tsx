@@ -533,7 +533,9 @@ const BulkMailActivityOverview = ({
                     <dl className="grid grid-cols-[--spacing(12)_minmax(0,1fr)] gap-x-3 gap-y-1 text-caption">
                       <dt className="text-muted-fg">Scope</dt>
                       <dd className="break-words text-fg">
-                        {bulkMailFolderNames[job.scope.folder]}
+                        {job.scope.selection === "conversations"
+                          ? "Selected conversations"
+                          : bulkMailFolderNames[job.scope.folder]}
                         {query === "" ? "" : `, ${query}`}
                       </dd>
                       <dt className="text-muted-fg">Cutoff</dt>

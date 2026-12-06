@@ -189,7 +189,7 @@ export const supersedePendingMailPlacement = async (input: {
       .select({ id: mailbox.id })
       .from(mailbox)
       .where(eq(mailbox.id, input.mailboxId))
-      .for("update");
+      .for("no key update");
     const retired =
       retireSnoozes && threadIds.length > 0
         ? await tx
@@ -439,7 +439,7 @@ export const applyMailPlacement = async ({
             .select({ id: mailbox.id })
             .from(mailbox)
             .where(eq(mailbox.id, input.mailboxId))
-            .for("update");
+            .for("no key update");
           const existing = await readExistingRequest(tx);
           if (existing.length > 0) {
             return {
@@ -785,7 +785,7 @@ export const applyMailPlacement = async ({
             .select({ id: mailbox.id })
             .from(mailbox)
             .where(eq(mailbox.id, input.mailboxId))
-            .for("update");
+            .for("no key update");
           const registered = await lockPlacementSnooze({
             database: tx,
             guard: snooze,
@@ -854,7 +854,7 @@ export const applyMailPlacement = async ({
             .select({ id: mailbox.id })
             .from(mailbox)
             .where(eq(mailbox.id, input.mailboxId))
-            .for("update");
+            .for("no key update");
           const registeredSnooze = snooze
             ? await lockPlacementSnooze({
                 database: tx,
@@ -1214,7 +1214,7 @@ export const applyMailPlacement = async ({
             .select({ id: mailbox.id })
             .from(mailbox)
             .where(eq(mailbox.id, input.mailboxId))
-            .for("update");
+            .for("no key update");
           let status: "superseded" | "uncertain" | "failed" = dispatched
             ? "uncertain"
             : "failed";

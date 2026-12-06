@@ -21,7 +21,7 @@ export default withSentryReporting({
     const route = new URL(request.url).pathname;
     try {
       if (route.startsWith("/mail/")) {
-        return await handleMailUpdates(request, env);
+        return await handleMailUpdates(request, env, ctx);
       }
       if (route === GMAIL_MAILBOX_WAKE_PATH && request.method === "POST") {
         const body = await readBoundedJson(request, 1024);

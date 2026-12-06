@@ -1,6 +1,7 @@
 "use client";
 
 import { ORPCError } from "@orpc/client";
+import { isExpectedClientError } from "@quieter/app/lib/client-error-reporting";
 import { toastError } from "@quieter/app/lib/error-toast";
 import type { ThreadListEntry } from "@quieter/app/lib/gmail/thread-list";
 import type {
@@ -8,6 +9,7 @@ import type {
   MessageListItem,
   ThreadMessagesResult,
 } from "@quieter/app/lib/mail";
+import { syncBulkMailJobCache } from "@quieter/app/lib/mail/bulk-job-cache";
 import {
   applyBulkChangesInMailbox,
   applySnoozeInMailbox,
@@ -19,10 +21,22 @@ import type { MailMetadataOperation } from "@quieter/app/lib/mail/inbox-query/in
 import { findMessagesInCachedMailboxQueries } from "@quieter/app/lib/mail/inbox-query/query-cache";
 import { getThreadQueryKey } from "@quieter/app/lib/mail/thread-query";
 import { mailboxesQueryOptions } from "@quieter/app/lib/mailboxes-query";
-import type { MailCommand, MailMutationTarget } from "@quieter/mail/data-plane";
+import { rpc } from "@quieter/app/lib/orpc";
+import {
+  GMAIL_FOREGROUND_PLACEMENT_LIMIT,
+  MAX_PLACEMENT_MESSAGES,
+} from "@quieter/mail/bulk-jobs";
+import type { BulkMailJob } from "@quieter/mail/bulk-jobs";
+import type {
+  MailCommand,
+  MailMutationResult,
+  MailMutationTarget,
+} from "@quieter/mail/data-plane";
 import { getMailConversationFolder } from "@quieter/mail/messages";
 import type { MailConversationFolder } from "@quieter/mail/messages";
+import { isMailSnoozeLiveStatus } from "@quieter/mail/snooze";
 import type { MailSnoozeCommand, MailSnoozeState } from "@quieter/mail/snooze";
+import { captureException } from "@sentry/react";
 import type { QueryClient } from "@tanstack/react-query";
 
 import { settleMailSnoozeRequest } from "../domain/mail-snooze";
@@ -42,7 +56,67 @@ type ThreadLabelUpdate = LabelChangeSet & { threadId: string };
 const BULK_ACTION_CONCURRENCY = 3;
 
 const CONVERSATION_COMMAND_BATCH_SIZE = 25;
-const MAX_PLACEMENT_MESSAGES = 1000;
+
+const pendingPlacementRequests = new WeakMap<
+  QueryClient,
+  Map<string, string>
+>();
+
+const prepareSelectedPlacement = async (
+  queryClient: QueryClient,
+  input: Omit<
+    Parameters<typeof rpc.mail.bulkJobs.preparePlacement>[0],
+    "requestId"
+  >
+) => {
+  const { mailboxId, placement, targets } = input;
+  const key = JSON.stringify([
+    mailboxId,
+    placement,
+    targets
+      .toSorted((left, right) => left.threadId.localeCompare(right.threadId))
+      .map(({ messageIds, threadId }) => [threadId, messageIds.toSorted()]),
+  ]);
+  const requests =
+    pendingPlacementRequests.get(queryClient) ?? new Map<string, string>();
+  const previous = requests.get(key);
+  const requestId = previous ?? crypto.randomUUID();
+  requests.set(key, requestId);
+  pendingPlacementRequests.set(queryClient, requests);
+  try {
+    const job = await rpc.mail.bulkJobs.preparePlacement({
+      ...input,
+      requestId,
+    });
+    requests.delete(key);
+    return job;
+  } catch (error) {
+    if (
+      previous === undefined &&
+      error instanceof ORPCError &&
+      error.status >= 400 &&
+      error.status < 500 &&
+      error.status !== 408 &&
+      error.status !== 499
+    ) {
+      requests.delete(key);
+      throw error;
+    }
+
+    try {
+      const job = await rpc.mail.bulkJobs.get({ jobId: requestId, mailboxId });
+      requests.delete(key);
+      return job;
+    } catch {
+      if (!isExpectedClientError(error)) {
+        captureException(error, {
+          tags: { boundary: "bulk-mail-job-prepare" },
+        });
+      }
+      return null;
+    }
+  }
+};
 
 export const getPlacementLimitReason = (
   threads: readonly Pick<ThreadListEntry, "messages">[]
@@ -63,7 +137,40 @@ export const getPlacementLimitReason = (
 export type BulkConversationOutcome = {
   appliedThreadIds: string[];
   failed: number;
+  queuedJobs?: Pick<BulkMailJob, "id" | "mailboxId">[];
   uncertain: number;
+};
+
+const summarizeConversationCommand = (
+  threadIds: readonly string[],
+  result: MailMutationResult
+): BulkConversationOutcome => {
+  const outcome: BulkConversationOutcome = {
+    appliedThreadIds: [],
+    failed: 0,
+    uncertain: 0,
+  };
+  const byThread = new Map(
+    result.targets.map((target) => [target.threadId, target])
+  );
+  for (const threadId of threadIds) {
+    const target = byThread.get(threadId);
+    if (
+      result.receipt?.status === "pending" ||
+      target === undefined ||
+      (target.uncertainMessageIds?.length ?? 0) > 0 ||
+      target.code === "placement_pending" ||
+      target.code === "placement_submitting" ||
+      target.code === "placement_uncertain"
+    ) {
+      outcome.uncertain += 1;
+    } else if (target.status === "applied") {
+      outcome.appliedThreadIds.push(threadId);
+    } else {
+      outcome.failed += 1;
+    }
+  }
+  return outcome;
 };
 
 type MailboxActionHandlerArgs = {
@@ -226,11 +333,11 @@ export const createMailboxActionHandlers = ({
       operation
     );
   };
-  const selectedMailboxCapabilities = () =>
+  const getSelectedMailbox = () =>
     queryClient
       .getQueryData(mailboxesQueryOptions().queryKey)
       ?.groups.flatMap((group) => group.mailboxes)
-      .find((mailbox) => mailbox.id === mailboxId)?.capabilities;
+      .find((mailbox) => mailbox.id === mailboxId);
 
   const runConversationCommand = async (
     targets: MailMutationTarget[],
@@ -266,26 +373,13 @@ export const createMailboxActionHandlers = ({
         if (result.undo !== undefined) {
           undo?.push({ ...result.undo, mailboxId });
         }
-        const byThread = new Map(
-          result.targets.map((target) => [target.threadId, target])
+        const batchOutcome = summarizeConversationCommand(
+          batch.map(({ threadId }) => threadId),
+          result
         );
-        for (const { threadId } of batch) {
-          const target = byThread.get(threadId);
-          if (
-            target?.status === "applied" &&
-            result.receipt?.status !== "pending"
-          ) {
-            outcome.appliedThreadIds.push(threadId);
-          } else if (
-            result.receipt?.status === "pending" ||
-            (target === undefined && result.receipt?.status === "uncertain") ||
-            (target?.uncertainMessageIds?.length ?? 0) > 0
-          ) {
-            outcome.uncertain += 1;
-          } else {
-            outcome.failed += 1;
-          }
-        }
+        outcome.appliedThreadIds.push(...batchOutcome.appliedThreadIds);
+        outcome.failed += batchOutcome.failed;
+        outcome.uncertain += batchOutcome.uncertain;
       } catch (error) {
         firstError ??= error;
         outcome.failed += batch.length;
@@ -313,7 +407,11 @@ export const createMailboxActionHandlers = ({
         setThreadActionsPending(threadIds, false);
       }
     }
-    if (outcome.appliedThreadIds.length === 0 && firstError !== undefined) {
+    if (
+      outcome.appliedThreadIds.length === 0 &&
+      outcome.uncertain === 0 &&
+      firstError !== undefined
+    ) {
       throw firstError instanceof Error
         ? firstError
         : new Error("Could not update messages.", { cause: firstError });
@@ -370,12 +468,21 @@ export const createMailboxActionHandlers = ({
   const setPlacement = async (
     targets: { threadId: string; messages: MessageListItem[] }[],
     placement: "done" | "inbox",
-    undo?: MailUndoTicket[]
-  ) => {
-    const selectedMailbox = queryClient
-      .getQueryData(mailboxesQueryOptions().queryKey)
-      ?.groups.flatMap((group) => group.mailboxes)
-      .find((mailbox) => mailbox.id === mailboxId);
+    {
+      allowBackground = false,
+      undo,
+    }: {
+      allowBackground?: boolean;
+      undo?: MailUndoTicket[];
+    } = {}
+  ): Promise<
+    MailMutationResult & {
+      background?:
+        | { status: "queued"; job: BulkMailJob }
+        | { status: "uncertain" };
+    }
+  > => {
+    const selectedMailbox = getSelectedMailbox();
     if (selectedMailbox?.capabilities.canSetPlacement !== true) {
       throw new ORPCError("FORBIDDEN", {
         message: "You cannot change placement in this inbox.",
@@ -394,7 +501,7 @@ export const createMailboxActionHandlers = ({
       });
     }
     if (targets.length === 0) {
-      return;
+      return { targets: [] };
     }
     if (targets.some((target) => target.messages.length === 0)) {
       throw new ORPCError("CONFLICT", {
@@ -402,35 +509,117 @@ export const createMailboxActionHandlers = ({
       });
     }
     const threadIds = targets.map((target) => target.threadId);
+    const placementTargets = targets.map((target) => ({
+      messageIds: getUniqueIds(target.messages.map((message) => message.id)),
+      threadId: target.threadId,
+    }));
     setThreadActionsPending(threadIds, true);
     try {
+      if (allowBackground) {
+        const job = await prepareSelectedPlacement(queryClient, {
+          mailboxId,
+          placement,
+          targets: placementTargets,
+        });
+        if (job === null) {
+          return { background: { status: "uncertain" }, targets: [] };
+        }
+        syncBulkMailJobCache(queryClient, job);
+        return { background: { job, status: "queued" }, targets: [] };
+      }
       const result = await applyBulkChangesInMailbox(
         queryClient,
         mailboxId,
-        targets.map((target) => ({
-          messageIds: getUniqueIds(
-            target.messages.map((message) => message.id)
-          ),
-          threadId: target.threadId,
-        })),
-        { kind: "set-placement", placement }
+        placementTargets,
+        { kind: "set-placement", placement },
+        { returnUnconfirmed: true }
       );
       if (result.undo !== undefined) {
         undo?.push({ ...result.undo, mailboxId });
       }
-      const failure = result.targets.find(
-        (target) => target.status === "failed"
-      );
-      if (failure) {
-        throw new ORPCError("CONFLICT", {
-          message:
-            failure.message ??
-            "Some conversations could not be updated. Refresh before trying again.",
-        });
-      }
+      return result;
     } finally {
       setThreadActionsPending(threadIds, false);
     }
+  };
+
+  const setBulkPlacement = async (
+    threads: ThreadListEntry[],
+    placement: "done" | "inbox",
+    undo?: MailUndoTicket[]
+  ): Promise<BulkConversationOutcome> => {
+    const applyPlacement = async (
+      targets: ThreadListEntry[],
+      allowBackground: boolean
+    ): Promise<BulkConversationOutcome> => {
+      const result = await setPlacement(targets, placement, {
+        allowBackground,
+        undo,
+      });
+      if (result.background?.status === "queued") {
+        return {
+          appliedThreadIds: [],
+          failed: 0,
+          queuedJobs: [result.background.job],
+          uncertain: 0,
+        };
+      }
+      if (result.background?.status === "uncertain") {
+        return { appliedThreadIds: [], failed: 0, uncertain: targets.length };
+      }
+      return summarizeConversationCommand(
+        targets.map(({ threadId }) => threadId),
+        result
+      );
+    };
+    if (getSelectedMailbox()?.provider !== "gmail") {
+      return await applyPlacement(threads, false);
+    }
+    const scheduled: ThreadListEntry[] = [];
+    const ordinary: ThreadListEntry[] = [];
+    for (const thread of threads) {
+      const { snooze } = thread.anchorMessage;
+      (snooze !== undefined && isMailSnoozeLiveStatus(snooze.status)
+        ? scheduled
+        : ordinary
+      ).push(thread);
+    }
+    const useBackground =
+      ordinary.reduce(
+        (count, { messages }) =>
+          count + getUniqueIds(messages.map(({ id }) => id)).length,
+        0
+      ) > GMAIL_FOREGROUND_PLACEMENT_LIMIT;
+    if (!useBackground || scheduled.length === 0) {
+      return await applyPlacement(threads, useBackground);
+    }
+    const [queued, foreground] = await Promise.allSettled([
+      applyPlacement(ordinary, true),
+      applyPlacement(scheduled, false),
+    ]);
+    if (queued.status === "rejected" && foreground.status === "rejected") {
+      throw queued.reason instanceof Error
+        ? queued.reason
+        : new Error("Could not update messages.", { cause: queued.reason });
+    }
+    const parts: BulkConversationOutcome[] = [queued, foreground].map(
+      (part, index) => {
+        if (part.status === "fulfilled") {
+          return part.value;
+        }
+        return {
+          appliedThreadIds: [],
+          failed: index === 0 ? ordinary.length : scheduled.length,
+          uncertain: 0,
+        };
+      }
+    );
+    return {
+      appliedThreadIds: parts.flatMap((part) => part.appliedThreadIds),
+      failed: parts.reduce((count, part) => count + part.failed, 0),
+      queuedJobs: parts.flatMap((part) => part.queuedJobs ?? []),
+      uncertain: parts.reduce((count, part) => count + part.uncertain, 0),
+    };
   };
 
   const getCachedThreadPlacementTarget = (threadId: string) => {
@@ -448,6 +637,25 @@ export const createMailboxActionHandlers = ({
     return { messages, threadId };
   };
 
+  const setSingleThreadPlacement = async (
+    target: ReturnType<typeof getCachedThreadPlacementTarget>,
+    placement: "done" | "inbox",
+    undo?: MailUndoTicket[]
+  ) => {
+    const result = await setPlacement([target], placement, { undo });
+    const outcome = summarizeConversationCommand([target.threadId], result);
+    if (outcome.appliedThreadIds.length === 0) {
+      throw new ORPCError("CONFLICT", {
+        message:
+          result.targets.find(({ threadId }) => threadId === target.threadId)
+            ?.message ??
+          (outcome.uncertain > 0
+            ? "This action is still being confirmed. Refresh before trying again."
+            : "Could not update this conversation. Refresh and try again."),
+      });
+    }
+  };
+
   const applySnooze = async (
     targets: {
       threadId: string;
@@ -456,8 +664,11 @@ export const createMailboxActionHandlers = ({
       expectedVersion?: number | null;
     }[],
     command: MailSnoozeCommand,
-    activeAttempt?: MailSnoozeAttempt
-  ) => {
+    {
+      attempt: activeAttempt,
+      reportPartial = false,
+    }: { attempt?: MailSnoozeAttempt; reportPartial?: boolean } = {}
+  ): Promise<BulkConversationOutcome> => {
     const attempt: MailSnoozeAttempt = activeAttempt ?? {
       pending: new Map(),
       reopen: false,
@@ -478,7 +689,7 @@ export const createMailboxActionHandlers = ({
       });
     }
     if (targets.length === 0) {
-      return;
+      return { appliedThreadIds: [], failed: 0, uncertain: 0 };
     }
     const request: PendingMailSnoozeRequest = {
       openThreadIds: new Set(targets.map((target) => target.threadId)),
@@ -520,7 +731,9 @@ export const createMailboxActionHandlers = ({
         }),
       ]);
     };
-    const resume = async (pending: PendingMailSnoozeRequest) => {
+    const resume = async (
+      pending: PendingMailSnoozeRequest
+    ): Promise<BulkConversationOutcome> => {
       const threadIds = [...pending.openThreadIds];
       setThreadActionsPending(threadIds, true);
       try {
@@ -546,13 +759,25 @@ export const createMailboxActionHandlers = ({
             ].includes(error.code)
           ) {
             await refresh(threadIds);
-          } else {
-            attempt.pending.set(mailboxId, async () => {
-              await resume(pending);
-            });
+            throw error;
           }
-          throw error;
+          attempt.pending.set(mailboxId, async () => {
+            await resume(pending);
+          });
+          if (!reportPartial) {
+            throw error;
+          }
+          if (!isExpectedClientError(error)) {
+            captureException(error, { tags: { boundary: "mail-snooze" } });
+          }
         });
+        if (result === undefined) {
+          return {
+            appliedThreadIds: [],
+            failed: 0,
+            uncertain: threadIds.length,
+          };
+        }
         const settled = settleMailSnoozeRequest(pending, result);
         const next = settled.pending;
         if (next === undefined) {
@@ -565,20 +790,28 @@ export const createMailboxActionHandlers = ({
         if (settled.refreshThreadIds.length > 0) {
           await refresh(settled.refreshThreadIds);
         }
-        if (settled.failure) {
+        if (
+          !reportPartial &&
+          (settled.failure !== undefined || next !== undefined)
+        ) {
           throw new ORPCError("CONFLICT", {
             message:
-              settled.failure.message ??
+              settled.failure?.message ??
               (next === undefined
                 ? "Some conversations could not be updated."
                 : "Some changes are still being confirmed."),
           });
         }
+        return {
+          appliedThreadIds: settled.appliedThreadIds,
+          failed: settled.refreshThreadIds.length,
+          uncertain: next?.openThreadIds.size ?? 0,
+        };
       } finally {
         setThreadActionsPending(threadIds, false);
       }
     };
-    await resume(request);
+    return await resume(request);
   };
 
   const deleteDraft = async (message: MessageListItem) => {
@@ -658,33 +891,35 @@ export const createMailboxActionHandlers = ({
           },
         ],
         command,
-        attempt
+        { attempt }
       );
     },
     applyThreadsSnooze: async (
       threads: ThreadListEntry[],
       command: MailSnoozeCommand,
       attempt?: MailSnoozeAttempt
-    ) => {
-      await applySnooze(threads, command, attempt);
-    },
+    ) =>
+      await applySnooze(threads, command, {
+        attempt,
+        reportPartial: attempt === undefined,
+      }),
     get canMarkRead() {
-      return selectedMailboxCapabilities()?.canMarkRead === true;
+      return getSelectedMailbox()?.capabilities.canMarkRead === true;
     },
     get canMoveToInbox() {
-      return selectedMailboxCapabilities()?.canMoveToInbox === true;
+      return getSelectedMailbox()?.capabilities.canMoveToInbox === true;
     },
     get canMoveToSpam() {
-      return selectedMailboxCapabilities()?.canMoveToSpam === true;
+      return getSelectedMailbox()?.capabilities.canMoveToSpam === true;
     },
     get canMoveToTrash() {
-      return selectedMailboxCapabilities()?.canMoveToTrash === true;
+      return getSelectedMailbox()?.capabilities.canMoveToTrash === true;
     },
     get canSetImportance() {
-      return selectedMailboxCapabilities()?.canSetImportance === true;
+      return getSelectedMailbox()?.capabilities.canSetImportance === true;
     },
     get canSetPlacement() {
-      return selectedMailboxCapabilities()?.canSetPlacement === true;
+      return getSelectedMailbox()?.capabilities.canSetPlacement === true;
     },
     deleteDraft,
     deleteDrafts,
@@ -729,8 +964,8 @@ export const createMailboxActionHandlers = ({
       threadId: string,
       undo?: MailUndoTicket[]
     ): Promise<(() => Promise<void>) | undefined> => {
-      await setPlacement(
-        [getCachedThreadPlacementTarget(threadId)],
+      await setSingleThreadPlacement(
+        getCachedThreadPlacementTarget(threadId),
         "done",
         undo
       );
@@ -759,9 +994,7 @@ export const createMailboxActionHandlers = ({
     markThreadsDone: async (
       threads: ThreadListEntry[],
       undo?: MailUndoTicket[]
-    ) => {
-      await setPlacement(threads, "done", undo);
-    },
+    ) => await setBulkPlacement(threads, "done", undo),
     moveMessageToTrash: async (messageId: string) => {
       await runMailboxMessageAction(messageId, "trash");
     },
@@ -796,8 +1029,8 @@ export const createMailboxActionHandlers = ({
         : "personal";
     },
     returnThreadToInbox: async (threadId: string, undo?: MailUndoTicket[]) => {
-      await setPlacement(
-        [getCachedThreadPlacementTarget(threadId)],
+      await setSingleThreadPlacement(
+        getCachedThreadPlacementTarget(threadId),
         "inbox",
         undo
       );
@@ -805,9 +1038,7 @@ export const createMailboxActionHandlers = ({
     returnThreadsToInbox: async (
       threads: ThreadListEntry[],
       undo?: MailUndoTicket[]
-    ) => {
-      await setPlacement(threads, "inbox", undo);
-    },
+    ) => await setBulkPlacement(threads, "inbox", undo),
     setThreadImportance: async (threadId: string, important: boolean) => {
       await runSingleConversationCommand(threadId, {
         important,
@@ -905,10 +1136,13 @@ export const createMailboxActionHandlers = ({
 
 type ProductionMailboxActions = ReturnType<typeof createMailboxActionHandlers>;
 type BulkConversationAction =
+  | "applyThreadsSnooze"
   | "markThreadsAsRead"
   | "markThreadsAsSpam"
   | "markThreadsAsUnread"
+  | "markThreadsDone"
   | "moveThreadsToTrash"
+  | "returnThreadsToInbox"
   | "setThreadsImportance"
   | "unmarkThreadsAsSpam"
   | "untrashThreads";

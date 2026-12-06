@@ -2,6 +2,7 @@ import { ORPCError } from "@orpc/server";
 import {
   getGmailCapturedSnapshot,
   GmailBackgroundQuotaDeferredError,
+  isGmailRateLimitedError,
   isGmailServiceError,
   listGmailMessageIds,
 } from "@quieter/gmail";
@@ -165,7 +166,8 @@ export const advanceSemanticMailImport = async (
     input.signal?.throwIfAborted();
     if (
       error instanceof ORPCError ||
-      error instanceof GmailBackgroundQuotaDeferredError
+      error instanceof GmailBackgroundQuotaDeferredError ||
+      isGmailRateLimitedError(error)
     ) {
       throw error;
     }
