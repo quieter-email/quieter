@@ -21,6 +21,11 @@ import {
   BOOTSTRAP_LEASE_MS,
   SENT_REMINDER_RETRY_MS,
 } from "./automation-timing";
+import { mailboxAllowsImportance } from "./importance-preference";
+
+export const mailImportanceWorkEligible = sql`${mailMessageImportance.state} in ('pending', 'processing', 'paused', 'error')
+  and ${mailboxAllowsImportance(mailMessageImportance.mailboxId)}`;
+export const mailImportanceWorkReadyAt = sql`greatest(${mailMessageImportance.nextAttemptAt}, ${mailMessageImportance.leaseExpiresAt})`;
 
 type PendingSource = {
   from: SQL;
@@ -42,10 +47,10 @@ const sources = {
   ],
   importance: [
     {
-      eligible: sql`${mailMessageImportance.state} in ('pending', 'processing', 'paused', 'error')`,
+      eligible: mailImportanceWorkEligible,
       from: sql`${mailMessageImportance}`,
       mailboxId: mailMessageImportance.mailboxId,
-      readyAt: sql`greatest(${mailMessageImportance.nextAttemptAt}, ${mailMessageImportance.leaseExpiresAt})`,
+      readyAt: mailImportanceWorkReadyAt,
     },
   ],
   memory: [

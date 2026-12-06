@@ -223,13 +223,15 @@ export const organizationRouter = {
         organizationId: organizationIdSchema,
       })
     )
-    .handler(
-      async ({ context, input }) =>
+    .handler(async ({ context, input }) => {
+      const { affectedUserIds, ...result } =
         await setOrganizationMailboxPreference({
           ...input,
           userId: context.userId,
-        })
-    ),
+        });
+      await notifyMailboxAccess(context, affectedUserIds);
+      return result;
+    }),
   suppressMailRecipient: protectedProcedure
     .input(
       z.object({

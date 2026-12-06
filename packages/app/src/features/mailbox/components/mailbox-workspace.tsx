@@ -20,6 +20,10 @@ import {
 } from "@quieter/app/features/mailbox/components/mailbox-workspace/workspace-component-loaders";
 import type { MailboxWorkspaceView } from "@quieter/app/features/mailbox/domain/mailbox-workspace-view";
 import {
+  isUnifiedMailboxIncluded,
+  useUnifiedInboxPreferences,
+} from "@quieter/app/features/mailbox/domain/unified-inbox";
+import {
   resolveDefaultViewSearch,
   useDefaultView,
 } from "@quieter/app/features/settings/domain/default-view-setting";
@@ -337,6 +341,7 @@ const useMailboxWorkspaceRouteEffects = ({
   activeMailbox,
   chatId,
   compose,
+  importantMailEnabled,
   isCompletingGmailConnection,
   isComposeMailbox,
   isSandboxMode,
@@ -359,6 +364,7 @@ const useMailboxWorkspaceRouteEffects = ({
   activeMailbox: MailboxCategory;
   chatId: string | null | undefined;
   compose: string | null | undefined;
+  importantMailEnabled: boolean;
   isCompletingGmailConnection: boolean;
   isComposeMailbox: boolean;
   isSandboxMode: boolean;
@@ -465,27 +471,38 @@ const useMailboxWorkspaceRouteEffects = ({
   }, [chatId, selectedMailboxProvider, setMailboxSearch]);
 
   useLayoutEffect(() => {
+    const importantHidden =
+      activeMailbox === "important" && !importantMailEnabled;
     if (
       isStartupRoute ||
       isComposeMailbox ||
       isSnippetMailbox ||
-      view === "all-inboxes"
+      (importantHidden && !isWorkspaceReady) ||
+      (view === "all-inboxes" && !importantHidden)
     ) {
       return;
     }
-    if (isMailboxSupportedByProvider(selectedMailboxProvider, activeMailbox)) {
+    if (
+      !importantHidden &&
+      isMailboxSupportedByProvider(selectedMailboxProvider, activeMailbox)
+    ) {
       return;
     }
 
     void setMailboxSearch({
-      mailbox: selectedMailboxProvider === "api" ? "sent" : "inbox",
+      mailbox:
+        selectedMailboxProvider === "api" && view !== "all-inboxes"
+          ? "sent"
+          : "inbox",
       messageId: null,
     });
   }, [
     activeMailbox,
+    importantMailEnabled,
     isComposeMailbox,
     isSnippetMailbox,
     isStartupRoute,
+    isWorkspaceReady,
     selectedMailboxProvider,
     setMailboxSearch,
     view,
@@ -534,6 +551,7 @@ const useMailboxWorkspaceRouteEffects = ({
 
 const useMailboxWorkspaceActions = ({
   activeMailbox,
+  importantMailEnabled,
   isComposeMailbox,
   isSnippetMailbox,
   mailboxes,
@@ -546,6 +564,7 @@ const useMailboxWorkspaceActions = ({
   view,
 }: {
   activeMailbox: MailboxCategory;
+  importantMailEnabled: boolean;
   isComposeMailbox: boolean;
   isSnippetMailbox: boolean;
   mailboxes: { id: string; provider: Exclude<MailboxProvider, null> }[];
@@ -583,6 +602,9 @@ const useMailboxWorkspaceActions = ({
   };
 
   const selectMailbox = (mailbox: MailboxCategory) => {
+    if (mailbox === "important" && !importantMailEnabled) {
+      return;
+    }
     if (
       !isSnippetMailbox &&
       !isComposeMailbox &&
@@ -923,9 +945,10 @@ export const MailboxWorkspace = ({ user }: MailboxWorkspaceProps) => {
   const [initialSearch] = useState(() => router.state.location.searchStr);
   const startupViewAppliedRef = useRef(false);
   const defaultView = useDefaultView(user.id ?? "");
+  const { excludedIds } = useUnifiedInboxPreferences(user.id ?? "");
   const session = useContext(AuthorizedSessionContext);
   const {
-    activeMailbox,
+    activeMailbox: requestedMailbox,
     chatId,
     compose,
     gmailLink,
@@ -980,6 +1003,17 @@ export const MailboxWorkspace = ({ user }: MailboxWorkspaceProps) => {
   const opensAllInboxes =
     isStartupRoute && defaultMailboxId === null && firstInboxMailboxId !== null;
   const view = opensAllInboxes ? "all-inboxes" : requestedView;
+  const importantMailEnabled =
+    view === "all-inboxes"
+      ? mailboxes.some((record) =>
+          isUnifiedMailboxIncluded(record, excludedIds, "important")
+        )
+      : mailboxes.find((record) => record.id === selectedMailboxId)
+          ?.importantMailEnabled !== false;
+  const activeMailbox =
+    requestedMailbox === "important" && !importantMailEnabled
+      ? "inbox"
+      : requestedMailbox;
   const chatHistory = useInfiniteQuery(
     chatsQueryOptions(
       isSandboxMode || selectedMailboxProvider === "api"
@@ -1033,7 +1067,13 @@ export const MailboxWorkspace = ({ user }: MailboxWorkspaceProps) => {
       startupView === "all-inboxes" && selectedMailboxProvider === "api"
         ? firstInboxMailboxId
         : selectedMailboxId;
-    let folder = mailbox === "compose" && !opensComposer ? "inbox" : mailbox;
+    let folder = mailbox;
+    if (
+      (mailbox === "compose" && !opensComposer) ||
+      (mailbox === "important" && !importantMailEnabled)
+    ) {
+      folder = "inbox";
+    }
     if (
       startupWorkspace !== "calendar" &&
       folder !== "compose" &&
@@ -1060,6 +1100,7 @@ export const MailboxWorkspace = ({ user }: MailboxWorkspaceProps) => {
     })();
   }, [
     firstInboxMailboxId,
+    importantMailEnabled,
     isWorkspaceReady,
     newComposeMailboxId,
     selectedMailboxId,
@@ -1087,6 +1128,7 @@ export const MailboxWorkspace = ({ user }: MailboxWorkspaceProps) => {
   });
   const workspaceActions = useMailboxWorkspaceActions({
     activeMailbox,
+    importantMailEnabled,
     isComposeMailbox,
     isSnippetMailbox,
     mailboxes,
@@ -1100,9 +1142,10 @@ export const MailboxWorkspace = ({ user }: MailboxWorkspaceProps) => {
   });
 
   useMailboxWorkspaceRouteEffects({
-    activeMailbox,
+    activeMailbox: requestedMailbox,
     chatId,
     compose,
+    importantMailEnabled,
     isCompletingGmailConnection,
     isComposeMailbox,
     isSandboxMode,
@@ -1134,6 +1177,7 @@ export const MailboxWorkspace = ({ user }: MailboxWorkspaceProps) => {
   useMailboxCommands({
     activeMailbox,
     canCompose: canComposeNew,
+    importantMailEnabled,
     isComposeMailbox,
     isMailWorkspace: workspace !== "calendar",
     isSnippetMailbox,

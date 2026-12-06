@@ -1,8 +1,10 @@
 import { db } from "@quieter/database/client";
+import type { DatabaseExecutor } from "@quieter/database/client";
 import { mailbox, mailboxAutomationSettings } from "@quieter/database/schema";
 import { eq } from "drizzle-orm";
 
 import { getAuthorizedManagedMailbox } from "./access";
+import { enqueueImportanceBackfill } from "./importance-preference";
 import type {
   MailboxAutomationPreferenceKey,
   MailboxPreferenceKey,
@@ -14,17 +16,18 @@ export const upsertMailboxAutomationPreference = async (
     key: MailboxAutomationPreferenceKey;
     mailboxId: string;
   },
-  database: Pick<typeof db, "insert"> = db
+  database: DatabaseExecutor = db
 ) => {
   const now = new Date();
-  const overrideKey =
-    input.key === "autoLabelEnabled"
-      ? "autoLabelOverride"
-      : "verificationCodeExtractionOverride";
-  const preference = {
-    [input.key]: input.enabled ?? false,
-    [overrideKey]: input.enabled,
-  };
+  const preference =
+    input.key === "importantMailEnabled"
+      ? { importantMailEnabled: input.enabled }
+      : {
+          [input.key]: input.enabled ?? false,
+          [input.key === "autoLabelEnabled"
+            ? "autoLabelOverride"
+            : "verificationCodeExtractionOverride"]: input.enabled,
+        };
   await database
     .insert(mailboxAutomationSettings)
     .values({
@@ -37,6 +40,9 @@ export const upsertMailboxAutomationPreference = async (
       set: { ...preference, updatedAt: now },
       target: mailboxAutomationSettings.mailboxId,
     });
+  if (input.key === "importantMailEnabled" && input.enabled !== false) {
+    await enqueueImportanceBackfill(database, { mailboxId: input.mailboxId });
+  }
 };
 
 export const setManagedMailboxPreference = async (input: {

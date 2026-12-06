@@ -140,6 +140,8 @@ export const GmailCalendarConnectionRow = ({
 const GMAIL_PREFERENCE_DESCRIPTIONS = {
   autoLabelEnabled:
     "Label new Inbox mail using each label's inclusion criteria.",
+  importantMailEnabled:
+    "Show Important and let AI identify important messages for this mailbox.",
   verificationCodeExtraction: undefined,
 } as const;
 
@@ -204,23 +206,29 @@ const GmailMailboxIntelligenceRows = ({
       </SettingsInsetRow>
     );
   }
-  return (["autoLabelEnabled", "verificationCodeExtraction"] as const).map(
-    (key) => (
-      <MailboxPreferenceOverrideRow
-        canTurnOn={connectionStatus === "connected"}
-        description={GMAIL_PREFERENCE_DESCRIPTIONS[key]}
-        emailAddress={emailAddress}
-        hasAutomationAccess={hasAutomationAccess}
-        key={key}
-        onChange={(enabled) => {
-          update.mutate({ enabled, key, mailboxId });
-        }}
-        pending={update.isPending}
-        preferenceKey={key}
-        preferences={preferences.data}
-      />
-    )
-  );
+  return (
+    [
+      "importantMailEnabled",
+      "autoLabelEnabled",
+      "verificationCodeExtraction",
+    ] as const
+  ).map((key) => (
+    <MailboxPreferenceOverrideRow
+      canTurnOn={
+        key === "importantMailEnabled" || connectionStatus === "connected"
+      }
+      description={GMAIL_PREFERENCE_DESCRIPTIONS[key]}
+      emailAddress={emailAddress}
+      hasAutomationAccess={hasAutomationAccess}
+      key={key}
+      onChange={(enabled) => {
+        update.mutate({ enabled, key, mailboxId });
+      }}
+      pending={update.isPending}
+      preferenceKey={key}
+      preferences={preferences.data}
+    />
+  ));
 };
 
 export const GmailMailboxDetailSections = ({

@@ -65,6 +65,9 @@ const toMailboxGroup = (
     grantRole: mailbox.grantRole,
     groupName: mailbox.groupName,
     id: mailbox.id,
+    importantMailEnabled:
+      mailbox.provider !== "api" &&
+      (!("importantMailEnabled" in mailbox) || mailbox.importantMailEnabled),
     provider: mailbox.provider,
     senderDomain: "senderDomain" in mailbox ? mailbox.senderDomain : null,
     unreadNonSpamCount:

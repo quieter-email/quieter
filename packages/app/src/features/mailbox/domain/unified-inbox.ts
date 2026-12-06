@@ -1,4 +1,4 @@
-import type { MessageListItem } from "@quieter/app/lib/mail";
+import type { MailboxCategory, MessageListItem } from "@quieter/app/lib/mail";
 import { mailboxLabelColorSchema } from "@quieter/mail/mailbox-organization";
 import type { MailboxLabelColor } from "@quieter/mail/mailbox-organization";
 import { useMemo, useSyncExternalStore } from "react";
@@ -10,7 +10,20 @@ export type UnifiedInboxMailbox = {
   provider: "api" | "gmail" | "managed";
   connectionStatus: "connected" | "needs_reconnect";
   grantRole?: string | null;
+  importantMailEnabled?: boolean;
 };
+
+export const isUnifiedMailboxIncluded = (
+  mailbox: Pick<
+    UnifiedInboxMailbox,
+    "id" | "importantMailEnabled" | "provider"
+  >,
+  excludedIds: readonly string[],
+  category: MailboxCategory
+) =>
+  mailbox.provider !== "api" &&
+  !excludedIds.includes(mailbox.id) &&
+  (category !== "important" || mailbox.importantMailEnabled !== false);
 
 export type UnifiedInboxPreferences = {
   excludedIds: string[];

@@ -1,11 +1,15 @@
 import { db } from "@quieter/database/client";
-import { organizationMailboxPreferences } from "@quieter/database/schema";
+import {
+  member,
+  organizationMailboxPreferences,
+} from "@quieter/database/schema";
 import { eq } from "drizzle-orm";
 
 import {
   assertUserCanManageOrganizationSettings,
   assertUserOrganizationMember,
 } from "../mail-domain/service";
+import { enqueueImportanceBackfill } from "../mailbox/importance-preference";
 import type { MailboxPreferenceKey } from "../mailbox/preference-values";
 import { organizationMailboxPreferenceDefaults } from "../mailbox/preference-values";
 
@@ -25,6 +29,7 @@ export const getOrganizationMailboxPreferences = async (input: {
   return (
     preferences ?? {
       autoLabelEnabled: false,
+      importantMailEnabled: true,
       includeApiSentMessages: false,
       verificationCodeExtraction: false,
     }
@@ -54,5 +59,22 @@ export const setOrganizationMailboxPreference = async (input: {
         target: organizationMailboxPreferences.organizationId,
       });
 
-    return { enabled: input.enabled, key: input.key };
+    if (input.key === "importantMailEnabled" && input.enabled) {
+      await enqueueImportanceBackfill(tx, {
+        organizationId: input.organizationId,
+      });
+    }
+
+    const affectedMembers =
+      input.key === "importantMailEnabled"
+        ? await tx
+            .select({ userId: member.userId })
+            .from(member)
+            .where(eq(member.organizationId, input.organizationId))
+        : [];
+    return {
+      affectedUserIds: affectedMembers.map(({ userId }) => userId),
+      enabled: input.enabled,
+      key: input.key,
+    };
   });

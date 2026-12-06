@@ -76,11 +76,20 @@ import {
   hydrateGmailCapturedSnapshot,
 } from "./gmail-captured-body";
 import { getMailAutomationAiBudgetStatus } from "./mail-automation/ai-budget";
+import { enqueueMailDispatch } from "./mail-dispatch";
 import type { BulkMailTarget } from "./mail/bulk-job-provider-model";
 import { deferBulkMailboxRefresh } from "./mail/bulk-mail-refresh";
 import { appendMailboxChange, publishMailboxChange } from "./mailbox-changes";
+import {
+  mailImportanceWorkEligible,
+  mailImportanceWorkReadyAt,
+} from "./mailbox/automation-readiness";
 import { mailboxAutomationFilter } from "./mailbox/automation-scope";
 import type { MailboxAutomationScope } from "./mailbox/automation-scope";
+import {
+  isMailboxImportanceEnabled,
+  mailboxAllowsImportance,
+} from "./mailbox/importance-preference";
 import { assertAccessibleMailbox } from "./mailbox/service";
 
 const CLASSIFIER_VERSION = "1";
@@ -169,6 +178,9 @@ export const ensureMailImportanceWork = async (
   database: DatabaseExecutor,
   input: ImportanceSource
 ) => {
+  if (!(await isMailboxImportanceEnabled(database, input.mailboxId))) {
+    return false;
+  }
   const values = importanceWorkValues(input);
   const { contentHash, updatedAt: now } = values;
   await database
@@ -195,6 +207,7 @@ export const ensureMailImportanceWork = async (
         mailMessageImportance.messageId,
       ],
     });
+  return true;
 };
 
 const loadImportanceSources = async (
@@ -768,6 +781,7 @@ export const backfillMissingMailImportanceWork = async (
         input.provider === undefined
           ? undefined
           : eq(mailbox.provider, input.provider),
+        mailboxAllowsImportance(mailbox.id),
         sql`(
     exists (select 1 from ${gmailCapturedMessage} c where c."mailboxId" = ${mailbox.id} and c."deletedAt" is null and c.source <> 'search' and not (${gmailCapturedLabelIds(sql`c.snapshot`)} ?| array['SENT','DRAFT']) and not exists (select 1 from ${mailMessageImportance} i where i."mailboxId" = c."mailboxId" and i."messageId" = c."messageId"))
     or exists (select 1 from ${managedMailMessage} m where m."mailboxId" = ${mailbox.id} and m.direction = 'inbound' and not exists (select 1 from ${mailMessageImportance} i where i."mailboxId" = m."mailboxId" and i."messageId" = m.id))
@@ -811,14 +825,14 @@ export const backfillMissingMailImportanceWork = async (
       if (labelIds.some((label) => ["SENT", "DRAFT"].includes(label))) {
         continue;
       }
-      await ensureMailImportanceWork(db, {
+      const queued = await ensureMailImportanceWork(db, {
         mailboxId: box.id,
         message: { ...snapshot, labelIds },
         messageId: source.messageId,
         receivedAt: new Date(Number(snapshot.internalDate) || Date.now()),
         threadId: snapshot.threadId,
       });
-      created += 1;
+      created += Number(queued);
     }
     const managed = await db
       .select({ source: managedMailMessage })
@@ -839,17 +853,73 @@ export const backfillMissingMailImportanceWork = async (
       )
       .limit(limit);
     for (const { source } of managed) {
-      await ensureMailImportanceWork(db, {
+      const queued = await ensureMailImportanceWork(db, {
         mailboxId: box.id,
         message: source,
         messageId: source.id,
         receivedAt: source.sentAt,
         threadId: source.threadId,
       });
-      created += 1;
+      created += Number(queued);
     }
   }
   return created;
+};
+
+export const readNextMailImportanceWake = async (
+  scope: MailboxAutomationScope
+) => {
+  const [wake] = await db
+    .select({
+      dueAt: sql<
+        number | null
+      >`(extract(epoch from min(${mailImportanceWorkReadyAt})) * 1000)::double precision`,
+    })
+    .from(mailMessageImportance)
+    .where(
+      and(
+        mailboxAutomationFilter(mailMessageImportance.mailboxId, scope),
+        mailImportanceWorkEligible
+      )
+    );
+  return wake?.dueAt ?? null;
+};
+
+export const resumeMailboxImportance = async (input: {
+  mailboxId: string;
+  mailboxLanes: boolean;
+}): Promise<{ nextWakeAt: number | null }> => {
+  const { mailboxId, mailboxLanes } = input;
+  const created = await backfillMissingMailImportanceWork({
+    limit: 12,
+    mailboxId,
+  });
+  if (created > 0) {
+    return { nextWakeAt: Date.now() + 1000 };
+  }
+  const nextWakeAt = await readNextMailImportanceWake({ mailboxId });
+  if (nextWakeAt !== null) {
+    const [box] = await db
+      .select({ provider: mailbox.provider })
+      .from(mailbox)
+      .where(eq(mailbox.id, mailboxId))
+      .limit(1);
+    if (box !== undefined) {
+      const dueAt = Math.ceil(nextWakeAt);
+      await enqueueMailDispatch(
+        db,
+        mailboxLanes && box.provider === "gmail"
+          ? { dueAt, kind: "gmail", mailboxId, tasks: ["importance"] }
+          : {
+              dueAt,
+              kind: "maintenance",
+              scopeKey: "global",
+              task: "importance",
+            }
+      );
+    }
+  }
+  return { nextWakeAt: null };
 };
 
 export const processPendingMailImportance = async (
@@ -868,12 +938,7 @@ export const processPendingMailImportance = async (
         .where(
           and(
             mailboxAutomationFilter(mailMessageImportance.mailboxId, input),
-            inArray(mailMessageImportance.state, [
-              "pending",
-              "processing",
-              "paused",
-              "error",
-            ]),
+            mailImportanceWorkEligible,
             lte(mailMessageImportance.nextAttemptAt, new Date()),
             or(
               isNull(mailMessageImportance.leaseExpiresAt),
@@ -914,6 +979,16 @@ export const processPendingMailImportance = async (
       eq(mailMessageImportance.contentHash, job.contentHash),
       gt(mailMessageImportance.leaseExpiresAt, sql`now()`)
     );
+    const releaseIfDisabled = async () => {
+      if (await isMailboxImportanceEnabled(db, job.mailboxId)) {
+        return false;
+      }
+      await db
+        .update(mailMessageImportance)
+        .set({ leaseExpiresAt: null, leaseId: null, state: job.state })
+        .where(claim);
+      return true;
+    };
     let usage: AiUsageReport | undefined;
     let attemptId: string | undefined;
     try {
@@ -967,6 +1042,9 @@ export const processPendingMailImportance = async (
       const memoryActor = await getMailboxMemoryActor({
         mailboxId: job.mailboxId,
       });
+      if (await releaseIfDisabled()) {
+        continue;
+      }
       const context =
         memoryActor === null
           ? null
@@ -977,7 +1055,17 @@ export const processPendingMailImportance = async (
               semantic: { billingMailboxId: job.mailboxId },
               userId: memoryActor.userId,
             });
-      attemptId = randomUUID();
+      const classificationId = randomUUID();
+      const billing = await createMailboxAiBillingContext({
+        externalId: `importance:${classificationId}`,
+        mailboxId: job.mailboxId,
+        usageKind: "importance",
+        userId: owner.userId,
+      });
+      if (await releaseIfDisabled()) {
+        continue;
+      }
+      attemptId = classificationId;
       await db.insert(mailImportanceAttempt).values({
         createdAt: new Date(),
         id: attemptId,
@@ -988,12 +1076,7 @@ export const processPendingMailImportance = async (
         userId: owner.userId,
       });
       const decision = await classifyMailImportance({
-        billing: await createMailboxAiBillingContext({
-          externalId: `importance:${attemptId}`,
-          mailboxId: job.mailboxId,
-          usageKind: "importance",
-          userId: owner.userId,
-        }),
+        billing,
         context: context === null ? null : serializeAiAgentContext(context),
         message: source.message,
         onUsage: (report) => {
@@ -1214,6 +1297,7 @@ export const listCapturedImportantMessages = async (input: {
     .where(
       and(
         eq(gmailCapturedMessage.mailboxId, input.mailboxId),
+        mailboxAllowsImportance(input.mailboxId),
         isNull(gmailCapturedMessage.deletedAt),
         sql`not (${gmailCapturedMessage.snapshot}->'labelIds' ?| array['SENT','DRAFT','SPAM','TRASH'])`,
         sql`exists (select 1 from ${mailMessageImportance} i inner join ${gmailCapturedMessage} c on c."mailboxId" = i."mailboxId" and c."messageId" = i."messageId" where i."mailboxId" = ${gmailCapturedMessage.mailboxId} and i."threadId" = ${threadId} and coalesce(i."manualImportant", i."aiImportant", false) and c."deletedAt" is null and not (c.snapshot->'labelIds' ?| array['SENT','DRAFT','SPAM','TRASH']))`,

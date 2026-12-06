@@ -1,4 +1,7 @@
-import { useUnifiedInboxPreferences } from "@quieter/app/features/mailbox/domain/unified-inbox";
+import {
+  isUnifiedMailboxIncluded,
+  useUnifiedInboxPreferences,
+} from "@quieter/app/features/mailbox/domain/unified-inbox";
 import type { UnifiedInboxMailbox } from "@quieter/app/features/mailbox/domain/unified-inbox";
 import { GMAIL_QUERY_STALE_TIME_MS } from "@quieter/app/lib/mail";
 import type { MailboxCategory } from "@quieter/app/lib/mail";
@@ -85,7 +88,7 @@ export const useSidebarMailCounts = ({
   mailboxId: string | null;
   mailboxes: readonly Pick<
     UnifiedInboxMailbox,
-    "id" | "provider" | "connectionStatus"
+    "id" | "provider" | "connectionStatus" | "importantMailEnabled"
   >[];
   userId: string;
 }): ReadonlyMap<MailboxCategory, number> => {
@@ -102,7 +105,9 @@ export const useSidebarMailCounts = ({
   const mailEntries = [...new Set(entries)];
   const sourceQueries = mailEntries.flatMap((entry) =>
     sources.flatMap((mailbox) =>
-      mailbox.provider === "api" && entry !== "sent"
+      (mailbox.provider === "api" && entry !== "sent") ||
+      (allInboxesActive &&
+        !isUnifiedMailboxIncluded(mailbox, excludedIds, entry))
         ? []
         : [{ entry, mailboxId: mailbox.id, userId }]
     )

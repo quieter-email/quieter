@@ -53,6 +53,7 @@ import type { SQL } from "drizzle-orm";
 import { hydrateMailImportance } from "../../mail-importance";
 import { publishMailboxChange } from "../../mailbox-changes";
 import { getAuthorizedManagedMailbox } from "../../mailbox/access";
+import { mailboxAllowsImportance } from "../../mailbox/importance-preference";
 import {
   getOrganizationMailDelivery,
   groupDeliveryStatusesByMessage,
@@ -240,6 +241,7 @@ export const getManagedMessageCategoryCondition = (
 ) => {
   if (category === "important") {
     return and(
+      mailboxAllowsImportance(managedMailMessage.mailboxId),
       eq(managedMailMessage.direction, "inbound"),
       inArray(managedMailMessage.mailboxState, ["active", "done"]),
       sql`exists (select 1 from ${mailMessageImportance} i inner join ${managedMailMessage} m on m."mailboxId" = i."mailboxId" and m.id = i."messageId" where i."mailboxId" = ${managedMailMessage.mailboxId} and i."threadId" = ${managedMailMessage.threadId} and coalesce(i."manualImportant", i."aiImportant", false) and m.direction = 'inbound' and m."mailboxState" in ('active', 'done'))`

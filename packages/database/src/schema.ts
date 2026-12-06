@@ -2132,6 +2132,7 @@ export const mailboxAutomationSettings = pgTable("mailboxAutomationSettings", {
   autoLabelEnabled: boolean("autoLabelEnabled").notNull().default(false),
   autoLabelOverride: boolean("autoLabelOverride"),
   createdAt: timestamp("createdAt").notNull(),
+  importantMailEnabled: boolean("importantMailEnabled"),
   mailboxId: text("mailboxId")
     .primaryKey()
     .references(() => mailbox.id, { onDelete: "cascade" }),
@@ -4257,6 +4258,7 @@ export const organizationMailboxPreferences = pgTable(
   {
     autoLabelEnabled: boolean("autoLabelEnabled").notNull().default(false),
     createdAt: timestamp("createdAt").notNull(),
+    importantMailEnabled: boolean("importantMailEnabled"),
     includeApiSentMessages: boolean("includeApiSentMessages")
       .notNull()
       .default(false),
