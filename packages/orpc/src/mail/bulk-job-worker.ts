@@ -380,7 +380,10 @@ const persistBulkMailPage = async (
         .from(bulkMailBatch)
         .where(lastBatch);
       if (last !== undefined) {
-        const available = batchSize - Object.keys(last.targets).length;
+        const available = Math.max(
+          0,
+          batchSize - Object.keys(last.targets).length
+        );
         const appended = [...candidates.entries()].slice(0, available);
         if (appended.length > 0) {
           await tx

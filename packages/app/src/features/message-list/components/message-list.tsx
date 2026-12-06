@@ -434,20 +434,21 @@ const buildMessageListBulkActions = ({
                     ? undefined
                     : mailboxActions.returnThreadsToInbox(ordinary),
                 ]);
+                const failure = [snooze, placement].find(
+                  (part) => part.status === "rejected"
+                );
                 if (
-                  snooze.status === "rejected" &&
-                  placement.status === "rejected"
+                  failure !== undefined &&
+                  (ordinary.length === 0 ||
+                    scheduled.length === 0 ||
+                    (snooze.status === "rejected" &&
+                      placement.status === "rejected"))
                 ) {
-                  throw snooze.reason instanceof Error
-                    ? snooze.reason
+                  throw failure.reason instanceof Error
+                    ? failure.reason
                     : new Error("Could not return conversations to Inbox.", {
-                        cause: snooze.reason,
+                        cause: failure.reason,
                       });
-                }
-                for (const part of [snooze, placement]) {
-                  if (part.status === "rejected") {
-                    toastError(part.reason, { boundary: "bulk-actions" });
-                  }
                 }
                 const result =
                   placement.status === "fulfilled"
@@ -463,7 +464,11 @@ const buildMessageListBulkActions = ({
                         ordinary.map(({ threadId }) => threadId))
                       : []),
                   ],
-                  failed: result?.failed ?? 0,
+                  failed:
+                    (snooze.status === "rejected" ? scheduled.length : 0) +
+                    (placement.status === "rejected"
+                      ? ordinary.length
+                      : (result?.failed ?? 0)),
                   queuedJobs: result?.queuedJobs,
                   uncertain: result?.uncertain ?? 0,
                 };
@@ -962,7 +967,9 @@ const useMessageListInteractions = ({
       const result = await pending;
       const jobs = result?.queuedJobs ?? [];
       if (jobs.length > 0) {
-        selection.clearSelectionIfUnchanged(submittedSelection);
+        if (result?.failed === 0 && result.uncertain === 0) {
+          selection.clearSelectionIfUnchanged(submittedSelection);
+        }
         for (const job of jobs) {
           toast.message("Updating selected conversations in the background.", {
             action: {

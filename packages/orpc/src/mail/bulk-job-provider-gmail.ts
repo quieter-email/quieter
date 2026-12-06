@@ -581,10 +581,7 @@ const getFastGmailConflictIds = async (
     const conflicts = new Set<string>();
     const targetIds = new Set(input.targets.map(({ id }) => id));
     for (let index = 0; index < 5; index += 1) {
-      const page = await listGmailBulkChanges(accessToken, baseline, {
-        includeLabelRemovals: input.scope.selection === "conversations",
-        pageToken,
-      });
+      const page = await listGmailBulkChanges(accessToken, baseline, pageToken);
       for (const record of page.history ?? []) {
         for (const entry of [
           ...(record.messagesAdded ?? []),
@@ -599,15 +596,6 @@ const getFastGmailConflictIds = async (
             targetIds.has(entry.message.id) &&
             (!entry.labelIds ||
               entry.labelIds.some((id) => gmailPlacementLabels.has(id)))
-          ) {
-            conflicts.add(entry.message.id);
-          }
-        }
-        for (const entry of record.labelsRemoved ?? []) {
-          if (
-            targetIds.has(entry.message.id) &&
-            (entry.labelIds === undefined ||
-              entry.labelIds.includes(MAILBOX_LABELS.inbox))
           ) {
             conflicts.add(entry.message.id);
           }

@@ -34,4 +34,4 @@ To exercise committed wakes locally, use the dispatch setup in [Mail event dispa
 
 Verify an age-filtered Done job preserves newer replies and other mailboxes. For Trash, check that preparation changes nothing until you confirm. Then inspect the count and check activity after closing and reopening the mailbox. Use a dedicated test Gmail account for provider writes.
 
-For automatic placement, select more than 25 loaded messages and choose **Done**. Open **Bulk activity** to check the selected-conversation job. Verify that only the selected conversations move and that a reply newer than its selected message stays in Inbox. Verify **Return to Inbox** the same way from Done.
+In the dedicated test Gmail account, select multiple conversations with more than 25 loaded messages and choose **Done**. Open **Bulk activity** to check the selected-conversation job. Verify that only the selected conversations move and that a reply newer than its selected message stays in Inbox. Verify **Return to Inbox** the same way from Done.

@@ -1242,7 +1242,7 @@ export const listGmailBulkCandidates = async (
 export const listGmailBulkChanges = async (
   accessToken: string,
   startHistoryId: string,
-  options: { includeLabelRemovals: boolean; pageToken?: string }
+  pageToken?: string
 ) => {
   const page = await requestGmail(
     accessToken,
@@ -1253,14 +1253,9 @@ export const listGmailBulkChanges = async (
         fields: GMAIL_HISTORY_FIELDS,
         // Fast Inbox Done only removes INBOX. Pure removals cannot reintroduce
         // a sealed target, and including them rescans the job's own writes.
-        historyTypes: [
-          "messageAdded",
-          "messageDeleted",
-          "labelAdded",
-          ...(options.includeLabelRemovals ? ["labelRemoved"] : []),
-        ],
+        historyTypes: ["messageAdded", "messageDeleted", "labelAdded"],
         maxResults: 500,
-        pageToken: options.pageToken,
+        pageToken,
         startHistoryId,
       },
     }

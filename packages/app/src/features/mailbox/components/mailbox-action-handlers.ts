@@ -498,8 +498,12 @@ export const createMailboxActionHandlers = ({
       return await applyPlacement(ordinary, ordinary.length > 1);
     }
     if (
-      ordinary.reduce((count, { messages }) => count + messages.length, 0) <=
-      GMAIL_FOREGROUND_PLACEMENT_LIMIT
+      ordinary.length <= 1 ||
+      ordinary.reduce(
+        (count, { messages }) =>
+          count + getUniqueIds(messages.map(({ id }) => id)).length,
+        0
+      ) <= GMAIL_FOREGROUND_PLACEMENT_LIMIT
     ) {
       return await applyPlacement(threads, false);
     }
@@ -513,14 +517,13 @@ export const createMailboxActionHandlers = ({
         : new Error("Could not update messages.", { cause: queued.reason });
     }
     const parts: BulkConversationOutcome[] = [queued, foreground].map(
-      (part) => {
+      (part, index) => {
         if (part.status === "fulfilled") {
           return part.value;
         }
-        toastError(part.reason, { boundary: "bulk-actions" });
         return {
           appliedThreadIds: [],
-          failed: 0,
+          failed: index === 0 ? ordinary.length : scheduled.length,
           uncertain: 0,
         };
       }
