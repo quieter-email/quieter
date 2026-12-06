@@ -264,19 +264,21 @@ export const MailListRowDetails = ({
           >
             <span
               className={cn(
-                "col-start-1 row-start-1 text-caption tabular-nums transition-opacity duration-(--app-motion-duration-feedback) ease-(--app-motion-ease-out)",
+                "col-start-1 row-start-1 text-caption tabular-nums",
                 {
                   "font-semibold text-fg/90": unread,
                   "group-hover/row:opacity-0 group-has-focus-visible/row:opacity-0":
                     actions !== undefined &&
                     actions !== null &&
                     touchActions === undefined,
-                  "not-pointer-coarse:group-has-focus-visible/row:opacity-0 pointer-fine:group-hover/row:opacity-0":
+                  "not-pointer-coarse:group-has-focus-visible/row:opacity-0 motion-reduce:duration-0! pointer-fine:group-hover/row:opacity-0":
                     actions !== undefined &&
                     actions !== null &&
                     touchActions !== undefined,
                   "text-fg/75": active && !unread,
                   "text-muted-fg": !unread,
+                  "transition-opacity duration-(--app-motion-duration-feedback) ease-(--app-motion-ease-out)":
+                    touchActions === undefined,
                 }
               )}
               suppressHydrationWarning
@@ -290,8 +292,8 @@ export const MailListRowDetails = ({
                   {actions}
                 </div>
               ) : (
-                // Grow from zero to the action's width while keeping it anchored at the row end.
-                <div className="pointer-events-none col-start-1 row-start-1 grid grid-cols-[0fr] justify-self-end overflow-x-clip opacity-0 transition-[grid-template-columns,opacity] duration-(--app-motion-duration-feedback) ease-(--app-motion-ease-out) group-has-focus-visible/row:pointer-events-auto group-has-focus-visible/row:grid-cols-[1fr] group-has-focus-visible/row:opacity-100 motion-reduce:transition-opacity pointer-coarse:hidden pointer-fine:group-hover/row:pointer-events-auto pointer-fine:group-hover/row:grid-cols-[1fr] pointer-fine:group-hover/row:opacity-100">
+                // Grow only the space for the action. Its whole button stays anchored at the row end.
+                <div className="pointer-events-none col-start-1 row-start-1 grid grid-cols-[0fr] justify-end justify-self-end opacity-0 transition-[grid-template-columns] duration-100 ease-(--app-motion-ease-out) group-has-focus-visible/row:pointer-events-auto group-has-focus-visible/row:grid-cols-[1fr] group-has-focus-visible/row:opacity-100 motion-reduce:duration-0! pointer-coarse:hidden pointer-fine:group-hover/row:pointer-events-auto pointer-fine:group-hover/row:grid-cols-[1fr] pointer-fine:group-hover/row:opacity-100">
                   <div className="flex min-w-0 items-center justify-end *:shrink-0">
                     {actions}
                   </div>
