@@ -189,6 +189,7 @@ const toMailboxListItem = (
     autoLabelEnabled?: boolean | null;
     gmailCredentialMailboxId?: string | null;
     id: string;
+    importantMailEnabled?: boolean | null;
     includeApiSentMessages?: boolean | null;
     organizationId: string | null;
     ownerUserId: string | null;
@@ -224,6 +225,8 @@ const toMailboxListItem = (
   groupName: group.groupName,
   hasOtherAccess: record.hasOtherAccess ?? false,
   id: record.id,
+  importantMailEnabled:
+    record.provider !== "api" && (record.importantMailEnabled ?? true),
   includeApiSentMessages: record.includeApiSentMessages ?? false,
   organizationId: record.organizationId ?? "",
   ownerUserId: record.ownerUserId,
@@ -276,6 +279,7 @@ export const listAccessibleMailboxState = async (input: { userId: string }) => {
         emailAddress: mailbox.emailAddress,
         gmailCredentialMailboxId: gmailCredential.mailboxId,
         id: mailbox.id,
+        importantMailEnabled: mailboxAutomationSettings.importantMailEnabled,
         includeApiSentMessages: mailbox.includeApiSentMessages,
         organizationId: mailbox.organizationId,
         ownerUserId: mailbox.ownerUserId,
@@ -314,6 +318,7 @@ export const listAccessibleMailboxState = async (input: { userId: string }) => {
         everyoneRole: mailbox.everyoneRole,
         hasOtherAccess: sql<boolean>`${managedMailboxSoleOwner} is null`,
         id: mailbox.id,
+        importantMailEnabled: mailboxAutomationSettings.importantMailEnabled,
         includeApiSentMessages: effectiveMailboxPreference(
           "includeApiSentMessages"
         ),
@@ -379,6 +384,7 @@ export const listAccessibleMailboxState = async (input: { userId: string }) => {
         grantRole: mailboxDivisionGrant.role,
         hasOtherAccess: sql<boolean>`${managedMailboxSoleOwner} is null`,
         id: mailbox.id,
+        importantMailEnabled: mailboxAutomationSettings.importantMailEnabled,
         includeApiSentMessages: effectiveMailboxPreference(
           "includeApiSentMessages"
         ),
@@ -441,6 +447,7 @@ export const listAccessibleMailboxState = async (input: { userId: string }) => {
         emailAddress: mailbox.emailAddress,
         hasOtherAccess: sql<boolean>`${managedMailboxSoleOwner} is null`,
         id: mailbox.id,
+        importantMailEnabled: mailboxAutomationSettings.importantMailEnabled,
         includeApiSentMessages: effectiveMailboxPreference(
           "includeApiSentMessages"
         ),
@@ -536,6 +543,7 @@ export const listAccessibleMailboxState = async (input: { userId: string }) => {
     grantRole: MailboxGrantRole | null;
     autoLabelEnabled: boolean | null;
     id: string;
+    importantMailEnabled: boolean | null;
     includeApiSentMessages: boolean | null;
     organizationId: string | null;
     ownerUserId: string | null;

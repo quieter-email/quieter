@@ -1242,6 +1242,7 @@ export const listCapturedImportantMessages = async (input: {
     .where(
       and(
         eq(gmailCapturedMessage.mailboxId, input.mailboxId),
+        mailboxAllowsImportance(input.mailboxId),
         isNull(gmailCapturedMessage.deletedAt),
         sql`not (${gmailCapturedMessage.snapshot}->'labelIds' ?| array['SENT','DRAFT','SPAM','TRASH'])`,
         sql`exists (select 1 from ${mailMessageImportance} i inner join ${gmailCapturedMessage} c on c."mailboxId" = i."mailboxId" and c."messageId" = i."messageId" where i."mailboxId" = ${gmailCapturedMessage.mailboxId} and i."threadId" = ${threadId} and coalesce(i."manualImportant", i."aiImportant", false) and c."deletedAt" is null and not (c.snapshot->'labelIds' ?| array['SENT','DRAFT','SPAM','TRASH']))`,

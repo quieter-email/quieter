@@ -17,7 +17,10 @@ import {
   loadSnippetWorkspace,
 } from "@quieter/app/features/mailbox/components/mailbox-workspace/workspace-component-loaders";
 import type { MailboxWorkspaceView } from "@quieter/app/features/mailbox/domain/mailbox-workspace-view";
-import { useUnifiedInboxPreferences } from "@quieter/app/features/mailbox/domain/unified-inbox";
+import {
+  isUnifiedMailboxIncluded,
+  useUnifiedInboxPreferences,
+} from "@quieter/app/features/mailbox/domain/unified-inbox";
 import { MailboxSwitcherDropdown } from "@quieter/app/features/navigation/components/mailbox-switcher";
 import type { MailboxSwitcherOrder } from "@quieter/app/features/navigation/components/mailbox-switcher";
 import { SidebarLabelNav } from "@quieter/app/features/navigation/components/sidebar-label-nav";
@@ -44,7 +47,6 @@ import { LayoutGroup, LazyMotion, domMax, m } from "motion/react";
 import { useCallback, useState } from "react";
 import type { ReactNode } from "react";
 
-import { useAccountPreferences } from "../../settings/components/account-date-time-provider";
 import {
   SIDEBAR_MAIL,
   SIDEBAR_SECTIONS,
@@ -84,6 +86,7 @@ type MailSidebarProps = {
       divisionName?: string | null;
       grantRole?: "manager" | "reader" | "responder" | null;
       id: string;
+      importantMailEnabled?: boolean;
       emailAddress: string;
       displayName: string | null;
       senderDomain: string | null;
@@ -124,6 +127,7 @@ const SidebarInboxSection = ({
   allInboxesActive = false,
   userId,
   embedded,
+  excludedIds,
   groups,
   onComposeNewMail,
   onManageLabels,
@@ -155,12 +159,21 @@ const SidebarInboxSection = ({
   | "selectedMailboxId"
   | "selectedMailboxProvider"
   | "selectedView"
-> & { customizing: boolean; setCustomizing: (open: boolean) => void }) => {
+> & {
+  customizing: boolean;
+  excludedIds: readonly string[];
+  setCustomizing: (open: boolean) => void;
+}) => {
   const queryClient = useQueryClient();
-  const { data: accountPreferences } = useAccountPreferences();
+  const mailboxes = groups.flatMap((group) => group.mailboxes);
   const mailboxItems = getSidebarMailItems(
     selectedMailboxProvider,
-    accountPreferences?.importantMailEnabled ?? true
+    allInboxesActive
+      ? mailboxes.some((mailbox) =>
+          isUnifiedMailboxIncluded(mailbox, excludedIds, "important")
+        )
+      : mailboxes.find((mailbox) => mailbox.id === selectedMailboxId)
+          ?.importantMailEnabled !== false
   );
   const { preferences, updatePreferences } = useSidebarPreferences(userId);
   const [labelItems, setLabelItems] = useState<
@@ -368,7 +381,7 @@ const SidebarInboxSection = ({
       <SidebarMailboxNav
         allInboxesActive={allInboxesActive}
         userId={userId}
-        mailboxes={groups.flatMap((group) => group.mailboxes)}
+        mailboxes={mailboxes}
         countEntries={preferences.countEntries}
         onSetCounts={handleSetCounts}
         layout={{
@@ -682,6 +695,7 @@ const SidebarContent = ({
               userId={userId}
               allInboxesActive={allInboxesActive}
               embedded={embedded}
+              excludedIds={excludedIds}
               groups={groups}
               onComposeNewMail={onComposeNewMail}
               onManageLabels={(sourceMailboxId) => {

@@ -29,6 +29,7 @@ export type MailboxListItem = MailboxGroupMetadata & {
   grantRole: MailboxGrantRole | null;
   autoLabelEnabled: boolean;
   id: string;
+  importantMailEnabled: boolean;
   includeApiSentMessages: boolean;
   organizationId: string;
   ownerUserId: string | null;

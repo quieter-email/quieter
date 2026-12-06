@@ -20,7 +20,6 @@ import type { PropsWithChildren } from "react";
 import { z } from "zod";
 
 const preferencePatchSchema = z.object({
-  importantMailEnabled: z.boolean().optional(),
   timeFormat: z.enum(["12h", "24h"]).optional(),
   undoSendEnabled: z.boolean().optional(),
   weekStartsOn: z.literal([0, 1, 2, 3, 4, 5, 6]).optional(),

@@ -10,6 +10,7 @@ import { createUnifiedInboxActions } from "@quieter/app/features/mailbox/compone
 import {
   buildUnifiedInboxEntries,
   getUnifiedInboxPageBoundary,
+  isUnifiedMailboxIncluded,
   defaultMailboxColor,
   useUnifiedInboxPreferences,
   writeUnifiedInboxPreferences,
@@ -213,8 +214,8 @@ export const UnifiedInboxPanel = ({
       (mailbox): mailbox is ConnectedMailbox => mailbox.provider !== "api"
     );
     const ids = accessible.map((mailbox) => mailbox.id);
-    const selected = accessible.filter(
-      (mailbox) => !preferences.excludedIds.includes(mailbox.id)
+    const selected = accessible.filter((mailbox) =>
+      isUnifiedMailboxIncluded(mailbox, preferences.excludedIds, activeMailbox)
     );
     const connected = selected.filter(
       (mailbox) => mailbox.connectionStatus === "connected"

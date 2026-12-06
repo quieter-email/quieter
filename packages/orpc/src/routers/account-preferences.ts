@@ -7,7 +7,6 @@ import { publishMailUpdate } from "../mail-updates";
 import { protectedProcedure } from "./base";
 
 const preferencesSelection = {
-  importantMailEnabled: user.importantMailEnabled,
   timeFormat: user.timeFormat,
   undoSendEnabled: user.undoSendEnabled,
   weekStartsOn: user.weekStartsOn,
@@ -26,7 +25,6 @@ export const accountPreferencesRouter = {
         throw errors.NOT_FOUND();
       }
       return {
-        importantMailEnabled: preferences.importantMailEnabled ?? true,
         timeFormat: preferences.timeFormat ?? "24h",
         undoSendEnabled: preferences.undoSendEnabled ?? true,
         weekStartsOn: preferences.weekStartsOn ?? 1,
@@ -36,7 +34,6 @@ export const accountPreferencesRouter = {
     .input(
       z
         .object({
-          importantMailEnabled: z.boolean().optional(),
           timeFormat: z.enum(["12h", "24h"]).optional(),
           undoSendEnabled: z.boolean().optional(),
           weekStartsOn: z
@@ -53,7 +50,6 @@ export const accountPreferencesRouter = {
         })
         .refine(
           (input) =>
-            input.importantMailEnabled !== undefined ||
             input.timeFormat !== undefined ||
             input.undoSendEnabled !== undefined ||
             input.weekStartsOn !== undefined,
@@ -82,7 +78,6 @@ export const accountPreferencesRouter = {
         await notification;
       }
       return {
-        importantMailEnabled: preferences.importantMailEnabled ?? true,
         timeFormat: preferences.timeFormat ?? "24h",
         undoSendEnabled: preferences.undoSendEnabled ?? true,
         weekStartsOn: preferences.weekStartsOn ?? 1,

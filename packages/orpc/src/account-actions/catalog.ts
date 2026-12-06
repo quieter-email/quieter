@@ -26,8 +26,8 @@ type Actions = {
 
 export const orpcActions = {
   accountPreferences: {
-    get: ["read", "Read account preferences."],
-    update: ["write", "Change account preferences."],
+    get: ["read", "Read account time and date preferences."],
+    update: ["write", "Set account time format or first day of the week."],
   },
   ai: {
     deleteMemory: ["bulk_delete", "Delete all personal AI memory."],
@@ -300,6 +300,7 @@ export const orpcActions = {
       "write",
       "Change automatic extraction of useful details from Gmail.",
     ],
+    setMailboxImportantMail: "internal",
     setMailboxVerificationCodeExtraction: "internal",
     setManagedMailboxPreference: "internal",
     setManagedRuleEnabled: "internal",

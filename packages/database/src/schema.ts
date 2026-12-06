@@ -402,7 +402,6 @@ export const user = pgTable("user", {
   emailVerified: boolean("emailVerified").notNull(),
   id: text("id").primaryKey(),
   image: text("image"),
-  importantMailEnabled: boolean("importantMailEnabled"),
   mailboxSwitcherOrder: jsonb(
     "mailboxSwitcherOrder"
   ).$type<MailboxSwitcherOrder>(),
@@ -2133,6 +2132,7 @@ export const mailboxAutomationSettings = pgTable("mailboxAutomationSettings", {
   autoLabelEnabled: boolean("autoLabelEnabled").notNull().default(false),
   autoLabelOverride: boolean("autoLabelOverride"),
   createdAt: timestamp("createdAt").notNull(),
+  importantMailEnabled: boolean("importantMailEnabled"),
   mailboxId: text("mailboxId")
     .primaryKey()
     .references(() => mailbox.id, { onDelete: "cascade" }),
