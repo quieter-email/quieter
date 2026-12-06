@@ -424,20 +424,44 @@ const buildMessageListBulkActions = ({
                 const ordinary = threads.filter(
                   (thread) => !scheduled.includes(thread)
                 );
-                if (scheduled.length > 0) {
-                  await mailboxActions.applyThreadsSnooze(scheduled, {
-                    kind: "return-now",
-                  });
-                }
-                const result =
+                const [snooze, placement] = await Promise.allSettled([
+                  scheduled.length === 0
+                    ? undefined
+                    : mailboxActions.applyThreadsSnooze(scheduled, {
+                        kind: "return-now",
+                      }),
                   ordinary.length === 0
                     ? undefined
-                    : await mailboxActions.returnThreadsToInbox(ordinary);
+                    : mailboxActions.returnThreadsToInbox(ordinary),
+                ]);
+                if (
+                  snooze.status === "rejected" &&
+                  placement.status === "rejected"
+                ) {
+                  throw snooze.reason instanceof Error
+                    ? snooze.reason
+                    : new Error("Could not return conversations to Inbox.", {
+                        cause: snooze.reason,
+                      });
+                }
+                for (const part of [snooze, placement]) {
+                  if (part.status === "rejected") {
+                    toastError(part.reason, { boundary: "bulk-actions" });
+                  }
+                }
+                const result =
+                  placement.status === "fulfilled"
+                    ? placement.value
+                    : undefined;
                 return {
                   appliedThreadIds: [
-                    ...scheduled.map(({ threadId }) => threadId),
-                    ...(result?.appliedThreadIds ??
-                      ordinary.map(({ threadId }) => threadId)),
+                    ...(snooze.status === "fulfilled"
+                      ? scheduled.map(({ threadId }) => threadId)
+                      : []),
+                    ...(placement.status === "fulfilled"
+                      ? (result?.appliedThreadIds ??
+                        ordinary.map(({ threadId }) => threadId))
+                      : []),
                   ],
                   failed: result?.failed ?? 0,
                   queuedJobs: result?.queuedJobs,
@@ -835,7 +859,7 @@ const useMessageListInteractions = ({
   matchingScope: MessageListMatchingScope | null;
   onFocusSearch: () => void;
   onOpenBulkActivity?: () => void;
-  onViewBulkJob: (job: { id: string; mailboxId: string }) => void;
+  onViewBulkJob: (job: { id: string; mailboxId: string }) => Promise<void>;
   props: MessageListProps;
   selection: MessageListSelection;
   suspendListHotkeys: boolean;
@@ -944,7 +968,7 @@ const useMessageListInteractions = ({
             action: {
               label: "View activity",
               onClick: () => {
-                onViewBulkJob(job);
+                void onViewBulkJob(job);
               },
             },
           });
@@ -1689,22 +1713,28 @@ export const MessageList = (props: MessageListProps) => {
             setBulkActivityScope(props.mailboxId);
           }
         : undefined,
-    onViewBulkJob: (job) => {
+    onViewBulkJob: async (job) => {
       if (bulkJobsProvider !== null && props.mailboxId === job.mailboxId) {
         setBulkActivityScope(job.mailboxId);
         return;
       }
-      void setMailboxSearch(
-        {
-          bulkJobId: job.id,
-          mailbox: "inbox",
-          mailboxId: job.mailboxId,
-          messageId: null,
-          query: null,
-          threadId: null,
-        },
-        { replace: false }
-      );
+      try {
+        await setMailboxSearch(
+          {
+            bulkJobId: job.id,
+            mailbox: "inbox",
+            mailboxId: job.mailboxId,
+            messageId: null,
+            query: null,
+            threadId: null,
+            view: "inbox",
+            workspace: null,
+          },
+          { replace: false }
+        );
+      } catch (error) {
+        toastError(error, { boundary: "bulk-mail-job-link" });
+      }
     },
     props,
     selection,

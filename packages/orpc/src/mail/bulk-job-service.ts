@@ -95,6 +95,7 @@ export const prepareBulkMailJob = async (
     userId: string;
   }
 ): Promise<BulkMailJob> => {
+  const submittedAt = new Date();
   const { action, mailboxId, mcpClientId, requestId, selectedThreads, userId } =
     input;
   const context = await authorizeBulkMail({ action, mailboxId, userId });
@@ -142,7 +143,7 @@ export const prepareBulkMailJob = async (
         action,
         autoStart,
         autoStartLimit: input.maxAutoStartMatched ?? null,
-        createdAt: now,
+        createdAt: selectedThreads === undefined ? now : submittedAt,
         cursor:
           selectedThreads === undefined
             ? null

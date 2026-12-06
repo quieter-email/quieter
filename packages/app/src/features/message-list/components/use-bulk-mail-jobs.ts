@@ -194,6 +194,7 @@ export const useBulkMailJobs = ({
           job.status === "completed" &&
           job.changed > 0 &&
           job.failed === 0 &&
+          job.skipped === 0 &&
           job.uncertain === 0
         ) {
           toast.success(`${title}.`);

@@ -416,6 +416,16 @@ export const describeBulkMailJob = (
     }
     case "completed": {
       if (job.matched === 0) {
+        if (job.scope.selection === "conversations") {
+          return {
+            announcement: "No messages changed",
+            badgeLabel: statusMeta.badgeLabel,
+            badgeTone: "neutral",
+            detail: "The selected conversations are already up to date.",
+            hasSealedTotal: true,
+            title: "No messages changed",
+          };
+        }
         return {
           announcement: "No matching messages",
           badgeLabel: "No matches",

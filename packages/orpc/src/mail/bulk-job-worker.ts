@@ -358,7 +358,10 @@ const persistBulkMailPage = async (
     const matched = job.matched + candidates.size + unavailable;
     if (matched > getBulkMailProviderTargetLimit(input)) {
       throw new ORPCError("BAD_REQUEST", {
-        message: "Too many messages match this action. Narrow your search.",
+        message:
+          input.scope.selection === "conversations"
+            ? "This selection includes too much conversation history. Select fewer conversations."
+            : "Too many messages match this action. Narrow your search.",
       });
     }
     const batchSize = getBulkMailProviderBatchSize(input);
