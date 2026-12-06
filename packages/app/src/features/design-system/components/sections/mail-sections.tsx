@@ -64,12 +64,24 @@ export const MailListRowsShowcase = () => (
           <IconButtonTooltip label="Mark conversation Done">
             <Button
               aria-label="Mark conversation Done"
-              fullWidth
+              focusRing="inset"
               size="xs"
               variant="row-action"
             >
               <Icon aria-hidden icon={CheckmarkCircle02Icon} />
-              <span className="hidden @3xl:inline">Done</span>
+              Done
+            </Button>
+          </IconButtonTooltip>
+        }
+        touchActions={
+          <IconButtonTooltip label="Mark conversation Done">
+            <Button
+              aria-label="Mark conversation Done"
+              size="field"
+              variant="ghost"
+            >
+              <Icon aria-hidden icon={CheckmarkCircle02Icon} />
+              Done
             </Button>
           </IconButtonTooltip>
         }

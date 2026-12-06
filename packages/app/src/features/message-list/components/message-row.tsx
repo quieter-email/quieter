@@ -387,6 +387,7 @@ const MessageRowDetails = ({
   senderLabel,
   subject,
   thread,
+  touchActions,
   unread,
   verificationCode,
 }: {
@@ -401,6 +402,7 @@ const MessageRowDetails = ({
   senderLabel: string;
   subject: string;
   thread: ThreadListEntry;
+  touchActions?: ReactNode;
   unread: boolean;
   verificationCode?: MessageRowProps["verificationCode"];
   wideCompactRows?: boolean;
@@ -466,6 +468,7 @@ const MessageRowDetails = ({
       </>
     }
     timestamp={date || "--"}
+    touchActions={touchActions}
     unread={unread}
   />
 );
@@ -600,37 +603,23 @@ const MessageRowSurface = ({
     };
   }
   const placementLabel = `${returnsToInbox ? "Return conversation to Inbox" : "Mark conversation Done"}${rowMailboxActions.placementScope === "shared" ? " for everyone" : ""}`;
-  const placementButton =
+  const showPlacement =
     placementAction !== undefined &&
-    !["drafts", "spam", "trash", "sent"].includes(activeMailbox) ? (
-      <Button
-        aria-label={placementLabel}
-        data-message-row-action
-        disabled={isThreadActionPending}
-        fullWidth
-        onClick={() => {
-          void placementAction(thread.threadId);
-        }}
-        size="xs"
-        variant="row-action"
-      >
-        <Icon
-          aria-hidden
-          icon={returnsToInbox ? InboxIcon : CheckmarkCircle02Icon}
-        />
-        {wideCompactRows === true && (
-          <span className="hidden @3xl:inline">
-            {returnsToInbox ? "Inbox" : "Done"}
-          </span>
-        )}
-      </Button>
-    ) : undefined;
-  const rowActions =
-    placementButton === undefined ? undefined : (
-      <IconButtonTooltip label={placementLabel}>
-        {placementButton}
-      </IconButtonTooltip>
-    );
+    !["drafts", "spam", "trash", "sent"].includes(activeMailbox);
+  const placementButtonProps = {
+    "aria-label": placementLabel,
+    "data-message-row-action": true,
+    disabled: isThreadActionPending,
+    onClick: () => {
+      void placementAction?.(thread.threadId);
+    },
+  };
+  const placementIcon = (
+    <Icon
+      aria-hidden
+      icon={returnsToInbox ? InboxIcon : CheckmarkCircle02Icon}
+    />
+  );
 
   return (
     <div
@@ -739,7 +728,35 @@ const MessageRowSurface = ({
           />
           <MessageRowDetails
             wideCompactRows={wideCompactRows}
-            actions={rowActions}
+            actions={
+              showPlacement ? (
+                <IconButtonTooltip label={placementLabel}>
+                  <Button
+                    {...placementButtonProps}
+                    focusRing="inset"
+                    size="xs"
+                    variant="row-action"
+                  >
+                    {placementIcon}
+                    {returnsToInbox ? "Inbox" : "Done"}
+                  </Button>
+                </IconButtonTooltip>
+              ) : undefined
+            }
+            touchActions={
+              showPlacement ? (
+                <IconButtonTooltip label={placementLabel}>
+                  <Button
+                    {...placementButtonProps}
+                    size="field"
+                    variant="ghost"
+                  >
+                    {placementIcon}
+                    {returnsToInbox ? "Inbox" : "Done"}
+                  </Button>
+                </IconButtonTooltip>
+              ) : undefined
+            }
             badge={
               thread.anchorMessage.wasRetainedInSearch === true ? (
                 <>
