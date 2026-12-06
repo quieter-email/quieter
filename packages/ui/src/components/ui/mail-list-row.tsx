@@ -58,6 +58,16 @@ export const mailListRowParts = {
   overlay: `${rowOverlayClassName} inset-y-1`,
   selectionButton:
     "relative size-9.5 rounded-lg border border-transparent focus-visible:z-20 focus-visible:ring-1 focus-visible:ring-ring focus-visible:outline-hidden disabled:pointer-events-none",
+  // Revealed behind a row frame that slides left by --row-swipe-offset. The
+  // action's leading edge follows the frame so its label tracks the swipe.
+  swipeAction:
+    "absolute inset-0 z-0 flex translate-x-[calc(100%+var(--row-swipe-offset,0px))] items-stretch bg-success text-caption/4 font-semibold text-success-fg outline-none transition-transform duration-(--app-motion-duration-layout) ease-(--app-motion-ease-out) group-data-[swipe=dragging]/swipe:transition-none focus-visible:ring-1 focus-visible:ring-ring focus-visible:ring-inset disabled:opacity-50 motion-reduce:transition-none",
+  swipeActionLabel:
+    "flex w-26 shrink-0 flex-col items-center justify-center gap-1 transition-transform duration-(--app-motion-duration-feedback) ease-(--app-motion-ease-out) group-data-swipe-armed/swipe:scale-110 motion-reduce:transition-none motion-reduce:group-data-swipe-armed/swipe:scale-100 [&_svg]:size-5",
+  swipeFrame:
+    "z-10 translate-x-[var(--row-swipe-offset,0px)] transition-transform duration-(--app-motion-duration-layout) ease-(--app-motion-ease-out) group-data-[swipe=dragging]/swipe:transition-none motion-reduce:transition-none",
+  swipeViewport:
+    "group/swipe relative isolate touch-pan-y touch-pinch-zoom overflow-clip rounded-xl",
   trigger: `${rowTriggerClassName} before:inset-y-1`,
   unreadIndicator:
     "pointer-events-none absolute top-1/2 left-0 z-20 h-6 w-1 -translate-y-1/2 rounded-r-full bg-primary",
@@ -144,6 +154,14 @@ type MailListRowDetailsProps = Pick<
   subject: ReactNode;
   subjectTrailing?: ReactNode;
   timestamp: ReactNode;
+  /**
+   * Always-visible actions for touch screens, which cannot reveal `actions` on
+   * hover. Pass `null` when touch reaches the action another way, such as
+   * `trailing` or a swipe.
+   */
+  touchActions?: ReactNode;
+  /** A control beside both lines at the row's end, e.g. a `row-tile` Button. */
+  trailing?: ReactNode;
   unread?: boolean;
 };
 
@@ -161,6 +179,8 @@ export const MailListRowDetails = ({
   subject,
   subjectTrailing,
   timestamp,
+  touchActions,
+  trailing,
   unread = false,
 }: MailListRowDetailsProps) => (
   <div
@@ -248,7 +268,13 @@ export const MailListRowDetails = ({
                 {
                   "font-semibold text-fg/90": unread,
                   "group-hover/row:opacity-0 group-has-focus-visible/row:opacity-0":
-                    actions !== undefined && actions !== null,
+                    actions !== undefined &&
+                    actions !== null &&
+                    touchActions === undefined,
+                  "not-pointer-coarse:group-has-focus-visible/row:opacity-0 pointer-fine:group-hover/row:opacity-0":
+                    actions !== undefined &&
+                    actions !== null &&
+                    touchActions !== undefined,
                   "text-fg/75": active && !unread,
                   "text-muted-fg": !unread,
                 }
@@ -257,11 +283,20 @@ export const MailListRowDetails = ({
             >
               {timestamp}
             </span>
-            {actions !== undefined && actions !== null && (
-              <div className="pointer-events-none col-start-1 row-start-1 flex items-center gap-1 justify-self-stretch opacity-0 transition-opacity duration-(--app-motion-duration-feedback) ease-(--app-motion-ease-out) *:flex-1 group-hover/row:pointer-events-auto group-hover/row:opacity-100 group-has-focus-visible/row:pointer-events-auto group-has-focus-visible/row:opacity-100">
-                {actions}
-              </div>
-            )}
+            {actions !== undefined &&
+              actions !== null &&
+              (touchActions === undefined ? (
+                <div className="pointer-events-none col-start-1 row-start-1 flex items-center gap-1 justify-self-stretch opacity-0 transition-opacity duration-(--app-motion-duration-feedback) ease-(--app-motion-ease-out) *:flex-1 group-hover/row:pointer-events-auto group-hover/row:opacity-100 group-has-focus-visible/row:pointer-events-auto group-has-focus-visible/row:opacity-100">
+                  {actions}
+                </div>
+              ) : (
+                // Grow from zero to the action's width while keeping it anchored at the row end.
+                <div className="pointer-events-none col-start-1 row-start-1 grid grid-cols-[0fr] justify-self-end overflow-x-clip opacity-0 transition-[grid-template-columns,opacity] duration-(--app-motion-duration-feedback) ease-(--app-motion-ease-out) group-has-focus-visible/row:pointer-events-auto group-has-focus-visible/row:grid-cols-[1fr] group-has-focus-visible/row:opacity-100 motion-reduce:transition-opacity pointer-coarse:hidden pointer-fine:group-hover/row:pointer-events-auto pointer-fine:group-hover/row:grid-cols-[1fr] pointer-fine:group-hover/row:opacity-100">
+                  <div className="flex min-w-0 items-center justify-end *:shrink-0">
+                    {actions}
+                  </div>
+                </div>
+              ))}
           </div>
         </div>
       </div>
@@ -291,6 +326,18 @@ export const MailListRowDetails = ({
         >
           {subjectTrailing}
         </div>
+        {touchActions !== undefined && touchActions !== null && (
+          <div
+            className={cn(
+              "pointer-events-auto -my-2.75 -me-2 hidden shrink-0 items-center pointer-coarse:flex",
+              {
+                "@3xl:col-start-6 @3xl:row-start-1": layout === "adaptive",
+              }
+            )}
+          >
+            {touchActions}
+          </div>
+        )}
       </div>
       {footer !== undefined && footer !== null && (
         <div className="flex w-full min-w-0 items-center gap-1 text-body-sm/4.5 text-muted-fg">
@@ -298,5 +345,10 @@ export const MailListRowDetails = ({
         </div>
       )}
     </div>
+    {trailing !== undefined && trailing !== null && (
+      <div className="pointer-events-auto -me-2 flex shrink-0 items-center @sm:-ms-1">
+        {trailing}
+      </div>
+    )}
   </div>
 );

@@ -15,6 +15,11 @@ import {
   useMailLayout,
 } from "@quieter/app/features/settings/domain/mail-layout-setting";
 import {
+  MOBILE_DONE_ACTION_OPTIONS,
+  setMobileDoneAction,
+  useMobileDoneAction,
+} from "@quieter/app/features/settings/domain/mobile-done-action-setting";
+import {
   setCharacterShortcutsEnabled,
   setShortcutHintsEnabled,
   useCharacterShortcutsEnabled,
@@ -37,6 +42,7 @@ import { SettingsRow, SettingsRows, SettingsSection } from "./settings-layout";
 
 export const AppearanceSettingsPanel = () => {
   const mailLayout = useMailLayout();
+  const mobileDoneAction = useMobileDoneAction();
   const labelStyle = useLabelStyle();
   const shortcutHintsEnabled = useShortcutHintsEnabled();
   const characterShortcutsEnabled = useCharacterShortcutsEnabled();
@@ -80,6 +86,38 @@ export const AppearanceSettingsPanel = () => {
         >
           Full view opens mail full width. Split view keeps your inbox beside
           the message. Small screens use full view.
+        </SettingsRow>
+        <SettingsRow
+          anchor="mobile-done-action"
+          title="Mobile Done action"
+          action={
+            <Select
+              items={MOBILE_DONE_ACTION_OPTIONS}
+              value={mobileDoneAction}
+              onValueChange={(value) => {
+                if (value !== null) {
+                  setMobileDoneAction(value);
+                }
+              }}
+            >
+              <SelectTrigger
+                aria-label="Mobile Done action"
+                className="w-36"
+                size="sm"
+              >
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent align="end">
+                {MOBILE_DONE_ACTION_OPTIONS.map((option) => (
+                  <SelectItem key={option.value} value={option.value}>
+                    {option.label}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          }
+        >
+          Applies to small touch screens on this device.
         </SettingsRow>
         <SettingsRow
           anchor="label-style"

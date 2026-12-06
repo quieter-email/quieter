@@ -93,6 +93,15 @@ export const SETTINGS_SEARCH_ENTRIES: readonly SettingsSearchEntry[] = [
     title: "Mail layout",
   },
   {
+    description: "Appearance / Mobile Done action",
+    id: "mobile-done-action",
+    keywords: "mobile phone swipe touch gesture button archive mark done inbox",
+    scope: "personal",
+    section: "mobile-done-action",
+    tab: "appearance",
+    title: "Mobile Done action",
+  },
+  {
     description: "Appearance / Label style",
     id: "label-style",
     keywords: "label labels pill chip tag outline filled style color look",
