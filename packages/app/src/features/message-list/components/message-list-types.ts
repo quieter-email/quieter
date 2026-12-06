@@ -1,4 +1,5 @@
 import type { IconSvgElement } from "@hugeicons/react";
+import type { KeyboardShortcutId } from "@quieter/app/features/hotkeys/domain/keyboard-shortcuts";
 import type {
   MailboxActions,
   MailboxPendingActions,
@@ -121,4 +122,5 @@ export type MessageListBulkAction = {
   onSelect?: () => void | Promise<void>;
   /** Gets its own header button whenever the row is wide enough to hold one. */
   promoted?: boolean;
+  shortcutId?: KeyboardShortcutId;
 };

@@ -6,6 +6,7 @@ import {
   MoreHorizontalIcon,
   Tag01Icon,
 } from "@hugeicons/core-free-icons";
+import { ShortcutHint } from "@quieter/app/features/hotkeys/components/shortcut-hint";
 import { MailboxLabelSwatch } from "@quieter/app/features/message-labels/components/mailbox-label-swatch";
 import { MessageLabelsMenu } from "@quieter/app/features/message-labels/components/message-labels-menu";
 import type {
@@ -91,7 +92,14 @@ const MessageListBulkActionButton = ({
   action: MessageListBulkAction;
   disabled: boolean;
 }) => (
-  <IconButtonTooltip label={action.label}>
+  <IconButtonTooltip
+    label={action.label}
+    shortcut={
+      !disabled && action.shortcutId !== undefined ? (
+        <ShortcutHint shortcutId={action.shortcutId} />
+      ) : undefined
+    }
+  >
     <Button
       chrome="toolbar"
       aria-label={action.label}
@@ -115,7 +123,10 @@ const MessageListBulkLabelsTrigger = ({
   disabled: boolean;
   tooltipLabel?: string;
 }) => (
-  <IconButtonTooltip label={tooltipLabel}>
+  <IconButtonTooltip
+    label={tooltipLabel}
+    shortcut={!disabled && <ShortcutHint shortcutId="list-labels" />}
+  >
     <DropdownMenuTrigger
       aria-label="Modify labels"
       render={<Button chrome="toolbar" size="icon" variant="ghost" />}
@@ -267,6 +278,9 @@ const MessageListBulkActionsMenu = ({
           ) : (
             <span>{action.label}</span>
           )}
+          {action.disabled !== true && action.shortcutId !== undefined && (
+            <ShortcutHint className="ms-auto" shortcutId={action.shortcutId} />
+          )}
         </DropdownMenuItem>
       ))}
     </DropdownMenuContent>
@@ -382,6 +396,15 @@ export const MessageListSelectionToolbar = ({
                 ? "Clear selection"
                 : `Select all ${loadedCount} loaded`
             }
+            shortcut={
+              !disabled && (
+                <ShortcutHint
+                  shortcutId={
+                    allSelected ? "list-clear-selection" : "list-select-all"
+                  }
+                />
+              )
+            }
           >
             <Checkbox
               aria-label={
@@ -460,7 +483,12 @@ export const MessageListSelectionToolbar = ({
 
         <div aria-hidden className="mx-0.5 h-5 w-px shrink-0 bg-fg/10" />
 
-        <IconButtonTooltip label="Clear selection">
+        <IconButtonTooltip
+          label="Clear selection"
+          shortcut={
+            !disabled && <ShortcutHint shortcutId="list-clear-selection" />
+          }
+        >
           <Button
             chrome="toolbar"
             aria-label="Clear selection"

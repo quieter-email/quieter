@@ -323,7 +323,10 @@ export const useMessageViewHotkeys = ({
         )
         .map((hotkey) => ({
           callback: (event: KeyboardEvent) => {
-            if (claimAppShortcut(event)) {
+            if (
+              (shortcut.id !== "detail-done" || !event.repeat) &&
+              claimAppShortcut(event)
+            ) {
               void action.execute();
             }
           },

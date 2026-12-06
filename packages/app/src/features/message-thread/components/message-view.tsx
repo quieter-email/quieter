@@ -633,7 +633,10 @@ const MessageViewContent = (props: MessageViewContentProps) => {
         <div className="flex min-w-0 items-center gap-3">
           {onBackToList ? (
             <div className={cn("shrink-0", { "lg:hidden": !showDesktopBack })}>
-              <IconButtonTooltip label="Back to list">
+              <IconButtonTooltip
+                label="Back to list"
+                shortcut={<ShortcutHint shortcutId="detail-back" />}
+              >
                 <Button
                   chrome="toolbar"
                   aria-label="Back to list"
@@ -747,7 +750,14 @@ const MessageViewContent = (props: MessageViewContentProps) => {
 
         <div className="mt-2 flex flex-wrap items-center gap-x-2 gap-y-1 empty:hidden">
           {toggleThreadImportance ? (
-            <IconButtonTooltip label={importanceLabel}>
+            <IconButtonTooltip
+              label={importanceLabel}
+              shortcut={
+                !isThreadActionPending && (
+                  <ShortcutHint shortcutId="detail-important" />
+                )
+              }
+            >
               <Button
                 aria-label="Important"
                 aria-pressed={threadIsImportant}

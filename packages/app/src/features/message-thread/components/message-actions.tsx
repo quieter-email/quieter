@@ -15,6 +15,8 @@ import {
   NotificationOff01Icon,
 } from "@hugeicons/core-free-icons";
 import type { IconSvgElement } from "@hugeicons/react";
+import { ShortcutHint } from "@quieter/app/features/hotkeys/components/shortcut-hint";
+import type { KeyboardShortcutId } from "@quieter/app/features/hotkeys/domain/keyboard-shortcuts";
 import { MessageLabelsSubmenu } from "@quieter/app/features/message-labels/components/message-labels-menu";
 import type {
   MessageLabelsTarget,
@@ -104,6 +106,13 @@ type MenuAction = {
   disabled?: boolean;
   destructive?: boolean;
   onAction: () => void;
+  shortcut?:
+    | "done"
+    | "important"
+    | "mark-read"
+    | "mark-unread"
+    | "spam"
+    | "trash";
 };
 
 type MenuSeparator = {
@@ -130,7 +139,10 @@ type MenuReminder = {
 
 type MenuEntry = MenuAction | MenuLabels | MenuReminder | MenuSeparator;
 
-const renderLabelsEntry = (entry: MenuLabels) => (
+const renderLabelsEntry = (
+  entry: MenuLabels,
+  shortcutId?: KeyboardShortcutId
+) => (
   <MessageLabelsSubmenu
     disabled={entry.disabled}
     isPending={entry.isPending}
@@ -138,6 +150,7 @@ const renderLabelsEntry = (entry: MenuLabels) => (
     label={entry.label}
     mailboxId={entry.mailboxId}
     onApply={entry.onApply}
+    shortcutId={shortcutId}
     targets={entry.targets}
   />
 );
@@ -164,6 +177,12 @@ const renderDropdownEntry = (entry: MenuEntry) => {
     >
       <Icon aria-hidden icon={entry.icon} />
       <span>{entry.label}</span>
+      {entry.disabled !== true && entry.shortcut !== undefined && (
+        <ShortcutHint
+          className="ms-auto"
+          shortcutId={`detail-${entry.shortcut}`}
+        />
+      )}
     </DropdownMenuItem>
   );
 };
@@ -174,7 +193,7 @@ const renderContextEntry = (entry: MenuEntry) => {
   }
 
   if (entry.type === "labels") {
-    return renderLabelsEntry(entry);
+    return renderLabelsEntry(entry, "list-labels");
   }
 
   if (entry.type === "reminder") {
@@ -190,6 +209,12 @@ const renderContextEntry = (entry: MenuEntry) => {
     >
       <Icon aria-hidden icon={entry.icon} />
       <span>{entry.label}</span>
+      {entry.disabled !== true && entry.shortcut !== undefined && (
+        <ShortcutHint
+          className="ms-auto"
+          shortcutId={`list-${entry.shortcut}`}
+        />
+      )}
     </ContextMenuItem>
   );
 };
@@ -254,6 +279,7 @@ const createReadStateEntry = (
         }
       })();
     },
+    shortcut: isUnread ? "mark-read" : "mark-unread",
     type: "item",
   };
 };
@@ -340,6 +366,7 @@ const createFolderEntries = (
       onAction: () => {
         void props.actions.onMarkDone?.(props.message.threadId);
       },
+      shortcut: "done",
       type: "item",
     });
   }
@@ -360,6 +387,7 @@ const createFolderEntries = (
         }
         void props.actions.onReturnToInbox?.(props.message.threadId);
       },
+      shortcut: "done",
       type: "item",
     });
   }
@@ -412,6 +440,7 @@ const createFolderEntries = (
       onAction: () => {
         void props.actions.onMarkAsSpam?.(props.message.threadId);
       },
+      shortcut: "spam",
       type: "item",
     });
   }
@@ -449,6 +478,7 @@ const createFolderEntries = (
       onAction: () => {
         void props.actions.onMoveToTrash?.(props.message.threadId);
       },
+      shortcut: "trash",
       type: "item",
     });
   }
@@ -498,6 +528,7 @@ const createMessageActionEntries = ({
           !important
         );
       },
+      shortcut: "important",
       type: "item",
     });
   }
