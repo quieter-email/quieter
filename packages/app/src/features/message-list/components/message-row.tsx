@@ -693,9 +693,9 @@ const MessageRowSurface = ({
         thread={thread}
       />
 
-      <div className="relative h-full min-w-0 flex-1">
+      <div className="h-full min-w-0 flex-1">
         <div
-          className="relative flex h-full min-w-0 flex-1"
+          className="flex h-full min-w-0 flex-1"
           data-message-actions-target={thread.threadId}
         >
           <button
@@ -706,7 +706,7 @@ const MessageRowSurface = ({
                 : scheduledLabel
             }
             aria-current={isActive ? "true" : undefined}
-            className={mailListRowParts.trigger}
+            className={mailListRowParts.listTrigger}
             data-message-row-trigger
             onClick={handleRowClick}
             onKeyDown={handleRowKeyDown}

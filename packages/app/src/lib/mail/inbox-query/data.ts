@@ -11,6 +11,7 @@ import type {
   ThreadMessagesResult,
 } from "@quieter/app/lib/mail";
 import type { MailCommand } from "@quieter/mail/data-plane";
+import { isInboxPlacementMessage } from "@quieter/mail/messages";
 
 export type MessagesQueryData = {
   pages: (ListMessagesPageResult & { refreshing?: true })[];
@@ -660,14 +661,16 @@ export const getMailCommandUpdater =
     }
     if (command.kind === "set-placement") {
       if (
-        message.labelIds === undefined ||
-        message.labelIds.some(
-          (id) =>
-            id === MAILBOX_LABELS.sent ||
-            id === MAILBOX_LABELS.drafts ||
-            id === MAILBOX_LABELS.spam ||
-            id === MAILBOX_LABELS.trash
-        )
+        command.placement === "done"
+          ? !isInboxPlacementMessage(message)
+          : message.labelIds === undefined ||
+            message.labelIds.some(
+              (id) =>
+                id === MAILBOX_LABELS.sent ||
+                id === MAILBOX_LABELS.drafts ||
+                id === MAILBOX_LABELS.spam ||
+                id === MAILBOX_LABELS.trash
+            )
       ) {
         return message;
       }
@@ -679,7 +682,6 @@ export const getMailCommandUpdater =
       });
       return {
         ...next,
-        labelIds: next.labelIds ?? [],
         threadLabelIds:
           command.placement === "inbox"
             ? [
