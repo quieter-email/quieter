@@ -457,7 +457,8 @@ export const createManagedDemoMailboxActions = (queryClient: QueryClient) =>
     async () => {
       await invalidateManagedDemoMail(queryClient);
     },
-    "shared"
+    "shared",
+    queryClient
   );
 
 const composeActions = createDemoComposeActions({

@@ -1,0 +1,419 @@
+/*
+ * Inbox Zero sprites. The tone ramp is mixed from the panel and foreground
+ * tokens so the art follows light, dark, and brand themes. Light themes keep
+ * highlights near the panel; dark themes lift highlights toward the ink.
+ */
+[data-inbox-zero-art] {
+  --inbox-zero-K: color-mix(in srgb, var(--fg) 68%, var(--panel));
+  --inbox-zero-d: color-mix(in srgb, var(--fg) 79%, var(--panel));
+  --inbox-zero-k: color-mix(in srgb, var(--fg) 52%, var(--panel));
+  --inbox-zero-s: color-mix(in srgb, var(--fg) 40%, var(--panel));
+  --inbox-zero-m: color-mix(in srgb, var(--fg) 29%, var(--panel));
+  --inbox-zero-b: color-mix(in srgb, var(--fg) 21%, var(--panel));
+  --inbox-zero-l: color-mix(in srgb, var(--fg) 13%, var(--panel));
+  --inbox-zero-h: color-mix(in srgb, var(--fg) 5%, var(--panel));
+  --inbox-zero-4: color-mix(in srgb, var(--fg) 59%, var(--panel));
+  --inbox-zero-3: color-mix(in srgb, var(--fg) 32%, var(--panel));
+  --inbox-zero-1: color-mix(in srgb, var(--fg) 6%, var(--panel));
+  --inbox-zero-2: color-mix(in srgb, var(--panel), white 70%);
+  --inbox-zero-g: var(--success);
+  --inbox-zero-G: color-mix(in srgb, var(--success), var(--fg) 35%);
+}
+
+/* Mirrors the shared `dark` variant in packages/ui/src/styles.css. */
+:where(.dark, [data-theme="dark"])
+  [data-inbox-zero-art]:not(:where(.theme-light *)) {
+  --inbox-zero-K: color-mix(in srgb, var(--panel), black 35%);
+  --inbox-zero-d: color-mix(in srgb, var(--fg) 4%, var(--panel));
+  --inbox-zero-k: color-mix(in srgb, var(--fg) 13%, var(--panel));
+  --inbox-zero-s: color-mix(in srgb, var(--fg) 19%, var(--panel));
+  --inbox-zero-m: color-mix(in srgb, var(--fg) 24%, var(--panel));
+  --inbox-zero-b: color-mix(in srgb, var(--fg) 32%, var(--panel));
+  --inbox-zero-l: color-mix(in srgb, var(--fg) 45%, var(--panel));
+  --inbox-zero-h: color-mix(in srgb, var(--fg) 63%, var(--panel));
+  --inbox-zero-4: color-mix(in srgb, var(--fg) 48%, var(--panel));
+  --inbox-zero-3: color-mix(in srgb, var(--fg) 67%, var(--panel));
+  --inbox-zero-1: color-mix(in srgb, var(--fg) 84%, var(--panel));
+  --inbox-zero-2: color-mix(in srgb, var(--fg) 98%, var(--panel));
+  --inbox-zero-G: color-mix(in srgb, var(--success), var(--panel) 40%);
+}
+
+[data-inbox-zero-art] [data-tone="K"] {
+  fill: var(--inbox-zero-K);
+}
+[data-inbox-zero-art] [data-tone="d"] {
+  fill: var(--inbox-zero-d);
+}
+[data-inbox-zero-art] [data-tone="k"] {
+  fill: var(--inbox-zero-k);
+}
+[data-inbox-zero-art] [data-tone="s"] {
+  fill: var(--inbox-zero-s);
+}
+[data-inbox-zero-art] [data-tone="m"] {
+  fill: var(--inbox-zero-m);
+}
+[data-inbox-zero-art] [data-tone="b"] {
+  fill: var(--inbox-zero-b);
+}
+[data-inbox-zero-art] [data-tone="l"] {
+  fill: var(--inbox-zero-l);
+}
+[data-inbox-zero-art] [data-tone="h"] {
+  fill: var(--inbox-zero-h);
+}
+[data-inbox-zero-art] [data-tone="4"] {
+  fill: var(--inbox-zero-4);
+}
+[data-inbox-zero-art] [data-tone="3"] {
+  fill: var(--inbox-zero-3);
+}
+[data-inbox-zero-art] [data-tone="1"] {
+  fill: var(--inbox-zero-1);
+}
+[data-inbox-zero-art] [data-tone="2"] {
+  fill: var(--inbox-zero-2);
+}
+[data-inbox-zero-art] [data-tone="g"] {
+  fill: var(--inbox-zero-g);
+}
+[data-inbox-zero-art] [data-tone="G"] {
+  fill: var(--inbox-zero-G);
+}
+
+/*
+ * One-shot runs, played once per mount. Inside the SVG, 1px is one cell, and
+ * steps(1, end) holds each frame so sprites jump in whole cells. Every run ends
+ * on its resting frame. Reduced motion fades in the still art.
+ */
+@media (prefers-reduced-motion: reduce) {
+  [data-inbox-zero-state][data-animate] {
+    animation: inbox-zero-fade-in var(--app-motion-duration-feedback)
+      var(--app-motion-ease-out) both;
+  }
+}
+
+@keyframes inbox-zero-fade-in {
+  from {
+    opacity: 0;
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  [data-inbox-zero-state="tray"] {
+    --inbox-zero-copy-delay: 400ms;
+  }
+
+  [data-inbox-zero-state="filed"] {
+    --inbox-zero-copy-delay: 460ms;
+  }
+
+  [data-inbox-zero-state][data-animate] [data-inbox-zero-copy] > * {
+    animation: inbox-zero-copy-in 240ms var(--app-motion-ease-out)
+      var(--inbox-zero-copy-delay) both;
+  }
+
+  [data-inbox-zero-state][data-animate] [data-inbox-zero-copy] > :nth-child(2) {
+    animation-delay: calc(var(--inbox-zero-copy-delay) + 40ms);
+  }
+
+  /* In-tray: the last envelope lifts out and leaves the way the row did; the
+     tray rises one cell, relieved, and a glint crosses the clean floor. */
+  [data-inbox-zero-state][data-animate] [data-inbox-zero-art="tray"] {
+    animation: inbox-zero-art-in-tray 600ms steps(1, end) both;
+  }
+
+  [data-inbox-zero-state][data-animate] [data-layer="tray-envelope"] {
+    animation: inbox-zero-tray-envelope 460ms steps(1, end) both;
+  }
+
+  [data-inbox-zero-state][data-animate] [data-layer="tray-wall"] {
+    animation: inbox-zero-tray-wall 400ms steps(1, end) both;
+  }
+
+  [data-inbox-zero-state][data-animate] [data-layer="tray-glint"] {
+    animation: inbox-zero-tray-glint 600ms steps(1, end) both;
+  }
+
+  /* Filed: the last envelope drops into the box, the lid swings shut in three
+     frames and lands with a one-cell thunk, then Done is stamped on the label. */
+  [data-inbox-zero-state][data-animate] [data-inbox-zero-art="filed"] {
+    animation: inbox-zero-art-in-filed 640ms steps(1, end) both;
+  }
+
+  [data-inbox-zero-state][data-animate] [data-layer="filed-envelope"] {
+    animation: inbox-zero-filed-envelope 320ms steps(1, end) both;
+  }
+
+  [data-inbox-zero-state][data-animate] [data-layer="filed-lid-open"] {
+    animation: inbox-zero-filed-lid-open 380ms steps(1, end) both;
+  }
+
+  [data-inbox-zero-state][data-animate] [data-layer="filed-opening"] {
+    animation: inbox-zero-filed-opening 440ms steps(1, end) both;
+  }
+
+  [data-inbox-zero-state][data-animate] [data-layer="filed-lid-mid"] {
+    animation: inbox-zero-filed-lid-mid 440ms steps(1, end) both;
+  }
+
+  [data-inbox-zero-state][data-animate] [data-layer="filed-lid-closed"] {
+    animation: inbox-zero-filed-lid-closed 480ms steps(1, end) both;
+  }
+
+  [data-inbox-zero-state][data-animate] [data-layer="filed-body"] {
+    animation: inbox-zero-filed-body 540ms steps(1, end) both;
+  }
+
+  [data-inbox-zero-state][data-animate] [data-layer="filed-label-blank"] {
+    animation: inbox-zero-filed-label-blank 560ms steps(1, end) both;
+  }
+
+  [data-inbox-zero-state][data-animate] [data-layer="filed-label-pressed"] {
+    animation: inbox-zero-filed-label-pressed 640ms steps(1, end) both;
+  }
+
+  [data-inbox-zero-state][data-animate] [data-layer="filed-label-done"] {
+    animation: inbox-zero-filed-label-done 640ms steps(1, end) both;
+  }
+}
+
+@keyframes inbox-zero-copy-in {
+  from {
+    filter: blur(6px);
+    opacity: 0;
+    transform: translateY(8px);
+  }
+}
+
+@keyframes inbox-zero-art-in-tray {
+  0% {
+    opacity: 0;
+  }
+  6.667% {
+    opacity: 0.5;
+  }
+  13.333%,
+  100% {
+    opacity: 1;
+  }
+}
+
+@keyframes inbox-zero-tray-envelope {
+  0% {
+    opacity: 1;
+    transform: translate(0, 0);
+  }
+  30.435% {
+    opacity: 1;
+    transform: translate(0, -1px);
+  }
+  39.13% {
+    opacity: 1;
+    transform: translate(0, -3px);
+  }
+  47.826% {
+    opacity: 1;
+    transform: translate(0, -5px);
+  }
+  56.522% {
+    opacity: 1;
+    transform: translate(0, -6px);
+  }
+  69.565% {
+    opacity: 1;
+    transform: translate(2px, -6px);
+  }
+  78.261% {
+    opacity: 0.66;
+    transform: translate(5px, -6px);
+  }
+  86.957% {
+    opacity: 0.33;
+    transform: translate(9px, -5px);
+  }
+  95.652%,
+  100% {
+    opacity: 0;
+    transform: translate(14px, -5px);
+  }
+}
+
+@keyframes inbox-zero-tray-wall {
+  0% {
+    transform: translate(0, 0);
+  }
+  80% {
+    transform: translate(0, -1px);
+  }
+  95%,
+  100% {
+    transform: translate(0, 0);
+  }
+}
+
+@keyframes inbox-zero-tray-glint {
+  0%,
+  66.667% {
+    transform: translate(-14px, 0);
+  }
+  73.333% {
+    transform: translate(-10px, 0);
+  }
+  80% {
+    transform: translate(-6px, 0);
+  }
+  86.667% {
+    transform: translate(-3px, 0);
+  }
+  93.333% {
+    transform: translate(-1px, 0);
+  }
+  100% {
+    transform: translate(0, 0);
+  }
+}
+
+@keyframes inbox-zero-art-in-filed {
+  0% {
+    opacity: 0;
+  }
+  6.25% {
+    opacity: 0.5;
+  }
+  12.5%,
+  100% {
+    opacity: 1;
+  }
+}
+
+@keyframes inbox-zero-filed-envelope {
+  0%,
+  37.5% {
+    opacity: 1;
+    transform: translate(0, 0);
+  }
+  46.875% {
+    opacity: 1;
+    transform: translate(0, 1px);
+  }
+  56.25% {
+    opacity: 1;
+    transform: translate(0, 3px);
+  }
+  65.625% {
+    opacity: 1;
+    transform: translate(0, 6px);
+  }
+  75% {
+    opacity: 1;
+    transform: translate(0, 10px);
+  }
+  84.375% {
+    opacity: 1;
+    transform: translate(0, 15px);
+  }
+  93.75%,
+  100% {
+    opacity: 0;
+    transform: translate(0, 16px);
+  }
+}
+
+@keyframes inbox-zero-filed-lid-open {
+  0% {
+    opacity: 1;
+  }
+  94.737%,
+  100% {
+    opacity: 0;
+  }
+}
+
+@keyframes inbox-zero-filed-opening {
+  0% {
+    opacity: 1;
+  }
+  95.455%,
+  100% {
+    opacity: 0;
+  }
+}
+
+@keyframes inbox-zero-filed-lid-mid {
+  0% {
+    opacity: 0;
+  }
+  81.818% {
+    opacity: 1;
+  }
+  95.455%,
+  100% {
+    opacity: 0;
+  }
+}
+
+@keyframes inbox-zero-filed-lid-closed {
+  0% {
+    opacity: 0;
+    transform: translate(0, 0);
+  }
+  87.5% {
+    opacity: 1;
+    transform: translate(0, -1px);
+  }
+  95.833%,
+  100% {
+    opacity: 1;
+    transform: translate(0, 0);
+  }
+}
+
+@keyframes inbox-zero-filed-body {
+  0% {
+    transform: translate(0, 0);
+  }
+  85.185% {
+    transform: translate(0, 1px);
+  }
+  96.296%,
+  100% {
+    transform: translate(0, 0);
+  }
+}
+
+@keyframes inbox-zero-filed-label-blank {
+  0% {
+    opacity: 1;
+  }
+  96.429%,
+  100% {
+    opacity: 0;
+  }
+}
+
+@keyframes inbox-zero-filed-label-pressed {
+  0% {
+    opacity: 0;
+    transform: translate(0, 0);
+  }
+  84.375% {
+    opacity: 1;
+    transform: translate(0, 1px);
+  }
+  96.875%,
+  100% {
+    opacity: 0;
+    transform: translate(0, 0);
+  }
+}
+
+@keyframes inbox-zero-filed-label-done {
+  0% {
+    opacity: 0;
+  }
+  96.875%,
+  100% {
+    opacity: 1;
+  }
+}
