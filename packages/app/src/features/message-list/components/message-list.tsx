@@ -1689,7 +1689,7 @@ export const MessageList = (props: MessageListProps) => {
             searchQuery={props.searchQuery}
             searchMailboxes={props.searchMailboxes}
             toolbarActions={
-              bulkJobsProvider !== null && bulkJobs.jobs.length > 0 ? (
+              bulkJobsProvider === null ? null : (
                 <BulkMailActivityButton
                   jobs={bulkJobs.jobs}
                   labelNames={bulkJobs.labelNames}
@@ -1697,7 +1697,7 @@ export const MessageList = (props: MessageListProps) => {
                     setBulkActivityScope(props.mailboxId);
                   }}
                 />
-              ) : null
+              )
             }
           />
         }
