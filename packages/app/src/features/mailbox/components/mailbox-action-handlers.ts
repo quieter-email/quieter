@@ -533,10 +533,7 @@ export const createMailboxActionHandlers = ({
     };
   };
 
-  const setSingleThreadPlacement = async (
-    threadId: string,
-    placement: "done" | "inbox"
-  ) => {
+  const getCachedThreadPlacementTarget = (threadId: string) => {
     const thread = queryClient.getQueryData<ThreadMessagesResult>(
       getThreadQueryKey(mailboxId, threadId)
     );
@@ -548,12 +545,19 @@ export const createMailboxActionHandlers = ({
         (message) => message.threadId === threadId
       ),
     ];
-    const result = await setPlacement([{ messages, threadId }], placement);
-    const outcome = summarizeConversationCommand([threadId], result);
+    return { messages, threadId };
+  };
+
+  const setSingleThreadPlacement = async (
+    target: ReturnType<typeof getCachedThreadPlacementTarget>,
+    placement: "done" | "inbox"
+  ) => {
+    const result = await setPlacement([target], placement);
+    const outcome = summarizeConversationCommand([target.threadId], result);
     if (outcome.appliedThreadIds.length === 0) {
       throw new ORPCError("CONFLICT", {
         message:
-          result.targets.find((target) => target.threadId === threadId)
+          result.targets.find(({ threadId }) => threadId === target.threadId)
             ?.message ??
           (outcome.uncertain > 0
             ? "This action is still being confirmed. Refresh before trying again."
@@ -838,8 +842,14 @@ export const createMailboxActionHandlers = ({
         folder
       );
     },
-    markThreadDone: async (threadId: string) => {
-      await setSingleThreadPlacement(threadId, "done");
+    markThreadDone: async (
+      threadId: string
+    ): Promise<(() => Promise<void>) | undefined> => {
+      const target = getCachedThreadPlacementTarget(threadId);
+      await setSingleThreadPlacement(target, "done");
+      return async () => {
+        await setSingleThreadPlacement(target, "inbox");
+      };
     },
     markThreadsAsRead: async (threads: ThreadListEntry[]) =>
       await runBulkMailboxCommand(threads, {
@@ -885,7 +895,10 @@ export const createMailboxActionHandlers = ({
         : "personal";
     },
     returnThreadToInbox: async (threadId: string) => {
-      await setSingleThreadPlacement(threadId, "inbox");
+      await setSingleThreadPlacement(
+        getCachedThreadPlacementTarget(threadId),
+        "inbox"
+      );
     },
     returnThreadsToInbox: async (threads: ThreadListEntry[]) =>
       await setBulkPlacement(threads, "inbox"),

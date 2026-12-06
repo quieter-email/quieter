@@ -3,6 +3,7 @@ import { toastError } from "@quieter/app/lib/error-toast";
 import type { MailboxCategory, MessageListItem } from "@quieter/app/lib/mail";
 import type { MailConversationFolder } from "@quieter/mail/messages";
 import type { MailSnoozeCommand } from "@quieter/mail/snooze";
+import { toast } from "@quieter/ui/toast";
 
 export type LabelChanges = {
   addLabelIds?: string[];
@@ -58,6 +59,7 @@ export const createMailboxThreadMessageActionHandlers = ({
   onBackToList,
   onCloseExcluded,
   onOpenDraft,
+  showDoneFeedback = false,
   supportsFolders = true,
   supportsLabels = true,
   restoreTrashLabel,
@@ -70,6 +72,7 @@ export const createMailboxThreadMessageActionHandlers = ({
   onBackToList?: () => void;
   onCloseExcluded?: () => void;
   onOpenDraft?: (message: MessageListItem) => void | Promise<void>;
+  showDoneFeedback?: boolean;
   supportsFolders?: boolean;
   supportsLabels?: boolean;
   restoreTrashLabel?: string;
@@ -99,7 +102,24 @@ export const createMailboxThreadMessageActionHandlers = ({
           onMarkDone: async (threadId: string) => {
             await runPlacementAction(
               async () => {
-                await mailboxActions.markThreadDone(threadId);
+                const restore = await mailboxActions.markThreadDone(threadId);
+                if (showDoneFeedback && restore !== undefined) {
+                  const id = `mark-done:${crypto.randomUUID()}`;
+                  toast.success("Marked Done.", {
+                    action: {
+                      label: "Return to Inbox",
+                      onClick: () => {
+                        toast.dismiss(id);
+                        void runPlacementAction(
+                          restore,
+                          undefined,
+                          "mail-placement"
+                        );
+                      },
+                    },
+                    id,
+                  });
+                }
               },
               onBackToList ??
                 (activeMailbox === "inbox" ? onCloseExcluded : undefined),

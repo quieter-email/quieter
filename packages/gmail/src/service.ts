@@ -309,6 +309,25 @@ export type GmailServiceError = Error & {
   retryAfterMs?: number;
 };
 
+export class GmailApiError extends Error implements GmailServiceError {
+  readonly googleReason?: string;
+  readonly googleStatus?: string;
+  readonly status: number;
+  retryAfterMs?: number;
+
+  constructor(
+    message: string,
+    status: number,
+    details: { googleReason?: string; googleStatus?: string }
+  ) {
+    super(message);
+    this.name = "GmailApiError";
+    this.status = status;
+    this.googleReason = details.googleReason;
+    this.googleStatus = details.googleStatus;
+  }
+}
+
 export type GmailMessageIdPage = {
   messageIds: string[];
   nextPageToken?: string;
@@ -448,14 +467,8 @@ const parseBatchJsonBody = (body: string): unknown =>
 
 const createServiceError = (
   message: string,
-  status: number,
-  extras?: {
-    googleReason?: string;
-    googleStatus?: string;
-    retryAfterMs?: number;
-  }
-): GmailServiceError =>
-  Object.assign(new Error(message), { status, ...extras });
+  status: number
+): GmailServiceError => Object.assign(new Error(message), { status });
 
 const appendGmailQueryTerms = (
   query: string | undefined,
@@ -551,39 +564,6 @@ const isKnownGmailRateLimit = (details: {
 const toAbortError = (reason: unknown): Error =>
   reason instanceof Error ? reason : new Error("Aborted", { cause: reason });
 
-const buildGoogleApiErrorMessage = (
-  googleReason: string | undefined,
-  googleMessage: string | undefined,
-  body: string,
-  status: number
-): string => {
-  if (
-    googleReason === "invalidargument" &&
-    googleMessage === "Invalid To header"
-  ) {
-    return "Check the To field. One or more recipient addresses are invalid.";
-  }
-  if (
-    googleReason === "invalidargument" &&
-    googleMessage === "Invalid Cc header"
-  ) {
-    return "Check the Cc field. One or more recipient addresses are invalid.";
-  }
-  if (
-    googleReason === "invalidargument" &&
-    googleMessage === "Invalid Bcc header"
-  ) {
-    return "Check the Bcc field. One or more recipient addresses are invalid.";
-  }
-  if (isNonEmptyString(googleMessage)) {
-    return googleMessage;
-  }
-  if (body.trim() !== "") {
-    return body;
-  }
-  return `Google API request failed with status ${status}.`;
-};
-
 const parseGoogleApiErrorBody = (body: string) => {
   if (body.trim() === "") {
     return null;
@@ -627,13 +607,11 @@ const createGoogleApiError = async (
   const googleReason = parsedBody?.error.errors?.[0]?.reason
     ?.trim()
     .toLowerCase();
-  const message = buildGoogleApiErrorMessage(
-    googleReason,
-    googleMessage,
-    body,
-    response.status
-  );
-  const error = createServiceError(message, response.status, {
+  const message =
+    googleMessage ||
+    body.trim() ||
+    `Google API request failed with status ${response.status}.`;
+  const error = new GmailApiError(message, response.status, {
     googleReason,
     googleStatus,
   });
@@ -672,7 +650,7 @@ export const isGmailServiceError = (
 
 export const isGmailRateLimitedError = (
   error: unknown
-): error is GmailServiceError =>
+): error is GmailServiceError & { status: 403 | 429 | 503 } =>
   isErrorWithStatus(error) &&
   isKnownGmailRateLimit({
     googleReason:
@@ -3101,6 +3079,8 @@ export const mutateGmailThread = async (
   return toThreadMetadataUpdate(updated);
 };
 
+export const GMAIL_BATCH_MODIFY_LIMIT = 1000;
+
 export const batchModifyMessages = async (
   accessToken: string,
   messageIds: readonly string[],
@@ -3109,7 +3089,7 @@ export const batchModifyMessages = async (
 ) => {
   const ids = [...new Set(messageIds.map((id) => id.trim()).filter(Boolean))];
   await Promise.all(
-    chunkArray(ids, 1000).map(
+    chunkArray(ids, GMAIL_BATCH_MODIFY_LIMIT).map(
       async (chunk) =>
         await requestGmail(
           accessToken,

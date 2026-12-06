@@ -269,6 +269,7 @@
     "./features/settings/domain/external-images-setting": "./src/features/settings/domain/external-images-setting.ts",
     "./features/settings/domain/label-style-setting": "./src/features/settings/domain/label-style-setting.ts",
     "./features/settings/domain/mail-layout-setting": "./src/features/settings/domain/mail-layout-setting.ts",
+    "./features/settings/domain/mobile-done-action-setting": "./src/features/settings/domain/mobile-done-action-setting.ts",
     "./features/settings/domain/mailbox-preferences": "./src/features/settings/domain/mailbox-preferences.ts",
     "./features/settings/domain/managed-demo-mode-setting": "./src/features/settings/domain/managed-demo-mode-setting.ts",
     "./features/settings/domain/organization-settings-view": "./src/features/settings/domain/organization-settings-view.ts",

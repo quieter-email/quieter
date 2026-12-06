@@ -1,6 +1,8 @@
 "use client";
 
 import { SlidersHorizontalIcon } from "@hugeicons/core-free-icons";
+import { ShortcutHint } from "@quieter/app/features/hotkeys/components/shortcut-hint";
+import type { KeyboardShortcutId } from "@quieter/app/features/hotkeys/domain/keyboard-shortcuts";
 import {
   ContextMenu,
   ContextMenuCheckboxItem,
@@ -19,6 +21,7 @@ type SidebarAction =
   | {
       label: string;
       onSelect: () => void;
+      shortcutId?: KeyboardShortcutId;
       tone?: "destructive";
     }
   | {
@@ -112,6 +115,12 @@ export const SidebarContextMenu = ({
               tone={action.tone}
             >
               {action.label}
+              {action.shortcutId !== undefined && (
+                <ShortcutHint
+                  className="ms-auto"
+                  shortcutId={action.shortcutId}
+                />
+              )}
             </ContextMenuItem>
           )
         )}

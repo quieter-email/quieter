@@ -45,6 +45,7 @@ import {
   MessageReminderStatus,
   MessageReminderSuggestion,
 } from "@quieter/app/features/reminders/message-reminders";
+import { useMobileDoneActionForViewport } from "@quieter/app/features/settings/domain/mobile-done-action-setting";
 import { toastError } from "@quieter/app/lib/error-toast";
 import { parseSender } from "@quieter/app/lib/gmail/message-utils";
 import {
@@ -119,6 +120,7 @@ type MessageViewContentProps = MessageViewProps &
   };
 
 const MessageViewContent = (props: MessageViewContentProps) => {
+  const mobileDoneAction = useMobileDoneActionForViewport();
   // Frozen when opened, because the cache can gain the schedule mid-attempt.
   const [snoozeDialog, setSnoozeDialog] = useState<{
     action: MailSnoozeAction;
@@ -372,6 +374,7 @@ const MessageViewContent = (props: MessageViewContentProps) => {
     onBackToList,
     restoreTrashLabel:
       mailboxProvider === "managed" ? "Restore from Trash" : undefined,
+    showDoneFeedback: mobileDoneAction !== undefined,
     supportsFolders: canComposeFromMailbox,
     supportsLabels: true,
     supportsUnsubscribe: mailboxProvider === "gmail",
@@ -633,7 +636,10 @@ const MessageViewContent = (props: MessageViewContentProps) => {
         <div className="flex min-w-0 items-center gap-3">
           {onBackToList ? (
             <div className={cn("shrink-0", { "lg:hidden": !showDesktopBack })}>
-              <IconButtonTooltip label="Back to list">
+              <IconButtonTooltip
+                label="Back to list"
+                shortcut={<ShortcutHint shortcutId="detail-back" />}
+              >
                 <Button
                   chrome="toolbar"
                   aria-label="Back to list"
@@ -670,6 +676,11 @@ const MessageViewContent = (props: MessageViewContentProps) => {
             {toggleThreadPlacement && (
               <ConversationPlacementAction
                 key={message.threadId}
+                buttonText={
+                  mobileDoneAction === "swipe" && !returnThreadToInbox
+                    ? "Done"
+                    : undefined
+                }
                 disabled={isThreadActionPending}
                 icon={returnThreadToInbox ? InboxIcon : CheckmarkCircle02Icon}
                 label={placementLabel}
@@ -747,7 +758,14 @@ const MessageViewContent = (props: MessageViewContentProps) => {
 
         <div className="mt-2 flex flex-wrap items-center gap-x-2 gap-y-1 empty:hidden">
           {toggleThreadImportance ? (
-            <IconButtonTooltip label={importanceLabel}>
+            <IconButtonTooltip
+              label={importanceLabel}
+              shortcut={
+                !isThreadActionPending && (
+                  <ShortcutHint shortcutId="detail-important" />
+                )
+              }
+            >
               <Button
                 aria-label="Important"
                 aria-pressed={threadIsImportant}

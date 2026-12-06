@@ -9,6 +9,7 @@ import {
 import type { MessageRowEntrance } from "@quieter/app/features/message-list/components/message-row";
 import type { useMessageListSelection } from "@quieter/app/features/message-list/components/use-message-list-selection";
 import { MessageActionsListContextMenu } from "@quieter/app/features/message-thread/components/message-actions";
+import { useMobileDoneActionForViewport } from "@quieter/app/features/settings/domain/mobile-done-action-setting";
 import { useThreadVerificationCodes } from "@quieter/app/features/verification-codes/use-thread-verification-codes";
 import type { ThreadListEntry } from "@quieter/app/lib/gmail/thread-list";
 import { MAILBOX_LABELS } from "@quieter/app/lib/mail";
@@ -84,6 +85,7 @@ export const MessageListScrollPane = ({
   threadedMessages,
 }: MessageListScrollPaneProps) => {
   const queryClient = useQueryClient();
+  const mobileDoneAction = useMobileDoneActionForViewport();
   const isLoadingEmptyMessages = threadedMessages.length === 0 && isPending;
   const preloaderRef = useRef<ReturnType<typeof attachThreadPreloader> | null>(
     null
@@ -209,6 +211,10 @@ export const MessageListScrollPane = ({
     threadOrderKey: string;
   } | null>(null);
   const previousActiveMessageIdRef = useRef(list.activeMessageId);
+  const returnFocusRef = useRef<{
+    threadId: string;
+    focusVisible: boolean;
+  } | null>(null);
   const lastFocusedRowRef = useRef<{
     index: number;
     threadId: string;
@@ -622,21 +628,24 @@ export const MessageListScrollPane = ({
     if (isViewingMessage) {
       const returnThreadId = activeThreadId ?? threadId;
       if (returnThreadId) {
-        pendingFocusRef.current = {
+        returnFocusRef.current = {
           focusVisible:
             focusVisible ||
-            (pendingFocusRef.current?.threadId === returnThreadId &&
-              pendingFocusRef.current.focusVisible),
-          scrollIntoView: false,
+            (returnFocusRef.current?.threadId === returnThreadId &&
+              returnFocusRef.current.focusVisible),
           threadId: returnThreadId,
         };
       }
+      if (previousActiveMessageId !== list.activeMessageId) {
+        pendingFocusRef.current = null;
+      }
     } else if (isReturningToList) {
-      const returnThreadId = pendingFocusRef.current?.threadId ?? threadId;
+      const returnTarget = returnFocusRef.current;
+      returnFocusRef.current = null;
+      const returnThreadId = returnTarget?.threadId ?? threadId;
       if (returnThreadId) {
         pendingFocusRef.current = {
-          focusVisible:
-            focusVisible || pendingFocusRef.current?.focusVisible === true,
+          focusVisible: focusVisible || returnTarget?.focusVisible === true,
           scrollIntoView: false,
           threadId: returnThreadId,
         };
@@ -696,9 +705,6 @@ export const MessageListScrollPane = ({
       }
     }
 
-    if (isViewingMessage) {
-      return;
-    }
     const lastFocusedRow = lastFocusedRowRef.current;
     if (
       lastFocusedRow !== null &&
@@ -951,6 +957,7 @@ export const MessageListScrollPane = ({
                   mailboxProvider={
                     context?.mailboxProvider ?? list.mailboxProvider
                   }
+                  mobileDoneAction={mobileDoneAction}
                   offsetY={virtualItem.start - leadingRowsHeight}
                   onCloseExcluded={
                     thread.threadId === activeThreadId

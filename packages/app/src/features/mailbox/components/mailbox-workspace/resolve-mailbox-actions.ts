@@ -5,7 +5,7 @@ import type { MailboxCategory } from "@quieter/app/lib/mail";
 import { createManagedDemoMailboxActions } from "@quieter/app/lib/managed-mail/demo-managed-mail";
 import type { QueryClient } from "@tanstack/react-query";
 
-const noopMailboxAction = async (): Promise<void> => {
+const noopMailboxAction = async (): Promise<undefined> => {
   await Promise.resolve();
 };
 

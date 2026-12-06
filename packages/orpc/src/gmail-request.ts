@@ -1,7 +1,7 @@
 import { ORPCError } from "@orpc/server";
-import { isGmailRateLimitedError } from "@quieter/gmail";
 
 import type { OrpcContext } from "./context";
+import { classifyGmailRequestError } from "./gmail-errors";
 import { runAuthorizedGmailMailbox } from "./gmail-mailbox-access";
 
 export type MailRequestContext = Pick<
@@ -47,19 +47,9 @@ export const callGmail = async <T>(
       }
     );
   } catch (error) {
-    let failure: unknown = error;
-    if (isGmailRateLimitedError(error)) {
-      const retryAfter = Math.max(
-        1,
-        Math.ceil((error.retryAfterMs ?? 1000) / 1000)
-      );
-      context.resHeaders?.set("retry-after", String(retryAfter));
-      failure = new ORPCError("RATE_LIMITED", {
-        data: { provider: "gmail", retryAfter },
-        message: "Your mailbox is busy. Please try again shortly.",
-        status: 429,
-      });
-    }
+    const failure =
+      classifyGmailRequestError(error, { headers: context.resHeaders }) ??
+      error;
     if (options?.kind === "send" && !operationStarted) {
       const previous = failure instanceof ORPCError ? failure : undefined;
       const data: unknown = previous?.data;

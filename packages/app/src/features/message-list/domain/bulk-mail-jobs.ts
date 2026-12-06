@@ -309,6 +309,7 @@ export const describeBulkMailJob = (
   const matched = formatMessageCount(job.matched);
   const progress = `${countFormat.format(job.processed)} of ${countFormat.format(job.matched)}`;
   const issues = formatOutcomeIssues(job);
+  const retryDetail = job.error === null ? "" : ` ${job.error}`;
 
   switch (job.status) {
     case "preparing": {
@@ -317,10 +318,10 @@ export const describeBulkMailJob = (
           ? `Nothing changes until counting finishes.`
           : `${countFormat.format(job.matched)} found so far. Nothing changes until counting finishes.`;
       return {
-        announcement: "Finding matching messages",
+        announcement: job.error ?? "Finding matching messages",
         badgeLabel: statusMeta.badgeLabel,
         badgeTone: statusMeta.badgeTone,
-        detail,
+        detail: `${detail}${retryDetail}`,
         hasSealedTotal: false,
         title: copy.preparing(),
       };
@@ -349,10 +350,10 @@ export const describeBulkMailJob = (
       const detail =
         job.processed > 0 ? `Resuming after ${progress}.` : `Starting soon.`;
       return {
-        announcement: `${copy.shortLabel} queued`,
+        announcement: job.error ?? `${copy.shortLabel} queued`,
         badgeLabel: statusMeta.badgeLabel,
         badgeTone: statusMeta.badgeTone,
-        detail,
+        detail: `${detail}${retryDetail}`,
         hasSealedTotal: job.matched > 0,
         title: job.matched > 0 ? copy.running(matched) : copy.shortLabel,
       };
@@ -365,15 +366,16 @@ export const describeBulkMailJob = (
           : `${progress} processed, ${issues}.`;
       return {
         announcement:
-          bucket === null
+          job.error ??
+          (bucket === null
             ? `${copy.shortLabel} running`
-            : `${copy.shortLabel} ${bucket}% complete`,
+            : `${copy.shortLabel} ${bucket}% complete`),
         badgeLabel:
           job.matched > 0 && job.processed > 0
             ? `${Math.min(99, Math.round((job.processed / job.matched) * 100))}%`
             : statusMeta.badgeLabel,
         badgeTone: statusMeta.badgeTone,
-        detail: base,
+        detail: `${base}${retryDetail}`,
         hasSealedTotal: job.matched > 0,
         title: job.matched > 0 ? copy.running(matched) : copy.shortLabel,
       };

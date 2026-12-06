@@ -38,6 +38,7 @@ import { reportError } from "@quieter/observability";
 import { and, eq, inArray, sql } from "drizzle-orm";
 import { z } from "zod";
 
+import { classifyGmailRequestError } from "./gmail-errors";
 import { decryptSecret, encryptSecret } from "./gmail-mailbox-access";
 import { prepareGmailOpenTracking } from "./gmail-open-tracking";
 import { withMailComposeLock } from "./mail/compose-lock";
@@ -246,12 +247,16 @@ const recordComposeFailure = async (
     throw error;
   }
   reportError(error, { operation: "compose:gmail-uncertain-write" });
+  const message =
+    operation.kind === "send"
+      ? UNCERTAIN_SEND_MESSAGE
+      : "The draft save result is still being confirmed. Reopen Drafts before saving again.";
   throw new ORPCError("CONFLICT", {
     data: operation.kind === "send" ? { deliveryUncertain: true } : undefined,
     message:
-      operation.kind === "send"
-        ? UNCERTAIN_SEND_MESSAGE
-        : "The draft save result is still being confirmed. Reopen Drafts before saving again.",
+      classifyGmailRequestError(error)?.code === "MAIL_PROVIDER_UNAVAILABLE"
+        ? `Gmail was temporarily unavailable. ${message}`
+        : message,
   });
 };
 
