@@ -300,7 +300,6 @@ export const orpcActions = {
       "write",
       "Change automatic extraction of useful details from Gmail.",
     ],
-    setMailboxImportantMail: "internal",
     setMailboxVerificationCodeExtraction: "internal",
     setManagedMailboxPreference: "internal",
     setManagedRuleEnabled: "internal",

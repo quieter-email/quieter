@@ -20,6 +20,14 @@ export const MAILBOX_PREFERENCES = {
     requiresAutomationAccess: true,
     title: "Auto-label",
   },
+  importantMailEnabled: {
+    description:
+      "Show Important and let AI identify important messages in mailboxes that use team defaults.",
+    mailboxDescription:
+      "Show Important and let AI identify important messages for everyone using this mailbox.",
+    requiresAutomationAccess: false,
+    title: "Important mail",
+  },
   includeApiSentMessages: {
     description:
       "Show new messages sent from the mailbox address through the team API. Applies to team mailboxes only.",
@@ -38,6 +46,7 @@ export const MAILBOX_PREFERENCES = {
 
 export const TEAM_MAILBOX_PREFERENCE_ORDER = [
   "includeApiSentMessages",
+  "importantMailEnabled",
   "autoLabelEnabled",
   "verificationCodeExtraction",
 ] as const satisfies readonly MailboxPreferenceKey[];

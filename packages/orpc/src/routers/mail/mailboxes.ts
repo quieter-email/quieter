@@ -6,6 +6,7 @@ import { z } from "zod";
 
 import {
   createMailUpdateConnection,
+  listMailUpdateRecipients,
   notifyMailboxAccess,
 } from "../../mail-updates";
 import { deleteManagedMailbox } from "../../mailbox/deletion";
@@ -23,10 +24,7 @@ import {
   mailboxAutomationPreferenceKeySchema,
   mailboxPreferenceKeySchema,
 } from "../../mailbox/preference-values";
-import {
-  setMailboxImportantMail,
-  setManagedMailboxPreference,
-} from "../../mailbox/preference-writes";
+import { setManagedMailboxPreference } from "../../mailbox/preference-writes";
 import {
   applyMailboxSwitcherOrder,
   canonicalizeMailboxSwitcherOrder,
@@ -303,10 +301,14 @@ export const mailboxProcedures = {
     .handler(async ({ context, input }) => {
       const { setGmailMailboxPreference } =
         await import("../../mail-automation/settings");
-      return await setGmailMailboxPreference({
+      const result = await setGmailMailboxPreference({
         ...input,
         userId: context.userId,
       });
+      if (input.key === "importantMailEnabled") {
+        await notifyMailboxAccess(context, [context.userId]);
+      }
+      return result;
     }),
   setGmailUsefulDetailFeedback: protectedProcedure
     .input(
@@ -330,16 +332,6 @@ export const mailboxProcedures = {
       const { setGmailUsefulDetails } =
         await import("../../gmail-useful-details/compatibility");
       return await setGmailUsefulDetails({ ...input, userId: context.userId });
-    }),
-  setMailboxImportantMail: protectedProcedure
-    .input(z.object({ enabled: z.boolean(), mailboxId: mailboxIdSchema }))
-    .handler(async ({ context, input }) => {
-      const { affectedUserIds, ...result } = await setMailboxImportantMail({
-        ...input,
-        userId: context.userId,
-      });
-      await notifyMailboxAccess(context, affectedUserIds);
-      return result;
     }),
   setMailboxVerificationCodeExtraction: protectedProcedure
     .input(z.object({ enabled: z.boolean(), mailboxId: mailboxIdSchema }))
@@ -368,6 +360,12 @@ export const mailboxProcedures = {
         await backfillApiMessagesForManagedMailbox({
           mailboxId: result.mailboxId,
         });
+      }
+      if (input.key === "importantMailEnabled") {
+        await notifyMailboxAccess(
+          context,
+          await listMailUpdateRecipients(result.mailboxId, context.db)
+        );
       }
       return result;
     }),

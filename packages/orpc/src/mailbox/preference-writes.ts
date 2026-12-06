@@ -1,9 +1,7 @@
-import { ORPCError } from "@orpc/server";
 import { db } from "@quieter/database/client";
 import { mailbox, mailboxAutomationSettings } from "@quieter/database/schema";
 import { eq } from "drizzle-orm";
 
-import { listMailUpdateRecipients } from "../mail-updates";
 import { getAuthorizedManagedMailbox } from "./access";
 import type {
   MailboxAutomationPreferenceKey,
@@ -19,14 +17,15 @@ export const upsertMailboxAutomationPreference = async (
   database: Pick<typeof db, "insert"> = db
 ) => {
   const now = new Date();
-  const overrideKey =
-    input.key === "autoLabelEnabled"
-      ? "autoLabelOverride"
-      : "verificationCodeExtractionOverride";
-  const preference = {
-    [input.key]: input.enabled ?? false,
-    [overrideKey]: input.enabled,
-  };
+  const preference =
+    input.key === "importantMailEnabled"
+      ? { importantMailEnabled: input.enabled }
+      : {
+          [input.key]: input.enabled ?? false,
+          [input.key === "autoLabelEnabled"
+            ? "autoLabelOverride"
+            : "verificationCodeExtractionOverride"]: input.enabled,
+        };
   await database
     .insert(mailboxAutomationSettings)
     .values({
@@ -82,48 +81,4 @@ export const setManagedMailboxPreference = async (input: {
     }
 
     return { enabled: input.enabled, key: input.key, mailboxId: authorized.id };
-  });
-
-export const setMailboxImportantMail = async (input: {
-  enabled: boolean;
-  mailboxId: string;
-  userId: string;
-}) =>
-  await db.transaction(async (tx) => {
-    const [selected] = await tx
-      .select({ ownerUserId: mailbox.ownerUserId, provider: mailbox.provider })
-      .from(mailbox)
-      .where(eq(mailbox.id, input.mailboxId))
-      .for("update");
-    if (selected?.provider === "managed") {
-      await getAuthorizedManagedMailbox(
-        {
-          mailboxId: input.mailboxId,
-          requiredRoles: ["manager"],
-          userId: input.userId,
-        },
-        tx
-      );
-    } else if (
-      selected?.provider !== "gmail" ||
-      selected.ownerUserId !== input.userId
-    ) {
-      throw new ORPCError("NOT_FOUND", { message: "Mailbox not found." });
-    }
-
-    const now = new Date();
-    const settings = { importantMailEnabled: input.enabled, updatedAt: now };
-    await tx
-      .insert(mailboxAutomationSettings)
-      .values({ ...settings, createdAt: now, mailboxId: input.mailboxId })
-      .onConflictDoUpdate({
-        set: settings,
-        target: mailboxAutomationSettings.mailboxId,
-      });
-
-    return {
-      affectedUserIds: await listMailUpdateRecipients(input.mailboxId, tx),
-      enabled: input.enabled,
-      mailboxId: input.mailboxId,
-    };
   });

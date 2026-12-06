@@ -74,11 +74,14 @@ export const getGmailMailboxPreferences = async (input: {
       defaults: {
         autoLabelEnabled:
           organizationMailboxPreferenceDefaults.autoLabelEnabled,
+        importantMailEnabled:
+          organizationMailboxPreferenceDefaults.importantMailEnabled,
         verificationCodeExtraction:
           organizationMailboxPreferenceDefaults.verificationCodeExtraction,
       },
       overrides: {
         autoLabelEnabled: mailboxPreferenceOverrides.autoLabelEnabled,
+        importantMailEnabled: mailboxPreferenceOverrides.importantMailEnabled,
         verificationCodeExtraction:
           mailboxPreferenceOverrides.verificationCodeExtraction,
       },

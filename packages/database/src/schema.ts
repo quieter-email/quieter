@@ -4258,6 +4258,7 @@ export const organizationMailboxPreferences = pgTable(
   {
     autoLabelEnabled: boolean("autoLabelEnabled").notNull().default(false),
     createdAt: timestamp("createdAt").notNull(),
+    importantMailEnabled: boolean("importantMailEnabled"),
     includeApiSentMessages: boolean("includeApiSentMessages")
       .notNull()
       .default(false),

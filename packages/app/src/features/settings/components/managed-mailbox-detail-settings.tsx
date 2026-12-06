@@ -27,8 +27,6 @@ import { Pill } from "@quieter/ui/pill";
 import { TextFieldInput } from "@quieter/ui/text-field";
 import { useState } from "react";
 
-import { ImportantMailSetting } from "./important-mail-setting";
-
 type ManagedMailboxDetails = RouterOutputs["mail"]["getManagedMailboxDetails"];
 
 type OrganizationMember = {
@@ -45,14 +43,12 @@ type Division = {
 const ManagedMailboxIntelligenceSection = ({
   emailAddress,
   hasAutomationAccess,
-  mailboxId,
   onPreferenceChange,
   pending,
   preferences,
 }: {
   emailAddress: string;
   hasAutomationAccess: boolean;
-  mailboxId: string;
   onPreferenceChange: (
     key: MailboxPreferenceKey,
     enabled: boolean | null
@@ -67,22 +63,25 @@ const ManagedMailboxIntelligenceSection = ({
   >
     <SettingsCard>
       <SettingsInsetRows>
-        <ImportantMailSetting key={mailboxId} mailboxId={mailboxId} />
-        {(["autoLabelEnabled", "verificationCodeExtraction"] as const).map(
-          (key) => (
-            <MailboxPreferenceOverrideRow
-              emailAddress={emailAddress}
-              hasAutomationAccess={hasAutomationAccess}
-              key={key}
-              onChange={(enabled) => {
-                onPreferenceChange(key, enabled);
-              }}
-              pending={pending}
-              preferenceKey={key}
-              preferences={preferences}
-            />
-          )
-        )}
+        {(
+          [
+            "importantMailEnabled",
+            "autoLabelEnabled",
+            "verificationCodeExtraction",
+          ] as const
+        ).map((key) => (
+          <MailboxPreferenceOverrideRow
+            emailAddress={emailAddress}
+            hasAutomationAccess={hasAutomationAccess}
+            key={key}
+            onChange={(enabled) => {
+              onPreferenceChange(key, enabled);
+            }}
+            pending={pending}
+            preferenceKey={key}
+            preferences={preferences}
+          />
+        ))}
       </SettingsInsetRows>
     </SettingsCard>
   </SettingsSection>
@@ -342,7 +341,6 @@ export const ManagedMailboxDetailSettings = ({
         <ManagedMailboxIntelligenceSection
           emailAddress={emailAddress}
           hasAutomationAccess={hasAutomationAccess}
-          mailboxId={mailboxId}
           onPreferenceChange={onPreferenceChange}
           pending={isPreferencePending}
           preferences={details.mailboxPreferences}

@@ -279,7 +279,9 @@ export const listAccessibleMailboxState = async (input: { userId: string }) => {
         emailAddress: mailbox.emailAddress,
         gmailCredentialMailboxId: gmailCredential.mailboxId,
         id: mailbox.id,
-        importantMailEnabled: mailboxAutomationSettings.importantMailEnabled,
+        importantMailEnabled: effectiveMailboxPreference(
+          "importantMailEnabled"
+        ),
         includeApiSentMessages: mailbox.includeApiSentMessages,
         organizationId: mailbox.organizationId,
         ownerUserId: mailbox.ownerUserId,
@@ -318,7 +320,9 @@ export const listAccessibleMailboxState = async (input: { userId: string }) => {
         everyoneRole: mailbox.everyoneRole,
         hasOtherAccess: sql<boolean>`${managedMailboxSoleOwner} is null`,
         id: mailbox.id,
-        importantMailEnabled: mailboxAutomationSettings.importantMailEnabled,
+        importantMailEnabled: effectiveMailboxPreference(
+          "importantMailEnabled"
+        ),
         includeApiSentMessages: effectiveMailboxPreference(
           "includeApiSentMessages"
         ),
@@ -384,7 +388,9 @@ export const listAccessibleMailboxState = async (input: { userId: string }) => {
         grantRole: mailboxDivisionGrant.role,
         hasOtherAccess: sql<boolean>`${managedMailboxSoleOwner} is null`,
         id: mailbox.id,
-        importantMailEnabled: mailboxAutomationSettings.importantMailEnabled,
+        importantMailEnabled: effectiveMailboxPreference(
+          "importantMailEnabled"
+        ),
         includeApiSentMessages: effectiveMailboxPreference(
           "includeApiSentMessages"
         ),
@@ -447,7 +453,9 @@ export const listAccessibleMailboxState = async (input: { userId: string }) => {
         emailAddress: mailbox.emailAddress,
         hasOtherAccess: sql<boolean>`${managedMailboxSoleOwner} is null`,
         id: mailbox.id,
-        importantMailEnabled: mailboxAutomationSettings.importantMailEnabled,
+        importantMailEnabled: effectiveMailboxPreference(
+          "importantMailEnabled"
+        ),
         includeApiSentMessages: effectiveMailboxPreference(
           "includeApiSentMessages"
         ),

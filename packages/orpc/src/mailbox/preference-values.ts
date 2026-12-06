@@ -11,6 +11,7 @@ import { z } from "zod";
 
 export const mailboxPreferenceKeySchema = z.enum([
   "autoLabelEnabled",
+  "importantMailEnabled",
   "includeApiSentMessages",
   "verificationCodeExtraction",
 ]);
@@ -28,6 +29,9 @@ export const mailboxPreferenceOverrides = {
     ${mailboxAutomationSettings.autoLabelOverride},
     nullif(${mailboxAutomationSettings.autoLabelEnabled}, false)
   )`,
+  importantMailEnabled: sql<
+    boolean | null
+  >`${mailboxAutomationSettings.importantMailEnabled}`,
   includeApiSentMessages: sql<boolean | null>`coalesce(
     ${mailbox.includeApiSentMessagesOverride},
     nullif(${mailbox.includeApiSentMessages}, false)
@@ -68,6 +72,7 @@ export const mailboxAutomationPreferenceDefaultsJoin = and(
 
 export const organizationMailboxPreferenceDefaults = {
   autoLabelEnabled: sql<boolean>`coalesce(${organizationMailboxPreferences.autoLabelEnabled}, false)`,
+  importantMailEnabled: sql<boolean>`coalesce(${organizationMailboxPreferences.importantMailEnabled}, true)`,
   includeApiSentMessages: sql<boolean>`coalesce(${organizationMailboxPreferences.includeApiSentMessages}, false)`,
   verificationCodeExtraction: sql<boolean>`coalesce(${organizationMailboxPreferences.verificationCodeExtraction}, false)`,
 };

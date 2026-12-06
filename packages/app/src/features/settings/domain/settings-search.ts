@@ -285,7 +285,7 @@ export const SETTINGS_SEARCH_ENTRIES: readonly SettingsSearchEntry[] = [
     description: "Mailboxes / Mailbox defaults",
     id: "mailbox-defaults",
     keywords:
-      "default preferences auto label verification codes api messages team mailboxes gmail",
+      "default preferences important mail auto label verification codes api messages team mailboxes gmail",
     organizationView: "mailbox-defaults",
     scope: "team",
     tab: "organization",

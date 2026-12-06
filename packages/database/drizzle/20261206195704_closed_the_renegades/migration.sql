@@ -1,0 +1,1 @@
+ALTER TABLE "organizationMailboxPreferences" ADD COLUMN "importantMailEnabled" boolean;
