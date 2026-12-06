@@ -16,6 +16,7 @@ export const orpcErrorMap = {
     data: mailboxScopeRepairRequiredErrorDataSchema,
     status: 409,
   },
+  MAIL_PROVIDER_UNAVAILABLE: { status: 503 },
   NOT_FOUND: {},
   RATE_LIMITED: {
     data: rateLimitedErrorDataSchema,

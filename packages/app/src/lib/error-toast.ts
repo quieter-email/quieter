@@ -1,10 +1,11 @@
+import { ORPCError } from "@orpc/client";
 import { isExpectedClientError } from "@quieter/app/lib/client-error-reporting";
 import { toast } from "@quieter/ui/toast";
 import * as Sentry from "@sentry/react";
 
 /**
  * Surfaces a failed action as a toast: server-written messages are shown for
- * user-driven errors (validation, authorization, credits); anything else gets
+ * user-driven errors and recognized service interruptions. Other failures get
  * a generic retry message and, unless it is an expected state, a report.
  */
 export const toastError = (
@@ -31,8 +32,9 @@ export const toastError = (
     };
     if (typeof candidate.status === "number") {
       if (
-        candidate.status >= 400 &&
-        candidate.status < 500 &&
+        ((candidate.status >= 400 && candidate.status < 500) ||
+          (current instanceof ORPCError &&
+            current.code === "MAIL_PROVIDER_UNAVAILABLE")) &&
         typeof candidate.message === "string" &&
         candidate.message.trim().length > 0
       ) {

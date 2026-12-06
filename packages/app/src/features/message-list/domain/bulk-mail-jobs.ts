@@ -320,7 +320,7 @@ export const describeBulkMailJob = (
         announcement: "Finding matching messages",
         badgeLabel: statusMeta.badgeLabel,
         badgeTone: statusMeta.badgeTone,
-        detail,
+        detail: job.error ?? detail,
         hasSealedTotal: false,
         title: copy.preparing(),
       };
@@ -352,7 +352,7 @@ export const describeBulkMailJob = (
         announcement: `${copy.shortLabel} queued`,
         badgeLabel: statusMeta.badgeLabel,
         badgeTone: statusMeta.badgeTone,
-        detail,
+        detail: job.error ?? detail,
         hasSealedTotal: job.matched > 0,
         title: job.matched > 0 ? copy.running(matched) : copy.shortLabel,
       };
@@ -373,7 +373,7 @@ export const describeBulkMailJob = (
             ? `${Math.min(99, Math.round((job.processed / job.matched) * 100))}%`
             : statusMeta.badgeLabel,
         badgeTone: statusMeta.badgeTone,
-        detail: base,
+        detail: job.error ?? base,
         hasSealedTotal: job.matched > 0,
         title: job.matched > 0 ? copy.running(matched) : copy.shortLabel,
       };
