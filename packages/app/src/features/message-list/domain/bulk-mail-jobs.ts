@@ -283,9 +283,6 @@ const formatOutcomeIssues = (job: BulkMailJob) =>
     .filter((issue) => issue !== null)
     .join(", ");
 
-const getPacingNote = (job: BulkMailJob) =>
-  job.retryAt === null ? "" : " Next batch scheduled.";
-
 const getCoarseProgressBucket = (processed: number, matched: number) => {
   if (matched <= 0 || processed <= 0) {
     return null;
@@ -312,14 +309,13 @@ export const describeBulkMailJob = (
   const matched = formatMessageCount(job.matched);
   const progress = `${countFormat.format(job.processed)} of ${countFormat.format(job.matched)}`;
   const issues = formatOutcomeIssues(job);
-  const pacing = getPacingNote(job);
 
   switch (job.status) {
     case "preparing": {
       const detail =
         job.matched === 0
-          ? `Nothing changes until counting finishes.${pacing}`
-          : `${countFormat.format(job.matched)} found so far. Nothing changes until counting finishes.${pacing}`;
+          ? `Nothing changes until counting finishes.`
+          : `${countFormat.format(job.matched)} found so far. Nothing changes until counting finishes.`;
       return {
         announcement: "Finding matching messages",
         badgeLabel: statusMeta.badgeLabel,
@@ -351,9 +347,7 @@ export const describeBulkMailJob = (
     }
     case "queued": {
       const detail =
-        job.processed > 0
-          ? `Resuming after ${progress}.${pacing}`
-          : `Starting soon.${pacing}`;
+        job.processed > 0 ? `Resuming after ${progress}.` : `Starting soon.`;
       return {
         announcement: `${copy.shortLabel} queued`,
         badgeLabel: statusMeta.badgeLabel,
@@ -379,7 +373,7 @@ export const describeBulkMailJob = (
             ? `${Math.min(99, Math.round((job.processed / job.matched) * 100))}%`
             : statusMeta.badgeLabel,
         badgeTone: statusMeta.badgeTone,
-        detail: `${base}${pacing}`,
+        detail: base,
         hasSealedTotal: job.matched > 0,
         title: job.matched > 0 ? copy.running(matched) : copy.shortLabel,
       };
