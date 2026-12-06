@@ -6,6 +6,7 @@ import type {
   MailSnoozeApplyInput,
   MailSnoozeResult,
   MailSnoozeState,
+  MailSnoozeTargetResult,
 } from "@quieter/mail/snooze";
 
 const snoozeStatusLabels: Record<MailSnoozeState["status"], string> = {
@@ -123,25 +124,36 @@ export const settleMailSnoozeRequest = (
   result: MailSnoozeResult
 ) => {
   const unconfirmedThreadIds = new Set<string>();
+  const appliedThreadIds: string[] = [];
   const refreshThreadIds: string[] = [];
-  const failures = result.targets.filter(
-    (target) =>
-      target.status === "failed" && request.openThreadIds.has(target.threadId)
+  const byThread = new Map(
+    result.targets.map((target) => [target.threadId, target])
   );
-  for (const failure of failures) {
+  let failure: MailSnoozeTargetResult | undefined;
+  for (const threadId of request.openThreadIds) {
+    const target = byThread.get(threadId);
+    if (target === undefined) {
+      unconfirmedThreadIds.add(threadId);
+      continue;
+    }
+    if (target.status === "applied") {
+      appliedThreadIds.push(threadId);
+      continue;
+    }
+    failure ??= target;
     const uncertain =
-      failure.confirmation === undefined
-        ? failure.operationId !== undefined &&
-          failure.snooze?.status !== "failed"
-        : failure.confirmation === "uncertain";
+      target.confirmation === undefined
+        ? target.operationId !== undefined && target.snooze?.status !== "failed"
+        : target.confirmation === "uncertain";
     if (uncertain) {
-      unconfirmedThreadIds.add(failure.threadId);
+      unconfirmedThreadIds.add(threadId);
     } else {
-      refreshThreadIds.push(failure.threadId);
+      refreshThreadIds.push(threadId);
     }
   }
   return {
-    failure: failures.at(0),
+    appliedThreadIds,
+    failure,
     pending:
       unconfirmedThreadIds.size === 0
         ? undefined

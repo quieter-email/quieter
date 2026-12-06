@@ -9,7 +9,6 @@ import type { MessageListMailboxContext } from "@quieter/app/features/message-li
 import type { ThreadListEntry } from "@quieter/app/lib/gmail/thread-list";
 import type { MessageListItem } from "@quieter/app/lib/mail";
 
-import type { MailSnoozeAttempt } from "../domain/mail-snooze";
 import type { MailUndoTicket } from "./mail-action-undo";
 
 type MessageAction =
@@ -204,13 +203,13 @@ export const createUnifiedInboxActions = ({
       );
     },
     applyThreadsSnooze: async (threads, command, activeAttempt) => {
-      const attempt: MailSnoozeAttempt = activeAttempt ?? {
-        pending: new Map(),
-        reopen: false,
-      };
       const groups = new Map<
         string,
-        { context: MessageListMailboxContext; threads: ThreadListEntry[] }
+        {
+          context: MessageListMailboxContext;
+          scopedIds: Map<string, string>;
+          threads: ThreadListEntry[];
+        }
       >();
       for (const selected of threads) {
         const context = contextsByThreadId.get(selected.threadId);
@@ -243,7 +242,12 @@ export const createUnifiedInboxActions = ({
             "A selected conversation is no longer available. Refresh your inboxes."
           );
         }
-        const group = groups.get(context.mailboxId) ?? { context, threads: [] };
+        const group = groups.get(context.mailboxId) ?? {
+          context,
+          scopedIds: new Map(),
+          threads: new Array<ThreadListEntry>(),
+        };
+        group.scopedIds.set(context.originalThreadId, selected.threadId);
         group.threads.push({
           ...selected,
           anchorMessage,
@@ -252,18 +256,35 @@ export const createUnifiedInboxActions = ({
         });
         groups.set(context.mailboxId, group);
       }
+      const outcome: BulkConversationOutcome = {
+        appliedThreadIds: [],
+        failed: 0,
+        uncertain: 0,
+      };
       const results = await Promise.allSettled(
         [...groups.values()].map(
-          async ({ context, threads: sourceThreads }) => {
+          async ({ context, scopedIds, threads: sourceThreads }) => {
             try {
-              await context.mailboxActions.applyThreadsSnooze(
+              const result = await context.mailboxActions.applyThreadsSnooze(
                 sourceThreads,
                 command,
-                attempt
+                activeAttempt
               );
+              for (const id of result?.appliedThreadIds ?? scopedIds.keys()) {
+                const scopedId = scopedIds.get(id);
+                if (scopedId !== undefined) {
+                  outcome.appliedThreadIds.push(scopedId);
+                }
+              }
+              outcome.failed += result?.failed ?? 0;
+              outcome.uncertain += result?.uncertain ?? 0;
             } catch (error) {
-              if (!attempt.pending.has(context.mailboxId)) {
-                attempt.reopen = true;
+              outcome.failed += sourceThreads.length;
+              if (
+                activeAttempt &&
+                !activeAttempt.pending.has(context.mailboxId)
+              ) {
+                activeAttempt.reopen = true;
               }
               throw error;
             }
@@ -271,9 +292,14 @@ export const createUnifiedInboxActions = ({
         )
       );
       const failure = results.find((result) => result.status === "rejected");
-      if (failure?.status === "rejected") {
+      if (
+        failure &&
+        (activeAttempt !== undefined ||
+          (outcome.appliedThreadIds.length === 0 && outcome.uncertain === 0))
+      ) {
         throw failure.reason;
       }
+      return outcome;
     },
     get canMarkRead() {
       return [...contextsByThreadId.values()].some(

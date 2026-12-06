@@ -421,7 +421,8 @@ export const describeBulkMailJob = (
             announcement: "No messages changed",
             badgeLabel: statusMeta.badgeLabel,
             badgeTone: "neutral",
-            detail: "The selected conversations are already up to date.",
+            detail:
+              "No eligible messages were found in the selected conversations.",
             hasSealedTotal: true,
             title: "No messages changed",
           };

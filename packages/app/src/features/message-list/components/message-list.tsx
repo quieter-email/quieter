@@ -50,6 +50,7 @@ import { labelsQueryOptions } from "@quieter/app/lib/mail/labels-query";
 import { mailboxesQueryOptions } from "@quieter/app/lib/mailboxes-query";
 import { isSandboxMailboxId } from "@quieter/app/lib/sandbox-mailbox";
 import { useElementVisible } from "@quieter/app/lib/use-element-visible";
+import { mailboxSearchSchema } from "@quieter/app/route-search";
 import type { BulkMailAction } from "@quieter/mail/bulk-jobs";
 import type { MailboxLabel } from "@quieter/mail/mailbox-organization";
 import {
@@ -63,6 +64,7 @@ import { toast } from "@quieter/ui/toast";
 import { useHotkey, useHotkeys } from "@tanstack/react-hotkeys";
 import type { HotkeyChord } from "@tanstack/react-hotkeys";
 import { useQueries, useQuery } from "@tanstack/react-query";
+import { useRouter } from "@tanstack/react-router";
 import { useCallback, useMemo, useRef, useState } from "react";
 import type { RefObject } from "react";
 
@@ -462,10 +464,13 @@ const buildMessageListBulkActions = ({
                   placement.status === "fulfilled"
                     ? placement.value
                     : undefined;
+                const snoozeResult =
+                  snooze.status === "fulfilled" ? snooze.value : undefined;
                 return {
                   appliedThreadIds: [
                     ...(snooze.status === "fulfilled"
-                      ? scheduled.map(({ threadId }) => threadId)
+                      ? (snoozeResult?.appliedThreadIds ??
+                        scheduled.map(({ threadId }) => threadId))
                       : []),
                     ...(placement.status === "fulfilled"
                       ? (result?.appliedThreadIds ??
@@ -473,12 +478,15 @@ const buildMessageListBulkActions = ({
                       : []),
                   ],
                   failed:
-                    (snooze.status === "rejected" ? scheduled.length : 0) +
+                    (snooze.status === "rejected"
+                      ? scheduled.length
+                      : (snoozeResult?.failed ?? 0)) +
                     (placement.status === "rejected"
                       ? ordinary.length
                       : (result?.failed ?? 0)),
                   queuedJobs: result?.queuedJobs,
-                  uncertain: result?.uncertain ?? 0,
+                  uncertain:
+                    (result?.uncertain ?? 0) + (snoozeResult?.uncertain ?? 0),
                 };
               }
             : mailboxActions.markThreadsDone,
@@ -528,11 +536,10 @@ const buildMessageListBulkActions = ({
       label: `${keepInDone ? "Keep in Done" : "Cancel return"}${sharedPlacement ? " for everyone" : ""}`,
       onSelect: async () => {
         await runActionThreads(
-          async (threads) => {
-            await mailboxActions.applyThreadsSnooze(threads, {
+          async (threads) =>
+            (await mailboxActions.applyThreadsSnooze(threads, {
               kind: "cancel",
-            });
-          },
+            })) ?? undefined,
           (threads) =>
             keepInDone
               ? `${formatConversationCount(threads.length)} kept in Done. Return canceled.`
@@ -988,6 +995,7 @@ const useMessageListInteractions = ({
                 void onViewBulkJob(job);
               },
             },
+            id: `bulk-mail-job:${job.mailboxId}:${job.id}`,
           });
         }
       }
@@ -1612,6 +1620,7 @@ export const MessageList = (props: MessageListProps) => {
   const relatedScope = `${props.mailboxId}:${props.activeMailbox}`;
   const committedQuery = props.searchQuery.trim();
   const setMailboxSearch = useMailboxSearchActions();
+  const router = useRouter();
   const committedScope = `${relatedScope}:${committedQuery}`;
   const activeRelatedSearch =
     canFindRelated && relatedSearch?.scope === committedScope
@@ -1736,23 +1745,31 @@ export const MessageList = (props: MessageListProps) => {
           }
         : undefined,
     onViewBulkJob: async (job) => {
-      if (bulkJobsProvider !== null && props.mailboxId === job.mailboxId) {
-        setBulkActivityScope(job.mailboxId);
-        return;
-      }
+      const { pathname, search } = router.state.location;
+      const current = mailboxSearchSchema.safeParse(search);
+      const inJobMailbox =
+        pathname === "/" &&
+        current.success &&
+        current.data.mailboxId === job.mailboxId &&
+        current.data.mailbox !== "compose" &&
+        current.data.mailbox !== "snippets" &&
+        current.data.view === "inbox" &&
+        current.data.workspace === undefined;
       try {
         await setMailboxSearch(
-          {
-            bulkJobId: job.id,
-            mailbox: "inbox",
-            mailboxId: job.mailboxId,
-            messageId: null,
-            query: null,
-            threadId: null,
-            view: "inbox",
-            workspace: null,
-          },
-          { replace: false }
+          inJobMailbox
+            ? { bulkJobId: job.id }
+            : {
+                bulkJobId: job.id,
+                mailbox: "inbox",
+                mailboxId: job.mailboxId,
+                messageId: null,
+                query: null,
+                threadId: null,
+                view: "inbox",
+                workspace: null,
+              },
+          { replace: inJobMailbox }
         );
       } catch (error) {
         toastError(error, { boundary: "bulk-mail-job-link" });
