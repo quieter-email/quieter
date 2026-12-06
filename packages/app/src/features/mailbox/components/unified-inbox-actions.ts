@@ -337,7 +337,7 @@ export const createUnifiedInboxActions = ({
     },
     markThreadDone: async (id, undo) => {
       const source = getThreadSource(id);
-      await source.actions.markThreadDone(source.threadId, undo);
+      return await source.actions.markThreadDone(source.threadId, undo);
     },
     markThreadsAsRead: async (threads) =>
       await runBulkAction("markThreadsAsRead", threads),

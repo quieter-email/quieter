@@ -380,6 +380,12 @@ export const createDemoActions = (
     },
     markThreadDone: async (id) => {
       await apply([id], "thread", { kind: "set-placement", placement: "done" });
+      return async () => {
+        await apply([id], "thread", {
+          kind: "set-placement",
+          placement: "inbox",
+        });
+      };
     },
     markThreadsAsRead: async (threads) => {
       await apply(

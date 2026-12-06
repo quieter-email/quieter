@@ -5,6 +5,7 @@ import { toastError } from "@quieter/app/lib/error-toast";
 import type { MailboxCategory, MessageListItem } from "@quieter/app/lib/mail";
 import type { MailConversationFolder } from "@quieter/mail/messages";
 import type { MailSnoozeCommand } from "@quieter/mail/snooze";
+import { toast } from "@quieter/ui/toast";
 
 export type LabelChanges = {
   addLabelIds?: string[];
@@ -69,6 +70,7 @@ export const createMailboxThreadMessageActionHandlers = ({
   onBackToList,
   onCloseExcluded,
   onOpenDraft,
+  showDoneFeedback = false,
   supportsFolders = true,
   supportsLabels = true,
   restoreTrashLabel,
@@ -81,6 +83,7 @@ export const createMailboxThreadMessageActionHandlers = ({
   onBackToList?: () => void;
   onCloseExcluded?: () => void;
   onOpenDraft?: (message: MessageListItem) => void | Promise<void>;
+  showDoneFeedback?: boolean;
   supportsFolders?: boolean;
   supportsLabels?: boolean;
   restoreTrashLabel?: string;
@@ -108,11 +111,38 @@ export const createMailboxThreadMessageActionHandlers = ({
             }
           },
           onMarkDone: async (threadId: string) => {
+            const successMessage = "Conversation marked Done.";
             await runPlacementAction(
               async (undo) => {
-                await mailboxActions.markThreadDone(threadId, undo);
+                const restore = await mailboxActions.markThreadDone(
+                  threadId,
+                  undo
+                );
+                if (!showDoneFeedback || undo.length > 0) {
+                  return;
+                }
+                if (restore === undefined) {
+                  toast.success(successMessage);
+                  return;
+                }
+                const id = `mark-done:${crypto.randomUUID()}`;
+                toast.success(successMessage, {
+                  action: {
+                    label: "Return to Inbox",
+                    onClick: () => {
+                      toast.dismiss(id);
+                      void runPlacementAction(
+                        restore,
+                        "Conversation returned to Inbox.",
+                        undefined,
+                        "mail-placement"
+                      );
+                    },
+                  },
+                  id,
+                });
               },
-              "Conversation marked Done.",
+              successMessage,
               onBackToList ??
                 (activeMailbox === "inbox" ? onCloseExcluded : undefined),
               "mail-placement"

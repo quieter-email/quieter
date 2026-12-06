@@ -433,11 +433,7 @@ export const createMailboxActionHandlers = ({
     }
   };
 
-  const setSingleThreadPlacement = async (
-    threadId: string,
-    placement: "done" | "inbox",
-    undo?: MailUndoTicket[]
-  ) => {
+  const getCachedThreadPlacementTarget = (threadId: string) => {
     const thread = queryClient.getQueryData<ThreadMessagesResult>(
       getThreadQueryKey(mailboxId, threadId)
     );
@@ -449,7 +445,7 @@ export const createMailboxActionHandlers = ({
         (message) => message.threadId === threadId
       ),
     ];
-    await setPlacement([{ messages, threadId }], placement, undo);
+    return { messages, threadId };
   };
 
   const applySnooze = async (
@@ -729,8 +725,16 @@ export const createMailboxActionHandlers = ({
         folder
       );
     },
-    markThreadDone: async (threadId: string, undo?: MailUndoTicket[]) => {
-      await setSingleThreadPlacement(threadId, "done", undo);
+    markThreadDone: async (
+      threadId: string,
+      undo?: MailUndoTicket[]
+    ): Promise<(() => Promise<void>) | undefined> => {
+      await setPlacement(
+        [getCachedThreadPlacementTarget(threadId)],
+        "done",
+        undo
+      );
+      return undefined;
     },
     markThreadsAsRead: async (threads: ThreadListEntry[]) =>
       await runBulkMailboxCommand(threads, {
@@ -792,7 +796,11 @@ export const createMailboxActionHandlers = ({
         : "personal";
     },
     returnThreadToInbox: async (threadId: string, undo?: MailUndoTicket[]) => {
-      await setSingleThreadPlacement(threadId, "inbox", undo);
+      await setPlacement(
+        [getCachedThreadPlacementTarget(threadId)],
+        "inbox",
+        undo
+      );
     },
     returnThreadsToInbox: async (
       threads: ThreadListEntry[],

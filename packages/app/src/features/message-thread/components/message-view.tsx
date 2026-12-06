@@ -45,6 +45,7 @@ import {
   MessageReminderStatus,
   MessageReminderSuggestion,
 } from "@quieter/app/features/reminders/message-reminders";
+import { useMobileDoneActionForViewport } from "@quieter/app/features/settings/domain/mobile-done-action-setting";
 import { toastError } from "@quieter/app/lib/error-toast";
 import { parseSender } from "@quieter/app/lib/gmail/message-utils";
 import {
@@ -119,6 +120,7 @@ type MessageViewContentProps = MessageViewProps &
   };
 
 const MessageViewContent = (props: MessageViewContentProps) => {
+  const mobileDoneAction = useMobileDoneActionForViewport();
   // Frozen when opened, because the cache can gain the schedule mid-attempt.
   const [snoozeDialog, setSnoozeDialog] = useState<{
     action: MailSnoozeAction;
@@ -372,6 +374,7 @@ const MessageViewContent = (props: MessageViewContentProps) => {
     onBackToList,
     restoreTrashLabel:
       mailboxProvider === "managed" ? "Restore from Trash" : undefined,
+    showDoneFeedback: mobileDoneAction !== undefined,
     supportsFolders: canComposeFromMailbox,
     supportsLabels: true,
     supportsUnsubscribe: mailboxProvider === "gmail",
@@ -673,6 +676,11 @@ const MessageViewContent = (props: MessageViewContentProps) => {
             {toggleThreadPlacement && (
               <ConversationPlacementAction
                 key={message.threadId}
+                buttonText={
+                  mobileDoneAction === "swipe" && !returnThreadToInbox
+                    ? "Done"
+                    : undefined
+                }
                 disabled={isThreadActionPending}
                 icon={returnThreadToInbox ? InboxIcon : CheckmarkCircle02Icon}
                 label={placementLabel}
