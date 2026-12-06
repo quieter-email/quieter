@@ -17,8 +17,16 @@ export const classifyGmailRequestError = (
   if (!(error instanceof GmailApiError)) {
     return null;
   }
+  const retryAfter =
+    error.retryAfterMs === undefined
+      ? undefined
+      : Math.max(1, Math.ceil(error.retryAfterMs / 1000));
   if (error.status >= 500) {
+    if (retryAfter !== undefined) {
+      headers?.set("retry-after", String(retryAfter));
+    }
     return new ORPCError("MAIL_PROVIDER_UNAVAILABLE", {
+      data: { provider: "gmail", retryAfter },
       message: automaticRetry
         ? "Gmail is temporarily unavailable. The bulk action will retry automatically."
         : "Gmail is temporarily unavailable. Try again shortly.",
@@ -26,11 +34,8 @@ export const classifyGmailRequestError = (
     });
   }
   if (isGmailRateLimitedError(error)) {
-    const retryAfter = Math.max(
-      1,
-      Math.ceil((error.retryAfterMs ?? 1000) / 1000)
-    );
-    headers?.set("retry-after", String(retryAfter));
+    const retryDelay = retryAfter ?? 1;
+    headers?.set("retry-after", String(retryDelay));
     let reason = "Gmail is limiting requests.";
     let retry = "Wait a bit and try again.";
     if (error.googleReason === "dailylimitexceeded") {
@@ -49,7 +54,7 @@ export const classifyGmailRequestError = (
       reason = "Gmail is handling too many requests for this mailbox at once.";
     }
     return new ORPCError("RATE_LIMITED", {
-      data: { provider: "gmail", retryAfter },
+      data: { provider: "gmail", retryAfter: retryDelay },
       message: `${reason} ${automaticRetry ? "The bulk action will retry automatically." : retry}`,
       status: 429,
     });

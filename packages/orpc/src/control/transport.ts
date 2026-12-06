@@ -44,9 +44,10 @@ export const controlFailure = (input: {
 }) => {
   let code: unknown =
     input.error instanceof ORPCError ? input.error.code : undefined;
+  const providerUnavailable = code === "MAIL_PROVIDER_UNAVAILABLE";
   if (input.context.signal?.aborted === true) {
     code = "CANCELLED";
-  } else if (code === "TOO_MANY_REQUESTS") {
+  } else if (code === "TOO_MANY_REQUESTS" || providerUnavailable) {
     code = "RATE_LIMITED";
   } else if (code === "MAILBOX_SCOPE_REPAIR_REQUIRED") {
     code = "REAUTHENTICATION_REQUIRED";
@@ -70,14 +71,21 @@ export const controlFailure = (input: {
         input.error.code === "MAILBOX_SCOPE_REPAIR_REQUIRED")
         ? input.error.status
         : failure.status;
+    let { message } = failure;
+    if (
+      input.error instanceof ORPCError &&
+      input.error.code === "MAILBOX_SCOPE_REPAIR_REQUIRED"
+    ) {
+      message =
+        "Open Quieter to restore access to the selected mailbox, then try again.";
+    } else if (providerUnavailable && publicCode === "RATE_LIMITED") {
+      message =
+        "The mail service is temporarily unavailable. Try again shortly.";
+    }
     return {
       error: {
         code: publicCode,
-        message:
-          input.error instanceof ORPCError &&
-          input.error.code === "MAILBOX_SCOPE_REPAIR_REQUIRED"
-            ? "Open Quieter to restore access to the selected mailbox, then try again."
-            : failure.message,
+        message,
         retryAfterMs,
       },
       status,
