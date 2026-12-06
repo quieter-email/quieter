@@ -71,6 +71,14 @@ export const KEYBOARD_SHORTCUTS = [
     scope: "mailbox",
   },
   {
+    category: "Global",
+    description: "Works while the last change can still be undone.",
+    id: "undo-mail-action",
+    keys: ["Mod+Z"],
+    label: "Undo last mail action",
+    scope: "mailbox",
+  },
+  {
     category: "Navigation",
     id: "go-inbox",
     label: "Go to Inbox",

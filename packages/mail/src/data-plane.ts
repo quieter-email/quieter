@@ -106,6 +106,7 @@ export type MailMutationResult = {
     status: "completed" | "pending" | "uncertain";
   };
   targets: MailMutationTargetResult[];
+  undo?: { expiresAt: string; requestId: string };
   syncToken?: MailSyncToken;
   confirmedThreadSummaries?: MailThreadSummary[];
   badgeDelta?: Partial<Record<MailCategory, number>>;

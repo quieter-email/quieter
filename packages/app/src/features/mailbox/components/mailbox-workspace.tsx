@@ -62,6 +62,7 @@ import {
 } from "react";
 
 import { AuthorizedSessionContext } from "../../../components/authorized-session-context";
+import { useMailActionUndo } from "./mail-action-undo";
 import {
   isMailboxSupportedByProvider,
   useMailboxCommands,
@@ -1164,6 +1165,13 @@ export const MailboxWorkspace = ({ user }: MailboxWorkspaceProps) => {
     selectedMailboxProvider,
     setMailboxSearch,
     view,
+  });
+
+  useMailActionUndo({
+    enabled: isWorkspaceReady && workspace !== "calendar",
+    queryClient,
+    sessionKey:
+      hasAuthorizedSession && !isSandboxMode ? (sessionId ?? null) : null,
   });
 
   useMailboxWorkspaceHotkeys({

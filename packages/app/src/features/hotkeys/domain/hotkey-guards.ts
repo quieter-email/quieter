@@ -29,7 +29,7 @@ const isEditableShortcutTarget = (target: EventTarget | null) => {
 };
 
 export const APP_SHORTCUT_BLOCKING_OVERLAY_SELECTOR =
-  "[role='dialog'], [role='alertdialog'], [role='menu'][data-open], [data-popover-popup][data-open], [data-blocking-overlay], [data-popup-open][aria-haspopup], [data-popup-open][role='combobox']";
+  "[role='dialog']:not([data-toast]), [role='alertdialog'], [role='menu'][data-open], [data-popover-popup][data-open], [data-blocking-overlay], [data-popup-open][aria-haspopup], [data-popup-open][role='combobox']";
 
 export const hasOpenBlockingOverlay = () =>
   document.querySelector(APP_SHORTCUT_BLOCKING_OVERLAY_SELECTOR) !== null;

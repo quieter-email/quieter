@@ -6,6 +6,7 @@ import { mailCommandReceipt } from "@quieter/database/schema";
 import type {
   MailCommandExecutionState,
   MailCommandFollowUp,
+  MailCommandResult,
 } from "@quieter/database/schema";
 import { isGmailServiceError } from "@quieter/gmail";
 import type { MailMutationResult } from "@quieter/mail/data-plane";
@@ -15,6 +16,12 @@ import { and, eq, isNull, lt, or, sql } from "drizzle-orm";
 import type { MailInputs } from "./inputs";
 
 const COMMAND_PENDING_MS = 60_000;
+const MAIL_UNDO_WINDOW_MS = 15_000;
+
+const publicResult = (result: MailCommandResult): MailMutationResult => {
+  const { undoEffects: _undoEffects, ...outcome } = result;
+  return outcome;
+};
 
 export type MailCommandExecution = {
   dispatch: <T>(write: () => Promise<T>) => Promise<T>;
@@ -37,8 +44,10 @@ export const executeMailCommandWithReceipt = async ({
   wake,
 }: {
   actorUserId: string;
-  execute: (execution: MailCommandExecution) => Promise<MailMutationResult>;
-  input: MailInputs["applyChanges"];
+  execute: (execution: MailCommandExecution) => Promise<MailCommandResult>;
+  input: Pick<MailInputs["applyChanges"], "mailboxId" | "targets"> & {
+    command: MailInputs["applyChanges"]["command"] | { kind: "undo" };
+  };
   requestId: string;
   wake?: () => Promise<void>;
 }): Promise<MailMutationResult> => {
@@ -119,7 +128,7 @@ export const executeMailCommandWithReceipt = async ({
     }
     if (existing.result !== null) {
       return {
-        ...existing.result,
+        ...publicResult(existing.result),
         receipt: {
           replayed: true,
           requestId,
@@ -133,7 +142,7 @@ export const executeMailCommandWithReceipt = async ({
     const partial =
       state?.phase === "follow-up" ? state.work.result : dispatchedPartial;
     return {
-      ...partial,
+      ...(partial === undefined ? {} : publicResult(partial)),
       receipt: {
         requestId,
         ...(partial === undefined ? {} : { replayed: true }),
@@ -167,7 +176,7 @@ export const executeMailCommandWithReceipt = async ({
     }
     state = next;
   };
-  let result: MailMutationResult;
+  let result: MailCommandResult;
   try {
     const outcome = await execute({
       dispatch: async (write) => {
@@ -206,9 +215,18 @@ export const executeMailCommandWithReceipt = async ({
         target.code === "placement_pending" ||
         target.code === "placement_submitting"
     );
+    const undoIds = new Set(outcome.undoEffects?.map(({ id }) => id));
+    const canUndo = !uncertain && undoIds.size > 0 && undoIds.size <= 1000;
     result = {
       ...outcome,
       receipt: { requestId, status: uncertain ? "uncertain" : "completed" },
+      undo: canUndo
+        ? {
+            expiresAt: new Date(Date.now() + MAIL_UNDO_WINDOW_MS).toISOString(),
+            requestId,
+          }
+        : undefined,
+      undoEffects: canUndo ? outcome.undoEffects : undefined,
     };
   } catch (error) {
     if (state.phase === "preparing") {
@@ -238,7 +256,7 @@ export const executeMailCommandWithReceipt = async ({
       });
       await wake?.();
       return {
-        ...work.result,
+        ...publicResult(work.result),
         receipt: {
           requestId,
           ...(resumed ? { replayed: true } : {}),
@@ -269,12 +287,12 @@ export const executeMailCommandWithReceipt = async ({
   }
   return resumed
     ? {
-        ...completed.result,
+        ...publicResult(completed.result),
         receipt: {
           replayed: true,
           requestId,
           status: completed.result.receipt?.status ?? "completed",
         },
       }
-    : completed.result;
+    : publicResult(completed.result);
 };
