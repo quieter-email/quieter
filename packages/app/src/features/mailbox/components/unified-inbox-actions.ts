@@ -21,7 +21,6 @@ type MessageAction =
   | "untrashMessage";
 type ConversationFolder = Parameters<MailboxActions["markThreadAsRead"]>[1];
 type ThreadAction =
-  | "markThreadDone"
   | "returnThreadToInbox"
   | "markThreadAsRead"
   | "markThreadAsSpam"
@@ -339,7 +338,14 @@ export const createUnifiedInboxActions = ({
       await runThreadAction("markThreadAsUnread", id, folder);
     },
     markThreadDone: async (id) => {
-      await runThreadAction("markThreadDone", id);
+      const context = contextsByThreadId.get(id);
+      const thread = originalThreadById.get(id);
+      if (!context || !thread) {
+        throw new Error(
+          "This conversation is no longer available. Refresh your inboxes."
+        );
+      }
+      return await context.mailboxActions.markThreadDone(thread.threadId);
     },
     markThreadsAsRead: async (threads) =>
       await runBulkAction("markThreadsAsRead", threads),

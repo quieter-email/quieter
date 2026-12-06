@@ -55,6 +55,7 @@ import {
   getMailSnoozeStatusText,
 } from "../../mailbox/domain/mail-snooze";
 import { createMessageRowHandlers } from "./message-row-handlers";
+import { useMessageRowSwipe } from "./use-message-row-swipe";
 
 type MessageRowSelectionGesture = {
   additive: boolean;
@@ -150,6 +151,8 @@ type MessageRowProps = {
   mailboxDisplayName?: string | null;
   mailboxId: string;
   mailboxProvider: MessageListProps["mailboxProvider"];
+  /** How touch phones reach Done; undefined keeps the hover and focus action. */
+  mobileDoneAction?: "button" | "swipe";
   offsetY: number;
   onCloseExcluded?: () => void;
   onFilterByLabel?: MessageListProps["onFilterByLabel"];
@@ -199,6 +202,7 @@ const createRowThreadActions = ({
   mailboxProvider,
   onCloseExcluded,
   onOpenDraft,
+  showDoneFeedback,
 }: {
   activeMailbox: MessageListProps["activeMailbox"];
   anchorMessage: ThreadListEntry["anchorMessage"];
@@ -207,6 +211,7 @@ const createRowThreadActions = ({
   mailboxProvider: MessageListProps["mailboxProvider"];
   onCloseExcluded?: () => void;
   onOpenDraft: MessageListProps["onOpenDraft"];
+  showDoneFeedback?: boolean;
 }) => {
   const rowMailboxActions = mailboxContext?.mailboxActions ?? mailboxActions;
   const rowMailboxProvider = mailboxContext?.mailboxProvider ?? mailboxProvider;
@@ -220,6 +225,7 @@ const createRowThreadActions = ({
       onOpenDraft,
       restoreTrashLabel:
         rowMailboxProvider === "managed" ? "Restore from Trash" : undefined,
+      showDoneFeedback,
       supportsFolders: rowMailboxProvider !== "api",
       supportsLabels: rowMailboxProvider !== "api",
       supportsReadState: rowMailboxProvider !== "api",
@@ -388,6 +394,7 @@ const MessageRowDetails = ({
   subject,
   thread,
   touchActions,
+  trailing,
   unread,
   verificationCode,
 }: {
@@ -403,6 +410,7 @@ const MessageRowDetails = ({
   subject: string;
   thread: ThreadListEntry;
   touchActions?: ReactNode;
+  trailing?: ReactNode;
   unread: boolean;
   verificationCode?: MessageRowProps["verificationCode"];
   wideCompactRows?: boolean;
@@ -469,6 +477,7 @@ const MessageRowDetails = ({
     }
     timestamp={date || "--"}
     touchActions={touchActions}
+    trailing={trailing}
     unread={unread}
   />
 );
@@ -489,6 +498,7 @@ type MessageRowSurfaceProps = {
   mailboxContext?: MessageListMailboxContext;
   mailboxId: string;
   mailboxProvider: MessageListProps["mailboxProvider"];
+  mobileDoneAction?: MessageRowProps["mobileDoneAction"];
   onCloseExcluded?: () => void;
   onKeyboardOpen?: () => void;
   onFilterByLabel?: MessageListProps["onFilterByLabel"];
@@ -525,6 +535,7 @@ const MessageRowSurface = ({
   mailboxContext,
   mailboxId,
   mailboxProvider,
+  mobileDoneAction,
   onCloseExcluded,
   onKeyboardOpen,
   onFilterByLabel,
@@ -584,6 +595,7 @@ const MessageRowSurface = ({
     mailboxProvider,
     onCloseExcluded,
     onOpenDraft,
+    showDoneFeedback: mobileDoneAction !== undefined,
   });
   const { snooze } = anchorMessage;
   const liveSnooze =
@@ -620,13 +632,38 @@ const MessageRowSurface = ({
       icon={returnsToInbox ? InboxIcon : CheckmarkCircle02Icon}
     />
   );
+  // Phones choose how Done is reached; Return to Inbox keeps its touch button.
+  const mobileDone =
+    showPlacement && !returnsToInbox ? mobileDoneAction : undefined;
+  const swipe = useMessageRowSwipe({
+    enabled:
+      mobileDone === "swipe" && !isThreadActionPending && !showSelectionControl,
+    onCommit: async () => {
+      await placementAction?.(thread.threadId);
+    },
+  });
+  // Null tells the row that touch reaches the action another way.
+  let touchActions: ReactNode = showPlacement ? null : undefined;
+  if (showPlacement && mobileDone === undefined) {
+    touchActions = (
+      <IconButtonTooltip label={placementLabel}>
+        <Button {...placementButtonProps} size="field" variant="ghost">
+          {placementIcon}
+          {returnsToInbox ? "Inbox" : "Done"}
+        </Button>
+      </IconButtonTooltip>
+    );
+  }
 
-  return (
+  const frame = (
     <div
-      className={mailListRowFrameVariants({
-        accent: thread.isImportant ? "yellow" : undefined,
-        layout: wideCompactRows === true ? "adaptive" : "stacked",
-      })}
+      className={cn(
+        mailListRowFrameVariants({
+          accent: thread.isImportant ? "yellow" : undefined,
+          layout: wideCompactRows === true ? "adaptive" : "stacked",
+        }),
+        { [mailListRowParts.swipeFrame]: mobileDoneAction === "swipe" }
+      )}
       onBlurCapture={handleRowBlurCapture}
       onFocusCapture={handleRowFocusCapture}
       // oxlint-disable-next-line jsx-a11y/mouse-events-have-key-events -- Keyboard focus is handled by onFocusCapture.
@@ -743,18 +780,13 @@ const MessageRowSurface = ({
                 </IconButtonTooltip>
               ) : undefined
             }
-            touchActions={
-              showPlacement ? (
-                <IconButtonTooltip label={placementLabel}>
-                  <Button
-                    {...placementButtonProps}
-                    size="field"
-                    variant="ghost"
-                  >
-                    {placementIcon}
-                    {returnsToInbox ? "Inbox" : "Done"}
-                  </Button>
-                </IconButtonTooltip>
+            touchActions={touchActions}
+            trailing={
+              mobileDone === "button" ? (
+                <Button {...placementButtonProps} variant="row-tile">
+                  {placementIcon}
+                  Done
+                </Button>
               ) : undefined
             }
             badge={
@@ -816,6 +848,35 @@ const MessageRowSurface = ({
       </div>
     </div>
   );
+
+  // Swipe rows keep this structure when placement changes so focus survives.
+  if (mobileDoneAction !== "swipe") {
+    return frame;
+  }
+  return (
+    <div {...swipe.viewportProps} className={mailListRowParts.swipeViewport}>
+      {frame}
+      {mobileDone === "swipe" && (
+        <button
+          aria-label={placementLabel}
+          className={mailListRowParts.swipeAction}
+          data-row-swipe-action
+          disabled={isThreadActionPending || showSelectionControl}
+          onClick={() => {
+            void swipe.commit();
+          }}
+          // Screen readers reach it at rest; keyboard focus waits for the swipe.
+          tabIndex={swipe.isOpen ? 0 : -1}
+          type="button"
+        >
+          <span className={mailListRowParts.swipeActionLabel}>
+            <Icon aria-hidden icon={CheckmarkCircle02Icon} />
+            Done
+          </span>
+        </button>
+      )}
+    </div>
+  );
 };
 
 const MessageRowContent = ({
@@ -846,6 +907,7 @@ const MessageRowContent = ({
   return (
     <MessageRowSurface
       {...props}
+      key={props.mobileDoneAction}
       activeMailbox={activeMailbox}
       anchorMessage={anchorMessage}
       date={formatMessageListDate(anchorMessage)}

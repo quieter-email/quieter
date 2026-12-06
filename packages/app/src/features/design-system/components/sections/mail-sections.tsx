@@ -8,6 +8,7 @@ import {
 import { Button } from "@quieter/ui/button";
 import { CardStack } from "@quieter/ui/card-stack";
 import { Checkbox, CheckboxIndicator } from "@quieter/ui/checkbox";
+import { cn } from "@quieter/ui/cn";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -20,6 +21,7 @@ import {
   MailListRowDetails,
   MailListRowMetadata,
   mailListRowFrameVariants,
+  mailListRowParts,
 } from "@quieter/ui/mail-list-row";
 import { Pill } from "@quieter/ui/pill";
 import { SenderAvatar } from "@quieter/ui/sender-avatar";
@@ -133,6 +135,65 @@ export const MailListRowsShowcase = () => (
         }
         timestamp="10:42"
       />
+    </div>
+    <div className={mailListRowFrameVariants()}>
+      <MailListRowDetails
+        inset="balanced"
+        metadata={<MailListRowMetadata attachmentCount={1} messageCount={2} />}
+        sender="Harbor Freight Co."
+        subject="Phones can keep a captioned Done tile on every row"
+        subjectTrailing={
+          <Pill chrome="outline" shape="round" size="xs" tone="orange">
+            Finance
+          </Pill>
+        }
+        timestamp="Nov 18"
+        touchActions={null}
+        trailing={
+          <Button aria-label="Mark conversation Done" variant="row-tile">
+            <Icon aria-hidden icon={CheckmarkCircle02Icon} />
+            Done
+          </Button>
+        }
+      />
+    </div>
+    {/* Held open as after a short swipe. */}
+    <div
+      className={cn(
+        mailListRowParts.swipeViewport,
+        "[--row-swipe-offset:-104px]"
+      )}
+    >
+      <div
+        className={cn(mailListRowFrameVariants(), mailListRowParts.swipeFrame)}
+      >
+        <MailListRowDetails
+          inset="balanced"
+          metadata={
+            <MailListRowMetadata attachmentCount={2} messageCount={4} />
+          }
+          sender="Mira Holt"
+          subject="Swiping left holds Done open until it is tapped"
+          subjectTrailing={
+            <Pill chrome="outline" shape="round" size="xs" tone="purple">
+              Clients
+            </Pill>
+          }
+          timestamp="4:12 PM"
+          touchActions={null}
+          unread
+        />
+      </div>
+      <button
+        aria-label="Mark conversation Done"
+        className={mailListRowParts.swipeAction}
+        type="button"
+      >
+        <span className={mailListRowParts.swipeActionLabel}>
+          <Icon aria-hidden icon={CheckmarkCircle02Icon} />
+          Done
+        </span>
+      </button>
     </div>
     <div className={mailListRowFrameVariants({ lines: "three" })}>
       <MailListRowDetails

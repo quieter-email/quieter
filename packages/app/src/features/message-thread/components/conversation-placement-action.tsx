@@ -17,12 +17,14 @@ type ConversationPlacementActionProps = {
   disabled: boolean;
   icon: IconSvgElement;
   label: string;
+  buttonText?: string;
   onToggle: () => void;
   /** Offered beside Done after a hover delay, or with ArrowDown. */
   snooze?: { label: string; onOpen: () => void };
 };
 
 export const ConversationPlacementAction = ({
+  buttonText,
   disabled,
   icon,
   label,
@@ -32,6 +34,8 @@ export const ConversationPlacementAction = ({
   const [open, setOpen] = useState(false);
   const snoozeButtonRef = useRef<HTMLButtonElement>(null);
   const keyboardFocusRef = useRef(false);
+  const size = buttonText === undefined ? "icon-sm" : "field";
+  const variant = buttonText === undefined ? "ghost" : "outline";
 
   if (snooze === undefined) {
     return (
@@ -41,10 +45,11 @@ export const ConversationPlacementAction = ({
           chrome="toolbar"
           disabled={disabled}
           onClick={onToggle}
-          size="icon-sm"
-          variant="ghost"
+          size={size}
+          variant={variant}
         >
           <Icon aria-hidden icon={icon} />
+          {buttonText}
         </Button>
       </IconButtonTooltip>
     );
@@ -86,9 +91,10 @@ export const ConversationPlacementAction = ({
           }
         }}
         openOnHover
-        render={<Button chrome="toolbar" size="icon-sm" variant="ghost" />}
+        render={<Button chrome="toolbar" size={size} variant={variant} />}
       >
         <Icon aria-hidden icon={icon} />
+        {buttonText}
       </PopoverTrigger>
       <PopoverContent
         align="end"

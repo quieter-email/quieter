@@ -18,6 +18,7 @@ export type SettingsSectionId =
   | "keyboard-shortcuts"
   | "label-style"
   | "mail-layout"
+  | "mobile-done-action"
   | "show-shortcut-hints"
   | "start-of-week"
   | "theme"

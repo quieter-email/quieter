@@ -32,6 +32,7 @@ export const buttonVariants = cva(
           "ghost",
           "outline",
           "result",
+          "row-tile",
           "secondary",
         ],
       },
@@ -59,6 +60,11 @@ export const buttonVariants = cva(
         auxiliaryPress: false,
         className: "active:bg-fg/15",
         variant: "row-action",
+      },
+      {
+        auxiliaryPress: false,
+        className: "active:bg-control-active",
+        variant: "row-tile",
       },
       {
         auxiliaryPress: false,
@@ -152,6 +158,9 @@ export const buttonVariants = cva(
         // keep contrast on hovered, active and selected row surfaces.
         "row-action":
           "h-auto gap-1 rounded-sm border-0 bg-fg/8 px-2 py-1 text-micro/none text-fg hover:bg-fg/12 [&_svg]:size-3",
+        // Always-visible captioned tile at a touch mail row's trailing edge.
+        "row-tile":
+          "size-13 flex-col gap-0.5 rounded-xl border-0 bg-detail p-0 text-micro/3.25 text-fg hover:bg-control-hover [&_svg]:size-4.5",
         // Quiet secondary action, e.g. the stop-response button.
         secondary:
           "bg-secondary-control text-secondary-fg shadow-sm hover:bg-secondary-control-hover aria-expanded:bg-secondary-control-active",
