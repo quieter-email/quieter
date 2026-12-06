@@ -199,7 +199,7 @@ const ScheduledSentRow = ({
             />
           </span>
         </div>
-        <div className="relative h-full min-w-0 flex-1">
+        <div className="h-full min-w-0 flex-1">
           <button
             aria-label={`Scheduled message: ${subject}, to ${recipientLabel}, sends ${sendTime}${statusLabel === null ? "" : `, ${statusLabel}`}${sourceLabel}`}
             className={mailListRowParts.trigger}

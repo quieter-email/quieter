@@ -34,8 +34,9 @@ export const mailListRowFrameVariants = cva(
 
 // Centers the avatar or checkbox so its gap to the row highlight (inset-x-2)
 // matches the gap above and below it: 60px stacked rows, 44px adaptive rows.
+// Sits above the row trigger, which spans the whole frame.
 export const mailListRowSelectionCellVariants = cva(
-  "relative z-10 ms-4.75 flex h-full shrink-0 items-center justify-center",
+  "relative z-20 ms-4.75 flex h-full shrink-0 items-center justify-center",
   {
     defaultVariants: { layout: "stacked" },
     variants: {
