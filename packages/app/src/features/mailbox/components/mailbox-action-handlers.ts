@@ -42,6 +42,7 @@ import type {
   MailSnoozeAttempt,
   PendingMailSnoozeRequest,
 } from "../domain/mail-snooze";
+import type { MailUndoTicket } from "./mail-action-undo";
 
 type LabelChangeSet = {
   addLabelIds?: string[];
@@ -277,7 +278,8 @@ export const createMailboxActionHandlers = ({
 
   const runConversationCommand = async (
     targets: MailMutationTarget[],
-    command: MailCommand
+    command: MailCommand,
+    undo?: MailUndoTicket[]
   ): Promise<BulkConversationOutcome> => {
     const outcome: BulkConversationOutcome = {
       appliedThreadIds: [],
@@ -305,6 +307,9 @@ export const createMailboxActionHandlers = ({
           command,
           { batchGroup, returnUnconfirmed: true }
         );
+        if (result.undo !== undefined) {
+          undo?.push({ ...result.undo, mailboxId });
+        }
         const batchOutcome = summarizeConversationCommand(
           batch.map(({ threadId }) => threadId),
           result
@@ -358,11 +363,13 @@ export const createMailboxActionHandlers = ({
   const runSingleConversationCommand = async (
     threadId: string,
     command: MailCommand,
-    conversationFolder?: MailConversationFolder
+    conversationFolder?: MailConversationFolder,
+    undo?: MailUndoTicket[]
   ) => {
     const outcome = await runConversationCommand(
       [{ conversationFolder, messageIds: [], threadId }],
-      command
+      command,
+      undo
     );
     if (outcome.appliedThreadIds.length === 0) {
       throw new ORPCError("CONFLICT", {
@@ -377,7 +384,8 @@ export const createMailboxActionHandlers = ({
   const runBulkMailboxCommand = async (
     threads: ThreadListEntry[],
     command: MailCommand,
-    folder?: MailConversationFolder
+    folder?: MailConversationFolder,
+    undo?: MailUndoTicket[]
   ) =>
     await runConversationCommand(
       threads.map(({ anchorMessage, threadId }) => ({
@@ -390,13 +398,20 @@ export const createMailboxActionHandlers = ({
         messageIds: [],
         threadId,
       })),
-      command
+      command,
+      undo
     );
 
   const setPlacement = async (
     targets: { threadId: string; messages: MessageListItem[] }[],
     placement: "done" | "inbox",
-    allowBackground = false
+    {
+      allowBackground = false,
+      undo,
+    }: {
+      allowBackground?: boolean;
+      undo?: MailUndoTicket[];
+    } = {}
   ): Promise<MailMutationResult & { queuedJob?: BulkMailJob }> => {
     const selectedMailbox = getSelectedMailbox();
     if (selectedMailbox?.capabilities.canSetPlacement !== true) {
@@ -448,13 +463,17 @@ export const createMailboxActionHandlers = ({
         syncBulkMailJobCache(queryClient, queuedJob);
         return { queuedJob, targets: [] };
       }
-      return await applyBulkChangesInMailbox(
+      const result = await applyBulkChangesInMailbox(
         queryClient,
         mailboxId,
         placementTargets,
         { kind: "set-placement", placement },
         { returnUnconfirmed: true }
       );
+      if (result.undo !== undefined) {
+        undo?.push({ ...result.undo, mailboxId });
+      }
+      return result;
     } finally {
       setThreadActionsPending(threadIds, false);
     }
@@ -462,13 +481,17 @@ export const createMailboxActionHandlers = ({
 
   const setBulkPlacement = async (
     threads: ThreadListEntry[],
-    placement: "done" | "inbox"
+    placement: "done" | "inbox",
+    undo?: MailUndoTicket[]
   ): Promise<BulkConversationOutcome> => {
     const applyPlacement = async (
       targets: ThreadListEntry[],
       allowBackground: boolean
     ): Promise<BulkConversationOutcome> => {
-      const result = await setPlacement(targets, placement, allowBackground);
+      const result = await setPlacement(targets, placement, {
+        allowBackground,
+        undo,
+      });
       if (result.queuedJob !== undefined) {
         return {
           appliedThreadIds: [],
@@ -553,9 +576,10 @@ export const createMailboxActionHandlers = ({
 
   const setSingleThreadPlacement = async (
     target: ReturnType<typeof getCachedThreadPlacementTarget>,
-    placement: "done" | "inbox"
+    placement: "done" | "inbox",
+    undo?: MailUndoTicket[]
   ) => {
-    const result = await setPlacement([target], placement);
+    const result = await setPlacement([target], placement, { undo });
     const outcome = summarizeConversationCommand([target.threadId], result);
     if (outcome.appliedThreadIds.length === 0) {
       throw new ORPCError("CONFLICT", {
@@ -828,11 +852,12 @@ export const createMailboxActionHandlers = ({
         folder
       );
     },
-    markThreadAsSpam: async (threadId: string) => {
+    markThreadAsSpam: async (threadId: string, undo?: MailUndoTicket[]) => {
       await runSingleConversationCommand(
         threadId,
         { destination: "spam", kind: "move" },
-        "active"
+        "active",
+        undo
       );
     },
     markThreadAsUnread: async (
@@ -846,49 +871,65 @@ export const createMailboxActionHandlers = ({
       );
     },
     markThreadDone: async (
-      threadId: string
+      threadId: string,
+      undo?: MailUndoTicket[]
     ): Promise<(() => Promise<void>) | undefined> => {
-      const target = getCachedThreadPlacementTarget(threadId);
-      await setSingleThreadPlacement(target, "done");
-      return async () => {
-        await setSingleThreadPlacement(target, "inbox");
-      };
+      await setSingleThreadPlacement(
+        getCachedThreadPlacementTarget(threadId),
+        "done",
+        undo
+      );
+      return undefined;
     },
     markThreadsAsRead: async (threads: ThreadListEntry[]) =>
       await runBulkMailboxCommand(threads, {
         kind: "set-read",
         read: true,
       }),
-    markThreadsAsSpam: async (threads: ThreadListEntry[]) =>
-      await runBulkMailboxCommand(threads, {
-        destination: "spam",
-        kind: "move",
-      }),
+    markThreadsAsSpam: async (
+      threads: ThreadListEntry[],
+      undo?: MailUndoTicket[]
+    ) =>
+      await runBulkMailboxCommand(
+        threads,
+        { destination: "spam", kind: "move" },
+        undefined,
+        undo
+      ),
     markThreadsAsUnread: async (threads: ThreadListEntry[]) =>
       await runBulkMailboxCommand(threads, {
         kind: "set-read",
         read: false,
       }),
-    markThreadsDone: async (threads: ThreadListEntry[]) =>
-      await setBulkPlacement(threads, "done"),
+    markThreadsDone: async (
+      threads: ThreadListEntry[],
+      undo?: MailUndoTicket[]
+    ) => await setBulkPlacement(threads, "done", undo),
     moveMessageToTrash: async (messageId: string) => {
       await runMailboxMessageAction(messageId, "trash");
     },
     moveThreadToTrash: async (
       threadId: string,
-      folder: MailConversationFolder = defaultConversationFolder
+      folder: MailConversationFolder = defaultConversationFolder,
+      undo?: MailUndoTicket[]
     ) => {
       await runSingleConversationCommand(
         threadId,
         { destination: "trash", kind: "move" },
-        folder
+        folder,
+        undo
       );
     },
-    moveThreadsToTrash: async (threads: ThreadListEntry[]) =>
-      await runBulkMailboxCommand(threads, {
-        destination: "trash",
-        kind: "move",
-      }),
+    moveThreadsToTrash: async (
+      threads: ThreadListEntry[],
+      undo?: MailUndoTicket[]
+    ) =>
+      await runBulkMailboxCommand(
+        threads,
+        { destination: "trash", kind: "move" },
+        undefined,
+        undo
+      ),
     get placementScope(): "personal" | "shared" {
       return queryClient
         .getQueryData(mailboxesQueryOptions().queryKey)
@@ -897,14 +938,17 @@ export const createMailboxActionHandlers = ({
         ? "shared"
         : "personal";
     },
-    returnThreadToInbox: async (threadId: string) => {
+    returnThreadToInbox: async (threadId: string, undo?: MailUndoTicket[]) => {
       await setSingleThreadPlacement(
         getCachedThreadPlacementTarget(threadId),
-        "inbox"
+        "inbox",
+        undo
       );
     },
-    returnThreadsToInbox: async (threads: ThreadListEntry[]) =>
-      await setBulkPlacement(threads, "inbox"),
+    returnThreadsToInbox: async (
+      threads: ThreadListEntry[],
+      undo?: MailUndoTicket[]
+    ) => await setBulkPlacement(threads, "inbox", undo),
     setThreadImportance: async (threadId: string, important: boolean) => {
       await runSingleConversationCommand(threadId, {
         important,
@@ -922,21 +966,23 @@ export const createMailboxActionHandlers = ({
     unmarkMessageAsSpam: async (messageId: string) => {
       await runMailboxMessageAction(messageId, "unspam");
     },
-    unmarkThreadAsSpam: async (threadId: string) => {
+    unmarkThreadAsSpam: async (threadId: string, undo?: MailUndoTicket[]) => {
       await runSingleConversationCommand(
         threadId,
         { destination: "inbox", kind: "move" },
-        "spam"
+        "spam",
+        undo
       );
     },
-    unmarkThreadsAsSpam: async (threads: ThreadListEntry[]) =>
+    unmarkThreadsAsSpam: async (
+      threads: ThreadListEntry[],
+      undo?: MailUndoTicket[]
+    ) =>
       await runBulkMailboxCommand(
         threads,
-        {
-          destination: "inbox",
-          kind: "move",
-        },
-        "spam"
+        { destination: "inbox", kind: "move" },
+        "spam",
+        undo
       ),
     unsubscribeFromMessage: async (messageId: string) => {
       if (isMessageActionPending(messageId)) {
@@ -955,21 +1001,23 @@ export const createMailboxActionHandlers = ({
     untrashMessage: async (messageId: string) => {
       await runMailboxMessageAction(messageId, "untrash");
     },
-    untrashThread: async (threadId: string) => {
+    untrashThread: async (threadId: string, undo?: MailUndoTicket[]) => {
       await runSingleConversationCommand(
         threadId,
         { destination: "inbox", kind: "move" },
-        "trash"
+        "trash",
+        undo
       );
     },
-    untrashThreads: async (threads: ThreadListEntry[]) =>
+    untrashThreads: async (
+      threads: ThreadListEntry[],
+      undo?: MailUndoTicket[]
+    ) =>
       await runBulkMailboxCommand(
         threads,
-        {
-          destination: "inbox",
-          kind: "move",
-        },
-        "trash"
+        { destination: "inbox", kind: "move" },
+        "trash",
+        undo
       ),
     updateMessageLabels: async (messageId: string, changes: LabelChangeSet) => {
       await runMailboxMessageAction(messageId, changes);

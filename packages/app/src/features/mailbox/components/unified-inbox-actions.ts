@@ -10,6 +10,7 @@ import type { ThreadListEntry } from "@quieter/app/lib/gmail/thread-list";
 import type { MessageListItem } from "@quieter/app/lib/mail";
 
 import type { MailSnoozeAttempt } from "../domain/mail-snooze";
+import type { MailUndoTicket } from "./mail-action-undo";
 
 type MessageAction =
   | "markMessageAsRead"
@@ -19,15 +20,6 @@ type MessageAction =
   | "unmarkMessageAsSpam"
   | "unsubscribeFromMessage"
   | "untrashMessage";
-type ConversationFolder = Parameters<MailboxActions["markThreadAsRead"]>[1];
-type ThreadAction =
-  | "returnThreadToInbox"
-  | "markThreadAsRead"
-  | "markThreadAsSpam"
-  | "markThreadAsUnread"
-  | "moveThreadToTrash"
-  | "unmarkThreadAsSpam"
-  | "untrashThread";
 type BulkAction =
   | "markThreadsDone"
   | "returnThreadsToInbox"
@@ -68,11 +60,7 @@ export const createUnifiedInboxActions = ({
     }
     return await context.mailboxActions[action](message.id);
   };
-  const runThreadAction = async (
-    action: ThreadAction,
-    id: string,
-    folder?: ConversationFolder
-  ) => {
+  const getThreadSource = (id: string) => {
     const context = contextsByThreadId.get(id);
     const thread = originalThreadById.get(id);
     if (!context || !thread) {
@@ -80,13 +68,17 @@ export const createUnifiedInboxActions = ({
         "This conversation is no longer available. Refresh your inboxes."
       );
     }
-    await context.mailboxActions[action](thread.threadId, folder);
+    return { actions: context.mailboxActions, threadId: thread.threadId };
   };
   const runBulkAction = async (
     action: BulkAction | "setThreadsImportance",
     threads: ThreadListEntry[],
-    important = false
+    {
+      important = false,
+      undo,
+    }: { important?: boolean; undo?: MailUndoTicket[] } = {}
   ) => {
+    const undoArgs: [MailUndoTicket[]?] = undo === undefined ? [] : [undo];
     const groups = new Map<
       string,
       {
@@ -154,7 +146,10 @@ export const createUnifiedInboxActions = ({
                     sourceThreads,
                     important
                   )
-                : await context.mailboxActions[action](sourceThreads);
+                : await context.mailboxActions[action](
+                    sourceThreads,
+                    ...undoArgs
+                  );
             const confirmedIds =
               result?.appliedThreadIds ??
               sourceThreads.map(({ threadId }) => threadId);
@@ -333,40 +328,38 @@ export const createUnifiedInboxActions = ({
       await runMessageAction("markMessageAsUnread", id);
     },
     markThreadAsRead: async (id, folder) => {
-      await runThreadAction("markThreadAsRead", id, folder);
+      const source = getThreadSource(id);
+      await source.actions.markThreadAsRead(source.threadId, folder);
     },
-    markThreadAsSpam: async (id) => {
-      await runThreadAction("markThreadAsSpam", id);
+    markThreadAsSpam: async (id, undo) => {
+      const source = getThreadSource(id);
+      await source.actions.markThreadAsSpam(source.threadId, undo);
     },
     markThreadAsUnread: async (id, folder) => {
-      await runThreadAction("markThreadAsUnread", id, folder);
+      const source = getThreadSource(id);
+      await source.actions.markThreadAsUnread(source.threadId, folder);
     },
-    markThreadDone: async (id) => {
-      const context = contextsByThreadId.get(id);
-      const thread = originalThreadById.get(id);
-      if (!context || !thread) {
-        throw new Error(
-          "This conversation is no longer available. Refresh your inboxes."
-        );
-      }
-      return await context.mailboxActions.markThreadDone(thread.threadId);
+    markThreadDone: async (id, undo) => {
+      const source = getThreadSource(id);
+      return await source.actions.markThreadDone(source.threadId, undo);
     },
     markThreadsAsRead: async (threads) =>
       await runBulkAction("markThreadsAsRead", threads),
-    markThreadsAsSpam: async (threads) =>
-      await runBulkAction("markThreadsAsSpam", threads),
+    markThreadsAsSpam: async (threads, undo) =>
+      await runBulkAction("markThreadsAsSpam", threads, { undo }),
     markThreadsAsUnread: async (threads) =>
       await runBulkAction("markThreadsAsUnread", threads),
-    markThreadsDone: async (threads) =>
-      await runBulkAction("markThreadsDone", threads),
+    markThreadsDone: async (threads, undo) =>
+      await runBulkAction("markThreadsDone", threads, { undo }),
     moveMessageToTrash: async (id) => {
       await runMessageAction("moveMessageToTrash", id);
     },
-    moveThreadToTrash: async (id, folder) => {
-      await runThreadAction("moveThreadToTrash", id, folder);
+    moveThreadToTrash: async (id, folder, undo) => {
+      const source = getThreadSource(id);
+      await source.actions.moveThreadToTrash(source.threadId, folder, undo);
     },
-    moveThreadsToTrash: async (threads) =>
-      await runBulkAction("moveThreadsToTrash", threads),
+    moveThreadsToTrash: async (threads, undo) =>
+      await runBulkAction("moveThreadsToTrash", threads, { undo }),
     get placementScope() {
       return [...contextsByThreadId.values()].some(
         (context) => context.mailboxActions.placementScope === "shared"
@@ -374,11 +367,12 @@ export const createUnifiedInboxActions = ({
         ? "shared"
         : "personal";
     },
-    returnThreadToInbox: async (id) => {
-      await runThreadAction("returnThreadToInbox", id);
+    returnThreadToInbox: async (id, undo) => {
+      const source = getThreadSource(id);
+      await source.actions.returnThreadToInbox(source.threadId, undo);
     },
-    returnThreadsToInbox: async (threads) =>
-      await runBulkAction("returnThreadsToInbox", threads),
+    returnThreadsToInbox: async (threads, undo) =>
+      await runBulkAction("returnThreadsToInbox", threads, { undo }),
     setThreadImportance: async (id, important) => {
       const context = contextsByThreadId.get(id);
       const original = originalThreadById.get(id);
@@ -391,25 +385,27 @@ export const createUnifiedInboxActions = ({
       );
     },
     setThreadsImportance: async (threads, important) =>
-      await runBulkAction("setThreadsImportance", threads, important),
+      await runBulkAction("setThreadsImportance", threads, { important }),
     unmarkMessageAsSpam: async (id) => {
       await runMessageAction("unmarkMessageAsSpam", id);
     },
-    unmarkThreadAsSpam: async (id) => {
-      await runThreadAction("unmarkThreadAsSpam", id);
+    unmarkThreadAsSpam: async (id, undo) => {
+      const source = getThreadSource(id);
+      await source.actions.unmarkThreadAsSpam(source.threadId, undo);
     },
-    unmarkThreadsAsSpam: async (threads) =>
-      await runBulkAction("unmarkThreadsAsSpam", threads),
+    unmarkThreadsAsSpam: async (threads, undo) =>
+      await runBulkAction("unmarkThreadsAsSpam", threads, { undo }),
     unsubscribeFromMessage: async (id) =>
       (await runMessageAction("unsubscribeFromMessage", id)) === true,
     untrashMessage: async (id) => {
       await runMessageAction("untrashMessage", id);
     },
-    untrashThread: async (id) => {
-      await runThreadAction("untrashThread", id);
+    untrashThread: async (id, undo) => {
+      const source = getThreadSource(id);
+      await source.actions.untrashThread(source.threadId, undo);
     },
-    untrashThreads: async (threads) =>
-      await runBulkAction("untrashThreads", threads),
+    untrashThreads: async (threads, undo) =>
+      await runBulkAction("untrashThreads", threads, { undo }),
     updateMessageLabels: async (id, changes) => {
       const context = contextsByMessageId.get(id);
       const original = originalMessageById.get(id);

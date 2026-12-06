@@ -8,7 +8,11 @@ import {
   mailSnooze,
   managedMailMessage,
 } from "@quieter/database/schema";
-import type { MailCommandSnoozeVersion } from "@quieter/database/schema";
+import type {
+  MailCommandResult,
+  MailCommandSnoozeVersion,
+  MailPlacementUndoEffect,
+} from "@quieter/database/schema";
 import {
   batchModifyMessages,
   GMAIL_BATCH_MODIFY_LIMIT,
@@ -16,10 +20,7 @@ import {
   GmailApiError,
   isGmailServiceError,
 } from "@quieter/gmail";
-import type {
-  MailMutationResult,
-  MailMutationTargetResult,
-} from "@quieter/mail/data-plane";
+import type { MailMutationTargetResult } from "@quieter/mail/data-plane";
 import { reportError } from "@quieter/observability";
 import { and, asc, desc, eq, inArray, isNull, or, sql } from "drizzle-orm";
 
@@ -45,6 +46,7 @@ import {
   resolvePlacementMessageIds,
 } from "./placement-model";
 import type { PlacementMessage } from "./placement-model";
+import { confirmGmailUndoEffects } from "./undo-evidence";
 
 export type MailSnoozePlacement = {
   id: string;
@@ -343,12 +345,14 @@ export const hashMailPlacementRequest = ({
     .digest("hex");
 
 export const applyMailPlacement = async ({
+  captureUndo = false,
   chargeRateLimit = true,
   context: requestContext,
   input,
   prefetched,
   snooze,
 }: {
+  captureUndo?: boolean;
   chargeRateLimit?: boolean;
   context: MailRequestContext;
   prefetched?: {
@@ -362,7 +366,7 @@ export const applyMailPlacement = async ({
   input: MailInputs["applyChanges"] & {
     command: { kind: "set-placement"; placement: "done" | "inbox" };
   };
-}): Promise<MailMutationResult> => {
+}): Promise<MailCommandResult> => {
   const deadline = AbortSignal.timeout(30_000);
   const context: MailRequestContext = {
     ...requestContext,
@@ -411,6 +415,7 @@ export const applyMailPlacement = async ({
     windowMs: 60 * 60_000,
   };
   let operations = await readExistingRequest(db);
+  const retiredThreadIds = new Set<string>();
   const ownedIds = new Set<string>();
   if (operations.length === 0) {
     const budget = chargeRateLimit
@@ -575,6 +580,9 @@ export const applyMailPlacement = async ({
               )
               .returning({ threadId: mailSnooze.threadId });
             if (retired.length > 0) {
+              for (const { threadId } of retired) {
+                retiredThreadIds.add(threadId);
+              }
               committed = await appendSnoozeContentChange(tx, {
                 mailboxId: input.mailboxId,
                 provider: selected.provider,
@@ -658,6 +666,7 @@ export const applyMailPlacement = async ({
     }
   }
   const results: MailMutationTargetResult[] = [];
+  const undoEffects: MailPlacementUndoEffect[] = [];
   const sourceBudget = { remaining: 1000 };
   const expectedPlacement =
     input.command.placement === "done" ? "inbox" : "done";
@@ -896,6 +905,7 @@ export const applyMailPlacement = async ({
               result: toPlacementResult(superseded ?? locked, false),
             };
           }
+          const updatedAt = new Date();
           if (selected.provider === "managed" && messageIds.length > 0) {
             const sourceState =
               input.command.placement === "done" ? "active" : "done";
@@ -915,7 +925,7 @@ export const applyMailPlacement = async ({
               .set({
                 mailboxState:
                   input.command.placement === "done" ? "done" : "active",
-                updatedAt: new Date(),
+                updatedAt,
               })
               .where(
                 and(
@@ -957,7 +967,7 @@ export const applyMailPlacement = async ({
               code: null,
               message: null,
               status: "applied",
-              updatedAt: new Date(),
+              updatedAt,
             })
             .where(eq(mailPlacementOperation.id, operation.id))
             .returning();
@@ -1015,12 +1025,13 @@ export const applyMailPlacement = async ({
           return {
             committed,
             result: toPlacementResult(completed ?? locked, false),
+            updatedAt,
           };
         });
       if (selected.provider === "managed") {
         await authorizeMailPlacement(context, input.mailboxId);
       }
-      const { committed, result } =
+      const { committed, result, updatedAt } =
         selected.provider === "gmail"
           ? await callGmail(
               context,
@@ -1060,6 +1071,38 @@ export const applyMailPlacement = async ({
           : await commit();
       await publishMailboxChange(committed);
       results.push(result);
+      if (
+        captureUndo &&
+        snooze === undefined &&
+        !retiredThreadIds.has(target.threadId) &&
+        result.status === "applied" &&
+        updatedAt !== undefined
+      ) {
+        const toInbox = input.command.placement === "inbox";
+        for (const id of messageIds) {
+          const message = {
+            id,
+            operationId: operation.id,
+            threadId: target.threadId,
+          };
+          undoEffects.push(
+            selected.provider === "managed"
+              ? {
+                  ...message,
+                  after: toInbox ? "active" : "done",
+                  before: toInbox ? "done" : "active",
+                  kind: "managed",
+                  updatedAt: updatedAt.toISOString(),
+                }
+              : {
+                  ...message,
+                  after: toInbox ? ["INBOX"] : [],
+                  before: toInbox ? [] : ["INBOX"],
+                  kind: "gmail",
+                }
+          );
+        }
+      }
       if (
         selected.provider === "gmail" &&
         result.status === "applied" &&
@@ -1228,5 +1271,28 @@ export const applyMailPlacement = async ({
       );
     }
   }
-  return { targets: results };
+  const confirmedUndoEffects =
+    selected.provider === "gmail" && undoEffects.length > 0
+      ? await callGmail(
+          context,
+          input.mailboxId,
+          async (accessToken, signal) =>
+            await confirmGmailUndoEffects({
+              accessToken,
+              effects: undoEffects,
+              signal,
+            })
+        ).catch((error: unknown) => {
+          if (context.signal?.aborted !== true) {
+            reportError(error, { operation: "placement-confirm-undo" });
+          }
+          return [];
+        })
+      : undoEffects;
+  return {
+    targets: results,
+    ...(confirmedUndoEffects.length > 0
+      ? { undoEffects: confirmedUndoEffects }
+      : {}),
+  };
 };

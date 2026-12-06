@@ -87,6 +87,7 @@
     "./features/mail-actions/components/reviewed-action-review": "./src/features/mail-actions/components/reviewed-action-review.tsx",
     "./features/mail-actions/domain/action-restrictions": "./src/features/mail-actions/domain/action-restrictions.ts",
     "./features/mailbox/components/inbox-page-client": "./src/features/mailbox/components/inbox-page-client.tsx",
+    "./features/mailbox/components/mail-action-undo": "./src/features/mailbox/components/mail-action-undo.ts",
     "./features/mailbox/components/mail-subview-header": "./src/features/mailbox/components/mail-subview-header.tsx",
     "./features/mailbox/components/mailbox-access-pill": "./src/features/mailbox/components/mailbox-access-pill.tsx",
     "./features/mailbox/components/mailbox-action-handlers": "./src/features/mailbox/components/mailbox-action-handlers.ts",

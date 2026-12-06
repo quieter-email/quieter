@@ -20,6 +20,8 @@ import {
   isCharacterShortcut,
   KEYBOARD_SHORTCUTS,
 } from "@quieter/app/features/hotkeys/domain/keyboard-shortcuts";
+import { toastMailActionResult } from "@quieter/app/features/mailbox/components/mail-action-undo";
+import type { MailUndoTicket } from "@quieter/app/features/mailbox/components/mail-action-undo";
 import { getPlacementLimitReason } from "@quieter/app/features/mailbox/components/mailbox-action-handlers";
 import type { BulkConversationOutcome } from "@quieter/app/features/mailbox/components/mailbox-action-handlers";
 import { useMailboxSearchActions } from "@quieter/app/features/mailbox/components/mailbox-workspace/use-mailbox-route-search";
@@ -338,7 +340,8 @@ const buildMessageListBulkActions = ({
   mailboxProvider: MessageListProps["mailboxProvider"];
   runActionThreads: (
     action: (
-      threads: ThreadListEntry[]
+      threads: ThreadListEntry[],
+      undo: MailUndoTicket[]
     ) => Promise<BulkConversationOutcome | undefined> | Promise<void>,
     successMessage: (threads: ThreadListEntry[]) => string,
     options?: { closeActiveIfIncluded?: boolean }
@@ -415,7 +418,7 @@ const buildMessageListBulkActions = ({
       onSelect: async () => {
         await runActionThreads(
           returnToInbox
-            ? async (threads) => {
+            ? async (threads, undo) => {
                 const scheduled = threads.filter(
                   (thread) =>
                     thread.anchorMessage.snooze !== undefined &&
@@ -424,6 +427,8 @@ const buildMessageListBulkActions = ({
                 const ordinary = threads.filter(
                   (thread) => !scheduled.includes(thread)
                 );
+                // Undo cannot restore returned snoozes.
+                const placementUndo = scheduled.length === 0 ? undo : undefined;
                 const [snooze, placement] = await Promise.allSettled([
                   scheduled.length === 0
                     ? undefined
@@ -432,7 +437,10 @@ const buildMessageListBulkActions = ({
                       }),
                   ordinary.length === 0
                     ? undefined
-                    : mailboxActions.returnThreadsToInbox(ordinary),
+                    : mailboxActions.returnThreadsToInbox(
+                        ordinary,
+                        placementUndo
+                      ),
                 ]);
                 const failure = [snooze, placement].find(
                   (part) => part.status === "rejected"
@@ -932,7 +940,8 @@ const useMessageListInteractions = ({
 
   const runActionThreads = async (
     action: (
-      threads: ThreadListEntry[]
+      threads: ThreadListEntry[],
+      undo: MailUndoTicket[]
     ) => Promise<BulkConversationOutcome | undefined> | Promise<void>,
     successMessage: (threads: ThreadListEntry[]) => string,
     options?: { closeActiveIfIncluded?: boolean }
@@ -955,8 +964,9 @@ const useMessageListInteractions = ({
     }
 
     const submittedSelection = selection.selectionIdentity;
+    const undo: MailUndoTicket[] = [];
     try {
-      const pending = action(threads);
+      const pending = action(threads, undo);
       if (
         options?.closeActiveIfIncluded === true &&
         activeThreadId !== null &&
@@ -988,7 +998,9 @@ const useMessageListInteractions = ({
           ? threads
           : threads.filter(({ threadId }) => appliedIds.has(threadId));
       if (applied.length > 0) {
-        toast.success(successMessage(applied));
+        toastMailActionResult(successMessage(applied), undo);
+      } else if (undo.length > 0) {
+        toastMailActionResult("Some changes were applied.", undo);
       }
       if (result !== undefined && result.failed > 0) {
         toast.error(
@@ -1005,6 +1017,9 @@ const useMessageListInteractions = ({
         boundary: "bulk-actions",
         fallback: "Could not update messages.",
       });
+      if (undo.length > 0) {
+        toastMailActionResult("Some changes were applied.", undo);
+      }
     }
   };
   const openBulkLabels = () => {
