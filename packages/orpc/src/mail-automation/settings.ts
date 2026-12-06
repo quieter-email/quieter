@@ -74,11 +74,14 @@ export const getGmailMailboxPreferences = async (input: {
       defaults: {
         autoLabelEnabled:
           organizationMailboxPreferenceDefaults.autoLabelEnabled,
+        importantMailEnabled:
+          organizationMailboxPreferenceDefaults.importantMailEnabled,
         verificationCodeExtraction:
           organizationMailboxPreferenceDefaults.verificationCodeExtraction,
       },
       overrides: {
         autoLabelEnabled: mailboxPreferenceOverrides.autoLabelEnabled,
+        importantMailEnabled: mailboxPreferenceOverrides.importantMailEnabled,
         verificationCodeExtraction:
           mailboxPreferenceOverrides.verificationCodeExtraction,
       },
@@ -113,6 +116,12 @@ export const setGmailMailboxPreference = async (input: {
   userId: string;
 }) => {
   await assertOwnedGmailMailbox(input);
-  await upsertMailboxAutomationPreference(input);
+  if (input.key === "importantMailEnabled") {
+    await db.transaction(async (tx) => {
+      await upsertMailboxAutomationPreference(input, tx);
+    });
+  } else {
+    await upsertMailboxAutomationPreference(input);
+  }
   return { enabled: input.enabled, key: input.key, mailboxId: input.mailboxId };
 };

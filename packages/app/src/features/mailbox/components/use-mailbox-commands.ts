@@ -56,6 +56,7 @@ export const isMailboxSupportedByProvider = (
 export const useMailboxCommands = ({
   activeMailbox,
   canCompose,
+  importantMailEnabled,
   isComposeMailbox,
   isMailWorkspace,
   isSnippetMailbox,
@@ -74,6 +75,7 @@ export const useMailboxCommands = ({
 }: {
   activeMailbox: MailboxCategory;
   canCompose: boolean;
+  importantMailEnabled: boolean;
   isComposeMailbox: boolean;
   isMailWorkspace: boolean;
   isSnippetMailbox: boolean;
@@ -189,7 +191,10 @@ export const useMailboxCommands = ({
       const destination = mailboxDestinations.find(
         (item) => item.shortcutId === shortcut.id
       );
-      if (!destination) {
+      if (
+        !destination ||
+        (!importantMailEnabled && destination.mailbox === "important")
+      ) {
         return [];
       }
       const { icon, mailbox, shortcutId } = destination;

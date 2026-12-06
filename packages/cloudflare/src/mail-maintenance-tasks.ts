@@ -26,7 +26,9 @@ import { cleanupMailCommandReceipts } from "@quieter/orpc/mail-command-retention
 import {
   backfillMissingMailImportanceWork,
   processPendingMailImportance,
+  readNextMailImportanceWake,
   reportPendingMailImportanceUsage,
+  resumeMailboxImportance,
 } from "@quieter/orpc/mail-importance";
 import { recoverMailSends } from "@quieter/orpc/mail-send";
 import { retryPendingManagedVerificationCodes } from "@quieter/orpc/managed-mail/ingestion";
@@ -89,11 +91,12 @@ export const mailMaintenanceDispatchSchema = z
       "scheduled-send",
       "reminder-clock",
       "memory-enroll",
+      "importance-backfill",
       "bulk-mail-jobs",
     ]),
   })
   .refine(({ scopeKey, task }) =>
-    task === "bulk-mail-jobs"
+    task === "bulk-mail-jobs" || task === "importance-backfill"
       ? scopeKey !== "global"
       : task === "scheduled-send" ||
         task === "reminder-clock" ||
@@ -293,7 +296,17 @@ export const runMailMaintenance = async (
         limit: 10,
         ...scope,
       });
-      break;
+      const nextWakeAt = await readNextMailImportanceWake(scope);
+      return {
+        nextWakeAt:
+          nextWakeAt === null ? null : Math.max(Date.now() + 1000, nextWakeAt),
+      };
+    }
+    case "importance-backfill": {
+      return await resumeMailboxImportance({
+        mailboxId: scopeKey,
+        mailboxLanes,
+      });
     }
     case "importance-usage": {
       await reportPendingMailImportanceUsage();

@@ -55,11 +55,14 @@ const SIDEBAR_MAILBOX_ITEMS: readonly {
   },
 ];
 export const getSidebarMailItems = (
-  mailboxProvider: SidebarMailboxNavProps["mailboxProvider"]
+  mailboxProvider: "api" | "gmail" | "managed" | null,
+  importantMailEnabled: boolean
 ) =>
   mailboxProvider === "api"
     ? SIDEBAR_MAILBOX_ITEMS.filter((item) => item.id === "sent")
-    : SIDEBAR_MAILBOX_ITEMS;
+    : SIDEBAR_MAILBOX_ITEMS.filter(
+        (item) => importantMailEnabled || item.id !== "important"
+      );
 
 type SidebarMailboxNavProps = {
   allInboxesActive: boolean;
@@ -71,7 +74,7 @@ type SidebarMailboxNavProps = {
 
   embedded: boolean;
   mailboxId: string | null;
-  mailboxProvider: "api" | "gmail" | "managed" | null;
+  mailboxItems: ReturnType<typeof getSidebarMailItems>;
   onRequestClose?: () => void;
   selectedMailbox: MailboxCategory | null;
   onSelectMailbox: (mailbox: MailboxCategory) => void;
@@ -87,12 +90,11 @@ export const SidebarMailboxNav = ({
 
   embedded,
   mailboxId,
-  mailboxProvider,
+  mailboxItems,
   onRequestClose,
   onSelectMailbox,
   selectedMailbox,
 }: SidebarMailboxNavProps) => {
-  const mailboxItems = getSidebarMailItems(mailboxProvider);
   const countableIds =
     !embedded && (mailboxId !== null || allInboxesActive)
       ? mailboxItems.map((item) => item.id)

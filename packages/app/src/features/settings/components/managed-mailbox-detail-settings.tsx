@@ -63,21 +63,25 @@ const ManagedMailboxIntelligenceSection = ({
   >
     <SettingsCard>
       <SettingsInsetRows>
-        {(["autoLabelEnabled", "verificationCodeExtraction"] as const).map(
-          (key) => (
-            <MailboxPreferenceOverrideRow
-              emailAddress={emailAddress}
-              hasAutomationAccess={hasAutomationAccess}
-              key={key}
-              onChange={(enabled) => {
-                onPreferenceChange(key, enabled);
-              }}
-              pending={pending}
-              preferenceKey={key}
-              preferences={preferences}
-            />
-          )
-        )}
+        {(
+          [
+            "importantMailEnabled",
+            "autoLabelEnabled",
+            "verificationCodeExtraction",
+          ] as const
+        ).map((key) => (
+          <MailboxPreferenceOverrideRow
+            emailAddress={emailAddress}
+            hasAutomationAccess={hasAutomationAccess}
+            key={key}
+            onChange={(enabled) => {
+              onPreferenceChange(key, enabled);
+            }}
+            pending={pending}
+            preferenceKey={key}
+            preferences={preferences}
+          />
+        ))}
       </SettingsInsetRows>
     </SettingsCard>
   </SettingsSection>

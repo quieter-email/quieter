@@ -1,0 +1,42 @@
+{
+  "type": "diff",
+  "version": "10",
+  "dialect": "postgres",
+  "id": "24264752-f7f9-42aa-8f33-57001eff7a40",
+  "prevIds": ["5426ea19-cb1b-4be9-8071-f40eae5c3704"],
+  "footprints": [
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "organizationMailboxPreferences",
+        "importantMailEnabled"
+      ],
+      "writes": [
+        "s|col|public.organizationMailboxPreferences.importantMailEnabled",
+        "n|col|public.organizationMailboxPreferences.importantMailEnabled",
+        "e|col|public.organizationMailboxPreferences.importantMailEnabled"
+      ],
+      "reads": ["n|tbl|public.organizationMailboxPreferences", "n|sch|public"]
+    }
+  ],
+  "deltas": [
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "organizationMailboxPreferences",
+        "name": "importantMailEnabled",
+        "type": "boolean",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    }
+  ]
+}
