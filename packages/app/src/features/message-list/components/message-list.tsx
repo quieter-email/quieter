@@ -79,6 +79,7 @@ import {
 } from "../domain/bulk-mail-jobs";
 import type { BulkMailFolder } from "../domain/bulk-mail-jobs";
 import { BulkMailActivity, BulkMailActivityButton } from "./bulk-mail-activity";
+import { useBulkMailActivity } from "./use-bulk-mail-activity";
 import { useBulkMailJobs } from "./use-bulk-mail-jobs";
 import { useMessageListCommands } from "./use-message-list-commands";
 
@@ -1645,9 +1646,6 @@ export const MessageList = (props: MessageListProps) => {
   const isListVisible = useElementVisible(listContainerRef);
   const isSelecting =
     selection.selectedThreadIds.size > 0 && actionMailboxProvider !== "api";
-  const [bulkActivityScope, setBulkActivityScope] = useState<string | null>(
-    null
-  );
   const bulkJobsProvider =
     props.mailboxContextsByThreadId === undefined &&
     props.searchMailboxes === undefined &&
@@ -1656,8 +1654,6 @@ export const MessageList = (props: MessageListProps) => {
     !isSandboxMailboxId(props.mailboxId)
       ? props.mailboxProvider
       : null;
-  const isBulkActivityOpen =
-    bulkJobsProvider !== null && bulkActivityScope === props.mailboxId;
   const mailboxesQuery = useQuery(
     mailboxesQueryOptions(bulkJobsProvider !== null)
   );
@@ -1679,6 +1675,11 @@ export const MessageList = (props: MessageListProps) => {
     enabled: bulkJobsProvider !== null,
     focusedJobId: props.focusedBulkJobId,
     mailboxId: props.mailboxId,
+  });
+  const { activityJobs, activityOpen, setActivityOpen } = useBulkMailActivity({
+    focusedJobId: props.focusedBulkJobId,
+    jobs: bulkJobs.jobs,
+    mailboxId: bulkJobsProvider === null ? null : props.mailboxId,
   });
   const bulkFolder = getBulkMailFolder(props.activeMailbox);
   let matchingUnavailableReason: string | null = null;
@@ -1741,7 +1742,7 @@ export const MessageList = (props: MessageListProps) => {
     onOpenBulkActivity:
       bulkJobsProvider !== null && bulkJobs.jobs.length > 0
         ? () => {
-            setBulkActivityScope(props.mailboxId);
+            setActivityOpen(true);
           }
         : undefined,
     onViewBulkJob: async (job) => {
@@ -1847,10 +1848,10 @@ export const MessageList = (props: MessageListProps) => {
             toolbarActions={
               bulkJobsProvider === null ? null : (
                 <BulkMailActivityButton
-                  jobs={bulkJobs.jobs}
+                  jobs={activityJobs}
                   labelNames={bulkJobs.labelNames}
                   onOpen={() => {
-                    setBulkActivityScope(props.mailboxId);
+                    setActivityOpen(true);
                   }}
                 />
               )
@@ -1867,18 +1868,16 @@ export const MessageList = (props: MessageListProps) => {
       {bulkJobsProvider !== null && (
         <div className="space-y-2 px-2 pb-2 empty:hidden @sm:px-4">
           <BulkMailActivity
-            activityOpen={isBulkActivityOpen}
+            activityOpen={activityOpen}
             control={bulkJobs.control}
             focusedJobId={props.focusedBulkJobId}
             focusedJobStatus={bulkJobs.focusedJobStatus}
             isRetryingFocusedJob={bulkJobs.isRetryingFocusedJob}
-            jobs={bulkJobs.jobs}
+            jobs={activityJobs}
             labelNames={bulkJobs.labelNames}
             mailboxLabel={mailboxLabel}
             mailboxProvider={bulkJobsProvider}
-            onActivityOpenChange={(open) => {
-              setBulkActivityScope(open ? props.mailboxId : null);
-            }}
+            onActivityOpenChange={setActivityOpen}
             onClearFocusedJob={props.onClearFocusedBulkJob}
             onRetryFocusedJob={bulkJobs.handleRetryFocusedJob}
             pendingControl={bulkJobs.pendingControl}

@@ -348,7 +348,8 @@ export const BulkMailActivityButton = ({
     jobs.find(
       (job) =>
         job.status === "paused" || (job.status === "ready" && job.matched > 0)
-    );
+    ) ??
+    jobs.find((job) => job.status === "completed");
   if (statusJob === undefined) {
     return null;
   }
@@ -468,7 +469,7 @@ const BulkMailActivityOverview = ({
   const content =
     orderedJobs.length === 0 ? (
       <Text size="sm" tone="muted">
-        No bulk actions yet.
+        No bulk actions to show.
       </Text>
     ) : (
       <ul className="space-y-2" ref={listRef}>
