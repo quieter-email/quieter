@@ -23,6 +23,7 @@ import type { MailboxLabel } from "@quieter/mail/mailbox-organization";
 import { Button } from "@quieter/ui/button";
 import { cn } from "@quieter/ui/cn";
 import { mailListRowParts } from "@quieter/ui/mail-list-row";
+import { SpinnerIcon } from "@quieter/ui/spinner-icon";
 import { useQueryClient } from "@tanstack/react-query";
 import {
   measureElement as measureVirtualElement,
@@ -1050,13 +1051,24 @@ export const MessageListScrollPane = ({
             Checking more messages…
           </p>
         )}
-      {!list.isError &&
-        threadedMessages.length > 0 &&
-        list.isFetchingNextPage && (
-          <p aria-live="polite" className="sr-only">
-            Loading more messages…
-          </p>
-        )}
+      {!list.isError && threadedMessages.length > 0 && list.hasNextPage && (
+        <output className="flex h-10 items-center justify-center text-muted-fg">
+          <span
+            className={cn(
+              "flex transition duration-(--app-motion-duration-enter) ease-(--app-motion-ease-out)",
+              {
+                "delay-150": list.isFetchingNextPage,
+                "scale-80 opacity-0": !list.isFetchingNextPage,
+              }
+            )}
+          >
+            <SpinnerIcon paused={!list.isFetchingNextPage} size="sm" />
+          </span>
+          <span className="sr-only">
+            {list.isFetchingNextPage ? "Loading more messages…" : ""}
+          </span>
+        </output>
+      )}
     </div>
   );
 };
