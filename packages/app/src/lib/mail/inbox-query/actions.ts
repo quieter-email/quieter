@@ -56,6 +56,8 @@ import type {
 } from "@quieter/mail/snooze";
 import type { QueryClient } from "@tanstack/react-query";
 
+import { getCachedInboxContents, notifyInboxCleared } from "./inbox-cleared";
+
 type MessageActionArgs = {
   queryClient: QueryClient;
   mailboxId: string;
@@ -422,6 +424,12 @@ export const applyBulkChangesInMailbox = async (
         if (confirmed.receipt?.replayed === true) {
           return;
         }
+        const hadInboxMail =
+          confirmed.receipt?.status !== "pending" &&
+          confirmed.receipt?.status !== "uncertain" &&
+          ((command.kind === "set-placement" && command.placement === "done") ||
+            (command.kind === "move" && command.destination !== "inbox")) &&
+          getCachedInboxContents(queryClient, mailboxId) === "has-mail";
         apply(
           targets.flatMap((target) => {
             const outcome = outcomes.get(target.threadId);
@@ -454,6 +462,9 @@ export const applyBulkChangesInMailbox = async (
           }),
           outcomes
         );
+        if (hadInboxMail) {
+          notifyInboxCleared(queryClient, mailboxId);
+        }
       };
     },
     mailboxId,
@@ -598,12 +609,18 @@ const runOptimisticMessageMetadataMutation = async (
       return () => {
         const current = findMessageForAction(args);
         if (current) {
+          const hadInboxMail =
+            getCachedInboxContents(args.queryClient, args.mailboxId) ===
+            "has-mail";
           applyMessageToCaches(
             args.queryClient,
             args.mailboxId,
             threadKey,
             applyMessageMetadata(current, updated)
           );
+          if (hadInboxMail) {
+            notifyInboxCleared(args.queryClient, args.mailboxId);
+          }
         }
       };
     },
