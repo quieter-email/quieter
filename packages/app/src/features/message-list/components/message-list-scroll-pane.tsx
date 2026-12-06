@@ -209,6 +209,10 @@ export const MessageListScrollPane = ({
     threadOrderKey: string;
   } | null>(null);
   const previousActiveMessageIdRef = useRef(list.activeMessageId);
+  const returnFocusRef = useRef<{
+    threadId: string;
+    focusVisible: boolean;
+  } | null>(null);
   const lastFocusedRowRef = useRef<{
     index: number;
     threadId: string;
@@ -622,21 +626,24 @@ export const MessageListScrollPane = ({
     if (isViewingMessage) {
       const returnThreadId = activeThreadId ?? threadId;
       if (returnThreadId) {
-        pendingFocusRef.current = {
+        returnFocusRef.current = {
           focusVisible:
             focusVisible ||
-            (pendingFocusRef.current?.threadId === returnThreadId &&
-              pendingFocusRef.current.focusVisible),
-          scrollIntoView: false,
+            (returnFocusRef.current?.threadId === returnThreadId &&
+              returnFocusRef.current.focusVisible),
           threadId: returnThreadId,
         };
       }
+      if (previousActiveMessageId !== list.activeMessageId) {
+        pendingFocusRef.current = null;
+      }
     } else if (isReturningToList) {
-      const returnThreadId = pendingFocusRef.current?.threadId ?? threadId;
+      const returnTarget = returnFocusRef.current;
+      returnFocusRef.current = null;
+      const returnThreadId = returnTarget?.threadId ?? threadId;
       if (returnThreadId) {
         pendingFocusRef.current = {
-          focusVisible:
-            focusVisible || pendingFocusRef.current?.focusVisible === true,
+          focusVisible: focusVisible || returnTarget?.focusVisible === true,
           scrollIntoView: false,
           threadId: returnThreadId,
         };
@@ -696,9 +703,6 @@ export const MessageListScrollPane = ({
       }
     }
 
-    if (isViewingMessage) {
-      return;
-    }
     const lastFocusedRow = lastFocusedRowRef.current;
     if (
       lastFocusedRow !== null &&

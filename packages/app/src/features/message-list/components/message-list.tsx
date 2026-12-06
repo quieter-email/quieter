@@ -58,7 +58,7 @@ import { getMailSearchIssue } from "@quieter/mail/search-expression";
 import { isMailSnoozeLiveStatus } from "@quieter/mail/snooze";
 import { Button } from "@quieter/ui/button";
 import { toast } from "@quieter/ui/toast";
-import { useHotkeys } from "@tanstack/react-hotkeys";
+import { useHotkey, useHotkeys } from "@tanstack/react-hotkeys";
 import type { HotkeyChord } from "@tanstack/react-hotkeys";
 import { useQueries, useQuery } from "@tanstack/react-query";
 import { useCallback, useMemo, useRef, useState } from "react";
@@ -103,6 +103,9 @@ const buildDraftListEntry = (
 });
 
 const NO_LABELS: MailboxLabel[] = [];
+const listPlacementShortcut = KEYBOARD_SHORTCUTS.find(
+  (shortcut) => shortcut.id === "list-done" && "keys" in shortcut
+);
 
 const formatConversationCount = (count: number) =>
   `${count} ${count === 1 ? "conversation" : "conversations"}`;
@@ -252,7 +255,12 @@ const buildMessageListHotkeys = (
     },
   },
   ...context.bulkActions.flatMap(({ disabled, onSelect, shortcutId }) => {
-    if (!context.actionHotkeysEnabled || disabled === true || !onSelect) {
+    if (
+      !context.actionHotkeysEnabled ||
+      shortcutId === "list-done" ||
+      disabled === true ||
+      !onSelect
+    ) {
       return [];
     }
     const shortcut = KEYBOARD_SHORTCUTS.find(({ id }) => id === shortcutId);
@@ -1013,11 +1021,11 @@ const useMessageListInteractions = ({
       : props.mailboxActions.canMarkRead
   );
   const hasActiveMessage = (props.activeMessageId?.trim() ?? "") !== "";
-  const actionHotkeysEnabled =
-    actionMailboxProvider !== "api" &&
-    !hasActiveMessage &&
-    !suspendListHotkeys &&
-    props.activeMailbox !== "drafts";
+  const canUseListHotkeys =
+    !suspendListHotkeys && props.activeMailbox !== "drafts";
+  const canUseListActions =
+    actionMailboxProvider !== "api" && canUseListHotkeys;
+  const actionHotkeysEnabled = canUseListActions && !hasActiveMessage;
   const listNavigationHotkeysEnabled =
     threadedMessages.length > 0 && !hasActiveMessage && !suspendListHotkeys;
   const canMove = (
@@ -1110,6 +1118,53 @@ const useMessageListInteractions = ({
     : loadedBulkActions;
 
   const characterShortcutsEnabled = useCharacterShortcutsEnabled();
+  const placementAction = bulkActions.find(
+    (action) => action.shortcutId === "list-done"
+  );
+  // The list's scoped shortcut runs before the reading pane's document shortcut.
+  useHotkey(
+    characterShortcutsEnabled &&
+      canUseListHotkeys &&
+      (hasActiveMessage || canUseListActions)
+      ? listPlacementShortcut?.keys[0]
+      : undefined,
+    (event) => {
+      const hasSelection = selection.selectedThreadIds.size > 0;
+      const hasFocusedRow =
+        selection.keyboardFocusedThreadId !== null &&
+        selection.keyboardFocusedThreadId === selection.focusedThread?.threadId;
+      if (
+        !hasSelection &&
+        !hasFocusedRow &&
+        hasActiveMessage &&
+        threadedMessages.some((thread) => thread.threadId === activeThreadId)
+      ) {
+        return;
+      }
+      if (!claimAppShortcut(event) || event.repeat) {
+        return;
+      }
+      if (!hasSelection && !hasFocusedRow) {
+        toast.info("Select or open a conversation to mark it done.", {
+          id: "mail-placement-target",
+        });
+        return;
+      }
+      if (
+        canUseListActions &&
+        placementAction?.disabled !== true &&
+        (allMatching ||
+          selection.selectedThreads.length === selection.selectedThreadIds.size)
+      ) {
+        void placementAction?.onSelect?.();
+      }
+    },
+    {
+      ...APP_SHORTCUT_EVENT_OPTIONS,
+      ignoreInputs: true,
+      ...(hasActiveMessage ? { target: listContainerRef } : {}),
+    }
+  );
   useHotkeys(
     omitDisabledHotkeys(
       // oxlint-disable-next-line react/refs
