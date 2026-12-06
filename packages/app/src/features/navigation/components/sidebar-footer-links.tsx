@@ -66,6 +66,7 @@ const SidebarHelpMenu = ({
             onRequestClose?.();
             openKeyboardShortcuts();
           },
+          shortcutId: "show-keyboard-shortcuts",
         },
       ]}
     >

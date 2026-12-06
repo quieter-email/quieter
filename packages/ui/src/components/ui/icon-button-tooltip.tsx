@@ -8,12 +8,14 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "./tooltip";
 type IconButtonTooltipProps = {
   children: ReactNode;
   label: string;
+  shortcut?: ReactNode;
   sideOffset?: number;
 };
 
 export const IconButtonTooltip = ({
   children,
   label,
+  shortcut,
   sideOffset = popupSideOffset,
 }: IconButtonTooltipProps) => (
   <Tooltip>
@@ -24,7 +26,14 @@ export const IconButtonTooltip = ({
       className="min-w-0 px-2 py-1 text-center"
       sideOffset={sideOffset}
     >
-      {label}
+      {shortcut === undefined ? (
+        label
+      ) : (
+        <span className="inline-flex items-center gap-2">
+          {label}
+          {shortcut}
+        </span>
+      )}
     </TooltipContent>
   </Tooltip>
 );

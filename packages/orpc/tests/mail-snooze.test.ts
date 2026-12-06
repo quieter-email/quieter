@@ -2,6 +2,7 @@
 import { randomUUID } from "node:crypto";
 
 import { ORPCError } from "@orpc/server";
+import type * as Gmail from "@quieter/gmail";
 import type { MessageListItem } from "@quieter/mail/messages";
 import type { MailSnoozeApplyInput } from "@quieter/mail/snooze";
 import {
@@ -155,7 +156,8 @@ vi.mock("../src/mail-updates", () => ({
 vi.mock("../src/snooze/wake", () => ({
   requestMailSnoozeWake: async () => await Promise.resolve(false),
 }));
-vi.mock("@quieter/gmail", () => ({
+vi.mock("@quieter/gmail", async (importOriginal) => ({
+  ...(await importOriginal<typeof Gmail>()),
   batchModifyMessages: async (
     _token: string,
     ids: string[],

@@ -11,7 +11,9 @@ import {
 import type { MailCommandSnoozeVersion } from "@quieter/database/schema";
 import {
   batchModifyMessages,
+  GMAIL_BATCH_MODIFY_LIMIT,
   getGmailCaptureMetadata,
+  GmailApiError,
   isGmailServiceError,
 } from "@quieter/gmail";
 import type {
@@ -31,6 +33,7 @@ import {
   appendSnoozeContentChange,
   MAIL_SNOOZE_LIVE_STATUSES,
 } from "../snooze/state";
+import { isRejectedGmailWrite } from "./command-receipt";
 import type { MailInputs } from "./inputs";
 import { authorizeMailPlacement } from "./placement-access";
 import {
@@ -927,14 +930,26 @@ export const applyMailPlacement = async ({
               );
             }
             dispatched = true;
-            await batchModifyMessages(
-              accessToken,
-              messageIds,
-              input.command.placement === "done"
-                ? { removeLabelIds: ["INBOX"] }
-                : { addLabelIds: ["INBOX"] },
-              context.signal
-            );
+            try {
+              await batchModifyMessages(
+                accessToken,
+                messageIds,
+                input.command.placement === "done"
+                  ? { removeLabelIds: ["INBOX"] }
+                  : { addLabelIds: ["INBOX"] },
+                context.signal
+              );
+            } catch (error) {
+              // A rejection proves non-submission only when there was a single request.
+              if (
+                messageIds.length <= GMAIL_BATCH_MODIFY_LIMIT &&
+                error instanceof GmailApiError &&
+                isRejectedGmailWrite(error)
+              ) {
+                dispatched = false;
+              }
+              throw error;
+            }
           }
           const [completed] = await tx
             .update(mailPlacementOperation)
@@ -1104,11 +1119,16 @@ export const applyMailPlacement = async ({
         failure = {
           code: "placement_uncertain",
           message:
-            "This conversation may have changed. Refresh before trying again.",
+            placementError instanceof ORPCError &&
+            placementError.code === "MAIL_PROVIDER_UNAVAILABLE"
+              ? "Gmail was temporarily unavailable. This conversation may have changed. Refresh before trying again."
+              : "This conversation may have changed. Refresh before trying again.",
         };
       } else if (
         placementError instanceof ORPCError &&
-        typeof placementError.code === "string"
+        typeof placementError.code === "string" &&
+        (placementError.status < 500 ||
+          placementError.code === "MAIL_PROVIDER_UNAVAILABLE")
       ) {
         failure = {
           code: placementError.code,

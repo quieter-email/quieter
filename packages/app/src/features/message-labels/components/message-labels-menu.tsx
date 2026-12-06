@@ -1,6 +1,8 @@
 "use client";
 
 import { Tag01Icon } from "@hugeicons/core-free-icons";
+import { ShortcutHint } from "@quieter/app/features/hotkeys/components/shortcut-hint";
+import type { KeyboardShortcutId } from "@quieter/app/features/hotkeys/domain/keyboard-shortcuts";
 import type {
   MessageLabelsTarget,
   MessageLabelsUpdate,
@@ -130,10 +132,12 @@ export const MessageLabelsSubmenu = ({
   labels,
   mailboxId,
   onApply,
+  shortcutId,
   targets,
 }: Omit<MessageLabelsMenuItemsProps, "open"> & {
   disabled?: boolean;
   label: string;
+  shortcutId?: KeyboardShortcutId;
 }) => {
   const [open, setOpen] = useState(false);
 
@@ -145,9 +149,12 @@ export const MessageLabelsSubmenu = ({
       open={open}
     >
       <DropdownMenuSubmenuTrigger disabled={disabled}>
-        <span className="flex min-w-0 items-center gap-2">
+        <span className="flex min-w-0 flex-1 items-center gap-2">
           <Icon aria-hidden icon={Tag01Icon} />
           <span className="truncate">{label}</span>
+          {!disabled && shortcutId !== undefined && (
+            <ShortcutHint className="ms-auto" shortcutId={shortcutId} />
+          )}
         </span>
       </DropdownMenuSubmenuTrigger>
 

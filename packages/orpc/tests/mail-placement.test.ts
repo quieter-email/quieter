@@ -2,6 +2,7 @@
 import { randomUUID } from "node:crypto";
 
 import { ORPCError } from "@orpc/server";
+import type * as Gmail from "@quieter/gmail";
 import type { MessageListItem } from "@quieter/mail/messages";
 import {
   afterAll,
@@ -111,7 +112,8 @@ vi.mock("../src/mail-capture", () => ({
   refreshGmailCapturedMessageMetadata: async () => {},
   writeGmailCapturedMessage: async () => {},
 }));
-vi.mock("@quieter/gmail", () => ({
+vi.mock("@quieter/gmail", async (importOriginal) => ({
+  ...(await importOriginal<typeof Gmail>()),
   batchModifyMessages: async (
     _accessToken: string,
     messageIds: readonly string[],
@@ -197,8 +199,6 @@ vi.mock("@quieter/gmail", () => ({
     signal?.throwIfAborted();
     return { messages, threadId };
   },
-  isGmailServiceError: (error: unknown) =>
-    error instanceof Error && "status" in error,
 }));
 
 const seedManaged = async ({
