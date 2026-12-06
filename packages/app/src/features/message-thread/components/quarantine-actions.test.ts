@@ -61,14 +61,21 @@ describe("quarantine actions on open conversations", () => {
     });
 
     const spamPromise = handlers.onMarkAsSpam?.("thread-1");
-    expect(markThreadAsSpam).toHaveBeenCalledWith("thread-1");
+    expect(markThreadAsSpam).toHaveBeenCalledWith(
+      "thread-1",
+      expect.any(Array)
+    );
     expect(onBackToList).toHaveBeenCalledOnce();
     spamDeferred.resolve(null);
     await spamPromise;
     expect(onBackToList).toHaveBeenCalledOnce();
 
     const trashPromise = handlers.onMoveToTrash?.("thread-1");
-    expect(moveThreadToTrash).toHaveBeenCalledWith("thread-1", undefined);
+    expect(moveThreadToTrash).toHaveBeenCalledWith(
+      "thread-1",
+      undefined,
+      expect.any(Array)
+    );
     expect(onBackToList).toHaveBeenCalledTimes(2);
     const failure = new Error("Network failure");
     trashDeferred.reject(failure);

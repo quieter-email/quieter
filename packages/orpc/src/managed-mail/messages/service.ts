@@ -11,6 +11,7 @@ import {
   organizationMailDeliveryRecipient,
 } from "@quieter/database/schema";
 import type {
+  MailPlacementUndoEffect,
   ManagedMailHeader,
   ManagedMailMailboxState,
 } from "@quieter/database/schema";
@@ -1031,7 +1032,7 @@ export const applyManagedMessageChanges = async (input: {
     });
     const appliedMessageIds = [...appliedIds];
     if (appliedMessageIds.length === 0) {
-      return { committed: null, targets };
+      return { committed: null, targets, undoEffects: [] };
     }
     const { command } = input;
     if (command.kind === "delete-permanently") {
@@ -1049,10 +1050,11 @@ export const applyManagedMessageChanges = async (input: {
     } else {
       patch = command;
     }
+    const now = new Date();
     await patchManagedMessageState(tx, {
       mailboxId: input.mailboxId,
       messageIds: appliedMessageIds,
-      now: new Date(),
+      now,
       patch,
       userId: input.userId,
     });
@@ -1067,12 +1069,31 @@ export const applyManagedMessageChanges = async (input: {
         })),
       mailboxId: input.mailboxId,
     });
-    return { committed, targets };
+    const undoEffects =
+      "mailboxState" in patch
+        ? records.flatMap((record): MailPlacementUndoEffect[] =>
+            appliedIds.has(record.id) &&
+            record.mailboxState !== patch.mailboxState
+              ? [
+                  {
+                    after: patch.mailboxState,
+                    before: record.mailboxState,
+                    id: record.id,
+                    kind: "managed",
+                    threadId: record.threadId,
+                    updatedAt: now.toISOString(),
+                  },
+                ]
+              : []
+          )
+        : [];
+    return { committed, targets, undoEffects };
   });
   await publishMailboxChange(result.committed);
   return {
     revision: result.committed?.contentRevision ?? null,
     targets: result.targets,
+    undoEffects: result.undoEffects,
   };
 };
 

@@ -1,6 +1,7 @@
 import { ORPCError } from "@orpc/server";
 import { labelOrganizationActionSchema } from "@quieter/mail/mailbox-organization";
 import { mailSnoozeApplySchema } from "@quieter/mail/snooze";
+import { undoMailChangesInputSchema } from "@quieter/mail/undo";
 import { reportError } from "@quieter/observability";
 import { z } from "zod";
 
@@ -18,6 +19,7 @@ import { labelsMailOperations } from "../mail/labels";
 import { mutationsMailOperations } from "../mail/mutations";
 import { queriesMailOperations } from "../mail/queries";
 import { listRecipientSuggestions } from "../mail/recipient-suggestions";
+import { undoMailChanges } from "../mail/undo-changes";
 import { getHeldSend, undoHeldSend } from "../scheduled-send/service";
 import { applyMailSnooze } from "../snooze/service";
 import { protectedProcedure } from "./base";
@@ -287,6 +289,11 @@ export const mailRouter = {
     .route({ method: "GET" })
     .input(mailInputSchemas.syncMailbox)
     .handler(queriesMailOperations.syncMailbox),
+  undoChanges: protectedProcedure
+    .input(undoMailChangesInputSchema)
+    .handler(
+      withMailUpdate(undoMailChanges, "mailbox.changed", managedMessageChanges)
+    ),
   undoSend: protectedProcedure
     .input(mailInputSchemas.getComposeSendStatus)
     .handler(

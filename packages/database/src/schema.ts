@@ -6161,8 +6161,31 @@ export type MailCommandSnoozeVersion = {
   version: number;
 };
 
+export type MailPlacementUndoEffect = {
+  id: string;
+  threadId: string;
+  operationId?: string;
+} & (
+  | {
+      kind: "managed";
+      before: ManagedMailMailboxState;
+      after: ManagedMailMailboxState;
+      updatedAt: string;
+    }
+  | {
+      kind: "gmail";
+      before: ("INBOX" | "SPAM" | "TRASH")[];
+      after: ("INBOX" | "SPAM" | "TRASH")[];
+      historyId?: string;
+    }
+);
+
+export type MailCommandResult = MailMutationResult & {
+  undoEffects?: MailPlacementUndoEffect[];
+};
+
 export type MailCommandFollowUp = {
-  result: MailMutationResult;
+  result: MailCommandResult;
   snoozes: MailCommandSnoozeVersion[];
 } & (
   | { kind: "retire-snoozes" }
@@ -6175,7 +6198,7 @@ export type MailCommandFollowUp = {
 
 export type MailCommandExecutionState =
   | { phase: "preparing"; owner: string }
-  | { phase: "dispatched"; owner: string; partial?: MailMutationResult }
+  | { phase: "dispatched"; owner: string; partial?: MailCommandResult }
   | { phase: "follow-up"; owner: string | null; work: MailCommandFollowUp };
 
 export const mailCommandReceipt = pgTable(
@@ -6192,7 +6215,7 @@ export const mailCommandReceipt = pgTable(
       .references(() => mailbox.id, { onDelete: "cascade" }),
     requestHash: text("requestHash").notNull(),
     requestId: text("requestId").notNull(),
-    result: jsonb("result").$type<MailMutationResult>(),
+    result: jsonb("result").$type<MailCommandResult>(),
   },
   (table) => [
     primaryKey({

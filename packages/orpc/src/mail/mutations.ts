@@ -1,7 +1,9 @@
 import { ORPCError } from "@orpc/server";
 import type {
   MailCommandFollowUp,
+  MailCommandResult,
   MailCommandSnoozeVersion,
+  MailPlacementUndoEffect,
 } from "@quieter/database/schema";
 import { serverEnv } from "@quieter/env/server";
 import type { GmailMetadataChange } from "@quieter/gmail";
@@ -60,6 +62,7 @@ import {
   supersedePendingMailPlacement,
 } from "./placement";
 import { authorizeMailPlacement } from "./placement-access";
+import { confirmGmailUndoEffects, getGmailUndoLabels } from "./undo-evidence";
 
 type MetadataOperation =
   | "read"
@@ -423,7 +426,7 @@ const finishMailCommand = async (
   context: MailRequestContext,
   mailboxId: string,
   gmail?: { accessToken: string; signal?: AbortSignal; resume?: true }
-): Promise<MailMutationResult> => {
+): Promise<MailCommandResult> => {
   const retire = async (snoozes: MailCommandSnoozeVersion[]) => {
     if (snoozes.length > 0) {
       await supersedePendingMailPlacement({
@@ -438,7 +441,7 @@ const finishMailCommand = async (
     await retire(work.snoozes);
     return work.result;
   }
-  const collectAppliedSnoozes = (result: MailMutationResult) => {
+  const collectAppliedSnoozes = (result: MailCommandResult) => {
     const threads = new Set(
       result.targets.flatMap((target) =>
         (target.appliedMessageIds?.length ?? 0) +
@@ -522,6 +525,14 @@ const finishMailCommand = async (
         }
       ),
     };
+    const appliedIds = new Set(
+      result.targets.flatMap((target) => target.appliedMessageIds ?? [])
+    );
+    result.undoEffects = await confirmGmailUndoEffects({
+      accessToken,
+      effects: result.undoEffects?.filter(({ id }) => appliedIds.has(id)),
+      signal,
+    });
     const snoozes = collectAppliedSnoozes(result);
     if (snoozes.length > 0) {
       await execution.saveFollowUp({ kind: "retire-snoozes", result, snoozes });
@@ -544,7 +555,7 @@ const applyMailChanges = async ({
   execution?: MailCommandExecution;
   input: MailInputs["applyChanges"];
   selectedMailbox: Awaited<ReturnType<typeof assertAccessibleMailbox>>;
-}): Promise<MailMutationResult> => {
+}): Promise<MailCommandResult> => {
   if (execution?.followUp !== undefined) {
     return await finishMailCommand(
       execution.followUp,
@@ -559,7 +570,11 @@ const applyMailChanges = async ({
     const { command } = input;
     return await dispatch(
       async () =>
-        await applyMailPlacement({ context, input: { ...input, command } })
+        await applyMailPlacement({
+          captureUndo: execution !== undefined,
+          context,
+          input: { ...input, command },
+        })
     );
   }
   const supersedesPlacement =
@@ -573,6 +588,7 @@ const applyMailChanges = async ({
     supersedesPlacement && execution !== undefined
       ? await readMailCommandSnoozes(input.mailboxId, targetedThreadIds)
       : [];
+  const snoozedThreads = new Set(snoozes.map(({ threadId }) => threadId));
   const supersedeBeforeWrite = async (threadIds: string[]) => {
     if (supersedesPlacement) {
       await supersedePendingMailPlacement({
@@ -726,6 +742,12 @@ const applyMailChanges = async ({
     const outcome = {
       syncToken: result.revision === null ? undefined : String(result.revision),
       targets: result.targets,
+      undoEffects:
+        execution === undefined
+          ? undefined
+          : result.undoEffects.filter(
+              ({ threadId }) => !snoozedThreads.has(threadId)
+            ),
     };
     if (supersedesPlacement) {
       await finishSnoozes(outcome, appliedThreadIds);
@@ -963,6 +985,7 @@ const applyMailChanges = async ({
           );
         });
       } else if (command.kind === "move") {
+        const trashedLabels = new Map<string, string[]>();
         let failedMutation: PromiseRejectedResult | undefined;
         const restoring: Extract<
           MailCommandFollowUp,
@@ -1029,6 +1052,9 @@ const applyMailChanges = async ({
             const result = results[index];
             if (result?.status === "fulfilled") {
               const { labelIds } = result.value;
+              if (change === "trash") {
+                trashedLabels.set(id, labelIds);
+              }
               if (
                 execution !== undefined &&
                 command.destination === "inbox" &&
@@ -1092,7 +1118,48 @@ const applyMailChanges = async ({
             }
           }
         }
-        let result: MailMutationResult = { targets: targetResults() };
+        const undoEffects =
+          execution === undefined
+            ? undefined
+            : messageIds.flatMap((id): MailPlacementUndoEffect[] => {
+                const original = associationByMessageId.get(id);
+                const status = outcomes.get(id);
+                if (
+                  original === undefined ||
+                  snoozedThreads.has(original.threadId) ||
+                  (status !== undefined && status !== "restoring")
+                ) {
+                  return [];
+                }
+                const before = getGmailUndoLabels(original.labelIds);
+                const destinationLabels = {
+                  inbox: ["INBOX"],
+                  spam: [
+                    "SPAM",
+                    ...before.filter((label) => label === "TRASH"),
+                  ],
+                  trash: trashedLabels.get(id),
+                };
+                const after = getGmailUndoLabels(
+                  destinationLabels[command.destination]
+                );
+                return before.join(",") === after.join(",") ||
+                  (command.destination === "trash" && !after.includes("TRASH"))
+                  ? []
+                  : [
+                      {
+                        after,
+                        before,
+                        id,
+                        kind: "gmail",
+                        threadId: original.threadId,
+                      },
+                    ];
+              });
+        let result: MailCommandResult = {
+          targets: targetResults(),
+          undoEffects,
+        };
         if (execution !== undefined && restoring.length > 0) {
           const work: MailCommandFollowUp = {
             kind: "restore-inbox",
@@ -1112,6 +1179,11 @@ const applyMailChanges = async ({
             { accessToken, signal }
           );
         } else {
+          result.undoEffects = await confirmGmailUndoEffects({
+            accessToken,
+            effects: result.undoEffects,
+            signal,
+          });
           const appliedThreadIds = validTargets.flatMap((target) =>
             target.messageIds.some((id) => !outcomes.has(id))
               ? [target.threadId]

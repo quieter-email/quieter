@@ -2,6 +2,11 @@ import { z } from "zod";
 
 const sourceIdSchema = z.string().trim().min(1).max(255);
 
+export const undoMailChangesInputSchema = z.strictObject({
+  mailboxId: sourceIdSchema,
+  requestId: z.uuid(),
+});
+
 export const mailUndoReceiptIdSchema = z.templateLiteral([
   z.enum(["placement", "snooze", "message"]),
   ":",

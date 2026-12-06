@@ -51,6 +51,7 @@ const SHORTCUT_VIEW_SECTIONS: readonly ShortcutViewSection[] = [
       { id: "show-command-palette" },
       { id: "compose" },
       { id: "focus-search" },
+      { id: "undo-mail-action" },
       { context: "Compose", id: "compose-send" },
     ],
     title: "Basics",

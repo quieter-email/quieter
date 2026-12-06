@@ -1,3 +1,5 @@
+import { toastMailActionResult } from "@quieter/app/features/mailbox/components/mail-action-undo";
+import type { MailUndoTicket } from "@quieter/app/features/mailbox/components/mail-action-undo";
 import type { MailboxActions } from "@quieter/app/features/mailbox/components/mailbox-action-handlers";
 import { toastError } from "@quieter/app/lib/error-toast";
 import type { MailboxCategory, MessageListItem } from "@quieter/app/lib/mail";
@@ -38,16 +40,25 @@ export type ThreadActionHandlers = {
 };
 
 const runPlacementAction = async (
-  action: () => void | Promise<void>,
+  action: (undo: MailUndoTicket[]) => Promise<void>,
+  successMessage: string,
   close?: () => void,
   boundary = "message-actions"
 ) => {
+  const undo: MailUndoTicket[] = [];
   try {
-    const pending = action();
+    const pending = action(undo);
     close?.();
     await pending;
+    // These controls confirm silently unless the change can still be undone.
+    if (undo.length > 0) {
+      toastMailActionResult(successMessage, undo);
+    }
   } catch (error) {
     toastError(error, { boundary });
+    if (undo.length > 0) {
+      toastMailActionResult("Some changes were applied.", undo);
+    }
   }
 };
 
@@ -98,9 +109,10 @@ export const createMailboxThreadMessageActionHandlers = ({
           },
           onMarkDone: async (threadId: string) => {
             await runPlacementAction(
-              async () => {
-                await mailboxActions.markThreadDone(threadId);
+              async (undo) => {
+                await mailboxActions.markThreadDone(threadId, undo);
               },
+              "Conversation marked Done.",
               onBackToList ??
                 (activeMailbox === "inbox" ? onCloseExcluded : undefined),
               "mail-placement"
@@ -108,9 +120,10 @@ export const createMailboxThreadMessageActionHandlers = ({
           },
           onReturnToInbox: async (threadId: string) => {
             await runPlacementAction(
-              async () => {
-                await mailboxActions.returnThreadToInbox(threadId);
+              async (undo) => {
+                await mailboxActions.returnThreadToInbox(threadId, undo);
               },
+              "Conversation returned to Inbox.",
               onBackToList ??
                 (activeMailbox === "done" ? onCloseExcluded : undefined),
               "mail-placement"
@@ -161,9 +174,10 @@ export const createMailboxThreadMessageActionHandlers = ({
       ? {
           onMarkAsSpam: async (threadId: string) => {
             await runPlacementAction(
-              async () => {
-                await mailboxActions.markThreadAsSpam(threadId);
+              async (undo) => {
+                await mailboxActions.markThreadAsSpam(threadId, undo);
               },
+              "Conversation marked as Spam.",
               activeMailbox === "spam" ? undefined : closeExcluded
             );
           },
@@ -173,12 +187,14 @@ export const createMailboxThreadMessageActionHandlers = ({
       ? {
           onMoveToTrash: async (threadId: string) => {
             await runPlacementAction(
-              async () => {
+              async (undo) => {
                 await mailboxActions.moveThreadToTrash(
                   threadId,
-                  conversationFolder
+                  conversationFolder,
+                  undo
                 );
               },
+              "Conversation moved to Trash.",
               activeMailbox === "trash" ? undefined : closeExcluded
             );
           },
@@ -188,9 +204,10 @@ export const createMailboxThreadMessageActionHandlers = ({
       ? {
           onUnmarkAsSpam: async (threadId: string) => {
             await runPlacementAction(
-              async () => {
-                await mailboxActions.unmarkThreadAsSpam(threadId);
+              async (undo) => {
+                await mailboxActions.unmarkThreadAsSpam(threadId, undo);
               },
+              "Conversation removed from Spam.",
               activeMailbox === undefined || activeMailbox === "spam"
                 ? closeExcluded
                 : undefined
@@ -198,9 +215,10 @@ export const createMailboxThreadMessageActionHandlers = ({
           },
           onUntrash: async (threadId: string) => {
             await runPlacementAction(
-              async () => {
-                await mailboxActions.untrashThread(threadId);
+              async (undo) => {
+                await mailboxActions.untrashThread(threadId, undo);
               },
+              "Conversation restored from Trash.",
               activeMailbox === undefined || activeMailbox === "trash"
                 ? closeExcluded
                 : undefined

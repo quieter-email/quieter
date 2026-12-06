@@ -1745,6 +1745,9 @@ export const getGmailMessageThreadAssociations = async (
             ...(message.labelIds === undefined
               ? {}
               : { labelIds: message.labelIds }),
+            ...(message.historyId === undefined
+              ? {}
+              : { historyId: message.historyId }),
             threadId: message.threadId,
           },
         ]
