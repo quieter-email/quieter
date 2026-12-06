@@ -14,6 +14,7 @@ import type { getMailAutomationAiBudgetStatus } from "../src/mail-automation/ai-
 import { MAIL_AUTOMATION_AI_PAUSED_MESSAGE } from "../src/mail-automation/ai-budget";
 import { runReceiveStage } from "../src/mail-receive";
 import type { ReceiveStageOutcome } from "../src/mail-receive";
+import type { MailboxAutomationPreferenceKey } from "../src/mailbox/preference-values";
 import { processManagedMailAutomation } from "../src/managed-mail/automation";
 import type { updateManagedMessageLabelAssignments } from "../src/managed-mail/labels/repository";
 
@@ -187,7 +188,7 @@ vi.mock(import("../src/mailbox/preference-values"), async (original) => ({
   ...(await original()),
   getEffectiveMailboxAutomationPreference: async (
     mailboxId: string,
-    key: "autoLabelEnabled" | "verificationCodeExtraction"
+    key: MailboxAutomationPreferenceKey
   ) =>
     state.tables
       .get("mailboxAutomationSettings")

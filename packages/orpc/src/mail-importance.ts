@@ -76,9 +76,14 @@ import {
   hydrateGmailCapturedSnapshot,
 } from "./gmail-captured-body";
 import { getMailAutomationAiBudgetStatus } from "./mail-automation/ai-budget";
+import { enqueueMailDispatch } from "./mail-dispatch";
 import type { BulkMailTarget } from "./mail/bulk-job-provider-model";
 import { deferBulkMailboxRefresh } from "./mail/bulk-mail-refresh";
 import { appendMailboxChange, publishMailboxChange } from "./mailbox-changes";
+import {
+  mailImportanceWorkEligible,
+  mailImportanceWorkReadyAt,
+} from "./mailbox/automation-readiness";
 import { mailboxAutomationFilter } from "./mailbox/automation-scope";
 import type { MailboxAutomationScope } from "./mailbox/automation-scope";
 import {
@@ -861,6 +866,62 @@ export const backfillMissingMailImportanceWork = async (
   return created;
 };
 
+export const readNextMailImportanceWake = async (
+  scope: MailboxAutomationScope
+) => {
+  const [wake] = await db
+    .select({
+      dueAt: sql<
+        number | null
+      >`(extract(epoch from min(${mailImportanceWorkReadyAt})) * 1000)::double precision`,
+    })
+    .from(mailMessageImportance)
+    .where(
+      and(
+        mailboxAutomationFilter(mailMessageImportance.mailboxId, scope),
+        mailImportanceWorkEligible
+      )
+    );
+  return wake?.dueAt ?? null;
+};
+
+export const resumeMailboxImportance = async (input: {
+  mailboxId: string;
+  mailboxLanes: boolean;
+}): Promise<{ nextWakeAt: number | null }> => {
+  const { mailboxId, mailboxLanes } = input;
+  const created = await backfillMissingMailImportanceWork({
+    limit: 12,
+    mailboxId,
+  });
+  if (created > 0) {
+    return { nextWakeAt: Date.now() + 1000 };
+  }
+  const nextWakeAt = await readNextMailImportanceWake({ mailboxId });
+  if (nextWakeAt !== null) {
+    const [box] = await db
+      .select({ provider: mailbox.provider })
+      .from(mailbox)
+      .where(eq(mailbox.id, mailboxId))
+      .limit(1);
+    if (box !== undefined) {
+      const dueAt = Math.ceil(nextWakeAt);
+      await enqueueMailDispatch(
+        db,
+        mailboxLanes && box.provider === "gmail"
+          ? { dueAt, kind: "gmail", mailboxId, tasks: ["importance"] }
+          : {
+              dueAt,
+              kind: "maintenance",
+              scopeKey: "global",
+              task: "importance",
+            }
+      );
+    }
+  }
+  return { nextWakeAt: null };
+};
+
 export const processPendingMailImportance = async (
   input: MailboxAutomationScope & { limit?: number; backfill?: boolean } = {}
 ) => {
@@ -877,13 +938,7 @@ export const processPendingMailImportance = async (
         .where(
           and(
             mailboxAutomationFilter(mailMessageImportance.mailboxId, input),
-            mailboxAllowsImportance(mailMessageImportance.mailboxId),
-            inArray(mailMessageImportance.state, [
-              "pending",
-              "processing",
-              "paused",
-              "error",
-            ]),
+            mailImportanceWorkEligible,
             lte(mailMessageImportance.nextAttemptAt, new Date()),
             or(
               isNull(mailMessageImportance.leaseExpiresAt),

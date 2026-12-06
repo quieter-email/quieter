@@ -116,6 +116,12 @@ export const setGmailMailboxPreference = async (input: {
   userId: string;
 }) => {
   await assertOwnedGmailMailbox(input);
-  await upsertMailboxAutomationPreference(input);
+  if (input.key === "importantMailEnabled") {
+    await db.transaction(async (tx) => {
+      await upsertMailboxAutomationPreference(input, tx);
+    });
+  } else {
+    await upsertMailboxAutomationPreference(input);
+  }
   return { enabled: input.enabled, key: input.key, mailboxId: input.mailboxId };
 };

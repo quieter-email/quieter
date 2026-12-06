@@ -23,6 +23,10 @@ import {
 } from "./automation-timing";
 import { mailboxAllowsImportance } from "./importance-preference";
 
+export const mailImportanceWorkEligible = sql`${mailMessageImportance.state} in ('pending', 'processing', 'paused', 'error')
+  and ${mailboxAllowsImportance(mailMessageImportance.mailboxId)}`;
+export const mailImportanceWorkReadyAt = sql`greatest(${mailMessageImportance.nextAttemptAt}, ${mailMessageImportance.leaseExpiresAt})`;
+
 type PendingSource = {
   from: SQL;
   mailboxId: AnyPgColumn;
@@ -43,11 +47,10 @@ const sources = {
   ],
   importance: [
     {
-      eligible: sql`${mailMessageImportance.state} in ('pending', 'processing', 'paused', 'error')
-        and ${mailboxAllowsImportance(mailbox.id)}`,
+      eligible: mailImportanceWorkEligible,
       from: sql`${mailMessageImportance}`,
       mailboxId: mailMessageImportance.mailboxId,
-      readyAt: sql`greatest(${mailMessageImportance.nextAttemptAt}, ${mailMessageImportance.leaseExpiresAt})`,
+      readyAt: mailImportanceWorkReadyAt,
     },
   ],
   memory: [

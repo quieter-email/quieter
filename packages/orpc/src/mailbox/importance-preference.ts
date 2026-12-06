@@ -4,7 +4,7 @@ import {
   mailboxAutomationSettings,
   organizationMailboxPreferences,
 } from "@quieter/database/schema";
-import { eq, sql } from "drizzle-orm";
+import { and, eq, isNull, sql } from "drizzle-orm";
 import type { AnyPgColumn } from "drizzle-orm/pg-core";
 import { QueryBuilder } from "drizzle-orm/pg-core";
 
@@ -17,6 +17,8 @@ const importancePreferences = new QueryBuilder()
   .select({
     enabled: effectiveMailboxPreference("importantMailEnabled").as("enabled"),
     id: mailbox.id,
+    organizationId: organizationMailboxPreferences.organizationId,
+    override: mailboxAutomationSettings.importantMailEnabled,
   })
   .from(mailbox)
   .leftJoin(
@@ -45,4 +47,24 @@ export const isMailboxImportanceEnabled = async (
     sql`select ${mailboxAllowsImportance(mailboxId)} as enabled`
   );
   return preference?.enabled;
+};
+
+export const enqueueImportanceBackfill = async (
+  database: DatabaseExecutor,
+  scope: { mailboxId: string } | { organizationId: string }
+) => {
+  const { enabled, id, organizationId, override } = importancePreferences;
+  const selected =
+    "mailboxId" in scope
+      ? eq(id, scope.mailboxId)
+      : and(eq(organizationId, scope.organizationId), isNull(override));
+  await database.execute(sql`
+    select public.mail_maintenance_enqueue(
+      'importance-backfill',
+      extract(epoch from statement_timestamp()) * 1000,
+      ${id}
+    )
+    from ${importancePreferences}
+    where ${enabled} and ${selected}
+  `);
 };
