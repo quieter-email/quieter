@@ -46,6 +46,7 @@ import type {
 } from "@quieter/mail/data-plane";
 import {
   getMailConversationFolder,
+  isInboxPlacementMessage,
   isIncomingInboxMessage,
 } from "@quieter/mail/messages";
 import type {
@@ -298,6 +299,13 @@ export const applyBulkChangesInMailbox = async (
           }
         }
       }
+      const threadHasInbox =
+        inboxIds.size > 0 ||
+        placementRows.some((message) =>
+          isInboxPlacementMessage(
+            affectsMessage(message) ? updater(message) : message
+          )
+        );
       const includesMessage = (message: MessageListItem) =>
         command.kind === "set-importance" ||
         (command.kind === "set-placement" && inboxIsKnown) ||
@@ -322,10 +330,9 @@ export const applyBulkChangesInMailbox = async (
           return {
             ...next,
             threadInboxIncomingMessageIds: [...inboxIds],
-            threadLabelIds:
-              inboxIds.size === 0
-                ? threadLabelIds.filter((id) => id !== MAILBOX_LABELS.inbox)
-                : [...new Set([...threadLabelIds, MAILBOX_LABELS.inbox])],
+            threadLabelIds: threadHasInbox
+              ? [...new Set([...threadLabelIds, MAILBOX_LABELS.inbox])]
+              : threadLabelIds.filter((id) => id !== MAILBOX_LABELS.inbox),
           };
         }
         if (

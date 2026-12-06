@@ -37,7 +37,10 @@ import {
   loadMailPlacementAssociations,
   loadMailPlacementSnapshot,
 } from "./placement-admission";
-import { resolvePlacementMessageIds } from "./placement-model";
+import {
+  getGmailMessagePlacement,
+  resolvePlacementMessageIds,
+} from "./placement-model";
 import type { PlacementMessage } from "./placement-model";
 
 export type MailSnoozePlacement = {
@@ -653,6 +656,10 @@ export const applyMailPlacement = async ({
   }
   const results: MailMutationTargetResult[] = [];
   const sourceBudget = { remaining: 1000 };
+  const expectedPlacement =
+    input.command.placement === "done" ? "inbox" : "done";
+  const includeSentInbox =
+    expectedPlacement === "inbox" && snooze === undefined;
   for (const target of input.targets) {
     const operation = operations.find(
       (item) => item.threadId === target.threadId
@@ -683,6 +690,7 @@ export const applyMailPlacement = async ({
               budget: sourceBudget,
               chargeRateLimit,
               context,
+              includeSentInbox,
               mailboxId: input.mailboxId,
               provider: selected.provider,
               threadId: target.threadId,
@@ -1020,11 +1028,8 @@ export const applyMailPlacement = async ({
                   if (
                     metadata.some(
                       (message) =>
-                        message.labelIds.some((label) =>
-                          ["SENT", "DRAFT", "SPAM", "TRASH"].includes(label)
-                        ) ||
-                        message.labelIds.includes("INBOX") !==
-                          (input.command.placement === "done")
+                        getGmailMessagePlacement(message, includeSentInbox) !==
+                        expectedPlacement
                     )
                   ) {
                     throw new ORPCError("CONFLICT", {
