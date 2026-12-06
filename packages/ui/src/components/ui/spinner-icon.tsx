@@ -10,9 +10,14 @@ import { Icon } from "./icon";
 
 const spinnerIconVariants = cva("animate-spin", {
   defaultVariants: {
+    paused: false,
     size: "md",
   },
   variants: {
+    paused: {
+      false: "",
+      true: "[animation-play-state:paused]",
+    },
     size: {
       md: "size-4",
       sm: "size-3.5",
@@ -23,6 +28,7 @@ const spinnerIconVariants = cva("animate-spin", {
 export const SpinnerIcon = ({
   className,
   icon = Loading03Icon,
+  paused,
   size,
   ...props
 }: Omit<ComponentPropsWithoutRef<typeof Icon>, "icon"> &
@@ -31,7 +37,7 @@ export const SpinnerIcon = ({
   }) => (
   <Icon
     aria-hidden
-    className={cn(spinnerIconVariants({ size }), className)}
+    className={cn(spinnerIconVariants({ paused, size }), className)}
     icon={icon}
     {...props}
   />

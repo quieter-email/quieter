@@ -302,6 +302,7 @@ export const ToastsShowcase = () => (
     <ShowcaseRow label="Spinner">
       <SpinnerIcon />
       <SpinnerIcon size="sm" />
+      <SpinnerIcon paused size="sm" />
     </ShowcaseRow>
     <ShowcaseRow label="Steps">
       <FlowProgress label="Sample setup progress" max={3} value={2} />
