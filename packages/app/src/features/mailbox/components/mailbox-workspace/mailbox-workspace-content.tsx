@@ -38,6 +38,7 @@ import {
   loadSnippetWorkspace,
 } from "@quieter/app/features/mailbox/components/mailbox-workspace/workspace-component-loaders";
 import type { MailboxWorkspaceView } from "@quieter/app/features/mailbox/domain/mailbox-workspace-view";
+import { MessageListHeader } from "@quieter/app/features/message-list/components/message-list-header";
 import { MailSidebar } from "@quieter/app/features/navigation/components/mail-sidebar";
 import type { MailboxSwitcherOrder } from "@quieter/app/features/navigation/components/mailbox-switcher";
 import type { ReminderOpenRequest } from "@quieter/app/features/reminders/reminders-panel";
@@ -61,6 +62,7 @@ import {
   DropdownMenuTrigger,
 } from "@quieter/ui/dropdown-menu";
 import { Icon } from "@quieter/ui/icon";
+import { InputGroup } from "@quieter/ui/input-group";
 import { Text } from "@quieter/ui/text";
 import { WorkspaceDock } from "@quieter/ui/workspace-dock";
 import {
@@ -296,6 +298,39 @@ const SubviewLoading = ({
     </WorkspaceHeader>
     <LoadingState label={`Loading ${label}`} />
   </WorkspaceSection>
+);
+
+const MailPanelsLoading = ({
+  label,
+  onOpenSidebar,
+  onePanelDesktop,
+  sidebarLoading = false,
+}: {
+  label: string;
+  onOpenSidebar: () => void;
+  onePanelDesktop: boolean;
+  sidebarLoading?: boolean;
+}) => (
+  <div
+    className={cn(messagePanelsClassName, {
+      "lg:grid-cols-1": onePanelDesktop,
+    })}
+  >
+    <WorkspaceSection className="flex" layout="cell">
+      <MessageListHeader
+        onOpenSidebar={onOpenSidebar}
+        search={<InputGroup aria-hidden chrome="toolbar" />}
+      />
+      <LoadingState
+        className={cn({ "lg:hidden": sidebarLoading })}
+        label={label}
+      />
+    </WorkspaceSection>
+    <WorkspaceSection
+      className={cn("hidden", { "lg:hidden": onePanelDesktop })}
+      layout="cell"
+    />
+  </div>
 );
 
 // Keep module loading in state so Suspense cannot postpone a ready workspace.
@@ -894,10 +929,11 @@ const MailboxWorkspaceContentInner = ({
   let mailboxContent: ReactNode;
   if (!selectedMailboxId && isMailboxesPending) {
     mailboxContent = (
-      <SubviewLoading
-        label="mailboxes"
+      <MailPanelsLoading
+        label="Loading mailboxes"
         onOpenSidebar={onOpenSidebar}
-        title="Mail"
+        onePanelDesktop={onePanelDesktop}
+        sidebarLoading={!allInboxesActive}
       />
     );
   } else if (!selectedMailboxId && isMailboxesError) {
@@ -985,10 +1021,10 @@ const MailboxWorkspaceContentInner = ({
     mailboxContent = (
       <Suspense
         fallback={
-          <SubviewLoading
-            label="inboxes"
+          <MailPanelsLoading
+            label="Loading inboxes"
             onOpenSidebar={onOpenSidebar}
-            title="All inboxes"
+            onePanelDesktop={onePanelDesktop}
           />
         }
       >
