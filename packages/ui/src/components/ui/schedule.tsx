@@ -827,14 +827,14 @@ export const Schedule = ({
       <div
         aria-label="Month calendar, scroll to browse months"
         className={cn(
-          surfaceVariants({ padding: "compact" }),
+          surfaceVariants({ padding: "none" }),
           scheduleFrameClassName,
-          "flex flex-col [overflow-anchor:none]"
+          "flex flex-col px-2 [overflow-anchor:none]"
         )}
         ref={scrollRef}
       >
         <div
-          className="sticky top-0 z-30 grid min-w-xl shrink-0 grid-cols-7 bg-section"
+          className="sticky top-0 z-30 grid min-w-xl shrink-0 grid-cols-7 bg-section pt-2"
           data-schedule-weekdays=""
         >
           {dates.slice(0, 7).map((date) => (
@@ -846,7 +846,7 @@ export const Schedule = ({
             </div>
           ))}
         </div>
-        <div className="min-w-xl">
+        <div className="min-w-xl pb-2">
           {monthWeeks.map((week) => (
             <div
               className="grid grid-cols-7"
