@@ -204,7 +204,10 @@ export const createOrLoadEmailIdentity = async (domain: string) => {
       await import("@aws-sdk/client-sesv2");
     const client = await getSesv2Client();
     return await client.send(
-      new CreateEmailIdentityCommand({ EmailIdentity: domain })
+      new CreateEmailIdentityCommand({
+        DkimSigningAttributes: { NextSigningKeyLength: "RSA_2048_BIT" },
+        EmailIdentity: domain,
+      })
     );
   } catch (error) {
     if (!isAwsAlreadyExistsError(error)) {
