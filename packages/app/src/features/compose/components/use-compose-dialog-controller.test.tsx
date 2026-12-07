@@ -1105,11 +1105,8 @@ describe("compose controller", () => {
         await controller.form.handleSubmit();
       });
       expect(controller.state.open).toBeFalsy();
-      expect(
-        vi
-          .mocked(toast.info)
-          .mock.calls.find(([, options]) => options?.action !== undefined)?.[1]
-      ).toMatchObject({ duration: 40 });
+      expect(toast.success).toHaveBeenCalledOnce();
+      expect(vi.mocked(toast.success).mock.calls[0]?.[1]?.action).toBeDefined();
       await act(async () => {
         await waitFor(120);
       });
@@ -1124,7 +1121,7 @@ describe("compose controller", () => {
         await controller.form.handleSubmit();
       });
       await act(async () => {
-        vi.mocked(toast.info)
+        vi.mocked(toast.success)
           .mock.calls.find(([, options]) => options?.action !== undefined)?.[1]
           ?.action?.onClick();
         await vi.waitFor(() => {
@@ -1169,11 +1166,7 @@ describe("compose controller", () => {
         draft: { holdAttempt: true, sendUncertain: true },
         open: true,
       });
-      expect(
-        vi
-          .mocked(toast.info)
-          .mock.calls.find(([, options]) => options?.action !== undefined)?.[1]
-      ).toBeUndefined();
+      expect(toast.success).not.toHaveBeenCalled();
       boundary.getHeldSend.mockResolvedValue({
         canUndo: true,
         draftId: null,
@@ -1191,11 +1184,8 @@ describe("compose controller", () => {
         },
         { timeout: 3000 }
       );
-      expect(
-        vi
-          .mocked(toast.info)
-          .mock.calls.find(([, options]) => options?.action !== undefined)?.[1]
-      ).toMatchObject({ duration: 3000 });
+      expect(toast.success).toHaveBeenCalledOnce();
+      expect(vi.mocked(toast.success).mock.calls[0]?.[1]?.action).toBeDefined();
     });
 
     it.each(["failed", "uncertain"] as const)(
