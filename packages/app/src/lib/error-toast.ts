@@ -1,6 +1,7 @@
 import { isExpectedClientError } from "@quieter/app/lib/client-error-reporting";
 import { getMailProviderUnavailableData } from "@quieter/app/lib/orpc-errors";
 import { toast } from "@quieter/ui/toast";
+import type { ToastOptions } from "@quieter/ui/toast";
 import * as Sentry from "@sentry/react";
 
 type ActionErrorCopy = { confirmationGuidance?: string; fallback?: string };
@@ -70,12 +71,21 @@ export const toastError = (
   {
     boundary,
     report = true,
+    toastOptions,
     ...copy
-  }: ActionErrorCopy & { boundary?: string; report?: boolean } = {}
+  }: ActionErrorCopy & {
+    boundary?: string;
+    report?: boolean;
+    toastOptions?: ToastOptions;
+  } = {}
 ) => {
   const { message } = describeActionError(error, copy);
   if (report) {
     reportActionError(error, { boundary });
   }
-  toast.error(message);
+  if (toastOptions === undefined) {
+    toast.error(message);
+  } else {
+    toast.error(message, toastOptions);
+  }
 };

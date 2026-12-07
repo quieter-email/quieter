@@ -1,11 +1,13 @@
-import { toastMailActionResult } from "@quieter/app/features/mailbox/components/mail-action-undo";
-import type { MailUndoTicket } from "@quieter/app/features/mailbox/components/mail-action-undo";
+import { beginMailActionFeedback } from "@quieter/app/features/mailbox/components/mail-action-undo";
+import type {
+  MailActionKind,
+  MailUndoTicket,
+} from "@quieter/app/features/mailbox/components/mail-action-undo";
 import type { MailboxActions } from "@quieter/app/features/mailbox/components/mailbox-action-handlers";
 import { toastError } from "@quieter/app/lib/error-toast";
 import type { MailboxCategory, MessageListItem } from "@quieter/app/lib/mail";
 import type { MailConversationFolder } from "@quieter/mail/messages";
 import type { MailSnoozeCommand } from "@quieter/mail/snooze";
-import { toast } from "@quieter/ui/toast";
 
 export type LabelChanges = {
   addLabelIds?: string[];
@@ -40,25 +42,26 @@ export type ThreadActionHandlers = {
   onUnmarkAsSpam?: (threadId: string) => void | Promise<void>;
 };
 
-const runPlacementAction = async (
-  action: (undo: MailUndoTicket[]) => Promise<void>,
-  successMessage: string,
+export const runPlacementAction = async (
+  action: (
+    undo: MailUndoTicket[]
+  ) => Promise<void> | Promise<(() => Promise<void>) | undefined>,
+  kind: MailActionKind,
   close?: () => void,
   boundary = "message-actions"
 ) => {
+  const finish = beginMailActionFeedback({ count: 1, kind });
   const undo: MailUndoTicket[] = [];
   try {
     const pending = action(undo);
     close?.();
-    await pending;
-    // These controls confirm silently unless the change can still be undone.
-    if (undo.length > 0) {
-      toastMailActionResult(successMessage, undo);
-    }
+    const restore = await pending;
+    finish?.({ applied: 1, restore: restore ?? undefined, undo });
   } catch (error) {
-    toastError(error, { boundary });
-    if (undo.length > 0) {
-      toastMailActionResult("Some changes were applied.", undo);
+    if (finish === null) {
+      toastError(error, { boundary });
+    } else {
+      finish({ error: { boundary, cause: error }, undo });
     }
   }
 };
@@ -116,38 +119,17 @@ export const createMailboxThreadMessageActionHandlers = ({
             }
           },
           onMarkDone: async (threadId: string) => {
-            const successMessage = "Conversation marked Done.";
             await runPlacementAction(
               async (undo) => {
                 const restore = await mailboxActions.markThreadDone(
                   threadId,
                   undo
                 );
-                if (!showDoneFeedback || undo.length > 0) {
-                  return;
-                }
-                if (restore === undefined) {
-                  toast.success(successMessage);
-                  return;
-                }
-                const id = `mark-done:${crypto.randomUUID()}`;
-                toast.success(successMessage, {
-                  action: {
-                    label: "Return to Inbox",
-                    onClick: () => {
-                      toast.dismiss(id);
-                      void runPlacementAction(
-                        restore,
-                        "Conversation returned to Inbox.",
-                        undefined,
-                        "mail-placement"
-                      );
-                    },
-                  },
-                  id,
-                });
+                return showDoneFeedback && undo.length === 0
+                  ? restore
+                  : undefined;
               },
-              successMessage,
+              "done",
               keepOpenOnPlacement
                 ? undefined
                 : (onBackToList ??
@@ -160,7 +142,7 @@ export const createMailboxThreadMessageActionHandlers = ({
               async (undo) => {
                 await mailboxActions.returnThreadToInbox(threadId, undo);
               },
-              "Conversation returned to Inbox.",
+              "inbox",
               keepOpenOnPlacement
                 ? undefined
                 : (onBackToList ??
@@ -216,7 +198,7 @@ export const createMailboxThreadMessageActionHandlers = ({
               async (undo) => {
                 await mailboxActions.markThreadAsSpam(threadId, undo);
               },
-              "Conversation marked as Spam.",
+              "mark-spam",
               activeMailbox === "spam" ? undefined : closeExcluded
             );
           },
@@ -233,7 +215,7 @@ export const createMailboxThreadMessageActionHandlers = ({
                   undo
                 );
               },
-              "Conversation moved to Trash.",
+              "trash",
               activeMailbox === "trash" ? undefined : closeExcluded
             );
           },
@@ -246,7 +228,7 @@ export const createMailboxThreadMessageActionHandlers = ({
               async (undo) => {
                 await mailboxActions.unmarkThreadAsSpam(threadId, undo);
               },
-              "Conversation removed from Spam.",
+              "unmark-spam",
               activeMailbox === undefined || activeMailbox === "spam"
                 ? closeExcluded
                 : undefined
@@ -257,7 +239,7 @@ export const createMailboxThreadMessageActionHandlers = ({
               async (undo) => {
                 await mailboxActions.untrashThread(threadId, undo);
               },
-              "Conversation restored from Trash.",
+              "restore-trash",
               activeMailbox === undefined || activeMailbox === "trash"
                 ? closeExcluded
                 : undefined

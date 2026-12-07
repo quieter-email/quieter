@@ -21,13 +21,12 @@ import {
   APP_SHORTCUT_EVENT_OPTIONS,
   claimAppShortcut,
 } from "@quieter/app/features/hotkeys/domain/hotkey-guards";
-import { toastMailActionResult } from "@quieter/app/features/mailbox/components/mail-action-undo";
-import type { MailUndoTicket } from "@quieter/app/features/mailbox/components/mail-action-undo";
 import type { MailboxActions } from "@quieter/app/features/mailbox/components/mailbox-action-handlers";
 import { useCharacterShortcutsEnabled } from "@quieter/app/features/settings/domain/shortcut-hints-setting";
 import { toastError } from "@quieter/app/lib/error-toast";
 import type { MailboxCategory, MessageListItem } from "@quieter/app/lib/mail";
 import type { MailConversationFolder } from "@quieter/mail/messages";
+import { toast } from "@quieter/ui/toast";
 import { useHotkeys } from "@tanstack/react-hotkeys";
 
 import { useRegisterCommands } from "../../hotkeys/components/command-palette-context";
@@ -37,23 +36,20 @@ import {
   KEYBOARD_SHORTCUTS,
 } from "../../hotkeys/domain/keyboard-shortcuts";
 import type { KeyboardShortcutId } from "../../hotkeys/domain/keyboard-shortcuts";
+import { runPlacementAction } from "./message-action-handlers";
 
 const runThreadAction = async (
-  action: (undo: MailUndoTicket[]) => Promise<void>,
+  action: () => Promise<void>,
   successMessage: string
 ) => {
-  const undo: MailUndoTicket[] = [];
   try {
-    await action(undo);
-    toastMailActionResult(successMessage, undo);
+    await action();
+    toast.success(successMessage);
   } catch (error) {
     toastError(error, {
       boundary: "message-actions",
       fallback: "Could not update message.",
     });
-    if (undo.length > 0) {
-      toastMailActionResult("Some changes were applied.", undo);
-    }
   }
 };
 
@@ -208,15 +204,17 @@ export const useMessageViewHotkeys = ({
         activeMailbox !== "drafts" &&
         !isInTrash,
       execute: async () => {
-        await runThreadAction(async (undo) => {
-          const pending = mailboxActions.moveThreadToTrash(
-            hotkeyMessage.threadId,
-            conversationFolder,
-            undo
-          );
-          onBackToList?.();
-          await pending;
-        }, "Conversation moved to Trash.");
+        await runPlacementAction(
+          async (undo) => {
+            await mailboxActions.moveThreadToTrash(
+              hotkeyMessage.threadId,
+              conversationFolder,
+              undo
+            );
+          },
+          "trash",
+          onBackToList
+        );
       },
       icon: Delete01Icon,
       reason: unavailableActionReason,
@@ -231,14 +229,13 @@ export const useMessageViewHotkeys = ({
         !isInSpam &&
         !isInTrash,
       execute: async () => {
-        await runThreadAction(async (undo) => {
-          const pending = mailboxActions.markThreadAsSpam(
-            hotkeyMessage.threadId,
-            undo
-          );
-          onBackToList?.();
-          await pending;
-        }, "Conversation marked as Spam.");
+        await runPlacementAction(
+          async (undo) => {
+            await mailboxActions.markThreadAsSpam(hotkeyMessage.threadId, undo);
+          },
+          "mark-spam",
+          onBackToList
+        );
       },
       icon: Delete02Icon,
       reason: unavailableActionReason,
