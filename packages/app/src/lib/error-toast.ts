@@ -49,6 +49,23 @@ export const describeActionError = (
   return { expected: false, message: confirmationGuidance ?? fallback };
 };
 
+export const reportActionError = (
+  error: unknown,
+  { boundary }: { boundary?: string } = {}
+) => {
+  if (
+    (error instanceof DOMException && error.name === "AbortError") ||
+    isExpectedClientError(error) ||
+    describeActionError(error).expected
+  ) {
+    return;
+  }
+  Sentry.captureException(
+    error,
+    ...(boundary === undefined ? [] : [{ tags: { boundary } }])
+  );
+};
+
 export const toastError = (
   error: unknown,
   {
@@ -62,12 +79,9 @@ export const toastError = (
     toastOptions?: ToastOptions;
   } = {}
 ) => {
-  const { expected, message } = describeActionError(error, copy);
-  if (report && !expected && !isExpectedClientError(error)) {
-    Sentry.captureException(
-      error,
-      ...(boundary === undefined ? [] : [{ tags: { boundary } }])
-    );
+  const { message } = describeActionError(error, copy);
+  if (report) {
+    reportActionError(error, { boundary });
   }
   toast.error(message, toastOptions);
 };

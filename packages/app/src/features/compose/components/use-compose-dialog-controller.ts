@@ -41,7 +41,11 @@ import {
 } from "@quieter/app/features/compose/domain/draft";
 import type { ComposeDraftState } from "@quieter/app/features/compose/domain/draft";
 import { useMailboxNavigationBlocker } from "@quieter/app/features/mailbox/components/mailbox-workspace/use-mailbox-route-search";
-import { describeActionError, toastError } from "@quieter/app/lib/error-toast";
+import {
+  describeActionError,
+  reportActionError,
+  toastError,
+} from "@quieter/app/lib/error-toast";
 import {
   deleteDemoDraft,
   saveDemoDraft,
@@ -932,10 +936,7 @@ export const useComposeDialogController = ({
         refreshThread(message),
       ]);
     } catch (error) {
-      toastError(error, {
-        boundary: "compose-sent-refresh",
-        fallback: "Message sent. Refresh to update your mailbox.",
-      });
+      reportActionError(error, { boundary: "compose-sent-refresh" });
     }
     clearComposeDraftRuntimeFiles(message);
   };
@@ -1882,7 +1883,9 @@ export const useComposeDialogController = ({
           });
           await Promise.all([
             refreshCachedMailboxQueries(queryClient, task.mailboxId, "drafts"),
-            refreshCachedMailboxQueries(queryClient, task.mailboxId, "sent"),
+            terminal.kind === "accepted"
+              ? refreshCachedMailboxQueries(queryClient, task.mailboxId, "sent")
+              : undefined,
             queryClient.invalidateQueries({
               queryKey: orpc.scheduledSends.list.queryOptions({
                 input: { mailboxId: task.mailboxId },
@@ -1890,7 +1893,9 @@ export const useComposeDialogController = ({
             }),
             refreshThread(draft),
           ]).catch((error: unknown) => {
-            toastError(error, { boundary: "compose-confirmed-send-refresh" });
+            reportActionError(error, {
+              boundary: "compose-confirmed-send-refresh",
+            });
           });
           return { kind: "complete" };
         }
@@ -1968,7 +1973,9 @@ export const useComposeDialogController = ({
             }).queryKey,
           }),
         ]).catch((error: unknown) => {
-          toastError(error, { boundary: "compose-restored-draft-refresh" });
+          reportActionError(error, {
+            boundary: "compose-restored-draft-refresh",
+          });
         });
         return { kind: "complete" };
       } catch (error) {
@@ -2056,6 +2063,13 @@ export const useComposeDialogController = ({
       sendUncertain: true,
     });
     recovery.retainHeldDraft();
+    if (completion !== null) {
+      const result = await finishHeldOperation(completion);
+      if (result.kind === "failed") {
+        throw result.error;
+      }
+      return;
+    }
     const heldKey = orpc.mail.getHeldSend.queryOptions({
       input: {
         mailboxId: receipt.mailboxId,
@@ -2076,15 +2090,9 @@ export const useComposeDialogController = ({
           }),
         ]);
       } catch (error) {
-        toastError(error, { boundary: "compose-held-refresh" });
+        reportActionError(error, { boundary: "compose-held-refresh" });
       }
     })();
-    if (completion !== null) {
-      const result = await finishHeldOperation(completion);
-      if (result.kind === "failed") {
-        throw result.error;
-      }
-    }
   };
   const applyHeldReceipt = useEffectEvent(receiveHeldReceipt);
 
@@ -2173,9 +2181,8 @@ export const useComposeDialogController = ({
             refreshThread(draft),
           ]);
         } catch (error) {
-          toastError(error, {
+          reportActionError(error, {
             boundary: "compose-confirmed-send-refresh",
-            fallback: "Message sent. Refresh to update your mailbox.",
           });
         }
       } else if (delivery.status === "rejected") {

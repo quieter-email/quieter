@@ -10,8 +10,11 @@ import {
   appEaseOut,
   appMotionDuration,
 } from "@quieter/app/features/motion/app-motion";
-import { toastError } from "@quieter/app/lib/error-toast";
-import { parseSender } from "@quieter/app/lib/gmail/message-utils";
+import { reportActionError, toastError } from "@quieter/app/lib/error-toast";
+import {
+  formatMessageListDate,
+  parseSender,
+} from "@quieter/app/lib/gmail/message-utils";
 import { refreshCachedMailboxQueries } from "@quieter/app/lib/mail/inbox-query/index";
 import { orpc } from "@quieter/app/lib/orpc";
 import { inboxRouteApi } from "@quieter/app/lib/route-apis";
@@ -71,17 +74,16 @@ const getScheduledActions = (message: ScheduledMessage) => {
     message.status === "preparing" ||
     message.status === "failed" ||
     message.status === "cancelled";
-  let statusLabel: string | null =
-    message.status === "scheduled"
+  // A held send reads as sent while it is on its way; only states that need
+  // the user's attention get a label.
+  const statusLabel =
+    message.status === "scheduled" ||
+    (undoHeld &&
+      (message.status === "preparing" ||
+        message.status === "sending" ||
+        message.status === "sent"))
       ? null
       : scheduledStatusLabels[message.status];
-  if (undoHeld && message.status === "scheduled") {
-    if (message.errorMessage === null) {
-      statusLabel = message.canUndo ? "Held" : "Sending";
-    } else {
-      statusLabel = "Retrying";
-    }
-  }
   let cancelLabel = "Cancel send";
   if (message.status === "cancelled" || message.status === "failed") {
     cancelLabel = "Return to Drafts";
@@ -127,9 +129,14 @@ const ScheduledSentRow = ({
     recipient.name || recipient.email || recipient.display || "No recipients";
   const subject = message.subject.trim() || "(No subject)";
   const sendTime = formatSendTime(message, viewerTimeZone);
-  const { canCancel, canReschedule, cancelLabel, statusLabel } =
+  const { canCancel, canReschedule, cancelLabel, statusLabel, undoHeld } =
     getScheduledActions(message);
   const disabled = pending || source.demo;
+  let messageLabel = "Scheduled message";
+  if (undoHeld) {
+    messageLabel = statusLabel === null ? "Sent message" : "Message";
+  }
+  const timeLabel = undoHeld ? sendTime : `sends ${sendTime}`;
   const sourceLabel = source.emailAddress ? `, in ${source.emailAddress}` : "";
   const actions =
     canReschedule || canCancel ? (
@@ -171,7 +178,9 @@ const ScheduledSentRow = ({
   return (
     <li className="relative" data-scheduled-send-id={message.id}>
       <div
-        className={mailListRowFrameVariants({ lines: "three" })}
+        className={mailListRowFrameVariants({
+          lines: undoHeld ? "two" : "three",
+        })}
         onMouseEnter={() => {
           setHovered(true);
         }}
@@ -201,7 +210,7 @@ const ScheduledSentRow = ({
         </div>
         <div className="h-full min-w-0 flex-1">
           <button
-            aria-label={`Scheduled message: ${subject}, to ${recipientLabel}, sends ${sendTime}${statusLabel === null ? "" : `, ${statusLabel}`}${sourceLabel}`}
+            aria-label={`${messageLabel}: ${subject}, to ${recipientLabel}, ${timeLabel}${statusLabel === null ? "" : `, ${statusLabel}`}${sourceLabel}`}
             className={mailListRowParts.listTrigger}
             onClick={onOpen}
             type="button"
@@ -210,16 +219,18 @@ const ScheduledSentRow = ({
             actions={actions}
             badge={source.badge}
             footer={
-              <>
-                <Icon aria-hidden icon={Clock01Icon} size={12} tone="muted" />
-                <time
-                  className="min-w-0 truncate"
-                  dateTime={message.sendAt}
-                  title={sendTime}
-                >
-                  {sendTime}
-                </time>
-              </>
+              undoHeld ? undefined : (
+                <>
+                  <Icon aria-hidden icon={Clock01Icon} size={12} tone="muted" />
+                  <time
+                    className="min-w-0 truncate"
+                    dateTime={message.sendAt}
+                    title={sendTime}
+                  >
+                    {sendTime}
+                  </time>
+                </>
+              )
             }
             inset="balanced"
             metadata={
@@ -237,7 +248,14 @@ const ScheduledSentRow = ({
             senderEmail={recipient.name ? recipient.email : ""}
             senderPrefix="To "
             subject={subject}
-            timestamp={null}
+            timestamp={
+              undoHeld ? (
+                <time dateTime={message.sendAt} title={sendTime}>
+                  {formatMessageListDate({ date: message.sendAt })}
+                </time>
+              ) : null
+            }
+            touchActions={undoHeld ? actions : undefined}
           />
         </div>
       </div>
@@ -340,7 +358,9 @@ export const ScheduledSentRows = ({
               "sent"
             );
           } catch (error) {
-            toastError(error, { boundary: "scheduled-send-sent-refresh" });
+            reportActionError(error, {
+              boundary: "scheduled-send-sent-refresh",
+            });
           }
         })();
       }
@@ -362,7 +382,15 @@ export const ScheduledSentRows = ({
     onSuccess: async (result, variables) => {
       deliveringIdsRef.current.get(variables.mailboxId)?.delete(variables.id);
       closeDetails();
-      if (result.draftId === null) {
+      if (result.deliveryKind === "undo") {
+        toast.dismiss(`held-send:${result.sendOperationId}`);
+        toast.dismiss(`held-send:${result.sendOperationId}:failed`);
+        if (result.draftId === null) {
+          toast.info("Send undone. Returning your message to Drafts.");
+        } else {
+          toast.success("Send undone. Your message is back in Drafts.");
+        }
+      } else if (result.draftId === null) {
         toast.info("Sending canceled. Returning the message to Drafts.");
       } else {
         toast.success("Sending canceled. Message returned to Drafts.");
@@ -370,7 +398,9 @@ export const ScheduledSentRows = ({
       await Promise.all([
         invalidateList(variables.mailboxId),
         refreshCachedMailboxQueries(queryClient, variables.mailboxId, "drafts"),
-      ]);
+      ]).catch((error: unknown) => {
+        reportActionError(error, { boundary: "scheduled-send-cancel-refresh" });
+      });
     },
   });
   const rescheduleMutation = useMutation({
@@ -415,6 +445,13 @@ export const ScheduledSentRows = ({
             source.mailboxId === rowReschedule.mailboxId &&
             getScheduledActions(message).canReschedule
         );
+  let dialogTitle = "Scheduled message";
+  if (rescheduling) {
+    dialogTitle = "Reschedule send";
+  } else if (selectedActions?.undoHeld === true) {
+    dialogTitle =
+      selectedActions.statusLabel === null ? "Sent message" : "Message";
+  }
   const preview = useQuery({
     ...orpc.scheduledSends.preview.queryOptions({
       input: {
@@ -469,7 +506,7 @@ export const ScheduledSentRows = ({
       })}
       {visibleEntries.length > 0 && (
         <ul
-          aria-label="Scheduled messages"
+          aria-label="Sent and scheduled messages"
           className="flex flex-col gap-0.5"
           ref={listRef}
         >
@@ -562,9 +599,7 @@ export const ScheduledSentRows = ({
       >
         <DialogContent>
           <DialogHeader>
-            <DialogTitle>
-              {rescheduling ? "Reschedule send" : "Scheduled message"}
-            </DialogTitle>
+            <DialogTitle>{dialogTitle}</DialogTitle>
           </DialogHeader>
           {selectedEntry !== undefined && rescheduling ? (
             <DialogBody>
@@ -620,7 +655,7 @@ export const ScheduledSentRows = ({
                     </Text>
                   ) : null}
                   <Text as="p" size="caption" tone="muted">
-                    Scheduled for{" "}
+                    {selectedActions.undoHeld ? null : "Scheduled for "}
                     <time dateTime={selectedMessage.sendAt}>
                       {formatSendTime(selectedMessage, viewerTimeZone)}
                     </time>

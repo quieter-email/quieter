@@ -6,9 +6,9 @@ type HeldSend = NonNullable<RouterOutputs["mail"]["getHeldSend"]>;
 const heldMessages = {
   accepted: "Message sent. Check delivery to close this draft.",
   canceled: "Sending canceled. Return to your draft to keep editing.",
-  dispatching: "Sending…",
+  dispatching: "Message sent.",
   failed: "Sending failed. Return to your draft to try again.",
-  held: "Message queued.",
+  held: "Message sent.",
   preparing: "Preparing to send…",
   uncertain: "Confirming delivery. Check Sent before sending another copy.",
 } satisfies Record<HeldSend["status"], string>;
