@@ -4,7 +4,10 @@ import {
   composeSaveDraftInputSchema,
   composeSendDraftInputSchema,
 } from "@quieter/mail/compose/schema";
-import { mailCategorySchema } from "@quieter/mail/data-plane";
+import {
+  mailCategorySchema,
+  mailListCategorySchema,
+} from "@quieter/mail/data-plane";
 import { mailboxLabelColorSchema } from "@quieter/mail/mailbox-organization";
 import { MAX_CONVERSATION_ROWS_BATCH_SIZE } from "@quieter/mail/messages";
 import { mailChangeVersionSchema } from "@quieter/mail/updates";
@@ -252,7 +255,7 @@ export const mailInputSchemas = {
     query: z.string().trim().min(2).max(254).optional(),
   }),
   listThreads: z.object({
-    category: mailCategorySchema,
+    category: mailListCategorySchema,
     correspondentEmail: z
       .string()
       .trim()

@@ -16,6 +16,7 @@ import { getProvisionalMessagesData } from "@quieter/app/lib/mail/inbox-query/pr
 import { getThreadWithDetailsOptions } from "@quieter/app/lib/mail/thread-query";
 import { getMailboxesQueryKey } from "@quieter/app/lib/mailboxes-query";
 import { isMailboxScopeRepairRequiredError } from "@quieter/app/lib/orpc-errors";
+import type { MailListCategory } from "@quieter/mail/data-plane";
 import { getMailConversationFolder } from "@quieter/mail/messages";
 import type { RouterOutputs } from "@quieter/orpc";
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
@@ -26,6 +27,7 @@ type UseMailboxMessagesOptions = {
   activeMailbox: MailboxCategory;
   isDemoMode: boolean;
   isManagedDemoMode: boolean;
+  listCategory: MailListCategory;
   mailboxProvider: "api" | "gmail" | "managed";
   messageId?: string;
   threadId?: string;
@@ -146,6 +148,7 @@ export const useMailboxMessages = ({
   activeMailbox,
   isDemoMode,
   isManagedDemoMode,
+  listCategory,
   mailboxProvider,
   messageId,
   threadId,
@@ -168,10 +171,10 @@ export const useMailboxMessages = ({
       getProvisionalMessagesData(
         queryClient,
         selectedMailboxId ?? "",
-        activeMailbox,
+        listCategory,
         normalizedQuery
       ),
-    [activeMailbox, normalizedQuery, queryClient, selectedMailboxId]
+    [listCategory, normalizedQuery, queryClient, selectedMailboxId]
   );
   const {
     data: messagesData,
@@ -186,7 +189,7 @@ export const useMailboxMessages = ({
   } = useInfiniteQuery({
     ...messagesQueryOptions(
       selectedMailboxId ?? "",
-      activeMailbox,
+      listCategory,
       normalizedQuery,
       !!selectedMailboxId,
       ownsLiveSync
@@ -206,7 +209,7 @@ export const useMailboxMessages = ({
     liveSyncQueryOptions(
       queryClient,
       selectedMailboxId ?? "",
-      activeMailbox,
+      listCategory,
       normalizedQuery,
       isLiveSyncEnabled
     )
@@ -255,12 +258,12 @@ export const useMailboxMessages = ({
 
     const liveSyncQueryKey = getLiveSyncQueryKey(
       selectedMailboxId,
-      activeMailbox,
+      listCategory,
       normalizedQuery
     );
     const messagesQueryKey = getMessagesQueryKey(
       selectedMailboxId,
-      activeMailbox,
+      listCategory,
       normalizedQuery
     );
 
@@ -275,7 +278,7 @@ export const useMailboxMessages = ({
         await refreshLoadedMessagesPages(
           queryClient,
           selectedMailboxId,
-          activeMailbox,
+          listCategory,
           normalizedQuery,
           {
             preserveUnrefreshedPages: false,
@@ -287,7 +290,7 @@ export const useMailboxMessages = ({
         await syncMessages(
           queryClient,
           selectedMailboxId,
-          activeMailbox,
+          listCategory,
           normalizedQuery
         );
       }
@@ -299,7 +302,13 @@ export const useMailboxMessages = ({
     } finally {
       setIsManualRefreshing(false);
     }
-  }, [activeMailbox, normalizedQuery, queryClient, selectedMailboxId]);
+  }, [
+    activeMailbox,
+    listCategory,
+    normalizedQuery,
+    queryClient,
+    selectedMailboxId,
+  ]);
 
   const refreshSearchResultsIfNeeded = useCallback(async () => {
     if (!selectedMailboxId || normalizedQuery.length === 0) {
@@ -308,10 +317,10 @@ export const useMailboxMessages = ({
     await refreshLoadedMessagesPages(
       queryClient,
       selectedMailboxId,
-      activeMailbox,
+      listCategory,
       normalizedQuery
     );
-  }, [activeMailbox, normalizedQuery, queryClient, selectedMailboxId]);
+  }, [listCategory, normalizedQuery, queryClient, selectedMailboxId]);
 
   const selectedMessage = getSelectedMessage({
     activeMailbox,

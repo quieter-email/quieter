@@ -25,7 +25,10 @@ import {
   MailboxMessagesPanel,
   messagePanelsClassName,
 } from "@quieter/app/features/mailbox/components/mailbox-workspace/mailbox-messages-panel";
-import { useMailboxSearchActions } from "@quieter/app/features/mailbox/components/mailbox-workspace/use-mailbox-route-search";
+import {
+  useMailboxSearchActions,
+  useMailSearchFolder,
+} from "@quieter/app/features/mailbox/components/mailbox-workspace/use-mailbox-route-search";
 import {
   loadAssistantSidebar,
   loadCalendarWorkspace,
@@ -566,7 +569,7 @@ const MailboxWorkspaceContentInner = ({
   accountLabel,
   userId,
   sessionId: initialSessionId,
-  activeMailbox,
+  activeMailbox: browsingMailbox,
   chatId,
   chatHistory,
   composeSession,
@@ -616,6 +619,13 @@ const MailboxWorkspaceContentInner = ({
   const mailLayout = useMailLayout();
   const onePanelDesktop = mailLayout === "one-panel";
   const setMailboxSearch = useMailboxSearchActions();
+  const searchFolder = useMailSearchFolder();
+  const activeMailbox =
+    browsingMailbox !== null &&
+    searchQuery !== "" &&
+    selectedMailboxProvider !== "api"
+      ? (searchFolder ?? "inbox")
+      : browsingMailbox;
   const workspace = inboxRouteApi.useSearch({
     select: (search) => search.workspace,
   });
@@ -1504,7 +1514,7 @@ const MailboxWorkspaceContentInner = ({
                       onSelectView={onSelectView}
                       reconnectingMailboxId={reconnectingMailboxId}
                       searchQuery={searchQuery}
-                      selectedMailbox={mailViewActive ? activeMailbox : null}
+                      selectedMailbox={mailViewActive ? browsingMailbox : null}
                       isSnippetMailbox={isSnippetMailbox}
                       selectedMailboxId={selectedMailboxId}
                       selectedMailboxProvider={selectedMailboxProvider}

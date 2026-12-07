@@ -21,6 +21,10 @@ import {
 import type { ThreadPreloadCandidate } from "@quieter/app/lib/mail-cache-lifecycle";
 import { isSandboxMailboxId } from "@quieter/app/lib/sandbox-mailbox";
 import type { MailboxLabel } from "@quieter/mail/mailbox-organization";
+import {
+  getConversationPlacementCategory,
+  isIncomingConversationMessage,
+} from "@quieter/mail/messages";
 import { Button } from "@quieter/ui/button";
 import { cn } from "@quieter/ui/cn";
 import { mailListRowParts } from "@quieter/ui/mail-list-row";
@@ -62,6 +66,7 @@ type MessageListScrollPaneProps = {
   emptyAction?: ReactNode;
   gmailLabels: MailboxLabel[];
   gmailLabelsByMailboxId?: ReadonlyMap<string, MailboxLabel[]>;
+  isAllMailSearch: boolean;
   isPending: boolean;
   leadingRows?: ReactNode;
   list: MessageListProps;
@@ -77,6 +82,7 @@ export const MessageListScrollPane = ({
   emptyAction,
   gmailLabels,
   gmailLabelsByMailboxId,
+  isAllMailSearch,
   isPending,
   leadingRows,
   list,
@@ -86,6 +92,18 @@ export const MessageListScrollPane = ({
   showSelectionTray,
   threadedMessages,
 }: MessageListScrollPaneProps) => {
+  const actionMailbox = ({
+    anchorMessage,
+    messages,
+    threadLabelIds,
+  }: ThreadListEntry) =>
+    isAllMailSearch
+      ? getConversationPlacementCategory(
+          anchorMessage.threadHasIncoming ??
+            messages.some(isIncomingConversationMessage),
+          threadLabelIds
+        )
+      : list.activeMailbox;
   const queryClient = useQueryClient();
   const mobileDoneAction = useMobileDoneActionForViewport();
   const isLoadingEmptyMessages = threadedMessages.length === 0 && isPending;
@@ -916,7 +934,8 @@ export const MessageListScrollPane = ({
             return !visible || thread === undefined
               ? undefined
               : getMessageRowContextMenuTarget({
-                  activeMailbox: list.activeMailbox,
+                  activeMailbox: actionMailbox(thread),
+                  keepOpenOnPlacement: isAllMailSearch,
                   mailboxActions:
                     context?.mailboxActions ?? list.mailboxActions,
                   mailboxContext: context,
@@ -954,7 +973,8 @@ export const MessageListScrollPane = ({
               }
               return (
                 <MessageRow
-                  activeMailbox={list.activeMailbox}
+                  activeMailbox={actionMailbox(thread)}
+                  keepOpenOnPlacement={isAllMailSearch}
                   badge={context?.badge}
                   className="absolute top-0 left-0 w-full"
                   dataIndex={virtualItem.index}

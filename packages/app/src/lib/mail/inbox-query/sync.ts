@@ -46,6 +46,7 @@ import {
   isManagedSandboxMailboxId,
   isSandboxMailboxId,
 } from "@quieter/app/lib/sandbox-mailbox";
+import type { MailListCategory } from "@quieter/mail/data-plane";
 import { infiniteQueryOptions, queryOptions } from "@tanstack/react-query";
 import type { QueryClient, QueryPersister } from "@tanstack/react-query";
 
@@ -97,7 +98,7 @@ export const fetchMessagesPage = async ({
     : OTHER_MESSAGE_PAGE_SIZE,
 }: {
   mailboxId: string;
-  mailbox: MailboxCategory;
+  mailbox: MailListCategory;
   pageToken?: string;
   searchQuery?: string | null;
   signal?: AbortSignal;
@@ -204,7 +205,7 @@ const beginRefresh = (
 const refreshMessagesPages = async (
   queryClient: QueryClient,
   mailboxId: string,
-  mailbox: MailboxCategory,
+  mailbox: MailListCategory,
   searchQuery: string | null | undefined,
   options: RefreshLoadedMessagesPagesOptions,
   operation: RefreshOperation
@@ -423,7 +424,7 @@ const refreshMessagesPages = async (
 export const refreshLoadedMessagesPages = async (
   queryClient: QueryClient,
   mailboxId: string,
-  mailbox: MailboxCategory,
+  mailbox: MailListCategory,
   searchQuery?: string | null,
   options: RefreshLoadedMessagesPagesOptions = {}
 ) => {
@@ -635,7 +636,7 @@ export const applyMailboxSyncDelta = async (
 const syncOwnedMessages = async (
   queryClient: QueryClient,
   mailboxId: string,
-  mailbox: MailboxCategory,
+  mailbox: MailListCategory,
   searchQuery: string | null | undefined,
   signal: AbortSignal,
   operation: RefreshOperation
@@ -654,6 +655,7 @@ const syncOwnedMessages = async (
   }
 
   if (
+    mailbox === "all" ||
     mailbox === "drafts" ||
     mailbox === "later" ||
     normalizeSearchQuery(searchQuery)
@@ -803,7 +805,7 @@ const syncOwnedMessages = async (
 export const syncMessages = async (
   queryClient: QueryClient,
   mailboxId: string,
-  mailbox: MailboxCategory,
+  mailbox: MailListCategory,
   searchQuery?: string | null,
   signal?: AbortSignal
 ) => {
@@ -839,6 +841,7 @@ export const syncCachedMailboxWindows = async (
   const windows = getCachedMessagesQueries(queryClient, mailboxId).filter(
     ({ data, mailbox, searchQuery }) =>
       searchQuery === undefined &&
+      mailbox !== "all" &&
       mailbox !== "later" &&
       mailbox !== "drafts" &&
       data?.pages[0]?.historyId !== undefined &&
@@ -864,7 +867,7 @@ export const syncCachedMailboxWindows = async (
 
 export const messagesQueryOptions = (
   mailboxId: string,
-  mailbox: MailboxCategory,
+  mailbox: MailListCategory,
   searchQuery?: string | null,
   enabled = true,
   ownsLiveSync = false
@@ -943,7 +946,7 @@ export const messagesQueryOptions = (
 export const liveSyncQueryOptions = (
   queryClient: QueryClient,
   mailboxId: string,
-  mailbox: MailboxCategory,
+  mailbox: MailListCategory,
   searchQuery?: string | null,
   enabled = true
 ) =>

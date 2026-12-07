@@ -16,7 +16,6 @@ import { isMessageUnread, MAILBOX_LABELS } from "@quieter/app/lib/mail";
 import type {
   MailLabelListItem,
   ListMessagesPageResult,
-  MailboxCategory,
   MessageInspectorResult,
   MessageListItem,
   ThreadMessagesResult,
@@ -27,6 +26,7 @@ import {
   DEMO_MAILBOX_ID,
   LANDING_DEMO_MAILBOX_ID,
 } from "@quieter/app/lib/sandbox-mailbox";
+import type { MailListCategory } from "@quieter/mail/data-plane";
 import { getMailboxCapabilities } from "@quieter/mail/data-plane";
 import type { MailboxLabelColor } from "@quieter/mail/mailbox-organization";
 import type { QueryClient } from "@tanstack/react-query";
@@ -581,7 +581,7 @@ export const listDemoMessages = ({
   query,
 }: {
   mailboxId?: string;
-  category: MailboxCategory;
+  category: MailListCategory;
   maxResults?: number;
   pageToken?: string;
   query?: string;

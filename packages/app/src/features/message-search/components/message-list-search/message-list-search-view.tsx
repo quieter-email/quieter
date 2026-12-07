@@ -32,6 +32,8 @@ export const MessageListSearchView = ({
     availableFilterOptions,
     canInterpret,
     canOpenFilters,
+    canSearchImportant,
+    canSelectSearchFolder,
     clearFilters,
     clearSearch,
     closeFilter,
@@ -58,6 +60,7 @@ export const MessageListSearchView = ({
     removeFilter,
     resetFilter,
     runSearch,
+    searchFolder,
     searchScopeLabel,
     selectFilter,
     selectSearchFolder,
@@ -71,7 +74,9 @@ export const MessageListSearchView = ({
     userLabels,
   } = controller;
 
-  const filterCount = appliedFilters.length;
+  const filterCount =
+    appliedFilters.length +
+    Number(canSelectSearchFolder && searchFolder !== undefined);
   const hasSearch =
     currentState.text.length > 0 || filterCount > 0 || draftFilters.length > 0;
   const filterButtonLabel =
@@ -85,7 +90,7 @@ export const MessageListSearchView = ({
         <div className="relative min-w-0 flex-1" ref={fieldRef}>
           <InputGroup chrome="toolbar">
             <Input
-              aria-label={`Search ${searchScopeLabel}`}
+              aria-label={`Search ${searchFolder === undefined ? "all mail" : searchScopeLabel}`}
               autoCapitalize="off"
               autoComplete="off"
               autoCorrect="off"
@@ -95,7 +100,7 @@ export const MessageListSearchView = ({
                 updateSearchText(event.currentTarget.value);
               }}
               onKeyDown={handleTextInputKeyDown}
-              placeholder={`Search ${searchScopeLabel}`}
+              placeholder={`Search ${searchFolder === undefined ? "all mail" : searchScopeLabel}`}
               ref={textInputRef}
               spellCheck={false}
               type="text"
@@ -203,6 +208,7 @@ export const MessageListSearchView = ({
           </InputGroup>
           <MessageListSearchDropdown
             appliedFilters={appliedFilters}
+            canSearchImportant={canSearchImportant}
             draftFilters={draftFilters}
             editingFilterId={editingFilterId}
             filterOptions={availableFilterOptions}
@@ -220,8 +226,13 @@ export const MessageListSearchView = ({
             onResetFilter={resetFilter}
             onRunSearch={runSearch}
             onSelectFilter={selectFilter}
+            onSelectFolder={
+              canSelectSearchFolder ? selectSearchFolder : undefined
+            }
             onToggleLabel={toggleLabelToken}
             onUpdateFilter={updateFilter}
+            searchFolder={searchFolder}
+            searchScopeLabel={searchScopeLabel}
             userLabels={userLabels}
           />
         </div>
