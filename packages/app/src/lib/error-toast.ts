@@ -83,5 +83,9 @@ export const toastError = (
   if (report) {
     reportActionError(error, { boundary });
   }
-  toast.error(message, toastOptions);
+  if (toastOptions === undefined) {
+    toast.error(message);
+  } else {
+    toast.error(message, toastOptions);
+  }
 };
