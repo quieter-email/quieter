@@ -195,6 +195,7 @@ export const SidebarLabelNav = ({
         mailbox: selectedMailbox ?? "inbox",
         mailboxId,
         messageId: null,
+        searchFolder: null,
         view: "inbox",
         workspace: null,
       };

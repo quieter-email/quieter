@@ -7,6 +7,7 @@ import { toastError } from "@quieter/app/lib/error-toast";
 import { inboxRouteApi } from "@quieter/app/lib/route-apis";
 import { mailboxSearchSchema } from "@quieter/app/route-search";
 import type { CalendarView } from "@quieter/calendar";
+import type { MailCategory } from "@quieter/mail/data-plane";
 import { serializeStructuredSearchState } from "@quieter/mail/search";
 import { captureException } from "@sentry/react";
 import { useNavigate, useRouter } from "@tanstack/react-router";
@@ -214,6 +215,7 @@ export type MailboxSearchPatch = {
   reminderId?: string | null;
   threadId?: string | null;
   query?: string | null;
+  searchFolder?: MailCategory | null;
   view?: MailboxWorkspaceView;
   workspace?: "calendar" | null;
 };
@@ -230,6 +232,7 @@ export const getLabelSearchPatch = (
     filters: [{ type: "label", value: labelName }],
     text: "",
   }),
+  searchFolder: null,
   threadId: null,
   view: "inbox",
   workspace: null,
@@ -256,6 +259,7 @@ export type MailboxRouteState = {
   messageId?: string;
   reminderId?: string;
   query: string;
+  searchFolder?: MailCategory;
   threadId?: string;
   view?: MailboxWorkspaceView;
   workspace?: "calendar";
@@ -313,6 +317,12 @@ export const applyMailboxSearchPatch = (
     threadId,
     view: patch.view ?? state.view,
   };
+  if (next.query !== "") {
+    next.searchFolder =
+      patch.searchFolder === undefined
+        ? state.searchFolder
+        : (patch.searchFolder ?? undefined);
+  }
   for (const field of [
     "calendarConnectionId",
     "calendarDate",
@@ -471,6 +481,7 @@ export const useMailSubviewNavigation = () => {
       mailto: null,
       messageId: previous?.messageId ?? null,
       query: previous?.query ?? search.query,
+      searchFolder: previous ? (previous.searchFolder ?? null) : undefined,
       threadId: previous?.threadId ?? null,
       view: previous?.view ?? "inbox",
       workspace: previous?.workspace ?? null,
@@ -491,6 +502,11 @@ export const useMailboxMessageId = () =>
 export const useMailboxThreadId = () =>
   inboxRouteApi.useSearch({
     select: (search) => search.threadId,
+  });
+
+export const useMailSearchFolder = () =>
+  inboxRouteApi.useSearch({
+    select: (search) => (search.query ? search.searchFolder : undefined),
   });
 
 export const useMailWorkspaceRouteSearch = () => {

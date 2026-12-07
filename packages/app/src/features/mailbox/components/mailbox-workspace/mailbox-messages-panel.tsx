@@ -14,6 +14,7 @@ import {
   useMailboxMessageId,
   useMailboxSearchActions,
   useMailboxThreadId,
+  useMailSearchFolder,
 } from "@quieter/app/features/mailbox/components/mailbox-workspace/use-mailbox-route-search";
 import { useRecordRecentConversation } from "@quieter/app/features/mailbox/components/recent-conversations-provider";
 import { MessageList } from "@quieter/app/features/message-list/components/message-list";
@@ -91,6 +92,11 @@ export const MailboxMessagesPanel = ({
   const setMailboxSearch = useMailboxSearchActions();
   const router = useRouter();
   const normalizedSearchQuery = searchQuery.trim();
+  const searchFolder = useMailSearchFolder();
+  const isAllMailSearch =
+    normalizedSearchQuery !== "" &&
+    mailboxProvider !== "api" &&
+    searchFolder === undefined;
   const isMessageRouteOpen =
     activeMailbox !== "drafts" && (messageId?.trim() ?? "") !== "";
   const [shouldFocusMessageView, setShouldFocusMessageView] = useState(false);
@@ -193,13 +199,14 @@ export const MailboxMessagesPanel = ({
     nextMessageId: string,
     nextThreadId?: string | null
   ) => {
+    const draftMessage = flattenedMessages.find(
+      (message) => message.id === nextMessageId && message.draftId !== undefined
+    );
+    if (draftMessage !== undefined) {
+      openDraft(draftMessage);
+      return;
+    }
     if (activeMailbox === "drafts") {
-      const draftMessage = flattenedMessages.find(
-        (message) => message.id === nextMessageId
-      );
-      if (draftMessage) {
-        openDraft(draftMessage);
-      }
       return;
     }
 
@@ -420,6 +427,7 @@ export const MailboxMessagesPanel = ({
             composeSenderMailbox={senderMailbox}
             currentUserEmail={currentUserEmail}
             focusOnOpen={shouldFocusMessageView || focusOnOpen === true}
+            isAllMailSearch={isAllMailSearch}
             mailboxId={mailboxId}
             mailboxProvider={mailboxProvider}
             mailboxActions={mailboxActions}

@@ -132,7 +132,7 @@ export const searchFilterOptions: readonly {
 ];
 
 export const getConflictingSearchScope = (
-  category: MailCategory,
+  category: MailCategory | undefined,
   filter: SearchFilterChip
 ): MailCategory | null => {
   if (filter.type !== "is" || filter.negated === true) {
@@ -143,13 +143,19 @@ export const getConflictingSearchScope = (
     case "trash":
     case "inbox": {
       return category === filter.value ||
-        (filter.value === "inbox" && ["unread", "important"].includes(category))
+        (filter.value === "inbox" &&
+          (category === undefined ||
+            category === "unread" ||
+            category === "important"))
         ? null
         : filter.value;
     }
     case "outbound":
     case "sent": {
-      return ["sent", "spam", "trash"].includes(category) ? null : "sent";
+      return category === undefined ||
+        ["sent", "spam", "trash"].includes(category)
+        ? null
+        : "sent";
     }
     case "inbound": {
       return category === "sent" ? "inbox" : null;

@@ -5,16 +5,17 @@ import {
 } from "@quieter/app/lib/mail";
 import type {
   ListMessagesPageResult,
-  MailboxCategory,
   MessageListItem,
   ThreadMessagesResult,
 } from "@quieter/app/lib/mail";
+import type { MailListCategory } from "@quieter/mail/data-plane";
+import { isIncomingConversationMessage } from "@quieter/mail/messages";
 import { parseStructuredSearchQuery } from "@quieter/mail/search";
 
 export const listDemoMail = (
   messages: MessageListItem[],
   input: {
-    category: MailboxCategory;
+    category: MailListCategory;
     historyId: string;
     labels: readonly { id: string; name: string }[];
     maxResults?: number;
@@ -66,7 +67,7 @@ export const listDemoMail = (
       .filter((message) => isMessageInMailbox(message, "later"))
       .map((message) => message.threadId)
   );
-  const matching = messages
+  let matching = messages
     .map((message) => ({
       ...message,
       threadInboxIncomingMessageIds:
@@ -139,8 +140,24 @@ export const listDemoMail = (
                 isMessageInMailbox(message, "done") &&
                 !inboxThreads.has(message.threadId) &&
                 !snoozedThreads.has(message.threadId),
+              inbound:
+                message.direction !== "outbound" &&
+                message.labelIds?.some(
+                  (label) =>
+                    label === MAILBOX_LABELS.sent ||
+                    label === MAILBOX_LABELS.drafts
+                ) !== true,
+              inbox: isMessageInMailbox(message, "inbox"),
               later: isMessageInMailbox(message, "later"),
+              outbound:
+                message.direction === "outbound" ||
+                message.labelIds?.some(
+                  (label) =>
+                    label === MAILBOX_LABELS.sent ||
+                    label === MAILBOX_LABELS.drafts
+                ) === true,
               read: !isMessageUnread(message),
+              sent: isMessageInMailbox(message, "sent"),
               spam: message.labelIds?.includes(MAILBOX_LABELS.spam) ?? false,
               trash: message.labelIds?.includes(MAILBOX_LABELS.trash) ?? false,
               unread: isMessageUnread(message),
@@ -183,21 +200,46 @@ export const listDemoMail = (
         return filter.negated === true ? !matched : matched;
       });
     });
+  if (input.category === "all") {
+    const publishedThreadIds = new Set(
+      matching
+        .filter((message) => !isMessageInMailbox(message, "drafts"))
+        .map(({ threadId }) => threadId)
+    );
+    matching = matching.filter(
+      (message) =>
+        !isMessageInMailbox(message, "drafts") ||
+        !publishedThreadIds.has(message.threadId)
+    );
+  }
+  const draftResultThreads = new Set(
+    matching
+      .filter((message) => isMessageInMailbox(message, "drafts"))
+      .map(({ threadId }) => threadId)
+  );
   const threadSummaries = new Map<
     string,
-    { attachmentNames: string[]; labelIds: Set<string>; messageCount: number }
+    {
+      attachmentNames: string[];
+      hasIncoming: boolean;
+      labelIds: Set<string>;
+      messageCount: number;
+    }
   >();
   for (const message of messages) {
     const summary = threadSummaries.get(message.threadId) ?? {
       attachmentNames: [],
+      hasIncoming: false,
       labelIds: new Set<string>(),
       messageCount: 0,
     };
     for (const id of message.labelIds ?? []) {
       summary.labelIds.add(id);
     }
+    summary.hasIncoming ||= isIncomingConversationMessage(message);
     if (
       input.category === "drafts" ||
+      draftResultThreads.has(message.threadId) ||
       message.labelIds?.includes(MAILBOX_LABELS.drafts) !== true
     ) {
       summary.attachmentNames.push(
@@ -216,6 +258,7 @@ export const listDemoMail = (
       ...message,
       threadAttachmentCount: summary?.attachmentNames.length,
       threadAttachmentNames: summary?.attachmentNames,
+      threadHasIncoming: summary?.hasIncoming,
       threadLabelIds: [...(summary?.labelIds ?? [])],
       threadMessageCount: summary?.messageCount,
     };

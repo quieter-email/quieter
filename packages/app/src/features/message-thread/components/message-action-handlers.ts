@@ -66,6 +66,7 @@ const runPlacementAction = async (
 export const createMailboxThreadMessageActionHandlers = ({
   activeMailbox,
   conversationFolder,
+  keepOpenOnPlacement = false,
   mailboxActions,
   onBackToList,
   onCloseExcluded,
@@ -79,6 +80,7 @@ export const createMailboxThreadMessageActionHandlers = ({
 }: {
   activeMailbox?: MailboxCategory;
   conversationFolder?: MailConversationFolder;
+  keepOpenOnPlacement?: boolean;
   mailboxActions: MailboxActions;
   onBackToList?: () => void;
   onCloseExcluded?: () => void;
@@ -103,7 +105,10 @@ export const createMailboxThreadMessageActionHandlers = ({
           ) => {
             try {
               await mailboxActions.applyThreadSnooze(threadId, command);
-              if (command.kind === "return-now" || command.kind === "cancel") {
+              if (
+                !keepOpenOnPlacement &&
+                (command.kind === "return-now" || command.kind === "cancel")
+              ) {
                 onBackToList?.();
               }
             } catch (error) {
@@ -143,8 +148,10 @@ export const createMailboxThreadMessageActionHandlers = ({
                 });
               },
               successMessage,
-              onBackToList ??
-                (activeMailbox === "inbox" ? onCloseExcluded : undefined),
+              keepOpenOnPlacement
+                ? undefined
+                : (onBackToList ??
+                    (activeMailbox === "inbox" ? onCloseExcluded : undefined)),
               "mail-placement"
             );
           },
@@ -154,8 +161,10 @@ export const createMailboxThreadMessageActionHandlers = ({
                 await mailboxActions.returnThreadToInbox(threadId, undo);
               },
               "Conversation returned to Inbox.",
-              onBackToList ??
-                (activeMailbox === "done" ? onCloseExcluded : undefined),
+              keepOpenOnPlacement
+                ? undefined
+                : (onBackToList ??
+                    (activeMailbox === "done" ? onCloseExcluded : undefined)),
               "mail-placement"
             );
           },

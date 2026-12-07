@@ -1,4 +1,5 @@
 import type { MailboxCategory } from "@quieter/app/lib/mail";
+import type { MailListCategory } from "@quieter/mail/data-plane";
 import {
   parseStructuredSearchQuery,
   serializeStructuredSearchState,
@@ -15,7 +16,7 @@ export const normalizeSearchQuery = (
 
 export const getMessagesQueryKey = (
   mailboxId: string,
-  mailbox: MailboxCategory,
+  mailbox: MailListCategory,
   searchQuery?: string | null
 ) =>
   [
@@ -57,7 +58,7 @@ export const isRetainedFilter = (
 
 export const getLiveSyncQueryKey = (
   mailboxId: string,
-  mailbox: MailboxCategory,
+  mailbox: MailListCategory,
   searchQuery?: string | null
 ) =>
   [

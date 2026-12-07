@@ -58,6 +58,7 @@ import { orpc } from "@quieter/app/lib/orpc";
 import { isSandboxMailboxId } from "@quieter/app/lib/sandbox-mailbox";
 import {
   getMailConversationFolder,
+  getConversationPlacementCategory,
   isIncomingConversationMessage,
 } from "@quieter/mail/messages";
 import { isMailSnoozeLiveStatus } from "@quieter/mail/snooze";
@@ -128,7 +129,7 @@ const MessageViewContent = (props: MessageViewContentProps) => {
     snooze?: MailSnoozeState;
   }>({ action: "snooze", open: false });
   const {
-    activeMailbox,
+    activeMailbox: listMailbox,
     apiSource,
     apiSourceAction,
     areLabelsError,
@@ -147,6 +148,7 @@ const MessageViewContent = (props: MessageViewContentProps) => {
     hotkeyLinkedDraftMessage,
     hotkeyMessage,
     isBodyRefreshPending,
+    isAllMailSearch,
     isSingleMessageThread,
     isThreadActionPending,
     bodyLoadState,
@@ -170,6 +172,14 @@ const MessageViewContent = (props: MessageViewContentProps) => {
     viewRef,
     visibleMessages,
   } = props;
+  const activeMailbox =
+    isAllMailSearch === true
+      ? getConversationPlacementCategory(
+          message.threadHasIncoming ??
+            visibleMessages.some(isIncomingConversationMessage),
+          threadLabelIds
+        )
+      : listMailbox;
   const senderDomain = composeSenderMailbox?.senderDomain ?? null;
   const [threadScope, setThreadScope] = useState({
     threadId: message.threadId,
@@ -370,6 +380,7 @@ const MessageViewContent = (props: MessageViewContentProps) => {
   const threadActions = createMailboxThreadMessageActionHandlers({
     activeMailbox,
     conversationFolder: getMailConversationFolder(currentMessage),
+    keepOpenOnPlacement: isAllMailSearch,
     mailboxActions,
     onBackToList,
     restoreTrashLabel:

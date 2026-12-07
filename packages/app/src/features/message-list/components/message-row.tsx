@@ -154,6 +154,7 @@ type MessageRowProps = {
   /** How touch phones reach Done; undefined keeps the hover and focus action. */
   mobileDoneAction?: "button" | "swipe";
   offsetY: number;
+  keepOpenOnPlacement?: boolean;
   onCloseExcluded?: () => void;
   onFilterByLabel?: MessageListProps["onFilterByLabel"];
   onOpenDraft: MessageListProps["onOpenDraft"];
@@ -200,6 +201,7 @@ const createRowThreadActions = ({
   mailboxActions,
   mailboxContext,
   mailboxProvider,
+  keepOpenOnPlacement,
   onCloseExcluded,
   onOpenDraft,
   showDoneFeedback,
@@ -209,6 +211,7 @@ const createRowThreadActions = ({
   mailboxActions: MessageListProps["mailboxActions"];
   mailboxContext?: MessageListMailboxContext;
   mailboxProvider: MessageListProps["mailboxProvider"];
+  keepOpenOnPlacement?: boolean;
   onCloseExcluded?: () => void;
   onOpenDraft: MessageListProps["onOpenDraft"];
   showDoneFeedback?: boolean;
@@ -218,8 +221,9 @@ const createRowThreadActions = ({
   return {
     rowMailboxActions,
     threadActions: createMailboxThreadMessageActionHandlers({
-      activeMailbox,
+      activeMailbox: anchorMessage.draftId ? "drafts" : activeMailbox,
       conversationFolder: getMailConversationFolder(anchorMessage),
+      keepOpenOnPlacement,
       mailboxActions: rowMailboxActions,
       onCloseExcluded,
       onOpenDraft,
@@ -242,6 +246,7 @@ export const getMessageRowContextMenuTarget = ({
   mailboxContextsByThreadId,
   mailboxId,
   mailboxProvider,
+  keepOpenOnPlacement,
   onCloseExcluded,
   onOpenDraft,
   onThreadSnooze,
@@ -254,6 +259,7 @@ export const getMessageRowContextMenuTarget = ({
   mailboxContextsByThreadId?: MessageListProps["mailboxContextsByThreadId"];
   mailboxId: string;
   mailboxProvider: MessageListProps["mailboxProvider"];
+  keepOpenOnPlacement?: boolean;
   onCloseExcluded?: () => void;
   onOpenDraft: MessageListProps["onOpenDraft"];
   onThreadSnooze: (thread: ThreadListEntry) => void;
@@ -269,6 +275,7 @@ export const getMessageRowContextMenuTarget = ({
     actions: createRowThreadActions({
       activeMailbox,
       anchorMessage,
+      keepOpenOnPlacement,
       mailboxActions,
       mailboxContext,
       mailboxProvider,
@@ -281,7 +288,7 @@ export const getMessageRowContextMenuTarget = ({
     isThreadActionPending: pendingActions.isThreadActionPending(
       thread.threadId
     ),
-    mailbox: activeMailbox,
+    mailbox: anchorMessage.draftId ? "drafts" : activeMailbox,
     mailboxContextsByThreadId,
     mailboxId,
     message: { ...anchorMessage, threadIsImportant: thread.isImportant },
@@ -500,6 +507,7 @@ type MessageRowSurfaceProps = {
   mailboxId: string;
   mailboxProvider: MessageListProps["mailboxProvider"];
   mobileDoneAction?: MessageRowProps["mobileDoneAction"];
+  keepOpenOnPlacement?: boolean;
   onCloseExcluded?: () => void;
   onKeyboardOpen?: () => void;
   onFilterByLabel?: MessageListProps["onFilterByLabel"];
@@ -537,6 +545,7 @@ const MessageRowSurface = ({
   mailboxId,
   mailboxProvider,
   mobileDoneAction,
+  keepOpenOnPlacement,
   onCloseExcluded,
   onKeyboardOpen,
   onFilterByLabel,
@@ -591,6 +600,7 @@ const MessageRowSurface = ({
   const { rowMailboxActions, threadActions } = createRowThreadActions({
     activeMailbox,
     anchorMessage,
+    keepOpenOnPlacement,
     mailboxActions,
     mailboxContext,
     mailboxProvider,
@@ -618,6 +628,8 @@ const MessageRowSurface = ({
   const placementLabel = `${returnsToInbox ? "Return conversation to Inbox" : "Mark conversation Done"}${rowMailboxActions.placementScope === "shared" ? " for everyone" : ""}`;
   const showPlacement =
     placementAction !== undefined &&
+    (anchorMessage.threadHasIncoming ??
+      anchorMessage.labelIds?.includes(MAILBOX_LABELS.sent) !== true) &&
     !["drafts", "spam", "trash", "sent"].includes(activeMailbox);
   const placementButtonProps = {
     "aria-label": placementLabel,
@@ -891,7 +903,8 @@ const MessageRowContent = ({
   ...props
 }: MessageRowContentProps) => {
   const { anchorMessage } = thread;
-  const isDraftMailbox = activeMailbox === "drafts";
+  const isDraftMailbox =
+    activeMailbox === "drafts" || Boolean(anchorMessage.draftId);
   const subject = getMessageRowSubject(anchorMessage);
   const { senderEmail, senderInitial, senderLabel } = getMessageRowSender(
     anchorMessage,
@@ -909,7 +922,7 @@ const MessageRowContent = ({
     <MessageRowSurface
       {...props}
       key={props.mobileDoneAction}
-      activeMailbox={activeMailbox}
+      activeMailbox={isDraftMailbox ? "drafts" : activeMailbox}
       anchorMessage={anchorMessage}
       date={formatMessageListDate(anchorMessage)}
       isActive={isActive}

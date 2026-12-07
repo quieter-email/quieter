@@ -26,6 +26,7 @@ import {
   serializeStructuredSearchFilterToken,
 } from "@quieter/app/features/message-search/state/message-list-search-state";
 import type { SearchFilterChip } from "@quieter/app/features/message-search/state/message-list-search-state";
+import type { MailCategory } from "@quieter/mail/data-plane";
 import type { MailboxLabel } from "@quieter/mail/mailbox-organization";
 import { parseAbsoluteDate } from "@quieter/mail/search";
 import { ActionFooter } from "@quieter/ui/action-footer";
@@ -65,6 +66,20 @@ const filterGroups: readonly {
     types: ["subject", "content", "filename", "has", "header"],
   },
   { icon: Tag01Icon, label: "Labels", types: ["label"] },
+];
+
+const searchFolders: readonly {
+  category?: MailCategory;
+  label: string;
+}[] = [
+  { label: "All mail" },
+  { category: "inbox", label: "Inbox" },
+  { category: "done", label: "Done" },
+  { category: "sent", label: "Sent" },
+  { category: "later", label: "Later" },
+  { category: "important", label: "Important" },
+  { category: "unread", label: "Unread" },
+  { category: "drafts", label: "Drafts" },
 ];
 
 const filterRowNames = {
@@ -391,8 +406,12 @@ type MessageListSearchDropdownProps = {
   onResetFilter: (id: string) => void;
   onRunSearch: () => void;
   onSelectFilter: (filter: SearchFilterChip) => void;
+  onSelectFolder?: (folder: MailCategory | undefined) => void;
   onToggleLabel: (labelName: string) => void;
   onUpdateFilter: (id: string, filter: SearchFilterChip) => void;
+  searchFolder?: MailCategory;
+  searchScopeLabel: string;
+  canSearchImportant: boolean;
   userLabels: readonly MailboxLabel[];
 };
 
@@ -400,6 +419,7 @@ const MotionPopupMenuSurface = m.create(PopupMenuSurface);
 
 const MessageListSearchDropdownContent = ({
   appliedFilters,
+  canSearchImportant,
   draftFilters,
   editingFilterId,
   filterOptions,
@@ -416,10 +436,15 @@ const MessageListSearchDropdownContent = ({
   onResetFilter,
   onRunSearch,
   onSelectFilter,
+  onSelectFolder,
   onToggleLabel,
   onUpdateFilter,
+  searchFolder,
+  searchScopeLabel,
   userLabels,
 }: Omit<MessageListSearchDropdownProps, "isOpen">) => {
+  const hasFolderFilter =
+    onSelectFolder !== undefined && searchFolder !== undefined;
   const [expandedGroup, setExpandedGroup] = useState<string | null>(null);
   const popupRef = useRef<HTMLDivElement>(null);
   const appliedById = new Map(
@@ -600,15 +625,52 @@ const MessageListSearchDropdownContent = ({
       transition={{ duration: 0.1, ease: "easeOut" }}
     >
       <div className="min-h-0 flex-1 overflow-x-hidden overflow-y-auto overscroll-contain">
-        {appliedFilters.length > 0 && (
+        {onSelectFolder !== undefined && (
+          <div>
+            <FilterMenuRow
+              expanded={expandedGroup === "Folder"}
+              hint={searchScopeLabel}
+              icon={
+                <Icon aria-hidden icon={Mail01Icon} size={14} tone="muted" />
+              }
+              label="Folder"
+              onClick={() => {
+                setExpandedGroup(expandedGroup === "Folder" ? null : "Folder");
+              }}
+            />
+            {expandedGroup === "Folder" && (
+              <div className="ms-4">
+                {searchFolders
+                  .filter(
+                    ({ category }) =>
+                      category !== "important" || canSearchImportant
+                  )
+                  .map(({ category, label }) => (
+                    <FilterMenuRow
+                      icon={null}
+                      key={label}
+                      label={label}
+                      onClick={() => {
+                        onSelectFolder(category);
+                      }}
+                      pressed={searchFolder === category}
+                    />
+                  ))}
+              </div>
+            )}
+          </div>
+        )}
+        {(appliedFilters.length > 0 || hasFolderFilter) && (
           <div>
             <div className="flex items-center justify-between pe-2.5">
               <PopupMenuGroupLabel>Applied</PopupMenuGroupLabel>
-              {draftFilters.length > 0 && (
+              {(draftFilters.length > 0 || hasFolderFilter) && (
                 <Button
                   onClick={() => {
                     onClearFilters();
-                    restoreRowFocus();
+                    if (!hasFolderFilter) {
+                      restoreRowFocus();
+                    }
                   }}
                   size="text"
                   variant="ghost"
