@@ -140,6 +140,8 @@ flowchart TB
 | `MailOutboundFeedbackDeadLetterQueue` | `sst.aws.Queue` | — | Lambda async failure destination | CloudWatch alarm | 14-day retention, deliberately no consumer, so it generates no polling traffic. |
 | Receipt rule set `quieter-mail` | managed by app code via `MAIL_RECEIPT_*` env | — | Per verified domain | SES receiving | Wires sender domains to bucket + topic + role. |
 
+To inspect or upgrade a managed domain's signing key, follow the [DKIM upgrade runbook](managed-domain-dkim.md).
+
 ### Data stores
 
 | Store | Owner | Contents | Lifetime |
