@@ -16,6 +16,7 @@ import { buttonVariants } from "./button";
 import { Icon } from "./icon";
 import { popupSurfaceClassName } from "./popup-surface";
 import { DEFAULT_TOAST_TIMEOUT, toastManager } from "./toast";
+import type { ToastData } from "./toast";
 
 const ToastIcon = ({ type }: { type: string | undefined }) => {
   if (type === "success") {
@@ -61,7 +62,11 @@ const ToastIcon = ({ type }: { type: string | undefined }) => {
   return null;
 };
 
-const ToastItem = ({ toast: item }: { toast: Toast.Root.ToastObject }) => {
+const ToastItem = ({
+  toast: item,
+}: {
+  toast: Toast.Root.ToastObject<ToastData>;
+}) => {
   const previousTypeRef = useRef(item.type);
   const previousUpdateKeyRef = useRef(item.updateKey ?? 0);
   const [shakeGeneration, setShakeGeneration] = useState(0);
@@ -70,6 +75,7 @@ const ToastItem = ({ toast: item }: { toast: Toast.Root.ToastObject }) => {
     const updateKey = item.updateKey ?? 0;
 
     if (
+      item.data?.animateOnUpdate !== false &&
       updateKey > previousUpdateKeyRef.current &&
       item.type === previousTypeRef.current
     ) {
@@ -78,7 +84,7 @@ const ToastItem = ({ toast: item }: { toast: Toast.Root.ToastObject }) => {
 
     previousTypeRef.current = item.type;
     previousUpdateKeyRef.current = updateKey;
-  }, [item.type, item.updateKey]);
+  }, [item.data?.animateOnUpdate, item.type, item.updateKey]);
 
   return (
     <Toast.Root

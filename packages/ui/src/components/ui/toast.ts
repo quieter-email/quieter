@@ -3,7 +3,9 @@
 import { Toast } from "@base-ui/react/toast";
 import type { ReactNode } from "react";
 
-export const toastManager = Toast.createToastManager();
+export type ToastData = { animateOnUpdate?: boolean };
+
+export const toastManager = Toast.createToastManager<ToastData>();
 
 export const DEFAULT_TOAST_TIMEOUT = 4000;
 
@@ -23,9 +25,11 @@ export type ToastAction = {
 
 export type ToastOptions = {
   action?: ToastAction;
+  animateOnUpdate?: boolean;
   description?: ReactNode;
   duration?: number;
   id?: string;
+  onClose?: () => void;
 };
 
 type PromiseMessage<T> =
@@ -60,8 +64,10 @@ const toAddOptions = (
     disabled: options.action.disabled,
     onClick: options.action.onClick,
   },
+  data: { animateOnUpdate: options.animateOnUpdate },
   description: options.description,
   id: options.id ?? toastIdFor(type, title, options.description),
+  onClose: options.onClose,
   timeout:
     type === "loading"
       ? (options.duration ?? 0)
@@ -81,7 +87,9 @@ const toUpdateOptions = (options: string | ToastOptions) => {
       disabled: options.action.disabled,
       onClick: options.action.onClick,
     },
+    data: { animateOnUpdate: options.animateOnUpdate },
     description: options.description,
+    onClose: options.onClose,
     timeout: options.duration ?? DEFAULT_TOAST_TIMEOUT,
   };
 };

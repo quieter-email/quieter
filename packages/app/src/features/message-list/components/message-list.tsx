@@ -20,8 +20,11 @@ import {
   isCharacterShortcut,
   KEYBOARD_SHORTCUTS,
 } from "@quieter/app/features/hotkeys/domain/keyboard-shortcuts";
-import { toastMailActionResult } from "@quieter/app/features/mailbox/components/mail-action-undo";
-import type { MailUndoTicket } from "@quieter/app/features/mailbox/components/mail-action-undo";
+import { beginMailActionFeedback } from "@quieter/app/features/mailbox/components/mail-action-undo";
+import type {
+  MailActionKind,
+  MailUndoTicket,
+} from "@quieter/app/features/mailbox/components/mail-action-undo";
 import { getPlacementLimitReason } from "@quieter/app/features/mailbox/components/mailbox-action-handlers";
 import type { BulkConversationOutcome } from "@quieter/app/features/mailbox/components/mailbox-action-handlers";
 import { useMailboxSearchActions } from "@quieter/app/features/mailbox/components/mailbox-workspace/use-mailbox-route-search";
@@ -124,18 +127,8 @@ const threadActionSuccessMessage = {
     `${threads.length} ${threads.length === 1 ? "draft" : "drafts"} deleted.`,
   markRead: (threads: ThreadListEntry[]) =>
     `${formatConversationCount(threads.length)} marked as Read.`,
-  markSpam: (threads: ThreadListEntry[]) =>
-    `${formatConversationCount(threads.length)} marked as Spam.`,
   markUnread: (threads: ThreadListEntry[]) =>
     `${formatConversationCount(threads.length)} marked as Unread.`,
-  moveToInbox: (threads: ThreadListEntry[]) =>
-    `${formatConversationCount(threads.length)} moved to Inbox.`,
-  moveToTrash: (threads: ThreadListEntry[]) =>
-    `${formatConversationCount(threads.length)} moved to Trash.`,
-  restoreFromTrash: (threads: ThreadListEntry[]) =>
-    `${formatConversationCount(threads.length)} restored from Trash.`,
-  unmarkSpam: (threads: ThreadListEntry[]) =>
-    `${formatConversationCount(threads.length)} removed from Spam.`,
 } as const;
 
 type MessageListHotkeyContext = {
@@ -346,7 +339,7 @@ const buildMessageListBulkActions = ({
       threads: ThreadListEntry[],
       undo: MailUndoTicket[]
     ) => Promise<BulkConversationOutcome | undefined> | Promise<void>,
-    successMessage: (threads: ThreadListEntry[]) => string,
+    feedback: MailActionKind | ((threads: ThreadListEntry[]) => string),
     options?: { closeActiveIfIncluded?: boolean }
   ) => Promise<void>;
 }): MessageListBulkAction[] => {
@@ -491,8 +484,7 @@ const buildMessageListBulkActions = ({
                 };
               }
             : mailboxActions.markThreadsDone,
-          (threads) =>
-            `${formatConversationCount(threads.length)} ${returnToInbox ? "returned to Inbox" : "marked Done"}.`,
+          returnToInbox ? "inbox" : "done",
           {
             closeActiveIfIncluded:
               activeMailbox === (returnToInbox ? "done" : "inbox"),
@@ -625,11 +617,9 @@ const buildMessageListBulkActions = ({
       id: "mark-threads-spam",
       label: "Mark as Spam",
       onSelect: async () => {
-        await runActionThreads(
-          mailboxActions.markThreadsAsSpam,
-          threadActionSuccessMessage.markSpam,
-          { closeActiveIfIncluded: true }
-        );
+        await runActionThreads(mailboxActions.markThreadsAsSpam, "mark-spam", {
+          closeActiveIfIncluded: true,
+        });
       },
       shortcutId: "list-spam",
     });
@@ -644,9 +634,7 @@ const buildMessageListBulkActions = ({
   const allInSpam = allInFolder("spam");
   if (canMoveToInbox && (allInTrash || allInSpam)) {
     const managedLabel = allInTrash ? "Restore from Trash" : "Unmark as Spam";
-    const managedSuccess = allInTrash
-      ? threadActionSuccessMessage.restoreFromTrash
-      : threadActionSuccessMessage.unmarkSpam;
+    const managedFeedback = allInTrash ? "restore-trash" : "unmark-spam";
     actions.push({
       disabled: isThreadActionPending,
       icon: InboxIcon,
@@ -657,9 +645,7 @@ const buildMessageListBulkActions = ({
           allInTrash
             ? mailboxActions.untrashThreads
             : mailboxActions.unmarkThreadsAsSpam,
-          mailboxProvider === "managed"
-            ? managedSuccess
-            : threadActionSuccessMessage.moveToInbox,
+          mailboxProvider === "managed" ? managedFeedback : "move-to-inbox",
           { closeActiveIfIncluded: true }
         );
       },
@@ -675,11 +661,9 @@ const buildMessageListBulkActions = ({
       id: "move-threads-trash",
       label: "Move to Trash",
       onSelect: async () => {
-        await runActionThreads(
-          mailboxActions.moveThreadsToTrash,
-          threadActionSuccessMessage.moveToTrash,
-          { closeActiveIfIncluded: true }
-        );
+        await runActionThreads(mailboxActions.moveThreadsToTrash, "trash", {
+          closeActiveIfIncluded: true,
+        });
       },
       promoted: true,
       shortcutId: "list-trash",
@@ -951,7 +935,7 @@ const useMessageListInteractions = ({
       threads: ThreadListEntry[],
       undo: MailUndoTicket[]
     ) => Promise<BulkConversationOutcome | undefined> | Promise<void>,
-    successMessage: (threads: ThreadListEntry[]) => string,
+    feedback: MailActionKind | ((threads: ThreadListEntry[]) => string),
     options?: { closeActiveIfIncluded?: boolean }
   ) => {
     const threads = getActionThreads(
@@ -972,6 +956,10 @@ const useMessageListInteractions = ({
     }
 
     const submittedSelection = selection.selectionIdentity;
+    const finish =
+      typeof feedback === "string"
+        ? beginMailActionFeedback({ count: threads.length, kind: feedback })
+        : null;
     const undo: MailUndoTicket[] = [];
     try {
       const pending = action(threads, undo);
@@ -1006,10 +994,17 @@ const useMessageListInteractions = ({
         appliedIds === undefined
           ? threads
           : threads.filter(({ threadId }) => appliedIds.has(threadId));
-      if (applied.length > 0) {
-        toastMailActionResult(successMessage(applied), undo);
-      } else if (undo.length > 0) {
-        toastMailActionResult("Some changes were applied.", undo);
+      if (finish !== null) {
+        finish({
+          applied: applied.length,
+          failed: result?.failed,
+          uncertain: result?.uncertain,
+          undo,
+        });
+        return;
+      }
+      if (applied.length > 0 && typeof feedback === "function") {
+        toast.success(feedback(applied));
       }
       if (result !== undefined && result.failed > 0) {
         toast.error(
@@ -1022,12 +1017,14 @@ const useMessageListInteractions = ({
         );
       }
     } catch (error) {
-      toastError(error, {
+      const copy = {
         boundary: "bulk-actions",
         fallback: "Could not update messages.",
-      });
-      if (undo.length > 0) {
-        toastMailActionResult("Some changes were applied.", undo);
+      };
+      if (finish === null) {
+        toastError(error, copy);
+      } else {
+        finish({ error: { ...copy, cause: error }, undo });
       }
     }
   };
