@@ -361,6 +361,7 @@ export const MessageListSelectionToolbar = ({
   pending,
   scope,
   selectedCount,
+  unavailableReason,
 }: {
   actions: readonly MessageListBulkAction[];
   areTargetsReady: boolean;
@@ -376,15 +377,17 @@ export const MessageListSelectionToolbar = ({
   pending: boolean;
   scope: MessageListSelectionScope | null;
   selectedCount: number;
+  unavailableReason?: string;
 }) => {
   const inlineActions = actions
     .filter((action) => action.promoted === true)
     .slice(0, INLINE_ACTION_LIMIT);
   const actionsDisabled = disabled || !areTargetsReady || selectedCount === 0;
   const hasEnabledActions = actions.some((action) => action.disabled !== true);
-  const detail = actions.find(
-    (action) => action.disabledReason !== undefined
-  )?.disabledReason;
+  const detail =
+    unavailableReason ??
+    actions.find((action) => action.disabledReason !== undefined)
+      ?.disabledReason;
 
   return (
     <section aria-label={`Selected ${itemLabelPlural}`} data-selection-tray="">

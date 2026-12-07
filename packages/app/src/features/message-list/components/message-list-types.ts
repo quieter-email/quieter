@@ -40,6 +40,7 @@ export type MessageListProps = {
   activeMailbox: MailboxCategory;
   activeMessageId?: string | null;
   activeThreadId?: string | null;
+  canSearchImportant?: boolean;
   mailboxId: string;
   mailboxProvider: "api" | "gmail" | "managed";
   error: unknown;

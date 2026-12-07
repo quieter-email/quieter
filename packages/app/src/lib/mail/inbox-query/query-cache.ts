@@ -1,7 +1,6 @@
 import { getThreadLabelIds } from "@quieter/app/lib/gmail/thread-list";
 import { isMessageInMailbox } from "@quieter/app/lib/mail";
 import type {
-  MailboxCategory,
   MessageListItem,
   ThreadMessagesResult,
 } from "@quieter/app/lib/mail";
@@ -35,25 +34,16 @@ import {
   getThreadQueryKey,
 } from "@quieter/app/lib/mail/thread-query-keys";
 import { persistQueryByKey } from "@quieter/app/lib/query-persister";
+import { mailListCategorySchema } from "@quieter/mail/data-plane";
+import type { MailListCategory } from "@quieter/mail/data-plane";
 import type { QueryClient } from "@tanstack/react-query";
 
 type CachedMessagesQuery = {
   queryKey: ReturnType<typeof getMessagesQueryKey>;
   data: MessagesQueryData | undefined;
-  mailbox: MailboxCategory;
+  mailbox: MailListCategory;
   searchQuery?: string;
 };
-
-const isMailboxCategory = (value: unknown): value is MailboxCategory =>
-  value === "inbox" ||
-  value === "done" ||
-  value === "later" ||
-  value === "important" ||
-  value === "unread" ||
-  value === "spam" ||
-  value === "sent" ||
-  value === "trash" ||
-  value === "drafts";
 
 export const invalidateMailboxMessageQueries = async (
   queryClient: QueryClient,
@@ -74,18 +64,20 @@ export const getCachedMessagesQueries = (
   queryClient
     .getQueriesData<MessagesQueryData>({ queryKey: ["messages", mailboxId] })
     .flatMap(([queryKey, data]) => {
-      const [scope, queryMailboxId, mailbox, rawSearchQuery] = queryKey;
+      const [scope, queryMailboxId, rawCategory, rawSearchQuery] = queryKey;
+      const category = mailListCategorySchema.safeParse(rawCategory);
 
       if (
         queryKey.length !== 4 ||
         scope !== "messages" ||
         queryMailboxId !== mailboxId ||
-        !isMailboxCategory(mailbox) ||
+        !category.success ||
         typeof rawSearchQuery !== "string" ||
         (data !== undefined && !isMessagesQueryData(data))
       ) {
         return [];
       }
+      const mailbox = category.data;
 
       return [
         {

@@ -23,6 +23,7 @@ export type MessageViewProps = {
   navigationInteractionRef?: RefObject<HTMLElement | null>;
   mailboxId: string;
   mailboxProvider: "api" | "gmail" | "managed";
+  isAllMailSearch?: boolean;
   mailboxActions: MailboxActions;
   message: MessageListItem;
   onConversationOpened?: (visit: {

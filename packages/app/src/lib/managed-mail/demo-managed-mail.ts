@@ -15,7 +15,6 @@ import {
 import { isMessageUnread, MAILBOX_LABELS } from "@quieter/app/lib/mail";
 import type {
   ListMessagesPageResult,
-  MailboxCategory,
   MessageInspectorResult,
   MessageListItem,
   ThreadMessagesResult,
@@ -23,6 +22,7 @@ import type {
 import { getMailboxThreadQueriesKey } from "@quieter/app/lib/mail/thread-query-keys";
 import { getMailboxesQueryKey } from "@quieter/app/lib/mailboxes-query";
 import { DEMO_MANAGED_MAILBOX_ID } from "@quieter/app/lib/sandbox-mailbox";
+import type { MailListCategory } from "@quieter/mail/data-plane";
 import { getMailboxCapabilities } from "@quieter/mail/data-plane";
 import type {
   MailboxLabel,
@@ -357,7 +357,7 @@ export const listManagedDemoMessages = ({
   pageToken,
   query,
 }: {
-  category: MailboxCategory;
+  category: MailListCategory;
   maxResults?: number;
   pageToken?: string;
   query?: string;

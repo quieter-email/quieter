@@ -179,6 +179,7 @@ export const SidebarMailboxNav = ({
                           mailbox: item.id,
                           mailboxId,
                           messageId: null,
+                          query: null,
                           threadId: null,
                           view: allInboxesActive ? "all-inboxes" : "inbox",
                           workspace: null,

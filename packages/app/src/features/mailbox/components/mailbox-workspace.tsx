@@ -10,6 +10,7 @@ import {
 import { MailboxWorkspaceContent } from "@quieter/app/features/mailbox/components/mailbox-workspace/mailbox-workspace-content";
 import {
   useMailSubviewNavigation,
+  useMailSearchFolder,
   useMailWorkspaceRouteSearch,
 } from "@quieter/app/features/mailbox/components/mailbox-workspace/use-mailbox-route-search";
 import { useMailboxSelection } from "@quieter/app/features/mailbox/components/mailbox-workspace/use-mailbox-selection";
@@ -568,7 +569,11 @@ const useMailboxWorkspaceActions = ({
   importantMailEnabled: boolean;
   isComposeMailbox: boolean;
   isSnippetMailbox: boolean;
-  mailboxes: { id: string; provider: Exclude<MailboxProvider, null> }[];
+  mailboxes: {
+    id: string;
+    provider: Exclude<MailboxProvider, null>;
+    importantMailEnabled?: boolean;
+  }[];
   openComposeWorkspace: (draft: ComposeDraftState | null) => void;
   query: string | null;
   queryClient: ReturnType<typeof useQueryClient>;
@@ -586,6 +591,7 @@ const useMailboxWorkspaceActions = ({
   const [startingReconnectMailboxId, setStartingReconnectMailboxId] = useState<
     string | null
   >(null);
+  const searchFolder = useMailSearchFolder();
   const allInboxesActive = view === "all-inboxes";
 
   const applySearch = (nextQuery: string) => {
@@ -610,6 +616,7 @@ const useMailboxWorkspaceActions = ({
       !isSnippetMailbox &&
       !isComposeMailbox &&
       mailbox === activeMailbox &&
+      !query &&
       view === "inbox"
     ) {
       return;
@@ -617,6 +624,7 @@ const useMailboxWorkspaceActions = ({
     void setMailboxSearch({
       mailbox,
       messageId: null,
+      query: null,
       view: allInboxesActive ? "all-inboxes" : "inbox",
     });
   };
@@ -716,9 +724,10 @@ const useMailboxWorkspaceActions = ({
     if (nextMailboxId === selectedMailboxId && !allInboxesActive) {
       return;
     }
-    const nextMailboxProvider = mailboxes.find(
+    const nextMailbox = mailboxes.find(
       (availableMailbox) => availableMailbox.id === nextMailboxId
-    )?.provider;
+    );
+    const nextMailboxProvider = nextMailbox?.provider;
     let nextMailboxCategory: MailboxCategory | undefined;
     if (nextMailboxProvider === "api") {
       nextMailboxCategory = "sent";
@@ -736,6 +745,11 @@ const useMailboxWorkspaceActions = ({
       mailboxId: nextMailboxId,
       messageId: null,
       query: nextMailboxProvider === selectedMailboxProvider ? undefined : null,
+      searchFolder:
+        searchFolder === "important" &&
+        nextMailbox?.importantMailEnabled === false
+          ? null
+          : undefined,
       view: nextView,
     });
   };

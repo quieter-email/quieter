@@ -16,6 +16,11 @@ export const mailCategorySchema = z.enum([
 ]);
 
 export type MailCategory = z.infer<typeof mailCategorySchema>;
+export const mailListCategorySchema = z.union([
+  mailCategorySchema,
+  z.literal("all"),
+]);
+export type MailListCategory = z.infer<typeof mailListCategorySchema>;
 export type MailSyncToken = string;
 
 export type MailMessageSummary = {

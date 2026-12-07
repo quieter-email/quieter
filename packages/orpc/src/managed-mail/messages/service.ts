@@ -21,6 +21,7 @@ import type {
   MailCommand,
   MailMutationTarget,
   MailMutationTargetResult,
+  MailListCategory,
 } from "@quieter/mail/data-plane";
 import {
   MAILBOX_LABELS,
@@ -341,7 +342,10 @@ const encodeManagedPageCursor = (record: { id: string; sentAt: Date }) =>
     JSON.stringify({ id: record.id, sentAt: record.sentAt.toISOString() })
   ).toString("base64url");
 
-const selectManagedThreadAnchors = (where: SQL | undefined) =>
+const selectManagedThreadAnchors = (
+  where: SQL | undefined,
+  preferPublished = false
+) =>
   db
     .selectDistinctOn(
       [managedMailMessage.threadId],
@@ -351,6 +355,9 @@ const selectManagedThreadAnchors = (where: SQL | undefined) =>
     .where(where)
     .orderBy(
       managedMailMessage.threadId,
+      ...(preferPublished
+        ? [sql`${managedMailMessage.mailboxState} = 'draft'`]
+        : []),
       desc(managedMailMessage.sentAt),
       desc(managedMailMessage.id)
     )
@@ -551,7 +558,7 @@ const projectManagedThreadAnchors = async (
 };
 
 export const listManagedMessages = async (input: {
-  category: MailboxCategory;
+  category: MailListCategory;
   correspondentEmail?: string;
   mailboxId: string;
   maxResults?: number;
@@ -566,10 +573,16 @@ export const listManagedMessages = async (input: {
     userId: input.userId,
   });
 
+  const { category, scope } = input;
   const categoryCondition =
-    input.scope === "all_mail"
-      ? inArray(managedMailMessage.mailboxState, ["active", "done"])
-      : getManagedMessageCategoryCondition(input.category);
+    scope === "all_mail" || category === "all"
+      ? inArray(
+          managedMailMessage.mailboxState,
+          scope === "all_mail"
+            ? ["active", "done"]
+            : ["active", "done", "draft"]
+        )
+      : getManagedMessageCategoryCondition(category);
   if (!categoryCondition) {
     return { messages: [], resultSizeEstimate: 0 };
   }
@@ -605,7 +618,7 @@ export const listManagedMessages = async (input: {
       : undefined
   );
   const limit = Math.min(input.maxResults ?? MANAGED_MESSAGE_PAGE_SIZE, 100);
-  const matchedMessages = selectManagedThreadAnchors(where);
+  const matchedMessages = selectManagedThreadAnchors(where, category === "all");
   const cursor = parseManagedPageCursor(input.pageToken);
   const cursorCondition = cursor
     ? or(

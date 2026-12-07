@@ -297,6 +297,7 @@ export const UnifiedSidebarLabelNav = ({
               mailbox: selectedMailbox ?? "inbox",
               mailboxId,
               messageId: null,
+              searchFolder: null,
               view: "all-inboxes",
               workspace: null,
             };

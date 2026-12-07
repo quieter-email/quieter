@@ -1,3 +1,4 @@
+import type { MailCategory } from "@quieter/mail/data-plane";
 import type { MailboxSyncDelta, MessageListItem } from "@quieter/mail/messages";
 
 import { readMailboxChanges } from "../mailbox-changes";
@@ -10,7 +11,7 @@ import {
 import type { MailInputs } from "./inputs";
 
 export const projectManagedMailboxRows = async (input: {
-  category: MailInputs["listThreads"]["category"];
+  category: MailCategory;
   mailboxId: string;
   messages: MessageListItem[];
   organizationId: string | null;

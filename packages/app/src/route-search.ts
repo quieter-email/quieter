@@ -3,6 +3,7 @@ import {
   calendarTimeZoneSchema,
   calendarViewSchema,
 } from "@quieter/calendar";
+import { mailCategorySchema } from "@quieter/mail/data-plane";
 import {
   connectorOAuthRetryTicketSchema,
   connectorProviderSchema,
@@ -125,6 +126,8 @@ export const mailboxSearchSchema = z.object({
   query: searchQueryParam(),
   reminderId: optionalMinLengthSearchString(),
   scheduledSendId: optionalMinLengthSearchString(),
+  // oxlint-disable-next-line unicorn/no-useless-undefined -- Invalid folder filters are omitted from the parsed URL.
+  searchFolder: mailCategorySchema.optional().catch(undefined),
   threadId: optionalMinLengthSearchString(),
   view: mailboxWorkspaceViewSearch(),
   workspace: optionalLiteralSearchValue("calendar"),

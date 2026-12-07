@@ -67,8 +67,8 @@ type SearchOverlay = {
 };
 
 export const useMessageListSearchController = ({
-  activeMailbox,
   activeMessageId,
+  canSearchImportant,
   focusSearchRef,
   isRefreshing,
   mailboxId,
@@ -78,6 +78,7 @@ export const useMessageListSearchController = ({
   onScrollToTop,
   onSearch,
   onSearchScopeChange,
+  searchFolder,
   searchQuery,
   searchMailboxes,
 }: MessageListSearchProps) => {
@@ -94,7 +95,7 @@ export const useMessageListSearchController = ({
   const searchScope = JSON.stringify([
     mailboxId,
     mailboxProvider,
-    activeMailbox,
+    searchFolder,
     searchMailboxes?.map((mailbox) => mailbox.mailboxId),
     committedSearchQuery,
   ]);
@@ -183,8 +184,8 @@ export const useMessageListSearchController = ({
   const availableFilterOptions = searchFilterOptions.filter(
     (option) =>
       searchProviders.every((provider) =>
-        isMailSearchFilterSupported(provider, option.filter, activeMailbox)
-      ) && getConflictingSearchScope(activeMailbox, option.filter) === null
+        isMailSearchFilterSupported(provider, option.filter, searchFolder)
+      ) && getConflictingSearchScope(searchFolder, option.filter) === null
   );
   const canOpenFilters =
     availableFilterOptions.length > 0 ||
@@ -314,6 +315,14 @@ export const useMessageListSearchController = ({
   };
 
   const clearFilters = () => {
+    if (searchFolder !== undefined && mailboxProvider !== "api") {
+      dismissSearch();
+      onSearchScopeChange(
+        undefined,
+        serializeStructuredSearchState({ filters: [], text: currentState.text })
+      );
+      return;
+    }
     stageSearch([]);
     openDropdown();
   };
@@ -347,7 +356,7 @@ export const useMessageListSearchController = ({
   const getDraftSearchIssue = (
     state: StructuredSearchState,
     query: string,
-    folder: typeof activeMailbox,
+    folder: typeof searchFolder,
     strict = false
   ) => {
     const unfinishedFilter = state.filters.find(
@@ -369,7 +378,7 @@ export const useMessageListSearchController = ({
     const issue = getDraftSearchIssue(
       nextState,
       query,
-      activeMailbox,
+      searchFolder,
       isConversion
     );
     if (issue !== null) {
@@ -389,9 +398,9 @@ export const useMessageListSearchController = ({
     }
   };
 
-  const selectSearchFolder = (folder: typeof activeMailbox) => {
-    if (folder === activeMailbox) {
-      closeDropdown();
+  const selectSearchFolder = (folder: typeof searchFolder) => {
+    if (folder === searchFolder) {
+      dismissSearch();
       return;
     }
     const query = serializeStructuredSearchState(currentState);
@@ -400,7 +409,7 @@ export const useMessageListSearchController = ({
       toast.message(issue);
       return;
     }
-    closeDropdown();
+    dismissSearch();
     onSearchScopeChange(folder, query);
   };
 
@@ -440,7 +449,7 @@ export const useMessageListSearchController = ({
       filter.value !== "" ||
       hasGroupedMailSearch(currentState.text) ||
       !searchProviders.every((provider) =>
-        isMailSearchFilterSupported(provider, filter, activeMailbox)
+        isMailSearchFilterSupported(provider, filter, searchFolder)
       )
     ) {
       return false;
@@ -511,7 +520,7 @@ export const useMessageListSearchController = ({
 
   const conversionScope = JSON.stringify([
     mailboxId,
-    activeMailbox,
+    searchFolder,
     activeMessageId,
     committedSearchQuery,
   ]);
@@ -566,7 +575,7 @@ export const useMessageListSearchController = ({
     interpretMutation.mutate(
       {
         availableLabels: labelNames,
-        category: activeMailbox,
+        category: searchFolder,
         mailboxId,
         query,
       },
@@ -692,13 +701,16 @@ export const useMessageListSearchController = ({
     canInterpret:
       mailboxProvider !== "api" && !hasGroupedMailSearch(currentState.text),
     canOpenFilters,
+    canSearchImportant,
+    canSelectSearchFolder:
+      mailboxProvider !== "api" && committedSearchQuery !== "",
     clearFilters,
     clearSearch,
     closeFilter: () => {
       openDropdown();
     },
     conflictingFolder: committedState.filters
-      .map((filter) => getConflictingSearchScope(activeMailbox, filter))
+      .map((filter) => getConflictingSearchScope(searchFolder, filter))
       .find((folder) => folder !== null),
     currentState,
     dismissSearch,
@@ -725,7 +737,11 @@ export const useMessageListSearchController = ({
     removeFilter,
     resetFilter,
     runSearch,
-    searchScopeLabel: `${activeMailbox.charAt(0).toUpperCase()}${activeMailbox.slice(1)}`,
+    searchFolder,
+    searchScopeLabel:
+      searchFolder === undefined
+        ? "All mail"
+        : searchFolder.charAt(0).toUpperCase() + searchFolder.slice(1),
     selectFilter,
     selectSearchFolder,
     sourceCount: searchMailboxes?.length,

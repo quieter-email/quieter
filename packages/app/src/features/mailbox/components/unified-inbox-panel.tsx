@@ -6,6 +6,7 @@ import type {
 } from "@quieter/app/features/mailbox/components/mailbox-action-handlers";
 import { MailboxIdleState } from "@quieter/app/features/mailbox/components/mailbox-idle-state";
 import { useMailboxListController } from "@quieter/app/features/mailbox/components/mailbox-workspace/use-mailbox-list-controller";
+import { useMailSearchFolder } from "@quieter/app/features/mailbox/components/mailbox-workspace/use-mailbox-route-search";
 import { createUnifiedInboxActions } from "@quieter/app/features/mailbox/components/unified-inbox-actions";
 import {
   buildUnifiedInboxEntries,
@@ -200,6 +201,9 @@ export const UnifiedInboxPanel = ({
   userId,
 }: UnifiedInboxPanelProps) => {
   const preferences = useUnifiedInboxPreferences(userId);
+  const searchFolder = useMailSearchFolder();
+  const listCategory =
+    searchQuery.trim() === "" ? activeMailbox : (searchFolder ?? "all");
   const {
     accessibleIds,
     accessibleMailboxes,
@@ -227,7 +231,7 @@ export const UnifiedInboxPanel = ({
     const issue = getMailSearchIssue(
       trimmedSearch,
       connected.map((mailbox) => mailbox.provider),
-      activeMailbox
+      searchFolder
     );
     return {
       accessibleIds: ids,
@@ -239,12 +243,20 @@ export const UnifiedInboxPanel = ({
       selectedMailboxes: selected,
       selectionScopeKey: JSON.stringify([
         userId,
-        activeMailbox,
+        listCategory,
         trimmedSearch,
         selected.map((mailbox) => mailbox.id),
       ]),
     };
-  }, [activeMailbox, mailboxes, preferences.excludedIds, searchQuery, userId]);
+  }, [
+    activeMailbox,
+    listCategory,
+    mailboxes,
+    preferences.excludedIds,
+    searchFolder,
+    searchQuery,
+    userId,
+  ]);
   const [sourceStates, setSourceStates] = useState<Record<string, SourceState>>(
     {}
   );
@@ -314,7 +326,7 @@ export const UnifiedInboxPanel = ({
       mailbox,
       state:
         sourceStates[
-          JSON.stringify([mailbox.id, activeMailbox, normalizedSearch])
+          JSON.stringify([mailbox.id, listCategory, normalizedSearch])
         ],
     }));
     const nextPendingSources = nextConnectedStates.filter(
@@ -470,6 +482,7 @@ export const UnifiedInboxPanel = ({
     };
   }, [
     activeMailbox,
+    listCategory,
     normalizedSearch,
     preferences.colors,
     queryMailboxes,
@@ -596,7 +609,7 @@ export const UnifiedInboxPanel = ({
     try {
       const result =
         await sourceStates[
-          JSON.stringify([mailboxId, activeMailbox, normalizedSearch])
+          JSON.stringify([mailboxId, listCategory, normalizedSearch])
         ]?.refetch();
       if (
         result !== undefined &&
@@ -842,7 +855,7 @@ export const UnifiedInboxPanel = ({
           {queryMailboxes.map((mailbox) => {
             const sourceKey = JSON.stringify([
               mailbox.id,
-              activeMailbox,
+              listCategory,
               normalizedSearch,
             ]);
             return (
@@ -866,6 +879,15 @@ export const UnifiedInboxPanel = ({
           <MessageList
             wideCompactRows={wideCompactRows}
             activeMailbox={activeMailbox}
+            canSearchImportant={mailboxes.some(
+              (mailbox) =>
+                mailbox.connectionStatus === "connected" &&
+                isUnifiedMailboxIncluded(
+                  mailbox,
+                  preferences.excludedIds,
+                  "important"
+                )
+            )}
             activeMessageId={
               activeMailboxId !== null && activeMessageId !== null
                 ? JSON.stringify([activeMailboxId, activeMessageId])
@@ -931,13 +953,16 @@ export const UnifiedInboxPanel = ({
               const original = originalMessageById.get(uiMessageId);
               const sourceId = sourceMailboxByMessageId.get(uiMessageId);
               if (original !== undefined && sourceId !== undefined) {
-                if (activeMailbox === "drafts") {
+                if (
+                  activeMailbox === "drafts" ||
+                  original.draftId !== undefined
+                ) {
                   onOpenDraft(sourceId, original);
                   return;
                 }
                 const sourceKey = JSON.stringify([
                   sourceId,
-                  activeMailbox,
+                  listCategory,
                   normalizedSearch,
                 ]);
                 sourceStates[sourceKey]?.activateMessage(original.id);

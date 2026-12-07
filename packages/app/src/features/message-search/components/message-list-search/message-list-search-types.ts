@@ -3,8 +3,8 @@ import type { MailCategory } from "@quieter/mail/data-plane";
 import type { ReactNode, RefObject } from "react";
 
 export type MessageListSearchProps = {
-  activeMailbox: MailCategory;
   activeMessageId: string | null | undefined;
+  canSearchImportant: boolean;
   focusSearchRef?: RefObject<(() => void) | null>;
   isRefreshing: boolean;
   mailboxId: string;
@@ -14,7 +14,11 @@ export type MessageListSearchProps = {
   onFindRelated?: (query: string) => void;
   onScrollToTop: () => boolean | Promise<boolean>;
   onSearch: (query: string) => void;
-  onSearchScopeChange: (mailbox: MailCategory, query: string) => void;
+  onSearchScopeChange: (
+    mailbox: MailCategory | undefined,
+    query: string
+  ) => void;
+  searchFolder?: MailCategory;
   searchQuery: string;
   /** Extra header controls rendered before Refresh. */
   toolbarActions?: ReactNode;

@@ -477,7 +477,8 @@ const appendGmailQueryTerms = (
 
 const getListMessagesQuery = (
   mailbox: MailboxCategory | undefined,
-  query: string | undefined
+  query: string | undefined,
+  includeDrafts = false
 ): string | undefined => {
   const gmailQuery = query?.replaceAll(
     /"(?:\\.|[^"\\])*"|(?<boundary>^|[\s({])(?<negated>-?)is:(?<quote>"?)(?<status>inbox|inbound|outbound|sent|spam|trash)\k<quote>(?=$|[\s)}])/giu,
@@ -492,6 +493,10 @@ const getListMessagesQuery = (
         return match;
       }
       const value = status.toLowerCase();
+      if (includeDrafts && (value === "inbound" || value === "outbound")) {
+        const outbound = (value === "outbound") !== (negated === "-");
+        return `${boundary ?? ""}${outbound ? "(in:sent OR in:drafts)" : "(-in:sent -in:drafts)"}`;
+      }
       if (value === "inbound") {
         return `${boundary ?? ""}${negated === "-" ? "" : "-"}in:sent`;
       }
@@ -1408,6 +1413,21 @@ const listDrafts = async (
     }
   );
 
+export const getDraft = async (
+  accessToken: string,
+  draftId: string,
+  signal?: AbortSignal
+): Promise<GmailDraft> =>
+  await requestGmail(
+    accessToken,
+    `/gmail/v1/users/me/drafts/${encodeURIComponent(draftId)}`,
+    gmailDraftSchema,
+    {
+      query: { format: "full" },
+      signal,
+    }
+  );
+
 const getDraftIdForMessageHeaderId = async (
   accessToken: string,
   messageHeaderId: string,
@@ -1934,6 +1954,7 @@ const buildMailboxThreadRows = async (
   threads: Awaited<ReturnType<typeof getGmailThreadsListMetadata>>,
   options?: {
     correspondentEmail?: string;
+    draftIds?: ReadonlyMap<string, string>;
     excludeProtected?: boolean;
     mailbox?: MailboxCategory;
     preferredAnchorIds?: ReadonlyMap<string, string>;
@@ -1943,6 +1964,7 @@ const buildMailboxThreadRows = async (
 ): Promise<MessageListItem[]> => {
   const {
     correspondentEmail,
+    draftIds,
     excludeProtected,
     mailbox,
     matchingMessageIds,
@@ -1953,7 +1975,8 @@ const buildMailboxThreadRows = async (
     if (!thread) {
       return [];
     }
-    const messages = (thread.messages ?? []).filter(
+    const threadMessages = thread.messages ?? [];
+    const messages = threadMessages.filter(
       (message) => !hasDraftLabel(message.labelIds)
     );
     const matchingMessages = getThreadMailboxMessages({ mailbox, messages });
@@ -1965,8 +1988,10 @@ const buildMailboxThreadRows = async (
         (matchingMessageIds !== undefined &&
           !matchingMessageIds.has(message.id)) ||
         (excludeProtected === true &&
-          message.labelIds?.some((label) =>
-            ["DRAFT", "SPAM", "TRASH"].includes(label)
+          message.labelIds?.some(
+            (label) =>
+              ["SPAM", "TRASH"].includes(label) ||
+              (label === "DRAFT" && draftIds?.has(message.id) !== true)
           ) === true) ||
         (correspondentEmail !== undefined &&
           !matchesHistoryCorrespondent(
@@ -1992,12 +2017,17 @@ const buildMailboxThreadRows = async (
         anchor = message;
       }
     }
-    anchor = preferredAnchor ?? anchor;
+    anchor =
+      preferredAnchor ??
+      anchor ??
+      threadMessages.findLast((message) => draftIds?.has(message.id) === true);
     if (anchor === undefined) {
       return [];
     }
     const folder = getMailConversationFolder(anchor);
-    const attachments = messages.flatMap((message) =>
+    const summaryMessages =
+      draftIds?.has(anchor.id) === true ? threadMessages : messages;
+    const attachments = summaryMessages.flatMap((message) =>
       extractMessageAttachments(message.payload)
     );
     return [
@@ -2011,12 +2041,12 @@ const buildMailboxThreadRows = async (
             .map((message) => message.id),
           labelIds: [
             ...new Set(
-              (thread.messages ?? []).flatMap(
+              threadMessages.flatMap(
                 (message) => normalizeLabelIds(message.labelIds) ?? []
               )
             ),
           ],
-          messageCount: messages.length,
+          messageCount: summaryMessages.length,
         },
         threadHasIncoming: messages.some(isIncomingConversationMessage),
         threadUnreadMessageIds: messages
@@ -2029,25 +2059,45 @@ const buildMailboxThreadRows = async (
       },
     ];
   });
-  return await Promise.all(
+  const projected = await Promise.all(
     rows.map(
       async ({
         anchor,
         summary,
         threadHasIncoming,
         threadUnreadMessageIds,
-      }) => ({
-        ...(await toMessageListItem(
-          accessToken,
-          anchor,
-          { threadSummary: summary },
-          signal
-        )),
-        threadHasIncoming,
-        threadUnreadMessageIds,
-      })
+      }) => {
+        const draftId = draftIds?.get(anchor.id);
+        let message = anchor;
+        if (draftId !== undefined) {
+          const draft = await getDraft(accessToken, draftId, signal).catch(
+            (error: unknown) => {
+              if (!isErrorWithStatus(error) || error.status !== 404) {
+                throw error;
+              }
+              return null;
+            }
+          );
+          if (draft?.message?.id !== anchor.id) {
+            return null;
+          }
+          ({ message } = draft);
+        }
+        return {
+          ...(await toMessageListItem(
+            accessToken,
+            message,
+            { includeBody: draftId !== undefined, threadSummary: summary },
+            signal
+          )),
+          draftId,
+          threadHasIncoming,
+          threadUnreadMessageIds,
+        };
+      }
     )
   );
+  return projected.filter((item) => item !== null);
 };
 
 export const getGmailThreadListRows = async (
@@ -2098,6 +2148,7 @@ export const listMessagesWithDetails = async (
   options?: {
     correspondentEmail?: string;
     excludeProtected?: boolean;
+    includeDrafts?: boolean;
     pageToken?: string;
     maxResults?: number;
     mailbox?: MailboxCategory;
@@ -2110,7 +2161,11 @@ export const listMessagesWithDetails = async (
     correspondentEmail === undefined
       ? undefined
       : JSON.stringify(correspondentEmail);
-  const searchQuery = translateGmailSearchQuery(options?.query);
+  const translatedQuery = translateGmailSearchQuery(options?.query);
+  const searchQuery =
+    options?.includeDrafts === true
+      ? getListMessagesQuery(undefined, translatedQuery, true)
+      : translatedQuery;
   const query =
     options?.excludeProtected === true || correspondentEmail !== undefined
       ? [
@@ -2119,7 +2174,11 @@ export const listMessagesWithDetails = async (
             ? undefined
             : `{from:${quotedCorrespondentEmail} to:${quotedCorrespondentEmail} cc:${quotedCorrespondentEmail} bcc:${quotedCorrespondentEmail}}`,
           ...(options?.excludeProtected === true
-            ? ["-in:spam", "-in:trash", "-in:drafts"]
+            ? [
+                "-in:spam",
+                "-in:trash",
+                ...(options.includeDrafts === true ? [] : ["-in:drafts"]),
+              ]
             : []),
         ]
           .filter((term) => term !== undefined)
@@ -2129,9 +2188,10 @@ export const listMessagesWithDetails = async (
   let pagesScanned = 0;
   while (true) {
     options?.signal?.throwIfAborted();
-    const matching = options?.query?.trim()
-      ? await listMessages(accessToken, { ...options, pageToken, query })
-      : null;
+    const matching =
+      options?.includeDrafts === true || options?.query?.trim()
+        ? await listMessages(accessToken, { ...options, pageToken, query })
+        : null;
     const threadList =
       matching === null
         ? await listThreads(accessToken, { ...options, pageToken, query })
@@ -2144,13 +2204,51 @@ export const listMessagesWithDetails = async (
         : [...new Set(matching.messages.map((message) => message.threadId))],
       options?.signal
     );
+    const matchingMessageIds =
+      matching === null
+        ? undefined
+        : new Set(matching.messages.map((message) => message.id));
+    const draftIds = new Map<string, string>();
+    if (options?.includeDrafts === true) {
+      const pendingDraftMessageIds = new Set(
+        threads.flatMap((thread) =>
+          (thread?.messages ?? [])
+            .filter(
+              (message) =>
+                hasDraftLabel(message.labelIds) &&
+                matchingMessageIds?.has(message.id) === true
+            )
+            .map((message) => message.id)
+        )
+      );
+      let nextDraftPageToken: string | undefined;
+      while (pendingDraftMessageIds.size > 0) {
+        const draftPage = await listDrafts(accessToken, {
+          maxResults: 500,
+          pageToken: nextDraftPageToken,
+          query: getListMessagesQuery(undefined, query),
+          signal: options.signal,
+        });
+        for (const draft of draftPage.drafts) {
+          const messageId = draft.message?.id;
+          if (
+            messageId !== undefined &&
+            pendingDraftMessageIds.delete(messageId)
+          ) {
+            draftIds.set(messageId, draft.id);
+          }
+        }
+        nextDraftPageToken = draftPage.nextPageToken;
+        if (nextDraftPageToken === undefined) {
+          break;
+        }
+      }
+    }
     const messages = await buildMailboxThreadRows(accessToken, threads, {
       ...options,
       correspondentEmail,
-      matchingMessageIds:
-        matching === null
-          ? undefined
-          : new Set(matching.messages.map((message) => message.id)),
+      draftIds,
+      matchingMessageIds,
     });
     pagesScanned += 1;
     if (
@@ -2282,21 +2380,6 @@ export const listMessagesForAgent = async (
     resultSizeEstimate: list.resultSizeEstimate,
   };
 };
-
-export const getDraft = async (
-  accessToken: string,
-  draftId: string,
-  signal?: AbortSignal
-): Promise<GmailDraft> =>
-  await requestGmail(
-    accessToken,
-    `/gmail/v1/users/me/drafts/${encodeURIComponent(draftId)}`,
-    gmailDraftSchema,
-    {
-      query: { format: "full" },
-      signal,
-    }
-  );
 
 export const getDraftWithContent = async (
   accessToken: string,

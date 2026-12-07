@@ -213,8 +213,9 @@ const gmailReplayFallback: MailboxSyncDelta = {
 };
 
 const projectSnoozableGmailRows = async (input: {
-  category?: MailInputs["listThreads"]["category"];
+  category?: Exclude<MailInputs["listThreads"]["category"], "all">;
   context: MailRequestContext;
+  includeSnoozeState?: boolean;
   mailboxId: string;
   messages: MessageListItem[];
 }) => {
@@ -224,7 +225,7 @@ const projectSnoozableGmailRows = async (input: {
     input.messages,
     context.resHeaders
   );
-  if (category === undefined) {
+  if (category === undefined && input.includeSnoozeState !== true) {
     return hydrated;
   }
   const messages = await attachMailSnoozeStates({
@@ -232,6 +233,9 @@ const projectSnoozableGmailRows = async (input: {
     messages: hydrated,
     userId: context.userId,
   });
+  if (category === undefined) {
+    return messages;
+  }
   const visible = await filterMailSnoozeVisibility({
     category,
     mailboxId,
@@ -973,7 +977,11 @@ export const queriesMailOperations = {
       mailboxId: input.mailboxId,
       userId: context.userId,
     });
-    const category = input.scope === "all_mail" ? undefined : input.category;
+    const searchesAllFolders = input.category === "all";
+    const category =
+      input.scope === "all_mail" || input.category === "all"
+        ? undefined
+        : input.category;
     const searchIssue = getMailSearchIssue(
       input.query ?? "",
       [selectedMailbox.provider],
@@ -1009,7 +1017,17 @@ export const queriesMailOperations = {
           userId: context.userId,
         });
         if (category === undefined) {
-          return { ...page, ...cursor };
+          return {
+            ...page,
+            ...cursor,
+            messages: searchesAllFolders
+              ? await attachMailSnoozeStates({
+                  mailboxId: input.mailboxId,
+                  messages: page.messages,
+                  userId: context.userId,
+                })
+              : page.messages,
+          };
         }
         const messages = await projectManagedMailboxRows({
           category,
@@ -1118,7 +1136,9 @@ export const queriesMailOperations = {
               })
             : await listMessagesWithDetails(accessToken, {
                 correspondentEmail: input.correspondentEmail,
-                excludeProtected: input.scope === "all_mail" ? true : undefined,
+                excludeProtected:
+                  input.scope === "all_mail" || searchesAllFolders,
+                includeDrafts: searchesAllFolders && input.scope !== "all_mail",
                 mailbox: category,
                 maxResults: input.maxResults,
                 pageToken: currentPageToken,
@@ -1129,6 +1149,7 @@ export const queriesMailOperations = {
       const messages = await projectSnoozableGmailRows({
         category,
         context,
+        includeSnoozeState: searchesAllFolders,
         mailboxId: input.mailboxId,
         messages: page.messages,
       });

@@ -216,7 +216,7 @@ export const aiRouter = {
           .array(z.string().trim().min(1).max(120))
           .max(100)
           .optional(),
-        category: mailCategorySchema,
+        category: mailCategorySchema.optional(),
         mailboxId: mailboxIdSchema,
         query: z.string().trim().min(1).max(MAIL_SEARCH_QUERY_MAX_LENGTH),
       })

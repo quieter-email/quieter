@@ -22,6 +22,7 @@ type MessageDetailProps = {
   focusOnOpen?: boolean;
   currentUserEmail?: string | null;
   isPending?: boolean;
+  isAllMailSearch?: boolean;
   mailboxActions: MailboxActions;
   mailboxId: string;
   mailboxProvider: "api" | "gmail" | "managed";
@@ -46,6 +47,7 @@ export const MessageDetail = ({
   focusOnOpen,
   currentUserEmail,
   isPending,
+  isAllMailSearch,
   mailboxActions,
   onConversationOpened,
   onOpenConversation,
@@ -85,6 +87,7 @@ export const MessageDetail = ({
     messageContent = (
       <MessageView
         activeMailbox={activeMailbox}
+        isAllMailSearch={isAllMailSearch}
         detailOnly={detailOnly}
         showDesktopBack={showDesktopBack}
         composeDemoMode={composeDemoMode}

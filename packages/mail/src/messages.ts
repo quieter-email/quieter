@@ -1,5 +1,5 @@
 import type { ComposeDraftAnchor } from "./compose/schema";
-import type { MailCategory } from "./data-plane";
+import type { MailCategory, MailListCategory } from "./data-plane";
 import type { OtpToken } from "./otp-token";
 import { isMailSnoozeLiveStatus } from "./snooze";
 import type { MailSnoozeState } from "./snooze";
@@ -59,6 +59,16 @@ export const isIncomingConversationMessage = (message: {
   getMailConversationFolder(message) !== undefined &&
   message.direction !== "outbound" &&
   message.labelIds?.includes(MAILBOX_LABELS.sent) !== true;
+
+export const getConversationPlacementCategory = (
+  hasIncoming: boolean,
+  threadLabelIds: readonly string[]
+): "done" | "inbox" | "sent" => {
+  if (!hasIncoming) {
+    return "sent";
+  }
+  return threadLabelIds.includes(MAILBOX_LABELS.inbox) ? "inbox" : "done";
+};
 
 export type MessageHeader = { name: string; value: string };
 
@@ -285,9 +295,17 @@ export const isMessageInMailbox = (
     threadIsImportant?: boolean;
     snooze?: MailSnoozeState;
   },
-  mailbox: MailCategory
+  mailbox: MailListCategory
 ): boolean => {
   const { labelIds } = message;
+  if (mailbox === "all") {
+    return (
+      labelIds?.some(
+        (label) =>
+          label === MAILBOX_LABELS.spam || label === MAILBOX_LABELS.trash
+      ) !== true
+    );
+  }
   if (mailbox === "later") {
     return (
       message.snooze !== undefined &&
@@ -357,7 +375,7 @@ export const getMessageQuarantineFolder = (
 
 export const isMessageExcludedFromMailbox = (
   message: { labelIds?: string[]; threadLabelIds?: string[] },
-  mailbox: MailCategory
+  mailbox: MailListCategory
 ): boolean => {
   const { labelIds } = message;
   if (labelIds === undefined || mailbox === "drafts") {

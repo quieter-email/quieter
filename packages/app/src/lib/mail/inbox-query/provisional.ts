@@ -3,10 +3,11 @@ import {
   isMessageUnread,
   MAILBOX_LABELS,
 } from "@quieter/app/lib/mail";
-import type { MailboxCategory, MessageListItem } from "@quieter/app/lib/mail";
+import type { MessageListItem } from "@quieter/app/lib/mail";
 import type { MessagesQueryData } from "@quieter/app/lib/mail/inbox-query/data";
 import { getMessageSortTimestamp } from "@quieter/app/lib/mail/inbox-query/data";
 import { getCachedMessagesQueries } from "@quieter/app/lib/mail/inbox-query/query-cache";
+import type { MailListCategory } from "@quieter/mail/data-plane";
 import type {
   MailSearchFilter,
   StructuredMailSearch,
@@ -140,7 +141,7 @@ const messageMatchesSearch = (
 
 const messageIsInCategory = (
   message: MessageListItem,
-  category: MailboxCategory
+  category: MailListCategory
 ) => {
   if (category === "unread") {
     return (
@@ -155,11 +156,11 @@ const messageIsInCategory = (
 export const getProvisionalMessagesData = (
   queryClient: QueryClient,
   mailboxId: string,
-  category: MailboxCategory,
+  category: MailListCategory,
   searchQuery?: string | null
 ): MessagesQueryData | undefined => {
   // Later order and membership depend on the server's schedules.
-  if (category === "drafts" || category === "later") {
+  if (category === "all" || category === "drafts" || category === "later") {
     return undefined;
   }
   const normalizedSearch = searchQuery?.trim() ?? "";
