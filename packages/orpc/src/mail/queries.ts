@@ -1,6 +1,7 @@
 import { ORPCError } from "@orpc/server";
 import { withRequestDatabaseClient } from "@quieter/database/client";
 import {
+  GmailApiError,
   getGmailThreadChangeDelta,
   getMailboxSyncDelta,
   getMessageAttachment,
@@ -707,7 +708,12 @@ export const queriesMailOperations = {
                     }
               )
           ).catch((error: unknown) => {
-            if (isGmailServiceError(error) && error.status === 404) {
+            if (
+              (isGmailServiceError(error) && error.status === 404) ||
+              (error instanceof GmailApiError &&
+                error.status === 400 &&
+                error.message === "Invalid id value")
+            ) {
               throw new ORPCError("NOT_FOUND", {
                 message: "Message thread not found.",
               });
