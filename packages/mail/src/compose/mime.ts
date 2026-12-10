@@ -52,6 +52,34 @@ export const normalizeComposeBodyHtml = (
     }
   );
 
+const escapeComposeHtml = (value: string) =>
+  value
+    .replaceAll("&", "&amp;")
+    .replaceAll("<", "&lt;")
+    .replaceAll(">", "&gt;")
+    .replaceAll('"', "&quot;")
+    .replaceAll("'", "&#39;");
+
+const composeHtmlFromPlainText = (value: string): string =>
+  value
+    .trim()
+    .split(/\r?\n(?:\r?\n)+/gu)
+    .map(
+      (paragraph) =>
+        `<p>${paragraph
+          .split(/\r?\n/gu)
+          .map((line) => (line ? escapeComposeHtml(line) : "<br>"))
+          .join("<br>")}</p>`
+    )
+    .join("");
+
+const composeHtmlHasVisibleContent = (html: string): boolean =>
+  /<(?:img|video|audio|iframe|hr|table)\b/iu.test(html) ||
+  html
+    .replaceAll(/<[^>]*>/gu, "")
+    .replaceAll(/&(?:nbsp|#160|#x0*a0);/giu, "")
+    .replaceAll(/\s+/gu, "") !== "";
+
 export const buildMimeMessage = async (
   draft: ComposeDraftInput,
   options?: {
@@ -128,7 +156,12 @@ export const buildMimeMessage = async (
       )
     ),
   ];
-  const html = normalizeComposeBodyHtml(draft);
+  const normalizedHtml = normalizeComposeBodyHtml(draft);
+  const html =
+    draft.bodyText.trim() !== "" &&
+    !composeHtmlHasVisibleContent(normalizedHtml)
+      ? composeHtmlFromPlainText(draft.bodyText)
+      : normalizedHtml;
   const message = new MailComposer({
     attachments,
     bcc: omitRecipients

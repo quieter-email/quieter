@@ -185,7 +185,7 @@ export const orpcActions = {
     getComposeDelivery: "internal",
     getComposeSendStatus: [
       "read",
-      "Check a draft or message send operation by ID.",
+      "Check a draft or message send. pending means a held or queued send is still going out.",
     ],
     getDraft: ["read", "Read a saved draft and attachment references."],
     getGmailMailboxPreferences: "internal",

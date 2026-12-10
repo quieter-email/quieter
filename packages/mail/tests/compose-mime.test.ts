@@ -116,6 +116,20 @@ describe(buildMimeMessage, () => {
     expect(parsed.bodyHtml).not.toContain("Plain only");
   });
 
+  test("keeps an image-only HTML body beside a plain-text alternative", async () => {
+    const message = await buildMimeMessage(
+      {
+        ...draft,
+        bodyHtml: '<p><img src="cid:pic@example.test" alt="Pic"></p>',
+        bodyText: "Plain caption",
+      },
+      { from: "sender@example.test" }
+    );
+    const parsed = await parseRawMailMessage(message);
+    expect(parsed.bodyHtml).toContain("cid:pic@example.test");
+    expect(parsed.bodyHtml).not.toContain("Plain caption");
+  });
+
   test("rejects injected MIME types and prevents injected filename headers", async () => {
     const attachment = {
       file: new File(["content"], 'report"\r\nX-Injected: yes.txt'),

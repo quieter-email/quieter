@@ -16,23 +16,31 @@ describe(composeSendStatusForClient, () => {
       "uncertain",
       "sent",
     ] as const) {
-      expect(composeSendStatusForClient(ambiguous, deliveryStatus)).toEqual({
+      expect(
+        composeSendStatusForClient(ambiguous, deliveryStatus)
+      ).toStrictEqual({
         status: "pending",
       });
     }
   });
 
-  test("reports rejected only for an actual provider refusal", () => {
+  test("keeps a confirmed refusal and sends that are not in progress", () => {
     const rejected = {
       definitiveRejection: true,
       status: "rejected" as const,
     };
-    expect(composeSendStatusForClient(rejected, "sending")).toEqual(rejected);
-    expect(composeSendStatusForClient(ambiguous, "failed")).toEqual(ambiguous);
-    expect(composeSendStatusForClient(ambiguous, "cancelled")).toEqual(
+    expect(composeSendStatusForClient(rejected, "sending")).toStrictEqual(
+      rejected
+    );
+    expect(composeSendStatusForClient(ambiguous, "failed")).toStrictEqual(
       ambiguous
     );
-    expect(composeSendStatusForClient(ambiguous, null)).toEqual(ambiguous);
+    expect(composeSendStatusForClient(ambiguous, "cancelled")).toStrictEqual(
+      ambiguous
+    );
+    expect(composeSendStatusForClient(ambiguous, null)).toStrictEqual(
+      ambiguous
+    );
   });
 
   test("keeps a confirmed or still-pending provider receipt", () => {
@@ -42,9 +50,9 @@ describe(composeSendStatusForClient, () => {
       status: "sent" as const,
       threadId: "thread-1",
     };
-    expect(composeSendStatusForClient(sent, "sent")).toEqual(sent);
+    expect(composeSendStatusForClient(sent, "sent")).toStrictEqual(sent);
     expect(
       composeSendStatusForClient({ status: "pending" }, "sending")
-    ).toEqual({ status: "pending" });
+    ).toStrictEqual({ status: "pending" });
   });
 });
