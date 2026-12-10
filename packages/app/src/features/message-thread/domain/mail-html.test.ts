@@ -24,12 +24,19 @@ describe("calendar links", () => {
 describe("email rendering", () => {
   test.each([
     ["<p></p>", "text"],
+    [
+      "<p>&nbsp;&nbsp;Name &nbsp;&nbsp;&nbsp;Count<br>&nbsp;&nbsp;&nbsp;&nbsp;nested value</p>",
+      "text",
+    ],
     ['<img src="https://example.test/receipt.png" alt="Receipt">', "html"],
   ])("chooses the message body format for %j", (html, kind) => {
+    const text = html.includes("nested value")
+      ? "  Name    Count\n    nested value"
+      : "Plain-text body";
     const result = renderEmailHtml({
       html,
       shouldLoadImages: false,
-      text: "Plain-text body",
+      text,
       theme: "light",
     });
 

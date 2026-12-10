@@ -98,6 +98,20 @@ describe(buildMimeMessage, () => {
     expect(htmlTransform).not.toHaveBeenCalled();
   });
 
+  test("preserves indentation, tabs, and aligned columns in synthesized plain-text HTML", async () => {
+    const bodyText = "  Name    Count\n    nested value\n\ttabbed";
+    const message = await buildMimeMessage(
+      { ...draft, bodyHtml: "", bodyText },
+      { from: "sender@example.test" }
+    );
+    const parsed = await parseRawMailMessage(message);
+
+    expect(parsed.bodyText).toContain(bodyText.trim());
+    expect(parsed.bodyHtml).toContain(
+      "<p>&nbsp;&nbsp;Name &nbsp;&nbsp;&nbsp;Count<br>&nbsp;&nbsp;&nbsp;&nbsp;nested value<br>&nbsp;&nbsp;&nbsp;&nbsp;tabbed</p>"
+    );
+  });
+
   test("generates readable plain text from authored HTML", async () => {
     const message = await buildMimeMessage(
       {

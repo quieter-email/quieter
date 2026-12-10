@@ -35,20 +35,43 @@ export const escapeComposeHtml = (value: string): string =>
     .replaceAll('"', "&quot;")
     .replaceAll("'", "&#39;");
 
+const TAB_WIDTH = 4;
+
+const formatComposeHtmlLine = (line: string): string =>
+  escapeComposeHtml(line)
+    .replaceAll("\t", "&nbsp;".repeat(TAB_WIDTH))
+    .replace(/^ +/u, (spaces) => "&nbsp;".repeat(spaces.length))
+    .replace(/ +$/u, (spaces) => "&nbsp;".repeat(spaces.length))
+    .replaceAll(
+      / {2,}/gu,
+      (spaces) => ` ${"&nbsp;".repeat(spaces.length - 1)}`
+    );
+
 export const textToComposeBodyHtml = (value: string): string => {
-  const normalized = value.trim();
-  if (normalized === "") {
+  const lines = value.split(/\r?\n/gu);
+  let start = 0;
+  while (start < lines.length && (lines[start]?.trim() ?? "") === "") {
+    start += 1;
+  }
+  let end = lines.length;
+  while (end > start && (lines[end - 1]?.trim() ?? "") === "") {
+    end -= 1;
+  }
+  if (start === end) {
     return "";
   }
-  return normalized
-    .split(/\r?\n(?:[ \t]*\r?\n)+/gu)
-    .map(
-      (paragraph) =>
-        `<p>${paragraph
-          .split(/\r?\n/gu)
-          .map(escapeComposeHtml)
-          .join("<br>")}</p>`
-    )
+  const paragraphs: string[][] = [[]];
+  for (const line of lines.slice(start, end)) {
+    if (line.trim() === "") {
+      if ((paragraphs.at(-1)?.length ?? 0) > 0) {
+        paragraphs.push([]);
+      }
+    } else {
+      paragraphs.at(-1)?.push(formatComposeHtmlLine(line));
+    }
+  }
+  return paragraphs
+    .map((paragraph) => `<p>${paragraph.join("<br>")}</p>`)
     .join("");
 };
 
