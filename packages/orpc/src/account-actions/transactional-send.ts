@@ -2,7 +2,6 @@ import { mailCorrelationMetadataSchema } from "@quieter/mail/delivery";
 import { otpTokenSchema } from "@quieter/mail/otp-token";
 import {
   MESSAGES_API_PATH,
-  SEND_API_PATH,
   sendIdempotencyKeySchema,
 } from "@quieter/mail/public-api";
 import {
@@ -78,7 +77,7 @@ const sendEmailInputSchema = z.object({
     .optional()
     .describe("HTML body. Required when an inline attachment is used."),
   idempotencyKey: sendIdempotencyKeySchema.describe(
-    "Use a unique key for each intended message. Reuse the same key and payload on retry. Completed, prepared and rejected receipts are normally retained for seven days."
+    "Unique key per message. Reuse the same key and payload on retries."
   ),
   metadata: mailCorrelationMetadataSchema
     .optional()
@@ -127,7 +126,8 @@ const defaultSendTransactionalMail: SendTransactionalMail = async (input) => {
   return await sendOrganizationMailMessage(input);
 };
 
-const sendToolDescription = `Send transactional email from a verified team domain. Runs the same checks as POST ${SEND_API_PATH}. The sender domain must be verified, suppressed recipients are rejected, and the team's usage balance is charged. After an uncertain response, use transactional_get_send_status with the same idempotency key. A successful send returns the message identifier used to read delivery status. Completed replay protection lasts seven days. Reuse the original key and payload on retry.`;
+const sendToolDescription =
+  "Send transactional email from a verified team domain. Reuse the same idempotencyKey and payload on retries, and use transactional_get_send_status if a response is uncertain.";
 
 const sendToolName = "transactional_send_email";
 
@@ -170,7 +170,7 @@ export const registerTransactionalMailSendTool = (
       "send_email",
       {
         annotations: sendAnnotations,
-        description: `${sendToolDescription} The team API key authorizes direct calls. If acting for a person, first show them the exact message, recipients, and attachments and get their approval, unless they explicitly authorized sending without review. For automated service calls, send only messages authorized by the service's configured workflow.`,
+        description: `${sendToolDescription} Confirm with the user before sending real emails to people unless they asked to send directly, it is a test or non-human email, or an automated workflow authorizes it.`,
         inputSchema: sendEmailInputSchema,
         outputSchema: sendEmailOutputSchema,
         title: "Send transactional email",
@@ -211,8 +211,8 @@ export const registerTransactionalMailSendTool = (
     {
       annotations: sendAnnotations,
       description: appConfirmation
-        ? `${sendToolDescription} The app handles review and confirmation. Provide a new idempotency key for each intended send and reuse the same key on retries.`
-        : `${sendToolDescription} Omit authorization to get a preview, then show the user the exact message and use the returned authorization only after approval. Use send_without_review only when the user expressly waives review. Provide a new idempotency key for each intended send, and reuse the same key and arguments for approvals and retries.`,
+        ? `${sendToolDescription} The app handles confirmation.`
+        : `${sendToolDescription} Omit authorization to preview before sending to people, or pass send_without_review when the user asked to send directly or for test or non-human mail.`,
       inputSchema: appConfirmation
         ? accountSendInputSchema
         : mcpSendInputSchema,

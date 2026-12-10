@@ -78,12 +78,12 @@ const requireMcpApproval = (input: {
   const token = `${expiresAt}.${signApproval(secret, input, expiresAt).toString("base64url")}`;
   const messages = {
     automation:
-      "Show the user the rule, what mail it matches, and where it will forward or move those messages. Wait for approval.",
+      "Show the user the rule and what it matches, then repeat with the returned authorization once they confirm.",
     bulk_delete:
-      "Show the user exactly what will be deleted or removed. Wait for approval before repeating the same call.",
+      "Show the user what will be removed, then repeat with the returned authorization once they confirm.",
     delete:
-      "Show the user exactly what will be deleted or removed. Wait for approval before repeating the same call.",
-    send: "Show the user the exact message, recipients, subject, and attachments. Wait for approval before repeating the same call.",
+      "Show the user what will be removed, then repeat with the returned authorization once they confirm.",
+    send: "Show the user the recipients, subject, body, and any attachments, then repeat with the returned authorization once they confirm. If the user in chat already asked to send directly, or this is a test or non-human email, pass send_without_review.",
   };
   const structuredContent = {
     action: input.action,

@@ -279,7 +279,7 @@ const changeInputSchema = actionInputSchema.extend({
   authorization: mcpAuthorizationSchema
     .optional()
     .describe(
-      "Use explicit for a small exact deletion requested by the user. Use returned approval only after the user approves. Use send_without_review only when the user expressly waives review."
+      "Use explicit for requested small deletions, approved with the returned token after the user confirms, or send_without_review when the user asked to send right away or for test or non-human mail."
     ),
 });
 
@@ -639,7 +639,7 @@ export const registerAccountActionTools = (
       annotations: { destructiveHint: false, readOnlyHint: false },
       description: usesAppConfirmation
         ? "Run a change from quieter_find_actions, including sends and deletions. The app handles review and confirmation."
-        : "Run an ordinary change from quieter_find_actions, such as saving a draft, or labeling a message.",
+        : "Run an ordinary change from quieter_find_actions, such as saving a draft or labeling a message.",
       inputSchema: actionInputSchema,
       title: "Make a change in Quieter",
     },
@@ -653,7 +653,7 @@ export const registerAccountActionTools = (
     {
       annotations: { destructiveHint: true, readOnlyHint: false },
       description:
-        "Send mail or run a deletion. If the result is approval_required, show the preview, wait for the user, then repeat the same request with the returned authorization.",
+        "Send mail or run sensitive changes. Omit authorization to get a preview when confirmation is needed, or pass authorization to send directly or run a requested small deletion.",
       inputSchema: changeInputSchema,
       title: "Send or delete in Quieter",
     },

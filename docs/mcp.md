@@ -17,9 +17,9 @@ Call `quieter_find_actions` to list domains. Pass a domain or a query to narrow 
 
 The resource `quieter://guide/workflows` and prompt `quieter-workflows` provide agent guidance for links, drafts, and approvals. Clients that only support tools can get the same guide from `quieter_find_actions`.
 
-To send mail, show the final sender, recipients, subject, message, and attachments before asking the user to approve. Repeat the identical call with the returned approval token after they approve. An edit requires a new preview. Use `send_without_review` when the user expressly asks you to send without reviewing the text.
+For normal or important emails to other people, preview the recipients, subject, message, and any attachments, then repeat the call with the returned approval token once the user confirms. Casual or implicit go-aheads count as approval. Use `send_without_review` when the user asks you to send right away, including after edits, or for test emails and messages that do not reach another person.
 
-An explicit deletion of a small, exact selection can proceed directly. Resolve ambiguous targets before deleting. Inferred deletions, deletions with ten or more messages, and collection-level deletions require approval. The MCP client asks the user in the conversation and supplies their decision. Quieter binds the approval token to the client, account, and action payload.
+Small deletions the user requested can proceed directly with `explicit` authorization. Ambiguous targets, deletions with ten or more messages, collection-level deletions, and mail-forwarding rules require confirmation. Quieter binds each approval token to the client, account, and action payload.
 
 Provider linking, passkeys, payment, and account security actions that require browser interaction return a link for the user to open. Create and rotate team keys from the team settings link so disconnecting an OAuth client ends its delegated access. Regular product actions run through MCP with the account's existing permissions.
 
