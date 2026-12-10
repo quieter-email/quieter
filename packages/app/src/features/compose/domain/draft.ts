@@ -2,9 +2,18 @@ import { loadDemoComposeFile } from "@quieter/app/lib/demo-mail/compose-files";
 import type { MessageAttachment } from "@quieter/app/lib/mail";
 import { rpc } from "@quieter/app/lib/orpc";
 import { isSandboxMailboxId } from "@quieter/app/lib/sandbox-mailbox";
+import {
+  composeHtmlHasVisibleContent,
+  textToComposeBodyHtml,
+} from "@quieter/mail/compose/body-html";
 import type { ComposeDraftAnchor } from "@quieter/mail/compose/schema";
 import type { FollowUpReminderIntent } from "@quieter/mail/reminders";
 import type { ScheduledSendTime } from "@quieter/mail/scheduled-send";
+
+export {
+  escapeComposeHtml,
+  textToComposeBodyHtml,
+} from "@quieter/mail/compose/body-html";
 
 const MAX_TOTAL_ATTACHMENT_BYTES = 24 * 1024 * 1024;
 const CONTENT_ID_PREFIX = "quieter-inline";
@@ -439,58 +448,8 @@ const htmlToText = (html: string): string => {
   return doc.body.textContent?.replaceAll(/\s+\n/gu, "\n").trim() ?? "";
 };
 
-export const escapeComposeHtml = (value: string) =>
-  value
-    .replaceAll("&", "&amp;")
-    .replaceAll("<", "&lt;")
-    .replaceAll(">", "&gt;")
-    .replaceAll('"', "&quot;")
-    .replaceAll("'", "&#39;");
-
-export const textToComposeBodyHtml = (value: string): string => {
-  const normalized = value.trim();
-  if (!normalized) {
-    return "";
-  }
-
-  return normalized
-    .split(/\r?\n(?:\r?\n)+/gu)
-    .map(
-      (paragraph) =>
-        `<p>${paragraph
-          .split(/\r?\n/gu)
-          .map((line) => (line ? escapeComposeHtml(line) : "<br>"))
-          .join("<br>")}</p>`
-    )
-    .join("");
-};
-
-const hasMeaningfulBodyHtml = (bodyHtml: string): boolean => {
-  const normalizedHtml = bodyHtml.trim();
-  if (!normalizedHtml) {
-    return false;
-  }
-
-  if (typeof window === "undefined") {
-    return /<(?:img|video|audio|iframe|hr|table)\b/iu.test(normalizedHtml);
-  }
-
-  const doc = new DOMParser().parseFromString(normalizedHtml, "text/html");
-  return !!doc.body.querySelector("img,video,audio,iframe,hr,table");
-};
-
-export const normalizeComposeBodyHtml = (bodyHtml: string): string => {
-  const normalizedHtml = bodyHtml.trim();
-  if (!normalizedHtml) {
-    return "";
-  }
-
-  if (normalizeString(htmlToText(normalizedHtml))) {
-    return normalizedHtml;
-  }
-
-  return hasMeaningfulBodyHtml(normalizedHtml) ? normalizedHtml : "";
-};
+export const normalizeComposeBodyHtml = (bodyHtml: string): string =>
+  composeHtmlHasVisibleContent(bodyHtml) ? bodyHtml.trim() : "";
 
 export const getRenderableComposeBodyHtml = (
   bodyHtml: string,

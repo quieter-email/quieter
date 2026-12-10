@@ -93,7 +93,7 @@ export const mailRouter = {
   getComposeSendStatus: protectedProcedure
     .route({ method: "GET" })
     .input(mailInputSchemas.getComposeSendStatus)
-    .handler(composeMailOperations.getComposeSendStatus),
+    .handler(composeMailOperations.getClientComposeSendStatus),
   getDraft: protectedProcedure
     .route({ method: "GET" })
     .input(mailInputSchemas.getDraft)
@@ -272,6 +272,8 @@ export const mailRouter = {
   sendDraft: protectedProcedure.input(mailInputSchemas.sendDraft).handler(
     async ({ context, input }) =>
       await dispatchOrdinaryMail({
+        allowUndoHold:
+          context.mcpUser === undefined && context.disableUndoHold !== true,
         context,
         mailboxId: input.mailboxId,
         message: input.draft,
@@ -280,6 +282,8 @@ export const mailRouter = {
   sendMessage: protectedProcedure.input(mailInputSchemas.sendMessage).handler(
     async ({ context, input }) =>
       await dispatchOrdinaryMail({
+        allowUndoHold:
+          context.mcpUser === undefined && context.disableUndoHold !== true,
         context,
         mailboxId: input.mailboxId,
         message: input.message,

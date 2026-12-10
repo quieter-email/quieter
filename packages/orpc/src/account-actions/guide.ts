@@ -6,7 +6,9 @@ Start with mail.listMailboxes. Select the right account by name or address and k
 
 Use the webUrl returned on a message when sharing it with the user. A conversation link uses the Quieter web origin and the root path with mailboxId and threadId query parameters. Include messageId to open a specific message. Encode all query values. Keep the user's mailbox IDs and URLs in their conversation.
 
-Use mail.saveDraft when the user asks for a draft. To reply or forward, read the original mail first and use the compose action schema to supply the conversation reference and complete new message. Use the same sendOperationId on retries.`;
+Use mail.saveDraft when the user asks for a draft. To reply or forward, read the original mail first and use the compose action schema to supply the conversation reference and complete new message. mail.sendMessage and mail.sendDraft send immediately without an undo window. Supply bodyText, bodyHtml, or both. Share the returned webUrl when available. Reuse the same sendOperationId on retries.
+
+mail.getComposeSendStatus returns pending while a send is scheduled or in progress. It returns rejected with definitiveRejection set to true when a send is refused, fails, or is cancelled. If it returns rejected with definitiveRejection set to false, delivery is unconfirmed. Reuse the same sendOperationId if you retry.`;
 
 const browserWorkflow =
   "For Gmail linking, connected-app authorization, DNS provider consent, or payment, give the user the URL returned by the corresponding action to complete in their browser.";

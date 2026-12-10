@@ -22,6 +22,27 @@ describe("calendar links", () => {
 });
 
 describe("email rendering", () => {
+  test.each([
+    ["<p></p>", "text"],
+    [
+      "<p>&nbsp;&nbsp;Name &nbsp;&nbsp;&nbsp;Count<br>&nbsp;&nbsp;&nbsp;&nbsp;nested value</p>",
+      "text",
+    ],
+    ['<img src="https://example.test/receipt.png" alt="Receipt">', "html"],
+  ])("chooses the message body format for %j", (html, kind) => {
+    const text = html.includes("nested value")
+      ? "  Name    Count\n    nested value"
+      : "Plain-text body";
+    const result = renderEmailHtml({
+      html,
+      shouldLoadImages: false,
+      text,
+      theme: "light",
+    });
+
+    expect(result.kind).toBe(kind);
+  });
+
   test("treats a Gmail reply as plain text when its quote matches the text part", () => {
     const html = `<div dir="ltr">Sounds good</div><br><div class="gmail_quote gmail_quote_container"><div dir="ltr" class="gmail_attr">On Mon, Dec 1, 2026 at 5:55 PM Sam &lt;<a href="mailto:sam@example.com" target="_blank">sam@example.com</a>&gt; wrote:<br></div><blockquote class="gmail_quote" style="margin:0px 0px 0px 0.8ex;border-left:1px solid rgb(204,204,204);padding-left:1ex"><div dir="ltr">Allo<blockquote class="gmail_quote" style="margin:0px">Older</blockquote></div></blockquote></div>`;
     const text =

@@ -10,6 +10,7 @@
     "./delivery": "./src/delivery.ts",
     "./data-plane": "./src/data-plane.ts",
     "./bulk-jobs": "./src/bulk-jobs.ts",
+    "./compose/body-html": "./src/compose/body-html.ts",
     "./compose/draft-anchor": "./src/compose/draft-anchor.ts",
     "./compose/mime": "./src/compose/mime.ts",
     "./compose/schema": "./src/compose/schema.ts",

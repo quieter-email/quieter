@@ -19,10 +19,12 @@ import {
 } from "@quieter/gmail";
 import type { GmailDraft, GmailMessage } from "@quieter/gmail";
 import { parseDraftMessage } from "@quieter/gmail/compose";
+import { composeHtmlHasVisibleContent } from "@quieter/mail/compose/body-html";
 import {
   buildMimeMessage,
   buildPlainTextMessage,
   normalizeComposeBodyHtml,
+  resolveComposeMimeBodyHtml,
 } from "@quieter/mail/compose/mime";
 import type {
   composeDraftInputSchema,
@@ -341,9 +343,10 @@ const toSavedComposeDraft = async (
       reportError(error, { operation: "compose:gmail-draft-hydration" });
     }
   }
+  const mimeBody = resolveComposeMimeBodyHtml(draft);
   const parsed = parseDraftMessage(hydrated, {
-    bodyHtml: normalizeComposeBodyHtml(draft),
-    bodyText: draft.bodyText,
+    bodyHtml: mimeBody.html,
+    bodyText: mimeBody.text,
   });
   const messageId = hydrated.message?.id ?? saved.message?.id;
   return {
@@ -798,7 +801,8 @@ export const sendGmailMessage = async (
       });
       await prepareGmailOpenTracking({
         enabled:
-          tracking.htmlTransform !== undefined && message.bodyHtml !== "",
+          tracking.htmlTransform !== undefined &&
+          composeHtmlHasVisibleContent(message.bodyHtml),
         operation,
         recipients: message.recipients,
       });

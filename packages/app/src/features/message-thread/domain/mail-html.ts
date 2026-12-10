@@ -919,7 +919,10 @@ export const renderEmailHtml = ({
       plainText: getPlainText(root),
     });
   }
-  if (normalizedText && cached.plainText === normalizedText) {
+  if (
+    normalizedText &&
+    (cached.plainText === normalizedText || cached.plainText === "")
+  ) {
     return { kind: "text" };
   }
   if (cached.rendered === undefined) {

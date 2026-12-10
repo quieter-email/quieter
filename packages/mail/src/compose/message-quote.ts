@@ -1,5 +1,6 @@
 import type { MessageListItem } from "../messages";
 import { formatMessageDate, parseSender } from "../thread-list";
+import { composeHtmlHasVisibleContent, escapeComposeHtml } from "./body-html";
 
 export type ComposeQuoteSource = Pick<
   MessageListItem,
@@ -14,23 +15,15 @@ export type ComposeQuoteSource = Pick<
   | "internalDate"
 >;
 
-const escapeHtml = (value: string) =>
-  value
-    .replaceAll("&", "&amp;")
-    .replaceAll("<", "&lt;")
-    .replaceAll(">", "&gt;")
-    .replaceAll('"', "&quot;")
-    .replaceAll("'", "&#39;");
-
 const textToHtml = (value: string) =>
   value
     .split(/\r?\n/gu)
-    .map((line) => (line ? escapeHtml(line) : "<br>"))
+    .map((line) => (line ? escapeComposeHtml(line) : "<br>"))
     .join("<br>");
 
 const getMessageBodyHtml = (message: ComposeQuoteSource) => {
   const html = message.bodyHtml?.trim() ?? "";
-  if (html !== "") {
+  if (composeHtmlHasVisibleContent(html)) {
     return html;
   }
 
@@ -126,11 +119,11 @@ export const buildComposeMessageQuotes = (
           .map((line) => {
             const separatorIndex = line.indexOf(":");
             if (separatorIndex === -1) {
-              return escapeHtml(line);
+              return escapeComposeHtml(line);
             }
             const label = line.slice(0, separatorIndex + 1);
             const value = line.slice(separatorIndex + 1).trim();
-            return `<strong>${escapeHtml(label)}</strong> ${escapeHtml(value)}`;
+            return `<strong>${escapeComposeHtml(label)}</strong> ${escapeComposeHtml(value)}`;
           })
           .join("<br>")}</p>`
       : "";
@@ -146,7 +139,7 @@ export const buildComposeMessageQuotes = (
       "",
       getMessageBodyText(message),
     ].join("\n"),
-    replyHtml: `<p data-compose-quote="lead">${escapeHtml(lead)}</p>${body}`,
+    replyHtml: `<p data-compose-quote="lead">${escapeComposeHtml(lead)}</p>${body}`,
     replyText: ["", "", lead, quotePlainText(getMessageBodyText(message))].join(
       "\n"
     ),

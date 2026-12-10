@@ -185,7 +185,7 @@ export const orpcActions = {
     getComposeDelivery: "internal",
     getComposeSendStatus: [
       "read",
-      "Check a draft or message send operation by ID.",
+      "Check whether a send is pending, sent, or rejected. A definitive rejection includes refusals, failures, and cancellations.",
     ],
     getDraft: ["read", "Read a saved draft and attachment references."],
     getGmailMailboxPreferences: "internal",
@@ -280,7 +280,10 @@ export const orpcActions = {
     ],
     reorderManagedLabels: ["write", "Reorder a managed mailbox's labels."],
     reorderManagedRules: ["write", "Reorder a managed mailbox's rules."],
-    saveDraft: ["write", "Save or edit a draft without sending it."],
+    saveDraft: [
+      "write",
+      "Save a draft without sending it. When supplying draftId, include the complete recipients (with to), subject, and bodyText or bodyHtml.",
+    ],
     sendDraft: [
       "send",
       "Send a draft with the full message content and a new sendOperationId UUID.",

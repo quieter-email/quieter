@@ -166,4 +166,23 @@ describe("automatic rule forwarding", () => {
       error: null,
     });
   });
+
+  test("forwards the plain-text body when the HTML part is empty", async () => {
+    Object.assign(fixtures.message, {
+      bodyHtml: "<p></p>",
+      bodyText: "An ordinary notice for <staff>.",
+    });
+
+    await expect(
+      applyManagedRulesToMessage({
+        mailboxId: "managed-mailbox",
+        messageId: "incoming-message",
+        snapshot,
+      })
+    ).resolves.toMatchObject({ error: null, matched: true });
+
+    expect(fixtures.send.mock.calls[0]?.[0].message.bodyHtml).toContain(
+      "An ordinary notice for &lt;staff&gt;."
+    );
+  });
 });
