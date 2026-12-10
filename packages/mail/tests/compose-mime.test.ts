@@ -76,6 +76,46 @@ describe(buildMimeMessage, () => {
     ).toBeTruthy();
   });
 
+  test("puts a plain-text-only body into the HTML part", async () => {
+    const bodyText = "Hello <team>\nNext line\n\nSecond paragraph & more";
+    const message = await buildMimeMessage(
+      { ...draft, bodyHtml: "", bodyText },
+      { from: "sender@example.test" }
+    );
+    const parsed = await parseRawMailMessage(message);
+    expect(parsed.bodyText).toContain("Hello <team>");
+    expect(parsed.bodyText).toContain("Second paragraph & more");
+    expect(parsed.bodyHtml).toContain("Hello &lt;team&gt;");
+    expect(parsed.bodyHtml).toContain("Next line");
+    expect(parsed.bodyHtml).toContain("<br>");
+    expect(parsed.bodyHtml).toContain("Second paragraph &amp; more");
+    expect(parsed.bodyHtml).not.toContain("<team>");
+    expect(parsed.bodyHtml).not.toBe("<p></p>");
+
+    const roundTrip = await buildMimeMessage(
+      { ...draft, bodyHtml: "<p></p>", bodyText },
+      { from: "sender@example.test" }
+    );
+    const stored = await parseRawMailMessage(roundTrip);
+    expect(stored.bodyHtml).toContain("Hello &lt;team&gt;");
+    expect(stored.bodyHtml).not.toBe("<p></p>");
+  });
+
+  test("keeps authored HTML when a plain-text alternative is also present", async () => {
+    const message = await buildMimeMessage(
+      {
+        ...draft,
+        bodyHtml: "<p>Authored</p><blockquote>Quoted</blockquote>",
+        bodyText: "Plain only",
+      },
+      { from: "sender@example.test" }
+    );
+    const parsed = await parseRawMailMessage(message);
+    expect(parsed.bodyHtml).toContain("Authored");
+    expect(parsed.bodyHtml).toContain("<blockquote>Quoted</blockquote>");
+    expect(parsed.bodyHtml).not.toContain("Plain only");
+  });
+
   test("rejects injected MIME types and prevents injected filename headers", async () => {
     const attachment = {
       file: new File(["content"], 'report"\r\nX-Injected: yes.txt'),
