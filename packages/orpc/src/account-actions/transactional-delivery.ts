@@ -245,7 +245,7 @@ export const registerTransactionalMailDeliveryTools = (
       },
       description: appConfirmation
         ? "Remove a suppression for one exact address so the team can send it mail again. The app handles review and confirmation."
-        : "Remove a suppression for one exact address so the team can send it mail again. Use explicit authorization only when the user clearly requested this exact removal. Otherwise request approval first.",
+        : "Remove a suppression so the team can email that address again. Pass explicit authorization when the user requested it, or omit it to confirm first.",
       inputSchema: appConfirmation
         ? suppressionRecipientSchema
         : mcpRemoveSuppressionSchema,

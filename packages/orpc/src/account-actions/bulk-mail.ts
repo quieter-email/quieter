@@ -18,7 +18,7 @@ const prepareInput = bulkMailPrepareSchema
     intent: z
       .enum(["apply", "preview"])
       .describe(
-        "Use apply only when the user explicitly requests the exact change. Use preview when they ask to see the scope first."
+        "Use apply when the user wants to run the change, or preview to check matching mail first."
       ),
     requestId: bulkMailPrepareSchema.shape.requestId.describe(
       "A UUID for this request. Reuse it if retrying the same request."
@@ -51,7 +51,7 @@ export const bulkMailTools = {
       readOnlyHint: false,
     },
     description:
-      "Prepare one bulk change for all messages matching the exact scope in one mailbox. Explicit requests for bounded, ordinary changes can start automatically when preparation finishes. Trash, Spam, whole-mailbox changes, and larger jobs require review in Quieter. Share the returned link and check status for confirmed counts.",
+      "Prepare a bulk change for all messages matching one scope in a mailbox. Bounded ordinary changes auto-start. Trash, Spam, whole-mailbox, and larger jobs need review via the returned Quieter link.",
     inputSchema: prepareInput,
     title: "Prepare bulk mail change",
   },
