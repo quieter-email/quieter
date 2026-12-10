@@ -101,6 +101,7 @@ export const createQuieterActionsChatTools = (options: {
       confirmChange: confirm,
       context: () => ({
         ...createOrpcContext({
+          disableUndoHold: true,
           headers: options.headers,
           scheduleBackgroundTask: options.scheduleBackgroundTask,
         }),

@@ -1,5 +1,6 @@
 import { ORPCError } from "@orpc/server";
 import { db } from "@quieter/database/client";
+import type { DatabaseExecutor } from "@quieter/database/client";
 import {
   gmailComposeOperation,
   managedMailMessage,
@@ -42,6 +43,11 @@ import { resolveComposeSourceDraftId } from "./reservation";
 import { requestScheduledSendWake } from "./wake";
 
 type ScheduledSend = typeof scheduledMailSend.$inferSelect;
+type SendOperationScope = {
+  mailboxId: string;
+  userId: string;
+  sendOperationId: string;
+};
 const LEASE_MS = 2 * 60_000;
 const RECONCILE_MS = 5 * 60_000;
 const UNDO_SEND_WINDOW_MS = 5000;
@@ -730,13 +736,11 @@ export const getScheduledSendPreview = async (scope: ScheduledSendScope) => {
   };
 };
 
-export const getScheduledSendByOperation = async (scope: {
-  mailboxId: string;
-  userId: string;
-  sendOperationId: string;
-}) => {
-  await assertAccessibleMailbox(scope);
-  const [row] = await db
+const findScheduledSendByOperation = async (
+  scope: SendOperationScope,
+  database: DatabaseExecutor = db
+) => {
+  const [row] = await database
     .select()
     .from(scheduledMailSend)
     .where(
@@ -747,27 +751,23 @@ export const getScheduledSendByOperation = async (scope: {
       )
     )
     .limit(1);
+  return row;
+};
+
+export const getScheduledSendByOperation = async (
+  scope: SendOperationScope
+) => {
+  await assertAccessibleMailbox(scope);
+  const row = await findScheduledSendByOperation(scope);
   return row === undefined ? null : toSummary(row);
 };
 
-export const recoverScheduledSendAttempt = async (scope: {
-  mailboxId: string;
-  userId: string;
-  sendOperationId: string;
-}) => {
+export const recoverScheduledSendAttempt = async (
+  scope: SendOperationScope
+) => {
   await assertCanSchedule(scope);
   return await withScheduledSendAttemptLock(scope, async (database) => {
-    const [scheduled] = await database
-      .select()
-      .from(scheduledMailSend)
-      .where(
-        and(
-          eq(scheduledMailSend.mailboxId, scope.mailboxId),
-          eq(scheduledMailSend.userId, scope.userId),
-          eq(scheduledMailSend.sendOperationId, scope.sendOperationId)
-        )
-      )
-      .limit(1);
+    const scheduled = await findScheduledSendByOperation(scope, database);
     if (scheduled !== undefined) {
       return { scheduled: toSummary(scheduled), status: "scheduled" as const };
     }
@@ -1012,22 +1012,40 @@ export const cancelScheduledSend = async (scope: ScheduledSendScope) => {
   };
 };
 
-export const undoHeldSend = async (scope: {
-  mailboxId: string;
-  userId: string;
-  sendOperationId: string;
-}) => {
-  const recovered = await recoverScheduledSendAttempt(scope);
-  if (recovered.status === "abandoned") {
-    return { draftId: null, status: "abandoned" as const };
+export const undoHeldSend = async (scope: SendOperationScope) => {
+  await assertCanSchedule(scope);
+  let scheduled: Pick<ScheduledSend, "deliveryKind" | "id"> | undefined =
+    await findScheduledSendByOperation(scope);
+  if (scheduled === undefined) {
+    // Receipt lookup can use the same database pool as the attempt transaction.
+    const direct = await composeMailOperations.getComposeSendStatus({
+      context: { userId: scope.userId },
+      input: {
+        mailboxId: scope.mailboxId,
+        sendOperationId: scope.sendOperationId,
+      },
+    });
+    if (direct.status !== "rejected") {
+      throw new ORPCError("CONFLICT", {
+        message:
+          direct.status === "sent"
+            ? "Too late to undo. This message has already been sent."
+            : "Too late to undo. This message is already sending.",
+      });
+    }
+    const recovered = await recoverScheduledSendAttempt(scope);
+    if (recovered.status === "abandoned") {
+      return { draftId: null, status: "abandoned" as const };
+    }
+    ({ scheduled } = recovered);
   }
-  if (recovered.scheduled.deliveryKind !== "undo") {
+  if (scheduled.deliveryKind !== "undo") {
     throw new ORPCError("CONFLICT", {
       message: "This operation belongs to a scheduled message.",
     });
   }
   const cancelled = await cancelScheduledSend({
-    id: recovered.scheduled.id,
+    id: scheduled.id,
     mailboxId: scope.mailboxId,
     userId: scope.userId,
   });

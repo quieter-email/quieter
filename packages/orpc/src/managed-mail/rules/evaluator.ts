@@ -15,6 +15,10 @@ import {
   managedMailRuleRun,
 } from "@quieter/database/schema";
 import {
+  composeHtmlHasVisibleContent,
+  escapeComposeHtml,
+} from "@quieter/mail/compose/body-html";
+import {
   composeMessageEnvelopeSchema,
   splitMailAddressList,
 } from "@quieter/mail/compose/schema";
@@ -135,18 +139,10 @@ const createForwardMessage = async (input: {
         });
   const subject = input.message.subject?.trim() || "(No subject)";
   const text = (input.message.bodyText ?? input.message.snippet ?? "").trim();
-  const [escapedFrom, escapedSubject, escapedText] = [
-    input.message.from,
-    subject,
-    text,
-  ].map((value) =>
-    value
-      .replaceAll("&", "&amp;")
-      .replaceAll("<", "&lt;")
-      .replaceAll(">", "&gt;")
-      .replaceAll('"', "&quot;")
-      .replaceAll("'", "&#39;")
-  );
+  const bodyHtml = input.message.bodyHtml ?? "";
+  const forwardedHtml = composeHtmlHasVisibleContent(bodyHtml)
+    ? bodyHtml
+    : `<p>${escapeComposeHtml(text).replaceAll("\n", "<br>")}</p>`;
   const attachments: z.infer<
     typeof composeMessageEnvelopeSchema
   >["attachments"] = [];
@@ -181,7 +177,7 @@ const createForwardMessage = async (input: {
   }
   return composeMessageEnvelopeSchema.parse({
     attachments,
-    bodyHtml: `<p>---------- Forwarded message ----------</p><p><strong>From:</strong> ${escapedFrom}<br><strong>Subject:</strong> ${escapedSubject}</p>${input.message.bodyHtml?.trim() || `<p>${escapedText.replaceAll("\n", "<br>")}</p>`}`,
+    bodyHtml: `<p>---------- Forwarded message ----------</p><p><strong>From:</strong> ${escapeComposeHtml(input.message.from)}<br><strong>Subject:</strong> ${escapeComposeHtml(subject)}</p>${forwardedHtml}`,
     bodyText: [
       "---------- Forwarded message ----------",
       `From: ${input.message.from}`,

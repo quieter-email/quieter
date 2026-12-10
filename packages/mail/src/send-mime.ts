@@ -1,5 +1,6 @@
 import MailComposer from "nodemailer/lib/mail-composer";
 
+import { composeHtmlHasVisibleContent } from "./compose/body-html";
 import { serializeOtpToken } from "./otp-token";
 import { assertRawMailSender } from "./raw-message";
 import {
@@ -20,6 +21,7 @@ type BuiltSendMimeMessage = {
     size: number;
   }[];
   bcc: string[];
+  bodyHtml: string | undefined;
   cc: string[];
   fromAddress: string;
   headers: SendHeader[];
@@ -61,6 +63,10 @@ export const buildSendMimeMessage = async (
     inline: attachment.disposition === "inline",
     mimeType: attachment.contentType,
   }));
+  const html =
+    message.html !== undefined && composeHtmlHasVisibleContent(message.html)
+      ? message.html
+      : undefined;
   const raw = await new MailComposer({
     attachments: attachments.map((attachment) => ({
       cid: attachment.contentId ?? undefined,
@@ -82,9 +88,9 @@ export const buildSendMimeMessage = async (
           : value,
     })),
     html:
-      options?.htmlTransform && message.html !== undefined
-        ? options.htmlTransform(message.html)
-        : message.html,
+      options?.htmlTransform && html !== undefined
+        ? options.htmlTransform(html)
+        : html,
     messageId: messageHeaderId,
     newline: "\r\n",
     replyTo: message.replyTo,
@@ -105,6 +111,7 @@ export const buildSendMimeMessage = async (
       size: bytes.byteLength,
     })),
     bcc: getSendEnvelopeAddressList(message.bcc),
+    bodyHtml: html,
     cc: getSendEnvelopeAddressList(message.cc),
     fromAddress,
     headers,

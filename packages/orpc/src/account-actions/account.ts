@@ -180,29 +180,55 @@ const describeInput = (action: string, schema: z.ZodType) => {
   return z.toJSONSchema(schema, {
     io: "input",
     override: ({ jsonSchema, path, zodSchema }) => {
-      if (field !== undefined && path.join(".") === `properties.${field}`) {
-        const optional = new Set([
-          "attachments",
-          "bodyHtml",
-          "inlineImages",
-          "saveStatus",
-          "updatedAt",
-        ]);
-        if (action !== "mail.saveDraft") {
-          optional.add("localId");
+      if (field !== undefined) {
+        const composePath = `properties.${field}`;
+        const propertyPath = `${composePath}.properties`;
+        switch (path.join(".")) {
+          case composePath: {
+            const optional = new Set([
+              "attachments",
+              "bodyHtml",
+              "bodyText",
+              "inlineImages",
+              "saveStatus",
+              "updatedAt",
+              ...(action === "mail.saveDraft"
+                ? ["recipients", "subject"]
+                : ["localId"]),
+            ]);
+            jsonSchema.required = (jsonSchema.required ?? []).filter(
+              (key) => !optional.has(key)
+            );
+            if (action !== "mail.saveDraft") {
+              jsonSchema.required.push("sendOperationId");
+            }
+            break;
+          }
+          case `${propertyPath}.recipients`: {
+            jsonSchema.required = action === "mail.saveDraft" ? [] : ["to"];
+            break;
+          }
+          case `${propertyPath}.attachments.items`:
+          case `${propertyPath}.inlineImages.items`: {
+            jsonSchema.required = (jsonSchema.required ?? []).filter(
+              (key) => key !== "id" && key !== "isInline" && key !== "size"
+            );
+            break;
+          }
+          case `${propertyPath}.bodyText`: {
+            jsonSchema.description =
+              "Plain-text message body. Provide bodyText, bodyHtml, or both.";
+            break;
+          }
+          case `${propertyPath}.bodyHtml`: {
+            jsonSchema.description =
+              "Formatted HTML message body. Provide bodyHtml, bodyText, or both.";
+            break;
+          }
+          default: {
+            break;
+          }
         }
-        jsonSchema.required = (jsonSchema.required ?? []).filter(
-          (key) => !optional.has(key)
-        );
-        if (action !== "mail.saveDraft") {
-          jsonSchema.required.push("sendOperationId");
-        }
-      }
-      if (
-        field !== undefined &&
-        path.join(".") === `properties.${field}.properties.recipients`
-      ) {
-        jsonSchema.required = ["to"];
       }
       if (zodSchema instanceof z.ZodFile) {
         Object.assign(

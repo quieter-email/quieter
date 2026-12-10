@@ -1,6 +1,9 @@
 import { ORPCError } from "@orpc/server";
 import { db } from "@quieter/database/client";
-import { organizationMailSendIdempotency } from "@quieter/database/schema";
+import {
+  organizationMailSendIdempotency,
+  scheduledMailSend,
+} from "@quieter/database/schema";
 import {
   extractListUnsubscribeTargets,
   getGmailMessageMetadata,
@@ -120,6 +123,75 @@ const resolveUnsubscribeMessage = async (
   };
 };
 
+const readComposeSendStatus = async ({
+  context,
+  input,
+  selectedMailbox,
+}: {
+  context: MailRequestContext;
+  input: MailInputs["getComposeSendStatus"];
+  selectedMailbox: Awaited<ReturnType<typeof assertAccessibleMailbox>>;
+}) => {
+  if (selectedMailbox.provider !== "managed") {
+    return await callGmail(
+      context,
+      input.mailboxId,
+      async (accessToken) =>
+        await getGmailComposeSendStatus(
+          accessToken,
+          input.mailboxId,
+          input,
+          context.signal
+        )
+    );
+  }
+  const [operation] = await db
+    .select()
+    .from(organizationMailSendIdempotency)
+    .where(
+      and(
+        eq(
+          organizationMailSendIdempotency.organizationId,
+          selectedMailbox.organizationId ?? ""
+        ),
+        sql`${organizationMailSendIdempotency.snapshot}->>'mailboxId' = ${input.mailboxId}`,
+        eq(
+          organizationMailSendIdempotency.idempotencyKey,
+          `compose:${input.mailboxId}:${input.sendOperationId}`
+        )
+      )
+    )
+    .limit(1);
+  if (
+    operation === undefined ||
+    operation.status === "rejected" ||
+    operation.status === "prepared" ||
+    operation.status === "pending"
+  ) {
+    return {
+      definitiveRejection: operation?.status === "rejected",
+      status: "rejected" as const,
+    };
+  }
+  if (
+    (operation.status === "accepted" || operation.status === "completed") &&
+    operation.response
+  ) {
+    return {
+      id: operation.id,
+      messageId: operation.response.messageId ?? undefined,
+      status: "sent" as const,
+      threadId: operation.snapshot?.threadId ?? operation.id,
+    };
+  }
+  return { status: "pending" as const };
+};
+
+type ComposeSendStatusRequest = Omit<
+  Parameters<typeof readComposeSendStatus>[0],
+  "selectedMailbox"
+>;
+
 export const composeMailOperations = {
   deleteDraft: async ({
     context,
@@ -154,73 +226,85 @@ export const composeMailOperations = {
         )
     );
   },
-  getComposeSendStatus: async ({
+  getClientComposeSendStatus: async ({
     context,
     input,
-  }: {
-    context: MailRequestContext;
-    input: {
-      mailboxId: string;
-      sendOperationId: string;
-    };
-  }) => {
+  }: ComposeSendStatusRequest) => {
     const selectedMailbox = await assertAccessibleMailbox({
       mailboxId: input.mailboxId,
       userId: context.userId,
     });
-    if (selectedMailbox.provider !== "managed") {
-      return await callGmail(
-        context,
-        input.mailboxId,
-        async (accessToken) =>
-          await getGmailComposeSendStatus(
-            accessToken,
-            input.mailboxId,
-            input,
-            context.signal
-          )
-      );
+    const direct = await readComposeSendStatus({
+      context,
+      input,
+      selectedMailbox,
+    });
+    if (direct.status !== "rejected") {
+      return direct;
     }
-    const [operation] = await db
-      .select()
-      .from(organizationMailSendIdempotency)
+
+    const [delivery] = await db
+      .select({
+        errorMessage: scheduledMailSend.errorMessage,
+        sentMessageId: scheduledMailSend.sentMessageId,
+        status: scheduledMailSend.status,
+      })
+      .from(scheduledMailSend)
       .where(
         and(
-          eq(
-            organizationMailSendIdempotency.organizationId,
-            selectedMailbox.organizationId ?? ""
-          ),
-          sql`${organizationMailSendIdempotency.snapshot}->>'mailboxId' = ${input.mailboxId}`,
-          eq(
-            organizationMailSendIdempotency.idempotencyKey,
-            `compose:${input.mailboxId}:${input.sendOperationId}`
-          )
+          eq(scheduledMailSend.mailboxId, input.mailboxId),
+          eq(scheduledMailSend.userId, context.userId),
+          eq(scheduledMailSend.sendOperationId, input.sendOperationId)
         )
       )
       .limit(1);
-    if (
-      operation === undefined ||
-      operation.status === "rejected" ||
-      operation.status === "prepared" ||
-      operation.status === "pending"
-    ) {
-      return {
-        definitiveRejection: operation?.status === "rejected",
-        status: "rejected" as const,
-      };
+
+    switch (delivery?.status) {
+      case "preparing":
+      case "scheduled":
+      case "sending":
+      case "uncertain": {
+        return { status: "pending" as const };
+      }
+      case "sent": {
+        return {
+          ...(delivery.sentMessageId ? { id: delivery.sentMessageId } : {}),
+          ...(delivery.sentMessageId && selectedMailbox.provider === "gmail"
+            ? { messageId: delivery.sentMessageId }
+            : {}),
+          status: "sent" as const,
+        };
+      }
+      case "failed": {
+        return {
+          definitiveRejection: true,
+          ...(delivery.errorMessage
+            ? { errorMessage: delivery.errorMessage }
+            : {}),
+          status: "rejected" as const,
+        };
+      }
+      case "cancelled": {
+        return {
+          cancelled: true as const,
+          definitiveRejection: true,
+          status: "rejected" as const,
+        };
+      }
+      default: {
+        return direct;
+      }
     }
-    if (
-      (operation.status === "accepted" || operation.status === "completed") &&
-      operation.response
-    ) {
-      return {
-        id: operation.id,
-        messageId: operation.response.messageId ?? undefined,
-        status: "sent" as const,
-        threadId: operation.snapshot?.threadId ?? operation.id,
-      };
-    }
-    return { status: "pending" as const };
+  },
+  getComposeSendStatus: async ({
+    context,
+    input,
+  }: ComposeSendStatusRequest) => {
+    const selectedMailbox = await assertAccessibleMailbox({
+      mailboxId: input.mailboxId,
+      userId: context.userId,
+    });
+    return await readComposeSendStatus({ context, input, selectedMailbox });
   },
   previewUnsubscribe: async ({
     context,

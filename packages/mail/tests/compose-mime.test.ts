@@ -1,5 +1,5 @@
 import PostalMime, { decodeWords } from "postal-mime";
-import { describe, expect, test } from "vite-plus/test";
+import { describe, expect, test, vi } from "vite-plus/test";
 
 import { buildMimeMessage } from "../src/compose/mime";
 import { composeDraftInputSchema } from "../src/compose/schema";
@@ -76,29 +76,87 @@ describe(buildMimeMessage, () => {
     ).toBeTruthy();
   });
 
-  test("puts a plain-text-only body into the HTML part", async () => {
-    const bodyText = "Hello <team>\nNext line\n\nSecond paragraph & more";
+  test.each([
+    "",
+    "<p></p>",
+    "<style>p{margin:0}</style><p></p>",
+    "<p>&nbsp;</p>",
+    "<p>&#8203;</p>",
+  ])("converts plain text when the authored HTML is %j", async (bodyHtml) => {
+    const bodyText = "Hello <team>\nNext line\n \t\nSecond paragraph & more";
+    const htmlTransform = vi.fn<(html: string) => string>((html) => html);
     const message = await buildMimeMessage(
-      { ...draft, bodyHtml: "", bodyText },
+      { ...draft, bodyHtml, bodyText },
+      { from: "sender@example.test", htmlTransform }
+    );
+    const parsed = await parseRawMailMessage(message);
+
+    expect(parsed.bodyText).toContain(bodyText);
+    expect(parsed.bodyHtml).toContain(
+      "<p>Hello &lt;team&gt;<br>Next line</p><p>Second paragraph &amp; more</p>"
+    );
+    expect(htmlTransform).not.toHaveBeenCalled();
+  });
+
+  test("generates readable plain text from authored HTML", async () => {
+    const message = await buildMimeMessage(
+      {
+        ...draft,
+        bodyHtml:
+          "<style>p{margin:0}</style><p>Hello &amp; welcome<br>Next line</p><p>Reply <strong>today</strong>.</p>",
+        bodyText: "",
+      },
       { from: "sender@example.test" }
     );
     const parsed = await parseRawMailMessage(message);
-    expect(parsed.bodyText).toContain("Hello <team>");
-    expect(parsed.bodyText).toContain("Second paragraph & more");
-    expect(parsed.bodyHtml).toContain("Hello &lt;team&gt;");
-    expect(parsed.bodyHtml).toContain("Next line");
-    expect(parsed.bodyHtml).toContain("<br>");
-    expect(parsed.bodyHtml).toContain("Second paragraph &amp; more");
-    expect(parsed.bodyHtml).not.toContain("<team>");
-    expect(parsed.bodyHtml).not.toBe("<p></p>");
 
-    const roundTrip = await buildMimeMessage(
-      { ...draft, bodyHtml: "<p></p>", bodyText },
-      { from: "sender@example.test" }
+    expect(parsed.bodyText).toContain(
+      "Hello & welcome\nNext line\n\nReply today."
     );
-    const stored = await parseRawMailMessage(roundTrip);
-    expect(stored.bodyHtml).toContain("Hello &lt;team&gt;");
-    expect(stored.bodyHtml).not.toBe("<p></p>");
+    expect(parsed.bodyHtml).toContain("<strong>today</strong>");
+  });
+
+  test.each([
+    [
+      '<a href="https://example.test/confirm">Confirm</a>',
+      "Confirm [https://example.test/confirm]",
+    ],
+    [
+      '<a href="https://example.test/confirm">https://example.test/confirm</a>',
+      "https://example.test/confirm",
+    ],
+    ["<table><tr><td>A</td><td>B</td></tr></table>", "A\nB"],
+    ["<p>Hi\n   there</p>", "Hi there"],
+    ["<template>Hidden content</template><p>Hello</p>", "Hello"],
+    [`<p>A${" ".repeat(60_000)}B</p>`, "A B"],
+  ])(
+    "renders the expected plain text for case %#",
+    async (bodyHtml, bodyText) => {
+      const raw = await buildMimeMessage(
+        { ...draft, bodyHtml, bodyText: "" },
+        { from: "sender@example.test" }
+      );
+
+      const parsed = await parseRawMailMessage(raw);
+      expect(parsed.bodyText).toBe(bodyText);
+    }
+  );
+
+  test.each([
+    "<p>Formatted body</p>",
+    '<img src="cid:pic@example.test" alt="Pic">',
+  ])("transforms authored HTML %j", async (bodyHtml) => {
+    const message = await buildMimeMessage(
+      { ...draft, bodyHtml },
+      {
+        from: "sender@example.test",
+        htmlTransform: (html) =>
+          `${html}<img src="https://example.test/open" alt="">`,
+      }
+    );
+
+    const parsed = await parseRawMailMessage(message);
+    expect(parsed.bodyHtml).toContain("https://example.test/open");
   });
 
   test("keeps authored HTML when a plain-text alternative is also present", async () => {

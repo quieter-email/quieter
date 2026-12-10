@@ -61,7 +61,7 @@ export const sendOrganizationMailMessage = async (input: {
           partIndex,
         })),
         bcc: built.bcc,
-        bodyHtml: message.html,
+        bodyHtml: built.bodyHtml,
         bodyText: message.text ?? "",
         cc: built.cc,
         headers: parsed.headers,

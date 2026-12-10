@@ -16,13 +16,17 @@ const attachmentFileSchema = z.object({
 
 const attachmentSchema = z.looseObject({
   file: attachmentFileSchema.optional(),
+  id: z.string().optional(),
+  isInline: z.boolean().optional(),
   mimeType: z.string(),
   name: z.string(),
 });
 
 const composeFilesSchema = z.looseObject({
   attachments: z.array(attachmentSchema).default([]),
-  bodyHtml: z.string().default(""),
+  bodyHtml: z.string().optional(),
+  bodyText: z.string().optional(),
+  draftId: z.string().nullish(),
   inlineImages: z.array(attachmentSchema).default([]),
   localId: z.string().min(1).optional(),
   recipients: z.object({
@@ -32,16 +36,36 @@ const composeFilesSchema = z.looseObject({
   }),
   saveStatus: z.string().default("idle"),
   sendOperationId: z.uuid().optional(),
+  subject: z.string(),
   updatedAt: z.number().optional(),
 });
 
-const decodeAttachment = (attachment: z.infer<typeof attachmentSchema>) => {
-  if (attachment.file === undefined) {
-    return attachment;
-  }
-  const bytes = Uint8Array.fromBase64(attachment.file.base64);
-  return {
+const draftFilesSchema = composeFilesSchema.extend({
+  recipients: composeFilesSchema.shape.recipients
+    .extend({
+      to: z.string().optional(),
+    })
+    .optional(),
+  subject: z.string().optional(),
+});
+
+const decodeAttachment = (
+  { file, isInline, ...attachment }: z.infer<typeof attachmentSchema>,
+  kind: "attachment" | "inline",
+  index: number
+) => {
+  const inline = isInline ?? (kind === "attachment" ? false : undefined);
+  const metadata = {
     ...attachment,
+    id: attachment.id ?? `${kind}-${index + 1}`,
+    ...(inline === undefined ? {} : { isInline: inline }),
+  };
+  if (file === undefined) {
+    return { ...metadata, file };
+  }
+  const bytes = Uint8Array.fromBase64(file.base64);
+  return {
+    ...metadata,
     file: new File([bytes], attachment.name, { type: attachment.mimeType }),
     size: bytes.byteLength,
   };
@@ -88,34 +112,62 @@ export const prepareMailInput = (
     return { input };
   }
 
-  const parsed = composeFilesSchema.safeParse(input[field]);
+  const saving = action === "mail.saveDraft";
+  const schema = saving ? draftFilesSchema : composeFilesSchema;
+  const parsed = schema.safeParse(input[field]);
   if (!parsed.success) {
     throw new ORPCError("BAD_REQUEST", {
       message: z.prettifyError(parsed.error),
     });
   }
+  const { bodyHtml, bodyText, draftId, recipients, subject, sendOperationId } =
+    parsed.data;
+  const updating = saving && Boolean(draftId);
+  if (updating && (recipients?.to === undefined || subject === undefined)) {
+    throw new ORPCError("BAD_REQUEST", {
+      message:
+        "Provide recipients (including To) and a subject when updating a draft.",
+    });
+  }
   if (
-    action !== "mail.saveDraft" &&
-    parsed.data.sendOperationId === undefined
+    (!saving || updating) &&
+    bodyText === undefined &&
+    bodyHtml === undefined
   ) {
+    throw new ORPCError("BAD_REQUEST", {
+      message: "Provide bodyText, bodyHtml, or both.",
+    });
+  }
+  if (!saving && sendOperationId === undefined) {
     throw new ORPCError("BAD_REQUEST", {
       message:
         "Set a new sendOperationId UUID for this send. Reuse that UUID for retries.",
     });
   }
-  const localId = parsed.data.localId ?? parsed.data.sendOperationId;
+  const localId = parsed.data.localId ?? sendOperationId;
   if (localId === undefined) {
     throw new ORPCError("BAD_REQUEST", {
       message: "Set a localId for this draft. Reuse it when retrying a save.",
     });
   }
 
-  const attachments = parsed.data.attachments.map(decodeAttachment);
-  const inlineImages = parsed.data.inlineImages.map(decodeAttachment);
+  const attachments = parsed.data.attachments.map((attachment, index) =>
+    decodeAttachment(attachment, "attachment", index)
+  );
+  const inlineImages = parsed.data.inlineImages.map((attachment, index) =>
+    decodeAttachment(attachment, "inline", index)
+  );
+  const compose = {
+    ...parsed.data,
+    bodyHtml: bodyHtml ?? "",
+    bodyText: bodyText ?? "",
+    recipients: { bcc: "", cc: "", ...recipients, to: recipients?.to ?? "" },
+    subject: subject ?? "",
+  };
   const preview = {
     ...input,
     [field]: {
-      ...parsed.data,
+      ...compose,
       attachments: attachments.map(
         ({ file: _file, ...reference }) => reference
       ),
@@ -128,7 +180,7 @@ export const prepareMailInput = (
     input: {
       ...input,
       [field]: {
-        ...parsed.data,
+        ...compose,
         attachments,
         inlineImages,
         localId,
@@ -235,21 +287,58 @@ const messageReferenceSchema = z.looseObject({
   threadId: z.string().optional(),
 });
 
+const sentMessageReferenceSchema = z.looseObject({
+  id: z.string().min(1),
+  threadId: z.string().min(1),
+});
+
+const getMessageWebUrl = (
+  webOrigin: string,
+  reference: { mailboxId: string; messageId: string; threadId: string }
+) => {
+  const url = new URL("/", webOrigin);
+  url.search = new URLSearchParams(reference).toString();
+  return url.href;
+};
+
 export const withMailLinks = (
   action: string,
   input: Record<string, unknown>,
   result: unknown,
   webOrigin: string
 ) => {
+  const { mailboxId } = input;
+  if (typeof mailboxId !== "string") {
+    return result;
+  }
+
   if (
-    typeof input.mailboxId !== "string" ||
-    (action !== "mail.listThreads" &&
-      action !== "mail.getThread" &&
-      action !== "search.history")
+    action === "mail.sendMessage" ||
+    action === "mail.sendDraft" ||
+    action === "mail.getComposeSendStatus"
+  ) {
+    const reference = sentMessageReferenceSchema.safeParse(result);
+    if (!reference.success) {
+      return result;
+    }
+    const { id, threadId } = reference.data;
+    return {
+      ...reference.data,
+      webUrl: getMessageWebUrl(webOrigin, {
+        mailboxId,
+        messageId: id,
+        threadId,
+      }),
+    };
+  }
+
+  if (
+    action !== "mail.listThreads" &&
+    action !== "mail.getThread" &&
+    action !== "search.history"
   ) {
     return result;
   }
-  const { mailboxId } = input;
   const parsed = mailResultsSchema.safeParse(result);
   if (!parsed.success) {
     return result;
@@ -271,13 +360,10 @@ export const withMailLinks = (
       if (typeof threadId !== "string" || messageId === undefined) {
         return message;
       }
-      const url = new URL("/", webOrigin);
-      url.search = new URLSearchParams({
-        mailboxId,
-        messageId,
-        threadId,
-      }).toString();
-      return { ...reference.data, webUrl: url.href };
+      return {
+        ...reference.data,
+        webUrl: getMessageWebUrl(webOrigin, { mailboxId, messageId, threadId }),
+      };
     }),
   };
 };

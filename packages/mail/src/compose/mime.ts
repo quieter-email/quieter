@@ -1,6 +1,12 @@
+import { compile } from "html-to-text";
 import MailComposer from "nodemailer/lib/mail-composer";
 import type { z } from "zod";
 
+import { MAIL_CAPTURE_BODY_LIMIT } from "../capture";
+import {
+  composeHtmlHasVisibleContent,
+  textToComposeBodyHtml,
+} from "./body-html";
 import type { composeSaveDraftInputSchema } from "./schema";
 import {
   hasUnfinishedDraftRecipients,
@@ -9,6 +15,33 @@ import {
 } from "./schema";
 
 type ComposeDraftInput = z.infer<typeof composeSaveDraftInputSchema>;
+
+const readComposeHtmlText = compile({
+  limits: {
+    maxChildNodes: 10_000,
+    maxDepth: 64,
+    maxInputLength: MAIL_CAPTURE_BODY_LIMIT,
+  },
+  selectors: [
+    { format: "skip", selector: "head" },
+    { format: "skip", selector: "img" },
+    { format: "skip", selector: "noframes" },
+    { format: "skip", selector: "template" },
+    { format: "skip", selector: "title" },
+    { options: { hideLinkHrefIfSameAsText: true }, selector: "a" },
+    {
+      format: "block",
+      options: { leadingLineBreaks: 1, trailingLineBreaks: 1 },
+      selector: "td",
+    },
+    {
+      format: "block",
+      options: { leadingLineBreaks: 1, trailingLineBreaks: 1 },
+      selector: "th",
+    },
+  ],
+  wordwrap: false,
+});
 
 export const normalizeComposeBodyHtml = (
   draft: Pick<ComposeDraftInput, "bodyHtml" | "inlineImages">
@@ -52,33 +85,21 @@ export const normalizeComposeBodyHtml = (
     }
   );
 
-const escapeComposeHtml = (value: string) =>
-  value
-    .replaceAll("&", "&amp;")
-    .replaceAll("<", "&lt;")
-    .replaceAll(">", "&gt;")
-    .replaceAll('"', "&quot;")
-    .replaceAll("'", "&#39;");
-
-const composeHtmlFromPlainText = (value: string): string =>
-  value
-    .trim()
-    .split(/\r?\n(?:\r?\n)+/gu)
-    .map(
-      (paragraph) =>
-        `<p>${paragraph
-          .split(/\r?\n/gu)
-          .map((line) => (line ? escapeComposeHtml(line) : "<br>"))
-          .join("<br>")}</p>`
-    )
-    .join("");
-
-const composeHtmlHasVisibleContent = (html: string): boolean =>
-  /<(?:img|video|audio|iframe|hr|table)\b/iu.test(html) ||
-  html
-    .replaceAll(/<[^>]*>/gu, "")
-    .replaceAll(/&(?:nbsp|#160|#x0*a0);/giu, "")
-    .replaceAll(/\s+/gu, "") !== "";
+export const resolveComposeMimeBodyHtml = (
+  draft: Pick<ComposeDraftInput, "bodyHtml" | "bodyText" | "inlineImages">
+): { hasAuthoredHtml: boolean; html: string; text: string } => {
+  const normalizedHtml = normalizeComposeBodyHtml(draft);
+  const hasAuthoredHtml = composeHtmlHasVisibleContent(normalizedHtml);
+  const html =
+    !hasAuthoredHtml && draft.bodyText.trim() !== ""
+      ? textToComposeBodyHtml(draft.bodyText)
+      : normalizedHtml;
+  const text =
+    draft.bodyText.trim() === "" && hasAuthoredHtml
+      ? readComposeHtmlText(html).trim()
+      : draft.bodyText;
+  return { hasAuthoredHtml, html, text };
+};
 
 export const buildMimeMessage = async (
   draft: ComposeDraftInput,
@@ -156,12 +177,7 @@ export const buildMimeMessage = async (
       )
     ),
   ];
-  const normalizedHtml = normalizeComposeBodyHtml(draft);
-  const html =
-    draft.bodyText.trim() !== "" &&
-    !composeHtmlHasVisibleContent(normalizedHtml)
-      ? composeHtmlFromPlainText(draft.bodyText)
-      : normalizedHtml;
+  const { hasAuthoredHtml, html, text } = resolveComposeMimeBodyHtml(draft);
   const message = new MailComposer({
     attachments,
     bcc: omitRecipients
@@ -174,7 +190,7 @@ export const buildMimeMessage = async (
     from: options?.from,
     headers,
     html:
-      options?.htmlTransform && draft.bodyHtml !== ""
+      options?.htmlTransform && hasAuthoredHtml
         ? options.htmlTransform(html)
         : html,
     inReplyTo: draft.replyContext?.messageHeaderId,
@@ -183,7 +199,7 @@ export const buildMimeMessage = async (
     references,
     replyTo: options?.replyTo,
     subject: draft.subject,
-    text: draft.bodyText,
+    text,
     to: omitRecipients ? undefined : splitMailAddressList(draft.recipients.to),
   }).compile();
   message.keepBcc = options?.omitBccHeader !== true;

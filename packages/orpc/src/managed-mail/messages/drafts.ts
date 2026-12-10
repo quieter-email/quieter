@@ -11,6 +11,10 @@ import {
   organizationMailSendIdempotency,
 } from "@quieter/database/schema";
 import { createRenderedMailBodyText } from "@quieter/mail/capture";
+import {
+  composeHtmlHasVisibleContent,
+  textToComposeBodyHtml,
+} from "@quieter/mail/compose/body-html";
 import { buildMimeMessage } from "@quieter/mail/compose/mime";
 import type { composeSaveDraftInputSchema } from "@quieter/mail/compose/schema";
 import { resolveMailSender } from "@quieter/mail/compose/sender";
@@ -46,6 +50,11 @@ const hashManagedDraftContent = async (
 ) => {
   const message = await parseRawMailMessage(raw);
   const attachments = await parseRawMailAttachments(raw);
+  const bodyText = message.bodyText ?? "";
+  const bodyHtml =
+    !composeHtmlHasVisibleContent(message.bodyHtml ?? "") && bodyText !== ""
+      ? textToComposeBodyHtml(bodyText)
+      : message.bodyHtml;
   return hashRequest({
     attachments: attachments.map((attachment) => ({
       contentId: attachment.contentId,
@@ -54,7 +63,7 @@ const hashManagedDraftContent = async (
       inline: attachment.inline,
       mimeType: attachment.mimeType,
     })),
-    bodyHtml: message.bodyHtml,
+    bodyHtml,
     bodyText: message.bodyText,
     from: message.from,
     headers: message.headers.filter(
@@ -84,7 +93,13 @@ const hashManagedDraftContent = async (
 
 const toSavedManagedDraft = (
   draft: ComposeDraftInput,
-  saved: { baseRevision: string; draftId: string; messageId: string },
+  saved: {
+    baseRevision: string;
+    bodyHtml: string;
+    bodyText: string;
+    draftId: string;
+    messageId: string;
+  },
   assets: Pick<
     typeof managedMailAttachment.$inferSelect,
     "id" | "inline" | "contentId"
@@ -101,8 +116,6 @@ const toSavedManagedDraft = (
     sourceMessageId: saved.messageId,
   })),
   ...saved,
-  bodyHtml: draft.bodyHtml,
-  bodyText: draft.bodyText,
   draftAnchor: draft.draftAnchor ?? null,
   inlineImages: draft.inlineImages.map((asset) => ({
     contentId: asset.contentId,
@@ -316,6 +329,8 @@ export const saveManagedDraft = async (input: {
               draft,
               {
                 baseRevision: existing.updatedAt.toISOString(),
+                bodyHtml: existing.bodyHtml ?? draft.bodyHtml,
+                bodyText: existing.bodyText ?? draft.bodyText,
                 draftId,
                 messageId: existing.id,
               },
@@ -457,7 +472,13 @@ export const saveManagedDraft = async (input: {
   }
   return toSavedManagedDraft(
     draft,
-    { baseRevision: now.toISOString(), draftId, messageId },
+    {
+      baseRevision: now.toISOString(),
+      bodyHtml: parsed.bodyHtml ?? draft.bodyHtml,
+      bodyText: parsed.bodyText ?? draft.bodyText,
+      draftId,
+      messageId,
+    },
     savedAttachments
   );
 };

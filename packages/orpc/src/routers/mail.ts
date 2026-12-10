@@ -8,7 +8,6 @@ import { z } from "zod";
 import { getMailCaptureStatus } from "../mail-capture";
 import { withMailUpdate } from "../mail-updates";
 import { composeMailOperations } from "../mail/compose";
-import { composeSendStatusForClient } from "../mail/compose-send-status";
 import { dispatchOrdinaryMail } from "../mail/dispatch";
 import { mailInputSchemas } from "../mail/inputs";
 import {
@@ -21,11 +20,7 @@ import { mutationsMailOperations } from "../mail/mutations";
 import { queriesMailOperations } from "../mail/queries";
 import { listRecipientSuggestions } from "../mail/recipient-suggestions";
 import { undoMailChanges } from "../mail/undo-changes";
-import {
-  getHeldSend,
-  getScheduledSendByOperation,
-  undoHeldSend,
-} from "../scheduled-send/service";
+import { getHeldSend, undoHeldSend } from "../scheduled-send/service";
 import { applyMailSnooze } from "../snooze/service";
 import { protectedProcedure } from "./base";
 import { bulkMailJobProcedures } from "./mail/bulk-jobs";
@@ -98,21 +93,7 @@ export const mailRouter = {
   getComposeSendStatus: protectedProcedure
     .route({ method: "GET" })
     .input(mailInputSchemas.getComposeSendStatus)
-    .handler(async ({ context, input }) => {
-      const direct = await composeMailOperations.getComposeSendStatus({
-        context,
-        input,
-      });
-      if (direct.status !== "rejected" || direct.definitiveRejection === true) {
-        return direct;
-      }
-      const delivery = await getScheduledSendByOperation({
-        mailboxId: input.mailboxId,
-        sendOperationId: input.sendOperationId,
-        userId: context.userId,
-      });
-      return composeSendStatusForClient(direct, delivery?.status ?? null);
-    }),
+    .handler(composeMailOperations.getClientComposeSendStatus),
   getDraft: protectedProcedure
     .route({ method: "GET" })
     .input(mailInputSchemas.getDraft)
@@ -291,6 +272,8 @@ export const mailRouter = {
   sendDraft: protectedProcedure.input(mailInputSchemas.sendDraft).handler(
     async ({ context, input }) =>
       await dispatchOrdinaryMail({
+        allowUndoHold:
+          context.mcpUser === undefined && context.disableUndoHold !== true,
         context,
         mailboxId: input.mailboxId,
         message: input.draft,
@@ -299,6 +282,8 @@ export const mailRouter = {
   sendMessage: protectedProcedure.input(mailInputSchemas.sendMessage).handler(
     async ({ context, input }) =>
       await dispatchOrdinaryMail({
+        allowUndoHold:
+          context.mcpUser === undefined && context.disableUndoHold !== true,
         context,
         mailboxId: input.mailboxId,
         message: input.message,

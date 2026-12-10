@@ -18,6 +18,7 @@ import {
   createScheduledSend,
   dispatchScheduledSend,
   recoverScheduledSendAttempt,
+  undoHeldSend,
   validateScheduledSendTime,
 } from "../src/scheduled-send/service";
 
@@ -294,6 +295,27 @@ describe("scheduled send execution", () => {
       })
     ).rejects.toMatchObject({ code: "FORBIDDEN" });
   });
+
+  test.each(["sent", "pending"] as const)(
+    "refuses to undo a %s direct send without abandoning it",
+    async (status) => {
+      fixture.query.mockResolvedValue({ rows: [] });
+      fixture.getStatus.mockResolvedValue({ status });
+
+      await expect(
+        undoHeldSend({
+          mailboxId: scope.mailboxId,
+          sendOperationId: row.sendOperationId,
+          userId: scope.userId,
+        })
+      ).rejects.toMatchObject({ code: "CONFLICT" });
+      expect(
+        fixture.query.mock.calls.some(([query]) =>
+          query.startsWith('insert into "scheduledMailSendAbandonment"')
+        )
+      ).toBeFalsy();
+    }
+  );
 
   test("keeps an uncertain submission reserved when access is later revoked", async () => {
     row.status = "uncertain";

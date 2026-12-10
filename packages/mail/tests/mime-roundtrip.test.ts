@@ -1,7 +1,7 @@
 import { buildMimeMessage } from "@quieter/mail/compose/mime";
 import { composeDraftInputSchema } from "@quieter/mail/compose/schema";
 import PostalMime from "postal-mime";
-import { describe, expect, test } from "vite-plus/test";
+import { describe, expect, test, vi } from "vite-plus/test";
 
 import { sendMessageInputSchema } from "../src/send";
 import { buildSendMimeMessage } from "../src/send-mime";
@@ -43,6 +43,42 @@ describe("MIME round trips", () => {
     expect(parsed.attachments[0]?.filename).toBe(filename);
     expect(parsed.attachments[0]?.content).toBe(payload);
     expect(built.bcc).toStrictEqual(["hidden@example.com"]);
+  });
+
+  test("omits an empty API HTML part and skips its transform", async () => {
+    const message = sendMessageInputSchema.parse({
+      from: "sender@example.test",
+      html: "<p></p>",
+      subject: "Plain-text message",
+      text: "The message body",
+      to: "recipient@example.test",
+    });
+    const htmlTransform = vi.fn<(html: string) => string>((html) => html);
+    const built = await buildSendMimeMessage(message, { htmlTransform });
+    const parsed = await PostalMime.parse(built.raw);
+
+    expect(built.bodyHtml).toBeUndefined();
+    expect(parsed.html).toBeUndefined();
+    expect(parsed.text).toContain(message.text);
+    expect(htmlTransform).not.toHaveBeenCalled();
+  });
+
+  test("returns authored HTML for storage while placing the tracking image in the delivery MIME", async () => {
+    const message = sendMessageInputSchema.parse({
+      from: "sender@example.test",
+      html: "<p>Hello</p>",
+      subject: "Formatted mail",
+      text: "Hello",
+      to: "recipient@example.test",
+    });
+    const trackingUrl = "https://example.test/open?signature=test";
+    const built = await buildSendMimeMessage(message, {
+      htmlTransform: (html) => `${html}<img src="${trackingUrl}" alt="">`,
+    });
+    const parsed = await PostalMime.parse(built.raw);
+
+    expect(built.bodyHtml).toBe(message.html);
+    expect(parsed.html).toContain(trackingUrl);
   });
 
   test("preserves compose draft metadata, Bcc and inline content while encoding headers", async () => {
