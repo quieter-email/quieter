@@ -7,7 +7,7 @@ import {
 } from "@quieter/app/features/settings/components/organization-settings/domain";
 import type { FullOrganization } from "@quieter/app/features/settings/components/organization-settings/domain";
 import { settingsSurfaceVariants } from "@quieter/app/features/settings/components/settings-layout";
-import { getErrorMessage } from "@quieter/app/lib/orpc-errors";
+import { getErrorMessage } from "@quieter/orpc-client/client-errors";
 import { Button } from "@quieter/ui/button";
 import { cn } from "@quieter/ui/cn";
 import { Icon } from "@quieter/ui/icon";

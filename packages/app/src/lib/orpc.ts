@@ -1,6 +1,6 @@
-import { createTanstackQueryUtils } from "@orpc/tanstack-query";
 import { createOrpcClient } from "@quieter/orpc";
 import type { AppRouterClient } from "@quieter/orpc";
+import { createTanstackQueryUtils } from "@quieter/orpc-client/query";
 
 import { getApiUrl } from "../runtime";
 

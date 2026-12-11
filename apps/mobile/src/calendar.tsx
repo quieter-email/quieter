@@ -1,0 +1,636 @@
+import AsyncStorage from "@react-native-async-storage/async-storage";
+import { useNetInfo } from "@react-native-community/netinfo";
+import { useQuery } from "@tanstack/react-query";
+import { useContext, useEffect, useMemo, useRef, useState } from "react";
+import {
+  ActivityIndicator,
+  PanResponder,
+  Platform,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text,
+  TextInput,
+  View,
+  useWindowDimensions,
+} from "react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
+
+import {
+  addDays,
+  calendarFormat,
+  CalendarFormat,
+  calendarDateKey,
+  calendarDateLabel,
+  calendarKey,
+  calendarTimeZone,
+  dateAtMidnight,
+  datesForView,
+  dayWithEvents,
+  monthStart,
+  viewOptions,
+  useCalendarData,
+} from "./calendar-data";
+import type { CalendarEvent, CalendarView } from "./calendar-data";
+import { CalendarEditor, CalendarEventSheet } from "./calendar-events";
+import { ViewMenu } from "./calendar-menu";
+import {
+  CalendarAgenda,
+  CalendarMonth,
+  CalendarTimeline,
+} from "./calendar-views";
+import type { MobileClient } from "./data";
+import { Sheet } from "./schedule-controls";
+import { Icon, IconButton, useColors } from "./ui";
+
+type CalendarProps = {
+  client: MobileClient;
+  mailboxId: string;
+  openDrawer: () => void;
+  bottomInset: number;
+};
+
+type CalendarScreen =
+  | { kind: "event"; event: CalendarEvent }
+  | { kind: "overlap"; events: CalendarEvent[] }
+  | { kind: "edit"; event: CalendarEvent }
+  | { kind: "create"; start: Date }
+  | { kind: "calendars" };
+
+const CalendarWorkspace = ({
+  client,
+  mailboxId,
+  openDrawer,
+  bottomInset,
+}: CalendarProps) => {
+  const colors = useColors();
+  const insets = useSafeAreaInsets();
+  const netInfo = useNetInfo();
+  const { width } = useWindowDimensions();
+  const [now, setNow] = useState(() => new Date());
+  const [date, setDate] = useState(() => dateAtMidnight(new Date()));
+  const [view, setView] = useState<CalendarView>("three");
+  const [sheet, setSheet] = useState<CalendarScreen>();
+  const [searchOpen, setSearchOpen] = useState(false);
+  const [searchDraft, setSearchDraft] = useState("");
+  const [search, setSearch] = useState("");
+  const [visibility, setVisibility] = useState<ReadonlyMap<string, boolean>>(
+    () => new Map()
+  );
+  const viewPicked = useRef(false);
+  const viewKey = `quieter:calendar-view:${mailboxId}`;
+
+  useEffect(() => {
+    let current = true;
+    const restore = async () => {
+      try {
+        const stored = await AsyncStorage.getItem(viewKey);
+        const choice = viewOptions.find((value) => value === stored);
+        if (current && !viewPicked.current && choice) {
+          setView(choice);
+        }
+      } catch {
+        // Storage may be unavailable. Keep the current view for this session.
+      }
+    };
+    void restore();
+    return () => {
+      current = false;
+    };
+  }, [viewKey]);
+
+  useEffect(() => {
+    const interval = setInterval(() => {
+      setNow(new Date());
+    }, 30_000);
+    return () => {
+      clearInterval(interval);
+    };
+  }, []);
+
+  const pickView = async (value: CalendarView) => {
+    viewPicked.current = true;
+    setView(value);
+    try {
+      await AsyncStorage.setItem(viewKey, value);
+    } catch {
+      // A failed preference write must not block navigation.
+    }
+  };
+
+  const navigate = (direction: 1 | -1, fast = false) => {
+    setDate((current) => {
+      if (view === "month" || view === "agenda") {
+        const month = monthStart(current, direction);
+        const last = addDays(monthStart(month, 1), -1).getDate();
+        return addDays(month, Math.min(last, current.getDate()) - 1);
+      }
+      if (view === "week") {
+        return addDays(current, direction * 7);
+      }
+      const step = view === "three" && fast ? 3 : 1;
+      return addDays(current, direction * step);
+    });
+  };
+
+  const gesture = PanResponder.create({
+    onMoveShouldSetPanResponderCapture: (_, { dx, dy, x0 }) =>
+      x0 > (Platform.OS === "android" ? 54 : 32) &&
+      x0 < width - 22 &&
+      Math.abs(dx) > 18 &&
+      Math.abs(dx) > Math.abs(dy) * 1.5,
+    onPanResponderRelease: (_, { dx, vx }) => {
+      if (Math.abs(dx) >= 24) {
+        navigate(dx < 0 ? 1 : -1, Math.abs(vx) > 0.8);
+      }
+    },
+  });
+  const { weekStartsOn } = useContext(CalendarFormat);
+  const dates = datesForView(view, date, weekStartsOn);
+  const first = dates[0] ?? date;
+  const last = dates.at(-1) ?? date;
+  const searchStart = addDays(date, -30);
+  const searchEnd = addDays(date, 61);
+  const data = useCalendarData({
+    client,
+    end: (search ? searchEnd : addDays(last, 1)).toISOString(),
+    mailboxId,
+    search,
+    start: (search ? searchStart : first).toISOString(),
+    timeZone: calendarTimeZone(),
+    visibility,
+  });
+  const days = dates.map((day) => dayWithEvents(day, data.events));
+  const today = calendarDateKey(now);
+  const writableCalendars = data.available
+    .filter(({ access }) => access === "owner" || access === "write")
+    .toSorted(
+      (a, b) =>
+        Number(b.preferred) - Number(a.preferred) ||
+        Number(b.primary) - Number(a.primary)
+    );
+  const openEvents = (events: CalendarEvent[]) => {
+    const event = events.at(0);
+    if (event) {
+      setSheet(
+        events.length === 1
+          ? { event, kind: "event" }
+          : { events, kind: "overlap" }
+      );
+    }
+  };
+  const openDay = (day: Date) => {
+    setDate(day);
+    void pickView("day");
+  };
+  const create = (start: Date) => {
+    setSheet({ kind: "create", start });
+  };
+  const online =
+    netInfo.isConnected !== false && netInfo.isInternetReachable !== false;
+  const canCreate = online && writableCalendars.length > 0;
+  const notice = (() => {
+    if (!online) {
+      return {
+        label: data.events.length
+          ? "You’re offline. Showing loaded events."
+          : "You’re offline.",
+      };
+    }
+    if (data.problem) {
+      return {
+        action: "Retry",
+        label: "Some calendars couldn’t load.",
+        onPress: data.retry,
+      };
+    }
+    if (data.loading) {
+      return null;
+    }
+    if (data.available.length === 0) {
+      return {
+        label: data.accessIssue
+          ? `${data.accessIssue.name} has no calendar access. Reconnect in Quieter settings.`
+          : "No calendars are connected. Connect a calendar in Quieter settings.",
+      };
+    }
+    if (data.visible.length === 0) {
+      return {
+        action: "Choose calendars",
+        label: "No calendars visible.",
+        onPress: () => {
+          setSheet({ kind: "calendars" });
+        },
+      };
+    }
+    return null;
+  })();
+
+  return (
+    <View
+      style={[
+        styles.root,
+        { backgroundColor: colors.background, paddingTop: insets.top },
+      ]}
+    >
+      <View style={styles.header}>
+        <IconButton name="Menu" label="Open sidebar" onPress={openDrawer} />
+        {searchOpen ? (
+          <TextInput
+            accessibilityLabel="Search calendar"
+
+            onChangeText={setSearchDraft}
+            onSubmitEditing={() => {
+              setSearch(searchDraft.trim());
+            }}
+            placeholder="Search calendar"
+            placeholderTextColor={colors.muted}
+            returnKeyType="search"
+            maxLength={500}
+            value={searchDraft}
+            style={[
+              styles.searchInput,
+              { backgroundColor: colors.control, color: colors.text },
+            ]}
+          />
+        ) : (
+          <Text
+            numberOfLines={1}
+            accessibilityRole="header"
+            style={[styles.title, { color: colors.text }]}
+          >
+            {calendarDateLabel(view, date, dates)}
+          </Text>
+        )}
+        <IconButton
+          name={searchOpen ? "X" : "Search"}
+          label={searchOpen ? "Close search" : "Search calendar"}
+          onPress={() => {
+            if (searchOpen) {
+              setSearch("");
+              setSearchDraft("");
+            }
+            setSearchOpen(!searchOpen);
+          }}
+        />
+      </View>
+      {!search && (
+        <View style={styles.controls}>
+          <ViewMenu
+            view={view}
+            onPick={(value) => {
+              void pickView(value);
+            }}
+            showCalendars={
+              data.available.length > 0
+                ? () => {
+                    setSheet({ kind: "calendars" });
+                  }
+                : undefined
+            }
+          />
+          <View style={styles.spacer} />
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Previous calendar dates"
+            onPress={() => {
+              navigate(-1);
+            }}
+            style={styles.chevronTarget}
+          >
+            <View style={[styles.chevron, { backgroundColor: colors.control }]}>
+              <Icon name="ChevronLeft" size={16} color={colors.text} />
+            </View>
+          </Pressable>
+          <Pressable
+            accessibilityRole="button"
+            onPress={() => {
+              setDate(dateAtMidnight(new Date()));
+            }}
+            style={styles.todayTarget}
+          >
+            <View style={[styles.today, { backgroundColor: colors.control }]}>
+              <Text style={[styles.buttonText, { color: colors.text }]}>
+                Today
+              </Text>
+            </View>
+          </Pressable>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Next calendar dates"
+            onPress={() => {
+              navigate(1);
+            }}
+            style={styles.chevronTarget}
+          >
+            <View style={[styles.chevron, { backgroundColor: colors.control }]}>
+              <Icon name="ChevronRight" size={16} color={colors.text} />
+            </View>
+          </Pressable>
+        </View>
+      )}
+      {notice && (
+        <View style={[styles.notice, { backgroundColor: colors.control }]}>
+          <Text style={[styles.noticeCopy, { color: colors.text }]}>
+            {notice.label}
+          </Text>
+          {notice.action && (
+            <Pressable
+              accessibilityRole="button"
+              onPress={() => {
+                notice.onPress?.();
+              }}
+              hitSlop={8}
+            >
+              <Text style={[styles.buttonText, { color: colors.primary }]}>
+                {notice.action}
+              </Text>
+            </Pressable>
+          )}
+        </View>
+      )}
+      {data.loading && online && (
+        <ActivityIndicator
+          accessibilityLabel="Loading calendar"
+          color={colors.muted}
+          style={styles.loading}
+        />
+      )}
+      <View style={styles.body} {...(search ? {} : gesture.panHandlers)}>
+        {search && (
+          <CalendarAgenda
+            bottomInset={bottomInset + 54}
+            days={Array.from({ length: 91 }, (_, index) =>
+              dayWithEvents(addDays(searchStart, index), data.events)
+            )}
+            empty={data.loading ? "" : "No matching events"}
+            open={openEvents}
+            today={today}
+          />
+        )}
+        {!search && view === "month" && (
+          <CalendarMonth
+            bottomInset={bottomInset + 54}
+            days={days}
+            open={openEvents}
+            selectDate={setDate}
+            selected={date}
+            today={today}
+          />
+        )}
+        {!search && view === "agenda" && (
+          <CalendarAgenda
+            days={days}
+            today={today}
+            open={openEvents}
+            openDay={openDay}
+            bottomInset={bottomInset + 54}
+          />
+        )}
+        {!search && view !== "month" && view !== "agenda" && (
+          <CalendarTimeline
+            bottomInset={bottomInset + 54}
+            date={date}
+            days={days}
+            now={now}
+            view={view}
+            open={openEvents}
+            selectDay={view === "day" ? setDate : openDay}
+            create={canCreate ? create : undefined}
+          />
+        )}
+      </View>
+      {canCreate && (
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="New event"
+          style={({ pressed }) => [
+            styles.fab,
+            {
+              backgroundColor: colors.primary,
+              bottom: bottomInset + 20,
+              opacity: pressed ? 0.8 : 1,
+            },
+          ]}
+          onPress={() => {
+            const start = new Date(date);
+            start.setHours(
+              calendarDateKey(start) === today
+                ? Math.min(23, now.getHours() + 1)
+                : 9
+            );
+            create(start);
+          }}
+        >
+          <Icon name="Plus" size={22} color={colors.onPrimary} />
+        </Pressable>
+      )}
+      {sheet?.kind === "calendars" && (
+        <Sheet
+          title="Calendars"
+          close={() => {
+            setSheet(undefined);
+          }}
+        >
+          <ScrollView>
+            {data.available.map((calendar) => {
+              const key = calendarKey(calendar);
+              const enabled = visibility.get(key) ?? true;
+              return (
+                <Pressable
+                  key={key}
+                  accessibilityRole="checkbox"
+                  accessibilityState={{ checked: enabled }}
+                  style={styles.calendarItem}
+                  onPress={() => {
+                    setVisibility((current) =>
+                      new Map(current).set(key, !enabled)
+                    );
+                  }}
+                >
+                  <View
+                    style={[
+                      styles.calendarDot,
+                      { backgroundColor: calendar.color ?? colors.primary },
+                    ]}
+                  />
+                  <Text style={[styles.noticeCopy, { color: colors.text }]}>
+                    {calendar.name}
+                    {calendar.name === calendar.accountLabel ? null : (
+                      <Text
+                        style={{ color: colors.muted }}
+                      >{`\n${calendar.accountLabel}`}</Text>
+                    )}
+                  </Text>
+                  <Icon
+                    name={enabled ? "CircleCheck" : "Circle"}
+                    size={20}
+                    color={enabled ? colors.primary : colors.muted}
+                  />
+                </Pressable>
+              );
+            })}
+          </ScrollView>
+        </Sheet>
+      )}
+      {sheet?.kind === "overlap" && (
+        <Sheet
+          title={`${sheet.events.length} events`}
+          close={() => {
+            setSheet(undefined);
+          }}
+        >
+          <CalendarAgenda
+            days={[
+              {
+                date,
+                events: sheet.events,
+                key: calendarDateKey(date),
+              },
+            ]}
+            today={today}
+            open={openEvents}
+          />
+        </Sheet>
+      )}
+      {sheet?.kind === "event" && (
+        <CalendarEventSheet
+          client={client}
+          mailboxId={mailboxId}
+          event={sheet.event}
+          online={online}
+          close={() => {
+            setSheet(undefined);
+          }}
+          edit={(event) => {
+            setSheet({ event, kind: "edit" });
+          }}
+        />
+      )}
+      {(sheet?.kind === "create" || sheet?.kind === "edit") && (
+        <CalendarEditor
+          client={client}
+          mailboxId={mailboxId}
+          mode={sheet}
+          online={online}
+          calendars={writableCalendars}
+          close={() => {
+            setSheet(
+              sheet.kind === "edit"
+                ? { event: sheet.event, kind: "event" }
+                : undefined
+            );
+          }}
+          saved={(event, eventDate) => {
+            if (event) {
+              setVisibility((current) =>
+                new Map(current).set(calendarKey(event), true)
+              );
+            }
+            setSheet(event ? { event, kind: "event" } : undefined);
+            setDate(dateAtMidnight(eventDate));
+            setSearch("");
+            setSearchDraft("");
+            setSearchOpen(false);
+          }}
+        />
+      )}
+    </View>
+  );
+};
+
+const styles = StyleSheet.create({
+  body: { flex: 1 },
+  buttonText: { fontSize: 15, fontWeight: "600" },
+  calendarDot: { borderRadius: 5, height: 9, width: 9 },
+  calendarItem: {
+    alignItems: "center",
+    flexDirection: "row",
+    gap: 12,
+    minHeight: 52,
+    paddingHorizontal: 18,
+  },
+  chevron: {
+    alignItems: "center",
+    borderRadius: 10,
+    height: 34,
+    justifyContent: "center",
+    width: 34,
+  },
+  chevronTarget: {
+    alignItems: "center",
+    height: 50,
+    justifyContent: "center",
+    width: 44,
+  },
+  controls: {
+    alignItems: "center",
+    flexDirection: "row",
+    gap: 4,
+    height: 64,
+    paddingHorizontal: 16,
+  },
+  fab: {
+    alignItems: "center",
+    borderRadius: 16,
+    height: 44,
+    justifyContent: "center",
+    position: "absolute",
+    right: 24,
+    width: 44,
+  },
+  header: {
+    alignItems: "center",
+    flexDirection: "row",
+    gap: 5,
+    height: 56,
+    paddingHorizontal: 4,
+  },
+  loading: { position: "absolute", right: 12, top: "23%", zIndex: 1 },
+  notice: {
+    alignItems: "center",
+    borderRadius: 12,
+    flexDirection: "row",
+    gap: 12,
+    marginBottom: 8,
+    marginHorizontal: 16,
+    padding: 12,
+  },
+  noticeCopy: { flex: 1, fontSize: 14 },
+  root: { flex: 1 },
+  searchInput: {
+    borderRadius: 12,
+    flex: 1,
+    fontSize: 16,
+    minHeight: 40,
+    paddingHorizontal: 12,
+  },
+  spacer: { flex: 1 },
+  title: { flex: 1, fontSize: 17, fontWeight: "600", lineHeight: 24 },
+  today: {
+    borderRadius: 10,
+    height: 38,
+    justifyContent: "center",
+    paddingHorizontal: 12,
+  },
+  todayTarget: { height: 50, justifyContent: "center" },
+});
+
+export const Calendar = (props: CalendarProps) => {
+  const preferences = useQuery(
+    props.client.orpc.accountPreferences.get.queryOptions()
+  );
+  const format = useMemo(
+    () =>
+      calendarFormat(
+        preferences.data?.weekStartsOn ?? 1,
+        preferences.data ? preferences.data.timeFormat === "12h" : undefined
+      ),
+    [preferences.data]
+  );
+  return (
+    <CalendarFormat value={format}>
+      <CalendarWorkspace key={props.mailboxId} {...props} />
+    </CalendarFormat>
+  );
+};

@@ -18,10 +18,10 @@ import {
 import { getProvisionalMessagesData } from "@quieter/app/lib/mail/inbox-query/provisional";
 import { getThreadWithDetailsOptions } from "@quieter/app/lib/mail/thread-query";
 import { getMailboxesQueryKey } from "@quieter/app/lib/mailboxes-query";
-import { isMailboxScopeRepairRequiredError } from "@quieter/app/lib/orpc-errors";
 import type { MailListCategory } from "@quieter/mail/data-plane";
 import { getMailConversationFolder } from "@quieter/mail/messages";
 import type { RouterOutputs } from "@quieter/orpc";
+import { isMailboxScopeRepairRequiredError } from "@quieter/orpc-client/client-errors";
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import type { QueryClient } from "@tanstack/react-query";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";

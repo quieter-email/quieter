@@ -1,0 +1,23 @@
+{
+  "name": "@quieter/orpc-client",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/client.ts",
+    "./ai-memory-contract": "./src/ai-memory-contract.ts",
+    "./batching": "./src/batching.ts",
+    "./client-errors": "./src/client-errors.ts",
+    "./errors": "./src/errors.ts",
+    "./query": "./src/query.ts"
+  },
+  "dependencies": {
+    "@orpc/client": "catalog:",
+    "@orpc/tanstack-query": "catalog:",
+    "@tanstack/query-core": "catalog:",
+    "zod": "catalog:"
+  },
+  "devDependencies": {
+    "@orpc/server": "catalog:",
+    "@quieter/config": "workspace:*"
+  }
+}

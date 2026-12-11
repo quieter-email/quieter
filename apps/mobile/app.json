@@ -1,0 +1,19 @@
+{
+  "expo": {
+    "name": "Quieter",
+    "slug": "quieter-mobile",
+    "version": "0.1.0",
+    "platforms": ["ios", "android"],
+    "userInterfaceStyle": "automatic",
+    "ios": {
+      "bundleIdentifier": "com.quieter.mobile"
+    },
+    "android": {
+      "package": "com.quieter.mobile",
+      "predictiveBackGestureEnabled": true
+    },
+    "scheme": "com.quieter.mobile",
+    "plugins": ["expo-secure-store", "expo-web-browser"],
+    "icon": "../../logo/01-obsidian/profile-mark.png"
+  }
+}

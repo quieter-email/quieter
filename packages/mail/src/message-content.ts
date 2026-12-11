@@ -1,3 +1,6 @@
+// oxlint-disable-next-line typescript/triple-slash-reference -- Load the ambient subpath declarations when another workspace checks this file through an inferred router type.
+/// <reference path="./css-tree.d.ts" />
+
 import type { CssNode } from "css-tree";
 import parse from "css-tree/parser";
 import { ident } from "css-tree/utils";

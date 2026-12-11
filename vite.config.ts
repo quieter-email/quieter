@@ -59,6 +59,14 @@ export default defineConfig({
     },
     overrides: [
       {
+        // Native style props reference StyleSheet variables declared after the component.
+        files: ["apps/mobile/src/**/*.tsx"],
+        rules: {
+          "eslint/no-use-before-define": ["error", { variables: false }],
+          "shadcn/no-inline-styles": "off",
+        },
+      },
+      {
         files: ["apps/desktop/src/renderer/router.tsx"],
         rules: { "sort-keys": "off" },
       },
@@ -115,7 +123,7 @@ export default defineConfig({
         files: [
           "apps/web/src/routes/api/**/*.{js,mjs,cjs,jsx,ts,mts,cts,tsx}",
           "packages/mail/src/**/*.ts",
-          "packages/orpc/src/client.ts",
+          "packages/orpc-client/src/client.ts",
           "packages/orpc/src/context.ts",
           "packages/orpc/src/routers/**/*.ts",
           "packages/orpc/src/server.ts",

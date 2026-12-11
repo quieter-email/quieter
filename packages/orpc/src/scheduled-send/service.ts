@@ -1017,23 +1017,29 @@ export const undoHeldSend = async (scope: SendOperationScope) => {
   let scheduled: Pick<ScheduledSend, "deliveryKind" | "id"> | undefined =
     await findScheduledSendByOperation(scope);
   if (scheduled === undefined) {
-    // Receipt lookup can use the same database pool as the attempt transaction.
-    const direct = await composeMailOperations.getComposeSendStatus({
-      context: { userId: scope.userId },
-      input: {
-        mailboxId: scope.mailboxId,
-        sendOperationId: scope.sendOperationId,
-      },
-    });
-    if (direct.status !== "rejected") {
-      throw new ORPCError("CONFLICT", {
-        message:
-          direct.status === "sent"
-            ? "Too late to undo. This message has already been sent."
-            : "Too late to undo. This message is already sending.",
-      });
-    }
-    const recovered = await recoverScheduledSendAttempt(scope);
+    const recovered = await withMailComposeLock(
+      scope.mailboxId,
+      `attempt:${scope.sendOperationId}`,
+      async () => {
+        // Receipt lookup can use the same database pool as the attempt transaction.
+        const direct = await composeMailOperations.getComposeSendStatus({
+          context: { userId: scope.userId },
+          input: {
+            mailboxId: scope.mailboxId,
+            sendOperationId: scope.sendOperationId,
+          },
+        });
+        if (direct.status !== "rejected") {
+          throw new ORPCError("CONFLICT", {
+            message:
+              direct.status === "sent"
+                ? "Too late to undo. This message has already been sent."
+                : "Too late to undo. This message is already sending.",
+          });
+        }
+        return await recoverScheduledSendAttempt(scope);
+      }
+    );
     if (recovered.status === "abandoned") {
       return { draftId: null, status: "abandoned" as const };
     }

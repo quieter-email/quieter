@@ -92,6 +92,7 @@
     "@quieter/gmail": "workspace:*",
     "@quieter/mail": "workspace:*",
     "@quieter/observability": "workspace:*",
+    "@quieter/orpc-client": "workspace:*",
     "ai": "catalog:",
     "html-to-text": "10.0.1",
     "ical.js": "^2.2.1"

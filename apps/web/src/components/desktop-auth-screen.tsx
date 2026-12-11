@@ -13,6 +13,7 @@ import {
   DESKTOP_AUTH_CODE_LIFETIME_SECONDS,
   DESKTOP_AUTH_PROTOCOL_SCHEME,
 } from "@quieter/auth/desktop";
+import { MOBILE_AUTH_CALLBACK_URL } from "@quieter/env/mobile";
 import { Button } from "@quieter/ui/button";
 import { FieldLabel } from "@quieter/ui/field";
 import { Text } from "@quieter/ui/text";
@@ -25,29 +26,31 @@ import { AuthCredentials } from "#/components/auth-screen";
 
 const routeApi = getRouteApi("/_app/desktop/auth");
 const desktopCallback = `${DESKTOP_AUTH_PROTOCOL_SCHEME}:/${DESKTOP_AUTH_CALLBACK_PATH}`;
-const restartInstruction =
-  "In quieter desktop, choose Start a new sign-in, then use the new browser tab.";
 
 type Handoff =
   | { kind: "approval" }
-  | { code: string; expiresAt: number; kind: "issued" }
+  | { clipboardCode?: string; expiresAt: number; kind: "issued"; url: string }
   | { kind: "expired" };
 
 export const DesktopAuthScreen = () => {
-  const { desktopAuth, deviceCleanup } = routeApi.useSearch();
+  const { desktopAuth, deviceCleanup, mobile } = routeApi.useSearch();
   const { user } = routeApi.useLoaderData();
   const [handoff, setHandoff] = useState<Handoff>({ kind: "approval" });
   const [copied, setCopied] = useState(false);
+  const returnToQuery = new URLSearchParams(desktopAuth ?? {});
+  if (mobile) {
+    returnToQuery.set("platform", "mobile");
+  }
   const returnTo =
-    desktopAuth === null
+    returnToQuery.size === 0
       ? DESKTOP_AUTH_BROWSER_PATH
-      : `${DESKTOP_AUTH_BROWSER_PATH}?${new URLSearchParams(desktopAuth)}`;
+      : `${DESKTOP_AUTH_BROWSER_PATH}?${returnToQuery}`;
 
   // oxlint-disable-next-line react-doctor/query-mutation-missing-invalidation -- Transferring a browser session only updates the local handoff code.
   const transferMutation = useMutation({
     mutationFn: async () => {
       if (desktopAuth === null || user === null) {
-        throw new Error("Open sign-in from the desktop app to continue.");
+        throw new Error("Open sign-in from the quieter app to continue.");
       }
       const expiresAt = Date.now() + DESKTOP_AUTH_CODE_LIFETIME_SECONDS * 1000;
       const response = await authClient.electron.transferUser({
@@ -67,19 +70,29 @@ export const DesktopAuthScreen = () => {
       if (identifier === undefined || !/^[A-Za-z0-9]{32}$/u.test(identifier)) {
         throw new Error("The sign-in handoff could not be completed.");
       }
-      // Match the native exchange's token format and bind it to this tab's request.
+      if (Date.now() >= expiresAt) {
+        setHandoff({ kind: "expired" });
+        return;
+      }
+      if (mobile) {
+        const fragment = new URLSearchParams({
+          code: identifier,
+          state: desktopAuth.state,
+        });
+        const url = `${MOBILE_AUTH_CALLBACK_URL}#${fragment}`;
+        setHandoff({ expiresAt, kind: "issued", url });
+        window.location.assign(url);
+        return;
+      }
       const code = btoa(
         JSON.stringify({ identifier, state: desktopAuth.state })
       )
         .replaceAll("+", "-")
         .replaceAll("/", "_")
         .replace(/[=]+$/u, "");
-      if (Date.now() >= expiresAt) {
-        setHandoff({ kind: "expired" });
-        return;
-      }
-      setHandoff({ code, expiresAt, kind: "issued" });
-      window.location.assign(`${desktopCallback}#token=${code}`);
+      const url = `${desktopCallback}#token=${code}`;
+      setHandoff({ clipboardCode: code, expiresAt, kind: "issued", url });
+      window.location.assign(url);
     },
     mutationKey: ["auth", "desktop", "transfer"],
     onError: (error) => {
@@ -130,11 +143,11 @@ export const DesktopAuthScreen = () => {
       setHandoff({ kind: "expired" });
       return;
     }
-    window.location.assign(`${desktopCallback}#token=${handoff.code}`);
+    window.location.assign(handoff.url);
   };
 
   const copyAuthorizationCode = async () => {
-    if (handoff.kind !== "issued") {
+    if (handoff.kind !== "issued" || handoff.clipboardCode === undefined) {
       return;
     }
     if (Date.now() >= handoff.expiresAt) {
@@ -142,7 +155,7 @@ export const DesktopAuthScreen = () => {
       return;
     }
     try {
-      await navigator.clipboard.writeText(handoff.code);
+      await navigator.clipboard.writeText(handoff.clipboardCode);
       setCopied(true);
     } catch (error) {
       toastError(error, { boundary: "desktop-auth-copy" });
@@ -158,13 +171,17 @@ export const DesktopAuthScreen = () => {
       ) : null}
       {desktopAuth === null && (
         <Text className="mt-6" tone="muted">
-          Open the quieter desktop app and choose Continue in browser to sign
-          in.
+          {mobile
+            ? "Open the quieter app on your phone to sign in."
+            : "Open the quieter desktop app and choose Continue in browser to sign in."}
         </Text>
       )}
       {desktopAuth !== null && handoff.kind === "expired" && (
         <output className="mt-8 block text-body-sm text-muted-fg">
-          This sign-in code has expired. {restartInstruction}
+          This sign-in code has expired.{" "}
+          {mobile
+            ? "Open the quieter app on your phone and try again."
+            : "In quieter desktop, choose Start a new sign-in, then use the new browser tab."}
         </output>
       )}
       {desktopAuth !== null && handoff.kind === "issued" && (
@@ -172,33 +189,37 @@ export const DesktopAuthScreen = () => {
           <Button fullWidth onClick={openQuieter} type="button">
             Open quieter
           </Button>
-          <TextField>
-            <FieldLabel htmlFor="desktop-sign-in-code">
-              App did not open? Paste this code in quieter.
-            </FieldLabel>
-            <TextFieldInput
-              aria-describedby="desktop-sign-in-code-help"
-              autoComplete="off"
-              id="desktop-sign-in-code"
-              readOnly
-              value={handoff.code}
-            />
-          </TextField>
-          <Button
-            onClick={() => {
-              void copyAuthorizationCode();
-            }}
-            fullWidth
-            type="button"
-            variant="secondary"
-          >
-            {copied ? "Copied" : "Copy sign-in code"}
-          </Button>
-          <Text id="desktop-sign-in-code-help" size="sm" tone="muted">
-            This code works once and expires after{" "}
-            {DESKTOP_AUTH_CODE_LIFETIME_SECONDS / 60} minutes. If quieter
-            rejects it, start a new sign-in from the desktop app.
-          </Text>
+          {handoff.clipboardCode === undefined ? null : (
+            <>
+              <TextField>
+                <FieldLabel htmlFor="desktop-sign-in-code">
+                  App did not open? Paste this code in quieter.
+                </FieldLabel>
+                <TextFieldInput
+                  aria-describedby="desktop-sign-in-code-help"
+                  autoComplete="off"
+                  id="desktop-sign-in-code"
+                  readOnly
+                  value={handoff.clipboardCode}
+                />
+              </TextField>
+              <Button
+                onClick={() => {
+                  void copyAuthorizationCode();
+                }}
+                fullWidth
+                type="button"
+                variant="secondary"
+              >
+                {copied ? "Copied" : "Copy sign-in code"}
+              </Button>
+              <Text id="desktop-sign-in-code-help" size="sm" tone="muted">
+                This code works once and expires after{" "}
+                {DESKTOP_AUTH_CODE_LIFETIME_SECONDS / 60} minutes. If quieter
+                rejects it, start a new sign-in from the desktop app.
+              </Text>
+            </>
+          )}
         </div>
       )}
       {desktopAuth !== null && handoff.kind === "approval" && user !== null && (

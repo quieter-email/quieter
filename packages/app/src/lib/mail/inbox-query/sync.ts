@@ -36,7 +36,6 @@ import { invalidateRetainedConversations } from "@quieter/app/lib/mail/retained-
 import { getThreadQueryKey } from "@quieter/app/lib/mail/thread-query";
 import { listManagedDemoMessages } from "@quieter/app/lib/managed-mail/demo-managed-mail";
 import { rpc } from "@quieter/app/lib/orpc";
-import { shouldRetryOrpcError } from "@quieter/app/lib/orpc-errors";
 import {
   persistQueryByKey,
   queryPersister,
@@ -47,6 +46,7 @@ import {
   isSandboxMailboxId,
 } from "@quieter/app/lib/sandbox-mailbox";
 import type { MailListCategory } from "@quieter/mail/data-plane";
+import { shouldRetryOrpcError } from "@quieter/orpc-client/client-errors";
 import { infiniteQueryOptions, queryOptions } from "@tanstack/react-query";
 import type { QueryClient, QueryPersister } from "@tanstack/react-query";
 
