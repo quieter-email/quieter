@@ -173,11 +173,28 @@
 
 /* Sections */
 .home-features {
+  position: relative;
   display: flex;
   width: 100%;
   max-width: 1440px;
   flex-direction: column;
   margin-inline: auto;
+  isolation: isolate;
+}
+/* Rendered once from backgrounds/silk-full-dither.wgsl; ::before isolates image-rendering from previews. */
+.home-features::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  opacity: 0.25;
+  background-color: var(--canvas);
+  background-image: url("./backgrounds/silk-mobile.png");
+  background-position: top center;
+  background-repeat: no-repeat;
+  mask-image: linear-gradient(black calc(100% - 160px), transparent);
+  image-rendering: pixelated;
 }
 .home-feature {
   display: flex;
@@ -870,6 +887,9 @@
     border-radius: 0;
     background: none;
   }
+  .home-features::before {
+    background-image: url("./backgrounds/silk-desktop.png");
+  }
   .home-feature {
     padding-inline: 32px;
   }
@@ -1162,5 +1182,21 @@
   }
   .home-plan-heading > p {
     font-size: var(--text-body);
+  }
+}
+@media (min-width: 1441px) {
+  .home-features::before {
+    background-image:
+      linear-gradient(
+        to right,
+        var(--canvas),
+        transparent 96px,
+        transparent calc(100% - 96px),
+        var(--canvas)
+      ),
+      url("./backgrounds/silk-desktop.png");
+    background-position:
+      0 0,
+      top center;
   }
 }
