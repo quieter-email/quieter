@@ -109,14 +109,6 @@ export const createDeploymentContext = (secretResources: SecretResources) => {
       secretResources,
       "GMAIL_TOKEN_ENCRYPTION_KEY_CURRENT"
     ).value,
-    googleCalendarClientId: requireSecretResource(
-      secretResources,
-      "GOOGLE_CALENDAR_CLIENT_ID"
-    ).value,
-    googleCalendarClientSecret: requireSecretResource(
-      secretResources,
-      "GOOGLE_CALENDAR_CLIENT_SECRET"
-    ).value,
     googleGmailClientId: requireSecretResource(
       secretResources,
       "GOOGLE_GMAIL_CLIENT_ID"

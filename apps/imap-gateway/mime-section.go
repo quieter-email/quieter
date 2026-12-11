@@ -12,15 +12,16 @@ import (
 
 func (part mimePart) section(item *imap.FetchItemBodySection, path []int, messageRoot bool, limits *mimeLimits) ([]byte, error) {
 	multipart := strings.HasPrefix(part.media, "multipart/")
-	if messageRoot && len(path) != 0 && !multipart {
+	singlePartRoot := messageRoot && len(path) != 0 && !multipart
+	if singlePartRoot {
 		if path[0] != 1 {
 			return nil, nil
 		}
 		path = path[1:]
 		messageRoot = false
 	}
-	if !messageRoot && embeddedMessage(part.media) &&
-		(len(path) != 0 || item.Specifier == imap.PartSpecifierHeader || item.Specifier == imap.PartSpecifierText) {
+	messageSection := item.Specifier == imap.PartSpecifierHeader || item.Specifier == imap.PartSpecifierText
+	if !messageRoot && embeddedMessage(part.media) && (len(path) != 0 || messageSection) {
 		var result []byte
 		_, readable, err := part.withEmbeddedMessage(limits, func(child *mimePart) error {
 			var err error
@@ -33,7 +34,10 @@ func (part mimePart) section(item *imap.FetchItemBodySection, path []int, messag
 		return result, nil
 	}
 	if len(path) == 0 {
-		return part.readSection(item), nil
+		if !messageRoot && messageSection {
+			return nil, nil
+		}
+		return part.readSection(item, singlePartRoot), nil
 	}
 	if !multipart || path[0] < 1 {
 		return nil, nil
@@ -50,7 +54,7 @@ func (part mimePart) section(item *imap.FetchItemBodySection, path []int, messag
 	}
 }
 
-func (part mimePart) readSection(item *imap.FetchItemBodySection) []byte {
+func (part mimePart) readSection(item *imap.FetchItemBodySection, singlePartRoot bool) []byte {
 	if item.Specifier == imap.PartSpecifierNone || item.Specifier == imap.PartSpecifierText {
 		source := part.body
 		if partial := item.Partial; partial != nil {
@@ -80,6 +84,9 @@ func (part mimePart) readSection(item *imap.FetchItemBodySection) []byte {
 	}
 	var buf bytes.Buffer
 	for field := part.header.Fields(); field.Next(); {
+		if singlePartRoot && item.Specifier == imap.PartSpecifierMIME && !strings.HasPrefix(field.Key(), "Content-") {
+			continue
+		}
 		_, listed := keys[field.Key()]
 		if len(keys) != 0 && listed == exclude {
 			continue

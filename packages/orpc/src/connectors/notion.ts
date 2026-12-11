@@ -159,8 +159,6 @@ export const NOTION_TOOLS = [
   },
 ] as const;
 
-export type NotionToolName = (typeof NOTION_TOOLS)[number]["name"];
-
 const richTextSchema = z.looseObject({ plain_text: z.string().optional() });
 const blockSchema = z.looseObject({
   has_children: z.boolean().optional(),

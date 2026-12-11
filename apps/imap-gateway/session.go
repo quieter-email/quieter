@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"io"
+	"log"
 	"regexp"
 	"slices"
 	"strings"
@@ -37,6 +38,8 @@ type session struct {
 type selection struct {
 	folder   string
 	readOnly bool
+	// Retain the latest backend view while the client still uses pre-EXPUNGE sequences.
+	latest *snapshot
 	snapshot
 }
 
@@ -54,8 +57,23 @@ func (s *session) Close() error {
 	s.discardPending()
 	s.mu.Unlock()
 	if s.token != "" {
-		_ = s.mail.call(context.WithoutCancel(s.ctx), request{Operation: "logout", SessionToken: s.token}, nil)
+		_ = s.peer.Close()
+		return s.Logout()
 	}
+	return nil
+}
+
+func (s *session) Logout() error {
+	if s.token == "" {
+		return nil
+	}
+	var result struct{ Revoked bool }
+	err := s.mail.call(context.WithoutCancel(s.ctx), request{Operation: "logout", SessionToken: s.token}, &result)
+	if err != nil || !result.Revoked {
+		log.Print("IMAP session revocation was not confirmed")
+		return unavailable
+	}
+	s.token = ""
 	return nil
 }
 
@@ -147,6 +165,10 @@ func (s *session) folderSnapshot(ctx context.Context, name string, previous *sna
 		if input.Cursor == nil {
 			if previous != nil && previous.sameVersion(page.snapshot) {
 				return *previous, nil
+			}
+			if previous != nil && previous == s.selected.latest {
+				previous.index.close()
+				s.selected.latest = nil
 			}
 			data = page.snapshot
 			data.index = new(messageIndex)
@@ -278,6 +300,9 @@ func (data snapshot) writableFlags() []imap.Flag {
 func (s *session) clearSelection() {
 	if s.selected != nil {
 		s.selected.index.close()
+		if s.selected.latest != nil {
+			s.selected.latest.index.close()
+		}
 		s.selected = nil
 	}
 }
@@ -321,7 +346,11 @@ func (s *session) checkWriteAccess(canWrite bool) error {
 }
 
 func (s *session) current(ctx context.Context) (snapshot, error) {
-	data, err := s.folderSnapshot(ctx, s.selected.folder, &s.selected.snapshot)
+	previous := s.selected.latest
+	if previous == nil {
+		previous = &s.selected.snapshot
+	}
+	data, err := s.folderSnapshot(ctx, s.selected.folder, previous)
 	if err != nil {
 		return snapshot{}, err
 	}
@@ -330,6 +359,10 @@ func (s *session) current(ctx context.Context) (snapshot, error) {
 	}
 	if err := s.checkWriteAccess(!data.ReadOnly); err != nil {
 		return snapshot{}, err
+	}
+	if data.index != s.selected.index {
+		s.selected.latest = &data
+		s.pending = nil
 	}
 	return data, nil
 }
@@ -430,11 +463,15 @@ func (s *session) refresh(ctx context.Context, w *imapserver.UpdateWriter, allow
 		(s.selected.readOnly || revision.CanWrite != nil) {
 		return nil
 	}
-	next, err := s.current(ctx)
-	if err != nil {
-		return err
+	latest := s.selected.latest
+	if latest == nil || latest.Revision != revision.Revision || revision.CanWrite == nil || latest.ReadOnly == *revision.CanWrite {
+		next, err := s.current(ctx)
+		if err != nil {
+			return err
+		}
+		latest = &next
 	}
-	if err := s.selected.reconcile(w, next, allowExpunge); err != nil {
+	if err := s.selected.reconcile(w, *latest, allowExpunge); err != nil {
 		// A partial update may have changed the sequence numbers the client sees.
 		_ = s.peer.Close()
 		return err
@@ -498,6 +535,7 @@ func (folder *selection) reconcile(w *imapserver.UpdateWriter, next snapshot, al
 	}
 	folder.index.close()
 	folder.snapshot = next
+	folder.latest = nil
 	return nil
 }
 
@@ -643,6 +681,9 @@ func (s *session) Append(folder string, literal imap.LiteralReader, options *ima
 	raw := make([]byte, size)
 	if _, err := io.ReadFull(literal, raw); err != nil {
 		return nil, no("UNAVAILABLE", "Message upload did not finish")
+	}
+	if err := options.CheckTerminator(); err != nil {
+		return nil, err
 	}
 	select {
 	case s.mail.mimeWork <- struct{}{}:

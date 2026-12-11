@@ -881,7 +881,7 @@ export const OnboardingScreen = () => {
     }
     try {
       await openGoogleAccountLink({
-        loginHint: googleEmail ?? undefined,
+        loginHint: isGmailConnected ? undefined : (googleEmail ?? undefined),
         organizationId: organizationId ?? undefined,
         queryClient,
         returnTo: `/onboarding?${search}`,
@@ -899,6 +899,7 @@ export const OnboardingScreen = () => {
   }, [
     draft,
     googleEmail,
+    isGmailConnected,
     organizationId,
     originalDestination,
     queryClient,

@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"context"
+	"io"
 	"iter"
 	"slices"
 	"strings"
@@ -25,6 +26,12 @@ type fetchData struct {
 	envelope *imap.Envelope
 	body     imap.BodyStructure
 	sections [][]byte
+}
+
+type fetchBudget struct {
+	readBytes     int
+	responseBytes int
+	sectionReads  io.LimitedReader
 }
 
 func (s *session) Fetch(w *imapserver.FetchWriter, set imap.NumSet, options *imap.FetchOptions) error {
@@ -59,7 +66,9 @@ func (s *session) Fetch(w *imapserver.FetchWriter, set imap.NumSet, options *ima
 	if err != nil {
 		return err
 	}
+	batchSize := maxHeaderBatch
 	if needsMIME {
+		batchSize = 1
 		count := 0
 		for _, err := range matches {
 			if err != nil {
@@ -74,8 +83,8 @@ func (s *session) Fetch(w *imapserver.FetchWriter, set imap.NumSet, options *ima
 	hasSlot := false
 	markSeen := !s.selected.readOnly && !data.ReadOnly && hasFlag(data.writableFlags(), imap.FlagSeen) &&
 		slices.ContainsFunc(options.BodySection, func(section *imap.FetchItemBodySection) bool { return !section.Peek })
-	var readBytes, responseBytes int
-	for batch, err := range fetchBatches(matches) {
+	budget := fetchBudget{sectionReads: io.LimitedReader{N: maxCommandMIMEBytes + 1}}
+	for batch, err := range fetchBatches(matches, batchSize) {
 		if err != nil {
 			return err
 		}
@@ -105,46 +114,54 @@ func (s *session) Fetch(w *imapserver.FetchWriter, set imap.NumSet, options *ima
 					return err
 				}
 				for _, item := range headers {
-					readBytes += len(item.Header)
+					budget.readBytes += len(item.Header)
 				}
-				if readBytes > maxCommandMIMEBytes {
+				if budget.readBytes > maxCommandMIMEBytes {
 					return workLimit
 				}
 			}
 		}
 
-		for _, msg := range batch {
-			var fetched fetchData
+		var prepared [maxHeaderBatch]fetchData
+		headerIndex := 0
+		for i, msg := range batch {
 			if msg.Size != nil {
-				fetched.size = *msg.Size
+				prepared[i].size = *msg.Size
 			}
 			if needsMIME {
-				if msg.Size != nil && *msg.Size > int64(maxCommandMIMEBytes-readBytes) {
+				if msg.Size != nil && *msg.Size > int64(maxCommandMIMEBytes-budget.readBytes) {
 					return workLimit
 				}
 				raw, err := s.messageContent(ctx, msg.UID)
 				if err != nil {
 					return err
 				}
-				readBytes += len(raw)
-				if readBytes > maxCommandMIMEBytes {
+				budget.readBytes += len(raw)
+				if budget.readBytes > maxCommandMIMEBytes {
 					return workLimit
 				}
-				fetched, err = prepareFetch(raw, options, &responseBytes)
+				prepared[i], err = budget.prepare(raw, options)
 				if err != nil {
 					return err
 				}
-			} else if len(headers) != 0 && headers[0].UID == msg.UID {
-				item := headers[0]
-				headers = headers[1:]
+			} else if headerIndex < len(headers) && headers[headerIndex].UID == msg.UID {
+				item := headers[headerIndex]
+				headerIndex++
 				if needsHeader {
-					fetched, err = prepareFetch(item.Header, options, &responseBytes)
+					prepared[i], err = budget.prepare(item.Header, options)
 					if err != nil {
 						return err
 					}
 				}
-				fetched.size = *item.Size
+				prepared[i].size = *item.Size
 			}
+		}
+		if needsMIME || len(headers) != 0 {
+			if err := s.checkContentAccess(ctx); err != nil {
+				return err
+			}
+		}
+		for i, msg := range batch {
 			changed := false
 			if markSeen && !hasFlag(msg.Flags, imap.FlagSeen) {
 				updated, err := s.changeFlags(ctx, []imap.UID{msg.UID}, "add", []imap.Flag{imap.FlagSeen})
@@ -158,7 +175,7 @@ func (s *session) Fetch(w *imapserver.FetchWriter, set imap.NumSet, options *ima
 				msg.Flags = newFlags
 				changed = true
 			}
-			if err := fetched.write(w.CreateMessage(msg.seq), msg, options, changed); err != nil {
+			if err := prepared[i].write(w.CreateMessage(msg.seq), msg, options, changed); err != nil {
 				return err
 			}
 			if changed || (options.Flags && data.index != s.selected.index) {
@@ -175,16 +192,16 @@ func (s *session) Fetch(w *imapserver.FetchWriter, set imap.NumSet, options *ima
 	return nil
 }
 
-func fetchBatches(messages iter.Seq2[selectedMessage, error]) iter.Seq2[[]selectedMessage, error] {
+func fetchBatches(messages iter.Seq2[selectedMessage, error], size int) iter.Seq2[[]selectedMessage, error] {
 	return func(yield func([]selectedMessage, error) bool) {
-		batch := make([]selectedMessage, 0, maxHeaderBatch)
+		batch := make([]selectedMessage, 0, size)
 		for msg, err := range messages {
 			if err != nil {
 				yield(nil, err)
 				return
 			}
 			batch = append(batch, msg)
-			if len(batch) == maxHeaderBatch {
+			if len(batch) == size {
 				if !yield(batch, nil) {
 					return
 				}
@@ -220,7 +237,8 @@ func (s *session) messageHeaders(ctx context.Context, uids []imap.UID) ([]header
 	return result.Messages, nil
 }
 
-func prepareFetch(raw []byte, options *imap.FetchOptions, responseBytes *int) (fetchData, error) {
+func (budget *fetchBudget) prepare(raw []byte, options *imap.FetchOptions) (fetchData, error) {
+	defer func() { budget.sectionReads.R = nil }()
 	data := fetchData{size: int64(len(raw))}
 	var root *mimePart
 	var body []byte
@@ -251,8 +269,12 @@ func prepareFetch(raw []byte, options *imap.FetchOptions, responseBytes *int) (f
 			if strings.HasPrefix(root.media, "multipart/") && slices.ContainsFunc(options.BodySection, func(section *imap.FetchItemBodySection) bool {
 				return slices.Equal(section.Part, []int{1}) && section.Specifier == imap.PartSpecifierNone
 			}) {
-				multipart := textproto.NewMultipartReader(bytes.NewReader(body), root.params["boundary"])
+				budget.sectionReads.R = bytes.NewReader(body)
+				multipart := textproto.NewMultipartReader(&budget.sectionReads, root.params["boundary"])
 				_, err := multipart.NextPart()
+				if budget.sectionReads.N == 0 {
+					return fetchData{}, workLimit
+				}
 				opaqueMultipart = err != nil
 			}
 		} else if options.BodyStructure != nil {
@@ -271,16 +293,22 @@ func prepareFetch(raw []byte, options *imap.FetchOptions, responseBytes *int) (f
 			opaqueMultipart && slices.Equal(section.Part, []int{1}) && section.Specifier == imap.PartSpecifierNone:
 			part = partialBody(body, section.Partial)
 		case root != nil:
-			root.body = bytes.NewReader(body)
+			// A one-byte partial can drain every preceding MIME part. Reset
+			// the source for each selector, keeping the command-wide allowance.
+			budget.sectionReads.R = bytes.NewReader(body)
+			root.body = &budget.sectionReads
 			sectionLimits := limits
 			var err error
 			part, err = root.section(section, section.Part, true, &sectionLimits)
+			if budget.sectionReads.N == 0 {
+				return fetchData{}, workLimit
+			}
 			if err != nil {
 				return fetchData{}, err
 			}
 		}
-		*responseBytes += len(part)
-		if *responseBytes > maxCommandMIMEBytes {
+		budget.responseBytes += len(part)
+		if budget.responseBytes > maxCommandMIMEBytes {
 			return fetchData{}, workLimit
 		}
 		data.sections = append(data.sections, part)

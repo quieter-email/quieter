@@ -24,7 +24,6 @@ import {
   fullOrganizationQueryOptions,
 } from "@quieter/app/features/settings/components/organization-settings/domain";
 import { OrganizationFormDialog } from "@quieter/app/features/settings/components/organization-settings/organization-form-dialog";
-import { prefetchSettingsTab } from "@quieter/app/features/settings/components/settings-prefetch";
 import { useSettingsTeam } from "@quieter/app/features/settings/components/use-settings-team";
 import { isDemoModeAvailable } from "@quieter/app/features/settings/domain/demo-mode-setting";
 import {
@@ -36,7 +35,10 @@ import {
 import type { SettingsDestination } from "@quieter/app/features/settings/domain/settings-destination";
 import { SETTINGS_NAV_TAB } from "@quieter/app/features/settings/domain/settings-navigation";
 import { authClient } from "@quieter/app/lib/auth";
-import { warmInboxDestination } from "@quieter/app/lib/background-prefetch";
+import {
+  warmInboxDestination,
+  warmSettingsDestination,
+} from "@quieter/app/lib/background-prefetch";
 import { usePreviewPersona } from "@quieter/app/lib/preview-personas";
 import { settingsRouteApi } from "@quieter/app/lib/route-apis";
 import { Button } from "@quieter/ui/button";
@@ -130,8 +132,13 @@ export const SettingsSidebar = ({
       !hasResolvedTeam &&
       (destination.tab === "organization" || destination.tab === "mailboxes");
     const warmDestinationData = () => {
-      if (!disabled && preview === null) {
-        void prefetchSettingsTab(queryClient, destination.tab);
+      if (!disabled) {
+        void warmSettingsDestination({
+          isSandboxMode: preview !== null,
+          queryClient,
+          router,
+          tab: destination.tab,
+        });
       }
     };
     return (

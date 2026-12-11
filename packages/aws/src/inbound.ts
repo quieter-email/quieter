@@ -110,14 +110,11 @@ export const handler = async (
       rawObjectProvider,
       getMailObjectKey(receivedAt)
     );
-    await putRawMailObject(
-      { bucket: rawObjectBucket, key: s3Key, provider: rawObjectProvider },
-      {
-        Body: rawMessage,
-        ContentLength: rawMessage.byteLength,
-        ContentType: "message/rfc822",
-      }
-    );
+    const canonical = {
+      bucket: rawObjectBucket,
+      key: s3Key,
+      provider: rawObjectProvider,
+    };
     const recipients = [
       ...new Set(
         parsed.data.recipients
@@ -125,12 +122,17 @@ export const handler = async (
           .filter(Boolean)
       ),
     ];
-    let mailboxIds: string[];
-    try {
-      const { recordInboundManagedMessage } =
-        await import("@quieter/orpc/managed-mail/ingestion");
-      mailboxIds = await withRequestDatabaseClient(async () => {
-        const recordedMailboxIds = await recordInboundManagedMessage({
+    return await withRequestDatabaseClient(async () => {
+      await putRawMailObject(canonical, {
+        Body: rawMessage,
+        ContentLength: rawMessage.byteLength,
+        ContentType: "message/rfc822",
+      });
+      let mailboxIds: string[];
+      try {
+        const { recordInboundManagedMessage } =
+          await import("@quieter/orpc/managed-mail/ingestion");
+        mailboxIds = await recordInboundManagedMessage({
           providerMessageId,
           rawMessage,
           rawObjectBucket,
@@ -147,39 +149,30 @@ export const handler = async (
           await import("@quieter/billing/organization-mail-usage");
         await recordInboundOrganizationMailUsage({
           hasVerifiedReceiptTime: true,
-          mailboxIds: recordedMailboxIds,
+          mailboxIds,
           messageSizeBytes: rawMessage.byteLength,
           providerMessageId,
           receivedAt,
         });
-        return recordedMailboxIds;
-      });
-    } catch (error) {
-      await deleteMailObjectUnlessTracked({
-        bucket: rawObjectBucket,
-        key: s3Key,
-        provider: rawObjectProvider,
-      });
-      throw error;
-    }
-    const stored = await deleteMailObjectUnlessTracked({
-      bucket: rawObjectBucket,
-      key: s3Key,
-      provider: rawObjectProvider,
-    });
+      } catch (error) {
+        await deleteMailObjectUnlessTracked(canonical);
+        throw error;
+      }
+      const stored = await deleteMailObjectUnlessTracked(canonical);
 
-    return toJson(
-      {
-        mailboxIds,
-        providerMessageId,
-        rawObjectBucket,
-        rawObjectKey: s3Key,
-        rawObjectProvider,
-        recipients,
-        stored,
-      },
-      201
-    );
+      return toJson(
+        {
+          mailboxIds,
+          providerMessageId,
+          rawObjectBucket,
+          rawObjectKey: s3Key,
+          rawObjectProvider,
+          recipients,
+          stored,
+        },
+        201
+      );
+    });
   } catch (error) {
     await reportAwsError(error, "MailIngress");
 

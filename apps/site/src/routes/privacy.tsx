@@ -26,7 +26,7 @@ function PrivacyPage() {
     <LegalDocumentPage
       description="How quieter collects, uses, and protects personal data."
       title="Privacy Policy"
-      updatedOn="2026-12-01"
+      updatedOn="2026-12-11"
     >
       <p>
         quieter is an email client. This policy describes how we process
@@ -211,16 +211,17 @@ function PrivacyPage() {
       <p>
         We retain account and mailbox data while your account is active and as
         needed to provide the service, comply with law, prevent abuse, and
-        resolve disputes. Extracted verification codes are encrypted and remain
-        available with their mailbox, even after an estimated expiry time.
-        Processing records without a saved code are removed after thirty days.
-        Disabling a mailbox or deleting account data may not immediately remove
-        backups, logs, invoices, or records we must keep for legal, security, or
-        accounting reasons. Cached mailbox and calendar data can remain in the
-        browser’s IndexedDB storage for up to 30 days. Quieter attempts to
-        remove cached data and locally saved drafts for your session at sign-out
-        or account deletion. If the browser prevents cleanup, Quieter tells you
-        so you can clear the site’s data on that device.
+        resolve disputes. We store extracted verification codes in encrypted
+        form with your mailbox. We hide these codes after their estimated expiry
+        time and keep the encrypted values. We remove processing records without
+        a saved code after thirty days. Disabling a mailbox or deleting account
+        data may not immediately remove backups, logs, invoices, or records we
+        must keep for legal, security, or accounting reasons. Cached mailbox and
+        calendar data can remain in the browser’s IndexedDB storage for up to 30
+        days. Quieter attempts to remove cached data and locally saved drafts
+        for your session at sign-out or account deletion. If the browser
+        prevents cleanup, Quieter tells you so you can clear the site’s data on
+        that device.
       </p>
 
       <h2>International transfers</h2>

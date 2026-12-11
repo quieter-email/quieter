@@ -53,6 +53,7 @@ import {
 import type { SQL } from "drizzle-orm";
 
 import { hydrateMailImportance } from "../../mail-importance";
+import { supersedeLockedMailPlacement } from "../../mail/placement-supersession";
 import { publishMailboxChange } from "../../mailbox-changes";
 import { getAuthorizedManagedMailbox } from "../../mailbox/access";
 import { mailboxAllowsImportance } from "../../mailbox/importance-preference";
@@ -927,16 +928,28 @@ const updateManagedMessageState = async (input: {
       .where(
         and(
           eq(managedMailMessage.mailboxId, input.mailboxId),
-          eq(managedMailMessage.id, input.messageId),
           "mailboxState" in input.changes
             ? ne(managedMailMessage.mailboxState, "draft")
-            : undefined
+            : undefined,
+          eq(managedMailMessage.id, input.messageId)
         )
       )
       .limit(1)
       .for("update");
     if (lockedRecord === undefined) {
       throw new ORPCError("NOT_FOUND", { message: "Message not found." });
+    }
+    if ("mailboxState" in input.changes) {
+      await supersedeLockedMailPlacement(tx, {
+        mailboxId: input.mailboxId,
+        messageIds: [input.messageId],
+        provider: "managed",
+        snoozeScope:
+          input.changes.mailboxState === "active"
+            ? "thread"
+            : { hiddenMessageIds: [input.messageId] },
+        threadIds: [lockedRecord.threadId],
+      });
     }
     await patchManagedMessageState(tx, {
       mailboxId: input.mailboxId,
@@ -981,6 +994,7 @@ const updateManagedMessageState = async (input: {
 export const applyManagedMessageChanges = async (input: {
   command: Exclude<MailCommand, { kind: "set-importance" | "set-placement" }>;
   mailboxId: string;
+  supersedePlacement: "retire-snoozes" | "defer-snoozes" | undefined;
   targets: MailMutationTarget[];
   userId: string;
 }) => {
@@ -1085,6 +1099,18 @@ export const applyManagedMessageChanges = async (input: {
     } else {
       patch = command;
     }
+    const appliedRecords = records.filter((record) =>
+      appliedIds.has(record.id)
+    );
+    if (input.supersedePlacement !== undefined) {
+      await supersedeLockedMailPlacement(tx, {
+        mailboxId: input.mailboxId,
+        provider: "managed",
+        snoozeScope:
+          input.supersedePlacement === "retire-snoozes" ? "thread" : "none",
+        threadIds: [...new Set(appliedRecords.map(({ threadId }) => threadId))],
+      });
+    }
     const now = new Date();
     await patchManagedMessageState(tx, {
       mailboxId: input.mailboxId,
@@ -1095,21 +1121,19 @@ export const applyManagedMessageChanges = async (input: {
     });
 
     const committed = await appendManagedMailboxContentChange(tx, {
-      changes: records
-        .filter((record) => appliedIds.has(record.id))
-        .map(({ id, threadId }) => ({
-          kind: "message.labels",
-          messageId: id,
-          threadId,
-        })),
+      changes: appliedRecords.map(({ id, threadId }) => ({
+        kind: "message.labels",
+        messageId: id,
+        threadId,
+      })),
       mailboxId: input.mailboxId,
     });
     const undoEffects =
       "mailboxState" in patch
-        ? records.flatMap((record): MailPlacementUndoEffect[] =>
-            appliedIds.has(record.id) &&
-            record.mailboxState !== patch.mailboxState
-              ? [
+        ? appliedRecords.flatMap((record): MailPlacementUndoEffect[] =>
+            record.mailboxState === patch.mailboxState
+              ? []
+              : [
                   {
                     after: patch.mailboxState,
                     before: record.mailboxState,
@@ -1119,7 +1143,6 @@ export const applyManagedMessageChanges = async (input: {
                     updatedAt: now.toISOString(),
                   },
                 ]
-              : []
           )
         : [];
     return { committed, targets, undoEffects };
@@ -1159,10 +1182,10 @@ const updateManagedThreadState = async (input: {
       .where(
         and(
           eq(managedMailMessage.mailboxId, input.mailboxId),
-          eq(managedMailMessage.threadId, input.threadId),
           "mailboxState" in input.changes
             ? ne(managedMailMessage.mailboxState, "draft")
-            : undefined
+            : undefined,
+          eq(managedMailMessage.threadId, input.threadId)
         )
       )
       .orderBy(asc(managedMailMessage.id))
@@ -1170,6 +1193,14 @@ const updateManagedThreadState = async (input: {
     if (lockedRecords.length === 0) {
       throw new ORPCError("NOT_FOUND", {
         message: "Message thread not found.",
+      });
+    }
+    if ("mailboxState" in input.changes) {
+      await supersedeLockedMailPlacement(tx, {
+        mailboxId: input.mailboxId,
+        provider: "managed",
+        snoozeScope: "thread",
+        threadIds: [input.threadId],
       });
     }
     await patchManagedMessageState(tx, {

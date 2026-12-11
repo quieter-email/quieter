@@ -29,8 +29,9 @@ import { getPlacementLimitReason } from "@quieter/app/features/mailbox/component
 import type { BulkConversationOutcome } from "@quieter/app/features/mailbox/components/mailbox-action-handlers";
 import {
   useMailboxSearchActions,
-  useMailSearchFolder,
+  useMailListScope,
 } from "@quieter/app/features/mailbox/components/mailbox-workspace/use-mailbox-route-search";
+import type { MixedMailScope } from "@quieter/app/features/mailbox/domain/unified-inbox";
 import { MessageListHeader } from "@quieter/app/features/message-list/components/message-list-header";
 import { MessageListScrollPane } from "@quieter/app/features/message-list/components/message-list-scroll-pane";
 import {
@@ -223,7 +224,11 @@ const buildMessageListHotkeys = (
       context.selection.toggleFocusedThreadSelection();
     },
     hotkey: "X",
-    options: { enabled: context.listNavigationHotkeysEnabled },
+    options: {
+      enabled:
+        context.listNavigationHotkeysEnabled &&
+        context.selection.canSelectFocusedThread,
+    },
   },
   {
     callback: (event: KeyboardEvent) => {
@@ -844,7 +849,7 @@ const useMessageListInteractions = ({
   activeThreadId,
   areSelectedLabelsPending,
   canFocusSearch,
-  isAllMailSearch,
+  mixedScope,
   isSelecting,
   labelCatalog,
   labelMailboxActions,
@@ -864,7 +869,7 @@ const useMessageListInteractions = ({
   activeThreadId: string | null;
   areSelectedLabelsPending: boolean;
   canFocusSearch: boolean;
-  isAllMailSearch: boolean;
+  mixedScope: MixedMailScope | undefined;
   isSelecting: boolean;
   labelCatalog: readonly MailboxLabel[] | undefined;
   labelMailboxActions: MessageListProps["mailboxActions"] | null;
@@ -913,7 +918,7 @@ const useMessageListInteractions = ({
   let actionMailbox = props.activeMailbox;
   if (hasDraftTargets) {
     actionMailbox = "drafts";
-  } else if (isAllMailSearch && actionThreads.length > 0) {
+  } else if (mixedScope !== undefined && actionThreads.length > 0) {
     const folders = new Set(
       actionThreads.map(({ anchorMessage, messages, threadLabelIds }) =>
         getConversationPlacementCategory(
@@ -1207,7 +1212,7 @@ const useMessageListInteractions = ({
       ) && props.mailboxActions.canSetPlacement,
     isMessageActionPending: isBulkMessageActionPending,
     isThreadActionPending: isBulkThreadActionPending,
-    keepOpenOnPlacement: isAllMailSearch,
+    keepOpenOnPlacement: mixedScope === "all",
     mailboxActions: props.mailboxActions,
     mailboxContextsByThreadId: props.mailboxContextsByThreadId,
     mailboxProvider: actionMailboxProvider,
@@ -1387,6 +1392,7 @@ const useMessageListInteractions = ({
     allMatching,
     areLabelsPending: areSelectedLabelsPending,
     canFocusSearch,
+    canSelectFocusedThread: selection.canSelectFocusedThread,
     focusedSubject: selection.focusedThread?.subject ?? "",
     hasActiveMessage,
     hasFocusedThread: selection.focusedThread !== null,
@@ -1403,7 +1409,7 @@ const useMessageListInteractions = ({
       (isMatchingPreparePending
         ? "Wait for the current action to finish."
         : null),
-    loadedCount: threadedMessages.length,
+    loadedCount: selection.selectableThreadIds.size,
     onClearSelection: selection.clearSelection,
     onFocusSearch,
     onOpenBulkActivity,
@@ -1560,15 +1566,6 @@ export const MessageList = (props: MessageListProps) => {
     [props.messages, hideSentRows]
   );
   const hasMailboxContexts = props.mailboxContextsByThreadId !== undefined;
-  const threadedMessages = useMemo(
-    () =>
-      props.activeMailbox === "drafts"
-        ? flattenedMessages.map((message) =>
-            buildDraftListEntry(message, hasMailboxContexts)
-          )
-        : buildThreadListEntries(flattenedMessages),
-    [flattenedMessages, hasMailboxContexts, props.activeMailbox]
-  );
   // Rows highlight the opened message's thread in every mailbox, while list
   // actions do not target drafts.
   const rowActiveThreadId =
@@ -1583,19 +1580,73 @@ export const MessageList = (props: MessageListProps) => {
       ? null
       : rowActiveThreadId;
   const committedQuery = props.searchQuery.trim();
-  const searchFolder = useMailSearchFolder();
-  const isAllMailSearch =
-    committedQuery !== "" &&
-    searchFolder === undefined &&
-    props.mailboxProvider !== "api";
-  const listScope = `${props.mailboxId}:${isAllMailSearch ? "all" : props.activeMailbox}`;
+  const { mixedScope, scope, searchFolder } = useMailListScope(
+    props.activeMailbox,
+    committedQuery,
+    props.mailboxProvider
+  );
+  const listScope = `${props.mailboxId}:${scope}`;
   const committedScope = `${listScope}:${committedQuery}`;
   const selectionScopeKey = props.selectionScopeKey ?? committedScope;
+  const [relatedSearch, setRelatedSearch] = useState<{
+    pendingFrom: string | null;
+    query: string;
+    request: number;
+    scope: string;
+  } | null>(null);
+  // Related emails come from one mailbox's prepared recent mail, so they are
+  // offered only for a single mailbox whose rows open through the list path.
+  const canFindRelated =
+    props.searchMailboxes === undefined &&
+    props.mailboxContextsByThreadId === undefined &&
+    props.mailboxProvider !== "api" &&
+    props.activeMailbox !== "drafts" &&
+    !isSandboxMailboxId(props.mailboxId) &&
+    props.mailboxId.trim() !== "";
+  // Related results belong to the submitted words in this mailbox and folder;
+  // changing any of them returns to the ordinary list.
+  const setMailboxSearch = useMailboxSearchActions();
+  const router = useRouter();
+  const activeRelatedSearch =
+    canFindRelated && relatedSearch?.scope === committedScope
+      ? relatedSearch
+      : null;
+  if (relatedSearch !== null) {
+    if (
+      !canFindRelated ||
+      (activeRelatedSearch === null &&
+        relatedSearch.pendingFrom !== committedScope)
+    ) {
+      setRelatedSearch(null);
+    } else if (
+      activeRelatedSearch !== null &&
+      relatedSearch.pendingFrom !== null
+    ) {
+      setRelatedSearch({ ...relatedSearch, pendingFrom: null });
+    }
+  }
+  const threadedMessages = useMemo(() => {
+    if (activeRelatedSearch !== null) {
+      return [];
+    }
+    return props.activeMailbox === "drafts"
+      ? flattenedMessages.map((message) =>
+          buildDraftListEntry(message, hasMailboxContexts)
+        )
+      : buildThreadListEntries(flattenedMessages);
+  }, [
+    activeRelatedSearch,
+    flattenedMessages,
+    hasMailboxContexts,
+    props.activeMailbox,
+  ]);
   const selection = useMessageListSelection({
     activeMailbox: props.activeMailbox,
     activeThreadId,
     isPending,
+    mailboxContextsByThreadId: props.mailboxContextsByThreadId,
     mailboxId: props.mailboxId,
+    mailboxProvider: props.mailboxProvider,
     onActivateMessage: props.onActivateMessage,
     onDeactivateActiveMessage: props.onDeactivateActiveMessage,
     searchQuery: props.searchQuery,
@@ -1651,43 +1702,6 @@ export const MessageList = (props: MessageListProps) => {
   const userLabels = (labelCatalog ?? []).filter(
     (label) => label.type === "user"
   );
-  const [relatedSearch, setRelatedSearch] = useState<{
-    pendingFrom: string | null;
-    query: string;
-    request: number;
-    scope: string;
-  } | null>(null);
-  // Related emails come from one mailbox's prepared recent mail, so they are
-  // offered only for a single mailbox whose rows open through the list path.
-  const canFindRelated =
-    props.searchMailboxes === undefined &&
-    props.mailboxContextsByThreadId === undefined &&
-    props.mailboxProvider !== "api" &&
-    props.activeMailbox !== "drafts" &&
-    !isSandboxMailboxId(props.mailboxId) &&
-    props.mailboxId.trim() !== "";
-  // Related results belong to the submitted words in this mailbox and folder;
-  // changing any of them returns to the ordinary list.
-  const setMailboxSearch = useMailboxSearchActions();
-  const router = useRouter();
-  const activeRelatedSearch =
-    canFindRelated && relatedSearch?.scope === committedScope
-      ? relatedSearch
-      : null;
-  if (relatedSearch !== null) {
-    if (
-      !canFindRelated ||
-      (activeRelatedSearch === null &&
-        relatedSearch.pendingFrom !== committedScope)
-    ) {
-      setRelatedSearch(null);
-    } else if (
-      activeRelatedSearch !== null &&
-      relatedSearch.pendingFrom !== null
-    ) {
-      setRelatedSearch({ ...relatedSearch, pendingFrom: null });
-    }
-  }
   const listContainerRef = useRef<HTMLDivElement>(null);
   const focusSearchRef = useRef<(() => void) | null>(null);
   const isListVisible = useElementVisible(listContainerRef);
@@ -1746,7 +1760,7 @@ export const MessageList = (props: MessageListProps) => {
   const matchingScope =
     bulkJobsProvider !== null &&
     bulkFolder !== null &&
-    !isAllMailSearch &&
+    mixedScope === undefined &&
     activeRelatedSearch === null
       ? {
           canManageLabels:
@@ -1780,13 +1794,13 @@ export const MessageList = (props: MessageListProps) => {
     activeThreadId,
     areSelectedLabelsPending,
     canFocusSearch: isListVisible,
-    isAllMailSearch,
     isSelecting,
     labelCatalog,
     labelMailboxActions,
     labelMailboxId,
     listContainerRef,
     matchingScope,
+    mixedScope,
     onFocusSearch: () => {
       focusSearchRef.current?.();
     },
@@ -1976,7 +1990,7 @@ export const MessageList = (props: MessageListProps) => {
             gmailLabels={gmailLabels}
             gmailLabelsByMailboxId={labelsByMailboxId}
             isPending={isPending}
-            isAllMailSearch={isAllMailSearch}
+            mixedScope={mixedScope}
             leadingRows={
               !isPending && ScheduledSentRows && props.scheduledSentSources ? (
                 <ScheduledSentRows
@@ -2028,7 +2042,7 @@ export const MessageList = (props: MessageListProps) => {
             indeterminate={selection.selectionIndeterminate}
             itemLabelPlural={selectedItemLabel}
             labels={bulkLabels}
-            loadedCount={threadedMessages.length}
+            loadedCount={selection.selectableThreadIds.size}
             matchingLabels={matchingLabels}
             onClearSelection={handleClearSelection}
             onToggleAll={handleToggleAllLoadedThreads}

@@ -74,9 +74,9 @@ export const normalizeComposeBodyHtml = (
         return /\ssrc\s*=/iu.test(withoutId)
           ? withoutId.replace(
               /\ssrc\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)/iu,
-              ` src="${cid}"`
+              () => ` src="${cid}"`
             )
-          : withoutId.replace(/<img\b/iu, `<img src="${cid}"`);
+          : withoutId.replace(/<img\b/iu, () => `<img src="${cid}"`);
       }
       if (source?.startsWith("blob:") === true) {
         throw new Error("An inline image is missing its file content.");

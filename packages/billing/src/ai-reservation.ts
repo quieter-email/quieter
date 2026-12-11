@@ -14,7 +14,6 @@ import {
   lt,
   or,
   sql,
-  sum,
 } from "drizzle-orm";
 import { z } from "zod";
 
@@ -84,32 +83,6 @@ export const createMailboxAiBillingContext = async (input: {
     organizationId: row.organizationId,
     usageKind: input.usageKind,
   };
-};
-
-export const getOutstandingAiCreditReservations = async (
-  account: BillingAccount,
-  client: Pick<typeof db, "select"> = db
-) => {
-  const [reserved] = await client
-    .select({
-      cost: sql`coalesce(${sum(aiCreditReservation.reservedCostMicroCents)}, 0)`.mapWith(
-        Number
-      ),
-    })
-    .from(aiCreditReservation)
-    .where(
-      and(
-        account.scope === "account" && account.billingOwnerUserId !== undefined
-          ? eq(aiCreditReservation.billingUserId, account.billingOwnerUserId)
-          : and(
-              eq(aiCreditReservation.organizationId, account.organizationId),
-              sql`coalesce(${aiCreditReservation.account}->>'scope', 'team') = 'team'`
-            ),
-        eq(aiCreditReservation.status, "reserved")
-      )
-    );
-  assertBillingMoney(reserved?.cost ?? 0);
-  return reserved?.cost ?? 0;
 };
 
 export const reserveAiCreditUsage = async (

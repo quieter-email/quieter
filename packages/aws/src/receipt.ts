@@ -1,6 +1,5 @@
 import { GetObjectCommand, S3Client } from "@aws-sdk/client-s3";
-import { db, withRequestDatabaseClient } from "@quieter/database/client";
-import { mailObjectCleanup } from "@quieter/database/schema";
+import { withRequestDatabaseClient } from "@quieter/database/client";
 import { serverEnv } from "@quieter/env/server";
 import { Resource } from "sst";
 import { z } from "zod";
@@ -104,13 +103,6 @@ const processReceiptRecord = async (message: string | undefined) => {
     provider: rawObjectProvider,
   };
 
-  const now = new Date();
-  await db.insert(mailObjectCleanup).values({
-    ...canonical,
-    createdAt: now,
-    id: crypto.randomUUID(),
-    notBefore: new Date(now.getTime() + 24 * 60 * 60_000),
-  });
   await putRawMailObject(canonical, {
     Body: rawMessage,
     ContentLength: messageSizeBytes,

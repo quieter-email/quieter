@@ -19,6 +19,7 @@ import {
   getAuthorizedManagedMailbox,
   MAILBOX_PROVIDER_MANAGED,
 } from "../../mailbox/access";
+import type { ManagedImapAuditInput } from "./audit";
 import { recordManagedImapAuditEvent } from "./audit";
 import {
   DEFAULT_MANAGED_IMAP_CREDENTIAL_TTL_MS,
@@ -183,6 +184,15 @@ const lockOptedInMailboxForCredentialWrite = async (
     database: tx,
     transactional: true,
   });
+  const limitLockKey = JSON.stringify([
+    "managed-imap-credential-limit",
+    input.mailboxId,
+    input.userId,
+  ]);
+  await tx.execute(
+    sql`select pg_advisory_xact_lock(hashtextextended(${limitLockKey}, 0))`
+  );
+
   return {
     authorized,
     normalizedEmailAddress: eligibility.normalizedEmailAddress,
@@ -429,21 +439,18 @@ export const setManagedImapEnabled = async (input: {
           )
         );
 
-      for (const revoked of revokedCredentials) {
-        // oxlint-disable-next-line eslint/no-await-in-loop -- Keep audit rows ordered inside the opt-out transaction.
-        await recordManagedImapAuditEvent(
-          {
-            actorUserId: input.userId,
-            credentialId: revoked.id,
-            eventType: "credential_revoked",
-            mailboxId: input.mailboxId,
-            organizationId: mailboxState.organizationId,
-            outcome: "succeeded",
-            reason: "mailbox_opt_out",
-          },
-          tx
-        );
-      }
+      await recordManagedImapAuditEvent(
+        revokedCredentials.map((revoked): ManagedImapAuditInput => ({
+          actorUserId: input.userId,
+          credentialId: revoked.id,
+          eventType: "credential_revoked",
+          mailboxId: input.mailboxId,
+          organizationId: mailboxState.organizationId,
+          outcome: "succeeded",
+          reason: "mailbox_opt_out",
+        })),
+        tx
+      );
     }
 
     await recordManagedImapAuditEvent(
@@ -509,15 +516,6 @@ export const createManagedImapCredential = async (input: {
     }
     const scope: ManagedImapCredentialScope =
       input.scope ?? (roleCanWrite ? "read_write" : "read_only");
-
-    const limitLockKey = JSON.stringify([
-      "managed-imap-credential-limit",
-      input.mailboxId,
-      input.userId,
-    ]);
-    await tx.execute(
-      sql`select pg_advisory_xact_lock(hashtextextended(${limitLockKey}, 0))`
-    );
 
     const memberId = await lockUserAndOrganizationMembership(tx, {
       organizationId: locked.organizationId,

@@ -1,10 +1,15 @@
 import { describe, expect, test } from "vite-plus/test";
 
 import {
-  aggregateMailDomainStatus,
   createMailDomainDnsRecords,
+  evaluateMailDomainDns,
 } from "../src/mail-domain/records";
 import { checkMailDomainDnsRecords } from "../src/mail-domain/service";
+
+const initialStatus = {
+  outboundStatus: "pending_dns",
+  ownershipVerified: false,
+} as const;
 
 const resolveOwnershipTxt = () => [["quieter-domain-verification=org-token"]];
 const resolveSpfTxt = () => [["v=spf1 include:amazonses.com ~all"]];
@@ -62,7 +67,10 @@ describe(checkMailDomainDnsRecords, () => {
 
     const withDmarc = await checkMailDomainDnsRecords(dns, records);
     expect(withDmarc.every((check) => check.ok)).toBeTruthy();
-    expect(aggregateMailDomainStatus(withDmarc)).toBe("verified");
+    expect(evaluateMailDomainDns(withDmarc, initialStatus)).toMatchObject({
+      inboundReady: true,
+      outboundStatus: "verified",
+    });
 
     const withoutDmarc = await checkMailDomainDnsRecords(
       {
@@ -77,7 +85,10 @@ describe(checkMailDomainDnsRecords, () => {
     expect(
       withoutDmarc.find((check) => check.purpose === "dmarc")?.ok
     ).toBeFalsy();
-    expect(aggregateMailDomainStatus(withoutDmarc)).toBe("verified");
+    expect(evaluateMailDomainDns(withoutDmarc, initialStatus)).toMatchObject({
+      inboundReady: true,
+      outboundStatus: "verified",
+    });
   });
 
   test("marks missing required DNS as failed", async () => {
@@ -107,6 +118,9 @@ describe(checkMailDomainDnsRecords, () => {
     );
 
     expect(checks.every((check) => check.ok)).toBeFalsy();
-    expect(aggregateMailDomainStatus(checks)).toBe("failed");
+    expect(evaluateMailDomainDns(checks, initialStatus)).toMatchObject({
+      inboundReady: false,
+      outboundStatus: "failed",
+    });
   });
 });

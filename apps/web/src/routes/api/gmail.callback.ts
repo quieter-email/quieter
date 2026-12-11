@@ -106,7 +106,12 @@ export const Route = createFileRoute("/api/gmail/callback")({
             headers: request.headers,
             state,
           });
-          await recordSetupResult(result.returnTo, "connected");
+          await recordSetupResult(
+            result.returnTo,
+            result.status === "calendar_permission_required"
+              ? "missing_permission"
+              : "connected"
+          );
           return redirectWithStatus(
             request.url,
             result.returnTo,

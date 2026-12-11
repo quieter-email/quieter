@@ -43,8 +43,16 @@ const getCachedDomainConnectDiscovery = async (input: {
   }
 
   const result = await discoverDomainConnect(input);
+  const now = Date.now();
+  for (const [key, entry] of discoveryCache) {
+    if (entry.expiresAt > now) {
+      break;
+    }
+    discoveryCache.delete(key);
+  }
+  discoveryCache.delete(cacheKey);
   discoveryCache.set(cacheKey, {
-    expiresAt: Date.now() + DOMAIN_CONNECT_DISCOVERY_CACHE_TTL_MS,
+    expiresAt: now + DOMAIN_CONNECT_DISCOVERY_CACHE_TTL_MS,
     result,
   });
   return result;

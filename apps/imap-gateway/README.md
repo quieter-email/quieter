@@ -4,7 +4,7 @@ The gateway terminates implicit TLS and translates IMAP commands to the managed-
 
 ## Run locally
 
-Build inside this directory with Go 1.24 or newer and Git. Use the wrapper for build, vet, and test so all three use the same temporary go-imap patch as the container. It streams search result ranges, preserves the zero bound in `SEARCH SMALLER 0`, and emits `NIL` for missing MIME sections. A plain `go build` skips the patch. The wrapper leaves the Go module cache untouched. Point the gateway at the full development URL for the managed-mail endpoint and use a development gateway token.
+Build inside this directory with Go 1.24 or newer and Git. Use the wrapper for build, vet, and test so all three use the same temporary go-imap patch as the container. The patch lets the gateway validate the end of an `APPEND` command before saving a draft and confirm session revocation before acknowledging `LOGOUT`. It also streams search result ranges, preserves the zero bound in `SEARCH SMALLER 0`, and emits `NIL` for missing MIME sections. A plain `go build` lacks the required server hooks. The wrapper leaves the Go module cache untouched. Point the gateway at the full development URL for the managed-mail endpoint and use a development gateway token.
 
 ```sh
 ./go-imap.sh build -o /tmp/quieter-imap-gateway .

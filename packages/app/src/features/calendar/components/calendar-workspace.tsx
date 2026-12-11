@@ -1236,7 +1236,7 @@ const CalendarWorkspaceContent = ({
     timeZone,
     timeZoneName: "shortOffset",
   })
-    .formatToParts(new Date(currentInstant))
+    .formatToParts(new Date(range.start))
     .find((part) => part.type === "timeZoneName")
     ?.value.replace("GMT", "UTC");
   return (

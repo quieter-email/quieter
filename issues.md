@@ -1,4 +1,6 @@
-# Prioritized issue register
+# Historical issue register
+
+These findings describe the code reviewed in June 2026. Source links point to that revision. The original issue numbers and priorities are preserved for reference, including the gap between 119 and 125. Check current code before treating an entry as open.
 
 Priority reflects user impact, security and privacy exposure, data integrity, billing correctness, production reliability, and the likelihood that later work depends on the fix.
 
@@ -13,43 +15,43 @@ Within each domain below, issues remain in their original order so references an
 
 Resolved on June 20, 2026 by the P0 reliability and security remediation change set, including its database migration and billing regression tests.
 
-1. **Global mutation retries can duplicate side effects.** The shared Query client retries mutations on network and 5xx failures. That is unsafe for sending mail, checkout creation, mailbox creation, and other non-idempotent operations. TanStack mutations should default to no retries; enable them only for explicitly idempotent mutations. See [providers.tsx](/E:/Coding/quieter/apps/web/src/components/providers.tsx:19) and [orpc-errors.ts](/E:/Coding/quieter/apps/web/src/lib/orpc-errors.ts:30).
+1. **Global mutation retries can duplicate side effects.** The shared Query client retries mutations on network and 5xx failures. That is unsafe for sending mail, checkout creation, mailbox creation, and other non-idempotent operations. TanStack mutations should default to no retries; enable them only for explicitly idempotent mutations. See [providers.tsx](https://github.com/quieter-email/quieter/blob/0c3050789e50a0e00472036b969fe123ce3178cf/apps/web/src/components/providers.tsx#L19) and [orpc-errors.ts](https://github.com/quieter-email/quieter/blob/0c3050789e50a0e00472036b969fe123ce3178cf/apps/web/src/lib/orpc-errors.ts#L30).
 
-2. **Chat generation durability relies on process-local state.** The in-flight run map and pub/sub bus only exist in one server process. Serverless replacement, multi-instance routing, or suspension can break generation ownership and streaming. See [lifecycle.ts](/E:/Coding/quieter/packages/orpc/src/chat/generation/lifecycle.ts:5) and [stream-chat-run.ts](/E:/Coding/quieter/packages/orpc/src/stream-chat-run.ts:36).
+2. **Chat generation durability relies on process-local state.** The in-flight run map and pub/sub bus only exist in one server process. Serverless replacement, multi-instance routing, or suspension can break generation ownership and streaming. See [lifecycle.ts](https://github.com/quieter-email/quieter/blob/0c3050789e50a0e00472036b969fe123ce3178cf/packages/orpc/src/chat/generation/lifecycle.ts#L5) and [stream-chat-run.ts](https://github.com/quieter-email/quieter/blob/0c3050789e50a0e00472036b969fe123ce3178cf/packages/orpc/src/stream-chat-run.ts#L36).
 
 3. **Chat runs can become permanently or temporarily stuck.** A worker claims a run by moving it from `queued` to `running`, but another worker cannot resume it after that process dies. Recovery depends on a later read noticing staleness.
 
-4. **Chat heartbeat writes can resurrect terminal runs.** Unawaited status updates can race completion or cancellation and overwrite `completed`/`cancelled` with `running` or `waiting_on_tool`. See [runner.ts](/E:/Coding/quieter/packages/orpc/src/chat/generation/runner.ts:185).
+4. **Chat heartbeat writes can resurrect terminal runs.** Unawaited status updates can race completion or cancellation and overwrite `completed`/`cancelled` with `running` or `waiting_on_tool`. See [runner.ts](https://github.com/quieter-email/quieter/blob/0c3050789e50a0e00472036b969fe123ce3178cf/packages/orpc/src/chat/generation/runner.ts#L185).
 
-5. **Production and local database batch semantics differ.** Local `batch` executes statements sequentially without a transaction, while Neon is cast to the expected interface. Code using `batch` assumes atomicity, so local development cannot reliably reproduce production behavior. See [client.ts](/E:/Coding/quieter/packages/database/src/client.ts:42).
+5. **Production and local database batch semantics differ.** Local `batch` executes statements sequentially without a transaction, while Neon is cast to the expected interface. Code using `batch` assumes atomicity, so local development cannot reliably reproduce production behavior. See [client.ts](https://github.com/quieter-email/quieter/blob/0c3050789e50a0e00472036b969fe123ce3178cf/packages/database/src/client.ts#L42).
 
-6. **Managed inbound ingestion is not atomic.** Message, attachment, label, and rule writes happen separately. A failed attachment insert can leave a message permanently incomplete because a retry sees the existing message and skips reconstruction. See [ingestion.ts](/E:/Coding/quieter/packages/orpc/src/managed-mail/messages/ingestion.ts:72).
+6. **Managed inbound ingestion is not atomic.** Message, attachment, label, and rule writes happen separately. A failed attachment insert can leave a message permanently incomplete because a retry sees the existing message and skips reconstruction. See [ingestion.ts](https://github.com/quieter-email/quieter/blob/0c3050789e50a0e00472036b969fe123ce3178cf/packages/orpc/src/managed-mail/messages/ingestion.ts#L72).
 
-7. **Organization API sends acknowledge success before durable bookkeeping.** Sent-message persistence and billing usage recording are launched without awaiting them. Serverless execution may end before either finishes. See [organization-mail.ts](/E:/Coding/quieter/packages/orpc/src/organization-mail.ts:125).
+7. **Organization API sends acknowledge success before durable bookkeeping.** Sent-message persistence and billing usage recording are launched without awaiting them. Serverless execution may end before either finishes. See [organization-mail.ts](https://github.com/quieter-email/quieter/blob/0c3050789e50a0e00472036b969fe123ce3178cf/packages/orpc/src/organization-mail.ts#L125).
 
 8. **Billing quota checks are race-prone.** Concurrent sends can all observe remaining quota and then collectively exceed it. The check and usage event insertion need an atomic reservation or serialized ledger operation.
 
-9. **Billing reporting can duplicate provider events.** Provider reporting happens before `reportedAt` is committed. If the provider accepts the event but the database update fails, retries may report it again. See [organization-mail-usage.ts](/E:/Coding/quieter/packages/billing/src/organization-mail-usage.ts:523).
+9. **Billing reporting can duplicate provider events.** Provider reporting happens before `reportedAt` is committed. If the provider accepts the event but the database update fails, retries may report it again. See [organization-mail-usage.ts](https://github.com/quieter-email/quieter/blob/0c3050789e50a0e00472036b969fe123ce3178cf/packages/billing/src/organization-mail-usage.ts#L523).
 
-10. **A privileged personal email is hardcoded into entitlement logic.** This is effectively a source-controlled billing bypass. Move internal/test entitlements into explicit administrative data with audit history. See [entitlements.ts](/E:/Coding/quieter/packages/billing/src/entitlements.ts:26).
+10. **A privileged personal email is hardcoded into entitlement logic.** This is effectively a source-controlled billing bypass. Move internal/test entitlements into explicit administrative data with audit history. See [entitlements.ts](https://github.com/quieter-email/quieter/blob/0c3050789e50a0e00472036b969fe123ce3178cf/packages/billing/src/entitlements.ts#L26).
 
-11. **`pending` and `past_due` subscriptions receive paid access.** There is no explicit payment-confirmation requirement or bounded delinquency grace period. See [entitlements.ts](/E:/Coding/quieter/packages/billing/src/entitlements.ts:20).
+11. **`pending` and `past_due` subscriptions receive paid access.** There is no explicit payment-confirmation requirement or bounded delinquency grace period. See [entitlements.ts](https://github.com/quieter-email/quieter/blob/0c3050789e50a0e00472036b969fe123ce3178cf/packages/billing/src/entitlements.ts#L20).
 
 12. **Organization entitlement depends on whichever admin currently has the best personal subscription.** Adding, removing, or demoting an admin can unexpectedly change the organization’s plan. Organizations need a stable billing owner/subscription relationship.
 
-13. **Email HTML is rendered without a CSP safety net.** Sanitized dynamic HTML is assigned into a shadow root, but there is no Content Security Policy. Any sanitizer mistake has a much larger impact. See [message-body.tsx](/E:/Coding/quieter/apps/web/src/features/message-thread/components/message-body.tsx:48) and [start.ts](/E:/Coding/quieter/apps/web/src/start.ts).
+13. **Email HTML is rendered without a CSP safety net.** Sanitized dynamic HTML is assigned into a shadow root, but there is no Content Security Policy. Any sanitizer mistake has a much larger impact. See [message-body.tsx](https://github.com/quieter-email/quieter/blob/0c3050789e50a0e00472036b969fe123ce3178cf/apps/web/src/features/message-thread/components/message-body.tsx#L48) and [start.ts](https://github.com/quieter-email/quieter/blob/0c3050789e50a0e00472036b969fe123ce3178cf/apps/web/src/start.ts).
 
-14. **External email images are enabled by default.** That exposes user IP, client information, and open time to tracking pixels. For a privacy-oriented email client, blocking should be the conservative default. See [external-images-setting.ts](/E:/Coding/quieter/apps/web/src/features/settings/domain/external-images-setting.ts:8).
+14. **External email images are enabled by default.** That exposes user IP, client information, and open time to tracking pixels. For a privacy-oriented email client, blocking should be the conservative default. See [external-images-setting.ts](https://github.com/quieter-email/quieter/blob/0c3050789e50a0e00472036b969fe123ce3178cf/apps/web/src/features/settings/domain/external-images-setting.ts#L8).
 
-15. **Sensitive mail and chat data are cached unencrypted in `localStorage` for seven days.** This increases XSS impact, persists across session expiry, and risks storage quota failures. See [query-persister.ts](/E:/Coding/quieter/apps/web/src/lib/query-persister.ts:6).
+15. **Sensitive mail and chat data are cached unencrypted in `localStorage` for seven days.** This increases XSS impact, persists across session expiry, and risks storage quota failures. See [query-persister.ts](https://github.com/quieter-email/quieter/blob/0c3050789e50a0e00472036b969fe123ce3178cf/apps/web/src/lib/query-persister.ts#L6).
 
-16. **Raw AWS function endpoints bypass normal product policy.** The token-protected outbound handler can send arbitrary sender addresses without organization domain authorization, normal billing, or Sent persistence. If it has no active caller, remove it. See [outbound.ts](/E:/Coding/quieter/packages/aws/src/outbound.ts).
+16. **Raw AWS function endpoints bypass normal product policy.** The token-protected outbound handler can send arbitrary sender addresses without organization domain authorization, normal billing, or Sent persistence. If it has no active caller, remove it. See [outbound.ts](https://github.com/quieter-email/quieter/blob/0c3050789e50a0e00472036b969fe123ce3178cf/packages/aws/src/outbound.ts).
 
-17. **User and organization deletion paths appear incomplete.** Missing cascades and partial cleanup can block deletion or leave billing, mail-domain, usage, and external storage records behind. See [organization.ts](/E:/Coding/quieter/packages/auth/src/organization.ts:56).
+17. **User and organization deletion paths appear incomplete.** Missing cascades and partial cleanup can block deletion or leave billing, mail-domain, usage, and external storage records behind. See [organization.ts](https://github.com/quieter-email/quieter/blob/0c3050789e50a0e00472036b969fe123ce3178cf/packages/auth/src/organization.ts#L56).
 
 18. **There is no broad application-level abuse protection.** Expensive AI, Gmail, waitlist, authentication, and mail operations have no visible general rate-limiting strategy.
 
-19. **AI generation has no hard cost budget.** A run can execute up to 15 iterations with a 16,384-token limit and high reasoning. A malicious or pathological conversation can be very expensive. See [run-chat-stream.ts](/E:/Coding/quieter/packages/ai/src/run-chat-stream.ts:13).
+19. **AI generation has no hard cost budget.** A run can execute up to 15 iterations with a 16,384-token limit and high reasoning. A malicious or pathological conversation can be very expensive. See [run-chat-stream.ts](https://github.com/quieter-email/quieter/blob/0c3050789e50a0e00472036b969fe123ce3178cf/packages/ai/src/run-chat-stream.ts#L13).
 
 20. **Critical billing code has no test suite.** This combines with concurrency and entitlement issues to make revenue-impacting regressions likely.
 
@@ -59,7 +61,7 @@ Resolved on June 20, 2026 by the P0 reliability and security remediation change 
 
 22. **`db.batch` is being used as a transaction substitute.** Chat message/run creation and managed-mailbox/grant creation depend on all-or-nothing behavior that is not uniformly guaranteed.
 
-23. **Most timestamps are `timestamp` without timezone.** Distributed workloads running across cloud runtimes, local machines, and user time zones should generally store absolute time using timezone-aware columns. See [schema.ts](/E:/Coding/quieter/packages/database/src/schema.ts).
+23. **Most timestamps are `timestamp` without timezone.** Distributed workloads running across cloud runtimes, local machines, and user time zones should generally store absolute time using timezone-aware columns. See [schema.ts](https://github.com/quieter-email/quieter/blob/0c3050789e50a0e00472036b969fe123ce3178cf/packages/database/src/schema.ts).
 
 24. **Many foreign keys do not define deletion behavior.** Auth sessions, accounts, passkeys, organization members, invitations, subscriptions, usage events, and chat data can block account or organization deletion.
 
@@ -103,11 +105,11 @@ Resolved on June 20, 2026 by the P0 reliability and security remediation change 
 
 ## Authentication, authorization, and legal state
 
-44. **Google OAuth state is deleted before token exchange succeeds.** A transient provider failure burns the authorization attempt and forces the user to restart. See [service.ts](/E:/Coding/quieter/packages/orpc/src/mailbox/service.ts:433).
+44. **Google OAuth state is deleted before token exchange succeeds.** A transient provider failure burns the authorization attempt and forces the user to restart. See [service.ts](https://github.com/quieter-email/quieter/blob/0c3050789e50a0e00472036b969fe123ce3178cf/packages/orpc/src/mailbox/service.ts#L433).
 
 45. **Mailbox and Gmail credential writes are separate operations.** A failure between them can leave a mailbox without valid credentials or credentials without the intended mailbox state.
 
-46. **Gmail token refresh has no singleflight or lease.** Concurrent requests can all refresh the same token and race credential writes. See [gmail-mailbox-access.ts](/E:/Coding/quieter/packages/orpc/src/gmail-mailbox-access.ts:122).
+46. **Gmail token refresh has no singleflight or lease.** Concurrent requests can all refresh the same token and race credential writes. See [gmail-mailbox-access.ts](https://github.com/quieter-email/quieter/blob/0c3050789e50a0e00472036b969fe123ce3178cf/packages/orpc/src/gmail-mailbox-access.ts#L122).
 
 47. **Credential refresh and mailbox status updates are not atomic.** The credential may be valid while the mailbox says reconnect, or vice versa.
 
@@ -119,15 +121,15 @@ Resolved on June 20, 2026 by the P0 reliability and security remediation change 
 
 51. **Encryption-key rotation depends on synchronized secrets across multiple platforms.** Operational mistakes can make credentials temporarily undecryptable.
 
-52. **Authentication email delivery loops back through the public application API.** Signup and recovery emails depend on the web deployment, API-key configuration, organization domain state, and the outbound provider all working together. See [email.ts](/E:/Coding/quieter/packages/auth/src/email.ts).
+52. **Authentication email delivery loops back through the public application API.** Signup and recovery emails depend on the web deployment, API-key configuration, organization domain state, and the outbound provider all working together. See [email.ts](https://github.com/quieter-email/quieter/blob/0c3050789e50a0e00472036b969fe123ce3178cf/packages/auth/src/email.ts).
 
 53. **The auth singleton is initialized at import time.** This creates test warnings and makes configuration failures appear while importing otherwise unrelated modules.
 
 54. **`trustedOrigins` appears tied to one base URL.** Preview deployments and additional legitimate domains can fail unless manually accounted for.
 
-55. **Terms acceptance stores only a timestamp.** There is no accepted Terms version, Privacy version, document hash, or effective date. See [terms-acceptance.ts](/E:/Coding/quieter/packages/auth/src/terms-acceptance.ts:1).
+55. **Terms acceptance originally stored only a timestamp.** [Onboarding](packages/orpc/src/onboarding/service.ts) now records the accepted Terms version alongside the timestamp. This does not establish a version for earlier acceptances. See [terms-acceptance.ts](https://github.com/quieter-email/quieter/blob/0c3050789e50a0e00472036b969fe123ce3178cf/packages/auth/src/terms-acceptance.ts#L1).
 
-56. **Legal documents themselves do not expose an effective version.** You cannot reliably prove which text a particular timestamp accepted.
+56. **Legal documents originally lacked a visible version.** The [Terms](apps/site/src/routes/terms.tsx) now display the Terms version, and the [Privacy Policy](apps/site/src/routes/privacy.tsx) displays its revision date.
 
 57. **Signup acceptance is transferred through a cookie.** This is practical, but it remains an indirect legal-state mechanism that should be thoroughly tested for replay, expiry, and cross-tab behavior.
 
@@ -135,9 +137,9 @@ Resolved on June 20, 2026 by the P0 reliability and security remediation change 
 
 59. **External cleanup has no durable retry workflow.** Failed S3 or domain cleanup can become permanent orphaned state.
 
-60. **Mail-domain creation provisions provider resources before persisting the database row.** A database failure can leave orphaned provider resources. See [mail-domains.ts](/E:/Coding/quieter/packages/orpc/src/routers/mail-domains.ts:102).
+60. **Mail-domain creation provisions provider resources before persisting the database row.** A database failure can leave orphaned provider resources. See [mail-domains.ts](https://github.com/quieter-email/quieter/blob/0c3050789e50a0e00472036b969fe123ce3178cf/packages/orpc/src/routers/mail-domains.ts#L102).
 
-61. **Mail-domain removal deletes the database row before provider cleanup.** If cleanup fails, the resource is no longer represented locally and retrying becomes difficult. See [mail-domains.ts](/E:/Coding/quieter/packages/orpc/src/routers/mail-domains.ts:328).
+61. **Mail-domain removal deletes the database row before provider cleanup.** If cleanup fails, the resource is no longer represented locally and retrying becomes difficult. See [mail-domains.ts](https://github.com/quieter-email/quieter/blob/0c3050789e50a0e00472036b969fe123ce3178cf/packages/orpc/src/routers/mail-domains.ts#L328).
 
 62. **Mail-domain cleanup compresses multiple failures into a boolean.** There is no durable record of which exact resource remains.
 
@@ -149,11 +151,11 @@ Resolved on June 20, 2026 by the P0 reliability and security remediation change 
 
 65. **A user can have multiple active subscription rows.** Entitlement selection simply picks the most recent qualifying row rather than enforcing one canonical subscription.
 
-66. **Subscription reconciliation depends on checkout metadata.** Missing metadata causes paid subscriptions to be ignored with only a log message. See [index.ts](/E:/Coding/quieter/packages/billing/src/index.ts:255).
+66. **Subscription reconciliation depends on checkout metadata.** Missing metadata causes paid subscriptions to be ignored with only a log message. See [index.ts](https://github.com/quieter-email/quieter/blob/0c3050789e50a0e00472036b969fe123ce3178cf/packages/billing/src/index.ts#L255).
 
 67. **Provider product discovery and creation happen during checkout.** Concurrent cold instances can race to create or update equivalent products and prices.
 
-68. **The checkout `session_type: "one_time"` setting should be verified.** It is being used with recurring product behavior and may not reflect the intended provider semantics. See [index.ts](/E:/Coding/quieter/packages/billing/src/index.ts:223).
+68. **The checkout `session_type: "one_time"` setting should be verified.** It is being used with recurring product behavior and may not reflect the intended provider semantics. See [index.ts](https://github.com/quieter-email/quieter/blob/0c3050789e50a0e00472036b969fe123ce3178cf/packages/billing/src/index.ts#L223).
 
 69. **Plan copy promises `$10 AI credits included`, but no enforceable AI credit ledger was found.** Usage is reported, but there is no visible budget, cutoff, or overage handling.
 
@@ -201,9 +203,9 @@ Resolved on June 20, 2026 by the P0 reliability and security remediation change 
 
 90. **Cancellation polling does not have robust error handling.** A transient database failure can create an unhandled rejection or disable cooperative cancellation.
 
-91. **Client stream retries continue indefinitely.** A permanently failed or unauthorized run can cause endless reconnect traffic. See [use-chat-run-stream.ts](/E:/Coding/quieter/apps/web/src/features/chat/hooks/use-chat-run-stream.ts:48).
+91. **Client stream retries continue indefinitely.** A permanently failed or unauthorized run can cause endless reconnect traffic. See [use-chat-run-stream.ts](https://github.com/quieter-email/quieter/blob/0c3050789e50a0e00472036b969fe123ce3178cf/apps/web/src/features/chat/hooks/use-chat-run-stream.ts#L48).
 
-92. **The client contains a hand-written partial SSE parser.** It assumes simple `data:` lines and `\n\n`, without complete multiline, CRLF, event, retry, or ID handling. See [chat-run-stream.ts](/E:/Coding/quieter/apps/web/src/features/chat/lib/chat-run-stream.ts).
+92. **The client contains a hand-written partial SSE parser.** It assumes simple `data:` lines and `\n\n`, without complete multiline, CRLF, event, retry, or ID handling. See [chat-run-stream.ts](https://github.com/quieter-email/quieter/blob/0c3050789e50a0e00472036b969fe123ce3178cf/apps/web/src/features/chat/lib/chat-run-stream.ts).
 
 93. **Chat list state polls every two seconds while any generation exists.** This becomes substantial background load with many concurrent users.
 
@@ -219,7 +221,7 @@ Resolved on June 20, 2026 by the P0 reliability and security remediation change 
 
 99. **Persisted AI decisions may outlive the model behavior that produced them.** There is no general migration or re-evaluation policy.
 
-100.  **The provider zero-data-retention option is injected through casts.** Privacy assumptions depend on undocumented or weakly typed provider behavior. See [openrouter.ts](/E:/Coding/quieter/packages/ai/src/openrouter.ts:10).
+100.  **The provider zero-data-retention option is injected through casts.** Privacy assumptions depend on undocumented or weakly typed provider behavior. See [openrouter.ts](https://github.com/quieter-email/quieter/blob/0c3050789e50a0e00472036b969fe123ce3178cf/packages/ai/src/openrouter.ts#L10).
 
 101.  **Email content is sent to third-party model infrastructure.** This should be treated as a central privacy architecture decision, not only a feature detail.
 
@@ -229,7 +231,7 @@ Resolved on June 20, 2026 by the P0 reliability and security remediation change 
 
 ## Gmail synchronization and scalability risks
 
-104. **The Gmail service is a roughly 2,000-line module.** It mixes HTTP transport, retry logic, MIME projection, batching, list operations, thread operations, mutations, and sync logic. See [service.ts](/E:/Coding/quieter/packages/gmail/src/service.ts).
+104. **The Gmail service is a roughly 2,000-line module.** It mixes HTTP transport, retry logic, MIME projection, batching, list operations, thread operations, mutations, and sync logic. See [service.ts](https://github.com/quieter-email/quieter/blob/0c3050789e50a0e00472036b969fe123ce3178cf/packages/gmail/src/service.ts).
 
 105. **That module has very limited tests relative to its responsibility.**
 
@@ -245,7 +247,7 @@ Resolved on June 20, 2026 by the P0 reliability and security remediation change 
 
 111. **The lease, visibility timeout, and function timeout are very close.** Little margin remains for slow provider calls, retries, or cold starts.
 
-112. **Browser reconnect attempts are not reset after a successful connection.** After enough lifetime disconnects, live sync permanently stops until remount. See [use-gmail-live-sync.ts](/E:/Coding/quieter/apps/web/src/lib/gmail/use-gmail-live-sync.ts:43).
+112. **Browser reconnect attempts are not reset after a successful connection.** After enough lifetime disconnects, live sync permanently stops until remount. See [use-gmail-live-sync.ts](https://github.com/quieter-email/quieter/blob/0c3050789e50a0e00472036b969fe123ce3178cf/apps/web/src/lib/gmail/use-gmail-live-sync.ts#L43).
 
 113. **Live-sync connection lifecycle depends on search state.** Search changes can unnecessarily tear down and recreate the socket.
 
@@ -267,11 +269,11 @@ Resolved on June 20, 2026 by the P0 reliability and security remediation change 
 
 126. **There is no later thread-merging reconciliation.**
 
-127. **Deleting the final database reference and deleting the S3 object are separate operations.** Concurrent reference changes can race object deletion. See [deletion.ts](/E:/Coding/quieter/packages/orpc/src/managed-mail/messages/deletion.ts:32).
+127. **Deleting the final database reference and deleting the S3 object are separate operations.** Concurrent reference changes can race object deletion. See [deletion.ts](https://github.com/quieter-email/quieter/blob/0c3050789e50a0e00472036b969fe123ce3178cf/packages/orpc/src/managed-mail/messages/deletion.ts#L32).
 
 128. **Failed object deletion is logged without a durable retry.**
 
-129. **Outbound managed-mail persistence failures are swallowed after successful provider delivery.** Users may send mail that never appears in Sent. See [service.ts](/E:/Coding/quieter/packages/orpc/src/managed-mail/messages/service.ts:759).
+129. **Outbound managed-mail persistence failures are swallowed after successful provider delivery.** Users may send mail that never appears in Sent. See [service.ts](https://github.com/quieter-email/quieter/blob/0c3050789e50a0e00472036b969fe123ce3178cf/packages/orpc/src/managed-mail/messages/service.ts#L759).
 
 130. **Outbound attachment persistence is not atomic with the message row.**
 
@@ -281,13 +283,13 @@ Resolved on June 20, 2026 by the P0 reliability and security remediation change 
 
 133. **Malformed cursors silently reset to the first page.** Client bugs become confusing pagination behavior rather than explicit errors.
 
-134. **Text search uses `%term%` matching.** Without trigram indexes, this requires scans at scale. See [compiler.ts](/E:/Coding/quieter/packages/orpc/src/managed-mail/search/compiler.ts:106).
+134. **Text search uses `%term%` matching.** Without trigram indexes, this requires scans at scale. See [compiler.ts](https://github.com/quieter-email/quieter/blob/0c3050789e50a0e00472036b969fe123ce3178cf/packages/orpc/src/managed-mail/search/compiler.ts#L106).
 
 135. **Full-text vectors are calculated at query time.** There is no visible generated/search-vector column with a GIN index.
 
 136. **Recipient data is flattened into comma-separated text.** This produces substring false positives and poor indexing characteristics.
 
-137. **Search date normalization uses local process timezone.** Results can differ between local development and distributed production regions. See [normalization.ts](/E:/Coding/quieter/packages/orpc/src/managed-mail/search/normalization.ts:21).
+137. **Search date normalization uses local process timezone.** Results can differ between local development and distributed production regions. See [normalization.ts](https://github.com/quieter-email/quieter/blob/0c3050789e50a0e00472036b969fe123ce3178cf/packages/orpc/src/managed-mail/search/normalization.ts#L21).
 
 138. **Search has separate SQL and JavaScript evaluators.** Preview, rules, backfills, and live ingestion can develop semantic differences.
 
@@ -327,15 +329,15 @@ Resolved on June 20, 2026 by the P0 reliability and security remediation change 
 
 155. **Shadow DOM is being treated as an isolation boundary for email HTML.** It isolates styling, but it is not a security sandbox.
 
-156. **The sanitizer processes `<style>` blocks but does not appear to apply the same CSS URL rewriting to inline `style` attributes.** A background image can potentially bypass the external-image preference. See [mail-html.ts](/E:/Coding/quieter/apps/web/src/features/message-thread/domain/mail-html.ts:377).
+156. **The sanitizer processes `<style>` blocks but does not appear to apply the same CSS URL rewriting to inline `style` attributes.** A background image can potentially bypass the external-image preference. See [mail-html.ts](https://github.com/quieter-email/quieter/blob/0c3050789e50a0e00472036b969fe123ce3178cf/apps/web/src/features/message-thread/domain/mail-html.ts#L377).
 
 157. **Image blocking focuses on `<img src>`.** CSS images, SVG references, and future supported elements need equivalent treatment.
 
-158. **Sender avatars automatically contact external avatar services.** This leaks user IP and sender-derived information independently of the external-image setting. See [sender-avatar.ts](/E:/Coding/quieter/packages/mail/src/sender-avatar.ts:59) and [sender-avatar.tsx](/E:/Coding/quieter/apps/web/src/components/sender-avatar.tsx:47).
+158. **Sender avatars automatically contact external avatar services.** This leaks user IP and sender-derived information independently of the external-image setting. See [sender-avatar.ts](https://github.com/quieter-email/quieter/blob/0c3050789e50a0e00472036b969fe123ce3178cf/packages/mail/src/sender-avatar.ts#L59) and [sender-avatar.tsx](https://github.com/quieter-email/quieter/blob/0c3050789e50a0e00472036b969fe123ce3178cf/apps/web/src/components/sender-avatar.tsx#L47).
 
 159. **Gravatar hashes can be enumerable for known email addresses.**
 
-160. **Google Fonts load before consent.** This introduces an unconditional third-party browser request. See [\_\_root.tsx](/E:/Coding/quieter/apps/web/src/routes/__root.tsx:13).
+160. **Google Fonts load before consent.** This introduces an unconditional third-party browser request. See [\_\_root.tsx](https://github.com/quieter-email/quieter/blob/0c3050789e50a0e00472036b969fe123ce3178cf/apps/web/src/routes/__root.tsx#L13).
 
 161. **The privacy policy does not appear to fully describe local mail caching, avatar providers, and font requests.**
 
@@ -371,7 +373,7 @@ Resolved on June 20, 2026 by the P0 reliability and security remediation change 
 
 176. **React Doctor scored the source tree 35/100, “Critical.”** Generated output produced some false positives, but the source findings remain substantial.
 
-177. **Refs are assigned during render in important hooks.** This blocks React Compiler optimization and can create subtle render-order behavior. See [use-chat-run-stream.ts](/E:/Coding/quieter/apps/web/src/features/chat/hooks/use-chat-run-stream.ts:48).
+177. **Refs are assigned during render in important hooks.** This blocks React Compiler optimization and can create subtle render-order behavior. See [use-chat-run-stream.ts](https://github.com/quieter-email/quieter/blob/0c3050789e50a0e00472036b969fe123ce3178cf/apps/web/src/features/chat/hooks/use-chat-run-stream.ts#L48).
 
 178. **Message selection has the same render-time ref mutation pattern.**
 
@@ -389,7 +391,7 @@ Resolved on June 20, 2026 by the P0 reliability and security remediation change 
 
 185. **The auth visual alone is over a thousand lines of shader/rendering behavior.** It should be isolated from authentication correctness and bundle-critical code.
 
-186. **The Vite chunk warning threshold is raised to 1.2 MB.** This reduces warning noise by accepting larger chunks instead of preventing them. See [vite.config.ts](/E:/Coding/quieter/apps/web/vite.config.ts:31).
+186. **The Vite chunk warning threshold is raised to 1.2 MB.** This reduces warning noise by accepting larger chunks instead of preventing them. See [vite.config.ts](https://github.com/quieter-email/quieter/blob/0c3050789e50a0e00472036b969fe123ce3178cf/apps/web/vite.config.ts#L31).
 
 187. **There are no UI component tests despite a 38-source-file shared UI package.**
 
@@ -401,7 +403,7 @@ Resolved on June 20, 2026 by the P0 reliability and security remediation change 
 
 ## Package and architecture boundaries
 
-191. **The web application imports the database package directly.** The waitlist route violates the documented oRPC boundary. See [waitlist.ts](/E:/Coding/quieter/apps/web/src/routes/api/waitlist.ts:1).
+191. **The web application imports the database package directly.** The waitlist route violates the documented oRPC boundary. See [waitlist.ts](https://github.com/quieter-email/quieter/blob/0c3050789e50a0e00472036b969fe123ce3178cf/apps/web/src/routes/api/waitlist.ts#L1).
 
 192. **The waitlist endpoint therefore owns database behavior outside the designated service layer.**
 
@@ -409,7 +411,7 @@ Resolved on June 20, 2026 by the P0 reliability and security remediation change 
 
 194. **Database migrations can consequently become frontend type changes.**
 
-195. **The oRPC package exports many source-level internal subpaths.** The effective public API surface is much larger than a controlled service boundary. See [package.json](/E:/Coding/quieter/packages/orpc/package.json).
+195. **The oRPC package exports many source-level internal subpaths.** The effective public API surface is much larger than a controlled service boundary. See [package.json](https://github.com/quieter-email/quieter/blob/0c3050789e50a0e00472036b969fe123ce3178cf/packages/orpc/package.json).
 
 196. **Most internal packages export raw TypeScript source.** They depend on Bun/Vite/SST being able to compile workspace source correctly.
 
@@ -429,9 +431,9 @@ Resolved on June 20, 2026 by the P0 reliability and security remediation change 
 
 204. **AI code depends on Gmail concepts.** This makes adding another mailbox provider or generic managed-mail AI behavior harder.
 
-205. **The public SDK is only a placeholder.** See [index.ts](/E:/Coding/quieter/packages/sdk/src/index.ts).
+205. **The public SDK is only a placeholder.** See [index.ts](https://github.com/quieter-email/quieter/blob/0c3050789e50a0e00472036b969fe123ce3178cf/packages/sdk/src/index.ts).
 
-206. **The OpenAPI document is manually maintained.** It can drift from the actual validation and handler implementation. See [openapi.ts](/E:/Coding/quieter/apps/web/src/routes/api/openapi.ts:3).
+206. **The OpenAPI document is manually maintained.** It can drift from the actual validation and handler implementation. See [openapi.ts](https://github.com/quieter-email/quieter/blob/0c3050789e50a0e00472036b969fe123ce3178cf/apps/web/src/routes/api/openapi.ts#L3).
 
 207. **The OpenAPI version is a hardcoded `0.1.0`.** There is no release linkage or compatibility policy.
 
@@ -443,7 +445,7 @@ Resolved on June 20, 2026 by the P0 reliability and security remediation change 
 
 ## Infrastructure and serverless operations
 
-211. **Production resources use retain-on-removal.** This protects data but makes renamed and removed infrastructure accumulate unless explicitly cleaned up. See [sst.config.ts](/E:/Coding/quieter/sst.config.ts).
+211. **Production resources use retain-on-removal.** This protects data but makes renamed and removed infrastructure accumulate unless explicitly cleaned up. See [sst.config.ts](https://github.com/quieter-email/quieter/blob/0c3050789e50a0e00472036b969fe123ce3178cf/sst.config.ts).
 
 212. **The raw-mail bucket has no visible lifecycle policy.**
 
@@ -491,7 +493,7 @@ Resolved on June 20, 2026 by the P0 reliability and security remediation change 
 
 ## Build, dependency, and CI/CD risks
 
-234. **Core dependencies include beta releases.** Drizzle beta and Nitro beta increase upgrade and regression risk. See [package.json](/E:/Coding/quieter/package.json).
+234. **Core dependencies include beta releases.** Drizzle beta and Nitro beta increase upgrade and regression risk. See [package.json](https://github.com/quieter-email/quieter/blob/0c3050789e50a0e00472036b969fe123ce3178cf/package.json).
 
 235. **Many core dependencies use caret ranges.** Lockfiles help, but deliberate upgrade control is still important with an unstable stack.
 

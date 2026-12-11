@@ -243,7 +243,8 @@ export const readImapHeaders = async (
           };
         }
         let payload = await readMailObjectPayload(object, {
-          prefixBytes: initialImapHeaderBytes,
+          kind: "prefix",
+          maxBytes: initialImapHeaderBytes,
         });
         let prefix = Buffer.from(
           payload.bytes.buffer,
@@ -257,7 +258,8 @@ export const readImapHeaders = async (
           (payload.totalBytes ?? Infinity) > prefix.length
         ) {
           payload = await readMailObjectPayload(object, {
-            prefixBytes: maxImapHeaderBytes,
+            kind: "prefix",
+            maxBytes: maxImapHeaderBytes,
           });
           prefix = Buffer.from(
             payload.bytes.buffer,
@@ -324,6 +326,7 @@ export const readImapMime = async (
     });
   }
   const raw = await readRawMailObject(record, {
+    kind: "bounded",
     maxBytes: maxImapMessageBytes,
   });
   return input.folder === "Drafts" ? stripPrivateDraftHeaders(raw) : raw;
@@ -375,6 +378,14 @@ export const appendImapDraft = async (
     });
   }
 
+  if (
+    message.messageHeaderId &&
+    Buffer.byteLength(message.messageHeaderId) > 998
+  ) {
+    throw new ORPCError("BAD_REQUEST", {
+      message: "The draft's Message-ID is too long.",
+    });
+  }
   const sender = parseRawMailSender(message.from);
   if (sender === null) {
     throw new ORPCError("BAD_REQUEST", {
@@ -389,10 +400,10 @@ export const appendImapDraft = async (
     name: asset.fileName,
     size: asset.size,
   }));
-  const [messageHeaderId] = extractMessageIds(message.inReplyTo);
+  const [directParentId] = extractMessageIds(message.inReplyTo);
   const references = extractMessageIds(message.references);
   const referenceIds = [
-    ...new Set([...(messageHeaderId ? [messageHeaderId] : []), ...references]),
+    ...new Set([...(directParentId ? [directParentId] : []), ...references]),
   ];
   const localId = crypto.randomUUID();
   const parsed = composeSaveDraftInputSchema.safeParse({
@@ -408,7 +419,7 @@ export const appendImapDraft = async (
     },
     replyContext:
       referenceIds.length > 0
-        ? { messageHeaderId, references, threadId: localId }
+        ? { messageHeaderId: directParentId, references, threadId: localId }
         : undefined,
     saveStatus: "saved",
     senderAddress: sender.address,
@@ -423,6 +434,7 @@ export const appendImapDraft = async (
   }
   if (parsed.data.replyContext) {
     const threadId = await findManagedReplyThread(db, {
+      directParentId,
       mailboxId: actor.mailboxId,
       referenceIds,
     });

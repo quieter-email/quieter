@@ -747,63 +747,6 @@ export type ForegroundServerToolsContext = {
   ) => Promise<z.infer<typeof sendMailOutputSchema>>;
 };
 
-export const foregroundToolRegistry = {
-  edit_compose: {
-    capability: "edit_compose",
-    label: "Edit draft",
-    location: "client",
-    risk: "workspace" as const,
-  },
-  get_workspace: {
-    capability: "navigate",
-    label: "Read workspace",
-    location: "client",
-    risk: "read" as const,
-  },
-  navigate: {
-    capability: "navigate",
-    label: "Navigate workspace",
-    location: "client",
-    risk: "workspace" as const,
-  },
-  navigate_calendar: {
-    capability: "navigate",
-    label: "Navigate calendar",
-    location: "client",
-    risk: "workspace" as const,
-  },
-  open_compose: {
-    capability: "compose",
-    label: "Open draft",
-    location: "client",
-    risk: "workspace" as const,
-  },
-  open_inline_compose: {
-    capability: "compose",
-    label: "Open conversation draft",
-    location: "client",
-    risk: "workspace" as const,
-  },
-  open_panel: {
-    capability: "navigate",
-    label: "Open app panel",
-    location: "client",
-    risk: "workspace" as const,
-  },
-  save_compose_draft: {
-    capability: "save_draft",
-    label: "Save draft",
-    location: "server",
-    risk: "persistent" as const,
-  },
-  send_mail: {
-    capability: "send_mail",
-    label: "Send email",
-    location: "server",
-    risk: "send" as const,
-  },
-} as const;
-
 export const foregroundClientToolNames = [
   "get_workspace",
   "navigate",

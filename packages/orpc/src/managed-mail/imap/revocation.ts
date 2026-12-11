@@ -10,6 +10,7 @@ import { and, eq, inArray, isNull } from "drizzle-orm";
 
 import { getAuthorizedManagedMailbox } from "../../mailbox/access";
 import { recordManagedImapAuditEvent } from "./audit";
+import type { ManagedImapAuditInput } from "./audit";
 
 export const revokeManagedImapCredentialsForUsers = async (
   input: {
@@ -60,21 +61,18 @@ export const revokeManagedImapCredentialsForUsers = async (
       )
     );
 
-  for (const credential of revokedCredentials) {
-    // oxlint-disable-next-line eslint/no-await-in-loop -- Keep audit writes ordered within the caller's transaction.
-    await recordManagedImapAuditEvent(
-      {
-        actorUserId: input.revokedByUserId ?? credential.userId,
-        credentialId: credential.id,
-        eventType: "credential_revoked",
-        mailboxId: input.mailboxId,
-        organizationId: input.organizationId,
-        outcome: "succeeded",
-        reason: input.reason,
-      },
-      database
-    );
-  }
+  await recordManagedImapAuditEvent(
+    revokedCredentials.map((credential): ManagedImapAuditInput => ({
+      actorUserId: input.revokedByUserId ?? credential.userId,
+      credentialId: credential.id,
+      eventType: "credential_revoked",
+      mailboxId: input.mailboxId,
+      organizationId: input.organizationId,
+      outcome: "succeeded",
+      reason: input.reason,
+    })),
+    database
+  );
 
   return revokedCredentials.length;
 };

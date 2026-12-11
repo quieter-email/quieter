@@ -69,8 +69,6 @@ export const createMailMaintenanceResources = (
         [
           "GMAIL_LIVE_SYNC_TOKEN_SECRET",
           "CONNECTOR_TOKEN_ENCRYPTION_KEY",
-          "GOOGLE_CALENDAR_CLIENT_ID",
-          "GOOGLE_CALENDAR_CLIENT_SECRET",
           "LINEAR_CLIENT_ID",
           "LINEAR_CLIENT_SECRET",
           "NOTION_CLIENT_ID",

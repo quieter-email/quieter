@@ -10,8 +10,6 @@ export default defineConfig({
           GMAIL_PUBSUB_SUBSCRIPTION: "projects/example/subscriptions/gmail",
           GMAIL_TOKEN_ENCRYPTION_KEY: "gmail-token-key",
           GMAIL_TOKEN_ENCRYPTION_KEY_CURRENT: "gmail-token-key-current",
-          GOOGLE_CALENDAR_CLIENT_ID: "calendar-client-id",
-          GOOGLE_CALENDAR_CLIENT_SECRET: "calendar-client-secret",
           GOOGLE_GMAIL_CLIENT_ID: "gmail-client-id",
           GOOGLE_GMAIL_CLIENT_SECRET: "gmail-client-secret",
           LINEAR_CLIENT_ID: "linear-client-id",

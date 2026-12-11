@@ -15,6 +15,7 @@ export type SettingsSectionId =
   | "cookie-and-analytics-preferences"
   | "default-mailbox"
   | "default-view"
+  | "include-sent-in-inbox"
   | "keyboard-shortcuts"
   | "label-style"
   | "mail-layout"

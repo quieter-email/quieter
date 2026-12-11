@@ -19,7 +19,7 @@ import * as aiMemoryCapture from "../src/ai-memory-capture";
 import type { runAuthorizedGmailMailbox } from "../src/gmail-mailbox-access";
 import { processGmailMessage } from "../src/gmail-sync/message";
 import {
-  processGmailPubSubNotification,
+  maintainGmailPubSubMailbox,
   retryPendingAutomationMessages,
 } from "../src/gmail-sync/service";
 import type { enqueueGmailMessageWork } from "../src/gmail-sync/work-store";
@@ -605,6 +605,7 @@ describe("Gmail automation retry recovery", () => {
       throw new Error("Missing watch fixture.");
     }
     state.historyPageToken = "pending-page";
+    state.watchRetryAt = new Date(Date.now() + 3_600_000);
     const failure = Object.assign(new Error("Mailbox is temporarily busy."), {
       retryAfterMs: 30_000,
       status: 429,
@@ -615,27 +616,28 @@ describe("Gmail automation retry recovery", () => {
       return await Promise.reject(failure);
     });
     const notification = {
-      emailAddress: "mailbox@example.test",
-      historyId: "100",
-      pubSubMessageId: "notification",
+      mailboxId: input.mailboxId,
+      notificationReceivedAt: Date.now(),
+      observedHistoryId: "100",
+      topicName: "test-topic",
     };
     vi.useFakeTimers();
     try {
-      const first = await processGmailPubSubNotification(notification);
-      expect(first).toMatchObject({ busy: true, needsContinuation: true });
+      const first = await maintainGmailPubSubMailbox(notification);
+      expect(first.status === "busy" && first.retryAfterMs).toBeGreaterThan(0);
       expect(captureOwnedLease).toBeTruthy();
       expect(state.historyPageToken).toBe("pending-page");
       expect(state.providerRetryAt).toBeInstanceOf(Date);
       const nextOwnerAt = Number(state.providerRetryAt);
       expect(nextOwnerAt).toBeGreaterThan(Date.now());
       await expect(
-        processGmailPubSubNotification(notification)
-      ).resolves.toMatchObject({ busy: true });
+        maintainGmailPubSubMailbox(notification)
+      ).resolves.toMatchObject({ status: "busy" });
       expect(fixtures.capture).toHaveBeenCalledOnce();
       vi.setSystemTime(nextOwnerAt + 1);
       await expect(
-        processGmailPubSubNotification(notification)
-      ).resolves.toMatchObject({ busy: false, needsContinuation: false });
+        maintainGmailPubSubMailbox(notification)
+      ).resolves.toMatchObject({ status: "maintained" });
       expect(fixtures.capture).toHaveBeenCalledTimes(2);
       expect(state.historyPageToken).toBeNull();
       expect(state.processingLeaseExpiresAt).toBeNull();

@@ -62,3 +62,49 @@
 -}
 +	enc.SP()
 +}
+--- a/append.go
++++ b/append.go
+@@ -8,0 +9 @@
++	CheckTerminator func() error
+--- a/imapserver/append.go
++++ b/imapserver/append.go
+@@ -91,0 +92,13 @@
++	options.CheckTerminator = func() error {
++		options.CheckTerminator = nil
++		if _, err := io.Copy(io.Discard, lit); err != nil {
++			return err
++		}
++		if dataExt != "" && !dec.ExpectSpecial(')') {
++			return dec.Err()
++		}
++		if !dec.ExpectCRLF() {
++			return dec.Err()
++		}
++		return nil
++	}
+@@ -93,8 +106,4 @@
+-	if _, discardErr := io.Copy(io.Discard, lit); discardErr != nil {
+-		return discardErr
+-	}
+-	if dataExt != "" && !dec.ExpectSpecial(')') {
+-		return dec.Err()
+-	}
+-	if !dec.ExpectCRLF() {
+-		return dec.Err()
++	if options.CheckTerminator != nil {
++		if err := options.CheckTerminator(); err != nil {
++			return err
++		}
+--- a/imapserver/conn.go
++++ b/imapserver/conn.go
+@@ -343,0 +344,10 @@
++	if session, ok := c.session.(interface{ Logout() error }); ok {
++		if err := session.Logout(); err != nil {
++			if writeErr := c.writeStatusResp("", &imap.StatusResponse{
++				Type: imap.StatusResponseTypeBye, Text: "Closing connection",
++			}); writeErr != nil {
++				return writeErr
++			}
++			return err
++		}
++	}

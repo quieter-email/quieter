@@ -11,24 +11,20 @@ export const openGoogleAccountLink = async (input: {
   queryClient: QueryClient;
   returnTo: string;
 }) => {
+  const { queryClient, returnTo, ...operation } = input;
   if (appRuntime.openDesktopSetup) {
     const setup = await rpc.connectors.createDesktopSetup({
+      ...operation,
       kind: "gmail",
-      loginHint: input.loginHint,
-      mailboxId: input.mailboxId,
-      organizationId: input.organizationId,
     });
-    await appRuntime.openDesktopSetup({ ...setup, returnTo: input.returnTo });
+    await appRuntime.openDesktopSetup({ ...setup, returnTo });
     return;
   }
   const { authorizationUrl } = await rpc.mail.startGmailConnection({
-    capability: input.capability,
-    loginHint: input.loginHint,
-    mailboxId: input.mailboxId,
-    organizationId: input.organizationId,
-    returnTo: input.returnTo,
+    ...operation,
+    returnTo,
   });
-  await input.queryClient.invalidateQueries({
+  await queryClient.invalidateQueries({
     exact: true,
     queryKey: getMailboxesQueryKey(),
     refetchType: "none",

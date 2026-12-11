@@ -11,7 +11,9 @@ import {
 import type { LabelStyle } from "@quieter/app/features/settings/domain/label-style-setting";
 import {
   MAIL_LAYOUT_OPTIONS,
+  setInboxContents,
   setMailLayout,
+  useInboxContents,
   useMailLayout,
 } from "@quieter/app/features/settings/domain/mail-layout-setting";
 import {
@@ -41,6 +43,7 @@ import { ThemePicker } from "@quieter/ui/theme-picker";
 import { SettingsRow, SettingsRows, SettingsSection } from "./settings-layout";
 
 export const AppearanceSettingsPanel = () => {
+  const inboxContents = useInboxContents();
   const mailLayout = useMailLayout();
   const mobileDoneAction = useMobileDoneAction();
   const labelStyle = useLabelStyle();
@@ -86,6 +89,25 @@ export const AppearanceSettingsPanel = () => {
         >
           Full view opens mail full width. Split view keeps your inbox beside
           the message. Small screens use full view.
+        </SettingsRow>
+        <SettingsRow
+          anchor="include-sent-in-inbox"
+          title="Include Sent in Inbox"
+          action={
+            <Switch
+              aria-label="Include Sent in Inbox"
+              checked={inboxContents === "inbox-and-sent"}
+              onCheckedChange={(checked) => {
+                setInboxContents(checked ? "inbox-and-sent" : "inbox");
+              }}
+              size="sm"
+            >
+              <SwitchThumb />
+            </Switch>
+          }
+        >
+          Show sent mail in each Inbox and All inboxes on this device. Sent
+          stays available separately.
         </SettingsRow>
         <SettingsRow
           anchor="mobile-done-action"

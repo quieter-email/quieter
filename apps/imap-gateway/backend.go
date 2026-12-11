@@ -32,6 +32,7 @@ type backend struct {
 	url, token string
 	client     *http.Client
 	requests   chan struct{}
+	logouts    chan struct{}
 	mimeWork   chan struct{}
 	uploads    chan struct{}
 
@@ -121,17 +122,19 @@ func (b *backend) append(ctx context.Context, token, folder string, raw []byte, 
 
 func (b *backend) post(ctx context.Context, operation string, body []byte, headers http.Header, output any) error {
 	timeout := backendTimeout
+	slots := b.requests
 	switch operation {
 	case "append", "expunge":
 		timeout = 45 * time.Second
 	case "logout":
 		timeout = logoutTimeout
+		slots = b.logouts
 	}
 	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 	select {
-	case b.requests <- struct{}{}:
-		defer func() { <-b.requests }()
+	case slots <- struct{}{}:
+		defer func() { <-slots }()
 	case <-ctx.Done():
 		return unavailable
 	}

@@ -73,6 +73,7 @@ import { z } from "zod";
 
 import { assertCanUseAi } from "./ai-access";
 import { serializeAiMemoryProvenance } from "./ai-memory-provenance";
+import { backgroundFailureTags } from "./background-failure";
 import { mailboxAutomationFilter } from "./mailbox/automation-scope";
 import type { MailboxAutomationScope } from "./mailbox/automation-scope";
 import { AI_MEMORY_EVENT_LEASE_MS } from "./mailbox/automation-timing";
@@ -2332,6 +2333,8 @@ export const refreshAiMemoryFromEvent = async ({
   const request =
     "Consolidate these observations into the user's current profile. Learn durable context automatically and update existing concepts instead of duplicating them.";
 
+  const startedAt = performance.now();
+  let phase = "recall";
   try {
     const current = await listConsolidationMemories({
       automatic: !isExplicit,
@@ -2350,6 +2353,7 @@ export const refreshAiMemoryFromEvent = async ({
         }
       }
       planningAttempt += 1;
+      phase = "renew";
       const renewedAt = new Date();
       await db.transaction(async (tx) => {
         const claims = await tx
@@ -2371,13 +2375,16 @@ export const refreshAiMemoryFromEvent = async ({
         }
       });
       claimedAt = renewedAt;
+      phase = "billing";
+      const billing = await createMailboxAiBillingContext({
+        externalId: `ai-memory-event:${event.id}:plan:${planningAttempt}`,
+        mailboxId: event.mailboxId,
+        usageKind: "aiMemory",
+        userId: event.userId,
+      });
+      phase = "plan";
       const plan = await planAiMemoryUpdate({
-        billing: await createMailboxAiBillingContext({
-          externalId: `ai-memory-event:${event.id}:plan:${planningAttempt}`,
-          mailboxId: event.mailboxId,
-          usageKind: "aiMemory",
-          userId: event.userId,
-        }),
+        billing,
         currentMemories: current.map(toEditorMemory),
         learningGuidance:
           !isExplicit &&
@@ -2389,6 +2396,7 @@ export const refreshAiMemoryFromEvent = async ({
         source: memorySource,
         userMessages,
       });
+      phase = "apply";
       return {
         expectedVersions: new Map(
           current.map(({ id, version }) => [id, version])
@@ -2429,7 +2437,9 @@ export const refreshAiMemoryFromEvent = async ({
       (!(error instanceof ORPCError) || error.status >= 500)
     ) {
       reportError(new Error("Memory observation consolidation failed."), {
+        ...backgroundFailureTags(error, startedAt),
         operation: "ai-memory:consolidate-observations",
+        phase,
       });
     }
     await db

@@ -9,7 +9,7 @@ import type { RetainedListMessage } from "@quieter/app/features/mailbox/componen
 import { useFilteredListPages } from "@quieter/app/features/mailbox/components/mailbox-workspace/use-filtered-list-pages";
 import { useMailboxMessages } from "@quieter/app/features/mailbox/components/mailbox-workspace/use-mailbox-messages";
 import { useMailboxPendingActions } from "@quieter/app/features/mailbox/components/mailbox-workspace/use-mailbox-pending-actions";
-import { useMailSearchFolder } from "@quieter/app/features/mailbox/components/mailbox-workspace/use-mailbox-route-search";
+import { useMailListScope } from "@quieter/app/features/mailbox/components/mailbox-workspace/use-mailbox-route-search";
 import type { MailboxCategory } from "@quieter/app/lib/mail";
 import { getMessagesQueryKey } from "@quieter/app/lib/mail/inbox-query/keys";
 import { rememberRequestedUnsubscribe } from "@quieter/app/lib/mail/inbox-query/query-cache";
@@ -51,15 +51,16 @@ export const useMailboxListController = ({
   const queryClient = useQueryClient();
   const router = useRouter();
   const normalizedSearchQuery = searchQuery.trim();
-  const searchFolder = useMailSearchFolder();
-  const listCategory =
-    normalizedSearchQuery !== "" && mailboxProvider !== "api"
-      ? (searchFolder ?? "all")
-      : activeMailbox;
+  const { mixedScope, scope } = useMailListScope(
+    activeMailbox,
+    normalizedSearchQuery,
+    mailboxProvider
+  );
+  const listCategory = scope === "inbox-and-sent" ? "inbox" : scope;
   const scopeKey = JSON.stringify([
     mailboxId,
     activeMailbox,
-    listCategory,
+    scope,
     normalizedSearchQuery,
     selectionScopeKey,
   ]);
@@ -105,6 +106,7 @@ export const useMailboxListController = ({
 
   const { isPlaceholderData, ...data } = useMailboxMessages({
     activeMailbox,
+    includeSent: scope === "inbox-and-sent",
     isDemoMode,
     isManagedDemoMode,
     listCategory,
@@ -299,6 +301,7 @@ export const useMailboxListController = ({
     flattenedMessages,
     listState: { ...data.listState, messages: displayPages },
     mailboxActions,
+    mixedScope,
     paginationMessages: data.flattenedMessages,
     pendingActions,
     rawPages,

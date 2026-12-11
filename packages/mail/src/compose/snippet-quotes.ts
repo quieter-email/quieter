@@ -130,10 +130,16 @@ export const getAuthoredSnippetContent = (
   const excluded = new Set(match.nodes);
   const authoredText: string[] = [];
   const htmlProjection: string[] = [];
+  const editorProjection: string[] = [];
   const initialProjection: string[] = [];
   for (const node of actual.childNodes) {
     const text = getVisibleHtmlText([node]);
     htmlProjection.push(text);
+    editorProjection.push(
+      excluded.has(node) && "tagName" in node && node.tagName === "blockquote"
+        ? getVisibleHtmlText([node], "quote")
+        : text
+    );
     if (excluded.has(node)) {
       authoredText.push("\n");
       if (node === match.nodes[0]) {
@@ -146,7 +152,7 @@ export const getAuthoredSnippetContent = (
     }
   }
   const normalizedText = bodyText.replaceAll(/\s+/gu, " ").trim();
-  const provenText = [htmlProjection, initialProjection].some(
+  const provenText = [htmlProjection, initialProjection, editorProjection].some(
     (projection) =>
       projection.join("").replaceAll(/\s+/gu, " ").trim() === normalizedText
   );

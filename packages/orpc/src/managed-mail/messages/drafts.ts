@@ -27,10 +27,12 @@ import { reportError } from "@quieter/observability";
 import { and, asc, eq, inArray, sql } from "drizzle-orm";
 import type { z } from "zod";
 
+import { withMailComposeLock } from "../../mail/compose-lock";
 import { publishMailboxChange } from "../../mailbox-changes";
 import { getAuthorizedManagedMailbox } from "../../mailbox/access";
 import { resolveComposeSenderAddress } from "../../mailbox/sender";
 import { hashRequest } from "../../request-hash";
+import { assertComposeNotScheduled } from "../../scheduled-send/reservation";
 import { appendManagedMailboxContentChange } from "../changes";
 import {
   createManagedMessageSearchText,
@@ -427,6 +429,7 @@ export const saveManagedDraft = async (input: {
         id: messageId,
         isRead: input.initialRead ?? true,
         mailboxId,
+        messageHeaderId: input.importedMime?.message.messageHeaderId ?? null,
         providerMessageId: draftId,
       });
     } else {
@@ -504,7 +507,7 @@ export const saveManagedDraft = async (input: {
   );
 };
 
-export const deleteManagedDraft = async (input: {
+type DeleteManagedDraftInput = {
   authorizeWrite?: (tx: DatabaseTransaction) => Promise<unknown>;
   baseRevision?: string;
   canDelete?: (tx: DatabaseTransaction, messageId: string) => Promise<boolean>;
@@ -512,7 +515,9 @@ export const deleteManagedDraft = async (input: {
   mailboxId: string;
   requireExisting?: boolean;
   userId: string;
-}) => {
+};
+
+export const deleteManagedDraft = async (input: DeleteManagedDraftInput) => {
   const selectedMailbox = await getAuthorizedManagedMailbox({
     ...input,
     requiredRoles: ["responder", "manager"],
@@ -622,3 +627,29 @@ export const deleteManagedDraft = async (input: {
   }
   return { deleted: !skipped };
 };
+
+export const expungeManagedDraft = async (
+  input: Required<Omit<DeleteManagedDraftInput, "requireExisting">>
+) =>
+  await withMailComposeLock(
+    input.mailboxId,
+    `source:${input.draftId}`,
+    async () =>
+      await deleteManagedDraft({
+        ...input,
+        canDelete: async (tx, messageId) => {
+          if (!(await input.canDelete(tx, messageId))) {
+            return false;
+          }
+          await assertComposeNotScheduled(
+            {
+              draftId: input.draftId,
+              localId: input.draftId.replace(/^draft:/u, ""),
+              mailboxId: input.mailboxId,
+            },
+            tx
+          );
+          return true;
+        },
+      })
+  );

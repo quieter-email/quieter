@@ -146,11 +146,6 @@ const shouldReconcileBillingSubscription = (
   );
 };
 
-export const subscriptionBelongsToOrganization = (
-  metadata: Record<string, string> | null,
-  organizationId: string
-) => metadata?.quieterOrganizationId === organizationId;
-
 type BillingReadDatabase = Pick<typeof db, "select">;
 
 const isOwnedAccountSubscription = (
@@ -566,18 +561,19 @@ const evaluateOrganizationSubscriptionEntitlement = (input: {
   };
 };
 
-export const getStoredOrganizationBillingEntitlement = async (input: {
+const resolveOrganizationEntitlement = async (input: {
   database?: BillingReadDatabase;
   feature: BillingFeature;
   now?: Date;
   organizationId: string;
+  loadSubscription: (ownerId: string) => Promise<SubscriptionRow | null>;
 }): Promise<BillingEntitlement> => {
   if (isLocalDevelopmentBillingEntitlementEnabled()) {
     return localDevelopmentBillingEntitlement();
   }
 
   const database = input.database ?? db;
-  const now = input.now ?? new Date();
+  const { now } = input;
   const billingOwnerId = await getOrganizationBillingOwnerId(
     input.organizationId,
     database
@@ -598,17 +594,31 @@ export const getStoredOrganizationBillingEntitlement = async (input: {
       product: "pro",
     };
   }
-  const subscription = await getAccountSubscriptionRecord(billingOwnerId, {
-    database,
-    now,
-    storedOnly: true,
-  });
   return evaluateOrganizationSubscriptionEntitlement({
     billingOwnerId,
     feature: input.feature,
     now,
     organizationId: input.organizationId,
-    subscription,
+    subscription: await input.loadSubscription(billingOwnerId),
+  });
+};
+
+export const getStoredOrganizationBillingEntitlement = async (input: {
+  database?: BillingReadDatabase;
+  feature: BillingFeature;
+  now?: Date;
+  organizationId: string;
+}) => {
+  const now = input.now ?? new Date();
+  return await resolveOrganizationEntitlement({
+    ...input,
+    loadSubscription: async (ownerId) =>
+      await getAccountSubscriptionRecord(ownerId, {
+        database: input.database,
+        now,
+        storedOnly: true,
+      }),
+    now,
   });
 };
 
@@ -617,41 +627,15 @@ export const getOrganizationBillingEntitlement = async (input: {
   getSubscription?: typeof getAccountSubscriptionRecord;
   organizationId: string;
   subscription?: SubscriptionRow | null;
-}): Promise<BillingEntitlement> => {
-  if (isLocalDevelopmentBillingEntitlementEnabled()) {
-    return localDevelopmentBillingEntitlement();
-  }
-
-  const billingOwnerId = await getOrganizationBillingOwnerId(
-    input.organizationId
-  );
-  if (billingOwnerId === null) {
-    return {
-      account: null,
-      hasAccess: false,
-      hasUnlimitedAccess: false,
-      product: null,
-    };
-  }
-  if ((await getActiveOverride(billingOwnerId)) !== null) {
-    return {
-      account: null,
-      hasAccess: true,
-      hasUnlimitedAccess: true,
-      product: "pro",
-    };
-  }
-  const subscription =
-    input.subscription === undefined
-      ? await (input.getSubscription ?? getAccountSubscriptionRecord)(
-          billingOwnerId
-        )
-      : input.subscription;
-  return evaluateOrganizationSubscriptionEntitlement({
-    billingOwnerId,
+}) => {
+  const load = input.getSubscription ?? getAccountSubscriptionRecord;
+  return await resolveOrganizationEntitlement({
     feature: input.feature,
+    loadSubscription: async (ownerId) =>
+      input.subscription === undefined
+        ? await load(ownerId)
+        : input.subscription,
     organizationId: input.organizationId,
-    subscription,
   });
 };
 

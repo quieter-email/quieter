@@ -1,10 +1,40 @@
 import type { ComposeDraftState } from "@quieter/app/features/compose/domain/draft";
+import { readComposeQuote } from "@quieter/mail/compose/body-html";
 import {
   createNodeFromContent,
+  getHTMLFromFragment,
   getText,
   getTextSerializersFromSchema,
 } from "@tiptap/core";
-import type { Schema } from "@tiptap/pm/model";
+import type { Node, Schema } from "@tiptap/pm/model";
+
+// ProseMirror shares unchanged nodes between edits. Avoid parsing the whole quote on each keystroke.
+const quoteText = new WeakMap<Node, string>();
+
+export const getComposeDocumentText = (doc: Node): string => {
+  const { schema } = doc.type;
+  const serializers = getTextSerializersFromSchema(schema);
+  return getText(doc, {
+    blockSeparator: "\n\n",
+    textSerializers: {
+      ...serializers,
+      blockquote: ({ node }) => {
+        if (node.attrs["data-compose-quote"] !== "body") {
+          return getText(node, { textSerializers: serializers });
+        }
+        const cached = quoteText.get(node);
+        if (cached !== undefined) {
+          return cached;
+        }
+        const { text } = readComposeQuote(
+          getHTMLFromFragment(node.content, schema)
+        );
+        quoteText.set(node, text);
+        return text;
+      },
+    },
+  });
+};
 
 export const getComposeTextFromHtml = (
   html: string,
@@ -13,10 +43,7 @@ export const getComposeTextFromHtml = (
   const content = createNodeFromContent(html, schema, { slice: false });
   const document =
     "type" in content ? content : schema.topNodeType.create(null, content);
-  return getText(document, {
-    blockSeparator: "\n\n",
-    textSerializers: getTextSerializersFromSchema(schema),
-  });
+  return getComposeDocumentText(document);
 };
 
 export type ComposeActionQuote = {

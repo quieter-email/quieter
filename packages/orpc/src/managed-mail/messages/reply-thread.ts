@@ -5,6 +5,7 @@ import { and, desc, eq, inArray } from "drizzle-orm";
 export const findManagedReplyThread = async (
   database: DatabaseExecutor,
   input: {
+    directParentId?: string;
     lockReferencedMessage?: boolean;
     mailboxId: string;
     referenceIds: string[];
@@ -22,7 +23,12 @@ export const findManagedReplyThread = async (
         inArray(managedMailMessage.messageHeaderId, input.referenceIds)
       )
     )
-    .orderBy(desc(managedMailMessage.sentAt))
+    .orderBy(
+      ...(input.directParentId
+        ? [desc(eq(managedMailMessage.messageHeaderId, input.directParentId))]
+        : []),
+      desc(managedMailMessage.sentAt)
+    )
     .limit(1);
   const [message] = await (input.lockReferencedMessage === true
     ? query.for("key share")

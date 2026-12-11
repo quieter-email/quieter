@@ -14,7 +14,7 @@ import { and, asc, eq, inArray, sql } from "drizzle-orm";
 import { supersedeLockedMailPlacement } from "../../mail/placement-supersession";
 import { publishMailboxChange } from "../../mailbox-changes";
 import { appendManagedMailboxContentChange } from "../changes";
-import { deleteManagedDraft } from "../messages/drafts";
+import { expungeManagedDraft } from "../messages/drafts";
 import { IMAP_COPY_PROVIDER_ID_PREFIX } from "../messages/identity";
 import { patchManagedMessageState } from "../messages/service";
 import type { ImapFolder, ImapMailboxActor } from "./folders";
@@ -281,7 +281,11 @@ export const transferImapMessages = async (
         `);
         await tx
           .update(managedImapEntry)
-          .set({ answered: record.answered, flagged: record.flagged })
+          .set({
+            answered: record.answered,
+            deleted: destination !== "Trash" && record.deleted,
+            flagged: record.flagged,
+          })
           .where(
             and(
               eq(managedImapEntry.mailboxId, current.mailboxId),
@@ -301,6 +305,10 @@ export const transferImapMessages = async (
       await supersedeLockedMailPlacement(tx, {
         mailboxId: current.mailboxId,
         provider: "managed",
+        snoozeScope:
+          destination === "INBOX"
+            ? "thread"
+            : { hiddenMessageIds: destinationIds },
         threadIds: [...new Set(changes.map(({ threadId }) => threadId))],
       });
     }
@@ -370,9 +378,10 @@ export const expungeImapMessages = async (
     if (folder === "Drafts" || marked.length === 0) {
       return { changed: null, marked };
     }
+    const messageIds = marked.map(({ id }) => id);
     await patchManagedMessageState(tx, {
       mailboxId: current.mailboxId,
-      messageIds: marked.map(({ id }) => id),
+      messageIds,
       now: new Date(),
       patch: { mailboxState: "trash" },
       userId: current.userId,
@@ -380,6 +389,7 @@ export const expungeImapMessages = async (
     await supersedeLockedMailPlacement(tx, {
       mailboxId: current.mailboxId,
       provider: "managed",
+      snoozeScope: { hiddenMessageIds: messageIds },
       threadIds: [...new Set(marked.map(({ threadId }) => threadId))],
     });
     const changed = await appendManagedMailboxContentChange(tx, {
@@ -397,7 +407,7 @@ export const expungeImapMessages = async (
   if (folder === "Drafts") {
     for (const record of result.marked) {
       try {
-        const { deleted } = await deleteManagedDraft({
+        const { deleted } = await expungeManagedDraft({
           authorizeWrite,
           baseRevision: record.updatedAt.toISOString(),
           canDelete: async (tx, messageId) => {

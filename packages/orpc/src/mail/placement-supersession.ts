@@ -13,10 +13,9 @@ export const supersedeLockedMailPlacement = async (
   tx: DatabaseTransaction,
   input: {
     mailboxId: string;
-    matchHiddenMessageIdsOnly?: boolean;
     messageIds?: string[];
     provider: "gmail" | "managed";
-    retireSnoozes?: boolean;
+    snoozeScope: "none" | "thread" | { hiddenMessageIds: string[] };
     snoozes?: readonly MailCommandSnoozeVersion[];
     threadIds: string[];
   }
@@ -26,10 +25,15 @@ export const supersedeLockedMailPlacement = async (
     (id) =>
       sql`(${mailPlacementOperation.messageIds} @> ${JSON.stringify([id])}::text::jsonb or ${mailPlacementOperation.requestedMessageIds} @> ${JSON.stringify([id])}::text::jsonb)`
   );
-  const hiddenMessageConditions = requestedMessageIds.map(
-    (id) =>
-      sql`${mailSnooze.hiddenMessageIds} @> ${JSON.stringify([id])}::text::jsonb`
-  );
+  const hiddenMessageCondition =
+    typeof input.snoozeScope === "object"
+      ? (or(
+          ...input.snoozeScope.hiddenMessageIds.map(
+            (id) =>
+              sql`${mailSnooze.hiddenMessageIds} @> ${JSON.stringify([id])}::text::jsonb`
+          )
+        ) ?? sql`false`)
+      : undefined;
   const targetCondition =
     requestedMessageIds.length === 0
       ? inArray(mailPlacementOperation.threadId, threadIds)
@@ -39,14 +43,13 @@ export const supersedeLockedMailPlacement = async (
             : []),
           ...messageConditions
         );
-  const retireSnoozes = input.retireSnoozes !== false;
   await tx
     .select({ id: mailbox.id })
     .from(mailbox)
     .where(eq(mailbox.id, input.mailboxId))
     .for("no key update");
   const retired =
-    retireSnoozes && threadIds.length > 0
+    input.snoozeScope !== "none" && threadIds.length > 0
       ? await tx
           .update(mailSnooze)
           .set({
@@ -74,10 +77,7 @@ export const supersedeLockedMailPlacement = async (
                       )
                     )
                   ) ?? sql`false`),
-              input.matchHiddenMessageIdsOnly === true &&
-                hiddenMessageConditions.length > 0
-                ? or(...hiddenMessageConditions)
-                : undefined
+              hiddenMessageCondition
             )
           )
           .returning({ threadId: mailSnooze.threadId })

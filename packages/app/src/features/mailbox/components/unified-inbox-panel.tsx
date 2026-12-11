@@ -6,11 +6,11 @@ import type {
 } from "@quieter/app/features/mailbox/components/mailbox-action-handlers";
 import { MailboxIdleState } from "@quieter/app/features/mailbox/components/mailbox-idle-state";
 import { useMailboxListController } from "@quieter/app/features/mailbox/components/mailbox-workspace/use-mailbox-list-controller";
-import { useMailSearchFolder } from "@quieter/app/features/mailbox/components/mailbox-workspace/use-mailbox-route-search";
+import { useMailListScope } from "@quieter/app/features/mailbox/components/mailbox-workspace/use-mailbox-route-search";
 import { createUnifiedInboxActions } from "@quieter/app/features/mailbox/components/unified-inbox-actions";
 import {
   buildUnifiedInboxEntries,
-  getUnifiedInboxPageBoundary,
+  getMailPageBoundary,
   isUnifiedMailboxIncluded,
   defaultMailboxColor,
   useUnifiedInboxPreferences,
@@ -201,9 +201,10 @@ export const UnifiedInboxPanel = ({
   userId,
 }: UnifiedInboxPanelProps) => {
   const preferences = useUnifiedInboxPreferences(userId);
-  const searchFolder = useMailSearchFolder();
-  const listCategory =
-    searchQuery.trim() === "" ? activeMailbox : (searchFolder ?? "all");
+  const { scope: listCategory, searchFolder } = useMailListScope(
+    activeMailbox,
+    searchQuery
+  );
   const {
     accessibleIds,
     accessibleMailboxes,
@@ -571,21 +572,17 @@ export const UnifiedInboxPanel = ({
         state.hasNextPage &&
         state.error === null
     );
-    const { blockingSourceIds } = getUnifiedInboxPageBoundary(
-      sources.map(({ mailbox, state }) => ({
+    const { blockingSources } = getMailPageBoundary(
+      sources.map(({ state }) => ({
         hasNextPage: true,
-        mailboxId: mailbox.id,
         messages: state?.messages ?? [],
         paginationMessages: state?.paginationMessages ?? [],
+        state,
       }))
     );
-    const blockingIds = new Set(blockingSourceIds);
     const results = await Promise.allSettled(
-      sources
-        .filter(
-          ({ mailbox, state }) =>
-            blockingIds.has(mailbox.id) && !state?.isFetchingNextPage
-        )
+      blockingSources
+        .filter(({ state }) => !state?.isFetchingNextPage)
         .map(async ({ state }) => {
           const page = await state?.fetchNextPage();
           if (

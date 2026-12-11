@@ -62,6 +62,8 @@ import { findManagedReplyThread } from "./reply-thread";
 
 type RawMailObjectProvider = "r2" | "s3";
 
+export { retryPendingManagedAutoLabels } from "../automation";
+
 const normalizeEmailAddress = (value: string) => value.trim().toLowerCase();
 
 const deriveThreadId = (mailboxId: string, canonicalRef: string) =>
@@ -126,14 +128,7 @@ const processManagedVerificationCode = async (input: {
 const runPostIngestionProcessing = async (input: {
   mailboxId: string;
   messageId: string;
-  providerMessageId: string;
-  threadId: string;
 }) => {
-  await inheritManagedThreadLabels({
-    mailboxId: input.mailboxId,
-    messageId: input.messageId,
-    threadId: input.threadId,
-  });
   const rules = await Promise.allSettled([
     runReceiveStage({
       execute: async (identity) => {
@@ -404,6 +399,13 @@ const ingestManagedMessageForMailbox = async (input: {
     }
 
     if (message !== undefined) {
+      await inheritManagedThreadLabels({
+        createdAt: input.receivedAt,
+        database: tx,
+        mailboxId: message.mailboxId,
+        messageId: message.id,
+        threadId: message.threadId,
+      });
       await ensureMailImportanceWork(tx, {
         mailboxId: message.mailboxId,
         message: {

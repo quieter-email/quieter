@@ -27,9 +27,9 @@ export const createMessageRowHandlers = ({
   onThreadPress: ReturnType<
     typeof useMessageListSelection
   >["handleThreadPress"];
-  onThreadSelectionPress: ReturnType<
-    typeof useMessageListSelection
-  >["handleThreadSelectionPress"];
+  onThreadSelectionPress:
+    | ReturnType<typeof useMessageListSelection>["handleThreadSelectionPress"]
+    | null;
   showSelectionControl: boolean;
   thread: ThreadListEntry;
   unread: boolean;
@@ -95,6 +95,7 @@ export const createMessageRowHandlers = ({
   };
   const handleRowKeyDown = (event: KeyboardEvent<HTMLButtonElement>) => {
     if (
+      !onThreadSelectionPress ||
       event.key !== " " ||
       (!event.metaKey && !event.ctrlKey && !event.shiftKey)
     ) {

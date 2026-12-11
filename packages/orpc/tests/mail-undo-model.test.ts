@@ -14,8 +14,8 @@ import {
   mailUndoRehideBindingSchema,
   mailUndoPlanningSchema,
   planMailUndo,
-} from "../src/mail/undo-model";
-import type { MailUndoOriginal } from "../src/mail/undo-model";
+} from "./undo-model";
+import type { MailUndoOriginal } from "./undo-model";
 
 const operationId = "00000000-0000-4000-8000-000000000001";
 const intentToken = "00000000-0000-4000-8000-000000000002";

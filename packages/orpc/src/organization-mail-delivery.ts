@@ -1353,6 +1353,7 @@ export const recordOrganizationMailMarkerLoad = async (input: {
       .where(
         and(
           eq(managedMailMessage.messageHeaderId, input.messageHeaderId),
+          notLike(managedMailMessage.providerMessageId, "draft:%"),
           notLike(
             managedMailMessage.providerMessageId,
             `${IMAP_COPY_PROVIDER_ID_PREFIX}%`

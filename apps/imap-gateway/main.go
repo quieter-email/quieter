@@ -67,7 +67,7 @@ func run(ctx context.Context) error {
 				return http.ErrUseLastResponse
 			},
 		},
-		requests: make(chan struct{}, 32), mimeWork: make(chan struct{}, 3),
+		requests: make(chan struct{}, 30), logouts: make(chan struct{}, 2), mimeWork: make(chan struct{}, 3),
 		uploads: make(chan struct{}, 3),
 	}
 	listenConfig := net.ListenConfig{KeepAliveConfig: net.KeepAliveConfig{

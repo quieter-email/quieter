@@ -1,5 +1,6 @@
 import { AI_CREDIT_ADMISSION_BUSY_MESSAGE } from "@quieter/billing/ai-credit-errors";
 import { db } from "@quieter/database/client";
+import type { DatabaseTransaction } from "@quieter/database/client";
 import { gmailAutoLabelEvent } from "@quieter/database/schema";
 import { and, eq, isNotNull, isNull, or } from "drizzle-orm";
 
@@ -17,10 +18,11 @@ export const autoLabelBudgetDeferred = and(
 
 export const deferAutoLabelAutomation = async (
   eventId: string,
-  message: string
+  message: string,
+  claim?: { claimUntil: Date; transaction?: DatabaseTransaction }
 ) => {
   const now = new Date();
-  const [deferred] = await db
+  const [deferred] = await (claim?.transaction ?? db)
     .update(gmailAutoLabelEvent)
     .set({
       attemptCount: 0,
@@ -28,7 +30,14 @@ export const deferAutoLabelAutomation = async (
       nextAttemptAt: new Date(now.getTime() + AUTO_LABEL_BUDGET_RETRY_MS),
       updatedAt: now,
     })
-    .where(eq(gmailAutoLabelEvent.id, eventId))
+    .where(
+      and(
+        eq(gmailAutoLabelEvent.id, eventId),
+        claim
+          ? eq(gmailAutoLabelEvent.nextAttemptAt, claim.claimUntil)
+          : undefined
+      )
+    )
     .returning({ retryAt: gmailAutoLabelEvent.nextAttemptAt });
   if (!deferred?.retryAt) {
     throw new Error("Auto-label retry was not saved.");

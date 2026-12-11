@@ -13,9 +13,6 @@ import {
 } from "@quieter/database/schema";
 import { and, asc, eq, inArray, ne } from "drizzle-orm";
 
-import { publishMailboxChange } from "../../mailbox-changes";
-import { appendManagedMailboxContentChange } from "../changes";
-
 export const assertManagedLabelsBelongToMailbox = async (
   mailboxId: string,
   labelIds: readonly string[],
@@ -170,19 +167,27 @@ export const updateManagedMessageLabelAssignments = async (input: {
 };
 
 export const inheritManagedThreadLabels = async (input: {
+  createdAt: Date;
+  database: DatabaseTransaction;
   mailboxId: string;
   messageId: string;
   threadId: string;
 }) => {
-  const assignments = await db
+  const assignments = await input.database
     .selectDistinct({ labelId: managedMailMessageLabel.labelId })
     .from(managedMailMessageLabel)
     .innerJoin(
       managedMailMessage,
       eq(managedMailMessage.id, managedMailMessageLabel.messageId)
     )
+    .innerJoin(
+      managedMailLabel,
+      eq(managedMailLabel.id, managedMailMessageLabel.labelId)
+    )
     .where(
       and(
+        eq(managedMailLabel.mailboxId, input.mailboxId),
+        eq(managedMailMessageLabel.mailboxId, input.mailboxId),
         eq(managedMailMessage.mailboxId, input.mailboxId),
         eq(managedMailMessage.threadId, input.threadId),
         ne(managedMailMessage.id, input.messageId)
@@ -192,26 +197,24 @@ export const inheritManagedThreadLabels = async (input: {
     return;
   }
 
-  const committed = await db.transaction(async (tx) => {
-    const { changedMessageIds } = await updateManagedMessageLabelAssignments({
-      addLabelIds: assignments.map((assignment) => assignment.labelId),
-      database: tx,
-      mailboxId: input.mailboxId,
-      messageIds: [input.messageId],
-      source: "inherited",
+  await input.database
+    .insert(managedMailMessageLabel)
+    .values(
+      assignments.map(({ labelId }) => ({
+        assignedByUserId: null,
+        createdAt: input.createdAt,
+        id: randomUUID(),
+        labelId,
+        mailboxId: input.mailboxId,
+        messageId: input.messageId,
+        ruleId: null,
+        source: "inherited" as const,
+      }))
+    )
+    .onConflictDoNothing({
+      target: [
+        managedMailMessageLabel.messageId,
+        managedMailMessageLabel.labelId,
+      ],
     });
-    return changedMessageIds.size > 0
-      ? await appendManagedMailboxContentChange(tx, {
-          changes: [
-            {
-              kind: "message.labels",
-              messageId: input.messageId,
-              threadId: input.threadId,
-            },
-          ],
-          mailboxId: input.mailboxId,
-        })
-      : null;
-  });
-  await publishMailboxChange(committed);
 };

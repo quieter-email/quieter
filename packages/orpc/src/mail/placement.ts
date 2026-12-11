@@ -167,11 +167,16 @@ export const supersedePendingMailPlacement = async (input: {
       ...new Set([...threadIds, ...associations.map((item) => item.threadId)]),
     ];
   }
+  const snoozeScope =
+    input.matchHiddenMessageIdsOnly === true
+      ? { hiddenMessageIds: requestedMessageIds }
+      : "thread";
   const committed = await db.transaction(async (tx) => {
     const affected = await supersedeLockedMailPlacement(tx, {
       ...input,
       messageIds: requestedMessageIds,
       provider: selected.provider,
+      snoozeScope: input.retireSnoozes === false ? "none" : snoozeScope,
       threadIds,
     });
     return affected.length > 0

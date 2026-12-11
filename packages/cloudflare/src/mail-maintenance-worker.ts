@@ -22,7 +22,10 @@ import {
 } from "@quieter/orpc/mail-importance";
 import { recoverMailSends } from "@quieter/orpc/mail-send";
 import { cleanupExpiredImapSessions } from "@quieter/orpc/managed-mail/imap/retention";
-import { retryPendingManagedVerificationCodes } from "@quieter/orpc/managed-mail/ingestion";
+import {
+  retryPendingManagedAutoLabels,
+  retryPendingManagedVerificationCodes,
+} from "@quieter/orpc/managed-mail/ingestion";
 import { processManagedRuleBackfills } from "@quieter/orpc/managed-mail/rule-backfills";
 import { cleanupMailObjects } from "@quieter/orpc/managed-mail/storage";
 import { reconcileReminderSchedules } from "@quieter/orpc/reminders/clock";
@@ -178,6 +181,20 @@ export default withSentryReporting({
     if (request.method !== "POST") {
       return new Response(null, { status: 405 });
     }
+    if (pathname === "/internal/maintenance/managed-auto-labels") {
+      if (serverEnv.QUIETER_MAIL_MAINTENANCE_EVENTS_ENABLED === true) {
+        await withRequestDatabaseClient(retryPendingManagedAutoLabels);
+      }
+      return new Response(null, { status: 204 });
+    }
+    if (pathname === "/internal/maintenance/snoozes") {
+      if (serverEnv.QUIETER_MAIL_MAINTENANCE_EVENTS_ENABLED === true) {
+        await withRequestDatabaseClient(
+          async () => await reconcileMailSnoozes({ limit: 20 })
+        );
+      }
+      return new Response(null, { status: 204 });
+    }
     if (pathname === "/internal/maintenance/bulk-mail-jobs") {
       return Response.json(
         await withRequestDatabaseClient(
@@ -246,6 +263,7 @@ export default withSentryReporting({
           cleanupRateLimitBuckets(),
           cleanupExpiredImapSessions(),
           processManagedRuleBackfills(),
+          retryPendingManagedAutoLabels(),
           retryPendingManagedVerificationCodes(),
           cleanupMailboxVerificationCodes(),
           drainMailAgentRuns({ concurrency: 4, limit: 8, ...globalScope }),

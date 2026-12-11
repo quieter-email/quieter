@@ -14,15 +14,6 @@ export { mailCategorySchema as mailboxCategorySchema } from "@quieter/mail/data-
 export const base = os.errors(orpcErrorMap).$context<OrpcContext>();
 export const publicProcedure = base;
 
-export type ProtectedContext = OrpcContext & {
-  user: {
-    email: string;
-    id: string;
-    name: string;
-  };
-  userId: string;
-};
-
 export const setupProcedure = base.use(async ({ context, errors, next }) => {
   // Set only by the server adapter after validating a resource-bound token.
   if (context.mcpUser !== undefined) {

@@ -37,18 +37,18 @@ export type ManagedImapAuditInput = {
 };
 
 export const recordManagedImapAuditEvent = async (
-  input: ManagedImapAuditInput,
+  input: ManagedImapAuditInput | ManagedImapAuditInput[],
   database: Pick<typeof db, "insert"> = db
 ): Promise<void> => {
-  await database.insert(managedImapAuditEvent).values({
-    actorUserId: input.actorUserId ?? null,
-    credentialId: input.credentialId ?? null,
-    eventType: input.eventType,
-    id: randomUUID(),
-    mailboxId: input.mailboxId ?? null,
-    organizationId: input.organizationId ?? null,
-    outcome: input.outcome,
-    reason: input.reason ?? null,
-    sessionId: input.sessionId ?? null,
-  });
+  const events = Array.isArray(input) ? input : [input];
+  // Bound SQL parameters for organization-wide revocations.
+  const batchSize = 1000;
+  for (let offset = 0; offset < events.length; offset += batchSize) {
+    const rows = events.slice(offset, offset + batchSize).map((event) => ({
+      ...event,
+      id: randomUUID(),
+    }));
+    // oxlint-disable-next-line eslint/no-await-in-loop -- All batches share the caller's transaction.
+    await database.insert(managedImapAuditEvent).values(rows);
+  }
 };

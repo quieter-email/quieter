@@ -31,6 +31,7 @@ export const useMessageListCommands = ({
   allMatching,
   areLabelsPending = false,
   canFocusSearch,
+  canSelectFocusedThread,
   focusedSubject,
   hasActiveMessage,
   hasFocusedThread,
@@ -60,6 +61,7 @@ export const useMessageListCommands = ({
   allMatching: boolean;
   areLabelsPending?: boolean;
   canFocusSearch: boolean;
+  canSelectFocusedThread: boolean;
   focusedSubject: string;
   hasActiveMessage: boolean;
   hasFocusedThread: boolean;
@@ -176,13 +178,13 @@ export const useMessageListCommands = ({
         ? "Select or focus a conversation first."
         : null;
     let toggleSelectionReason: string | null = null;
-    if (!supportsSelection) {
-      toggleSelectionReason = "This mailbox does not support bulk actions.";
-    } else if (!hasFocusedThread) {
+    if (!hasFocusedThread) {
       toggleSelectionReason = "Focus a conversation first.";
+    } else if (!canSelectFocusedThread) {
+      toggleSelectionReason = "This mailbox does not support bulk actions.";
     }
     let selectAllReason: string | null = null;
-    if (!supportsSelection) {
+    if (!supportsSelection && loadedCount === 0) {
       selectAllReason = "This mailbox does not support bulk actions.";
     } else if (loadedCount === 0) {
       selectAllReason = "No conversations are loaded.";

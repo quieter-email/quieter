@@ -424,27 +424,6 @@ export const loginManagedImap = async (input: {
     });
   }
 
-  const authorized = await getOptionalAuthorizedManagedMailbox(
-    credential.mailboxId,
-    credential.userId
-  );
-  if (
-    authorized === null ||
-    authorized.organizationId !== credential.organizationId
-  ) {
-    await revokeCredentialAndSessions(
-      {
-        credentialId: credential.id,
-        mailboxId: credential.mailboxId,
-        organizationId: credential.organizationId,
-        reason: "grant_lost",
-        userId: credential.userId,
-      },
-      now
-    );
-    return await failAuth("grant_lost", { context });
-  }
-
   const eligibility = await evaluateManagedImapEligibility({
     emailAddress: liveMailbox.emailAddress,
     organizationId: credential.organizationId,
@@ -461,7 +440,7 @@ export const loginManagedImap = async (input: {
   const { lookupId, secret, sessionToken } = generateManagedImapSessionToken();
   const sessionId = randomUUID();
 
-  await db.transaction(async (tx) => {
+  const issued = await db.transaction(async (tx) => {
     await lockOrganizationMailboxAccess(
       tx,
       credential.organizationId,
@@ -512,12 +491,6 @@ export const loginManagedImap = async (input: {
       .where(eq(mailbox.id, credential.mailboxId))
       .limit(1);
 
-    const liveAuthorized = await getOptionalAuthorizedManagedMailbox(
-      credential.mailboxId,
-      credential.userId,
-      tx
-    );
-
     if (
       !lockedSettings?.enabled ||
       lockedCredential === undefined ||
@@ -526,13 +499,35 @@ export const loginManagedImap = async (input: {
       currentMailbox.provider !== MAILBOX_PROVIDER_MANAGED ||
       currentMailbox.organizationId !== credential.organizationId ||
       normalizeImapUsername(currentMailbox.emailAddress) !==
-        lockedCredential.mailboxEmailAddress ||
-      liveAuthorized === null ||
-      liveAuthorized.organizationId !== credential.organizationId
+        lockedCredential.mailboxEmailAddress
     ) {
       throw new ORPCError("UNAUTHORIZED", {
         message: "Invalid IMAP credentials.",
       });
+    }
+
+    const liveAuthorized = await getOptionalAuthorizedManagedMailbox(
+      credential.mailboxId,
+      credential.userId,
+      tx
+    );
+
+    if (
+      liveAuthorized === null ||
+      liveAuthorized.organizationId !== credential.organizationId
+    ) {
+      await revokeCredentialAndSessions(
+        {
+          credentialId: credential.id,
+          mailboxId: credential.mailboxId,
+          organizationId: credential.organizationId,
+          reason: "grant_lost",
+          userId: credential.userId,
+        },
+        new Date(),
+        tx
+      );
+      return false;
     }
 
     const liveEligibility = await evaluateManagedImapEligibility(
@@ -611,8 +606,12 @@ export const loginManagedImap = async (input: {
       },
       tx
     );
+    return true;
   });
 
+  if (!issued) {
+    return await failAuth("grant_lost", { context });
+  }
   return { sessionToken };
 };
 
@@ -701,19 +700,11 @@ export const authorizeManagedImapSession = async (
     });
   }
 
-  const now = new Date();
   if (session.revokedAt !== null) {
     return await denySession("session_revoked", {
       ...baseDeny,
       context,
       message: "IMAP session has been revoked.",
-    });
-  }
-  if (session.expiresAt <= now) {
-    return await denySession("session_expired", {
-      ...baseDeny,
-      context,
-      message: "IMAP session has expired.",
     });
   }
   if (credential.revokedAt !== null) {
@@ -723,13 +714,24 @@ export const authorizeManagedImapSession = async (
       message: "IMAP credential has been revoked.",
     });
   }
-  if (credential.expiresAt <= now) {
-    return await denySession("credential_expired", {
-      ...baseDeny,
-      context,
-      message: "IMAP credential has expired.",
-    });
-  }
+  const assertNotExpired = async () => {
+    const now = new Date();
+    if (session.expiresAt <= now) {
+      await denySession("session_expired", {
+        ...baseDeny,
+        context,
+        message: "IMAP session has expired.",
+      });
+    }
+    if (credential.expiresAt <= now) {
+      await denySession("credential_expired", {
+        ...baseDeny,
+        context,
+        message: "IMAP credential has expired.",
+      });
+    }
+  };
+  await assertNotExpired();
   if (imapEnabled !== true) {
     return await denySession("mailbox_opt_out", {
       ...baseDeny,
@@ -738,11 +740,39 @@ export const authorizeManagedImapSession = async (
     });
   }
 
-  const authorized = await getOptionalAuthorizedManagedMailbox(
+  let authorized = await getOptionalAuthorizedManagedMailbox(
     session.mailboxId,
     session.userId,
     database
   );
+  // A grant handoff can fall between the direct and division reads. Recheck
+  // the session too, since an actual grant loss may have revoked it.
+  if (authorized === null && !transactional) {
+    authorized = await db.transaction(async (locked) => {
+      await lockOrganizationMailboxAccess(
+        locked,
+        session.organizationId,
+        "shared"
+      );
+      const current = await loadSessionRecord(
+        parsedToken.lookupId,
+        locked,
+        false
+      );
+      if (
+        current?.session.revokedAt !== null ||
+        current.credential.revokedAt !== null ||
+        current.imapEnabled !== true
+      ) {
+        return null;
+      }
+      return await getOptionalAuthorizedManagedMailbox(
+        session.mailboxId,
+        session.userId,
+        locked
+      );
+    });
+  }
   if (
     authorized === null ||
     authorized.organizationId !== session.organizationId ||
@@ -787,6 +817,7 @@ export const authorizeManagedImapSession = async (
     });
   }
 
+  await assertNotExpired();
   return {
     canWrite,
     credentialId: credential.id,
@@ -843,28 +874,45 @@ export const revokeManagedImapSession = async (
     return { revoked: true };
   }
 
-  await database
-    .update(managedImapSession)
-    .set({ revokedAt: new Date(), revokedReason: "explicit_revoke" })
-    .where(
-      and(
-        eq(managedImapSession.id, session.id),
-        isNull(managedImapSession.revokedAt)
-      )
+  await database.transaction(async (transaction) => {
+    await lockOrganizationMailboxAccess(
+      transaction,
+      session.organizationId,
+      "shared"
     );
+    await transaction
+      .select({ id: user.id })
+      .from(user)
+      .where(eq(user.id, session.userId))
+      .for("key share");
 
-  await recordManagedImapAuditEvent(
-    {
-      actorUserId: session.userId,
-      credentialId: session.credentialId,
-      eventType: "session_revoked",
-      mailboxId: session.mailboxId,
-      organizationId: session.organizationId,
-      outcome: "succeeded",
-      reason: "explicit_revoke",
-      sessionId: session.id,
-    },
-    database
-  );
+    const [revoked] = await transaction
+      .update(managedImapSession)
+      .set({ revokedAt: new Date(), revokedReason: "explicit_revoke" })
+      .where(
+        and(
+          eq(managedImapSession.id, session.id),
+          isNull(managedImapSession.revokedAt)
+        )
+      )
+      .returning({ id: managedImapSession.id });
+    if (revoked === undefined) {
+      return;
+    }
+
+    await recordManagedImapAuditEvent(
+      {
+        actorUserId: session.userId,
+        credentialId: session.credentialId,
+        eventType: "session_revoked",
+        mailboxId: session.mailboxId,
+        organizationId: session.organizationId,
+        outcome: "succeeded",
+        reason: "explicit_revoke",
+        sessionId: session.id,
+      },
+      transaction
+    );
+  });
   return { revoked: true };
 };

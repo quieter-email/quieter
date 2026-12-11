@@ -187,26 +187,36 @@ export type LinearMcpToolCallResult = {
   toolName: string;
 };
 
-/**
- * A tool result goes into a model's context, so an unbounded one would crowd out the
- * conversation it is meant to inform. Oversized output is reported as a string rather
- * than dropped, so the model can still act on the part that fits.
- */
 const linearMcpErrorTextSchema = z.looseObject({
   text: z.string(),
   type: z.literal("text"),
 });
 
 const truncateToolOutput = (output: unknown, maxOutputBytes: number) => {
+  if (maxOutputBytes === Number.POSITIVE_INFINITY) {
+    return output;
+  }
   const serialized = JSON.stringify(output) ?? "";
-  if (serialized.length <= maxOutputBytes) {
+  if (Buffer.byteLength(serialized) <= maxOutputBytes) {
     return output;
   }
 
-  return {
-    truncated: true,
-    value: serialized.slice(0, maxOutputBytes),
-  };
+  const result = { truncated: true, value: "" };
+  let remaining = maxOutputBytes - Buffer.byteLength(JSON.stringify(result));
+  let end = 0;
+  for (const character of serialized) {
+    // Wrapping JSON as a string escapes quotes and backslashes a second time.
+    remaining -=
+      character === '"' || character === "\\"
+        ? 2
+        : Buffer.byteLength(character);
+    if (remaining < 0) {
+      break;
+    }
+    end += character.length;
+  }
+  result.value = serialized.slice(0, end);
+  return result;
 };
 
 const callTool = async (input: {

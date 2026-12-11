@@ -83,18 +83,20 @@ export const getRawMailObjectReference = (
 const getRawMailObjectClient = async (provider: RawMailObjectProvider) =>
   provider === "r2" ? await getR2Client() : await getS3Client();
 
+type FullRead = { kind: "full" } | { kind: "bounded"; maxBytes: number };
+
 export const readMailObjectPayload = async (
   object: RawMailObjectReference,
-  { maxBytes, prefixBytes }: { maxBytes?: number; prefixBytes?: number } = {}
+  mode: FullRead | { kind: "prefix"; maxBytes: number }
 ) => {
-  const limit = maxBytes ?? prefixBytes;
+  const limit = mode.kind === "full" ? undefined : mode.maxBytes;
   if (serverEnv.QUIETER_DEPLOYMENT_ENV === "local") {
     assertLocalMailObject(object);
     const stored = await getLocalMailStorage().get(
       object.key,
-      prefixBytes === undefined
-        ? undefined
-        : { range: { length: prefixBytes, offset: 0 } }
+      mode.kind === "prefix"
+        ? { range: { length: mode.maxBytes, offset: 0 } }
+        : undefined
     );
     if (stored === null) {
       throw new Error(
@@ -102,9 +104,9 @@ export const readMailObjectPayload = async (
       );
     }
     if (
-      maxBytes !== undefined &&
+      mode.kind === "bounded" &&
       stored.size !== undefined &&
-      stored.size > maxBytes
+      stored.size > mode.maxBytes
     ) {
       throw new ORPCError("PAYLOAD_TOO_LARGE", {
         message: "Mail object exceeds the fetch limit.",
@@ -120,7 +122,7 @@ export const readMailObjectPayload = async (
   }
   const { GetObjectCommand } = await import("@aws-sdk/client-s3");
   const client = await getRawMailObjectClient(object.provider);
-  const rangeEnd = prefixBytes === undefined ? maxBytes : prefixBytes - 1;
+  const rangeEnd = mode.kind === "prefix" ? mode.maxBytes - 1 : limit;
   const response = await client.send(
     new GetObjectCommand({
       Bucket: object.bucket,
@@ -161,15 +163,18 @@ export const readMailObjectPayload = async (
 
 export const readMailObject = async (
   object: RawMailObjectReference,
-  options?: { maxBytes?: number }
+  options?: FullRead
 ) => {
-  const { bytes } = await readMailObjectPayload(object, options);
+  const { bytes } = await readMailObjectPayload(
+    object,
+    options ?? { kind: "full" }
+  );
   return bytes;
 };
 
 export const readRawMailObject = async (
   record: RawMailObjectRecord,
-  options?: { maxBytes?: number }
+  options?: FullRead
 ) => {
   const object = getRawMailObjectReference(record);
   if (object === null) {

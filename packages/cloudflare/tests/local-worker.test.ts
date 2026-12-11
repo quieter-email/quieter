@@ -1,4 +1,4 @@
-import { processGmailPubSubNotification } from "@quieter/orpc/gmail-pubsub";
+import { maintainGmailPubSubMailbox } from "@quieter/orpc/gmail-pubsub";
 import type {
   findGmailUpdateMailboxIds,
   listMailUpdateRecipients,
@@ -18,16 +18,7 @@ vi.mock(import("@quieter/database/client"), async (importOriginal) => {
 });
 
 vi.mock(import("@quieter/orpc/gmail-pubsub"), () => ({
-  processGmailPubSubNotification: vi.fn<typeof processGmailPubSubNotification>(
-    async () =>
-      await Promise.resolve({
-        busy: false,
-        ignored: false,
-        mailboxId: "test-mailbox",
-        needsContinuation: false,
-        pubSubMessageId: "local-test-delivery",
-      })
-  ),
+  maintainGmailPubSubMailbox: vi.fn<typeof maintainGmailPubSubMailbox>(),
 }));
 
 vi.mock(import("@quieter/orpc/mail-updates"), () => ({
@@ -100,12 +91,13 @@ describe("local background entrypoint", () => {
   ])(
     "rejects incorrect credentials and browser origins",
     async (key, value) => {
+      const send = vi.spyOn(env.GmailProcessingWorker, "fetch");
       const response = await localWorker.fetch(
         request(JSON.stringify(delivery), [key, value]),
         env
       );
       expect(response.status).toBe(403);
-      expect(processGmailPubSubNotification).not.toHaveBeenCalled();
+      expect(send).not.toHaveBeenCalled();
     }
   );
 
@@ -157,9 +149,10 @@ describe("local background entrypoint", () => {
       400,
     ],
   ])("rejects invalid deliveries before processing", async (body, status) => {
+    const send = vi.spyOn(env.GmailProcessingWorker, "fetch");
     const response = await localWorker.fetch(request(body), env);
     expect(response.status).toBe(status);
-    expect(processGmailPubSubNotification).not.toHaveBeenCalled();
+    expect(send).not.toHaveBeenCalled();
   });
 
   test("durably enqueues validated deliveries without processing in the request", async () => {
@@ -173,7 +166,7 @@ describe("local background entrypoint", () => {
     expect(response.status).toBe(204);
     expect(send).toHaveBeenCalledOnce();
     expect(send.mock.calls[0]?.[1]?.body).toContain("local-test-delivery");
-    expect(processGmailPubSubNotification).not.toHaveBeenCalled();
+    expect(maintainGmailPubSubMailbox).not.toHaveBeenCalled();
   });
 
   test("leaves the delivery unacknowledged when enqueue fails", async () => {
@@ -185,6 +178,6 @@ describe("local background entrypoint", () => {
       env
     );
     expect(response.status).toBeGreaterThanOrEqual(500);
-    expect(processGmailPubSubNotification).not.toHaveBeenCalled();
+    expect(maintainGmailPubSubMailbox).not.toHaveBeenCalled();
   });
 });

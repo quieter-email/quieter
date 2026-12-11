@@ -1,4 +1,4 @@
-import { parseFragment } from "parse5";
+import { parseFragment, serialize } from "parse5";
 import type { DefaultTreeAdapterMap } from "parse5";
 
 import { getVisibleHtmlText } from "./snippet-variables";
@@ -107,4 +107,48 @@ export const composeHtmlHasVisibleContent = (html: string): boolean => {
       ""
     ) !== ""
   );
+};
+
+const HIDDEN_STYLE =
+  /(?:^|;)\s*(?:display\s*:\s*none|visibility\s*:\s*(?:hidden|collapse)|opacity\s*:\s*0(?:\.0+)?%?)\s*(?:!important\s*)?(?:;|$)/iu;
+
+export const readComposeQuote = (
+  html: string
+): { html: string; media: boolean; text: string } => {
+  const fragment = parseFragment(html, { scriptingEnabled: false });
+  // The editor drops hiding attributes on import, which would reveal hidden text on the first edit.
+  const pending: DefaultTreeAdapterMap["parentNode"][] = [fragment];
+  let removed = false;
+  for (let parent = pending.pop(); parent; parent = pending.pop()) {
+    const count = parent.childNodes.length;
+    parent.childNodes = parent.childNodes.filter((node) => {
+      if (!("tagName" in node)) {
+        return true;
+      }
+      if (
+        hiddenTags.has(node.tagName) ||
+        node.attrs.some(
+          ({ name, value }) =>
+            name === "hidden" ||
+            (name === "aria-hidden" && value.toLowerCase() === "true") ||
+            (name === "style" && HIDDEN_STYLE.test(value))
+        )
+      ) {
+        return false;
+      }
+      if (node.childNodes.length > 0) {
+        pending.push(node);
+      }
+      return true;
+    });
+    removed ||= parent.childNodes.length < count;
+  }
+  const text = getVisibleHtmlText(fragment.childNodes, "quote")
+    .replaceAll(/\n{3,}/gu, "\n\n")
+    .trim();
+  return {
+    html: removed ? serialize(fragment) : html,
+    media: hasVisibleMediaElement(fragment.childNodes),
+    text: text.replaceAll(INVISIBLE_TEXT_REGEX, "") ? text : "",
+  };
 };
