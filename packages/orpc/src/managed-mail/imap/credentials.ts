@@ -59,11 +59,13 @@ export type ManagedImapCredentialSummary = {
   id: string;
   label: string;
   lastUsedAt: string | null;
+  scope: ManagedImapCredentialScope;
 };
 
 export type ManagedImapSettings = {
   available: boolean;
   canManage: boolean;
+  canWrite: boolean;
   credentials: ManagedImapCredentialSummary[];
   enabled: boolean;
   endpoint: ManagedImapEndpoint | null;
@@ -81,12 +83,14 @@ const formatCredentialSummary = (row: {
   id: string;
   label: string;
   lastUsedAt: Date | null;
+  scope: ManagedImapCredentialScope;
 }): ManagedImapCredentialSummary => ({
   createdAt: row.createdAt.toISOString(),
   expiresAt: row.expiresAt.toISOString(),
   id: row.id,
   label: row.label,
   lastUsedAt: row.lastUsedAt?.toISOString() ?? null,
+  scope: row.scope,
 });
 
 const loadManagedMailboxState = async (
@@ -267,6 +271,7 @@ const insertManagedImapCredential = async (
       id: credentialId,
       label: input.label,
       lastUsedAt: null,
+      scope: input.scope,
     }),
     password,
   };
@@ -288,6 +293,7 @@ export const getManagedImapSettings = async (input: {
         id: managedImapCredential.id,
         label: managedImapCredential.label,
         lastUsedAt: managedImapCredential.lastUsedAt,
+        scope: managedImapCredential.scope,
       })
       .from(managedImapCredential)
       .where(
@@ -312,6 +318,7 @@ export const getManagedImapSettings = async (input: {
   return {
     available,
     canManage: authorized.role === "manager",
+    canWrite: resolveManagedImapRoleWriteCapability(authorized.role),
     credentials: credentialRows.map(formatCredentialSummary),
     enabled: mailboxState.enabled,
     endpoint: available && runtime.available ? runtime.endpoint : null,

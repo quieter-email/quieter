@@ -12,7 +12,7 @@ import type { AutoLabelSettings } from "@quieter/mail/auto-label";
 import { mailboxLabelColorSchema } from "@quieter/mail/mailbox-organization";
 import type { MailboxLabel } from "@quieter/mail/mailbox-organization";
 import { MAILBOX_LABELS } from "@quieter/mail/messages";
-import { and, asc, countDistinct, eq, inArray } from "drizzle-orm";
+import { and, asc, countDistinct, eq, inArray, ne } from "drizzle-orm";
 
 import {
   lockMailboxLabelOrganization,
@@ -21,7 +21,10 @@ import {
 import { publishMailboxChange } from "../../mailbox-changes";
 import { getAuthorizedManagedMailbox } from "../../mailbox/access";
 import { appendManagedMailboxContentChange } from "../changes";
-import { getManagedMessageLabelIds } from "../messages/service";
+import {
+  getManagedMessageLabelIds,
+  patchManagedMessageState,
+} from "../messages/service";
 import { throwMailboxOrganizationNameConflict } from "../organization/name-conflict";
 import { normalizeManagedOrganizationName } from "../organization/normalize-name";
 import { updateManagedLabelReferences } from "./references";
@@ -356,7 +359,10 @@ export const updateManagedThreadLabels = async (input: {
       .where(
         and(
           eq(managedMailMessage.mailboxId, input.mailboxId),
-          eq(managedMailMessage.threadId, input.threadId)
+          eq(managedMailMessage.threadId, input.threadId),
+          mailboxState
+            ? ne(managedMailMessage.mailboxState, "draft")
+            : undefined
         )
       )
       .orderBy(asc(managedMailMessage.id))
@@ -367,18 +373,13 @@ export const updateManagedThreadLabels = async (input: {
       });
     }
     if (mailboxState) {
-      await tx
-        .update(managedMailMessage)
-        .set({ mailboxState, updatedAt: new Date() })
-        .where(
-          and(
-            eq(managedMailMessage.mailboxId, input.mailboxId),
-            inArray(
-              managedMailMessage.id,
-              lockedMessages.map((message) => message.id)
-            )
-          )
-        );
+      await patchManagedMessageState(tx, {
+        mailboxId: input.mailboxId,
+        messageIds: lockedMessages.map((message) => message.id),
+        now: new Date(),
+        patch: { mailboxState },
+        userId: input.userId,
+      });
     }
     const { assignments } = await updateManagedMessageLabelAssignments({
       ...input,
@@ -453,7 +454,10 @@ export const updateSingleManagedMessageLabels = async (input: {
       .where(
         and(
           eq(managedMailMessage.mailboxId, input.mailboxId),
-          eq(managedMailMessage.id, input.messageId)
+          eq(managedMailMessage.id, input.messageId),
+          mailboxState
+            ? ne(managedMailMessage.mailboxState, "draft")
+            : undefined
         )
       )
       .limit(1)
@@ -462,15 +466,13 @@ export const updateSingleManagedMessageLabels = async (input: {
       throw new ORPCError("NOT_FOUND", { message: "Message not found." });
     }
     if (mailboxState) {
-      await tx
-        .update(managedMailMessage)
-        .set({ mailboxState, updatedAt: new Date() })
-        .where(
-          and(
-            eq(managedMailMessage.mailboxId, input.mailboxId),
-            eq(managedMailMessage.id, input.messageId)
-          )
-        );
+      await patchManagedMessageState(tx, {
+        mailboxId: input.mailboxId,
+        messageIds: [lockedMessage.id],
+        now: new Date(),
+        patch: { mailboxState },
+        userId: input.userId,
+      });
     }
     const {
       assignments: [assignment],

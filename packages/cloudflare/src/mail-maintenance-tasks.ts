@@ -31,7 +31,10 @@ import {
   resumeMailboxImportance,
 } from "@quieter/orpc/mail-importance";
 import { recoverMailSends } from "@quieter/orpc/mail-send";
-import { cleanupExpiredImapSessions } from "@quieter/orpc/managed-mail/imap/retention";
+import {
+  cleanupExpiredImapSessions,
+  readNextImapSessionRetentionWake,
+} from "@quieter/orpc/managed-mail/imap/retention";
 import { retryPendingManagedVerificationCodes } from "@quieter/orpc/managed-mail/ingestion";
 import { processManagedRuleBackfills } from "@quieter/orpc/managed-mail/rule-backfills";
 import { backfillManagedSearchProjection } from "@quieter/orpc/managed-mail/search-backfill";
@@ -60,6 +63,7 @@ const globalTasks = [
   "billing-recovery",
   "raw-object-cleanup",
   "rate-limit-retention",
+  "imap-session-retention",
   "generated-body-retention",
   "compose-retention",
   "code-retention",
@@ -255,11 +259,16 @@ export const runMailMaintenance = async (
       break;
     }
     case "rate-limit-retention": {
-      await Promise.all([
-        cleanupRateLimitBuckets(),
-        cleanupExpiredImapSessions(),
-      ]);
+      await cleanupRateLimitBuckets();
       break;
+    }
+    case "imap-session-retention": {
+      await cleanupExpiredImapSessions();
+      const nextWakeAt = await readNextImapSessionRetentionWake();
+      return {
+        nextWakeAt:
+          nextWakeAt === null ? null : Math.max(Date.now() + 1000, nextWakeAt),
+      };
     }
     case "generated-body-retention": {
       await purgeExpiredAiGeneratedMailBodies();

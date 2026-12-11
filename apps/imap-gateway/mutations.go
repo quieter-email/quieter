@@ -150,11 +150,9 @@ func (s *session) Move(w *imapserver.MoveWriter, set imap.NumSet, dest string) e
 	if err := w.WriteCopyData(data); err != nil {
 		return err
 	}
-	var source []imap.UID
-	for i, uid := range data.SourceUIDs {
-		if canonicalFolder(dest) != s.selected.folder || uid.Start != data.DestUIDs[i].Start {
-			source = append(source, uid.Start)
-		}
+	source := make([]imap.UID, 0, len(data.SourceUIDs))
+	for _, uid := range data.SourceUIDs {
+		source = append(source, uid.Start)
 	}
 	return s.selected.remove(source, w.WriteExpunge)
 }

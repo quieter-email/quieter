@@ -126,30 +126,93 @@ func (s *session) commandError(err error) error {
 	return err
 }
 
-func (s *session) folderSnapshot(ctx context.Context, name string) (snapshot, error) {
+func (s *session) folderSnapshot(ctx context.Context, name string, previous *snapshot) (snapshot, error) {
+	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
+	defer cancel()
 	var data snapshot
-	if err := s.call(ctx, request{Operation: "snapshot", Folder: name}, &data); err != nil {
-		return snapshot{}, err
+	input := request{Operation: "snapshotPage", Folder: name}
+	var after imap.UID
+	for {
+		var page snapshotPage
+		if err := s.call(ctx, input, &page); err != nil {
+			return snapshot{}, err
+		}
+		if err := page.validate(after); err != nil {
+			return snapshot{}, err
+		}
+		if input.Cursor == nil {
+			if previous != nil && previous.sameVersion(page.snapshot) {
+				return *previous, nil
+			}
+			data = page.snapshot
+		} else {
+			if !data.sameVersion(page.snapshot) {
+				return snapshot{}, no("CANNOT", "The mailbox changed. Refresh the folder.")
+			}
+			if len(data.Messages)+len(page.Messages) > maxFolderSize {
+				return snapshot{}, no("LIMIT", "Folder exceeds the gateway selection limit")
+			}
+			data.Messages = append(data.Messages, page.Messages...)
+		}
+		if page.NextAfterUID == 0 {
+			return data, nil
+		}
+		if len(data.Messages) >= maxFolderSize {
+			return snapshot{}, no("LIMIT", "Folder exceeds the gateway selection limit")
+		}
+		after = page.NextAfterUID
+		input.Cursor = &snapshotCursor{AfterUID: after, Revision: data.Revision}
 	}
-	return data, data.validate()
 }
 
-func (data snapshot) validate() error {
-	if data.UIDValidity == 0 || data.UIDNext == 0 || data.Revision == "" || data.Messages == nil {
+func (data snapshot) sameVersion(other snapshot) bool {
+	return data.Revision == other.Revision && data.UIDValidity == other.UIDValidity &&
+		data.UIDNext == other.UIDNext && data.ReadOnly == other.ReadOnly &&
+		slices.Equal(data.writableFlags(), other.writableFlags())
+}
+
+var projectedFlags = [...]imap.Flag{imap.FlagAnswered, imap.FlagDeleted, imap.FlagFlagged, imap.FlagSeen, imap.FlagDraft}
+
+var projectedFlagSets = func() [1 << len(projectedFlags)][]imap.Flag {
+	var sets [1 << len(projectedFlags)][]imap.Flag
+	for mask := range sets {
+		for i, flag := range projectedFlags {
+			if mask&(1<<i) != 0 {
+				sets[mask] = append(sets[mask], flag)
+			}
+		}
+	}
+	return sets
+}()
+
+func (page snapshotPage) validate(after imap.UID) error {
+	if page.UIDValidity == 0 || page.UIDNext == 0 || page.Revision == "" ||
+		page.Messages == nil || len(page.Messages) > snapshotPageSize {
 		return unavailable
 	}
-	if len(data.Messages) > maxFolderSize {
-		return no("LIMIT", "Folder exceeds the gateway message limit")
-	}
-	var prev imap.UID
-	for _, msg := range data.Messages {
-		if msg.UID <= prev || msg.UID >= data.UIDNext || msg.InternalDate.IsZero() ||
-			(msg.Size != nil && *msg.Size < 0) || !validFlags(msg.Flags) {
+	prev := after
+	for i := range page.Messages {
+		msg := &page.Messages[i]
+		if msg.UID <= prev || msg.UID >= page.UIDNext || msg.InternalDate.IsZero() ||
+			(msg.Size != nil && *msg.Size < 0) || len(msg.Flags) > len(projectedFlags) {
 			return unavailable
 		}
 		prev = msg.UID
+		var mask int
+		for _, flag := range msg.Flags {
+			index := slices.Index(projectedFlags[:], flag)
+			if index < 0 || mask&(1<<index) != 0 {
+				return unavailable
+			}
+			mask |= 1 << index
+		}
+		msg.Flags = projectedFlagSets[mask]
 	}
-	if data.PermanentFlags != nil && !validFlags(*data.PermanentFlags) {
+	if (after != 0 && len(page.Messages) == 0) ||
+		(page.NextAfterUID != 0 && (len(page.Messages) != snapshotPageSize || page.NextAfterUID != prev)) {
+		return unavailable
+	}
+	if page.PermanentFlags != nil && !validFlags(*page.PermanentFlags) {
 		return unavailable
 	}
 	return nil
@@ -180,7 +243,7 @@ func (s *session) Select(name string, options *imap.SelectOptions) (*imap.Select
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	name = canonicalFolder(name)
-	data, err := s.folderSnapshot(s.ctx, name)
+	data, err := s.folderSnapshot(s.ctx, name, nil)
 	if err != nil {
 		return nil, err
 	}
@@ -244,7 +307,7 @@ func (s *session) checkWriteAccess(canWrite bool) error {
 }
 
 func (s *session) current(ctx context.Context) (snapshot, error) {
-	data, err := s.folderSnapshot(ctx, s.selected.folder)
+	data, err := s.folderSnapshot(ctx, s.selected.folder, &s.selected.snapshot)
 	if err != nil {
 		return snapshot{}, err
 	}
@@ -479,7 +542,7 @@ func listMatch(name, pattern string) bool {
 
 func (s *session) Status(name string, options *imap.StatusOptions) (*imap.StatusData, error) {
 	name = canonicalFolder(name)
-	data, err := s.folderSnapshot(s.ctx, name)
+	data, err := s.folderSnapshot(s.ctx, name, nil)
 	if err != nil {
 		return nil, err
 	}

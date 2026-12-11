@@ -48,6 +48,7 @@ import {
   isNull,
   lt,
   lte,
+  notLike,
   or,
   sql,
 } from "drizzle-orm";
@@ -55,6 +56,7 @@ import { alias } from "drizzle-orm/pg-core";
 import { z } from "zod";
 
 import { recordGmailMailMarkerLoad } from "./gmail-open-tracking";
+import { IMAP_COPY_PROVIDER_ID_PREFIX } from "./managed-mail/messages/identity";
 import { OrganizationMailSendError } from "./organization-mail-policy";
 
 export type OrganizationMailFeedbackRecipient = {
@@ -1351,6 +1353,10 @@ export const recordOrganizationMailMarkerLoad = async (input: {
       .where(
         and(
           eq(managedMailMessage.messageHeaderId, input.messageHeaderId),
+          notLike(
+            managedMailMessage.providerMessageId,
+            `${IMAP_COPY_PROVIDER_ID_PREFIX}%`
+          ),
           eq(managedMailMessage.direction, "outbound")
         )
       )

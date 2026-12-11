@@ -83,10 +83,11 @@ export const getRawMailObjectReference = (
 const getRawMailObjectClient = async (provider: RawMailObjectProvider) =>
   provider === "r2" ? await getR2Client() : await getS3Client();
 
-export const readMailObject = async (
+export const readMailObjectPayload = async (
   object: RawMailObjectReference,
   { maxBytes, prefixBytes }: { maxBytes?: number; prefixBytes?: number } = {}
 ) => {
+  const limit = maxBytes ?? prefixBytes;
   if (serverEnv.QUIETER_DEPLOYMENT_ENV === "local") {
     assertLocalMailObject(object);
     const stored = await getLocalMailStorage().get(
@@ -110,12 +111,12 @@ export const readMailObject = async (
       });
     }
     const bytes = new Uint8Array(await stored.arrayBuffer());
-    if (maxBytes !== undefined && bytes.byteLength > maxBytes) {
+    if (limit !== undefined && bytes.byteLength > limit) {
       throw new ORPCError("PAYLOAD_TOO_LARGE", {
         message: "Mail object exceeds the fetch limit.",
       });
     }
-    return bytes;
+    return { bytes, totalBytes: stored.size };
   }
   const { GetObjectCommand } = await import("@aws-sdk/client-s3");
   const client = await getRawMailObjectClient(object.provider);
@@ -133,24 +134,42 @@ export const readMailObject = async (
   if (response.Body === undefined) {
     throw new Error("The original message is unavailable.");
   }
-  if (maxBytes !== undefined && (response.ContentLength ?? 0) > maxBytes) {
+  if (limit !== undefined && (response.ContentLength ?? 0) > limit) {
     await response.Body.transformToWebStream().cancel();
     throw new ORPCError("PAYLOAD_TOO_LARGE", {
       message: "Mail object exceeds the fetch limit.",
     });
   }
   const bytes = new Uint8Array(await response.Body.transformToByteArray());
-  if (maxBytes !== undefined && bytes.byteLength > maxBytes) {
+  if (limit !== undefined && bytes.byteLength > limit) {
     throw new ORPCError("PAYLOAD_TOO_LARGE", {
       message: "Mail object exceeds the fetch limit.",
     });
   }
+  const rangeTotal = /^bytes 0-\d+\/(?<size>\d+)$/u.exec(
+    response.ContentRange ?? ""
+  );
+  const totalBytes =
+    response.ContentRange === undefined
+      ? bytes.byteLength
+      : Number(rangeTotal?.groups?.size);
+  return {
+    bytes,
+    totalBytes: Number.isSafeInteger(totalBytes) ? totalBytes : undefined,
+  };
+};
+
+export const readMailObject = async (
+  object: RawMailObjectReference,
+  options?: { maxBytes?: number }
+) => {
+  const { bytes } = await readMailObjectPayload(object, options);
   return bytes;
 };
 
 export const readRawMailObject = async (
   record: RawMailObjectRecord,
-  options?: { maxBytes?: number; prefixBytes?: number }
+  options?: { maxBytes?: number }
 ) => {
   const object = getRawMailObjectReference(record);
   if (object === null) {

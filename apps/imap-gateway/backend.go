@@ -18,9 +18,12 @@ import (
 
 const (
 	maxMIMEBytes     = 10 << 20
-	maxSnapshotBytes = 8 << 20
+	maxJSONBytes     = 1 << 20
 	maxAppendBytes   = maxMIMEBytes
-	maxFolderSize    = 20_000
+	snapshotPageSize = 2048
+	maxFolderSize    = 32_768
+	maxHeaderBatch   = 16
+	maxHeaderJSON    = maxHeaderBatch * (4*((maxHeaderSize+2)/3) + 128)
 	maxMutationUIDs  = 100
 	backendTimeout   = 12 * time.Second
 	logoutTimeout    = 2 * time.Second
@@ -38,17 +41,34 @@ type backend struct {
 }
 
 type request struct {
-	Operation    string       `json:"operation"`
-	SessionToken string       `json:"sessionToken,omitempty"`
-	Username     string       `json:"username,omitempty"`
-	Password     string       `json:"password,omitempty"`
-	Folder       string       `json:"folder,omitempty"`
-	Destination  string       `json:"destination,omitempty"`
-	UID          imap.UID     `json:"uid,omitempty"`
-	UIDs         []imap.UID   `json:"uids,omitempty"`
-	Mode         string       `json:"mode,omitempty"`
-	Flags        *[]imap.Flag `json:"flags,omitempty"`
-	Subscribed   *bool        `json:"subscribed,omitempty"`
+	Operation    string          `json:"operation"`
+	SessionToken string          `json:"sessionToken,omitempty"`
+	Username     string          `json:"username,omitempty"`
+	Password     string          `json:"password,omitempty"`
+	Folder       string          `json:"folder,omitempty"`
+	Destination  string          `json:"destination,omitempty"`
+	UID          imap.UID        `json:"uid,omitempty"`
+	UIDs         []imap.UID      `json:"uids,omitempty"`
+	Mode         string          `json:"mode,omitempty"`
+	Flags        *[]imap.Flag    `json:"flags,omitempty"`
+	Subscribed   *bool           `json:"subscribed,omitempty"`
+	Cursor       *snapshotCursor `json:"cursor,omitempty"`
+}
+
+type snapshotCursor struct {
+	AfterUID imap.UID `json:"afterUid"`
+	Revision string   `json:"revision"`
+}
+
+type snapshotPage struct {
+	snapshot
+	NextAfterUID imap.UID `json:"nextAfterUid"`
+}
+
+type headerMetadata struct {
+	UID    imap.UID `json:"uid"`
+	Header []byte   `json:"header"`
+	Size   *int64   `json:"size"`
 }
 
 type folder struct {
@@ -159,9 +179,6 @@ func (b *backend) post(ctx context.Context, operation string, body []byte, heade
 			return unavailable
 		}
 		maxBytes := int64(maxMIMEBytes)
-		if operation == "header" {
-			maxBytes = maxHeaderSize
-		}
 		if res.ContentLength > maxBytes {
 			return tooBig
 		}
@@ -175,7 +192,14 @@ func (b *backend) post(ctx context.Context, operation string, body []byte, heade
 		return nil
 	}
 
-	limited := &io.LimitedReader{R: res.Body, N: maxSnapshotBytes + 1}
+	maxBytes := int64(maxJSONBytes)
+	if operation == "headers" {
+		maxBytes = maxHeaderJSON
+	}
+	if res.ContentLength > maxBytes {
+		return tooBig
+	}
+	limited := &io.LimitedReader{R: res.Body, N: maxBytes + 1}
 	dec := json.NewDecoder(limited)
 	if err := dec.Decode(output); err != nil {
 		return unavailable

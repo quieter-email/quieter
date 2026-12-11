@@ -15,6 +15,7 @@ import { supersedeLockedMailPlacement } from "../../mail/placement-supersession"
 import { publishMailboxChange } from "../../mailbox-changes";
 import { appendManagedMailboxContentChange } from "../changes";
 import { deleteManagedDraft } from "../messages/drafts";
+import { IMAP_COPY_PROVIDER_ID_PREFIX } from "../messages/identity";
 import { patchManagedMessageState } from "../messages/service";
 import type { ImapFolder, ImapMailboxActor } from "./folders";
 import {
@@ -188,6 +189,11 @@ export const transferImapMessages = async (
       message: "Use the draft editor to add or replace drafts.",
     });
   }
+  if (input.move && destination === folder) {
+    throw new ORPCError("BAD_REQUEST", {
+      message: "Move messages to a different folder.",
+    });
+  }
   const mailboxState = imapFolders[destination].state;
   await prepareImapMailbox(actor.mailboxId);
   const result = await db.transaction(async (tx) => {
@@ -228,17 +234,15 @@ export const transferImapMessages = async (
     if (input.move) {
       const messageIds = records.map(({ id }) => id);
       destinationIds.push(...messageIds);
-      if (destination !== folder) {
-        for (const { id, threadId } of records) {
-          await patchManagedMessageState(tx, {
-            mailboxId: current.mailboxId,
-            messageIds: [id],
-            now,
-            patch: { mailboxState },
-            userId: current.userId,
-          });
-          changes.push({ kind: "message.labels", messageId: id, threadId });
-        }
+      for (const { id, threadId } of records) {
+        await patchManagedMessageState(tx, {
+          mailboxId: current.mailboxId,
+          messageIds: [id],
+          now,
+          patch: { mailboxState },
+          userId: current.userId,
+        });
+        changes.push({ kind: "message.labels", messageId: id, threadId });
       }
     } else {
       for (const record of records) {
@@ -261,7 +265,7 @@ export const transferImapMessages = async (
           ...source,
           id: messageId,
           mailboxState,
-          providerMessageId: `imap-copy:${messageId}`,
+          providerMessageId: `${IMAP_COPY_PROVIDER_ID_PREFIX}${messageId}`,
           updatedAt: now,
         });
         await tx.execute(sql`

@@ -72,6 +72,37 @@ type Confirmation =
   | { credential: AppPassword; kind: "revoke" }
   | { kind: "turn-off" };
 
+type AppPasswordAccessState =
+  | "read_only"
+  | "read_only_can_create_full"
+  | "read_only_role_limited"
+  | "read_write";
+
+const getAppPasswordAccessState = (
+  scope: AppPassword["scope"],
+  canWrite: boolean
+): AppPasswordAccessState => {
+  if (scope === "read_write") {
+    return canWrite ? "read_write" : "read_only_role_limited";
+  }
+  return canWrite ? "read_only_can_create_full" : "read_only";
+};
+
+const getAppPasswordAccessNote = (
+  accessState: AppPasswordAccessState,
+  canConnect: boolean
+) => {
+  if (accessState === "read_only_can_create_full") {
+    return canConnect
+      ? "Create a new password to organize messages or edit drafts. Replacing keeps this one read-only."
+      : "Created with read-only access. Replacing keeps this one read-only.";
+  }
+  if (accessState === "read_only_role_limited") {
+    return "Limited to read-only by your current mailbox role.";
+  }
+  return null;
+};
+
 const dateFormatter = new Intl.DateTimeFormat("en", { dateStyle: "medium" });
 
 const formatAppPasswordMeta = ({ expiresAt, lastUsedAt }: AppPassword) => {
@@ -135,11 +166,13 @@ const ConnectionDetailRow = ({
 
 const CreateAppPasswordForm = ({
   canSubmit,
+  canWrite,
   errorMessage,
   isPending,
   onCreate,
 }: {
   canSubmit: boolean;
+  canWrite: boolean;
   errorMessage: string | null;
   isPending: boolean;
   onCreate: (label: string) => void;
@@ -173,7 +206,9 @@ const CreateAppPasswordForm = ({
       <DialogHeader>
         <DialogTitle>Create app password</DialogTitle>
         <DialogDescription>
-          Name the app so you can recognize it later.
+          {canWrite
+            ? "Name the app so you can recognize it later."
+            : "Name the app so you can recognize it later. With your current mailbox role, this password will be read-only."}
         </DialogDescription>
       </DialogHeader>
       <DialogBody spacing="3">
@@ -286,8 +321,11 @@ const RevealedAppPassword = ({
           }
         />
         <p className="text-body wrap-anywhere text-muted-fg">
-          Use it with the username {username}. It expires{" "}
-          {dateFormatter.format(new Date(credential.expiresAt))}.
+          Use it with the username {username}.{" "}
+          {credential.scope === "read_write"
+            ? "It can read and organize mail."
+            : "It has read-only access."}{" "}
+          It expires {dateFormatter.format(new Date(credential.expiresAt))}.
         </p>
       </DialogBody>
       <DialogFooter>
@@ -299,6 +337,7 @@ const RevealedAppPassword = ({
 
 const AppPasswordDialogContent = ({
   canSubmit,
+  canWrite,
   errorMessage,
   isCreating,
   isReplacing,
@@ -308,6 +347,7 @@ const AppPasswordDialogContent = ({
   step,
 }: {
   canSubmit: boolean;
+  canWrite: boolean;
   errorMessage: string | null;
   isCreating: boolean;
   isReplacing: boolean;
@@ -320,6 +360,7 @@ const AppPasswordDialogContent = ({
     return (
       <CreateAppPasswordForm
         canSubmit={canSubmit}
+        canWrite={canWrite}
         errorMessage={errorMessage}
         isPending={isCreating}
         onCreate={onCreate}
@@ -328,6 +369,10 @@ const AppPasswordDialogContent = ({
   }
 
   if (step.kind === "replace") {
+    const accessState = getAppPasswordAccessState(
+      step.credential.scope,
+      canWrite
+    );
     return (
       <>
         <DialogHeader>
@@ -341,6 +386,18 @@ const AppPasswordDialogContent = ({
           <p className="text-body text-muted-fg">
             The app can&apos;t check for mail until you enter the new password.
           </p>
+          {accessState === "read_only_can_create_full" ? (
+            <p className="text-body text-muted-fg">
+              Replacing keeps this password read-only. Create a new password
+              instead to organize messages or edit drafts.
+            </p>
+          ) : null}
+          {accessState === "read_only_role_limited" ? (
+            <p className="text-body text-muted-fg">
+              Your current mailbox role is read-only, so the replacement stays
+              read-only even if your role changes later.
+            </p>
+          ) : null}
           <DialogError message={errorMessage} />
         </DialogBody>
         <DialogFooter>
@@ -373,6 +430,7 @@ const AppPasswordDialogContent = ({
 
 const AppPasswordDialog = ({
   canSubmit,
+  canWrite,
   invalidateSettings,
   mailboxId,
   onComplete,
@@ -382,6 +440,7 @@ const AppPasswordDialog = ({
   step,
 }: {
   canSubmit: boolean;
+  canWrite: boolean;
   invalidateSettings: () => Promise<void>;
   mailboxId: string;
   onComplete: () => void;
@@ -438,6 +497,7 @@ const AppPasswordDialog = ({
         {step === null ? null : (
           <AppPasswordDialogContent
             canSubmit={canSubmit}
+            canWrite={canWrite}
             errorMessage={
               getDialogError(
                 createMutation.error,
@@ -634,6 +694,7 @@ const EmailAppsAccessCard = ({
 
 const AppPasswordsCard = ({
   canConnect,
+  canWrite,
   credentials,
   disabled,
   onCreate,
@@ -641,70 +702,102 @@ const AppPasswordsCard = ({
   onRevoke,
 }: {
   canConnect: boolean;
+  canWrite: boolean;
   credentials: AppPassword[];
   disabled: boolean;
   onCreate: () => void;
   onReplace: (credential: AppPassword) => void;
   onRevoke: (credential: AppPassword) => void;
-}) => (
-  <SettingsCard>
-    <SettingsRow
-      action={
-        canConnect ? (
-          <Button onClick={onCreate} size="sm">
-            <Icon aria-hidden icon={Add01Icon} />
-            Create
-          </Button>
-        ) : undefined
-      }
-      title="Your app passwords"
-    >
-      {canConnect
-        ? "Create one for each email app. Only you can see yours."
-        : "Only you can see yours."}
-    </SettingsRow>
-    {credentials.map((credential) => (
+}) => {
+  let description = "Only you can see yours.";
+  if (canConnect) {
+    description = canWrite
+      ? "Create one for each email app. Only you can see yours."
+      : "New passwords are read-only with your current mailbox role. Only you can see yours.";
+  }
+
+  return (
+    <SettingsCard>
       <SettingsRow
         action={
-          <div className="flex items-center gap-1">
-            {canConnect ? (
-              <IconButtonTooltip label="Replace password">
-                <Button
-                  aria-label={`Replace password for ${credential.label}`}
-                  onClick={() => {
-                    onReplace(credential);
-                  }}
-                  size="icon-sm"
-                  variant="destructive"
-                >
-                  <Icon aria-hidden icon={Refresh01Icon} />
-                </Button>
-              </IconButtonTooltip>
-            ) : null}
-            <IconButtonTooltip label="Revoke password">
-              <Button
-                aria-label={`Revoke password for ${credential.label}`}
-                disabled={disabled}
-                onClick={() => {
-                  onRevoke(credential);
-                }}
-                size="icon-sm"
-                variant="destructive"
-              >
-                <Icon aria-hidden icon={Delete02Icon} />
-              </Button>
-            </IconButtonTooltip>
-          </div>
+          canConnect ? (
+            <Button onClick={onCreate} size="sm">
+              <Icon aria-hidden icon={Add01Icon} />
+              Create
+            </Button>
+          ) : undefined
         }
-        icon={<Icon aria-hidden icon={Key02Icon} />}
-        key={credential.id}
-        title={credential.label}
+        title="Your app passwords"
       >
-        {formatAppPasswordMeta(credential)}
+        {description}
       </SettingsRow>
-    ))}
-  </SettingsCard>
-);
+      {credentials.map((credential) => {
+        const accessState = getAppPasswordAccessState(
+          credential.scope,
+          canWrite
+        );
+        const accessNote = getAppPasswordAccessNote(accessState, canConnect);
+        return (
+          <SettingsRow
+            action={
+              <div className="flex items-center gap-1">
+                {canConnect ? (
+                  <IconButtonTooltip label="Replace password">
+                    <Button
+                      aria-label={`Replace password for ${credential.label}`}
+                      onClick={() => {
+                        onReplace(credential);
+                      }}
+                      size="icon-sm"
+                      variant="destructive"
+                    >
+                      <Icon aria-hidden icon={Refresh01Icon} />
+                    </Button>
+                  </IconButtonTooltip>
+                ) : null}
+                <IconButtonTooltip label="Revoke password">
+                  <Button
+                    aria-label={`Revoke password for ${credential.label}`}
+                    disabled={disabled}
+                    onClick={() => {
+                      onRevoke(credential);
+                    }}
+                    size="icon-sm"
+                    variant="destructive"
+                  >
+                    <Icon aria-hidden icon={Delete02Icon} />
+                  </Button>
+                </IconButtonTooltip>
+              </div>
+            }
+            icon={<Icon aria-hidden icon={Key02Icon} />}
+            key={credential.id}
+            title={credential.label}
+          >
+            <div className="mt-1 space-y-1">
+              <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                <Pill
+                  size="xs"
+                  tone={
+                    accessState === "read_only_can_create_full"
+                      ? "orange"
+                      : "neutral"
+                  }
+                >
+                  {accessState === "read_write"
+                    ? "Read and organize"
+                    : "Read-only"}
+                </Pill>
+                <span>{formatAppPasswordMeta(credential)}</span>
+              </div>
+              {accessNote === null ? null : <p>{accessNote}</p>}
+            </div>
+          </SettingsRow>
+        );
+      })}
+    </SettingsCard>
+  );
+};
 
 export const MailboxEmailAppsSettings = ({
   isManager,
@@ -762,6 +855,7 @@ export const MailboxEmailAppsSettings = ({
   });
   const policyUnavailable = settings === undefined || settingsQuery.isError;
   const canManage = !policyUnavailable && isManager && settings.canManage;
+  const canWrite = settings?.canWrite ?? false;
   const canConnect =
     !policyUnavailable && settings.enabled && settings.available;
   const canSubmitPassword =
@@ -832,6 +926,7 @@ export const MailboxEmailAppsSettings = ({
           {canConnect || settings.credentials.length > 0 ? (
             <AppPasswordsCard
               canConnect={canConnect}
+              canWrite={canWrite}
               credentials={settings.credentials}
               disabled={policyUnavailable}
               onCreate={() => {
@@ -856,6 +951,7 @@ export const MailboxEmailAppsSettings = ({
       )}
       <AppPasswordDialog
         canSubmit={canSubmitPassword}
+        canWrite={canWrite}
         invalidateSettings={invalidateSettings}
         key={dialogAttempt}
         mailboxId={mailboxId}

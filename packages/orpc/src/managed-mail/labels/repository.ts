@@ -137,6 +137,7 @@ export const updateManagedMessageLabelAssignments = async (input: {
       .where(
         and(
           eq(managedMailMessage.mailboxId, input.mailboxId),
+          ne(managedMailMessage.mailboxState, "draft"),
           inArray(managedMailMessage.id, [...changedMessageIds])
         )
       );

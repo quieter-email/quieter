@@ -538,59 +538,60 @@ export const deleteManagedDraft = async (input: {
       )
       .limit(1)
       .for("update");
-    if (existing === undefined && input.requireExisting === true) {
-      throw new ORPCError("CONFLICT", {
-        data: { draftConflict: true },
-        message:
-          "The original draft is no longer available. Check Sent before trying again.",
-      });
-    }
-    if (existing !== undefined) {
-      if (
-        input.canDelete !== undefined &&
-        !(await input.canDelete(tx, existing.id))
-      ) {
-        return { committed: null, deleted: undefined, skipped: true };
-      }
-      if (input.baseRevision !== existing.updatedAt.toISOString()) {
+    if (existing === undefined) {
+      if (input.requireExisting === true) {
         throw new ORPCError("CONFLICT", {
           data: { draftConflict: true },
           message:
-            "This draft changed elsewhere. Reopen it before deleting again.",
+            "The original draft is no longer available. Check Sent before trying again.",
         });
       }
-      const [pendingSend] = await tx
-        .select({ id: organizationMailSendIdempotency.id })
-        .from(organizationMailSendIdempotency)
-        .where(
-          and(
-            eq(
-              organizationMailSendIdempotency.organizationId,
-              selectedMailbox.organizationId ?? ""
-            ),
-            sql`${organizationMailSendIdempotency.snapshot}->>'draftId' = ${existing.id}`,
-            sql`${organizationMailSendIdempotency.snapshot}->>'draftUpdatedAt' = ${existing.updatedAt.toISOString()}`,
-            inArray(organizationMailSendIdempotency.status, [
-              "submitting",
-              "unknown",
-            ])
-          )
+      return { committed: null, deleted: undefined, skipped: false };
+    }
+    if (
+      input.canDelete !== undefined &&
+      !(await input.canDelete(tx, existing.id))
+    ) {
+      return { committed: null, deleted: undefined, skipped: true };
+    }
+    if (input.baseRevision !== existing.updatedAt.toISOString()) {
+      throw new ORPCError("CONFLICT", {
+        data: { draftConflict: true },
+        message:
+          "This draft changed elsewhere. Reopen it before deleting again.",
+      });
+    }
+    const [pendingSend] = await tx
+      .select({ id: organizationMailSendIdempotency.id })
+      .from(organizationMailSendIdempotency)
+      .where(
+        and(
+          eq(
+            organizationMailSendIdempotency.organizationId,
+            selectedMailbox.organizationId ?? ""
+          ),
+          sql`${organizationMailSendIdempotency.snapshot}->>'draftId' = ${existing.id}`,
+          sql`${organizationMailSendIdempotency.snapshot}->>'draftUpdatedAt' = ${existing.updatedAt.toISOString()}`,
+          inArray(organizationMailSendIdempotency.status, [
+            "submitting",
+            "unknown",
+          ])
         )
-        .limit(1);
-      if (pendingSend !== undefined) {
-        throw new ORPCError("CONFLICT", {
-          data: { deliveryUncertain: true },
-          message:
-            "The delivery result is still being confirmed. Check Sent before deleting this draft.",
-        });
-      }
+      )
+      .limit(1);
+    if (pendingSend !== undefined) {
+      throw new ORPCError("CONFLICT", {
+        data: { deliveryUncertain: true },
+        message:
+          "The delivery result is still being confirmed. Check Sent before deleting this draft.",
+      });
     }
     const records = await tx
       .delete(managedMailMessage)
       .where(
         and(
           eq(managedMailMessage.mailboxId, input.mailboxId),
-          eq(managedMailMessage.providerMessageId, input.draftId),
+          eq(managedMailMessage.id, existing.id),
           eq(managedMailMessage.mailboxState, "draft")
         )
       )

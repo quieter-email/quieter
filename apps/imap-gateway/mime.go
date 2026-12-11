@@ -20,6 +20,7 @@ const (
 )
 
 var invalidMIME = no("CANNOT", "Stored message MIME could not be read")
+var mimeHeaderLimit = no("LIMIT", "Message exceeds the header size limit")
 
 type mimeLimits struct {
 	parts int
@@ -38,7 +39,7 @@ func (l *mimeLimits) check(header textproto.Header, depth int) error {
 		}
 		size += len(raw)
 		if size > maxHeaderSize {
-			return no("LIMIT", "Message exceeds the header size limit")
+			return mimeHeaderLimit
 		}
 	}
 	return nil
@@ -59,13 +60,69 @@ func embeddedMessage(media string) bool {
 	return media == "message/rfc822" || media == "message/global"
 }
 
-func structure(rawHeader textproto.Header, body io.Reader, parent string, depth int, limits *mimeLimits) (imap.BodyStructure, error) {
+func readMIMEHeader(source io.Reader) (textproto.Header, *bufio.Reader, error) {
+	limited := &io.LimitedReader{R: source, N: maxHeaderSize + 2}
+	reader := bufio.NewReader(limited)
+	header, err := textproto.ReadHeader(reader)
+	if err != nil && limited.N == 0 {
+		err = mimeHeaderLimit
+	}
+	limited.N = maxMIMEBytes
+	return header, reader, err
+}
+
+type mimePart struct {
+	header gomessage.Header
+	body   io.Reader
+	media  string
+	params map[string]string
+	depth  int
+}
+
+func (limits *mimeLimits) part(rawHeader textproto.Header, body io.Reader, parent string, depth int) (*mimePart, error) {
 	if err := limits.check(rawHeader, depth); err != nil {
 		return nil, err
 	}
 	header := gomessage.Header{Header: rawHeader}
 	media, params := mediaType(header, parent)
-	primary, subtype, _ := strings.Cut(media, "/")
+	return &mimePart{header: header, body: body, media: media, params: params, depth: depth}, nil
+}
+
+func (part mimePart) nextPart(reader *textproto.MultipartReader, limits *mimeLimits) (*mimePart, error) {
+	next, err := reader.NextPart()
+	if err != nil {
+		return nil, nil
+	}
+	return limits.part(next.Header, next, part.media, part.depth+1)
+}
+
+func (part mimePart) withEmbeddedMessage(limits *mimeLimits, visit func(*mimePart) error) (lines int64, readable bool, err error) {
+	entity, err := gomessage.New(part.header, part.body)
+	if err != nil {
+		return 0, false, nil
+	}
+	decoded := &countedBody{Reader: entity.Body, countLines: true}
+	header, reader, err := readMIMEHeader(decoded)
+	if err == mimeHeaderLimit {
+		return 0, false, err
+	}
+	if err != nil {
+		return 0, false, nil
+	}
+	child, err := limits.part(header, reader, "", part.depth+1)
+	if err != nil {
+		return 0, false, err
+	}
+	if err := visit(child); err != nil {
+		return 0, false, err
+	}
+	_, _ = io.Copy(io.Discard, reader)
+	return decoded.lines, !decoded.readFailed, nil
+}
+
+func (entity mimePart) structure(limits *mimeLimits) (imap.BodyStructure, error) {
+	header := entity.header
+	primary, subtype, _ := strings.Cut(entity.media, "/")
 	if subtype == "" {
 		primary, subtype = "application", "octet-stream"
 	}
@@ -81,17 +138,20 @@ func structure(rawHeader textproto.Header, body io.Reader, parent string, depth 
 	}
 	location := header.Get("Content-Location")
 	if primary == "multipart" {
-		counter := &countedBody{Reader: body}
+		counter := &countedBody{Reader: entity.body}
 		out := &imap.BodyStructureMultiPart{Subtype: subtype, Extended: &imap.BodyStructureMultiPartExt{
-			Params: params, Disposition: disposition, Language: languages, Location: location,
+			Params: entity.params, Disposition: disposition, Language: languages, Location: location,
 		}}
-		reader := textproto.NewMultipartReader(counter, params["boundary"])
+		reader := textproto.NewMultipartReader(counter, entity.params["boundary"])
 		for {
-			part, err := reader.NextPart()
+			part, err := entity.nextPart(reader, limits)
 			if err != nil {
+				return nil, err
+			}
+			if part == nil {
 				break
 			}
-			child, err := structure(part.Header, part, media, depth+1, limits)
+			child, err := part.structure(limits)
 			if err != nil {
 				return nil, err
 			}
@@ -104,39 +164,32 @@ func structure(rawHeader textproto.Header, body io.Reader, parent string, depth 
 		return opaqueBodyStructure(counter.size), nil
 	}
 	part := &imap.BodyStructureSinglePart{
-		Type: primary, Subtype: subtype, Params: params, ID: header.Get("Content-ID"),
+		Type: primary, Subtype: subtype, Params: entity.params, ID: header.Get("Content-ID"),
 		Description: header.Get("Content-Description"), Encoding: header.Get("Content-Transfer-Encoding"),
 		Extended: &imap.BodyStructureSinglePartExt{Disposition: disposition, Language: languages, Location: location},
 	}
 	if part.Encoding == "" {
 		part.Encoding = "7bit"
 	}
-	counter := &countedBody{Reader: body, countLines: primary == "text"}
-	if embeddedMessage(media) {
-		entity, err := gomessage.New(header, counter)
-		if err != nil {
-			_, _ = io.Copy(io.Discard, counter)
-			return opaqueBodyStructure(counter.size), nil
-		}
-		decoded := &countedBody{Reader: entity.Body, countLines: true}
-		reader := bufio.NewReader(decoded)
-		embedded, err := textproto.ReadHeader(reader)
-		if err != nil {
-			_, _ = io.Copy(io.Discard, counter)
-			return opaqueBodyStructure(counter.size), nil
-		}
-		child, err := structure(embedded, reader, "", depth+1, limits)
+	counter := &countedBody{Reader: entity.body, countLines: primary == "text"}
+	if embeddedMessage(entity.media) {
+		entity.body = counter
+		var message imap.BodyStructureMessageRFC822
+		lines, readable, err := entity.withEmbeddedMessage(limits, func(child *mimePart) error {
+			message.Envelope = imapserver.ExtractEnvelope(child.header.Header)
+			var err error
+			message.BodyStructure, err = child.structure(limits)
+			return err
+		})
 		if err != nil {
 			return nil, err
 		}
-		_, decodeErr := io.Copy(io.Discard, reader)
 		_, _ = io.Copy(io.Discard, counter)
-		if decodeErr != nil {
+		if !readable {
 			return opaqueBodyStructure(counter.size), nil
 		}
-		part.MessageRFC822 = &imap.BodyStructureMessageRFC822{
-			Envelope: imapserver.ExtractEnvelope(embedded), BodyStructure: child, NumLines: decoded.lines,
-		}
+		message.NumLines = lines
+		part.MessageRFC822 = &message
 	} else {
 		_, _ = io.Copy(io.Discard, counter)
 	}
@@ -157,6 +210,7 @@ func opaqueBodyStructure(size uint32) *imap.BodyStructureSinglePart {
 type countedBody struct {
 	io.Reader
 	countLines bool
+	readFailed bool
 	size       uint32
 	lines      int64
 }
@@ -164,6 +218,9 @@ type countedBody struct {
 func (r *countedBody) Read(buf []byte) (int, error) {
 	n, err := r.Reader.Read(buf)
 	r.size += uint32(n)
+	if err != nil && err != io.EOF {
+		r.readFailed = true
+	}
 	if r.countLines {
 		r.lines += int64(bytes.Count(buf[:n], []byte{'\n'}))
 	}

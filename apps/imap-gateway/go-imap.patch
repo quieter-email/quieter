@@ -1,0 +1,31 @@
+--- a/imapserver/search.go
++++ b/imapserver/search.go
+@@ -303 +303,6 @@
+-			criteria.And(&imap.SearchCriteria{Smaller: n})
++			if n == 0 {
++				// Zero means "unset" in SearchCriteria. SMALLER 0 is NOT ALL.
++				criteria.Not = append(criteria.Not, imap.SearchCriteria{})
++				break
++			}
++			criteria.And(&imap.SearchCriteria{Smaller: n})
+--- a/imapserver/fetch.go
++++ b/imapserver/fetch.go
+@@ -385 +385,11 @@
+-func (w *FetchResponseWriter) WriteBodySection(section *imap.FetchItemBodySection, size int64) io.WriteCloser {
++func (w *FetchResponseWriter) WriteBodySection(section *imap.FetchItemBodySection, size int64) io.WriteCloser {
++	w.writeBodySectionName(section)
++	return w.enc.Literal(size)
++}
++
++func (w *FetchResponseWriter) WriteMissingBodySection(section *imap.FetchItemBodySection) {
++	w.writeBodySectionName(section)
++	w.enc.Encoder.NIL()
++}
++
++func (w *FetchResponseWriter) writeBodySectionName(section *imap.FetchItemBodySection) {
+@@ -395,3 +405,2 @@
+-	enc.SP()
+-	return w.enc.Literal(size)
+-}
++	enc.SP()
++}

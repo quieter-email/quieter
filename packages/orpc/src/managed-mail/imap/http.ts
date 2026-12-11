@@ -14,10 +14,15 @@ import {
   listImapFolders,
   maxImapMessageBytes,
   readImapRevision,
-  readImapSnapshot,
+  readImapSnapshotPage,
   setImapSubscription,
 } from "./folders";
-import { appendImapDraft, readImapMime } from "./messages";
+import {
+  appendImapDraft,
+  maxImapHeaderBatch,
+  readImapHeaders,
+  readImapMime,
+} from "./messages";
 import type { AuthorizeImapWrite } from "./mutations";
 import {
   expungeImapMessages,
@@ -64,9 +69,24 @@ const requestSchema = z.discriminatedUnion("operation", [
   session.extend({ operation: z.literal("folders") }),
   session.extend({ operation: z.literal("logout") }),
   session.extend({ operation: z.literal("revision") }),
-  selected.extend({ operation: z.literal("snapshot") }),
+  selected.extend({
+    cursor: z
+      .object({
+        afterUid: uid,
+        revision: z.string().regex(/^\d{1,20}$/u),
+      })
+      .optional(),
+    operation: z.literal("snapshotPage"),
+  }),
   selected.extend({ operation: z.literal("mime"), uid }),
-  selected.extend({ operation: z.literal("header"), uid }),
+  selected.extend({
+    operation: z.literal("headers"),
+    uids: z
+      .array(uid)
+      .min(1)
+      .max(maxImapHeaderBatch)
+      .refine((values) => new Set(values).size === values.length),
+  }),
   selected.extend({
     flags,
     mode: z.enum(["add", "remove", "set"]),
@@ -227,22 +247,25 @@ export const handleManagedImapRequest = async (
           headers: noCache,
         });
       }
-      case "snapshot": {
-        return Response.json(await readImapSnapshot(actor, input.folder), {
-          headers: noCache,
-        });
+      case "snapshotPage": {
+        return Response.json(
+          await readImapSnapshotPage(actor, input.folder, input.cursor),
+          { headers: noCache }
+        );
       }
       case "revision": {
         return Response.json(await readImapRevision(actor), {
           headers: noCache,
         });
       }
-      case "mime":
-      case "header": {
-        const bytes = await readImapMime(actor, {
-          ...input,
-          headerOnly: input.operation === "header",
-        });
+      case "headers": {
+        const result = await readImapHeaders(actor, input);
+        const current = await authorizeManagedImapSession({ sessionToken });
+        assertImapFolderAccess(current, input.folder);
+        return Response.json(result, { headers: noCache });
+      }
+      case "mime": {
+        const bytes = await readImapMime(actor, input);
         const current = await authorizeManagedImapSession({ sessionToken });
         assertImapFolderAccess(current, input.folder);
         return new Response(new Uint8Array(bytes), {

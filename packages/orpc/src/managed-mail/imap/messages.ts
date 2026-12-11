@@ -14,11 +14,12 @@ import {
   parseRawMailMessage,
   parseRawMailSender,
 } from "@quieter/mail/raw-message";
-import { and, eq } from "drizzle-orm";
+import { and, eq, inArray, sql } from "drizzle-orm";
 
 import { saveManagedDraft } from "../messages/drafts";
 import {
   getRawMailObjectReference,
+  readMailObjectPayload,
   readRawMailObject,
 } from "../messages/raw-object";
 import { findManagedReplyThread } from "../messages/reply-thread";
@@ -39,8 +40,16 @@ const draftHeaderNames = new Set(
   )
 );
 const maxImapHeaderBytes = 256 * 1024;
+const initialImapHeaderBytes = 8 * 1024;
+export const maxImapHeaderBatch = 16;
 
 const findMimeHeaderBoundary = (bytes: Buffer) => {
+  if (bytes[0] === 10) {
+    return { bodyStart: 1, separatorStart: 0 };
+  }
+  if (bytes[0] === 13 && bytes[1] === 10) {
+    return { bodyStart: 2, separatorStart: 0 };
+  }
   const lf = bytes.indexOf("\n\n");
   const crlf = bytes.indexOf("\n\r\n");
   const end = lf === -1 || (crlf !== -1 && crlf < lf) ? crlf : lf;
@@ -49,15 +58,17 @@ const findMimeHeaderBoundary = (bytes: Buffer) => {
   }
   return {
     bodyStart: end + (end === crlf ? 3 : 2),
-    headerEnd: bytes[end - 1] === 13 ? end - 1 : end,
+    separatorStart: end + 1,
   };
 };
 
 const stripPrivateDraftHeaders = (raw: Uint8Array) => {
   const bytes = Buffer.from(raw.buffer, raw.byteOffset, raw.byteLength);
-  const boundary = findMimeHeaderBoundary(bytes);
-  const headerEnd = boundary?.headerEnd ?? bytes.length;
-  if ((boundary?.bodyStart ?? headerEnd) > maxImapHeaderBytes) {
+  const boundary = findMimeHeaderBoundary(
+    bytes.subarray(0, maxImapHeaderBytes)
+  );
+  const headerEnd = boundary?.separatorStart ?? bytes.length;
+  if ((boundary?.bodyStart ?? bytes.length) > maxImapHeaderBytes) {
     throw new ORPCError("PAYLOAD_TOO_LARGE", {
       message: "Draft headers exceed the IMAP limit.",
     });
@@ -83,28 +94,23 @@ const stripPrivateDraftHeaders = (raw: Uint8Array) => {
   if (!removed) {
     return bytes;
   }
-  const visibleHeaders = headers.join("");
   return Buffer.concat([
-    Buffer.from(
-      boundary === null
-        ? visibleHeaders
-        : visibleHeaders.replace(/\r?\n$/u, ""),
-      "latin1"
-    ),
+    Buffer.from(headers.join(""), "latin1"),
     bytes.subarray(headerEnd),
   ]);
 };
 
-const readLegacyMessageHeaders = async (
+const selectLegacyHeaderFields = async (
   mailboxId: string,
-  messageId: string
-) => {
-  const [record] = await db
+  messageIds: string[]
+) =>
+  await db
     .select({
       bcc: managedMailMessage.bcc,
       cc: managedMailMessage.cc,
       from: managedMailMessage.from,
       headers: managedMailMessage.headers,
+      id: managedMailMessage.id,
       inReplyTo: managedMailMessage.inReplyTo,
       messageId: managedMailMessage.messageHeaderId,
       references: managedMailMessage.references,
@@ -117,12 +123,19 @@ const readLegacyMessageHeaders = async (
     .where(
       and(
         eq(managedMailMessage.mailboxId, mailboxId),
-        eq(managedMailMessage.id, messageId)
+        inArray(managedMailMessage.id, messageIds),
+        sql`octet_length(concat_ws('', ${managedMailMessage.headers}::text,
+          ${managedMailMessage.bcc}, ${managedMailMessage.cc},
+          ${managedMailMessage.from}, ${managedMailMessage.inReplyTo},
+          ${managedMailMessage.messageHeaderId}, ${managedMailMessage.references},
+          ${managedMailMessage.replyTo}, ${managedMailMessage.subject},
+          ${managedMailMessage.to})) <= ${4 * maxImapHeaderBytes}`
       )
     );
-  if (record === undefined) {
-    throw new ORPCError("NOT_FOUND", { message: "Message not found." });
-  }
+
+const encodeLegacyMailHeader = (
+  record: Awaited<ReturnType<typeof selectLegacyHeaderFields>>[number]
+) => {
   const headers = record.headers.filter(
     ({ name, source }) => source !== "envelope" && /^[!-9;-~]+$/u.test(name)
   );
@@ -160,12 +173,11 @@ const readLegacyMessageHeaders = async (
   return result;
 };
 
-export const readImapMime = async (
+const selectImapRawRecords = async (
   actor: ImapMailboxActor,
-  input: { folder: ImapFolder; headerOnly?: boolean; uid: number }
-) => {
-  assertImapFolderAccess(actor, input.folder);
-  const [record] = await db
+  input: { folder: ImapFolder; uids: number[] }
+) =>
+  await db
     .select({
       id: managedMailMessage.id,
       rawObjectBucket: managedMailMessage.rawObjectBucket,
@@ -174,41 +186,138 @@ export const readImapMime = async (
       rawSizeBytes: managedMailMessage.rawSizeBytes,
       s3Bucket: managedMailMessage.s3Bucket,
       s3Key: managedMailMessage.s3Key,
+      uid: managedImapEntry.uid,
     })
     .from(managedImapEntry)
     .innerJoin(managedMailMessage, imapEntryMessageJoin)
-    .where(imapFolderCondition(actor.mailboxId, input.folder, [input.uid]));
+    .where(imapFolderCondition(actor.mailboxId, input.folder, input.uids));
+
+export const readImapHeaders = async (
+  actor: ImapMailboxActor,
+  input: { folder: ImapFolder; uids: number[] }
+) => {
+  assertImapFolderAccess(actor, input.folder);
+  const records = await selectImapRawRecords(actor, input);
+  const recordsByUid = new Map(records.map((record) => [record.uid, record]));
+  const selected = input.uids.map((uid) => {
+    const record = recordsByUid.get(uid);
+    if (record === undefined) {
+      throw new ORPCError("NOT_FOUND", { message: "Message not found." });
+    }
+    return {
+      ...record,
+      object: getRawMailObjectReference(record),
+    };
+  });
+  const legacyIds = selected
+    .filter(({ object }) => object === null)
+    .map(({ id }) => id);
+  const legacyRecords =
+    legacyIds.length === 0
+      ? []
+      : await selectLegacyHeaderFields(actor.mailboxId, legacyIds);
+  const legacyHeaders = new Map(
+    legacyRecords.map((record) => [record.id, record])
+  );
+  const messages: { header: string; size: number; uid: number }[] = [];
+  for (let index = 0; index < selected.length; index += 4) {
+    const batch = selected.slice(index, index + 4);
+    const headers = await Promise.all(
+      batch.map(async (record) => {
+        const { object, uid } = record;
+        if (object === null) {
+          const fields = legacyHeaders.get(record.id);
+          if (fields === undefined) {
+            throw new ORPCError("PAYLOAD_TOO_LARGE", {
+              message:
+                "Message headers exceed the IMAP limit or no longer exist.",
+            });
+          }
+          const raw = encodeLegacyMailHeader(fields);
+          const header =
+            input.folder === "Drafts" ? stripPrivateDraftHeaders(raw) : raw;
+          // Without an original, the recoverable header is the size estimate.
+          return {
+            header: header.toString("base64"),
+            size: header.length,
+            uid,
+          };
+        }
+        let payload = await readMailObjectPayload(object, {
+          prefixBytes: initialImapHeaderBytes,
+        });
+        let prefix = Buffer.from(
+          payload.bytes.buffer,
+          payload.bytes.byteOffset,
+          payload.bytes.byteLength
+        );
+        let boundary = findMimeHeaderBoundary(prefix);
+        if (
+          boundary === null &&
+          prefix.length === initialImapHeaderBytes &&
+          (payload.totalBytes ?? Infinity) > prefix.length
+        ) {
+          payload = await readMailObjectPayload(object, {
+            prefixBytes: maxImapHeaderBytes,
+          });
+          prefix = Buffer.from(
+            payload.bytes.buffer,
+            payload.bytes.byteOffset,
+            payload.bytes.byteLength
+          );
+          boundary = findMimeHeaderBoundary(prefix);
+        }
+        if (
+          boundary === null &&
+          prefix.length >= maxImapHeaderBytes &&
+          (payload.totalBytes ?? Infinity) > prefix.length
+        ) {
+          throw new ORPCError("PAYLOAD_TOO_LARGE", {
+            message: "Message headers exceed the IMAP limit or are malformed.",
+          });
+        }
+        const rawHeader = prefix.subarray(
+          0,
+          boundary?.bodyStart ?? prefix.length
+        );
+        const header =
+          input.folder === "Drafts"
+            ? stripPrivateDraftHeaders(rawHeader)
+            : rawHeader;
+        const totalBytes = record.rawSizeBytes ?? payload.totalBytes;
+        if (totalBytes === undefined || totalBytes < prefix.length) {
+          throw new ORPCError("SERVICE_UNAVAILABLE", {
+            message: "The size of the original message is unavailable.",
+          });
+        }
+        return {
+          header: header.toString("base64"),
+          size: totalBytes - (rawHeader.length - header.length),
+          uid,
+        };
+      })
+    );
+    messages.push(...headers);
+  }
+  return { messages };
+};
+
+export const readImapMime = async (
+  actor: ImapMailboxActor,
+  input: { folder: ImapFolder; uid: number }
+) => {
+  assertImapFolderAccess(actor, input.folder);
+  const [record] = await selectImapRawRecords(actor, {
+    folder: input.folder,
+    uids: [input.uid],
+  });
   if (record === undefined) {
     throw new ORPCError("NOT_FOUND", { message: "Message not found." });
   }
   if (getRawMailObjectReference(record) === null) {
-    if (input.headerOnly === true) {
-      const headers = await readLegacyMessageHeaders(
-        actor.mailboxId,
-        record.id
-      );
-      return input.folder === "Drafts"
-        ? stripPrivateDraftHeaders(headers)
-        : headers;
-    }
     throw new ORPCError("SERVICE_UNAVAILABLE", {
       message: "The original MIME for this message is unavailable.",
     });
-  }
-  if (input.headerOnly === true) {
-    const prefix = Buffer.from(
-      await readRawMailObject(record, { prefixBytes: maxImapHeaderBytes })
-    );
-    const boundary = findMimeHeaderBoundary(prefix);
-    if (boundary === null && prefix.length >= maxImapHeaderBytes) {
-      throw new ORPCError("PAYLOAD_TOO_LARGE", {
-        message: "Message headers exceed the IMAP limit or are malformed.",
-      });
-    }
-    const headers = prefix.subarray(0, boundary?.bodyStart ?? prefix.length);
-    return input.folder === "Drafts"
-      ? stripPrivateDraftHeaders(headers)
-      : headers;
   }
   if ((record.rawSizeBytes ?? 0) > maxImapMessageBytes) {
     throw new ORPCError("PAYLOAD_TOO_LARGE", {

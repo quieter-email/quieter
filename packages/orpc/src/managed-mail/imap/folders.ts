@@ -10,7 +10,9 @@ import {
   managedImapSubscription,
   managedMailMessage,
 } from "@quieter/database/schema";
-import { and, asc, eq, inArray, sql } from "drizzle-orm";
+import { and, asc, eq, gt, inArray, sql } from "drizzle-orm";
+
+import { getRawMailObjectReference } from "../messages/raw-object";
 
 export const imapFolders = {
   Archive: { specialUse: "\\Archive", state: "done" },
@@ -29,7 +31,14 @@ export type ImapMailboxActor = {
 };
 
 export const maxImapMessageBytes = 10 * 1024 * 1024;
-const maxFolderMessages = 20_000;
+const snapshotPageSize = 2048;
+// An IMAP write must leave its destination selectable by the gateway.
+const maxFolderMessages = 32_768;
+
+type SnapshotCursor = {
+  afterUid: number;
+  revision: string;
+};
 
 export const imapEntryMessageJoin = and(
   eq(managedImapEntry.mailboxId, managedMailMessage.mailboxId),
@@ -178,10 +187,11 @@ export const imapMessageFlags = (
   ...(folder === "Drafts" ? ["\\Draft"] : []),
 ];
 
-export const selectImapSnapshot = async (
+const selectImapSnapshotPage = async (
   tx: DatabaseTransaction,
   actor: ImapMailboxActor,
-  folder: ImapFolder
+  folder: ImapFolder,
+  cursor?: SnapshotCursor
 ) => {
   const [state] = await tx
     .select({
@@ -202,6 +212,12 @@ export const selectImapSnapshot = async (
       message: "Folder is unavailable.",
     });
   }
+  const revision = String(state.revision);
+  if (cursor !== undefined && cursor.revision !== revision) {
+    throw new ORPCError("CONFLICT", {
+      message: "The folder changed while it was being read.",
+    });
+  }
   const records = await tx
     .select({
       answered: managedImapEntry.answered,
@@ -209,18 +225,30 @@ export const selectImapSnapshot = async (
       flagged: managedImapEntry.flagged,
       internalDate: managedMailMessage.createdAt,
       isRead: managedMailMessage.isRead,
+      rawObjectBucket: managedMailMessage.rawObjectBucket,
+      rawObjectKey: managedMailMessage.rawObjectKey,
+      rawObjectProvider: managedMailMessage.rawObjectProvider,
+      s3Bucket: managedMailMessage.s3Bucket,
+      s3Key: managedMailMessage.s3Key,
       size: managedMailMessage.rawSizeBytes,
       uid: managedImapEntry.uid,
     })
     .from(managedImapEntry)
     .innerJoin(managedMailMessage, imapEntryMessageJoin)
-    .where(imapFolderCondition(actor.mailboxId, folder))
+    .where(
+      and(
+        imapFolderCondition(actor.mailboxId, folder),
+        gt(managedImapEntry.uid, cursor?.afterUid ?? 0)
+      )
+    )
     .orderBy(asc(managedImapEntry.uid))
-    .limit(maxFolderMessages + 1);
-  if (records.length > maxFolderMessages) {
-    throw new ORPCError("TOO_MANY_REQUESTS", {
-      message: "Folder exceeds the current IMAP size limit.",
-    });
+    .limit(snapshotPageSize + 1);
+  const nextAfterUid =
+    records.length > snapshotPageSize
+      ? records[snapshotPageSize - 1].uid
+      : undefined;
+  if (nextAfterUid !== undefined) {
+    records.pop();
   }
   const permanentFlags = actor.canWrite
     ? ["\\Seen", "\\Answered", "\\Flagged"]
@@ -232,25 +260,32 @@ export const selectImapSnapshot = async (
     messages: records.map((record) => ({
       flags: imapMessageFlags(folder, record),
       internalDate: record.internalDate.toISOString(),
-      size: folder === "Drafts" ? null : record.size,
+      size:
+        folder === "Drafts" || getRawMailObjectReference(record) === null
+          ? null
+          : record.size,
       uid: record.uid,
     })),
+    nextAfterUid,
     permanentFlags,
     readOnly: !actor.canWrite,
-    revision: String(state.revision),
+    revision,
     uidNext: state.nextUid,
     uidValidity: state.uidValidity,
   };
 };
 
-export const readImapSnapshot = async (
+export const readImapSnapshotPage = async (
   actor: ImapMailboxActor,
-  folder: ImapFolder
+  folder: ImapFolder,
+  cursor?: SnapshotCursor
 ) => {
   assertImapFolderAccess(actor, folder);
-  await prepareImapMailbox(actor.mailboxId);
+  if (cursor === undefined) {
+    await prepareImapMailbox(actor.mailboxId);
+  }
   return await db.transaction(
-    async (tx) => await selectImapSnapshot(tx, actor, folder),
+    async (tx) => await selectImapSnapshotPage(tx, actor, folder, cursor),
     { accessMode: "read only", isolationLevel: "repeatable read" }
   );
 };

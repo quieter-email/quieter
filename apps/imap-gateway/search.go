@@ -31,11 +31,11 @@ type searchWork struct {
 
 type searchMessage struct {
 	selectedMessage
-	work    *searchWork
-	rawSize int64
-	header  *gomessage.Header
-	body    io.Reader
-	text    *searchText
+	work     *searchWork
+	metadata *headerMetadata
+	header   *gomessage.Header
+	body     io.Reader
+	text     *searchText
 }
 
 type searchText struct {
@@ -180,22 +180,19 @@ func (msg *searchMessage) matches(criteria *imap.SearchCriteria) (bool, error) {
 		}
 	}
 	if criteria.Larger != 0 || criteria.Smaller != 0 {
-		var size int64
-		if msg.Size != nil {
-			size = *msg.Size
-		} else {
-			if err := msg.load("mime"); err != nil {
+		if msg.Size == nil {
+			if err := msg.loadMetadata(); err != nil {
 				return false, err
 			}
-			size = msg.rawSize
 		}
+		size := *msg.Size
 		if (criteria.Larger != 0 && size <= criteria.Larger) || (criteria.Smaller != 0 && size >= criteria.Smaller) {
 			return false, nil
 		}
 	}
 	hasSentDate := !criteria.SentSince.IsZero() || !criteria.SentBefore.IsZero()
 	if hasSentDate || len(criteria.Header) != 0 {
-		if err := msg.load("header"); err != nil {
+		if err := msg.load(false); err != nil {
 			return false, err
 		}
 	}
@@ -240,7 +237,7 @@ func (msg *searchMessage) matches(criteria *imap.SearchCriteria) (bool, error) {
 	if len(criteria.Body)+len(criteria.Text) == 0 {
 		return true, nil
 	}
-	if err := msg.load("mime"); err != nil {
+	if err := msg.load(true); err != nil {
 		return false, err
 	}
 	if msg.text == nil {
@@ -262,8 +259,41 @@ func (msg *searchMessage) matches(criteria *imap.SearchCriteria) (bool, error) {
 	return true, nil
 }
 
-func (msg *searchMessage) load(operation string) error {
-	fullContent := operation == "mime"
+func (work *searchWork) admitTransfer() error {
+	if work.slot {
+		return nil
+	}
+	select {
+	case work.session.mail.mimeWork <- struct{}{}:
+		work.slot = true
+		return nil
+	default:
+		return no("LIMIT", "Too many message transfers. Try again shortly.")
+	}
+}
+
+func (msg *searchMessage) loadMetadata() error {
+	if msg.metadata != nil {
+		return nil
+	}
+	work := msg.work
+	if err := work.admitTransfer(); err != nil {
+		return err
+	}
+	headers, err := work.session.messageHeaders(work.ctx, []imap.UID{msg.UID})
+	if err != nil {
+		return err
+	}
+	work.bytes += len(headers[0].Header)
+	if work.bytes > maxCommandMIMEBytes {
+		return workLimit
+	}
+	msg.metadata = &headers[0]
+	msg.Size = msg.metadata.Size
+	return nil
+}
+
+func (msg *searchMessage) load(fullContent bool) error {
 	if msg.body != nil || (!fullContent && msg.header != nil) {
 		return nil
 	}
@@ -271,21 +301,25 @@ func (msg *searchMessage) load(operation string) error {
 	if fullContent && (work.contentReads >= maxContentSearch || (msg.Size != nil && *msg.Size > int64(maxCommandMIMEBytes-work.bytes))) {
 		return workLimit
 	}
-	if !work.slot {
-		select {
-		case work.session.mail.mimeWork <- struct{}{}:
-			work.slot = true
-		default:
-			return no("LIMIT", "Too many message transfers. Try again shortly.")
+	var raw []byte
+	if fullContent {
+		if err := work.admitTransfer(); err != nil {
+			return err
 		}
-	}
-	raw, err := work.session.messageContent(work.ctx, operation, msg.UID)
-	if err != nil {
-		return err
-	}
-	work.bytes += len(raw)
-	if work.bytes > maxCommandMIMEBytes {
-		return workLimit
+		var err error
+		raw, err = work.session.messageContent(work.ctx, msg.UID)
+		if err != nil {
+			return err
+		}
+		work.bytes += len(raw)
+		if work.bytes > maxCommandMIMEBytes {
+			return workLimit
+		}
+	} else {
+		if err := msg.loadMetadata(); err != nil {
+			return err
+		}
+		raw = msg.metadata.Header
 	}
 	reader := bufio.NewReader(bytes.NewReader(raw))
 	header, err := textproto.ReadHeader(reader)
@@ -298,7 +332,8 @@ func (msg *searchMessage) load(operation string) error {
 	msg.header = &gomessage.Header{Header: header}
 	if fullContent {
 		work.contentReads++
-		msg.rawSize = int64(len(raw))
+		size := int64(len(raw))
+		msg.Size = &size
 		msg.body = reader
 	}
 	return nil
