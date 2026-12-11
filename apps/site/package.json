@@ -12,8 +12,7 @@
   },
   "scripts": {
     "build": "vp build",
-    "dev": "vp dev --host 127.0.0.1 --port 3001 --strictPort --configLoader native",
-    "generate:home-background": "node scripts/generate-home-background.ts"
+    "dev": "vp dev --host 127.0.0.1 --port 3001 --strictPort --configLoader native"
   },
   "dependencies": {
     "@hugeicons/core-free-icons": "catalog:",

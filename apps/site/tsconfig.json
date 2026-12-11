@@ -8,7 +8,6 @@
   "include": [
     "src/**/*.ts",
     "src/**/*.tsx",
-    "scripts/**/*.ts",
     "cloudflare.config.ts",
     "vite.config.ts"
   ]
