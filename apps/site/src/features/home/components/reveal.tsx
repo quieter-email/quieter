@@ -13,6 +13,7 @@ const motionElements = {
   span: m.span,
 };
 
+const ENTRANCE_DURATION = 0.6;
 const EASE = [0.215, 0.61, 0.355, 1] as const;
 
 const entranceVariants = {
@@ -71,7 +72,7 @@ export const Reveal = ({
       initial="hidden"
       transition={{
         delay: reduced === true ? 0 : delay,
-        duration: reduced === true ? 0 : 0.45,
+        duration: reduced === true ? 0 : ENTRANCE_DURATION,
         ease: EASE,
       }}
       variants={variants}
@@ -97,7 +98,7 @@ export const RevealChild = ({
       {...props}
       className={cn("home-reveal", className)}
       transition={{
-        duration: reduced === true ? 0 : 0.45,
+        duration: reduced === true ? 0 : ENTRANCE_DURATION,
         ease: EASE,
       }}
       variants={entranceVariants}
