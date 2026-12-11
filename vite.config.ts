@@ -115,7 +115,7 @@ export default defineConfig({
         files: [
           "apps/web/src/routes/api/**/*.{js,mjs,cjs,jsx,ts,mts,cts,tsx}",
           "packages/mail/src/**/*.ts",
-          "packages/orpc/src/client.ts",
+          "packages/orpc-client/src/client.ts",
           "packages/orpc/src/context.ts",
           "packages/orpc/src/routers/**/*.ts",
           "packages/orpc/src/server.ts",

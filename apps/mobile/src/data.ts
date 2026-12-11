@@ -13,6 +13,8 @@ export const createMobileDataClient = ({
   headers: () => Record<string, string> | Promise<Record<string, string>>;
 }) => {
   const rpc = createOrpcClient({
+    fetch: async (input, init) =>
+      await globalThis.fetch(input, { ...init, credentials: "omit" }),
     headers,
     url: new URL("/api/orpc", apiOrigin),
   });

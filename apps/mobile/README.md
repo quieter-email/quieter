@@ -33,6 +33,6 @@ Keep React, React Native, Gesture Handler, Reanimated, and Worklets aligned with
 
 ## Product integration
 
-`createMobileDataClient` accepts the API origin and a header callback bound to one signed-in session. Its typed oRPC client, TanStack Query utilities, and retry defaults also power the web and desktop apps. Pass its `queryClient` to `QueryClientProvider`, include `mailboxId` in every mailbox query input, and discard that client when the session ends. The blank root view boots without a data client.
+`createMobileDataClient` accepts the API origin and a header callback bound to one signed-in session. Requests use those headers with the native cookie jar disabled. Its typed oRPC client, TanStack Query utilities, and retry defaults also power the web and desktop apps. Pass its `queryClient` to `QueryClientProvider`, include `mailboxId` in every mailbox query input, and discard that client when the session ends. The blank root view boots without a data client.
 
 Use the [responsive mail baseline](../../docs/responsive-mail.md) for search, selection, and message actions. `@quieter/orpc-client` carries the shared transport and infers procedure types from the existing server router at compile time. Keep credentials and provider access behind the server boundary.

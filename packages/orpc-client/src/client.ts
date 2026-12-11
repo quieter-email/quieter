@@ -90,7 +90,11 @@ const wrapBatchErrorFetch =
       index,
       status: response.status,
     }));
-    return Response.json(items, { status: 200 });
+    // oxlint-disable-next-line unicorn/prefer-response-static-json -- React Native's Response lacks the static json method.
+    return new Response(JSON.stringify(items), {
+      headers: { "content-type": "application/json" },
+      status: 200,
+    });
   };
 
 export const createOrpcClient = (options?: {
