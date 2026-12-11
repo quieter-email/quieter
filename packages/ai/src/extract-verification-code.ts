@@ -79,6 +79,7 @@ export const extractMailVerificationCode = async ({
   const abortSignal = AbortSignal.timeout(10_000);
   try {
     const payload = await runBilledAiRequest({
+      abortSignal,
       billing,
       maximumCostUsd: requestBudget.maximumCostUsd,
       run: async () => {

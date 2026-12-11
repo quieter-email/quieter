@@ -93,6 +93,7 @@ export type AiRequestDiagnostics = {
 };
 
 export const runBilledAiRequest = async <Result>(input: {
+  abortSignal?: AbortSignal;
   billing: AiBillingContext;
   maximumCostUsd?: number;
   onDiagnostics?: (diagnostics: AiRequestDiagnostics) => void;
@@ -128,13 +129,23 @@ export const runBilledAiRequest = async <Result>(input: {
   };
   try {
     recordStage("admission");
+    input.abortSignal?.throwIfAborted();
     const providerAdmission = aiProviderAdmission();
-    await providerAdmission?.reserve();
+    if (providerAdmission !== undefined) {
+      await providerAdmission.reserve();
+      input.abortSignal?.throwIfAborted();
+    }
     const reservationId = await reserveAiCreditUsage(
       input.billing,
       input.maximumCostUsd
     );
     recordStage(null);
+    if (input.abortSignal?.aborted === true) {
+      recordStage("release");
+      await releaseAiCreditUsage(reservationId);
+      recordStage(null);
+      input.abortSignal.throwIfAborted();
+    }
     try {
       recordStage("provider");
       input.onProviderStart?.();
@@ -217,9 +228,9 @@ export const createAiBillingMiddleware = (
       ) => number)
 ): LanguageModelMiddleware => ({
   specificationVersion: "v4",
-  wrapGenerate: async ({ doGenerate, params }) => {
-    params.abortSignal?.throwIfAborted();
-    return await runBilledAiRequest({
+  wrapGenerate: async ({ doGenerate, params }) =>
+    await runBilledAiRequest({
+      abortSignal: params.abortSignal,
       billing,
       maximumCostUsd:
         typeof maximumCostUsd === "function"
@@ -234,8 +245,7 @@ export const createAiBillingMiddleware = (
           result,
         };
       },
-    });
-  },
+    }),
   wrapStream: async ({ doStream, params }) => {
     params.abortSignal?.throwIfAborted();
     const reservationId = await reserveAiCreditUsage(
@@ -244,6 +254,10 @@ export const createAiBillingMiddleware = (
         ? maximumCostUsd(params)
         : maximumCostUsd
     );
+    if (params.abortSignal?.aborted === true) {
+      await releaseAiCreditUsage(reservationId);
+      params.abortSignal.throwIfAborted();
+    }
     try {
       onProviderStart?.();
       const result = await doStream();

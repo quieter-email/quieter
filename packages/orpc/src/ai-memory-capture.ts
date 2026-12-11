@@ -679,7 +679,7 @@ const captureBootstrapDirection = async (input: {
   const parsedCursor =
     cursor === null ? null : managedCursorSchema.parse(JSON.parse(cursor));
   const rows = await db
-    .select()
+    .select({ id: managedMailMessage.id, sentAt: managedMailMessage.sentAt })
     .from(managedMailMessage)
     .where(
       and(

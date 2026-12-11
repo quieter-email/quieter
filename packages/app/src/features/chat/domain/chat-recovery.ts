@@ -2,7 +2,10 @@ import {
   CHAT_PROMPT_MAX_LENGTH,
   chatMailContextSchema,
 } from "@quieter/ai/chat-context";
-import { chatModelSchema } from "@quieter/ai/chat-models";
+import {
+  chatModelSchema,
+  retiredChatModelSchema,
+} from "@quieter/ai/chat-models";
 import { mailCategorySchema } from "@quieter/mail/data-plane";
 import { z } from "zod";
 
@@ -18,14 +21,18 @@ const contextItem = z.object({
 const draftSchema = z.object({
   attached: z.array(contextItem),
   dismissed: z.array(z.string()),
-  model: chatModelSchema.or(z.literal("auto")),
+  model: chatModelSchema
+    .or(z.literal("auto"))
+    .or(retiredChatModelSchema.transform(() => "auto" as const)),
   text: z.string(),
 });
 const queuedSchema = z.object({
   category: mailCategorySchema,
   context: chatMailContextSchema,
   id: z.string(),
-  model: chatModelSchema.optional(),
+  model: chatModelSchema
+    .or(retiredChatModelSchema.transform((): undefined => undefined))
+    .optional(),
   text: z.string().min(1).max(CHAT_PROMPT_MAX_LENGTH),
 });
 const journalSchema = z.object({

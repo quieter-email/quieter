@@ -74,9 +74,9 @@ export const generateOpenRouterTranscription = async (input: {
     : timeout;
   try {
     const payload = await runBilledAiRequest({
+      abortSignal: signal,
       billing: input.billing,
       run: async () => {
-        signal.throwIfAborted();
         // The browser transport may send a data URL; only the payload after the
         // comma is valid base64 audio data.
         const { audioBase64 } = input;

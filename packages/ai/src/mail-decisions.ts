@@ -70,6 +70,7 @@ export const runMailDecisions = async ({
     billing
   );
   const payload = await runBilledAiRequest({
+    abortSignal: signal,
     billing,
     maximumCostUsd:
       requestBudget.maximumCostUsd * Object.keys(questions).length,
