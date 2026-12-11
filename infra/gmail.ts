@@ -18,8 +18,6 @@ import type { SecretBindings, SecretResources } from "./types";
 const processingSecretNames = [
   "CONNECTOR_TOKEN_ENCRYPTION_KEY",
   "GMAIL_BODY_ENCRYPTION_KEY",
-  "GOOGLE_CALENDAR_CLIENT_ID",
-  "GOOGLE_CALENDAR_CLIENT_SECRET",
   "LINEAR_CLIENT_ID",
   "LINEAR_CLIENT_SECRET",
   "NOTION_CLIENT_ID",

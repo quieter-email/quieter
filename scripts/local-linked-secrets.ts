@@ -2,7 +2,7 @@ import { readFile, writeFile } from "node:fs/promises";
 import { parseEnv } from "node:util";
 
 import { diagnoseLocalEnv, serializeEnvFile } from "@quieter/env/local-doctor";
-import { sstSecretNames } from "@quieter/env/sst-secrets";
+import { activeSstSecretNames } from "@quieter/env/sst-secrets";
 import { Resource } from "sst";
 
 if (!/^local-[a-z0-9-]+$/u.test(Resource.App.stage)) {
@@ -10,7 +10,7 @@ if (!/^local-[a-z0-9-]+$/u.test(Resource.App.stage)) {
 }
 const values = parseEnv(await readFile(".env.local", "utf-8"));
 const mapping = {
-  ...sstSecretNames,
+  ...activeSstSecretNames,
   QUIETER_LOCAL_WORKER_TOKEN: "LocalWorkerToken",
 };
 let count = 0;
