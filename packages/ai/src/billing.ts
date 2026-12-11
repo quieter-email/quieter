@@ -225,7 +225,7 @@ export const createAiBillingMiddleware = (
         params: Parameters<
           NonNullable<LanguageModelMiddleware["wrapGenerate"]>
         >[0]["params"]
-      ) => number)
+      ) => number | undefined)
 ): LanguageModelMiddleware => ({
   specificationVersion: "v4",
   wrapGenerate: async ({ doGenerate, params }) =>

@@ -145,12 +145,12 @@ export const createChatModel = (
               const bytes = new TextEncoder().encode(
                 JSON.stringify(params)
               ).length;
-              return (
-                ((bytes * 2 + 4096) * memoryLearningMaxPrice.prompt +
-                  (params.maxOutputTokens ?? 0) *
-                    memoryLearningMaxPrice.completion) /
-                1_000_000
-              );
+              return params.maxOutputTokens === undefined
+                ? undefined
+                : ((bytes * 2 + 4096) * memoryLearningMaxPrice.prompt +
+                    params.maxOutputTokens *
+                      memoryLearningMaxPrice.completion) /
+                    1_000_000;
             }
           : undefined
       ),
