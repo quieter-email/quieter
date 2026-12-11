@@ -82,14 +82,18 @@ export const calendarAvailabilityInputSchema = z
     try {
       const start = Temporal.Instant.from(input.start);
       const end = Temporal.Instant.from(input.end);
+      if (Temporal.Instant.compare(start, end) >= 0) {
+        return false;
+      }
+      // Saved booking windows can span 744 hours across a spring clock change.
+      if (Temporal.Instant.compare(end, start.add({ hours: 31 * 24 })) <= 0) {
+        return true;
+      }
       const latestEnd = start
         .toZonedDateTimeISO(input.timeZone)
         .add({ days: 31 })
         .toInstant();
-      return (
-        Temporal.Instant.compare(start, end) < 0 &&
-        Temporal.Instant.compare(end, latestEnd) <= 0
-      );
+      return Temporal.Instant.compare(end, latestEnd) <= 0;
     } catch {
       return false;
     }
