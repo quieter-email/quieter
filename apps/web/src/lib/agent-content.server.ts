@@ -14,9 +14,6 @@ import {
 
 const siteUrl = "https://quieter.email";
 
-// Bump when public page copy or the machine surfaces change.
-const contentLastUpdated = "2026-10-29";
-
 export const buildLlmsTxt = () => `# quieter
 
 > quieter is an email client that brings your Gmail, your team's shared
@@ -105,10 +102,7 @@ export const buildSitemapXml = () => {
   return `<?xml version="1.0" encoding="UTF-8"?>
 <urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
 ${publicPaths
-  .map(
-    (path) =>
-      `  <url><loc>${siteUrl}${path}</loc><lastmod>${contentLastUpdated}</lastmod></url>`
-  )
+  .map((path) => `  <url><loc>${siteUrl}${path}</loc></url>`)
   .join("\n")}
 </urlset>
 `;

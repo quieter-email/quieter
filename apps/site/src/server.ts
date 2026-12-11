@@ -1,5 +1,8 @@
 import { clientEnv } from "@quieter/app/env";
-import { withDocumentSecurityHeaders } from "@quieter/env/http";
+import {
+  prefersMarkdown,
+  withDocumentSecurityHeaders,
+} from "@quieter/env/http";
 import { prepareReportedEvent } from "@quieter/observability";
 import * as Sentry from "@sentry/cloudflare";
 import handler from "@tanstack/react-start/server-entry";
@@ -14,10 +17,7 @@ const site = {
       markdown !== undefined &&
       (request.method === "GET" || request.method === "HEAD");
     const response =
-      negotiatesMarkdown &&
-      (request.headers.get("accept") ?? "")
-        .toLowerCase()
-        .includes("text/markdown")
+      negotiatesMarkdown && prefersMarkdown(request)
         ? new Response(request.method === "HEAD" ? null : markdown, {
             headers: {
               "cache-control": "public, max-age=300",
