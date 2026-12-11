@@ -136,7 +136,8 @@ export const fetchMessagesPage = async ({
 };
 
 type RefreshOperation = {
-  authoritativePages?: Promise<ListMessagesPageResult>;
+  pages?: Promise<ListMessagesPageResult>;
+  prioritizeOverLiveSync?: boolean;
   signal: AbortSignal;
   assertCurrent: () => void;
   finish: () => void;
@@ -443,9 +444,8 @@ export const refreshLoadedMessagesPages = async (
       options,
       operation
     );
-    if (options.prioritizeOverLiveSync === true) {
-      operation.authoritativePages = refreshedPages;
-    }
+    operation.pages = refreshedPages;
+    operation.prioritizeOverLiveSync = options.prioritizeOverLiveSync;
     return await refreshedPages;
   } finally {
     operation.finish();
@@ -821,11 +821,24 @@ export const syncMessages = async (
   const operations = refreshOperations.get(queryClient);
   const key = JSON.stringify(queryKey);
   let activeRefresh = operations?.get(key);
-  while (activeRefresh?.authoritativePages !== undefined) {
-    await Promise.allSettled([activeRefresh.authoritativePages]);
-    signal?.throwIfAborted();
-    activeRefresh.signal.throwIfAborted();
-    activeRefresh = operations?.get(key);
+  if (activeRefresh?.prioritizeOverLiveSync === true) {
+    const session = new AbortController();
+    const unsubscribe = subscribeQuerySessionInvalidation(queryClient, () => {
+      session.abort();
+    });
+    try {
+      while (activeRefresh?.pages) {
+        await Promise.allSettled([activeRefresh.pages]);
+        signal?.throwIfAborted();
+        session.signal.throwIfAborted();
+        if (activeRefresh.signal.reason !== replacedRefresh) {
+          activeRefresh.signal.throwIfAborted();
+        }
+        activeRefresh = operations?.get(key);
+      }
+    } finally {
+      unsubscribe();
+    }
   }
   const operation = beginRefresh(queryClient, queryKey, signal);
   try {
