@@ -53,6 +53,7 @@ export const registerAccountTools = (
     account,
     context: () =>
       createOrpcContext({
+        mcpAccess: account.access,
         mcpUser: account,
         req: request,
         scheduleBackgroundTask,

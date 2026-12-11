@@ -15,6 +15,7 @@ fixtures.query.mockImplementation(
     await Promise.resolve({
       rows: [
         [
+          null,
           "client-a",
           "consent-a",
           fixtures.consentScopes,

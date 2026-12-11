@@ -1,4 +1,5 @@
 import { ORPCError } from "@orpc/server";
+import { filterMcpMailboxes } from "@quieter/auth/mcp";
 import { db } from "@quieter/database/client";
 import { user } from "@quieter/database/schema";
 import { eq } from "drizzle-orm";
@@ -180,6 +181,7 @@ export const mailboxProcedures = {
   listGmailUnreadCounts: protectedProcedure.route({ method: "GET" }).handler(
     async ({ context }) =>
       await listAccessibleGmailUnreadCounts({
+        mcpAccess: context.mcpAccess,
         signal: context.signal,
         userId: context.userId,
       })
@@ -199,8 +201,23 @@ export const mailboxProcedures = {
         getUserMailboxPreferences(context.userId),
         listAccessibleMailboxState({ userId: context.userId }),
       ]);
+      const { mcpAccess } = context;
+      let { groups } = mailboxState;
+      if (mcpAccess !== undefined && mcpAccess.mailboxes.kind !== "all") {
+        const allowed = filterMcpMailboxes(
+          mcpAccess,
+          groups.flatMap(({ mailboxes }) => mailboxes)
+        );
+        const ids = new Set(allowed.map(({ id }) => id));
+        groups = groups
+          .map((group) => ({
+            ...group,
+            mailboxes: group.mailboxes.filter(({ id }) => ids.has(id)),
+          }))
+          .filter(({ mailboxes }) => mailboxes.length > 0);
+      }
       const orderedGroups = applyMailboxSwitcherOrder(
-        mailboxState.groups,
+        groups,
         mailboxPreferences.mailboxSwitcherOrder
       );
       const allMailboxes: MailboxListItem[] = orderedGroups.flatMap(

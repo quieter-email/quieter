@@ -22,10 +22,32 @@ export const getMcpLoginForRequest = async (
   };
 };
 
+export const listMcpConsentMailboxes = async (userId: string) => {
+  const { listAccessibleMailboxState } = await import("@quieter/orpc/mailbox");
+  const { groups } = await listAccessibleMailboxState({ userId });
+  return groups.flatMap(({ mailboxes }) =>
+    mailboxes.map(({ displayName, emailAddress, id }) => ({
+      email: emailAddress,
+      id,
+      name: displayName,
+    }))
+  );
+};
+
 export const getMcpConsentForRequest = async (
   request: Request,
   authorizationRequest: string
-) => ({
-  consent: await getMcpConsentRequest(authorizationRequest),
-  user: await getSessionUserForRequest(request),
-});
+) => {
+  const user = await getSessionUserForRequest(request);
+  return {
+    consent:
+      user === null || user.needsOnboarding
+        ? null
+        : await getMcpConsentRequest(
+            authorizationRequest,
+            user.id,
+            listMcpConsentMailboxes
+          ),
+    user,
+  };
+};

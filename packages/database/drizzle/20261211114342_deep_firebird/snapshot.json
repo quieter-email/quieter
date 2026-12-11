@@ -1,0 +1,37 @@
+{
+  "type": "diff",
+  "version": "10",
+  "dialect": "postgres",
+  "id": "b890c2c7-79a7-4ac0-822d-f6e8f4ac9ddf",
+  "prevIds": ["24264752-f7f9-42aa-8f33-57001eff7a40"],
+  "footprints": [
+    {
+      "statementType": "add_column",
+      "statementTarget": ["column", "public", "oauthConsent", "mcpAccess"],
+      "writes": [
+        "s|col|public.oauthConsent.mcpAccess",
+        "n|col|public.oauthConsent.mcpAccess",
+        "e|col|public.oauthConsent.mcpAccess"
+      ],
+      "reads": ["n|tbl|public.oauthConsent", "n|sch|public"]
+    }
+  ],
+  "deltas": [
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "oauthConsent",
+        "name": "mcpAccess",
+        "type": "jsonb",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    }
+  ]
+}

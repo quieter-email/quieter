@@ -203,6 +203,20 @@ const destructiveLabelInput = z.object({
   addLabelIds: z.array(z.string()).optional(),
 });
 
+export const movesMailToSpam = (action: string, input: unknown): boolean => {
+  if (action === "mail.applyChanges") {
+    const { command } = mailChangeInput.parse(input);
+    return (
+      (command.kind === "move" && command.destination === "spam") ||
+      (command.kind === "set-labels" &&
+        command.addIds?.includes("SPAM") === true)
+    );
+  }
+  return (
+    destructiveLabelInput.parse(input).addLabelIds?.includes("SPAM") === true
+  );
+};
+
 export const getMailDeleteEffect = (action: string, input: unknown) => {
   if (action === "mail.applyChanges") {
     const { command, targets } = mailChangeInput.parse(input);

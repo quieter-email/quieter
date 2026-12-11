@@ -170,7 +170,7 @@ export const registerTransactionalMailDeliveryTools = (
       )
   );
 
-  if ("organizationId" in access) {
+  if ("organizationId" in access || access.mcpPermissions?.manage === false) {
     return;
   }
 

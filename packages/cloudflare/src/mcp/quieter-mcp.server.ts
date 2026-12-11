@@ -1,6 +1,7 @@
 import { createMcpHandler, McpServer } from "@modelcontextprotocol/server";
 import {
   getMcpAccount,
+  mcpAccountSchema,
   MCP_ACCOUNT_SCOPE,
   MCP_MAIL_SCOPE,
   MCP_OFFLINE_SCOPE,
@@ -11,7 +12,6 @@ import {
 import { MAX_SEND_PAYLOAD_BYTES } from "@quieter/mail/send";
 import { consumeRateLimit } from "@quieter/orpc/abuse-protection";
 import { withApiRateLimitHeaders } from "@quieter/orpc/http-rate-limits";
-import { z } from "zod";
 
 import { reportServerError } from "../public-http/runtime";
 import { registerAccountTools } from "./account.server";
@@ -23,21 +23,12 @@ import {
   withCors,
 } from "./transactional-mail-mcp.server";
 
-const accountSchema = z.object({
-  clientId: z.string(),
-  consentId: z.string(),
-  email: z.string(),
-  id: z.string(),
-  name: z.string(),
-  scope: z.enum([MCP_ACCOUNT_SCOPE, MCP_MAIL_SCOPE]),
-});
-
 const createAccountMcpHandler = (
   scheduleBackgroundTask?: (task: Promise<unknown>) => void
 ) =>
   createMcpHandler(
     ({ authInfo, requestInfo }) => {
-      const account = accountSchema.parse(authInfo?.extra);
+      const account = mcpAccountSchema.parse(authInfo?.extra);
       if (!requestInfo) {
         throw new Error("Missing MCP request context.");
       }
@@ -58,8 +49,12 @@ const createAccountMcpHandler = (
         scheduleBackgroundTask,
         webOrigin: new URL(mcpResourceUrl()).origin,
       });
-      if (account.scope === MCP_ACCOUNT_SCOPE) {
+      if (
+        account.scope === MCP_ACCOUNT_SCOPE &&
+        account.access.mailboxes.kind === "all"
+      ) {
         registerTransactionalMailTools(server, {
+          mcpPermissions: account.access.permissions,
           principal,
           userId: account.id,
         });
