@@ -2,6 +2,8 @@
 
 import { ORPCError } from "@orpc/client";
 import type { MailboxWorkspaceView } from "@quieter/app/features/mailbox/domain/mailbox-workspace-view";
+import type { MixedMailScope } from "@quieter/app/features/mailbox/domain/unified-inbox";
+import { useInboxContents } from "@quieter/app/features/settings/domain/mail-layout-setting";
 import { isExpectedClientError } from "@quieter/app/lib/client-error-reporting";
 import { toastError } from "@quieter/app/lib/error-toast";
 import { inboxRouteApi } from "@quieter/app/lib/route-apis";
@@ -508,6 +510,29 @@ export const useMailSearchFolder = () =>
   inboxRouteApi.useSearch({
     select: (search) => (search.query ? search.searchFolder : undefined),
   });
+
+export const useMailListScope = (
+  activeMailbox: MailCategory,
+  searchQuery: string,
+  provider?: "api" | "gmail" | "managed"
+) => {
+  const searchFolder = useMailSearchFolder();
+  const inboxContents = useInboxContents();
+  let scope: MailCategory | MixedMailScope = activeMailbox;
+  if (provider !== "api") {
+    if (searchQuery.trim() !== "") {
+      scope = searchFolder ?? "all";
+    } else if (activeMailbox === "inbox") {
+      scope = inboxContents;
+    }
+  }
+  return {
+    mixedScope:
+      scope === "all" || scope === "inbox-and-sent" ? scope : undefined,
+    scope,
+    searchFolder,
+  };
+};
 
 export const useMailWorkspaceRouteSearch = () => {
   const workspace = inboxRouteApi.useSearch({

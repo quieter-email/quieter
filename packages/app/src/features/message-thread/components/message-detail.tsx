@@ -5,6 +5,7 @@ import type {
   MailboxActions,
   MailboxPendingActions,
 } from "@quieter/app/features/mailbox/components/mailbox-action-handlers";
+import type { MixedMailScope } from "@quieter/app/features/mailbox/domain/unified-inbox";
 import { MessageView } from "@quieter/app/features/message-thread/components/message-view";
 import type { MessageViewProps } from "@quieter/app/features/message-thread/components/message-view-types";
 import type { MailboxCategory, MessageListItem } from "@quieter/app/lib/mail";
@@ -22,7 +23,7 @@ type MessageDetailProps = {
   focusOnOpen?: boolean;
   currentUserEmail?: string | null;
   isPending?: boolean;
-  isAllMailSearch?: boolean;
+  mixedScope?: MixedMailScope;
   mailboxActions: MailboxActions;
   mailboxId: string;
   mailboxProvider: "api" | "gmail" | "managed";
@@ -47,7 +48,7 @@ export const MessageDetail = ({
   focusOnOpen,
   currentUserEmail,
   isPending,
-  isAllMailSearch,
+  mixedScope,
   mailboxActions,
   onConversationOpened,
   onOpenConversation,
@@ -87,7 +88,7 @@ export const MessageDetail = ({
     messageContent = (
       <MessageView
         activeMailbox={activeMailbox}
-        isAllMailSearch={isAllMailSearch}
+        mixedScope={mixedScope}
         detailOnly={detailOnly}
         showDesktopBack={showDesktopBack}
         composeDemoMode={composeDemoMode}
