@@ -20,7 +20,7 @@ Apply these choices in hosts with cross-provider delegation. In T3 Code, confirm
 | Verification and non-critical tasks | `swarm workers`, `throwaway` | Astra |
 | Design and architecture comparisons | `architect runners`, `arena runners` | Use Opus first for frontend and design, Astra first for systems architecture. Use the other model for a second perspective. For a third direction, repeat the first model. |
 | Independent judge | `arena cross-judge pool` | Choose one judge from Astra and Opus. Prefer a different family from the parent. |
-| Full review panel | `interrogate reviewers` | Astra, Astra, Opus. Use three fresh, read-only reviewers in parallel. This gives two model families. |
+| Full review panel | `interrogate reviewers` | Run three fresh, read-only reviews in parallel, one each from GPT-6.3 Astra (`codex`), Gemini Neon (`antigravity`), and Claude Opus (`claudeAgent`). |
 | Expert second opinion | `expert consultation` | One read-only Astra consultation per task at `medium` or `high` when blocked on a hard design or debugging decision. This limit applies only to consultations. |
 | Rate limits and unavailability | `limit fallback` | Astra for Opus. If Astra itself is unavailable, follow the [model policy](models.md#handle-rate-limits-and-unavailability). |
 
@@ -41,7 +41,7 @@ When running outside T3 Code (without cross-provider delegation), use the active
 
 ## Discovery starting points
 
-T3 Code listed `codex` model `gpt-6.3-astra` and `claudeAgent` model `claude-opus-5-5` on 2026-12-11. Confirm access on each machine. These IDs follow the release preference above.
+On 2026-12-11, T3 Code listed `gpt-6.3-astra` for `codex`, `gemini-4-neon` for `antigravity`, and `claude-opus-5-5` for `claudeAgent`. Confirm access on each machine. These IDs follow the release preference above.
 
 The following entries apply to standalone clients. Confirm support and access before passing an explicit ID.
 
