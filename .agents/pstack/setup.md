@@ -17,7 +17,7 @@ Ask only for preferences the user has not already supplied. Prefer the native qu
 | Task choice | Role labels |
 | --- | --- |
 | Routine coding and fixes | `feature, refactoring`, `bug-fix`, `perf-issue`, `hillclimb` |
-| Frontend and UI implementation | `frontend` |
+| Frontend and product design | `frontend` |
 | Hard debugging and architecture | `hardest tasks` |
 | Code exploration and investigation | `how explorer`, `why investigators`, `reflect tooling` |
 | Writing, explanation, and judgment | `judgment and prose`, `how explainer`, `why synthesizer`, `reflect judgment, divergent, synthesizer` |
@@ -26,9 +26,9 @@ Ask only for preferences the user has not already supplied. Prefer the native qu
 | Design and review panels | `arena runners`, `architect runners`, `interrogate reviewers`, `arena cross-judge pool` |
 | Rate-limit fallback | `limit fallback` |
 
-In multi-provider hosts such as T3 Code, each task choice can target a distinct approved provider and model series. Keep heavy-usage models bounded to short read-only reviews or consultations, keep exploration and throwaway models off main thinking, and configure a frontier `limit fallback` model for rate-limit exhaustion.
+In multi-provider hosts such as T3 Code, each task choice can target a distinct approved provider and model series. Record which roles use `limit fallback` and what happens if the fallback itself is unavailable.
 
-Offer an optional `expert consultation` role when the user wants a stronger model for occasional second opinions. Ask which situations merit it and how many consultations a task may use. Keep it separate from implementation, verification, and panel models. This role stays disabled unless explicitly configured.
+Offer an optional `expert consultation` role when the user wants occasional second opinions. Ask which situations merit it and how many consultations a task may use. Count only consultations toward that limit, even if the same model handles other roles. This role stays disabled unless explicitly configured.
 
 Ask which models should handle those tasks in each requested harness. A choice of one model for everything fills every required role, including panel entries. Keep the optional expert disabled without an explicit consultation request. When the user says a model should handle most work, offer it as the default and ask only about exceptions. Preserve panel counts. Explain when the available models cannot provide different model families.
 

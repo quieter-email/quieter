@@ -74,7 +74,6 @@ const HeroPreview = () => {
 
   return (
     <Reveal className="home-hero-preview" delay={0.24} onMount>
-      <p className="mb-2 text-body-sm text-muted-fg">Product preview</p>
       {!reduced && desktop ? (
         <ScrollSettlingDesktopPreview>{preview}</ScrollSettlingDesktopPreview>
       ) : (

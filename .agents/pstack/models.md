@@ -11,9 +11,9 @@ Use this policy for every harness and role, including skills invoked directly. T
 
 Route specialized tasks to their dedicated roles when configured:
 
-- Route frontend and UI implementation (components, styling, layout, design-system work, visual polish, accessibility, and UI prototypes) to `frontend` instead of `feature, refactoring`.
+- Route frontend implementation and product design to `frontend`. This includes design exploration, UI prototypes, components, styling, layout, design-system work, visual polish, and accessibility.
 - Route disposable scripts, non-critical chores, and quick low-stakes checks to `throwaway` when configured.
-- Keep exploration and throwaway models (`how explorer`, `why investigators`, `reflect tooling`, `swarm workers`, `throwaway`) strictly off main thinking, core architecture, complex implementation, subtle debugging, security or isolation logic, and final review synthesis.
+- If a model is approved only for exploration or throwaway work, keep it within those roles. A general-purpose model can also perform those tasks.
 
 When neither repository preferences nor personal overrides configure a role, it inherits the parent in every harness, including Cursor. An unconfigured panel uses two `inherit-parent` entries. The cross-judge pool defaults to one `inherit-parent` entry. Preserve explicit panel sizes, including repeated models. Several agents using one model provide separate perspectives, not model diversity.
 
@@ -23,11 +23,10 @@ If an explicit model is rejected or unavailable, refresh discovery once and foll
 
 When a configured model hits a rate limit, quota cap, or temporary provider outage and no same-series successor is available:
 
-1. Check whether `limit fallback` is configured in repository preferences or personal overrides and is available in the active host.
-2. Route the affected run to the `limit fallback` model, preserve the saved preference for future runs, and disclose the fallback once.
-3. Never downgrade main thinking or frontend implementation onto an exploration or throwaway model when a frontier fallback is available.
-4. On a multi-model review or design panel, do not duplicate a model family already on the panel to cover a rate-limited seat. Substitute an unused approved frontier family when available, or run the reduced panel and report the missing model family.
-5. When no configured fallback is available, inherit the parent for that run and disclose the unavailable choice once. If a task requires different model families, report the missing review coverage rather than count inheritance as diversity.
+1. Resolve `limit fallback` using the usual preference order. Skip an unavailable fallback or one that already failed for this run.
+2. On a multi-model panel, preserve the configured seats that still work. If the fallback is unavailable or its family already has a seat, run the reduced panel and report the missing family.
+3. Otherwise, use the available fallback for this run. If none is available, inherit the parent when it can complete the work. If the parent is also unavailable, report the blocker.
+4. Disclose the substitution once. Keep the saved preference for future runs.
 
 Never change subscriptions, credentials, permissions, privacy restrictions, or the primary chat model, and never use an unapproved provider to fill a role.
 
@@ -53,8 +52,6 @@ Use any saved role-specific effort and speed before the general budget. Keep ver
 
 An `expert consultation` choice in repository preferences or personal overrides can supply a costlier second opinion without moving implementation or verification onto that model. This role is disabled when absent or explicitly inherited. Read its saved triggers, effort, and consultation limit before spawning it. Keep it disabled until its triggers and limit are set. Ask about missing limits during setup.
 
-Restrict heavy-usage models (such as Astra) to bounded, short, read-only consultations and single-pass reviews. Never assign them to long-running implementation, iterative debugging, hillclimbing, exploration, or retry loops.
-
 Give the expert one bounded, read-only question. The parent keeps implementation, testing, and follow-up work on their configured roles. A consultation cannot start more agents or a retry loop. Count consultations across the entire user task, including delegated work and resumed context. Honor any purpose-specific reservations within the allowance. Pass the remaining allowance in handoffs. Skip the consultation when its triggers do not apply. Report a missing expert rather than substitute another expensive model. A consultation count limits calls, not currency spend. Do not claim a hard monetary cap without native enforcement.
 
 ## Run post-work reviews
@@ -62,5 +59,5 @@ Give the expert one bounded, read-only question. The parent keeps implementation
 Scale review depth to the change. For genuinely complex changes (substantial new behavior, state or data-flow redesigns, migrations, security or isolation logic, infrastructure changes, or broad refactors with uncertain interactions), run the configured multi-model `interrogate reviewers` panel as a parallel, read-only pass when the active host supports cross-provider delegation.
 
 1. Launch each reviewer as a fresh, read-only child task over the diff and stated intent.
-2. Keep heavy-usage reviewers bounded to one single-pass review at their configured effort. Address findings on the configured implementation or frontend role rather than running follow-up loops on a heavy-usage reviewer.
-3. For routine and moderate changes, the implementing model decides what review, if any, the change needs. It may use any suitable approved model, such as GPT Sol, DeepSeek V4.1 Flash, GLM 5.3, or Grok 4.7; it may run one reviewer, several, or none. Small, well-verified edits such as copy, token, or spacing tweaks normally need no independent review. Do not run the full Opus, Astra, and Neon panel on non-complex work.
+2. Limit each reviewer to one pass. Address findings on the role that owns the affected work.
+3. For routine and moderate changes, the implementing model can choose a smaller review or skip it. Reserve the full panel for complex changes or an explicit request.

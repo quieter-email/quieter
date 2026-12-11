@@ -13,11 +13,15 @@ const motionElements = {
   span: m.span,
 };
 
+const HERO_DURATION = 1;
+const ENTRANCE_DURATION = 0.6;
 const EASE = [0.215, 0.61, 0.355, 1] as const;
 
 const entranceVariants = {
-  hidden: { transform: "translateY(8px)" },
+  hidden: { filter: "blur(8px)", opacity: 0, transform: "translateY(20px)" },
   visible: {
+    filter: "blur(0px)",
+    opacity: 1,
     transform: "translateY(0px)",
   },
 };
@@ -45,6 +49,7 @@ export const Reveal = ({
   ...props
 }: RevealProps) => {
   const reduced = useReducedMotion();
+  const duration = onMount ? HERO_DURATION : ENTRANCE_DURATION;
   const variants =
     stagger === undefined
       ? entranceVariants
@@ -69,7 +74,7 @@ export const Reveal = ({
       initial="hidden"
       transition={{
         delay: reduced === true ? 0 : delay,
-        duration: reduced === true ? 0 : 0.45,
+        duration: reduced === true ? 0 : duration,
         ease: EASE,
       }}
       variants={variants}
@@ -95,7 +100,7 @@ export const RevealChild = ({
       {...props}
       className={cn("home-reveal", className)}
       transition={{
-        duration: reduced === true ? 0 : 0.45,
+        duration: reduced === true ? 0 : ENTRANCE_DURATION,
         ease: EASE,
       }}
       variants={entranceVariants}
