@@ -2,7 +2,7 @@ import { z } from "zod";
 
 const calendarPreferencesSchema = z.object({
   defaultCalendarKey: z.string().nullable().default(null),
-  hiddenCalendarKeys: z.array(z.string()).max(100),
+  hiddenCalendarKeys: z.array(z.string()),
   sidebarCollapsed: z.boolean().default(false),
 });
 

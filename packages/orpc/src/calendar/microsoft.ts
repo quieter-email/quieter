@@ -427,7 +427,11 @@ const eventChanges = (
       zone = time.timeZone;
       let start = calendarInstantToWallTime(time.start, zone);
       let end = calendarInstantToWallTime(time.end, zone);
-      if (!current && (changes.recurrence?.length ?? 0) === 0) {
+      if (
+        !current?.seriesMasterId &&
+        !current?.recurrence &&
+        (changes.recurrence?.length ?? 0) === 0
+      ) {
         const losesPrecision = [start, end].some((wallTime, index) => {
           const [date, wallClock] = wallTime.split("T");
           try {
