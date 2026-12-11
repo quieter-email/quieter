@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"context"
+	"iter"
 	"slices"
 	"strings"
 	"time"
@@ -29,6 +30,7 @@ type fetchData struct {
 func (s *session) Fetch(w *imapserver.FetchWriter, set imap.NumSet, options *imap.FetchOptions) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	defer s.discardPending()
 	if len(options.BinarySection)+len(options.BinarySectionSize) != 0 || options.ModSeq {
 		return bad("Unsupported FETCH item")
 	}
@@ -53,26 +55,39 @@ func (s *session) Fetch(w *imapserver.FetchWriter, set imap.NumSet, options *ima
 	needsMIME := options.BodyStructure != nil || slices.ContainsFunc(options.BodySection, func(section *imap.FetchItemBodySection) bool {
 		return len(section.Part) != 0 || section.Specifier != imap.PartSpecifierHeader
 	})
-	limit := maxFolderSize
-	if needsMIME {
-		limit = maxContentFetchMessages
-	}
-	matches, err := s.selected.matching(data, set, limit)
-	if err != nil || len(matches) == 0 {
+	matches, err := s.selected.matching(data, set)
+	if err != nil {
 		return err
 	}
-	if needsMIME || needsHeader || (options.RFC822Size && slices.ContainsFunc(matches, func(msg selectedMessage) bool { return msg.Size == nil })) {
-		select {
-		case s.mail.mimeWork <- struct{}{}:
-			defer func() { <-s.mail.mimeWork }()
-		default:
-			return no("LIMIT", "Too many message transfers. Try again shortly.")
+	if needsMIME {
+		count := 0
+		for _, err := range matches {
+			if err != nil {
+				return err
+			}
+			count++
+			if count > maxContentFetchMessages {
+				return workLimit
+			}
 		}
 	}
+	hasSlot := false
 	markSeen := !s.selected.readOnly && !data.ReadOnly && hasFlag(data.writableFlags(), imap.FlagSeen) &&
 		slices.ContainsFunc(options.BodySection, func(section *imap.FetchItemBodySection) bool { return !section.Peek })
 	var readBytes, responseBytes int
-	for batch := range slices.Chunk(matches, maxHeaderBatch) {
+	for batch, err := range fetchBatches(matches) {
+		if err != nil {
+			return err
+		}
+		if !hasSlot && (needsMIME || needsHeader || (options.RFC822Size && slices.ContainsFunc(batch, func(msg selectedMessage) bool { return msg.Size == nil }))) {
+			select {
+			case s.mail.mimeWork <- struct{}{}:
+				hasSlot = true
+				defer func() { <-s.mail.mimeWork }()
+			default:
+				return no("LIMIT", "Too many message transfers. Try again shortly.")
+			}
+		}
 		if ctx.Err() != nil {
 			return unavailable
 		}
@@ -146,12 +161,40 @@ func (s *session) Fetch(w *imapserver.FetchWriter, set imap.NumSet, options *ima
 			if err := fetched.write(w.CreateMessage(msg.seq), msg, options, changed); err != nil {
 				return err
 			}
-			if options.Flags || changed {
-				s.selected.Messages[msg.seq-1].Flags = msg.Flags
+			if changed || (options.Flags && data.index != s.selected.index) {
+				known, err := s.selected.index.at(int(msg.seq)-1, true)
+				if err != nil {
+					return err
+				}
+				if err := known.setFlags(msg.Flags); err != nil {
+					return err
+				}
 			}
 		}
 	}
 	return nil
+}
+
+func fetchBatches(messages iter.Seq2[selectedMessage, error]) iter.Seq2[[]selectedMessage, error] {
+	return func(yield func([]selectedMessage, error) bool) {
+		batch := make([]selectedMessage, 0, maxHeaderBatch)
+		for msg, err := range messages {
+			if err != nil {
+				yield(nil, err)
+				return
+			}
+			batch = append(batch, msg)
+			if len(batch) == maxHeaderBatch {
+				if !yield(batch, nil) {
+					return
+				}
+				batch = batch[:0]
+			}
+		}
+		if len(batch) > 0 {
+			yield(batch, nil)
+		}
+	}
 }
 
 func (s *session) messageContent(ctx context.Context, uid imap.UID) ([]byte, error) {

@@ -13,6 +13,7 @@ import {
   assertImapFolderAccess,
   listImapFolders,
   maxImapMessageBytes,
+  readImapFolderStatus,
   readImapRevision,
   readImapSnapshotPage,
   setImapSubscription,
@@ -69,6 +70,7 @@ const requestSchema = z.discriminatedUnion("operation", [
   session.extend({ operation: z.literal("folders") }),
   session.extend({ operation: z.literal("logout") }),
   session.extend({ operation: z.literal("revision") }),
+  selected.extend({ operation: z.literal("status") }),
   selected.extend({
     cursor: z
       .object({
@@ -252,6 +254,11 @@ export const handleManagedImapRequest = async (
           await readImapSnapshotPage(actor, input.folder, input.cursor),
           { headers: noCache }
         );
+      }
+      case "status": {
+        return Response.json(await readImapFolderStatus(actor, input.folder), {
+          headers: noCache,
+        });
       }
       case "revision": {
         return Response.json(await readImapRevision(actor), {

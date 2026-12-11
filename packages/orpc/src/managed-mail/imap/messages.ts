@@ -26,7 +26,6 @@ import { findManagedReplyThread } from "../messages/reply-thread";
 import type { ImapFolder, ImapMailboxActor } from "./folders";
 import {
   assertImapFolderAccess,
-  assertImapFolderCapacity,
   imapEntryMessageJoin,
   imapFolderCondition,
   maxImapMessageBytes,
@@ -444,7 +443,6 @@ export const appendImapDraft = async (
         : new Date(input.internalDate),
     mailboxId: actor.mailboxId,
     onSaved: async (tx, messageId) => {
-      await assertImapFolderCapacity(tx, actor.mailboxId, "Drafts");
       const [entry] = await tx
         .update(managedImapEntry)
         .set({

@@ -47,6 +47,7 @@ type searchText struct {
 func (s *session) Search(kind imapserver.NumKind, criteria *imap.SearchCriteria, options *imap.SearchOptions) (*imap.SearchData, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	defer s.discardPending()
 	if options.ReturnSave {
 		return nil, bad("SEARCHRES is unavailable")
 	}
@@ -60,8 +61,8 @@ func (s *session) Search(kind imapserver.NumKind, criteria *imap.SearchCriteria,
 	if err != nil {
 		return nil, err
 	}
-	all := imap.SeqSet{{Start: 1, Stop: uint32(len(s.selected.Messages))}}
-	matches, err := s.selected.matching(data, all, maxFolderSize)
+	all := imap.SeqSet{{Start: 1, Stop: uint32(s.selected.index.count)}}
+	matches, err := s.selected.matching(data, all)
 	if err != nil {
 		return nil, err
 	}
@@ -75,7 +76,10 @@ func (s *session) Search(kind imapserver.NumKind, criteria *imap.SearchCriteria,
 	var seqs imap.SeqSet
 	var uids imap.UIDSet
 	result := &imap.SearchData{}
-	for _, msg := range matches {
+	for msg, err := range matches {
+		if err != nil {
+			return nil, err
+		}
 		if ctx.Err() != nil {
 			return nil, unavailable
 		}
@@ -89,10 +93,14 @@ func (s *session) Search(kind imapserver.NumKind, criteria *imap.SearchCriteria,
 		}
 		var number uint32
 		if kind == imapserver.NumKindUID {
-			uids.AddNum(msg.UID)
+			if options.ReturnAll {
+				uids.AddNum(msg.UID)
+			}
 			number = uint32(msg.UID)
 		} else {
-			seqs.AddNum(msg.seq)
+			if options.ReturnAll {
+				seqs.AddNum(msg.seq)
+			}
 			number = msg.seq
 		}
 		if result.Count == 0 {

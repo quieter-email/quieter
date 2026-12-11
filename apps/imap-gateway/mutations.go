@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"iter"
 	"slices"
 
 	"github.com/emersion/go-imap/v2"
@@ -13,23 +14,64 @@ type selectedMessage struct {
 	message
 }
 
-func (sel *selection) matching(data snapshot, set imap.NumSet, limit int) ([]selectedMessage, error) {
-	if imap.IsSearchRes(set) {
-		return nil, bad("SEARCHRES is unavailable")
+// A nil set is plain EXPUNGE or CLOSE. Include new arrivals in that case,
+// with sequence zero because the client has not received their EXISTS yet.
+func (sel *selection) matching(data snapshot, set imap.NumSet) (iter.Seq2[selectedMessage, error], error) {
+	if set != nil {
+		if imap.IsSearchRes(set) {
+			return nil, bad("SEARCHRES is unavailable")
+		}
+		set = sel.numbers(set)
 	}
-	set = sel.numbers(set)
-	var matches []selectedMessage
-	latest := 0
-	for i, known := range sel.Messages {
-		for latest < len(data.Messages) && data.Messages[latest].UID < known.UID {
-			latest++
-		}
-		if latest < len(data.Messages) && data.Messages[latest].UID == known.UID && matchesNumber(set, uint32(i+1), known.UID) {
-			if len(matches) == limit {
-				return nil, workLimit
+	return func(yield func(selectedMessage, error) bool) {
+		known := 0
+		for i := range data.index.count {
+			record, err := data.index.at(i, false)
+			if err != nil {
+				yield(selectedMessage{}, err)
+				return
 			}
-			matches = append(matches, selectedMessage{seq: uint32(i + 1), message: data.Messages[latest]})
+			row := *record
+			var seq uint32
+			for known < sel.index.count {
+				prior, err := sel.index.at(known, false)
+				if err != nil {
+					yield(selectedMessage{}, err)
+					return
+				}
+				if prior.UID > row.UID {
+					break
+				}
+				known++
+				if prior.UID == row.UID {
+					seq = uint32(known)
+					break
+				}
+			}
+			if set != nil && (seq == 0 || !matchesNumber(set, seq, row.UID)) {
+				continue
+			}
+			if !yield(selectedMessage{seq: seq, message: row.message()}, nil) {
+				return
+			}
 		}
+	}, nil
+}
+
+func (sel *selection) mutationTargets(data snapshot, set imap.NumSet) ([]selectedMessage, error) {
+	stream, err := sel.matching(data, set)
+	if err != nil {
+		return nil, err
+	}
+	var matches []selectedMessage
+	for msg, err := range stream {
+		if err != nil {
+			return nil, err
+		}
+		if len(matches) == maxMutationUIDs {
+			return nil, workLimit
+		}
+		matches = append(matches, msg)
 	}
 	return matches, nil
 }
@@ -68,6 +110,7 @@ func (s *session) changeFlags(ctx context.Context, uids []imap.UID, mode string,
 func (s *session) Store(w *imapserver.FetchWriter, set imap.NumSet, flags *imap.StoreFlags, _ *imap.StoreOptions) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	defer s.discardPending()
 	data, err := s.current(s.ctx)
 	if err != nil {
 		return err
@@ -75,7 +118,7 @@ func (s *session) Store(w *imapserver.FetchWriter, set imap.NumSet, flags *imap.
 	if s.selected.readOnly || data.ReadOnly {
 		return readOnly
 	}
-	matches, err := s.selected.matching(data, set, maxMutationUIDs)
+	matches, err := s.selected.mutationTargets(data, set)
 	if err != nil || len(matches) == 0 {
 		return err
 	}
@@ -101,8 +144,11 @@ func (s *session) Store(w *imapserver.FetchWriter, set imap.NumSet, flags *imap.
 		if !found {
 			continue
 		}
-		known := &s.selected.Messages[msg.seq-1]
-		if !flags.Silent || !sameFlags(newFlags, expectedStoreFlags(known.Flags, requested, flags.Op)) {
+		known, err := s.selected.index.at(int(msg.seq)-1, true)
+		if err != nil {
+			return err
+		}
+		if !flags.Silent || !sameFlags(newFlags, expectedStoreFlags(projectedFlagSets[byte(known.DateFlags)], requested, flags.Op)) {
 			response := w.CreateMessage(msg.seq)
 			if uidCommand {
 				response.WriteUID(msg.UID)
@@ -112,7 +158,9 @@ func (s *session) Store(w *imapserver.FetchWriter, set imap.NumSet, flags *imap.
 				return err
 			}
 		}
-		known.Flags = newFlags
+		if err := known.setFlags(newFlags); err != nil {
+			return err
+		}
 	}
 	return nil
 }
@@ -137,12 +185,14 @@ func expectedStoreFlags(known, requested []imap.Flag, op imap.StoreFlagsOp) []im
 func (s *session) Copy(set imap.NumSet, dest string) (*imap.CopyData, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	defer s.discardPending()
 	return s.transfer("copy", set, dest)
 }
 
 func (s *session) Move(w *imapserver.MoveWriter, set imap.NumSet, dest string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	defer s.discardPending()
 	data, err := s.transfer("move", set, dest)
 	if err != nil || data == nil {
 		return err
@@ -150,11 +200,35 @@ func (s *session) Move(w *imapserver.MoveWriter, set imap.NumSet, dest string) e
 	if err := w.WriteCopyData(data); err != nil {
 		return err
 	}
-	source := make([]imap.UID, 0, len(data.SourceUIDs))
+	removed := make(map[imap.UID]bool, len(data.SourceUIDs))
 	for _, uid := range data.SourceUIDs {
-		source = append(source, uid.Start)
+		removed[uid.Start] = true
 	}
-	return s.selected.remove(source, w.WriteExpunge)
+	idx := s.selected.index
+	for i := idx.count - 1; i >= 0; i-- {
+		row, err := idx.at(i, false)
+		if err != nil {
+			_ = s.peer.Close()
+			return err
+		}
+		if removed[row.UID] {
+			if err := w.WriteExpunge(uint32(i + 1)); err != nil {
+				_ = s.peer.Close()
+				return err
+			}
+			row, err = idx.at(i, true)
+			if err != nil {
+				_ = s.peer.Close()
+				return err
+			}
+			row.UID = 0
+		}
+	}
+	if err := idx.compact(); err != nil {
+		_ = s.peer.Close()
+		return err
+	}
+	return nil
 }
 
 func (s *session) transfer(operation string, set imap.NumSet, dest string) (*imap.CopyData, error) {
@@ -166,7 +240,7 @@ func (s *session) transfer(operation string, set imap.NumSet, dest string) (*ima
 	if (operation == "move" || dest == s.selected.folder) && (s.selected.readOnly || data.ReadOnly) {
 		return nil, readOnly
 	}
-	matches, err := s.selected.matching(data, set, maxMutationUIDs)
+	matches, err := s.selected.mutationTargets(data, set)
 	if err != nil || len(matches) == 0 {
 		return nil, err
 	}
@@ -200,9 +274,10 @@ func (s *session) transfer(operation string, set imap.NumSet, dest string) (*ima
 	return copyData, nil
 }
 
-func (s *session) Expunge(w *imapserver.ExpungeWriter, set *imap.UIDSet) error {
+func (s *session) Expunge(w *imapserver.ExpungeWriter, set *imap.UIDSet) (resultErr error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	defer s.discardPending()
 	data, err := s.current(s.ctx)
 	if err != nil {
 		return err
@@ -213,23 +288,13 @@ func (s *session) Expunge(w *imapserver.ExpungeWriter, set *imap.UIDSet) error {
 	if s.selected.folder == "Trash" {
 		return nil
 	}
-	var uids []imap.UID
-	if set == nil {
-		for _, msg := range data.Messages {
-			if hasFlag(msg.Flags, imap.FlagDeleted) {
-				uids = append(uids, msg.UID)
-			}
-		}
-	} else {
-		matches, err := s.selected.matching(data, *set, maxFolderSize)
-		if err != nil {
-			return err
-		}
-		for _, msg := range matches {
-			if hasFlag(msg.Flags, imap.FlagDeleted) {
-				uids = append(uids, msg.UID)
-			}
-		}
+	var targets imap.NumSet
+	if set != nil {
+		targets = *set
+	}
+	matches, err := s.selected.matching(data, targets)
+	if err != nil {
+		return err
 	}
 	batchSize := 500
 	if s.selected.folder == "Drafts" {
@@ -237,7 +302,18 @@ func (s *session) Expunge(w *imapserver.ExpungeWriter, set *imap.UIDSet) error {
 	}
 	// go-imap passes a zero writer for CLOSE and unselects only on success.
 	closing := *w == (imapserver.ExpungeWriter{})
-	for batch := range slices.Chunk(uids, batchSize) {
+	removed := uint32(0)
+	defer func() {
+		if removed > 0 {
+			if err := s.selected.index.compact(); err != nil {
+				_ = s.peer.Close()
+				resultErr = err
+			}
+		}
+	}()
+	batch := make([]imap.UID, 0, batchSize)
+	sequences := make(map[imap.UID]uint32, batchSize)
+	flush := func() error {
 		var result struct {
 			UIDs          []imap.UID
 			FailureStatus int
@@ -246,40 +322,52 @@ func (s *session) Expunge(w *imapserver.ExpungeWriter, set *imap.UIDSet) error {
 		if err := s.call(s.ctx, input, &result); err != nil {
 			return err
 		}
+		slices.Sort(result.UIDs)
 		for _, uid := range result.UIDs {
-			if !slices.Contains(batch, uid) {
+			seq, ok := sequences[uid]
+			if !ok {
 				return unavailable
 			}
-		}
-		if closing {
-			if len(result.UIDs) > 0 {
+			delete(sequences, uid)
+			if closing || seq == 0 {
 				s.selected.Revision = ""
+			} else {
+				if err := w.WriteExpunge(seq - removed); err != nil {
+					_ = s.peer.Close()
+					return err
+				}
+				row, err := s.selected.index.at(int(seq)-1, true)
+				if err != nil {
+					_ = s.peer.Close()
+					return err
+				}
+				row.UID = 0
+				removed++
 			}
-		} else if err := s.selected.remove(result.UIDs, w.WriteExpunge); err != nil {
-			return err
 		}
 		if result.FailureStatus != 0 {
 			return s.commandError(backendError("expunge", result.FailureStatus))
 		}
-	}
-	return nil
-}
-
-func (sel *selection) remove(uids []imap.UID, write func(uint32) error) error {
-	if len(uids) == 0 {
+		batch = batch[:0]
+		clear(sequences)
 		return nil
 	}
-	removed := make(map[imap.UID]bool, len(uids))
-	for _, uid := range uids {
-		removed[uid] = true
-	}
-	for i, msg := range slices.Backward(sel.Messages) {
-		if removed[msg.UID] {
-			if err := write(uint32(i + 1)); err != nil {
-				return err
+	for msg, err := range matches {
+		if err != nil {
+			return err
+		}
+		if hasFlag(msg.Flags, imap.FlagDeleted) {
+			batch = append(batch, msg.UID)
+			sequences[msg.UID] = msg.seq
+			if len(batch) == batchSize {
+				if err := flush(); err != nil {
+					return err
+				}
 			}
 		}
 	}
-	sel.Messages = slices.DeleteFunc(sel.Messages, func(msg message) bool { return removed[msg.UID] })
+	if len(batch) > 0 {
+		return flush()
+	}
 	return nil
 }

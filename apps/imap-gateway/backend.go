@@ -21,7 +21,6 @@ const (
 	maxJSONBytes     = 1 << 20
 	maxAppendBytes   = maxMIMEBytes
 	snapshotPageSize = 2048
-	maxFolderSize    = 32_768
 	maxHeaderBatch   = 16
 	maxHeaderJSON    = maxHeaderBatch * (4*((maxHeaderSize+2)/3) + 128)
 	maxMutationUIDs  = 100
@@ -62,7 +61,8 @@ type snapshotCursor struct {
 
 type snapshotPage struct {
 	snapshot
-	NextAfterUID imap.UID `json:"nextAfterUid"`
+	Messages     []message `json:"messages"`
+	NextAfterUID imap.UID  `json:"nextAfterUid"`
 }
 
 type headerMetadata struct {
@@ -90,7 +90,7 @@ type snapshot struct {
 	ReadOnly       bool         `json:"readOnly"`
 	PermanentFlags *[]imap.Flag `json:"permanentFlags"`
 	Revision       string       `json:"revision"`
-	Messages       []message    `json:"messages"`
+	index          *messageIndex
 }
 
 func (b *backend) call(ctx context.Context, input request, output any) error {

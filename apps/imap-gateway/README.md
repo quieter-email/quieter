@@ -4,7 +4,7 @@ The gateway terminates implicit TLS and translates IMAP commands to the managed-
 
 ## Run locally
 
-Build inside this directory with Go 1.24 or newer and Git. Use the wrapper for build, vet, and test so all three use the same temporary go-imap patch as the container. It preserves the zero bound in `SEARCH SMALLER 0` and emits `NIL` for missing MIME sections. A plain `go build` skips both fixes. The wrapper leaves the Go module cache untouched. Point the gateway at the full development URL for the managed-mail endpoint and use a development gateway token.
+Build inside this directory with Go 1.24 or newer and Git. Use the wrapper for build, vet, and test so all three use the same temporary go-imap patch as the container. It streams search result ranges, preserves the zero bound in `SEARCH SMALLER 0`, and emits `NIL` for missing MIME sections. A plain `go build` skips the patch. The wrapper leaves the Go module cache untouched. Point the gateway at the full development URL for the managed-mail endpoint and use a development gateway token.
 
 ```sh
 ./go-imap.sh build -o /tmp/quieter-imap-gateway .
@@ -20,6 +20,12 @@ IMAP_TLS_KEY_FILE=/path/to/localhost-key.pem \
 Use the port of the running development application and a certificate valid for `localhost`. A client can connect with a Quieter email app password after trusting the development certificate or the CA that signed it. For a terminal session, run `openssl s_client -connect 127.0.0.1:11993 -servername localhost -verify_hostname localhost -verify_return_error -CAfile /path/to/localhost-ca.pem -crlf`. Enter tagged IMAP commands such as `a1 CAPABILITY` and `a2 LOGOUT`.
 
 The gateway also accepts `IMAP_GATEWAY_TOKEN`, or `IMAP_TLS_CERT_PEM` and `IMAP_TLS_KEY_PEM` together, for local launches. Supply one source for each secret.
+
+## Large folders
+
+The gateway keeps a compact index for each selected folder. The first 32,768 entries use up to 512 KiB of memory. Additional pages use temporary storage at 32 KiB per 2,048 entries. A refresh can briefly keep both the current index and its replacement. Only numeric UIDs, dates, sizes, and flags go into the file. The gateway unlinks it immediately and releases it on replacement, deselection, or disconnect.
+
+Provide writable local disk at `/tmp` or set `TMPDIR` to a directory that supports unlinking open files. The container includes a writable `/tmp` for UID 65532. If temporary storage is unavailable, commands that need it return `NO [UNAVAILABLE]`. A change to the mailbox during pagination can also require a retry. `STATUS` reads aggregate counts without opening an index.
 
 ## Container
 

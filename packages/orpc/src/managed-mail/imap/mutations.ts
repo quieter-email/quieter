@@ -20,7 +20,6 @@ import { patchManagedMessageState } from "../messages/service";
 import type { ImapFolder, ImapMailboxActor } from "./folders";
 import {
   assertImapFolderAccess,
-  assertImapFolderCapacity,
   imapEntryMessageJoin,
   imapFolderCondition,
   imapFolders,
@@ -298,15 +297,12 @@ export const transferImapMessages = async (
       }
     }
 
-    if (changes.length > 0) {
-      await assertImapFolderCapacity(tx, current.mailboxId, destination);
-      if (input.move) {
-        await supersedeLockedMailPlacement(tx, {
-          mailboxId: current.mailboxId,
-          provider: "managed",
-          threadIds: [...new Set(changes.map(({ threadId }) => threadId))],
-        });
-      }
+    if (input.move && changes.length > 0) {
+      await supersedeLockedMailPlacement(tx, {
+        mailboxId: current.mailboxId,
+        provider: "managed",
+        threadIds: [...new Set(changes.map(({ threadId }) => threadId))],
+      });
     }
     const assigned = await tx
       .select({ id: managedImapEntry.messageId, uid: managedImapEntry.uid })
@@ -381,7 +377,6 @@ export const expungeImapMessages = async (
       patch: { mailboxState: "trash" },
       userId: current.userId,
     });
-    await assertImapFolderCapacity(tx, current.mailboxId, "Trash");
     await supersedeLockedMailPlacement(tx, {
       mailboxId: current.mailboxId,
       provider: "managed",

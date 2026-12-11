@@ -10,7 +10,7 @@ import {
   managedImapSubscription,
   managedMailMessage,
 } from "@quieter/database/schema";
-import { and, asc, eq, gt, inArray, sql } from "drizzle-orm";
+import { and, asc, count, eq, gt, inArray, sql } from "drizzle-orm";
 
 import { getRawMailObjectReference } from "../messages/raw-object";
 
@@ -32,8 +32,6 @@ export type ImapMailboxActor = {
 
 export const maxImapMessageBytes = 10 * 1024 * 1024;
 const snapshotPageSize = 2048;
-// An IMAP write must leave its destination selectable by the gateway.
-const maxFolderMessages = 32_768;
 
 type SnapshotCursor = {
   afterUid: number;
@@ -86,26 +84,6 @@ export const prepareImapMailbox = async (mailboxId: string) => {
       }
       await delay(50 * (attempt + 1));
     }
-  }
-};
-
-export const assertImapFolderCapacity = async (
-  tx: DatabaseTransaction,
-  mailboxId: string,
-  folder: ImapFolder
-) => {
-  // The projection holds the mailbox revision lock until this transaction commits.
-  const [overflow] = await tx
-    .select({ uid: managedImapEntry.uid })
-    .from(managedImapEntry)
-    .where(imapFolderCondition(mailboxId, folder))
-    .orderBy(asc(managedImapEntry.uid))
-    .limit(1)
-    .offset(maxFolderMessages);
-  if (overflow !== undefined) {
-    throw new ORPCError("TOO_MANY_REQUESTS", {
-      message: "The destination folder is full.",
-    });
   }
 };
 
@@ -169,6 +147,46 @@ export const readImapRevision = async (actor: ImapMailboxActor) => {
     throw new ORPCError("UNAUTHORIZED");
   }
   return { canWrite: actor.canWrite, revision: String(record.revision) };
+};
+
+export const readImapFolderStatus = async (
+  actor: ImapMailboxActor,
+  folder: ImapFolder
+) => {
+  assertImapFolderAccess(actor, folder);
+  await prepareImapMailbox(actor.mailboxId);
+  const [status] = await db
+    .select({
+      messages: count(managedMailMessage.id),
+      uidNext: managedImapFolder.nextUid,
+      uidValidity: managedImapFolder.uidValidity,
+      unseen:
+        sql<number>`count(*) filter (where not ${managedMailMessage.isRead})`.mapWith(
+          Number
+        ),
+    })
+    .from(managedImapFolder)
+    .leftJoin(
+      managedImapEntry,
+      and(
+        eq(managedImapEntry.mailboxId, managedImapFolder.mailboxId),
+        eq(managedImapEntry.folder, managedImapFolder.name)
+      )
+    )
+    .leftJoin(managedMailMessage, imapEntryMessageJoin)
+    .where(
+      and(
+        eq(managedImapFolder.mailboxId, actor.mailboxId),
+        eq(managedImapFolder.name, folder)
+      )
+    )
+    .groupBy(managedImapFolder.nextUid, managedImapFolder.uidValidity);
+  if (status === undefined) {
+    throw new ORPCError("SERVICE_UNAVAILABLE", {
+      message: "Folder is unavailable.",
+    });
+  }
+  return status;
 };
 
 export const imapMessageFlags = (

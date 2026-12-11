@@ -31,6 +31,7 @@ type session struct {
 	// IDLE runs on a separate goroutine. Commands otherwise run serially.
 	mu       sync.Mutex
 	selected *selection
+	pending  *messageIndex
 }
 
 type selection struct {
@@ -48,6 +49,10 @@ var (
 
 func (s *session) Close() error {
 	defer s.limits.sessions.Done()
+	s.mu.Lock()
+	s.clearSelection()
+	s.discardPending()
+	s.mu.Unlock()
 	if s.token != "" {
 		_ = s.mail.call(context.WithoutCancel(s.ctx), request{Operation: "logout", SessionToken: s.token}, nil)
 	}
@@ -127,8 +132,7 @@ func (s *session) commandError(err error) error {
 }
 
 func (s *session) folderSnapshot(ctx context.Context, name string, previous *snapshot) (snapshot, error) {
-	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
-	defer cancel()
+	// Each page has a request deadline, and the cursor must advance.
 	var data snapshot
 	input := request{Operation: "snapshotPage", Folder: name}
 	var after imap.UID
@@ -145,20 +149,18 @@ func (s *session) folderSnapshot(ctx context.Context, name string, previous *sna
 				return *previous, nil
 			}
 			data = page.snapshot
+			data.index = new(messageIndex)
+			s.pending = data.index
 		} else {
 			if !data.sameVersion(page.snapshot) {
 				return snapshot{}, no("CANNOT", "The mailbox changed. Refresh the folder.")
 			}
-			if len(data.Messages)+len(page.Messages) > maxFolderSize {
-				return snapshot{}, no("LIMIT", "Folder exceeds the gateway selection limit")
-			}
-			data.Messages = append(data.Messages, page.Messages...)
+		}
+		if err := data.index.appendPage(page.Messages); err != nil {
+			return snapshot{}, err
 		}
 		if page.NextAfterUID == 0 {
 			return data, nil
-		}
-		if len(data.Messages) >= maxFolderSize {
-			return snapshot{}, no("LIMIT", "Folder exceeds the gateway selection limit")
 		}
 		after = page.NextAfterUID
 		input.Cursor = &snapshotCursor{AfterUID: after, Revision: data.Revision}
@@ -198,15 +200,6 @@ func (page snapshotPage) validate(after imap.UID) error {
 			return unavailable
 		}
 		prev = msg.UID
-		var mask int
-		for _, flag := range msg.Flags {
-			index := slices.Index(projectedFlags[:], flag)
-			if index < 0 || mask&(1<<index) != 0 {
-				return unavailable
-			}
-			mask |= 1 << index
-		}
-		msg.Flags = projectedFlagSets[mask]
 	}
 	if (after != 0 && len(page.Messages) == 0) ||
 		(page.NextAfterUID != 0 && (len(page.Messages) != snapshotPageSize || page.NextAfterUID != prev)) {
@@ -242,6 +235,7 @@ func canonicalFolder(folder string) string {
 func (s *session) Select(name string, options *imap.SelectOptions) (*imap.SelectData, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	defer s.discardPending()
 	name = canonicalFolder(name)
 	data, err := s.folderSnapshot(s.ctx, name, nil)
 	if err != nil {
@@ -250,20 +244,26 @@ func (s *session) Select(name string, options *imap.SelectOptions) (*imap.Select
 	permanent := data.writableFlags()
 	readOnly := options.ReadOnly || data.ReadOnly
 	response := &imap.SelectData{UIDNext: data.UIDNext, UIDValidity: data.UIDValidity,
-		ReadOnly: readOnly, NumMessages: uint32(len(data.Messages)), Flags: slices.Clone(permanent)}
+		ReadOnly: readOnly, NumMessages: uint32(data.index.count), Flags: slices.Clone(permanent)}
 	if !readOnly {
 		response.PermanentFlags = permanent
 	}
-	for i, msg := range data.Messages {
-		if response.FirstUnseenSeqNum == 0 && !hasFlag(msg.Flags, imap.FlagSeen) {
+	for i := range data.index.count {
+		record, err := data.index.at(i, false)
+		if err != nil {
+			return nil, err
+		}
+		flags := projectedFlagSets[byte(record.DateFlags)]
+		if response.FirstUnseenSeqNum == 0 && !hasFlag(flags, imap.FlagSeen) {
 			response.FirstUnseenSeqNum = uint32(i + 1)
 		}
-		for _, flag := range msg.Flags {
+		for _, flag := range flags {
 			if !hasFlag(response.Flags, flag) {
 				response.Flags = append(response.Flags, flag)
 			}
 		}
 	}
+	s.clearSelection()
 	s.selected = &selection{folder: name, readOnly: readOnly, snapshot: data}
 	return response, nil
 }
@@ -275,10 +275,24 @@ func (data snapshot) writableFlags() []imap.Flag {
 	return []imap.Flag{imap.FlagSeen}
 }
 
+func (s *session) clearSelection() {
+	if s.selected != nil {
+		s.selected.index.close()
+		s.selected = nil
+	}
+}
+
+func (s *session) discardPending() {
+	if s.pending != nil && (s.selected == nil || s.pending != s.selected.index) {
+		s.pending.close()
+	}
+	s.pending = nil
+}
+
 func (s *session) Unselect() error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	s.selected = nil
+	s.clearSelection()
 	return nil
 }
 
@@ -321,13 +335,12 @@ func (s *session) current(ctx context.Context) (snapshot, error) {
 }
 
 func (s *session) checkContentAccess(ctx context.Context) error {
-	if s.selected.folder == "Drafts" {
-		_, err := s.current(ctx)
+	revision, err := s.revision(ctx)
+	if err != nil {
 		return err
 	}
-	revision, err := s.revision(ctx)
-	if err != nil || revision.CanWrite == nil {
-		return err
+	if revision.CanWrite == nil {
+		return unavailable
 	}
 	return s.checkWriteAccess(*revision.CanWrite)
 }
@@ -343,6 +356,7 @@ func (s *session) checkUIDValidity(data snapshot) error {
 func (s *session) Poll(w *imapserver.UpdateWriter, allowExpunge bool) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	defer s.discardPending()
 	err := s.refresh(s.ctx, w, allowExpunge)
 	var response *imap.Error
 	// This hook runs after a command succeeds. A transient update failure must not discard its tagged reply.
@@ -371,6 +385,7 @@ func (s *session) Idle(w *imapserver.UpdateWriter, stop <-chan struct{}) error {
 	for {
 		s.mu.Lock()
 		err := s.refresh(ctx, w, true)
+		s.discardPending()
 		s.mu.Unlock()
 		if ctx.Err() != nil {
 			return nil
@@ -428,53 +443,60 @@ func (s *session) refresh(ctx context.Context, w *imapserver.UpdateWriter, allow
 }
 
 func (folder *selection) reconcile(w *imapserver.UpdateWriter, next snapshot, allowExpunge bool) error {
-	var vanished []uint32
-	var changed []uint32
-	kept := make([]message, 0, len(next.Messages))
-	latest := 0
-	for i, prior := range folder.Messages {
-		for latest < len(next.Messages) && next.Messages[latest].UID < prior.UID {
-			latest++
+	if folder.index == next.index {
+		return nil
+	}
+	// New UIDs are always appended. Keep old sequence numbers until the client
+	// can receive EXPUNGE, even if another command already sees newer flags.
+	survivors := 0
+	for i := range folder.index.count {
+		prior, err := folder.index.at(i, false)
+		if err != nil {
+			return err
 		}
-		if latest >= len(next.Messages) || next.Messages[latest].UID != prior.UID {
-			vanished = append(vanished, uint32(i+1))
-			if !allowExpunge {
-				kept = append(kept, prior)
+		var msg *indexRecord
+		if survivors < next.index.count {
+			msg, err = next.index.at(survivors, false)
+			if err != nil {
+				return err
+			}
+		}
+		if msg == nil || msg.UID != prior.UID {
+			if allowExpunge {
+				if err := w.WriteExpunge(uint32(survivors + 1)); err != nil {
+					return err
+				}
 			}
 			continue
 		}
-		msg := next.Messages[latest]
-		if !sameFlags(prior.Flags, msg.Flags) {
-			changed = append(changed, uint32(len(kept)+1))
+		seq := i + 1
+		if allowExpunge {
+			seq = survivors + 1
 		}
-		kept = append(kept, msg)
-		latest++
-	}
-	if allowExpunge {
-		for _, seq := range slices.Backward(vanished) {
-			if err := w.WriteExpunge(seq); err != nil {
+		if byte(prior.DateFlags) != byte(msg.DateFlags) {
+			if err := w.WriteMessageFlags(uint32(seq), msg.UID, projectedFlagSets[byte(msg.DateFlags)]); err != nil {
 				return err
 			}
-		}
-	}
-	if allowExpunge || len(vanished) == 0 {
-		previousCount := len(kept)
-		kept = append(kept, next.Messages[latest:]...)
-		if len(kept) != previousCount {
-			if err := w.WriteNumMessages(uint32(len(kept))); err != nil {
-				return err
+			if !allowExpunge {
+				dst, err := folder.index.at(i, true)
+				if err != nil {
+					return err
+				}
+				*dst = *msg
 			}
 		}
-	} else {
-		next.Revision = ""
+		survivors++
 	}
-	for _, seq := range changed {
-		msg := kept[seq-1]
-		if err := w.WriteMessageFlags(seq, msg.UID, msg.Flags); err != nil {
+	if !allowExpunge && survivors != folder.index.count {
+		folder.Revision = ""
+		return nil
+	}
+	if survivors < next.index.count {
+		if err := w.WriteNumMessages(uint32(next.index.count)); err != nil {
 			return err
 		}
 	}
-	next.Messages = kept
+	folder.index.close()
 	folder.snapshot = next
 	return nil
 }
@@ -542,23 +564,23 @@ func listMatch(name, pattern string) bool {
 
 func (s *session) Status(name string, options *imap.StatusOptions) (*imap.StatusData, error) {
 	name = canonicalFolder(name)
-	data, err := s.folderSnapshot(s.ctx, name, nil)
-	if err != nil {
+	var data struct {
+		UIDValidity      uint32
+		UIDNext          imap.UID
+		Messages, Unseen *uint32
+	}
+	if err := s.call(s.ctx, request{Operation: "status", Folder: name}, &data); err != nil {
 		return nil, err
+	}
+	if data.UIDValidity == 0 || data.UIDNext == 0 || data.Messages == nil || data.Unseen == nil || *data.Unseen > *data.Messages || *data.Messages >= uint32(data.UIDNext) {
+		return nil, unavailable
 	}
 	status := &imap.StatusData{Mailbox: name}
 	if options.NumMessages {
-		n := uint32(len(data.Messages))
-		status.NumMessages = &n
+		status.NumMessages = data.Messages
 	}
 	if options.NumUnseen {
-		var n uint32
-		for _, msg := range data.Messages {
-			if !hasFlag(msg.Flags, imap.FlagSeen) {
-				n++
-			}
-		}
-		status.NumUnseen = &n
+		status.NumUnseen = data.Unseen
 	}
 	if options.NumRecent {
 		status.NumRecent = new(uint32)
@@ -671,11 +693,11 @@ func canonicalFlags(flags []imap.Flag) []imap.Flag {
 func (sel *selection) numbers(set imap.NumSet) imap.NumSet {
 	switch set := set.(type) {
 	case imap.SeqSet:
-		if !set.Dynamic() || len(sel.Messages) == 0 {
+		if !set.Dynamic() || sel.index.count == 0 {
 			return set
 		}
 		var resolved imap.SeqSet
-		last := uint32(len(sel.Messages))
+		last := uint32(sel.index.count)
 		for _, r := range set {
 			start, stop := r.Start, r.Stop
 			if start == 0 {
@@ -688,11 +710,11 @@ func (sel *selection) numbers(set imap.NumSet) imap.NumSet {
 		}
 		return resolved
 	case imap.UIDSet:
-		if !set.Dynamic() || len(sel.Messages) == 0 {
+		if !set.Dynamic() || sel.index.count == 0 {
 			return set
 		}
 		var resolved imap.UIDSet
-		last := sel.Messages[len(sel.Messages)-1].UID
+		last := sel.index.lastUID
 		for _, r := range set {
 			start, stop := r.Start, r.Stop
 			if start == 0 {
