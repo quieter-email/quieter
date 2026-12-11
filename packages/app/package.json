@@ -237,7 +237,6 @@
     "./features/settings/components/organization-settings/organization-danger-view": "./src/features/settings/components/organization-settings/organization-danger-view.tsx",
     "./features/settings/components/organization-settings/organization-detail-view": "./src/features/settings/components/organization-settings/organization-detail-view.tsx",
     "./features/settings/components/organization-settings/organization-form-dialog": "./src/features/settings/components/organization-settings/organization-form-dialog.tsx",
-    "./features/settings/components/organization-settings/organization-general-settings": "./src/features/settings/components/organization-settings/organization-general-settings.tsx",
     "./features/settings/components/organization-settings/organization-mail-usage-query": "./src/features/settings/components/organization-settings/organization-mail-usage-query.ts",
     "./features/settings/components/organization-settings/organization-mail-usage-settings": "./src/features/settings/components/organization-settings/organization-mail-usage-settings.tsx",
     "./features/settings/components/organization-settings/organizations-list-view": "./src/features/settings/components/organization-settings/organizations-list-view.tsx",

@@ -10,7 +10,10 @@ import {
   slugifyOrganizationName,
 } from "@quieter/app/features/settings/components/organization-settings/domain";
 import type { OrganizationSummary } from "@quieter/app/features/settings/components/organization-settings/domain";
+import { USER_BILLING_QUERY_KEY } from "@quieter/app/features/settings/domain/billing";
 import { authClient } from "@quieter/app/lib/auth";
+import { toastError } from "@quieter/app/lib/error-toast";
+import { getMailboxesQueryKey } from "@quieter/app/lib/mailboxes-query";
 import { Button } from "@quieter/ui/button";
 import {
   Dialog,
@@ -21,6 +24,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@quieter/ui/dialog";
+import { FieldLabel } from "@quieter/ui/field";
 import { Icon } from "@quieter/ui/icon";
 import { Text } from "@quieter/ui/text";
 import { TextField, TextFieldInput } from "@quieter/ui/text-field";
@@ -34,7 +38,7 @@ export const OrganizationFormDialog = ({
   open: controlledOpen,
   onOpenChange,
 }: {
-  organization?: OrganizationSummary;
+  organization?: Pick<OrganizationSummary, "id" | "name" | "slug">;
   open?: boolean;
   onOpenChange?: (open: boolean) => void;
 }) => {
@@ -63,19 +67,28 @@ export const OrganizationFormDialog = ({
       if (response.error) {
         throw new Error(
           response.error.message ??
-            (organization ? "Could not update team." : "Could not create team.")
+            (organization
+              ? "Could not update team."
+              : "Could not create team."),
+          { cause: response.error }
         );
       }
       return response;
     },
     mutationKey: ["auth", "organization", isEditing ? "update" : "create"],
     onSuccess: async () => {
-      await organizationsState.refetch();
-      if (organization) {
-        await queryClient.invalidateQueries({
-          queryKey: getFullOrganizationQueryKey(organization.id),
-        });
+      if (!organization) {
+        await organizationsState.refetch();
+        return;
       }
+      await Promise.all([
+        organizationsState.refetch(),
+        queryClient.invalidateQueries({
+          queryKey: getFullOrganizationQueryKey(organization.id),
+        }),
+        queryClient.invalidateQueries({ queryKey: getMailboxesQueryKey() }),
+        queryClient.invalidateQueries({ queryKey: USER_BILLING_QUERY_KEY }),
+      ]);
     },
   });
   const form = useForm({
@@ -83,7 +96,9 @@ export const OrganizationFormDialog = ({
     onSubmit: async ({ value }) => {
       setSubmitError(null);
 
-      const nextSlug = slugifyOrganizationName(value.slug || value.name);
+      const nextSlug = isEditing
+        ? value.slug.trim()
+        : slugifyOrganizationName(value.slug || value.name);
       if (nextSlug.length === 0) {
         setSubmitError("Slug cannot be empty.");
         return;
@@ -98,9 +113,11 @@ export const OrganizationFormDialog = ({
         setSubmitError(null);
         form.reset(defaultValues);
       } catch (mutationError) {
-        let message = organization
-          ? "Could not update team."
-          : "Could not create team.";
+        if (isEditing) {
+          toastError(mutationError, { boundary: "team-settings" });
+          return;
+        }
+        let message = "Could not create team.";
         if (mutationError instanceof Error) {
           const { message: errorMessage } = mutationError;
           message = errorMessage;
@@ -115,6 +132,7 @@ export const OrganizationFormDialog = ({
         slug: z
           .string()
           .trim()
+          .min(isEditing ? 1 : 0, "Enter a team address.")
           .regex(
             /^$|^[a-z0-9]+(?:-[a-z0-9]+)*$/u,
             "Use lowercase letters, numbers, and hyphens."
@@ -141,7 +159,7 @@ export const OrganizationFormDialog = ({
           variant={isEditing ? "outline" : "default"}
         >
           <Icon aria-hidden icon={isEditing ? Edit01Icon : UserGroupIcon} />
-          {isEditing ? "Edit" : "Create"}
+          {isEditing ? "Edit team" : "Create"}
         </Button>
       )}
 
@@ -168,8 +186,10 @@ export const OrganizationFormDialog = ({
               <form.Field name="name">
                 {(field) => (
                   <TextField>
+                    {isEditing && <FieldLabel>Team name</FieldLabel>}
                     <TextFieldInput
                       aria-invalid={field.state.meta.errors.length > 0}
+                      disabled={organizationMutation.isPending}
                       name={field.name}
                       onBlur={() => {
                         field.handleBlur();
@@ -193,8 +213,10 @@ export const OrganizationFormDialog = ({
               <form.Field name="slug">
                 {(field) => (
                   <TextField>
+                    {isEditing && <FieldLabel>Team address</FieldLabel>}
                     <TextFieldInput
                       aria-invalid={field.state.meta.errors.length > 0}
+                      disabled={organizationMutation.isPending}
                       name={field.name}
                       onBlur={() => {
                         field.handleBlur();
@@ -224,14 +246,27 @@ export const OrganizationFormDialog = ({
               <DialogCloseButton disabled={organizationMutation.isPending}>
                 Cancel
               </DialogCloseButton>
-              <Button disabled={organizationMutation.isPending} type="submit">
-                {organizationMutation.isPending ? (
-                  <Icon aria-hidden animation="spin" icon={Loading03Icon} />
-                ) : (
-                  <Icon aria-hidden icon={Edit01Icon} />
+              <form.Subscribe
+                selector={({ values }) =>
+                  isEditing &&
+                  values.name.trim() === defaultValues.name &&
+                  values.slug.trim() === defaultValues.slug
+                }
+              >
+                {(unchanged) => (
+                  <Button
+                    disabled={unchanged || organizationMutation.isPending}
+                    type="submit"
+                  >
+                    {organizationMutation.isPending ? (
+                      <Icon aria-hidden animation="spin" icon={Loading03Icon} />
+                    ) : (
+                      <Icon aria-hidden icon={Edit01Icon} />
+                    )}
+                    {submitLabel}
+                  </Button>
                 )}
-                {submitLabel}
-              </Button>
+              </form.Subscribe>
             </DialogFooter>
           </form>
         </DialogContent>
