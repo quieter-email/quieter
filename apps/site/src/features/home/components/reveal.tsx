@@ -16,8 +16,10 @@ const motionElements = {
 const EASE = [0.215, 0.61, 0.355, 1] as const;
 
 const entranceVariants = {
-  hidden: { transform: "translateY(8px)" },
+  hidden: { filter: "blur(8px)", opacity: 0, transform: "translateY(20px)" },
   visible: {
+    filter: "blur(0px)",
+    opacity: 1,
     transform: "translateY(0px)",
   },
 };

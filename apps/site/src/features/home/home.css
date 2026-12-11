@@ -19,12 +19,14 @@
 }
 .home-reveal:focus-within,
 .home-reveal:focus-within .home-reveal {
+  filter: none !important;
   opacity: 1 !important;
   transform: none !important;
 }
-@media (prefers-reduced-motion: reduce) {
+@media (prefers-reduced-motion: reduce), (scripting: none) {
   .home-reveal,
   .home-hero-preview-desktop {
+    filter: none !important;
     opacity: 1 !important;
     transform: none !important;
   }
@@ -690,7 +692,7 @@
 .home-closing-card {
   position: relative;
   display: flex;
-  height: 560px;
+  min-height: max(560px, 90svh);
   align-items: center;
   justify-content: center;
   overflow: hidden;
@@ -908,7 +910,7 @@
     gap: 32px;
   }
   .home-closing-card {
-    height: 620px;
+    min-height: max(620px, 90svh);
   }
   .home-closing-content {
     gap: 32px;
