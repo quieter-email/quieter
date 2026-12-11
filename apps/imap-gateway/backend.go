@@ -1,0 +1,192 @@
+package main
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"io"
+	"log"
+	"mime"
+	"net/http"
+	"time"
+
+	"github.com/emersion/go-imap/v2"
+	"github.com/emersion/go-imap/v2/imapserver"
+)
+
+const (
+	maxMIMEBytes     = 10 << 20
+	maxSnapshotBytes = 8 << 20
+	maxAppendBytes   = maxMIMEBytes
+	maxFolderSize    = 20_000
+	maxMutationUIDs  = 100
+	backendTimeout   = 12 * time.Second
+)
+
+type backend struct {
+	url, token string
+	client     *http.Client
+	requests   chan struct{}
+	mimeWork   chan struct{}
+}
+
+type request struct {
+	Operation    string       `json:"operation"`
+	SessionToken string       `json:"sessionToken,omitempty"`
+	Username     string       `json:"username,omitempty"`
+	Password     string       `json:"password,omitempty"`
+	Folder       string       `json:"folder,omitempty"`
+	Destination  string       `json:"destination,omitempty"`
+	UID          imap.UID     `json:"uid,omitempty"`
+	UIDs         []imap.UID   `json:"uids,omitempty"`
+	Mode         string       `json:"mode,omitempty"`
+	Flags        *[]imap.Flag `json:"flags,omitempty"`
+	MIMEBase64   *string      `json:"mimeBase64,omitempty"`
+	InternalDate *time.Time   `json:"internalDate,omitempty"`
+	Subscribed   *bool        `json:"subscribed,omitempty"`
+}
+
+type folder struct {
+	Name       string           `json:"name"`
+	SpecialUse imap.MailboxAttr `json:"specialUse"`
+	Subscribed bool             `json:"subscribed"`
+}
+
+type message struct {
+	UID          imap.UID    `json:"uid"`
+	InternalDate time.Time   `json:"internalDate"`
+	Size         *int64      `json:"size"`
+	Flags        []imap.Flag `json:"flags"`
+}
+
+type snapshot struct {
+	UIDValidity    uint32       `json:"uidValidity"`
+	UIDNext        imap.UID     `json:"uidNext"`
+	ReadOnly       bool         `json:"readOnly"`
+	PermanentFlags *[]imap.Flag `json:"permanentFlags"`
+	Revision       string       `json:"revision"`
+	Messages       []message    `json:"messages"`
+}
+
+func (b *backend) call(ctx context.Context, input request, output any) error {
+	timeout := backendTimeout
+	if input.Operation == "append" || input.Operation == "expunge" {
+		timeout = 45 * time.Second
+	}
+	ctx, cancel := context.WithTimeout(ctx, timeout)
+	defer cancel()
+	select {
+	case b.requests <- struct{}{}:
+		defer func() { <-b.requests }()
+	case <-ctx.Done():
+		return unavailable
+	}
+
+	body, err := json.Marshal(input)
+	if err != nil {
+		return unavailable
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, b.url, bytes.NewReader(body))
+	if err != nil {
+		return unavailable
+	}
+	req.Header.Set("Authorization", "Bearer "+b.token)
+	req.Header.Set("Content-Type", "application/json")
+	if input.Operation == "mime" || input.Operation == "header" {
+		req.Header.Set("Accept", "message/rfc822")
+	} else {
+		req.Header.Set("Accept", "application/json")
+	}
+	res, err := b.client.Do(req)
+	if err != nil {
+		if ctx.Err() == nil || errors.Is(ctx.Err(), context.DeadlineExceeded) {
+			log.Printf("mail service request failed (operation=%s)", input.Operation)
+		}
+		return unavailable
+	}
+	defer res.Body.Close()
+	if res.StatusCode < 200 || res.StatusCode >= 300 {
+		_, _ = io.Copy(io.Discard, io.LimitReader(res.Body, 4096))
+		return backendError(input.Operation, res.StatusCode)
+	}
+
+	if raw, ok := output.(*[]byte); ok {
+		mediaType, _, mediaErr := mime.ParseMediaType(res.Header.Get("Content-Type"))
+		if mediaErr != nil || mediaType != "message/rfc822" {
+			return unavailable
+		}
+		if res.ContentLength > maxMIMEBytes {
+			return tooBig
+		}
+		*raw, err = io.ReadAll(io.LimitReader(res.Body, maxMIMEBytes+1))
+		if err != nil {
+			return unavailable
+		}
+		if len(*raw) > maxMIMEBytes {
+			return tooBig
+		}
+		return nil
+	}
+
+	limited := &io.LimitedReader{R: res.Body, N: maxSnapshotBytes + 1}
+	dec := json.NewDecoder(limited)
+	if err := dec.Decode(output); err != nil {
+		return unavailable
+	}
+	var extra json.RawMessage
+	if err := dec.Decode(&extra); !errors.Is(err, io.EOF) || limited.N == 0 {
+		return unavailable
+	}
+	return nil
+}
+
+var (
+	unavailable = no("UNAVAILABLE", "Mail is temporarily unavailable")
+	tooBig      = no("TOOBIG", "Message exceeds the gateway size limit")
+	workLimit   = no("LIMIT", "Command exceeds the work limit. Request a smaller message range.")
+	readOnly    = no("NOPERM", "Folder is selected read-only")
+	revoked     = errors.New("mail access ended")
+)
+
+func no(code imap.ResponseCode, text string) *imap.Error {
+	return &imap.Error{Type: imap.StatusResponseTypeNo, Code: code, Text: text}
+}
+
+func bad(text string) *imap.Error {
+	return &imap.Error{Type: imap.StatusResponseTypeBad, Text: text}
+}
+
+func backendError(operation string, status int) error {
+	switch status {
+	case http.StatusUnauthorized:
+		if operation == "login" {
+			return imapserver.ErrAuthFailed
+		}
+		return revoked
+	case http.StatusForbidden:
+		if operation == "login" {
+			return imapserver.ErrAuthFailed
+		}
+		if operation == "revision" {
+			return revoked
+		}
+		return no("NOPERM", "This operation is not permitted")
+	case http.StatusNotFound:
+		if operation == "login" {
+			return imapserver.ErrAuthFailed
+		}
+		return no("NONEXISTENT", "Requested folder or message is unavailable")
+	case http.StatusConflict:
+		return no("CANNOT", "The mailbox changed. Refresh the folder.")
+	case http.StatusRequestEntityTooLarge:
+		return tooBig
+	case http.StatusTooManyRequests:
+		return no("LIMIT", "Too many requests. Try again shortly.")
+	case http.StatusBadRequest, http.StatusUnprocessableEntity:
+		return no("CANNOT", "The requested operation or data is invalid")
+	default:
+		log.Printf("mail service returned an unexpected status (operation=%s status=%d)", operation, status)
+		return unavailable
+	}
+}

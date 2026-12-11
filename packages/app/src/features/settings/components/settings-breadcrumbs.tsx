@@ -123,11 +123,18 @@ export const SettingsBreadcrumbs = () => {
               : "Mailbox",
             search: { ...mailboxSearch, mailboxId },
           });
-          const mailboxSections = ["intelligence", "connection", "access"];
+          const mailboxSections = [
+            "intelligence",
+            "connection",
+            "access",
+            "email-apps",
+          ];
           if (mailboxSections.includes(section)) {
             crumbs.push({
               id: "mailbox-section",
-              label: section.charAt(0).toUpperCase() + section.slice(1),
+              label:
+                section.charAt(0).toUpperCase() +
+                section.slice(1).replace("-", " "),
               search: { ...mailboxSearch, mailboxId, section },
             });
           }

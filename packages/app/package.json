@@ -202,6 +202,7 @@
     "./features/settings/components/mailbox-detail-mutation-types": "./src/features/settings/components/mailbox-detail-mutation-types.ts",
     "./features/settings/components/mailbox-detail-settings-content": "./src/features/settings/components/mailbox-detail-settings-content.tsx",
     "./features/settings/components/mailbox-detail-settings-view": "./src/features/settings/components/mailbox-detail-settings-view.tsx",
+    "./features/settings/components/mailbox-email-apps-settings": "./src/features/settings/components/mailbox-email-apps-settings.tsx",
     "./features/settings/components/mailbox-preference-controls": "./src/features/settings/components/mailbox-preference-controls.tsx",
     "./features/settings/components/mailbox-removal-settings": "./src/features/settings/components/mailbox-removal-settings.tsx",
     "./features/settings/components/mailboxes-list-settings-view": "./src/features/settings/components/mailboxes-list-settings-view.tsx",

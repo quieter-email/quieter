@@ -882,7 +882,10 @@ const updateManagedMessageState = async (input: {
       .where(
         and(
           eq(managedMailMessage.mailboxId, input.mailboxId),
-          eq(managedMailMessage.id, input.messageId)
+          eq(managedMailMessage.id, input.messageId),
+          "mailboxState" in input.changes
+            ? ne(managedMailMessage.mailboxState, "draft")
+            : undefined
         )
       )
       .limit(1)
@@ -948,7 +951,10 @@ export const patchManagedMessageState = async (
   const { patch } = input;
   const baseCondition = and(
     eq(managedMailMessage.mailboxId, input.mailboxId),
-    inArray(managedMailMessage.id, input.messageIds)
+    inArray(managedMailMessage.id, input.messageIds),
+    "mailboxState" in patch
+      ? ne(managedMailMessage.mailboxState, "draft")
+      : undefined
   );
   if (!("addIds" in patch)) {
     await tx
@@ -1139,7 +1145,10 @@ const updateManagedThreadState = async (input: {
       .where(
         and(
           eq(managedMailMessage.mailboxId, input.mailboxId),
-          eq(managedMailMessage.threadId, input.threadId)
+          eq(managedMailMessage.threadId, input.threadId),
+          "mailboxState" in input.changes
+            ? ne(managedMailMessage.mailboxState, "draft")
+            : undefined
         )
       )
       .orderBy(asc(managedMailMessage.id))

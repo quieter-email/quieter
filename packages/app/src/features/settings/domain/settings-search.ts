@@ -310,6 +310,16 @@ export const SETTINGS_SEARCH_ENTRIES: readonly SettingsSearchEntry[] = [
     tab: "mailboxes",
     title: "Mailbox intelligence",
   },
+  {
+    description: "Mailboxes / Email apps",
+    id: "email-apps",
+    keywords:
+      "imap app password external mail client connect phone desktop server port",
+    scope: "mailbox",
+    section: "email-apps",
+    tab: "mailboxes",
+    title: "Email apps",
+  },
 ];
 
 const editDistance = (left: string, right: string) => {

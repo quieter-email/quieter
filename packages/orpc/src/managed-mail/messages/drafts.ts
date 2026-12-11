@@ -162,7 +162,11 @@ const assertPrivateDraftContext = async (
 };
 
 export const saveManagedDraft = async (input: {
+  authorizeWrite?: (tx: DatabaseTransaction) => Promise<unknown>;
   draft: ComposeDraftInput;
+  initialRead?: boolean;
+  internalDate?: Date;
+  onSaved?: (tx: DatabaseTransaction, messageId: string) => Promise<void>;
   privateContext?: boolean;
   mailboxId: string;
   userId: string;
@@ -301,6 +305,7 @@ export const saveManagedDraft = async (input: {
       );
       if (requestedHash === storedHash) {
         return await db.transaction(async (tx) => {
+          await input.authorizeWrite?.(tx);
           const [unchanged] = await tx
             .select({ id: managedMailMessage.id })
             .from(managedMailMessage)
@@ -376,7 +381,7 @@ export const saveManagedDraft = async (input: {
     fromNormalized: normalizeManagedSearchValue(parsed.from),
     headers: parsed.headers,
     inReplyTo: draft.replyContext?.messageHeaderId ?? null,
-    isRead: true,
+    isRead: input.initialRead ?? true,
     mailboxState: "draft" as const,
     rawObjectBucket: object.bucket,
     rawObjectKey: object.key,
@@ -400,10 +405,11 @@ export const saveManagedDraft = async (input: {
     updatedAt: now,
   };
   const committed = await db.transaction(async (tx) => {
+    await input.authorizeWrite?.(tx);
     if (existing === undefined) {
       await tx.insert(managedMailMessage).values({
         ...values,
-        createdAt: now,
+        createdAt: input.internalDate ?? now,
         direction: "outbound",
         id: messageId,
         mailboxId,
@@ -442,6 +448,7 @@ export const saveManagedDraft = async (input: {
     if (savedAttachments.length > 0) {
       await tx.insert(managedMailAttachment).values(savedAttachments);
     }
+    await input.onSaved?.(tx, messageId);
     const affectedThreadIds = new Set([
       threadId,
       existing?.threadId ?? threadId,
@@ -484,7 +491,9 @@ export const saveManagedDraft = async (input: {
 };
 
 export const deleteManagedDraft = async (input: {
+  authorizeWrite?: (tx: DatabaseTransaction) => Promise<unknown>;
   baseRevision?: string;
+  canDelete?: (tx: DatabaseTransaction, messageId: string) => Promise<boolean>;
   draftId: string;
   mailboxId: string;
   requireExisting?: boolean;
@@ -494,7 +503,12 @@ export const deleteManagedDraft = async (input: {
     ...input,
     requiredRoles: ["responder", "manager"],
   });
-  const { committed: change, deleted } = await db.transaction(async (tx) => {
+  const {
+    committed: change,
+    deleted,
+    skipped,
+  } = await db.transaction(async (tx) => {
+    await input.authorizeWrite?.(tx);
     const [existing] = await tx
       .select({
         id: managedMailMessage.id,
@@ -528,6 +542,12 @@ export const deleteManagedDraft = async (input: {
       });
     }
     if (existing !== undefined) {
+      if (
+        input.canDelete !== undefined &&
+        !(await input.canDelete(tx, existing.id))
+      ) {
+        return { committed: null, deleted: undefined, skipped: true };
+      }
       const [pendingSend] = await tx
         .select({ id: organizationMailSendIdempotency.id })
         .from(organizationMailSendIdempotency)
@@ -575,7 +595,7 @@ export const deleteManagedDraft = async (input: {
             mailboxId: input.mailboxId,
           })
         : null;
-    return { committed, deleted: records[0] };
+    return { committed, deleted: records[0], skipped: false };
   });
   await publishMailboxChange(change);
   if (deleted !== undefined) {
@@ -588,5 +608,5 @@ export const deleteManagedDraft = async (input: {
       }
     }
   }
-  return { deleted: true };
+  return { deleted: !skipped };
 };

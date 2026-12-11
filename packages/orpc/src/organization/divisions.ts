@@ -12,6 +12,9 @@ import {
 } from "@quieter/database/schema";
 import { and, asc, count, eq, max, ne } from "drizzle-orm";
 
+import { lockOrganizationMailboxAccess } from "../mailbox/access";
+import { revokeLostManagedImapCredentialsForUsers } from "../managed-mail/imap/revocation";
+
 const normalizeDivisionName = (name: string) =>
   name.trim().replaceAll(/\s+/gu, " ");
 const normalizeDivisionKey = (name: string) =>
@@ -293,6 +296,11 @@ export const deleteOrganizationDivision = async (input: {
 }) => {
   const division = await getDivisionWithManagerAccess(input);
   return await db.transaction(async (tx) => {
+    await lockOrganizationMailboxAccess(tx, division.organizationId);
+    await assertOrganizationManager(
+      { organizationId: division.organizationId, userId: input.userId },
+      tx
+    );
     await tx
       .select({ id: organizationDivision.id })
       .from(organizationDivision)
@@ -311,8 +319,18 @@ export const deleteOrganizationDivision = async (input: {
     await tx
       .delete(organizationDivision)
       .where(eq(organizationDivision.id, division.id));
+    const affectedUserIds = affectedMembers.map((record) => record.userId);
+    await revokeLostManagedImapCredentialsForUsers(
+      {
+        organizationId: division.organizationId,
+        reason: "grant_lost",
+        revokedByUserId: input.userId,
+        userIds: affectedUserIds,
+      },
+      tx
+    );
     return {
-      affectedUserIds: affectedMembers.map((record) => record.userId),
+      affectedUserIds,
       deleted: true,
     };
   });
@@ -326,6 +344,11 @@ export const setOrganizationDivisionMember = async (input: {
 }) => {
   const division = await getDivisionWithManagerAccess(input);
   return await db.transaction(async (tx) => {
+    await lockOrganizationMailboxAccess(tx, division.organizationId);
+    await assertOrganizationManager(
+      { organizationId: division.organizationId, userId: input.userId },
+      tx
+    );
     const [activeDivision] = await tx
       .select({ id: organizationDivision.id })
       .from(organizationDivision)
@@ -376,6 +399,15 @@ export const setOrganizationDivisionMember = async (input: {
             eq(organizationDivisionMember.memberId, input.memberId)
           )
         );
+      await revokeLostManagedImapCredentialsForUsers(
+        {
+          organizationId: division.organizationId,
+          reason: "grant_lost",
+          revokedByUserId: input.userId,
+          userIds: [target.userId],
+        },
+        tx
+      );
     }
     return { affectedUserIds: [target.userId], divisionId: division.id };
   });

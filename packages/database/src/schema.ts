@@ -2920,6 +2920,269 @@ export const managedMailMessage = pgTable(
   ]
 );
 
+export const managedImapFolderName = pgEnum("managed_imap_folder_name", [
+  "INBOX",
+  "Sent",
+  "Archive",
+  "Spam",
+  "Trash",
+  "Drafts",
+]);
+
+export const managedImapFolder = pgTable(
+  "managedImapFolder",
+  {
+    mailboxId: text("mailboxId")
+      .notNull()
+      .references(() => mailbox.id, { onDelete: "cascade" }),
+    name: managedImapFolderName("name").notNull(),
+    nextUid: bigint("nextUid", { mode: "number" }).notNull().default(1),
+    uidValidity: bigserial("uidValidity", { mode: "number" }).notNull(),
+  },
+  (table) => [
+    primaryKey({ columns: [table.mailboxId, table.name] }),
+    check(
+      "managed_imap_folder_next_uid_check",
+      sql`${table.nextUid} between 1 and 4294967295`
+    ),
+    check(
+      "managed_imap_folder_uid_validity_check",
+      sql`${table.uidValidity} between 1 and 4294967295`
+    ),
+  ]
+);
+
+export const managedImapEntry = pgTable(
+  "managedImapEntry",
+  {
+    answered: boolean("answered").notNull().default(false),
+    deleted: boolean("deleted").notNull().default(false),
+    flagged: boolean("flagged").notNull().default(false),
+    folder: managedImapFolderName("folder").notNull(),
+    mailboxId: text("mailboxId").notNull(),
+    messageId: text("messageId")
+      .notNull()
+      .references(() => managedMailMessage.id, { onDelete: "cascade" }),
+    uid: bigint("uid", { mode: "number" }).notNull(),
+  },
+  (table) => [
+    primaryKey({ columns: [table.mailboxId, table.folder, table.uid] }),
+    unique("managed_imap_entry_message_unique").on(table.messageId),
+    foreignKey({
+      columns: [table.mailboxId, table.folder],
+      foreignColumns: [managedImapFolder.mailboxId, managedImapFolder.name],
+    }).onDelete("cascade"),
+    check(
+      "managed_imap_entry_uid_check",
+      sql`${table.uid} between 1 and 4294967295`
+    ),
+  ]
+);
+
+export const managedImapSubscription = pgTable(
+  "managedImapSubscription",
+  {
+    folder: managedImapFolderName("folder").notNull(),
+    mailboxId: text("mailboxId")
+      .notNull()
+      .references(() => mailbox.id, { onDelete: "cascade" }),
+    subscribed: boolean("subscribed").notNull(),
+    userId: text("userId")
+      .notNull()
+      .references(() => user.id, { onDelete: "cascade" }),
+  },
+  (table) => [
+    primaryKey({ columns: [table.mailboxId, table.userId, table.folder] }),
+  ]
+);
+
+export type ManagedImapCredentialScope = "read_only" | "read_write";
+export type ManagedImapRevocationReason =
+  | "explicit_revoke"
+  | "grant_lost"
+  | "mailbox_opt_out"
+  | "mailbox_renamed"
+  | "member_removed"
+  | "rotated";
+export type ManagedImapAuditEventType =
+  | "auth_failed"
+  | "auth_succeeded"
+  | "credential_created"
+  | "credential_revoked"
+  | "credential_rotated"
+  | "session_denied"
+  | "session_revoked"
+  | "settings_disabled"
+  | "settings_enabled";
+export type ManagedImapAuditOutcome = "denied" | "failed" | "succeeded";
+
+export const managedMailboxImapSettings = pgTable(
+  "managedMailboxImapSettings",
+  {
+    createdAt: timestamp("createdAt", { withTimezone: true })
+      .defaultNow()
+      .notNull(),
+    enabled: boolean("enabled").notNull().default(false),
+    mailboxId: text("mailboxId")
+      .primaryKey()
+      .references(() => mailbox.id, { onDelete: "cascade" }),
+    updatedAt: timestamp("updatedAt", { withTimezone: true })
+      .defaultNow()
+      .notNull(),
+    updatedByUserId: text("updatedByUserId").references(() => user.id, {
+      onDelete: "set null",
+    }),
+  }
+);
+
+export const managedImapCredential = pgTable(
+  "managedImapCredential",
+  {
+    createdAt: timestamp("createdAt", { withTimezone: true })
+      .defaultNow()
+      .notNull(),
+    expiresAt: timestamp("expiresAt", { withTimezone: true }).notNull(),
+    id: text("id").primaryKey(),
+    label: text("label").notNull(),
+    lastUsedAt: timestamp("lastUsedAt", { withTimezone: true }),
+    lookupId: text("lookupId").notNull(),
+    mailboxEmailAddress: text("mailboxEmailAddress").notNull(),
+    mailboxId: text("mailboxId")
+      .notNull()
+      .references(() => mailbox.id, { onDelete: "cascade" }),
+    memberId: text("memberId")
+      .notNull()
+      .references(() => member.id, { onDelete: "cascade" }),
+    organizationId: text("organizationId")
+      .notNull()
+      .references(() => organization.id, { onDelete: "cascade" }),
+    replacedByCredentialId: text("replacedByCredentialId"),
+    revokedAt: timestamp("revokedAt", { withTimezone: true }),
+    revokedByUserId: text("revokedByUserId").references(() => user.id, {
+      onDelete: "set null",
+    }),
+    revokedReason: text("revokedReason").$type<ManagedImapRevocationReason>(),
+    scope: text("scope")
+      .$type<ManagedImapCredentialScope>()
+      .notNull()
+      .default("read_only"),
+    secretVerifier: text("secretVerifier").notNull(),
+    userId: text("userId")
+      .notNull()
+      .references(() => user.id, { onDelete: "cascade" }),
+  },
+  (table) => [
+    check(
+      "managed_imap_credential_scope_check",
+      sql`${table.scope} in ('read_only', 'read_write')`
+    ),
+    check(
+      "managed_imap_credential_expiry_check",
+      sql`${table.expiresAt} > ${table.createdAt}`
+    ),
+    unique("managed_imap_credential_lookup_id_unique").on(table.lookupId),
+    index("managed_imap_credential_mailbox_user_idx").on(
+      table.mailboxId,
+      table.userId
+    ),
+    index("managed_imap_credential_member_id_idx").on(table.memberId),
+    index("managed_imap_credential_org_user_idx").on(
+      table.organizationId,
+      table.userId
+    ),
+    index("managed_imap_credential_expires_at_idx").on(table.expiresAt),
+  ]
+);
+
+export const managedImapSession = pgTable(
+  "managedImapSession",
+  {
+    createdAt: timestamp("createdAt", { withTimezone: true })
+      .defaultNow()
+      .notNull(),
+    credentialId: text("credentialId")
+      .notNull()
+      .references(() => managedImapCredential.id, { onDelete: "cascade" }),
+    expiresAt: timestamp("expiresAt", { withTimezone: true }).notNull(),
+    id: text("id").primaryKey(),
+    lastUsedAt: timestamp("lastUsedAt", { withTimezone: true }),
+    lookupId: text("lookupId").notNull(),
+    mailboxEmailAddress: text("mailboxEmailAddress").notNull(),
+    mailboxId: text("mailboxId")
+      .notNull()
+      .references(() => mailbox.id, { onDelete: "cascade" }),
+    organizationId: text("organizationId")
+      .notNull()
+      .references(() => organization.id, { onDelete: "cascade" }),
+    revokedAt: timestamp("revokedAt", { withTimezone: true }),
+    revokedReason: text("revokedReason").$type<ManagedImapRevocationReason>(),
+    scope: text("scope").$type<ManagedImapCredentialScope>().notNull(),
+    tokenVerifier: text("tokenVerifier").notNull(),
+    userId: text("userId")
+      .notNull()
+      .references(() => user.id, { onDelete: "cascade" }),
+  },
+  (table) => [
+    check(
+      "managed_imap_session_scope_check",
+      sql`${table.scope} in ('read_only', 'read_write')`
+    ),
+    check(
+      "managed_imap_session_expiry_check",
+      sql`${table.expiresAt} > ${table.createdAt}`
+    ),
+    unique("managed_imap_session_lookup_id_unique").on(table.lookupId),
+    index("managed_imap_session_credential_id_idx").on(table.credentialId),
+    index("managed_imap_session_mailbox_user_idx").on(
+      table.mailboxId,
+      table.userId
+    ),
+    index("managed_imap_session_expires_at_idx").on(table.expiresAt),
+  ]
+);
+
+export const managedImapAuditEvent = pgTable(
+  "managedImapAuditEvent",
+  {
+    actorUserId: text("actorUserId").references(() => user.id, {
+      onDelete: "set null",
+    }),
+    createdAt: timestamp("createdAt", { withTimezone: true })
+      .defaultNow()
+      .notNull(),
+    credentialId: text("credentialId"),
+    eventType: text("eventType").$type<ManagedImapAuditEventType>().notNull(),
+    id: text("id").primaryKey(),
+    mailboxId: text("mailboxId").references(() => mailbox.id, {
+      onDelete: "set null",
+    }),
+    organizationId: text("organizationId").references(() => organization.id, {
+      onDelete: "set null",
+    }),
+    outcome: text("outcome").$type<ManagedImapAuditOutcome>().notNull(),
+    reason: text("reason"),
+    sessionId: text("sessionId"),
+  },
+  (table) => [
+    check(
+      "managed_imap_audit_outcome_check",
+      sql`${table.outcome} in ('denied', 'failed', 'succeeded')`
+    ),
+    index("managed_imap_audit_mailbox_created_idx").on(
+      table.mailboxId,
+      table.createdAt
+    ),
+    index("managed_imap_audit_actor_created_idx").on(
+      table.actorUserId,
+      table.createdAt
+    ),
+    index("managed_imap_audit_credential_created_idx").on(
+      table.credentialId,
+      table.createdAt
+    ),
+  ]
+);
+
 export const organizationApiMailMessage = pgTable(
   "organizationApiMailMessage",
   {
@@ -5151,6 +5414,9 @@ export const tables = {
   mailboxPersonalAgentSetting,
   mailboxQuickAction,
   mailboxVerificationCode,
+  managedImapAuditEvent,
+  managedImapCredential,
+  managedImapSession,
   managedMailAttachment,
   managedMailLabel,
   managedMailMessage,
@@ -5159,6 +5425,7 @@ export const tables = {
   managedMailRuleApplication,
   managedMailRuleBackfill,
   managedMailRuleRun,
+  managedMailboxImapSettings,
   managementReadAuditEvent,
   member,
   oauthAccessToken,

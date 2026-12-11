@@ -17,6 +17,8 @@ export const sstSecretNames = {
   GOOGLE_CALENDAR_CLIENT_SECRET: "GoogleCalendarClientSecret",
   GOOGLE_GMAIL_CLIENT_ID: "GoogleGmailClientId",
   GOOGLE_GMAIL_CLIENT_SECRET: "GoogleGmailClientSecret",
+  IMAP_CREDENTIAL_SECRET: "ImapCredentialSecret",
+  IMAP_GATEWAY_TOKEN: "ImapGatewayToken",
   LINEAR_CLIENT_ID: "LinearClientId",
   LINEAR_CLIENT_SECRET: "LinearClientSecret",
   MAIL_INGEST_TOKEN: "MailIngestToken",

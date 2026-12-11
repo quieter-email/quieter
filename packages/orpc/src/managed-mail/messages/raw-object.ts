@@ -1,4 +1,5 @@
 import type { S3Client } from "@aws-sdk/client-s3";
+import { ORPCError } from "@orpc/server";
 import { serverEnv } from "@quieter/env/server";
 
 import { assertLocalMailObject, getLocalMailStorage } from "../local-storage";
@@ -82,34 +83,80 @@ export const getRawMailObjectReference = (
 const getRawMailObjectClient = async (provider: RawMailObjectProvider) =>
   provider === "r2" ? await getR2Client() : await getS3Client();
 
-export const readMailObject = async (object: RawMailObjectReference) => {
+export const readMailObject = async (
+  object: RawMailObjectReference,
+  { maxBytes, prefixBytes }: { maxBytes?: number; prefixBytes?: number } = {}
+) => {
   if (serverEnv.QUIETER_DEPLOYMENT_ENV === "local") {
     assertLocalMailObject(object);
-    const stored = await getLocalMailStorage().get(object.key);
+    const stored = await getLocalMailStorage().get(
+      object.key,
+      prefixBytes === undefined
+        ? undefined
+        : { range: { length: prefixBytes, offset: 0 } }
+    );
     if (stored === null) {
       throw new Error(
         "The local message fixture is missing. Run dev:fixtures again."
       );
     }
-    return new Uint8Array(await stored.arrayBuffer());
+    if (
+      maxBytes !== undefined &&
+      stored.size !== undefined &&
+      stored.size > maxBytes
+    ) {
+      throw new ORPCError("PAYLOAD_TOO_LARGE", {
+        message: "Mail object exceeds the fetch limit.",
+      });
+    }
+    const bytes = new Uint8Array(await stored.arrayBuffer());
+    if (maxBytes !== undefined && bytes.byteLength > maxBytes) {
+      throw new ORPCError("PAYLOAD_TOO_LARGE", {
+        message: "Mail object exceeds the fetch limit.",
+      });
+    }
+    return bytes;
   }
   const { GetObjectCommand } = await import("@aws-sdk/client-s3");
   const client = await getRawMailObjectClient(object.provider);
+  const rangeEnd = prefixBytes === undefined ? maxBytes : prefixBytes - 1;
   const response = await client.send(
-    new GetObjectCommand({ Bucket: object.bucket, Key: object.key })
+    new GetObjectCommand({
+      Bucket: object.bucket,
+      Key: object.key,
+      Range: rangeEnd === undefined ? undefined : `bytes=0-${rangeEnd}`,
+    }),
+    rangeEnd === undefined
+      ? undefined
+      : { abortSignal: AbortSignal.timeout(15_000) }
   );
   if (response.Body === undefined) {
     throw new Error("The original message is unavailable.");
   }
-  return new Uint8Array(await response.Body.transformToByteArray());
+  if (maxBytes !== undefined && (response.ContentLength ?? 0) > maxBytes) {
+    await response.Body.transformToWebStream().cancel();
+    throw new ORPCError("PAYLOAD_TOO_LARGE", {
+      message: "Mail object exceeds the fetch limit.",
+    });
+  }
+  const bytes = new Uint8Array(await response.Body.transformToByteArray());
+  if (maxBytes !== undefined && bytes.byteLength > maxBytes) {
+    throw new ORPCError("PAYLOAD_TOO_LARGE", {
+      message: "Mail object exceeds the fetch limit.",
+    });
+  }
+  return bytes;
 };
 
-export const readRawMailObject = async (record: RawMailObjectRecord) => {
+export const readRawMailObject = async (
+  record: RawMailObjectRecord,
+  options?: { maxBytes?: number; prefixBytes?: number }
+) => {
   const object = getRawMailObjectReference(record);
   if (object === null) {
     throw new Error("The original message is unavailable.");
   }
-  return await readMailObject(object);
+  return await readMailObject(object, options);
 };
 
 export const writeRawMailObject = async (

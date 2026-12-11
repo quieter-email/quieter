@@ -5,6 +5,7 @@ import { GmailMailboxDetailSections } from "@quieter/app/features/settings/compo
 import { GmailMailboxNameSettings } from "@quieter/app/features/settings/components/gmail-mailbox-name-settings";
 import { MailboxDetailGeneralSection } from "@quieter/app/features/settings/components/mailbox-detail-general-section";
 import type { SettingsMutation } from "@quieter/app/features/settings/components/mailbox-detail-mutation-types";
+import { MailboxEmailAppsSettings } from "@quieter/app/features/settings/components/mailbox-email-apps-settings";
 import { MailboxRemovalSettings } from "@quieter/app/features/settings/components/mailbox-removal-settings";
 import {
   getMailboxDisplayTitle,
@@ -143,6 +144,13 @@ export const MailboxDetailSettingsContent = ({
       )}
 
       {managedSettings}
+
+      {mailbox.provider === "managed" && (
+        <MailboxEmailAppsSettings
+          key={`email-apps-${mailbox.id}`}
+          mailboxId={mailbox.id}
+        />
+      )}
 
       {!isApi && mailbox.connectionStatus === "connected" && (
         <MailboxSearchSettings

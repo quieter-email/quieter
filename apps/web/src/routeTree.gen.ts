@@ -32,6 +32,7 @@ import { Route as ApiConnectorsCallbackRouteImport } from './routes/api/connecto
 import { Route as ApiDesktopSessionRouteImport } from './routes/api/desktop.session'
 import { Route as ApiDomainConnectCallbackRouteImport } from './routes/api/domain-connect.callback'
 import { Route as ApiGmailCallbackRouteImport } from './routes/api/gmail.callback'
+import { Route as ApiInternalImapRouteImport } from './routes/api.internal.imap'
 import { Route as ApiInternalMailSnoozeRouteImport } from './routes/api.internal.mail-snooze'
 import { Route as ApiInternalScheduledSendRouteImport } from './routes/api.internal.scheduled-send'
 import { Route as ApiOrpcSplatRouteImport } from './routes/api/orpc.$'
@@ -157,6 +158,11 @@ const ApiGmailCallbackRoute = ApiGmailCallbackRouteImport.update({
   path: '/api/gmail/callback',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ApiInternalImapRoute = ApiInternalImapRouteImport.update({
+  id: '/api/internal/imap',
+  path: '/api/internal/imap',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const ApiInternalMailSnoozeRoute = ApiInternalMailSnoozeRouteImport.update({
   id: '/api/internal/mail-snooze',
   path: '/api/internal/mail-snooze',
@@ -209,6 +215,7 @@ export interface FileRoutesByFullPath {
   '/api/desktop/session': typeof ApiDesktopSessionRoute
   '/api/domain-connect/callback': typeof ApiDomainConnectCallbackRoute
   '/api/gmail/callback': typeof ApiGmailCallbackRoute
+  '/api/internal/imap': typeof ApiInternalImapRoute
   '/api/internal/mail-snooze': typeof ApiInternalMailSnoozeRoute
   '/api/internal/scheduled-send': typeof ApiInternalScheduledSendRoute
   '/api/orpc/$': typeof ApiOrpcSplatRoute
@@ -238,6 +245,7 @@ export interface FileRoutesByTo {
   '/api/desktop/session': typeof ApiDesktopSessionRoute
   '/api/domain-connect/callback': typeof ApiDomainConnectCallbackRoute
   '/api/gmail/callback': typeof ApiGmailCallbackRoute
+  '/api/internal/imap': typeof ApiInternalImapRoute
   '/api/internal/mail-snooze': typeof ApiInternalMailSnoozeRoute
   '/api/internal/scheduled-send': typeof ApiInternalScheduledSendRoute
   '/api/orpc/$': typeof ApiOrpcSplatRoute
@@ -269,6 +277,7 @@ export interface FileRoutesById {
   '/api/desktop/session': typeof ApiDesktopSessionRoute
   '/api/domain-connect/callback': typeof ApiDomainConnectCallbackRoute
   '/api/gmail/callback': typeof ApiGmailCallbackRoute
+  '/api/internal/imap': typeof ApiInternalImapRoute
   '/api/internal/mail-snooze': typeof ApiInternalMailSnoozeRoute
   '/api/internal/scheduled-send': typeof ApiInternalScheduledSendRoute
   '/api/orpc/$': typeof ApiOrpcSplatRoute
@@ -300,6 +309,7 @@ export interface FileRouteTypes {
     | '/api/desktop/session'
     | '/api/domain-connect/callback'
     | '/api/gmail/callback'
+    | '/api/internal/imap'
     | '/api/internal/mail-snooze'
     | '/api/internal/scheduled-send'
     | '/api/orpc/$'
@@ -329,6 +339,7 @@ export interface FileRouteTypes {
     | '/api/desktop/session'
     | '/api/domain-connect/callback'
     | '/api/gmail/callback'
+    | '/api/internal/imap'
     | '/api/internal/mail-snooze'
     | '/api/internal/scheduled-send'
     | '/api/orpc/$'
@@ -359,6 +370,7 @@ export interface FileRouteTypes {
     | '/api/desktop/session'
     | '/api/domain-connect/callback'
     | '/api/gmail/callback'
+    | '/api/internal/imap'
     | '/api/internal/mail-snooze'
     | '/api/internal/scheduled-send'
     | '/api/orpc/$'
@@ -379,6 +391,7 @@ export interface RootRouteChildren {
   ApiDesktopSessionRoute: typeof ApiDesktopSessionRoute
   ApiDomainConnectCallbackRoute: typeof ApiDomainConnectCallbackRoute
   ApiGmailCallbackRoute: typeof ApiGmailCallbackRoute
+  ApiInternalImapRoute: typeof ApiInternalImapRoute
   ApiInternalMailSnoozeRoute: typeof ApiInternalMailSnoozeRoute
   ApiInternalScheduledSendRoute: typeof ApiInternalScheduledSendRoute
   ApiOrpcSplatRoute: typeof ApiOrpcSplatRoute
@@ -549,6 +562,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiGmailCallbackRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/api/internal/imap': {
+      id: '/api/internal/imap'
+      path: '/api/internal/imap'
+      fullPath: '/api/internal/imap'
+      preLoaderRoute: typeof ApiInternalImapRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/api/internal/mail-snooze': {
       id: '/api/internal/mail-snooze'
       path: '/api/internal/mail-snooze'
@@ -630,6 +650,7 @@ const rootRouteChildren: RootRouteChildren = {
   ApiDesktopSessionRoute: ApiDesktopSessionRoute,
   ApiDomainConnectCallbackRoute: ApiDomainConnectCallbackRoute,
   ApiGmailCallbackRoute: ApiGmailCallbackRoute,
+  ApiInternalImapRoute: ApiInternalImapRoute,
   ApiInternalMailSnoozeRoute: ApiInternalMailSnoozeRoute,
   ApiInternalScheduledSendRoute: ApiInternalScheduledSendRoute,
   ApiOrpcSplatRoute: ApiOrpcSplatRoute,

@@ -110,11 +110,22 @@ export const prefetchMailboxSettingsDetail = async (
   queryClient: QueryClient,
   mailbox: MailboxSettingsPrefetchTarget
 ) => {
-  if (mailbox.provider !== "managed" || mailbox.grantRole !== "manager") {
+  if (mailbox.provider !== "managed") {
+    return;
+  }
+
+  const emailApps = queryClient.query(
+    orpc.mail.getManagedImapSettings.queryOptions({
+      input: { mailboxId: mailbox.id },
+    })
+  );
+  if (mailbox.grantRole !== "manager") {
+    await Promise.allSettled([emailApps]);
     return;
   }
 
   await Promise.allSettled([
+    emailApps,
     queryClient.query(fullOrganizationQueryOptions(mailbox.organizationId)),
     queryClient.query(
       organizationDivisionsQueryOptions(mailbox.organizationId)
