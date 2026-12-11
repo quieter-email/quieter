@@ -10,6 +10,7 @@ import { APICallError } from "ai";
 import type { LanguageModelMiddleware } from "ai";
 import { z } from "zod";
 
+import { MAIL_MODEL } from "./mail-models";
 import { aiProviderAdmission } from "./provider-admission";
 
 export const providerUsageResponseSchema = z.object({
@@ -17,23 +18,18 @@ export const providerUsageResponseSchema = z.object({
   usage: z.object({ cost: z.number().nonnegative().optional() }).optional(),
 });
 
-const mailRequestBudgets = {
-  "liquid/d1.2-ultra": {
-    contextLength: 65_536,
-    maximumCostUsd: (65_536 * 0.042) / 1_000_000,
-    model: "liquid/d1.2-ultra",
-    provider: {
-      max_price: { completion: 0, prompt: 0.042, request: 0 },
-      only: ["liquid"],
-      zdr: true,
-    },
+const mailRequestBudget = {
+  contextLength: 65_536,
+  maximumCostUsd: (65_536 * 0.042) / 1_000_000,
+  model: MAIL_MODEL,
+  provider: {
+    max_price: { completion: 0, prompt: 0.042, request: 0 },
+    only: ["liquid"],
+    zdr: true,
   },
 } as const;
 
-export type MailAiRequestBudget =
-  (typeof mailRequestBudgets)[keyof typeof mailRequestBudgets];
-
-const verifiedMailContexts = new Map<string, number>();
+let mailContextVerifiedUntil = 0;
 const mailEndpointsSchema = z.object({
   data: z.object({
     endpoints: z.array(
@@ -42,18 +38,14 @@ const mailEndpointsSchema = z.object({
   }),
 });
 
-export const getMailAiRequestBudget = async (
-  model: keyof typeof mailRequestBudgets,
-  billing: AiBillingContext
-): Promise<MailAiRequestBudget> => {
-  const budget = mailRequestBudgets[model];
+export const getMailAiRequestBudget = async (billing: AiBillingContext) => {
   if (
     billing.kind === "team" &&
     billing.account !== null &&
-    (verifiedMailContexts.get(model) ?? 0) <= Date.now()
+    mailContextVerifiedUntil <= Date.now()
   ) {
     const response = await fetch(
-      `https://openrouter.ai/api/v1/models/${model}/endpoints`,
+      `https://openrouter.ai/api/v1/models/${MAIL_MODEL}/endpoints`,
       { signal: AbortSignal.timeout(5000) }
     );
     if (!response.ok) {
@@ -61,21 +53,21 @@ export const getMailAiRequestBudget = async (
     }
     const { data } = mailEndpointsSchema.parse(await response.json());
     const endpoints = data.endpoints.filter(({ tag }) =>
-      budget.provider.only.some(
+      mailRequestBudget.provider.only.some(
         (provider) => tag === provider || tag.startsWith(`${provider}/`)
       )
     );
     if (
       endpoints.length === 0 ||
       endpoints.some(
-        ({ context_length }) => context_length > budget.contextLength
+        ({ context_length }) => context_length > mailRequestBudget.contextLength
       )
     ) {
       throw new Error("The mail AI spending ceiling has changed.");
     }
-    verifiedMailContexts.set(model, Date.now() + 300_000);
+    mailContextVerifiedUntil = Date.now() + 300_000;
   }
-  return budget;
+  return mailRequestBudget;
 };
 
 export type AiRequestStageMeasurement = {

@@ -30,6 +30,7 @@
     "./provider-admission": "./src/provider-admission.ts",
     "./model-config": "./src/model-config.ts",
     "./mail-importance": "./src/mail-importance.ts",
+    "./mail-models": "./src/mail-models.ts",
     "./mail-action-decisions": "./src/mail-action-decisions.ts"
   },
   "dependencies": {
