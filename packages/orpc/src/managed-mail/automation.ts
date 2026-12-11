@@ -720,7 +720,7 @@ export const processManagedMailAutomation = async (
     identity: { mailboxId: input.mailboxId, messageId: input.messageId },
     stage: "auto_label",
   });
-  await Promise.all([
+  const results = await Promise.allSettled([
     received,
     ...[...new Set(pendingAutoLabelIds)]
       .filter((messageId) => messageId !== input.messageId)
@@ -738,6 +738,10 @@ export const processManagedMailAutomation = async (
           })
       ),
   ]);
+  const failed = results.find((result) => result.status === "rejected");
+  if (failed) {
+    throw failed.reason;
+  }
   await reportPendingManagedAutoLabelUsage(input.mailboxId, owner.userId);
   return await received;
 };
@@ -774,37 +778,43 @@ export const retryPendingManagedAutoLabels = async () => {
     )
     .limit(8);
 
-  const groups = Map.groupBy(pending, (event) => event.mailboxId);
-  await Promise.all(
-    [...groups.values()].map(async (events) => {
-      const [first, ...others] = events;
+  const groups = [...Map.groupBy(pending, (event) => event.mailboxId).values()];
+  const results = await Promise.allSettled(
+    groups.map(async ([first, ...others]) => {
       if (first === undefined) {
-        return;
+        return null;
       }
-      const result = await processManagedMailAutomation(
+      return await processManagedMailAutomation(
         first,
         others.map(({ messageId }) => messageId)
       );
-      if (result.status === "skipped" && result.reason !== "in_progress") {
-        // Keep disabled or ineligible mailboxes from monopolizing the next page.
-        await db
-          .update(gmailAutoLabelEvent)
-          .set({
-            nextAttemptAt: new Date(now.getTime() + AUTO_LABEL_BUDGET_RETRY_MS),
-            updatedAt: now,
-          })
-          .where(
-            and(
-              due,
-              inArray(
-                gmailAutoLabelEvent.id,
-                events.map(({ id }) => id)
-              )
-            )
-          );
-      }
     })
   );
+  // A pre-claim failure or disabled account must not monopolize the next batch.
+  const postponed = groups.flatMap((events, index) => {
+    const result = results[index];
+    if (
+      result?.status === "rejected" ||
+      (result?.value?.status === "skipped" &&
+        result.value.reason !== "in_progress")
+    ) {
+      return events.map(({ id }) => id);
+    }
+    return [];
+  });
+  if (postponed.length > 0) {
+    await db
+      .update(gmailAutoLabelEvent)
+      .set({
+        nextAttemptAt: new Date(now.getTime() + AUTO_LABEL_BUDGET_RETRY_MS),
+        updatedAt: now,
+      })
+      .where(and(due, inArray(gmailAutoLabelEvent.id, postponed)));
+  }
+  const failed = results.find((result) => result.status === "rejected");
+  if (failed) {
+    throw failed.reason;
+  }
 };
 
 export const getManagedAutomationOwner = getAutomationOwner;
