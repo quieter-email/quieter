@@ -98,6 +98,21 @@ export const prepareBulkMailJob = async (
   const submittedAt = new Date();
   const { action, mailboxId, mcpClientId, requestId, selectedThreads, userId } =
     input;
+  let mcpConsentId: string | null = null;
+  if (mcpClientId !== undefined) {
+    if (input.mcpConsentId === undefined) {
+      throw new ORPCError("FORBIDDEN", {
+        message: "Reconnect this app to continue.",
+      });
+    }
+    mcpConsentId = await authorizeBulkMailMcpGrant({
+      action,
+      mailboxId,
+      mcpClientId,
+      mcpConsentId: input.mcpConsentId,
+      userId,
+    });
+  }
   const context = await authorizeBulkMail({ action, mailboxId, userId });
   if (
     selectedThreads !== undefined &&
@@ -113,19 +128,6 @@ export const prepareBulkMailJob = async (
     throw new ORPCError("FORBIDDEN", {
       data: { kind: "mcp-gmail-bulk-unavailable", mailboxId },
       message: "Open this mailbox in Quieter to run a bulk action.",
-    });
-  }
-  let mcpConsentId: string | null = null;
-  if (mcpClientId !== undefined) {
-    if (input.mcpConsentId === undefined) {
-      throw new ORPCError("FORBIDDEN", {
-        message: "Reconnect this app to continue.",
-      });
-    }
-    mcpConsentId = await authorizeBulkMailMcpGrant({
-      mcpClientId,
-      mcpConsentId: input.mcpConsentId,
-      userId,
     });
   }
   const gmailHistoryId = await getBulkMailGmailBaseline(context);
@@ -215,6 +217,14 @@ export const listBulkMailJobs = async (input: {
 };
 
 export const getBulkMailJob = async (input: JobKey) => {
+  if (input.mcpClientId !== undefined && input.mcpConsentId !== undefined) {
+    await authorizeBulkMailMcpGrant({
+      mailboxId: input.mailboxId,
+      mcpClientId: input.mcpClientId,
+      mcpConsentId: input.mcpConsentId,
+      userId: input.userId,
+    });
+  }
   await assertAccessibleMailbox(input);
   const [job] = await db.select().from(bulkMailJob).where(jobOwner(input));
   if (job === undefined) {

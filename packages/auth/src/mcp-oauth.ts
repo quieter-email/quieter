@@ -3,6 +3,7 @@ import {
   verifyOAuthQueryParams,
 } from "@better-auth/oauth-provider";
 import { db } from "@quieter/database/client";
+import type { DatabaseExecutor } from "@quieter/database/client";
 import {
   oauthAccessToken,
   oauthClient,
@@ -16,17 +17,20 @@ import { betterAuth } from "better-auth";
 import type { BetterAuthPlugin } from "better-auth";
 import { drizzleAdapter } from "better-auth/adapters/drizzle";
 import { createAuthEndpoint, sessionMiddleware } from "better-auth/api";
-import { and, eq, inArray, isNull, lt, notExists, or } from "drizzle-orm";
+import { and, desc, eq, inArray, isNull, lt, notExists, or } from "drizzle-orm";
 import { z } from "zod";
 
 import {
   disconnectMcpClient,
+  filterMcpMailboxes,
+  fullMcpAccess,
   hashMcpToken,
   listMcpConnections,
   MCP_ACCESS_TOKEN_PREFIX,
   MCP_ACCOUNT_SCOPE,
   MCP_MAIL_SCOPE,
   MCP_OFFLINE_SCOPE,
+  mcpAccessSchema,
   mcpAuthBaseUrl,
   mcpResourceUrl,
   resolveMcpScope,
@@ -59,6 +63,31 @@ const consentResponseSchema = z.object({ url: z.string() });
 const authorizeRedirectSchema = consentResponseSchema.extend({
   redirect: z.literal(true),
 });
+const consentRequestSchema = z.object({
+  expectedUserId: z.string(),
+  oauth_query: z.string().min(1).max(8192),
+});
+const consentDecisionSchema = z.discriminatedUnion("accept", [
+  consentRequestSchema.extend({ accept: z.literal(false) }),
+  consentRequestSchema.extend({
+    accept: z.literal(true),
+    access: mcpAccessSchema,
+  }),
+]);
+
+export type ListMcpConsentMailboxes = (
+  userId: string
+) => Promise<{ email: string; id: string; name: string | null }[]>;
+
+class RejectedMcpConsentError extends Error {
+  readonly response: Response;
+
+  constructor(response: Response) {
+    super("MCP authorization did not issue a code.");
+    this.name = "RejectedMcpConsentError";
+    this.response = response;
+  }
+}
 
 const corsHeaders = {
   "access-control-allow-headers":
@@ -100,11 +129,11 @@ const connectionsPlugin = {
  * Built per request. The provider reads the database while initializing, and a
  * Worker must not await database work started by another request.
  */
-const createMcpAuth = () =>
+const createMcpAuth = (database: DatabaseExecutor = db) =>
   betterAuth({
     advanced: { ipAddress: { ipAddressHeaders: ["cf-connecting-ip"] } },
     baseURL: mcpAuthBaseUrl(),
-    database: drizzleAdapter(db, { provider: "pg", schema: tables }),
+    database: drizzleAdapter(database, { provider: "pg", schema: tables }),
     plugins: [
       oauthProvider({
         accessTokenExpiresIn: 60 * 60,
@@ -226,24 +255,112 @@ const handleAuthorize = async (request: Request) => {
   return new Response(response.body, { headers, status: response.status });
 };
 
-const handleConsent = async (request: Request) => {
+export const handleMcpConsent = async (
+  request: Request,
+  listMailboxes: ListMcpConsentMailboxes
+) => {
   const mcpAuth = createMcpAuth();
-  const parsed = z.object({ expectedUserId: z.string() }).safeParse(
+  const parsed = consentDecisionSchema.safeParse(
     await request
       .clone()
       .json()
       .catch(() => null)
   );
+  if (!parsed.success) {
+    return Response.json(
+      { message: "Invalid connection request. Start again from the app." },
+      { status: 400 }
+    );
+  }
   const session = await mcpAuth.api.getSession({ headers: request.headers });
-  if (!parsed.success || session?.user.id !== parsed.data.expectedUserId) {
+  if (session?.user.id !== parsed.data.expectedUserId) {
     return Response.json(
       {
-        error: "The signed-in account changed. Reopen the connection request.",
+        message:
+          "The signed-in account changed. Reopen the connection request.",
       },
       { status: 409 }
     );
   }
-  const response = await mcpAuth.handler(request);
+  let response: Response;
+  if (parsed.data.accept) {
+    const { access, oauth_query: query } = parsed.data;
+    const params = new URLSearchParams(query);
+    const clientId = params.get("client_id");
+    const redirectUri = params.get("redirect_uri");
+    if (
+      clientId === null ||
+      redirectUri === null ||
+      serverEnv.BETTER_AUTH_SECRET === undefined ||
+      !(await verifyOAuthQueryParams(query, serverEnv.BETTER_AUTH_SECRET))
+    ) {
+      return Response.json(
+        {
+          message: "This connection request expired. Start again from the app.",
+        },
+        { status: 400 }
+      );
+    }
+    if (access.mailboxes.kind === "selected") {
+      const allowed = await listMailboxes(session.user.id);
+      const allowedIds = new Set(allowed.map(({ id }) => id));
+      if (!access.mailboxes.ids.every((id) => allowedIds.has(id))) {
+        return Response.json(
+          { message: "Your mailboxes changed. Reopen the connection request." },
+          { status: 409 }
+        );
+      }
+    }
+    try {
+      response = await db.transaction(async (transaction) => {
+        await transaction
+          .select({ id: oauthClient.id })
+          .from(oauthClient)
+          .where(eq(oauthClient.clientId, clientId))
+          .for("update");
+        const approval = await createMcpAuth(transaction).handler(request);
+        if (!approval.ok) {
+          throw new RejectedMcpConsentError(approval);
+        }
+        const { url } = consentResponseSchema.parse(
+          await approval.clone().json()
+        );
+        const destination = new URL(url, mcpAuthBaseUrl());
+        const callback = new URL(redirectUri);
+        if (
+          callback.protocol !== destination.protocol ||
+          callback.host !== destination.host ||
+          callback.pathname !== destination.pathname ||
+          !destination.searchParams.has("code") ||
+          destination.searchParams.has("error")
+        ) {
+          throw new RejectedMcpConsentError(approval);
+        }
+        const [consent] = await transaction
+          .update(oauthConsent)
+          .set({ mcpAccess: access })
+          .where(
+            and(
+              eq(oauthConsent.clientId, clientId),
+              eq(oauthConsent.userId, session.user.id),
+              isNull(oauthConsent.referenceId)
+            )
+          )
+          .returning({ id: oauthConsent.id });
+        if (consent === undefined) {
+          throw new Error("MCP consent was not saved.");
+        }
+        return approval;
+      });
+    } catch (error) {
+      if (!(error instanceof RejectedMcpConsentError)) {
+        throw error;
+      }
+      ({ response } = error);
+    }
+  } else {
+    response = await mcpAuth.handler(request);
+  }
   if (!response.ok) {
     return response;
   }
@@ -375,9 +492,6 @@ export const handleMcpOAuthRequest = async (
   if (request.method === "GET" && pathname === `${OAUTH_BASE_PATH}/authorize`) {
     return await handleAuthorize(request);
   }
-  if (request.method === "POST" && pathname === `${OAUTH_BASE_PATH}/consent`) {
-    return await handleConsent(request);
-  }
   if (
     (request.method === "GET" &&
       pathname === `${OAUTH_BASE_PATH}/connections`) ||
@@ -437,7 +551,11 @@ export const resumeMcpAuthorization = async (
 };
 
 /** Describes a signed authorization request for the consent page. */
-export const getMcpConsentRequest = async (request: string) => {
+export const getMcpConsentRequest = async (
+  request: string,
+  userId: string,
+  listMailboxes: ListMcpConsentMailboxes
+) => {
   const query = decodeAuthorizationRequest(request);
   if (
     serverEnv.BETTER_AUTH_SECRET === undefined ||
@@ -454,24 +572,48 @@ export const getMcpConsentRequest = async (request: string) => {
     return null;
   }
   const [client] = await db
-    .select({ name: oauthClient.name })
+    .select({ access: oauthConsent.mcpAccess, name: oauthClient.name })
     .from(oauthClient)
+    .leftJoin(
+      oauthConsent,
+      and(
+        eq(oauthConsent.clientId, oauthClient.clientId),
+        eq(oauthConsent.userId, userId),
+        isNull(oauthConsent.referenceId)
+      )
+    )
     .where(
       and(
         eq(oauthClient.clientId, clientId),
         or(isNull(oauthClient.disabled), eq(oauthClient.disabled, false))
       )
     )
+    .orderBy(desc(oauthConsent.updatedAt))
     .limit(1);
   if (client === undefined) {
     return null;
   }
+  const grant =
+    mcpAccessSchema.nullable().parse(client.access) ?? fullMcpAccess;
+  const mailboxes = await listMailboxes(userId);
+  const mailboxIds = new Set(mailboxes.map(({ id }) => id));
+  const selected = filterMcpMailboxes(grant, mailboxes);
   const redirect = new URL(redirectUri);
   return {
+    access: {
+      hiddenExcludedMailboxIds:
+        grant.mailboxes.kind === "all-except"
+          ? grant.mailboxes.ids.filter((id) => !mailboxIds.has(id))
+          : [],
+      includeFutureMailboxes: grant.mailboxes.kind !== "selected",
+      mailboxIds: selected.map(({ id }) => id),
+      permissions: grant.permissions,
+    },
     clientName: client.name?.trim().slice(0, 80) || "An app",
     destination:
       redirect.protocol === "https:" ? redirect.host : "an app on this device",
     mailOnly: scope === MCP_MAIL_SCOPE,
+    mailboxes,
     query,
     staysConnected: scopes.includes(MCP_OFFLINE_SCOPE),
   };

@@ -1,4 +1,9 @@
 import { ORPCError } from "@orpc/server";
+import {
+  filterMcpMailboxes,
+  fullMcpAccess,
+  mcpAccessSchema,
+} from "@quieter/auth/mcp";
 import { db } from "@quieter/database/client";
 import { oauthClient, oauthConsent } from "@quieter/database/schema";
 import type { BulkMailAction } from "@quieter/mail/bulk-jobs";
@@ -25,12 +30,14 @@ export const isBulkMailQuarantine = (action: BulkMailAction) =>
   action.kind === "move-spam" || action.kind === "move-trash";
 
 export const authorizeBulkMailMcpGrant = async (input: {
+  action?: BulkMailAction;
+  mailboxId: string;
   mcpClientId: string;
   mcpConsentId: string;
   userId: string;
 }) => {
   const [consent] = await db
-    .select({ id: oauthConsent.id })
+    .select({ access: oauthConsent.mcpAccess, id: oauthConsent.id })
     .from(oauthConsent)
     .innerJoin(oauthClient, eq(oauthClient.clientId, oauthConsent.clientId))
     .where(
@@ -44,6 +51,19 @@ export const authorizeBulkMailMcpGrant = async (input: {
     )
     .limit(1);
   if (consent === undefined) {
+    throw new ORPCError("FORBIDDEN", {
+      message: "The connected app no longer has access to this job.",
+    });
+  }
+  const access =
+    mcpAccessSchema.nullable().parse(consent.access) ?? fullMcpAccess;
+  const allowed = filterMcpMailboxes(access, [{ id: input.mailboxId }]);
+  if (
+    allowed.length === 0 ||
+    (!access.permissions.delete &&
+      input.action !== undefined &&
+      isBulkMailQuarantine(input.action))
+  ) {
     throw new ORPCError("FORBIDDEN", {
       message: "The connected app no longer has access to this job.",
     });

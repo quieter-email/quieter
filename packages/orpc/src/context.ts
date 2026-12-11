@@ -2,12 +2,14 @@ import type {
   RequestHeadersPluginContext,
   ResponseHeadersPluginContext,
 } from "@orpc/server/plugins";
+import type { McpAccess } from "@quieter/auth/mcp";
 import { assertDatabaseConfigured, db } from "@quieter/database/client";
 
 export type OrpcContext = {
   db: typeof db;
   disableUndoHold?: boolean;
   headers: Headers;
+  mcpAccess?: McpAccess;
   mcpUser?: { email: string; id: string; name: string };
   scheduleBackgroundTask?: (task: Promise<unknown>) => void;
   signal?: AbortSignal;
@@ -19,6 +21,7 @@ export const createOrpcContext = (
     disableUndoHold?: boolean;
     req?: Request;
     headers?: HeadersInit;
+    mcpAccess?: McpAccess;
     mcpUser?: OrpcContext["mcpUser"];
     scheduleBackgroundTask?: (task: Promise<unknown>) => void;
   } = {}
@@ -29,6 +32,7 @@ export const createOrpcContext = (
     db,
     disableUndoHold: options.disableUndoHold,
     headers: new Headers(options.req?.headers ?? options.headers),
+    mcpAccess: options.mcpAccess,
     mcpUser: options.mcpUser,
     scheduleBackgroundTask: options.scheduleBackgroundTask,
     signal: options.req?.signal,

@@ -1,4 +1,6 @@
 import { ORPCError } from "@orpc/server";
+import { filterMcpMailboxes } from "@quieter/auth/mcp";
+import type { McpAccess } from "@quieter/auth/mcp";
 import { mcpAccountActions } from "@quieter/auth/mcp-account-actions";
 import { reportError } from "@quieter/observability";
 import { z } from "zod";
@@ -23,6 +25,7 @@ import {
   backfillScopeSchema,
   composeFields,
   getMailChangePolicy,
+  movesMailToSpam,
   managedRuleBackfillPreviewSchema,
   prepareMailInput,
   previewPreparedMailInput,
@@ -82,6 +85,95 @@ const mailOnlyActions = new Set<string>([
   "mail.updateThreadLabels",
 ] satisfies `mail.${keyof typeof orpcActions.mail}`[]);
 
+const scopedMailboxLists = new Set([
+  "mail.listGmailUnreadCounts",
+  "mail.listMailboxes",
+]);
+const unrestrictedMailboxActions = new Set([
+  "ai.exportMemory",
+  "ai.memories",
+  "chat.reply",
+  "mail.createUpdateConnection",
+  "mailDomains.remove",
+  "onboarding.complete",
+  "organization.listMailRecipientSuppressions",
+  "organization.listMailSuppressionAudit",
+  "organization.reconcileMailMessageDelivery",
+  "organization.suppressMailRecipient",
+  "organization.unsuppressMailRecipient",
+  "team.delete",
+]);
+const accountOnlyDomains = new Set([
+  "account",
+  "accountPreferences",
+  "billing",
+  "calendar",
+  "connectors",
+  "mailSnippets",
+  "organization",
+  "organizationMailUsage",
+  "team",
+]);
+const changesMailAutomation = new Set([
+  "mail.createManagedRule",
+  "mail.startManagedRuleBackfill",
+  "mail.updateManagedRule",
+  "mailAgent.activate",
+  "mailAgent.run",
+]);
+
+const permitsMcpAction = (
+  access: McpAccess | undefined,
+  {
+    action,
+    domain,
+    policy,
+  }: { action: string; domain: string; policy: ActionPolicy }
+) => {
+  if (access === undefined) {
+    return true;
+  }
+  const { mailboxes, permissions } = access;
+  if (domain === "billing" || domain === "organizationMailUsage") {
+    return permissions.billing;
+  }
+  if (mailboxes.kind !== "all" && unrestrictedMailboxActions.has(action)) {
+    return false;
+  }
+  if (action === "chat.reply" && !permissions.billing) {
+    return false;
+  }
+  if (
+    (changesMailAutomation.has(action) || action === "chat.reply") &&
+    (!permissions.delete || !permissions.send)
+  ) {
+    return false;
+  }
+  if (policy === "send" || action === "scheduledSends.reschedule") {
+    return permissions.send;
+  }
+  if (action === "mail.updateLabelDetails") {
+    return permissions.manage;
+  }
+  if (
+    (policy === "delete" || policy === "bulk_delete") &&
+    (domain === "mail" ||
+      action === "team.delete" ||
+      action === "mailDomains.remove") &&
+    !permissions.delete
+  ) {
+    return false;
+  }
+  return (
+    permissions.manage ||
+    policy === "read" ||
+    mailOnlyActions.has(action) ||
+    domain === "scheduledSends"
+  );
+};
+
+const mailboxInputSchema = z.object({ mailboxId: z.string().nullish() });
+
 const accountActions = new Map(
   Object.entries(mcpAccountActions).map(([name, entry]) => [
     name.replace("_", "."),
@@ -111,10 +203,15 @@ const transactionalActions = [
   {
     action: "transactional_send_email",
     description: "Send transactional email from a verified team domain.",
+    permission: "send",
   },
   {
     action: "transactional_get_delivery",
     description: "Read the delivery receipt for a transactional message.",
+  },
+  {
+    action: "transactional_get_send_status",
+    description: "Read the status of a transactional send by idempotency key.",
   },
   {
     action: "transactional_list_suppressions",
@@ -123,10 +220,12 @@ const transactionalActions = [
   {
     action: "transactional_add_suppression",
     description: "Suppress transactional email to an address.",
+    permission: "manage",
   },
   {
     action: "transactional_remove_suppression",
     description: "Remove a transactional email suppression.",
+    permission: "manage",
   },
 ].map((entry) => ({ ...entry, domain: "transactional", tool: entry.action }));
 
@@ -286,19 +385,34 @@ const changeInputSchema = actionInputSchema.extend({
 export const registerAccountActionTools = (
   registrar: AccountActionRegistrar,
   options: AccountActionApproval & {
-    account: { id: string };
+    account: { access?: McpAccess; id: string };
     context: OrpcContext | (() => OrpcContext);
     mailOnly?: boolean;
     webOrigin: string;
   }
 ) => {
   const { account, mailOnly, webOrigin } = options;
-  const availableActions =
-    mailOnly === true
-      ? new Map([...catalog].filter(([action]) => mailOnlyActions.has(action)))
-      : catalog;
-  const availableTransactionalActions =
-    mailOnly === true ? [] : transactionalActions;
+  const { access } = account;
+  const canUseTransactionalTools =
+    mailOnly !== true &&
+    (access === undefined || access.mailboxes.kind === "all");
+  const availableActions = new Map(
+    [...catalog].filter(
+      ([action, entry]) =>
+        (mailOnly !== true || mailOnlyActions.has(action)) &&
+        permitsMcpAction(access, entry)
+    )
+  );
+  const availableTransactionalActions = canUseTransactionalTools
+    ? transactionalActions.filter(
+        ({ permission }) =>
+          access === undefined ||
+          permission === undefined ||
+          (permission === "send"
+            ? access.permissions.send
+            : access.permissions.manage)
+      )
+    : [];
   const guide =
     mailOnly === true
       ? { text: mcpMailWorkflowGuide, uri: workflowGuideUri }
@@ -380,7 +494,7 @@ export const registerAccountActionTools = (
             ...new Set(
               [...availableActions.values()].map((entry) => entry.domain)
             ),
-            ...(mailOnly === true ? [] : ["transactional"]),
+            ...(canUseTransactionalTools ? ["transactional"] : []),
           ],
           guide: usesAppConfirmation ? { text: chatWorkflowGuide } : guide,
           startWith: [
@@ -389,13 +503,13 @@ export const registerAccountActionTools = (
             "mail.getThread",
             ...(mailOnly === true ? [] : ["team.list"]),
           ],
-          ...(mailOnly === true
-            ? {}
-            : {
+          ...(canUseTransactionalTools
+            ? {
                 transactionalTools: usesAppConfirmation
                   ? "Discover transactional actions by name and use the read or preview tool."
                   : "Use the transactional_* tools for API sends, delivery, and suppressions.",
-              }),
+              }
+            : {}),
         });
       }
       const words = actionWords(query ?? "").filter(
@@ -421,6 +535,7 @@ export const registerAccountActionTools = (
                 ...entry,
                 tool:
                   entry.action === "transactional_get_delivery" ||
+                  entry.action === "transactional_get_send_status" ||
                   entry.action === "transactional_list_suppressions"
                     ? "quieter_read"
                     : "quieter_preview_change",
@@ -492,6 +607,36 @@ export const registerAccountActionTools = (
         args.action === "mail.startManagedRuleBackfill"
           ? backfillScopeSchema.parse(input)
           : parseActionInput(operation.schema, input);
+      if (
+        access !== undefined &&
+        access.mailboxes.kind !== "all" &&
+        !scopedMailboxLists.has(args.action)
+      ) {
+        const id = mailboxInputSchema.safeParse(parsed).data?.mailboxId;
+        const allowed =
+          typeof id === "string" ? filterMcpMailboxes(access, [{ id }]) : null;
+        if (
+          allowed === null
+            ? !accountOnlyDomains.has(entry.domain) ||
+              args.action === "organization.getMailDeliveryMetrics"
+            : allowed.length === 0
+        ) {
+          return errorResult(
+            "This app does not have access to that mailbox or action."
+          );
+        }
+      }
+      if (
+        access?.permissions.delete === false &&
+        (args.action === "mail.applyChanges" ||
+          args.action === "mail.updateMessageLabels" ||
+          args.action === "mail.updateThreadLabels") &&
+        movesMailToSpam(args.action, parsed)
+      ) {
+        return errorResult(
+          "This app does not have permission to delete or mark mail as spam."
+        );
+      }
       let preparedReview = parsed;
       const context =
         typeof options.context === "function"
@@ -553,6 +698,11 @@ export const registerAccountActionTools = (
         entry.policy === "mail_change"
           ? getMailChangePolicy(args.action, parsed)
           : entry.policy;
+      if (!permitsMcpAction(access, { ...entry, policy })) {
+        return errorResult(
+          "This app does not have permission for this change."
+        );
+      }
       if (toolForPolicy(policy) !== tool) {
         return errorResult(`Use ${toolForPolicy(policy)} for this change.`);
       }
