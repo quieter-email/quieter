@@ -3,6 +3,7 @@ import { db } from "@quieter/database/client";
 import { mailboxPersonalContextOwner } from "@quieter/database/mailbox-ownership";
 import {
   account,
+  gmailCredential,
   mailbox,
   member,
   organization,
@@ -39,9 +40,11 @@ const getSetupState = async (organizationId: string | null, userId: string) => {
     db
       .select({ emailAddress: mailbox.emailAddress, id: mailbox.id })
       .from(mailbox)
+      .innerJoin(gmailCredential, eq(gmailCredential.mailboxId, mailbox.id))
       .where(
         and(
           eq(mailbox.ownerUserId, userId),
+          eq(mailbox.status, "connected"),
           eq(mailbox.provider, MAILBOX_PROVIDER_GMAIL)
         )
       )
