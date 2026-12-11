@@ -1560,15 +1560,6 @@ export const MessageList = (props: MessageListProps) => {
     [props.messages, hideSentRows]
   );
   const hasMailboxContexts = props.mailboxContextsByThreadId !== undefined;
-  const threadedMessages = useMemo(
-    () =>
-      props.activeMailbox === "drafts"
-        ? flattenedMessages.map((message) =>
-            buildDraftListEntry(message, hasMailboxContexts)
-          )
-        : buildThreadListEntries(flattenedMessages),
-    [flattenedMessages, hasMailboxContexts, props.activeMailbox]
-  );
   // Rows highlight the opened message's thread in every mailbox, while list
   // actions do not target drafts.
   const rowActiveThreadId =
@@ -1591,6 +1582,58 @@ export const MessageList = (props: MessageListProps) => {
   const listScope = `${props.mailboxId}:${isAllMailSearch ? "all" : props.activeMailbox}`;
   const committedScope = `${listScope}:${committedQuery}`;
   const selectionScopeKey = props.selectionScopeKey ?? committedScope;
+  const [relatedSearch, setRelatedSearch] = useState<{
+    pendingFrom: string | null;
+    query: string;
+    request: number;
+    scope: string;
+  } | null>(null);
+  // Related emails come from one mailbox's prepared recent mail, so they are
+  // offered only for a single mailbox whose rows open through the list path.
+  const canFindRelated =
+    props.searchMailboxes === undefined &&
+    props.mailboxContextsByThreadId === undefined &&
+    props.mailboxProvider !== "api" &&
+    props.activeMailbox !== "drafts" &&
+    !isSandboxMailboxId(props.mailboxId) &&
+    props.mailboxId.trim() !== "";
+  // Related results belong to the submitted words in this mailbox and folder;
+  // changing any of them returns to the ordinary list.
+  const setMailboxSearch = useMailboxSearchActions();
+  const router = useRouter();
+  const activeRelatedSearch =
+    canFindRelated && relatedSearch?.scope === committedScope
+      ? relatedSearch
+      : null;
+  if (relatedSearch !== null) {
+    if (
+      !canFindRelated ||
+      (activeRelatedSearch === null &&
+        relatedSearch.pendingFrom !== committedScope)
+    ) {
+      setRelatedSearch(null);
+    } else if (
+      activeRelatedSearch !== null &&
+      relatedSearch.pendingFrom !== null
+    ) {
+      setRelatedSearch({ ...relatedSearch, pendingFrom: null });
+    }
+  }
+  const threadedMessages = useMemo(() => {
+    if (activeRelatedSearch !== null) {
+      return [];
+    }
+    return props.activeMailbox === "drafts"
+      ? flattenedMessages.map((message) =>
+          buildDraftListEntry(message, hasMailboxContexts)
+        )
+      : buildThreadListEntries(flattenedMessages);
+  }, [
+    activeRelatedSearch,
+    flattenedMessages,
+    hasMailboxContexts,
+    props.activeMailbox,
+  ]);
   const selection = useMessageListSelection({
     activeMailbox: props.activeMailbox,
     activeThreadId,
@@ -1651,43 +1694,6 @@ export const MessageList = (props: MessageListProps) => {
   const userLabels = (labelCatalog ?? []).filter(
     (label) => label.type === "user"
   );
-  const [relatedSearch, setRelatedSearch] = useState<{
-    pendingFrom: string | null;
-    query: string;
-    request: number;
-    scope: string;
-  } | null>(null);
-  // Related emails come from one mailbox's prepared recent mail, so they are
-  // offered only for a single mailbox whose rows open through the list path.
-  const canFindRelated =
-    props.searchMailboxes === undefined &&
-    props.mailboxContextsByThreadId === undefined &&
-    props.mailboxProvider !== "api" &&
-    props.activeMailbox !== "drafts" &&
-    !isSandboxMailboxId(props.mailboxId) &&
-    props.mailboxId.trim() !== "";
-  // Related results belong to the submitted words in this mailbox and folder;
-  // changing any of them returns to the ordinary list.
-  const setMailboxSearch = useMailboxSearchActions();
-  const router = useRouter();
-  const activeRelatedSearch =
-    canFindRelated && relatedSearch?.scope === committedScope
-      ? relatedSearch
-      : null;
-  if (relatedSearch !== null) {
-    if (
-      !canFindRelated ||
-      (activeRelatedSearch === null &&
-        relatedSearch.pendingFrom !== committedScope)
-    ) {
-      setRelatedSearch(null);
-    } else if (
-      activeRelatedSearch !== null &&
-      relatedSearch.pendingFrom !== null
-    ) {
-      setRelatedSearch({ ...relatedSearch, pendingFrom: null });
-    }
-  }
   const listContainerRef = useRef<HTMLDivElement>(null);
   const focusSearchRef = useRef<(() => void) | null>(null);
   const isListVisible = useElementVisible(listContainerRef);
