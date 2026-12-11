@@ -48,7 +48,7 @@ export const SendCodePreview = () => (
     <div className="flex gap-5 border-b border-border px-5 py-3 text-body-sm md:px-6 md:py-4">
       <span className="text-fg">Send with JavaScript</span>
     </div>
-    <pre className="overflow-hidden p-5 font-mono text-body-sm/5 text-muted-fg md:p-6 md:text-body/6">
+    <pre className="overflow-hidden p-5 font-mono text-body-sm/5 text-muted-fg md:p-6 md:text-body/6 lg:text-body-sm/5.5">
       <code>
         <CodeToken tone="keyword">await</CodeToken>{" "}
         <CodeToken tone="call">fetch</CodeToken>(
@@ -101,7 +101,7 @@ export const DeliveryPreview = () => (
           <span className="truncate text-caption text-muted-fg">
             <ResponsiveCopy {...stat.label} />
           </span>
-          <span className="text-title-md text-fg tabular-nums">
+          <span className="text-title-md text-fg tabular-nums lg:text-title-sm">
             {stat.value}
           </span>
         </div>
@@ -119,7 +119,7 @@ export const DeliveryPreview = () => (
           )}
           key={recipient.address}
         >
-          <span className="truncate text-body text-fg">
+          <span className="truncate text-body text-fg lg:text-body-sm">
             {recipient.address}
           </span>
           <StatusText tone={recipient.tone}>{recipient.status}</StatusText>
@@ -153,7 +153,7 @@ export const KeyValueListPreview = ({
         <span
           className={cn("truncate text-fg", {
             "font-mono text-body-sm/5": mono,
-            "text-body/5": !mono,
+            "text-body/5 lg:text-body-sm/5": !mono,
           })}
         >
           {row.key}
