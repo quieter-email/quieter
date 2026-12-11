@@ -143,6 +143,8 @@ jobs:
       GMAIL_PUBSUB_PUSH_SERVICE_ACCOUNT: ${{ vars.GMAIL_PUBSUB_PUSH_SERVICE_ACCOUNT }}
       GMAIL_PUBSUB_SUBSCRIPTION: ${{ vars.GMAIL_PUBSUB_SUBSCRIPTION }}
       GMAIL_PUBSUB_TOPIC: ${{ vars.GMAIL_PUBSUB_TOPIC }}
+      IMAP_ACCESS_PAUSED: ${{ vars.IMAP_ACCESS_PAUSED }}
+      IMAP_HOST: ${{ vars.IMAP_HOST }}
       POLAR_ORGANIZATION_ID: ${{ vars.POLAR_ORGANIZATION_ID }}
       POLAR_PRODUCT_MANAGED_ID: ${{ vars.POLAR_PRODUCT_MANAGED_ID }}
       POLAR_PRODUCT_PRO_ID: ${{ vars.POLAR_PRODUCT_PRO_ID }}
@@ -466,6 +468,18 @@ jobs:
         if: ${{ !cancelled() && env.QUIETER_NATIVE_WEB != 'true' && steps.deploy.outcome == 'success' }}
         timeout-minutes: 5
         run: vp exec node scripts/check-deployment.ts https://quieter.email "$QUIETER_BUILD_ID" https://updates.quieter.email/mail/live
+
+      - name: Verify hosted IMAP TLS greeting
+        if: ${{ !cancelled() && env.IMAP_HOST != '' && steps.deploy.outcome == 'success' }}
+        timeout-minutes: 3
+        run: |
+          for delay in 0 5 10 15 20 30; do
+            sleep "$delay"
+            if vp exec node scripts/check-imap-tls.ts "$IMAP_HOST"; then
+              exit 0
+            fi
+          done
+          exit 1
 
       - name: Verify every deployed Action consumer
         if: steps.action-cutover.outputs.pending == 'true'

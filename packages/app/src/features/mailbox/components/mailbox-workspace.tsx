@@ -44,6 +44,7 @@ import type { MailboxCategory } from "@quieter/app/lib/mail";
 import { getMailboxesQueryKey } from "@quieter/app/lib/mailboxes-query";
 import { orpc } from "@quieter/app/lib/orpc";
 import { usePreviewPersona } from "@quieter/app/lib/preview-personas";
+import { appRuntime } from "@quieter/app/runtime";
 import { getErrorMessage } from "@quieter/orpc-client/client-errors";
 import { toast } from "@quieter/ui/toast";
 import { useHotkey } from "@tanstack/react-hotkeys";
@@ -680,6 +681,9 @@ const useMailboxWorkspaceActions = ({
           `${window.location.pathname}${window.location.search}${window.location.hash}` ||
           "/",
       });
+      if (appRuntime.platform === "desktop") {
+        setStartingReconnectMailboxId(null);
+      }
     } catch (error) {
       setStartingReconnectMailboxId(null);
       setGmailReconnectError(
@@ -699,6 +703,9 @@ const useMailboxWorkspaceActions = ({
           `${window.location.pathname}${window.location.search}${window.location.hash}` ||
           "/",
       });
+      if (appRuntime.platform === "desktop") {
+        setIsStartingGmailConnection(false);
+      }
     } catch (error) {
       setIsStartingGmailConnection(false);
       setGmailReconnectError(

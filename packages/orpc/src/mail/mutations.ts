@@ -170,7 +170,7 @@ const mutateMessage = async (
     operation === "untrash" ||
     (typeof operation === "object" &&
       operation.addLabelIds?.includes("INBOX") === true);
-  if (supersedesPlacement) {
+  if (supersedesPlacement && selectedMailbox.provider === "gmail") {
     await supersedePendingMailPlacement({
       context,
       mailboxId: input.mailboxId,
@@ -195,13 +195,6 @@ const mutateMessage = async (
         ...authorizedInput,
         state: operation === "trash" ? "trash" : "active",
       });
-      await supersedePendingMailPlacement({
-        context,
-        mailboxId: input.mailboxId,
-        matchHiddenMessageIdsOnly: !reopensInbox,
-        messageId: input.messageId,
-        retireSnoozes: true,
-      });
       await recordMetadataAction({ context, input }, operation, [result.id]);
       return result;
     }
@@ -209,15 +202,6 @@ const mutateMessage = async (
       ...authorizedInput,
       ...operation,
     });
-    if (supersedesPlacement) {
-      await supersedePendingMailPlacement({
-        context,
-        mailboxId: input.mailboxId,
-        matchHiddenMessageIdsOnly: !reopensInbox,
-        messageId: input.messageId,
-        retireSnoozes: true,
-      });
-    }
     if (result.labelIds.includes(MAILBOX_LABELS.spam)) {
       return result;
     }
@@ -304,7 +288,7 @@ const mutateThread = async (
         ...(operation.addLabelIds ?? []),
         ...(operation.removeLabelIds ?? []),
       ].some((label) => ["INBOX", "SPAM", "TRASH"].includes(label)));
-  if (supersedesPlacement) {
+  if (supersedesPlacement && selectedMailbox.provider === "gmail") {
     await supersedePendingMailPlacement({
       context,
       mailboxId: input.mailboxId,
@@ -333,12 +317,6 @@ const mutateThread = async (
         ...authorizedInput,
         state: operation === "trash" ? "trash" : "active",
       });
-      await supersedePendingMailPlacement({
-        context,
-        mailboxId: input.mailboxId,
-        retireSnoozes: true,
-        threadIds: [input.threadId],
-      });
       await recordMetadataAction(
         { context, input },
         operation,
@@ -350,14 +328,6 @@ const mutateThread = async (
       ...authorizedInput,
       ...operation,
     });
-    if (supersedesPlacement) {
-      await supersedePendingMailPlacement({
-        context,
-        mailboxId: input.mailboxId,
-        retireSnoozes: true,
-        threadIds: [input.threadId],
-      });
-    }
     const memoryMessageIds = result.messages
       .filter((message) => !message.labelIds.includes(MAILBOX_LABELS.spam))
       .map((message) => message.id);
@@ -724,14 +694,17 @@ const applyMailChanges = async ({
   }
   if (selectedMailbox.provider === "managed") {
     const { command } = input;
-    const result = await dispatch(async () => {
-      await supersedeBeforeWrite(targetedThreadIds);
-      return await applyManagedMessageChanges({
-        ...input,
-        command,
-        userId: context.userId,
-      });
-    });
+    const placement =
+      execution === undefined ? "retire-snoozes" : "defer-snoozes";
+    const result = await dispatch(
+      async () =>
+        await applyManagedMessageChanges({
+          ...input,
+          command,
+          supersedePlacement: supersedesPlacement ? placement : undefined,
+          userId: context.userId,
+        })
+    );
     const appliedThreadIds = [
       ...new Set(
         input.targets.flatMap((target, index) =>
@@ -749,7 +722,7 @@ const applyMailChanges = async ({
               ({ threadId }) => !snoozedThreads.has(threadId)
             ),
     };
-    if (supersedesPlacement) {
+    if (supersedesPlacement && execution !== undefined) {
       await finishSnoozes(outcome, appliedThreadIds);
     }
     await runMailMetadataFollowUp(async () => {

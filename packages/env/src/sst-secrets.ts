@@ -1,4 +1,4 @@
-export const sstSecretNames = {
+export const activeSstSecretNames = {
   APP_SITE_PASSWORD: "AppSitePassword",
   BETTER_AUTH_SECRET: "BetterAuthSecret",
   CLICKUP_CLIENT_ID: "ClickupClientId",
@@ -13,10 +13,10 @@ export const sstSecretNames = {
   GMAIL_TOKEN_ENCRYPTION_KEY_CURRENT: "GmailTokenEncryptionKeyCurrent",
   GOOGLE_AUTH_CLIENT_ID: "GoogleAuthClientId",
   GOOGLE_AUTH_CLIENT_SECRET: "GoogleAuthClientSecret",
-  GOOGLE_CALENDAR_CLIENT_ID: "GoogleCalendarClientId",
-  GOOGLE_CALENDAR_CLIENT_SECRET: "GoogleCalendarClientSecret",
   GOOGLE_GMAIL_CLIENT_ID: "GoogleGmailClientId",
   GOOGLE_GMAIL_CLIENT_SECRET: "GoogleGmailClientSecret",
+  IMAP_CREDENTIAL_SECRET: "ImapCredentialSecret",
+  IMAP_GATEWAY_TOKEN: "ImapGatewayToken",
   LINEAR_CLIENT_ID: "LinearClientId",
   LINEAR_CLIENT_SECRET: "LinearClientSecret",
   MAIL_INGEST_TOKEN: "MailIngestToken",
@@ -35,6 +35,13 @@ export const sstSecretNames = {
   SENTRY_DSN: "SentryDsn",
   TODOIST_CLIENT_ID: "TodoistClientId",
   TODOIST_CLIENT_SECRET: "TodoistClientSecret",
+} as const;
+
+// Keep the original SST resources for rollback without linking them to runtimes.
+export const sstSecretNames = {
+  ...activeSstSecretNames,
+  GOOGLE_CALENDAR_CLIENT_ID: "GoogleCalendarClientId",
+  GOOGLE_CALENDAR_CLIENT_SECRET: "GoogleCalendarClientSecret",
 } as const;
 
 export type SstSecretName = keyof typeof sstSecretNames;

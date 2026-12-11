@@ -1,4 +1,5 @@
 import { ORPCError } from "@orpc/server";
+import type { DatabaseExecutor } from "@quieter/database/client";
 import { db } from "@quieter/database/client";
 import {
   gmailComposeOperation,
@@ -79,14 +80,17 @@ export const resolveComposeSourceDraftId = async (input: {
   return created?.response?.id ?? null;
 };
 
-export const assertComposeNotScheduled = async (input: {
-  mailboxId: string;
-  localId: string;
-  draftId?: string | null;
-  sendOperationId?: string;
-  scheduledSendId?: string;
-}) => {
-  const [reserved] = await db
+export const assertComposeNotScheduled = async (
+  input: {
+    mailboxId: string;
+    localId: string;
+    draftId?: string | null;
+    sendOperationId?: string;
+    scheduledSendId?: string;
+  },
+  database: DatabaseExecutor = db
+) => {
+  const [reserved] = await database
     .select({ id: scheduledMailSend.id })
     .from(scheduledMailSend)
     .where(

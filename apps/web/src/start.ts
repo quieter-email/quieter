@@ -10,6 +10,7 @@ import {
   sitePasswordCookieName,
 } from "@quieter/auth/site-password";
 import { withRequestDatabaseClient } from "@quieter/database/client";
+import { prefersMarkdown } from "@quieter/env/http";
 import { checkDeploymentDatabase } from "@quieter/orpc/deployment-health";
 import {
   getRequestRateLimit,
@@ -23,7 +24,6 @@ import {
 } from "@tanstack/react-start";
 import { waitUntil } from "cloudflare:workers";
 
-import { prefersMarkdown } from "#/lib/agent-access.server";
 import { buildLlmsTxt, buildSitemapXml } from "#/lib/agent-content.server";
 import { withSecurityHeaders } from "#/lib/security-headers.server";
 import { reportServerError } from "#/lib/server-error-reporting";
@@ -38,6 +38,7 @@ const sitePasswordPaths = new Set([
   "/api/auth/get-session",
   "/api/auth/polar/webhooks",
   "/api/internal/gmail-credentials/rotate",
+  "/api/internal/imap",
   "/api/internal/scheduled-send",
   "/api/internal/mail-snooze",
   "/api/connectors/callback",

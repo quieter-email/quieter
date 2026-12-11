@@ -12,7 +12,7 @@ import type { AiUsageReport } from "./chat-usage";
 import type { AutomationMailMessage } from "./classify-gmail-message";
 import { AI_PROMPT_SECURITY_POLICY } from "./prompt-security";
 
-export const VERIFICATION_CODE_MODEL = "liquid/d1.2-ultra";
+export { MAIL_MODEL as VERIFICATION_CODE_MODEL } from "./mail-models";
 
 const codeField = z
   .string()
@@ -72,13 +72,11 @@ export const extractMailVerificationCode = async ({
   if (!apiKey) {
     throw new Error("AI features are temporarily unavailable.");
   }
-  const requestBudget = await getMailAiRequestBudget(
-    VERIFICATION_CODE_MODEL,
-    billing
-  );
+  const requestBudget = await getMailAiRequestBudget(billing);
   const abortSignal = AbortSignal.timeout(10_000);
   try {
     const payload = await runBilledAiRequest({
+      abortSignal,
       billing,
       maximumCostUsd: requestBudget.maximumCostUsd,
       run: async () => {
@@ -105,7 +103,7 @@ export const extractMailVerificationCode = async ({
                   type: "text",
                 },
               },
-              model: VERIFICATION_CODE_MODEL,
+              model: requestBudget.model,
               provider: requestBudget.provider,
               state: JSON.stringify({
                 body: (message.bodyText ?? message.bodyHtml ?? "").slice(

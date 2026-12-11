@@ -24,7 +24,17 @@ import { partitionAutoLabelCandidates } from "@quieter/mail/auto-label-matching"
 import { MAILBOX_LABELS } from "@quieter/mail/messages";
 import { parseOtpTokenHeaders } from "@quieter/mail/otp-token";
 import { reportError } from "@quieter/observability";
-import { and, asc, desc, eq, isNull, lte, or } from "drizzle-orm";
+import {
+  and,
+  asc,
+  desc,
+  eq,
+  inArray,
+  isNotNull,
+  isNull,
+  lte,
+  or,
+} from "drizzle-orm";
 
 import {
   buildMailMemoryQuery,
@@ -37,6 +47,7 @@ import type { AiAgentMemoryCandidates } from "../ai-memory";
 import { getMailboxMemoryActor } from "../ai-memory-capture";
 import { getMailAutomationAiBudgetStatus } from "../mail-automation/ai-budget";
 import {
+  AUTO_LABEL_BUDGET_RETRY_MS,
   autoLabelBudgetDeferred,
   deferAutoLabelAutomation,
 } from "../mail-automation/auto-label-events";
@@ -49,6 +60,7 @@ import { getEffectiveMailboxAutomationPreference } from "../mailbox/preference-v
 import { appendManagedMailboxContentChange } from "./changes";
 import { updateManagedMessageLabelAssignments } from "./labels/repository";
 
+const AUTO_LABEL_CLAIM_MS = 120_000;
 const AUTO_LABEL_RETRY_BASE_MS = 1000 * 60 * 5;
 const AUTO_LABEL_RETRY_MAX_MS = 1000 * 60 * 60 * 24;
 
@@ -269,7 +281,8 @@ const applyManagedAutoLabels = async (
 };
 
 const markManagedAutoLabelEventAppliedWithoutUsage = async (
-  eventId: string
+  eventId: string,
+  claimUntil: Date
 ) => {
   const now = new Date();
   const [applied] = await db
@@ -282,7 +295,12 @@ const markManagedAutoLabelEventAppliedWithoutUsage = async (
       updatedAt: now,
       usageReportedAt: now,
     })
-    .where(eq(gmailAutoLabelEvent.id, eventId))
+    .where(
+      and(
+        eq(gmailAutoLabelEvent.id, eventId),
+        eq(gmailAutoLabelEvent.nextAttemptAt, claimUntil)
+      )
+    )
     .returning({ id: gmailAutoLabelEvent.id });
   if (applied === undefined) {
     throw new Error("Managed auto-label event is unavailable.");
@@ -306,34 +324,66 @@ const processManagedAutoLabelMessage = async (input: {
     return { status: "complete" };
   }
 
-  try {
-    if (event.nextAttemptAt && event.nextAttemptAt > new Date()) {
-      let reason: "admission_busy" | "budget" | "failure" = "failure";
-      if (event.lastError === AI_CREDIT_ADMISSION_BUSY_MESSAGE) {
-        reason = "admission_busy";
-      } else if (
-        event.attemptCount === 0 &&
-        event.labelIds === null &&
-        event.lastError !== null
-      ) {
-        reason = "budget";
-      }
-      const budgetStatus =
-        reason === "budget"
-          ? await getMailAutomationAiBudgetStatus({
-              organizationId: input.organizationId,
-              userId: input.userId,
-            })
-          : null;
-      const resumeAdmissionBusy =
-        reason === "admission_busy" && input.resumeAdmissionBusy === true;
-      if (budgetStatus?.allowed !== true && !resumeAdmissionBusy) {
-        return { reason, retryAt: event.nextAttemptAt, status: "retry" };
-      }
+  const observedAt = new Date();
+  const previousDeadline = event.nextAttemptAt;
+  if (previousDeadline && previousDeadline > observedAt) {
+    if (event.lastError === null) {
+      return { reason: "in_progress", status: "skipped" };
     }
+    let reason: "admission_busy" | "budget" | "failure" = "failure";
+    if (event.lastError === AI_CREDIT_ADMISSION_BUSY_MESSAGE) {
+      reason = "admission_busy";
+    } else if (event.attemptCount === 0 && event.labelIds === null) {
+      reason = "budget";
+    }
+    const budgetStatus =
+      reason === "budget"
+        ? await getMailAutomationAiBudgetStatus({
+            organizationId: input.organizationId,
+            userId: input.userId,
+          })
+        : null;
+    const resumeAdmissionBusy =
+      reason === "admission_busy" && input.resumeAdmissionBusy === true;
+    if (budgetStatus?.allowed !== true && !resumeAdmissionBusy) {
+      return { reason, retryAt: previousDeadline, status: "retry" };
+    }
+  }
+  // Reserve the retry slot for one delivery or recovery worker. Clearing the
+  // error prevents a budget change from bypassing the claim.
+  const claimUntil = new Date(Date.now() + AUTO_LABEL_CLAIM_MS);
+  const [claimed] = await db
+    .update(gmailAutoLabelEvent)
+    .set({ lastError: null, nextAttemptAt: claimUntil, updatedAt: new Date() })
+    .where(
+      and(
+        eq(gmailAutoLabelEvent.id, event.id),
+        isNull(gmailAutoLabelEvent.appliedAt),
+        previousDeadline && previousDeadline > observedAt
+          ? eq(gmailAutoLabelEvent.nextAttemptAt, previousDeadline)
+          : or(
+              isNull(gmailAutoLabelEvent.nextAttemptAt),
+              lte(gmailAutoLabelEvent.nextAttemptAt, observedAt)
+            )
+      )
+    )
+    .returning();
+  if (claimed === undefined) {
+    return { reason: "in_progress", status: "skipped" };
+  }
+  event = claimed;
+  const owned = and(
+    eq(gmailAutoLabelEvent.id, event.id),
+    eq(gmailAutoLabelEvent.nextAttemptAt, claimUntil)
+  );
+
+  try {
     if (event.labelIds === null || event.labelIds === undefined) {
       if (input.autoLabelContext.labels.length === 0) {
-        await markManagedAutoLabelEventAppliedWithoutUsage(event.id);
+        await markManagedAutoLabelEventAppliedWithoutUsage(
+          event.id,
+          claimUntil
+        );
         return { status: "complete" };
       }
 
@@ -342,7 +392,10 @@ const processManagedAutoLabelMessage = async (input: {
         input.messageId
       );
       if (message === null) {
-        await markManagedAutoLabelEventAppliedWithoutUsage(event.id);
+        await markManagedAutoLabelEventAppliedWithoutUsage(
+          event.id,
+          claimUntil
+        );
         return { status: "complete" };
       }
 
@@ -363,22 +416,26 @@ const processManagedAutoLabelMessage = async (input: {
           userId: input.userId,
         });
         if (!budgetStatus.allowed) {
-          if (deterministicLabelIds.length > 0) {
-            const committed = await db.transaction(
-              async (tx) =>
-                await applyManagedAutoLabels(tx, {
-                  labelIds: deterministicLabelIds,
-                  mailboxId: input.mailboxId,
-                  messageId: input.messageId,
-                  threadId: message.threadId,
-                })
-            );
-            await publishMailboxChange(committed);
-          }
-          const retryAt = await deferAutoLabelAutomation(
-            event.id,
-            budgetStatus.message
+          const { committed, retryAt } = await db.transaction(
+            async (transaction) => {
+              const deadline = await deferAutoLabelAutomation(
+                event.id,
+                budgetStatus.message,
+                { claimUntil, transaction }
+              );
+              const change =
+                deterministicLabelIds.length > 0
+                  ? await applyManagedAutoLabels(transaction, {
+                      labelIds: deterministicLabelIds,
+                      mailboxId: input.mailboxId,
+                      messageId: input.messageId,
+                      threadId: message.threadId,
+                    })
+                  : null;
+              return { committed: change, retryAt: deadline };
+            }
           );
+          await publishMailboxChange(committed);
           return { reason: "budget", retryAt, status: "retry" };
         }
       }
@@ -450,7 +507,7 @@ const processManagedAutoLabelMessage = async (input: {
           // keep usageReportedAt unset.
           usageReportedAt: usage.costUsd === undefined ? new Date() : null,
         })
-        .where(eq(gmailAutoLabelEvent.id, event.id))
+        .where(owned)
         .returning();
       if (classified === undefined) {
         throw new Error("Managed auto-label classification was not saved.");
@@ -487,7 +544,7 @@ const processManagedAutoLabelMessage = async (input: {
           nextAttemptAt: null,
           updatedAt: now,
         })
-        .where(eq(gmailAutoLabelEvent.id, event.id))
+        .where(owned)
         .returning({ id: gmailAutoLabelEvent.id });
       if (applied === undefined) {
         throw new Error("Managed auto-label application was not saved.");
@@ -501,7 +558,8 @@ const processManagedAutoLabelMessage = async (input: {
     if (isAiCreditAdmissionBusy(error)) {
       const retryAt = await deferAutoLabelAutomation(
         event.id,
-        AI_CREDIT_ADMISSION_BUSY_MESSAGE
+        AI_CREDIT_ADMISSION_BUSY_MESSAGE,
+        { claimUntil }
       );
       return { reason: "admission_busy", retryAt, status: "retry" };
     }
@@ -521,7 +579,7 @@ const processManagedAutoLabelMessage = async (input: {
         ),
         updatedAt: now,
       })
-      .where(eq(gmailAutoLabelEvent.id, event.id))
+      .where(owned)
       .returning({ retryAt: gmailAutoLabelEvent.nextAttemptAt });
     if (!saved?.retryAt) {
       throw new Error("Managed auto-label retry was not saved.", {
@@ -598,6 +656,7 @@ const reportPendingManagedAutoLabelUsage = async (
     .where(
       and(
         eq(gmailAutoLabelEvent.mailboxId, mailboxId),
+        isNotNull(gmailAutoLabelEvent.appliedAt),
         isNull(gmailAutoLabelEvent.usageReportedAt)
       )
     )
@@ -610,10 +669,13 @@ const reportPendingManagedAutoLabelUsage = async (
   );
 };
 
-export const processManagedMailAutomation = async (input: {
-  mailboxId: string;
-  messageId: string;
-}): Promise<ReceiveStageOutcome<"auto_label">> => {
+export const processManagedMailAutomation = async (
+  input: {
+    mailboxId: string;
+    messageId: string;
+  },
+  scheduledMessageIds?: string[]
+): Promise<ReceiveStageOutcome<"auto_label">> => {
   const autoLabelEnabled = await getEffectiveMailboxAutomationPreference(
     input.mailboxId,
     "autoLabelEnabled"
@@ -636,11 +698,13 @@ export const processManagedMailAutomation = async (input: {
     return { reason: "not_entitled", status: "skipped" };
   }
 
-  const pendingAutoLabelIds = await listPendingManagedAutoLabelMessageIds({
-    mailboxId: input.mailboxId,
-    organizationId: owner.organizationId,
-    userId: owner.userId,
-  });
+  const pendingAutoLabelIds =
+    scheduledMessageIds ??
+    (await listPendingManagedAutoLabelMessageIds({
+      mailboxId: input.mailboxId,
+      organizationId: owner.organizationId,
+      userId: owner.userId,
+    }));
   const context = {
     autoLabelContext: await getManagedAutoLabelCandidates({
       mailboxId: input.mailboxId,
@@ -656,7 +720,7 @@ export const processManagedMailAutomation = async (input: {
     identity: { mailboxId: input.mailboxId, messageId: input.messageId },
     stage: "auto_label",
   });
-  await Promise.all([
+  const results = await Promise.allSettled([
     received,
     ...[...new Set(pendingAutoLabelIds)]
       .filter((messageId) => messageId !== input.messageId)
@@ -667,15 +731,90 @@ export const processManagedMailAutomation = async (input: {
               await processManagedAutoLabelMessage({
                 ...context,
                 ...identity,
-                resumeAdmissionBusy: true,
+                resumeAdmissionBusy: scheduledMessageIds === undefined,
               }),
             identity: { mailboxId: input.mailboxId, messageId },
             stage: "auto_label",
           })
       ),
   ]);
+  const failed = results.find((result) => result.status === "rejected");
+  if (failed) {
+    throw failed.reason;
+  }
   await reportPendingManagedAutoLabelUsage(input.mailboxId, owner.userId);
   return await received;
+};
+
+export const retryPendingManagedAutoLabels = async () => {
+  const now = new Date();
+  const due = and(
+    isNull(gmailAutoLabelEvent.appliedAt),
+    or(
+      lte(gmailAutoLabelEvent.nextAttemptAt, now),
+      and(
+        isNull(gmailAutoLabelEvent.nextAttemptAt),
+        lte(
+          gmailAutoLabelEvent.updatedAt,
+          new Date(now.getTime() - AUTO_LABEL_CLAIM_MS)
+        )
+      )
+    )
+  );
+  const pending = await db
+    .select({
+      id: gmailAutoLabelEvent.id,
+      mailboxId: gmailAutoLabelEvent.mailboxId,
+      messageId: gmailAutoLabelEvent.gmailMessageId,
+    })
+    .from(gmailAutoLabelEvent)
+    .innerJoin(mailbox, eq(mailbox.id, gmailAutoLabelEvent.mailboxId))
+    .where(
+      and(eq(mailbox.provider, "managed"), eq(mailbox.status, "connected"), due)
+    )
+    .orderBy(
+      asc(gmailAutoLabelEvent.nextAttemptAt),
+      asc(gmailAutoLabelEvent.id)
+    )
+    .limit(8);
+
+  const groups = [...Map.groupBy(pending, (event) => event.mailboxId).values()];
+  const results = await Promise.allSettled(
+    groups.map(async ([first, ...others]) => {
+      if (first === undefined) {
+        return null;
+      }
+      return await processManagedMailAutomation(
+        first,
+        others.map(({ messageId }) => messageId)
+      );
+    })
+  );
+  // A pre-claim failure or disabled account must not monopolize the next batch.
+  const postponed = groups.flatMap((events, index) => {
+    const result = results[index];
+    if (
+      result?.status === "rejected" ||
+      (result?.value?.status === "skipped" &&
+        result.value.reason !== "in_progress")
+    ) {
+      return events.map(({ id }) => id);
+    }
+    return [];
+  });
+  if (postponed.length > 0) {
+    await db
+      .update(gmailAutoLabelEvent)
+      .set({
+        nextAttemptAt: new Date(now.getTime() + AUTO_LABEL_BUDGET_RETRY_MS),
+        updatedAt: now,
+      })
+      .where(and(due, inArray(gmailAutoLabelEvent.id, postponed)));
+  }
+  const failed = results.find((result) => result.status === "rejected");
+  if (failed) {
+    throw failed.reason;
+  }
 };
 
 export const getManagedAutomationOwner = getAutomationOwner;

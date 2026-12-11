@@ -143,6 +143,16 @@ The Cloudflare web Worker reaches Postgres through Hyperdrive (`sst.cloudflare.H
 
 Application secrets are cataloged in `packages/env/src/sst-secrets.ts` and declared in `infra/secrets.ts`. Set or rotate them with `sst secret set <Name> <Value> --stage <stage>`, then deploy that stage so runtimes receive the updated value. The production workflow does not copy application secrets from GitHub; `sst deploy` receives only provider credentials, operational/build-only credentials such as the migration and Sentry source-map tokens, and non-secret configuration. Non-sensitive configuration does not need to become a secret.
 
+### Retiring the standalone Google Calendar bindings
+
+Google Calendar uses the Gmail OAuth client and checks Calendar scopes on the connected mailbox. Google sign-in uses a separate identity client. Keep both active pairs linked. The original `GoogleCalendarClientId` and `GoogleCalendarClientSecret` SST resources remain declared for rollback.
+
+1. **Verify the consumer change.** The server and local Worker environment no longer read the standalone pair. Run `vp run dev:prepare` to regenerate ignored Worker bindings. Existing development files can retain the old values. Local secret synchronization ignores them.
+2. **Review the binding change.** In the protected deployment preview, check that the web, Gmail processing and mail maintenance Workers lose only `GOOGLE_CALENDAR_CLIENT_ID` and `GOOGLE_CALENDAR_CLIENT_SECRET` from their Google credentials. Stop if the plan would delete or replace either SST Secret or change the Gmail or sign-in credentials. Inspect the native web candidate’s binding names as well as SST links. Never print secret values.
+3. **Verify rollout.** On an authorized release, confirm the new Worker versions lack the standalone bindings. Check sign-in, Gmail refresh, Calendar listing and the missing-permission flow with an approved test account. Retained versions may keep their original bindings until they age out. Leave their rollback window intact.
+
+If verification fails, roll back the affected release and revert the binding change through the protected workflow. The retained values allow relinking without rotation. Credential deletion or revocation is outside this rollout.
+
 ## Cloudflare dashboard verification
 
 Repository checks cannot validate account-level state. After changing Worker infrastructure, verify that the deployment token remains least-privilege, logs and traces have the intended retention, Gmail Pub/Sub push delivery and retries work with the direct processing acknowledgement deadline, Hyperdrive targets the expected database with query caching disabled, and the production custom domain still routes to its intended Worker. Drain and retire the previous Gmail queue consumer during rollout. Treat this as verification only; SST remains the configuration authority.

@@ -1,7 +1,10 @@
 import type { MailboxCategory, MessageListItem } from "@quieter/app/lib/mail";
+import { getMessageSortTimestamp } from "@quieter/app/lib/mail/inbox-query/data";
 import { mailboxLabelColorSchema } from "@quieter/mail/mailbox-organization";
 import type { MailboxLabelColor } from "@quieter/mail/mailbox-organization";
 import { useMemo, useSyncExternalStore } from "react";
+
+export type MixedMailScope = "all" | "inbox-and-sent";
 
 export type UnifiedInboxMailbox = {
   id: string;
@@ -169,30 +172,21 @@ export type UnifiedInboxEntry = {
   timestamp: number;
 };
 
-const messageTimestamp = (message: MessageListItem): number => {
-  const source = message.internalDate ?? message.date;
-  if (!source) {
-    return 0;
-  }
-  const numeric = Number(source);
-  const time = Number.isFinite(numeric) ? numeric : Date.parse(source);
-  return Number.isFinite(time) ? time : 0;
-};
-
-type UnifiedInboxSource = {
-  mailboxId: string;
+type MailPageSource = {
   messages: readonly MessageListItem[];
   paginationMessages?: readonly MessageListItem[];
   retainedMessageId?: string | null;
   hasNextPage: boolean;
 };
 
-export const getUnifiedInboxPageBoundary = (
-  sources: readonly UnifiedInboxSource[]
+type UnifiedInboxSource = MailPageSource & { mailboxId: string };
+
+export const getMailPageBoundary = <Source extends MailPageSource>(
+  sources: readonly Source[]
 ) => {
   let safeOldestTimestamp = 0;
-  let blockingSourceIds: string[] = [];
-  const emptySourceIds: string[] = [];
+  let blockingSources: Source[] = [];
+  const emptySources: Source[] = [];
   for (const source of sources) {
     if (!source.hasNextPage) {
       continue;
@@ -201,23 +195,22 @@ export const getUnifiedInboxPageBoundary = (
       source.paginationMessages ??
       source.messages.filter(({ id }) => id !== source.retainedMessageId);
     if (rows.length === 0) {
-      emptySourceIds.push(source.mailboxId);
+      emptySources.push(source);
       continue;
     }
     let oldest = Number.POSITIVE_INFINITY;
     for (const message of rows) {
-      oldest = Math.min(oldest, messageTimestamp(message));
+      oldest = Math.min(oldest, getMessageSortTimestamp(message));
     }
-    if (oldest > safeOldestTimestamp || blockingSourceIds.length === 0) {
+    if (oldest > safeOldestTimestamp || blockingSources.length === 0) {
       safeOldestTimestamp = oldest;
-      blockingSourceIds = [source.mailboxId];
+      blockingSources = [source];
     } else if (oldest === safeOldestTimestamp) {
-      blockingSourceIds.push(source.mailboxId);
+      blockingSources.push(source);
     }
   }
   return {
-    blockingSourceIds:
-      emptySourceIds.length > 0 ? emptySourceIds : blockingSourceIds,
+    blockingSources: emptySources.length > 0 ? emptySources : blockingSources,
     safeOldestTimestamp,
   };
 };
@@ -226,14 +219,14 @@ export const buildUnifiedInboxEntries = (
   sources: readonly UnifiedInboxSource[],
   seenThreads: ReadonlySet<string>
 ): UnifiedInboxEntry[] => {
-  const { safeOldestTimestamp } = getUnifiedInboxPageBoundary(sources);
+  const { safeOldestTimestamp } = getMailPageBoundary(sources);
   return sources
     .flatMap((source) => {
       const paginationThreadIds = new Set(
         source.paginationMessages?.map((message) => message.threadId)
       );
       return source.messages.flatMap((message) => {
-        const timestamp = messageTimestamp(message);
+        const timestamp = getMessageSortTimestamp(message);
         const retained =
           source.paginationMessages !== undefined &&
           !paginationThreadIds.has(message.threadId);

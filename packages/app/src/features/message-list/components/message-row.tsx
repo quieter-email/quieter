@@ -164,9 +164,9 @@ type MessageRowProps = {
   onThreadPress: ReturnType<
     typeof useMessageListSelection
   >["handleThreadPress"];
-  onThreadSelectionPress: ReturnType<
-    typeof useMessageListSelection
-  >["handleThreadSelectionPress"];
+  onThreadSelectionPress:
+    | ReturnType<typeof useMessageListSelection>["handleThreadSelectionPress"]
+    | null;
   className?: string;
   rowRef?: (element: HTMLLIElement | null) => void;
   dataIndex?: number;
@@ -305,7 +305,7 @@ export const getMessageRowContextMenuTarget = ({
   };
 };
 
-const MessageRowSelectionButton = ({
+const MessageRowAvatar = ({
   isSelected,
   layout,
   onThreadSelectionPress,
@@ -322,6 +322,29 @@ const MessageRowSelectionButton = ({
   showCheckbox: boolean;
   thread: ThreadListEntry;
 }) => {
+  const avatar = (
+    <MailSenderAvatar
+      avatarUrlDark={thread.anchorMessage.senderAvatarUrls?.dark}
+      avatarUrlLight={thread.anchorMessage.senderAvatarUrls?.light}
+      size="xs"
+      fallbackLabel={senderInitial}
+    />
+  );
+  if (!onThreadSelectionPress) {
+    return (
+      <div
+        aria-hidden
+        className={cn(
+          mailListRowSelectionCellVariants({ layout }),
+          "pointer-events-none"
+        )}
+      >
+        <span className="flex size-9.5 items-center justify-center">
+          {avatar}
+        </span>
+      </div>
+    );
+  }
   const handleSelectionPress = (event: MouseEvent<HTMLElement>) => {
     if (event.button !== 0) {
       return;
@@ -363,12 +386,7 @@ const MessageRowSelectionButton = ({
             { "opacity-0 motion-safe:scale-92": showCheckbox }
           )}
         >
-          <MailSenderAvatar
-            avatarUrlDark={thread.anchorMessage.senderAvatarUrls?.dark}
-            avatarUrlLight={thread.anchorMessage.senderAvatarUrls?.light}
-            size="xs"
-            fallbackLabel={senderInitial}
-          />
+          {avatar}
         </span>
 
         <span
@@ -733,7 +751,7 @@ const MessageRowSurface = ({
       {unread && (
         <span aria-hidden className={mailListRowParts.unreadIndicator} />
       )}
-      <MessageRowSelectionButton
+      <MessageRowAvatar
         isSelected={isSelected}
         layout={wideCompactRows === true ? "adaptive" : "stacked"}
         onThreadSelectionPress={onThreadSelectionPress}

@@ -4,6 +4,7 @@ import { ORPCError } from "@orpc/server";
 import { db } from "@quieter/database/client";
 import type { DatabaseTransaction } from "@quieter/database/client";
 import { inboundMailDomainReady } from "@quieter/database/mail-domain-state";
+import { lockOrganizationMailboxAccess } from "@quieter/database/mailbox-access-lock";
 import {
   mailboxDepartureOwnerIds,
   managedMailboxSoleOwner,
@@ -27,6 +28,7 @@ import { z } from "zod";
 
 import { assertDomainBillingAccess } from "../mail-domain/billing";
 import { listMailUpdateRecipients } from "../mail-updates";
+import { revokeManagedImapCredentialsForUsers } from "../managed-mail/imap/revocation";
 import { assertOrganizationManager } from "../organization/divisions";
 import {
   getAuthorizedManagedMailbox,
@@ -839,6 +841,22 @@ export const updateManagedMailbox = async (input: {
     await tx.execute(
       sql`select set_config('quieter.action_protocol', 'personal-actions-v1', true)`
     );
+    const [targetMailbox] = await tx
+      .select({ organizationId: mailbox.organizationId })
+      .from(mailbox)
+      .where(
+        and(
+          eq(mailbox.id, input.mailboxId),
+          eq(mailbox.provider, MAILBOX_PROVIDER_MANAGED)
+        )
+      )
+      .limit(1);
+    if (targetMailbox === undefined || targetMailbox.organizationId === null) {
+      throw new ORPCError("NOT_FOUND", {
+        message: "Managed mailbox not found.",
+      });
+    }
+    await lockOrganizationMailboxAccess(tx, targetMailbox.organizationId);
     await tx
       .select({ id: mailbox.id })
       .from(mailbox)
@@ -911,6 +929,22 @@ export const changeManagedMailboxAccess = async (input: {
     await tx.execute(
       sql`select set_config('quieter.action_protocol', 'personal-actions-v1', true)`
     );
+    const [targetMailbox] = await tx
+      .select({ organizationId: mailbox.organizationId })
+      .from(mailbox)
+      .where(
+        and(
+          eq(mailbox.id, mailboxId),
+          eq(mailbox.provider, MAILBOX_PROVIDER_MANAGED)
+        )
+      )
+      .limit(1);
+    if (targetMailbox === undefined || targetMailbox.organizationId === null) {
+      throw new ORPCError("NOT_FOUND", {
+        message: "Managed mailbox not found.",
+      });
+    }
+    await lockOrganizationMailboxAccess(tx, targetMailbox.organizationId);
     await tx
       .select({ id: mailbox.id })
       .from(mailbox)
@@ -1013,13 +1047,24 @@ export const changeManagedMailboxAccess = async (input: {
       );
     }
 
+    const nextRecipients = await listMailUpdateRecipients(mailboxId, tx);
+    const nextRecipientSet = new Set(nextRecipients);
+    const removedUserIds = previousRecipients.filter(
+      (recipientUserId) => !nextRecipientSet.has(recipientUserId)
+    );
+    await revokeManagedImapCredentialsForUsers(
+      {
+        mailboxId,
+        organizationId: scope.organizationId,
+        reason: "grant_lost",
+        revokedByUserId: userId,
+        userIds: removedUserIds,
+      },
+      tx
+    );
+
     return {
-      affectedUserIds: [
-        ...new Set([
-          ...previousRecipients,
-          ...(await listMailUpdateRecipients(mailboxId, tx)),
-        ]),
-      ],
+      affectedUserIds: [...new Set([...previousRecipients, ...nextRecipients])],
       mailboxId,
     };
   });

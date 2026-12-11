@@ -62,6 +62,7 @@ export const getManagedDraft = async (input: {
     selectedMailbox,
     savedSenderAddress
   );
+  const references = extractMessageIds(message.references);
   return {
     attachments: assets
       .filter((asset) => !asset.inline || !asset.contentId)
@@ -103,10 +104,11 @@ export const getManagedDraft = async (input: {
       to: message.to ?? "",
     },
     replyContext:
-      draftAnchor?.seededBy !== "forward" && message.inReplyTo
+      draftAnchor?.seededBy !== "forward" &&
+      (message.inReplyTo || references.length > 0)
         ? {
             messageHeaderId: message.inReplyTo ?? undefined,
-            references: extractMessageIds(message.references),
+            references,
             threadId: message.threadId,
           }
         : null,

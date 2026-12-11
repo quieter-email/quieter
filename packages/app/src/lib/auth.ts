@@ -151,25 +151,3 @@ export const signOutSession = async (sessionId: string) => {
   }
   return await signOutWebSession(sessionId);
 };
-
-export const signOut = async () => {
-  const clearQueries = captureQueryPersistenceCleanup();
-  const clearRecovery = draftRecoveryJournal.captureCleanup();
-  if (!(clearQueries && clearRecovery) || !(await clearQueries.isCurrent())) {
-    throw new Error("Your session is still loading. Please try again.");
-  }
-  const response = await authClient.signOut();
-  if (response.error) {
-    throw new Error(response.error.message ?? "Could not sign out.", {
-      cause: response.error,
-    });
-  }
-  const results = await Promise.allSettled([clearRecovery(), clearQueries()]);
-  const failures = results
-    .filter((result) => result.status === "rejected")
-    .map((result): unknown => result.reason);
-  if (failures.length > 0) {
-    throw new AggregateError(failures, "Local sign-out cleanup failed.");
-  }
-  return response;
-};

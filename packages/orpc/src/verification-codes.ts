@@ -9,6 +9,7 @@ import {
   MailVerificationCodeTimeoutError,
   VERIFICATION_CODE_MODEL,
 } from "@quieter/ai/extract-verification-code";
+import { recordedMailModelSchema } from "@quieter/ai/mail-models";
 import { AiProviderDeferredError } from "@quieter/ai/provider-admission";
 import { reportAiUsage } from "@quieter/billing";
 import { createMailboxAiBillingContext } from "@quieter/billing/ai-reservation";
@@ -184,7 +185,7 @@ const reportVerificationCodeUsage = async (
     event.usageReportedAt ||
     !event.processedAt ||
     model === null ||
-    (model !== VERIFICATION_CODE_MODEL &&
+    (!recordedMailModelSchema.safeParse(model).success &&
       model !== "typesafe/jev-1.13" &&
       (legacyExtractionModel === undefined ||
         !recordedChatModelSchema.safeParse(legacyExtractionModel).success)) ||

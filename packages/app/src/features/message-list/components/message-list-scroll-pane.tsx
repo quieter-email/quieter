@@ -1,5 +1,6 @@
 "use client";
 
+import type { MixedMailScope } from "@quieter/app/features/mailbox/domain/unified-inbox";
 import type { MessageListProps } from "@quieter/app/features/message-list/components/message-list-types";
 import {
   getMessageRowContextMenuTarget,
@@ -66,7 +67,7 @@ type MessageListScrollPaneProps = {
   emptyAction?: ReactNode;
   gmailLabels: MailboxLabel[];
   gmailLabelsByMailboxId?: ReadonlyMap<string, MailboxLabel[]>;
-  isAllMailSearch: boolean;
+  mixedScope: MixedMailScope | undefined;
   isPending: boolean;
   leadingRows?: ReactNode;
   list: MessageListProps;
@@ -82,7 +83,7 @@ export const MessageListScrollPane = ({
   emptyAction,
   gmailLabels,
   gmailLabelsByMailboxId,
-  isAllMailSearch,
+  mixedScope,
   isPending,
   leadingRows,
   list,
@@ -97,13 +98,13 @@ export const MessageListScrollPane = ({
     messages,
     threadLabelIds,
   }: ThreadListEntry) =>
-    isAllMailSearch
-      ? getConversationPlacementCategory(
+    mixedScope === undefined
+      ? list.activeMailbox
+      : getConversationPlacementCategory(
           anchorMessage.threadHasIncoming ??
             messages.some(isIncomingConversationMessage),
           threadLabelIds
-        )
-      : list.activeMailbox;
+        );
   const queryClient = useQueryClient();
   const mobileDoneAction = useMobileDoneActionForViewport();
   const isLoadingEmptyMessages = threadedMessages.length === 0 && isPending;
@@ -935,7 +936,7 @@ export const MessageListScrollPane = ({
               ? undefined
               : getMessageRowContextMenuTarget({
                   activeMailbox: actionMailbox(thread),
-                  keepOpenOnPlacement: isAllMailSearch,
+                  keepOpenOnPlacement: mixedScope === "all",
                   mailboxActions:
                     context?.mailboxActions ?? list.mailboxActions,
                   mailboxContext: context,
@@ -971,10 +972,13 @@ export const MessageListScrollPane = ({
               if (!visible || thread === undefined) {
                 return null;
               }
+              const selectable = selection.selectableThreadIds.has(
+                thread.threadId
+              );
               return (
                 <MessageRow
                   activeMailbox={actionMailbox(thread)}
-                  keepOpenOnPlacement={isAllMailSearch}
+                  keepOpenOnPlacement={mixedScope === "all"}
                   badge={context?.badge}
                   className="absolute top-0 left-0 w-full"
                   dataIndex={virtualItem.index}
@@ -996,7 +1000,9 @@ export const MessageListScrollPane = ({
                   )}
                   isActive={activeThreadId === thread.threadId}
                   isSelected={selection.selectedThreadIds.has(thread.threadId)}
-                  isSelectionMode={selection.selectedThreadIds.size > 0}
+                  isSelectionMode={
+                    selectable && selection.selectedThreadIds.size > 0
+                  }
                   isThreadActionPending={(
                     context?.pendingActions ?? list.pendingActions
                   ).isThreadActionPending(thread.threadId)}
@@ -1032,7 +1038,9 @@ export const MessageListScrollPane = ({
                       : handleKeyboardOpen
                   }
                   onThreadPress={selection.handleThreadPress}
-                  onThreadSelectionPress={selection.handleThreadSelectionPress}
+                  onThreadSelectionPress={
+                    selectable ? selection.handleThreadSelectionPress : null
+                  }
                   thread={thread}
                   verificationCode={latestCodeByThreadId.get(thread.threadId)}
                 />

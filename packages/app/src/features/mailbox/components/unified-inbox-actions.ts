@@ -518,11 +518,12 @@ export const createUnifiedInboxActions = ({
     string,
     MessageListMailboxContext
   >();
+  const sharedActions = { ...mailboxActions };
   for (const [id, context] of contextsByThreadId) {
     mailboxContextsByThreadId.set(id, {
       ...context,
       mailboxActions: {
-        ...mailboxActions,
+        ...sharedActions,
         get canMarkRead() {
           return context.mailboxActions.canMarkRead;
         },

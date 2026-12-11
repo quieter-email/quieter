@@ -1,3 +1,29 @@
+export const prefersMarkdown = (request: Request) => {
+  const accept = request.headers.get("accept")?.toLowerCase();
+  if (accept === undefined || !accept.includes("text/markdown")) {
+    return false;
+  }
+  const weights = new Map<string, number>();
+  for (const entry of accept.split(",")) {
+    const [type, ...parameters] = entry.split(";").map((part) => part.trim());
+    if (!["text/markdown", "text/html", "text/*", "*/*"].includes(type)) {
+      continue;
+    }
+    const quality = parameters.find((part) => part.startsWith("q="));
+    const weight = quality === undefined ? 1 : Number(quality.slice(2));
+    if (weight >= 0 && weight <= 1) {
+      weights.set(type, Math.max(weights.get(type) ?? 0, weight));
+    }
+  }
+  const markdown = weights.get("text/markdown") ?? 0;
+  const html =
+    weights.get("text/html") ??
+    weights.get("text/*") ??
+    weights.get("*/*") ??
+    0;
+  return markdown > 0 && markdown >= html;
+};
+
 export const withDocumentSecurityHeaders = (
   response: Response,
   localUpdatesUrl?: string

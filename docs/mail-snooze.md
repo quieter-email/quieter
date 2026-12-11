@@ -45,7 +45,7 @@ Read and importance changes do not infer new Later or Done membership from a sch
 
 `/mail/snooze/wake` and `/api/internal/mail-snooze` use separate ticket purposes and the existing linked live-sync signing secret. Tickets cover the exact bounded request body and expire shortly after issuance. The callback's site-password exception does not bypass ticket authentication or the request database scope.
 
-The updates Worker owns the namespace. The legacy realtime gateway points to that owner; local and test Workers have their own bindings. Existing maintenance reconciles a bounded set of missed wakes. No additional cron or signing secret is required.
+The updates Worker owns the namespace. The legacy realtime gateway points to that owner. Local and test Workers have their own bindings. In event mode, the five-minute mail dispatch repair asks the maintenance Worker to recover up to 20 missed snooze wakes. In fallback mode, the minute maintenance schedule performs the same repair.
 
 ## Verification interfaces
 

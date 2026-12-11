@@ -132,24 +132,29 @@ export const MailboxAccessPicker = ({
   choices,
   disabled,
   id,
+  isLoading = false,
   needsOwner = false,
   onAdd,
 }: {
   choices: MailboxAccessChoice[];
   disabled?: boolean;
   id?: string;
+  isLoading?: boolean;
   needsOwner?: boolean;
   onAdd: (grant: MailboxAccessGrant) => void;
 }) => {
   const label = needsOwner ? "Choose an owner" : "Add access";
+  let emptyMessage =
+    choices.length === 0 ? "No one left to add." : "No matches found.";
+  if (isLoading) {
+    emptyMessage = "Loading access options…";
+  }
   return (
     <SearchableSelect
       aria-label={label}
       className="w-full"
       disabled={disabled}
-      emptyMessage={
-        choices.length === 0 ? "No one left to add." : "No matches found."
-      }
+      emptyMessage={emptyMessage}
       id={id}
       matchTriggerWidth
       onValueChange={(value) => {
@@ -158,8 +163,8 @@ export const MailboxAccessPicker = ({
           onAdd(choice.grant);
         }
       }}
-      options={choices.map((choice) => choice.option)}
-      placeholder={label}
+      options={isLoading ? [] : choices.map((choice) => choice.option)}
+      placeholder={isLoading ? emptyMessage : label}
       searchPlaceholder={
         needsOwner ? "Search people" : "Search people or divisions"
       }

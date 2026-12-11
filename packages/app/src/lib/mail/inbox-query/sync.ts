@@ -136,14 +136,16 @@ export const fetchMessagesPage = async ({
 };
 
 type RefreshOperation = {
-  authoritativePages?: Promise<ListMessagesPageResult>;
+  pages?: Promise<ListMessagesPageResult>;
+  prioritizeOverLiveSync?: boolean;
   signal: AbortSignal;
   assertCurrent: () => void;
   finish: () => void;
   restorePagination?: () => void;
-  cancel: () => void;
+  cancel: (reason?: DOMException) => void;
 };
 
+const replacedRefresh = new DOMException("Mail refresh replaced", "AbortError");
 const refreshOperations = new WeakMap<
   QueryClient,
   Map<string, RefreshOperation>
@@ -166,7 +168,7 @@ const beginRefresh = (
     });
   }
   const key = JSON.stringify(queryKey);
-  operations.get(key)?.cancel();
+  operations.get(key)?.cancel(replacedRefresh);
   const controller = new AbortController();
   const mutationVersion = getMailMutationVersion(queryClient, queryKey[1]);
   const query = queryClient
@@ -183,10 +185,10 @@ const beginRefresh = (
         throw new DOMException("Mail refresh superseded", "AbortError");
       }
     },
-    cancel: () => {
+    cancel: (reason) => {
       operation.restorePagination?.();
       operation.restorePagination = undefined;
-      controller.abort();
+      controller.abort(reason);
     },
     finish: () => {
       if (operations.get(key) === operation) {
@@ -442,9 +444,8 @@ export const refreshLoadedMessagesPages = async (
       options,
       operation
     );
-    if (options.prioritizeOverLiveSync === true) {
-      operation.authoritativePages = refreshedPages;
-    }
+    operation.pages = refreshedPages;
+    operation.prioritizeOverLiveSync = options.prioritizeOverLiveSync;
     return await refreshedPages;
   } finally {
     operation.finish();
@@ -456,25 +457,32 @@ export const refreshCachedMailboxQueries = async (
   mailboxId: string,
   mailbox: MailboxCategory
 ) => {
-  const cachedQueries = getCachedMessagesQueries(queryClient, mailboxId).filter(
-    (cachedQuery) => cachedQuery.mailbox === mailbox
-  );
+  const searches = getCachedMessagesQueries(queryClient, mailboxId)
+    .filter((cachedQuery) => cachedQuery.mailbox === mailbox)
+    .map((cachedQuery) => cachedQuery.searchQuery);
+  if (searches.length === 0) {
+    searches.push(undefined);
+  }
 
   await Promise.all([
     queryClient.invalidateQueries({
       queryKey: getSidebarMailCountQueryKey(mailboxId, mailbox),
     }),
-    ...(cachedQueries.length === 0
-      ? [refreshLoadedMessagesPages(queryClient, mailboxId, mailbox)]
-      : cachedQueries.map(
-          async (cachedQuery) =>
-            await refreshLoadedMessagesPages(
-              queryClient,
-              mailboxId,
-              mailbox,
-              cachedQuery.searchQuery
-            )
-        )),
+    ...searches.map(async (searchQuery) => {
+      try {
+        await refreshLoadedMessagesPages(
+          queryClient,
+          mailboxId,
+          mailbox,
+          searchQuery,
+          { prioritizeOverLiveSync: true }
+        );
+      } catch (error) {
+        if (error !== replacedRefresh) {
+          throw error;
+        }
+      }
+    }),
   ]);
 };
 
@@ -813,11 +821,24 @@ export const syncMessages = async (
   const operations = refreshOperations.get(queryClient);
   const key = JSON.stringify(queryKey);
   let activeRefresh = operations?.get(key);
-  while (activeRefresh?.authoritativePages !== undefined) {
-    await Promise.allSettled([activeRefresh.authoritativePages]);
-    signal?.throwIfAborted();
-    activeRefresh.signal.throwIfAborted();
-    activeRefresh = operations?.get(key);
+  if (activeRefresh?.prioritizeOverLiveSync === true) {
+    const session = new AbortController();
+    const unsubscribe = subscribeQuerySessionInvalidation(queryClient, () => {
+      session.abort();
+    });
+    try {
+      while (activeRefresh?.pages) {
+        await Promise.allSettled([activeRefresh.pages]);
+        signal?.throwIfAborted();
+        session.signal.throwIfAborted();
+        if (activeRefresh.signal.reason !== replacedRefresh) {
+          activeRefresh.signal.throwIfAborted();
+        }
+        activeRefresh = operations?.get(key);
+      }
+    } finally {
+      unsubscribe();
+    }
   }
   const operation = beginRefresh(queryClient, queryKey, signal);
   try {

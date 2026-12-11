@@ -2,19 +2,18 @@ import { managedMailboxSettingsQueryOptions } from "@quieter/app/features/settin
 import { organizationDivisionsQueryOptions } from "@quieter/app/features/settings/components/organization-settings/divisions-query";
 import { fullOrganizationQueryOptions } from "@quieter/app/features/settings/components/organization-settings/domain";
 import { userBillingQueryOptions } from "@quieter/app/features/settings/domain/billing";
+import { canAccessMailboxSettingsSection } from "@quieter/app/features/settings/domain/settings-destination";
 import type { SettingsTab } from "@quieter/app/features/settings/domain/settings-tab";
 import { connectorsQueryOptions } from "@quieter/app/lib/connectors-query";
 import { mailboxesQueryOptions } from "@quieter/app/lib/mailboxes-query";
 import { orpc } from "@quieter/app/lib/orpc";
-import type { RouterInputs } from "@quieter/orpc";
+import type { RouterInputs, RouterOutputs } from "@quieter/orpc";
 import type { QueryClient } from "@tanstack/react-query";
 
-export type MailboxSettingsPrefetchTarget = {
-  grantRole?: string | null;
-  id: string;
-  organizationId: string;
-  provider: string;
-};
+export type MailboxSettingsPrefetchTarget = Pick<
+  RouterOutputs["mail"]["listMailboxes"]["groups"][number]["mailboxes"][number],
+  "grantRole" | "id" | "organizationId" | "provider"
+>;
 
 export const AI_SETTINGS_STALE_TIME = 60_000;
 
@@ -33,17 +32,6 @@ export const personalMemoriesQueryOptions = ({
     }),
   });
 
-export const prefetchSettingsOverview = async (queryClient: QueryClient) => {
-  await Promise.allSettled([
-    queryClient.query(mailboxesQueryOptions()),
-    queryClient.query(connectorsQueryOptions()),
-    queryClient.query(userBillingQueryOptions()),
-    queryClient.query(
-      orpc.ai.settings.queryOptions({ staleTime: AI_SETTINGS_STALE_TIME })
-    ),
-  ]);
-};
-
 export const prefetchSettingsTab = async (
   queryClient: QueryClient,
   tab: SettingsTab
@@ -57,13 +45,6 @@ export const prefetchSettingsTab = async (
       ]);
       return;
     }
-    case "mailboxes": {
-      await Promise.allSettled([
-        queryClient.query(mailboxesQueryOptions()),
-        queryClient.query(userBillingQueryOptions()),
-      ]);
-      return;
-    }
     case "connectors": {
       await Promise.allSettled([queryClient.query(connectorsQueryOptions())]);
       return;
@@ -73,12 +54,16 @@ export const prefetchSettingsTab = async (
       await Promise.allSettled([queryClient.query(userBillingQueryOptions())]);
       break;
     }
+    case "mailboxes":
+    case "overview":
+    case "privacy":
+    case "reading": {
+      await Promise.allSettled([queryClient.query(mailboxesQueryOptions())]);
+      break;
+    }
     case "account":
     case "appearance":
     case "development":
-    case "overview":
-    case "privacy":
-    case "reading":
     case "shortcuts": {
       break;
     }
@@ -97,28 +82,30 @@ export const prefetchOrganizationSettingsDetail = async (
   ]);
 };
 
-export const prefetchOrganizationDivisions = async (
-  queryClient: QueryClient,
-  organizationId: string
-) => {
-  await Promise.allSettled([
-    queryClient.query(organizationDivisionsQueryOptions(organizationId)),
-  ]);
-};
-
 export const prefetchMailboxSettingsDetail = async (
   queryClient: QueryClient,
   mailbox: MailboxSettingsPrefetchTarget
 ) => {
-  if (mailbox.provider !== "managed" || mailbox.grantRole !== "manager") {
-    return;
+  const requests: Promise<unknown>[] = [
+    queryClient.query(userBillingQueryOptions()),
+  ];
+  if (canAccessMailboxSettingsSection(mailbox, "email-apps")) {
+    requests.push(
+      queryClient.query(
+        orpc.mail.getManagedImapSettings.queryOptions({
+          input: { mailboxId: mailbox.id },
+        })
+      )
+    );
   }
-
-  await Promise.allSettled([
-    queryClient.query(fullOrganizationQueryOptions(mailbox.organizationId)),
-    queryClient.query(
-      organizationDivisionsQueryOptions(mailbox.organizationId)
-    ),
-    queryClient.query(managedMailboxSettingsQueryOptions(mailbox.id)),
-  ]);
+  if (mailbox.provider === "managed" && mailbox.grantRole === "manager") {
+    requests.push(
+      queryClient.query(fullOrganizationQueryOptions(mailbox.organizationId)),
+      queryClient.query(
+        organizationDivisionsQueryOptions(mailbox.organizationId)
+      ),
+      queryClient.query(managedMailboxSettingsQueryOptions(mailbox.id))
+    );
+  }
+  await Promise.allSettled(requests);
 };

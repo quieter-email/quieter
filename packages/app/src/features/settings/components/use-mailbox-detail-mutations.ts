@@ -257,6 +257,11 @@ export const useMailboxDetailMutations = (
       await Promise.all([
         invalidateMailboxes(),
         queryClient.invalidateQueries({
+          queryKey: orpc.mail.getManagedImapSettings.queryKey({
+            input: { mailboxId: input.mailboxId },
+          }),
+        }),
+        queryClient.invalidateQueries({
           queryKey: getManagedDetailsQueryKey(input.mailboxId),
         }),
       ]);

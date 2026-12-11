@@ -1,4 +1,4 @@
-import { sstSecretNames } from "@quieter/env/sst-secrets";
+import { activeSstSecretNames, sstSecretNames } from "@quieter/env/sst-secrets";
 import type { SstSecretName } from "@quieter/env/sst-secrets";
 
 import type { SecretBindings, SecretResources } from "./types";
@@ -8,12 +8,17 @@ const directOnlySecretNames = new Set<SstSecretName>([
   "MAIL_INGEST_TOKEN",
 ]);
 
+const optionalSecretNames = new Set<SstSecretName>([
+  "IMAP_CREDENTIAL_SECRET",
+  "IMAP_GATEWAY_TOKEN",
+]);
+
 const isSecretName = (name: string): name is SstSecretName =>
   Object.hasOwn(sstSecretNames, name);
 
 export const requireSecretResource = (
   secretResources: SecretResources,
-  name: SstSecretName
+  name: keyof typeof activeSstSecretNames
 ) => {
   const secret = secretResources[name];
   if (secret === undefined) {
@@ -25,7 +30,7 @@ export const requireSecretResource = (
 
 export const requireSecretBinding = (
   secretBindings: SecretBindings,
-  name: SstSecretName
+  name: keyof typeof activeSstSecretNames
 ) => {
   const binding = secretBindings[name];
   if (binding === undefined) {
@@ -45,8 +50,9 @@ export const createSecretInfrastructure = (
     }
     secretResources[environmentName] = new sst.Secret(
       secretName,
-      environmentName === "GMAIL_BODY_ENCRYPTION_KEY" &&
-        !gmailBodyStorageEnabled
+      optionalSecretNames.has(environmentName) ||
+        (environmentName === "GMAIL_BODY_ENCRYPTION_KEY" &&
+          !gmailBodyStorageEnabled)
         ? ""
         : undefined
     );
@@ -57,7 +63,10 @@ export const createSecretInfrastructure = (
     if (!isSecretName(environmentName)) {
       throw new Error(`Unknown SST secret environment name ${environmentName}`);
     }
-    if (directOnlySecretNames.has(environmentName)) {
+    if (
+      !Object.hasOwn(activeSstSecretNames, environmentName) ||
+      directOnlySecretNames.has(environmentName)
+    ) {
       continue;
     }
     const value =

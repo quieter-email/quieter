@@ -14,7 +14,10 @@ import {
   TextStrikethroughIcon,
   TextUnderlineIcon,
 } from "@hugeicons/core-free-icons";
-import { getComposeTextFromHtml } from "@quieter/app/features/compose/domain/compose-action-quote";
+import {
+  getComposeDocumentText,
+  getComposeTextFromHtml,
+} from "@quieter/app/features/compose/domain/compose-action-quote";
 import {
   buildComposeCommands,
   insertComposeSnippet,
@@ -310,7 +313,7 @@ export const ComposeEditor = ({
     onUpdate: ({ editor: updatedEditor }) => {
       onChange({
         html: updatedEditor.getHTML(),
-        text: updatedEditor.getText({ blockSeparator: "\n\n" }),
+        text: getComposeDocumentText(updatedEditor.state.doc),
       });
     },
   });

@@ -1,6 +1,8 @@
 import { parseFragment } from "parse5";
 import type { DefaultTreeAdapterMap } from "parse5";
 
+import { getComposeLink } from "./snippet-html";
+
 export type SnippetContextValues = Partial<
   Record<
     "sender.name" | "sender.email" | "recipient.name" | "recipient.email",
@@ -27,6 +29,7 @@ type MarkerState =
 
 type HtmlScanFrame =
   | { kind: "boundary" }
+  | { kind: "link"; href: string; start: number }
   | { kind: "node"; node: DefaultTreeAdapterMap["childNode"] };
 
 const createMarkerScanner = (onMarker: (marker: SnippetMarker) => void) => {
@@ -207,7 +210,8 @@ const hiddenTags = new Set([
 ]);
 
 export const getVisibleHtmlText = (
-  nodes: readonly DefaultTreeAdapterMap["childNode"][]
+  nodes: readonly DefaultTreeAdapterMap["childNode"][],
+  mode: "snippet" | "quote" = "snippet"
 ): string => {
   const text: string[] = [];
   const stack: HtmlScanFrame[] = nodes.map((node) => ({
@@ -220,11 +224,38 @@ export const getVisibleHtmlText = (
       text.push("\n");
       continue;
     }
+    if (frame.kind === "link") {
+      const label = text.slice(frame.start).join("").trim();
+      if (
+        label &&
+        label !== frame.href &&
+        URL.parse(label)?.href !== frame.href
+      ) {
+        text.push(` [${frame.href}]`);
+      }
+      continue;
+    }
 
     const { node } = frame;
     if ("value" in node) {
       text.push(node.value);
     } else if ("tagName" in node && !hiddenTags.has(node.tagName)) {
+      if (mode === "quote") {
+        if (node.tagName === "br") {
+          text.push("\n");
+          continue;
+        }
+        if (node.tagName === "a") {
+          const url = getComposeLink(node);
+          if (url) {
+            stack.push({
+              href: url.href.replace(/^mailto:/u, ""),
+              kind: "link",
+              start: text.length,
+            });
+          }
+        }
+      }
       if (blockTags.has(node.tagName)) {
         text.push("\n");
         stack.push({ kind: "boundary" });

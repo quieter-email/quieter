@@ -4,6 +4,7 @@ import { getMailboxDisplayTitle } from "@quieter/app/features/settings/component
 import { organizationMailDomainQueryOptions } from "@quieter/app/features/settings/components/organization-settings/mail-domains";
 import { useSettingsTeam } from "@quieter/app/features/settings/components/use-settings-team";
 import {
+  canAccessMailboxSettingsSection,
   settingsTeamSection,
   TEAM_SETTINGS_NAV,
 } from "@quieter/app/features/settings/domain/settings-destination";
@@ -124,10 +125,18 @@ export const SettingsBreadcrumbs = () => {
             search: { ...mailboxSearch, mailboxId },
           });
           const mailboxSections = ["intelligence", "connection", "access"];
+          if (
+            mailbox !== undefined &&
+            canAccessMailboxSettingsSection(mailbox, "email-apps")
+          ) {
+            mailboxSections.push("email-apps");
+          }
           if (mailboxSections.includes(section)) {
             crumbs.push({
               id: "mailbox-section",
-              label: section.charAt(0).toUpperCase() + section.slice(1),
+              label:
+                section.charAt(0).toUpperCase() +
+                section.slice(1).replace("-", " "),
               search: { ...mailboxSearch, mailboxId, section },
             });
           }

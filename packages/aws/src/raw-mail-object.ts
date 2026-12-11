@@ -7,6 +7,8 @@ import type {
   DeleteObjectCommandInput,
   PutObjectCommandInput,
 } from "@aws-sdk/client-s3";
+import { db } from "@quieter/database/client";
+import { mailObjectCleanup } from "@quieter/database/schema";
 import { serverEnv } from "@quieter/env/server";
 
 export type RawMailObjectProvider = "r2" | "s3";
@@ -115,6 +117,13 @@ export const putRawMailObject = async (
   reference: RawMailObjectReference,
   input: Omit<PutObjectCommandInput, "Bucket" | "Key">
 ) => {
+  const now = new Date();
+  await db.insert(mailObjectCleanup).values({
+    ...reference,
+    createdAt: now,
+    id: crypto.randomUUID(),
+    notBefore: new Date(now.getTime() + 24 * 60 * 60_000),
+  });
   const command = new PutObjectCommand({
     ...input,
     Bucket: reference.bucket,

@@ -246,6 +246,7 @@ const mount = async ({
         unsubscribeFromMessageMutation: vi.fn<() => Promise<boolean>>(),
       }),
       messagesPending: false,
+      mixedScope: undefined,
       paginationMessages: [],
       pendingActions: {
         isMessageActionPending: () => false,

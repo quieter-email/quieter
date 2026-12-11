@@ -812,13 +812,15 @@ export const getMailboxOverviewForUser = async (
   input: GmailChatRequest & { category: MailboxCategory }
 ): Promise<MailboxOverviewResult> =>
   await runAuthorizedGmailChatRequest(input, async (accessToken) => {
-    if (input.category === "later") {
+    if (input.category === "later" || input.category === "important") {
       const [profile, categoryMessages] = await Promise.all([
         getGmailProfile(accessToken, input.signal),
-        countVisibleMailSnoozes({
-          mailboxId: input.mailboxId,
-          userId: input.userId,
-        }),
+        input.category === "later"
+          ? countVisibleMailSnoozes({
+              mailboxId: input.mailboxId,
+              userId: input.userId,
+            })
+          : undefined,
       ]);
       return {
         ...(categoryMessages === 0

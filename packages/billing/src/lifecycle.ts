@@ -2,6 +2,7 @@ import { ORPCError } from "@orpc/server";
 import type { Polar } from "@polar-sh/sdk/2026-04";
 import { db } from "@quieter/database/client";
 import type { DatabaseTransaction } from "@quieter/database/client";
+import { lockOrganizationMailboxAccess } from "@quieter/database/mailbox-access-lock";
 import { blocksMailboxOwnerDeparture } from "@quieter/database/mailbox-ownership";
 import {
   aiCreditReservation,
@@ -461,6 +462,7 @@ export const withOrganizationDeletion = async <Result>(
     .from(organization)
     .where(eq(organization.id, organizationId));
   return await db.transaction(async (transaction) => {
+    await lockOrganizationMailboxAccess(transaction, organizationId);
     if (initialTeam?.payerId) {
       await transaction
         .select({ id: user.id })

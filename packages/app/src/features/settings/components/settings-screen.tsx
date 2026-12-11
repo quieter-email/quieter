@@ -59,13 +59,6 @@ export const SettingsScreen = ({
   const routeSearch = settingsRouteApi.useSearch();
   const { from, tab } = routeSearch;
   const userId = session.data?.user.id ?? initialUser.id;
-  useEffect(() => {
-    void Promise.allSettled(
-      [...new Set(Object.values(settingsTabPanels))].map(async (panel) => {
-        await panel.preload();
-      })
-    );
-  }, []);
   useEffect(
     () =>
       scheduleBackgroundPrefetch(queryClient, async (signal) => {
@@ -108,7 +101,10 @@ export const SettingsScreen = ({
     >
       {({ clear, input, results, searching }) => (
         <div className={settingsFrameClassName}>
-          <SettingsDataPrefetch tab={tab} />
+          {preview === null &&
+            (tab !== "organization" || routeSearch.organizationId !== "") && (
+              <SettingsDataPrefetch tab={tab} />
+            )}
           <BillingCheckoutResult />
           <ConnectorConnectionResult />
           <GmailConnectionResult />

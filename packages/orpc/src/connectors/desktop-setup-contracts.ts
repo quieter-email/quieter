@@ -9,6 +9,7 @@ export const desktopSetupOperation = z.discriminatedUnion("kind", [
     provider: connectorProviderSchema,
   }),
   z.strictObject({
+    capability: z.literal("calendar").optional(),
     kind: z.literal("gmail"),
     loginHint: z.email().optional(),
     mailboxId: z.string().trim().min(1).max(500).optional(),

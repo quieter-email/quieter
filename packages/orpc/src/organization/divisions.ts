@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 
 import { ORPCError } from "@orpc/server";
 import { db } from "@quieter/database/client";
+import { lockOrganizationMailboxAccess } from "@quieter/database/mailbox-access-lock";
 import {
   mailbox,
   mailboxDivisionGrant,
@@ -11,6 +12,8 @@ import {
   user,
 } from "@quieter/database/schema";
 import { and, asc, count, eq, max, ne } from "drizzle-orm";
+
+import { revokeLostManagedImapCredentialsForUsers } from "../managed-mail/imap/revocation";
 
 const normalizeDivisionName = (name: string) =>
   name.trim().replaceAll(/\s+/gu, " ");
@@ -179,6 +182,10 @@ export const listOrganizationDivisions = async (input: {
         .groupBy(mailboxDivisionGrant.divisionId),
     ]);
 
+  const membersByDivisionId = Map.groupBy(
+    divisionMembers,
+    ({ divisionId }) => divisionId
+  );
   const mailboxCountsByDivisionId = new Map(
     mailboxCounts.flatMap((row) =>
       row.divisionId === undefined || row.divisionId === null
@@ -195,9 +202,7 @@ export const listOrganizationDivisions = async (input: {
       ...division,
       grantCount: grantCountsByDivisionId.get(division.id) ?? 0,
       mailboxCount: mailboxCountsByDivisionId.get(division.id) ?? 0,
-      members: divisionMembers.filter(
-        (divisionMember) => divisionMember.divisionId === division.id
-      ),
+      members: membersByDivisionId.get(division.id) ?? [],
     })),
   };
 };
@@ -293,6 +298,11 @@ export const deleteOrganizationDivision = async (input: {
 }) => {
   const division = await getDivisionWithManagerAccess(input);
   return await db.transaction(async (tx) => {
+    await lockOrganizationMailboxAccess(tx, division.organizationId);
+    await assertOrganizationManager(
+      { organizationId: division.organizationId, userId: input.userId },
+      tx
+    );
     await tx
       .select({ id: organizationDivision.id })
       .from(organizationDivision)
@@ -308,11 +318,26 @@ export const deleteOrganizationDivision = async (input: {
           eq(member.organizationId, division.organizationId)
         )
       );
+    const grantedMailboxes = await tx
+      .selectDistinct({ mailboxId: mailboxDivisionGrant.mailboxId })
+      .from(mailboxDivisionGrant)
+      .where(eq(mailboxDivisionGrant.divisionId, division.id));
     await tx
       .delete(organizationDivision)
       .where(eq(organizationDivision.id, division.id));
+    const affectedUserIds = affectedMembers.map((record) => record.userId);
+    await revokeLostManagedImapCredentialsForUsers(
+      {
+        mailboxIds: grantedMailboxes.map((record) => record.mailboxId),
+        organizationId: division.organizationId,
+        reason: "grant_lost",
+        revokedByUserId: input.userId,
+        userIds: affectedUserIds,
+      },
+      tx
+    );
     return {
-      affectedUserIds: affectedMembers.map((record) => record.userId),
+      affectedUserIds,
       deleted: true,
     };
   });
@@ -326,6 +351,11 @@ export const setOrganizationDivisionMember = async (input: {
 }) => {
   const division = await getDivisionWithManagerAccess(input);
   return await db.transaction(async (tx) => {
+    await lockOrganizationMailboxAccess(tx, division.organizationId);
+    await assertOrganizationManager(
+      { organizationId: division.organizationId, userId: input.userId },
+      tx
+    );
     const [activeDivision] = await tx
       .select({ id: organizationDivision.id })
       .from(organizationDivision)
@@ -376,6 +406,20 @@ export const setOrganizationDivisionMember = async (input: {
             eq(organizationDivisionMember.memberId, input.memberId)
           )
         );
+      const grantedMailboxes = await tx
+        .selectDistinct({ mailboxId: mailboxDivisionGrant.mailboxId })
+        .from(mailboxDivisionGrant)
+        .where(eq(mailboxDivisionGrant.divisionId, division.id));
+      await revokeLostManagedImapCredentialsForUsers(
+        {
+          mailboxIds: grantedMailboxes.map((record) => record.mailboxId),
+          organizationId: division.organizationId,
+          reason: "grant_lost",
+          revokedByUserId: input.userId,
+          userIds: [target.userId],
+        },
+        tx
+      );
     }
     return { affectedUserIds: [target.userId], divisionId: division.id };
   });

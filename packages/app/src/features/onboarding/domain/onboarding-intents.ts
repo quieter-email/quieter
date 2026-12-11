@@ -49,11 +49,3 @@ export const loadStoredOnboardingIntents = (
     return [];
   }
 };
-
-export const storeOnboardingIntents = (
-  storage: Pick<Storage, "setItem">,
-  email: string,
-  intents: OnboardingIntentId[]
-) => {
-  storage.setItem(storageKeyFor(email), JSON.stringify(intents));
-};

@@ -20,7 +20,6 @@ import type { ParsedRawMailMessage } from "@quieter/mail/raw-message";
 import { reportError } from "@quieter/observability";
 import {
   and,
-  desc,
   eq,
   gt,
   inArray,
@@ -59,8 +58,11 @@ import {
   normalizeManagedSearchValue,
 } from "../search/normalization";
 import { MANAGED_ENVELOPE_TO_HEADER } from "./delivery-address";
+import { findManagedReplyThread } from "./reply-thread";
 
 type RawMailObjectProvider = "r2" | "s3";
+
+export { retryPendingManagedAutoLabels } from "../automation";
 
 const normalizeEmailAddress = (value: string) => value.trim().toLowerCase();
 
@@ -80,21 +82,12 @@ const resolveManagedThreadId = async (
     return fallbackThreadId;
   }
 
-  const [referencedMessage] = await database
-    .select({ threadId: managedMailMessage.threadId })
-    .from(managedMailMessage)
-    .where(
-      and(
-        eq(managedMailMessage.mailboxId, mailboxId),
-        inArray(managedMailMessage.messageHeaderId, referenceIds)
-      )
-    )
-    .orderBy(desc(managedMailMessage.sentAt))
-    .limit(1)
-    .for("key share");
-
   return (
-    referencedMessage?.threadId ?? deriveThreadId(mailboxId, referenceIds[0])
+    (await findManagedReplyThread(database, {
+      lockReferencedMessage: true,
+      mailboxId,
+      referenceIds,
+    })) ?? deriveThreadId(mailboxId, referenceIds[0])
   );
 };
 
@@ -135,14 +128,7 @@ const processManagedVerificationCode = async (input: {
 const runPostIngestionProcessing = async (input: {
   mailboxId: string;
   messageId: string;
-  providerMessageId: string;
-  threadId: string;
 }) => {
-  await inheritManagedThreadLabels({
-    mailboxId: input.mailboxId,
-    messageId: input.messageId,
-    threadId: input.threadId,
-  });
   const rules = await Promise.allSettled([
     runReceiveStage({
       execute: async (identity) => {
@@ -413,6 +399,13 @@ const ingestManagedMessageForMailbox = async (input: {
     }
 
     if (message !== undefined) {
+      await inheritManagedThreadLabels({
+        createdAt: input.receivedAt,
+        database: tx,
+        mailboxId: message.mailboxId,
+        messageId: message.id,
+        threadId: message.threadId,
+      });
       await ensureMailImportanceWork(tx, {
         mailboxId: message.mailboxId,
         message: {

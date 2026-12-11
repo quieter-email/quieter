@@ -1,4 +1,5 @@
 import type { S3Client } from "@aws-sdk/client-s3";
+import { ORPCError } from "@orpc/server";
 import { serverEnv } from "@quieter/env/server";
 
 import { assertLocalMailObject, getLocalMailStorage } from "../local-storage";
@@ -82,34 +83,104 @@ export const getRawMailObjectReference = (
 const getRawMailObjectClient = async (provider: RawMailObjectProvider) =>
   provider === "r2" ? await getR2Client() : await getS3Client();
 
-export const readMailObject = async (object: RawMailObjectReference) => {
+type FullRead = { kind: "full" } | { kind: "bounded"; maxBytes: number };
+
+export const readMailObjectPayload = async (
+  object: RawMailObjectReference,
+  mode: FullRead | { kind: "prefix"; maxBytes: number }
+) => {
+  const limit = mode.kind === "full" ? undefined : mode.maxBytes;
   if (serverEnv.QUIETER_DEPLOYMENT_ENV === "local") {
     assertLocalMailObject(object);
-    const stored = await getLocalMailStorage().get(object.key);
+    const stored = await getLocalMailStorage().get(
+      object.key,
+      mode.kind === "prefix"
+        ? { range: { length: mode.maxBytes, offset: 0 } }
+        : undefined
+    );
     if (stored === null) {
       throw new Error(
         "The local message fixture is missing. Run dev:fixtures again."
       );
     }
-    return new Uint8Array(await stored.arrayBuffer());
+    if (
+      mode.kind === "bounded" &&
+      stored.size !== undefined &&
+      stored.size > mode.maxBytes
+    ) {
+      throw new ORPCError("PAYLOAD_TOO_LARGE", {
+        message: "Mail object exceeds the fetch limit.",
+      });
+    }
+    const bytes = new Uint8Array(await stored.arrayBuffer());
+    if (limit !== undefined && bytes.byteLength > limit) {
+      throw new ORPCError("PAYLOAD_TOO_LARGE", {
+        message: "Mail object exceeds the fetch limit.",
+      });
+    }
+    return { bytes, totalBytes: stored.size };
   }
   const { GetObjectCommand } = await import("@aws-sdk/client-s3");
   const client = await getRawMailObjectClient(object.provider);
+  const rangeEnd = mode.kind === "prefix" ? mode.maxBytes - 1 : limit;
   const response = await client.send(
-    new GetObjectCommand({ Bucket: object.bucket, Key: object.key })
+    new GetObjectCommand({
+      Bucket: object.bucket,
+      Key: object.key,
+      Range: rangeEnd === undefined ? undefined : `bytes=0-${rangeEnd}`,
+    }),
+    rangeEnd === undefined
+      ? undefined
+      : { abortSignal: AbortSignal.timeout(15_000) }
   );
   if (response.Body === undefined) {
     throw new Error("The original message is unavailable.");
   }
-  return new Uint8Array(await response.Body.transformToByteArray());
+  if (limit !== undefined && (response.ContentLength ?? 0) > limit) {
+    await response.Body.transformToWebStream().cancel();
+    throw new ORPCError("PAYLOAD_TOO_LARGE", {
+      message: "Mail object exceeds the fetch limit.",
+    });
+  }
+  const bytes = new Uint8Array(await response.Body.transformToByteArray());
+  if (limit !== undefined && bytes.byteLength > limit) {
+    throw new ORPCError("PAYLOAD_TOO_LARGE", {
+      message: "Mail object exceeds the fetch limit.",
+    });
+  }
+  const rangeTotal = /^bytes 0-\d+\/(?<size>\d+)$/u.exec(
+    response.ContentRange ?? ""
+  );
+  const totalBytes =
+    response.ContentRange === undefined
+      ? bytes.byteLength
+      : Number(rangeTotal?.groups?.size);
+  return {
+    bytes,
+    totalBytes: Number.isSafeInteger(totalBytes) ? totalBytes : undefined,
+  };
 };
 
-export const readRawMailObject = async (record: RawMailObjectRecord) => {
+export const readMailObject = async (
+  object: RawMailObjectReference,
+  options?: FullRead
+) => {
+  const { bytes } = await readMailObjectPayload(
+    object,
+    options ?? { kind: "full" }
+  );
+  return bytes;
+};
+
+export const readRawMailObject = async (
+  record: RawMailObjectRecord,
+  options?: FullRead
+) => {
   const object = getRawMailObjectReference(record);
   if (object === null) {
     throw new Error("The original message is unavailable.");
   }
-  return await readMailObject(object);
+  return await readMailObject(object, options);
 };
 
 export const writeRawMailObject = async (

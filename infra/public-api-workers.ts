@@ -83,7 +83,7 @@ export const createPublicApiWorkers = (input: {
       ...permissions,
       sentrySecret,
       ...Object.entries(secrets).flatMap(([name, secret]) =>
-        /^(?:APP_SITE_PASSWORD|GOOGLE_AUTH_CLIENT_ID|GOOGLE_AUTH_CLIENT_SECRET|GMAIL_CREDENTIAL_ROTATION_TOKEN|POLAR_WEBHOOK_SECRET|SENTRY_DSN)$/u.test(
+        /^(?:APP_SITE_PASSWORD|GOOGLE_AUTH_CLIENT_ID|GOOGLE_AUTH_CLIENT_SECRET|GMAIL_CREDENTIAL_ROTATION_TOKEN|IMAP_CREDENTIAL_SECRET|IMAP_GATEWAY_TOKEN|POLAR_WEBHOOK_SECRET|SENTRY_DSN)$/u.test(
           name
         )
           ? []

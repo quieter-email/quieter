@@ -1,10 +1,9 @@
 import { recordedChatModelSchema } from "@quieter/ai/chat-models";
-import { AUTO_LABEL_MODEL } from "@quieter/ai/classify-gmail-message";
+import { recordedMailModelSchema } from "@quieter/ai/mail-models";
 import { reportAiUsage } from "@quieter/billing";
 import { db } from "@quieter/database/client";
 import { gmailAutoLabelEvent } from "@quieter/database/schema";
 import { eq } from "drizzle-orm";
-import { z } from "zod";
 
 export const reportAutoLabelUsage = async (event: {
   cachedTokens: number | null;
@@ -19,7 +18,7 @@ export const reportAutoLabelUsage = async (event: {
   userId: string;
 }) => {
   const model = recordedChatModelSchema
-    .or(z.literal(AUTO_LABEL_MODEL))
+    .or(recordedMailModelSchema)
     .safeParse(event.model);
   if (
     event.usageReportedAt ||

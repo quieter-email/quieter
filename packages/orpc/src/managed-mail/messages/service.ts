@@ -53,6 +53,7 @@ import {
 import type { SQL } from "drizzle-orm";
 
 import { hydrateMailImportance } from "../../mail-importance";
+import { supersedeLockedMailPlacement } from "../../mail/placement-supersession";
 import { publishMailboxChange } from "../../mailbox-changes";
 import { getAuthorizedManagedMailbox } from "../../mailbox/access";
 import { mailboxAllowsImportance } from "../../mailbox/importance-preference";
@@ -855,6 +856,51 @@ const resolveManagedMoveMailboxState = (
   return destination;
 };
 
+export const patchManagedMessageState = async (
+  tx: DatabaseTransaction,
+  input: {
+    mailboxId: string;
+    messageIds: string[];
+    now: Date;
+    patch:
+      | { isRead: boolean }
+      | { mailboxState: ManagedMailMailboxState }
+      | { addIds: string[]; removeIds: string[] };
+    userId: string;
+  }
+) => {
+  const { patch } = input;
+  const baseCondition = and(
+    eq(managedMailMessage.mailboxId, input.mailboxId),
+    inArray(managedMailMessage.id, input.messageIds),
+    "mailboxState" in patch
+      ? ne(managedMailMessage.mailboxState, "draft")
+      : undefined
+  );
+  if (!("addIds" in patch)) {
+    await tx
+      .update(managedMailMessage)
+      .set({
+        ...patch,
+        updatedAt:
+          "isRead" in patch
+            ? sql`case when ${managedMailMessage.mailboxState} = 'draft' then ${managedMailMessage.updatedAt} else ${input.now.toISOString()}::timestamp end`
+            : input.now,
+      })
+      .where(baseCondition);
+    return;
+  }
+  await updateManagedMessageLabelAssignments({
+    addLabelIds: patch.addIds,
+    database: tx,
+    mailboxId: input.mailboxId,
+    messageIds: input.messageIds,
+    removeLabelIds: patch.removeIds,
+    source: "manual",
+    userId: input.userId,
+  });
+};
+
 const updateManagedMessageState = async (input: {
   mailboxId: string;
   messageId: string;
@@ -882,6 +928,9 @@ const updateManagedMessageState = async (input: {
       .where(
         and(
           eq(managedMailMessage.mailboxId, input.mailboxId),
+          "mailboxState" in input.changes
+            ? ne(managedMailMessage.mailboxState, "draft")
+            : undefined,
           eq(managedMailMessage.id, input.messageId)
         )
       )
@@ -890,15 +939,25 @@ const updateManagedMessageState = async (input: {
     if (lockedRecord === undefined) {
       throw new ORPCError("NOT_FOUND", { message: "Message not found." });
     }
-    await tx
-      .update(managedMailMessage)
-      .set({ ...input.changes, updatedAt: new Date() })
-      .where(
-        and(
-          eq(managedMailMessage.mailboxId, input.mailboxId),
-          eq(managedMailMessage.id, input.messageId)
-        )
-      );
+    if ("mailboxState" in input.changes) {
+      await supersedeLockedMailPlacement(tx, {
+        mailboxId: input.mailboxId,
+        messageIds: [input.messageId],
+        provider: "managed",
+        snoozeScope:
+          input.changes.mailboxState === "active"
+            ? "thread"
+            : { hiddenMessageIds: [input.messageId] },
+        threadIds: [lockedRecord.threadId],
+      });
+    }
+    await patchManagedMessageState(tx, {
+      mailboxId: input.mailboxId,
+      messageIds: [input.messageId],
+      now: new Date(),
+      patch: input.changes,
+      userId: input.userId,
+    });
     const committed = await appendManagedMailboxContentChange(tx, {
       changes: [
         {
@@ -932,45 +991,10 @@ const updateManagedMessageState = async (input: {
   };
 };
 
-export const patchManagedMessageState = async (
-  tx: DatabaseTransaction,
-  input: {
-    mailboxId: string;
-    messageIds: string[];
-    now: Date;
-    patch:
-      | { isRead: boolean }
-      | { mailboxState: ManagedMailMailboxState }
-      | { addIds: string[]; removeIds: string[] };
-    userId: string;
-  }
-) => {
-  const { patch } = input;
-  const baseCondition = and(
-    eq(managedMailMessage.mailboxId, input.mailboxId),
-    inArray(managedMailMessage.id, input.messageIds)
-  );
-  if (!("addIds" in patch)) {
-    await tx
-      .update(managedMailMessage)
-      .set({ ...patch, updatedAt: input.now })
-      .where(baseCondition);
-    return;
-  }
-  await updateManagedMessageLabelAssignments({
-    addLabelIds: patch.addIds,
-    database: tx,
-    mailboxId: input.mailboxId,
-    messageIds: input.messageIds,
-    removeLabelIds: patch.removeIds,
-    source: "manual",
-    userId: input.userId,
-  });
-};
-
 export const applyManagedMessageChanges = async (input: {
   command: Exclude<MailCommand, { kind: "set-importance" | "set-placement" }>;
   mailboxId: string;
+  supersedePlacement: "retire-snoozes" | "defer-snoozes" | undefined;
   targets: MailMutationTarget[];
   userId: string;
 }) => {
@@ -992,6 +1016,7 @@ export const applyManagedMessageChanges = async (input: {
       conversationFolder === undefined ? [] : [threadId]
   );
 
+  const { command } = input;
   const result = await db.transaction(async (tx) => {
     const records = await tx
       .select({
@@ -1016,14 +1041,24 @@ export const applyManagedMessageChanges = async (input: {
     const threadIdByMessageId = new Map(
       records.map((record) => [record.id, record.threadId])
     );
-    const recordsByThread = Map.groupBy(records, ({ threadId }) => threadId);
+    const eligibleRecords =
+      command.kind === "move"
+        ? records.filter(({ mailboxState }) => mailboxState !== "draft")
+        : records;
+    const eligibleIds = new Set(eligibleRecords.map(({ id }) => id));
+    const recordsByThread = Map.groupBy(
+      eligibleRecords,
+      ({ threadId }) => threadId
+    );
     const appliedIds = new Set<string>();
     const targets = input.targets.map((target): MailMutationTargetResult => {
       const { conversationFolder, threadId } = target;
       const requestedIdsMatch = target.messageIds.every(
         (id) => threadIdByMessageId.get(id) === threadId
       );
-      let matchingIds = requestedIdsMatch ? target.messageIds : [];
+      let matchingIds = requestedIdsMatch
+        ? target.messageIds.filter((id) => eligibleIds.has(id))
+        : [];
       if (conversationFolder !== undefined) {
         matchingIds = (recordsByThread.get(threadId) ?? [])
           .filter(
@@ -1038,7 +1073,7 @@ export const applyManagedMessageChanges = async (input: {
         appliedIds.add(id);
       }
       return {
-        ...(conversationFolder === undefined
+        ...(conversationFolder === undefined && command.kind !== "move"
           ? {}
           : { appliedMessageIds: matchingIds }),
         status: matchingIds.length > 0 ? "applied" : "failed",
@@ -1049,7 +1084,6 @@ export const applyManagedMessageChanges = async (input: {
     if (appliedMessageIds.length === 0) {
       return { committed: null, targets, undoEffects: [] };
     }
-    const { command } = input;
     if (command.kind === "delete-permanently") {
       throw new ORPCError("BAD_REQUEST", {
         message: "This bulk action is not supported for managed mailboxes.",
@@ -1065,6 +1099,18 @@ export const applyManagedMessageChanges = async (input: {
     } else {
       patch = command;
     }
+    const appliedRecords = records.filter((record) =>
+      appliedIds.has(record.id)
+    );
+    if (input.supersedePlacement !== undefined) {
+      await supersedeLockedMailPlacement(tx, {
+        mailboxId: input.mailboxId,
+        provider: "managed",
+        snoozeScope:
+          input.supersedePlacement === "retire-snoozes" ? "thread" : "none",
+        threadIds: [...new Set(appliedRecords.map(({ threadId }) => threadId))],
+      });
+    }
     const now = new Date();
     await patchManagedMessageState(tx, {
       mailboxId: input.mailboxId,
@@ -1075,21 +1121,19 @@ export const applyManagedMessageChanges = async (input: {
     });
 
     const committed = await appendManagedMailboxContentChange(tx, {
-      changes: records
-        .filter((record) => appliedIds.has(record.id))
-        .map(({ id, threadId }) => ({
-          kind: "message.labels",
-          messageId: id,
-          threadId,
-        })),
+      changes: appliedRecords.map(({ id, threadId }) => ({
+        kind: "message.labels",
+        messageId: id,
+        threadId,
+      })),
       mailboxId: input.mailboxId,
     });
     const undoEffects =
       "mailboxState" in patch
-        ? records.flatMap((record): MailPlacementUndoEffect[] =>
-            appliedIds.has(record.id) &&
-            record.mailboxState !== patch.mailboxState
-              ? [
+        ? appliedRecords.flatMap((record): MailPlacementUndoEffect[] =>
+            record.mailboxState === patch.mailboxState
+              ? []
+              : [
                   {
                     after: patch.mailboxState,
                     before: record.mailboxState,
@@ -1099,7 +1143,6 @@ export const applyManagedMessageChanges = async (input: {
                     updatedAt: now.toISOString(),
                   },
                 ]
-              : []
           )
         : [];
     return { committed, targets, undoEffects };
@@ -1139,6 +1182,9 @@ const updateManagedThreadState = async (input: {
       .where(
         and(
           eq(managedMailMessage.mailboxId, input.mailboxId),
+          "mailboxState" in input.changes
+            ? ne(managedMailMessage.mailboxState, "draft")
+            : undefined,
           eq(managedMailMessage.threadId, input.threadId)
         )
       )
@@ -1149,18 +1195,21 @@ const updateManagedThreadState = async (input: {
         message: "Message thread not found.",
       });
     }
-    await tx
-      .update(managedMailMessage)
-      .set({ ...input.changes, updatedAt: new Date() })
-      .where(
-        and(
-          eq(managedMailMessage.mailboxId, input.mailboxId),
-          inArray(
-            managedMailMessage.id,
-            lockedRecords.map((record) => record.id)
-          )
-        )
-      );
+    if ("mailboxState" in input.changes) {
+      await supersedeLockedMailPlacement(tx, {
+        mailboxId: input.mailboxId,
+        provider: "managed",
+        snoozeScope: "thread",
+        threadIds: [input.threadId],
+      });
+    }
+    await patchManagedMessageState(tx, {
+      mailboxId: input.mailboxId,
+      messageIds: lockedRecords.map(({ id }) => id),
+      now: new Date(),
+      patch: input.changes,
+      userId: input.userId,
+    });
     const committed = await appendManagedMailboxContentChange(tx, {
       changes: lockedRecords.map(({ id }) => ({
         kind: "message.labels",

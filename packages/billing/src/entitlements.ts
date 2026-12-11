@@ -146,13 +146,39 @@ const shouldReconcileBillingSubscription = (
   );
 };
 
-export const subscriptionBelongsToOrganization = (
-  metadata: Record<string, string> | null,
-  organizationId: string
-) => metadata?.quieterOrganizationId === organizationId;
+type BillingReadDatabase = Pick<typeof db, "select">;
 
-export const getActiveOverride = async (userId: string) => {
-  const [override] = await db
+const isOwnedAccountSubscription = (
+  candidate: Pick<
+    SubscriptionRow,
+    | "metadata"
+    | "organizationId"
+    | "plan"
+    | "providerCustomerId"
+    | "providerProductId"
+    | "scope"
+    | "userId"
+  >,
+  userId: string
+) =>
+  candidate.userId === userId &&
+  candidate.scope === "account" &&
+  candidate.metadata?.quieterUserId === userId &&
+  candidate.metadata.quieterScope === "account" &&
+  candidate.metadata.quieterProduct === candidate.plan &&
+  candidate.organizationId === null &&
+  candidate.providerCustomerId !== null &&
+  candidate.providerProductId ===
+    (candidate.plan === "managed"
+      ? serverEnv.POLAR_PRODUCT_MANAGED_ID
+      : serverEnv.POLAR_PRODUCT_PRO_ID);
+
+export const getActiveOverride = async (
+  userId: string,
+  database: BillingReadDatabase = db,
+  now = new Date()
+) => {
+  const [override] = await database
     .select({ plan: billingEntitlementOverride.plan })
     .from(billingEntitlementOverride)
     .innerJoin(user, eq(user.id, billingEntitlementOverride.userId))
@@ -167,7 +193,7 @@ export const getActiveOverride = async (userId: string) => {
         isNull(billingEntitlementOverride.revokedAt),
         or(
           isNull(billingEntitlementOverride.expiresAt),
-          gt(billingEntitlementOverride.expiresAt, new Date())
+          gt(billingEntitlementOverride.expiresAt, now)
         )
       )
     )
@@ -201,8 +227,11 @@ const toBillingAccount = (
   };
 };
 
-export const getOrganizationBillingOwnerId = async (organizationId: string) => {
-  const [owner] = await db
+export const getOrganizationBillingOwnerId = async (
+  organizationId: string,
+  database: BillingReadDatabase = db
+) => {
+  const [owner] = await database
     .select({ userId: member.userId })
     .from(organization)
     .innerJoin(
@@ -275,14 +304,17 @@ const recordReconciliationFailure = async ({
 
 type SubscriptionReadOptions =
   | { forceReconcile?: boolean }
-  | { storedOnly: true };
+  | { database?: BillingReadDatabase; now?: Date; storedOnly: true };
 
 const getSubscriptionRecord = async (
   target: { userId: string },
   options: SubscriptionReadOptions = {}
 ) => {
+  const database = "storedOnly" in options ? (options.database ?? db) : db;
+  const readNow = "storedOnly" in options ? (options.now ?? new Date()) : null;
+
   const loadRows = () =>
-    db
+    database
       .select({
         cancelAtPeriodEnd: billingSubscription.cancelAtPeriodEnd,
         currentPeriodEnd: billingSubscription.currentPeriodEnd,
@@ -314,33 +346,23 @@ const getSubscriptionRecord = async (
       )
       .orderBy(desc(billingSubscription.updatedAt));
 
-  const findSubscription = (rows: Awaited<ReturnType<typeof loadRows>>) => {
-    const ownedRows = rows.filter(
-      (candidate) =>
-        candidate.metadata?.quieterUserId === target.userId &&
-        candidate.scope === "account" &&
-        candidate.metadata.quieterScope === "account" &&
-        candidate.metadata.quieterProduct === candidate.plan &&
-        candidate.organizationId === null &&
-        candidate.providerCustomerId !== null &&
-        candidate.providerProductId ===
-          (candidate.plan === "managed"
-            ? serverEnv.POLAR_PRODUCT_MANAGED_ID
-            : serverEnv.POLAR_PRODUCT_PRO_ID)
+  const findSubscription = (
+    rows: Awaited<ReturnType<typeof loadRows>>,
+    now = new Date()
+  ) => {
+    const ownedRows = rows.filter((candidate) =>
+      isOwnedAccountSubscription(candidate, target.userId)
     );
     return (
-      ownedRows.find(
-        (candidate) =>
-          isActiveBillingStatus(candidate.status) &&
-          candidate.currentPeriodEnd > new Date()
+      ownedRows.find((candidate) =>
+        isActiveBillingSubscription(candidate, now)
       ) ??
-      ownedRows.find((candidate) => isActiveBillingSubscription(candidate)) ??
       ownedRows.find((candidate) => isActiveBillingStatus(candidate.status)) ??
       ownedRows[0]
     );
   };
 
-  let row = findSubscription(await loadRows());
+  let row = findSubscription(await loadRows(), readNow ?? new Date());
   if (row === undefined) {
     return null;
   }
@@ -440,7 +462,8 @@ export const getAccountSubscriptionRecord = async (
   userId: string,
   options: SubscriptionReadOptions = {}
 ) => {
-  const [settings] = await db
+  const database = "storedOnly" in options ? (options.database ?? db) : db;
+  const [settings] = await database
     .select({ deletionRequestedAt: billingAccountSettings.deletionRequestedAt })
     .from(billingAccountSettings)
     .where(eq(billingAccountSettings.userId, userId))
@@ -510,56 +533,19 @@ export const getOrganizationSubscription = async (organizationId: string) => {
     : null;
 };
 
-export const getOrganizationBillingEntitlement = async (input: {
+const evaluateOrganizationSubscriptionEntitlement = (input: {
+  billingOwnerId: string;
   feature: BillingFeature;
-  getSubscription?: typeof getAccountSubscriptionRecord;
+  now?: Date;
   organizationId: string;
-  subscription?: SubscriptionRow | null;
-}): Promise<BillingEntitlement> => {
-  if (isLocalDevelopmentBillingEntitlementEnabled()) {
-    return localDevelopmentBillingEntitlement();
-  }
-
-  const billingOwnerId = await getOrganizationBillingOwnerId(
-    input.organizationId
-  );
-  if (billingOwnerId === null) {
-    return {
-      account: null,
-      hasAccess: false,
-      hasUnlimitedAccess: false,
-      product: null,
-    };
-  }
-  if ((await getActiveOverride(billingOwnerId)) !== null) {
-    return {
-      account: null,
-      hasAccess: true,
-      hasUnlimitedAccess: true,
-      product: "pro",
-    };
-  }
-  const subscription =
-    input.subscription === undefined
-      ? await (input.getSubscription ?? getAccountSubscriptionRecord)(
-          billingOwnerId
-        )
-      : input.subscription;
+  subscription: SubscriptionRow | null;
+}): BillingEntitlement => {
+  const now = input.now ?? new Date();
   const account =
-    subscription !== null &&
-    subscription.scope === "account" &&
-    subscription.userId === billingOwnerId &&
-    subscription.metadata?.quieterScope === "account" &&
-    subscription.metadata.quieterUserId === billingOwnerId &&
-    subscription.organizationId === null &&
-    subscription.metadata.quieterProduct === subscription.plan &&
-    subscription.providerCustomerId !== null &&
-    subscription.providerProductId ===
-      (subscription.plan === "managed"
-        ? serverEnv.POLAR_PRODUCT_MANAGED_ID
-        : serverEnv.POLAR_PRODUCT_PRO_ID) &&
-    isActiveBillingSubscription(subscription)
-      ? toBillingAccount(subscription, input.organizationId)
+    input.subscription !== null &&
+    isOwnedAccountSubscription(input.subscription, input.billingOwnerId) &&
+    isActiveBillingSubscription(input.subscription, now)
+      ? toBillingAccount(input.subscription, input.organizationId)
       : null;
   const hasAccess =
     account !== null &&
@@ -573,6 +559,84 @@ export const getOrganizationBillingEntitlement = async (input: {
     hasUnlimitedAccess: false,
     product: account?.product ?? null,
   };
+};
+
+const resolveOrganizationEntitlement = async (input: {
+  database?: BillingReadDatabase;
+  feature: BillingFeature;
+  now?: Date;
+  organizationId: string;
+  loadSubscription: (ownerId: string) => Promise<SubscriptionRow | null>;
+}): Promise<BillingEntitlement> => {
+  if (isLocalDevelopmentBillingEntitlementEnabled()) {
+    return localDevelopmentBillingEntitlement();
+  }
+
+  const database = input.database ?? db;
+  const { now } = input;
+  const billingOwnerId = await getOrganizationBillingOwnerId(
+    input.organizationId,
+    database
+  );
+  if (billingOwnerId === null) {
+    return {
+      account: null,
+      hasAccess: false,
+      hasUnlimitedAccess: false,
+      product: null,
+    };
+  }
+  if ((await getActiveOverride(billingOwnerId, database, now)) !== null) {
+    return {
+      account: null,
+      hasAccess: true,
+      hasUnlimitedAccess: true,
+      product: "pro",
+    };
+  }
+  return evaluateOrganizationSubscriptionEntitlement({
+    billingOwnerId,
+    feature: input.feature,
+    now,
+    organizationId: input.organizationId,
+    subscription: await input.loadSubscription(billingOwnerId),
+  });
+};
+
+export const getStoredOrganizationBillingEntitlement = async (input: {
+  database?: BillingReadDatabase;
+  feature: BillingFeature;
+  now?: Date;
+  organizationId: string;
+}) => {
+  const now = input.now ?? new Date();
+  return await resolveOrganizationEntitlement({
+    ...input,
+    loadSubscription: async (ownerId) =>
+      await getAccountSubscriptionRecord(ownerId, {
+        database: input.database,
+        now,
+        storedOnly: true,
+      }),
+    now,
+  });
+};
+
+export const getOrganizationBillingEntitlement = async (input: {
+  feature: BillingFeature;
+  getSubscription?: typeof getAccountSubscriptionRecord;
+  organizationId: string;
+  subscription?: SubscriptionRow | null;
+}) => {
+  const load = input.getSubscription ?? getAccountSubscriptionRecord;
+  return await resolveOrganizationEntitlement({
+    feature: input.feature,
+    loadSubscription: async (ownerId) =>
+      input.subscription === undefined
+        ? await load(ownerId)
+        : input.subscription,
+    organizationId: input.organizationId,
+  });
 };
 
 export const hasUserBillingFeature = async (input: {
@@ -601,13 +665,15 @@ export const hasUserBillingFeature = async (input: {
     } satisfies BillingEntitlement;
   }
 
+  if (input.subscriptionSource === "stored") {
+    return await getStoredOrganizationBillingEntitlement({
+      feature: input.feature,
+      organizationId: input.organizationId,
+    });
+  }
+
   return await getOrganizationBillingEntitlement({
     feature: input.feature,
-    getSubscription:
-      input.subscriptionSource === "stored"
-        ? async (userId) =>
-            await getAccountSubscriptionRecord(userId, { storedOnly: true })
-        : undefined,
     organizationId: input.organizationId,
   });
 };

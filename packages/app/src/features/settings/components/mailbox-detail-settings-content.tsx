@@ -5,6 +5,7 @@ import { GmailMailboxDetailSections } from "@quieter/app/features/settings/compo
 import { GmailMailboxNameSettings } from "@quieter/app/features/settings/components/gmail-mailbox-name-settings";
 import { MailboxDetailGeneralSection } from "@quieter/app/features/settings/components/mailbox-detail-general-section";
 import type { SettingsMutation } from "@quieter/app/features/settings/components/mailbox-detail-mutation-types";
+import { MailboxEmailAppsSettings } from "@quieter/app/features/settings/components/mailbox-email-apps-settings";
 import { MailboxRemovalSettings } from "@quieter/app/features/settings/components/mailbox-removal-settings";
 import {
   getMailboxDisplayTitle,
@@ -17,6 +18,7 @@ import {
   SettingsSection,
   settingsSurfaceVariants,
 } from "@quieter/app/features/settings/components/settings-layout";
+import { canAccessMailboxSettingsSection } from "@quieter/app/features/settings/domain/settings-destination";
 import { toastError } from "@quieter/app/lib/error-toast";
 import type { RouterOutputs } from "@quieter/orpc";
 import { Button } from "@quieter/ui/button";
@@ -143,6 +145,14 @@ export const MailboxDetailSettingsContent = ({
       )}
 
       {managedSettings}
+
+      {canAccessMailboxSettingsSection(mailbox, "email-apps") && (
+        <MailboxEmailAppsSettings
+          isManager={isManagedManager}
+          key={`email-apps-${mailbox.id}`}
+          mailboxId={mailbox.id}
+        />
+      )}
 
       {!isApi && mailbox.connectionStatus === "connected" && (
         <MailboxSearchSettings

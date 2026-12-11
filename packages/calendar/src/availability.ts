@@ -80,12 +80,20 @@ export const calendarAvailabilityInputSchema = z
   .strict()
   .refine((input) => {
     try {
-      const duration =
-        Temporal.Instant.from(input.end).epochNanoseconds -
-        Temporal.Instant.from(input.start).epochNanoseconds;
-      return (
-        duration > 0n && duration <= 31n * 24n * 60n * 60n * 1_000_000_000n
-      );
+      const start = Temporal.Instant.from(input.start);
+      const end = Temporal.Instant.from(input.end);
+      if (Temporal.Instant.compare(start, end) >= 0) {
+        return false;
+      }
+      // Saved booking windows can span 744 hours across a spring clock change.
+      if (Temporal.Instant.compare(end, start.add({ hours: 31 * 24 })) <= 0) {
+        return true;
+      }
+      const latestEnd = start
+        .toZonedDateTimeISO(input.timeZone)
+        .add({ days: 31 })
+        .toInstant();
+      return Temporal.Instant.compare(end, latestEnd) <= 0;
     } catch {
       return false;
     }
@@ -160,6 +168,20 @@ export type CalendarAvailabilityResult = z.infer<
 export type CalendarAvailabilitySnapshot = {
   calendar: CalendarSummary;
   events: CalendarEvent[];
+};
+
+export const isWithinAvailabilityWindow = (
+  window: CalendarAvailabilityInput,
+  time: Pick<CalendarAvailabilityInput, "start" | "end">
+) => {
+  try {
+    return (
+      Temporal.Instant.compare(window.start, time.start) <= 0 &&
+      Temporal.Instant.compare(time.end, window.end) <= 0
+    );
+  } catch {
+    return false;
+  }
 };
 
 type Interval = { start: bigint; end: bigint };

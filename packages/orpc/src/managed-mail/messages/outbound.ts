@@ -5,7 +5,6 @@ import {
   mailbox,
   managedMailAttachment,
   managedMailMessage,
-  managedMailMessageLabel,
   organizationMailboxPreferences,
 } from "@quieter/database/schema";
 import {
@@ -15,7 +14,7 @@ import {
 import { extractMailAddress } from "@quieter/mail/compose/schema";
 import type { SendHeader } from "@quieter/mail/send";
 import { createMailSnippet } from "@quieter/mail/snippet";
-import { and, eq, ne } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 
 import { publishMailboxChange } from "../../mailbox-changes";
 import {
@@ -23,6 +22,7 @@ import {
   managedMailboxPreferenceDefaultsJoin,
 } from "../../mailbox/preference-values";
 import { appendManagedMailboxContentChange } from "../changes";
+import { inheritManagedThreadLabels } from "../labels/repository";
 import {
   createManagedMessageSearchText,
   normalizeManagedSearchValue,
@@ -120,7 +120,10 @@ export const recordOutboundManagedMessageForSender = async (input: {
         fromNormalized: normalizeManagedSearchValue(input.sender),
         headers: input.headers ?? [],
         id,
-        inReplyTo: null,
+        inReplyTo:
+          input.headers
+            ?.find(({ name }) => name.toLowerCase() === "in-reply-to")
+            ?.value.trim() || null,
         isRead: true,
         mailboxId: senderMailbox.id,
         messageHeaderId: input.messageHeaderId ?? null,
@@ -129,7 +132,10 @@ export const recordOutboundManagedMessageForSender = async (input: {
         rawObjectKey: input.rawObject?.key ?? null,
         rawObjectProvider: input.rawObject?.provider ?? null,
         rawSizeBytes: input.rawSizeBytes ?? null,
-        references: null,
+        references:
+          input.headers
+            ?.find(({ name }) => name.toLowerCase() === "references")
+            ?.value.trim() || null,
         renderedBodyText,
         replyTo: input.replyTo?.join(", ") ? input.replyTo.join(", ") : null,
         s3Bucket: null,
@@ -143,7 +149,6 @@ export const recordOutboundManagedMessageForSender = async (input: {
           createMailSnippet({
             bodyHtml: input.bodyHtml,
             bodyText: input.bodyText || undefined,
-            includeScriptAndStyleText: true,
           }) ?? null,
         subject: input.subject || null,
         threadId: input.threadId ?? id,
@@ -198,42 +203,13 @@ export const recordOutboundManagedMessageForSender = async (input: {
         }))
       );
     }
-    const inheritedLabels = await tx
-      .selectDistinct({ labelId: managedMailMessageLabel.labelId })
-      .from(managedMailMessageLabel)
-      .innerJoin(
-        managedMailMessage,
-        eq(managedMailMessage.id, managedMailMessageLabel.messageId)
-      )
-      .where(
-        and(
-          eq(managedMailMessage.mailboxId, senderMailbox.id),
-          eq(managedMailMessage.threadId, inserted.threadId),
-          ne(managedMailMessage.id, inserted.id)
-        )
-      );
-    if (inheritedLabels.length > 0) {
-      await tx
-        .insert(managedMailMessageLabel)
-        .values(
-          inheritedLabels.map(({ labelId }) => ({
-            assignedByUserId: null,
-            createdAt: sentAt,
-            id: randomUUID(),
-            labelId,
-            mailboxId: senderMailbox.id,
-            messageId: inserted.id,
-            ruleId: null,
-            source: "inherited" as const,
-          }))
-        )
-        .onConflictDoNothing({
-          target: [
-            managedMailMessageLabel.messageId,
-            managedMailMessageLabel.labelId,
-          ],
-        });
-    }
+    await inheritManagedThreadLabels({
+      createdAt: sentAt,
+      database: tx,
+      mailboxId: senderMailbox.id,
+      messageId: inserted.id,
+      threadId: inserted.threadId,
+    });
     const committed = await appendManagedMailboxContentChange(tx, {
       changes: [
         {

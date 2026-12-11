@@ -1,6 +1,6 @@
 import type { MessageListItem } from "../messages";
-import { formatMessageDate, parseSender } from "../thread-list";
-import { composeHtmlHasVisibleContent, escapeComposeHtml } from "./body-html";
+import { formatMessageDate } from "../thread-list";
+import { escapeComposeHtml, readComposeQuote } from "./body-html";
 
 export type ComposeQuoteSource = Pick<
   MessageListItem,
@@ -15,62 +15,16 @@ export type ComposeQuoteSource = Pick<
   | "internalDate"
 >;
 
-const textToHtml = (value: string) =>
-  value
-    .split(/\r?\n/gu)
-    .map((line) => (line ? escapeComposeHtml(line) : "<br>"))
-    .join("<br>");
-
-const getMessageBodyHtml = (message: ComposeQuoteSource) => {
-  const html = message.bodyHtml?.trim() ?? "";
-  if (composeHtmlHasVisibleContent(html)) {
-    return html;
-  }
-
-  const text = message.bodyText?.trim() ?? message.snippet?.trim() ?? "";
-  if (text !== "") {
-    return `<p>${textToHtml(text)}</p>`;
-  }
-  return "<p>(No message content)</p>";
-};
-
-const getMessageBodyText = (message: ComposeQuoteSource) => {
-  const text = message.bodyText?.trim() ?? message.snippet?.trim() ?? "";
-  if (text !== "") {
-    return text;
-  }
-  return "(No message content)";
-};
-
 const quotePlainText = (value: string) =>
   value
     .split(/\r?\n/gu)
     .map((line) => (line ? `> ${line}` : ">"))
     .join("\n");
 
-const buildReplyLead = (message: ComposeQuoteSource) => {
-  const sender = parseSender(message.from);
-  const senderDisplay = sender.display?.trim() ?? "";
-  const senderEmail = sender.email?.trim() ?? "";
-  let senderLabel = "Unknown sender";
-  if (senderDisplay !== "") {
-    senderLabel = senderDisplay;
-  } else if (senderEmail !== "") {
-    senderLabel = senderEmail;
-  }
-  const formattedDate = formatMessageDate(message, "full");
-  const rawDate = message.date?.trim() ?? "";
-  let sentAt = "an earlier message";
-  if ((formattedDate?.trim() ?? "") !== "") {
-    sentAt = formattedDate ?? sentAt;
-  } else if (rawDate !== "") {
-    sentAt = rawDate;
-  }
-
-  return `On ${sentAt}, ${senderLabel} wrote:`;
-};
-
-const buildForwardHeaderLines = (message: ComposeQuoteSource) => {
+const buildForwardHeaderLines = (
+  message: ComposeQuoteSource,
+  sentAt: string
+) => {
   const lines: string[] = [];
 
   const from = message.from?.trim() ?? "";
@@ -78,8 +32,6 @@ const buildForwardHeaderLines = (message: ComposeQuoteSource) => {
     lines.push(`From: ${from}`);
   }
 
-  const sentAt =
-    formatMessageDate(message, "full") ?? message.date?.trim() ?? "";
   if (sentAt !== "") {
     lines.push(`Date: ${sentAt}`);
   }
@@ -111,8 +63,11 @@ export const buildComposeMessageQuotes = (
   forwardText: string;
   formattedDate: string;
 } => {
-  const lead = buildReplyLead(message);
-  const headerLines = buildForwardHeaderLines(message);
+  const formattedDate = formatMessageDate(message, "full");
+  const sentAt = formattedDate || message.date?.trim() || "";
+  const sender = message.from?.trim() || "Unknown sender";
+  const lead = `On ${sentAt || "an earlier message"}, ${sender} wrote:`;
+  const headerLines = buildForwardHeaderLines(message, sentAt);
   const headerHtml =
     headerLines.length > 0
       ? `<p data-compose-quote="headers">${headerLines
@@ -127,9 +82,20 @@ export const buildComposeMessageQuotes = (
           })
           .join("<br>")}</p>`
       : "";
-  const body = `<blockquote data-compose-quote="body">${getMessageBodyHtml(message)}</blockquote>`;
+  const html = message.bodyHtml?.trim();
+  const rendered = html ? readComposeQuote(html) : null;
+  const text =
+    message.bodyText?.trim() ||
+    rendered?.text ||
+    message.snippet?.trim() ||
+    "(No message content)";
+  const bodyHtml =
+    rendered && (rendered.text || rendered.media)
+      ? rendered.html
+      : `<p>${escapeComposeHtml(text).replaceAll(/\r?\n/gu, "<br>")}</p>`;
+  const body = `<blockquote data-compose-quote="body">${bodyHtml}</blockquote>`;
   return {
-    formattedDate: formatMessageDate(message, "full"),
+    formattedDate,
     forwardHtml: `<p data-compose-quote="forward">---------- Forwarded message ---------</p>${headerHtml}${body}`,
     forwardText: [
       "",
@@ -137,11 +103,9 @@ export const buildComposeMessageQuotes = (
       "---------- Forwarded message ---------",
       ...headerLines,
       "",
-      getMessageBodyText(message),
+      text,
     ].join("\n"),
     replyHtml: `<p data-compose-quote="lead">${escapeComposeHtml(lead)}</p>${body}`,
-    replyText: ["", "", lead, quotePlainText(getMessageBodyText(message))].join(
-      "\n"
-    ),
+    replyText: ["", "", lead, quotePlainText(text)].join("\n"),
   };
 };

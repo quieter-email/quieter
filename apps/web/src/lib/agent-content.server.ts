@@ -14,9 +14,6 @@ import {
 
 const siteUrl = "https://quieter.email";
 
-// Bump when public page copy or the machine surfaces change.
-const contentLastUpdated = "2026-10-29";
-
 export const buildLlmsTxt = () => `# quieter
 
 > quieter is an email client that brings your Gmail, your team's shared
@@ -56,7 +53,7 @@ mail; suppressed recipients and domain verification are enforced.
   with "Authorization: Bearer YOUR_API_KEY" and ${API_VERSION_HEADER}
   ${API_COMPATIBILITY_DATE}. Existing \`send_email\` calls work with that
   credential. Delivery lookup and suppression listing are also available.
-- Developer documentation: coming soon; will be linked here once released.
+- MCP setup and permissions: https://github.com/quieter-email/quieter/blob/main/docs/mcp.md
 - Sitemap of public pages: ${siteUrl}/sitemap.xml
 
 ## API versioning and deprecation policy
@@ -105,10 +102,7 @@ export const buildSitemapXml = () => {
   return `<?xml version="1.0" encoding="UTF-8"?>
 <urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
 ${publicPaths
-  .map(
-    (path) =>
-      `  <url><loc>${siteUrl}${path}</loc><lastmod>${contentLastUpdated}</lastmod></url>`
-  )
+  .map((path) => `  <url><loc>${siteUrl}${path}</loc></url>`)
   .join("\n")}
 </urlset>
 `;

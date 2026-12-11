@@ -13,6 +13,7 @@ import {
 import type {
   CreateReminder,
   ChangeReminder,
+  ListReminders,
   Reminder,
   ReminderSource,
 } from "@quieter/mail/reminders";
@@ -114,33 +115,36 @@ export const createReminder = async (
       )
     )
     .limit(1);
-  if (existing !== undefined) {
-    if (
-      existing.title !== value.title ||
-      existing.dueAt.getTime() !== new Date(value.dueAt).getTime() ||
-      existing.timeZone !== value.timeZone ||
-      existing.target.kind !== value.target.kind ||
-      (existing.target.kind === "thread" &&
-        value.target.kind === "thread" &&
-        (existing.target.threadId !== value.target.threadId ||
-          existing.target.anchorMessageId !== value.target.anchorMessageId ||
-          existing.target.condition !== value.target.condition))
-    ) {
-      throw new ORPCError("CONFLICT", {
-        message:
-          "This reminder request was already used. Refresh and try again.",
-      });
-    }
-    return reminderDto(existing);
+  if (existing === undefined) {
+    await validateTarget(input);
   }
-  await validateTarget(input);
-  const row = await createReminderRecord({
-    ...value,
-    source: input.source,
-    suggestionLeaseToken: input.suggestionLeaseToken,
-    userId: input.userId,
-  });
+  const row =
+    existing ??
+    (await createReminderRecord({
+      ...value,
+      source: input.source,
+      suggestionLeaseToken: input.suggestionLeaseToken,
+      userId: input.userId,
+    }));
   if (row.requestId !== value.requestId) {
+    return reminderDto(row);
+  }
+  if (
+    row.title !== value.title ||
+    row.dueAt.getTime() !== new Date(value.dueAt).getTime() ||
+    row.timeZone !== value.timeZone ||
+    row.target.kind !== value.target.kind ||
+    (row.target.kind === "thread" &&
+      value.target.kind === "thread" &&
+      (row.target.threadId !== value.target.threadId ||
+        row.target.anchorMessageId !== value.target.anchorMessageId ||
+        row.target.condition !== value.target.condition))
+  ) {
+    throw new ORPCError("CONFLICT", {
+      message: "This reminder request was already used. Refresh and try again.",
+    });
+  }
+  if (existing !== undefined) {
     return reminderDto(row);
   }
   await requestReminderWake(input);
@@ -366,20 +370,12 @@ export const getDueReminderSummary = async (input: {
   };
 };
 
-export const listReminders = async (input: {
-  userId: string;
-  mailboxId: string;
-  view: "active" | "history";
-  cursor?: string;
-  firedSince?: string;
-}) => {
-  const value = listRemindersSchema.parse({
-    cursor: input.cursor,
-    firedSince: input.firedSince,
-    mailboxId: input.mailboxId,
-    view: input.view,
-  });
-  await assertAccessibleMailbox(input);
+export const listReminders = async ({
+  userId,
+  ...input
+}: ListReminders & { userId: string }) => {
+  const value = listRemindersSchema.parse(input);
+  await assertAccessibleMailbox({ mailboxId: value.mailboxId, userId });
   const notificationCheckpoint = value.firedSince
     ? new Date().toISOString()
     : undefined;
@@ -388,8 +384,9 @@ export const listReminders = async (input: {
     .from(mailReminder)
     .where(
       and(
-        eq(mailReminder.mailboxId, input.mailboxId),
-        eq(mailReminder.userId, input.userId),
+        eq(mailReminder.mailboxId, value.mailboxId),
+        eq(mailReminder.userId, userId),
+        value.threadId ? eq(mailReminder.threadId, value.threadId) : undefined,
         inArray(
           mailReminder.status,
           value.view === "active"
@@ -403,7 +400,7 @@ export const listReminders = async (input: {
             )
           : undefined,
         value.cursor
-          ? sql`(${mailReminder.dueAt}, ${mailReminder.id}) > (select "dueAt", "id" from ${mailReminder} where "id" = ${value.cursor} and "userId" = ${input.userId} and "mailboxId" = ${input.mailboxId})`
+          ? sql`(${mailReminder.dueAt}, ${mailReminder.id}) > (select "dueAt", "id" from ${mailReminder} where "id" = ${value.cursor} and "userId" = ${userId} and "mailboxId" = ${value.mailboxId})`
           : undefined
       )
     )

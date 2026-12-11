@@ -93,6 +93,15 @@ export const SETTINGS_SEARCH_ENTRIES: readonly SettingsSearchEntry[] = [
     title: "Mail layout",
   },
   {
+    description: "Appearance / Include Sent in Inbox",
+    id: "include-sent-in-inbox",
+    keywords: "sent outgoing mail inbox all inboxes messages replies",
+    scope: "personal",
+    section: "include-sent-in-inbox",
+    tab: "appearance",
+    title: "Include Sent in Inbox",
+  },
+  {
     description: "Appearance / Mobile Done action",
     id: "mobile-done-action",
     keywords: "mobile phone swipe touch gesture button archive mark done inbox",
@@ -309,6 +318,16 @@ export const SETTINGS_SEARCH_ENTRIES: readonly SettingsSearchEntry[] = [
     section: "intelligence",
     tab: "mailboxes",
     title: "Mailbox intelligence",
+  },
+  {
+    description: "Mailboxes / Email apps",
+    id: "email-apps",
+    keywords:
+      "imap app password external mail client connect phone desktop server port",
+    scope: "mailbox",
+    section: "email-apps",
+    tab: "mailboxes",
+    title: "Email apps",
   },
 ];
 

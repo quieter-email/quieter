@@ -2,7 +2,10 @@ import {
   CHAT_PROMPT_MAX_LENGTH,
   chatMailContextSchema,
 } from "@quieter/ai/chat-context";
-import { chatModelSchema } from "@quieter/ai/chat-models";
+import {
+  chatModelSchema,
+  retiredChatModelSchema,
+} from "@quieter/ai/chat-models";
 import { mailCategorySchema } from "@quieter/mail/data-plane";
 import { z } from "zod";
 
@@ -18,14 +21,18 @@ const contextItem = z.object({
 const draftSchema = z.object({
   attached: z.array(contextItem),
   dismissed: z.array(z.string()),
-  model: chatModelSchema.or(z.literal("auto")),
+  model: chatModelSchema
+    .or(z.literal("auto"))
+    .or(retiredChatModelSchema.transform(() => "auto" as const)),
   text: z.string(),
 });
 const queuedSchema = z.object({
   category: mailCategorySchema,
   context: chatMailContextSchema,
   id: z.string(),
-  model: chatModelSchema.optional(),
+  model: chatModelSchema
+    .or(retiredChatModelSchema.transform((): undefined => undefined))
+    .optional(),
   text: z.string().min(1).max(CHAT_PROMPT_MAX_LENGTH),
 });
 const journalSchema = z.object({
@@ -41,9 +48,11 @@ export const emptyChatDraft: z.infer<typeof draftSchema> = {
 };
 
 const retiredSessions = new Set<string>();
+const unsavedJournals = new Map<string, z.infer<typeof journalSchema>>();
 
 export const retireChatRecovery = (sessionId: string): void => {
   retiredSessions.add(sessionId);
+  unsavedJournals.delete(sessionId);
   if (typeof window !== "undefined") {
     window.sessionStorage.removeItem(`quieter:assistant:${sessionId}`);
   }
@@ -56,6 +65,10 @@ const readJournal = (sessionId: string | undefined) => {
     retiredSessions.has(sessionId)
   ) {
     return { drafts: {}, queues: {} } satisfies z.infer<typeof journalSchema>;
+  }
+  const pending = unsavedJournals.get(sessionId);
+  if (pending !== undefined) {
+    return pending;
   }
   try {
     const raw = sessionStorage.getItem(`quieter:assistant:${sessionId}`);
@@ -70,14 +83,19 @@ const saveJournal = (
   sessionId: string | undefined,
   journal: z.infer<typeof journalSchema>
 ) => {
-  if (sessionId !== undefined && !retiredSessions.has(sessionId)) {
+  if (
+    sessionId !== undefined &&
+    typeof window !== "undefined" &&
+    !retiredSessions.has(sessionId)
+  ) {
     try {
       sessionStorage.setItem(
         `quieter:assistant:${sessionId}`,
         JSON.stringify(journal)
       );
+      unsavedJournals.delete(sessionId);
     } catch {
-      // Storage may be unavailable to this browser session.
+      unsavedJournals.set(sessionId, journal);
     }
   }
 };
@@ -109,19 +127,23 @@ export const readChatDraft = (sessionId: string | undefined, key: string) =>
 export const saveChatDraft = (
   sessionId: string | undefined,
   key: string,
-  draft: z.infer<typeof draftSchema>
+  draft: z.infer<typeof draftSchema>,
+  previousKey = key
 ) => {
   const journal = readJournal(sessionId);
-  if (
+  const empty =
     !draft.text &&
     draft.attached.length === 0 &&
     draft.dismissed.length === 0 &&
-    draft.model === "auto"
-  ) {
+    draft.model === "auto";
+  if (previousKey !== key || empty) {
     journal.drafts = Object.fromEntries(
-      Object.entries(journal.drafts).filter(([draftKey]) => draftKey !== key)
+      Object.entries(journal.drafts).filter(
+        ([id]) => id !== previousKey && id !== key
+      )
     );
-  } else {
+  }
+  if (!empty) {
     journal.drafts[key] = draft;
   }
   saveJournal(sessionId, journal);

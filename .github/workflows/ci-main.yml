@@ -95,6 +95,9 @@ jobs:
       - name: Bundle Cloudflare workers
         run: vp run @quieter/cloudflare#check:bundles
 
+      - name: Build IMAP gateway image
+        run: vp exec -- docker build --tag quieter-imap-gateway:ci apps/imap-gateway
+
   web-worker-build:
     name: Web worker build
     runs-on: ubuntu-24.04

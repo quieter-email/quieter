@@ -103,7 +103,8 @@ export const getMessageListDeliveryOptions = ({
       if (!hasUnsettled) {
         return false;
       }
-      return query.state.dataUpdateCount < LIST_DELIVERY_POLL_ATTEMPTS
+      return query.state.dataUpdateCount + query.state.errorUpdateCount <
+        LIST_DELIVERY_POLL_ATTEMPTS
         ? LIST_DELIVERY_POLL_INTERVAL_MS
         : false;
     },

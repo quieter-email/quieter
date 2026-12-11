@@ -22,14 +22,17 @@ import {
   parseRawMailAttachments,
   parseRawMailMessage,
 } from "@quieter/mail/raw-message";
+import type { ParsedRawMailMessage } from "@quieter/mail/raw-message";
 import { reportError } from "@quieter/observability";
 import { and, asc, eq, inArray, sql } from "drizzle-orm";
 import type { z } from "zod";
 
+import { withMailComposeLock } from "../../mail/compose-lock";
 import { publishMailboxChange } from "../../mailbox-changes";
 import { getAuthorizedManagedMailbox } from "../../mailbox/access";
 import { resolveComposeSenderAddress } from "../../mailbox/sender";
 import { hashRequest } from "../../request-hash";
+import { assertComposeNotScheduled } from "../../scheduled-send/reservation";
 import { appendManagedMailboxContentChange } from "../changes";
 import {
   createManagedMessageSearchText,
@@ -162,7 +165,12 @@ const assertPrivateDraftContext = async (
 };
 
 export const saveManagedDraft = async (input: {
+  authorizeWrite?: (tx: DatabaseTransaction) => Promise<unknown>;
   draft: ComposeDraftInput;
+  importedMime?: { bytes: Uint8Array; message: ParsedRawMailMessage };
+  initialRead?: boolean;
+  internalDate?: Date;
+  onSaved?: (tx: DatabaseTransaction, messageId: string) => Promise<void>;
   privateContext?: boolean;
   mailboxId: string;
   userId: string;
@@ -270,14 +278,20 @@ export const saveManagedDraft = async (input: {
   const now = new Date(
     Math.max(Date.now(), (existing?.updatedAt.getTime() ?? 0) + 1)
   );
-  const raw = new TextEncoder().encode(
-    await buildMimeMessage(draft, {
-      from: resolveMailSender(selectedMailbox, draft.senderName, senderAddress),
-      includeQuieterDraftHeaders: true,
-      replyTo,
-      sentAt: now,
-    })
-  );
+  const raw =
+    input.importedMime?.bytes ??
+    new TextEncoder().encode(
+      await buildMimeMessage(draft, {
+        from: resolveMailSender(
+          selectedMailbox,
+          draft.senderName,
+          senderAddress
+        ),
+        includeQuieterDraftHeaders: true,
+        replyTo,
+        sentAt: now,
+      })
+    );
   if (
     existing !== undefined &&
     draft.baseRevision !== existing.updatedAt.toISOString()
@@ -301,6 +315,7 @@ export const saveManagedDraft = async (input: {
       );
       if (requestedHash === storedHash) {
         return await db.transaction(async (tx) => {
+          await input.authorizeWrite?.(tx);
           const [unchanged] = await tx
             .select({ id: managedMailMessage.id })
             .from(managedMailMessage)
@@ -350,7 +365,8 @@ export const saveManagedDraft = async (input: {
       message: "This draft changed elsewhere. Reopen it before saving again.",
     });
   }
-  const parsed = await parseRawMailMessage(raw);
+  const parsed =
+    input.importedMime?.message ?? (await parseRawMailMessage(raw));
   const object = await storeRawMailObject(raw);
   const savedAttachments = parsed.attachments.map((attachment, partIndex) => ({
     ...attachment,
@@ -365,6 +381,8 @@ export const saveManagedDraft = async (input: {
   const renderedBodyText = parsed.bodyHtml
     ? createRenderedMailBodyText(parsed.bodyHtml)
     : "";
+  const importedDate = input.importedMime?.message.date;
+  const importedYear = importedDate?.getUTCFullYear() ?? 0;
   const values = {
     bcc: draft.recipients.bcc || null,
     bccNormalized: normalizeManagedSearchValue(draft.recipients.bcc),
@@ -376,7 +394,6 @@ export const saveManagedDraft = async (input: {
     fromNormalized: normalizeManagedSearchValue(parsed.from),
     headers: parsed.headers,
     inReplyTo: draft.replyContext?.messageHeaderId ?? null,
-    isRead: true,
     mailboxState: "draft" as const,
     rawObjectBucket: object.bucket,
     rawObjectKey: object.key,
@@ -384,14 +401,17 @@ export const saveManagedDraft = async (input: {
     rawSizeBytes: raw.byteLength,
     references: (draft.replyContext?.references.join(" ") ?? "") || null,
     renderedBodyText,
-    replyTo: replyTo ?? null,
+    replyTo: (input.importedMime ? parsed.replyTo : replyTo) ?? null,
     searchText: createManagedMessageSearchText({
       bodyText: parsed.bodyText,
       renderedBodyText,
       snippet: parsed.snippet,
       subject: draft.subject,
     }),
-    sentAt: now,
+    sentAt:
+      importedDate !== undefined && importedYear >= 1 && importedYear <= 9999
+        ? importedDate
+        : now,
     snippet: parsed.snippet ?? null,
     subject: draft.subject || null,
     threadId,
@@ -400,13 +420,16 @@ export const saveManagedDraft = async (input: {
     updatedAt: now,
   };
   const committed = await db.transaction(async (tx) => {
+    await input.authorizeWrite?.(tx);
     if (existing === undefined) {
       await tx.insert(managedMailMessage).values({
         ...values,
-        createdAt: now,
+        createdAt: input.internalDate ?? now,
         direction: "outbound",
         id: messageId,
+        isRead: input.initialRead ?? true,
         mailboxId,
+        messageHeaderId: input.importedMime?.message.messageHeaderId ?? null,
         providerMessageId: draftId,
       });
     } else {
@@ -442,6 +465,7 @@ export const saveManagedDraft = async (input: {
     if (savedAttachments.length > 0) {
       await tx.insert(managedMailAttachment).values(savedAttachments);
     }
+    await input.onSaved?.(tx, messageId);
     const affectedThreadIds = new Set([
       threadId,
       existing?.threadId ?? threadId,
@@ -483,18 +507,27 @@ export const saveManagedDraft = async (input: {
   );
 };
 
-export const deleteManagedDraft = async (input: {
+type DeleteManagedDraftInput = {
+  authorizeWrite?: (tx: DatabaseTransaction) => Promise<unknown>;
   baseRevision?: string;
+  canDelete?: (tx: DatabaseTransaction, messageId: string) => Promise<boolean>;
   draftId: string;
   mailboxId: string;
   requireExisting?: boolean;
   userId: string;
-}) => {
+};
+
+export const deleteManagedDraft = async (input: DeleteManagedDraftInput) => {
   const selectedMailbox = await getAuthorizedManagedMailbox({
     ...input,
     requiredRoles: ["responder", "manager"],
   });
-  const { committed: change, deleted } = await db.transaction(async (tx) => {
+  const {
+    committed: change,
+    deleted,
+    skipped,
+  } = await db.transaction(async (tx) => {
+    await input.authorizeWrite?.(tx);
     const [existing] = await tx
       .select({
         id: managedMailMessage.id,
@@ -510,56 +543,60 @@ export const deleteManagedDraft = async (input: {
       )
       .limit(1)
       .for("update");
-    if (existing === undefined && input.requireExisting === true) {
-      throw new ORPCError("CONFLICT", {
-        data: { draftConflict: true },
-        message:
-          "The original draft is no longer available. Check Sent before trying again.",
-      });
+    if (existing === undefined) {
+      if (input.requireExisting === true) {
+        throw new ORPCError("CONFLICT", {
+          data: { draftConflict: true },
+          message:
+            "The original draft is no longer available. Check Sent before trying again.",
+        });
+      }
+      return { committed: null, deleted: undefined, skipped: false };
     }
     if (
-      existing !== undefined &&
-      input.baseRevision !== existing.updatedAt.toISOString()
+      input.canDelete !== undefined &&
+      !(await input.canDelete(tx, existing.id))
     ) {
+      return { committed: null, deleted: undefined, skipped: true };
+    }
+    if (input.baseRevision !== existing.updatedAt.toISOString()) {
       throw new ORPCError("CONFLICT", {
         data: { draftConflict: true },
         message:
           "This draft changed elsewhere. Reopen it before deleting again.",
       });
     }
-    if (existing !== undefined) {
-      const [pendingSend] = await tx
-        .select({ id: organizationMailSendIdempotency.id })
-        .from(organizationMailSendIdempotency)
-        .where(
-          and(
-            eq(
-              organizationMailSendIdempotency.organizationId,
-              selectedMailbox.organizationId ?? ""
-            ),
-            sql`${organizationMailSendIdempotency.snapshot}->>'draftId' = ${existing.id}`,
-            sql`${organizationMailSendIdempotency.snapshot}->>'draftUpdatedAt' = ${existing.updatedAt.toISOString()}`,
-            inArray(organizationMailSendIdempotency.status, [
-              "submitting",
-              "unknown",
-            ])
-          )
+    const [pendingSend] = await tx
+      .select({ id: organizationMailSendIdempotency.id })
+      .from(organizationMailSendIdempotency)
+      .where(
+        and(
+          eq(
+            organizationMailSendIdempotency.organizationId,
+            selectedMailbox.organizationId ?? ""
+          ),
+          sql`${organizationMailSendIdempotency.snapshot}->>'draftId' = ${existing.id}`,
+          sql`${organizationMailSendIdempotency.snapshot}->>'draftUpdatedAt' = ${existing.updatedAt.toISOString()}`,
+          inArray(organizationMailSendIdempotency.status, [
+            "submitting",
+            "unknown",
+          ])
         )
-        .limit(1);
-      if (pendingSend !== undefined) {
-        throw new ORPCError("CONFLICT", {
-          data: { deliveryUncertain: true },
-          message:
-            "The delivery result is still being confirmed. Check Sent before deleting this draft.",
-        });
-      }
+      )
+      .limit(1);
+    if (pendingSend !== undefined) {
+      throw new ORPCError("CONFLICT", {
+        data: { deliveryUncertain: true },
+        message:
+          "The delivery result is still being confirmed. Check Sent before deleting this draft.",
+      });
     }
     const records = await tx
       .delete(managedMailMessage)
       .where(
         and(
           eq(managedMailMessage.mailboxId, input.mailboxId),
-          eq(managedMailMessage.providerMessageId, input.draftId),
+          eq(managedMailMessage.id, existing.id),
           eq(managedMailMessage.mailboxState, "draft")
         )
       )
@@ -575,7 +612,7 @@ export const deleteManagedDraft = async (input: {
             mailboxId: input.mailboxId,
           })
         : null;
-    return { committed, deleted: records[0] };
+    return { committed, deleted: records[0], skipped: false };
   });
   await publishMailboxChange(change);
   if (deleted !== undefined) {
@@ -588,5 +625,31 @@ export const deleteManagedDraft = async (input: {
       }
     }
   }
-  return { deleted: true };
+  return { deleted: !skipped };
 };
+
+export const expungeManagedDraft = async (
+  input: Required<Omit<DeleteManagedDraftInput, "requireExisting">>
+) =>
+  await withMailComposeLock(
+    input.mailboxId,
+    `source:${input.draftId}`,
+    async () =>
+      await deleteManagedDraft({
+        ...input,
+        canDelete: async (tx, messageId) => {
+          if (!(await input.canDelete(tx, messageId))) {
+            return false;
+          }
+          await assertComposeNotScheduled(
+            {
+              draftId: input.draftId,
+              localId: input.draftId.replace(/^draft:/u, ""),
+              mailboxId: input.mailboxId,
+            },
+            tx
+          );
+          return true;
+        },
+      })
+  );
