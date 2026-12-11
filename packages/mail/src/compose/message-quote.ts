@@ -1,10 +1,6 @@
 import type { MessageListItem } from "../messages";
 import { formatMessageDate } from "../thread-list";
-import {
-  composeHtmlHasVisibleContent,
-  escapeComposeHtml,
-  readComposeQuoteText,
-} from "./body-html";
+import { escapeComposeHtml, readComposeQuote } from "./body-html";
 
 export type ComposeQuoteSource = Pick<
   MessageListItem,
@@ -86,14 +82,16 @@ export const buildComposeMessageQuotes = (
           })
           .join("<br>")}</p>`
       : "";
-  const html = message.bodyHtml?.trim() ?? "";
-  const plain = message.bodyText?.trim();
-  const rendered = html && !plain ? readComposeQuoteText(html) : "";
+  const html = message.bodyHtml?.trim();
+  const rendered = html ? readComposeQuote(html) : null;
   const text =
-    plain || rendered || message.snippet?.trim() || "(No message content)";
+    message.bodyText?.trim() ||
+    rendered?.text ||
+    message.snippet?.trim() ||
+    "(No message content)";
   const bodyHtml =
-    rendered || composeHtmlHasVisibleContent(html)
-      ? html
+    rendered && (rendered.text || rendered.media)
+      ? rendered.html
       : `<p>${escapeComposeHtml(text).replaceAll(/\r?\n/gu, "<br>")}</p>`;
   const body = `<blockquote data-compose-quote="body">${bodyHtml}</blockquote>`;
   return {

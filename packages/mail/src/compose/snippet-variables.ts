@@ -209,9 +209,6 @@ const hiddenTags = new Set([
   "template",
 ]);
 
-const HIDDEN_STYLE =
-  /(?:^|;)\s*(?:display\s*:\s*none|visibility\s*:\s*(?:hidden|collapse)|opacity\s*:\s*0(?:\.0+)?%?)\s*(?:!important\s*)?(?:;|$)/iu;
-
 export const getVisibleHtmlText = (
   nodes: readonly DefaultTreeAdapterMap["childNode"][],
   mode: "snippet" | "quote" = "snippet"
@@ -244,16 +241,6 @@ export const getVisibleHtmlText = (
       text.push(node.value);
     } else if ("tagName" in node && !hiddenTags.has(node.tagName)) {
       if (mode === "quote") {
-        if (
-          node.attrs.some(
-            ({ name, value }) =>
-              name === "hidden" ||
-              (name === "aria-hidden" && value.toLowerCase() === "true") ||
-              (name === "style" && HIDDEN_STYLE.test(value))
-          )
-        ) {
-          continue;
-        }
         if (node.tagName === "br") {
           text.push("\n");
           continue;
