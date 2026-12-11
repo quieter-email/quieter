@@ -14,6 +14,15 @@ const handleAuthRequest = async (request: Request) => {
     return await handleSessionRequest(request);
   }
 
+  if (request.method === "POST" && pathname === "/api/auth/oauth2/consent") {
+    const [{ handleMcpConsent }, { listMcpConsentMailboxes }] =
+      await Promise.all([
+        import("@quieter/auth/mcp-oauth"),
+        import("#/lib/mcp-oauth.server"),
+      ]);
+    return await handleMcpConsent(request, listMcpConsentMailboxes);
+  }
+
   if (pathname.startsWith("/api/auth/oauth2")) {
     const { handleMcpOAuthRequest } = await import("@quieter/auth/mcp-oauth");
     const response = await handleMcpOAuthRequest(request);

@@ -10,6 +10,7 @@ import {
 import { serverEnv } from "@quieter/env/server";
 import { MCP_API_PATH } from "@quieter/mail/public-api";
 import { and, desc, eq, gt, isNotNull, isNull, or } from "drizzle-orm";
+import { z } from "zod";
 
 export const MCP_ACCOUNT_SCOPE = "quieter:account";
 export const MCP_MAIL_SCOPE = "quieter:mail";
@@ -25,13 +26,54 @@ export const resolveMcpScope = (scopes: string[]): McpScope | null => {
   return scopes.includes(MCP_MAIL_SCOPE) ? MCP_MAIL_SCOPE : null;
 };
 
-export type McpAccount = {
-  clientId: string;
-  consentId: string;
-  email: string;
-  id: string;
-  name: string;
-  scope: McpScope;
+const mcpPermissionsSchema = z.strictObject({
+  billing: z.boolean(),
+  delete: z.boolean(),
+  manage: z.boolean(),
+  send: z.boolean(),
+});
+const mailboxIdsSchema = z.array(z.string().trim().min(1));
+
+export const mcpAccessSchema = z.object({
+  mailboxes: z.discriminatedUnion("kind", [
+    z.object({ kind: z.literal("all") }),
+    z.object({ ids: mailboxIdsSchema, kind: z.literal("selected") }),
+    z.object({ ids: mailboxIdsSchema, kind: z.literal("all-except") }),
+  ]),
+  permissions: mcpPermissionsSchema,
+});
+
+export type McpAccess = z.infer<typeof mcpAccessSchema>;
+
+export const fullMcpAccess = {
+  mailboxes: { kind: "all" },
+  permissions: { billing: true, delete: true, manage: true, send: true },
+} satisfies McpAccess;
+
+export const mcpAccountSchema = z.object({
+  access: mcpAccessSchema,
+  clientId: z.string(),
+  consentId: z.string(),
+  email: z.string(),
+  id: z.string(),
+  name: z.string(),
+  scope: z.enum([MCP_ACCOUNT_SCOPE, MCP_MAIL_SCOPE]),
+});
+
+export type McpAccount = z.infer<typeof mcpAccountSchema>;
+
+export const filterMcpMailboxes = <Item extends { id: string }>(
+  access: McpAccess,
+  items: Item[]
+) => {
+  const { mailboxes } = access;
+  if (mailboxes.kind === "all") {
+    return items;
+  }
+  const ids = new Set(mailboxes.ids);
+  return items.filter(
+    ({ id }) => ids.has(id) === (mailboxes.kind === "selected")
+  );
 };
 
 export type McpConnection = {
@@ -79,6 +121,7 @@ export const getMcpAccount = async (
   const now = new Date();
   const [grant] = await db
     .select({
+      access: oauthConsent.mcpAccess,
       clientId: oauthAccessToken.clientId,
       consentId: oauthConsent.id,
       consentScopes: oauthConsent.scopes,
@@ -141,6 +184,7 @@ export const getMcpAccount = async (
   }
 
   return {
+    access: mcpAccessSchema.nullable().parse(grant.access) ?? fullMcpAccess,
     clientId: grant.clientId,
     consentId: grant.consentId,
     email: grant.email,
@@ -178,6 +222,11 @@ export const disconnectMcpClient = async ({
   userId: string;
 }) => {
   await db.transaction(async (transaction) => {
+    await transaction
+      .select({ id: oauthClient.id })
+      .from(oauthClient)
+      .where(eq(oauthClient.clientId, clientId))
+      .for("update");
     const [consent] = await transaction
       .delete(oauthConsent)
       .where(
