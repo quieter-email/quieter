@@ -92,8 +92,6 @@
     "GMAIL_PUBSUB_PUSH_SERVICE_ACCOUNT": "gmail-push@example.invalid",
     "GMAIL_PUBSUB_SUBSCRIPTION": "projects/example/subscriptions/gmail",
     "GMAIL_PUBSUB_TOPIC": "projects/example/topics/gmail",
-    "GOOGLE_CALENDAR_CLIENT_ID": "calendar-client-id",
-    "GOOGLE_CALENDAR_CLIENT_SECRET": "calendar-client-secret",
     "GOOGLE_GMAIL_CLIENT_ID": "gmail-client-id",
     "GOOGLE_GMAIL_CLIENT_SECRET": "gmail-client-secret",
     "LINEAR_CLIENT_ID": "linear-client-id",
