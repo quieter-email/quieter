@@ -194,6 +194,7 @@ export const processPendingSemanticIndexes = async (
       )
     );
     let stage: "import" | "index" | "complete" = "import";
+    let mailImportPendingIds: string[] | undefined;
     try {
       const signal = AbortSignal.timeout(
         Math.max(1, Math.min(30_000, deadline - Date.now()))
@@ -218,6 +219,9 @@ export const processPendingSemanticIndexes = async (
         const progress = await advanceSemanticMailImport({
           admittedCount: claimed.mailBackfillMessageIds?.length ?? 0,
           mailboxId: request.mailboxId,
+          onInterrupted: (pendingIds) => {
+            mailImportPendingIds = pendingIds;
+          },
           pageToken: claimed.mailImportPageToken,
           pendingIds: claimed.mailImportPendingIds,
           reservePage: async (page) => {
@@ -327,6 +331,7 @@ export const processPendingSemanticIndexes = async (
             lastError: "Search preparation is waiting for capacity.",
             leaseExpiresAt: null,
             leaseToken: null,
+            mailImportPendingIds,
           })
           .where(ownedLease);
         continue;
@@ -367,6 +372,7 @@ export const processPendingSemanticIndexes = async (
             : "Search preparation could not finish. It will retry.",
           leaseExpiresAt: null,
           leaseToken: null,
+          mailImportPendingIds,
         })
         .where(ownedLease)
         .returning({ kind: semanticIndexRequest.kind });
