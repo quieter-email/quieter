@@ -61,9 +61,13 @@ export const useMessageListSelection = ({
     selectionScopeKeyOverride ?? `${mailboxId}:${activeMailbox}:${searchQuery}`;
   const preserveSelectionWhileEmpty =
     isPending && threadedMessages.length === 0;
-  const loadedThreadIdSet = useMemo(
-    () => new Set(threadedMessages.map((thread) => thread.threadId)),
+  const loadedThreads = useMemo(
+    () => new Map(threadedMessages.map((thread) => [thread.threadId, thread])),
     [threadedMessages]
+  );
+  const loadedThreadIdSet = useMemo(
+    () => new Set(loadedThreads.keys()),
+    [loadedThreads]
   );
   const [selectionState, setSelectionState] = useState<SelectionState>(() => ({
     allMatching: false,
@@ -126,12 +130,10 @@ export const useMessageListSelection = ({
   const selectedThreads = useMemo(
     () =>
       [...selectedThreadIds].flatMap((threadId) => {
-        const thread = threadedMessages.find(
-          (entry) => entry.threadId === threadId
-        );
+        const thread = loadedThreads.get(threadId);
         return thread ? [thread] : [];
       }),
-    [selectedThreadIds, threadedMessages]
+    [loadedThreads, selectedThreadIds]
   );
   const allSelected =
     threadedMessages.length > 0 &&
@@ -139,19 +141,11 @@ export const useMessageListSelection = ({
   const selectionIndeterminate =
     selectedThreadIds.size > 0 &&
     selectedThreadIds.size !== threadedMessages.length;
-  const focusedThread = (() => {
-    const focusedById =
-      (focusedThreadId ?? "") === ""
-        ? undefined
-        : threadedMessages.find(
-            (thread) => thread.threadId === focusedThreadId
-          );
-    const focusedByActive =
-      (activeThreadId ?? "") === ""
-        ? undefined
-        : threadedMessages.find((thread) => thread.threadId === activeThreadId);
-    return focusedById ?? focusedByActive ?? threadedMessages[0] ?? null;
-  })();
+  const focusedThread =
+    (focusedThreadId ? loadedThreads.get(focusedThreadId) : undefined) ??
+    (activeThreadId ? loadedThreads.get(activeThreadId) : undefined) ??
+    threadedMessages[0] ??
+    null;
   const resolvedFocusedThreadId = focusedThread?.threadId ?? null;
   const activeThreadIdRef = useRef(activeThreadId);
   const focusedThreadIdRef = useRef(focusedThreadId);

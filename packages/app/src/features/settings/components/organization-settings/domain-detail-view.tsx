@@ -17,7 +17,6 @@ import { getDomainVerificationStatus } from "@quieter/app/features/settings/comp
 import type { DomainDetail } from "@quieter/app/features/settings/components/organization-settings/domain-status";
 import {
   getOrganizationDomainConnectQueryKey,
-  getOrganizationMailDomainQueryKey,
   getOrganizationMailDomainsQueryKey,
   isOptionalDnsPurpose,
   isProviderLagCheck,
@@ -206,27 +205,14 @@ export const DomainDetailView = ({
       ...organizationDomainConnectQueryOptions(organization.id, domainId),
       enabled: !!domain,
     });
-  const invalidateDomain = async () => {
-    await Promise.all([
-      queryClient.invalidateQueries({
-        queryKey: getOrganizationMailDomainQueryKey(organization.id, domainId),
-      }),
-      queryClient.invalidateQueries({
-        queryKey: getOrganizationMailDomainsQueryKey(organization.id),
-      }),
-      queryClient.invalidateQueries({
-        queryKey: getOrganizationDomainConnectQueryKey(
-          organization.id,
-          domainId
-        ),
-      }),
-    ]);
+  const domainQueries = {
+    queryKey: getOrganizationMailDomainsQueryKey(organization.id),
   };
   const verifyMutation = useMutation({
     ...orpc.mailDomains.checkSetup.mutationOptions(),
     mutationKey: ["mail-domains", organization.id, domainId, "verify"],
     onSuccess: async (result) => {
-      await invalidateDomain();
+      await queryClient.invalidateQueries(domainQueries);
       if (result.status === "verified") {
         toast.success("Domain checks passed.");
       } else {
@@ -238,7 +224,7 @@ export const DomainDetailView = ({
     ...orpc.mailDomains.updateMode.mutationOptions(),
     mutationKey: ["mail-domains", organization.id, domainId, "mode"],
     onSuccess: async ({ mode }) => {
-      await invalidateDomain();
+      await queryClient.invalidateQueries(domainQueries);
       toast.success(
         mode === "send_and_receive"
           ? "Mail mode updated. Add and verify the incoming MX record."
@@ -261,7 +247,7 @@ export const DomainDetailView = ({
       queryClient.invalidateQueries({
         queryKey: ["mail", "managed-mailbox-details"],
       }),
-      invalidateDomain(),
+      queryClient.invalidateQueries(domainQueries),
     ]);
   };
   const setCatchAllMutation = useMutation({
@@ -302,9 +288,7 @@ export const DomainDetailView = ({
     ...orpc.mailDomains.remove.mutationOptions(),
     mutationKey: ["mail-domains", organization.id, domainId, "remove"],
     onSuccess: async () => {
-      await queryClient.invalidateQueries({
-        queryKey: getOrganizationMailDomainsQueryKey(organization.id),
-      });
+      await queryClient.invalidateQueries(domainQueries);
       setRemoveOpen(false);
       toast.success("Domain removed.");
       onBack();
