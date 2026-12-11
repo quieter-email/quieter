@@ -12,7 +12,7 @@ import type { AutoLabelSettings } from "@quieter/mail/auto-label";
 import { mailboxLabelColorSchema } from "@quieter/mail/mailbox-organization";
 import type { MailboxLabel } from "@quieter/mail/mailbox-organization";
 import { MAILBOX_LABELS } from "@quieter/mail/messages";
-import { and, asc, countDistinct, eq, inArray } from "drizzle-orm";
+import { and, asc, countDistinct, eq, inArray, ne } from "drizzle-orm";
 
 import {
   lockMailboxLabelOrganization,
@@ -356,6 +356,9 @@ export const updateManagedThreadLabels = async (input: {
       .where(
         and(
           eq(managedMailMessage.mailboxId, input.mailboxId),
+          mailboxState
+            ? ne(managedMailMessage.mailboxState, "draft")
+            : undefined,
           eq(managedMailMessage.threadId, input.threadId)
         )
       )
@@ -453,6 +456,9 @@ export const updateSingleManagedMessageLabels = async (input: {
       .where(
         and(
           eq(managedMailMessage.mailboxId, input.mailboxId),
+          mailboxState
+            ? ne(managedMailMessage.mailboxState, "draft")
+            : undefined,
           eq(managedMailMessage.id, input.messageId)
         )
       )

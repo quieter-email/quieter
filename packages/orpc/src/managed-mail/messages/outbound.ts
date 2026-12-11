@@ -120,7 +120,10 @@ export const recordOutboundManagedMessageForSender = async (input: {
         fromNormalized: normalizeManagedSearchValue(input.sender),
         headers: input.headers ?? [],
         id,
-        inReplyTo: null,
+        inReplyTo:
+          input.headers
+            ?.find(({ name }) => name.toLowerCase() === "in-reply-to")
+            ?.value.trim() || null,
         isRead: true,
         mailboxId: senderMailbox.id,
         messageHeaderId: input.messageHeaderId ?? null,
@@ -129,7 +132,10 @@ export const recordOutboundManagedMessageForSender = async (input: {
         rawObjectKey: input.rawObject?.key ?? null,
         rawObjectProvider: input.rawObject?.provider ?? null,
         rawSizeBytes: input.rawSizeBytes ?? null,
-        references: null,
+        references:
+          input.headers
+            ?.find(({ name }) => name.toLowerCase() === "references")
+            ?.value.trim() || null,
         renderedBodyText,
         replyTo: input.replyTo?.join(", ") ? input.replyTo.join(", ") : null,
         s3Bucket: null,
