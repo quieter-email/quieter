@@ -188,7 +188,7 @@
   inset: 0;
   z-index: -1;
   pointer-events: none;
-  opacity: 0.8;
+  opacity: 0.6;
   background-color: var(--canvas);
   background-image: url("./backgrounds/silk-mobile.png");
   background-position: top center;
