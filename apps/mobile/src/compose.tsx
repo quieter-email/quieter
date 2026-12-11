@@ -1,5 +1,5 @@
 import { composeMessageInputSchema } from "@quieter/mail/compose/schema";
-import { useMutation, useQuery } from "@tanstack/react-query";
+import { onlineManager, useMutation, useQuery } from "@tanstack/react-query";
 import { randomUUID } from "expo-crypto";
 import { getDocumentAsync } from "expo-document-picker";
 import { File as CacheFile, Paths } from "expo-file-system";
@@ -173,6 +173,7 @@ const Editor = ({
         draft: composePayload(snapshot, original),
         mailboxId,
       }),
+    networkMode: "always",
     onError: (cause) => {
       setError(
         mailErrorMessage(cause, "Could not save your draft. Please try again.")
@@ -209,9 +210,34 @@ const Editor = ({
       }
     },
   });
+  const receiveDelivery = (result: ComposeDelivery) => {
+    if (result.status === "preparing" || result.status === "uncertain") {
+      setUncertain(true);
+      setError(
+        result.errorMessage ||
+          "Delivery is still unconfirmed. Tap Check to get the latest status."
+      );
+      return;
+    }
+    if (
+      result.status !== "accepted" &&
+      result.status !== "held" &&
+      result.status !== "dispatching"
+    ) {
+      setError(
+        result.errorMessage ||
+          "Could not send this message. Check Drafts before trying again."
+      );
+      return;
+    }
+    void refresh();
+    onSent(result);
+    onClose();
+  };
   const send = useMutation({
     mutationFn: async (message: ComposeDraft) =>
       await client.rpc.mail.sendMessage({ mailboxId, message }),
+    networkMode: "always",
     onError: (cause) => {
       const ambiguous =
         !(
@@ -229,30 +255,66 @@ const Editor = ({
       setError(
         mailErrorMessage(
           cause,
-          "Could not confirm delivery. Check Sent before trying again."
+          "Couldn’t confirm delivery. Tap Check to get the latest status."
         )
       );
     },
     onSettled: () => {
       locked.current = false;
     },
-    onSuccess: (result) => {
-      if (
-        result.status !== "accepted" &&
-        result.status !== "held" &&
-        result.status !== "dispatching"
-      ) {
-        setError(
-          result.errorMessage ||
-            "Could not send this message. Check Drafts before trying again."
-        );
-        return;
-      }
-      void refresh();
-      onSent(result);
-      onClose();
-    },
+    onSuccess: receiveDelivery,
   });
+  const delivery = useQuery(
+    client.orpc.mail.getComposeDelivery.queryOptions({
+      enabled: false,
+      input: {
+        mailboxId,
+        sendOperationId: draft.sendOperationId ?? draft.localId,
+      },
+      networkMode: "always",
+      retry: false,
+    })
+  );
+  const checkDelivery = async () => {
+    if (locked.current) {
+      return;
+    }
+    locked.current = true;
+    const result = await delivery.refetch();
+    locked.current = false;
+    if (!result.isSuccess) {
+      setError(
+        mailErrorMessage(
+          result.error,
+          "Couldn’t check delivery. Try again when you’re connected."
+        )
+      );
+      return;
+    }
+    const { data } = result;
+    if (data.status === "held") {
+      receiveDelivery(data.held);
+    } else if (data.status === "sent") {
+      void refresh();
+      onClose();
+      Alert.alert("Message sent");
+    } else if (data.status === "rejected") {
+      const sendOperationId = randomUUID();
+      setDraft((current) => ({
+        ...current,
+        sendOperationId,
+        sendUncertain: false,
+      }));
+      setUncertain(false);
+      setError(
+        "Your message wasn’t sent. You can edit it or try sending again."
+      );
+    } else {
+      setError(
+        "Delivery is still unconfirmed. Check again before sending another copy."
+      );
+    }
+  };
   const discard = useMutation({
     mutationFn: async () => {
       if (draft.draftId) {
@@ -263,6 +325,7 @@ const Editor = ({
         });
       }
     },
+    networkMode: "always",
     onError: (cause) => {
       setError(
         mailErrorMessage(
@@ -279,7 +342,12 @@ const Editor = ({
       onClose();
     },
   });
-  const busy = save.isPending || send.isPending || picking || discard.isPending;
+  const busy =
+    save.isPending ||
+    send.isPending ||
+    picking ||
+    discard.isPending ||
+    delivery.isFetching;
   const editable =
     !send.isPending &&
     !discard.isPending &&
@@ -296,6 +364,10 @@ const Editor = ({
   };
   const submit = () => {
     if (locked.current || busy || uncertain) {
+      return;
+    }
+    if (!onlineManager.isOnline()) {
+      setError("You’re offline. Reconnect and tap Send to send this message.");
       return;
     }
     const message = composePayload(draft, original);
@@ -328,7 +400,22 @@ const Editor = ({
     if (locked.current || busy) {
       return;
     }
-    if (!dirty || uncertain) {
+    if (dirty && uncertain) {
+      Alert.alert(
+        "Close without saving?",
+        "Delivery is unconfirmed. Closing will lose any unsaved changes.",
+        [
+          { style: "cancel", text: "Keep open" },
+          {
+            onPress: onClose,
+            style: "destructive",
+            text: "Close without saving",
+          },
+        ]
+      );
+      return;
+    }
+    if (!dirty) {
       onClose();
       return;
     }
@@ -484,7 +571,9 @@ const Editor = ({
       <Pressable
         style={StyleSheet.absoluteFill}
         accessibilityRole="button"
-        accessibilityLabel="Save and close draft"
+        accessibilityLabel={
+          uncertain ? "Close message" : "Save and close draft"
+        }
         onPress={dismiss}
       />
       <Animated.View
@@ -502,7 +591,7 @@ const Editor = ({
         <View style={styles.header}>
           <IconButton
             name="ChevronDown"
-            label="Save and close draft"
+            label={uncertain ? "Close message" : "Save and close draft"}
             disabled={busy}
             onPress={dismiss}
           />
@@ -522,21 +611,25 @@ const Editor = ({
           </View>
           <Pressable
             accessibilityRole="button"
-            accessibilityLabel="Send"
-            disabled={busy || uncertain}
+            accessibilityLabel={uncertain ? "Check delivery" : "Send"}
+            disabled={busy}
             style={styles.sendTarget}
-            onPress={submit}
+            onPress={uncertain ? () => void checkDelivery() : submit}
           >
             <View
               style={[
                 styles.send,
                 { backgroundColor: colors.primary },
-                (busy || uncertain) && styles.dim,
+                busy && styles.dim,
               ]}
             >
-              <Icon name="ArrowUp" size={16} color={colors.onPrimary} />
+              <Icon
+                name={uncertain ? "Search" : "ArrowUp"}
+                size={16}
+                color={colors.onPrimary}
+              />
               <Text style={[styles.title, { color: colors.onPrimary }]}>
-                Send
+                {uncertain ? "Check" : "Send"}
               </Text>
             </View>
           </Pressable>
