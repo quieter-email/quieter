@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 
 import { ORPCError } from "@orpc/server";
 import { db } from "@quieter/database/client";
+import { lockOrganizationMailboxAccess } from "@quieter/database/mailbox-access-lock";
 import {
   mailbox,
   mailboxDivisionGrant,
@@ -12,7 +13,6 @@ import {
 } from "@quieter/database/schema";
 import { and, asc, count, eq, max, ne } from "drizzle-orm";
 
-import { lockOrganizationMailboxAccess } from "../mailbox/access";
 import { revokeLostManagedImapCredentialsForUsers } from "../managed-mail/imap/revocation";
 
 const normalizeDivisionName = (name: string) =>
@@ -316,12 +316,17 @@ export const deleteOrganizationDivision = async (input: {
           eq(member.organizationId, division.organizationId)
         )
       );
+    const grantedMailboxes = await tx
+      .selectDistinct({ mailboxId: mailboxDivisionGrant.mailboxId })
+      .from(mailboxDivisionGrant)
+      .where(eq(mailboxDivisionGrant.divisionId, division.id));
     await tx
       .delete(organizationDivision)
       .where(eq(organizationDivision.id, division.id));
     const affectedUserIds = affectedMembers.map((record) => record.userId);
     await revokeLostManagedImapCredentialsForUsers(
       {
+        mailboxIds: grantedMailboxes.map((record) => record.mailboxId),
         organizationId: division.organizationId,
         reason: "grant_lost",
         revokedByUserId: input.userId,
@@ -399,8 +404,13 @@ export const setOrganizationDivisionMember = async (input: {
             eq(organizationDivisionMember.memberId, input.memberId)
           )
         );
+      const grantedMailboxes = await tx
+        .selectDistinct({ mailboxId: mailboxDivisionGrant.mailboxId })
+        .from(mailboxDivisionGrant)
+        .where(eq(mailboxDivisionGrant.divisionId, division.id));
       await revokeLostManagedImapCredentialsForUsers(
         {
+          mailboxIds: grantedMailboxes.map((record) => record.mailboxId),
           organizationId: division.organizationId,
           reason: "grant_lost",
           revokedByUserId: input.userId,

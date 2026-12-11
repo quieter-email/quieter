@@ -21,6 +21,7 @@ import {
   reportPendingMailImportanceUsage,
 } from "@quieter/orpc/mail-importance";
 import { recoverMailSends } from "@quieter/orpc/mail-send";
+import { cleanupExpiredImapSessions } from "@quieter/orpc/managed-mail/imap/retention";
 import { retryPendingManagedVerificationCodes } from "@quieter/orpc/managed-mail/ingestion";
 import { processManagedRuleBackfills } from "@quieter/orpc/managed-mail/rule-backfills";
 import { cleanupMailObjects } from "@quieter/orpc/managed-mail/storage";
@@ -243,6 +244,7 @@ export default withSentryReporting({
           backfillGmailCapturedBodies(),
           cleanupMailObjects(),
           cleanupRateLimitBuckets(),
+          cleanupExpiredImapSessions(),
           processManagedRuleBackfills(),
           retryPendingManagedVerificationCodes(),
           cleanupMailboxVerificationCodes(),

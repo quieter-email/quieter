@@ -2,19 +2,18 @@ import { managedMailboxSettingsQueryOptions } from "@quieter/app/features/settin
 import { organizationDivisionsQueryOptions } from "@quieter/app/features/settings/components/organization-settings/divisions-query";
 import { fullOrganizationQueryOptions } from "@quieter/app/features/settings/components/organization-settings/domain";
 import { userBillingQueryOptions } from "@quieter/app/features/settings/domain/billing";
+import { canAccessMailboxSettingsSection } from "@quieter/app/features/settings/domain/settings-destination";
 import type { SettingsTab } from "@quieter/app/features/settings/domain/settings-tab";
 import { connectorsQueryOptions } from "@quieter/app/lib/connectors-query";
 import { mailboxesQueryOptions } from "@quieter/app/lib/mailboxes-query";
 import { orpc } from "@quieter/app/lib/orpc";
-import type { RouterInputs } from "@quieter/orpc";
+import type { RouterInputs, RouterOutputs } from "@quieter/orpc";
 import type { QueryClient } from "@tanstack/react-query";
 
-export type MailboxSettingsPrefetchTarget = {
-  grantRole?: string | null;
-  id: string;
-  organizationId: string;
-  provider: string;
-};
+export type MailboxSettingsPrefetchTarget = Pick<
+  RouterOutputs["mail"]["listMailboxes"]["groups"][number]["mailboxes"][number],
+  "grantRole" | "id" | "organizationId" | "provider"
+>;
 
 export const AI_SETTINGS_STALE_TIME = 60_000;
 
@@ -114,11 +113,13 @@ export const prefetchMailboxSettingsDetail = async (
     return;
   }
 
-  const emailApps = queryClient.query(
-    orpc.mail.getManagedImapSettings.queryOptions({
-      input: { mailboxId: mailbox.id },
-    })
-  );
+  const emailApps = canAccessMailboxSettingsSection(mailbox, "email-apps")
+    ? queryClient.query(
+        orpc.mail.getManagedImapSettings.queryOptions({
+          input: { mailboxId: mailbox.id },
+        })
+      )
+    : undefined;
   if (mailbox.grantRole !== "manager") {
     await Promise.allSettled([emailApps]);
     return;

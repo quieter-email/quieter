@@ -94,12 +94,12 @@ export const useMailboxDetailViewState = (mailboxId: string) => {
       isBillingSuccess &&
       selectedMailbox !== null &&
       hasOrganizationAiAccess(billing, selectedMailbox.organizationId),
+    isAccessLoading: isManagedDataPending,
     isDetailPending:
       areMailboxesPending ||
       (shouldLoadManagedDetails &&
         managedMailboxQuery.isPending &&
-        !managedMailboxQuery.isFetchedAfterMount) ||
-      (selectedMailbox === null && isManagedDataPending),
+        !managedMailboxQuery.isFetchedAfterMount),
     managedMailboxQuery,
     mutations,
     organizations,

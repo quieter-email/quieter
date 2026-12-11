@@ -81,6 +81,7 @@ export const revokeManagedImapCredentialsForUsers = async (
 
 export const revokeLostManagedImapCredentialsForUsers = async (
   input: {
+    mailboxIds?: readonly string[];
     organizationId: string;
     reason: ManagedImapRevocationReason;
     revokedByUserId?: string | null;
@@ -90,6 +91,11 @@ export const revokeLostManagedImapCredentialsForUsers = async (
 ): Promise<number> => {
   const uniqueUserIds = [...new Set(input.userIds)];
   if (uniqueUserIds.length === 0) {
+    return 0;
+  }
+  const uniqueMailboxIds =
+    input.mailboxIds === undefined ? undefined : [...new Set(input.mailboxIds)];
+  if (uniqueMailboxIds !== undefined && uniqueMailboxIds.length === 0) {
     return 0;
   }
 
@@ -103,6 +109,9 @@ export const revokeLostManagedImapCredentialsForUsers = async (
       and(
         eq(managedImapCredential.organizationId, input.organizationId),
         inArray(managedImapCredential.userId, uniqueUserIds),
+        uniqueMailboxIds === undefined
+          ? undefined
+          : inArray(managedImapCredential.mailboxId, uniqueMailboxIds),
         isNull(managedImapCredential.revokedAt)
       )
     );

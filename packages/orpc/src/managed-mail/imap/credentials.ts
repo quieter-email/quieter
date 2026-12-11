@@ -3,6 +3,7 @@ import { randomUUID } from "node:crypto";
 import { ORPCError } from "@orpc/server";
 import type { DatabaseTransaction } from "@quieter/database/client";
 import { db } from "@quieter/database/client";
+import { lockOrganizationMailboxAccess } from "@quieter/database/mailbox-access-lock";
 import type { ManagedImapCredentialScope } from "@quieter/database/schema";
 import {
   mailbox,
@@ -10,12 +11,12 @@ import {
   managedImapSession,
   managedMailboxImapSettings,
   member,
+  user,
 } from "@quieter/database/schema";
-import { and, count, desc, eq, gt, isNull } from "drizzle-orm";
+import { and, count, desc, eq, gt, isNull, sql } from "drizzle-orm";
 
 import {
   getAuthorizedManagedMailbox,
-  lockOrganizationMailboxAccess,
   MAILBOX_PROVIDER_MANAGED,
 } from "../../mailbox/access";
 import { recordManagedImapAuditEvent } from "./audit";
@@ -185,19 +186,19 @@ const lockOptedInMailboxForCredentialWrite = async (
   };
 };
 
-const insertManagedImapCredential = async (
+const lockUserAndOrganizationMembership = async (
   tx: DatabaseTransaction,
-  input: {
-    credentialSecret: string;
-    label: string;
-    mailboxEmailAddress: string;
-    mailboxId: string;
-    now: Date;
-    organizationId: string;
-    scope: ManagedImapCredentialScope;
-    userId: string;
+  input: { organizationId: string; userId: string }
+): Promise<string | null> => {
+  const [lockedUser] = await tx
+    .select({ id: user.id })
+    .from(user)
+    .where(eq(user.id, input.userId))
+    .for("key share");
+  if (lockedUser === undefined) {
+    return null;
   }
-): Promise<ManagedImapIssuedCredential> => {
+
   const [membership] = await tx
     .select({ id: member.id })
     .from(member)
@@ -208,18 +209,30 @@ const insertManagedImapCredential = async (
       )
     )
     .for("key share");
-  if (membership === undefined) {
-    throw new ORPCError("NOT_FOUND", { message: "Managed mailbox not found." });
-  }
+  return membership?.id ?? null;
+};
 
+const insertManagedImapCredential = async (
+  tx: DatabaseTransaction,
+  input: {
+    credentialSecret: string;
+    label: string;
+    mailboxEmailAddress: string;
+    mailboxId: string;
+    memberId: string;
+    now: Date;
+    organizationId: string;
+    scope: ManagedImapCredentialScope;
+    userId: string;
+  }
+): Promise<ManagedImapIssuedCredential> => {
   const credentialId = randomUUID();
   const expiresAt = new Date(
     input.now.getTime() + DEFAULT_MANAGED_IMAP_CREDENTIAL_TTL_MS
   );
   const { lookupId, password, secret } = generateManagedImapPassword();
-  const secretVerifier = computeImapPasswordVerifier(
-    input.credentialSecret,
-    {
+  const secretVerifier = computeImapPasswordVerifier({
+    binding: {
       lookupId,
       mailboxEmailAddress: input.mailboxEmailAddress,
       mailboxId: input.mailboxId,
@@ -227,8 +240,9 @@ const insertManagedImapCredential = async (
       scope: input.scope,
       userId: input.userId,
     },
-    secret
-  );
+    rawSecret: secret,
+    secretKey: input.credentialSecret,
+  });
 
   await tx.insert(managedImapCredential).values({
     createdAt: input.now,
@@ -239,7 +253,7 @@ const insertManagedImapCredential = async (
     lookupId,
     mailboxEmailAddress: input.mailboxEmailAddress,
     mailboxId: input.mailboxId,
-    memberId: membership.id,
+    memberId: input.memberId,
     organizationId: input.organizationId,
     scope: input.scope,
     secretVerifier,
@@ -346,6 +360,15 @@ export const setManagedImapEnabled = async (input: {
       .where(eq(managedMailboxImapSettings.mailboxId, input.mailboxId))
       .for("update");
 
+    const memberId = await lockUserAndOrganizationMembership(tx, {
+      organizationId: authorized.organizationId,
+      userId: input.userId,
+    });
+    if (memberId === null) {
+      throw new ORPCError("NOT_FOUND", {
+        message: "Managed mailbox not found.",
+      });
+    }
     const liveAuthorized = await getAuthorizedManagedMailbox(
       { mailboxId: input.mailboxId, userId: input.userId },
       tx
@@ -463,7 +486,6 @@ export const createManagedImapCredential = async (input: {
     });
   }
 
-  const now = new Date();
   return await db.transaction(async (tx) => {
     const locked = await lockOptedInMailboxForCredentialWrite(tx, {
       mailboxId: input.mailboxId,
@@ -481,6 +503,26 @@ export const createManagedImapCredential = async (input: {
     const scope: ManagedImapCredentialScope =
       input.scope ?? (roleCanWrite ? "read_write" : "read_only");
 
+    const limitLockKey = JSON.stringify([
+      "managed-imap-credential-limit",
+      input.mailboxId,
+      input.userId,
+    ]);
+    await tx.execute(
+      sql`select pg_advisory_xact_lock(hashtextextended(${limitLockKey}, 0))`
+    );
+
+    const memberId = await lockUserAndOrganizationMembership(tx, {
+      organizationId: locked.organizationId,
+      userId: input.userId,
+    });
+    if (memberId === null) {
+      throw new ORPCError("NOT_FOUND", {
+        message: "Managed mailbox not found.",
+      });
+    }
+
+    const now = new Date();
     const [activeCount] = await tx
       .select({ total: count() })
       .from(managedImapCredential)
@@ -509,6 +551,7 @@ export const createManagedImapCredential = async (input: {
       label,
       mailboxEmailAddress: locked.normalizedEmailAddress,
       mailboxId: input.mailboxId,
+      memberId,
       now,
       organizationId: locked.organizationId,
       scope,
@@ -545,13 +588,21 @@ export const rotateManagedImapCredential = async (input: {
   }
   await assertMailboxEligible(mailboxState);
 
-  const now = new Date();
   return await db.transaction(async (tx) => {
     const locked = await lockOptedInMailboxForCredentialWrite(tx, {
       mailboxId: input.mailboxId,
       organizationId: mailboxState.organizationId,
       userId: input.userId,
     });
+    const memberId = await lockUserAndOrganizationMembership(tx, {
+      organizationId: locked.organizationId,
+      userId: input.userId,
+    });
+    if (memberId === null) {
+      throw new ORPCError("NOT_FOUND", {
+        message: "Managed mailbox not found.",
+      });
+    }
     const [existing] = await tx
       .select({
         expiresAt: managedImapCredential.expiresAt,
@@ -571,6 +622,7 @@ export const rotateManagedImapCredential = async (input: {
       )
       .for("update");
 
+    const now = new Date();
     if (
       existing === undefined ||
       existing.revokedAt !== null ||
@@ -591,6 +643,7 @@ export const rotateManagedImapCredential = async (input: {
       label: existing.label,
       mailboxEmailAddress: locked.normalizedEmailAddress,
       mailboxId: input.mailboxId,
+      memberId,
       now,
       organizationId: locked.organizationId,
       scope: nextScope,
@@ -649,8 +702,19 @@ export const revokeManagedImapCredential = async (input: {
   mailboxId: string;
   userId: string;
 }): Promise<{ credentialId: string; revoked: true }> => {
-  const now = new Date();
+  const { organizationId } = await getAuthorizedManagedMailbox(input);
   await db.transaction(async (tx) => {
+    await lockOrganizationMailboxAccess(tx, organizationId, "shared");
+    const [actor] = await tx
+      .select({ id: user.id })
+      .from(user)
+      .where(eq(user.id, input.userId))
+      .for("key share");
+    if (actor === undefined) {
+      throw new ORPCError("NOT_FOUND", {
+        message: "Managed mailbox not found.",
+      });
+    }
     const authorized = await getAuthorizedManagedMailbox(
       { mailboxId: input.mailboxId, userId: input.userId },
       tx
@@ -686,7 +750,7 @@ export const revokeManagedImapCredential = async (input: {
         revokedByUserId: input.userId,
         userId: existing.userId,
       },
-      now,
+      new Date(),
       tx
     );
   });

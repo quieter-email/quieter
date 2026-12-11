@@ -6,11 +6,11 @@ import {
   managedMailMessage,
 } from "@quieter/database/schema";
 import {
-  composeDraftInputSchema,
+  composeSaveDraftInputSchema,
   QUIETER_DRAFT_HEADER_NAMES,
 } from "@quieter/mail/compose/schema";
+import { extractMessageIds } from "@quieter/mail/message-id";
 import {
-  parseRawMailAttachments,
   parseRawMailMessage,
   parseRawMailSender,
 } from "@quieter/mail/raw-message";
@@ -21,9 +21,11 @@ import {
   getRawMailObjectReference,
   readRawMailObject,
 } from "../messages/raw-object";
+import { findManagedReplyThread } from "../messages/reply-thread";
 import type { ImapFolder, ImapMailboxActor } from "./folders";
 import {
   assertImapFolderAccess,
+  assertImapFolderCapacity,
   imapEntryMessageJoin,
   imapFolderCondition,
   maxImapMessageBytes,
@@ -36,34 +38,126 @@ const draftHeaderNames = new Set(
     header.toLowerCase()
   )
 );
+const maxImapHeaderBytes = 256 * 1024;
+
+const findMimeHeaderBoundary = (bytes: Buffer) => {
+  const lf = bytes.indexOf("\n\n");
+  const crlf = bytes.indexOf("\n\r\n");
+  const end = lf === -1 || (crlf !== -1 && crlf < lf) ? crlf : lf;
+  if (end === -1) {
+    return null;
+  }
+  return {
+    bodyStart: end + (end === crlf ? 3 : 2),
+    headerEnd: bytes[end - 1] === 13 ? end - 1 : end,
+  };
+};
 
 const stripPrivateDraftHeaders = (raw: Uint8Array) => {
   const bytes = Buffer.from(raw.buffer, raw.byteOffset, raw.byteLength);
-  const crlfEnd = bytes.indexOf("\r\n\r\n");
-  const headerEnd = crlfEnd === -1 ? bytes.indexOf("\n\n") : crlfEnd;
-  if (headerEnd === -1) {
-    throw new ORPCError("SERVICE_UNAVAILABLE", {
-      message: "Draft MIME is unavailable.",
+  const boundary = findMimeHeaderBoundary(bytes);
+  const headerEnd = boundary?.headerEnd ?? bytes.length;
+  if ((boundary?.bodyStart ?? headerEnd) > maxImapHeaderBytes) {
+    throw new ORPCError("PAYLOAD_TOO_LARGE", {
+      message: "Draft headers exceed the IMAP limit.",
     });
   }
-  const lineBreak = crlfEnd === -1 ? "\n" : "\r\n";
   const headers: string[] = [];
+  let removed = false;
   let visible = true;
   for (const line of bytes
     .subarray(0, headerEnd)
     .toString("latin1")
-    .split(lineBreak)) {
+    .split(/(?<=\n)/u)) {
     if (!/^[\t ]/u.test(line)) {
-      visible = !draftHeaderNames.has(line.split(":", 1)[0].toLowerCase());
+      visible = !draftHeaderNames.has(
+        line.split(":", 1)[0].trim().toLowerCase()
+      );
     }
     if (visible) {
       headers.push(line);
+    } else {
+      removed = true;
     }
   }
+  if (!removed) {
+    return bytes;
+  }
+  const visibleHeaders = headers.join("");
   return Buffer.concat([
-    Buffer.from(headers.join(lineBreak), "latin1"),
+    Buffer.from(
+      boundary === null
+        ? visibleHeaders
+        : visibleHeaders.replace(/\r?\n$/u, ""),
+      "latin1"
+    ),
     bytes.subarray(headerEnd),
   ]);
+};
+
+const readLegacyMessageHeaders = async (
+  mailboxId: string,
+  messageId: string
+) => {
+  const [record] = await db
+    .select({
+      bcc: managedMailMessage.bcc,
+      cc: managedMailMessage.cc,
+      from: managedMailMessage.from,
+      headers: managedMailMessage.headers,
+      inReplyTo: managedMailMessage.inReplyTo,
+      messageId: managedMailMessage.messageHeaderId,
+      references: managedMailMessage.references,
+      replyTo: managedMailMessage.replyTo,
+      sentAt: managedMailMessage.sentAt,
+      subject: managedMailMessage.subject,
+      to: managedMailMessage.to,
+    })
+    .from(managedMailMessage)
+    .where(
+      and(
+        eq(managedMailMessage.mailboxId, mailboxId),
+        eq(managedMailMessage.id, messageId)
+      )
+    );
+  if (record === undefined) {
+    throw new ORPCError("NOT_FOUND", { message: "Message not found." });
+  }
+  const headers = record.headers.filter(
+    ({ name, source }) => source !== "envelope" && /^[!-9;-~]+$/u.test(name)
+  );
+  const names = new Set(headers.map(({ name }) => name.toLowerCase()));
+  const storedFields = {
+    Bcc: record.bcc,
+    Cc: record.cc,
+    Date: record.sentAt.toUTCString(),
+    From: record.from,
+    "In-Reply-To": record.inReplyTo,
+    "Message-ID": record.messageId,
+    References: record.references,
+    "Reply-To": record.replyTo,
+    Subject: record.subject,
+    To: record.to,
+  };
+  for (const [name, value] of Object.entries(storedFields)) {
+    if (value !== null && !names.has(name.toLowerCase())) {
+      headers.push({ name, value });
+    }
+  }
+  const result = Buffer.from(
+    `${headers
+      .map(
+        ({ name, value }) =>
+          `${name}: ${value.replaceAll(/[\r\n]+[\t ]*/gu, " ")}\r\n`
+      )
+      .join("")}\r\n`
+  );
+  if (result.length > maxImapHeaderBytes) {
+    throw new ORPCError("PAYLOAD_TOO_LARGE", {
+      message: "Message headers exceed the IMAP limit.",
+    });
+  }
+  return result;
 };
 
 export const readImapMime = async (
@@ -73,6 +167,7 @@ export const readImapMime = async (
   assertImapFolderAccess(actor, input.folder);
   const [record] = await db
     .select({
+      id: managedMailMessage.id,
       rawObjectBucket: managedMailMessage.rawObjectBucket,
       rawObjectKey: managedMailMessage.rawObjectKey,
       rawObjectProvider: managedMailMessage.rawObjectProvider,
@@ -87,23 +182,30 @@ export const readImapMime = async (
     throw new ORPCError("NOT_FOUND", { message: "Message not found." });
   }
   if (getRawMailObjectReference(record) === null) {
+    if (input.headerOnly === true) {
+      const headers = await readLegacyMessageHeaders(
+        actor.mailboxId,
+        record.id
+      );
+      return input.folder === "Drafts"
+        ? stripPrivateDraftHeaders(headers)
+        : headers;
+    }
     throw new ORPCError("SERVICE_UNAVAILABLE", {
       message: "The original MIME for this message is unavailable.",
     });
   }
   if (input.headerOnly === true) {
     const prefix = Buffer.from(
-      await readRawMailObject(record, { prefixBytes: 256 * 1024 })
+      await readRawMailObject(record, { prefixBytes: maxImapHeaderBytes })
     );
-    const crlfEnd = prefix.indexOf("\r\n\r\n");
-    const lfEnd = crlfEnd === -1 ? prefix.indexOf("\n\n") : -1;
-    const length = crlfEnd === -1 ? lfEnd + 2 : crlfEnd + 4;
-    if (length <= 1) {
+    const boundary = findMimeHeaderBoundary(prefix);
+    if (boundary === null && prefix.length >= maxImapHeaderBytes) {
       throw new ORPCError("PAYLOAD_TOO_LARGE", {
         message: "Message headers exceed the IMAP limit or are malformed.",
       });
     }
-    const headers = prefix.subarray(0, length);
+    const headers = prefix.subarray(0, boundary?.bodyStart ?? prefix.length);
     return input.folder === "Drafts"
       ? stripPrivateDraftHeaders(headers)
       : headers;
@@ -120,12 +222,12 @@ export const readImapMime = async (
 };
 
 export const appendImapDraft = async (
-  actor: ImapMailboxActor,
+  actor: ImapMailboxActor & { emailAddress: string },
   input: {
     flags: string[];
     folder: ImapFolder;
     internalDate?: string;
-    mimeBase64: string;
+    mime: Uint8Array;
   },
   authorizeWrite: AuthorizeImapWrite
 ) => {
@@ -147,51 +249,62 @@ export const appendImapDraft = async (
       message: "This flag is not supported on drafts.",
     });
   }
-  const mime = Buffer.from(input.mimeBase64, "base64");
+  const { mime } = input;
   if (mime.length > maxImapMessageBytes) {
     throw new ORPCError("PAYLOAD_TOO_LARGE", {
       message: "Draft exceeds the IMAP append limit.",
     });
   }
+  const raw = stripPrivateDraftHeaders(mime);
   let message: Awaited<ReturnType<typeof parseRawMailMessage>>;
-  let attachments: Awaited<ReturnType<typeof parseRawMailAttachments>>;
   try {
-    [message, attachments] = await Promise.all([
-      parseRawMailMessage(mime),
-      parseRawMailAttachments(mime),
-    ]);
+    message = await parseRawMailMessage(raw, {
+      fallbackFrom: actor.emailAddress,
+    });
   } catch {
     throw new ORPCError("BAD_REQUEST", {
-      message: "Draft contains invalid MIME or is missing a sender.",
+      message: "Draft contains invalid MIME.",
     });
   }
 
   const sender = parseRawMailSender(message.from);
-  const assets = attachments.map((asset) => ({
+  if (sender === null) {
+    throw new ORPCError("BAD_REQUEST", {
+      message: "A draft must have one sender.",
+    });
+  }
+  const assets = message.attachments.map((asset) => ({
     contentId: asset.contentId,
-    file: new File([new Uint8Array(asset.content)], asset.fileName, {
-      type: asset.mimeType,
-    }),
     id: crypto.randomUUID(),
     isInline: asset.inline && asset.contentId !== undefined,
     mimeType: asset.mimeType,
     name: asset.fileName,
-    size: asset.content.byteLength,
+    size: asset.size,
   }));
-  const parsed = composeDraftInputSchema.safeParse({
+  const [messageHeaderId] = extractMessageIds(message.inReplyTo);
+  const references = extractMessageIds(message.references);
+  const referenceIds = [
+    ...new Set([...(messageHeaderId ? [messageHeaderId] : []), ...references]),
+  ];
+  const localId = crypto.randomUUID();
+  const parsed = composeSaveDraftInputSchema.safeParse({
     attachments: assets.filter(({ isInline }) => !isInline),
     bodyHtml: message.bodyHtml ?? "",
     bodyText: message.bodyText ?? "",
     inlineImages: assets.filter(({ isInline }) => isInline),
-    localId: crypto.randomUUID(),
+    localId,
     recipients: {
       bcc: message.bcc ?? "",
       cc: message.cc ?? "",
       to: message.to ?? "",
     },
+    replyContext:
+      referenceIds.length > 0
+        ? { messageHeaderId, references, threadId: localId }
+        : undefined,
     saveStatus: "saved",
-    senderAddress: sender?.address,
-    senderName: sender?.name,
+    senderAddress: sender.address,
+    senderName: sender.name,
     subject: message.subject ?? "",
     updatedAt: Date.now(),
   });
@@ -200,11 +313,21 @@ export const appendImapDraft = async (
       message: "Draft contains fields that cannot be saved.",
     });
   }
+  if (parsed.data.replyContext) {
+    const threadId = await findManagedReplyThread(db, {
+      mailboxId: actor.mailboxId,
+      referenceIds,
+    });
+    if (threadId !== null) {
+      parsed.data.replyContext.threadId = threadId;
+    }
+  }
   await prepareImapMailbox(actor.mailboxId);
   const result: { assigned?: { uid: number; uidValidity: number } } = {};
   await saveManagedDraft({
     authorizeWrite,
     draft: parsed.data,
+    importedMime: { bytes: raw, message },
     initialRead: flags.has("\\seen"),
     internalDate:
       input.internalDate === undefined
@@ -212,6 +335,7 @@ export const appendImapDraft = async (
         : new Date(input.internalDate),
     mailboxId: actor.mailboxId,
     onSaved: async (tx, messageId) => {
+      await assertImapFolderCapacity(tx, actor.mailboxId, "Drafts");
       const [entry] = await tx
         .update(managedImapEntry)
         .set({

@@ -60,11 +60,13 @@ import { z } from "zod";
 
 type EmailAppSettings = RouterOutputs["mail"]["getManagedImapSettings"];
 type AppPassword = EmailAppSettings["credentials"][number];
+type IssuedAppPassword = RouterOutputs["mail"]["createManagedImapCredential"];
 
-type PasswordStep =
+type PasswordStep = { username: string } & (
   | { kind: "create" }
   | { credential: AppPassword; kind: "replace" }
-  | { credential: AppPassword; kind: "reveal"; password: string };
+  | (IssuedAppPassword & { kind: "reveal" })
+);
 
 type Confirmation =
   | { credential: AppPassword; kind: "revoke" }
@@ -132,10 +134,12 @@ const ConnectionDetailRow = ({
 );
 
 const CreateAppPasswordForm = ({
+  canSubmit,
   errorMessage,
   isPending,
   onCreate,
 }: {
+  canSubmit: boolean;
   errorMessage: string | null;
   isPending: boolean;
   onCreate: (label: string) => void;
@@ -143,7 +147,9 @@ const CreateAppPasswordForm = ({
   const form = useForm({
     defaultValues: { label: "" },
     onSubmit: ({ value }) => {
-      onCreate(value.label.trim());
+      if (canSubmit && !isPending) {
+        onCreate(value.label.trim());
+      }
     },
     validationLogic: revalidateLogic(),
     validators: {
@@ -200,7 +206,12 @@ const CreateAppPasswordForm = ({
       </DialogBody>
       <DialogFooter>
         <DialogCloseButton disabled={isPending}>Cancel</DialogCloseButton>
-        <Button pending={isPending} pendingLabel="Creating…" type="submit">
+        <Button
+          disabled={!canSubmit}
+          pending={isPending}
+          pendingLabel="Creating…"
+          type="submit"
+        >
           Create password
         </Button>
       </DialogFooter>
@@ -287,6 +298,7 @@ const RevealedAppPassword = ({
 };
 
 const AppPasswordDialogContent = ({
+  canSubmit,
   errorMessage,
   isCreating,
   isReplacing,
@@ -294,8 +306,8 @@ const AppPasswordDialogContent = ({
   onCreate,
   onReplace,
   step,
-  username,
 }: {
+  canSubmit: boolean;
   errorMessage: string | null;
   isCreating: boolean;
   isReplacing: boolean;
@@ -303,11 +315,11 @@ const AppPasswordDialogContent = ({
   onCreate: (label: string) => void;
   onReplace: (credentialId: string) => void;
   step: PasswordStep;
-  username: string;
 }) => {
   if (step.kind === "create") {
     return (
       <CreateAppPasswordForm
+        canSubmit={canSubmit}
         errorMessage={errorMessage}
         isPending={isCreating}
         onCreate={onCreate}
@@ -334,6 +346,7 @@ const AppPasswordDialogContent = ({
         <DialogFooter>
           <DialogCloseButton disabled={isReplacing}>Cancel</DialogCloseButton>
           <Button
+            disabled={!canSubmit}
             onClick={() => {
               onReplace(step.credential.id);
             }}
@@ -353,27 +366,29 @@ const AppPasswordDialogContent = ({
       credential={step.credential}
       onClose={onClose}
       password={step.password}
-      username={username}
+      username={step.username}
     />
   );
 };
 
 const AppPasswordDialog = ({
+  canSubmit,
   invalidateSettings,
   mailboxId,
-  onStepChange,
+  onComplete,
+  onIssued,
   onOpenChange,
   open,
   step,
-  username,
 }: {
+  canSubmit: boolean;
   invalidateSettings: () => Promise<void>;
   mailboxId: string;
+  onComplete: () => void;
+  onIssued: (issued: IssuedAppPassword) => void;
   onOpenChange: (open: boolean) => void;
-  onStepChange: (step: PasswordStep | null) => void;
   open: boolean;
   step: PasswordStep | null;
-  username: string;
 }) => {
   // Both responses carry a secret, so neither stays in the mutation cache.
   const createMutation = useMutation({
@@ -385,9 +400,7 @@ const AppPasswordDialog = ({
     onSettled: () => {
       void invalidateSettings();
     },
-    onSuccess: ({ credential, password }) => {
-      onStepChange({ credential, kind: "reveal", password });
-    },
+    onSuccess: onIssued,
   });
   const replaceMutation = useMutation({
     ...orpc.mail.rotateManagedImapCredential.mutationOptions(),
@@ -398,9 +411,7 @@ const AppPasswordDialog = ({
     onSettled: () => {
       void invalidateSettings();
     },
-    onSuccess: ({ credential, password }) => {
-      onStepChange({ credential, kind: "reveal", password });
-    },
+    onSuccess: onIssued,
   });
   const isPending = createMutation.isPending || replaceMutation.isPending;
 
@@ -416,7 +427,7 @@ const AppPasswordDialog = ({
       }}
       onOpenChangeComplete={(isOpen) => {
         if (!isOpen) {
-          onStepChange(null);
+          onComplete();
           createMutation.reset();
           replaceMutation.reset();
         }
@@ -426,6 +437,7 @@ const AppPasswordDialog = ({
       <DialogContent className="w-[min(92vw,34rem)]">
         {step === null ? null : (
           <AppPasswordDialogContent
+            canSubmit={canSubmit}
             errorMessage={
               getDialogError(
                 createMutation.error,
@@ -434,7 +446,8 @@ const AppPasswordDialog = ({
               getDialogError(
                 replaceMutation.error,
                 "Could not replace app password. Please try again."
-              )
+              ) ??
+              (canSubmit ? null : "Email apps are currently unavailable.")
             }
             isCreating={createMutation.isPending}
             isReplacing={replaceMutation.isPending}
@@ -448,7 +461,6 @@ const AppPasswordDialog = ({
               replaceMutation.mutate({ credentialId, mailboxId });
             }}
             step={step}
-            username={username}
           />
         )}
       </DialogContent>
@@ -457,6 +469,7 @@ const AppPasswordDialog = ({
 };
 
 const EmailAppsConfirmation = ({
+  canSubmit,
   confirmation,
   errorMessage,
   isPending,
@@ -464,6 +477,7 @@ const EmailAppsConfirmation = ({
   onOpenChange,
   open,
 }: {
+  canSubmit: boolean;
   confirmation: Confirmation | null;
   errorMessage: string | null;
   isPending: boolean;
@@ -509,6 +523,7 @@ const EmailAppsConfirmation = ({
               Cancel
             </AlertDialogCloseButton>
             <Button
+              disabled={!canSubmit}
               onClick={() => {
                 onConfirm(confirmation);
               }}
@@ -691,18 +706,20 @@ const AppPasswordsCard = ({
   </SettingsCard>
 );
 
-const EmailAppsSettings = ({
+export const MailboxEmailAppsSettings = ({
+  isManager,
   mailboxId,
-  policyUnavailable,
-  settings,
 }: {
+  isManager: boolean;
   mailboxId: string;
-  policyUnavailable: boolean;
-  settings: EmailAppSettings;
 }) => {
   const queryClient = useQueryClient();
-  // Dialogs live above the rows: replacing a password swaps its row, which
-  // would otherwise unmount the dialog that is still showing the new secret.
+  const settingsQuery = useQuery({
+    ...orpc.mail.getManagedImapSettings.queryOptions({ input: { mailboxId } }),
+    refetchOnMount: "always",
+  });
+  const settings = settingsQuery.data;
+  // Keep the one-time reveal mounted independently of the settings query.
   const [passwordStep, setPasswordStep] = useState<PasswordStep | null>(null);
   const [isPasswordOpen, setIsPasswordOpen] = useState(false);
   const [dialogAttempt, setDialogAttempt] = useState(0);
@@ -743,8 +760,23 @@ const EmailAppsSettings = ({
       toast.success("App password revoked.");
     },
   });
+  const policyUnavailable = settings === undefined || settingsQuery.isError;
+  const canManage = !policyUnavailable && isManager && settings.canManage;
   const canConnect =
-    settings.enabled && settings.available && !policyUnavailable;
+    !policyUnavailable && settings.enabled && settings.available;
+  const canSubmitPassword =
+    canConnect &&
+    (passwordStep?.kind !== "replace" ||
+      settings.credentials.some(
+        (credential) => credential.id === passwordStep.credential.id
+      ));
+  const canConfirm =
+    !policyUnavailable &&
+    (confirmation?.kind === "turn-off"
+      ? canManage && settings.enabled
+      : settings.credentials.some(
+          (credential) => credential.id === confirmation?.credential.id
+        ));
   const openPasswordDialog = (step: PasswordStep) => {
     setDialogAttempt((previous) => previous + 1);
     setPasswordStep(step);
@@ -758,49 +790,91 @@ const EmailAppsSettings = ({
   };
 
   return (
-    <>
-      <EmailAppsAccessCard
-        isPending={enabledMutation.isPending}
-        onEnabledChange={(enabled) => {
-          if (enabled) {
-            enabledMutation.mutate({ enabled, mailboxId });
-            return;
+    <SettingsSection
+      anchor="email-apps"
+      description="Read this mailbox in another email app. Your mailbox role controls whether you can organize messages or edit drafts. Sending stays in quieter."
+      title="Email apps"
+    >
+      {settingsQuery.isError ? (
+        <SettingsErrorState
+          message={
+            settings === undefined
+              ? "Could not load email app settings."
+              : "Could not refresh email app settings."
           }
-          openConfirmation({ kind: "turn-off" });
-        }}
-        settings={
-          policyUnavailable
-            ? { ...settings, available: false, canManage: false }
-            : settings
-        }
-      />
-      {canConnect || settings.credentials.length > 0 ? (
-        <AppPasswordsCard
-          canConnect={canConnect}
-          credentials={settings.credentials}
-          disabled={policyUnavailable}
-          onCreate={() => {
-            openPasswordDialog({ kind: "create" });
-          }}
-          onReplace={(credential) => {
-            openPasswordDialog({ credential, kind: "replace" });
-          }}
-          onRevoke={(credential) => {
-            openConfirmation({ credential, kind: "revoke" });
+          onRetry={() => {
+            void settingsQuery.refetch();
           }}
         />
       ) : null}
+      {settings === undefined && !settingsQuery.isError ? (
+        <SettingsCard>
+          <SettingsLoadingState label="Loading email app settings" />
+        </SettingsCard>
+      ) : null}
+      {settings !== undefined && (
+        <>
+          <EmailAppsAccessCard
+            isPending={enabledMutation.isPending}
+            onEnabledChange={(enabled) => {
+              if (enabled) {
+                enabledMutation.mutate({ enabled, mailboxId });
+                return;
+              }
+              openConfirmation({ kind: "turn-off" });
+            }}
+            settings={{
+              ...settings,
+              available: !policyUnavailable && settings.available,
+              canManage,
+            }}
+          />
+          {canConnect || settings.credentials.length > 0 ? (
+            <AppPasswordsCard
+              canConnect={canConnect}
+              credentials={settings.credentials}
+              disabled={policyUnavailable}
+              onCreate={() => {
+                openPasswordDialog({
+                  kind: "create",
+                  username: settings.username,
+                });
+              }}
+              onReplace={(credential) => {
+                openPasswordDialog({
+                  credential,
+                  kind: "replace",
+                  username: settings.username,
+                });
+              }}
+              onRevoke={(credential) => {
+                openConfirmation({ credential, kind: "revoke" });
+              }}
+            />
+          ) : null}
+        </>
+      )}
       <AppPasswordDialog
+        canSubmit={canSubmitPassword}
         invalidateSettings={invalidateSettings}
         key={dialogAttempt}
         mailboxId={mailboxId}
+        onComplete={() => {
+          setPasswordStep(null);
+        }}
+        onIssued={(issued) => {
+          setPasswordStep((previous) =>
+            previous === null
+              ? null
+              : { ...issued, kind: "reveal", username: previous.username }
+          );
+        }}
         onOpenChange={setIsPasswordOpen}
-        onStepChange={setPasswordStep}
         open={isPasswordOpen}
         step={passwordStep}
-        username={settings.username}
       />
       <EmailAppsConfirmation
+        canSubmit={canConfirm}
         confirmation={confirmation}
         errorMessage={
           getDialogError(
@@ -810,7 +884,8 @@ const EmailAppsSettings = ({
           getDialogError(
             revokeMutation.error,
             "Could not revoke app password. Please try again."
-          )
+          ) ??
+          (canConfirm ? null : "This action is currently unavailable.")
         }
         isPending={enabledMutation.isPending || revokeMutation.isPending}
         onConfirm={(confirmed) => {
@@ -826,60 +901,6 @@ const EmailAppsSettings = ({
         onOpenChange={setIsConfirmationOpen}
         open={isConfirmationOpen}
       />
-    </>
-  );
-};
-
-export const MailboxEmailAppsSettings = ({
-  mailboxId,
-}: {
-  mailboxId: string;
-}) => {
-  const settingsQuery = useQuery({
-    ...orpc.mail.getManagedImapSettings.queryOptions({ input: { mailboxId } }),
-    refetchOnMount: "always",
-  });
-  let content = (
-    <SettingsCard>
-      <SettingsLoadingState label="Loading email app settings" />
-    </SettingsCard>
-  );
-  if (settingsQuery.data !== undefined) {
-    content = (
-      <>
-        {settingsQuery.isError ? (
-          <SettingsErrorState
-            message="Could not refresh email app settings."
-            onRetry={() => {
-              void settingsQuery.refetch();
-            }}
-          />
-        ) : null}
-        <EmailAppsSettings
-          mailboxId={mailboxId}
-          policyUnavailable={settingsQuery.isError}
-          settings={settingsQuery.data}
-        />
-      </>
-    );
-  } else if (settingsQuery.isError) {
-    content = (
-      <SettingsErrorState
-        message="Could not load email app settings."
-        onRetry={() => {
-          void settingsQuery.refetch();
-        }}
-      />
-    );
-  }
-
-  return (
-    <SettingsSection
-      anchor="email-apps"
-      description="Read this mailbox in another email app. Your mailbox role controls whether you can organize messages or edit drafts. Sending stays in quieter."
-      title="Email apps"
-    >
-      {content}
     </SettingsSection>
   );
 };

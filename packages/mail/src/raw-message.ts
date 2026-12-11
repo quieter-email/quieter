@@ -100,10 +100,12 @@ const formatAddress = (address: Address | undefined): string | undefined => {
 const normalizeBody = (value: string | undefined) => toOptionalTrimmed(value);
 
 export const parseRawMailMessage = async (
-  rawMessage: string | ArrayBuffer | Uint8Array | Buffer
+  rawMessage: string | ArrayBuffer | Uint8Array | Buffer,
+  { fallbackFrom }: { fallbackFrom?: string } = {}
 ): Promise<ParsedRawMailMessage> => {
   const email = await PostalMime.parse(rawMessage);
-  const from = formatAddress(email.from) ?? formatAddress(email.sender);
+  const from =
+    formatAddress(email.from) ?? formatAddress(email.sender) ?? fallbackFrom;
 
   if (from === undefined) {
     throw new Error("Mail message does not contain a sender.");

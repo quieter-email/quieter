@@ -22,11 +22,11 @@ const (
 )
 
 type searchWork struct {
-	ctx     context.Context
-	session *session
-	reads   int
-	bytes   int
-	slot    bool
+	ctx          context.Context
+	session      *session
+	contentReads int
+	bytes        int
+	slot         bool
 }
 
 type searchMessage struct {
@@ -101,7 +101,7 @@ func (s *session) Search(kind imapserver.NumKind, criteria *imap.SearchCriteria,
 		result.Count++
 		result.Max = number
 	}
-	if work.reads > 0 {
+	if work.slot {
 		if err := s.checkContentAccess(ctx); err != nil {
 			return nil, err
 		}
@@ -184,12 +184,38 @@ func (msg *searchMessage) matches(criteria *imap.SearchCriteria) (bool, error) {
 		if msg.Size != nil {
 			size = *msg.Size
 		} else {
-			if err := msg.load(); err != nil {
+			if err := msg.load("mime"); err != nil {
 				return false, err
 			}
 			size = msg.rawSize
 		}
 		if (criteria.Larger != 0 && size <= criteria.Larger) || (criteria.Smaller != 0 && size >= criteria.Smaller) {
+			return false, nil
+		}
+	}
+	hasSentDate := !criteria.SentSince.IsZero() || !criteria.SentBefore.IsZero()
+	if hasSentDate || len(criteria.Header) != 0 {
+		if err := msg.load("header"); err != nil {
+			return false, err
+		}
+	}
+	if hasSentDate {
+		header := mail.Header{Header: *msg.header}
+		date, err := header.Date()
+		if err != nil || !matchesDate(date, criteria.SentSince, criteria.SentBefore) {
+			return false, nil
+		}
+	}
+	for _, condition := range criteria.Header {
+		matched := false
+		for fields := msg.header.FieldsByKey(condition.Key); fields.Next(); {
+			value, _ := fields.Text()
+			if strings.Contains(strings.ToLower(value), condition.Value) {
+				matched = true
+				break
+			}
+		}
+		if !matched {
 			return false, nil
 		}
 	}
@@ -211,34 +237,11 @@ func (msg *searchMessage) matches(criteria *imap.SearchCriteria) (bool, error) {
 			}
 		}
 	}
-	if len(criteria.Header)+len(criteria.Body)+len(criteria.Text) == 0 && criteria.SentSince.IsZero() && criteria.SentBefore.IsZero() {
-		return true, nil
-	}
-	if err := msg.load(); err != nil {
-		return false, err
-	}
-	if !criteria.SentSince.IsZero() || !criteria.SentBefore.IsZero() {
-		header := mail.Header{Header: *msg.header}
-		date, err := header.Date()
-		if err != nil || !matchesDate(date, criteria.SentSince, criteria.SentBefore) {
-			return false, nil
-		}
-	}
-	for _, condition := range criteria.Header {
-		matched := false
-		for fields := msg.header.FieldsByKey(condition.Key); fields.Next(); {
-			value, _ := fields.Text()
-			if strings.Contains(strings.ToLower(value), condition.Value) {
-				matched = true
-				break
-			}
-		}
-		if !matched {
-			return false, nil
-		}
-	}
 	if len(criteria.Body)+len(criteria.Text) == 0 {
 		return true, nil
+	}
+	if err := msg.load("mime"); err != nil {
+		return false, err
 	}
 	if msg.text == nil {
 		msg.text = &searchText{}
@@ -259,12 +262,13 @@ func (msg *searchMessage) matches(criteria *imap.SearchCriteria) (bool, error) {
 	return true, nil
 }
 
-func (msg *searchMessage) load() error {
-	if msg.header != nil {
+func (msg *searchMessage) load(operation string) error {
+	fullContent := operation == "mime"
+	if msg.body != nil || (!fullContent && msg.header != nil) {
 		return nil
 	}
 	work := msg.work
-	if work.reads >= maxContentSearch || (msg.Size != nil && *msg.Size > int64(maxCommandMIMEBytes-work.bytes)) {
+	if fullContent && (work.contentReads >= maxContentSearch || (msg.Size != nil && *msg.Size > int64(maxCommandMIMEBytes-work.bytes))) {
 		return workLimit
 	}
 	if !work.slot {
@@ -275,26 +279,28 @@ func (msg *searchMessage) load() error {
 			return no("LIMIT", "Too many message transfers. Try again shortly.")
 		}
 	}
-	raw, err := work.session.messageMIME(work.ctx, msg.UID)
+	raw, err := work.session.messageContent(work.ctx, operation, msg.UID)
 	if err != nil {
 		return err
 	}
-	work.reads++
 	work.bytes += len(raw)
 	if work.bytes > maxCommandMIMEBytes {
 		return workLimit
 	}
-	msg.rawSize = int64(len(raw))
 	reader := bufio.NewReader(bytes.NewReader(raw))
 	header, err := textproto.ReadHeader(reader)
-	if err != nil {
+	if err != nil && err != io.EOF {
 		return invalidMIME
 	}
 	if err := (&mimeLimits{}).check(header, 1); err != nil {
 		return err
 	}
 	msg.header = &gomessage.Header{Header: header}
-	msg.body = reader
+	if fullContent {
+		work.contentReads++
+		msg.rawSize = int64(len(raw))
+		msg.body = reader
+	}
 	return nil
 }
 

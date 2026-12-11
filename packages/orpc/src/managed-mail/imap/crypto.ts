@@ -74,52 +74,52 @@ export const parseManagedImapSessionToken = (
   return { lookupId: groups.lookupId, secret: groups.secret };
 };
 
-export const computeImapPasswordVerifier = (
-  secretKey: string,
-  binding: ManagedImapPasswordBinding,
-  rawSecret: string
-): string =>
-  createHmac("sha256", secretKey)
+export const computeImapPasswordVerifier = (input: {
+  binding: ManagedImapPasswordBinding;
+  rawSecret: string;
+  secretKey: string;
+}): string =>
+  createHmac("sha256", input.secretKey)
     .update(IMAP_PASSWORD_DOMAIN)
     .update("\0")
-    .update(binding.lookupId)
+    .update(input.binding.lookupId)
     .update("\0")
-    .update(binding.userId)
+    .update(input.binding.userId)
     .update("\0")
-    .update(binding.organizationId)
+    .update(input.binding.organizationId)
     .update("\0")
-    .update(binding.mailboxId)
+    .update(input.binding.mailboxId)
     .update("\0")
-    .update(binding.mailboxEmailAddress)
+    .update(input.binding.mailboxEmailAddress)
     .update("\0")
-    .update(binding.scope)
+    .update(input.binding.scope)
     .update("\0")
-    .update(rawSecret)
+    .update(input.rawSecret)
     .digest("hex");
 
-export const computeImapSessionVerifier = (
-  secretKey: string,
-  binding: ManagedImapSessionBinding,
-  rawSecret: string
-): string =>
-  createHmac("sha256", secretKey)
+export const computeImapSessionVerifier = (input: {
+  binding: ManagedImapSessionBinding;
+  rawSecret: string;
+  secretKey: string;
+}): string =>
+  createHmac("sha256", input.secretKey)
     .update(IMAP_SESSION_DOMAIN)
     .update("\0")
-    .update(binding.lookupId)
+    .update(input.binding.lookupId)
     .update("\0")
-    .update(binding.credentialId)
+    .update(input.binding.credentialId)
     .update("\0")
-    .update(binding.userId)
+    .update(input.binding.userId)
     .update("\0")
-    .update(binding.organizationId)
+    .update(input.binding.organizationId)
     .update("\0")
-    .update(binding.mailboxId)
+    .update(input.binding.mailboxId)
     .update("\0")
-    .update(binding.mailboxEmailAddress)
+    .update(input.binding.mailboxEmailAddress)
     .update("\0")
-    .update(binding.scope)
+    .update(input.binding.scope)
     .update("\0")
-    .update(rawSecret)
+    .update(input.rawSecret)
     .digest("hex");
 
 export const timingSafeEqualHexDigest = (
@@ -138,33 +138,40 @@ export const timingSafeEqualHexDigest = (
   return actualValid && expectedValid && equal;
 };
 
-export const verifyImapPassword = (
-  secretKey: string,
-  binding: ManagedImapPasswordBinding,
-  rawSecret: string,
-  storedVerifier: string
-): boolean => {
-  const computed = computeImapPasswordVerifier(secretKey, binding, rawSecret);
-  return timingSafeEqualHexDigest(computed, storedVerifier);
+export const verifyImapPassword = (input: {
+  binding: ManagedImapPasswordBinding;
+  rawSecret: string;
+  secretKey: string;
+  storedVerifier: string;
+}): boolean => {
+  const computed = computeImapPasswordVerifier({
+    binding: input.binding,
+    rawSecret: input.rawSecret,
+    secretKey: input.secretKey,
+  });
+  return timingSafeEqualHexDigest(computed, input.storedVerifier);
 };
 
-export const verifyImapSessionToken = (
-  secretKey: string,
-  binding: ManagedImapSessionBinding,
-  rawSecret: string,
-  storedVerifier: string
-): boolean => {
-  const computed = computeImapSessionVerifier(secretKey, binding, rawSecret);
-  return timingSafeEqualHexDigest(computed, storedVerifier);
+export const verifyImapSessionToken = (input: {
+  binding: ManagedImapSessionBinding;
+  rawSecret: string;
+  secretKey: string;
+  storedVerifier: string;
+}): boolean => {
+  const computed = computeImapSessionVerifier({
+    binding: input.binding,
+    rawSecret: input.rawSecret,
+    secretKey: input.secretKey,
+  });
+  return timingSafeEqualHexDigest(computed, input.storedVerifier);
 };
 
-export const runDummyPasswordVerification = (
-  secretKey: string,
-  candidate: string
-): void => {
-  const computed = computeImapPasswordVerifier(
-    secretKey,
-    {
+export const runDummyPasswordVerification = (input: {
+  candidate: string;
+  secretKey: string;
+}): void => {
+  const computed = computeImapPasswordVerifier({
+    binding: {
       lookupId: "dummy-lookup-id0",
       mailboxEmailAddress: "dummy@invalid.example",
       mailboxId: "dummy-mailbox",
@@ -172,18 +179,18 @@ export const runDummyPasswordVerification = (
       scope: "read_only",
       userId: "dummy-user",
     },
-    candidate
-  );
+    rawSecret: input.candidate,
+    secretKey: input.secretKey,
+  });
   timingSafeEqualHexDigest(computed, DUMMY_DIGEST_HEX);
 };
 
-export const runDummySessionVerification = (
-  secretKey: string,
-  candidate: string
-): void => {
-  const computed = computeImapSessionVerifier(
-    secretKey,
-    {
+export const runDummySessionVerification = (input: {
+  candidate: string;
+  secretKey: string;
+}): void => {
+  const computed = computeImapSessionVerifier({
+    binding: {
       credentialId: "dummy-credential",
       lookupId: "dummy-lookup-id0",
       mailboxEmailAddress: "dummy@invalid.example",
@@ -192,7 +199,8 @@ export const runDummySessionVerification = (
       scope: "read_only",
       userId: "dummy-user",
     },
-    candidate
-  );
+    rawSecret: input.candidate,
+    secretKey: input.secretKey,
+  });
   timingSafeEqualHexDigest(computed, DUMMY_DIGEST_HEX);
 };

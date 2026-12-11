@@ -2,20 +2,20 @@ package main
 
 import (
 	"context"
-	"encoding/base64"
 	"errors"
 	"io"
-	"net/netip"
 	"regexp"
 	"slices"
-	"sort"
 	"strings"
 	"sync"
 	"time"
+	"unicode"
 
 	"github.com/emersion/go-imap/v2"
 	"github.com/emersion/go-imap/v2/imapserver"
 	"github.com/emersion/go-sasl"
+	"golang.org/x/text/cases"
+	"golang.org/x/text/language"
 )
 
 const idleRecheck = 10 * time.Second
@@ -25,7 +25,7 @@ type session struct {
 	conn   *imapserver.Conn
 	mail   *backend
 	limits *admission
-	peer   netip.Addr
+	peer   *admittedConn
 	token  string
 
 	// IDLE runs on a separate goroutine. Commands otherwise run serially.
@@ -46,7 +46,13 @@ var (
 	_ imapserver.SessionAppendLimit = (*session)(nil)
 )
 
-func (s *session) Close() error { return nil }
+func (s *session) Close() error {
+	defer s.limits.sessions.Done()
+	if s.token != "" {
+		_ = s.mail.call(context.WithoutCancel(s.ctx), request{Operation: "logout", SessionToken: s.token}, nil)
+	}
+	return nil
+}
 
 func (s *session) AuthenticateMechanisms() []string { return []string{"PLAIN"} }
 
@@ -55,11 +61,16 @@ func (s *session) Authenticate(mech string) (sasl.Server, error) {
 		return nil, no("CANNOT", "Authentication mechanism is unavailable")
 	}
 	server := sasl.NewPlainServer(func(identity, username, password string) error {
-		if identity != "" && identity != username {
-			if err := s.checkLoginBudget(); err != nil {
-				return err
+		if identity != "" {
+			lower := cases.Lower(language.Und)
+			// Match the backend's JavaScript trim, including BOM and excluding NEL.
+			space := func(r rune) bool { return (unicode.IsSpace(r) && r != '\u0085') || r == '\uFEFF' }
+			if lower.String(strings.TrimFunc(identity, space)) != lower.String(strings.TrimFunc(username, space)) {
+				if err := s.checkLoginBudget(); err != nil {
+					return err
+				}
+				return imapserver.ErrAuthFailed
 			}
-			return imapserver.ErrAuthFailed
 		}
 		return s.Login(username, password)
 	})
@@ -78,7 +89,7 @@ func (s plainServer) Next(response []byte) ([]byte, bool, error) {
 }
 
 func (s *session) checkLoginBudget() error {
-	if !s.limits.authenticate(s.peer) {
+	if !s.limits.authenticate(s.peer.ip) {
 		return no("LIMIT", "Too many authentication attempts. Try again shortly.")
 	}
 	return nil
@@ -104,7 +115,10 @@ func (s *session) Login(username, password string) error {
 
 func (s *session) call(ctx context.Context, input request, output any) error {
 	input.SessionToken = s.token
-	err := s.mail.call(ctx, input, output)
+	return s.commandError(s.mail.call(ctx, input, output))
+}
+
+func (s *session) commandError(err error) error {
 	if errors.Is(err, revoked) {
 		_ = s.conn.Bye("Mailbox access ended. Sign in again.")
 		return no("AUTHENTICATIONFAILED", "Mailbox access ended")
@@ -205,15 +219,28 @@ func (s *session) Unselect() error {
 	return nil
 }
 
-func (s *session) revision(ctx context.Context) (string, error) {
-	var result struct{ Revision string }
+type mailboxRevision struct {
+	Revision string
+	CanWrite *bool
+}
+
+func (s *session) revision(ctx context.Context) (mailboxRevision, error) {
+	var result mailboxRevision
 	if err := s.call(ctx, request{Operation: "revision"}, &result); err != nil {
-		return "", err
+		return mailboxRevision{}, err
 	}
 	if result.Revision == "" {
-		return "", unavailable
+		return mailboxRevision{}, unavailable
 	}
-	return result.Revision, nil
+	return result, nil
+}
+
+func (s *session) checkWriteAccess(canWrite bool) error {
+	if !canWrite && (!s.selected.readOnly || s.selected.folder == "Drafts") {
+		_ = s.conn.Bye("Mailbox permissions changed. Reconnect to refresh the folder.")
+		return readOnly
+	}
+	return nil
 }
 
 func (s *session) current(ctx context.Context) (snapshot, error) {
@@ -224,9 +251,8 @@ func (s *session) current(ctx context.Context) (snapshot, error) {
 	if err := s.checkUIDValidity(data); err != nil {
 		return snapshot{}, err
 	}
-	if !s.selected.readOnly && data.ReadOnly {
-		_ = s.conn.Bye("Mailbox permissions changed. Reconnect to refresh the folder.")
-		return snapshot{}, readOnly
+	if err := s.checkWriteAccess(!data.ReadOnly); err != nil {
+		return snapshot{}, err
 	}
 	return data, nil
 }
@@ -236,8 +262,11 @@ func (s *session) checkContentAccess(ctx context.Context) error {
 		_, err := s.current(ctx)
 		return err
 	}
-	_, err := s.revision(ctx)
-	return err
+	revision, err := s.revision(ctx)
+	if err != nil || revision.CanWrite == nil {
+		return err
+	}
+	return s.checkWriteAccess(*revision.CanWrite)
 }
 
 func (s *session) checkUIDValidity(data snapshot) error {
@@ -283,8 +312,11 @@ func (s *session) Idle(w *imapserver.UpdateWriter, stop <-chan struct{}) error {
 		if ctx.Err() != nil {
 			return nil
 		}
+		var response *imap.Error
 		if err == nil {
 			failedChecks = 0
+		} else if !errors.As(err, &response) {
+			return err
 		} else {
 			failedChecks++
 			if failedChecks >= 3 {
@@ -308,14 +340,28 @@ func (s *session) refresh(ctx context.Context, w *imapserver.UpdateWriter, allow
 	if err != nil {
 		return err
 	}
-	if s.selected == nil || (revision == s.selected.Revision && s.selected.folder != "Drafts") {
+	if s.selected == nil {
+		return nil
+	}
+	if revision.CanWrite != nil {
+		if err := s.checkWriteAccess(*revision.CanWrite); err != nil {
+			return err
+		}
+	}
+	if revision.Revision == s.selected.Revision && s.selected.folder != "Drafts" &&
+		(s.selected.readOnly || revision.CanWrite != nil) {
 		return nil
 	}
 	next, err := s.current(ctx)
 	if err != nil {
 		return err
 	}
-	return s.selected.reconcile(w, next, allowExpunge)
+	if err := s.selected.reconcile(w, next, allowExpunge); err != nil {
+		// A partial update may have changed the sequence numbers the client sees.
+		_ = s.peer.Close()
+		return err
+	}
+	return nil
 }
 
 func (folder *selection) reconcile(w *imapserver.UpdateWriter, next snapshot, allowExpunge bool) error {
@@ -404,7 +450,7 @@ func (s *session) List(w *imapserver.ListWriter, ref string, patterns []string, 
 		if options.ReturnChildren {
 			list.Attrs = append(list.Attrs, imap.MailboxAttrHasNoChildren)
 		}
-		if options.ReturnSubscribed && f.Subscribed {
+		if (options.ReturnSubscribed || options.SelectSubscribed) && f.Subscribed {
 			list.Attrs = append(list.Attrs, imap.MailboxAttrSubscribed)
 		}
 		if options.ReturnStatus != nil {
@@ -496,28 +542,32 @@ func (s *session) subscribe(folder string, subscribed bool) error {
 func (s *session) AppendLimit() uint32 { return maxAppendBytes }
 
 func (s *session) Append(folder string, literal imap.LiteralReader, options *imap.AppendOptions) (*imap.AppendData, error) {
+	size := literal.Size()
+	if size > maxAppendBytes {
+		return nil, tooBig
+	}
+	if size <= 0 {
+		return nil, bad("Expected a message literal")
+	}
+	select {
+	case s.mail.uploads <- struct{}{}:
+		defer func() { <-s.mail.uploads }()
+	default:
+		return nil, no("LIMIT", "Too many message uploads. Try again shortly.")
+	}
+	raw := make([]byte, size)
+	if _, err := io.ReadFull(literal, raw); err != nil {
+		return nil, no("UNAVAILABLE", "Message upload did not finish")
+	}
 	select {
 	case s.mail.mimeWork <- struct{}{}:
 		defer func() { <-s.mail.mimeWork }()
 	default:
 		return nil, no("LIMIT", "Too many message transfers. Try again shortly.")
 	}
-	if literal.Size() > maxAppendBytes {
-		return nil, tooBig
-	}
-	raw, err := io.ReadAll(literal)
+	data, err := s.mail.append(s.ctx, s.token, canonicalFolder(folder), raw, options)
 	if err != nil {
-		return nil, no("UNAVAILABLE", "Message upload did not finish")
-	}
-	encoded := base64.StdEncoding.EncodeToString(raw)
-	flags := canonicalFlags(options.Flags)
-	input := request{Operation: "append", Folder: canonicalFolder(folder), MIMEBase64: &encoded, Flags: &flags}
-	if !options.Time.IsZero() {
-		input.InternalDate = &options.Time
-	}
-	var data imap.AppendData
-	if err := s.call(s.ctx, input, &data); err != nil {
-		return nil, err
+		return nil, s.commandError(err)
 	}
 	if data.UIDValidity == 0 || data.UID == 0 {
 		return nil, unavailable
@@ -603,12 +653,4 @@ func matchesNumber(set imap.NumSet, seq uint32, uid imap.UID) bool {
 		return set.Contains(uid)
 	}
 	return false
-}
-
-func (data snapshot) messageIndex(uid imap.UID) int {
-	index := sort.Search(len(data.Messages), func(i int) bool { return data.Messages[i].UID >= uid })
-	if index == len(data.Messages) || data.Messages[index].UID != uid {
-		return -1
-	}
-	return index
 }

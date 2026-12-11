@@ -1,3 +1,5 @@
+import { setTimeout as delay } from "node:timers/promises";
+
 import { ORPCError } from "@orpc/server";
 import type { DatabaseTransaction } from "@quieter/database/client";
 import { db } from "@quieter/database/client";
@@ -55,9 +57,47 @@ export const assertImapFolderAccess = (
 };
 
 export const prepareImapMailbox = async (mailboxId: string) => {
-  await db.execute(
-    sql`select public.prepare_managed_imap_mailbox(${mailboxId})`
-  );
+  for (let attempt = 0; ; attempt += 1) {
+    try {
+      await db.execute(
+        sql`select public.prepare_managed_imap_mailbox(${mailboxId})`
+      );
+      return;
+    } catch (error) {
+      const cause = error instanceof Error ? error.cause : undefined;
+      if (
+        !(cause instanceof Error && "code" in cause && cause.code === "55P03")
+      ) {
+        throw error;
+      }
+      if (attempt === 2) {
+        throw new ORPCError("SERVICE_UNAVAILABLE", {
+          message: "The mailbox is busy. Try again shortly.",
+        });
+      }
+      await delay(50 * (attempt + 1));
+    }
+  }
+};
+
+export const assertImapFolderCapacity = async (
+  tx: DatabaseTransaction,
+  mailboxId: string,
+  folder: ImapFolder
+) => {
+  // The projection holds the mailbox revision lock until this transaction commits.
+  const [overflow] = await tx
+    .select({ uid: managedImapEntry.uid })
+    .from(managedImapEntry)
+    .where(imapFolderCondition(mailboxId, folder))
+    .orderBy(asc(managedImapEntry.uid))
+    .limit(1)
+    .offset(maxFolderMessages);
+  if (overflow !== undefined) {
+    throw new ORPCError("TOO_MANY_REQUESTS", {
+      message: "The destination folder is full.",
+    });
+  }
 };
 
 export const listImapFolders = async (actor: ImapMailboxActor) => {
@@ -119,8 +159,24 @@ export const readImapRevision = async (actor: ImapMailboxActor) => {
   if (record === undefined) {
     throw new ORPCError("UNAUTHORIZED");
   }
-  return { revision: String(record.revision) };
+  return { canWrite: actor.canWrite, revision: String(record.revision) };
 };
+
+export const imapMessageFlags = (
+  folder: ImapFolder,
+  state: {
+    answered: boolean;
+    deleted: boolean;
+    flagged: boolean;
+    isRead: boolean;
+  }
+) => [
+  ...(state.answered ? ["\\Answered"] : []),
+  ...(state.deleted ? ["\\Deleted"] : []),
+  ...(state.flagged ? ["\\Flagged"] : []),
+  ...(state.isRead ? ["\\Seen"] : []),
+  ...(folder === "Drafts" ? ["\\Draft"] : []),
+];
 
 export const selectImapSnapshot = async (
   tx: DatabaseTransaction,
@@ -174,13 +230,7 @@ export const selectImapSnapshot = async (
   }
   return {
     messages: records.map((record) => ({
-      flags: [
-        ...(record.answered ? ["\\Answered"] : []),
-        ...(record.deleted ? ["\\Deleted"] : []),
-        ...(record.flagged ? ["\\Flagged"] : []),
-        ...(record.isRead ? ["\\Seen"] : []),
-        ...(folder === "Drafts" ? ["\\Draft"] : []),
-      ],
+      flags: imapMessageFlags(folder, record),
       internalDate: record.internalDate.toISOString(),
       size: folder === "Drafts" ? null : record.size,
       uid: record.uid,

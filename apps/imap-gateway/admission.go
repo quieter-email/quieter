@@ -45,6 +45,30 @@ type admission struct {
 	active    int
 	byIP      map[netip.Addr]*clientLimits
 	nextSweep time.Time
+	draining  bool
+	sessions  sync.WaitGroup
+}
+
+func (a *admission) startSession() bool {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if a.draining {
+		return false
+	}
+	a.sessions.Add(1)
+	return true
+}
+
+func (a *admission) drainSessions() <-chan struct{} {
+	a.mu.Lock()
+	a.draining = true
+	a.mu.Unlock()
+	done := make(chan struct{})
+	go func() {
+		a.sessions.Wait()
+		close(done)
+	}()
+	return done
 }
 
 func (a *admission) connect(ip netip.Addr) bool {

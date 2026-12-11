@@ -31,6 +31,7 @@ import {
   resumeMailboxImportance,
 } from "@quieter/orpc/mail-importance";
 import { recoverMailSends } from "@quieter/orpc/mail-send";
+import { cleanupExpiredImapSessions } from "@quieter/orpc/managed-mail/imap/retention";
 import { retryPendingManagedVerificationCodes } from "@quieter/orpc/managed-mail/ingestion";
 import { processManagedRuleBackfills } from "@quieter/orpc/managed-mail/rule-backfills";
 import { backfillManagedSearchProjection } from "@quieter/orpc/managed-mail/search-backfill";
@@ -254,7 +255,10 @@ export const runMailMaintenance = async (
       break;
     }
     case "rate-limit-retention": {
-      await cleanupRateLimitBuckets();
+      await Promise.all([
+        cleanupRateLimitBuckets(),
+        cleanupExpiredImapSessions(),
+      ]);
       break;
     }
     case "generated-body-retention": {

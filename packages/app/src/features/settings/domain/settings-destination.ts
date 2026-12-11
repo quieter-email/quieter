@@ -62,21 +62,20 @@ export const canAccessTeamSettingsView = (
     (item) => item.view === view && "requiresOrganizationUpdate" in item
   );
 
+export const supportsBrowserSettings = () => appRuntime.platform !== "desktop";
+
 export const canAccessMailboxSettingsSection = (
   mailbox: Pick<Mailbox, "grantRole" | "provider">,
   section: MailboxSettingsSection
 ) => {
   if (section === "email-apps") {
-    return mailbox.provider === "managed";
+    return mailbox.provider === "managed" && supportsBrowserSettings();
   }
   return (
     mailbox.provider === "gmail" ||
     (mailbox.provider === "managed" && mailbox.grantRole === "manager")
   );
 };
-
-export const supportsCookiePreferences = () =>
-  appRuntime.platform !== "desktop";
 
 export const settingsTeamSection = (view: OrganizationSettingsView) => {
   if (view === "danger") {

@@ -144,3 +144,11 @@ export const verifyImapGatewayToken = (
   const matches = timingSafeEqual(actualDigest, expectedDigest);
   return configuredToken !== "" && candidate !== "" && matches;
 };
+
+export const isAuthenticatedImapGateway = (request: Request): boolean => {
+  const authorization = request.headers.get("authorization") ?? "";
+  return (
+    authorization.startsWith("Bearer ") &&
+    verifyImapGatewayToken(authorization.slice(7))
+  );
+};

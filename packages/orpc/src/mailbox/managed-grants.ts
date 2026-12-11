@@ -4,6 +4,7 @@ import { ORPCError } from "@orpc/server";
 import { db } from "@quieter/database/client";
 import type { DatabaseTransaction } from "@quieter/database/client";
 import { inboundMailDomainReady } from "@quieter/database/mail-domain-state";
+import { lockOrganizationMailboxAccess } from "@quieter/database/mailbox-access-lock";
 import {
   mailboxDepartureOwnerIds,
   managedMailboxSoleOwner,
@@ -32,7 +33,6 @@ import { assertOrganizationManager } from "../organization/divisions";
 import {
   getAuthorizedManagedMailbox,
   getStrongestMailboxGrantRole,
-  lockOrganizationMailboxAccess,
   MAILBOX_PROVIDER_MANAGED,
 } from "./access";
 import {

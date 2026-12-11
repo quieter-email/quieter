@@ -17,10 +17,39 @@ export const createHostedImap = (input: {
   ) {
     throw new Error("Hosted IMAP_HOST must be a DNS hostname without a port.");
   }
+  const credentialSecret = requireSecretResource(
+    secretResources,
+    "IMAP_CREDENTIAL_SECRET"
+  );
   const gatewayToken = requireSecretResource(
     secretResources,
     "IMAP_GATEWAY_TOKEN"
   );
+  const tlsCertificate = new sst.Secret("ImapTlsCertificate");
+  const tlsPrivateKey = new sst.Secret("ImapTlsPrivateKey");
+  const validatedSecrets = $resolve([
+    credentialSecret.value,
+    gatewayToken.value,
+    tlsCertificate.value,
+    tlsPrivateKey.value,
+  ]).apply(([credential, token, certificate, privateKey]) => {
+    if (!token?.trim() || /\s/u.test(token)) {
+      throw new Error(
+        "Set a non-empty ImapGatewayToken secret without whitespace before enabling hosted IMAP."
+      );
+    }
+    if (!credential?.trim()) {
+      throw new Error(
+        "Set the ImapCredentialSecret secret before enabling hosted IMAP."
+      );
+    }
+    if (!certificate?.trim() || !privateKey?.trim()) {
+      throw new Error(
+        "Set ImapTlsCertificate and ImapTlsPrivateKey before enabling hosted IMAP."
+      );
+    }
+    return true;
+  });
 
   const vpc = new sst.aws.Vpc("ManagedImapVpc", { az: 2 });
   const cluster = new sst.aws.Cluster("ManagedImapCluster", { vpc });
@@ -68,24 +97,15 @@ export const createHostedImap = (input: {
     cluster,
     cpu: "0.5 vCPU",
     environment: {
-      IMAP_BACKEND_URL: $resolve([backendOrigin, gatewayToken.value]).apply(
-        ([origin, secret]) => {
-          if (!secret?.trim()) {
-            throw new Error(
-              "Set the ImapGatewayToken secret before enabling hosted IMAP."
-            );
-          }
-          return new URL("/api/internal/imap", origin).href;
-        }
-      ),
+      // Leave 256 MiB of the 1024 MiB Fargate task for runtime overhead and 10 MiB MIME/APPEND bursts.
+      GOMEMLIMIT: "768MiB",
+      IMAP_BACKEND_URL: $util
+        .all([backendOrigin, validatedSecrets])
+        .apply(([origin]) => new URL("/api/internal/imap", origin).href),
       IMAP_LISTEN_ADDR: "0.0.0.0:1993",
     },
     image: { context: "apps/imap-gateway" },
-    link: [
-      gatewayToken,
-      new sst.Secret("ImapTlsCertificate"),
-      new sst.Secret("ImapTlsPrivateKey"),
-    ],
+    link: [gatewayToken, tlsCertificate, tlsPrivateKey],
     loadBalancer: {
       rules: [{ forward: "1993/tcp", listen: "993/tcp" }],
     },
@@ -99,6 +119,9 @@ export const createHostedImap = (input: {
         args.ingress = [];
       },
       service: (args) => {
+        args.deploymentMaximumPercent = 200;
+        args.deploymentMinimumHealthyPercent = 100;
+        args.healthCheckGracePeriodSeconds = 15;
         args.networkConfiguration = {
           assignPublicIp: true,
           securityGroups: [target.id],
@@ -111,6 +134,7 @@ export const createHostedImap = (input: {
         args.proxyProtocolV2 = false;
       },
     },
+    wait: true,
   });
   sst.cloudflare.dns({ proxy: false }).createRecord(
     "ManagedImap",

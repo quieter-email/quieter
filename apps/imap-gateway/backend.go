@@ -9,6 +9,7 @@ import (
 	"log"
 	"mime"
 	"net/http"
+	"sync"
 	"time"
 
 	"github.com/emersion/go-imap/v2"
@@ -22,6 +23,7 @@ const (
 	maxFolderSize    = 20_000
 	maxMutationUIDs  = 100
 	backendTimeout   = 12 * time.Second
+	logoutTimeout    = 2 * time.Second
 )
 
 type backend struct {
@@ -29,6 +31,10 @@ type backend struct {
 	client     *http.Client
 	requests   chan struct{}
 	mimeWork   chan struct{}
+	uploads    chan struct{}
+
+	logMu            sync.Mutex
+	tokenMismatchLog tokenBucket
 }
 
 type request struct {
@@ -42,8 +48,6 @@ type request struct {
 	UIDs         []imap.UID   `json:"uids,omitempty"`
 	Mode         string       `json:"mode,omitempty"`
 	Flags        *[]imap.Flag `json:"flags,omitempty"`
-	MIMEBase64   *string      `json:"mimeBase64,omitempty"`
-	InternalDate *time.Time   `json:"internalDate,omitempty"`
 	Subscribed   *bool        `json:"subscribed,omitempty"`
 }
 
@@ -70,9 +74,38 @@ type snapshot struct {
 }
 
 func (b *backend) call(ctx context.Context, input request, output any) error {
+	body, err := json.Marshal(input)
+	if err != nil {
+		return unavailable
+	}
+	return b.post(ctx, input.Operation, body, http.Header{"Content-Type": {"application/json"}}, output)
+}
+
+func (b *backend) append(ctx context.Context, token, folder string, raw []byte, options *imap.AppendOptions) (imap.AppendData, error) {
+	flags, err := json.Marshal(canonicalFlags(options.Flags))
+	if err != nil {
+		return imap.AppendData{}, unavailable
+	}
+	headers := make(http.Header)
+	headers.Set("Content-Type", "message/rfc822")
+	headers.Set("X-Quieter-IMAP-Session", token)
+	headers.Set("X-Quieter-IMAP-Folder", folder)
+	headers.Set("X-Quieter-IMAP-Flags", string(flags))
+	if !options.Time.IsZero() {
+		headers.Set("X-Quieter-IMAP-Internal-Date", options.Time.Format(time.RFC3339))
+	}
+	var data imap.AppendData
+	err = b.post(ctx, "append", raw, headers, &data)
+	return data, err
+}
+
+func (b *backend) post(ctx context.Context, operation string, body []byte, headers http.Header, output any) error {
 	timeout := backendTimeout
-	if input.Operation == "append" || input.Operation == "expunge" {
+	switch operation {
+	case "append", "expunge":
 		timeout = 45 * time.Second
+	case "logout":
+		timeout = logoutTimeout
 	}
 	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
@@ -83,17 +116,14 @@ func (b *backend) call(ctx context.Context, input request, output any) error {
 		return unavailable
 	}
 
-	body, err := json.Marshal(input)
-	if err != nil {
-		return unavailable
-	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, b.url, bytes.NewReader(body))
 	if err != nil {
 		return unavailable
 	}
+	req.Header = headers
 	req.Header.Set("Authorization", "Bearer "+b.token)
-	req.Header.Set("Content-Type", "application/json")
-	if input.Operation == "mime" || input.Operation == "header" {
+	raw, wantsMIME := output.(*[]byte)
+	if wantsMIME {
 		req.Header.Set("Accept", "message/rfc822")
 	} else {
 		req.Header.Set("Accept", "application/json")
@@ -101,29 +131,45 @@ func (b *backend) call(ctx context.Context, input request, output any) error {
 	res, err := b.client.Do(req)
 	if err != nil {
 		if ctx.Err() == nil || errors.Is(ctx.Err(), context.DeadlineExceeded) {
-			log.Printf("mail service request failed (operation=%s)", input.Operation)
+			log.Printf("mail service request failed (operation=%s)", operation)
 		}
 		return unavailable
 	}
 	defer res.Body.Close()
+	if res.StatusCode == http.StatusBadGateway {
+		b.logMu.Lock()
+		shouldLog := b.tokenMismatchLog.take(time.Now(), 1, time.Minute)
+		b.logMu.Unlock()
+		if shouldLog {
+			log.Print("mail service gateway authentication failed (HTTP 502)")
+		}
+	}
 	if res.StatusCode < 200 || res.StatusCode >= 300 {
 		_, _ = io.Copy(io.Discard, io.LimitReader(res.Body, 4096))
-		return backendError(input.Operation, res.StatusCode)
+		return backendError(operation, res.StatusCode)
+	}
+	if output == nil {
+		_, _ = io.Copy(io.Discard, io.LimitReader(res.Body, 4096))
+		return nil
 	}
 
-	if raw, ok := output.(*[]byte); ok {
+	if wantsMIME {
 		mediaType, _, mediaErr := mime.ParseMediaType(res.Header.Get("Content-Type"))
 		if mediaErr != nil || mediaType != "message/rfc822" {
 			return unavailable
 		}
-		if res.ContentLength > maxMIMEBytes {
+		maxBytes := int64(maxMIMEBytes)
+		if operation == "header" {
+			maxBytes = maxHeaderSize
+		}
+		if res.ContentLength > maxBytes {
 			return tooBig
 		}
-		*raw, err = io.ReadAll(io.LimitReader(res.Body, maxMIMEBytes+1))
+		*raw, err = io.ReadAll(io.LimitReader(res.Body, maxBytes+1))
 		if err != nil {
 			return unavailable
 		}
-		if len(*raw) > maxMIMEBytes {
+		if int64(len(*raw)) > maxBytes {
 			return tooBig
 		}
 		return nil
@@ -159,6 +205,8 @@ func bad(text string) *imap.Error {
 
 func backendError(operation string, status int) error {
 	switch status {
+	case http.StatusBadGateway:
+		return unavailable
 	case http.StatusUnauthorized:
 		if operation == "login" {
 			return imapserver.ErrAuthFailed

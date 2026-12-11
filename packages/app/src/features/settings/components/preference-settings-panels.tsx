@@ -12,7 +12,7 @@ import {
   setManagedDemoModeEnabled,
   useManagedDemoModeEnabled,
 } from "@quieter/app/features/settings/domain/managed-demo-mode-setting";
-import { supportsCookiePreferences } from "@quieter/app/features/settings/domain/settings-destination";
+import { supportsBrowserSettings } from "@quieter/app/features/settings/domain/settings-destination";
 import { Icon } from "@quieter/ui/icon";
 import { Switch, SwitchThumb } from "@quieter/ui/switch";
 
@@ -58,7 +58,7 @@ export const PreferencesSettingsPanel = () => {
             Loads external sender logos and message images for your account on
             this device. You can also load images for an individual message.
           </SettingsRow>
-          {supportsCookiePreferences() && (
+          {supportsBrowserSettings() && (
             <SettingsRow
               action={<ConsentPreferencesLink variant="button" />}
               anchor="cookie-and-analytics-preferences"

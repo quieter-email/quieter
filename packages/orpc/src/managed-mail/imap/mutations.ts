@@ -8,8 +8,10 @@ import {
   managedMailMessage,
   managedMailMessageLabel,
 } from "@quieter/database/schema";
+import { reportError } from "@quieter/observability";
 import { and, asc, eq, inArray, sql } from "drizzle-orm";
 
+import { supersedeLockedMailPlacement } from "../../mail/placement-supersession";
 import { publishMailboxChange } from "../../mailbox-changes";
 import { appendManagedMailboxContentChange } from "../changes";
 import { deleteManagedDraft } from "../messages/drafts";
@@ -17,11 +19,12 @@ import { patchManagedMessageState } from "../messages/service";
 import type { ImapFolder, ImapMailboxActor } from "./folders";
 import {
   assertImapFolderAccess,
+  assertImapFolderCapacity,
   imapEntryMessageJoin,
   imapFolderCondition,
   imapFolders,
+  imapMessageFlags,
   prepareImapMailbox,
-  readImapSnapshot,
 } from "./folders";
 
 export type AuthorizeImapWrite = (
@@ -92,11 +95,12 @@ export const storeImapFlags = async (
   };
 
   await prepareImapMailbox(actor.mailboxId);
-  const committed = await db.transaction(async (tx) => {
+  const result = await db.transaction(async (tx) => {
     const current = await authorizeWrite(tx);
     const records = await lockImapMessages(tx, current, folder, input.uids);
     const readIds: string[] = [];
     const unreadIds: string[] = [];
+    const messages: { flags: string[]; uid: number }[] = [];
     const changes: {
       kind: "message.labels";
       messageId: string;
@@ -109,6 +113,10 @@ export const storeImapFlags = async (
         flagged: updatedFlag("\\flagged", record.flagged),
       };
       const isRead = updatedFlag("\\seen", record.isRead);
+      messages.push({
+        flags: imapMessageFlags(folder, { ...state, isRead }),
+        uid: record.uid,
+      });
       const imapFlagsChanged =
         state.answered !== record.answered ||
         state.deleted !== record.deleted ||
@@ -149,15 +157,17 @@ export const storeImapFlags = async (
         });
       }
     }
-    return changes.length === 0
-      ? null
-      : await appendManagedMailboxContentChange(tx, {
-          changes,
-          mailboxId: current.mailboxId,
-        });
+    const committed =
+      changes.length === 0
+        ? null
+        : await appendManagedMailboxContentChange(tx, {
+            changes,
+            mailboxId: current.mailboxId,
+          });
+    return { committed, messages };
   });
-  await publishMailboxChange(committed);
-  return await readImapSnapshot(actor, folder);
+  await publishMailboxChange(result.committed);
+  return { messages: result.messages };
 };
 
 export const transferImapMessages = async (
@@ -284,6 +294,16 @@ export const transferImapMessages = async (
       }
     }
 
+    if (changes.length > 0) {
+      await assertImapFolderCapacity(tx, current.mailboxId, destination);
+      if (input.move) {
+        await supersedeLockedMailPlacement(tx, {
+          mailboxId: current.mailboxId,
+          provider: "managed",
+          threadIds: [...new Set(changes.map(({ threadId }) => threadId))],
+        });
+      }
+    }
     const assigned = await tx
       .select({ id: managedImapEntry.messageId, uid: managedImapEntry.uid })
       .from(managedImapEntry)
@@ -357,6 +377,12 @@ export const expungeImapMessages = async (
       patch: { mailboxState: "trash" },
       userId: current.userId,
     });
+    await assertImapFolderCapacity(tx, current.mailboxId, "Trash");
+    await supersedeLockedMailPlacement(tx, {
+      mailboxId: current.mailboxId,
+      provider: "managed",
+      threadIds: [...new Set(marked.map(({ threadId }) => threadId))],
+    });
     const changed = await appendManagedMailboxContentChange(tx, {
       changes: marked.map(({ id, threadId }) => ({
         kind: "message.labels",
@@ -371,28 +397,41 @@ export const expungeImapMessages = async (
   const removed: number[] = [];
   if (folder === "Drafts") {
     for (const record of result.marked) {
-      const { deleted } = await deleteManagedDraft({
-        authorizeWrite,
-        baseRevision: record.updatedAt.toISOString(),
-        canDelete: async (tx, messageId) => {
-          const [current] = await tx
-            .select({ deleted: managedImapEntry.deleted })
-            .from(managedImapEntry)
-            .where(
-              and(
-                imapFolderCondition(actor.mailboxId, folder, [record.uid]),
-                eq(managedImapEntry.messageId, messageId)
+      try {
+        const { deleted } = await deleteManagedDraft({
+          authorizeWrite,
+          baseRevision: record.updatedAt.toISOString(),
+          canDelete: async (tx, messageId) => {
+            const [current] = await tx
+              .select({ deleted: managedImapEntry.deleted })
+              .from(managedImapEntry)
+              .where(
+                and(
+                  imapFolderCondition(actor.mailboxId, folder, [record.uid]),
+                  eq(managedImapEntry.messageId, messageId)
+                )
               )
-            )
-            .for("update");
-          return current?.deleted;
-        },
-        draftId: record.providerMessageId,
-        mailboxId: actor.mailboxId,
-        userId: actor.userId,
-      });
-      if (deleted) {
-        removed.push(record.uid);
+              .for("update");
+            return current?.deleted ?? false;
+          },
+          draftId: record.providerMessageId,
+          mailboxId: actor.mailboxId,
+          userId: actor.userId,
+        });
+        if (deleted) {
+          removed.push(record.uid);
+        }
+      } catch (error) {
+        if (removed.length === 0) {
+          throw error;
+        }
+        let failureStatus = 503;
+        if (error instanceof ORPCError && error.status < 500) {
+          failureStatus = error.status;
+        } else {
+          reportError(error, { operation: "managed-imap:expunge" });
+        }
+        return { failureStatus, uids: removed };
       }
     }
   } else {

@@ -42,15 +42,27 @@ func matchingUIDs(matches []selectedMessage) []imap.UID {
 	return uids
 }
 
-func (s *session) changeFlags(ctx context.Context, uids []imap.UID, mode string, flags []imap.Flag) (snapshot, error) {
-	var data snapshot
-	if err := s.call(ctx, request{Operation: "store", Folder: s.selected.folder, UIDs: uids, Mode: mode, Flags: &flags}, &data); err != nil {
-		return snapshot{}, err
+func (s *session) changeFlags(ctx context.Context, uids []imap.UID, mode string, flags []imap.Flag) (map[imap.UID][]imap.Flag, error) {
+	var result struct {
+		Messages []struct {
+			UID   imap.UID
+			Flags []imap.Flag
+		}
 	}
-	if err := data.validate(); err != nil {
-		return snapshot{}, err
+	if err := s.call(ctx, request{Operation: "store", Folder: s.selected.folder, UIDs: uids, Mode: mode, Flags: &flags}, &result); err != nil {
+		return nil, err
 	}
-	return data, s.checkUIDValidity(data)
+	if result.Messages == nil || len(result.Messages) > len(uids) {
+		return nil, unavailable
+	}
+	updated := make(map[imap.UID][]imap.Flag, len(result.Messages))
+	for _, msg := range result.Messages {
+		if _, duplicate := updated[msg.UID]; duplicate || !slices.Contains(uids, msg.UID) || !validFlags(msg.Flags) {
+			return nil, unavailable
+		}
+		updated[msg.UID] = msg.Flags
+	}
+	return updated, nil
 }
 
 func (s *session) Store(w *imapserver.FetchWriter, set imap.NumSet, flags *imap.StoreFlags, _ *imap.StoreOptions) error {
@@ -78,28 +90,48 @@ func (s *session) Store(w *imapserver.FetchWriter, set imap.NumSet, flags *imap.
 	default:
 		return bad("Unsupported flag operation")
 	}
-	updated, err := s.changeFlags(s.ctx, matchingUIDs(matches), mode, canonicalFlags(flags.Flags))
+	requested := canonicalFlags(flags.Flags)
+	updated, err := s.changeFlags(s.ctx, matchingUIDs(matches), mode, requested)
 	if err != nil {
 		return err
 	}
 	_, uidCommand := set.(imap.UIDSet)
 	for _, msg := range matches {
-		if index := updated.messageIndex(msg.UID); index >= 0 {
-			newFlags := updated.Messages[index].Flags
-			if !flags.Silent {
-				response := w.CreateMessage(msg.seq)
-				if uidCommand {
-					response.WriteUID(msg.UID)
-				}
-				response.WriteFlags(newFlags)
-				if err := response.Close(); err != nil {
-					return err
-				}
-			}
-			s.selected.Messages[msg.seq-1].Flags = newFlags
+		newFlags, found := updated[msg.UID]
+		if !found {
+			continue
 		}
+		known := &s.selected.Messages[msg.seq-1]
+		if !flags.Silent || !sameFlags(newFlags, expectedStoreFlags(known.Flags, requested, flags.Op)) {
+			response := w.CreateMessage(msg.seq)
+			if uidCommand {
+				response.WriteUID(msg.UID)
+			}
+			response.WriteFlags(newFlags)
+			if err := response.Close(); err != nil {
+				return err
+			}
+		}
+		known.Flags = newFlags
 	}
 	return nil
+}
+
+func expectedStoreFlags(known, requested []imap.Flag, op imap.StoreFlagsOp) []imap.Flag {
+	expected := make([]imap.Flag, 0, len(known)+len(requested))
+	for _, flag := range known {
+		if flag == imap.FlagDraft || op == imap.StoreFlagsAdd || (op == imap.StoreFlagsDel && !hasFlag(requested, flag)) {
+			expected = append(expected, flag)
+		}
+	}
+	if op != imap.StoreFlagsDel {
+		for _, flag := range requested {
+			if !hasFlag(expected, flag) {
+				expected = append(expected, flag)
+			}
+		}
+	}
+	return expected
 }
 
 func (s *session) Copy(set imap.NumSet, dest string) (*imap.CopyData, error) {
@@ -180,19 +212,59 @@ func (s *session) Expunge(w *imapserver.ExpungeWriter, set *imap.UIDSet) error {
 	if s.selected.readOnly || data.ReadOnly {
 		return readOnly
 	}
-	input := request{Operation: "expunge", Folder: s.selected.folder}
-	if set != nil {
-		matches, err := s.selected.matching(data, *set, maxMutationUIDs)
-		if err != nil || len(matches) == 0 {
+	if s.selected.folder == "Trash" {
+		return nil
+	}
+	var uids []imap.UID
+	if set == nil {
+		for _, msg := range data.Messages {
+			if hasFlag(msg.Flags, imap.FlagDeleted) {
+				uids = append(uids, msg.UID)
+			}
+		}
+	} else {
+		matches, err := s.selected.matching(data, *set, maxFolderSize)
+		if err != nil {
 			return err
 		}
-		input.UIDs = matchingUIDs(matches)
+		for _, msg := range matches {
+			if hasFlag(msg.Flags, imap.FlagDeleted) {
+				uids = append(uids, msg.UID)
+			}
+		}
 	}
-	var result struct{ UIDs []imap.UID }
-	if err := s.call(s.ctx, input, &result); err != nil {
-		return err
+	batchSize := 500
+	if s.selected.folder == "Drafts" {
+		batchSize = 32
 	}
-	return s.selected.remove(result.UIDs, w.WriteExpunge)
+	// go-imap passes a zero writer for CLOSE and unselects only on success.
+	closing := *w == (imapserver.ExpungeWriter{})
+	for batch := range slices.Chunk(uids, batchSize) {
+		var result struct {
+			UIDs          []imap.UID
+			FailureStatus int
+		}
+		input := request{Operation: "expunge", Folder: s.selected.folder, UIDs: batch}
+		if err := s.call(s.ctx, input, &result); err != nil {
+			return err
+		}
+		for _, uid := range result.UIDs {
+			if !slices.Contains(batch, uid) {
+				return unavailable
+			}
+		}
+		if closing {
+			if len(result.UIDs) > 0 {
+				s.selected.Revision = ""
+			}
+		} else if err := s.selected.remove(result.UIDs, w.WriteExpunge); err != nil {
+			return err
+		}
+		if result.FailureStatus != 0 {
+			return s.commandError(backendError("expunge", result.FailureStatus))
+		}
+	}
+	return nil
 }
 
 func (sel *selection) remove(uids []imap.UID, write func(uint32) error) error {

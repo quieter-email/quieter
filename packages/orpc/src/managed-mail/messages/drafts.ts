@@ -22,6 +22,7 @@ import {
   parseRawMailAttachments,
   parseRawMailMessage,
 } from "@quieter/mail/raw-message";
+import type { ParsedRawMailMessage } from "@quieter/mail/raw-message";
 import { reportError } from "@quieter/observability";
 import { and, asc, eq, inArray, sql } from "drizzle-orm";
 import type { z } from "zod";
@@ -164,6 +165,7 @@ const assertPrivateDraftContext = async (
 export const saveManagedDraft = async (input: {
   authorizeWrite?: (tx: DatabaseTransaction) => Promise<unknown>;
   draft: ComposeDraftInput;
+  importedMime?: { bytes: Uint8Array; message: ParsedRawMailMessage };
   initialRead?: boolean;
   internalDate?: Date;
   onSaved?: (tx: DatabaseTransaction, messageId: string) => Promise<void>;
@@ -274,14 +276,20 @@ export const saveManagedDraft = async (input: {
   const now = new Date(
     Math.max(Date.now(), (existing?.updatedAt.getTime() ?? 0) + 1)
   );
-  const raw = new TextEncoder().encode(
-    await buildMimeMessage(draft, {
-      from: resolveMailSender(selectedMailbox, draft.senderName, senderAddress),
-      includeQuieterDraftHeaders: true,
-      replyTo,
-      sentAt: now,
-    })
-  );
+  const raw =
+    input.importedMime?.bytes ??
+    new TextEncoder().encode(
+      await buildMimeMessage(draft, {
+        from: resolveMailSender(
+          selectedMailbox,
+          draft.senderName,
+          senderAddress
+        ),
+        includeQuieterDraftHeaders: true,
+        replyTo,
+        sentAt: now,
+      })
+    );
   if (
     existing !== undefined &&
     draft.baseRevision !== existing.updatedAt.toISOString()
@@ -355,7 +363,8 @@ export const saveManagedDraft = async (input: {
       message: "This draft changed elsewhere. Reopen it before saving again.",
     });
   }
-  const parsed = await parseRawMailMessage(raw);
+  const parsed =
+    input.importedMime?.message ?? (await parseRawMailMessage(raw));
   const object = await storeRawMailObject(raw);
   const savedAttachments = parsed.attachments.map((attachment, partIndex) => ({
     ...attachment,
@@ -370,6 +379,8 @@ export const saveManagedDraft = async (input: {
   const renderedBodyText = parsed.bodyHtml
     ? createRenderedMailBodyText(parsed.bodyHtml)
     : "";
+  const importedDate = input.importedMime?.message.date;
+  const importedYear = importedDate?.getUTCFullYear() ?? 0;
   const values = {
     bcc: draft.recipients.bcc || null,
     bccNormalized: normalizeManagedSearchValue(draft.recipients.bcc),
@@ -381,7 +392,6 @@ export const saveManagedDraft = async (input: {
     fromNormalized: normalizeManagedSearchValue(parsed.from),
     headers: parsed.headers,
     inReplyTo: draft.replyContext?.messageHeaderId ?? null,
-    isRead: input.initialRead ?? true,
     mailboxState: "draft" as const,
     rawObjectBucket: object.bucket,
     rawObjectKey: object.key,
@@ -389,14 +399,17 @@ export const saveManagedDraft = async (input: {
     rawSizeBytes: raw.byteLength,
     references: (draft.replyContext?.references.join(" ") ?? "") || null,
     renderedBodyText,
-    replyTo: replyTo ?? null,
+    replyTo: (input.importedMime ? parsed.replyTo : replyTo) ?? null,
     searchText: createManagedMessageSearchText({
       bodyText: parsed.bodyText,
       renderedBodyText,
       snippet: parsed.snippet,
       subject: draft.subject,
     }),
-    sentAt: now,
+    sentAt:
+      importedDate !== undefined && importedYear >= 1 && importedYear <= 9999
+        ? importedDate
+        : now,
     snippet: parsed.snippet ?? null,
     subject: draft.subject || null,
     threadId,
@@ -412,6 +425,7 @@ export const saveManagedDraft = async (input: {
         createdAt: input.internalDate ?? now,
         direction: "outbound",
         id: messageId,
+        isRead: input.initialRead ?? true,
         mailboxId,
         providerMessageId: draftId,
       });
@@ -531,22 +545,19 @@ export const deleteManagedDraft = async (input: {
           "The original draft is no longer available. Check Sent before trying again.",
       });
     }
-    if (
-      existing !== undefined &&
-      input.baseRevision !== existing.updatedAt.toISOString()
-    ) {
-      throw new ORPCError("CONFLICT", {
-        data: { draftConflict: true },
-        message:
-          "This draft changed elsewhere. Reopen it before deleting again.",
-      });
-    }
     if (existing !== undefined) {
       if (
         input.canDelete !== undefined &&
         !(await input.canDelete(tx, existing.id))
       ) {
         return { committed: null, deleted: undefined, skipped: true };
+      }
+      if (input.baseRevision !== existing.updatedAt.toISOString()) {
+        throw new ORPCError("CONFLICT", {
+          data: { draftConflict: true },
+          message:
+            "This draft changed elsewhere. Reopen it before deleting again.",
+        });
       }
       const [pendingSend] = await tx
         .select({ id: organizationMailSendIdempotency.id })

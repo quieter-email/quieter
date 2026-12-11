@@ -14,6 +14,8 @@ import {
   ORPC_BATCH_MAX_SIZE,
 } from "@quieter/orpc/batching";
 
+import { isAuthenticatedImapGateway } from "./managed-mail/imap/config";
+
 const fallbackRateLimitBuckets = new Map<
   string,
   { count: number; expiresAt: number }
@@ -156,6 +158,9 @@ export const getRequestRateLimit = async (request: Request) => {
     (isRead && !requiresPreAuthReadLimit) ||
     request.method === "OPTIONS" ||
     pathname === "/api/auth/polar/webhooks" ||
+    (pathname === "/api/internal/imap" &&
+      request.method === "POST" &&
+      isAuthenticatedImapGateway(request)) ||
     pathname === "/api/internal/mail-snooze" ||
     pathname === "/api/internal/scheduled-send"
   ) {

@@ -1,5 +1,6 @@
 import { AppProviders } from "@quieter/app/components/app-providers";
 import { LoadingPage } from "@quieter/app/components/loading-page";
+import { supportsBrowserSettings } from "@quieter/app/features/settings/domain/settings-destination";
 import { authClient } from "@quieter/app/lib/auth";
 import { toastError } from "@quieter/app/lib/error-toast";
 import { getSafeAuthReturnTo } from "@quieter/app/lib/return-to";
@@ -163,7 +164,13 @@ const inboxRoute = createRoute({
 });
 
 const settingsRoute = createRoute({
-  validateSearch: zodValidator(settingsSearchSchema),
+  validateSearch: zodValidator(
+    settingsSearchSchema.transform((search) =>
+      search.section === "email-apps" && !supportsBrowserSettings()
+        ? { ...search, section: "" }
+        : search
+    )
+  ),
   component: lazyRouteComponent(
     async () =>
       await import("@quieter/app/features/settings/components/settings-route-component"),

@@ -28,6 +28,7 @@ export const MailboxDetailSettingsView = ({
     detailManagedDivisions,
     detailManagedMembers,
     hasAutomationAccess,
+    isAccessLoading,
     isDetailPending,
     managedMailboxQuery,
     mutations,
@@ -62,6 +63,7 @@ export const MailboxDetailSettingsView = ({
           ""
         }
         hasAutomationAccess={hasAutomationAccess}
+        isAccessLoading={isAccessLoading}
         isContentManager={isContentManager}
         mailboxId={mailboxId}
         managedMailboxQuery={managedMailboxQuery}

@@ -5,7 +5,7 @@ RETURNS public.managed_imap_folder_name
 LANGUAGE sql IMMUTABLE STRICT SET search_path = ''
 RETURN (CASE WHEN placement <> 'draft' AND direction = 'outbound' AND starts_with(provider_message_id, 'draft:') THEN NULL ELSE CASE placement
   WHEN 'draft' THEN 'Drafts'
-  WHEN 'done' THEN 'Archive'
+  WHEN 'done' THEN CASE direction WHEN 'inbound' THEN 'Archive' ELSE 'Sent' END
   WHEN 'spam' THEN 'Spam'
   WHEN 'trash' THEN 'Trash'
   WHEN 'active' THEN CASE direction WHEN 'inbound' THEN 'INBOX' ELSE 'Sent' END
@@ -19,8 +19,8 @@ BEGIN
     RETURN;
   END IF;
 
-  -- A writer with an uncommitted placement cannot slip past the first UID allocation.
-  PERFORM pg_advisory_xact_lock(hashtextextended('quieter:imap:' || target_mailbox_id, 0));
+  -- Share the mailbox revision lock already used by the placement writer.
+  PERFORM 1 FROM public.mailbox WHERE id = target_mailbox_id FOR NO KEY UPDATE;
   IF EXISTS (SELECT 1 FROM public."managedImapFolder" WHERE "mailboxId" = target_mailbox_id) THEN
     RETURN;
   END IF;
@@ -60,12 +60,12 @@ BEGIN
   target_folder := public.managed_imap_folder_for(NEW.direction, NEW."mailboxState", NEW."providerMessageId");
   IF TG_OP = 'UPDATE' AND NEW."mailboxId" = OLD."mailboxId"
     AND target_folder IS NOT DISTINCT FROM public.managed_imap_folder_for(OLD.direction, OLD."mailboxState", OLD."providerMessageId")
-    AND (target_folder <> 'Drafts' OR (NEW."rawObjectProvider", NEW."rawObjectBucket", NEW."rawObjectKey", NEW."s3Bucket", NEW."s3Key")
+    AND (target_folder IS DISTINCT FROM 'Drafts' OR (NEW."rawObjectProvider", NEW."rawObjectBucket", NEW."rawObjectKey", NEW."s3Bucket", NEW."s3Key")
       IS NOT DISTINCT FROM (OLD."rawObjectProvider", OLD."rawObjectBucket", OLD."rawObjectKey", OLD."s3Bucket", OLD."s3Key")) THEN
     RETURN NEW;
   END IF;
 
-  PERFORM pg_advisory_xact_lock(hashtextextended('quieter:imap:' || NEW."mailboxId", 0));
+  PERFORM 1 FROM public.mailbox WHERE id = NEW."mailboxId" FOR NO KEY UPDATE;
   IF TG_OP = 'UPDATE' THEN
     DELETE FROM public."managedImapEntry" WHERE "messageId" = OLD.id
     RETURNING answered, flagged INTO was_answered, was_flagged;

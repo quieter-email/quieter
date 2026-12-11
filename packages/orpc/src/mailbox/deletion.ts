@@ -1,4 +1,5 @@
 import { db } from "@quieter/database/client";
+import { lockOrganizationMailboxAccess } from "@quieter/database/mailbox-access-lock";
 import type { ManagedMailRawObjectProvider } from "@quieter/database/schema";
 import {
   mailbox,
@@ -19,8 +20,13 @@ export const deleteManagedMailbox = async (input: {
   mailboxId: string;
   userId: string;
 }) => {
+  const { organizationId } = await getAuthorizedManagedMailbox({
+    ...input,
+    requiredRoles: ["manager"],
+  });
   const { recipientUserIds: recipients, ...result } = await db.transaction(
     async (tx) => {
+      await lockOrganizationMailboxAccess(tx, organizationId);
       await tx
         .select({ id: mailbox.id })
         .from(mailbox)

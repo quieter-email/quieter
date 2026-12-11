@@ -3,18 +3,21 @@ import { randomUUID } from "node:crypto";
 import { ORPCError } from "@orpc/server";
 import type { DatabaseExecutor } from "@quieter/database/client";
 import { db } from "@quieter/database/client";
+import { lockOrganizationMailboxAccess } from "@quieter/database/mailbox-access-lock";
 import type { ManagedImapRevocationReason } from "@quieter/database/schema";
 import {
   mailbox,
   managedImapCredential,
   managedImapSession,
   managedMailboxImapSettings,
+  member,
+  user,
 } from "@quieter/database/schema";
+import { reportError } from "@quieter/observability";
 import { and, eq, isNull } from "drizzle-orm";
 
 import {
   getAuthorizedManagedMailbox,
-  lockOrganizationMailboxAccess,
   MAILBOX_PROVIDER_MANAGED,
 } from "../../mailbox/access";
 import { recordManagedImapAuditEvent } from "./audit";
@@ -43,6 +46,7 @@ import type { ManagedImapIneligibleReason } from "./eligibility";
 export type ManagedImapSessionAuthorization = {
   canWrite: boolean;
   credentialId: string;
+  emailAddress: string;
   mailboxId: string;
   organizationId: string;
   userId: string;
@@ -143,12 +147,16 @@ const failAuth = async (
     message?: string;
   } = {}
 ): Promise<never> => {
-  await recordManagedImapAuditEvent({
-    ...options.context,
-    eventType: "auth_failed",
-    outcome: "denied",
-    reason,
-  });
+  try {
+    await recordManagedImapAuditEvent({
+      ...options.context,
+      eventType: "auth_failed",
+      outcome: "denied",
+      reason,
+    });
+  } catch (error) {
+    reportError(error, { operation: "managed-imap:audit-auth-failed" });
+  }
   throw new ORPCError(options.code ?? "UNAUTHORIZED", {
     message: options.message ?? "Invalid IMAP credentials.",
   });
@@ -165,15 +173,19 @@ const denySession = async (
   }
 ): Promise<never> => {
   if (!options.transactional) {
-    await recordManagedImapAuditEvent(
-      {
-        ...options.context,
-        eventType: "session_denied",
-        outcome: "denied",
-        reason,
-      },
-      options.database
-    );
+    try {
+      await recordManagedImapAuditEvent(
+        {
+          ...options.context,
+          eventType: "session_denied",
+          outcome: "denied",
+          reason,
+        },
+        options.database
+      );
+    } catch (error) {
+      reportError(error, { operation: "managed-imap:audit-session-denied" });
+    }
   }
   throw new ORPCError(options.code ?? "UNAUTHORIZED", {
     message: options.message ?? "Invalid IMAP session.",
@@ -215,15 +227,16 @@ const loadSessionRecord = async (
     return row ?? null;
   }
 
-  // Lock organization mailbox access -> settings -> credential -> session in
-  // canonical order with shared locks, leaving the mailbox row unlocked so
-  // journal writes never upgrade its lock.
+  // Lock organization mailbox access -> settings -> user -> member ->
+  // credential -> session in canonical order so membership/user deletion
+  // cascades never deadlock, leaving the mailbox row unlocked for journal writes.
   const [pointer] = await database
     .select({
       credentialId: managedImapSession.credentialId,
       id: managedImapSession.id,
       mailboxId: managedImapSession.mailboxId,
       organizationId: managedImapSession.organizationId,
+      userId: managedImapSession.userId,
     })
     .from(managedImapSession)
     .where(eq(managedImapSession.lookupId, lookupId))
@@ -243,6 +256,29 @@ const loadSessionRecord = async (
     .from(managedMailboxImapSettings)
     .where(eq(managedMailboxImapSettings.mailboxId, pointer.mailboxId))
     .for("share");
+
+  const [lockedUser] = await database
+    .select({ id: user.id })
+    .from(user)
+    .where(eq(user.id, pointer.userId))
+    .for("key share");
+  if (lockedUser === undefined) {
+    return null;
+  }
+
+  const [lockedMember] = await database
+    .select({ id: member.id })
+    .from(member)
+    .where(
+      and(
+        eq(member.organizationId, pointer.organizationId),
+        eq(member.userId, pointer.userId)
+      )
+    )
+    .for("key share");
+  if (lockedMember === undefined) {
+    return null;
+  }
 
   const [credential] = await database
     .select()
@@ -292,7 +328,10 @@ export const loginManagedImap = async (input: {
   const username = normalizeImapUsername(input.username);
   const parsedPassword = parseManagedImapPassword(input.password);
   if (username === "" || parsedPassword === null) {
-    runDummyPasswordVerification(runtime.credentialSecret, input.password);
+    runDummyPasswordVerification({
+      candidate: input.password,
+      secretKey: runtime.credentialSecret,
+    });
     return await failAuth("invalid_credentials");
   }
 
@@ -312,10 +351,10 @@ export const loginManagedImap = async (input: {
     .limit(1);
 
   if (record === undefined) {
-    runDummyPasswordVerification(
-      runtime.credentialSecret,
-      parsedPassword.secret
-    );
+    runDummyPasswordVerification({
+      candidate: parsedPassword.secret,
+      secretKey: runtime.credentialSecret,
+    });
     return await failAuth("invalid_credentials");
   }
 
@@ -328,12 +367,12 @@ export const loginManagedImap = async (input: {
   };
 
   if (
-    !verifyImapPassword(
-      runtime.credentialSecret,
-      credential,
-      parsedPassword.secret,
-      credential.secretVerifier
-    )
+    !verifyImapPassword({
+      binding: credential,
+      rawSecret: parsedPassword.secret,
+      secretKey: runtime.credentialSecret,
+      storedVerifier: credential.secretVerifier,
+    })
   ) {
     return await failAuth("invalid_credentials", { context });
   }
@@ -435,6 +474,32 @@ export const loginManagedImap = async (input: {
       .where(eq(managedMailboxImapSettings.mailboxId, credential.mailboxId))
       .for("share");
 
+    const [lockedUser] = await tx
+      .select({ id: user.id })
+      .from(user)
+      .where(eq(user.id, credential.userId))
+      .for("key share");
+
+    const [lockedMember] =
+      lockedUser === undefined
+        ? []
+        : await tx
+            .select({ id: member.id })
+            .from(member)
+            .where(
+              and(
+                eq(member.organizationId, credential.organizationId),
+                eq(member.userId, credential.userId)
+              )
+            )
+            .for("key share");
+
+    if (lockedUser === undefined || lockedMember === undefined) {
+      throw new ORPCError("UNAUTHORIZED", {
+        message: "Invalid IMAP credentials.",
+      });
+    }
+
     const [lockedCredential] = await tx
       .select()
       .from(managedImapCredential)
@@ -457,8 +522,8 @@ export const loginManagedImap = async (input: {
       !lockedSettings?.enabled ||
       lockedCredential === undefined ||
       lockedCredential.revokedAt !== null ||
-      lockedCredential.expiresAt <= now ||
       currentMailbox === undefined ||
+      currentMailbox.provider !== MAILBOX_PROVIDER_MANAGED ||
       currentMailbox.organizationId !== credential.organizationId ||
       normalizeImapUsername(currentMailbox.emailAddress) !==
         lockedCredential.mailboxEmailAddress ||
@@ -470,21 +535,41 @@ export const loginManagedImap = async (input: {
       });
     }
 
-    const sessionExpiresAt = new Date(
-      Math.min(
-        now.getTime() + DEFAULT_MANAGED_IMAP_SESSION_TTL_MS,
-        lockedCredential.expiresAt.getTime()
-      )
+    const liveEligibility = await evaluateManagedImapEligibility(
+      {
+        emailAddress: currentMailbox.emailAddress,
+        organizationId: credential.organizationId,
+        status: currentMailbox.status,
+      },
+      { database: tx, transactional: true }
     );
-    if (sessionExpiresAt <= now) {
+    if (!liveEligibility.eligible) {
+      throw new ORPCError("FORBIDDEN", {
+        message: INELIGIBLE_IMAP_MESSAGES[liveEligibility.reason],
+      });
+    }
+
+    const issuedAt = new Date();
+    if (lockedCredential.expiresAt <= issuedAt) {
       throw new ORPCError("UNAUTHORIZED", {
         message: "Invalid IMAP credentials.",
       });
     }
 
-    const tokenVerifier = computeImapSessionVerifier(
-      runtime.credentialSecret,
-      {
+    const sessionExpiresAt = new Date(
+      Math.min(
+        issuedAt.getTime() + DEFAULT_MANAGED_IMAP_SESSION_TTL_MS,
+        lockedCredential.expiresAt.getTime()
+      )
+    );
+    if (sessionExpiresAt <= issuedAt) {
+      throw new ORPCError("UNAUTHORIZED", {
+        message: "Invalid IMAP credentials.",
+      });
+    }
+
+    const tokenVerifier = computeImapSessionVerifier({
+      binding: {
         credentialId: lockedCredential.id,
         lookupId,
         mailboxEmailAddress: lockedCredential.mailboxEmailAddress,
@@ -493,15 +578,16 @@ export const loginManagedImap = async (input: {
         scope: lockedCredential.scope,
         userId: credential.userId,
       },
-      secret
-    );
+      rawSecret: secret,
+      secretKey: runtime.credentialSecret,
+    });
 
     await tx.insert(managedImapSession).values({
-      createdAt: now,
+      createdAt: issuedAt,
       credentialId: lockedCredential.id,
       expiresAt: sessionExpiresAt,
       id: sessionId,
-      lastUsedAt: now,
+      lastUsedAt: issuedAt,
       lookupId,
       mailboxEmailAddress: lockedCredential.mailboxEmailAddress,
       mailboxId: credential.mailboxId,
@@ -513,7 +599,7 @@ export const loginManagedImap = async (input: {
 
     await tx
       .update(managedImapCredential)
-      .set({ lastUsedAt: now })
+      .set({ lastUsedAt: issuedAt })
       .where(eq(managedImapCredential.id, lockedCredential.id));
 
     await recordManagedImapAuditEvent(
@@ -545,14 +631,17 @@ export const authorizeManagedImapSession = async (
   if (!runtime.available) {
     return await denySession("boot_disabled", {
       ...baseDeny,
-      code: "SERVICE_UNAVAILABLE",
+      code: "UNAUTHORIZED",
       message: "IMAP access is currently unavailable.",
     });
   }
 
   const parsedToken = parseManagedImapSessionToken(input.sessionToken);
   if (parsedToken === null) {
-    runDummySessionVerification(runtime.credentialSecret, input.sessionToken);
+    runDummySessionVerification({
+      candidate: input.sessionToken,
+      secretKey: runtime.credentialSecret,
+    });
     return await denySession("invalid_session", baseDeny);
   }
 
@@ -562,7 +651,10 @@ export const authorizeManagedImapSession = async (
     transactional && input.requireWrite === true
   );
   if (record === null) {
-    runDummySessionVerification(runtime.credentialSecret, parsedToken.secret);
+    runDummySessionVerification({
+      candidate: parsedToken.secret,
+      secretKey: runtime.credentialSecret,
+    });
     return await denySession("invalid_session", baseDeny);
   }
 
@@ -576,12 +668,12 @@ export const authorizeManagedImapSession = async (
   };
 
   if (
-    !verifyImapSessionToken(
-      runtime.credentialSecret,
-      session,
-      parsedToken.secret,
-      session.tokenVerifier
-    )
+    !verifyImapSessionToken({
+      binding: session,
+      rawSecret: parsedToken.secret,
+      secretKey: runtime.credentialSecret,
+      storedVerifier: session.tokenVerifier,
+    })
   ) {
     return await denySession("invalid_session", { ...baseDeny, context });
   }
@@ -698,6 +790,7 @@ export const authorizeManagedImapSession = async (
   return {
     canWrite,
     credentialId: credential.id,
+    emailAddress: authorized.emailAddress,
     mailboxId: session.mailboxId,
     organizationId: session.organizationId,
     userId: session.userId,
@@ -714,7 +807,10 @@ export const revokeManagedImapSession = async (
   }
   const parsedToken = parseManagedImapSessionToken(input.sessionToken);
   if (parsedToken === null) {
-    runDummySessionVerification(runtime.credentialSecret, input.sessionToken);
+    runDummySessionVerification({
+      candidate: input.sessionToken,
+      secretKey: runtime.credentialSecret,
+    });
     return { revoked: false };
   }
 
@@ -726,17 +822,20 @@ export const revokeManagedImapSession = async (
     .limit(1);
 
   if (session === undefined) {
-    runDummySessionVerification(runtime.credentialSecret, parsedToken.secret);
+    runDummySessionVerification({
+      candidate: parsedToken.secret,
+      secretKey: runtime.credentialSecret,
+    });
     return { revoked: false };
   }
 
   if (
-    !verifyImapSessionToken(
-      runtime.credentialSecret,
-      session,
-      parsedToken.secret,
-      session.tokenVerifier
-    )
+    !verifyImapSessionToken({
+      binding: session,
+      rawSecret: parsedToken.secret,
+      secretKey: runtime.credentialSecret,
+      storedVerifier: session.tokenVerifier,
+    })
   ) {
     return { revoked: false };
   }

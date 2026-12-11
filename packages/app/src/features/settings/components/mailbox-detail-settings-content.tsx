@@ -18,6 +18,7 @@ import {
   SettingsSection,
   settingsSurfaceVariants,
 } from "@quieter/app/features/settings/components/settings-layout";
+import { canAccessMailboxSettingsSection } from "@quieter/app/features/settings/domain/settings-destination";
 import { toastError } from "@quieter/app/lib/error-toast";
 import type { RouterOutputs } from "@quieter/orpc";
 import { Button } from "@quieter/ui/button";
@@ -145,8 +146,9 @@ export const MailboxDetailSettingsContent = ({
 
       {managedSettings}
 
-      {mailbox.provider === "managed" && (
+      {canAccessMailboxSettingsSection(mailbox, "email-apps") && (
         <MailboxEmailAppsSettings
+          isManager={isManagedManager}
           key={`email-apps-${mailbox.id}`}
           mailboxId={mailbox.id}
         />

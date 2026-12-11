@@ -111,21 +111,31 @@ func structure(rawHeader textproto.Header, body io.Reader, parent string, depth 
 	if part.Encoding == "" {
 		part.Encoding = "7bit"
 	}
-	counter := &countedBody{Reader: body, countLines: primary == "text" || embeddedMessage(media)}
+	counter := &countedBody{Reader: body, countLines: primary == "text"}
 	if embeddedMessage(media) {
-		reader := bufio.NewReader(counter)
+		entity, err := gomessage.New(header, counter)
+		if err != nil {
+			_, _ = io.Copy(io.Discard, counter)
+			return opaqueBodyStructure(counter.size), nil
+		}
+		decoded := &countedBody{Reader: entity.Body, countLines: true}
+		reader := bufio.NewReader(decoded)
 		embedded, err := textproto.ReadHeader(reader)
 		if err != nil {
-			_, _ = io.Copy(io.Discard, reader)
+			_, _ = io.Copy(io.Discard, counter)
 			return opaqueBodyStructure(counter.size), nil
 		}
 		child, err := structure(embedded, reader, "", depth+1, limits)
 		if err != nil {
 			return nil, err
 		}
-		_, _ = io.Copy(io.Discard, reader)
+		_, decodeErr := io.Copy(io.Discard, reader)
+		_, _ = io.Copy(io.Discard, counter)
+		if decodeErr != nil {
+			return opaqueBodyStructure(counter.size), nil
+		}
 		part.MessageRFC822 = &imap.BodyStructureMessageRFC822{
-			Envelope: imapserver.ExtractEnvelope(embedded), BodyStructure: child, NumLines: counter.lines,
+			Envelope: imapserver.ExtractEnvelope(embedded), BodyStructure: child, NumLines: decoded.lines,
 		}
 	} else {
 		_, _ = io.Copy(io.Discard, counter)

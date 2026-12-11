@@ -1,5 +1,4 @@
 import { ORPCError } from "@orpc/server";
-import type { DatabaseExecutor } from "@quieter/database/client";
 import { db } from "@quieter/database/client";
 import type { MailboxGrantRole } from "@quieter/database/schema";
 import {
@@ -15,19 +14,6 @@ import { and, eq, isNull, sql } from "drizzle-orm";
 
 export const MAILBOX_PROVIDER_GMAIL = "gmail" as const;
 export const MAILBOX_PROVIDER_MANAGED = "managed" as const;
-
-export const lockOrganizationMailboxAccess = async (
-  database: Pick<DatabaseExecutor, "execute">,
-  organizationId: string,
-  mode: "exclusive" | "shared" = "exclusive"
-) => {
-  const key = JSON.stringify(["organization-mailbox-access", organizationId]);
-  await database.execute(
-    mode === "shared"
-      ? sql`select pg_advisory_xact_lock_shared(hashtextextended(${key}, 0))`
-      : sql`select pg_advisory_xact_lock(hashtextextended(${key}, 0))`
-  );
-};
 
 const mailboxRoleRank: Record<MailboxGrantRole, number> = {
   manager: 3,

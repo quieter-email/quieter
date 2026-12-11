@@ -5,10 +5,12 @@ import (
 	"bytes"
 	"context"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/emersion/go-imap/v2"
 	"github.com/emersion/go-imap/v2/imapserver"
+	gomessage "github.com/emersion/go-message"
 	"github.com/emersion/go-message/textproto"
 )
 
@@ -86,14 +88,13 @@ func (s *session) Fetch(w *imapserver.FetchWriter, set imap.NumSet, options *ima
 			if !fetchHeader && (readCount == maxContentFetchMessages || (msg.Size != nil && *msg.Size > int64(maxCommandMIMEBytes-readBytes))) {
 				return workLimit
 			}
-			var raw []byte
-			var err error
+			operation := "mime"
 			if fetchHeader {
-				err = s.call(ctx, request{Operation: "header", Folder: s.selected.folder, UID: msg.UID}, &raw)
+				operation = "header"
 			} else {
-				raw, err = s.messageMIME(ctx, msg.UID)
 				readCount++
 			}
+			raw, err := s.messageContent(ctx, operation, msg.UID)
 			if err != nil {
 				return err
 			}
@@ -115,11 +116,11 @@ func (s *session) Fetch(w *imapserver.FetchWriter, set imap.NumSet, options *ima
 			if err != nil {
 				return err
 			}
-			index := updated.messageIndex(msg.UID)
-			if index < 0 {
+			newFlags, found := updated[msg.UID]
+			if !found {
 				continue
 			}
-			msg.Flags = updated.Messages[index].Flags
+			msg.Flags = newFlags
 			changed = true
 		}
 		if err := fetched.write(w.CreateMessage(msg.seq), msg, options, changed); err != nil {
@@ -132,20 +133,34 @@ func (s *session) Fetch(w *imapserver.FetchWriter, set imap.NumSet, options *ima
 	return nil
 }
 
-func (s *session) messageMIME(ctx context.Context, uid imap.UID) ([]byte, error) {
+func (s *session) messageContent(ctx context.Context, operation string, uid imap.UID) ([]byte, error) {
 	var raw []byte
-	err := s.call(ctx, request{Operation: "mime", Folder: s.selected.folder, UID: uid}, &raw)
+	err := s.call(ctx, request{Operation: operation, Folder: s.selected.folder, UID: uid}, &raw)
 	return raw, err
 }
 
 func prepareFetch(raw []byte, options *imap.FetchOptions, responseBytes *int) (fetchData, error) {
 	data := fetchData{size: int64(len(raw))}
+	var opaqueBody []byte
 	needsHeader := options.Envelope || options.BodyStructure != nil || slices.ContainsFunc(options.BodySection, func(section *imap.FetchItemBodySection) bool {
 		return len(section.Part) != 0 || section.Specifier != imap.PartSpecifierNone
 	})
 	if needsHeader {
-		reader := bufio.NewReader(bytes.NewReader(raw))
+		source := bytes.NewReader(raw)
+		reader := bufio.NewReader(source)
 		header, err := textproto.ReadHeader(reader)
+		if err == nil && slices.ContainsFunc(options.BodySection, func(section *imap.FetchItemBodySection) bool {
+			return slices.Equal(section.Part, []int{1}) && section.Specifier == imap.PartSpecifierNone
+		}) {
+			media, params := mediaType(gomessage.Header{Header: header}, "")
+			if strings.HasPrefix(media, "multipart/") {
+				body := raw[len(raw)-source.Len()-reader.Buffered():]
+				multipart := textproto.NewMultipartReader(bytes.NewReader(body), params["boundary"])
+				if _, err := multipart.NextPart(); err != nil {
+					opaqueBody = body
+				}
+			}
+		}
 		limits := &mimeLimits{}
 		if err != nil && options.BodyStructure != nil {
 			data.body = opaqueBodyStructure(uint32(len(raw)))
@@ -163,9 +178,12 @@ func prepareFetch(raw []byte, options *imap.FetchOptions, responseBytes *int) (f
 	}
 	for _, section := range options.BodySection {
 		var part []byte
-		if len(section.Part) == 0 && section.Specifier == imap.PartSpecifierNone {
+		switch {
+		case len(section.Part) == 0 && section.Specifier == imap.PartSpecifierNone:
 			part = partialBody(raw, section.Partial)
-		} else {
+		case opaqueBody != nil && slices.Equal(section.Part, []int{1}) && section.Specifier == imap.PartSpecifierNone:
+			part = partialBody(opaqueBody, section.Partial)
+		default:
 			part = imapserver.ExtractBodySection(bytes.NewReader(raw), section)
 		}
 		*responseBytes += len(part)

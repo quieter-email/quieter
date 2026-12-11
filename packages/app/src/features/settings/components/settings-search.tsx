@@ -11,7 +11,7 @@ import {
   canAccessMailboxSettingsSection,
   canAccessTeamSettingsView,
   settingsDestinationSearch,
-  supportsCookiePreferences,
+  supportsBrowserSettings,
 } from "@quieter/app/features/settings/domain/settings-destination";
 import {
   matchSettingsEntries,
@@ -74,7 +74,7 @@ export const SettingsSearch = ({
   const entries = searching
     ? SETTINGS_SEARCH_ENTRIES.flatMap((entry): SettingsSearchEntry[] => {
         if (entry.scope === "personal") {
-          return entry.webOnly === true && !supportsCookiePreferences()
+          return entry.webOnly === true && !supportsBrowserSettings()
             ? []
             : [entry];
         }

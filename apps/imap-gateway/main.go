@@ -68,6 +68,7 @@ func run(ctx context.Context) error {
 			},
 		},
 		requests: make(chan struct{}, 32), mimeWork: make(chan struct{}, 3),
+		uploads: make(chan struct{}, 3),
 	}
 	listenConfig := net.ListenConfig{KeepAliveConfig: net.KeepAliveConfig{
 		Enable: true, Idle: time.Minute, Interval: 15 * time.Second, Count: 4,
@@ -79,6 +80,8 @@ func run(ctx context.Context) error {
 	defer listener.Close()
 	stop := context.AfterFunc(ctx, func() { _ = listener.Close() })
 	defer stop()
+	clientCtx, closeClients := context.WithCancel(context.WithoutCancel(ctx))
+	defer closeClients()
 
 	limits := &admission{byIP: make(map[netip.Addr]*clientLimits)}
 	server := imapserver.New(&imapserver.Options{
@@ -99,16 +102,31 @@ func run(ctx context.Context) error {
 			if err := secured.HandshakeContext(handshake); err != nil {
 				return nil, nil, err
 			}
-			return &session{ctx: peer.ctx, conn: conn, mail: mail, limits: limits, peer: peer.ip}, nil, nil
+			if !limits.startSession() {
+				return nil, nil, &imap.Error{Type: imap.StatusResponseTypeBye, Text: "Server is shutting down"}
+			}
+			return &session{ctx: peer.ctx, conn: conn, mail: mail, limits: limits, peer: peer}, nil, nil
 		},
 	})
-	tlsListener := tls.NewListener(&admittedListener{Listener: listener, ctx: ctx, limits: limits}, &tls.Config{
+	tlsListener := tls.NewListener(&admittedListener{Listener: listener, ctx: clientCtx, limits: limits}, &tls.Config{
 		MinVersion:   tls.VersionTLS12,
 		Certificates: []tls.Certificate{cert},
 	})
 	log.Printf("IMAP TLS listening on %s", listener.Addr())
 	err = server.Serve(tlsListener)
-	_ = server.Close()
+	drained := limits.drainSessions()
+	if ctx.Err() != nil {
+		select {
+		case <-drained:
+			return err
+		case <-time.After(5 * time.Second):
+		}
+	}
+	closeClients()
+	select {
+	case <-drained:
+	case <-time.After(logoutTimeout + time.Second):
+	}
 	return err
 }
 
