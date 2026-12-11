@@ -21,15 +21,17 @@ const textContentSchema = z.object({
   text: z.string(),
   type: z.literal("text"),
 });
+const maxInlineCursorLength = 2048;
 const continuationSchema = z
   .object({
     calendarId: z.string().max(1024).optional(),
+    continuationUnavailable: z.string().max(300).optional(),
     currentDate: z.iso.date().optional(),
     fetchedAt: z.iso.datetime({ offset: true }).optional(),
     hasMore: z.boolean().optional(),
-    nextCursor: z.string().max(2048).nullish(),
+    nextCursor: z.string().max(maxInlineCursorLength).nullish(),
     nextPage: z.number().int().nonnegative().optional(),
-    nextPageToken: z.string().max(2048).optional(),
+    nextPageToken: z.string().max(maxInlineCursorLength).optional(),
     partial: z.boolean().optional(),
     query: z.string().max(300).optional(),
     status: z.literal("success").optional(),
@@ -117,13 +119,38 @@ const getResultIdentity = (result: unknown) => {
   };
 };
 
-export const boundAgentToolOutput = (value: unknown) => {
-  const serialized = JSON.stringify(value) ?? "null";
+export const boundAgentToolOutput = (
+  value: unknown,
+  saveCursor?: (cursor: string) => string
+) => {
+  const output =
+    saveCursor &&
+    typeof value === "object" &&
+    value !== null &&
+    "nextCursor" in value &&
+    typeof value.nextCursor === "string" &&
+    value.nextCursor.length > maxInlineCursorLength
+      ? { ...value, nextCursor: saveCursor(value.nextCursor) }
+      : value;
+  const serialized = JSON.stringify(output) ?? "null";
   if (serialized.length <= 8000) {
-    return value;
+    return output;
   }
-  const identity = getResultIdentity(value);
-  const continuation = continuationSchema.safeParse(value);
+  const identity = getResultIdentity(output);
+  const continuation = continuationSchema.safeParse(output).data;
+  // Keep opaque tokens out of the clipped preview, even if the metadata is too large.
+  const hasPageToken =
+    typeof output === "object" &&
+    output !== null &&
+    (("nextCursor" in output && typeof output.nextCursor === "string") ||
+      ("nextPageToken" in output && typeof output.nextPageToken === "string"));
+  const preview = hasPageToken
+    ? JSON.stringify({
+        ...output,
+        nextCursor: undefined,
+        nextPageToken: undefined,
+      })
+    : serialized;
   const title =
     JSON.stringify(identity).length > 4000
       ? identity.title?.slice(0, 128)
@@ -132,23 +159,30 @@ export const boundAgentToolOutput = (value: unknown) => {
     ...(identity.externalId === null ? {} : { id: identity.externalId }),
     ...(title === null || title === undefined ? {} : { title }),
     ...(identity.url === null ? {} : { url: identity.url }),
-    ...(continuation.success ? continuation.data : {}),
+    ...continuation,
+    ...(!continuation && hasPageToken
+      ? {
+          continuationUnavailable: "Narrow this lookup to see more results.",
+          hasMore: true,
+          partial: true,
+        }
+      : {}),
     truncated: true,
   };
   let low = 0;
-  let high = Math.min(serialized.length, 8000);
+  let high = Math.min(preview.length, 8000);
   while (low < high) {
     const length = Math.ceil((low + high) / 2);
     if (
-      JSON.stringify({ ...envelope, value: serialized.slice(0, length) })
-        .length > 8000
+      JSON.stringify({ ...envelope, value: preview.slice(0, length) }).length >
+      8000
     ) {
       high = length - 1;
     } else {
       low = length;
     }
   }
-  return { ...envelope, value: serialized.slice(0, low) };
+  return { ...envelope, value: preview.slice(0, low) };
 };
 
 export const getAgentEffectView = (

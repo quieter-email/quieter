@@ -146,6 +146,7 @@ const modelInputSchema = (value: unknown): unknown => {
 
 type ClaimedRun = typeof mailboxAgentRun.$inferSelect & { leaseToken: string };
 const maxAgentSteps = 8;
+const pageHandlePrefix = "action-page:";
 const runResultSchema = z.strictObject({
   matched: z.boolean(),
   summary: z.string().min(1).max(6000),
@@ -601,6 +602,10 @@ const executeRun = async (
           >;
         }
       | undefined;
+    const pageCursors = new Map<
+      string,
+      { cursor: string; tool: AgentCatalogTool }
+    >();
     const invokeTool = async (
       tool: AgentCatalogTool,
       args: unknown,
@@ -708,16 +713,34 @@ const executeRun = async (
           tool.providerToolName &&
           tool.connectionId
         ) {
+          const lookupArgs = z.record(z.string(), z.unknown()).parse(readArgs);
+          if (
+            typeof lookupArgs.cursor === "string" &&
+            lookupArgs.cursor.startsWith(pageHandlePrefix)
+          ) {
+            const page = pageCursors.get(lookupArgs.cursor);
+            if (page?.tool !== tool) {
+              throw new ORPCError("BAD_REQUEST", {
+                message: "Restart this lookup to continue reading its results.",
+              });
+            }
+            lookupArgs.cursor = page.cursor;
+          }
           return boundAgentToolOutput(
             await callRegisteredConnectorTool({
-              arguments: z.record(z.string(), z.unknown()).parse(readArgs),
+              arguments: lookupArgs,
               connectionId: tool.connectionId,
               effect: "read",
               provider: tool.provider,
               signal,
               toolName: tool.providerToolName,
               userId: run.actorUserId,
-            })
+            }),
+            (cursor) => {
+              const handle = `${pageHandlePrefix}${randomUUID()}`;
+              pageCursors.set(handle, { cursor, tool });
+              return handle;
+            }
           );
         }
         throw new Error("The reviewed lookup is unavailable.");
