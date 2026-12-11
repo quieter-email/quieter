@@ -135,14 +135,7 @@ const processManagedVerificationCode = async (input: {
 const runPostIngestionProcessing = async (input: {
   mailboxId: string;
   messageId: string;
-  providerMessageId: string;
-  threadId: string;
 }) => {
-  await inheritManagedThreadLabels({
-    mailboxId: input.mailboxId,
-    messageId: input.messageId,
-    threadId: input.threadId,
-  });
   const rules = await Promise.allSettled([
     runReceiveStage({
       execute: async (identity) => {
@@ -413,6 +406,13 @@ const ingestManagedMessageForMailbox = async (input: {
     }
 
     if (message !== undefined) {
+      await inheritManagedThreadLabels({
+        createdAt: input.receivedAt,
+        database: tx,
+        mailboxId: message.mailboxId,
+        messageId: message.id,
+        threadId: message.threadId,
+      });
       await ensureMailImportanceWork(tx, {
         mailboxId: message.mailboxId,
         message: {
