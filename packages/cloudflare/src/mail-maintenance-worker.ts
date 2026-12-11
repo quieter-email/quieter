@@ -177,6 +177,14 @@ export default withSentryReporting({
     if (request.method !== "POST") {
       return new Response(null, { status: 405 });
     }
+    if (pathname === "/internal/maintenance/snoozes") {
+      if (serverEnv.QUIETER_MAIL_MAINTENANCE_EVENTS_ENABLED === true) {
+        await withRequestDatabaseClient(
+          async () => await reconcileMailSnoozes({ limit: 20 })
+        );
+      }
+      return new Response(null, { status: 204 });
+    }
     if (pathname === "/internal/maintenance/bulk-mail-jobs") {
       return Response.json(
         await withRequestDatabaseClient(

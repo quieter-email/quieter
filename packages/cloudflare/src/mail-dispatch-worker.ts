@@ -267,15 +267,15 @@ export default withSentryReporting({
   async scheduled(_event, env) {
     const results = await Promise.allSettled([
       repairMailDispatch(env),
-      (async () => {
+      ...["bulk-mail-jobs", "snoozes"].map(async (task) => {
         const response = await env.MAIL_MAINTENANCE.fetch(
-          "https://maintenance.internal/internal/maintenance/bulk-mail-jobs",
+          `https://maintenance.internal/internal/maintenance/${task}`,
           { method: "POST" }
         );
         if (!response.ok) {
-          throw new Error("Bulk mail repair did not accept work.");
+          throw new Error(`Mail maintenance did not accept ${task} repair.`);
         }
-      })(),
+      }),
     ]);
     const failed = results.find((result) => result.status === "rejected");
     if (failed !== undefined) {
