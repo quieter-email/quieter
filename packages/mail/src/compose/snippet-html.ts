@@ -22,6 +22,14 @@ const formattingTags = new Set([
 const hiddenTags = new Set(["script", "style", "template", "title"]);
 const linkProtocols = new Set(["http:", "https:", "mailto:"]);
 
+export const getComposeLink = (
+  node: DefaultTreeAdapterMap["element"]
+): URL | null => {
+  const href = node.attrs.find(({ name }) => name === "href")?.value;
+  const url = href === undefined ? null : URL.parse(href);
+  return url && linkProtocols.has(url.protocol) ? url : null;
+};
+
 export const sanitizeSnippetHtml = (html: string): string | null => {
   const fragment = parseFragment(html, { scriptingEnabled: false });
   const pending: (DefaultTreeAdapterMap["childNode"] | string)[] =
@@ -60,9 +68,8 @@ export const sanitizeSnippetHtml = (html: string): string | null => {
     if (formattingTags.has(tag)) {
       let attributes = "";
       if (tag === "a") {
-        const href = node.attrs.find(({ name }) => name === "href")?.value;
-        const url = href === undefined ? null : URL.parse(href);
-        if (url && linkProtocols.has(url.protocol)) {
+        const url = getComposeLink(node);
+        if (url) {
           attributes = ` href="${url.href.replaceAll("&", "&amp;").replaceAll('"', "&quot;")}"`;
         }
       } else if (tag === "ol") {

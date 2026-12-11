@@ -108,3 +108,11 @@ export const composeHtmlHasVisibleContent = (html: string): boolean => {
     ) !== ""
   );
 };
+
+export const readComposeQuoteText = (html: string): string => {
+  const fragment = parseFragment(html, { scriptingEnabled: false });
+  const text = getVisibleHtmlText(fragment.childNodes, "quote")
+    .replaceAll(/\n{3,}/gu, "\n\n")
+    .trim();
+  return text.replaceAll(INVISIBLE_TEXT_REGEX, "") ? text : "";
+};
