@@ -24,6 +24,7 @@ import { SafeAreaProvider, SafeAreaView } from "react-native-safe-area-context";
 import { Path, Svg } from "react-native-svg";
 
 import type { MobileClient } from "./data";
+import { clearExpiredAttachments } from "./reader-attachment";
 import { mobileAPIOrigin, useMobileSession } from "./session";
 import { Action, useColors } from "./ui";
 import { Workspace } from "./workspace";
@@ -191,6 +192,7 @@ export const App = () => {
     }
   }, [session.client, session.error]);
   useEffect(() => {
+    clearExpiredAttachments();
     const subscription = AppState.addEventListener("change", (state) => {
       focusManager.setFocused(state === "active");
     });

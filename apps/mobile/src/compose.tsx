@@ -31,6 +31,13 @@ import Animated, {
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { scheduleOnRN } from "react-native-worklets";
 
+import {
+  checkAttachmentSize,
+  ComposeAssetError,
+  createComposeFile,
+  loadComposeAssets,
+  mergeSavedAssets,
+} from "./compose-assets";
 import type {
   ComposeDraft,
   ComposeDelivery,
@@ -136,8 +143,7 @@ const Editor = ({
   const colors = useColors();
   const insets = useSafeAreaInsets();
   const { height } = useWindowDimensions();
-  // oxlint-disable-next-line react/hook-use-state -- Keep the original draft and identifiers fixed for this editor session.
-  const [original] = useState(() => {
+  const [original, setOriginal] = useState(() => {
     if (initial) {
       return restoreComposeModel(initial);
     }
@@ -168,38 +174,46 @@ const Editor = ({
     }: {
       snapshot: ComposeDraft;
       leave: boolean;
-    }) =>
-      await client.rpc.mail.saveDraft({
-        draft: composePayload(snapshot, original),
+    }) => {
+      const uploaded = await loadComposeAssets(
+        client,
         mailboxId,
-      }),
+        composePayload(snapshot, original)
+      );
+      const result = await client.rpc.mail.saveDraft({
+        draft: uploaded,
+        mailboxId,
+      });
+      return { result, uploaded };
+    },
     networkMode: "always",
     onError: (cause) => {
       setError(
-        mailErrorMessage(cause, "Could not save your draft. Please try again.")
+        cause instanceof ComposeAssetError
+          ? cause.message
+          : mailErrorMessage(
+              cause,
+              "Could not save your draft. Please try again."
+            )
       );
     },
     onSettled: () => {
       locked.current = false;
     },
-    onSuccess: (result, { snapshot, leave }) => {
+    onSuccess: ({ result, uploaded }, { snapshot, leave }) => {
       setDraft((current) => ({
         ...current,
-        attachments: current.attachments.map(
-          (item) =>
-            result.attachments.find(
-              (saved) =>
-                saved.id === item.id && Boolean(saved.gmailAttachmentId)
-            ) ?? item
+        attachments: mergeSavedAssets(
+          current.attachments,
+          uploaded.attachments,
+          result.attachments
         ),
         baseRevision: result.baseRevision,
         draftId: result.draftId,
-        inlineImages: current.inlineImages.map(
-          (item) =>
-            result.inlineImages.find(
-              (saved) =>
-                saved.id === item.id && Boolean(saved.gmailAttachmentId)
-            ) ?? item
+        inlineImages: mergeSavedAssets(
+          current.inlineImages,
+          uploaded.inlineImages,
+          result.inlineImages
         ),
         messageId: result.messageId,
         saveStatus: current === snapshot ? "saved" : "dirty",
@@ -208,6 +222,60 @@ const Editor = ({
       if (leave) {
         onClose();
       }
+    },
+  });
+  const attempt = {
+    mailboxId,
+    sendOperationId: draft.sendOperationId ?? draft.localId,
+  };
+  const resumeEditing = (message: string, restored?: typeof original) => {
+    if (restored) {
+      setOriginal(restored);
+      setQuoted(false);
+      void refresh();
+    }
+    const sendOperationId = randomUUID();
+    setDraft((current) => ({
+      ...(restored?.draft ?? current),
+      sendOperationId,
+      sendUncertain: false,
+    }));
+    setUncertain(false);
+    setError(message);
+  };
+  const recover = useMutation({
+    mutationFn: async (recovery: {
+      draftId?: string | null;
+      message: string;
+    }) => {
+      let { draftId } = recovery;
+      const options = { signal: AbortSignal.timeout(30_000) };
+      if (!draftId) {
+        // Even a failed hold reserves its source draft until Undo releases it.
+        const result = await client.rpc.mail.undoSend(attempt, options);
+        if (result.status === "abandoned") {
+          return null;
+        }
+        ({ draftId } = result);
+      }
+      if (!draftId) {
+        throw new Error("Draft restoration pending.");
+      }
+      return restoreComposeModel(
+        await client.rpc.mail.getDraft({ draftId, mailboxId }, options)
+      );
+    },
+    networkMode: "always",
+    onError: (cause) => {
+      setError(
+        mailErrorMessage(
+          cause,
+          "Couldn’t recover the draft. Check delivery again before retrying."
+        )
+      );
+    },
+    onSuccess: (restored, { message }) => {
+      resumeEditing(message, restored ?? undefined);
     },
   });
   const receiveDelivery = (result: ComposeDelivery) => {
@@ -219,15 +287,16 @@ const Editor = ({
       );
       return;
     }
-    if (
-      result.status !== "accepted" &&
-      result.status !== "held" &&
-      result.status !== "dispatching"
-    ) {
-      setError(
-        result.errorMessage ||
-          "Could not send this message. Check Drafts before trying again."
-      );
+    if (result.status === "failed" || result.status === "canceled") {
+      setUncertain(true);
+      recover.mutate({
+        draftId: result.draftId,
+        message:
+          result.errorMessage ||
+          (result.status === "failed"
+            ? "Message wasn’t sent. You can edit it and try again."
+            : "Send canceled. You can edit your draft."),
+      });
       return;
     }
     void refresh();
@@ -236,9 +305,16 @@ const Editor = ({
   };
   const send = useMutation({
     mutationFn: async (message: ComposeDraft) =>
-      await client.rpc.mail.sendMessage({ mailboxId, message }),
+      await client.rpc.mail.sendMessage({
+        mailboxId,
+        message: await loadComposeAssets(client, mailboxId, message),
+      }),
     networkMode: "always",
     onError: (cause) => {
+      if (cause instanceof ComposeAssetError) {
+        setError(cause.message);
+        return;
+      }
       const ambiguous =
         !(
           "status" in cause &&
@@ -267,10 +343,7 @@ const Editor = ({
   const delivery = useQuery(
     client.orpc.mail.getComposeDelivery.queryOptions({
       enabled: false,
-      input: {
-        mailboxId,
-        sendOperationId: draft.sendOperationId ?? draft.localId,
-      },
+      input: attempt,
       networkMode: "always",
       retry: false,
     })
@@ -299,14 +372,7 @@ const Editor = ({
       onClose();
       Alert.alert("Message sent");
     } else if (data.status === "rejected") {
-      const sendOperationId = randomUUID();
-      setDraft((current) => ({
-        ...current,
-        sendOperationId,
-        sendUncertain: false,
-      }));
-      setUncertain(false);
-      setError(
+      resumeEditing(
         "Your message wasn’t sent. You can edit it or try sending again."
       );
     } else {
@@ -347,6 +413,7 @@ const Editor = ({
     send.isPending ||
     picking ||
     discard.isPending ||
+    recover.isPending ||
     delivery.isFetching;
   const editable =
     !send.isPending &&
@@ -400,16 +467,18 @@ const Editor = ({
     if (locked.current || busy) {
       return;
     }
-    if (dirty && uncertain) {
+    if (uncertain) {
       Alert.alert(
-        "Close without saving?",
-        "Delivery is unconfirmed. Closing will lose any unsaved changes.",
+        "Close before confirming delivery?",
+        dirty
+          ? "Your message may still send. Closing loses unsaved changes and stops delivery checks."
+          : "Your message may still send. Closing stops delivery checks.",
         [
           { style: "cancel", text: "Keep open" },
           {
             onPress: onClose,
             style: "destructive",
-            text: "Close without saving",
+            text: dirty ? "Close without saving" : "Close",
           },
         ]
       );
@@ -419,9 +488,39 @@ const Editor = ({
       onClose();
       return;
     }
-    locked.current = true;
-    setError("");
-    persist({ leave: true, snapshot: draft });
+    const saveAndClose = () => {
+      locked.current = true;
+      setError("");
+      persist({ leave: true, snapshot: draft });
+    };
+    if (save.isError || !onlineManager.isOnline()) {
+      locked.current = true;
+      Alert.alert(
+        "Close without saving?",
+        draft.draftId
+          ? "Only the last saved version will remain in Drafts."
+          : "Your unsaved message will be lost.",
+        [
+          {
+            onPress: () => {
+              locked.current = false;
+            },
+            style: "cancel",
+            text: "Keep open",
+          },
+          {
+            onPress: onClose,
+            style: "destructive",
+            text: "Close without saving",
+          },
+          ...(onlineManager.isOnline()
+            ? [{ onPress: saveAndClose, text: "Retry save" }]
+            : []),
+        ]
+      );
+      return;
+    }
+    saveAndClose();
   };
   useImperativeHandle(close, () => dismiss);
   const remove = () => {
@@ -464,13 +563,7 @@ const Editor = ({
       const cache = new CacheFile(asset.uri);
       try {
         const size = asset.size ?? cache.size;
-        if (
-          size + draft.attachments.reduce((sum, item) => sum + item.size, 0) >
-          24 * 1024 * 1024
-        ) {
-          setError("Attachments can total up to 24 MB.");
-          return;
-        }
+        checkAttachmentSize(draft, size);
         // Expo File implements Blob but oRPC checks instanceof Blob. XHR reads the
         // picker copy into the native blob store without a base64 conversion.
         // oxlint-disable-next-line promise/avoid-new -- Native XHR exposes callbacks only.
@@ -488,9 +581,7 @@ const Editor = ({
           request.send();
         });
         const mimeType = asset.mimeType || "application/octet-stream";
-        const file = new File([blob], asset.name, { type: mimeType });
-        // Expo's FormData patch otherwise writes to RN File's getter-only name.
-        Object.defineProperty(file, "name", { value: asset.name });
+        const file = createComposeFile(blob, asset.name, mimeType);
         edit({
           attachments: [
             ...draft.attachments,
@@ -509,8 +600,12 @@ const Editor = ({
           cache.delete();
         }
       }
-    } catch {
-      setError("Could not attach the file. Please try again.");
+    } catch (error_) {
+      setError(
+        error_ instanceof ComposeAssetError
+          ? error_.message
+          : "Could not attach the file. Please try again."
+      );
     } finally {
       locked.current = false;
       setPicking(false);
@@ -756,20 +851,37 @@ const Editor = ({
           </Text>
         ) : null}
         <View style={[styles.bottom, { paddingBottom: insets.bottom }]}>
-          <IconButton
-            label="Attach a file"
-            name="Paperclip"
-            onPress={() => void attach()}
-            disabled={busy || uncertain}
-          />
-          <View style={styles.fill} />
-          <IconButton
-            label="Discard draft"
-            name="Trash2"
-            disabled={busy || uncertain}
-            color={colors.muted}
-            onPress={remove}
-          />
+          {uncertain ? (
+            <View style={styles.fill}>
+              <Action
+                label="Cancel send and edit"
+                secondary
+                disabled={busy}
+                onPress={() => {
+                  recover.mutate({
+                    message: "Send canceled. You can edit your draft.",
+                  });
+                }}
+              />
+            </View>
+          ) : (
+            <>
+              <IconButton
+                label="Attach a file"
+                name="Paperclip"
+                onPress={() => void attach()}
+                disabled={busy}
+              />
+              <View style={styles.fill} />
+              <IconButton
+                label="Discard draft"
+                name="Trash2"
+                disabled={busy}
+                color={colors.muted}
+                onPress={remove}
+              />
+            </>
+          )}
           <IconButton
             label={expanded ? "Collapse composer" : "Expand composer"}
             name={expanded ? "Minimize2" : "Maximize2"}

@@ -460,68 +460,79 @@ export const composeMailOperations = {
       mailboxId: input.mailboxId,
       provider: selectedMailbox.provider,
     });
-    return await withMailComposeLock(
-      input.mailboxId,
-      `source:${sourceDraftId ?? input.message.localId}`,
-      async () => {
-        await assertComposeSendAttemptActive({
-          mailboxId: input.mailboxId,
-          scheduledSendId,
-          sendOperationId:
-            input.message.sendOperationId ?? input.message.localId,
-          userId: context.userId,
-        });
-        await assertComposeNotScheduled({
-          ...input.message,
-          draftId: sourceDraftId,
-          mailboxId: input.mailboxId,
-          scheduledSendId,
-        });
-        if (selectedMailbox.provider === "managed") {
-          return await sendManagedMailboxMessage({
-            ...input,
+    const sendOperationId =
+      input.message.sendOperationId ?? input.message.localId;
+    const sendFromDraft = async () =>
+      await withMailComposeLock(
+        input.mailboxId,
+        `source:${sourceDraftId ?? input.message.localId}`,
+        async () => {
+          await assertComposeSendAttemptActive({
+            mailboxId: input.mailboxId,
+            scheduledSendId,
+            sendOperationId,
             userId: context.userId,
           });
-        }
-
-        return await callGmail(
-          context,
-          input.mailboxId,
-          async (accessToken) => {
-            const sent = await sendGmailMessage(
-              accessToken,
-              input.mailboxId,
-              input.message,
-              context.signal,
-              selectedMailbox.organizationId,
-              context.userId
-            );
-            await captureMailboxMessageMemory({
-              actorUserId: context.userId,
-              mailboxId: input.mailboxId,
-              message: {
-                bcc: input.message.recipients.bcc,
-                bodyHtml: input.message.bodyHtml,
-                bodyText: input.message.bodyText,
-                cc: input.message.recipients.cc,
-                date: new Date().toISOString(),
-                id: sent.id,
-                inReplyTo: input.message.replyContext?.messageHeaderId,
-                subject: input.message.subject,
-                threadId: sent.threadId ?? sent.id,
-                to: input.message.recipients.to,
-              },
-              source: "sent",
-            }).catch((error: unknown) => {
-              reportError(error, {
-                operation: "Could not record sent-message learning.",
-              });
+          await assertComposeNotScheduled({
+            ...input.message,
+            draftId: sourceDraftId,
+            mailboxId: input.mailboxId,
+            scheduledSendId,
+          });
+          if (selectedMailbox.provider === "managed") {
+            return await sendManagedMailboxMessage({
+              ...input,
+              userId: context.userId,
             });
-            return sent;
-          },
-          { kind: "send" }
-        );
-      }
+          }
+
+          return await callGmail(
+            context,
+            input.mailboxId,
+            async (accessToken) => {
+              const sent = await sendGmailMessage(
+                accessToken,
+                input.mailboxId,
+                input.message,
+                context.signal,
+                selectedMailbox.organizationId,
+                context.userId
+              );
+              await captureMailboxMessageMemory({
+                actorUserId: context.userId,
+                mailboxId: input.mailboxId,
+                message: {
+                  bcc: input.message.recipients.bcc,
+                  bodyHtml: input.message.bodyHtml,
+                  bodyText: input.message.bodyText,
+                  cc: input.message.recipients.cc,
+                  date: new Date().toISOString(),
+                  id: sent.id,
+                  inReplyTo: input.message.replyContext?.messageHeaderId,
+                  subject: input.message.subject,
+                  threadId: sent.threadId ?? sent.id,
+                  to: input.message.recipients.to,
+                },
+                source: "sent",
+              }).catch((error: unknown) => {
+                reportError(error, {
+                  operation: "Could not record sent-message learning.",
+                });
+              });
+              return sent;
+            },
+            { kind: "send" }
+          );
+        }
+      );
+    if (scheduledSendId) {
+      return await sendFromDraft();
+    }
+    // Serialize direct delivery with undo until there is a receipt to check.
+    return await withMailComposeLock(
+      input.mailboxId,
+      `attempt:${sendOperationId}`,
+      sendFromDraft
     );
   },
   unsubscribeFromMessage: async ({

@@ -8,6 +8,7 @@ import { Directory, File, Paths } from "expo-file-system";
 import * as Sharing from "expo-sharing";
 import {
   ActivityIndicator,
+  Platform,
   Pressable,
   StyleSheet,
   Text,
@@ -18,6 +19,27 @@ import type { MobileClient } from "./data";
 import { mailErrorMessage } from "./reader-error";
 import { readBlobBytes } from "./reader-response";
 import { Icon, useColors } from "./ui";
+
+// On Android the chooser can finish before the receiving app opens the URI.
+export const clearExpiredAttachments = () => {
+  if (Platform.OS !== "android") {
+    return;
+  }
+  const cutoff = Date.now() - 24 * 60 * 60 * 1000;
+  try {
+    for (const entry of Paths.cache.list()) {
+      if (
+        entry instanceof Directory &&
+        /^quieter-attachment-[a-f0-9-]{36}$/iu.test(entry.name) &&
+        (entry.info().modificationTime ?? Infinity) < cutoff
+      ) {
+        entry.delete();
+      }
+    }
+  } catch {
+    // The OS may evict cache entries during cleanup.
+  }
+};
 
 export const AttachmentRow = ({
   attachment,
@@ -51,7 +73,9 @@ export const AttachmentRow = ({
         Paths.cache,
         `quieter-attachment-${randomUUID()}`
       );
+      clearExpiredAttachments();
       directory.create();
+      let shared = false;
       try {
         const file = new File(
           directory,
@@ -61,8 +85,9 @@ export const AttachmentRow = ({
         );
         await file.write(await readBlobBytes(result.file));
         await Sharing.shareAsync(file.uri, { mimeType: attachment.mimeType });
+        shared = true;
       } finally {
-        if (directory.exists) {
+        if ((!shared || Platform.OS !== "android") && directory.exists) {
           directory.delete();
         }
       }

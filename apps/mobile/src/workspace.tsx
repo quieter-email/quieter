@@ -69,7 +69,7 @@ export const Workspace = ({
   const [searching, setSearching] = useState(false);
   const [reading, setReading] = useState<Reading>();
   const [target, setTarget] = useState<ComposeTarget>();
-  const [delivery, setDelivery] = useState<ComposeDelivery>();
+  const [deliveries, setDeliveries] = useState<ComposeDelivery[]>([]);
   const [keyboard, setKeyboard] = useState(false);
   const mailboxId = mailbox.id;
   const mailboxName = mailbox.displayName || mailbox.emailAddress;
@@ -299,23 +299,30 @@ export const Workspace = ({
           onClose={() => {
             setTarget(undefined);
           }}
-          onSent={setDelivery}
+          onSent={(delivery) => {
+            setDeliveries((current) => [...current, delivery]);
+          }}
         />
       )}
-      {delivery && (
+      {deliveries.map((delivery, position) => (
         <SendNotice
           key={delivery.sendOperationId}
           client={client}
           delivery={delivery}
+          visible={position === deliveries.length - 1}
           bottom={Math.max(insets.bottom, 12) + 76}
           restore={(draftId) => {
             setTarget((current) => current ?? { draftId, kind: "draft" });
           }}
           close={() => {
-            setDelivery(undefined);
+            setDeliveries((current) =>
+              current.filter(
+                (entry) => entry.sendOperationId !== delivery.sendOperationId
+              )
+            );
           }}
         />
-      )}
+      ))}
     </DrawerLayout>
   );
 };

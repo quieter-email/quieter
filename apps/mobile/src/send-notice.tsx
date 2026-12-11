@@ -1,5 +1,5 @@
 import { useMutation, useQuery } from "@tanstack/react-query";
-import { useEffect, useEffectEvent, useState } from "react";
+import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { Alert, Pressable, StyleSheet, Text, View } from "react-native";
 
 import type { ComposeDelivery } from "./compose-model";
@@ -10,12 +10,14 @@ import { useColors } from "./ui";
 export const SendNotice = ({
   client,
   delivery,
+  visible,
   bottom,
   close,
   restore,
 }: {
   client: MobileClient;
   delivery: ComposeDelivery;
+  visible: boolean;
   bottom: number;
   close: () => void;
   restore: (draftId: string) => void;
@@ -26,39 +28,64 @@ export const SendNotice = ({
     delivery.canUndo && remainingMs > 0 ? Date.now() + remainingMs : null
   );
   const canUndo = expiresAt !== null;
+  const undoStarted = useRef(false);
   const refresh = async () => {
     await client.queryClient.invalidateQueries({
       queryKey: ["mail", mailboxId],
     });
   };
   const undo = useMutation({
-    ...client.orpc.mail.undoSend.mutationOptions(),
-    onError: (error) => {
-      Alert.alert(
-        "Couldn’t undo send",
-        mailErrorMessage(error, "Check Sent before sending again.")
-      );
-    },
-    onSettled: refresh,
-    onSuccess: (result) => {
-      if (result.draftId) {
-        restore(result.draftId);
-      } else {
-        Alert.alert("Send undone", "Check Drafts for your message.");
-      }
-      close();
+    mutationFn: async () =>
+      await client.rpc.mail.undoSend(
+        { mailboxId, sendOperationId },
+        { signal: AbortSignal.timeout(15_000) }
+      ),
+    networkMode: "always",
+    onSettled: () => {
+      void refresh();
     },
   });
+  const undoSend = () => {
+    if (expiresAt === null || Date.now() >= expiresAt || undoStarted.current) {
+      return;
+    }
+    undoStarted.current = true;
+    undo.mutate(undefined, {
+      onError: (error) => {
+        setExpiresAt(null);
+        Alert.alert(
+          "Couldn’t confirm undo",
+          mailErrorMessage(error, "Checking whether the message was sent.")
+        );
+      },
+      onSuccess: (result) => {
+        if (result.draftId) {
+          restore(result.draftId);
+        } else {
+          Alert.alert(
+            "Send undone",
+            result.status === "abandoned"
+              ? "Check Drafts for your message."
+              : "Your message hasn’t returned to Drafts yet."
+          );
+        }
+        close();
+      },
+    });
+  };
+  const undoActive = undo.isPending || undo.isSuccess;
   const held = useQuery(
     client.orpc.mail.getHeldSend.queryOptions({
-      enabled: !canUndo && delivery.status !== "accepted" && !undo.isPending,
+      enabled: !canUndo && delivery.status !== "accepted" && !undoActive,
       input: { mailboxId, sendOperationId },
       refetchInterval: (query) => {
         const { data, dataUpdateCount } = query.state;
         if (
           dataUpdateCount >= 10 ||
           !data ||
-          (data.status !== "held" && data.status !== "dispatching")
+          (data.status !== "held" &&
+            data.status !== "dispatching" &&
+            data.status !== "preparing")
         ) {
           return false;
         }
@@ -66,11 +93,31 @@ export const SendNotice = ({
       },
     })
   );
-  const status = held.data?.status ?? delivery.status;
+  const { status, errorMessage, draftId } = held.data ?? delivery;
   const finish = useEffectEvent(() => {
+    if (status === "failed") {
+      Alert.alert(
+        "Message couldn’t be sent",
+        errorMessage || "Review your message before trying again."
+      );
+    } else if (status === "canceled") {
+      Alert.alert(
+        "Send canceled",
+        draftId
+          ? "Your message is back in Drafts."
+          : (errorMessage ?? undefined)
+      );
+    } else if (status !== "accepted") {
+      Alert.alert(
+        "Delivery unconfirmed",
+        errorMessage ||
+          "This message may still be sent. Check Sent on the web before trying again."
+      );
+    }
     void refresh();
     close();
   });
+  const missing = held.isError || held.data === null;
   useEffect(() => {
     let timer: ReturnType<typeof setTimeout> | undefined;
     if (expiresAt !== null) {
@@ -80,28 +127,38 @@ export const SendNotice = ({
         },
         Math.max(0, expiresAt - Date.now())
       );
-    } else if (!undo.isPending) {
-      if (status === "failed" || status === "canceled") {
-        if (status === "failed") {
-          Alert.alert(
-            "Message couldn’t be sent",
-            "Review the message in Sent before trying again."
-          );
-        }
+    } else if (!undoActive) {
+      if (
+        missing ||
+        status === "failed" ||
+        status === "canceled" ||
+        status === "uncertain"
+      ) {
         finish();
       } else {
+        // Restart on each poll so only a stalled request or exhausted checks time out.
         timer = setTimeout(
           () => {
             finish();
           },
-          status === "accepted" ? 2400 : 15_000
+          status === "accepted" ? 2400 : 30_000
         );
       }
     }
     return () => {
       clearTimeout(timer);
     };
-  }, [status, expiresAt, undo.isPending]);
+  }, [
+    status,
+    expiresAt,
+    undoActive,
+    missing,
+    held.dataUpdatedAt,
+    held.fetchStatus,
+  ]);
+  if (!visible) {
+    return null;
+  }
   const pendingText = undo.isPending ? "Undoing send…" : "Sending…";
   return (
     <View style={[styles.notice, { backgroundColor: colors.control, bottom }]}>
@@ -111,13 +168,7 @@ export const SendNotice = ({
       {canUndo && !undo.isPending ? (
         <Pressable
           accessibilityRole="button"
-          onPress={() => {
-            if (Date.now() >= expiresAt) {
-              setExpiresAt(null);
-              return;
-            }
-            undo.mutate({ mailboxId, sendOperationId });
-          }}
+          onPress={undoSend}
           style={styles.button}
         >
           <Text style={[styles.label, { color: colors.primary }]}>Undo</Text>

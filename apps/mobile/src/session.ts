@@ -65,6 +65,44 @@ const forgetSession = async (session: ActiveSession, error?: string) => {
   }
 };
 
+const revalidateSession = async () => {
+  if (state.kind !== "signed-in") {
+    return;
+  }
+  const {
+    cookie,
+    user: { sessionId },
+  } = state.session;
+  if (validatingSession === sessionId) {
+    return;
+  }
+  validatingSession = sessionId;
+  try {
+    const user = await getMobileSessionUser(cookie);
+    const current = getSnapshot();
+    if (
+      current.kind !== "signed-in" ||
+      current.session.user.sessionId !== sessionId
+    ) {
+      return;
+    }
+    if (user?.sessionId !== sessionId) {
+      await forgetSession(
+        current.session,
+        "Your session expired. Sign in again."
+      );
+      return;
+    }
+    publish({ ...current, session: { ...current.session, user } });
+  } catch {
+    // A temporary connection failure does not invalidate a verified session.
+  } finally {
+    if (validatingSession === sessionId) {
+      validatingSession = null;
+    }
+  }
+};
+
 const activateSession = (cookie: string, user: MobileSessionUser) => {
   const { sessionId } = user;
   const client = createMobileDataClient({
@@ -78,10 +116,8 @@ const activateSession = (cookie: string, user: MobileSessionUser) => {
         state.kind === "signed-in" &&
         state.session.user.sessionId === sessionId
       ) {
-        void forgetSession(
-          state.session,
-          "Your session expired. Sign in again."
-        );
+        // A connected account can expire independently of the Quieter session.
+        void revalidateSession();
       }
     },
   });
@@ -165,44 +201,6 @@ const signOut = async () => {
     return;
   }
   await forgetSession(session);
-};
-
-const revalidateSession = async () => {
-  if (state.kind !== "signed-in") {
-    return;
-  }
-  const {
-    cookie,
-    user: { sessionId },
-  } = state.session;
-  if (validatingSession === sessionId) {
-    return;
-  }
-  validatingSession = sessionId;
-  try {
-    const user = await getMobileSessionUser(cookie);
-    const current = getSnapshot();
-    if (
-      current.kind !== "signed-in" ||
-      current.session.user.sessionId !== sessionId
-    ) {
-      return;
-    }
-    if (user?.sessionId !== sessionId) {
-      await forgetSession(
-        current.session,
-        "Your session expired. Sign in again."
-      );
-      return;
-    }
-    publish({ ...current, session: { ...current.session, user } });
-  } catch {
-    // A temporary connection failure does not invalidate a verified session.
-  } finally {
-    if (validatingSession === sessionId) {
-      validatingSession = null;
-    }
-  }
 };
 
 export const useMobileSession = () => {
