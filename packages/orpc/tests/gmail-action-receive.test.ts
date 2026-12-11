@@ -19,7 +19,7 @@ import {
 
 import type { captureMailboxMessageMemory } from "../src/ai-memory-capture";
 import { processGmailMessage } from "../src/gmail-sync/message";
-import { processGmailPubSubNotification } from "../src/gmail-sync/service";
+import { maintainGmailPubSubMailbox } from "../src/gmail-sync/service";
 import type { enqueueGmailMessageWork } from "../src/gmail-sync/work-store";
 import type { enqueueMailAgentMessage } from "../src/mail-agent/inbox";
 import type { writeGmailCapturedMessage } from "../src/mail-capture";
@@ -180,9 +180,10 @@ vi.mock(import("../src/verification-codes"), () => ({
 }));
 
 const notification = {
-  emailAddress: "owner@example.test",
-  historyId: "105",
-  pubSubMessageId: "notification",
+  mailboxId: "mailbox",
+  notificationReceivedAt: Date.now(),
+  observedHistoryId: "105",
+  topicName: "test-topic",
 };
 
 describe("Gmail action receive acknowledgement", () => {
@@ -200,6 +201,7 @@ describe("Gmail action receive acknowledgement", () => {
       recoveryAfter: null,
       recoveryBefore: null,
       recoveryPageToken: null,
+      watchRetryAt: new Date(Date.now() + 3_600_000),
     });
     fixtures.enqueue
       .mockReset()
@@ -254,8 +256,8 @@ describe("Gmail action receive acknowledgement", () => {
       nextPageToken: null,
     });
     await expect(
-      processGmailPubSubNotification(notification)
-    ).resolves.toMatchObject({ ignored: false });
+      maintainGmailPubSubMailbox(notification)
+    ).resolves.toMatchObject({ status: "pending" });
     for (const [job] of fixtures.enqueueWork.mock.calls) {
       for (const messageId of job.messageIds) {
         await processGmailMessage({
@@ -294,14 +296,14 @@ describe("Gmail action receive acknowledgement", () => {
 
   test("preserves the cursor when durable enqueue fails so redelivery can retry", async () => {
     fixtures.enqueueWork.mockRejectedValueOnce(new Error("Inbox unavailable"));
-    await expect(processGmailPubSubNotification(notification)).rejects.toThrow(
+    await expect(maintainGmailPubSubMailbox(notification)).rejects.toThrow(
       "Inbox unavailable"
     );
     expect(fixtures.state.historyId).toBe("101");
     expect(fixtures.capture.pendingHistoryPage).toBeNull();
     await expect(
-      processGmailPubSubNotification(notification)
-    ).resolves.toMatchObject({ ignored: false });
+      maintainGmailPubSubMailbox(notification)
+    ).resolves.toMatchObject({ status: "pending" });
     expect(fixtures.state.historyId).toBe("105");
   });
 
@@ -316,8 +318,8 @@ describe("Gmail action receive acknowledgement", () => {
     fixtures.state.recoveryAfter = new Date(Date.now() - 60_000);
     fixtures.state.recoveryBefore = new Date();
     await expect(
-      processGmailPubSubNotification(notification)
-    ).resolves.toMatchObject({ ignored: false });
+      maintainGmailPubSubMailbox(notification)
+    ).resolves.toMatchObject({ status: "maintained" });
     expect(fixtures.list.mock.calls.length).toBeGreaterThan(0);
     expect(
       fixtures.enqueueWork.mock.calls.some(([job]) =>

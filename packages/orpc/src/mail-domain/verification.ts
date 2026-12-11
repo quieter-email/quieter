@@ -13,6 +13,7 @@ import {
 import type { MailDomainCheck } from "./records";
 import {
   createMailDomainOwnershipRecord,
+  evaluateMailDomainDns,
   getMailDomainOwnershipToken,
   normalizeMailDomainDnsRecords,
 } from "./records";
@@ -113,31 +114,13 @@ export const verifyMailDomainSetup = async (input: {
       checkSendingProvider(storedDomain.domain),
     ]);
     const previous = readMailDomainStatus(storedDomain);
-    const ownershipVerified =
-      previous.ownershipVerified ||
-      checks.some((check) => check.purpose === "ownership" && check.ok);
-    const outboundChecks = checks.filter(
-      (check) =>
-        check.purpose === "dkim" ||
-        check.purpose === "mail_from_mx" ||
-        check.purpose === "mail_from_spf"
-    );
-    let { outboundStatus } = previous;
-    if (
-      !ownershipVerified ||
-      outboundChecks.length === 0 ||
-      outboundChecks.some((check) => !check.ok && check.unavailable !== true)
-    ) {
-      outboundStatus = "failed";
-    } else if (outboundChecks.every((check) => check.ok)) {
-      outboundStatus = "verified";
-    }
+    const { ownershipVerified, outboundStatus, inboundReady } =
+      evaluateMailDomainDns(checks, previous);
 
     let inboundStatus: typeof previous.inboundStatus = null;
     if (storedDomain.mode === "send_and_receive") {
-      const inboundMx = checks.find((check) => check.purpose === "inbound_mx");
       inboundStatus = "failed";
-      if (ownershipVerified && inboundMx?.ok === true) {
+      if (inboundReady) {
         const receiptCheck = await checkReceiptRule(storedDomain.domain);
         checks.push(receiptCheck);
         if (receiptCheck.ok) {

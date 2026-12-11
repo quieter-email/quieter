@@ -1,7 +1,10 @@
 import "fake-indexeddb/auto";
 import { setImmediate as waitForImmediate } from "node:timers/promises";
 
-import { signOut } from "@quieter/app/lib/auth";
+import {
+  captureBrowserSessionCleanup,
+  signOutSession,
+} from "@quieter/app/lib/auth";
 import { draftRecoveryJournal } from "@quieter/app/lib/draft-recovery-journal";
 import { mailCache } from "@quieter/app/lib/mail-cache";
 import { runMailMutation } from "@quieter/app/lib/mail-mutations";
@@ -31,6 +34,7 @@ describe("authenticated sign-out cache boundary", () => {
     vi.stubGlobal("window", {
       localStorage: { length: 0 },
       location: { href: "https://example.test" },
+      sessionStorage: { removeItem: vi.fn<Storage["removeItem"]>() },
     });
   });
   afterEach(async () => {
@@ -42,12 +46,13 @@ describe("authenticated sign-out cache boundary", () => {
   });
 
   test.each(["retired", "read-denied"])(
-    "does not contact the provider when query cleanup authority is %s",
+    "blocks durable account cleanup when query cleanup authority is %s",
     async (authority) => {
       const client = new QueryClient();
       const userId = crypto.randomUUID();
-      setQueryPersistenceUser(userId, client);
-      await draftRecoveryJournal.setUser(userId);
+      const sessionId = crypto.randomUUID();
+      setQueryPersistenceUser(userId, client, sessionId);
+      await draftRecoveryJournal.setUser(userId, sessionId);
       await mailCache.setItem("body-message", "private");
       if (authority === "retired") {
         await mailCache.clearSession();
@@ -60,7 +65,12 @@ describe("authenticated sign-out cache boundary", () => {
         draftRecoveryJournal.captureCleanup()
       );
       vi.spyOn(draftRecoveryJournal, "captureCleanup").mockReturnValue(cleanup);
-      await expect(signOut()).rejects.toThrow(/loading|denied/u);
+      const current = await captureBrowserSessionCleanup(sessionId)
+        .isDurableAuthorityCurrent()
+        .catch((error: unknown) =>
+          error instanceof DOMException ? error.name : error
+        );
+      expect(current).toBe(authority === "retired" ? false : "UnknownError");
       expect(request).not.toHaveBeenCalled();
       expect(cleanup).not.toHaveBeenCalled();
       client.clear();
@@ -72,8 +82,9 @@ describe("authenticated sign-out cache boundary", () => {
     async (failure) => {
       const client = new QueryClient();
       const userId = crypto.randomUUID();
-      setQueryPersistenceUser(userId, client);
-      await draftRecoveryJournal.setUser(userId);
+      const sessionId = crypto.randomUUID();
+      setQueryPersistenceUser(userId, client, sessionId);
+      await draftRecoveryJournal.setUser(userId, sessionId);
       await mailCache.setItem("body-message", "private");
       if (failure === "network") {
         request.mockRejectedValueOnce(new Error("offline"));
@@ -88,7 +99,9 @@ describe("authenticated sign-out cache boundary", () => {
           )
         );
       }
-      await expect(signOut()).rejects.toThrow(/offline|rejected/u);
+      await expect(signOutSession(sessionId)).rejects.toThrow(
+        /offline|rejected/u
+      );
       await expect(mailCache.getItem("body-message")).resolves.toBe("private");
       await mailCache.setItem("body-message", "updated private body");
       await expect(mailCache.getItem("body-message")).resolves.toBe(
@@ -101,8 +114,9 @@ describe("authenticated sign-out cache boundary", () => {
   test("removes bodies before success and rejects an old client's late persistence after another login", async () => {
     const oldClient = new QueryClient();
     const userId = crypto.randomUUID();
-    setQueryPersistenceUser(userId, oldClient);
-    await draftRecoveryJournal.setUser(userId);
+    const sessionId = crypto.randomUUID();
+    setQueryPersistenceUser(userId, oldClient, sessionId);
+    await draftRecoveryJournal.setUser(userId, sessionId);
     const key = ["message-thread", 3, "mailbox", "thread"];
     oldClient.setQueryData(key, {
       messages: [{ bodyText: "private", id: "message" }],
@@ -119,7 +133,7 @@ describe("authenticated sign-out cache boundary", () => {
         }
       )
     );
-    await signOut();
+    await expect(signOutSession(sessionId)).resolves.toBe("complete");
     expect(oldClient.getQueryCache().getAll()).toHaveLength(0);
     const newClient = new QueryClient();
     setQueryPersistenceUser(crypto.randomUUID(), newClient);
@@ -140,8 +154,9 @@ describe("authenticated sign-out cache boundary", () => {
   test("revokes serialization already persisting a body batch when sign-out completes", async () => {
     const client = new QueryClient();
     const userId = crypto.randomUUID();
-    setQueryPersistenceUser(userId, client);
-    await draftRecoveryJournal.setUser(userId);
+    const sessionId = crypto.randomUUID();
+    setQueryPersistenceUser(userId, client, sessionId);
+    await draftRecoveryJournal.setUser(userId, sessionId);
     const key = ["message-thread", 3, "mailbox", "thread"];
     client.setQueryData(key, {
       messages: [{ bodyText: "pending private body", id: "message" }],
@@ -160,7 +175,7 @@ describe("authenticated sign-out cache boundary", () => {
     const writing = queryPersister.persistQueryByKey(key, client);
     await started.promise;
     request.mockResolvedValueOnce(Response.json({ success: true }));
-    await signOut();
+    await expect(signOutSession(sessionId)).resolves.toBe("complete");
     const next = new QueryClient();
     setQueryPersistenceUser(crypto.randomUUID(), next);
     interrupted.resolve(null);
@@ -178,8 +193,9 @@ describe("authenticated sign-out cache boundary", () => {
   test("prevents a pending mutation from restoring private query data after sign-out", async () => {
     const client = new QueryClient();
     const userId = crypto.randomUUID();
-    setQueryPersistenceUser(userId, client);
-    await draftRecoveryJournal.setUser(userId);
+    const sessionId = crypto.randomUUID();
+    setQueryPersistenceUser(userId, client, sessionId);
+    await draftRecoveryJournal.setUser(userId, sessionId);
     const key = ["message-thread", 3, "mailbox", "thread"];
     client.setQueryData(key, {
       messages: [{ bodyText: "private body", id: "message" }],
@@ -205,7 +221,7 @@ describe("authenticated sign-out cache boundary", () => {
     })();
     await started.promise;
     request.mockResolvedValueOnce(Response.json({ success: true }));
-    await signOut();
+    await expect(signOutSession(sessionId)).resolves.toBe("complete");
     await expect(outcome).resolves.toMatchObject({ name: "AbortError" });
     interrupted.resolve(() => {
       client.setQueryData(key, {
@@ -216,10 +232,11 @@ describe("authenticated sign-out cache boundary", () => {
     expect(client.getQueryData(key)).toBeUndefined();
   });
 
-  test("does not report successful sign-out when durable cleanup fails", async () => {
+  test("warns of incomplete local cleanup after successful sign-out", async () => {
     const userId = crypto.randomUUID();
-    setQueryPersistenceUser(userId, new QueryClient());
-    await draftRecoveryJournal.setUser(userId);
+    const sessionId = crypto.randomUUID();
+    setQueryPersistenceUser(userId, new QueryClient(), sessionId);
+    await draftRecoveryJournal.setUser(userId, sessionId);
     await mailCache.setItem("body-message", "private");
     request.mockResolvedValueOnce(
       Response.json(
@@ -234,7 +251,7 @@ describe("authenticated sign-out cache boundary", () => {
       .mockImplementation(() => {
         throw new DOMException("denied", "UnknownError");
       });
-    await expect(signOut()).rejects.toBeInstanceOf(AggregateError);
+    await expect(signOutSession(sessionId)).resolves.toBe("unavailable");
     clear.mockRestore();
     await expect(mailCache.getItem("body-message")).resolves.toBeNull();
   });
