@@ -425,37 +425,60 @@ const eventChanges = (
       body.end = { dateTime: `${time.endDate}T00:00:00`, timeZone: zone };
     } else {
       zone = time.timeZone;
-      let start = calendarInstantToWallTime(time.start, zone);
-      let end = calendarInstantToWallTime(time.end, zone);
-      if (!current && (changes.recurrence?.length ?? 0) === 0) {
-        const losesPrecision = [start, end].some((wallTime, index) => {
-          const [date, wallClock] = wallTime.split("T");
-          try {
-            return (
-              Date.parse(
-                calendarWallTimeToInstant({
-                  date,
-                  time: wallClock,
-                  timeZone: zone,
-                })
-              ) !== Date.parse(index === 0 ? time.start : time.end)
-            );
-          } catch (error) {
-            if (error instanceof RangeError) {
-              return true;
-            }
+      const repeating =
+        Boolean(current?.seriesMasterId) ||
+        (changes.recurrence === undefined
+          ? Boolean(current?.recurrence)
+          : changes.recurrence.length > 0);
+      for (const key of ["start", "end"] as const) {
+        const dateTime = calendarInstantToWallTime(time[key], zone);
+        const [date, clock] = dateTime.split("T");
+        try {
+          const instant = calendarWallTimeToInstant({
+            date,
+            time: clock,
+            timeZone: zone,
+          });
+          if (repeating || Date.parse(instant) === Date.parse(time[key])) {
+            body[key] = { dateTime, timeZone: zone };
+            continue;
+          }
+        } catch (error) {
+          if (!(error instanceof RangeError)) {
             throw error;
           }
-        });
-        if (losesPrecision) {
-          // Graph's local dateTime cannot distinguish the two occurrences of a repeated hour.
-          zone = "UTC";
-          start = new Date(time.start).toISOString().slice(0, -1);
-          end = new Date(time.end).toISOString().slice(0, -1);
+          if (repeating) {
+            const originalZone =
+              key === "start"
+                ? current?.originalStartTimeZone
+                : (current?.originalEndTimeZone ??
+                  current?.originalStartTimeZone);
+            if (
+              current &&
+              !current.isAllDay &&
+              resolveCalendarTimeZone(originalZone) === zone &&
+              Date.parse(`${current[key].dateTime.replace(/Z$/u, "")}Z`) ===
+                Date.parse(time[key])
+            ) {
+              continue;
+            }
+            throw new ORPCError("BAD_REQUEST", {
+              message:
+                "This time occurs twice when the clocks change. Choose another time for this repeating event.",
+            });
+          }
         }
+        // UTC preserves an isolated instant but would shift a repeating series after a clock change.
+        body.start = {
+          dateTime: new Date(time.start).toISOString().slice(0, -1),
+          timeZone: "UTC",
+        };
+        body.end = {
+          dateTime: new Date(time.end).toISOString().slice(0, -1),
+          timeZone: "UTC",
+        };
+        break;
       }
-      body.start = { dateTime: start, timeZone: zone };
-      body.end = { dateTime: end, timeZone: zone };
     }
     if (
       changes.recurrence === undefined &&

@@ -20,7 +20,7 @@ type QueueAction =
   | { type: "add" | "restore"; message: QueuedChatMessage }
   | { type: "remove" | "take"; id: string }
   | { type: "start" | "finish" | "pause" | "resume" | "cancel" | "canceled" }
-  | { type: "return-edit"; sourceKey: string };
+  | { type: "adopt-draft" | "return-edit"; sourceKey: string };
 
 export type ChatQueues = Map<string, ChatQueue>;
 export type ChatQueueStore = Store<ChatQueues>;
@@ -96,16 +96,19 @@ export const updateChatQueue = (
         next = { items: [action.message, ...queue.items], phase: "paused" };
         break;
       }
+      case "adopt-draft":
       case "return-edit": {
-        const edited = current.get(action.sourceKey);
-        if (edited === undefined) {
+        const source = current.get(action.sourceKey);
+        if (source === undefined) {
           return current;
         }
         const result = new Map(current);
         result.delete(action.sourceKey);
-        if (edited.items.length > 0) {
+        if (action.type === "adopt-draft") {
+          result.set(key, source);
+        } else if (source.items.length > 0) {
           result.set(key, {
-            items: [...queue.items, ...edited.items],
+            items: [...queue.items, ...source.items],
             phase: "paused",
           });
         }

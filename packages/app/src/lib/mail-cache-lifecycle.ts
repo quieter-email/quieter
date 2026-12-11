@@ -30,15 +30,28 @@ const mailboxAccessSchema = z.object({
     z.object({ mailboxes: z.array(z.object({ id: z.string() })) })
   ),
 });
-const mailboxQueryRoots = new Set([
-  "gmail-labels",
-  "label-organization",
-  "label-suggestions",
-  "mail-retained-conversation",
-  "managed-label-counts",
-  "messages",
-  "reminders",
-  "verification-codes",
+const mailboxIdIndex = new Map([
+  ["assistant-billing-access", 1],
+  ["compose-draft", 2],
+  ["correspondent-history", 3],
+  ["gmail-labels", 1],
+  ["label-organization", 1],
+  ["label-suggestions", 1],
+  ["mail-retained-conversation", 1],
+  ["mailbox", 1],
+  ["managed-label-counts", 1],
+  ["managed-mail-rules", 1],
+  ["message-attachment", 1],
+  ["message-delivery", 1],
+  ["message-delivery-list", 1],
+  ["message-inline-attachments", 1],
+  ["message-inspector", 2],
+  ["message-thread", 2],
+  ["messages", 1],
+  ["recipient-suggestions", 3],
+  ["reminder-suggestion", 1],
+  ["reminders", 1],
+  ["verification-codes", 1],
 ]);
 const readAccessibleMailboxes = (data: unknown) => {
   const parsed = mailboxAccessSchema.safeParse(data);
@@ -151,16 +164,18 @@ export const bindMailCache = (client: QueryClient) => {
     for (const listener of accessLossListeners.get(client) ?? []) {
       listener({ mailboxId });
     }
-    const scheduledSendsKey = orpc.scheduledSends.list.key({
-      input: { mailboxId },
-    });
+    const mailboxOperations = orpc.key({ input: { mailboxId } });
     client.removeQueries({
       predicate: ({ queryKey }) => {
-        const [root, scope, threadMailbox] = queryKey;
-        return root === "message-thread"
-          ? threadMailbox === mailboxId
-          : (scope === mailboxId && mailboxQueryRoots.has(String(root))) ||
-              partialMatchKey(queryKey, scheduledSendsKey);
+        const [root, scope] = queryKey;
+        if (typeof root !== "string") {
+          return partialMatchKey(queryKey, mailboxOperations);
+        }
+        if (root === "mail" && scope === "managed-mailbox-details") {
+          return queryKey[2] === mailboxId;
+        }
+        const index = mailboxIdIndex.get(root);
+        return index !== undefined && queryKey[index] === mailboxId;
       },
     });
     clearRegisteredMailHtmlCaches();

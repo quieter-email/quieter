@@ -257,17 +257,15 @@ const tryParseAbsoluteDateAt = (
     month: number,
     day: number
   ): { date: Date; length: number } | null => {
-    const resolvedYear = year ?? now.getFullYear();
-    const date = new Date(resolvedYear, month - 1, day);
+    const date = new Date(year ?? now.getFullYear(), month - 1, day);
+    if (year === undefined && date.getTime() > startOfDay(now).getTime()) {
+      date.setFullYear(now.getFullYear() - 1, month - 1, day);
+    }
     if (date.getDate() !== day || date.getMonth() !== month - 1) {
       return null;
     }
-    const effectiveDate =
-      year === undefined && date.getTime() > startOfDay(now).getTime()
-        ? new Date(resolvedYear - 1, month - 1, day)
-        : date;
     return {
-      date: effectiveDate,
+      date,
       length: year === undefined ? 2 : 3,
     };
   };
@@ -481,7 +479,7 @@ const matchFixedPhraseWithFillers = (
       const matchesPhrase = words.every(
         (word, offset) =>
           !tokens[index + offset].isConsumed &&
-          stripOrdinalSuffix(tokens[index + offset].word) === word
+          tokens[index + offset].word === word
       );
       if (matchesPhrase) {
         return { endIndex: end, filter: entry.filter };

@@ -10,16 +10,9 @@ import type {
 
 export type MailDomainCheck = MailDomainCheckResult["checks"][number];
 
-export const MAIL_DOMAIN_STATUS_VERIFIED =
-  "verified" satisfies MailDomainStatus;
-const MAIL_DOMAIN_STATUS_FAILED = "failed" satisfies MailDomainStatus;
 const MAIL_FROM_PREFIX = "bounce";
 const OWNERSHIP_RECORD_PREFIX = "quieter-domain-verification=";
 export const DMARC_RECORD_PREFIX = "v=DMARC1; p=quarantine";
-
-export const isOptionalMailDomainDnsPurpose = (
-  purpose: MailDomainCheck["purpose"] | MailDomainDnsRecord["purpose"]
-) => purpose === "dmarc";
 
 export const normalizeMailDomain = (input: string) => {
   const trimmed = input.trim();
@@ -148,21 +141,33 @@ export const getMailDomainOwnershipToken = (records: MailDomainDnsRecord[]) => {
   return record?.value.slice(OWNERSHIP_RECORD_PREFIX.length) ?? null;
 };
 
-const isNonDnsStatusCheck = (check: MailDomainCheck) =>
-  check.purpose === "ses_identity" ||
-  check.purpose === "ses_mail_from" ||
-  check.purpose === "receipt_rule";
-
-/** Domain verification is required DNS. DMARC is recommended; provider sending and inbound routing can lag. */
-export const aggregateMailDomainStatus = (
-  checks: MailDomainCheck[]
-): MailDomainStatus => {
-  const requiredChecks = checks.filter(
+export const evaluateMailDomainDns = (
+  checks: MailDomainCheck[],
+  previous: { ownershipVerified: boolean; outboundStatus: MailDomainStatus }
+) => {
+  const ownershipVerified =
+    previous.ownershipVerified ||
+    checks.some((check) => check.purpose === "ownership" && check.ok);
+  const outboundChecks = checks.filter(
     (check) =>
-      !isNonDnsStatusCheck(check) &&
-      !isOptionalMailDomainDnsPurpose(check.purpose)
+      check.purpose === "dkim" ||
+      check.purpose === "mail_from_mx" ||
+      check.purpose === "mail_from_spf"
   );
-  return requiredChecks.length > 0 && requiredChecks.every((check) => check.ok)
-    ? MAIL_DOMAIN_STATUS_VERIFIED
-    : MAIL_DOMAIN_STATUS_FAILED;
+  let { outboundStatus } = previous;
+  if (
+    !ownershipVerified ||
+    outboundChecks.length === 0 ||
+    outboundChecks.some((check) => !check.ok && check.unavailable !== true)
+  ) {
+    outboundStatus = "failed";
+  } else if (outboundChecks.every((check) => check.ok)) {
+    outboundStatus = "verified";
+  }
+  const inboundMx = checks.find((check) => check.purpose === "inbound_mx");
+  return {
+    inboundReady: ownershipVerified && inboundMx?.ok === true,
+    outboundStatus,
+    ownershipVerified,
+  };
 };

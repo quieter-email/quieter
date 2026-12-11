@@ -224,7 +224,11 @@ const buildMessageListHotkeys = (
       context.selection.toggleFocusedThreadSelection();
     },
     hotkey: "X",
-    options: { enabled: context.listNavigationHotkeysEnabled },
+    options: {
+      enabled:
+        context.listNavigationHotkeysEnabled &&
+        context.selection.canSelectFocusedThread,
+    },
   },
   {
     callback: (event: KeyboardEvent) => {
@@ -1388,6 +1392,7 @@ const useMessageListInteractions = ({
     allMatching,
     areLabelsPending: areSelectedLabelsPending,
     canFocusSearch,
+    canSelectFocusedThread: selection.canSelectFocusedThread,
     focusedSubject: selection.focusedThread?.subject ?? "",
     hasActiveMessage,
     hasFocusedThread: selection.focusedThread !== null,
@@ -1404,7 +1409,7 @@ const useMessageListInteractions = ({
       (isMatchingPreparePending
         ? "Wait for the current action to finish."
         : null),
-    loadedCount: threadedMessages.length,
+    loadedCount: selection.selectableThreadIds.size,
     onClearSelection: selection.clearSelection,
     onFocusSearch,
     onOpenBulkActivity,
@@ -1561,15 +1566,6 @@ export const MessageList = (props: MessageListProps) => {
     [props.messages, hideSentRows]
   );
   const hasMailboxContexts = props.mailboxContextsByThreadId !== undefined;
-  const threadedMessages = useMemo(
-    () =>
-      props.activeMailbox === "drafts"
-        ? flattenedMessages.map((message) =>
-            buildDraftListEntry(message, hasMailboxContexts)
-          )
-        : buildThreadListEntries(flattenedMessages),
-    [flattenedMessages, hasMailboxContexts, props.activeMailbox]
-  );
   // Rows highlight the opened message's thread in every mailbox, while list
   // actions do not target drafts.
   const rowActiveThreadId =
@@ -1592,11 +1588,65 @@ export const MessageList = (props: MessageListProps) => {
   const listScope = `${props.mailboxId}:${scope}`;
   const committedScope = `${listScope}:${committedQuery}`;
   const selectionScopeKey = props.selectionScopeKey ?? committedScope;
+  const [relatedSearch, setRelatedSearch] = useState<{
+    pendingFrom: string | null;
+    query: string;
+    request: number;
+    scope: string;
+  } | null>(null);
+  // Related emails come from one mailbox's prepared recent mail, so they are
+  // offered only for a single mailbox whose rows open through the list path.
+  const canFindRelated =
+    props.searchMailboxes === undefined &&
+    props.mailboxContextsByThreadId === undefined &&
+    props.mailboxProvider !== "api" &&
+    props.activeMailbox !== "drafts" &&
+    !isSandboxMailboxId(props.mailboxId) &&
+    props.mailboxId.trim() !== "";
+  // Related results belong to the submitted words in this mailbox and folder;
+  // changing any of them returns to the ordinary list.
+  const setMailboxSearch = useMailboxSearchActions();
+  const router = useRouter();
+  const activeRelatedSearch =
+    canFindRelated && relatedSearch?.scope === committedScope
+      ? relatedSearch
+      : null;
+  if (relatedSearch !== null) {
+    if (
+      !canFindRelated ||
+      (activeRelatedSearch === null &&
+        relatedSearch.pendingFrom !== committedScope)
+    ) {
+      setRelatedSearch(null);
+    } else if (
+      activeRelatedSearch !== null &&
+      relatedSearch.pendingFrom !== null
+    ) {
+      setRelatedSearch({ ...relatedSearch, pendingFrom: null });
+    }
+  }
+  const threadedMessages = useMemo(() => {
+    if (activeRelatedSearch !== null) {
+      return [];
+    }
+    return props.activeMailbox === "drafts"
+      ? flattenedMessages.map((message) =>
+          buildDraftListEntry(message, hasMailboxContexts)
+        )
+      : buildThreadListEntries(flattenedMessages);
+  }, [
+    activeRelatedSearch,
+    flattenedMessages,
+    hasMailboxContexts,
+    props.activeMailbox,
+  ]);
   const selection = useMessageListSelection({
     activeMailbox: props.activeMailbox,
     activeThreadId,
     isPending,
+    mailboxContextsByThreadId: props.mailboxContextsByThreadId,
     mailboxId: props.mailboxId,
+    mailboxProvider: props.mailboxProvider,
     onActivateMessage: props.onActivateMessage,
     onDeactivateActiveMessage: props.onDeactivateActiveMessage,
     searchQuery: props.searchQuery,
@@ -1652,43 +1702,6 @@ export const MessageList = (props: MessageListProps) => {
   const userLabels = (labelCatalog ?? []).filter(
     (label) => label.type === "user"
   );
-  const [relatedSearch, setRelatedSearch] = useState<{
-    pendingFrom: string | null;
-    query: string;
-    request: number;
-    scope: string;
-  } | null>(null);
-  // Related emails come from one mailbox's prepared recent mail, so they are
-  // offered only for a single mailbox whose rows open through the list path.
-  const canFindRelated =
-    props.searchMailboxes === undefined &&
-    props.mailboxContextsByThreadId === undefined &&
-    props.mailboxProvider !== "api" &&
-    props.activeMailbox !== "drafts" &&
-    !isSandboxMailboxId(props.mailboxId) &&
-    props.mailboxId.trim() !== "";
-  // Related results belong to the submitted words in this mailbox and folder;
-  // changing any of them returns to the ordinary list.
-  const setMailboxSearch = useMailboxSearchActions();
-  const router = useRouter();
-  const activeRelatedSearch =
-    canFindRelated && relatedSearch?.scope === committedScope
-      ? relatedSearch
-      : null;
-  if (relatedSearch !== null) {
-    if (
-      !canFindRelated ||
-      (activeRelatedSearch === null &&
-        relatedSearch.pendingFrom !== committedScope)
-    ) {
-      setRelatedSearch(null);
-    } else if (
-      activeRelatedSearch !== null &&
-      relatedSearch.pendingFrom !== null
-    ) {
-      setRelatedSearch({ ...relatedSearch, pendingFrom: null });
-    }
-  }
   const listContainerRef = useRef<HTMLDivElement>(null);
   const focusSearchRef = useRef<(() => void) | null>(null);
   const isListVisible = useElementVisible(listContainerRef);
@@ -2029,7 +2042,7 @@ export const MessageList = (props: MessageListProps) => {
             indeterminate={selection.selectionIndeterminate}
             itemLabelPlural={selectedItemLabel}
             labels={bulkLabels}
-            loadedCount={threadedMessages.length}
+            loadedCount={selection.selectableThreadIds.size}
             matchingLabels={matchingLabels}
             onClearSelection={handleClearSelection}
             onToggleAll={handleToggleAllLoadedThreads}

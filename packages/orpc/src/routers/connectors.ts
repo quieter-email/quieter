@@ -12,7 +12,7 @@ import {
   startConnectorOAuth,
 } from "../connectors/service";
 import { getRequestHeaders } from "../context";
-import { protectedProcedure } from "./base";
+import { protectedProcedure, setupProcedure } from "./base";
 
 export const connectorsRouter = {
   accountAccess: protectedProcedure
@@ -46,9 +46,14 @@ export const connectorsRouter = {
           userId: context.userId,
         })
     ),
-  createDesktopSetup: protectedProcedure
+  createDesktopSetup: setupProcedure
     .input(desktopSetupOperation)
-    .handler(async ({ context, input }) => {
+    .handler(async ({ context, errors, input }) => {
+      if (input.kind !== "gmail" && !context.onboardingComplete) {
+        throw errors.FORBIDDEN({
+          message: "Finish setting up your account first.",
+        });
+      }
       const { createDesktopSetup } =
         await import("../connectors/desktop-setup");
       return await createDesktopSetup({
@@ -57,7 +62,7 @@ export const connectorsRouter = {
         userId: context.userId,
       });
     }),
-  desktopSetupResult: protectedProcedure
+  desktopSetupResult: setupProcedure
     .route({ method: "GET" })
     .input(z.object({ id: z.string().regex(/^[a-f0-9]{64}$/u) }))
     .handler(async ({ context, input }) => {

@@ -48,7 +48,8 @@ export const parseMailtoComposeDraft = (
   const bodyValues: string[] = [];
   const subjectValues: string[] = [];
 
-  for (const [rawName, rawValue] of url.searchParams) {
+  const headers = new URLSearchParams(url.search.replaceAll("+", "%2B"));
+  for (const [rawName, rawValue] of headers) {
     const name = rawName.toLowerCase();
 
     if (name === "to" || name === "cc" || name === "bcc") {

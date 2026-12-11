@@ -7,7 +7,6 @@ const ignoreToken = () => {
 export const createMailSnippet = (input: {
   bodyHtml?: string;
   bodyText?: string;
-  includeScriptAndStyleText?: boolean;
 }): string | undefined => {
   const source = input.bodyText ?? input.bodyHtml;
   if (source === undefined) {
@@ -70,10 +69,7 @@ export const createMailSnippet = (input: {
             name === "title" ||
             name === "textarea" ||
             name === "xmp";
-          if (
-            input.includeScriptAndStyleText !== true &&
-            (name === "script" || name === "style")
-          ) {
+          if (name === "script" || name === "style") {
             hiddenTag = name;
           }
           whitespace = snippet.length > 0;
@@ -115,5 +111,5 @@ export const createMailSnippet = (input: {
     appendText(0, source.length);
   }
 
-  return snippet.length > 0 ? snippet : undefined;
+  return snippet.replace(/\p{Surrogate}$/u, "").trimEnd() || undefined;
 };

@@ -2084,7 +2084,7 @@ describe.skipIf(!fixture.enabled)("durable mailbox Snooze", () => {
       await vi.waitFor(async () => {
         const [state] = await fixture.client<
           { waiting: boolean }[]
-        >`select exists(select 1 from pg_stat_activity where datname=current_database() and wait_event_type='Lock' and query ilike '%for update%') as waiting`;
+        >`select exists(select 1 from pg_stat_activity where datname=current_database() and wait_event_type='Lock' and cardinality(pg_blocking_pids(pid)) > 0) as waiting`;
         expect(state?.waiting).toBeTruthy();
       });
       writeReleased.resolve(null);

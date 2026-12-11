@@ -11,7 +11,7 @@ import {
 import type { AiUsageReport } from "./chat-usage";
 import { AI_PROMPT_SECURITY_POLICY } from "./prompt-security";
 
-export const MAIL_DECISION_MODEL = "liquid/d1.2-ultra";
+export { MAIL_MODEL as MAIL_DECISION_MODEL } from "./mail-models";
 
 const decisionResponseSchema = z.object({
   answers: z.record(
@@ -65,11 +65,9 @@ export const runMailDecisions = async ({
     throw new Error("AI features are temporarily unavailable.");
   }
   signal?.throwIfAborted();
-  const requestBudget = await getMailAiRequestBudget(
-    MAIL_DECISION_MODEL,
-    billing
-  );
+  const requestBudget = await getMailAiRequestBudget(billing);
   const payload = await runBilledAiRequest({
+    abortSignal: signal,
     billing,
     maximumCostUsd:
       requestBudget.maximumCostUsd * Object.keys(questions).length,
@@ -79,7 +77,7 @@ export const runMailDecisions = async ({
         "https://openrouter.ai/api/alpha/decisions",
         {
           body: JSON.stringify({
-            model: MAIL_DECISION_MODEL,
+            model: requestBudget.model,
             provider: requestBudget.provider,
             questions: Object.fromEntries(
               Object.entries(questions).map(([id, question]) => [

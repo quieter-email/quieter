@@ -32,6 +32,17 @@ export const reportServerError = (
     }
   }
 
+  if (
+    (context.operation === "ai-memory:capture-mail" ||
+      context.operation === "ai-memory:consolidate-observations") &&
+    typeof context.elapsedSeconds === "number" &&
+    Number.isInteger(context.elapsedSeconds) &&
+    context.elapsedSeconds >= 0 &&
+    context.elapsedSeconds <= 120
+  ) {
+    tags.elapsedSeconds = context.elapsedSeconds;
+  }
+
   let current: unknown = error;
   const visited = new Set<unknown>();
   while (

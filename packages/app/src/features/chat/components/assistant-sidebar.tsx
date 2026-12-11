@@ -9,7 +9,7 @@ import {
   Tick01Icon,
 } from "@hugeicons/core-free-icons";
 import { CHAT_RENAME_MAX_LENGTH } from "@quieter/ai/chat-context";
-import { useReminderList } from "@quieter/app/features/reminders/reminder-query";
+import { reminderListOptions } from "@quieter/app/features/reminders/reminder-query";
 import { RemindersPanel } from "@quieter/app/features/reminders/reminders-panel";
 import type { ReminderOpenRequest } from "@quieter/app/features/reminders/reminders-panel";
 import { chatQueryOptions } from "@quieter/app/lib/chat-query";
@@ -89,7 +89,7 @@ export const AssistantSidebar = ({
   onRenameChat,
   open,
 }: AssistantSidebarProps) => {
-  const reminders = useReminderList(mailboxId, "active", demo);
+  const reminders = useQuery(reminderListOptions(mailboxId, "active", demo));
   const reminderCount =
     reminders.data?.items.filter((reminder) => reminder.status === "active")
       .length ?? 0;

@@ -9,6 +9,7 @@ import {
   managedMailMessageLabel,
 } from "@quieter/database/schema";
 import {
+  GmailBackgroundQuotaDeferredError,
   isGmailRateLimitedError,
   isGmailServiceError,
   listMessagesForAgent,
@@ -50,6 +51,21 @@ type HistoryMessage = Pick<
   MailAutoLabelHistoryExample,
   "messageId" | "sender" | "subject" | "date"
 > & { labelIds: string[] };
+
+const shouldPropagateHistoryError = (error: unknown) => {
+  if (
+    error instanceof GmailBackgroundQuotaDeferredError ||
+    isGmailRateLimitedError(error)
+  ) {
+    return true;
+  }
+  return (
+    error instanceof ORPCError &&
+    (error.code === "FORBIDDEN" ||
+      error.code === "NOT_FOUND" ||
+      error.code === "UNAUTHORIZED")
+  );
+};
 
 const listGmailHistory = async (
   input: Extract<HistorySource, { provider: "gmail" }>,
@@ -108,36 +124,33 @@ const listGmailHistory = async (
   if (sameSender.status === "rejected" && sameDomain.status === "rejected") {
     const senderError: unknown = sameSender.reason;
     const domainError: unknown = sameDomain.reason;
-    const domainTakesPrecedence =
-      isGmailRateLimitedError(domainError) &&
-      (!isGmailRateLimitedError(senderError) ||
-        (domainError.retryAfterMs ?? MAILBOX_RATE_LIMIT_RETRY_MS) >
-          (senderError.retryAfterMs ?? MAILBOX_RATE_LIMIT_RETRY_MS));
-    const error = domainTakesPrecedence ? domainError : senderError;
-    const sibling = domainTakesPrecedence ? senderError : domainError;
-    if (
-      error !== sibling &&
-      (isGmailRateLimitedError(error) ||
-        (error instanceof ORPCError &&
-          (error.code === "FORBIDDEN" ||
-            error.code === "NOT_FOUND" ||
-            error.code === "UNAUTHORIZED"))) &&
-      !isGmailRateLimitedError(sibling) &&
-      !(
-        sibling instanceof ORPCError &&
-        (sibling.code === "FORBIDDEN" ||
-          sibling.code === "NOT_FOUND" ||
-          sibling.code === "UNAUTHORIZED")
-      )
-    ) {
+    const propagateSender = shouldPropagateHistoryError(senderError);
+    if (propagateSender !== shouldPropagateHistoryError(domainError)) {
+      const sibling = propagateSender ? domainError : senderError;
       reportError(new Error("Mail label history could not be loaded."), {
         errorType: sibling instanceof Error ? sibling.name : typeof sibling,
         operation: "mail-automation:load-label-history",
         provider: input.provider,
         statusCode: isGmailServiceError(sibling) ? sibling.status : undefined,
       });
+      throw propagateSender ? senderError : domainError;
     }
-    throw error;
+    if (
+      isGmailRateLimitedError(domainError) &&
+      (!isGmailRateLimitedError(senderError) ||
+        (domainError.retryAfterMs ?? MAILBOX_RATE_LIMIT_RETRY_MS) >
+          (senderError.retryAfterMs ?? MAILBOX_RATE_LIMIT_RETRY_MS))
+    ) {
+      throw domainError;
+    }
+    if (
+      senderError instanceof GmailBackgroundQuotaDeferredError &&
+      (!(domainError instanceof GmailBackgroundQuotaDeferredError) ||
+        domainError.retryAt > senderError.retryAt)
+    ) {
+      throw domainError;
+    }
+    throw senderError;
   }
   if (sameSender.status === "rejected") {
     throw sameSender.reason;
@@ -379,15 +392,7 @@ const loadHistory = async (
     if (input.provider === "gmail") {
       input.signal?.throwIfAborted();
     }
-    if (isGmailRateLimitedError(error)) {
-      throw error;
-    }
-    if (
-      error instanceof ORPCError &&
-      (error.code === "FORBIDDEN" ||
-        error.code === "NOT_FOUND" ||
-        error.code === "UNAUTHORIZED")
-    ) {
+    if (shouldPropagateHistoryError(error)) {
       throw error;
     }
     reportError(new Error("Mail label history could not be loaded."), {

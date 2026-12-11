@@ -53,6 +53,7 @@ import {
   hasPendingFreshGmailWork,
 } from "./work-store";
 
+const MAX_HISTORY_PAGES = 2;
 const WATCH_RENEWAL_INTERVAL_MS = 1000 * 60 * 60 * 20;
 const WATCH_EXPIRATION_BUFFER_MS = 1000 * 60 * 60 * 48;
 // Queue and scheduled invocations can live for 15 minutes.
@@ -654,7 +655,6 @@ const renewMailboxWatch = async ({
 
 const processMailboxHistory = async ({
   mailboxId,
-  maxHistoryPages,
   notificationReceivedAt,
   observedHistoryId,
   organizationId,
@@ -662,11 +662,10 @@ const processMailboxHistory = async ({
   userId,
 }: {
   mailboxId: string;
-  maxHistoryPages: number;
   notificationReceivedAt?: Date;
   observedHistoryId?: string;
   organizationId: string | null;
-  topicName?: string;
+  topicName: string;
   userId: string;
 }) => {
   const leaseId = await claimMailboxProcessingLease(mailboxId);
@@ -681,8 +680,6 @@ const processMailboxHistory = async ({
       .limit(1);
     return {
       busy: true as const,
-      needsContinuation: false,
-      needsFreshDiscovery: false,
       retryAfterMs: Math.max(
         (state?.providerRetryAt?.getTime() ?? 0) - Date.now(),
         Math.min(
@@ -700,15 +697,12 @@ const processMailboxHistory = async ({
     return await runAuthorizedGmailMailbox(
       { mailboxId, userId },
       async (accessToken) => {
-        const nextWatchAt =
-          topicName === undefined
-            ? null
-            : await renewMailboxWatch({
-                accessToken,
-                leaseId,
-                mailboxId,
-                topicName,
-              });
+        const nextWatchAt = await renewMailboxWatch({
+          accessToken,
+          leaseId,
+          mailboxId,
+          topicName,
+        });
         let capturePending = true;
         try {
           if (!(await hasPendingFreshGmailWork(mailboxId))) {
@@ -731,7 +725,7 @@ const processMailboxHistory = async ({
 
         let historyPending = false;
         let historyExpired = false;
-        for (let pageIndex = 0; pageIndex < maxHistoryPages; pageIndex += 1) {
+        for (let pageIndex = 0; pageIndex < MAX_HISTORY_PAGES; pageIndex += 1) {
           const [state] = await db
             .select({ capture: gmailCaptureState, watch: gmailWatchState })
             .from(gmailWatchState)
@@ -809,8 +803,6 @@ const processMailboxHistory = async ({
     if (error instanceof GmailBackgroundQuotaDeferredError) {
       return {
         busy: true as const,
-        needsContinuation: true,
-        needsFreshDiscovery: false,
         retryAfterMs: Math.max(1000, error.retryAt - Date.now()),
       };
     }
@@ -835,8 +827,6 @@ const processMailboxHistory = async ({
     if (retryAfterMs !== undefined) {
       return {
         busy: true as const,
-        needsContinuation: true,
-        needsFreshDiscovery: false,
         retryAfterMs: Math.max(
           1000,
           (state?.providerRetryAt?.getTime() ?? now.getTime() + retryAfterMs) -
@@ -957,7 +947,6 @@ export const maintainGmailPubSubMailbox = async (input: {
 
   const result = await processMailboxHistory({
     mailboxId: gmailMailbox.id,
-    maxHistoryPages: 2,
     notificationReceivedAt:
       input.notificationReceivedAt === undefined
         ? undefined
@@ -1007,51 +996,4 @@ export const findConnectedGmailMailbox = async (emailAddress: string) => {
   }
 
   return { ...gmailMailbox, ownerUserId: gmailMailbox.ownerUserId };
-};
-
-export const processGmailPubSubNotification = async (
-  input: GmailPubSubNotificationMessage,
-  options?: {
-    maxHistoryPages?: number;
-    onAccepted?: (input: { mailboxId: string }) => Promise<void>;
-    onProcessed?: (input: { mailboxId: string }) => Promise<void>;
-  }
-) => {
-  const gmailMailbox = await findConnectedGmailMailbox(input.emailAddress);
-  if (gmailMailbox === null) {
-    return { ignored: true as const, reason: "mailbox_not_connected" as const };
-  }
-
-  const notificationReceivedAt = new Date();
-  await ensureWatchState(gmailMailbox.id);
-  await db
-    .update(gmailWatchState)
-    .set({
-      lastNotificationAt: notificationReceivedAt,
-      updatedAt: notificationReceivedAt,
-    })
-    .where(eq(gmailWatchState.mailboxId, gmailMailbox.id));
-
-  await options?.onAccepted?.({ mailboxId: gmailMailbox.id });
-
-  const result = await processMailboxHistory({
-    mailboxId: gmailMailbox.id,
-    maxHistoryPages: options?.maxHistoryPages ?? 5,
-    notificationReceivedAt,
-    observedHistoryId: input.historyId,
-    organizationId: gmailMailbox.organizationId,
-    userId: gmailMailbox.ownerUserId,
-  });
-  if (!result.busy) {
-    await options?.onProcessed?.({ mailboxId: gmailMailbox.id });
-  }
-
-  return {
-    busy: result.busy,
-    ignored: false as const,
-    mailboxId: gmailMailbox.id,
-    needsContinuation: result.needsContinuation,
-    pubSubMessageId: input.pubSubMessageId,
-    ...(result.busy ? { retryAfterMs: result.retryAfterMs } : {}),
-  };
 };

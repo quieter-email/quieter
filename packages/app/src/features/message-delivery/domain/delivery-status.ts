@@ -130,15 +130,6 @@ export const getAggregateDeliveryStatus = (
     recipients.map((recipient) => recipient.status)
   );
 
-export const getAggregateDeliveryLabel = (
-  recipients: readonly MessageDeliveryRecipient[]
-) => {
-  const status = getAggregateDeliveryStatus(recipients);
-  return status === null
-    ? ACCEPTED_DELIVERY_LABEL
-    : getDeliveryStatusLabel(status);
-};
-
 export type DeliveryStatusTone = "neutral" | "positive" | "warning" | "danger";
 
 export const getDeliveryStatusTone = (
@@ -183,15 +174,3 @@ export const hasDeliveryDiagnostics = (event: MessageDeliveryEvent) =>
   (event.diagnosticCode?.trim() ?? "") !== "" ||
   (event.providerStatus?.trim() ?? "") !== "" ||
   (event.reason?.trim() ?? "") !== "";
-
-export const summarizeDeliveryRecipients = (
-  recipients: readonly MessageDeliveryRecipient[]
-) => {
-  if (recipients.length === 0) {
-    return "No recipient updates yet";
-  }
-  if (recipients.length === 1) {
-    return recipients[0].recipient;
-  }
-  return `${recipients.length} recipients`;
-};

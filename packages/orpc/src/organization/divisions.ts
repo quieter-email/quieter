@@ -179,6 +179,10 @@ export const listOrganizationDivisions = async (input: {
         .groupBy(mailboxDivisionGrant.divisionId),
     ]);
 
+  const membersByDivisionId = Map.groupBy(
+    divisionMembers,
+    ({ divisionId }) => divisionId
+  );
   const mailboxCountsByDivisionId = new Map(
     mailboxCounts.flatMap((row) =>
       row.divisionId === undefined || row.divisionId === null
@@ -195,9 +199,7 @@ export const listOrganizationDivisions = async (input: {
       ...division,
       grantCount: grantCountsByDivisionId.get(division.id) ?? 0,
       mailboxCount: mailboxCountsByDivisionId.get(division.id) ?? 0,
-      members: divisionMembers.filter(
-        (divisionMember) => divisionMember.divisionId === division.id
-      ),
+      members: membersByDivisionId.get(division.id) ?? [],
     })),
   };
 };

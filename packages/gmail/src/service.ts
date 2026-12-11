@@ -1540,16 +1540,6 @@ export const getGmailMessageMetadata = async (
   return await fetchMetadata(0);
 };
 
-export const getGmailMessageSender = async (
-  accessToken: string,
-  messageId: string,
-  signal?: AbortSignal
-) =>
-  getHeader(
-    await getGmailMessageMetadata(accessToken, messageId, signal),
-    "From"
-  );
-
 const getGmailMetadataBatch = async <T>(
   resource: "message" | "thread",
   schema: z.ZodType<T>,
@@ -2406,7 +2396,8 @@ export const listDraftsWithDetails = async (
     ...options,
     query: getListMessagesQuery(
       undefined,
-      translateGmailSearchQuery(options?.query)
+      translateGmailSearchQuery(options?.query),
+      true
     ),
   });
   const draftRefs = list.drafts.flatMap((draft) => {

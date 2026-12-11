@@ -17,11 +17,13 @@ import { MailboxDefaultsView } from "@quieter/app/features/settings/components/o
 import { MembersView } from "@quieter/app/features/settings/components/organization-settings/members-view";
 import { OrganizationBillingView } from "@quieter/app/features/settings/components/organization-settings/organization-billing-view";
 import { OrganizationDangerView } from "@quieter/app/features/settings/components/organization-settings/organization-danger-view";
-import { OrganizationGeneralSettings } from "@quieter/app/features/settings/components/organization-settings/organization-general-settings";
+import { OrganizationFormDialog } from "@quieter/app/features/settings/components/organization-settings/organization-form-dialog";
 import {
+  SettingsCard,
   SettingsErrorState,
   SettingsLoadingState,
   SettingsPageHeader,
+  SettingsRow,
   settingsSurfaceVariants,
 } from "@quieter/app/features/settings/components/settings-layout";
 import {
@@ -227,12 +229,22 @@ export const OrganizationDetailView = ({
 
   return (
     <div className={settingsSurfaceVariants({ variant: "page" })}>
-      <SettingsPageHeader title="General" />
-      <OrganizationGeneralSettings
-        key={organization.id}
-        organization={organization}
-        canManage={canUpdateOrganization}
+      <SettingsPageHeader
+        action={
+          canUpdateOrganization ? (
+            <OrganizationFormDialog organization={fullOrganization} />
+          ) : null
+        }
+        title="General"
       />
+      <SettingsCard>
+        <SettingsRow title="Team name">
+          <div className="wrap-anywhere">{fullOrganization.name}</div>
+        </SettingsRow>
+        <SettingsRow title="Team address">
+          <div className="wrap-anywhere">{fullOrganization.slug}</div>
+        </SettingsRow>
+      </SettingsCard>
       <OrganizationDangerView
         activeRole={activeRole}
         canDeleteOrganization={canDeleteOrganization}

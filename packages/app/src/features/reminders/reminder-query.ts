@@ -11,11 +11,7 @@ import type {
   CreateReminder,
   Reminder,
 } from "@quieter/mail/reminders";
-import {
-  infiniteQueryOptions,
-  queryOptions,
-  useQuery,
-} from "@tanstack/react-query";
+import { infiniteQueryOptions, queryOptions } from "@tanstack/react-query";
 import type { InfiniteData, QueryKey } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 
@@ -303,16 +299,6 @@ export const useReminderClock = (
     };
   }, [boundaries, timeZones]);
   return now;
-};
-
-export const useReminderList = (
-  mailboxId: string,
-  view: "active",
-  demo = false
-) => {
-  const query = useQuery(reminderListOptions(mailboxId, view, demo));
-  const now = useReminderClock(query.data?.items);
-  return { ...query, now };
 };
 
 export const reminderPreferencesOptions = (mailboxId: string) =>

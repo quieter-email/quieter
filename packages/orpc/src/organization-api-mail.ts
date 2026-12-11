@@ -330,7 +330,6 @@ export const recordOrganizationApiMailMessage = async (input: {
       createMailSnippet({
         bodyHtml: input.bodyHtml,
         bodyText: input.bodyText,
-        includeScriptAndStyleText: true,
       }) ?? null;
     const bccJoined = input.bcc?.join(", ");
     const ccJoined = input.cc?.join(", ");

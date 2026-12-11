@@ -69,6 +69,7 @@ export const embedSearchTexts = async (input: {
     ? AbortSignal.any([input.signal, AbortSignal.timeout(15_000)])
     : AbortSignal.timeout(15_000);
   const payload = await runBilledAiRequest({
+    abortSignal: signal,
     billing: input.billing,
     onDiagnostics: input.onDiagnostics,
     run: async () => {

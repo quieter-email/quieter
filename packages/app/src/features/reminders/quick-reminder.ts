@@ -4,6 +4,7 @@ import {
   isGmailSandboxMailboxId,
   isManagedSandboxMailboxId,
 } from "@quieter/app/lib/sandbox-mailbox";
+import { getMessageReminderTitle } from "@quieter/mail/reminders";
 import type { CreateReminder } from "@quieter/mail/reminders";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useRef } from "react";
@@ -52,7 +53,7 @@ export const useQuickReminder = ({
             threadId: message.threadId,
           },
           timeZone,
-          title: message.subject || "Follow up",
+          title: getMessageReminderTitle(message.subject ?? ""),
         };
         attempts.current.set(key, input);
       }

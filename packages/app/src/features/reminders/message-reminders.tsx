@@ -13,6 +13,7 @@ import {
   isGmailSandboxMailboxId,
   isManagedSandboxMailboxId,
 } from "@quieter/app/lib/sandbox-mailbox";
+import { getMessageReminderTitle } from "@quieter/mail/reminders";
 import type { Reminder } from "@quieter/mail/reminders";
 import { Button } from "@quieter/ui/button";
 import { useDateTimePreferences } from "@quieter/ui/date-time-preferences";
@@ -40,7 +41,7 @@ import { useReminderMutation, cacheReminder } from "./reminder-mutations";
 import {
   reminderPreferencesOptions,
   useReminderClock,
-  useReminderList,
+  reminderListOptions,
 } from "./reminder-query";
 
 type MessageReminderProps = {
@@ -117,10 +118,8 @@ const ExistingMessageReminder = ({
 const useThreadReminder = (mailboxId: string, threadId: string | null) => {
   const demo =
     isGmailSandboxMailboxId(mailboxId) || isManagedSandboxMailboxId(mailboxId);
-  const reminders = useReminderList(
-    threadId === null ? "" : mailboxId,
-    "active",
-    demo
+  const reminders = useQuery(
+    reminderListOptions(threadId === null ? "" : mailboxId, "active", demo)
   );
   return {
     demo,
@@ -219,7 +218,7 @@ export const MessageReminderSubmenu = ({
                   kind: "thread",
                   threadId: message.threadId,
                 },
-                title: message.subject || "Follow up",
+                title: getMessageReminderTitle(message.subject ?? ""),
               });
             }}
           >
@@ -238,7 +237,7 @@ export const MessageReminderSuggestion = ({
   const queryClient = useQueryClient();
   const { timeFormat } = useDateTimePreferences();
   const preferences = useQuery(reminderPreferencesOptions(mailboxId));
-  const reminders = useReminderList(mailboxId, "active");
+  const reminders = useQuery(reminderListOptions(mailboxId, "active"));
   const hasReminder =
     reminders.data?.items.some(
       (item) =>

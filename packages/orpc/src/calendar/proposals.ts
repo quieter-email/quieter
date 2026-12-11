@@ -1,6 +1,9 @@
 import { ORPCError } from "@orpc/server";
 import { calendarCreateInputSchema } from "@quieter/calendar";
-import { calendarAvailabilityInputSchema } from "@quieter/calendar/availability";
+import {
+  calendarAvailabilityInputSchema,
+  isWithinAvailabilityWindow,
+} from "@quieter/calendar/availability";
 import { z } from "zod";
 
 import { assertAccessibleMailbox } from "../mailbox/service";
@@ -33,6 +36,13 @@ export const calendarProposalCreateInputSchema = calendarCreateInputSchema
       message:
         "Choose a destination from the calendars checked for availability.",
       path: ["calendarId"],
+    }
+  )
+  .refine(
+    (input) => isWithinAvailabilityWindow(input.availability, input.event.time),
+    {
+      message: "Choose a meeting within the requested date range.",
+      path: ["event", "time"],
     }
   )
   .refine(

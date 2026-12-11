@@ -882,6 +882,9 @@ const updateManagedMessageState = async (input: {
       .where(
         and(
           eq(managedMailMessage.mailboxId, input.mailboxId),
+          "mailboxState" in input.changes
+            ? ne(managedMailMessage.mailboxState, "draft")
+            : undefined,
           eq(managedMailMessage.id, input.messageId)
         )
       )
@@ -1005,6 +1008,9 @@ export const applyManagedMessageChanges = async (input: {
       .where(
         and(
           eq(managedMailMessage.mailboxId, input.mailboxId),
+          input.command.kind === "move"
+            ? ne(managedMailMessage.mailboxState, "draft")
+            : undefined,
           or(
             inArray(managedMailMessage.id, messageIds),
             inArray(managedMailMessage.threadId, conversationIds)
@@ -1139,6 +1145,9 @@ const updateManagedThreadState = async (input: {
       .where(
         and(
           eq(managedMailMessage.mailboxId, input.mailboxId),
+          "mailboxState" in input.changes
+            ? ne(managedMailMessage.mailboxState, "draft")
+            : undefined,
           eq(managedMailMessage.threadId, input.threadId)
         )
       )

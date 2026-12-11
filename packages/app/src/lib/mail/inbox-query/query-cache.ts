@@ -113,61 +113,6 @@ export const persistQueryKeys = async (
   );
 };
 
-export const applyOptimisticMailboxUpdate = async (
-  queryClient: QueryClient,
-  mailboxId: string,
-  update: () => void,
-  threadQueryKey?: ReturnType<typeof getThreadQueryKey>
-) => {
-  await Promise.all([
-    queryClient.cancelQueries({ queryKey: ["messages", mailboxId] }),
-    ...(threadQueryKey === undefined
-      ? []
-      : [queryClient.cancelQueries({ exact: true, queryKey: threadQueryKey })]),
-  ]);
-  const queryKeys: (readonly unknown[])[] = [
-    ...getCachedMessagesQueries(queryClient, mailboxId).map(
-      ({ queryKey }) => queryKey
-    ),
-    ...(threadQueryKey === undefined ? [] : [threadQueryKey]),
-  ];
-  const snapshots = queryKeys.map((queryKey) => ({
-    data: queryClient.getQueryData(queryKey),
-    queryKey,
-  }));
-  update();
-  const changes = snapshots
-    .map((snapshot) => ({
-      ...snapshot,
-      optimistic: queryClient.getQueryData(snapshot.queryKey),
-    }))
-    .filter(({ data, optimistic }) => data !== optimistic);
-  await persistQueryKeys(
-    queryClient,
-    changes.map(({ queryKey }) => queryKey)
-  );
-
-  return async () => {
-    await Promise.all(
-      changes.map(async ({ queryKey, data, optimistic }) => {
-        // A live update or another mutation owns newer data; reconcile it from the server.
-        if (
-          queryClient.getQueryData(queryKey) !== optimistic ||
-          data === undefined
-        ) {
-          await queryClient.invalidateQueries({ exact: true, queryKey });
-        } else {
-          queryClient.setQueryData(queryKey, data);
-        }
-      })
-    );
-    await persistQueryKeys(
-      queryClient,
-      changes.map(({ queryKey }) => queryKey)
-    );
-  };
-};
-
 export const findMessageInCachedMailboxQueries = (
   queryClient: QueryClient,
   mailboxId: string,

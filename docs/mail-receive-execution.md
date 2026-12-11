@@ -22,7 +22,7 @@ Managed auto-label processing respects an existing future retry deadline on dupl
 
 Gmail retains its shared lazy content promise and critical `Promise.allSettled` composition. Code extraction and labels finish before the existing critical callback. Capture, context, Action admission, and reminders remain follow-ups.
 
-Managed ingestion publishes the committed mailbox change before starting Action admission and post-processing in parallel. Post-processing inherits thread labels, applies rules, then settles verification, importance, and labels concurrently. Inbound snooze handling follows that work. A failed Action inbox write withholds receive acknowledgement so redelivery can retry admission. Memory and reminders run after successful admission.
+Managed ingestion inherits thread labels in the transaction that inserts the message. Redelivery preserves later label edits. After publishing the committed mailbox change, ingestion checks snoozes and reminders, then runs Action admission and post-processing in parallel. Post-processing applies rules before running verification, importance, and automatic labeling concurrently. A failed Action inbox write withholds receive acknowledgement so redelivery can retry admission. Memory capture follows successful admission.
 
 The optional abort signal checks only before invocation. An abort after invocation cannot relabel a confirmed or uncertain effect as safely cancelled. Diagnostic observers are synchronous, receive only stage, status, and elapsed time, and cannot change the processing result by throwing. Private identity, content, provider errors, and URLs never enter those diagnostics. Existing owners still report unexpected failures.
 

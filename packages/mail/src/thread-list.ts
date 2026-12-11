@@ -115,7 +115,7 @@ export const parseSender = (from?: string): ParsedSender => {
           .replaceAll(/\\(?<character>["\\])/gu, "$<character>")
       : rawName.replaceAll(/[<>]/gu, "")
   ).trim();
-  const name = decodedName && decodedName !== email ? decodedName : "";
+  const name = decodedName.toLowerCase() === email ? "" : decodedName;
 
   return { display, email, name };
 };

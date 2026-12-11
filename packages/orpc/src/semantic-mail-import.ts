@@ -17,6 +17,14 @@ import { assertAccessibleMailbox } from "./mailbox/service";
 
 const BACKFILL_CURSOR_PREFIX = "backfill:";
 
+export type MailImportPhase =
+  | "access"
+  | "authorize"
+  | "list"
+  | "reserve"
+  | "read"
+  | "capture";
+
 type SemanticMailImportPage = {
   admittedCount: number;
   pageToken: string | null;
@@ -26,6 +34,8 @@ type SemanticMailImportPage = {
 export const advanceSemanticMailImport = async (
   input: SemanticMailImportPage & {
     mailboxId: string;
+    onInterrupted?: (pendingIds: string[]) => void;
+    onPhase?: (phase: MailImportPhase) => void;
     reservePage: (page: {
       pageToken: string;
       pendingIds: string[];
@@ -36,6 +46,7 @@ export const advanceSemanticMailImport = async (
   }
 ): Promise<SemanticMailImportPage & { complete: boolean }> => {
   input.signal?.throwIfAborted();
+  input.onPhase?.("access");
   const mailbox = await assertAccessibleMailbox(input);
   if (mailbox.provider !== "gmail") {
     throw new ORPCError("BAD_REQUEST", {
@@ -58,7 +69,9 @@ export const advanceSemanticMailImport = async (
     pageToken: input.pageToken,
     pendingIds: input.pendingIds,
   };
+  let completedCount = 0;
   try {
+    input.onPhase?.("authorize");
     return await runAuthorizedGmailMailbox(input, async (accessToken) => {
       const startedAt = input.startedAt.getTime();
       const cutoff = startedAt - SEMANTIC_MAIL_BACKFILL_MS;
@@ -73,6 +86,7 @@ export const advanceSemanticMailImport = async (
       let { admittedCount } = checkpoint;
       if (!resumingPage) {
         try {
+          input.onPhase?.("list");
           const page = await listGmailMessageIds(accessToken, {
             includeSpamTrash: false,
             maxResults: 50,
@@ -95,6 +109,7 @@ export const advanceSemanticMailImport = async (
         }
         if (messageIds.length > 0) {
           const pageToken = `${BACKFILL_CURSOR_PREFIX}${nextPageToken}`;
+          input.onPhase?.("reserve");
           const reservation = await input.reservePage({
             pageToken,
             pendingIds: messageIds,
@@ -104,10 +119,12 @@ export const advanceSemanticMailImport = async (
         }
       }
       const batch = messageIds.slice(0, 25);
-      for (let offset = 0; offset < batch.length; offset += 5) {
+      while (completedCount < batch.length) {
         input.signal?.throwIfAborted();
+        const group = batch.slice(completedCount, completedCount + 5);
+        input.onPhase?.("read");
         const snapshots = await Promise.allSettled(
-          batch.slice(offset, offset + 5).map(async (messageId) => {
+          group.map(async (messageId) => {
             try {
               return await getGmailCapturedSnapshot(
                 accessToken,
@@ -123,7 +140,9 @@ export const advanceSemanticMailImport = async (
           })
         );
         input.signal?.throwIfAborted();
+        input.onPhase?.("access");
         await assertAccessibleMailbox(input);
+        input.onPhase?.("capture");
         for (const result of snapshots) {
           const snapshot = result.status === "fulfilled" ? result.value : null;
           const internalDate = snapshot?.internalDate ?? "";
@@ -145,8 +164,10 @@ export const advanceSemanticMailImport = async (
         }
         const failed = snapshots.find((result) => result.status === "rejected");
         if (failed?.status === "rejected") {
+          input.onPhase?.("read");
           throw failed.reason;
         }
+        completedCount += snapshots.length;
       }
       const pendingIds = messageIds.slice(batch.length);
       const complete =
@@ -163,6 +184,9 @@ export const advanceSemanticMailImport = async (
       };
     });
   } catch (error) {
+    if (completedCount > 0) {
+      input.onInterrupted?.(checkpoint.pendingIds.slice(completedCount));
+    }
     input.signal?.throwIfAborted();
     if (
       error instanceof ORPCError ||
