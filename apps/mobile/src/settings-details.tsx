@@ -1,0 +1,682 @@
+import { useMutation, useQuery } from "@tanstack/react-query";
+import { useState } from "react";
+import { Alert, Switch, useColorScheme } from "react-native";
+
+import type { MobileClient } from "./data";
+import {
+  SettingsGroup,
+  SettingsRow,
+  SettingsSheet,
+  SettingsStatus,
+} from "./settings-components";
+import { formatCents, formatPlan } from "./settings-model";
+import type {
+  BillingAccount,
+  PreferenceSheet,
+  SettingsMailbox,
+  SettingsTeam,
+  SettingsUser,
+} from "./settings-model";
+import { useColors } from "./ui";
+
+type WebSection = {
+  tab:
+    | "organization"
+    | "account"
+    | "mailboxes"
+    | "billing"
+    | "appearance"
+    | "ai"
+    | "connectors";
+  domainId?: string;
+  organizationId?: string;
+  organizationView?: string;
+  mailboxId?: string;
+};
+
+export type OpenWebSettings = (section: WebSection) => void;
+
+const displayError = (error: unknown) => {
+  if (
+    error instanceof Error &&
+    "status" in error &&
+    typeof error.status === "number" &&
+    error.status >= 400 &&
+    error.status < 500 &&
+    error.message.trim() !== ""
+  ) {
+    Alert.alert(error.message);
+    return;
+  }
+  Alert.alert("Something went wrong", "Please try again.");
+};
+
+const weekDays = [
+  { id: 0, label: "Sunday" },
+  { id: 1, label: "Monday" },
+  { id: 2, label: "Tuesday" },
+  { id: 3, label: "Wednesday" },
+  { id: 4, label: "Thursday" },
+  { id: 5, label: "Friday" },
+  { id: 6, label: "Saturday" },
+] as const;
+
+const timeFormats = [
+  { id: "12h", label: "12-hour" },
+  { id: "24h", label: "24-hour" },
+] as const;
+const preferenceTitles = {
+  "default-mailbox": "Default mailbox",
+  "start-of-week": "Start of week",
+  "time-format": "Time format",
+};
+
+export const PreferredSettings = ({ client }: { client: MobileClient }) => {
+  const colors = useColors();
+  const [sheet, setSheet] = useState<PreferenceSheet>();
+  const options = client.orpc.accountPreferences.get.queryOptions();
+  const mailboxOptions = client.orpc.mail.listMailboxes.queryOptions();
+  const preferences = useQuery(options);
+  const mailboxes = useQuery(mailboxOptions);
+  const update = useMutation(
+    client.orpc.accountPreferences.update.mutationOptions({
+      onError: displayError,
+      onSuccess: (next) => {
+        client.queryClient.setQueryData(options.queryKey, next);
+        setSheet(undefined);
+      },
+    })
+  );
+  const defaultMailboxUpdate = useMutation(
+    client.orpc.mail.setDefaultMailbox.mutationOptions({
+      onError: displayError,
+      onSuccess: async () => {
+        setSheet(undefined);
+        await client.queryClient.invalidateQueries({
+          queryKey: mailboxOptions.queryKey,
+        });
+      },
+    })
+  );
+  const defaultMailboxId = mailboxes.data?.defaultMailboxId;
+  const mailboxChoices =
+    mailboxes.data?.groups.flatMap((group) =>
+      group.mailboxes.filter((mailbox) => mailbox.provider !== "api")
+    ) ?? [];
+  const defaultMailbox = mailboxChoices.find(
+    (mailbox) => mailbox.id === defaultMailboxId
+  );
+  const { data } = preferences;
+  return (
+    <>
+      <SettingsGroup title="Mail">
+        <SettingsRow
+          disabled={
+            mailboxes.data === undefined || defaultMailboxUpdate.isPending
+          }
+          label="Default mailbox"
+          onPress={() => {
+            setSheet("default-mailbox");
+          }}
+          value={
+            defaultMailbox?.displayName ||
+            defaultMailbox?.emailAddress ||
+            (mailboxes.isSuccess ? "All inboxes" : undefined)
+          }
+        />
+        {mailboxes.isError && (
+          <SettingsStatus
+            title="Could not load mailboxes"
+            retry={() => {
+              void mailboxes.refetch();
+            }}
+          />
+        )}
+      </SettingsGroup>
+      {data ? (
+        <>
+          <SettingsGroup title="Date and time">
+            <SettingsRow
+              label="Time format"
+              value={
+                timeFormats.find((format) => format.id === data.timeFormat)
+                  ?.label
+              }
+              onPress={() => {
+                setSheet("time-format");
+              }}
+            />
+            <SettingsRow
+              label="Start of week"
+              value={
+                weekDays.find((day) => day.id === data.weekStartsOn)?.label
+              }
+              onPress={() => {
+                setSheet("start-of-week");
+              }}
+            />
+          </SettingsGroup>
+          <SettingsGroup title="Sending">
+            <SettingsRow
+              end={
+                <Switch
+                  accessibilityLabel="Undo Send"
+                  disabled={update.isPending}
+                  onValueChange={(undoSendEnabled) => {
+                    update.mutate({ undoSendEnabled });
+                  }}
+                  trackColor={{ false: colors.active, true: colors.primary }}
+                  value={data.undoSendEnabled}
+                />
+              }
+              label="Undo Send"
+              subtitle="Hold each message for 5 seconds so you can undo it. Scheduled messages are unaffected."
+            />
+          </SettingsGroup>
+        </>
+      ) : (
+        <SettingsStatus
+          busy={preferences.isPending}
+          retry={
+            preferences.isError
+              ? () => {
+                  void preferences.refetch();
+                }
+              : undefined
+          }
+          title={
+            preferences.isPending
+              ? "Loading preferences"
+              : "Could not load preferences"
+          }
+        />
+      )}
+      {sheet && (
+        <SettingsSheet
+          onClose={() => {
+            setSheet(undefined);
+          }}
+          title={preferenceTitles[sheet]}
+        >
+          <SettingsGroup>
+            {sheet === "time-format" &&
+              timeFormats.map((format) => (
+                <SettingsRow
+                  checked={data?.timeFormat === format.id}
+                  disabled={data === undefined || update.isPending}
+                  key={format.id}
+                  label={format.label}
+                  onPress={() => {
+                    update.mutate({ timeFormat: format.id });
+                  }}
+                />
+              ))}
+            {sheet === "start-of-week" &&
+              weekDays.map((day) => (
+                <SettingsRow
+                  checked={data?.weekStartsOn === day.id}
+                  disabled={data === undefined || update.isPending}
+                  key={day.id}
+                  label={day.label}
+                  onPress={() => {
+                    update.mutate({ weekStartsOn: day.id });
+                  }}
+                />
+              ))}
+            {sheet === "default-mailbox" && (
+              <>
+                <SettingsRow
+                  checked={defaultMailboxId === null}
+                  disabled={
+                    mailboxes.data === undefined ||
+                    defaultMailboxUpdate.isPending
+                  }
+                  label="All inboxes"
+                  onPress={() => {
+                    defaultMailboxUpdate.mutate({ mailboxId: null });
+                  }}
+                />
+                {mailboxChoices.map((mailbox) => (
+                  <SettingsRow
+                    checked={defaultMailboxId === mailbox.id}
+                    disabled={defaultMailboxUpdate.isPending}
+                    key={mailbox.id}
+                    label={mailbox.displayName || mailbox.emailAddress}
+                    subtitle={
+                      mailbox.displayName ? mailbox.emailAddress : undefined
+                    }
+                    onPress={() => {
+                      defaultMailboxUpdate.mutate({ mailboxId: mailbox.id });
+                    }}
+                  />
+                ))}
+              </>
+            )}
+          </SettingsGroup>
+        </SettingsSheet>
+      )}
+    </>
+  );
+};
+
+export const AccountSettings = ({
+  user,
+  signOut,
+  openWeb,
+}: {
+  user?: SettingsUser | null;
+  signOut: () => Promise<void>;
+  openWeb: OpenWebSettings;
+}) => {
+  // oxlint-disable-next-line react-doctor/query-mutation-missing-invalidation -- Signing out disposes of the entire session query client.
+  const logout = useMutation({ mutationFn: signOut, onError: displayError });
+  return (
+    <>
+      {user && (
+        <SettingsGroup>
+          {user.name && <SettingsRow label="Name" subtitle={user.name} />}
+          {user.email && (
+            <SettingsRow label="Email address" subtitle={user.email} />
+          )}
+        </SettingsGroup>
+      )}
+      <SettingsGroup>
+        <SettingsRow
+          external
+          label="Manage account on the web"
+          subtitle="Edit your profile, manage passkeys or request your data."
+          onPress={() => {
+            openWeb({ tab: "account" });
+          }}
+        />
+      </SettingsGroup>
+      <SettingsGroup>
+        <SettingsRow
+          danger
+          disabled={logout.isPending}
+          icon="LogOut"
+          label={logout.isPending ? "Signing out…" : "Sign out"}
+          onPress={() => {
+            logout.mutate();
+          }}
+        />
+      </SettingsGroup>
+    </>
+  );
+};
+
+export const BillingSettings = ({
+  account,
+  busy,
+  retry,
+  openWeb,
+}: {
+  account?: BillingAccount;
+  busy: boolean;
+  retry?: () => void;
+  openWeb: OpenWebSettings;
+}) =>
+  account?.isAvailable === true ? (
+    <>
+      <SettingsGroup>
+        <SettingsRow label="Plan" value={formatPlan(account)} />
+        <SettingsRow
+          external
+          label="Manage billing on the web"
+          onPress={() => {
+            openWeb({ tab: "billing" });
+          }}
+        />
+      </SettingsGroup>
+      {account.usage && (
+        <SettingsGroup title="Current usage">
+          <SettingsRow
+            label="Usage"
+            value={formatCents(account.usage.costCents)}
+          />
+          {account.usage.remainingCreditCents !== null && (
+            <SettingsRow
+              label="Remaining included credit"
+              value={formatCents(account.usage.remainingCreditCents)}
+            />
+          )}
+        </SettingsGroup>
+      )}
+    </>
+  ) : (
+    <SettingsGroup>
+      <SettingsStatus
+        busy={busy}
+        retry={busy ? undefined : retry}
+        title={busy ? "Loading billing" : "Could not check your plan"}
+      />
+      <SettingsRow
+        external
+        label="Manage billing on the web"
+        onPress={() => {
+          openWeb({ tab: "billing" });
+        }}
+      />
+    </SettingsGroup>
+  );
+
+export const AppearanceSettings = ({
+  openWeb,
+}: {
+  openWeb: OpenWebSettings;
+}) => {
+  const scheme = useColorScheme();
+  return (
+    <SettingsGroup>
+      <SettingsRow
+        label="Theme"
+        subtitle="Follows this device’s appearance."
+        value={scheme === "dark" ? "Dark" : "Light"}
+      />
+      <SettingsRow
+        external
+        label="Appearance on the web"
+        onPress={() => {
+          openWeb({ tab: "appearance" });
+        }}
+      />
+    </SettingsGroup>
+  );
+};
+
+export const MemorySettings = ({
+  client,
+  openWeb,
+}: {
+  client: MobileClient;
+  openWeb: OpenWebSettings;
+}) => {
+  const memories = useQuery(
+    client.orpc.ai.memories.queryOptions({ input: { limit: 20 } })
+  );
+  return (
+    <>
+      <SettingsGroup title="Saved memories">
+        {memories.data ? (
+          <>
+            {memories.data.items.length === 0 && (
+              <SettingsRow label="No saved memories" />
+            )}
+            {memories.data.items.map((memory) => (
+              <SettingsRow
+                key={memory.id}
+                label={memory.summary || memory.content}
+              />
+            ))}
+            {memories.data.nextCursor && (
+              <SettingsRow label={`${memories.data.total} saved memories`} />
+            )}
+          </>
+        ) : (
+          <SettingsStatus
+            busy={memories.isPending}
+            retry={
+              memories.isError
+                ? () => {
+                    void memories.refetch();
+                  }
+                : undefined
+            }
+            title={
+              memories.isPending
+                ? "Loading memories"
+                : "Could not load memories"
+            }
+          />
+        )}
+      </SettingsGroup>
+      <SettingsGroup>
+        <SettingsRow
+          external
+          label="Manage memories on the web"
+          onPress={() => {
+            openWeb({ tab: "ai" });
+          }}
+        />
+      </SettingsGroup>
+    </>
+  );
+};
+
+export const ConnectedAppSettings = ({
+  client,
+  openWeb,
+}: {
+  client: MobileClient;
+  openWeb: OpenWebSettings;
+}) => {
+  const connectors = useQuery(client.orpc.connectors.list.queryOptions());
+  return (
+    <SettingsGroup>
+      {connectors.data ? (
+        connectors.data.connectors.map((connector) => (
+          <SettingsRow
+            key={connector.provider}
+            label={connector.displayName}
+            subtitle={connector.accountEmail}
+            value={
+              {
+                connected: "Connected",
+                needs_reconnect: "Reconnect",
+                not_connected: "Not connected",
+              }[connector.status]
+            }
+          />
+        ))
+      ) : (
+        <SettingsStatus
+          busy={connectors.isPending}
+          retry={
+            connectors.isError
+              ? () => {
+                  void connectors.refetch();
+                }
+              : undefined
+          }
+          title={
+            connectors.isPending
+              ? "Loading apps"
+              : "Could not load connected apps"
+          }
+        />
+      )}
+      <SettingsRow
+        external
+        label="Manage connected apps on the web"
+        onPress={() => {
+          openWeb({ tab: "connectors" });
+        }}
+      />
+    </SettingsGroup>
+  );
+};
+
+export const MailboxSettings = ({
+  mailbox,
+  openWeb,
+}: {
+  mailbox: SettingsMailbox;
+  openWeb: OpenWebSettings;
+}) => (
+  <>
+    <SettingsGroup>
+      {mailbox.displayName && (
+        <SettingsRow label="Name" value={mailbox.displayName} />
+      )}
+      <SettingsRow label="Email address" subtitle={mailbox.emailAddress} />
+      <SettingsRow
+        label="Mail access"
+        value={
+          mailbox.connectionStatus === "needs_reconnect"
+            ? "Needs to reconnect"
+            : "Connected"
+        }
+      />
+      {mailbox.divisionName && (
+        <SettingsRow label="Division" value={mailbox.divisionName} />
+      )}
+    </SettingsGroup>
+    {mailbox.provider === "gmail" || mailbox.grantRole === "manager" ? (
+      <SettingsGroup>
+        <SettingsRow
+          external
+          label="Manage mailbox on the web"
+          onPress={() => {
+            openWeb({
+              mailboxId: mailbox.id,
+              organizationId: mailbox.organizationId,
+              tab: "mailboxes",
+            });
+          }}
+        />
+      </SettingsGroup>
+    ) : (
+      <SettingsGroup>
+        <SettingsRow
+          label="Mailbox settings"
+          subtitle="Ask a mailbox manager to make changes."
+        />
+      </SettingsGroup>
+    )}
+  </>
+);
+
+export const TeamSettings = ({
+  client,
+  team,
+  id,
+  label,
+  openWeb,
+}: {
+  client: MobileClient;
+  team: SettingsTeam;
+  id: "divisions" | "domains" | "billing" | "overview";
+  label: string;
+  openWeb: OpenWebSettings;
+}) => {
+  const input = { organizationId: team.id };
+  const divisions = useQuery(
+    client.orpc.organization.listDivisions.queryOptions({
+      enabled: id === "divisions",
+      input,
+    })
+  );
+  const domains = useQuery(
+    client.orpc.mailDomains.list.queryOptions({
+      enabled: id === "domains",
+      input,
+    })
+  );
+  const usage = useQuery(
+    client.orpc.organizationMailUsage.overview.queryOptions({
+      enabled: id === "billing",
+      input,
+    })
+  );
+  const active = { billing: usage, divisions, domains, overview: undefined }[
+    id
+  ];
+  return (
+    <>
+      {id === "overview" && (
+        <SettingsGroup>
+          <SettingsRow label="Team name" value={team.name} />
+          <SettingsRow label="Your role" value={team.role} />
+        </SettingsGroup>
+      )}
+      {active?.data === undefined && active && (
+        <SettingsStatus
+          busy={active.isPending}
+          retry={
+            active.isError
+              ? () => {
+                  void active.refetch();
+                }
+              : undefined
+          }
+          title={
+            active.isPending
+              ? `Loading ${label.toLowerCase()}`
+              : `Could not load ${label.toLowerCase()}`
+          }
+        />
+      )}
+      {id === "divisions" && divisions.data && (
+        <SettingsGroup>
+          {divisions.data.divisions.length === 0 && (
+            <SettingsRow label="No divisions" />
+          )}
+          {divisions.data.divisions.map((division) => (
+            <SettingsRow
+              key={division.id}
+              label={division.name}
+              subtitle={division.description}
+              value={`${division.members.length} members`}
+            />
+          ))}
+        </SettingsGroup>
+      )}
+      {id === "domains" && domains.data && (
+        <SettingsGroup>
+          {domains.data.domains.length === 0 && (
+            <SettingsRow label="No domains" />
+          )}
+          {domains.data.domains.map((domain) => (
+            <SettingsRow
+              external
+              key={domain.id}
+              label={domain.domain}
+              onPress={() => {
+                openWeb({
+                  domainId: domain.id,
+                  organizationId: team.id,
+                  organizationView: "domains",
+                  tab: "organization",
+                });
+              }}
+            />
+          ))}
+        </SettingsGroup>
+      )}
+      {id === "billing" && usage.data && (
+        <SettingsGroup>
+          {usage.data.usage.managedUsageCostCents !== null && (
+            <SettingsRow
+              label="Mail usage"
+              value={formatCents(usage.data.usage.managedUsageCostCents)}
+            />
+          )}
+          {usage.data.remainingIncludedManagedUsageCents !== null && (
+            <SettingsRow
+              label="Remaining included usage"
+              value={formatCents(usage.data.remainingIncludedManagedUsageCents)}
+            />
+          )}
+          {!usage.data.hasAccess && <SettingsRow label="No mail plan" />}
+        </SettingsGroup>
+      )}
+      <SettingsGroup>
+        <SettingsRow
+          external
+          label={
+            id === "overview"
+              ? "Manage team on the web"
+              : `Open ${label.toLowerCase()} on the web`
+          }
+          onPress={() => {
+            openWeb({
+              organizationId: team.id,
+              organizationView: id,
+              tab: "organization",
+            });
+          }}
+        />
+      </SettingsGroup>
+    </>
+  );
+};

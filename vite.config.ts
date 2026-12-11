@@ -59,6 +59,14 @@ export default defineConfig({
     },
     overrides: [
       {
+        // Native style props reference StyleSheet variables declared after the component.
+        files: ["apps/mobile/src/**/*.tsx"],
+        rules: {
+          "eslint/no-use-before-define": ["error", { variables: false }],
+          "shadcn/no-inline-styles": "off",
+        },
+      },
+      {
         files: ["apps/desktop/src/renderer/router.tsx"],
         rules: { "sort-keys": "off" },
       },

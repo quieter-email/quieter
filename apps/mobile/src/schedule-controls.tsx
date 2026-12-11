@@ -1,0 +1,161 @@
+import DateTimePicker, {
+  DateTimePickerAndroid,
+} from "@react-native-community/datetimepicker";
+import type { ReactNode } from "react";
+import {
+  KeyboardAvoidingView,
+  Modal,
+  Platform,
+  Pressable,
+  StyleSheet,
+  Text,
+  View,
+} from "react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
+
+import { IconButton, useColors } from "./ui";
+
+const clockTime = new Intl.DateTimeFormat(undefined, {
+  hour: "numeric",
+  minute: "2-digit",
+});
+type SheetProps = {
+  children: ReactNode;
+  close: () => void;
+  title: string;
+  busy?: boolean;
+};
+const styles = StyleSheet.create({
+  backdrop: {
+    backgroundColor: "rgba(0,0,0,0.42)",
+    flex: 1,
+    justifyContent: "flex-end",
+  },
+  header: {
+    alignItems: "center",
+    flexDirection: "row",
+    paddingHorizontal: 6,
+    paddingLeft: 20,
+  },
+  label: { fontSize: 14, lineHeight: 21 },
+  row: { alignItems: "center", flexDirection: "row", gap: 12, minHeight: 44 },
+  sheet: {
+    borderTopLeftRadius: 24,
+    borderTopRightRadius: 24,
+    maxHeight: "96%",
+    paddingTop: 8,
+  },
+  stretch: { flex: 1 },
+  text: { fontSize: 16, lineHeight: 24 },
+  title: { flex: 1, fontSize: 21, fontWeight: "600", lineHeight: 27 },
+});
+export const Sheet = ({ children, close, title, busy = false }: SheetProps) => {
+  const colors = useColors();
+  const insets = useSafeAreaInsets();
+  return (
+    <Modal
+      transparent
+      animationType="slide"
+      onRequestClose={() => {
+        if (!busy) {
+          close();
+        }
+      }}
+    >
+      <KeyboardAvoidingView
+        behavior={Platform.OS === "ios" ? "padding" : undefined}
+        style={[styles.backdrop, { paddingTop: insets.top }]}
+      >
+        <View
+          accessibilityViewIsModal
+          style={[
+            styles.sheet,
+            {
+              backgroundColor: colors.background,
+              paddingBottom: Math.max(14, insets.bottom),
+            },
+          ]}
+        >
+          <View style={styles.header}>
+            <Text
+              accessibilityRole="header"
+              style={[styles.title, { color: colors.text }]}
+              numberOfLines={3}
+            >
+              {title}
+            </Text>
+            <IconButton
+              name="X"
+              label="Close"
+              disabled={busy}
+              onPress={close}
+            />
+          </View>
+          {children}
+        </View>
+      </KeyboardAvoidingView>
+    </Modal>
+  );
+};
+
+export const DateField = ({
+  date,
+  label,
+  onChange,
+  allDay,
+}: {
+  date: Date;
+  label: string;
+  onChange: (date: Date) => void;
+  allDay: boolean;
+}) => {
+  const colors = useColors();
+  const modes: ("date" | "time")[] = allDay ? ["date"] : ["date", "time"];
+  return (
+    <View style={styles.row}>
+      <Text style={[styles.label, styles.stretch, { color: colors.muted }]}>
+        {label}
+      </Text>
+      {modes.map((mode) => {
+        const name = `${label} ${mode}`;
+        if (Platform.OS === "ios") {
+          return (
+            <DateTimePicker
+              key={mode}
+              accessibilityLabel={name}
+              mode={mode}
+              value={date}
+              display="compact"
+              onValueChange={(_, value) => {
+                onChange(value);
+              }}
+            />
+          );
+        }
+        return (
+          <Pressable
+            key={mode}
+            accessibilityRole="button"
+            accessibilityLabel={name}
+            style={styles.row}
+            onPress={() => {
+              DateTimePickerAndroid.open({
+                mode,
+                onValueChange: (_, value) => {
+                  onChange(value);
+                },
+                value: date,
+              });
+            }}
+          >
+            <Text style={[styles.text, { color: colors.text }]}>
+              {mode === "date"
+                ? date.toLocaleDateString()
+                : clockTime.format(date)}
+            </Text>
+          </Pressable>
+        );
+      })}
+    </View>
+  );
+};

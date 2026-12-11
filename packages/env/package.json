@@ -21,6 +21,7 @@
     },
     "./public": {
       "types": "./src/public.ts",
+      "react-native": "./src/public.ts",
       "development": "./src/public.ts",
       "default": "./dist/public.js"
     },
@@ -43,6 +44,10 @@
       "types": "./src/desktop.ts",
       "development": "./src/desktop.ts",
       "default": "./dist/desktop.js"
+    },
+    "./mobile": {
+      "types": "./src/mobile.ts",
+      "default": "./src/mobile.ts"
     },
     "./http": {
       "types": "./src/http.ts",

@@ -1,0 +1,133 @@
+import type {
+  MessageAttachment,
+  MessageListItem,
+} from "@quieter/mail/messages";
+import { useMutation } from "@tanstack/react-query";
+import { randomUUID } from "expo-crypto";
+import { Directory, File, Paths } from "expo-file-system";
+import * as Sharing from "expo-sharing";
+import {
+  ActivityIndicator,
+  Pressable,
+  StyleSheet,
+  Text,
+  View,
+} from "react-native";
+
+import type { MobileClient } from "./data";
+import { mailErrorMessage } from "./reader-error";
+import { readBlobBytes } from "./reader-response";
+import { Icon, useColors } from "./ui";
+
+export const AttachmentRow = ({
+  attachment,
+  client,
+  mailboxId,
+  message,
+}: {
+  attachment: MessageAttachment;
+  client: MobileClient;
+  mailboxId: string;
+  message: MessageListItem;
+}) => {
+  const colors = useColors();
+  const download = useMutation({
+    mutationFn: async () => {
+      if (!(await Sharing.isAvailableAsync())) {
+        throw new Error("Sharing is unavailable.");
+      }
+      const result = await client.rpc.mail.getAttachment({
+        attachmentId: attachment.attachmentId,
+        fileName: attachment.fileName,
+        mailboxId,
+        messageId: message.id,
+        mimeType: attachment.mimeType,
+        threadId: message.threadId,
+      });
+      const safeName = attachment.fileName
+        .replaceAll(/[^\p{L}\p{N}\s._-]/gu, "_")
+        .trim();
+      const directory = new Directory(
+        Paths.cache,
+        `quieter-attachment-${randomUUID()}`
+      );
+      directory.create();
+      try {
+        const file = new File(
+          directory,
+          safeName === "." || safeName === ".."
+            ? "attachment"
+            : safeName || "attachment"
+        );
+        await file.write(await readBlobBytes(result.file));
+        await Sharing.shareAsync(file.uri, { mimeType: attachment.mimeType });
+      } finally {
+        if (directory.exists) {
+          directory.delete();
+        }
+      }
+    },
+  });
+  const size =
+    attachment.size >= 1_000_000
+      ? `${(attachment.size / 1_000_000).toFixed(1)} MB`
+      : `${Math.max(1, Math.round(attachment.size / 1000))} KB`;
+
+  return (
+    <View style={styles.group}>
+      <Pressable
+        accessibilityLabel={`Download ${attachment.fileName}, ${size}`}
+        accessibilityRole="button"
+        accessibilityState={{
+          busy: download.isPending,
+          disabled: download.isPending,
+        }}
+        disabled={download.isPending}
+        onPress={() => {
+          download.mutate();
+        }}
+        style={({ pressed }) => [
+          styles.row,
+          { backgroundColor: pressed ? colors.control : colors.surface },
+        ]}
+      >
+        <Icon name="FileText" size={20} />
+        <View style={styles.file}>
+          <Text numberOfLines={1} style={[styles.name, { color: colors.text }]}>
+            {attachment.fileName}
+          </Text>
+          <Text style={{ color: colors.muted, fontSize: 13, lineHeight: 18 }}>
+            {size}
+          </Text>
+        </View>
+        {download.isPending ? (
+          <ActivityIndicator color={colors.muted} />
+        ) : (
+          <Icon name="Download" size={16} />
+        )}
+      </Pressable>
+      {download.isError ? (
+        <Text accessibilityLiveRegion="polite" style={{ color: colors.danger }}>
+          {mailErrorMessage(
+            download.error,
+            "Could not open this attachment. Please try again."
+          )}
+        </Text>
+      ) : null}
+    </View>
+  );
+};
+
+const styles = StyleSheet.create({
+  file: { flex: 1, minWidth: 0 },
+  group: { gap: 6 },
+  name: { fontSize: 15, fontWeight: "500", lineHeight: 20 },
+  row: {
+    alignItems: "center",
+    borderRadius: 14,
+    flexDirection: "row",
+    gap: 12,
+    minHeight: 60,
+    paddingHorizontal: 16,
+  },
+});
