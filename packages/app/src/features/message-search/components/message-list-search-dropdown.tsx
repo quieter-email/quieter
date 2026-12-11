@@ -26,6 +26,7 @@ import {
   serializeStructuredSearchFilterToken,
 } from "@quieter/app/features/message-search/state/message-list-search-state";
 import type { SearchFilterChip } from "@quieter/app/features/message-search/state/message-list-search-state";
+import { appEaseOut } from "@quieter/app/features/motion/app-motion";
 import type { MailCategory } from "@quieter/mail/data-plane";
 import type { MailboxLabel } from "@quieter/mail/mailbox-organization";
 import { parseAbsoluteDate } from "@quieter/mail/search";
@@ -39,7 +40,13 @@ import {
   PopupMenuGroupLabel,
   PopupMenuSurface,
 } from "@quieter/ui/popup-menu";
-import { AnimatePresence, LazyMotion, domAnimation, m } from "motion/react";
+import {
+  AnimatePresence,
+  LazyMotion,
+  domAnimation,
+  m,
+  useReducedMotion,
+} from "motion/react";
 import { useLayoutEffect, useRef, useState } from "react";
 import type { KeyboardEvent, ReactNode } from "react";
 
@@ -144,31 +151,38 @@ const FilterMenuRow = ({
   label: string;
   onClick: () => void;
   pressed?: boolean;
-}) => (
-  <PopupMenuButton
-    aria-expanded={expanded}
-    aria-pressed={pressed}
-    data-search-menu-item=""
-    onClick={onClick}
-  >
-    {icon}
-    <span className="min-w-0 flex-1 truncate">{label}</span>
-    {hint && (
-      <span className="min-w-0 truncate text-caption text-muted-fg">
-        {hint}
-      </span>
-    )}
-    {expanded !== undefined && (
-      <Icon
-        aria-hidden
-        className={cn({ "rotate-90": expanded })}
-        icon={ArrowRight01Icon}
-        size={14}
-        tone="muted"
-      />
-    )}
-  </PopupMenuButton>
-);
+}) => {
+  const reducedMotion = useReducedMotion();
+  return (
+    <PopupMenuButton
+      aria-expanded={expanded}
+      aria-pressed={pressed}
+      data-search-menu-item=""
+      onClick={onClick}
+    >
+      {icon}
+      <span className="min-w-0 flex-1 truncate">{label}</span>
+      {hint && (
+        <span className="min-w-0 truncate text-caption text-muted-fg">
+          {hint}
+        </span>
+      )}
+      {expanded !== undefined && (
+        <m.span
+          animate={{ rotate: expanded ? 90 : 0 }}
+          className="flex shrink-0"
+          initial={false}
+          transition={{
+            duration: reducedMotion === true ? 0 : 0.2,
+            ease: appEaseOut,
+          }}
+        >
+          <Icon aria-hidden icon={ArrowRight01Icon} size={14} tone="muted" />
+        </m.span>
+      )}
+    </PopupMenuButton>
+  );
+};
 
 type FilterRowProps = {
   applied?: SearchFilterChip;
