@@ -1,3 +1,9 @@
+@media (prefers-reduced-motion: no-preference) {
+  html:has(.home-page) {
+    scroll-behavior: smooth;
+  }
+}
+
 .home-page,
 .home-footer {
   background: var(--canvas);
@@ -24,8 +30,7 @@
   transform: none !important;
 }
 @media (prefers-reduced-motion: reduce), (scripting: none) {
-  .home-reveal,
-  .home-hero-preview-desktop {
+  .home-reveal {
     filter: none !important;
     opacity: 1 !important;
     transform: none !important;
@@ -173,6 +178,21 @@
   display: block;
   width: 100%;
   height: auto;
+}
+
+@keyframes home-preview-settle {
+  to {
+    transform: translateY(-14px) scale(0.985);
+  }
+}
+@media (min-width: 768px) and (prefers-reduced-motion: no-preference) {
+  @supports (animation-timeline: scroll()) {
+    .home-hero-preview-frame {
+      animation: home-preview-settle linear both;
+      animation-timeline: scroll(root block);
+      animation-range: 0 700px;
+    }
+  }
 }
 
 /* Sections */
