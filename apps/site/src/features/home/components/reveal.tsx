@@ -13,7 +13,7 @@ const motionElements = {
   span: m.span,
 };
 
-const ENTRANCE_DURATION = 0.6;
+const ENTRANCE_DURATION = 0.7;
 const EASE = [0.215, 0.61, 0.355, 1] as const;
 
 const entranceVariants = {
