@@ -172,7 +172,10 @@ const ChatSession = ({
     select: (search) => search.workspace,
   });
   const threadId = props.chatId ?? props.draftChatKey;
-  const queueKey = `${workspace.mailboxId}:${props.chatId ?? "draft"}`;
+  const [draftSaved, setDraftSaved] = useState(false);
+  const isDraft = props.chatId === null && !draftSaved;
+  const queueKey = `${workspace.mailboxId}:${isDraft ? "draft" : threadId}`;
+  const previousQueueKey = useRef(queueKey);
   // oxlint-disable-next-line react/hook-use-state -- Keep the initial journal snapshot stable for this conversation.
   const [savedDraft] = useState(() => readChatDraft(sessionId, queueKey));
   const [input, setInput] = useState(savedDraft.text);
@@ -187,18 +190,32 @@ const ChatSession = ({
     savedDraft
   );
   useLayoutEffect(() => {
-    saveChatDraft(sessionId, queueKey, {
-      attached: mailContext.attached,
-      dismissed: [...mailContext.dismissed],
-      model,
-      text: input,
-    });
+    const previousKey = previousQueueKey.current;
+    previousQueueKey.current = queueKey;
+    saveChatDraft(
+      sessionId,
+      queueKey,
+      {
+        attached: mailContext.attached,
+        dismissed: [...mailContext.dismissed],
+        model,
+        text: input,
+      },
+      previousKey
+    );
+    if (previousKey !== queueKey) {
+      updateChatQueue(queues, queueKey, {
+        sourceKey: previousKey,
+        type: "adopt-draft",
+      });
+    }
   }, [
     input,
     mailContext.attached,
     mailContext.dismissed,
     model,
     queueKey,
+    queues,
     sessionId,
   ]);
   const inputRef = useRef<TokenFieldHandle>(null);
@@ -296,24 +313,6 @@ const ChatSession = ({
         if (latestRef.current.props.chatId !== null || chatId !== threadId) {
           return;
         }
-        const savedKey = `${workspace.mailboxId}:${threadId}`;
-        if (queueKey !== savedKey) {
-          queues.setState((current) => {
-            const draftQueue = current.get(queueKey);
-            if (draftQueue === undefined) {
-              return current;
-            }
-            const next = new Map(current);
-            next.delete(queueKey);
-            next.set(savedKey, draftQueue);
-            return next;
-          });
-          saveChatDraft(
-            sessionId,
-            savedKey,
-            readChatDraft(sessionId, queueKey)
-          );
-        }
         latestRef.current.props.onChatIdChange(threadId);
       } catch (error) {
         toastError(error, {
@@ -323,7 +322,7 @@ const ChatSession = ({
         });
       }
     },
-    [queryClient, queueKey, queues, sessionId, threadId, workspace.mailboxId]
+    [queryClient, threadId, workspace.mailboxId]
   );
   const openEditedChat = async (
     edit: ChatEdit,
@@ -796,6 +795,9 @@ const ChatSession = ({
         latestRef.current.props.onRevealWorkspace?.();
       }
       if (terminal) {
+        if (isDraft && finished) {
+          setDraftSaved(true);
+        }
         updateChatQueue(
           queues,
           edit === null ? queueKey : `${workspace.mailboxId}:${edit.chatId}`,
@@ -1128,7 +1130,7 @@ const ChatSession = ({
           cancelServer(
             foreground.exchangeId,
             activeChatId,
-            props.chatId === null || editRef.current !== null
+            isDraft || editRef.current !== null
           ),
         ]);
         const stoppedMessage = chatRef.current.messages.find(
@@ -1166,7 +1168,7 @@ const ChatSession = ({
       }
       subscription.unsubscribe();
     };
-  }, [props.chatId, queueKey, queues, synchronizeHistory, threadId, workspace]);
+  }, [isDraft, queueKey, queues, synchronizeHistory, threadId, workspace]);
 
   const streaming = chat.status === "streaming" || chat.status === "submitted";
   const requestPending =
