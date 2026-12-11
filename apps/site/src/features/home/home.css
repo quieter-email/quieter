@@ -52,7 +52,7 @@
 
 /* Hero */
 .home-hero {
-  --home-hero-preview-width: min(1184px, calc(100vw - 96px));
+  --home-hero-preview-width: min(1040px, calc(100vw - 96px));
   --home-hero-preview-overlap: calc(var(--home-hero-preview-width) * 0.3075);
   padding: 8px;
 }
@@ -764,10 +764,10 @@
 
 @media (min-width: 1024px) {
   .home-footer {
-    min-height: 520px;
+    min-height: 460px;
   }
   .home-footer-content {
-    width: min(1120px, calc(100% - 48px));
+    width: min(1000px, calc(100% - 48px));
     justify-content: space-between;
     gap: 0;
     padding: 56px 0 40px;
@@ -779,25 +779,30 @@
   }
   .home-footer-columns {
     display: grid;
-    width: 440px;
+    width: 400px;
     grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: 48px;
   }
   .home-footer-column {
-    gap: 14px;
+    gap: 12px;
+    font-size: var(--text-body-sm);
+    line-height: 20px;
   }
   .home-footer-wordmark {
     top: 48px;
     bottom: auto;
     left: 0;
     width: 100%;
-    height: 650px;
+    height: 560px;
     justify-content: center;
   }
   .home-footer-wordmark span {
-    font-size: 550px;
-    line-height: 650px;
+    font-size: 474px;
+    line-height: 560px;
     letter-spacing: -0.055em;
+  }
+  .home-footer-copyright {
+    font-size: var(--text-body-sm);
   }
 }
 @media (min-width: 640px) {
@@ -831,16 +836,16 @@
     gap: 28px;
   }
   .home-hero-content {
-    gap: 28px;
-    padding: 104px 32px 80px;
+    gap: 24px;
+    padding: 96px 32px 72px;
   }
   .home-hero-heading {
-    font-size: 72px;
-    line-height: 76px;
+    font-size: 62px;
+    line-height: 66px;
   }
   .home-hero-description {
-    font-size: 18px;
-    line-height: 28px;
+    max-width: 540px;
+    line-height: 26px;
   }
   .home-hero-preview {
     width: var(--home-hero-preview-width);
@@ -858,7 +863,7 @@
   }
   .home-reminder-stage {
     width: 100%;
-    max-width: 366px;
+    max-width: 326px;
     align-self: center;
   }
   .home-compose-stage {
@@ -880,46 +885,51 @@
     gap: 32px;
   }
   .home-closing-card {
-    height: 720px;
+    height: 620px;
   }
   .home-closing-content {
-    gap: 36px;
+    gap: 32px;
   }
   .home-closing-heading {
-    font-size: 64px;
-    line-height: 72px;
+    font-size: 54px;
+    line-height: 62px;
   }
   .home-closing-heading > span {
     display: block;
   }
+  .home-navigation-link {
+    font-size: var(--text-body-sm);
+  }
+  .home-waitlist {
+    max-width: 352px;
+  }
 }
 @media (min-width: 1024px) {
   .home-feature {
-    gap: 64px;
-    padding: 80px max(32px, calc((100% - 1120px) / 2)) 120px;
+    gap: 56px;
+    padding: 80px max(32px, calc((100% - 1000px) / 2)) 112px;
   }
   .home-paths-section {
-    gap: 48px;
-    padding-top: 160px;
+    gap: 44px;
+    padding-top: 144px;
   }
   .home-api {
-    gap: 56px;
-    padding-top: 120px;
+    gap: 48px;
+    padding-top: 112px;
   }
   .home-pricing {
-    gap: 48px;
+    gap: 44px;
     padding-top: 80px;
   }
   .home-feature-heading {
     gap: 12px;
   }
   .home-heading {
-    font-size: 48px;
-    line-height: 56px;
+    font-size: 42px;
+    line-height: 50px;
   }
   .home-description {
-    font-size: 18px;
-    line-height: 28px;
+    line-height: 26px;
   }
   .home-chapter-heading {
     flex-direction: row;
@@ -928,29 +938,39 @@
     gap: 48px;
   }
   .home-chapter-title {
-    max-width: 640px;
+    max-width: 560px;
     gap: 16px;
   }
   .home-chapter-title .home-heading {
     text-wrap: wrap;
   }
   .home-chapter-title:has(#home-gmail-title) {
-    max-width: 620px;
+    max-width: 544px;
   }
   .home-chapter-description {
-    width: 360px;
+    width: 336px;
     flex-shrink: 0;
-    line-height: 26px;
+    font-size: 15px;
+    line-height: 24px;
   }
   .home-tile {
-    padding: 32px;
+    padding: 28px;
   }
   .home-tile-heading {
-    gap: 10px;
+    gap: 8px;
+  }
+  .home-tile-heading h3,
+  .home-list-heading h3 {
+    font-size: var(--text-title-sm);
+    line-height: 28px;
+  }
+  .home-tile-heading p {
+    font-size: var(--text-body);
+    line-height: 22px;
   }
   .home-path {
     gap: 32px;
-    padding: 40px;
+    padding: 36px;
   }
   .home-path-meta {
     line-height: 20px;
@@ -959,97 +979,70 @@
     gap: 10px;
   }
   .home-path-heading h3 {
-    font-size: 36px;
-    line-height: 44px;
+    font-size: 30px;
+    line-height: 38px;
     letter-spacing: -0.025em;
   }
   .home-path-heading p {
-    font-size: var(--text-body-lg);
-    line-height: 26px;
+    max-width: 400px;
   }
   .home-path-rows > div {
     padding-block: 14px;
-    font-size: 15px;
-    line-height: 22px;
-  }
-  .home-path-link {
-    font-size: 15px;
-    line-height: 22px;
   }
   .home-bento-primary {
-    grid-template-columns: minmax(0, 1fr) 460px;
+    grid-template-columns: minmax(0, 1fr) 410px;
   }
   .home-ask-tile {
-    height: 824px;
-    gap: 28px;
-    padding: 32px 0 0;
+    height: 736px;
+    gap: 24px;
+    padding: 28px 0 0;
   }
   .home-ask-tile > .home-tile-heading {
-    padding-inline: 32px;
+    padding-inline: 28px;
   }
   .home-find-tile {
     height: auto;
     flex: 1;
-    gap: 24px;
-    padding: 32px 32px 0;
+    gap: 20px;
+    padding: 28px 28px 0;
   }
   .home-reminder-tile {
-    height: 420px;
-    gap: 24px;
-    padding: 32px;
+    height: 376px;
+    gap: 20px;
+    padding: 28px;
   }
   .home-find-tile > .home-tile-heading,
   .home-reminder-tile > .home-tile-heading {
     padding-inline: 0;
   }
-  .home-reminder-tile > .home-tile-heading {
-    gap: 8px;
-  }
   .home-tile-small {
-    padding: 28px;
+    padding: 24px;
   }
   .home-tile-small h3 {
-    font-size: 18px;
-    line-height: 26px;
-  }
-  .home-tile-small p {
-    font-size: 15px;
-    line-height: 22px;
+    line-height: 24px;
   }
   .home-stage-tile,
   .home-stage-tile:first-child,
   .home-stage-tile:last-child {
-    height: 560px;
-    gap: 28px;
-    padding: 32px 0 0 32px;
+    height: 500px;
+    gap: 24px;
+    padding: 28px 0 0 28px;
   }
   .home-stage-tile > .home-tile-heading {
-    padding-right: 32px;
+    padding-right: 28px;
   }
   .home-assistant-strip {
-    gap: 32px;
-    padding: 40px;
-  }
-  .home-assistant-strip-heading h3 {
-    font-size: var(--text-title-md);
-    line-height: 32px;
-  }
-  .home-assistant-strip-heading p {
-    font-size: var(--text-body);
+    gap: 28px;
+    padding: 36px;
   }
   .home-assistant-facts {
     grid-template-columns: repeat(5, minmax(0, 1fr));
-    gap: 32px;
+    gap: 28px;
   }
   .home-assistant-facts .home-fact {
     gap: 6px;
   }
   .home-assistant-facts .home-fact h3 {
-    font-size: 17px;
-    line-height: 24px;
-  }
-  .home-assistant-facts .home-fact p,
-  .home-details-list .home-fact p {
     font-size: 15px;
     line-height: 22px;
   }
@@ -1060,34 +1053,25 @@
     padding: 8px;
   }
   .home-managed-bento {
-    gap: 64px;
+    gap: 56px;
   }
   .home-send-row {
-    grid-template-columns: minmax(0, 544fr) minmax(0, 560fr);
+    grid-template-columns: minmax(0, 484fr) minmax(0, 500fr);
   }
   .home-list-tile {
-    padding: 32px;
-  }
-  .home-list-heading h3,
-  .home-api-card h3 {
-    font-size: var(--text-title-md);
-    line-height: 32px;
-  }
-  .home-list-heading p {
-    font-size: var(--text-body-lg);
-    line-height: 26px;
+    padding: 28px;
   }
   .home-managed-facts {
     grid-template-columns: repeat(4, minmax(0, 1fr));
     gap: 32px;
   }
   .home-managed-facts .home-fact h3 {
-    font-size: var(--text-title-sm);
-    line-height: 28px;
+    font-size: 18px;
+    line-height: 26px;
   }
   .home-managed-facts .home-fact p {
-    font-size: var(--text-body-lg);
-    line-height: 24px;
+    font-size: 15px;
+    line-height: 22px;
   }
   .home-api-heading {
     align-items: center;
@@ -1095,55 +1079,57 @@
     text-align: center;
   }
   .home-api-title {
-    max-width: 820px;
-    font-size: var(--text-display-lg);
-    line-height: 64px;
+    max-width: 720px;
+    font-size: 48px;
+    line-height: 56px;
   }
   .home-api-description {
-    max-width: 620px;
-    font-size: 18px;
-    line-height: 28px;
+    max-width: 560px;
+    line-height: 26px;
   }
   .home-api-card {
-    gap: 24px;
+    gap: 20px;
   }
   .home-api-card code {
-    padding: 14px 16px;
+    padding: 12px 16px;
     border-radius: var(--radius-lg);
-    font-size: var(--text-body);
   }
   .home-api-card ul {
-    gap: 12px;
+    gap: 10px;
+    font-size: var(--text-body);
   }
   .home-details {
     flex-direction: row;
-    gap: 96px;
+    gap: 64px;
+  }
+  .home-details-row {
+    gap: 24px;
   }
   .home-details-heading {
-    width: 300px;
+    width: 256px;
     flex-shrink: 0;
     gap: 12px;
   }
   .home-details-heading h2 {
-    font-size: 40px;
-    line-height: 48px;
+    font-size: 34px;
+    line-height: 42px;
   }
   .home-details-heading p {
-    line-height: 26px;
+    font-size: 15px;
   }
   .home-details-list {
     flex: 1;
     align-self: flex-start;
   }
   .home-details-list .home-fact h3 {
-    font-size: 17px;
-    line-height: 24px;
+    font-size: 15px;
+    line-height: 22px;
   }
   .home-pricing-heading p {
-    line-height: 26px;
+    font-size: 15px;
   }
   .home-pricing-notes {
-    line-height: 22px;
+    font-size: var(--text-body-sm);
   }
   .home-plan-period {
     line-height: 20px;
@@ -1160,17 +1146,21 @@
     display: flex;
     flex-direction: column;
     align-items: stretch;
-    gap: 28px;
+    gap: 24px;
   }
   .home-plan-name {
     justify-content: space-between;
   }
   .home-plan-price {
-    font-size: 40px;
-    line-height: 48px;
+    font-size: 34px;
+    line-height: 42px;
   }
   .home-plan-features {
     gap: 10px;
     padding-top: 20px;
+    font-size: var(--text-body);
+  }
+  .home-plan-heading > p {
+    font-size: var(--text-body);
   }
 }

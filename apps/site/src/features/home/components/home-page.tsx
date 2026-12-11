@@ -92,7 +92,7 @@ const Hero = ({ outcome }: { outcome?: WaitlistOutcome }) => (
       </div>
       <header className="home-navigation">
         <Link aria-label="quieter home" to="/home">
-          <Brand className="h-7 w-28" variant="combination" />
+          <Brand className="h-7 w-28 md:h-6 md:w-24" variant="combination" />
         </Link>
         <nav aria-label="Sections" className="home-navigation-links">
           {navigationLinks.map((link) => (
