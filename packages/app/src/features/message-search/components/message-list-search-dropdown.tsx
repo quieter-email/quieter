@@ -33,6 +33,7 @@ import { parseAbsoluteDate } from "@quieter/mail/search";
 import { ActionFooter } from "@quieter/ui/action-footer";
 import { Button } from "@quieter/ui/button";
 import { cn } from "@quieter/ui/cn";
+import { Collapsible, CollapsiblePanel } from "@quieter/ui/collapsible";
 import { Icon } from "@quieter/ui/icon";
 import { IconButtonTooltip } from "@quieter/ui/icon-button-tooltip";
 import {
@@ -460,6 +461,7 @@ const MessageListSearchDropdownContent = ({
   const hasFolderFilter =
     onSelectFolder !== undefined && searchFolder !== undefined;
   const [expandedGroup, setExpandedGroup] = useState<string | null>(null);
+  const folderExpanded = expandedGroup === "Folder";
   const popupRef = useRef<HTMLDivElement>(null);
   const appliedById = new Map(
     appliedFilters.map((row) => [row.id, row.filter])
@@ -612,7 +614,7 @@ const MessageListSearchDropdownContent = ({
         ...event.currentTarget.querySelectorAll<HTMLButtonElement>(
           "[data-search-menu-item]:enabled"
         ),
-      ];
+      ].filter((row) => !row.closest("[inert]"));
       const index = rows.indexOf(target);
       const offset = event.key === "ArrowDown" ? 1 : -1;
       if (index !== -1) {
@@ -640,39 +642,41 @@ const MessageListSearchDropdownContent = ({
     >
       <div className="min-h-0 flex-1 overflow-x-hidden overflow-y-auto overscroll-contain">
         {onSelectFolder !== undefined && (
-          <div>
+          <Collapsible open={folderExpanded}>
             <FilterMenuRow
-              expanded={expandedGroup === "Folder"}
+              expanded={folderExpanded}
               hint={searchScopeLabel}
               icon={
                 <Icon aria-hidden icon={Mail01Icon} size={14} tone="muted" />
               }
               label="Folder"
               onClick={() => {
-                setExpandedGroup(expandedGroup === "Folder" ? null : "Folder");
+                setExpandedGroup(folderExpanded ? null : "Folder");
               }}
             />
-            {expandedGroup === "Folder" && (
-              <div className="ms-4">
-                {searchFolders
-                  .filter(
-                    ({ category }) =>
-                      category !== "important" || canSearchImportant
-                  )
-                  .map(({ category, label }) => (
-                    <FilterMenuRow
-                      icon={null}
-                      key={label}
-                      label={label}
-                      onClick={() => {
-                        onSelectFolder(category);
-                      }}
-                      pressed={searchFolder === category}
-                    />
-                  ))}
-              </div>
-            )}
-          </div>
+            <CollapsiblePanel
+              className="ms-4"
+              inert={!folderExpanded}
+              keepMounted={false}
+            >
+              {searchFolders
+                .filter(
+                  ({ category }) =>
+                    category !== "important" || canSearchImportant
+                )
+                .map(({ category, label }) => (
+                  <FilterMenuRow
+                    icon={null}
+                    key={label}
+                    label={label}
+                    onClick={() => {
+                      onSelectFolder(category);
+                    }}
+                    pressed={searchFolder === category}
+                  />
+                ))}
+            </CollapsiblePanel>
+          </Collapsible>
         )}
         {(appliedFilters.length > 0 || hasFolderFilter) && (
           <div>
@@ -752,7 +756,7 @@ const MessageListSearchDropdownContent = ({
                     .map((option) => option.label)
                     .join(", ");
               return (
-                <div key={group.label}>
+                <Collapsible key={group.label} open={expanded}>
                   <FilterMenuRow
                     expanded={expanded}
                     hint={hint}
@@ -769,87 +773,87 @@ const MessageListSearchDropdownContent = ({
                       setExpandedGroup(expanded ? null : group.label);
                     }}
                   />
-                  {expanded && (
-                    <div className="ms-4">
-                      {isLabels ? (
-                        <>
-                          {labelsErrorMessage && (
-                            <p className="px-2.5 py-1.5 text-body-sm">
-                              {labelsErrorMessage}
-                            </p>
-                          )}
-                          {isLoadingLabels && (
+                  <CollapsiblePanel
+                    className="ms-4"
+                    inert={!expanded}
+                    keepMounted={false}
+                  >
+                    {isLabels ? (
+                      <>
+                        {labelsErrorMessage && (
+                          <p className="px-2.5 py-1.5 text-body-sm">
+                            {labelsErrorMessage}
+                          </p>
+                        )}
+                        {isLoadingLabels && (
+                          <PopupMenuGroupLabel>
+                            Loading labels…
+                          </PopupMenuGroupLabel>
+                        )}
+                        {!labelsErrorMessage &&
+                          !isLoadingLabels &&
+                          userLabels.length === 0 && (
                             <PopupMenuGroupLabel>
-                              Loading labels…
+                              No custom labels
                             </PopupMenuGroupLabel>
                           )}
-                          {!labelsErrorMessage &&
-                            !isLoadingLabels &&
-                            userLabels.length === 0 && (
-                              <PopupMenuGroupLabel>
-                                No custom labels
-                              </PopupMenuGroupLabel>
-                            )}
-                          {userLabels.map((label) => {
-                            const selected = labelsByFilter.get(label.id);
-                            return (
-                              <FilterMenuRow
-                                icon={
-                                  <MailboxLabelSwatch color={label.color} />
-                                }
-                                key={label.id}
-                                label={
-                                  selected?.negated === true
-                                    ? `Not ${label.name}`
-                                    : label.name
-                                }
-                                onClick={() => {
-                                  onToggleLabel(label.name);
-                                }}
-                                pressed={selected !== undefined}
-                              />
-                            );
-                          })}
-                        </>
-                      ) : (
-                        options.map((option) => {
-                          const selected = draftFilters.find(
-                            ({ filter }) =>
-                              filter.type === option.filter.type &&
-                              (!option.filter.value ||
-                                filter.value === option.filter.value)
-                          );
+                        {userLabels.map((label) => {
+                          const selected = labelsByFilter.get(label.id);
                           return (
                             <FilterMenuRow
-                              hint={option.hint}
-                              icon={
-                                <Icon
-                                  aria-hidden
-                                  icon={option.icon}
-                                  size={14}
-                                  tone="muted"
-                                />
-                              }
-                              key={option.hint}
+                              icon={<MailboxLabelSwatch color={label.color} />}
+                              key={label.id}
                               label={
-                                selected?.filter.negated === true
-                                  ? `Not ${option.label}`
-                                  : option.label
+                                selected?.negated === true
+                                  ? `Not ${label.name}`
+                                  : label.name
                               }
                               onClick={() => {
-                                onSelectFilter(option.filter);
-                                if (option.filter.value === "") {
-                                  setExpandedGroup(null);
-                                }
+                                onToggleLabel(label.name);
                               }}
                               pressed={selected !== undefined}
                             />
                           );
-                        })
-                      )}
-                    </div>
-                  )}
-                </div>
+                        })}
+                      </>
+                    ) : (
+                      options.map((option) => {
+                        const selected = draftFilters.find(
+                          ({ filter }) =>
+                            filter.type === option.filter.type &&
+                            (!option.filter.value ||
+                              filter.value === option.filter.value)
+                        );
+                        return (
+                          <FilterMenuRow
+                            hint={option.hint}
+                            icon={
+                              <Icon
+                                aria-hidden
+                                icon={option.icon}
+                                size={14}
+                                tone="muted"
+                              />
+                            }
+                            key={option.hint}
+                            label={
+                              selected?.filter.negated === true
+                                ? `Not ${option.label}`
+                                : option.label
+                            }
+                            onClick={() => {
+                              onSelectFilter(option.filter);
+                              if (option.filter.value === "") {
+                                setExpandedGroup(null);
+                              }
+                            }}
+                            pressed={selected !== undefined}
+                          />
+                        );
+                      })
+                    )}
+                  </CollapsiblePanel>
+                </Collapsible>
               );
             })}
           </div>
