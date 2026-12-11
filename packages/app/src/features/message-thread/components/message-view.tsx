@@ -148,7 +148,7 @@ const MessageViewContent = (props: MessageViewContentProps) => {
     hotkeyLinkedDraftMessage,
     hotkeyMessage,
     isBodyRefreshPending,
-    isAllMailSearch,
+    mixedScope,
     isSingleMessageThread,
     isThreadActionPending,
     bodyLoadState,
@@ -173,13 +173,13 @@ const MessageViewContent = (props: MessageViewContentProps) => {
     visibleMessages,
   } = props;
   const activeMailbox =
-    isAllMailSearch === true
-      ? getConversationPlacementCategory(
+    mixedScope === undefined
+      ? listMailbox
+      : getConversationPlacementCategory(
           message.threadHasIncoming ??
             visibleMessages.some(isIncomingConversationMessage),
           threadLabelIds
-        )
-      : listMailbox;
+        );
   const senderDomain = composeSenderMailbox?.senderDomain ?? null;
   const [threadScope, setThreadScope] = useState({
     threadId: message.threadId,
@@ -380,7 +380,7 @@ const MessageViewContent = (props: MessageViewContentProps) => {
   const threadActions = createMailboxThreadMessageActionHandlers({
     activeMailbox,
     conversationFolder: getMailConversationFolder(currentMessage),
-    keepOpenOnPlacement: isAllMailSearch,
+    keepOpenOnPlacement: mixedScope === "all",
     mailboxActions,
     onBackToList,
     restoreTrashLabel:

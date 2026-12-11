@@ -15,3 +15,10 @@ export const { set: setMailLayout, useChoice: useMailLayout } =
     key: "quieter:mail-layout",
     values: MAIL_LAYOUT_OPTIONS.map((option) => option.value),
   });
+
+export const { set: setInboxContents, useChoice: useInboxContents } =
+  createLocalChoicePreference({
+    fallback: "inbox",
+    key: "quieter:inbox-contents",
+    values: ["inbox", "inbox-and-sent"],
+  });
