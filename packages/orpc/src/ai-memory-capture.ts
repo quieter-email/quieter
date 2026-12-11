@@ -52,6 +52,7 @@ import {
   queueAiMemoryMailboxBootstraps,
   recordAiMemoryEvent,
 } from "./ai-memory";
+import { backgroundFailureTags } from "./background-failure";
 import { runAuthorizedGmailMailbox } from "./gmail-mailbox-access";
 import { getAuthorizedManagedMailbox } from "./mailbox/access";
 import { mailboxAutomationFilter } from "./mailbox/automation-scope";
@@ -253,15 +254,19 @@ export const captureMailboxMessageMemory = async (input: {
   if (input.message.labelIds?.includes(MAILBOX_LABELS.spam) === true) {
     return null;
   }
+  const startedAt = performance.now();
+  let phase = "mailbox";
   try {
     const selected = await loadMemoryMailbox(input.mailboxId);
     if (selected === undefined) {
       return null;
     }
+    phase = "authorize";
     const actor = await resolveMemoryActor(selected, input.actorUserId);
     if (actor === null) {
       return null;
     }
+    phase = "evidence";
     const metadata = await buildMailMemoryEvidence({
       message: input.message,
       selected,
@@ -283,6 +288,7 @@ export const captureMailboxMessageMemory = async (input: {
           )
           .digest("hex")
       : null;
+    phase = "record";
     const event = await recordAiMemoryEvent({
       eventKey: isDraft
         ? `draft:${input.message.draftId ?? input.message.id}:${revision}`
@@ -298,6 +304,7 @@ export const captureMailboxMessageMemory = async (input: {
     if (input.source !== "open" && input.source !== "ai_read") {
       return event;
     }
+    phase = "engagement";
     const engagement = await recordAiMemoryEvent({
       eventKey: `engagement:${input.source}:${input.message.id}`,
       kind: "mail_action",
@@ -314,7 +321,9 @@ export const captureMailboxMessageMemory = async (input: {
     return event ?? engagement;
   } catch (error) {
     reportError(new Error("Mail context could not be recorded."), {
+      ...backgroundFailureTags(error, startedAt),
       operation: "ai-memory:capture-mail",
+      phase,
     });
     if (
       input.failureMode === "retry" ||

@@ -27,6 +27,7 @@ import {
 } from "drizzle-orm";
 import { z } from "zod";
 
+import { backgroundFailureTags } from "./background-failure";
 import { mailboxAutomationFilter } from "./mailbox/automation-scope";
 import type { MailboxAutomationScope } from "./mailbox/automation-scope";
 import { AI_ADMISSION_RETRY_MS } from "./mailbox/automation-timing";
@@ -37,6 +38,7 @@ import {
   reserveMailBackfillMessages,
 } from "./semantic-index-request";
 import { advanceSemanticMailImport } from "./semantic-mail-import";
+import type { MailImportPhase } from "./semantic-mail-import";
 import {
   indexSemanticSources,
   SemanticSearchPreparationBusyError,
@@ -195,10 +197,24 @@ export const processPendingSemanticIndexes = async (
     );
     let stage: "import" | "index" | "complete" = "import";
     let mailImportPendingIds: string[] | undefined;
+    const startedAt = performance.now();
+    const timeoutMs = Math.max(1, Math.min(30_000, deadline - Date.now()));
+    let phase: MailImportPhase | "billing" | "checkpoint" | undefined;
+    let phaseAt = startedAt;
+    let readMs = 0;
+    let captureMs = 0;
+    const recordPhase = (next?: typeof phase) => {
+      const timestamp = performance.now();
+      if (phase === "read" || phase === "list") {
+        readMs += timestamp - phaseAt;
+      } else if (phase === "capture") {
+        captureMs += timestamp - phaseAt;
+      }
+      phase = next;
+      phaseAt = timestamp;
+    };
     try {
-      const signal = AbortSignal.timeout(
-        Math.max(1, Math.min(30_000, deadline - Date.now()))
-      );
+      const signal = AbortSignal.timeout(timeoutMs);
       const mailImportStartedAt =
         request.kind === "mail" && claimed.mailImportedAt === null
           ? claimed.mailImportRequestedAt
@@ -208,6 +224,7 @@ export const processPendingSemanticIndexes = async (
         if (claimed.preparationPayer === null) {
           continue;
         }
+        recordPhase("billing");
         const billing = await createMailboxAiBillingContext({
           externalId: `semantic-import:${crypto.randomUUID()}`,
           includedOnly: true,
@@ -222,6 +239,7 @@ export const processPendingSemanticIndexes = async (
           onInterrupted: (pendingIds) => {
             mailImportPendingIds = pendingIds;
           },
+          onPhase: recordPhase,
           pageToken: claimed.mailImportPageToken,
           pendingIds: claimed.mailImportPendingIds,
           reservePage: async (page) => {
@@ -244,6 +262,9 @@ export const processPendingSemanticIndexes = async (
           startedAt: mailImportStartedAt,
           userId: request.userId,
         });
+        if (!signal.aborted) {
+          recordPhase("checkpoint");
+        }
         const checkpoint = await db
           .update(semanticIndexRequest)
           .set({
@@ -258,8 +279,9 @@ export const processPendingSemanticIndexes = async (
         }
         imported = progress.complete;
       }
-      stage = "index";
       signal.throwIfAborted();
+      recordPhase();
+      stage = "index";
       const [active] = await db
         .select({ payer: semanticIndexRequest.preparationPayer })
         .from(semanticIndexRequest)
@@ -305,6 +327,9 @@ export const processPendingSemanticIndexes = async (
         .returning({ kind: semanticIndexRequest.kind });
       result.processed += completed.length;
     } catch (error) {
+      const failedPhase = phase;
+      recordPhase();
+      const failure = backgroundFailureTags(error, startedAt);
       let deferredUntil: number | undefined;
       if (
         error instanceof AiProviderDeferredError ||
@@ -378,9 +403,13 @@ export const processPendingSemanticIndexes = async (
         .returning({ kind: semanticIndexRequest.kind });
       if (!expected) {
         reportError(new Error("Pending search preparation failed."), {
-          errorType: error instanceof Error ? error.name : typeof error,
+          ...failure,
+          budgetSeconds: Math.ceil(timeoutMs / 1000),
+          captureSeconds: Math.min(120, Math.floor(captureMs / 1000)),
           indexKind: request.kind,
           operation: "semantic-index:process-pending",
+          phase: failedPhase,
+          readSeconds: Math.min(120, Math.floor(readMs / 1000)),
           stage,
         });
       }
