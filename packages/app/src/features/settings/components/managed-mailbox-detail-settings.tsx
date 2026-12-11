@@ -91,12 +91,14 @@ export const ManagedMailboxAccessSection = ({
   details,
   detailManagedDivisions,
   detailManagedMembers,
+  isAccessLoading,
   isAccessPending,
   onAccessChange,
 }: {
   details: ManagedMailboxDetails;
   detailManagedDivisions: Division[];
   detailManagedMembers: OrganizationMember[];
+  isAccessLoading: boolean;
   isAccessPending: boolean;
   onAccessChange: (grant: MailboxAccessGrant) => void;
 }) => {
@@ -159,6 +161,7 @@ export const ManagedMailboxAccessSection = ({
                 needsOwner,
               })}
               disabled={isAccessPending}
+              isLoading={isAccessLoading}
               needsOwner={needsOwner}
               onAdd={onAccessChange}
             />
@@ -217,6 +220,7 @@ export const ManagedMailboxDetailSettings = ({
   details,
   emailAddress,
   hasAutomationAccess,
+  isAccessLoading,
   isAccessPending,
   isContentManager,
   isPreferencePending,
@@ -231,6 +235,7 @@ export const ManagedMailboxDetailSettings = ({
   details: ManagedMailboxDetails;
   emailAddress: string;
   hasAutomationAccess: boolean;
+  isAccessLoading: boolean;
   isAccessPending: boolean;
   isContentManager: boolean;
   isPreferencePending: boolean;
@@ -333,6 +338,7 @@ export const ManagedMailboxDetailSettings = ({
         details={details}
         detailManagedDivisions={detailManagedDivisions}
         detailManagedMembers={detailManagedMembers}
+        isAccessLoading={isAccessLoading}
         isAccessPending={isAccessPending}
         onAccessChange={onAccessChange}
       />

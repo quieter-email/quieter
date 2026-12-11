@@ -1,0 +1,110 @@
+--- a/imapserver/search.go
++++ b/imapserver/search.go
+@@ -139 +139,10 @@
+-	var ok bool
++	// Enumerate static ranges directly instead of expanding a whole folder into a slice.
++	writeRange := func(start, stop uint32) error {
++		if start == 0 || stop < start {
++			return fmt.Errorf("imapserver: expected a static SEARCH result")
++		}
++		for n := start; n != 0 && n <= stop; n++ {
++			enc.SP().Number(n)
++		}
++		return nil
++	}
+@@ -142,4 +151,4 @@
+-		var nums []uint32
+-		nums, ok = numSet.Nums()
+-		for _, num := range nums {
+-			enc.SP().Number(num)
++		for _, r := range numSet {
++			if err := writeRange(r.Start, r.Stop); err != nil {
++				return err
++			}
+@@ -148,7 +157,6 @@
+-		var uids []imap.UID
+-		uids, ok = numSet.Nums()
+-		for _, uid := range uids {
+-			enc.SP().UID(uid)
+-		}
+-	}
+-	if !ok {
++		for _, r := range numSet {
++			if err := writeRange(uint32(r.Start), uint32(r.Stop)); err != nil {
++				return err
++			}
++		}
++	default:
+@@ -302,0 +311,5 @@
++			if n == 0 {
++				// Zero means "unset" in SearchCriteria. SMALLER 0 is NOT ALL.
++				criteria.Not = append(criteria.Not, imap.SearchCriteria{})
++				break
++			}
+--- a/imapserver/fetch.go
++++ b/imapserver/fetch.go
+@@ -385 +385,11 @@
+-func (w *FetchResponseWriter) WriteBodySection(section *imap.FetchItemBodySection, size int64) io.WriteCloser {
++func (w *FetchResponseWriter) WriteBodySection(section *imap.FetchItemBodySection, size int64) io.WriteCloser {
++	w.writeBodySectionName(section)
++	return w.enc.Literal(size)
++}
++
++func (w *FetchResponseWriter) WriteMissingBodySection(section *imap.FetchItemBodySection) {
++	w.writeBodySectionName(section)
++	w.enc.Encoder.NIL()
++}
++
++func (w *FetchResponseWriter) writeBodySectionName(section *imap.FetchItemBodySection) {
+@@ -395,3 +405,2 @@
+-	enc.SP()
+-	return w.enc.Literal(size)
+-}
++	enc.SP()
++}
+--- a/append.go
++++ b/append.go
+@@ -8,0 +9 @@
++	CheckTerminator func() error
+--- a/imapserver/append.go
++++ b/imapserver/append.go
+@@ -91,0 +92,13 @@
++	options.CheckTerminator = func() error {
++		options.CheckTerminator = nil
++		if _, err := io.Copy(io.Discard, lit); err != nil {
++			return err
++		}
++		if dataExt != "" && !dec.ExpectSpecial(')') {
++			return dec.Err()
++		}
++		if !dec.ExpectCRLF() {
++			return dec.Err()
++		}
++		return nil
++	}
+@@ -93,8 +106,4 @@
+-	if _, discardErr := io.Copy(io.Discard, lit); discardErr != nil {
+-		return discardErr
+-	}
+-	if dataExt != "" && !dec.ExpectSpecial(')') {
+-		return dec.Err()
+-	}
+-	if !dec.ExpectCRLF() {
+-		return dec.Err()
++	if options.CheckTerminator != nil {
++		if err := options.CheckTerminator(); err != nil {
++			return err
++		}
+--- a/imapserver/conn.go
++++ b/imapserver/conn.go
+@@ -343,0 +344,10 @@
++	if session, ok := c.session.(interface{ Logout() error }); ok {
++		if err := session.Logout(); err != nil {
++			if writeErr := c.writeStatusResp("", &imap.StatusResponse{
++				Type: imap.StatusResponseTypeBye, Text: "Closing connection",
++			}); writeErr != nil {
++				return writeErr
++			}
++			return err
++		}
++	}

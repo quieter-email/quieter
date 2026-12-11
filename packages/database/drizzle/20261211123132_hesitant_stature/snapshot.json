@@ -1,0 +1,2502 @@
+{
+  "type": "diff",
+  "version": "10",
+  "dialect": "postgres",
+  "id": "4863e05b-26b0-4741-a67b-550dd88ab73d",
+  "prevIds": ["b890c2c7-79a7-4ac0-822d-f6e8f4ac9ddf"],
+  "footprints": [
+    {
+      "statementType": "create_enum",
+      "statementTarget": ["enum", "public", "managed_imap_folder_name"],
+      "writes": [
+        "s|enum|public.managed_imap_folder_name",
+        "n|enum|public.managed_imap_folder_name",
+        "e|enum|public.managed_imap_folder_name",
+        "n|type|public.managed_imap_folder_name"
+      ],
+      "reads": ["n|sch|public"]
+    },
+    {
+      "statementType": "create_table",
+      "statementTarget": ["table", "public", "managedImapAuditEvent"],
+      "writes": [
+        "s|tbl|public.managedImapAuditEvent",
+        "n|tbl|public.managedImapAuditEvent",
+        "e|tbl|public.managedImapAuditEvent",
+        "n|rel|public.managedImapAuditEvent",
+        "n|type|public.managedImapAuditEvent",
+        "n|rel|public.managedImapAuditEvent_pkey"
+      ],
+      "reads": ["n|sch|public"]
+    },
+    {
+      "statementType": "create_table",
+      "statementTarget": ["table", "public", "managedImapCredential"],
+      "writes": [
+        "s|tbl|public.managedImapCredential",
+        "n|tbl|public.managedImapCredential",
+        "e|tbl|public.managedImapCredential",
+        "n|rel|public.managedImapCredential",
+        "n|type|public.managedImapCredential",
+        "n|rel|public.managedImapCredential_pkey",
+        "n|rel|public.managed_imap_credential_lookup_id_unique"
+      ],
+      "reads": ["n|sch|public"]
+    },
+    {
+      "statementType": "create_table",
+      "statementTarget": ["table", "public", "managedImapEntry"],
+      "writes": [
+        "s|tbl|public.managedImapEntry",
+        "n|tbl|public.managedImapEntry",
+        "e|tbl|public.managedImapEntry",
+        "n|rel|public.managedImapEntry",
+        "n|type|public.managedImapEntry",
+        "n|rel|public.managedImapEntry_pkey",
+        "n|rel|public.managed_imap_entry_message_unique"
+      ],
+      "reads": ["n|sch|public", "n|enum|public.managed_imap_folder_name"]
+    },
+    {
+      "statementType": "create_table",
+      "statementTarget": ["table", "public", "managedImapFolder"],
+      "writes": [
+        "s|tbl|public.managedImapFolder",
+        "n|tbl|public.managedImapFolder",
+        "e|tbl|public.managedImapFolder",
+        "n|rel|public.managedImapFolder",
+        "n|type|public.managedImapFolder",
+        "n|rel|public.managedImapFolder_pkey"
+      ],
+      "reads": ["n|sch|public", "n|enum|public.managed_imap_folder_name"]
+    },
+    {
+      "statementType": "create_table",
+      "statementTarget": ["table", "public", "managedImapSession"],
+      "writes": [
+        "s|tbl|public.managedImapSession",
+        "n|tbl|public.managedImapSession",
+        "e|tbl|public.managedImapSession",
+        "n|rel|public.managedImapSession",
+        "n|type|public.managedImapSession",
+        "n|rel|public.managedImapSession_pkey",
+        "n|rel|public.managed_imap_session_lookup_id_unique"
+      ],
+      "reads": ["n|sch|public"]
+    },
+    {
+      "statementType": "create_table",
+      "statementTarget": ["table", "public", "managedImapSubscription"],
+      "writes": [
+        "s|tbl|public.managedImapSubscription",
+        "n|tbl|public.managedImapSubscription",
+        "e|tbl|public.managedImapSubscription",
+        "n|rel|public.managedImapSubscription",
+        "n|type|public.managedImapSubscription",
+        "n|rel|public.managedImapSubscription_pkey"
+      ],
+      "reads": ["n|sch|public", "n|enum|public.managed_imap_folder_name"]
+    },
+    {
+      "statementType": "create_table",
+      "statementTarget": ["table", "public", "managedMailboxImapSettings"],
+      "writes": [
+        "s|tbl|public.managedMailboxImapSettings",
+        "n|tbl|public.managedMailboxImapSettings",
+        "e|tbl|public.managedMailboxImapSettings",
+        "n|rel|public.managedMailboxImapSettings",
+        "n|type|public.managedMailboxImapSettings",
+        "n|rel|public.managedMailboxImapSettings_pkey"
+      ],
+      "reads": ["n|sch|public"]
+    },
+    {
+      "statementType": "create_index",
+      "statementTarget": [
+        "index",
+        "public",
+        "managedImapAuditEvent",
+        "managed_imap_audit_mailbox_created_idx"
+      ],
+      "writes": [
+        "s|idx|public.managed_imap_audit_mailbox_created_idx",
+        "n|idx|public.managed_imap_audit_mailbox_created_idx",
+        "e|idx|public.managed_imap_audit_mailbox_created_idx",
+        "n|rel|public.managed_imap_audit_mailbox_created_idx"
+      ],
+      "reads": [
+        "n|tbl|public.managedImapAuditEvent",
+        "n|sch|public",
+        "n|col|public.managedImapAuditEvent.mailboxId",
+        "n|col|public.managedImapAuditEvent.createdAt"
+      ]
+    },
+    {
+      "statementType": "create_index",
+      "statementTarget": [
+        "index",
+        "public",
+        "managedImapAuditEvent",
+        "managed_imap_audit_actor_created_idx"
+      ],
+      "writes": [
+        "s|idx|public.managed_imap_audit_actor_created_idx",
+        "n|idx|public.managed_imap_audit_actor_created_idx",
+        "e|idx|public.managed_imap_audit_actor_created_idx",
+        "n|rel|public.managed_imap_audit_actor_created_idx"
+      ],
+      "reads": [
+        "n|tbl|public.managedImapAuditEvent",
+        "n|sch|public",
+        "n|col|public.managedImapAuditEvent.actorUserId",
+        "n|col|public.managedImapAuditEvent.createdAt"
+      ]
+    },
+    {
+      "statementType": "create_index",
+      "statementTarget": [
+        "index",
+        "public",
+        "managedImapAuditEvent",
+        "managed_imap_audit_credential_created_idx"
+      ],
+      "writes": [
+        "s|idx|public.managed_imap_audit_credential_created_idx",
+        "n|idx|public.managed_imap_audit_credential_created_idx",
+        "e|idx|public.managed_imap_audit_credential_created_idx",
+        "n|rel|public.managed_imap_audit_credential_created_idx"
+      ],
+      "reads": [
+        "n|tbl|public.managedImapAuditEvent",
+        "n|sch|public",
+        "n|col|public.managedImapAuditEvent.credentialId",
+        "n|col|public.managedImapAuditEvent.createdAt"
+      ]
+    },
+    {
+      "statementType": "create_index",
+      "statementTarget": [
+        "index",
+        "public",
+        "managedImapCredential",
+        "managed_imap_credential_mailbox_user_idx"
+      ],
+      "writes": [
+        "s|idx|public.managed_imap_credential_mailbox_user_idx",
+        "n|idx|public.managed_imap_credential_mailbox_user_idx",
+        "e|idx|public.managed_imap_credential_mailbox_user_idx",
+        "n|rel|public.managed_imap_credential_mailbox_user_idx"
+      ],
+      "reads": [
+        "n|tbl|public.managedImapCredential",
+        "n|sch|public",
+        "n|col|public.managedImapCredential.mailboxId",
+        "n|col|public.managedImapCredential.userId"
+      ]
+    },
+    {
+      "statementType": "create_index",
+      "statementTarget": [
+        "index",
+        "public",
+        "managedImapCredential",
+        "managed_imap_credential_member_id_idx"
+      ],
+      "writes": [
+        "s|idx|public.managed_imap_credential_member_id_idx",
+        "n|idx|public.managed_imap_credential_member_id_idx",
+        "e|idx|public.managed_imap_credential_member_id_idx",
+        "n|rel|public.managed_imap_credential_member_id_idx"
+      ],
+      "reads": [
+        "n|tbl|public.managedImapCredential",
+        "n|sch|public",
+        "n|col|public.managedImapCredential.memberId"
+      ]
+    },
+    {
+      "statementType": "create_index",
+      "statementTarget": [
+        "index",
+        "public",
+        "managedImapCredential",
+        "managed_imap_credential_org_user_idx"
+      ],
+      "writes": [
+        "s|idx|public.managed_imap_credential_org_user_idx",
+        "n|idx|public.managed_imap_credential_org_user_idx",
+        "e|idx|public.managed_imap_credential_org_user_idx",
+        "n|rel|public.managed_imap_credential_org_user_idx"
+      ],
+      "reads": [
+        "n|tbl|public.managedImapCredential",
+        "n|sch|public",
+        "n|col|public.managedImapCredential.organizationId",
+        "n|col|public.managedImapCredential.userId"
+      ]
+    },
+    {
+      "statementType": "create_index",
+      "statementTarget": [
+        "index",
+        "public",
+        "managedImapCredential",
+        "managed_imap_credential_expires_at_idx"
+      ],
+      "writes": [
+        "s|idx|public.managed_imap_credential_expires_at_idx",
+        "n|idx|public.managed_imap_credential_expires_at_idx",
+        "e|idx|public.managed_imap_credential_expires_at_idx",
+        "n|rel|public.managed_imap_credential_expires_at_idx"
+      ],
+      "reads": [
+        "n|tbl|public.managedImapCredential",
+        "n|sch|public",
+        "n|col|public.managedImapCredential.expiresAt"
+      ]
+    },
+    {
+      "statementType": "create_index",
+      "statementTarget": [
+        "index",
+        "public",
+        "managedImapSession",
+        "managed_imap_session_credential_id_idx"
+      ],
+      "writes": [
+        "s|idx|public.managed_imap_session_credential_id_idx",
+        "n|idx|public.managed_imap_session_credential_id_idx",
+        "e|idx|public.managed_imap_session_credential_id_idx",
+        "n|rel|public.managed_imap_session_credential_id_idx"
+      ],
+      "reads": [
+        "n|tbl|public.managedImapSession",
+        "n|sch|public",
+        "n|col|public.managedImapSession.credentialId"
+      ]
+    },
+    {
+      "statementType": "create_index",
+      "statementTarget": [
+        "index",
+        "public",
+        "managedImapSession",
+        "managed_imap_session_mailbox_user_idx"
+      ],
+      "writes": [
+        "s|idx|public.managed_imap_session_mailbox_user_idx",
+        "n|idx|public.managed_imap_session_mailbox_user_idx",
+        "e|idx|public.managed_imap_session_mailbox_user_idx",
+        "n|rel|public.managed_imap_session_mailbox_user_idx"
+      ],
+      "reads": [
+        "n|tbl|public.managedImapSession",
+        "n|sch|public",
+        "n|col|public.managedImapSession.mailboxId",
+        "n|col|public.managedImapSession.userId"
+      ]
+    },
+    {
+      "statementType": "create_index",
+      "statementTarget": [
+        "index",
+        "public",
+        "managedImapSession",
+        "managed_imap_session_expires_at_idx"
+      ],
+      "writes": [
+        "s|idx|public.managed_imap_session_expires_at_idx",
+        "n|idx|public.managed_imap_session_expires_at_idx",
+        "e|idx|public.managed_imap_session_expires_at_idx",
+        "n|rel|public.managed_imap_session_expires_at_idx"
+      ],
+      "reads": [
+        "n|tbl|public.managedImapSession",
+        "n|sch|public",
+        "n|col|public.managedImapSession.expiresAt"
+      ]
+    },
+    {
+      "statementType": "create_fk",
+      "statementTarget": ["table", "public", "managedImapAuditEvent"],
+      "writes": [
+        "s|fk|public.managedImapAuditEvent.managedImapAuditEvent_actorUserId_user_id_fkey",
+        "n|fk|public.managedImapAuditEvent.managedImapAuditEvent_actorUserId_user_id_fkey",
+        "e|fk|public.managedImapAuditEvent.managedImapAuditEvent_actorUserId_user_id_fkey",
+        "n|con|public.managedImapAuditEvent.managedImapAuditEvent_actorUserId_user_id_fkey"
+      ],
+      "reads": [
+        "n|tbl|public.managedImapAuditEvent",
+        "n|sch|public",
+        "n|tbl|public.user",
+        "n|sch|public",
+        "n|col|public.managedImapAuditEvent.actorUserId",
+        "n|col|public.user.id",
+        "e|uniqueness|public.user.id"
+      ]
+    },
+    {
+      "statementType": "create_fk",
+      "statementTarget": ["table", "public", "managedImapAuditEvent"],
+      "writes": [
+        "s|fk|public.managedImapAuditEvent.managedImapAuditEvent_mailboxId_mailbox_id_fkey",
+        "n|fk|public.managedImapAuditEvent.managedImapAuditEvent_mailboxId_mailbox_id_fkey",
+        "e|fk|public.managedImapAuditEvent.managedImapAuditEvent_mailboxId_mailbox_id_fkey",
+        "n|con|public.managedImapAuditEvent.managedImapAuditEvent_mailboxId_mailbox_id_fkey"
+      ],
+      "reads": [
+        "n|tbl|public.managedImapAuditEvent",
+        "n|sch|public",
+        "n|tbl|public.mailbox",
+        "n|sch|public",
+        "n|col|public.managedImapAuditEvent.mailboxId",
+        "n|col|public.mailbox.id",
+        "e|uniqueness|public.mailbox.id"
+      ]
+    },
+    {
+      "statementType": "create_fk",
+      "statementTarget": ["table", "public", "managedImapAuditEvent"],
+      "writes": [
+        "s|fk|public.managedImapAuditEvent.managedImapAuditEvent_organizationId_organization_id_fkey",
+        "n|fk|public.managedImapAuditEvent.managedImapAuditEvent_organizationId_organization_id_fkey",
+        "e|fk|public.managedImapAuditEvent.managedImapAuditEvent_organizationId_organization_id_fkey",
+        "n|con|public.managedImapAuditEvent.managedImapAuditEvent_organizationId_organization_id_fkey"
+      ],
+      "reads": [
+        "n|tbl|public.managedImapAuditEvent",
+        "n|sch|public",
+        "n|tbl|public.organization",
+        "n|sch|public",
+        "n|col|public.managedImapAuditEvent.organizationId",
+        "n|col|public.organization.id",
+        "e|uniqueness|public.organization.id"
+      ]
+    },
+    {
+      "statementType": "create_fk",
+      "statementTarget": ["table", "public", "managedImapCredential"],
+      "writes": [
+        "s|fk|public.managedImapCredential.managedImapCredential_mailboxId_mailbox_id_fkey",
+        "n|fk|public.managedImapCredential.managedImapCredential_mailboxId_mailbox_id_fkey",
+        "e|fk|public.managedImapCredential.managedImapCredential_mailboxId_mailbox_id_fkey",
+        "n|con|public.managedImapCredential.managedImapCredential_mailboxId_mailbox_id_fkey"
+      ],
+      "reads": [
+        "n|tbl|public.managedImapCredential",
+        "n|sch|public",
+        "n|tbl|public.mailbox",
+        "n|sch|public",
+        "n|col|public.managedImapCredential.mailboxId",
+        "n|col|public.mailbox.id",
+        "e|uniqueness|public.mailbox.id"
+      ]
+    },
+    {
+      "statementType": "create_fk",
+      "statementTarget": ["table", "public", "managedImapCredential"],
+      "writes": [
+        "s|fk|public.managedImapCredential.managedImapCredential_memberId_member_id_fkey",
+        "n|fk|public.managedImapCredential.managedImapCredential_memberId_member_id_fkey",
+        "e|fk|public.managedImapCredential.managedImapCredential_memberId_member_id_fkey",
+        "n|con|public.managedImapCredential.managedImapCredential_memberId_member_id_fkey"
+      ],
+      "reads": [
+        "n|tbl|public.managedImapCredential",
+        "n|sch|public",
+        "n|tbl|public.member",
+        "n|sch|public",
+        "n|col|public.managedImapCredential.memberId",
+        "n|col|public.member.id",
+        "e|uniqueness|public.member.id"
+      ]
+    },
+    {
+      "statementType": "create_fk",
+      "statementTarget": ["table", "public", "managedImapCredential"],
+      "writes": [
+        "s|fk|public.managedImapCredential.managedImapCredential_organizationId_organization_id_fkey",
+        "n|fk|public.managedImapCredential.managedImapCredential_organizationId_organization_id_fkey",
+        "e|fk|public.managedImapCredential.managedImapCredential_organizationId_organization_id_fkey",
+        "n|con|public.managedImapCredential.managedImapCredential_organizationId_organization_id_fkey"
+      ],
+      "reads": [
+        "n|tbl|public.managedImapCredential",
+        "n|sch|public",
+        "n|tbl|public.organization",
+        "n|sch|public",
+        "n|col|public.managedImapCredential.organizationId",
+        "n|col|public.organization.id",
+        "e|uniqueness|public.organization.id"
+      ]
+    },
+    {
+      "statementType": "create_fk",
+      "statementTarget": ["table", "public", "managedImapCredential"],
+      "writes": [
+        "s|fk|public.managedImapCredential.managedImapCredential_revokedByUserId_user_id_fkey",
+        "n|fk|public.managedImapCredential.managedImapCredential_revokedByUserId_user_id_fkey",
+        "e|fk|public.managedImapCredential.managedImapCredential_revokedByUserId_user_id_fkey",
+        "n|con|public.managedImapCredential.managedImapCredential_revokedByUserId_user_id_fkey"
+      ],
+      "reads": [
+        "n|tbl|public.managedImapCredential",
+        "n|sch|public",
+        "n|tbl|public.user",
+        "n|sch|public",
+        "n|col|public.managedImapCredential.revokedByUserId",
+        "n|col|public.user.id",
+        "e|uniqueness|public.user.id"
+      ]
+    },
+    {
+      "statementType": "create_fk",
+      "statementTarget": ["table", "public", "managedImapCredential"],
+      "writes": [
+        "s|fk|public.managedImapCredential.managedImapCredential_userId_user_id_fkey",
+        "n|fk|public.managedImapCredential.managedImapCredential_userId_user_id_fkey",
+        "e|fk|public.managedImapCredential.managedImapCredential_userId_user_id_fkey",
+        "n|con|public.managedImapCredential.managedImapCredential_userId_user_id_fkey"
+      ],
+      "reads": [
+        "n|tbl|public.managedImapCredential",
+        "n|sch|public",
+        "n|tbl|public.user",
+        "n|sch|public",
+        "n|col|public.managedImapCredential.userId",
+        "n|col|public.user.id",
+        "e|uniqueness|public.user.id"
+      ]
+    },
+    {
+      "statementType": "create_fk",
+      "statementTarget": ["table", "public", "managedImapEntry"],
+      "writes": [
+        "s|fk|public.managedImapEntry.managedImapEntry_messageId_managedMailMessage_id_fkey",
+        "n|fk|public.managedImapEntry.managedImapEntry_messageId_managedMailMessage_id_fkey",
+        "e|fk|public.managedImapEntry.managedImapEntry_messageId_managedMailMessage_id_fkey",
+        "n|con|public.managedImapEntry.managedImapEntry_messageId_managedMailMessage_id_fkey"
+      ],
+      "reads": [
+        "n|tbl|public.managedImapEntry",
+        "n|sch|public",
+        "n|tbl|public.managedMailMessage",
+        "n|sch|public",
+        "n|col|public.managedImapEntry.messageId",
+        "n|col|public.managedMailMessage.id",
+        "e|uniqueness|public.managedMailMessage.id"
+      ]
+    },
+    {
+      "statementType": "create_fk",
+      "statementTarget": ["table", "public", "managedImapEntry"],
+      "writes": [
+        "s|fk|public.managedImapEntry.managedImapEntry_6n3itwc3LIum_fkey",
+        "n|fk|public.managedImapEntry.managedImapEntry_6n3itwc3LIum_fkey",
+        "e|fk|public.managedImapEntry.managedImapEntry_6n3itwc3LIum_fkey",
+        "n|con|public.managedImapEntry.managedImapEntry_6n3itwc3LIum_fkey"
+      ],
+      "reads": [
+        "n|tbl|public.managedImapEntry",
+        "n|sch|public",
+        "n|tbl|public.managedImapFolder",
+        "n|sch|public",
+        "n|col|public.managedImapEntry.mailboxId",
+        "n|col|public.managedImapEntry.folder",
+        "n|col|public.managedImapFolder.mailboxId",
+        "n|col|public.managedImapFolder.name",
+        "e|uniqueness|public.managedImapFolder.mailboxId.name"
+      ]
+    },
+    {
+      "statementType": "create_fk",
+      "statementTarget": ["table", "public", "managedImapFolder"],
+      "writes": [
+        "s|fk|public.managedImapFolder.managedImapFolder_mailboxId_mailbox_id_fkey",
+        "n|fk|public.managedImapFolder.managedImapFolder_mailboxId_mailbox_id_fkey",
+        "e|fk|public.managedImapFolder.managedImapFolder_mailboxId_mailbox_id_fkey",
+        "n|con|public.managedImapFolder.managedImapFolder_mailboxId_mailbox_id_fkey"
+      ],
+      "reads": [
+        "n|tbl|public.managedImapFolder",
+        "n|sch|public",
+        "n|tbl|public.mailbox",
+        "n|sch|public",
+        "n|col|public.managedImapFolder.mailboxId",
+        "n|col|public.mailbox.id",
+        "e|uniqueness|public.mailbox.id"
+      ]
+    },
+    {
+      "statementType": "create_fk",
+      "statementTarget": ["table", "public", "managedImapSession"],
+      "writes": [
+        "s|fk|public.managedImapSession.managedImapSession_credentialId_managedImapCredential_id_fkey",
+        "n|fk|public.managedImapSession.managedImapSession_credentialId_managedImapCredential_id_fkey",
+        "e|fk|public.managedImapSession.managedImapSession_credentialId_managedImapCredential_id_fkey",
+        "n|con|public.managedImapSession.managedImapSession_credentialId_managedImapCredential_id_fkey"
+      ],
+      "reads": [
+        "n|tbl|public.managedImapSession",
+        "n|sch|public",
+        "n|tbl|public.managedImapCredential",
+        "n|sch|public",
+        "n|col|public.managedImapSession.credentialId",
+        "n|col|public.managedImapCredential.id",
+        "e|uniqueness|public.managedImapCredential.id"
+      ]
+    },
+    {
+      "statementType": "create_fk",
+      "statementTarget": ["table", "public", "managedImapSession"],
+      "writes": [
+        "s|fk|public.managedImapSession.managedImapSession_mailboxId_mailbox_id_fkey",
+        "n|fk|public.managedImapSession.managedImapSession_mailboxId_mailbox_id_fkey",
+        "e|fk|public.managedImapSession.managedImapSession_mailboxId_mailbox_id_fkey",
+        "n|con|public.managedImapSession.managedImapSession_mailboxId_mailbox_id_fkey"
+      ],
+      "reads": [
+        "n|tbl|public.managedImapSession",
+        "n|sch|public",
+        "n|tbl|public.mailbox",
+        "n|sch|public",
+        "n|col|public.managedImapSession.mailboxId",
+        "n|col|public.mailbox.id",
+        "e|uniqueness|public.mailbox.id"
+      ]
+    },
+    {
+      "statementType": "create_fk",
+      "statementTarget": ["table", "public", "managedImapSession"],
+      "writes": [
+        "s|fk|public.managedImapSession.managedImapSession_organizationId_organization_id_fkey",
+        "n|fk|public.managedImapSession.managedImapSession_organizationId_organization_id_fkey",
+        "e|fk|public.managedImapSession.managedImapSession_organizationId_organization_id_fkey",
+        "n|con|public.managedImapSession.managedImapSession_organizationId_organization_id_fkey"
+      ],
+      "reads": [
+        "n|tbl|public.managedImapSession",
+        "n|sch|public",
+        "n|tbl|public.organization",
+        "n|sch|public",
+        "n|col|public.managedImapSession.organizationId",
+        "n|col|public.organization.id",
+        "e|uniqueness|public.organization.id"
+      ]
+    },
+    {
+      "statementType": "create_fk",
+      "statementTarget": ["table", "public", "managedImapSession"],
+      "writes": [
+        "s|fk|public.managedImapSession.managedImapSession_userId_user_id_fkey",
+        "n|fk|public.managedImapSession.managedImapSession_userId_user_id_fkey",
+        "e|fk|public.managedImapSession.managedImapSession_userId_user_id_fkey",
+        "n|con|public.managedImapSession.managedImapSession_userId_user_id_fkey"
+      ],
+      "reads": [
+        "n|tbl|public.managedImapSession",
+        "n|sch|public",
+        "n|tbl|public.user",
+        "n|sch|public",
+        "n|col|public.managedImapSession.userId",
+        "n|col|public.user.id",
+        "e|uniqueness|public.user.id"
+      ]
+    },
+    {
+      "statementType": "create_fk",
+      "statementTarget": ["table", "public", "managedImapSubscription"],
+      "writes": [
+        "s|fk|public.managedImapSubscription.managedImapSubscription_mailboxId_mailbox_id_fkey",
+        "n|fk|public.managedImapSubscription.managedImapSubscription_mailboxId_mailbox_id_fkey",
+        "e|fk|public.managedImapSubscription.managedImapSubscription_mailboxId_mailbox_id_fkey",
+        "n|con|public.managedImapSubscription.managedImapSubscription_mailboxId_mailbox_id_fkey"
+      ],
+      "reads": [
+        "n|tbl|public.managedImapSubscription",
+        "n|sch|public",
+        "n|tbl|public.mailbox",
+        "n|sch|public",
+        "n|col|public.managedImapSubscription.mailboxId",
+        "n|col|public.mailbox.id",
+        "e|uniqueness|public.mailbox.id"
+      ]
+    },
+    {
+      "statementType": "create_fk",
+      "statementTarget": ["table", "public", "managedImapSubscription"],
+      "writes": [
+        "s|fk|public.managedImapSubscription.managedImapSubscription_userId_user_id_fkey",
+        "n|fk|public.managedImapSubscription.managedImapSubscription_userId_user_id_fkey",
+        "e|fk|public.managedImapSubscription.managedImapSubscription_userId_user_id_fkey",
+        "n|con|public.managedImapSubscription.managedImapSubscription_userId_user_id_fkey"
+      ],
+      "reads": [
+        "n|tbl|public.managedImapSubscription",
+        "n|sch|public",
+        "n|tbl|public.user",
+        "n|sch|public",
+        "n|col|public.managedImapSubscription.userId",
+        "n|col|public.user.id",
+        "e|uniqueness|public.user.id"
+      ]
+    },
+    {
+      "statementType": "create_fk",
+      "statementTarget": ["table", "public", "managedMailboxImapSettings"],
+      "writes": [
+        "s|fk|public.managedMailboxImapSettings.managedMailboxImapSettings_mailboxId_mailbox_id_fkey",
+        "n|fk|public.managedMailboxImapSettings.managedMailboxImapSettings_mailboxId_mailbox_id_fkey",
+        "e|fk|public.managedMailboxImapSettings.managedMailboxImapSettings_mailboxId_mailbox_id_fkey",
+        "n|con|public.managedMailboxImapSettings.managedMailboxImapSettings_mailboxId_mailbox_id_fkey"
+      ],
+      "reads": [
+        "n|tbl|public.managedMailboxImapSettings",
+        "n|sch|public",
+        "n|tbl|public.mailbox",
+        "n|sch|public",
+        "n|col|public.managedMailboxImapSettings.mailboxId",
+        "n|col|public.mailbox.id",
+        "e|uniqueness|public.mailbox.id"
+      ]
+    },
+    {
+      "statementType": "create_fk",
+      "statementTarget": ["table", "public", "managedMailboxImapSettings"],
+      "writes": [
+        "s|fk|public.managedMailboxImapSettings.managedMailboxImapSettings_updatedByUserId_user_id_fkey",
+        "n|fk|public.managedMailboxImapSettings.managedMailboxImapSettings_updatedByUserId_user_id_fkey",
+        "e|fk|public.managedMailboxImapSettings.managedMailboxImapSettings_updatedByUserId_user_id_fkey",
+        "n|con|public.managedMailboxImapSettings.managedMailboxImapSettings_updatedByUserId_user_id_fkey"
+      ],
+      "reads": [
+        "n|tbl|public.managedMailboxImapSettings",
+        "n|sch|public",
+        "n|tbl|public.user",
+        "n|sch|public",
+        "n|col|public.managedMailboxImapSettings.updatedByUserId",
+        "n|col|public.user.id",
+        "e|uniqueness|public.user.id"
+      ]
+    }
+  ],
+  "deltas": [
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "name": "managedImapAuditEvent",
+        "isRlsEnabled": false,
+        "entityType": "tables"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "name": "managedImapCredential",
+        "isRlsEnabled": false,
+        "entityType": "tables"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "name": "managedImapEntry",
+        "isRlsEnabled": false,
+        "entityType": "tables"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "name": "managedImapFolder",
+        "isRlsEnabled": false,
+        "entityType": "tables"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "name": "managedImapSession",
+        "isRlsEnabled": false,
+        "entityType": "tables"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "name": "managedImapSubscription",
+        "isRlsEnabled": false,
+        "entityType": "tables"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "name": "managedMailboxImapSettings",
+        "isRlsEnabled": false,
+        "entityType": "tables"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "name": "managed_imap_folder_name",
+        "values": ["INBOX", "Sent", "Archive", "Spam", "Trash", "Drafts"],
+        "entityType": "enums"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "managedImapAuditEvent",
+        "name": "actorUserId",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "managedImapAuditEvent",
+        "name": "createdAt",
+        "type": "timestamp with time zone",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "now()",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "managedImapAuditEvent",
+        "name": "credentialId",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "managedImapAuditEvent",
+        "name": "eventType",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "managedImapAuditEvent",
+        "name": "id",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "managedImapAuditEvent",
+        "name": "mailboxId",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "managedImapAuditEvent",
+        "name": "organizationId",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "managedImapAuditEvent",
+        "name": "outcome",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "managedImapAuditEvent",
+        "name": "reason",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "managedImapAuditEvent",
+        "name": "sessionId",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "managedImapCredential",
+        "name": "createdAt",
+        "type": "timestamp with time zone",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "now()",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "managedImapCredential",
+        "name": "expiresAt",
+        "type": "timestamp with time zone",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "managedImapCredential",
+        "name": "id",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "managedImapCredential",
+        "name": "label",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "managedImapCredential",
+        "name": "lastUsedAt",
+        "type": "timestamp with time zone",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "managedImapCredential",
+        "name": "lookupId",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "managedImapCredential",
+        "name": "mailboxEmailAddress",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "managedImapCredential",
+        "name": "mailboxId",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "managedImapCredential",
+        "name": "memberId",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "managedImapCredential",
+        "name": "organizationId",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "managedImapCredential",
+        "name": "replacedByCredentialId",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "managedImapCredential",
+        "name": "revokedAt",
+        "type": "timestamp with time zone",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "managedImapCredential",
+        "name": "revokedByUserId",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "managedImapCredential",
+        "name": "revokedReason",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "managedImapCredential",
+        "name": "scope",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "'read_only'",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "managedImapCredential",
+        "name": "secretVerifier",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "managedImapCredential",
+        "name": "userId",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "managedImapEntry",
+        "name": "answered",
+        "type": "boolean",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "false",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "managedImapEntry",
+        "name": "deleted",
+        "type": "boolean",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "false",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "managedImapEntry",
+        "name": "flagged",
+        "type": "boolean",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "false",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "managedImapEntry",
+        "name": "folder",
+        "type": "managed_imap_folder_name",
+        "typeSchema": "public",
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "managedImapEntry",
+        "name": "mailboxId",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "managedImapEntry",
+        "name": "messageId",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "managedImapEntry",
+        "name": "uid",
+        "type": "bigint",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "managedImapFolder",
+        "name": "mailboxId",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "managedImapFolder",
+        "name": "name",
+        "type": "managed_imap_folder_name",
+        "typeSchema": "public",
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "managedImapFolder",
+        "name": "nextUid",
+        "type": "bigint",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "1",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "managedImapFolder",
+        "name": "uidValidity",
+        "type": "bigserial",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "managedImapSession",
+        "name": "createdAt",
+        "type": "timestamp with time zone",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "now()",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "managedImapSession",
+        "name": "credentialId",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "managedImapSession",
+        "name": "expiresAt",
+        "type": "timestamp with time zone",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "managedImapSession",
+        "name": "id",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "managedImapSession",
+        "name": "lastUsedAt",
+        "type": "timestamp with time zone",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "managedImapSession",
+        "name": "lookupId",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "managedImapSession",
+        "name": "mailboxEmailAddress",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "managedImapSession",
+        "name": "mailboxId",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "managedImapSession",
+        "name": "organizationId",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "managedImapSession",
+        "name": "revokedAt",
+        "type": "timestamp with time zone",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "managedImapSession",
+        "name": "revokedReason",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "managedImapSession",
+        "name": "scope",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "managedImapSession",
+        "name": "tokenVerifier",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "managedImapSession",
+        "name": "userId",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "managedImapSubscription",
+        "name": "folder",
+        "type": "managed_imap_folder_name",
+        "typeSchema": "public",
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "managedImapSubscription",
+        "name": "mailboxId",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "managedImapSubscription",
+        "name": "subscribed",
+        "type": "boolean",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "managedImapSubscription",
+        "name": "userId",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "managedMailboxImapSettings",
+        "name": "createdAt",
+        "type": "timestamp with time zone",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "now()",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "managedMailboxImapSettings",
+        "name": "enabled",
+        "type": "boolean",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "false",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "managedMailboxImapSettings",
+        "name": "mailboxId",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "managedMailboxImapSettings",
+        "name": "updatedAt",
+        "type": "timestamp with time zone",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "now()",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "managedMailboxImapSettings",
+        "name": "updatedByUserId",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "managedImapAuditEvent",
+        "name": "managed_imap_audit_mailbox_created_idx",
+        "nameExplicit": true,
+        "columns": [
+          {
+            "value": "mailboxId",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          },
+          {
+            "value": "createdAt",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          }
+        ],
+        "isUnique": false,
+        "where": null,
+        "with": "",
+        "method": "btree",
+        "entityType": "indexes"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "managedImapAuditEvent",
+        "name": "managed_imap_audit_actor_created_idx",
+        "nameExplicit": true,
+        "columns": [
+          {
+            "value": "actorUserId",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          },
+          {
+            "value": "createdAt",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          }
+        ],
+        "isUnique": false,
+        "where": null,
+        "with": "",
+        "method": "btree",
+        "entityType": "indexes"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "managedImapAuditEvent",
+        "name": "managed_imap_audit_credential_created_idx",
+        "nameExplicit": true,
+        "columns": [
+          {
+            "value": "credentialId",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          },
+          {
+            "value": "createdAt",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          }
+        ],
+        "isUnique": false,
+        "where": null,
+        "with": "",
+        "method": "btree",
+        "entityType": "indexes"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "managedImapCredential",
+        "name": "managed_imap_credential_mailbox_user_idx",
+        "nameExplicit": true,
+        "columns": [
+          {
+            "value": "mailboxId",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          },
+          {
+            "value": "userId",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          }
+        ],
+        "isUnique": false,
+        "where": null,
+        "with": "",
+        "method": "btree",
+        "entityType": "indexes"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "managedImapCredential",
+        "name": "managed_imap_credential_member_id_idx",
+        "nameExplicit": true,
+        "columns": [
+          {
+            "value": "memberId",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          }
+        ],
+        "isUnique": false,
+        "where": null,
+        "with": "",
+        "method": "btree",
+        "entityType": "indexes"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "managedImapCredential",
+        "name": "managed_imap_credential_org_user_idx",
+        "nameExplicit": true,
+        "columns": [
+          {
+            "value": "organizationId",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          },
+          {
+            "value": "userId",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          }
+        ],
+        "isUnique": false,
+        "where": null,
+        "with": "",
+        "method": "btree",
+        "entityType": "indexes"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "managedImapCredential",
+        "name": "managed_imap_credential_expires_at_idx",
+        "nameExplicit": true,
+        "columns": [
+          {
+            "value": "expiresAt",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          }
+        ],
+        "isUnique": false,
+        "where": null,
+        "with": "",
+        "method": "btree",
+        "entityType": "indexes"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "managedImapSession",
+        "name": "managed_imap_session_credential_id_idx",
+        "nameExplicit": true,
+        "columns": [
+          {
+            "value": "credentialId",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          }
+        ],
+        "isUnique": false,
+        "where": null,
+        "with": "",
+        "method": "btree",
+        "entityType": "indexes"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "managedImapSession",
+        "name": "managed_imap_session_mailbox_user_idx",
+        "nameExplicit": true,
+        "columns": [
+          {
+            "value": "mailboxId",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          },
+          {
+            "value": "userId",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          }
+        ],
+        "isUnique": false,
+        "where": null,
+        "with": "",
+        "method": "btree",
+        "entityType": "indexes"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "managedImapSession",
+        "name": "managed_imap_session_expires_at_idx",
+        "nameExplicit": true,
+        "columns": [
+          {
+            "value": "expiresAt",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          }
+        ],
+        "isUnique": false,
+        "where": null,
+        "with": "",
+        "method": "btree",
+        "entityType": "indexes"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "managedImapAuditEvent",
+        "name": "managedImapAuditEvent_actorUserId_user_id_fkey",
+        "nameExplicit": false,
+        "columns": ["actorUserId"],
+        "schemaTo": "public",
+        "tableTo": "user",
+        "columnsTo": ["id"],
+        "onUpdate": "NO ACTION",
+        "onDelete": "SET NULL",
+        "entityType": "fks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "managedImapAuditEvent",
+        "name": "managedImapAuditEvent_mailboxId_mailbox_id_fkey",
+        "nameExplicit": false,
+        "columns": ["mailboxId"],
+        "schemaTo": "public",
+        "tableTo": "mailbox",
+        "columnsTo": ["id"],
+        "onUpdate": "NO ACTION",
+        "onDelete": "SET NULL",
+        "entityType": "fks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "managedImapAuditEvent",
+        "name": "managedImapAuditEvent_organizationId_organization_id_fkey",
+        "nameExplicit": false,
+        "columns": ["organizationId"],
+        "schemaTo": "public",
+        "tableTo": "organization",
+        "columnsTo": ["id"],
+        "onUpdate": "NO ACTION",
+        "onDelete": "SET NULL",
+        "entityType": "fks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "managedImapCredential",
+        "name": "managedImapCredential_mailboxId_mailbox_id_fkey",
+        "nameExplicit": false,
+        "columns": ["mailboxId"],
+        "schemaTo": "public",
+        "tableTo": "mailbox",
+        "columnsTo": ["id"],
+        "onUpdate": "NO ACTION",
+        "onDelete": "CASCADE",
+        "entityType": "fks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "managedImapCredential",
+        "name": "managedImapCredential_memberId_member_id_fkey",
+        "nameExplicit": false,
+        "columns": ["memberId"],
+        "schemaTo": "public",
+        "tableTo": "member",
+        "columnsTo": ["id"],
+        "onUpdate": "NO ACTION",
+        "onDelete": "CASCADE",
+        "entityType": "fks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "managedImapCredential",
+        "name": "managedImapCredential_organizationId_organization_id_fkey",
+        "nameExplicit": false,
+        "columns": ["organizationId"],
+        "schemaTo": "public",
+        "tableTo": "organization",
+        "columnsTo": ["id"],
+        "onUpdate": "NO ACTION",
+        "onDelete": "CASCADE",
+        "entityType": "fks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "managedImapCredential",
+        "name": "managedImapCredential_revokedByUserId_user_id_fkey",
+        "nameExplicit": false,
+        "columns": ["revokedByUserId"],
+        "schemaTo": "public",
+        "tableTo": "user",
+        "columnsTo": ["id"],
+        "onUpdate": "NO ACTION",
+        "onDelete": "SET NULL",
+        "entityType": "fks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "managedImapCredential",
+        "name": "managedImapCredential_userId_user_id_fkey",
+        "nameExplicit": false,
+        "columns": ["userId"],
+        "schemaTo": "public",
+        "tableTo": "user",
+        "columnsTo": ["id"],
+        "onUpdate": "NO ACTION",
+        "onDelete": "CASCADE",
+        "entityType": "fks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "managedImapEntry",
+        "name": "managedImapEntry_messageId_managedMailMessage_id_fkey",
+        "nameExplicit": false,
+        "columns": ["messageId"],
+        "schemaTo": "public",
+        "tableTo": "managedMailMessage",
+        "columnsTo": ["id"],
+        "onUpdate": "NO ACTION",
+        "onDelete": "CASCADE",
+        "entityType": "fks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "managedImapEntry",
+        "name": "managedImapEntry_6n3itwc3LIum_fkey",
+        "nameExplicit": false,
+        "columns": ["mailboxId", "folder"],
+        "schemaTo": "public",
+        "tableTo": "managedImapFolder",
+        "columnsTo": ["mailboxId", "name"],
+        "onUpdate": "NO ACTION",
+        "onDelete": "CASCADE",
+        "entityType": "fks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "managedImapFolder",
+        "name": "managedImapFolder_mailboxId_mailbox_id_fkey",
+        "nameExplicit": false,
+        "columns": ["mailboxId"],
+        "schemaTo": "public",
+        "tableTo": "mailbox",
+        "columnsTo": ["id"],
+        "onUpdate": "NO ACTION",
+        "onDelete": "CASCADE",
+        "entityType": "fks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "managedImapSession",
+        "name": "managedImapSession_credentialId_managedImapCredential_id_fkey",
+        "nameExplicit": false,
+        "columns": ["credentialId"],
+        "schemaTo": "public",
+        "tableTo": "managedImapCredential",
+        "columnsTo": ["id"],
+        "onUpdate": "NO ACTION",
+        "onDelete": "CASCADE",
+        "entityType": "fks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "managedImapSession",
+        "name": "managedImapSession_mailboxId_mailbox_id_fkey",
+        "nameExplicit": false,
+        "columns": ["mailboxId"],
+        "schemaTo": "public",
+        "tableTo": "mailbox",
+        "columnsTo": ["id"],
+        "onUpdate": "NO ACTION",
+        "onDelete": "CASCADE",
+        "entityType": "fks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "managedImapSession",
+        "name": "managedImapSession_organizationId_organization_id_fkey",
+        "nameExplicit": false,
+        "columns": ["organizationId"],
+        "schemaTo": "public",
+        "tableTo": "organization",
+        "columnsTo": ["id"],
+        "onUpdate": "NO ACTION",
+        "onDelete": "CASCADE",
+        "entityType": "fks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "managedImapSession",
+        "name": "managedImapSession_userId_user_id_fkey",
+        "nameExplicit": false,
+        "columns": ["userId"],
+        "schemaTo": "public",
+        "tableTo": "user",
+        "columnsTo": ["id"],
+        "onUpdate": "NO ACTION",
+        "onDelete": "CASCADE",
+        "entityType": "fks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "managedImapSubscription",
+        "name": "managedImapSubscription_mailboxId_mailbox_id_fkey",
+        "nameExplicit": false,
+        "columns": ["mailboxId"],
+        "schemaTo": "public",
+        "tableTo": "mailbox",
+        "columnsTo": ["id"],
+        "onUpdate": "NO ACTION",
+        "onDelete": "CASCADE",
+        "entityType": "fks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "managedImapSubscription",
+        "name": "managedImapSubscription_userId_user_id_fkey",
+        "nameExplicit": false,
+        "columns": ["userId"],
+        "schemaTo": "public",
+        "tableTo": "user",
+        "columnsTo": ["id"],
+        "onUpdate": "NO ACTION",
+        "onDelete": "CASCADE",
+        "entityType": "fks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "managedMailboxImapSettings",
+        "name": "managedMailboxImapSettings_mailboxId_mailbox_id_fkey",
+        "nameExplicit": false,
+        "columns": ["mailboxId"],
+        "schemaTo": "public",
+        "tableTo": "mailbox",
+        "columnsTo": ["id"],
+        "onUpdate": "NO ACTION",
+        "onDelete": "CASCADE",
+        "entityType": "fks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "managedMailboxImapSettings",
+        "name": "managedMailboxImapSettings_updatedByUserId_user_id_fkey",
+        "nameExplicit": false,
+        "columns": ["updatedByUserId"],
+        "schemaTo": "public",
+        "tableTo": "user",
+        "columnsTo": ["id"],
+        "onUpdate": "NO ACTION",
+        "onDelete": "SET NULL",
+        "entityType": "fks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "managedImapEntry",
+        "name": "managedImapEntry_pkey",
+        "columns": ["mailboxId", "folder", "uid"],
+        "nameExplicit": false,
+        "entityType": "pks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "managedImapFolder",
+        "name": "managedImapFolder_pkey",
+        "columns": ["mailboxId", "name"],
+        "nameExplicit": false,
+        "entityType": "pks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "managedImapSubscription",
+        "name": "managedImapSubscription_pkey",
+        "columns": ["mailboxId", "userId", "folder"],
+        "nameExplicit": false,
+        "entityType": "pks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "managedImapAuditEvent",
+        "name": "managedImapAuditEvent_pkey",
+        "columns": ["id"],
+        "nameExplicit": false,
+        "entityType": "pks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "managedImapCredential",
+        "name": "managedImapCredential_pkey",
+        "columns": ["id"],
+        "nameExplicit": false,
+        "entityType": "pks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "managedImapSession",
+        "name": "managedImapSession_pkey",
+        "columns": ["id"],
+        "nameExplicit": false,
+        "entityType": "pks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "managedMailboxImapSettings",
+        "name": "managedMailboxImapSettings_pkey",
+        "columns": ["mailboxId"],
+        "nameExplicit": false,
+        "entityType": "pks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "managedImapCredential",
+        "name": "managed_imap_credential_lookup_id_unique",
+        "nameExplicit": true,
+        "columns": ["lookupId"],
+        "nullsNotDistinct": false,
+        "entityType": "uniques"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "managedImapEntry",
+        "name": "managed_imap_entry_message_unique",
+        "nameExplicit": true,
+        "columns": ["messageId"],
+        "nullsNotDistinct": false,
+        "entityType": "uniques"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "managedImapSession",
+        "name": "managed_imap_session_lookup_id_unique",
+        "nameExplicit": true,
+        "columns": ["lookupId"],
+        "nullsNotDistinct": false,
+        "entityType": "uniques"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "managedImapAuditEvent",
+        "name": "managed_imap_audit_outcome_check",
+        "value": "\"outcome\" in ('denied', 'failed', 'succeeded')",
+        "entityType": "checks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "managedImapCredential",
+        "name": "managed_imap_credential_scope_check",
+        "value": "\"scope\" in ('read_only', 'read_write')",
+        "entityType": "checks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "managedImapCredential",
+        "name": "managed_imap_credential_expiry_check",
+        "value": "\"expiresAt\" > \"createdAt\"",
+        "entityType": "checks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "managedImapEntry",
+        "name": "managed_imap_entry_uid_check",
+        "value": "\"uid\" between 1 and 4294967295",
+        "entityType": "checks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "managedImapFolder",
+        "name": "managed_imap_folder_next_uid_check",
+        "value": "\"nextUid\" between 1 and 4294967295",
+        "entityType": "checks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "managedImapFolder",
+        "name": "managed_imap_folder_uid_validity_check",
+        "value": "\"uidValidity\" between 1 and 4294967295",
+        "entityType": "checks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "managedImapSession",
+        "name": "managed_imap_session_scope_check",
+        "value": "\"scope\" in ('read_only', 'read_write')",
+        "entityType": "checks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "managedImapSession",
+        "name": "managed_imap_session_expiry_check",
+        "value": "\"expiresAt\" > \"createdAt\"",
+        "entityType": "checks"
+      }
+    }
+  ]
+}

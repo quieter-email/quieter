@@ -1,5 +1,6 @@
 import { createAppDatabase } from "./database";
 import { createGmailResources } from "./gmail";
+import { createHostedImap } from "./imap";
 import { createMailResources, mailReceiptRuleSetName } from "./mail";
 import { createMailDispatchWorker } from "./mail-dispatch";
 import { createMailDomainCleanup } from "./mail-domain-cleanup";
@@ -81,6 +82,8 @@ export const createInfrastructure = async (input: {
         context.env.GMAIL_BODY_STORAGE_ENABLED ?? false
       ),
       GMAIL_LIVE_SYNC_URL: gmail.gmailLiveSyncUrl,
+      IMAP_ACCESS_PAUSED: String(context.env.IMAP_ACCESS_PAUSED ?? false),
+      IMAP_HOST: context.env.IMAP_HOST ?? "",
       MAIL_BUCKET: mail.mailBucket.name,
       MAIL_RECEIPT_ROLE_ARN: mail.mailReceiptRole.arn,
       MAIL_RECEIPT_RULE_SET_NAME: mailReceiptRuleSetName,
@@ -113,6 +116,12 @@ export const createInfrastructure = async (input: {
     }
   );
 
+  const imapHostname = createHostedImap({
+    backendOrigin: web.url,
+    hostname: context.env.IMAP_HOST,
+    secretResources,
+  });
+
   return {
     actionDeploymentTargets: {
       lambdas: {
@@ -136,6 +145,7 @@ export const createInfrastructure = async (input: {
     gmailPubSubIngressUrl: gmail.gmailPubSubIngressUrl,
     gmailPubSubPushAudience:
       context.gmailPubSubEnvironment.GMAIL_PUBSUB_PUSH_AUDIENCE || null,
+    ...(imapHostname === null ? {} : { imapHostname }),
     mailApiWorker: web.mailApiWorker,
     mailBucket: mail.mailBucket.name,
     mailDispatchWorker,

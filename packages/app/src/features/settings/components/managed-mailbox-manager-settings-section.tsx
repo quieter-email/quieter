@@ -23,6 +23,7 @@ export const ManagedMailboxManagerSettingsSection = ({
   detailManagedMembers,
   emailAddress,
   hasAutomationAccess,
+  isAccessLoading,
   isContentManager,
   mailboxId,
   managedMailboxQuery,
@@ -38,6 +39,7 @@ export const ManagedMailboxManagerSettingsSection = ({
   }[];
   emailAddress: string;
   hasAutomationAccess: boolean;
+  isAccessLoading: boolean;
   isContentManager: boolean;
   mailboxId: string;
   managedMailboxQuery: Pick<
@@ -71,6 +73,7 @@ export const ManagedMailboxManagerSettingsSection = ({
       emailAddress={emailAddress}
       hasAutomationAccess={hasAutomationAccess}
       isContentManager={isContentManager}
+      isAccessLoading={isAccessLoading}
       isAccessPending={changeManagedMailboxAccessMutation.isPending}
       isPreferencePending={setManagedMailboxPreferenceMutation.isPending}
       isUpdatePending={updateManagedMailboxMutation.isPending}

@@ -455,7 +455,7 @@ const advanceRuleRun = async (
           .select({ id: mailbox.id })
           .from(mailbox)
           .where(eq(mailbox.id, run.mailboxId))
-          .for("update");
+          .for("no key update");
         await tx
           .update(mailSnooze)
           .set({

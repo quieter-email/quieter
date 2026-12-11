@@ -8,6 +8,11 @@ const directOnlySecretNames = new Set<SstSecretName>([
   "MAIL_INGEST_TOKEN",
 ]);
 
+const optionalSecretNames = new Set<SstSecretName>([
+  "IMAP_CREDENTIAL_SECRET",
+  "IMAP_GATEWAY_TOKEN",
+]);
+
 const isSecretName = (name: string): name is SstSecretName =>
   Object.hasOwn(sstSecretNames, name);
 
@@ -45,8 +50,9 @@ export const createSecretInfrastructure = (
     }
     secretResources[environmentName] = new sst.Secret(
       secretName,
-      environmentName === "GMAIL_BODY_ENCRYPTION_KEY" &&
-        !gmailBodyStorageEnabled
+      optionalSecretNames.has(environmentName) ||
+        (environmentName === "GMAIL_BODY_ENCRYPTION_KEY" &&
+          !gmailBodyStorageEnabled)
         ? ""
         : undefined
     );

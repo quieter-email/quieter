@@ -20,7 +20,6 @@ import type { ParsedRawMailMessage } from "@quieter/mail/raw-message";
 import { reportError } from "@quieter/observability";
 import {
   and,
-  desc,
   eq,
   gt,
   inArray,
@@ -59,6 +58,7 @@ import {
   normalizeManagedSearchValue,
 } from "../search/normalization";
 import { MANAGED_ENVELOPE_TO_HEADER } from "./delivery-address";
+import { findManagedReplyThread } from "./reply-thread";
 
 type RawMailObjectProvider = "r2" | "s3";
 
@@ -82,21 +82,12 @@ const resolveManagedThreadId = async (
     return fallbackThreadId;
   }
 
-  const [referencedMessage] = await database
-    .select({ threadId: managedMailMessage.threadId })
-    .from(managedMailMessage)
-    .where(
-      and(
-        eq(managedMailMessage.mailboxId, mailboxId),
-        inArray(managedMailMessage.messageHeaderId, referenceIds)
-      )
-    )
-    .orderBy(desc(managedMailMessage.sentAt))
-    .limit(1)
-    .for("key share");
-
   return (
-    referencedMessage?.threadId ?? deriveThreadId(mailboxId, referenceIds[0])
+    (await findManagedReplyThread(database, {
+      lockReferencedMessage: true,
+      mailboxId,
+      referenceIds,
+    })) ?? deriveThreadId(mailboxId, referenceIds[0])
   );
 };
 

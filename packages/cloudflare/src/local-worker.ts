@@ -289,6 +289,8 @@ export default {
         await import("@quieter/orpc/gmail-body-backfill");
       const { cleanupMailObjects } =
         await import("@quieter/orpc/managed-mail/storage");
+      const { cleanupExpiredImapSessions } =
+        await import("@quieter/orpc/managed-mail/imap/retention");
       const { processManagedRuleBackfills } =
         await import("@quieter/orpc/managed-mail/rule-backfills");
       const {
@@ -306,6 +308,7 @@ export default {
           backfillGmailCapturedBodies(),
           cleanupMailObjects(),
           cleanupRateLimitBuckets(),
+          cleanupExpiredImapSessions(),
           processManagedRuleBackfills(),
           retryPendingManagedAutoLabels(),
           retryPendingManagedVerificationCodes(),

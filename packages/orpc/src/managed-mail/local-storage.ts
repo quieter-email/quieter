@@ -7,8 +7,12 @@ export const LOCAL_MAIL_BUCKET = "quieter-local-mail";
 type LocalMailStorage = {
   delete: (key: string) => Promise<void>;
   get: (
-    key: string
-  ) => Promise<{ arrayBuffer: () => Promise<ArrayBuffer> } | null>;
+    key: string,
+    options?: { range: { length: number; offset: number } }
+  ) => Promise<{
+    arrayBuffer: () => Promise<ArrayBuffer>;
+    size?: number;
+  } | null>;
   put: (key: string, value: Uint8Array) => Promise<unknown>;
 };
 

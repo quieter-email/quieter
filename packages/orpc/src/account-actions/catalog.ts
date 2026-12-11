@@ -153,6 +153,7 @@ export const orpcActions = {
       "Change access to a managed mailbox.",
     ],
     createLabel: ["write", "Create a mailbox label."],
+    createManagedImapCredential: "internal",
     createManagedMailbox: [
       "write",
       "Create a managed mailbox on a team domain.",
@@ -197,6 +198,7 @@ export const orpcActions = {
       "Check mailbox indexing and capture status.",
     ],
     getMailboxVerificationCodeExtraction: "internal",
+    getManagedImapSettings: "internal",
     getManagedMailboxDetails: [
       "read",
       "Read a managed mailbox's settings and access.",
@@ -280,6 +282,8 @@ export const orpcActions = {
     ],
     reorderManagedLabels: ["write", "Reorder a managed mailbox's labels."],
     reorderManagedRules: ["write", "Reorder a managed mailbox's rules."],
+    revokeManagedImapCredential: "internal",
+    rotateManagedImapCredential: "internal",
     saveDraft: [
       "write",
       "Save a draft without sending it. When supplying draftId, include the complete recipients (with to), subject, and bodyText or bodyHtml.",
@@ -304,6 +308,7 @@ export const orpcActions = {
       "Change automatic extraction of useful details from Gmail.",
     ],
     setMailboxVerificationCodeExtraction: "internal",
+    setManagedImapEnabled: "internal",
     setManagedMailboxPreference: "internal",
     setManagedRuleEnabled: "internal",
     startGmailConnection: [

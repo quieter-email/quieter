@@ -9,6 +9,7 @@
 - [Design system](design-system.md)
 - [Responsive mail baseline](responsive-mail.md)
 - [Live mail and browser caching](mail-live-updates.md)
+- [Managed-mail IMAP contract](managed-mail-imap.md)
 - [Server-side mail capture](mail-capture.md)
 - [Mail importance](mail-importance.md)
 - [Database safety](database-safety.md)

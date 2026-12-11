@@ -18,10 +18,14 @@ import {
   lockMailboxLabelOrganization,
   pruneMailboxLabelOrganization,
 } from "../../mail/label-organization-repository";
+import { supersedeLockedMailPlacement } from "../../mail/placement-supersession";
 import { publishMailboxChange } from "../../mailbox-changes";
 import { getAuthorizedManagedMailbox } from "../../mailbox/access";
 import { appendManagedMailboxContentChange } from "../changes";
-import { getManagedMessageLabelIds } from "../messages/service";
+import {
+  getManagedMessageLabelIds,
+  patchManagedMessageState,
+} from "../messages/service";
 import { throwMailboxOrganizationNameConflict } from "../organization/name-conflict";
 import { normalizeManagedOrganizationName } from "../organization/normalize-name";
 import { updateManagedLabelReferences } from "./references";
@@ -340,6 +344,10 @@ export const updateManagedThreadLabels = async (input: {
     userId: input.userId,
   });
   const mailboxState = getMailboxStateFromLabelChanges(input);
+  const addLabelIds = getCustomLabelIds(input.addLabelIds);
+  const removeLabelIds = getCustomLabelIds(input.removeLabelIds);
+  const hasCustomChanges =
+    (addLabelIds?.length ?? 0) > 0 || (removeLabelIds?.length ?? 0) > 0;
   const {
     committed: change,
     messages,
@@ -356,7 +364,7 @@ export const updateManagedThreadLabels = async (input: {
       .where(
         and(
           eq(managedMailMessage.mailboxId, input.mailboxId),
-          mailboxState
+          mailboxState && !hasCustomChanges
             ? ne(managedMailMessage.mailboxState, "draft")
             : undefined,
           eq(managedMailMessage.threadId, input.threadId)
@@ -369,26 +377,30 @@ export const updateManagedThreadLabels = async (input: {
         message: "Message thread not found.",
       });
     }
-    if (mailboxState) {
-      await tx
-        .update(managedMailMessage)
-        .set({ mailboxState, updatedAt: new Date() })
-        .where(
-          and(
-            eq(managedMailMessage.mailboxId, input.mailboxId),
-            inArray(
-              managedMailMessage.id,
-              lockedMessages.map((message) => message.id)
-            )
-          )
-        );
+    const moveIds = lockedMessages
+      .filter((message) => message.mailboxState !== "draft")
+      .map((message) => message.id);
+    if (mailboxState && moveIds.length > 0) {
+      await patchManagedMessageState(tx, {
+        mailboxId: input.mailboxId,
+        messageIds: moveIds,
+        now: new Date(),
+        patch: { mailboxState },
+        userId: input.userId,
+      });
+      await supersedeLockedMailPlacement(tx, {
+        mailboxId: input.mailboxId,
+        provider: "managed",
+        snoozeScope: "thread",
+        threadIds: [input.threadId],
+      });
     }
     const { assignments } = await updateManagedMessageLabelAssignments({
       ...input,
-      addLabelIds: getCustomLabelIds(input.addLabelIds),
+      addLabelIds,
       database: tx,
       messageIds: lockedMessages.map((message) => message.id),
-      removeLabelIds: getCustomLabelIds(input.removeLabelIds),
+      removeLabelIds,
       source: "manual",
     });
     const committed = await appendManagedMailboxContentChange(tx, {
@@ -417,7 +429,9 @@ export const updateManagedThreadLabels = async (input: {
         ...message,
         isUnread: !record.isRead,
         labelIds: getManagedMessageLabelIds(
-          { ...record, mailboxState: mailboxState ?? record.mailboxState },
+          mailboxState && record.mailboxState !== "draft"
+            ? { ...record, mailboxState }
+            : record,
           message.labelIds
         ),
       };
@@ -468,15 +482,23 @@ export const updateSingleManagedMessageLabels = async (input: {
       throw new ORPCError("NOT_FOUND", { message: "Message not found." });
     }
     if (mailboxState) {
-      await tx
-        .update(managedMailMessage)
-        .set({ mailboxState, updatedAt: new Date() })
-        .where(
-          and(
-            eq(managedMailMessage.mailboxId, input.mailboxId),
-            eq(managedMailMessage.id, input.messageId)
-          )
-        );
+      await patchManagedMessageState(tx, {
+        mailboxId: input.mailboxId,
+        messageIds: [lockedMessage.id],
+        now: new Date(),
+        patch: { mailboxState },
+        userId: input.userId,
+      });
+      await supersedeLockedMailPlacement(tx, {
+        mailboxId: input.mailboxId,
+        messageIds: [lockedMessage.id],
+        provider: "managed",
+        snoozeScope:
+          mailboxState === "active"
+            ? "thread"
+            : { hiddenMessageIds: [lockedMessage.id] },
+        threadIds: [lockedMessage.threadId],
+      });
     }
     const {
       assignments: [assignment],
