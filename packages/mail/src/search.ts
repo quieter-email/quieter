@@ -132,12 +132,13 @@ export const parseRelativeDate = (value: string, now: Date): Date | null => {
   const { amount: amountText, unit } = match.groups;
   const amount = Number(amountText);
   const date = new Date(now);
-  if (unit.toLocaleLowerCase() === "d") {
+  const period = unit.toLowerCase();
+  if (period === "d") {
     date.setDate(date.getDate() - amount);
-  } else if (unit.toLocaleLowerCase() === "m") {
-    date.setMonth(date.getMonth() - amount);
   } else {
-    date.setFullYear(date.getFullYear() - amount);
+    const months = period === "m" ? amount : amount * 12;
+    date.setMonth(date.getMonth() - months + 1, 0);
+    date.setDate(Math.min(now.getDate(), date.getDate()));
   }
   return Number.isNaN(date.getTime()) ? null : date;
 };

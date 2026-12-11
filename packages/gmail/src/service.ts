@@ -2406,7 +2406,8 @@ export const listDraftsWithDetails = async (
     ...options,
     query: getListMessagesQuery(
       undefined,
-      translateGmailSearchQuery(options?.query)
+      translateGmailSearchQuery(options?.query),
+      true
     ),
   });
   const draftRefs = list.drafts.flatMap((draft) => {

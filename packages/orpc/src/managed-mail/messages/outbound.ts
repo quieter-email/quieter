@@ -143,7 +143,6 @@ export const recordOutboundManagedMessageForSender = async (input: {
           createMailSnippet({
             bodyHtml: input.bodyHtml,
             bodyText: input.bodyText || undefined,
-            includeScriptAndStyleText: true,
           }) ?? null,
         subject: input.subject || null,
         threadId: input.threadId ?? id,
