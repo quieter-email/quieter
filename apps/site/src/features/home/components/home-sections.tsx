@@ -10,7 +10,10 @@ import { cn } from "@quieter/ui/cn";
 import { Pill } from "@quieter/ui/pill";
 import type { ReactNode } from "react";
 
-import { HomeAtmosphericBackground } from "./lazy-webgl-backgrounds";
+import {
+  HomeAtmosphericBackground,
+  HomeFeatureDitherBackground,
+} from "./lazy-webgl-backgrounds";
 import {
   DeliveryPreview,
   KeyValueListPreview,
@@ -762,6 +765,7 @@ export const HomeSections = ({
 }) => (
   <>
     <div className="home-features">
+      <HomeFeatureDitherBackground />
       <TwoWaysIn />
       <GmailChapter />
       <ManagedChapter />

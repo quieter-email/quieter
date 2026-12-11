@@ -11,6 +11,8 @@ codex mcp login quieter
 
 Quieter uses resource-bound OAuth tokens, PKCE, and dynamic client registration. The connected client acts with your current Quieter access. Gmail stays private to its owner, and managed mailboxes use the same grants as the web app. Team settings and transactional sending require the relevant team permissions.
 
+New connections start with full access to the requested features and all current and future mailboxes. Use **All mailboxes** or search the mailbox picker to change the selection. You can turn off sending and deleting mail, plus account management and billing details for apps that request broader access. Team-wide transactional tools require access to all current and future mailboxes. Reconnect from the same app to edit its saved selection. Confirming updates the access used by its existing tokens.
+
 ## Find and run actions
 
 Call `quieter_find_actions` to list domains. Pass a domain or a query to narrow the list. Pass an exact name in `action` to get its input schema and tool, or pass up to 10 names in `actions` to look them up together. The batch groups names outside the current client grant with unknown names in `unavailable`. Use `mail.listMailboxes` to get the `mailboxId` for mail actions. Search with `mail.listThreads` and open full message bodies with `mail.getThread`. Share the `webUrl` from a mail result when you want the user to open it in Quieter.

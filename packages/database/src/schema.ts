@@ -4684,6 +4684,7 @@ export const oauthConsent = pgTable(
       .references(() => oauthClient.clientId, { onDelete: "cascade" }),
     createdAt: timestamp("createdAt").notNull(),
     id: text("id").primaryKey(),
+    mcpAccess: jsonb("mcpAccess"),
     referenceId: text("referenceId"),
     requestedUserInfoClaims: jsonb("requestedUserInfoClaims").$type<string[]>(),
     resources: jsonb("resources").$type<string[]>(),
