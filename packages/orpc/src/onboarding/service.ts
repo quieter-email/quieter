@@ -61,15 +61,7 @@ const getSetupState = async (organizationId: string | null, userId: string) => {
   return { gmailMailboxes, managedMailboxes };
 };
 
-/**
- * The address to offer as a one-click Gmail connection.
- *
- * The identity sign-in only holds `openid`/`userinfo` scopes, so its token can
- * never read mail. What it does give us is a verified address, which onboarding
- * passes to Gmail's own consent flow as a `login_hint` so the account picker is
- * skipped. Returns null when the user did not arrive through Google.
- */
-const getGoogleIdentityEmail = async (userId: string) => {
+const hasGoogleIdentity = async (userId: string) => {
   const [linkedAccount] = await db
     .select({ id: account.id })
     .from(account)
@@ -81,17 +73,7 @@ const getGoogleIdentityEmail = async (userId: string) => {
     )
     .limit(1);
 
-  if (linkedAccount === undefined) {
-    return null;
-  }
-
-  const [currentUser] = await db
-    .select({ email: user.email })
-    .from(user)
-    .where(eq(user.id, userId))
-    .limit(1);
-
-  return currentUser?.email ?? null;
+  return linkedAccount !== undefined;
 };
 
 export const getOnboardingState = async (
@@ -113,9 +95,9 @@ export const getOnboardingState = async (
     return null;
   }
 
-  const [organizations, googleEmail] = await Promise.all([
+  const [organizations, googleLinked] = await Promise.all([
     listUserOrganizations(userId),
-    getGoogleIdentityEmail(userId),
+    hasGoogleIdentity(userId),
   ]);
 
   const organizationId =
@@ -151,7 +133,7 @@ export const getOnboardingState = async (
   return {
     email: currentUser.email,
     gmailMailboxes,
-    googleEmail,
+    googleEmail: googleLinked ? currentUser.email : null,
     hasAcceptedTerms:
       currentUser.termsAcceptedAt !== null &&
       currentUser.termsAcceptedAt !== undefined,

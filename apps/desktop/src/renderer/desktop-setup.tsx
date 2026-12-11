@@ -3,7 +3,7 @@ import {
   CONNECTORS_QUERY_KEY,
 } from "@quieter/app/lib/connectors-query";
 import { getMailboxesQueryKey } from "@quieter/app/lib/mailboxes-query";
-import { rpc } from "@quieter/app/lib/orpc";
+import { orpc, rpc } from "@quieter/app/lib/orpc";
 import type { configureAppRuntime } from "@quieter/app/runtime";
 import { toast } from "@quieter/ui/toast";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -59,6 +59,9 @@ export const DesktopSetupEvents = ({ userId }: { userId: string }) => {
         queryClient.invalidateQueries({ queryKey: CONNECTORS_QUERY_KEY }),
         queryClient.invalidateQueries({ queryKey: getMailboxesQueryKey() }),
         queryClient.invalidateQueries({ queryKey: ["calendar"] }),
+        queryClient.invalidateQueries({
+          queryKey: orpc.onboarding.getState.key(),
+        }),
       ]);
       toast.success(connectionResultMessage[result]);
     } else {
