@@ -8,12 +8,12 @@ import {
 import type { getMessagesQueryKey } from "@quieter/app/lib/mail/inbox-query/keys";
 import { getSandboxThread } from "@quieter/app/lib/mail/thread-query";
 import { rpc } from "@quieter/app/lib/orpc";
-import { shouldRetryOrpcError } from "@quieter/app/lib/orpc-errors";
 import { isSandboxMailboxId } from "@quieter/app/lib/sandbox-mailbox";
 import {
   isOrganizationApiMailboxId,
   MAX_CONVERSATION_ROWS_BATCH_SIZE,
 } from "@quieter/mail/messages";
+import { shouldRetryOrpcError } from "@quieter/orpc/client-errors";
 import { noop, QueryObserver, queryOptions } from "@tanstack/react-query";
 import type { QueryClient } from "@tanstack/react-query";
 

@@ -65,11 +65,6 @@ import {
 } from "@quieter/app/lib/managed-mail/demo-managed-mail";
 import { orpc, rpc } from "@quieter/app/lib/orpc";
 import {
-  getMailProviderUnavailableData,
-  isSuppressedRecipientError,
-  shouldRetryOrpcError,
-} from "@quieter/app/lib/orpc-errors";
-import {
   composeDraftFormValuesSchema,
   composeSendFormValuesSchema,
   getUnresolvedSnippetFields,
@@ -79,6 +74,11 @@ import { getAuthoredSnippetContent } from "@quieter/mail/compose/snippet-quotes"
 import type { FollowUpReminderIntent } from "@quieter/mail/reminders";
 import type { ScheduledSendTime } from "@quieter/mail/scheduled-send";
 import type { RouterOutputs } from "@quieter/orpc";
+import {
+  getMailProviderUnavailableData,
+  isSuppressedRecipientError,
+  shouldRetryOrpcError,
+} from "@quieter/orpc/client-errors";
 import { toast } from "@quieter/ui/toast";
 import { revalidateLogic, useForm } from "@tanstack/react-form";
 import { useQuery, useQueryClient } from "@tanstack/react-query";

@@ -10,13 +10,13 @@ import {
   getMailboxesQueryKey,
 } from "@quieter/app/lib/mailboxes-query";
 import { orpc, rpc } from "@quieter/app/lib/orpc";
-import { shouldRetryOrpcError } from "@quieter/app/lib/orpc-errors";
 import { bulkMailJobKeySchema } from "@quieter/mail/bulk-jobs";
 import type {
   BulkMailAction,
   BulkMailControl,
   BulkMailJob,
 } from "@quieter/mail/bulk-jobs";
+import { shouldRetryOrpcError } from "@quieter/orpc/client-errors";
 import { toast } from "@quieter/ui/toast";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useEffectEvent, useMemo, useRef, useState } from "react";

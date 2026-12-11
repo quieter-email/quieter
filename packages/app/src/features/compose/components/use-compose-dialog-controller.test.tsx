@@ -74,7 +74,7 @@ const boundary = vi.hoisted(
 
 vi.mock(import("@quieter/app/lib/orpc"), async (importOriginal) => {
   const actual = await importOriginal();
-  const { createTanstackQueryUtils } = await import("@orpc/tanstack-query");
+  const { createTanstackQueryUtils } = await import("@quieter/orpc/query");
   const getComposeDelivery: typeof actual.rpc.mail.getComposeDelivery = async (
     input
   ) => {

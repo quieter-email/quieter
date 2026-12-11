@@ -10,7 +10,6 @@ import { toastError } from "@quieter/app/lib/error-toast";
 import { bindMailCache } from "@quieter/app/lib/mail-cache-lifecycle";
 import { disposeMailMutations } from "@quieter/app/lib/mail-mutations";
 import { useMailUpdates } from "@quieter/app/lib/mail-updates";
-import { shouldRetryOrpcError } from "@quieter/app/lib/orpc-errors";
 import {
   clearQueryPersistence,
   expectQueryPersistence,
@@ -27,6 +26,7 @@ import {
   syncAuthorizedSessionUser,
 } from "@quieter/app/session-user";
 import type { SessionUser } from "@quieter/app/session-user";
+import { orpcQueryDefaults } from "@quieter/orpc/query";
 import { LinkButton } from "@quieter/ui/button";
 import { HotkeysProvider } from "@tanstack/react-hotkeys";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
@@ -53,15 +53,7 @@ const SessionQueryProvider = ({
   // The client is owned for this provider lifetime and is never replaced by a setter.
   // oxlint-disable-next-line react/hook-use-state
   const [queryClient] = useState(() => {
-    const client = new QueryClient({
-      defaultOptions: {
-        mutations: { retry: false },
-        queries: {
-          gcTime: 1000 * 60 * 30,
-          retry: shouldRetryOrpcError,
-        },
-      },
-    });
+    const client = new QueryClient({ defaultOptions: orpcQueryDefaults });
     if (userId && !sessionUnresolved) {
       expectQueryPersistence(client);
     }

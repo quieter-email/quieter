@@ -1,0 +1,9 @@
+{
+  "extends": "expo/tsconfig.base",
+  "compilerOptions": {
+    "allowImportingTsExtensions": true,
+    "strict": true,
+    "types": ["expo/types", "uniwind/types"]
+  },
+  "include": ["index.ts", "src"]
+}

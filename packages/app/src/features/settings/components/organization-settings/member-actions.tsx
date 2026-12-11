@@ -16,7 +16,7 @@ import { settingsSurfaceVariants } from "@quieter/app/features/settings/componen
 import { authClient } from "@quieter/app/lib/auth";
 import { getMailboxesQueryKey } from "@quieter/app/lib/mailboxes-query";
 import { orpc } from "@quieter/app/lib/orpc";
-import { getErrorMessage } from "@quieter/app/lib/orpc-errors";
+import { getErrorMessage } from "@quieter/orpc/client-errors";
 import {
   AlertDialog,
   AlertDialogBody,
