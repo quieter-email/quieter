@@ -642,6 +642,8 @@ const runClaimedJob = async (job: JobLease, run: BulkMailRun["runGmail"]) => {
     }
     if (job.mcpClientId !== null && job.mcpConsentId !== null) {
       await authorizeBulkMailMcpGrant({
+        action: job.action,
+        mailboxId: job.mailboxId,
         mcpClientId: job.mcpClientId,
         mcpConsentId: job.mcpConsentId,
         userId: job.userId,

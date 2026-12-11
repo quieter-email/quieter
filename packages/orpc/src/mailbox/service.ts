@@ -1,6 +1,8 @@
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 
 import { ORPCError } from "@orpc/server";
+import { filterMcpMailboxes } from "@quieter/auth/mcp";
+import type { McpAccess } from "@quieter/auth/mcp";
 import { db } from "@quieter/database/client";
 import type { DatabaseTransaction } from "@quieter/database/client";
 import { managedMailboxSoleOwner } from "@quieter/database/mailbox-ownership";
@@ -729,6 +731,7 @@ export const listAccessibleMailboxState = async (input: { userId: string }) => {
 };
 
 export const listAccessibleGmailUnreadCounts = async (input: {
+  mcpAccess?: McpAccess;
   signal?: AbortSignal;
   userId: string;
 }) => {
@@ -752,8 +755,12 @@ export const listAccessibleGmailUnreadCounts = async (input: {
   const signal = input.signal
     ? AbortSignal.any([input.signal, deadline])
     : deadline;
+  const allowed =
+    input.mcpAccess === undefined
+      ? gmailMailboxes
+      : filterMcpMailboxes(input.mcpAccess, gmailMailboxes);
   const counts = await Promise.all(
-    gmailMailboxes.map(async (record) => {
+    allowed.map(async (record) => {
       let unreadNonSpamCount: number | null = 0;
       if (record.status === "connected" && record.gmailCredentialMailboxId) {
         try {

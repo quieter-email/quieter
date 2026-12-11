@@ -40,11 +40,13 @@ export const registerTransactionalMailTools = (
 ) => {
   const registrar = mcpToolRegistrar(server);
   const reportingAccess = { ...access, reportFailure: reportServerError };
-  registerTransactionalMailSendTool(
-    registrar,
-    reportingAccess,
-    sendTransactionalMail
-  );
+  if (!("mcpPermissions" in access) || access.mcpPermissions?.send !== false) {
+    registerTransactionalMailSendTool(
+      registrar,
+      reportingAccess,
+      sendTransactionalMail
+    );
+  }
   registerTransactionalMailDeliveryTools(registrar, reportingAccess);
 };
 

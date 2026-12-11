@@ -1,4 +1,5 @@
 import { ORPCError } from "@orpc/server";
+import type { McpAccess } from "@quieter/auth/mcp";
 import { reportError } from "@quieter/observability";
 import { z } from "zod";
 
@@ -6,7 +7,10 @@ import type { AccountActionApproval, ActionResult } from "./contracts";
 
 export type TransactionalMailAccess = (
   | { organizationId: string }
-  | ({ userId: string } & AccountActionApproval)
+  | ({
+      mcpPermissions?: McpAccess["permissions"];
+      userId: string;
+    } & AccountActionApproval)
 ) & {
   reportFailure?: (error: unknown, boundary: string) => void;
 };
