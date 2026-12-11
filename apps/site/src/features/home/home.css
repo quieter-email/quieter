@@ -180,7 +180,6 @@
   width: 100%;
   flex-direction: column;
 }
-/* Starts behind the hero preview, under the hero shader's dissolve, so the two blend. */
 .home-dither {
   position: absolute;
   inset: calc(var(--home-dither-lead) * -1) 0 0;
@@ -846,7 +845,6 @@
   .home-hero {
     padding-bottom: var(--home-hero-tail);
   }
-  /* The preview hangs below the card; carry the light down past it. */
   .home-hero .home-shader {
     bottom: calc(var(--home-hero-tail) * -1);
   }

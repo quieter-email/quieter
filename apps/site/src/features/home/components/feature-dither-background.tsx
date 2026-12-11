@@ -9,7 +9,6 @@ import type { Effect, Gpu, Surface } from "vgpu";
 import ditherShaderSource from "./feature-dither.wgsl";
 
 const CELL_CSS_PX = 3;
-/** The folds move slowly, so half the display rate looks identical and halves the GPU work. */
 const FRAME_INTERVAL_MS = 1000 / 30;
 
 type DitherRenderer = {
@@ -18,11 +17,6 @@ type DitherRenderer = {
   gpu: Gpu;
 };
 
-/**
- * Animated silk dither behind the landing page features. The canvas spans the whole
- * section at one texel per dither cell and scales up with nearest-neighbor sampling, so
- * the pattern scrolls with the page and costs less per frame than a viewport-sized canvas.
- */
 export const FeatureDitherBackground = () => {
   const containerRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
@@ -157,7 +151,6 @@ export const FeatureDitherBackground = () => {
         canvas.dataset.ready = "";
         startLoop();
       } catch {
-        // Without WebGPU the page keeps its plain canvas color, like the hero shader.
         canvasSurface?.dispose();
         gpu?.dispose();
       } finally {

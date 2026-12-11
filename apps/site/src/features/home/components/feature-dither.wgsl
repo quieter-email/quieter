@@ -1,5 +1,3 @@
-// Slow silk folds quantized to four tones with an 8x8 Bayer matrix.
-// The canvas holds one texel per dither cell; spatial values are CSS pixels from its top-left.
 struct Params {
   grid: vec2f,
   area: vec2f,
@@ -9,7 +7,7 @@ struct Params {
 
 @group(0) @binding(0) var<uniform> params: Params;
 
-const CANVAS = vec3f(0.0392, 0.0392, 0.0431); // --canvas #0a0a0b
+const CANVAS = vec3f(0.0392, 0.0392, 0.0431);
 const CONTENT_WIDTH = 1000.0;
 const END_FADE = 460.0;
 const WHITE = 0.17;
@@ -58,11 +56,9 @@ fn height(p: vec2f) -> f32 {
   let glint = pow(facing, 26.0);
   let back = pow(max(dot(normal, normalize(rim + view)), 0.0), 10.0);
 
-  // A band of light meanders down the page so neither gutter stays lit throughout.
   let bandX = (0.5 + 0.34 * sin(p.y / 430.0 + params.time * 0.06)) * params.area.x;
   let bandOffset = (p.x - bandX) / (0.42 * max(params.area.x, 900.0));
   let band = mix(0.36, 1.0, exp(-bandOffset * bandOffset));
-  // Quieter behind the content column, where section copy sits directly on the background.
   let halfContent = CONTENT_WIDTH * 0.5;
   let column = 1.0 - smoothstep(halfContent - 190.0, halfContent + 150.0, abs(p.x - params.area.x * 0.5));
   let ends = smoothstep(0.0, END_FADE, p.y) * smoothstep(0.0, END_FADE, params.area.y - p.y);
