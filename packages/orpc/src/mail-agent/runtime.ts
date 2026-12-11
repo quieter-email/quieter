@@ -84,6 +84,7 @@ import {
   resolveAgentEffectArguments,
 } from "./policy";
 import { boundAgentToolOutput } from "./results";
+import type { AgentContinuation } from "./results";
 import { reportAgentUsage } from "./usage";
 
 const modelInputSchema = (value: unknown): unknown => {
@@ -604,7 +605,11 @@ const executeRun = async (
       | undefined;
     const pageCursors = new Map<
       string,
-      { cursor: string; tool: AgentCatalogTool }
+      {
+        continuation: AgentContinuation;
+        digest: string;
+        tool: AgentCatalogTool;
+      }
     >();
     const invokeTool = async (
       tool: AgentCatalogTool,
@@ -714,34 +719,55 @@ const executeRun = async (
           tool.connectionId
         ) {
           const lookupArgs = z.record(z.string(), z.unknown()).parse(readArgs);
+          const { cursor } = lookupArgs;
+          const page =
+            typeof cursor === "string" ? pageCursors.get(cursor) : undefined;
+          const digest = agentDigest({ ...lookupArgs, cursor: undefined });
           if (
-            typeof lookupArgs.cursor === "string" &&
-            lookupArgs.cursor.startsWith(pageHandlePrefix)
+            page ||
+            (typeof cursor === "string" && cursor.startsWith(pageHandlePrefix))
           ) {
-            const page = pageCursors.get(lookupArgs.cursor);
-            if (page?.tool !== tool) {
+            if (page?.tool !== tool || page.digest !== digest) {
               throw new ORPCError("BAD_REQUEST", {
                 message: "Restart this lookup to continue reading its results.",
               });
             }
-            lookupArgs.cursor = page.cursor;
-          }
-          return boundAgentToolOutput(
-            await callRegisteredConnectorTool({
-              arguments: lookupArgs,
-              connectionId: tool.connectionId,
-              effect: "read",
-              provider: tool.provider,
-              signal,
-              toolName: tool.providerToolName,
-              userId: run.actorUserId,
-            }),
-            (cursor) => {
-              const handle = `${pageHandlePrefix}${randomUUID()}`;
-              pageCursors.set(handle, { cursor, tool });
-              return handle;
+            if ("cursor" in page.continuation) {
+              lookupArgs.cursor = page.continuation.cursor;
             }
-          );
+          }
+          const result =
+            page && "remaining" in page.continuation
+              ? page.continuation.remaining
+              : await callRegisteredConnectorTool({
+                  arguments: lookupArgs,
+                  connectionId: tool.connectionId,
+                  effect: "read",
+                  provider: tool.provider,
+                  signal,
+                  toolName: tool.providerToolName,
+                  userId: run.actorUserId,
+                });
+          const cursorInput = z
+            .object({
+              properties: z.object({
+                cursor: z.object({ format: z.string().optional() }),
+              }),
+            })
+            .safeParse(tool.inputSchema).data?.properties.cursor;
+          if (!cursorInput) {
+            return boundAgentToolOutput(result);
+          }
+          const handle =
+            cursorInput.format === "uuid"
+              ? randomUUID()
+              : `${pageHandlePrefix}${randomUUID()}`;
+          return boundAgentToolOutput(result, {
+            handle,
+            save: (continuation) => {
+              pageCursors.set(handle, { continuation, digest, tool });
+            },
+          });
         }
         throw new Error("The reviewed lookup is unavailable.");
       }

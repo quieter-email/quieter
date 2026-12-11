@@ -119,21 +119,70 @@ const getResultIdentity = (result: unknown) => {
   };
 };
 
+export type AgentContinuation =
+  | { cursor: string }
+  | { remaining: Record<string, unknown> };
+
 export const boundAgentToolOutput = (
   value: unknown,
-  saveCursor?: (cursor: string) => string
-) => {
-  const output =
-    saveCursor &&
+  page?: { handle: string; save: (continuation: AgentContinuation) => void }
+): unknown => {
+  const maxLength = 8000;
+  const cursor =
     typeof value === "object" &&
     value !== null &&
     "nextCursor" in value &&
     typeof value.nextCursor === "string" &&
-    value.nextCursor.length > maxInlineCursorLength
-      ? { ...value, nextCursor: saveCursor(value.nextCursor) }
+    value.nextCursor.length > 0
+      ? value.nextCursor
+      : undefined;
+  const output =
+    cursor && page && typeof value === "object"
+      ? { ...value, nextCursor: page.handle }
       : value;
   const serialized = JSON.stringify(output) ?? "null";
-  if (serialized.length <= 8000) {
+  if (
+    serialized.length > maxLength &&
+    page &&
+    typeof value === "object" &&
+    value !== null
+  ) {
+    // Drain complete items from this provider page before advancing its cursor.
+    const entries: [string, unknown][] = Object.entries(value);
+    const lists = entries.filter((entry): entry is [string, unknown[]] =>
+      Array.isArray(entry[1])
+    );
+    const [list] = lists;
+    if (lists.length === 1 && list !== undefined) {
+      const [key, items] = list;
+      const chunk = {
+        ...value,
+        continuationUnavailable: undefined,
+        hasMore: true,
+        [key]: [],
+        nextCursor: page.handle,
+      };
+      let { length } = JSON.stringify(chunk);
+      let count = 0;
+      for (const item of items) {
+        length += (JSON.stringify(item) ?? "null").length + (count > 0 ? 1 : 0);
+        if (length > maxLength) {
+          break;
+        }
+        count += 1;
+      }
+      const take = Math.max(1, Math.min(count, items.length - 1));
+      if (take < items.length) {
+        page.save({ remaining: { ...value, [key]: items.slice(take) } });
+        const current = { ...chunk, [key]: items.slice(0, take) };
+        return count > 0 ? current : boundAgentToolOutput(current);
+      }
+    }
+  }
+  if (cursor && page) {
+    page.save({ cursor });
+  }
+  if (serialized.length <= maxLength) {
     return output;
   }
   const identity = getResultIdentity(output);
@@ -164,18 +213,18 @@ export const boundAgentToolOutput = (
       ? {
           continuationUnavailable: "Narrow this lookup to see more results.",
           hasMore: true,
-          partial: true,
         }
       : {}),
+    partial: true,
     truncated: true,
   };
   let low = 0;
-  let high = Math.min(preview.length, 8000);
+  let high = Math.min(preview.length, maxLength);
   while (low < high) {
     const length = Math.ceil((low + high) / 2);
     if (
       JSON.stringify({ ...envelope, value: preview.slice(0, length) }).length >
-      8000
+      maxLength
     ) {
       high = length - 1;
     } else {
