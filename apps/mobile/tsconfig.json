@@ -5,5 +5,5 @@
     "strict": true,
     "types": ["expo/types", "uniwind/types"]
   },
-  "include": ["index.ts", "src"]
+  "include": ["index.ts", "src", "uniwind-types.d.ts"]
 }

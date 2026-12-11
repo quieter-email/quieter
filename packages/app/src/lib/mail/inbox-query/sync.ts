@@ -46,7 +46,7 @@ import {
   isSandboxMailboxId,
 } from "@quieter/app/lib/sandbox-mailbox";
 import type { MailListCategory } from "@quieter/mail/data-plane";
-import { shouldRetryOrpcError } from "@quieter/orpc/client-errors";
+import { shouldRetryOrpcError } from "@quieter/orpc-client/client-errors";
 import { infiniteQueryOptions, queryOptions } from "@tanstack/react-query";
 import type { QueryClient, QueryPersister } from "@tanstack/react-query";
 

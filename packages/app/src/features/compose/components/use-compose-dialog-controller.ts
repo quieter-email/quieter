@@ -78,7 +78,7 @@ import {
   getMailProviderUnavailableData,
   isSuppressedRecipientError,
   shouldRetryOrpcError,
-} from "@quieter/orpc/client-errors";
+} from "@quieter/orpc-client/client-errors";
 import { toast } from "@quieter/ui/toast";
 import { revalidateLogic, useForm } from "@tanstack/react-form";
 import { useQuery, useQueryClient } from "@tanstack/react-query";

@@ -18,7 +18,7 @@ import { getMailboxesQueryKey } from "@quieter/app/lib/mailboxes-query";
 import type { MailListCategory } from "@quieter/mail/data-plane";
 import { getMailConversationFolder } from "@quieter/mail/messages";
 import type { RouterOutputs } from "@quieter/orpc";
-import { isMailboxScopeRepairRequiredError } from "@quieter/orpc/client-errors";
+import { isMailboxScopeRepairRequiredError } from "@quieter/orpc-client/client-errors";
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import type { QueryClient } from "@tanstack/react-query";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";

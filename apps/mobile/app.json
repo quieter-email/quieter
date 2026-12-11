@@ -4,6 +4,7 @@
     "slug": "quieter-mobile",
     "version": "0.1.0",
     "platforms": ["ios", "android"],
+    "userInterfaceStyle": "automatic",
     "ios": {
       "bundleIdentifier": "com.quieter.mobile"
     },

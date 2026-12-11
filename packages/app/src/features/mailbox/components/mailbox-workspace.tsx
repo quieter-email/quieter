@@ -44,7 +44,7 @@ import type { MailboxCategory } from "@quieter/app/lib/mail";
 import { getMailboxesQueryKey } from "@quieter/app/lib/mailboxes-query";
 import { orpc } from "@quieter/app/lib/orpc";
 import { usePreviewPersona } from "@quieter/app/lib/preview-personas";
-import { getErrorMessage } from "@quieter/orpc/client-errors";
+import { getErrorMessage } from "@quieter/orpc-client/client-errors";
 import { toast } from "@quieter/ui/toast";
 import { useHotkey } from "@tanstack/react-hotkeys";
 import {

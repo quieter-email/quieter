@@ -26,7 +26,7 @@ import {
   syncAuthorizedSessionUser,
 } from "@quieter/app/session-user";
 import type { SessionUser } from "@quieter/app/session-user";
-import { orpcQueryDefaults } from "@quieter/orpc/query";
+import { orpcQueryDefaults } from "@quieter/orpc-client/query";
 import { LinkButton } from "@quieter/ui/button";
 import { HotkeysProvider } from "@tanstack/react-hotkeys";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";

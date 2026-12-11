@@ -13,7 +13,7 @@ import {
   isOrganizationApiMailboxId,
   MAX_CONVERSATION_ROWS_BATCH_SIZE,
 } from "@quieter/mail/messages";
-import { shouldRetryOrpcError } from "@quieter/orpc/client-errors";
+import { shouldRetryOrpcError } from "@quieter/orpc-client/client-errors";
 import { noop, QueryObserver, queryOptions } from "@tanstack/react-query";
 import type { QueryClient } from "@tanstack/react-query";
 

@@ -16,7 +16,7 @@ import type {
   BulkMailControl,
   BulkMailJob,
 } from "@quieter/mail/bulk-jobs";
-import { shouldRetryOrpcError } from "@quieter/orpc/client-errors";
+import { shouldRetryOrpcError } from "@quieter/orpc-client/client-errors";
 import { toast } from "@quieter/ui/toast";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useEffectEvent, useMemo, useRef, useState } from "react";

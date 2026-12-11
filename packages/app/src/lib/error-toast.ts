@@ -1,5 +1,5 @@
 import { isExpectedClientError } from "@quieter/app/lib/client-error-reporting";
-import { getMailProviderUnavailableData } from "@quieter/orpc/client-errors";
+import { getMailProviderUnavailableData } from "@quieter/orpc-client/client-errors";
 import { toast } from "@quieter/ui/toast";
 import type { ToastOptions } from "@quieter/ui/toast";
 import * as Sentry from "@sentry/react";

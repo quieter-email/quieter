@@ -24,9 +24,9 @@ The launch check passes when Expo Go opens the blank view without showing an err
 
 ```bash
 vp run @quieter/mobile#typecheck
+vp run @quieter/mobile#export
 cd apps/mobile
 vp dlx expo-doctor
-vp exec expo export --platform all --output-dir ../../.scratch/mobile-export
 ```
 
 Keep React, React Native, Gesture Handler, Reanimated, and Worklets aligned with the [installed Expo SDK](https://docs.expo.dev/versions/latest/). [Uniwind](https://docs.uniwind.dev/quickstart) patches Metro, so keep its `metro` and `metro-cache` versions aligned with the copies used by `@expo/metro`. Expo's dependency check skips the separate `metro` peer because its recommendation differs from the version Expo loads.
@@ -35,4 +35,4 @@ Keep React, React Native, Gesture Handler, Reanimated, and Worklets aligned with
 
 `createMobileDataClient` accepts the API origin and a header callback bound to one signed-in session. Its typed oRPC client, TanStack Query utilities, and retry defaults also power the web and desktop apps. Pass its `queryClient` to `QueryClientProvider`, include `mailboxId` in every mailbox query input, and discard that client when the session ends. The blank root view boots without a data client.
 
-Use the [responsive mail baseline](../../docs/responsive-mail.md) for search, selection, and message actions. Trace mobile flows through the existing `@quieter/orpc` contracts. Keep credentials and provider access behind the server boundary.
+Use the [responsive mail baseline](../../docs/responsive-mail.md) for search, selection, and message actions. `@quieter/orpc-client` carries the shared transport and infers procedure types from the existing server router at compile time. Keep credentials and provider access behind the server boundary.

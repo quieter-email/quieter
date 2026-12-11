@@ -31,7 +31,7 @@ import { orpc } from "@quieter/app/lib/orpc";
 import { getApiUrl, openExternalUrl } from "@quieter/app/runtime";
 import { ORGANIZATION_API_KEY_CONFIG_ID } from "@quieter/auth/organization-api-key";
 import { SEND_API_PATH } from "@quieter/mail/public-api";
-import { rethrowClassified } from "@quieter/orpc/client-errors";
+import { rethrowClassified } from "@quieter/orpc-client/client-errors";
 import { Button, buttonVariants } from "@quieter/ui/button";
 import { cn } from "@quieter/ui/cn";
 import { Icon } from "@quieter/ui/icon";

@@ -30,7 +30,7 @@ import {
   ORGANIZATION_API_KEY_MAX_EXPIRATION_DAYS,
 } from "@quieter/auth/organization-api-key";
 import { BILLING_FEATURES } from "@quieter/billing/plans";
-import { rethrowClassified } from "@quieter/orpc/client-errors";
+import { rethrowClassified } from "@quieter/orpc-client/client-errors";
 import {
   AlertDialog,
   AlertDialogBody,
