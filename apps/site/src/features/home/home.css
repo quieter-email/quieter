@@ -6,8 +6,13 @@
   font-weight: 400;
 }
 .home-page {
+  --home-hero-preview-width: min(1184px, calc(100vw - 96px));
+  --home-hero-preview-overlap: calc(var(--home-hero-preview-width) * 0.3075);
+  --home-hero-tail: calc(var(--home-hero-preview-overlap) + 60px);
+  --home-dither-lead: 280px;
   position: relative;
   overflow: clip;
+  isolation: isolate;
 }
 .home-muted {
   color: var(--muted-fg);
@@ -52,8 +57,6 @@
 
 /* Hero */
 .home-hero {
-  --home-hero-preview-width: min(1184px, calc(100vw - 96px));
-  --home-hero-preview-overlap: calc(var(--home-hero-preview-width) * 0.3075);
   padding: 8px;
 }
 .home-hero-card {
@@ -63,7 +66,6 @@
   flex-direction: column;
   overflow: hidden;
   border-radius: var(--radius-panel);
-  background: var(--canvas);
   isolation: isolate;
 }
 .home-navigation {
@@ -176,25 +178,24 @@
   position: relative;
   display: flex;
   width: 100%;
-  max-width: 1440px;
   flex-direction: column;
-  margin-inline: auto;
-  isolation: isolate;
 }
-/* Rendered once from backgrounds/silk-full-dither.wgsl; ::before isolates image-rendering from previews. */
-.home-features::before {
-  content: "";
+/* Starts behind the hero preview, under the hero shader's dissolve, so the two blend. */
+.home-dither {
   position: absolute;
-  inset: 0;
+  inset: calc(var(--home-dither-lead) * -1) 0 0;
   z-index: -1;
+  overflow: hidden;
   pointer-events: none;
-  opacity: 0.25;
-  background-color: var(--canvas);
-  background-image: url("./backgrounds/silk-mobile.png");
-  background-position: top center;
-  background-repeat: no-repeat;
-  mask-image: linear-gradient(black calc(100% - 160px), transparent);
+}
+.home-dither canvas {
+  display: block;
+  opacity: 0;
   image-rendering: pixelated;
+  transition: opacity 1500ms ease-out;
+}
+.home-dither canvas[data-ready] {
+  opacity: 0.25;
 }
 .home-feature {
   display: flex;
@@ -834,8 +835,15 @@
   .home-closing {
     padding: 16px;
   }
+  .home-page {
+    --home-dither-lead: calc(var(--home-hero-tail) + 160px);
+  }
   .home-hero {
-    padding-bottom: calc(var(--home-hero-preview-overlap) + 60px);
+    padding-bottom: var(--home-hero-tail);
+  }
+  /* The preview hangs below the card; carry the light down past it. */
+  .home-hero .home-shader {
+    bottom: calc(var(--home-hero-tail) * -1);
   }
   .home-hero-card {
     height: auto;
@@ -881,9 +889,6 @@
   .home-compose-stage {
     border-radius: 0;
     background: none;
-  }
-  .home-features::before {
-    background-image: url("./backgrounds/silk-desktop.png");
   }
   .home-feature {
     padding-inline: 32px;
@@ -1192,21 +1197,5 @@
   .home-plan-features {
     gap: 10px;
     padding-top: 20px;
-  }
-}
-@media (min-width: 1441px) {
-  .home-features::before {
-    background-image:
-      linear-gradient(
-        to right,
-        var(--canvas),
-        transparent 96px,
-        transparent calc(100% - 96px),
-        var(--canvas)
-      ),
-      url("./backgrounds/silk-desktop.png");
-    background-position:
-      0 0,
-      top center;
   }
 }
