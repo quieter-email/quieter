@@ -62,6 +62,8 @@ import { MANAGED_ENVELOPE_TO_HEADER } from "./delivery-address";
 
 type RawMailObjectProvider = "r2" | "s3";
 
+export { retryPendingManagedAutoLabels } from "../automation";
+
 const normalizeEmailAddress = (value: string) => value.trim().toLowerCase();
 
 const deriveThreadId = (mailboxId: string, canonicalRef: string) =>
