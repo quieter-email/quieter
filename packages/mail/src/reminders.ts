@@ -26,11 +26,12 @@ export const reminderTargetSchema = z.discriminatedUnion("kind", [
     threadId: z.string().min(1).max(512),
   }),
 ]);
+const REMINDER_TITLE_LIMIT = 240;
 const reminderFields = {
   dueAt: reminderDueAtSchema,
   target: reminderTargetSchema,
   timeZone: reminderTimeZoneSchema,
-  title: z.string().trim().min(1).max(240),
+  title: z.string().trim().min(1).max(REMINDER_TITLE_LIMIT),
 };
 export const createReminderSchema = z.strictObject({
   ifNoActiveThreadReminder: z.boolean().optional(),
@@ -138,10 +139,16 @@ export const followUpReminderIntentSchema = z.strictObject({
   title: reminderFields.title,
   titleMode: z.literal("subject").optional(),
 });
+export const getMessageReminderTitle = (subject: string): string => {
+  const title = subject
+    .trim()
+    .slice(0, REMINDER_TITLE_LIMIT)
+    .replace(/\p{Surrogate}$/u, "")
+    .trimEnd();
+  return title || "Follow up";
+};
 export const getFollowUpReminderTitle = (subject: string): string =>
-  subject.trim()
-    ? `Follow up on ${subject.trim()}`.slice(0, 240)
-    : "Follow up on my message";
+  getMessageReminderTitle(`Follow up on ${subject.trim() || "my message"}`);
 export const reminderWakeSchema = z.strictObject({
   expiresAt: z.number().int().positive(),
   mailboxId: z.string().min(1),
@@ -150,6 +157,7 @@ export const reminderWakeSchema = z.strictObject({
 });
 export type Reminder = z.infer<typeof reminderSchema>;
 export type ReminderTarget = z.infer<typeof reminderTargetSchema>;
+export type ListReminders = z.infer<typeof listRemindersSchema>;
 export type CreateReminder = z.infer<typeof createReminderSchema>;
 export type ChangeReminder = z.infer<typeof changeReminderSchema>;
 export type FollowUpReminderIntent = z.infer<
