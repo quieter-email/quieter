@@ -29,8 +29,9 @@ import { getPlacementLimitReason } from "@quieter/app/features/mailbox/component
 import type { BulkConversationOutcome } from "@quieter/app/features/mailbox/components/mailbox-action-handlers";
 import {
   useMailboxSearchActions,
-  useMailSearchFolder,
+  useMailListScope,
 } from "@quieter/app/features/mailbox/components/mailbox-workspace/use-mailbox-route-search";
+import type { MixedMailScope } from "@quieter/app/features/mailbox/domain/unified-inbox";
 import { MessageListHeader } from "@quieter/app/features/message-list/components/message-list-header";
 import { MessageListScrollPane } from "@quieter/app/features/message-list/components/message-list-scroll-pane";
 import {
@@ -844,7 +845,7 @@ const useMessageListInteractions = ({
   activeThreadId,
   areSelectedLabelsPending,
   canFocusSearch,
-  isAllMailSearch,
+  mixedScope,
   isSelecting,
   labelCatalog,
   labelMailboxActions,
@@ -864,7 +865,7 @@ const useMessageListInteractions = ({
   activeThreadId: string | null;
   areSelectedLabelsPending: boolean;
   canFocusSearch: boolean;
-  isAllMailSearch: boolean;
+  mixedScope: MixedMailScope | undefined;
   isSelecting: boolean;
   labelCatalog: readonly MailboxLabel[] | undefined;
   labelMailboxActions: MessageListProps["mailboxActions"] | null;
@@ -913,7 +914,7 @@ const useMessageListInteractions = ({
   let actionMailbox = props.activeMailbox;
   if (hasDraftTargets) {
     actionMailbox = "drafts";
-  } else if (isAllMailSearch && actionThreads.length > 0) {
+  } else if (mixedScope !== undefined && actionThreads.length > 0) {
     const folders = new Set(
       actionThreads.map(({ anchorMessage, messages, threadLabelIds }) =>
         getConversationPlacementCategory(
@@ -1207,7 +1208,7 @@ const useMessageListInteractions = ({
       ) && props.mailboxActions.canSetPlacement,
     isMessageActionPending: isBulkMessageActionPending,
     isThreadActionPending: isBulkThreadActionPending,
-    keepOpenOnPlacement: isAllMailSearch,
+    keepOpenOnPlacement: mixedScope === "all",
     mailboxActions: props.mailboxActions,
     mailboxContextsByThreadId: props.mailboxContextsByThreadId,
     mailboxProvider: actionMailboxProvider,
@@ -1583,12 +1584,12 @@ export const MessageList = (props: MessageListProps) => {
       ? null
       : rowActiveThreadId;
   const committedQuery = props.searchQuery.trim();
-  const searchFolder = useMailSearchFolder();
-  const isAllMailSearch =
-    committedQuery !== "" &&
-    searchFolder === undefined &&
-    props.mailboxProvider !== "api";
-  const listScope = `${props.mailboxId}:${isAllMailSearch ? "all" : props.activeMailbox}`;
+  const { mixedScope, scope, searchFolder } = useMailListScope(
+    props.activeMailbox,
+    committedQuery,
+    props.mailboxProvider
+  );
+  const listScope = `${props.mailboxId}:${scope}`;
   const committedScope = `${listScope}:${committedQuery}`;
   const selectionScopeKey = props.selectionScopeKey ?? committedScope;
   const selection = useMessageListSelection({
@@ -1746,7 +1747,7 @@ export const MessageList = (props: MessageListProps) => {
   const matchingScope =
     bulkJobsProvider !== null &&
     bulkFolder !== null &&
-    !isAllMailSearch &&
+    mixedScope === undefined &&
     activeRelatedSearch === null
       ? {
           canManageLabels:
@@ -1780,13 +1781,13 @@ export const MessageList = (props: MessageListProps) => {
     activeThreadId,
     areSelectedLabelsPending,
     canFocusSearch: isListVisible,
-    isAllMailSearch,
     isSelecting,
     labelCatalog,
     labelMailboxActions,
     labelMailboxId,
     listContainerRef,
     matchingScope,
+    mixedScope,
     onFocusSearch: () => {
       focusSearchRef.current?.();
     },
@@ -1976,7 +1977,7 @@ export const MessageList = (props: MessageListProps) => {
             gmailLabels={gmailLabels}
             gmailLabelsByMailboxId={labelsByMailboxId}
             isPending={isPending}
-            isAllMailSearch={isAllMailSearch}
+            mixedScope={mixedScope}
             leadingRows={
               !isPending && ScheduledSentRows && props.scheduledSentSources ? (
                 <ScheduledSentRows
