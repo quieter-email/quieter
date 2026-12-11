@@ -4,7 +4,10 @@ import {
   APP_SHORTCUT_EVENT_OPTIONS,
   claimAppShortcut,
 } from "@quieter/app/features/hotkeys/domain/hotkey-guards";
-import type { ThreadPressGesture } from "@quieter/app/features/message-list/components/message-list-types";
+import type {
+  MessageListProps,
+  ThreadPressGesture,
+} from "@quieter/app/features/message-list/components/message-list-types";
 import { toastError } from "@quieter/app/lib/error-toast";
 import type { ThreadListEntry } from "@quieter/app/lib/gmail/thread-list";
 import type { MailboxCategory } from "@quieter/app/lib/mail";
@@ -37,7 +40,9 @@ export const useMessageListSelection = ({
   activeMailbox,
   activeThreadId,
   isPending = false,
+  mailboxContextsByThreadId,
   mailboxId,
+  mailboxProvider,
   onActivateMessage,
   onDeactivateActiveMessage,
   searchQuery,
@@ -47,7 +52,9 @@ export const useMessageListSelection = ({
   activeMailbox: MailboxCategory;
   activeThreadId: string | null;
   isPending?: boolean;
+  mailboxContextsByThreadId?: MessageListProps["mailboxContextsByThreadId"];
   mailboxId: string;
+  mailboxProvider: MessageListProps["mailboxProvider"];
   onActivateMessage: (messageId: string, threadId: string) => void;
   onDeactivateActiveMessage: () => void;
   searchQuery: string;
@@ -65,10 +72,18 @@ export const useMessageListSelection = ({
     () => new Map(threadedMessages.map((thread) => [thread.threadId, thread])),
     [threadedMessages]
   );
-  const loadedThreadIdSet = useMemo(
-    () => new Set(loadedThreads.keys()),
-    [loadedThreads]
-  );
+  const selectableThreadIds = useMemo(() => {
+    const ids = new Set<string>();
+    for (const id of loadedThreads.keys()) {
+      const provider = mailboxContextsByThreadId
+        ? mailboxContextsByThreadId.get(id)?.mailboxProvider
+        : mailboxProvider;
+      if (provider !== undefined && provider !== "api") {
+        ids.add(id);
+      }
+    }
+    return ids;
+  }, [loadedThreads, mailboxContextsByThreadId, mailboxProvider]);
   const [selectionState, setSelectionState] = useState<SelectionState>(() => ({
     allMatching: false,
     revision: 0,
@@ -93,31 +108,31 @@ export const useMessageListSelection = ({
   );
   const allMatching =
     scopedSelectionState.allMatching &&
-    (preserveSelectionWhileEmpty || loadedThreadIdSet.size > 0);
+    (preserveSelectionWhileEmpty || selectableThreadIds.size > 0);
   const pickedThreadIds = useMemo(
     () =>
       preserveSelectionWhileEmpty
         ? scopedSelectionState.selectedThreadIds
         : new Set(
             [...scopedSelectionState.selectedThreadIds].filter((threadId) =>
-              loadedThreadIdSet.has(threadId)
+              selectableThreadIds.has(threadId)
             )
           ),
     [
-      loadedThreadIdSet,
+      selectableThreadIds,
       preserveSelectionWhileEmpty,
       scopedSelectionState.selectedThreadIds,
     ]
   );
   const selectedThreadIds =
     allMatching && !preserveSelectionWhileEmpty
-      ? loadedThreadIdSet
+      ? selectableThreadIds
       : pickedThreadIds;
   const selectionAnchorThreadId = (() => {
     const anchorId = scopedSelectionState.selectionAnchorThreadId;
     if (
       (anchorId ?? "") === "" ||
-      (!preserveSelectionWhileEmpty && !loadedThreadIdSet.has(anchorId ?? ""))
+      (!preserveSelectionWhileEmpty && !selectableThreadIds.has(anchorId ?? ""))
     ) {
       return null;
     }
@@ -136,17 +151,17 @@ export const useMessageListSelection = ({
     [loadedThreads, selectedThreadIds]
   );
   const allSelected =
-    threadedMessages.length > 0 &&
-    selectedThreadIds.size === threadedMessages.length;
-  const selectionIndeterminate =
-    selectedThreadIds.size > 0 &&
-    selectedThreadIds.size !== threadedMessages.length;
+    selectableThreadIds.size > 0 &&
+    selectedThreadIds.size === selectableThreadIds.size;
+  const selectionIndeterminate = selectedThreadIds.size > 0 && !allSelected;
   const focusedThread =
     (focusedThreadId ? loadedThreads.get(focusedThreadId) : undefined) ??
     (activeThreadId ? loadedThreads.get(activeThreadId) : undefined) ??
     threadedMessages[0] ??
     null;
   const resolvedFocusedThreadId = focusedThread?.threadId ?? null;
+  const canSelectFocusedThread =
+    focusedThread !== null && selectableThreadIds.has(focusedThread.threadId);
   const activeThreadIdRef = useRef(activeThreadId);
   const focusedThreadIdRef = useRef(focusedThreadId);
   const onActivateMessageRef = useRef(onActivateMessage);
@@ -231,7 +246,7 @@ export const useMessageListSelection = ({
 
       const anchorId = current.selectionAnchorThreadId;
       const resolvedAnchor =
-        (anchorId ?? "") !== "" && loadedThreadIdSet.has(anchorId ?? "")
+        (anchorId ?? "") !== "" && selectableThreadIds.has(anchorId ?? "")
           ? anchorId
           : null;
 
@@ -239,12 +254,12 @@ export const useMessageListSelection = ({
         // Editing one row of an all-matching selection narrows it to the
         // loaded rows, the ones the person can see and adjust.
         selectedThreadIds: new Set(
-          current.allMatching ? loadedThreadIdSet : current.selectedThreadIds
+          current.allMatching ? selectableThreadIds : current.selectedThreadIds
         ),
         selectionAnchorThreadId: resolvedAnchor,
       };
     },
-    [loadedThreadIdSet, selectionScopeKey]
+    [selectableThreadIds, selectionScopeKey]
   );
 
   const setSelection = useCallback(
@@ -301,6 +316,9 @@ export const useMessageListSelection = ({
 
   const selectSingleThread = useCallback(
     (threadId: string) => {
+      if (!selectableThreadIds.has(threadId)) {
+        return;
+      }
       setSelectionState((current) => ({
         allMatching: false,
         revision: current.revision + 1,
@@ -309,7 +327,7 @@ export const useMessageListSelection = ({
         selectionAnchorThreadId: threadId,
       }));
     },
-    [selectionScopeKey]
+    [selectableThreadIds, selectionScopeKey]
   );
 
   const toggleThreadSelection = useCallback(
@@ -335,16 +353,12 @@ export const useMessageListSelection = ({
     (threadId: string) => {
       setSelection(() => {
         const currentActiveThreadId = activeThreadIdRef.current;
-        const currentThreadedMessages = threadedMessagesRef.current;
         const next = new Set<string>();
-
         if (
-          (currentActiveThreadId ?? "") !== "" &&
-          currentThreadedMessages.some(
-            (thread) => thread.threadId === currentActiveThreadId
-          )
+          currentActiveThreadId &&
+          selectableThreadIds.has(currentActiveThreadId)
         ) {
-          next.add(currentActiveThreadId ?? "");
+          next.add(currentActiveThreadId);
         }
 
         next.add(threadId);
@@ -354,7 +368,7 @@ export const useMessageListSelection = ({
         };
       });
     },
-    [setSelection]
+    [selectableThreadIds, setSelection]
   );
 
   const selectThreadRange = useCallback(
@@ -365,62 +379,30 @@ export const useMessageListSelection = ({
       const targetIndex = currentThreadedMessages.findIndex(
         (thread) => thread.threadId === threadId
       );
-      const activeThreadEntry =
-        (currentActiveThreadId ?? "") === ""
-          ? undefined
-          : currentThreadedMessages.find(
-              (thread) => thread.threadId === currentActiveThreadId
-            );
-      const fallbackAnchorThreadId =
-        currentSelectionAnchorThreadId ?? activeThreadEntry?.threadId;
+      const anchorId = currentSelectionAnchorThreadId ?? currentActiveThreadId;
       const anchorIndex =
-        (fallbackAnchorThreadId ?? "") === ""
-          ? -1
-          : currentThreadedMessages.findIndex(
-              (thread) => thread.threadId === fallbackAnchorThreadId
-            );
+        anchorId && selectableThreadIds.has(anchorId)
+          ? currentThreadedMessages.findIndex(
+              (thread) => thread.threadId === anchorId
+            )
+          : -1;
 
       if (targetIndex === -1) {
         return;
       }
 
       setSelection((current) => {
-        if (anchorIndex < 0) {
-          if (additive) {
-            const next = new Set(current.selectedThreadIds);
-
-            if (
-              (currentActiveThreadId ?? "") !== "" &&
-              currentThreadedMessages.some(
-                (thread) => thread.threadId === currentActiveThreadId
-              )
-            ) {
-              next.add(currentActiveThreadId ?? "");
-            }
-
-            next.add(threadId);
-            return {
-              selectedThreadIds: next,
-              selectionAnchorThreadId: threadId,
-            };
-          }
-
-          return {
-            selectedThreadIds: new Set([threadId]),
-            selectionAnchorThreadId: threadId,
-          };
-        }
-
         const next = additive
           ? new Set(current.selectedThreadIds)
           : new Set<string>();
-        const startIndex = Math.min(anchorIndex, targetIndex);
+        const startIndex =
+          anchorIndex < 0 ? targetIndex : Math.min(anchorIndex, targetIndex);
         const endIndex = Math.max(anchorIndex, targetIndex);
 
         for (let index = startIndex; index <= endIndex; index += 1) {
           const rangeThreadId = currentThreadedMessages[index]?.threadId;
-          if ((rangeThreadId ?? "") !== "") {
-            next.add(rangeThreadId ?? "");
+          if (rangeThreadId && selectableThreadIds.has(rangeThreadId)) {
+            next.add(rangeThreadId);
           }
         }
 
@@ -430,7 +412,7 @@ export const useMessageListSelection = ({
         };
       });
     },
-    [setSelection]
+    [selectableThreadIds, setSelection]
   );
 
   const toggleAllLoadedThreads = useCallback(
@@ -439,13 +421,13 @@ export const useMessageListSelection = ({
         allMatching: false,
         revision: current.revision + 1,
         scopeKey: selectionScopeKey,
-        selectedThreadIds: selected ? new Set(loadedThreadIdSet) : new Set(),
+        selectedThreadIds: selected ? new Set(selectableThreadIds) : new Set(),
         selectionAnchorThreadId: selected
-          ? (threadedMessages[0]?.threadId ?? null)
+          ? (selectableThreadIds.values().next().value ?? null)
           : null,
       }));
     },
-    [loadedThreadIdSet, selectionScopeKey, threadedMessages]
+    [selectableThreadIds, selectionScopeKey]
   );
   // Switching scope keeps the picks, so the person can move between the
   // loaded picks and all matching messages without rebuilding either.
@@ -456,7 +438,7 @@ export const useMessageListSelection = ({
         const hasLoadedPick =
           inScope &&
           [...current.selectedThreadIds].some((threadId) =>
-            loadedThreadIdSet.has(threadId)
+            selectableThreadIds.has(threadId)
           );
         return {
           allMatching: matching,
@@ -464,14 +446,14 @@ export const useMessageListSelection = ({
           scopeKey: selectionScopeKey,
           selectedThreadIds: hasLoadedPick
             ? current.selectedThreadIds
-            : new Set(loadedThreadIdSet),
+            : new Set(selectableThreadIds),
           selectionAnchorThreadId: hasLoadedPick
             ? current.selectionAnchorThreadId
-            : (threadedMessages[0]?.threadId ?? null),
+            : (selectableThreadIds.values().next().value ?? null),
         };
       });
     },
-    [loadedThreadIdSet, selectionScopeKey, threadedMessages]
+    [selectableThreadIds, selectionScopeKey]
   );
   const selectAllMatching = useCallback(() => {
     setAllMatching(true);
@@ -482,6 +464,9 @@ export const useMessageListSelection = ({
 
   const handleThreadSelectionPress = useCallback(
     (thread: ThreadListEntry, gesture: ThreadPressGesture) => {
+      if (!selectableThreadIds.has(thread.threadId)) {
+        return;
+      }
       setFocusedThreadId(thread.threadId);
       const currentSelectedThreadIds = selectedThreadIdsRef.current;
 
@@ -503,6 +488,7 @@ export const useMessageListSelection = ({
       toggleThreadSelection(thread.threadId);
     },
     [
+      selectableThreadIds,
       selectSingleThread,
       selectThreadRange,
       startAdditiveSelection,
@@ -523,34 +509,25 @@ export const useMessageListSelection = ({
   const handleThreadPress = useCallback(
     (thread: ThreadListEntry, gesture: ThreadPressGesture) => {
       focusRingRequestedRef.current = false;
+      const selectable = selectableThreadIds.has(thread.threadId);
+      if (
+        gesture.additive ||
+        gesture.range ||
+        (selectable && selectedThreadIdsRef.current.size > 0)
+      ) {
+        handleThreadSelectionPress(thread, gesture);
+        return;
+      }
       setFocusedThreadId(thread.threadId);
       const currentActiveThreadId = activeThreadIdRef.current;
-      const currentSelectedThreadIds = selectedThreadIdsRef.current;
-
-      if (gesture.range) {
-        selectThreadRange(thread.threadId, gesture.additive);
-        return;
+      if (selectable) {
+        setSelection((current) => ({
+          selectedThreadIds: current.selectedThreadIds,
+          selectionAnchorThreadId: thread.threadId,
+        }));
+      } else if (selectedThreadIdsRef.current.size > 0) {
+        clearSelection();
       }
-
-      if (currentSelectedThreadIds.size === 0 && gesture.additive) {
-        startAdditiveSelection(thread.threadId);
-        return;
-      }
-
-      if (currentSelectedThreadIds.size > 0 && !gesture.additive) {
-        toggleThreadSelection(thread.threadId);
-        return;
-      }
-
-      if (gesture.additive) {
-        toggleThreadSelection(thread.threadId);
-        return;
-      }
-
-      setSelection((current) => ({
-        selectedThreadIds: current.selectedThreadIds,
-        selectionAnchorThreadId: thread.threadId,
-      }));
 
       if (
         (currentActiveThreadId ?? "") !== "" &&
@@ -563,10 +540,10 @@ export const useMessageListSelection = ({
       onActivateMessageRef.current(thread.anchorMessage.id, thread.threadId);
     },
     [
-      selectThreadRange,
+      clearSelection,
+      handleThreadSelectionPress,
+      selectableThreadIds,
       setSelection,
-      startAdditiveSelection,
-      toggleThreadSelection,
     ]
   );
 
@@ -647,13 +624,13 @@ export const useMessageListSelection = ({
           );
     const thread = threadByFocus ?? currentThreadedMessages[0];
 
-    if (thread === undefined) {
+    if (thread === undefined || !selectableThreadIds.has(thread.threadId)) {
       return;
     }
     focusRingRequestedRef.current = true;
     setFocusedThreadId(thread.threadId);
     toggleThreadSelection(thread.threadId);
-  }, [toggleThreadSelection]);
+  }, [selectableThreadIds, toggleThreadSelection]);
 
   useHotkey(
     "Mod+A",
@@ -664,7 +641,7 @@ export const useMessageListSelection = ({
       toggleAllLoadedThreads(true);
     },
     {
-      enabled: threadedMessages.length > 0,
+      enabled: selectableThreadIds.size > 0,
       ignoreInputs: true,
       ...APP_SHORTCUT_EVENT_OPTIONS,
     }
@@ -696,6 +673,7 @@ export const useMessageListSelection = ({
   return {
     allMatching,
     allSelected,
+    canSelectFocusedThread,
     clearSelection,
     clearSelectionIfUnchanged,
     consumeFocusRingRequest,
@@ -716,6 +694,7 @@ export const useMessageListSelection = ({
     selectAllMatching,
     selectPickedThreads,
     selectSingleThread,
+    selectableThreadIds,
     selectedThreadIds,
     selectedThreads,
     selectionIdentity,

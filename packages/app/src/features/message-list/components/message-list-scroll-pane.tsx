@@ -971,6 +971,9 @@ export const MessageListScrollPane = ({
               if (!visible || thread === undefined) {
                 return null;
               }
+              const selectable = selection.selectableThreadIds.has(
+                thread.threadId
+              );
               return (
                 <MessageRow
                   activeMailbox={actionMailbox(thread)}
@@ -996,7 +999,9 @@ export const MessageListScrollPane = ({
                   )}
                   isActive={activeThreadId === thread.threadId}
                   isSelected={selection.selectedThreadIds.has(thread.threadId)}
-                  isSelectionMode={selection.selectedThreadIds.size > 0}
+                  isSelectionMode={
+                    selectable && selection.selectedThreadIds.size > 0
+                  }
                   isThreadActionPending={(
                     context?.pendingActions ?? list.pendingActions
                   ).isThreadActionPending(thread.threadId)}
@@ -1032,7 +1037,9 @@ export const MessageListScrollPane = ({
                       : handleKeyboardOpen
                   }
                   onThreadPress={selection.handleThreadPress}
-                  onThreadSelectionPress={selection.handleThreadSelectionPress}
+                  onThreadSelectionPress={
+                    selectable ? selection.handleThreadSelectionPress : null
+                  }
                   thread={thread}
                   verificationCode={latestCodeByThreadId.get(thread.threadId)}
                 />

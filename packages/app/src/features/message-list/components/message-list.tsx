@@ -223,7 +223,11 @@ const buildMessageListHotkeys = (
       context.selection.toggleFocusedThreadSelection();
     },
     hotkey: "X",
-    options: { enabled: context.listNavigationHotkeysEnabled },
+    options: {
+      enabled:
+        context.listNavigationHotkeysEnabled &&
+        context.selection.canSelectFocusedThread,
+    },
   },
   {
     callback: (event: KeyboardEvent) => {
@@ -1387,6 +1391,7 @@ const useMessageListInteractions = ({
     allMatching,
     areLabelsPending: areSelectedLabelsPending,
     canFocusSearch,
+    canSelectFocusedThread: selection.canSelectFocusedThread,
     focusedSubject: selection.focusedThread?.subject ?? "",
     hasActiveMessage,
     hasFocusedThread: selection.focusedThread !== null,
@@ -1403,7 +1408,7 @@ const useMessageListInteractions = ({
       (isMatchingPreparePending
         ? "Wait for the current action to finish."
         : null),
-    loadedCount: threadedMessages.length,
+    loadedCount: selection.selectableThreadIds.size,
     onClearSelection: selection.clearSelection,
     onFocusSearch,
     onOpenBulkActivity,
@@ -1638,7 +1643,9 @@ export const MessageList = (props: MessageListProps) => {
     activeMailbox: props.activeMailbox,
     activeThreadId,
     isPending,
+    mailboxContextsByThreadId: props.mailboxContextsByThreadId,
     mailboxId: props.mailboxId,
+    mailboxProvider: props.mailboxProvider,
     onActivateMessage: props.onActivateMessage,
     onDeactivateActiveMessage: props.onDeactivateActiveMessage,
     searchQuery: props.searchQuery,
@@ -2034,7 +2041,7 @@ export const MessageList = (props: MessageListProps) => {
             indeterminate={selection.selectionIndeterminate}
             itemLabelPlural={selectedItemLabel}
             labels={bulkLabels}
-            loadedCount={threadedMessages.length}
+            loadedCount={selection.selectableThreadIds.size}
             matchingLabels={matchingLabels}
             onClearSelection={handleClearSelection}
             onToggleAll={handleToggleAllLoadedThreads}
