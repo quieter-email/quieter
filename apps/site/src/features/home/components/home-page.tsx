@@ -4,15 +4,9 @@ import type { WaitlistOutcome } from "@quieter/app/lib/waitlist-outcome";
 import { Brand } from "@quieter/ui/brand";
 import { Button } from "@quieter/ui/button";
 import { Link } from "@tanstack/react-router";
-import {
-  domAnimation,
-  LazyMotion,
-  m,
-  useScroll,
-  useTransform,
-} from "motion/react";
+import { ReactLenis } from "lenis/react";
+import { domAnimation, LazyMotion } from "motion/react";
 import { useSyncExternalStore } from "react";
-import type { ReactNode } from "react";
 
 import { HomeSections } from "./home-sections";
 import { HomeAtmosphericBackground } from "./lazy-webgl-backgrounds";
@@ -20,6 +14,7 @@ import { ProductPreview } from "./product-preview/product-preview";
 import { Reveal } from "./reveal";
 import { WaitlistForm } from "./waitlist-form";
 
+import "lenis/dist/lenis.css";
 import "../home.css";
 
 const navigationLinks = [
@@ -29,8 +24,8 @@ const navigationLinks = [
   { href: "#pricing", label: "Pricing" },
 ];
 
-const REDUCED_MOTION_QUERY = "(prefers-reduced-motion: reduce)";
-const DESKTOP_PREVIEW_QUERY = "(min-width: 768px)";
+const SMOOTH_WHEEL_QUERY =
+  "(pointer: fine) and (prefers-reduced-motion: no-preference)";
 
 const useMediaQuery = (query: string) =>
   useSyncExternalStore(
@@ -44,44 +39,6 @@ const useMediaQuery = (query: string) =>
     () => window.matchMedia(query).matches,
     () => false
   );
-
-const ScrollSettlingDesktopPreview = ({
-  children,
-}: {
-  children: ReactNode;
-}) => {
-  const { scrollY } = useScroll();
-  const scale = useTransform(scrollY, [0, 700], [1, 0.985]);
-  const y = useTransform(scrollY, [0, 700], [0, -14]);
-
-  return (
-    <m.div
-      className="home-hero-preview-desktop"
-      // oxlint-disable-next-line shadcn/no-inline-styles -- The preview settles with a bounded scroll-linked transform after scrollY leaves 0.
-      style={{ scale, y }}
-    >
-      {children}
-    </m.div>
-  );
-};
-
-const HeroPreview = () => {
-  const reduced = useMediaQuery(REDUCED_MOTION_QUERY);
-  const desktop = useMediaQuery(DESKTOP_PREVIEW_QUERY);
-  const preview = (
-    <ProductPreview className="home-hero-preview-frame" name="hero" />
-  );
-
-  return (
-    <Reveal className="home-hero-preview" delay={0.24} onMount>
-      {!reduced && desktop ? (
-        <ScrollSettlingDesktopPreview>{preview}</ScrollSettlingDesktopPreview>
-      ) : (
-        preview
-      )}
-    </Reveal>
-  );
-};
 
 const Hero = ({ outcome }: { outcome?: WaitlistOutcome }) => (
   <section className="home-hero">
@@ -146,7 +103,9 @@ const Hero = ({ outcome }: { outcome?: WaitlistOutcome }) => (
           />
         </Reveal>
       </div>
-      <HeroPreview />
+      <Reveal className="home-hero-preview" delay={0.24} onMount>
+        <ProductPreview className="home-hero-preview-frame" name="hero" />
+      </Reveal>
     </div>
   </section>
 );
@@ -157,13 +116,27 @@ export const HomePage = ({
 }: {
   closingOutcome?: WaitlistOutcome;
   heroOutcome?: WaitlistOutcome;
-}) => (
-  <LazyMotion features={domAnimation}>
-    <div className="home-page dark">
-      <main>
-        <Hero outcome={heroOutcome} />
-        <HomeSections closingOutcome={closingOutcome} />
-      </main>
-    </div>
-  </LazyMotion>
-);
+}) => {
+  const smoothWheel = useMediaQuery(SMOOTH_WHEEL_QUERY);
+
+  return (
+    <LazyMotion features={domAnimation}>
+      {smoothWheel && (
+        <ReactLenis
+          root
+          options={{
+            allowNestedScroll: true,
+            lerp: 0.22,
+            stopInertiaOnNavigate: true,
+          }}
+        />
+      )}
+      <div className="home-page dark">
+        <main>
+          <Hero outcome={heroOutcome} />
+          <HomeSections closingOutcome={closingOutcome} />
+        </main>
+      </div>
+    </LazyMotion>
+  );
+};
