@@ -1,9 +1,12 @@
 "use client";
 
+import { getMailPageBoundary } from "@quieter/app/features/mailbox/domain/unified-inbox";
 import type {
   ListMessagesPageResult,
   MailboxCategory,
+  MessageListItem,
 } from "@quieter/app/lib/mail";
+import { getMessageSortTimestamp } from "@quieter/app/lib/mail/inbox-query/data";
 import {
   getLiveSyncQueryKey,
   getMessagesQueryKey,
@@ -25,6 +28,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 type UseMailboxMessagesOptions = {
   activeMailbox: MailboxCategory;
+  includeSent: boolean;
   isDemoMode: boolean;
   isManagedDemoMode: boolean;
   listCategory: MailListCategory;
@@ -144,36 +148,31 @@ export const markMailboxNeedsReconnectInCache = (
   void queryClient.invalidateQueries({ queryKey });
 };
 
-export const useMailboxMessages = ({
-  activeMailbox,
-  isDemoMode,
-  isManagedDemoMode,
+const useMailboxPages = ({
+  isManualRefreshing,
   listCategory,
-  mailboxProvider,
-  messageId,
-  threadId,
+  normalizedQuery,
+  ownsLiveSync,
   queryClient,
-  searchQuery,
   selectedMailboxId,
-}: UseMailboxMessagesOptions) => {
-  const [isManualRefreshing, setIsManualRefreshing] = useState(false);
-  const isFetchingNextPageRef = useRef(false);
-  const normalizedQuery = searchQuery.trim();
-  const ownsLiveSync =
-    !!selectedMailboxId &&
-    !isDemoMode &&
-    !isManagedDemoMode &&
-    activeMailbox !== "drafts" &&
-    normalizedQuery.length === 0 &&
-    mailboxProvider !== "api";
+}: Pick<
+  UseMailboxMessagesOptions,
+  "listCategory" | "queryClient" | "selectedMailboxId"
+> & {
+  isManualRefreshing: boolean;
+  normalizedQuery: string;
+  ownsLiveSync: boolean;
+}) => {
   const provisionalData = useMemo(
     () =>
-      getProvisionalMessagesData(
-        queryClient,
-        selectedMailboxId ?? "",
-        listCategory,
-        normalizedQuery
-      ),
+      selectedMailboxId
+        ? getProvisionalMessagesData(
+            queryClient,
+            selectedMailboxId,
+            listCategory,
+            normalizedQuery
+          )
+        : undefined,
     [listCategory, normalizedQuery, queryClient, selectedMailboxId]
   );
   const {
@@ -194,6 +193,7 @@ export const useMailboxMessages = ({
       !!selectedMailboxId,
       ownsLiveSync
     ),
+    subscribed: !!selectedMailboxId,
     ...(provisionalData === undefined
       ? {}
       : { placeholderData: provisionalData }),
@@ -205,15 +205,146 @@ export const useMailboxMessages = ({
     hasLoadedMessages &&
     !isManualRefreshing &&
     !isPlaceholderData;
-  const { error: syncError, isFetching: isSyncFetching } = useQuery(
-    liveSyncQueryOptions(
+  const { error: syncError, isFetching: isSyncFetching } = useQuery({
+    ...liveSyncQueryOptions(
       queryClient,
       selectedMailboxId ?? "",
       listCategory,
       normalizedQuery,
       isLiveSyncEnabled
-    )
+    ),
+    subscribed: !!selectedMailboxId,
+  });
+
+  const isRefreshing =
+    isPlaceholderData ||
+    isSyncFetching ||
+    (isRefetching && !isFetchingNextPage);
+  return useMemo(
+    () => ({
+      fetchNextPage,
+      hasLoadedMessages,
+      hasNextPage,
+      isError,
+      isFetchingNextPage,
+      isPending,
+      isPlaceholderData,
+      isRefreshing,
+      messages,
+      messagesError,
+      syncError,
+    }),
+    [
+      fetchNextPage,
+      hasLoadedMessages,
+      hasNextPage,
+      isError,
+      isFetchingNextPage,
+      isPending,
+      isPlaceholderData,
+      isRefreshing,
+      messages,
+      messagesError,
+      syncError,
+    ]
   );
+};
+
+export const useMailboxMessages = ({
+  activeMailbox,
+  includeSent,
+  isDemoMode,
+  isManagedDemoMode,
+  listCategory,
+  mailboxProvider,
+  messageId,
+  threadId,
+  queryClient,
+  searchQuery,
+  selectedMailboxId,
+}: UseMailboxMessagesOptions) => {
+  const [isManualRefreshing, setIsManualRefreshing] = useState(false);
+  const isFetchingNextPageRef = useRef(false);
+  const normalizedQuery = searchQuery.trim();
+  const ownsLiveSync =
+    !!selectedMailboxId &&
+    !isDemoMode &&
+    !isManagedDemoMode &&
+    activeMailbox !== "drafts" &&
+    normalizedQuery.length === 0 &&
+    mailboxProvider !== "api";
+  const primary = useMailboxPages({
+    isManualRefreshing,
+    listCategory,
+    normalizedQuery,
+    ownsLiveSync,
+    queryClient,
+    selectedMailboxId,
+  });
+  const sentPages = useMailboxPages({
+    isManualRefreshing,
+    listCategory: "sent",
+    normalizedQuery: "",
+    ownsLiveSync: includeSent && ownsLiveSync,
+    queryClient,
+    selectedMailboxId: includeSent ? selectedMailboxId : null,
+  });
+  const sent = includeSent ? sentPages : null;
+  const combined = useMemo(() => {
+    if (!sent) {
+      return null;
+    }
+    const sources = [primary, sent].map((source) => ({
+      fetchNextPage: source.fetchNextPage,
+      hasNextPage: source.hasNextPage,
+      messages: source.messages.flatMap((page) => page.messages),
+    }));
+    const { blockingSources, safeOldestTimestamp } =
+      getMailPageBoundary(sources);
+    const byId = new Map<string, MessageListItem>();
+    for (const source of sources) {
+      for (const message of source.messages) {
+        const timestamp = getMessageSortTimestamp(message);
+        if (timestamp === 0 || timestamp >= safeOldestTimestamp) {
+          byId.set(message.id, message);
+        }
+      }
+    }
+    const rows = [...byId.values()].toSorted(
+      (left, right) =>
+        getMessageSortTimestamp(right) - getMessageSortTimestamp(left)
+    );
+    return { blockingSources, pages: [{ messages: rows }] };
+  }, [primary, sent]);
+  const messages = combined?.pages ?? primary.messages;
+  const messagesError = primary.messagesError ?? sent?.messagesError ?? null;
+  const syncError = primary.syncError ?? sent?.syncError ?? null;
+  const hasLoadedMessages =
+    primary.hasLoadedMessages || sent?.hasLoadedMessages === true;
+  const isPending = primary.isPending || sent?.isPending === true;
+  const isPlaceholderData =
+    primary.isPlaceholderData || sent?.isPlaceholderData === true;
+  const hasNextPage = primary.hasNextPage || sent?.hasNextPage === true;
+  const isFetchingNextPage =
+    primary.isFetchingNextPage || sent?.isFetchingNextPage === true;
+  const isError = primary.isError || sent?.isError === true;
+  const isRefreshing =
+    isManualRefreshing || primary.isRefreshing || sent?.isRefreshing === true;
+  const fetchNextPage = useCallback(async () => {
+    if (!combined) {
+      return await primary.fetchNextPage();
+    }
+    const pages = await Promise.all(
+      combined.blockingSources.map(
+        async (source) => await source.fetchNextPage()
+      )
+    );
+    return {
+      error:
+        pages.find((page) => page.error !== null && page.error !== undefined)
+          ?.error ?? null,
+    };
+  }, [combined, primary]);
 
   const flattenedMessages = useMemo(
     () => messages.flatMap((page) => page.messages),
@@ -256,19 +387,18 @@ export const useMailboxMessages = ({
       return;
     }
 
-    const liveSyncQueryKey = getLiveSyncQueryKey(
-      selectedMailboxId,
-      listCategory,
-      normalizedQuery
-    );
-    const messagesQueryKey = getMessagesQueryKey(
-      selectedMailboxId,
-      listCategory,
-      normalizedQuery
-    );
+    const refresh = async (category: MailListCategory) => {
+      const liveSyncQueryKey = getLiveSyncQueryKey(
+        selectedMailboxId,
+        category,
+        normalizedQuery
+      );
+      const messagesQueryKey = getMessagesQueryKey(
+        selectedMailboxId,
+        category,
+        normalizedQuery
+      );
 
-    setIsManualRefreshing(true);
-    try {
       await queryClient.cancelQueries({ queryKey: liveSyncQueryKey });
       await queryClient.cancelQueries({ queryKey: messagesQueryKey });
       if (
@@ -278,7 +408,7 @@ export const useMailboxMessages = ({
         await refreshLoadedMessagesPages(
           queryClient,
           selectedMailboxId,
-          listCategory,
+          category,
           normalizedQuery,
           {
             preserveUnrefreshedPages: false,
@@ -290,10 +420,18 @@ export const useMailboxMessages = ({
         await syncMessages(
           queryClient,
           selectedMailboxId,
-          listCategory,
+          category,
           normalizedQuery
         );
       }
+    };
+    setIsManualRefreshing(true);
+    try {
+      await Promise.all(
+        includeSent
+          ? [refresh(listCategory), refresh("sent")]
+          : [refresh(listCategory)]
+      );
     } catch (error) {
       markMailboxNeedsReconnectInCache(queryClient, error);
       throw error instanceof Error
@@ -304,6 +442,7 @@ export const useMailboxMessages = ({
     }
   }, [
     activeMailbox,
+    includeSent,
     listCategory,
     normalizedQuery,
     queryClient,
@@ -329,11 +468,6 @@ export const useMailboxMessages = ({
     selectedThreadData,
   });
 
-  const isRefreshing =
-    isManualRefreshing ||
-    isPlaceholderData ||
-    isSyncFetching ||
-    (isRefetching && !isFetchingNextPage);
   const isLoadingEmptyMessages = !hasLoadedMessages && isPending;
 
   const loadMoreMessages = useCallback(() => {
@@ -381,8 +515,7 @@ export const useMailboxMessages = ({
   return {
     fetchNextPage,
     flattenedMessages,
-    hasMessagePages:
-      messagesData !== undefined && messagesData.pages.length > 0,
+    hasMessagePages: hasLoadedMessages,
     isLoadingEmptyMessages,
     isPlaceholderData,
     isRefreshing,
