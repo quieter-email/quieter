@@ -19,15 +19,18 @@ export default $config({
     }
     const { assertLocalEnvFile, parseEnvFile } =
       await import("@quieter/env/local-doctor");
-    const { sstSecretNames } = await import("@quieter/env/sst-secrets");
+    const { activeSstSecretNames, sstSecretNames } =
+      await import("@quieter/env/sst-secrets");
     assertLocalEnvFile(".env.local");
     const values = parseEnvFile(".env.local");
-    const names = Object.entries(sstSecretNames)
-      .filter(([key]) => values.has(key))
-      .map(([, name]) => name);
-    const links = [...names, "LocalWorkerToken"].map(
-      (name) => new sst.Secret(name)
-    );
+    const links = Object.entries(sstSecretNames).flatMap(([key, name]) => {
+      if (!values.has(key)) {
+        return [];
+      }
+      const secret = new sst.Secret(name);
+      return Object.hasOwn(activeSstSecretNames, key) ? [secret] : [];
+    });
+    links.push(new sst.Secret("LocalWorkerToken"));
     const runtime = new sst.x.DevCommand("LocalRuntime", {
       dev: { command: "vp run dev:linked", title: "Local web and workers" },
       link: links,

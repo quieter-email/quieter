@@ -1,4 +1,4 @@
-import { sstSecretNames } from "@quieter/env/sst-secrets";
+import { activeSstSecretNames, sstSecretNames } from "@quieter/env/sst-secrets";
 import type { SstSecretName } from "@quieter/env/sst-secrets";
 
 import type { SecretBindings, SecretResources } from "./types";
@@ -13,7 +13,7 @@ const isSecretName = (name: string): name is SstSecretName =>
 
 export const requireSecretResource = (
   secretResources: SecretResources,
-  name: SstSecretName
+  name: keyof typeof activeSstSecretNames
 ) => {
   const secret = secretResources[name];
   if (secret === undefined) {
@@ -25,7 +25,7 @@ export const requireSecretResource = (
 
 export const requireSecretBinding = (
   secretBindings: SecretBindings,
-  name: SstSecretName
+  name: keyof typeof activeSstSecretNames
 ) => {
   const binding = secretBindings[name];
   if (binding === undefined) {
@@ -57,7 +57,10 @@ export const createSecretInfrastructure = (
     if (!isSecretName(environmentName)) {
       throw new Error(`Unknown SST secret environment name ${environmentName}`);
     }
-    if (directOnlySecretNames.has(environmentName)) {
+    if (
+      !Object.hasOwn(activeSstSecretNames, environmentName) ||
+      directOnlySecretNames.has(environmentName)
+    ) {
       continue;
     }
     const value =

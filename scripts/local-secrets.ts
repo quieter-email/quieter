@@ -4,7 +4,7 @@ import { mkdir, readFile, unlink, writeFile } from "node:fs/promises";
 import { parseEnv } from "node:util";
 
 import { diagnoseLocalEnv, serializeEnvFile } from "@quieter/env/local-doctor";
-import { sstSecretNames } from "@quieter/env/sst-secrets";
+import { activeSstSecretNames } from "@quieter/env/sst-secrets";
 
 const [action, stage] = process.argv.slice(2);
 if (
@@ -17,7 +17,7 @@ if (
   );
 }
 const mapping = {
-  ...sstSecretNames,
+  ...activeSstSecretNames,
   DATABASE_MIGRATION_URL: "DevDatabaseMigrationUrl",
   QUIETER_LOCAL_WORKER_TOKEN: "LocalWorkerToken",
 };
