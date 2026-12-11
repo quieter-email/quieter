@@ -31,14 +31,6 @@ export type KeyboardShortcut =
       sequence: HotkeySequence;
     });
 
-export const KEYBOARD_SHORTCUT_CATEGORIES = [
-  "Global",
-  "Navigation",
-  "Message list",
-  "Message detail",
-  "Compose",
-] as const satisfies readonly KeyboardShortcutCategory[];
-
 export const KEYBOARD_SHORTCUTS = [
   {
     category: "Global",

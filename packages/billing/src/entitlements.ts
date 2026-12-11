@@ -146,11 +146,6 @@ const shouldReconcileBillingSubscription = (
   );
 };
 
-export const subscriptionBelongsToOrganization = (
-  metadata: Record<string, string> | null,
-  organizationId: string
-) => metadata?.quieterOrganizationId === organizationId;
-
 export const getActiveOverride = async (userId: string) => {
   const [override] = await db
     .select({ plan: billingEntitlementOverride.plan })

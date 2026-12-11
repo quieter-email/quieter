@@ -97,15 +97,6 @@ export const prefetchOrganizationSettingsDetail = async (
   ]);
 };
 
-export const prefetchOrganizationDivisions = async (
-  queryClient: QueryClient,
-  organizationId: string
-) => {
-  await Promise.allSettled([
-    queryClient.query(organizationDivisionsQueryOptions(organizationId)),
-  ]);
-};
-
 export const prefetchMailboxSettingsDetail = async (
   queryClient: QueryClient,
   mailbox: MailboxSettingsPrefetchTarget

@@ -5,10 +5,6 @@ import { queryOptions } from "@tanstack/react-query";
 export type OrganizationMailDomain =
   RouterOutputs["mailDomains"]["list"]["domains"][number];
 export type OrganizationMailDomainStatus = OrganizationMailDomain["status"];
-export type OrganizationMailDomainDnsRecord =
-  OrganizationMailDomain["requiredDnsRecords"][number];
-export type OrganizationMailDomainDetail = RouterOutputs["mailDomains"]["get"];
-
 export const getOrganizationMailDomainsQueryKey = (organizationId: string) =>
   ["mail-domains", organizationId] as const;
 

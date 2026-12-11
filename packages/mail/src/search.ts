@@ -408,10 +408,3 @@ export const serializeStructuredSearchState = (
     .join(" ")
     .trim();
 };
-
-export const areStructuredMailSearchesEqual = (
-  left: StructuredMailSearch,
-  right: StructuredMailSearch
-): boolean =>
-  serializeStructuredSearchState(left) ===
-  serializeStructuredSearchState(right);
