@@ -61,8 +61,8 @@ export const serializeEnvFile = (values: ReadonlyMap<string, string>) => {
   return serialized;
 };
 
-const getHostname = (value: string) =>
-  new URL(value).hostname.replace(/^\[(?<host>.*)\]$/u, "$<host>");
+const getHostname = (url: URL) =>
+  url.hostname.replace(/^\[(?<host>.*)\]$/u, "$<host>");
 
 const isPlanetScaleHostname = (hostname: string) =>
   hostname.endsWith(".pg.psdb.cloud") ||
@@ -70,19 +70,15 @@ const isPlanetScaleHostname = (hostname: string) =>
 
 const isAllowlistedPlanetScaleUrl = (
   key: "DATABASE_MIGRATION_URL" | "DATABASE_URL",
-  value: string,
+  url: URL,
   configuredPlanetScaleHost: string | undefined
-) => {
-  const url = new URL(value);
-  return (
-    !!configuredPlanetScaleHost &&
-    isPlanetScaleHostname(configuredPlanetScaleHost) &&
-    getHostname(value).toLowerCase() === configuredPlanetScaleHost &&
-    url.pathname.slice(1) === "quieter_dev" &&
-    url.searchParams.get("sslmode") === "verify-full" &&
-    url.port === (key === "DATABASE_URL" ? "6432" : "5432")
-  );
-};
+) =>
+  !!configuredPlanetScaleHost &&
+  isPlanetScaleHostname(configuredPlanetScaleHost) &&
+  getHostname(url).toLowerCase() === configuredPlanetScaleHost &&
+  url.pathname.slice(1) === "quieter_dev" &&
+  url.searchParams.get("sslmode") === "verify-full" &&
+  url.port === (key === "DATABASE_URL" ? "6432" : "5432");
 
 const collectForbiddenKeyErrors = (env: Map<string, string>) =>
   forbiddenLocalKeys.flatMap((key) =>
@@ -106,10 +102,11 @@ const validateDatabaseUrls = (
     }
 
     try {
-      const hostname = getHostname(value);
+      const url = new URL(value);
       if (
-        loopbackHosts.has(hostname) ||
-        isAllowlistedPlanetScaleUrl(key, value, configuredPlanetScaleHost)
+        (url.protocol === "postgres:" || url.protocol === "postgresql:") &&
+        (loopbackHosts.has(getHostname(url)) ||
+          isAllowlistedPlanetScaleUrl(key, url, configuredPlanetScaleHost))
       ) {
         continue;
       }
@@ -158,26 +155,30 @@ const validateAuthAndDeployment = (env: Map<string, string>) => {
       );
     }
   }
-  for (const key of ["GMAIL_LIVE_SYNC_URL", "MAIL_UPDATES_URL"]) {
+  const liveKeys = ["GMAIL_LIVE_SYNC_URL", "MAIL_UPDATES_URL"];
+  for (const key of liveKeys) {
     const liveUrl = env.get(key);
     if (liveUrl) {
       try {
         const url = new URL(liveUrl);
         if (
           !["ws:", "wss:"].includes(url.protocol) ||
-          !loopbackHosts.has(getHostname(liveUrl))
+          !loopbackHosts.has(getHostname(url))
         ) {
           errors.push(`${key} must target a loopback Worker.`);
         }
       } catch {
         errors.push(`${key} is invalid.`);
       }
-      if ((env.get("GMAIL_LIVE_SYNC_TOKEN_SECRET")?.length ?? 0) < 32) {
-        errors.push(
-          "GMAIL_LIVE_SYNC_TOKEN_SECRET must have at least 32 characters."
-        );
-      }
     }
+  }
+  if (
+    liveKeys.some((key) => env.get(key)) &&
+    (env.get("GMAIL_LIVE_SYNC_TOKEN_SECRET")?.length ?? 0) < 32
+  ) {
+    errors.push(
+      "GMAIL_LIVE_SYNC_TOKEN_SECRET must have at least 32 characters."
+    );
   }
   const subscription = env.get("GMAIL_PUBSUB_SUBSCRIPTION");
   if (
@@ -204,19 +205,21 @@ const validateAuthAndDeployment = (env: Map<string, string>) => {
 
   if (authUrl) {
     try {
-      if (loopbackHosts.has(getHostname(authUrl))) {
-        // ok
-      } else {
-        errors.push("BETTER_AUTH_URL must target localhost in .env.local.");
+      const url = new URL(authUrl);
+      if (
+        !["http:", "https:"].includes(url.protocol) ||
+        !loopbackHosts.has(getHostname(url))
+      ) {
+        errors.push(
+          "BETTER_AUTH_URL must target localhost over HTTP or HTTPS in .env.local."
+        );
       }
     } catch {
       errors.push("BETTER_AUTH_URL is not a valid URL.");
     }
   }
 
-  if (env.get("QUIETER_DEPLOYMENT_ENV") === "local") {
-    // ok
-  } else {
+  if (env.get("QUIETER_DEPLOYMENT_ENV") !== "local") {
     errors.push("QUIETER_DEPLOYMENT_ENV=local is required in .env.local.");
   }
 
@@ -226,9 +229,7 @@ const validateAuthAndDeployment = (env: Map<string, string>) => {
     );
   }
 
-  if (env.get("QUIETER_AUTH_MAIL_MODE") === "console") {
-    // ok
-  } else {
+  if (env.get("QUIETER_AUTH_MAIL_MODE") !== "console") {
     errors.push("QUIETER_AUTH_MAIL_MODE=console is required in .env.local.");
   }
 
