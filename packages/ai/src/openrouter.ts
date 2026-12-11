@@ -98,15 +98,17 @@ export const createChatModel = (
     prioritizeLatency?: boolean;
   }
 ) => {
-  const parsedModel =
-    model === memoryLearningModel ? model : chatModelSchema.parse(model);
+  const automaticMemory = model === "automaticMemory";
+  const parsedModel = automaticMemory
+    ? memoryLearningModel
+    : chatModelSchema.parse(model);
   const fallbacks =
-    options.allowFallbacks === false || parsedModel === memoryLearningModel
+    options.allowFallbacks === false || automaticMemory
       ? []
       : resolveModelFallbacks(parsedModel);
   const providerRouting = {
     ...(options.prioritizeLatency === true ? { sort: "latency" } : {}),
-    ...(parsedModel === memoryLearningModel
+    ...(automaticMemory
       ? { max_price: memoryLearningMaxPrice, only: ["azure"] }
       : {}),
     zdr: true,
@@ -139,7 +141,7 @@ export const createChatModel = (
         options.billing,
         readChatUsageCostUsd,
         options.onProviderStart,
-        parsedModel === memoryLearningModel
+        automaticMemory
           ? (params) => {
               // The serialized input includes the prompt and structured output schema.
               const bytes = new TextEncoder().encode(

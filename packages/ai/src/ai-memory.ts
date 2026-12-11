@@ -3,10 +3,7 @@ import { createHash } from "node:crypto";
 import type { AiBillingContext } from "@quieter/billing/ai-reservation";
 import { z } from "zod";
 
-import {
-  memoryLearningMaxOutputTokens,
-  memoryLearningModel,
-} from "./chat-models";
+import { memoryLearningMaxOutputTokens } from "./chat-models";
 import type { AiUsageReport } from "./chat-usage";
 import { runStructuredGeneration } from "./generation";
 import { resolveBackgroundModel } from "./model-config";
@@ -630,7 +627,7 @@ export const planAiMemoryUpdate = async ({
         ? {
             maxOutputTokens: memoryLearningMaxOutputTokens,
             maxRetries: 0,
-            model: memoryLearningModel,
+            model: "automaticMemory" as const,
             outputRetries: 0 as const,
             reasoningEffort: "low" as const,
           }
