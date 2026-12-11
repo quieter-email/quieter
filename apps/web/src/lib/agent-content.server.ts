@@ -53,7 +53,7 @@ mail; suppressed recipients and domain verification are enforced.
   with "Authorization: Bearer YOUR_API_KEY" and ${API_VERSION_HEADER}
   ${API_COMPATIBILITY_DATE}. Existing \`send_email\` calls work with that
   credential. Delivery lookup and suppression listing are also available.
-- Developer documentation: coming soon; will be linked here once released.
+- MCP setup and permissions: https://github.com/quieter-email/quieter/blob/main/docs/mcp.md
 - Sitemap of public pages: ${siteUrl}/sitemap.xml
 
 ## API versioning and deprecation policy

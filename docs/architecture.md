@@ -30,9 +30,11 @@ Team and organization name the same administrative group. The group controls mem
 
 ## Workspace Boundaries
 
-### `apps/web`
+### `apps/site`
 
-Public content lives under the pathless `_public` route layout: `/home`, `/about`, `/contact`, `/privacy`, `/cookies`, `/terms`, and `/imprint`. These pages share theme, consent, opt-in telemetry, and toast feedback, but do not mount the application session, query cache, mail subscriptions, or keyboard shortcuts. Their URLs are unchanged.
+The public site serves `/home`, `/about`, `/contact`, `/privacy`, `/cookies`, `/terms` and `/imprint`. These pages share the site root, theme, consent settings and footer.
+
+### `apps/web`
 
 The pathless `_app` layout loads application providers through its lazy route component. Inbox, settings, onboarding, authentication, the access gate, and the design system live under this layout. Its query client remains keyed by user identity, preserving cache isolation and cleanup across account changes without remounting public content when a session resolves.
 
@@ -134,7 +136,8 @@ For Pro mailboxes:
 2. The ingress validates the Google identity and processes the mailbox history before acknowledging Pub/Sub. A busy mailbox, transient failure, or remaining history page returns a retryable response to Google so backlog work continues.
 3. Up to eight queued messages from history recovery or catch-up are processed concurrently, while fresh mail keeps its separate admission path and preempts catch-up claims. Mailbox leases and history cursors keep progress ordered. The worker then sends browser refresh hints.
 4. Focused browser tabs receive mailbox-dirty signals from the mailbox Durable Object and refresh immediately.
-5. Scheduled Gmail maintenance processes due mailboxes with bounded concurrency for watch renewal and catch-up. The mail-maintenance Worker retries managed code extraction and removes aged processing records on their persisted deadlines, with a minute trigger available during rollout.
+5. Scheduled Gmail maintenance processes due mailboxes with bounded concurrency for watch renewal and catch-up. The mail-maintenance Worker retries managed code extraction and removes aged processing records on their persisted deadlines.
+6. Managed mailboxes retry automatic labels even when no new messages arrive. The five-minute dispatch repair asks the maintenance Worker to process up to eight due messages. The legacy minute schedule performs that work when event dispatch is off. Delivery and recovery claim the same event using a conditional update to its retry deadline. Deploy the maintenance receiver before or with the dispatcher. To exercise recovery locally, use `vp run dev:trigger mail-recovery`.
 
 The notification is a wake-up signal, not the source of truth.
 
@@ -144,7 +147,7 @@ Busy deliveries retain a retryable response. The active lease holder may have fe
 
 Verification-code processing starts alongside labeling when message content is available. Gmail shares one server-side fetch between both tasks. Managed mail applies inherited labels and inbox rules after its ingestion transaction commits, then starts code processing alongside labeling. Recent incoming mail can supply a code through a validated provider header without using team credits. Paid extraction requires mailbox opt-in, a local check for sign-in or verification language and a possible code, and available automation credits. The model extracts typed fields for the code, its validity, and the service name. The server checks that the code appears in the message, including visible text from HTML, and normalizes grouped whitespace. Sent mail, drafts, spam, trash, and messages older than two hours are excluded.
 
-Codes are encrypted at rest, returned only after mailbox authorization, and displayed as small code-only copy controls in message rows and above the matching opened message body. A code's estimated expiry remains internal metadata and does not hide or delete it. Codes are excluded from persistent browser caching. Inbox queries return only the latest code per thread by source-message received time, with processing time as a fallback for legacy rows, while opened messages request their own codes in batches of at most 100; each response is capped at 100 codes. Extraction usage is billed per processed message, including messages without a code. A saved code publishes a mailbox update before usage reporting finishes. Failed attempts persist a failure count and next-attempt time with exponential backoff; Gmail and managed-mail selectors and claims skip attempts until they are due. First attempts remain immediate. Existing maintenance retries failed extraction and billing and removes processing records without a code after thirty days, after accounting for reported usage.
+Codes are encrypted at rest, returned only after mailbox authorization, and displayed as small code-only copy controls in message rows and above the matching opened message body. After the estimated expiry time, mailbox queries exclude the code and the app hides it. The encrypted value stays with the mailbox. Codes are excluded from persistent browser caching. Inbox queries return only the latest unexpired code per thread by source-message received time, with processing time as a fallback for legacy rows, while opened messages request their own codes in batches of at most 100; each response is capped at 100 codes. Extraction usage is billed per processed message, including messages without a code. A saved code publishes a mailbox update before usage reporting finishes. Failed attempts persist a failure count and next-attempt time with exponential backoff; Gmail and managed-mail selectors and claims skip attempts until they are due. First attempts remain immediate. Existing maintenance retries failed extraction and billing and removes processing records without a code after thirty days, after accounting for reported usage.
 
 Extraction bills input tokens only, at the same rate as labeling, so a screening step would add cost on every message without saving an extraction pass worth skipping. An illustrative 1,000-input-token message costs $0.000042 to extract at the published rate, and one request per message keeps the code path shorter than a screen-then-extract sequence.
 
