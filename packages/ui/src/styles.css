@@ -73,6 +73,7 @@
   --warning-fg: oklch(0.985 0.002 264);
   --q-gray: oklch(0.84 0.014 264);
   --q-gray-fg: oklch(0.36 0.014 264);
+  --focus-ring: oklch(0.53 0.21 260);
   --q-blue: oklch(0.82 0.08 250);
   --q-blue-fg: oklch(0.36 0.13 250);
   --q-cyan: oklch(0.84 0.07 210);
@@ -199,6 +200,7 @@
   --warning-fg: oklch(0.12 0 0);
   --q-gray: oklch(0.8 0 0);
   --q-gray-fg: var(--q-gray);
+  --focus-ring: var(--q-blue);
   --q-blue: oklch(0.79 0.12 250);
   --q-blue-fg: var(--q-blue);
   --q-cyan: oklch(0.79 0.1 210);
@@ -479,6 +481,39 @@
   --shadow-elevation: var(--shadow-elevation);
   --shadow-surface: var(--shadow-surface);
   --shadow-workspace: var(--shadow-workspace);
+}
+
+/* Keep control shadows and validation borders. Replace only Tailwind's focus
+   shadow with an outline that also works in forced-colors mode. */
+:root[data-focus-modality] :focus-visible {
+  --tw-ring-shadow: 0 0 #0000;
+}
+
+:root[data-focus-modality="pointer"] :focus-visible,
+:root[data-focus-modality] .focus-row:focus-visible,
+:root[data-focus-modality]
+  .focus-field
+  > :is(input, [contenteditable]):focus-visible {
+  outline: none;
+}
+
+:root[data-focus-modality]:where(:not([data-focus-modality="pointer"])) {
+  :focus-visible,
+  .focus-field:where(:has(> :is(input, [contenteditable]):focus-visible)),
+  .focus-row:focus-visible::before {
+    outline: 2px solid var(--focus-ring);
+    outline-offset: 1px;
+  }
+
+  .focus-inset,
+  .focus-row:focus-visible::before {
+    outline-offset: -2px;
+  }
+
+  .focus-on-primary:focus-visible {
+    outline-color: var(--primary-fg);
+    outline-offset: -4px;
+  }
 }
 
 @layer base {

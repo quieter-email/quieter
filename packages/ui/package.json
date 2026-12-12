@@ -63,6 +63,7 @@
     "./spinner-icon": "./src/components/ui/spinner-icon.tsx",
     "./styles.css": "./src/styles.css",
     "./fonts.css": "./src/fonts.css",
+    "./focus-indicators": "./src/components/ui/focus-indicators.tsx",
     "./fonts-swap.css": "./src/fonts-swap.css",
     "./surface": "./src/components/ui/surface.tsx",
     "./switch": "./src/components/ui/switch.tsx",

@@ -23,7 +23,7 @@ export const NumberFieldGroup = ({
 }: ComponentPropsWithoutRef<typeof NumberFieldPrimitive.Group>) => (
   <NumberFieldPrimitive.Group
     className={cn(
-      "flex items-center rounded-md border border-transparent bg-input shadow-sm has-aria-invalid:border-destructive has-[:focus-visible]:ring-1 has-[:focus-visible]:ring-ring has-[:focus-visible]:outline-hidden has-aria-invalid:has-[:focus-visible]:ring-destructive",
+      "focus-field flex items-center rounded-md border border-transparent bg-input shadow-sm has-aria-invalid:border-destructive",
       className
     )}
     {...props}

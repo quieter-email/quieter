@@ -222,16 +222,6 @@ type ComposeFormFieldProps = Pick<
   placeholder?: string;
 };
 
-/**
- * The recipient input lives inside a shared field primitive that does not take
- * a ref, so it is found by its marker attribute.
- */
-const focusComposeRecipientField = () => {
-  document
-    .querySelector<HTMLElement>("[data-compose-recipient-field]")
-    ?.focus({ preventScroll: false });
-};
-
 const ComposeFormField = ({
   handleUserDraftChange,
   disabled,
@@ -405,6 +395,13 @@ const ReadyComposeSurface = ({
   const userId = authClient.useSession().data?.user.id;
   const reducedMotion = useReducedMotion();
   const composeEditorRef = useRef<ComposeEditorHandle | null>(null);
+  const composeFormRef = useRef<HTMLFormElement>(null);
+  const focusComposeRecipientField = useCallback(() => {
+    // The To field can be an input or a collapsed recipient button.
+    composeFormRef.current
+      ?.querySelector<HTMLElement>("[data-compose-recipient-field]")
+      ?.focus();
+  }, []);
   const focusSnippetFieldWhenEditableRef = useRef(false);
   const [editorReady, setEditorReady] = useState(false);
   const mountedRef = useRef(false);
@@ -584,6 +581,35 @@ const ReadyComposeSurface = ({
     !state.isFinishing &&
     !switchingSender &&
     !!mailboxId;
+  const openingFocus = useRef<Element | null>(null);
+  useLayoutEffect(() => {
+    if (document.documentElement.dataset.focusModality === "keyboard") {
+      openingFocus.current = document.activeElement;
+    }
+  }, []);
+  useEffect(() => {
+    if (!editorReady || !openingFocus.current) {
+      return;
+    }
+    const previous = openingFocus.current;
+    openingFocus.current = null;
+    // The editor mounts asynchronously. Don't override a later click or Tab.
+    if (
+      !canEditBody ||
+      document.documentElement.dataset.focusModality !== "keyboard" ||
+      (document.activeElement !== previous &&
+        document.activeElement !== document.body) ||
+      hasOpenBlockingOverlay()
+    ) {
+      return;
+    }
+    if (form.state.values.to.trim()) {
+      composeEditorRef.current?.focus();
+    } else {
+      focusComposeRecipientField();
+    }
+  }, [canEditBody, editorReady, focusComposeRecipientField, form]);
+
   const focusEditorAfterRestoreRef = useRef(false);
   // The Undo button unmounts once the draft is editable again, so focus returns
   // to the body after the editor has re-enabled itself.
@@ -1016,6 +1042,7 @@ const ReadyComposeSurface = ({
           "w-full": isInline,
         })}
         data-compose-surface
+        ref={composeFormRef}
         onDragEnterCapture={(event) => {
           if (
             event.dataTransfer.types.includes("Files") ||
@@ -1230,7 +1257,6 @@ const ReadyComposeSurface = ({
                                       open={senderDetailsOpen}
                                     >
                                       <PopoverTrigger
-                                        aria-label={`Edit sender, ${senderName ? `${senderName}, ` : ""}${senderEmail ?? "choose an address"}`}
                                         disabled={senderDetailsDisabled}
                                         render={
                                           <Button
@@ -1241,6 +1267,9 @@ const ReadyComposeSurface = ({
                                           />
                                         }
                                       >
+                                        <span className="sr-only">
+                                          Edit sender,{" "}
+                                        </span>
                                         <SenderIdentity
                                           address={
                                             senderEmail ??
@@ -1519,6 +1548,7 @@ const ReadyComposeSurface = ({
                             <div className="-me-2 flex shrink-0 items-center">
                               <Button
                                 chrome="toolbar"
+                                focusRing="inset"
                                 aria-controls="compose-cc-field"
                                 aria-expanded={state.showCc}
                                 aria-pressed={state.showCc}
@@ -1533,6 +1563,7 @@ const ReadyComposeSurface = ({
                               </Button>
                               <Button
                                 chrome="toolbar"
+                                focusRing="inset"
                                 aria-controls="compose-bcc-field"
                                 aria-expanded={state.showBcc}
                                 aria-pressed={state.showBcc}

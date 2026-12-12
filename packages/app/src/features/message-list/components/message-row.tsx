@@ -1038,9 +1038,7 @@ const MessageRowContent = ({
       isDraftMailbox={isDraftMailbox}
       isSelected={isSelected}
       openAriaLabel={openAriaLabel}
-      selectionAriaLabel={
-        isDraftMailbox ? "Select draft" : "Select conversation"
-      }
+      selectionAriaLabel={`${isDraftMailbox ? "Select draft" : "Select conversation"}, ${senderLabel}, ${subject}`}
       senderEmail={senderEmail}
       senderInitial={senderInitial}
       senderLabel={senderLabel}

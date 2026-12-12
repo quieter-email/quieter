@@ -333,7 +333,6 @@ export const AssistantSidebar = ({
               <div className="min-w-0 flex-1">
                 <DropdownMenu key={open ? "visible" : "hidden"}>
                   <DropdownMenuTrigger
-                    aria-label="Open conversation history"
                     render={
                       <Button
                         chrome="toolbar"
@@ -344,6 +343,7 @@ export const AssistantSidebar = ({
                     }
                     type="button"
                   >
+                    <span className="sr-only">Open conversation history, </span>
                     <Text as="span" size="caption" truncate>
                       {activeChat
                         ? activeChat.title?.trim() || "New chat"

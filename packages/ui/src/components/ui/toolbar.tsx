@@ -58,7 +58,7 @@ export const ToolbarGroup = ({
 );
 
 const toolbarButtonVariants = cva(
-  "inline-flex h-8 shrink-0 items-center justify-center gap-2 rounded-[var(--tray-control-radius,var(--radius-md))] bg-transparent px-3.5 text-body-sm font-medium whitespace-nowrap text-muted-fg transition-[background-color,color,scale] duration-150 ease-out select-none hover:bg-muted hover:text-fg focus-visible:ring-1 focus-visible:ring-ring focus-visible:outline-hidden active:scale-[0.97] active:bg-control-active active:text-fg disabled:pointer-events-none disabled:opacity-50 motion-reduce:transition-none motion-reduce:active:scale-100 [&_svg]:pointer-events-none [&_svg]:size-3.5 [&_svg]:shrink-0",
+  "focus-inset inline-flex h-8 shrink-0 items-center justify-center gap-2 rounded-[var(--tray-control-radius,var(--radius-md))] bg-transparent px-3.5 text-body-sm font-medium whitespace-nowrap text-muted-fg transition-[background-color,color,scale] duration-150 ease-out select-none hover:bg-muted hover:text-fg focus-visible:ring-1 focus-visible:ring-ring focus-visible:outline-hidden active:scale-[0.97] active:bg-control-active active:text-fg disabled:pointer-events-none disabled:opacity-50 motion-reduce:transition-none motion-reduce:active:scale-100 [&_svg]:pointer-events-none [&_svg]:size-3.5 [&_svg]:shrink-0",
   {
     compoundVariants: [
       {
@@ -95,7 +95,7 @@ const toolbarButtonVariants = cva(
       variant: {
         default: "",
         primary:
-          "bg-primary text-primary-fg shadow-sm hover:bg-primary-hover hover:text-primary-fg active:bg-primary-active active:text-primary-fg",
+          "focus-on-primary bg-primary text-primary-fg shadow-sm hover:bg-primary-hover hover:text-primary-fg active:bg-primary-active active:text-primary-fg",
         selected: "bg-selection text-fg shadow-sm",
       },
     },

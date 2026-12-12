@@ -1,5 +1,6 @@
 import { DesignSystemShowcase } from "@quieter/app/features/design-system/components/design-system-showcase";
 import { ColorModeProvider } from "@quieter/ui/color-mode";
+import { FocusIndicators } from "@quieter/ui/focus-indicators";
 import { Toaster } from "@quieter/ui/toaster";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import {
@@ -32,6 +33,7 @@ if (root === null) {
 
 createRoot(root).render(
   <ColorModeProvider initialColorMode="system">
+    <FocusIndicators />
     <MotionConfig reducedMotion="user">
       <QueryClientProvider client={queryClient}>
         <RouterProvider router={router} />

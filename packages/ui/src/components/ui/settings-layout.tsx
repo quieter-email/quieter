@@ -257,7 +257,7 @@ export const SettingsNavigationRow = ({
   <button
     className={cn(
       settingsSurfaceVariants({ variant: "insetRow" }),
-      "group border border-transparent text-left transition-colors first:rounded-t-section last:rounded-b-section hover:bg-detail focus-visible:border-ring focus-visible:outline-hidden",
+      "group focus-inset border border-transparent text-left transition-colors first:rounded-t-section last:rounded-b-section hover:bg-detail focus-visible:outline-hidden",
       { "pointer-events-none": disabled }
     )}
     disabled={disabled}

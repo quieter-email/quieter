@@ -139,7 +139,7 @@ export const MessageListSearchView = ({
             {!expanded && (
               <>
                 <div className="flex min-w-0 flex-1 items-center gap-10">
-                  <div className="min-w-0 truncate">
+                  <div className="-m-1 min-w-0 truncate p-1">
                     <IconButtonTooltip
                       label={isRefreshing ? "Refreshing…" : "Refresh list"}
                     >

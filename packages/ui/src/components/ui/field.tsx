@@ -27,7 +27,7 @@ const fieldControlVariants = cva(inputControlClassName, {
     {
       chrome: "composer",
       className:
-        "h-8 rounded-sm bg-transparent px-0 text-body font-medium aria-invalid:ring-1 aria-invalid:ring-destructive",
+        "focus-inset -ms-1.5 h-8 rounded-sm bg-transparent px-1.5 text-body font-medium aria-invalid:ring-1 aria-invalid:ring-destructive",
       inComposer: true,
     },
     { chrome: "composer-token", className: "h-7 w-auto text-body-sm" },

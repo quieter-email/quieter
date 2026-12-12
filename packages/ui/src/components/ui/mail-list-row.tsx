@@ -49,7 +49,7 @@ const rowOverlayClassName =
 
 // Match the highlight while keeping the whole frame clickable.
 const rowTriggerClassName =
-  "absolute inset-0 z-10 rounded-xl text-left outline-none before:pointer-events-none before:absolute before:inset-x-2 before:rounded-lg focus-visible:before:outline-1 focus-visible:before:-outline-offset-1 focus-visible:before:outline-ring";
+  "absolute inset-0 z-10 rounded-xl text-left outline-none before:pointer-events-none before:absolute before:inset-x-2 before:rounded-lg focus-row";
 
 export const mailListRowParts = {
   listOverlay: `${rowOverlayClassName} inset-y-0 lg:rounded-sm lg:bg-primary/10 lg:shadow-surface lg:dark:bg-selection @3xl:inset-x-3`,
@@ -62,7 +62,7 @@ export const mailListRowParts = {
   // Revealed behind a row frame that slides left by --row-swipe-offset. The
   // action's leading edge follows the frame so its label tracks the swipe.
   swipeAction:
-    "absolute inset-0 z-0 flex translate-x-[calc(100%+var(--row-swipe-offset,0px))] items-stretch bg-success text-caption/4 font-semibold text-success-fg outline-none transition-transform duration-(--app-motion-duration-layout) ease-(--app-motion-ease-out) group-data-[swipe=dragging]/swipe:transition-none focus-visible:ring-1 focus-visible:ring-ring focus-visible:ring-inset disabled:opacity-50 motion-reduce:transition-none",
+    "absolute inset-0 z-0 flex translate-x-[calc(100%+var(--row-swipe-offset,0px))] items-stretch bg-success text-caption/4 font-semibold text-success-fg outline-none transition-transform duration-(--app-motion-duration-layout) ease-(--app-motion-ease-out) group-data-[swipe=dragging]/swipe:transition-none focus-visible:ring-1 focus-visible:ring-ring focus-inset focus-visible:ring-inset disabled:opacity-50 motion-reduce:transition-none",
   swipeActionLabel:
     "flex w-26 shrink-0 flex-col items-center justify-center gap-1 transition-transform duration-(--app-motion-duration-feedback) ease-(--app-motion-ease-out) group-data-swipe-armed/swipe:scale-110 motion-reduce:transition-none motion-reduce:group-data-swipe-armed/swipe:scale-100 [&_svg]:size-5",
   swipeFrame:
@@ -73,7 +73,7 @@ export const mailListRowParts = {
   unreadIndicator:
     "pointer-events-none absolute top-[calc(var(--avatar-cell-height,100%)/2)] left-0 z-20 h-6 w-1 -translate-y-1/2 rounded-r-full bg-primary lg:left-4 lg:size-1.5 lg:rounded-full lg:@3xl:left-7",
   viewport:
-    "min-h-0 flex-1 overflow-x-hidden overflow-y-auto pb-[max(1rem,env(safe-area-inset-bottom))] contain-strict outline-none focus-visible:outline-1 focus-visible:-outline-offset-1 focus-visible:outline-ring/40",
+    "min-h-0 flex-1 overflow-x-hidden overflow-y-auto pb-[max(1rem,env(safe-area-inset-bottom))] contain-strict outline-none focus-inset",
 } as const;
 
 export const MailListRowSelectionMark = ({

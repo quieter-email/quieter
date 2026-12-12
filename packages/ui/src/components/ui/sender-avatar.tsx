@@ -93,7 +93,7 @@ export const SenderAvatar = ({
         className
       )}
     >
-      {showFallback && <span>{fallbackLabel}</span>}
+      {showFallback && <span aria-hidden>{fallbackLabel}</span>}
 
       {canRenderAvatar && activeAvatarUrl ? (
         <img

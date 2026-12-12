@@ -562,7 +562,7 @@ const SidebarInboxSection = ({
     <WorkspaceSidebarButton
       mode={mode}
       treatment="primary"
-      aria-label="Compose"
+      aria-label={rail ? "Compose" : undefined}
       disabled={
         !selectedMailboxId ||
         embedded === true ||

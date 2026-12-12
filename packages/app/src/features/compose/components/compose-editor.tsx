@@ -244,6 +244,8 @@ export const ComposeEditor = ({
       disabled !== true && !recording && !recordingStarting && !transcribing,
     editorProps: {
       attributes: {
+        "aria-label": "Message body",
+        "aria-multiline": "true",
         class:
           "min-h-full bg-transparent text-body text-fg outline-none [&_.is-editor-empty:first-child::before]:pointer-events-none [&_.is-editor-empty:first-child::before]:float-left [&_.is-editor-empty:first-child::before]:h-0 [&_.is-editor-empty:first-child::before]:text-muted-fg [&_.is-editor-empty:first-child::before]:content-[attr(data-placeholder)] [&_a]:text-fg [&_a]:underline [&_blockquote]:my-3 [&_blockquote]:border-l [&_blockquote]:border-border [&_blockquote]:pl-3 [&_blockquote]:text-muted-fg [&_img]:my-3 [&_img]:max-h-48 [&_img]:max-w-full [&_img]:rounded-md [&_img]:object-contain [&_li]:my-0.5 [&_ol]:my-3 [&_ol]:list-decimal [&_ol]:pl-5 [&_p]:my-0 [&_p+p]:mt-2 [&_s]:text-muted-fg [&_strong]:font-semibold [&_u]:underline [&_ul]:my-3 [&_ul]:list-disc [&_ul]:pl-5",
       },
@@ -725,7 +727,7 @@ export const ComposeEditorBody = ({
   invalid = false,
 }: {
   /**
-   * `seamless` drops the card and its focus ring so the body can sit inside the
+   * `seamless` drops the card so the body can sit inside the
    * composer sheet as one continuous surface.
    */
   chrome?: "default" | "seamless" | "message";
@@ -738,15 +740,19 @@ export const ComposeEditorBody = ({
   if (editor) {
     editorBody = (
       <EditorContent
-        className={cn("overflow-y-auto p-4 [&>.ProseMirror]:min-h-full", {
-          "absolute inset-0": density === "comfortable" && chrome !== "message",
-          "flex grow flex-col overflow-visible [&>.ProseMirror]:grow":
-            chrome === "message",
-          "px-0 pt-6 pb-4 [&>.ProseMirror]:leading-6 [&>.ProseMirror_p+p]:mt-4":
-            chrome === "message" && density === "comfortable",
-          "py-3.5 [&>.ProseMirror]:leading-6 [&>.ProseMirror_p+p]:mt-3":
-            chrome === "message" && density === "compact",
-        })}
+        className={cn(
+          "focus-field focus-inset overflow-y-auto rounded-md p-4 [&>.ProseMirror]:min-h-full",
+          {
+            "absolute inset-0":
+              density === "comfortable" && chrome !== "message",
+            "flex grow flex-col overflow-visible [&>.ProseMirror]:grow":
+              chrome === "message",
+            "mx-2 my-1 px-2 py-2.5 [&>.ProseMirror]:leading-6 [&>.ProseMirror_p+p]:mt-3":
+              chrome === "message" && density === "compact",
+            "px-1.5 pt-6 pb-4 [&>.ProseMirror]:leading-6 [&>.ProseMirror_p+p]:mt-4":
+              chrome === "message" && density === "comfortable",
+          }
+        )}
         editor={editor}
       />
     );
@@ -770,11 +776,11 @@ export const ComposeEditorBody = ({
       className={cn(
         "relative min-h-20 w-full overflow-hidden rounded-md border border-transparent bg-control text-body text-fg transition-colors duration-150 ease-out",
         {
+          "aria-invalid:border-destructive aria-invalid:focus-within:border-destructive":
+            chrome === "default",
           // oxlint-disable-next-line shadcn/no-arbitrary-values -- Only explicit expansion sets a new minimum height. Typing still reflows immediately.
           "flex min-h-0 flex-col duration-(--app-motion-duration-layout) ease-(--app-motion-ease-out) motion-safe:transition-[min-height]":
             chrome === "message",
-          "has-[.ProseMirror:focus-visible]:border-ring has-[.ProseMirror:focus-visible]:outline-hidden aria-invalid:border-destructive aria-invalid:focus-within:border-destructive":
-            chrome === "default",
           "min-h-0": chrome === "seamless" && density === "comfortable",
           "min-h-28": chrome !== "message" && density === "compact",
           "rounded-none border-0 bg-transparent shadow-none":

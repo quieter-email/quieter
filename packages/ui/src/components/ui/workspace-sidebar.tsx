@@ -37,6 +37,7 @@ export const WorkspaceSidebarButton = ({
   const controlSize = mode === "rail" ? "icon" : navigationSize;
   return (
     <Button
+      focusRing={treatment === "navigation" ? "inset" : undefined}
       variant={treatment === "primary" ? "default" : "ghost"}
       size={treatment === "primary" ? primarySizes[mode] : controlSize}
       {...props}
@@ -274,7 +275,7 @@ const ResizableSidebar = ({
           aria-valuemax={maxWidth}
           aria-valuemin={minWidth}
           aria-valuenow={drag?.width ?? expandedWidth}
-          className="absolute inset-y-0 right-0 z-20 flex w-2 cursor-col-resize touch-none justify-center outline-none select-none after:my-4 after:w-px after:rounded-full hover:after:bg-border-strong focus-visible:after:bg-ring active:after:bg-ring"
+          className="focus-inset absolute inset-y-0 right-0 z-20 flex w-2 cursor-col-resize touch-none justify-center outline-none select-none after:my-4 after:w-px after:rounded-full hover:after:bg-border-strong active:after:bg-border-strong"
           onDoubleClick={() => {
             onResize(defaultWidth);
           }}

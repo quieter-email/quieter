@@ -5,6 +5,7 @@ import { toastError } from "@quieter/app/lib/error-toast";
 import { configureAppRuntime } from "@quieter/app/runtime";
 import { prepareReportedEvent } from "@quieter/observability";
 import { ColorModeProvider } from "@quieter/ui/color-mode";
+import { FocusIndicators } from "@quieter/ui/focus-indicators";
 import { Toaster } from "@quieter/ui/toaster";
 import * as Sentry from "@sentry/react";
 import { RouterProvider } from "@tanstack/react-router";
@@ -102,6 +103,7 @@ if (!root) {
 
 createRoot(root).render(
   <ColorModeProvider initialColorMode="system">
+    <FocusIndicators />
     <MotionConfig reducedMotion="user">
       <SessionEvents />
       <DesktopShell>

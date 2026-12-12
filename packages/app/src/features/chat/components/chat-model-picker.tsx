@@ -156,10 +156,10 @@ export const ChatModelPicker = ({
       open={open}
     >
       <PopoverTrigger
-        aria-label="Choose model"
         disabled={disabled}
         render={<Button className="min-w-0 shrink" size="sm" variant="ghost" />}
       >
+        <span className="sr-only">Choose model, </span>
         {selectedModel ? <ModelLabLogo lab={selectedModel.group} /> : null}
         {/* oxlint-disable-next-line shadcn/no-arbitrary-values -- Animate the measured label width, not unrelated properties. */}
         <span className="min-w-0 overflow-hidden transition-[width] duration-(--app-motion-duration-layout) ease-(--app-motion-ease-out) motion-reduce:transition-none">

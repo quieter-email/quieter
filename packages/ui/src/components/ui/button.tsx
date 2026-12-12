@@ -114,7 +114,7 @@ export const buttonVariants = cva(
         toolbar: null,
       },
       focusRing: {
-        inset: "focus-visible:ring-inset",
+        inset: "focus-inset focus-visible:ring-inset",
       },
       fullWidth: {
         true: "group relative w-full gap-3",
@@ -142,7 +142,7 @@ export const buttonVariants = cva(
         // It shares that editor's border and padding, so the text keeps its
         // position when the editor replaces it.
         "inline-edit":
-          "h-auto min-h-7 min-w-0 shrink justify-start border bg-transparent px-2 py-1 text-left text-body-sm font-normal text-fg focus-visible:ring-ring/50 focus-visible:ring-inset active:scale-100 disabled:opacity-100",
+          "h-auto min-h-7 min-w-0 shrink justify-start border bg-transparent px-2 py-1 text-left text-body-sm font-normal text-fg focus-visible:ring-ring/50 focus-inset focus-visible:ring-inset active:scale-100 disabled:opacity-100",
         link: "rounded-sm border-0 bg-transparent text-left text-fg underline decoration-border-strong underline-offset-2 transition-colors duration-(--app-motion-duration-feedback) hover:decoration-current",
         // Segmented option, e.g. the rule-builder choices. The selected look
         // follows aria-pressed so callers only pass the state.
@@ -157,7 +157,7 @@ export const buttonVariants = cva(
         // lines up with the row's metadata and label pills; translucent fills
         // keep contrast on hovered, active and selected row surfaces.
         "row-action":
-          "h-auto gap-1 rounded-sm border-0 bg-fg/8 px-2 py-1 text-micro/none text-fg hover:bg-fg/12 [&_svg]:size-3",
+          "h-auto min-h-6 gap-1 rounded-sm border-0 bg-fg/8 px-2 py-1 text-micro/none text-fg hover:bg-fg/12 [&_svg]:size-3",
         // Always-visible captioned tile at a touch mail row's trailing edge.
         "row-tile":
           "size-13 flex-col gap-0.5 rounded-xl border-0 bg-detail p-0 text-micro/3.25 text-fg hover:bg-control-hover [&_svg]:size-4.5",

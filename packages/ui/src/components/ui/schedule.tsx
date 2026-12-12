@@ -512,7 +512,7 @@ export const Schedule = ({
                 aria-describedby={slotHelpId}
                 aria-label={`Create event on ${dateLabel} at ${label}`}
                 className={cn(
-                  "absolute inset-x-0 top-[var(--schedule-top)] h-[var(--schedule-height)] cursor-crosshair text-left outline-none hover:bg-control-hover focus-visible:z-10 focus-visible:bg-control-hover focus-visible:ring-1 focus-visible:ring-ring focus-visible:outline-hidden focus-visible:ring-inset",
+                  "focus-inset absolute inset-x-0 top-[var(--schedule-top)] h-[var(--schedule-height)] cursor-crosshair text-left outline-none hover:bg-control-hover focus-visible:z-10 focus-visible:bg-control-hover focus-visible:ring-1 focus-visible:ring-ring focus-visible:outline-hidden focus-visible:ring-inset",
                   {
                     "before:pointer-events-none before:absolute before:inset-x-0 before:top-0 before:border-t before:border-border/60":
                       axis?.hasClockChange !== true && minute % 60 === 0,
@@ -665,7 +665,7 @@ export const Schedule = ({
         aria-pressed={item.preview ? undefined : selectedId === item.id}
         className={cn(
           // Mixing the calendar color toward the theme foreground keeps tinted text readable in light and dark themes.
-          "group/event @container/event-card relative z-10 flex w-full min-w-0 flex-col overflow-hidden rounded-sm bg-[color-mix(in_oklab,var(--schedule-event-color)_20%,var(--section))] px-2 py-1 text-left text-body-sm leading-4 text-[color-mix(in_oklab,var(--schedule-event-color)_62%,var(--fg))] transition-colors duration-150 ease-out focus-visible:ring-1 focus-visible:ring-ring focus-visible:outline-hidden focus-visible:ring-inset enabled:hover:bg-[color-mix(in_oklab,var(--schedule-event-color)_27%,var(--section))] data-dragging:opacity-35 data-selected:bg-[color-mix(in_oklab,var(--schedule-event-color)_38%,var(--section))] motion-reduce:transition-none",
+          "group/event focus-inset @container/event-card relative z-10 flex w-full min-w-0 flex-col overflow-hidden rounded-sm bg-[color-mix(in_oklab,var(--schedule-event-color)_20%,var(--section))] px-2 py-1 text-left text-body-sm leading-4 text-[color-mix(in_oklab,var(--schedule-event-color)_62%,var(--fg))] transition-colors duration-150 ease-out focus-visible:ring-1 focus-visible:ring-ring focus-visible:outline-hidden focus-visible:ring-inset enabled:hover:bg-[color-mix(in_oklab,var(--schedule-event-color)_27%,var(--section))] data-dragging:opacity-35 data-selected:bg-[color-mix(in_oklab,var(--schedule-event-color)_38%,var(--section))] motion-reduce:transition-none",
           !externalColor && toneClasses[item.tone ?? "primary"],
           {
             "h-full": !compact,
@@ -1056,7 +1056,7 @@ export const Schedule = ({
               {/* Native hit areas fill each all-day cell without adding a separate control row. */}
               <button
                 aria-label={`Create all-day event on ${date}`}
-                className="absolute inset-0 outline-none hover:bg-control-hover focus-visible:ring-1 focus-visible:ring-ring focus-visible:outline-hidden focus-visible:ring-inset"
+                className="focus-inset absolute inset-0 outline-none hover:bg-control-hover focus-visible:ring-1 focus-visible:ring-ring focus-visible:outline-hidden focus-visible:ring-inset"
                 onClick={(event) => {
                   if (event.detail <= 1) {
                     onSlotCreate({ allDay: true, date, minute: 0 });

@@ -226,11 +226,11 @@ export const SettingsSidebar = ({
           <SettingsSidebarGroup title="Team settings">
             <DropdownMenu>
               <DropdownMenuTrigger
-                aria-label="Team settings"
                 render={
                   <Button className="mb-2 w-full" size="sm" variant="outline" />
                 }
               >
+                <span className="sr-only">Team settings, </span>
                 <Icon icon={UserGroupIcon} size={14} />
                 <span className="min-w-0 flex-1 truncate text-left">
                   {isTeamPending

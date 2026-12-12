@@ -1002,12 +1002,17 @@ export const MailboxSwitcherDropdown = ({
     <DropdownMenuTrigger
       disabled={loadingEmpty}
       onKeyDownCapture={handleEscapeCapture}
-      aria-label={`Switch mailbox, ${currentLabel}${hasOtherUnread ? ", unread mail in other mailboxes" : ""}`}
       render={<WorkspaceSidebarButton mode={mode} treatment="switcher" />}
       nativeButton
     >
+      <span className="sr-only">
+        Switch mailbox, {rail ? currentLabel : null}
+      </span>
       {rail ? (
-        <span className="flex size-7.5 items-center justify-center rounded-md bg-fg text-body-lg font-semibold text-bg">
+        <span
+          aria-hidden
+          className="flex size-7.5 items-center justify-center rounded-md bg-fg text-body-lg font-semibold text-bg"
+        >
           {new Intl.Segmenter()
             .segment(currentLabel)
             .containing(0)
@@ -1038,6 +1043,9 @@ export const MailboxSwitcherDropdown = ({
             {currentSecondaryLabel}
           </p>
         </div>
+      )}
+      {hasOtherUnread && (
+        <span className="sr-only">, unread mail in other mailboxes</span>
       )}
       {hasOtherUnread && (
         <span

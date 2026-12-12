@@ -145,7 +145,7 @@ export const PillButton = ({
     <button
       className={cn(
         pillVariants({ chrome, shape, size, tone }),
-        "cursor-default bg-linear-to-r from-fg/0 to-fg/0 transition-transform duration-100 ease-(--app-motion-ease-out) select-none hover:from-fg/8 hover:to-fg/8 focus-visible:ring-1 focus-visible:ring-ring focus-visible:outline-hidden active:scale-[0.97] aria-expanded:from-fg/8 aria-expanded:to-fg/8 motion-reduce:transition-none motion-reduce:active:scale-100",
+        "min-h-6 min-w-6 cursor-default bg-linear-to-r from-fg/0 to-fg/0 transition-transform duration-100 ease-(--app-motion-ease-out) select-none hover:from-fg/8 hover:to-fg/8 focus-visible:ring-1 focus-visible:ring-ring focus-visible:outline-hidden active:scale-[0.97] aria-expanded:from-fg/8 aria-expanded:to-fg/8 motion-reduce:transition-none motion-reduce:active:scale-100",
         customColor ? customColorClassName[chrome ?? "soft"] : undefined,
         className
       )}

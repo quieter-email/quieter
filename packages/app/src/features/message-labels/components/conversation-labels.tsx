@@ -588,7 +588,7 @@ const ConversationLabelsInner = ({
       <PillButton
         aria-expanded={addButtonProps["aria-expanded"]}
         aria-haspopup="dialog"
-        aria-label={`Show ${hiddenCount} more labels`}
+        aria-label={`+${hiddenCount} more labels, ${hiddenNames}`}
         chrome="none"
         className="pointer-events-auto"
         onClick={handleOverflowClick}

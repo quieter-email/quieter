@@ -182,7 +182,7 @@ const ColorField = ({
           <SliderPrimitive.Control className="relative h-full w-2.5">
             <SliderPrimitive.Track className="q-color-picker-hue relative h-full w-full rounded-full">
               <SliderPrimitive.Thumb
-                className="q-color-picker-thumb h-2 w-3.5 rounded-full has-[:focus-visible]:outline-1 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-ring"
+                className="q-color-picker-thumb focus-field h-2 w-3.5 rounded-full"
                 getAriaLabel={() => "Hue"}
                 getAriaValueText={(_formatted, railValue) =>
                   `${360 - railValue} degrees`
