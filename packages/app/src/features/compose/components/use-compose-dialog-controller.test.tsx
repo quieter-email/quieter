@@ -1105,8 +1105,8 @@ describe("compose controller", () => {
         await controller.form.handleSubmit();
       });
       expect(controller.state.open).toBeFalsy();
-      expect(toast.success).toHaveBeenCalledOnce();
-      expect(vi.mocked(toast.success).mock.calls[0]?.[1]?.action).toBeDefined();
+      expect(toast.success).not.toHaveBeenCalled();
+      expect(vi.mocked(toast).mock.calls[0]?.[1]?.action).toBeDefined();
       await act(async () => {
         await waitFor(120);
       });
@@ -1121,7 +1121,7 @@ describe("compose controller", () => {
         await controller.form.handleSubmit();
       });
       await act(async () => {
-        vi.mocked(toast.success)
+        vi.mocked(toast)
           .mock.calls.find(([, options]) => options?.action !== undefined)?.[1]
           ?.action?.onClick();
         await vi.waitFor(() => {
@@ -1184,8 +1184,8 @@ describe("compose controller", () => {
         },
         { timeout: 3000 }
       );
-      expect(toast.success).toHaveBeenCalledOnce();
-      expect(vi.mocked(toast.success).mock.calls[0]?.[1]?.action).toBeDefined();
+      expect(toast.success).not.toHaveBeenCalled();
+      expect(vi.mocked(toast).mock.calls[0]?.[1]?.action).toBeDefined();
     });
 
     it.each(["failed", "uncertain"] as const)(
