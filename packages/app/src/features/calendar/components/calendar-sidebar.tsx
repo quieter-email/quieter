@@ -291,7 +291,6 @@ const CalendarSidebarContent = ({
       <div className="-mx-2 min-h-0 flex-1 space-y-6 overflow-y-auto">
         <Calendar
           className="mx-auto"
-          density={close ? "default" : "compact"}
           formatters={{
             formatWeekdayName: (weekday) =>
               weekday
@@ -328,7 +327,7 @@ const CalendarSidebarContent = ({
           <Popover>
             <SidebarNavItem render={<PopoverTrigger />}>
               Calendars
-              <span className="flex h-lh min-w-0 flex-1 items-center justify-end text-micro text-muted-fg tabular-nums">
+              <span className="flex h-lh min-w-0 flex-1 items-center justify-end text-caption text-muted-fg tabular-nums">
                 {isCalendarListPending ? (
                   <>
                     <Skeleton className="h-2.5 w-12" />

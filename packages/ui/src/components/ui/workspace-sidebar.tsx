@@ -14,13 +14,6 @@ export type DesktopSidebarMode = "expanded" | "preview" | "rail";
 export const sidebarLabelMotionClassName =
   "transition-opacity duration-(--app-motion-duration-feedback) ease-(--app-motion-ease-out) group-data-[workspace-rail=rail]/rail:opacity-0 motion-reduce:transition-none motion-safe:starting:opacity-0";
 
-const primarySizes = {
-  expanded: "sm",
-  preview: "default",
-  rail: "icon",
-  standard: "default",
-} as const;
-
 export const WorkspaceSidebarButton = ({
   treatment,
   mode,
@@ -30,23 +23,24 @@ export const WorkspaceSidebarButton = ({
   treatment: "primary" | "switcher" | "navigation";
   mode: DesktopSidebarMode | "standard";
 }) => {
-  const compact = mode === "expanded" || mode === "preview";
-  const size =
-    treatment === "navigation" && mode === "preview" ? "default" : "sm";
-  const navigationSize = treatment === "switcher" ? "auto" : size;
-  const controlSize = mode === "rail" ? "icon" : navigationSize;
+  const desktop = mode === "expanded" || mode === "preview";
+  const sizes = {
+    navigation: mode === "preview" ? "default" : "sm",
+    primary: "default",
+    switcher: "auto",
+  } as const;
   return (
     <Button
       focusRing={treatment === "navigation" ? "inset" : undefined}
       variant={treatment === "primary" ? "default" : "ghost"}
-      size={treatment === "primary" ? primarySizes[mode] : controlSize}
+      size={mode === "rail" ? "icon" : sizes[treatment]}
       {...props}
       className={cn(
         {
           "aria-[current=page]:bg-panel aria-[current=page]:text-primary aria-[current=page]:shadow-surface":
             treatment === "navigation" && mode === "rail",
-          "gap-2.5 rounded-sm px-2.25 text-micro font-normal text-fg":
-            treatment === "navigation" && compact,
+          "gap-2.5 rounded-sm px-2.25 text-fg":
+            treatment === "navigation" && desktop,
           "gap-3 px-3": treatment === "navigation" && mode === "standard",
           // oxlint-disable-next-line shadcn/no-arbitrary-values -- Keep both ends of the button inset while the panel reveals its full-width content.
           "max-w-[calc(100cqi-7*var(--spacing))]":
@@ -54,16 +48,14 @@ export const WorkspaceSidebarButton = ({
           // oxlint-disable-next-line shadcn/no-arbitrary-values -- The rail has one extra spacing unit of combined horizontal padding.
           "max-w-[calc(100cqi-8*var(--spacing))]":
             treatment === "primary" && mode === "preview",
-          "px-2.25 py-0 text-left":
-            treatment === "switcher" && mode === "preview",
-          "px-2.25 py-1.5 text-left":
-            treatment === "switcher" && mode === "expanded",
+          "px-2.25": treatment === "switcher" && desktop,
+          "py-0": treatment === "switcher" && mode === "preview",
           "relative z-10 w-full justify-start bg-transparent text-left hover:bg-transparent active:scale-100 active:bg-transparent aria-[current=page]:bg-transparent aria-[current=page]:hover:bg-transparent aria-[current=page]:active:bg-transparent motion-reduce:active:scale-100":
             treatment === "navigation" && mode !== "rail",
           "relative z-10 w-full min-w-0 rounded-md hover:bg-transparent hover:text-fg active:scale-100":
             treatment === "switcher",
-          "w-full justify-start overflow-clip rounded-sm px-2.5 text-micro font-normal":
-            treatment === "primary" && compact,
+          "w-full justify-start overflow-clip rounded-sm px-2.5":
+            treatment === "primary" && desktop,
           "w-full justify-start px-4":
             treatment === "primary" && mode === "standard",
         },
