@@ -9,7 +9,7 @@ import type { Effect, Gpu, Surface } from "vgpu";
 import ditherShaderSource from "./feature-dither.wgsl";
 
 const CELL_CSS_PX = 3;
-const FRAME_INTERVAL_MS = 1000 / 30;
+const FRAME_INTERVAL_MS = 1000 / 15;
 
 type DitherRenderer = {
   canvasSurface: Surface;
@@ -34,6 +34,7 @@ export const FeatureDitherBackground = () => {
     let initializing = false;
     let renderer: DitherRenderer | null = null;
     let raf = 0;
+    let pendingFrames = 0;
     let lastDrawnAt = 0;
     let visible = false;
     let width = 0;
@@ -72,14 +73,19 @@ export const FeatureDitherBackground = () => {
           time: now / 1000,
         },
       });
-      frame(gpu, (currentFrame) => {
+      const submitted = frame(gpu, (currentFrame) => {
         currentFrame.pass(canvasSurface, ditherEffect);
       });
       lastDrawnAt = now;
+      void (async () => {
+        pendingFrames += 1;
+        await submitted.done;
+        pendingFrames -= 1;
+      })();
     };
 
     const render = (now: number) => {
-      if (now - lastDrawnAt >= FRAME_INTERVAL_MS - 2) {
+      if (pendingFrames === 0 && now - lastDrawnAt >= FRAME_INTERVAL_MS - 2) {
         draw(now);
       }
       raf = requestAnimationFrame(render);
@@ -143,9 +149,6 @@ export const FeatureDitherBackground = () => {
           return;
         }
         renderer = { canvasSurface: nextSurface, ditherEffect, gpu };
-        width = container.clientWidth;
-        height = container.clientHeight;
-        draw(animate ? performance.now() : 0);
         resizeObserver.observe(container);
         document.addEventListener("visibilitychange", handleVisibilityChange);
         canvas.dataset.ready = "";

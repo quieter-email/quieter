@@ -16,7 +16,21 @@ Reusing a visual component does not prove two rendering paths are equivalent. Co
 
 The guide defines which appearance belongs in [props and shared recipes](../../../../docs/design-system.md#appearance-and-layout). These compositions show how separate visual roles fit together without rebuilding those recipes.
 
-For static nested information, compose the existing surfaces:
+Start a desktop workspace with a panel and an open header. Supply the actual product actions through shared controls.
+
+```tsx
+<WorkspaceSection>
+  <WorkspaceHeader>
+    <div className="flex items-center justify-between gap-2">
+      <Text as="h1" size="sm" truncate weight="medium">Files</Text>
+      <Button size="sm" variant="ghost" onClick={openSearch}>Search</Button>
+    </div>
+  </WorkspaceHeader>
+  <FileList />
+</WorkspaceSection>
+```
+
+When a summary needs its own nested fill, compose the existing surfaces.
 
 ```tsx
 <Surface padding="compact" variant="section">
@@ -50,7 +64,7 @@ Measured positioning is valid for floating windows, dragging, virtualized rows, 
 
 When a toolbar clips, inspect intrinsic width, flex shrink, `min-w-0`, wrapping policy, outer margins, parent padding, and the clip boundary. When corners do not match, inspect every painted layer, including overlays, gradients, pseudo-elements, borders, and radius inheritance.
 
-Use `overflow-hidden` where a shell actually owns rounded clipping. Do not indiscriminately clip popup content, focus rings, draggable affordances, or an editor's interactive tools. A screenshot that hides the overflow does not prove the layout is fixed.
+Follow the [keyboard focus contract](../../../../docs/design-system.md#keyboard-focus). The shared `FocusIndicators` component tracks modality once for the product, including portals. Prefer existing input groups and inset focus support before introducing a selector. Use `overflow-hidden` where a shell actually owns rounded clipping. Do not indiscriminately clip popup content, focus rings, draggable affordances, or an editor's interactive tools. A screenshot that hides the overflow does not prove the layout is fixed.
 
 Reserve enough space for changing labels where pointer stability matters. Calendar arrows, pending buttons, counters, and conditional metadata should not shift the adjacent action on every update. Avoid global fixed widths when the stable region is local.
 
@@ -68,7 +82,7 @@ During visual work, preserve the difference between unavailable, permission-limi
 
 ## Motion and interaction
 
-Use existing shared motion and current app orchestration. Match the type of change. Feedback, overlay entry, layout resize, scrolling, and a switch thumb do not need the same animation.
+Use the shared [motion rules](../../../../docs/design-system.md#motion). Use the CSS tokens for simple transitions and `features/motion` for coordinated changes. Keep animated width or height on the layout owner. Clip or reveal a label without scaling its glyphs. During a resize drag, follow the pointer immediately. Keep whole-view navigation direct.
 
 Preserve reduced motion, interrupted transitions, focus, scroll anchors, and width-measurement timing. Avoid bouncy motion on ordinary settings or controls. Do not add an animation merely to make a static view look more finished.
 

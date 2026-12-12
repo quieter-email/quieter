@@ -18,6 +18,7 @@ import {
   WorkspaceHeader,
   WorkspaceSection,
 } from "@quieter/ui/workspace-section";
+import { useState } from "react";
 import type { ReactNode } from "react";
 
 import {
@@ -30,7 +31,7 @@ import {
 const surfaceLadder = [
   { cls: "bg-canvas", name: "Canvas", note: "App background and sidebar" },
   { cls: "bg-panel", name: "Panel", note: "Workspace" },
-  { cls: "bg-section", name: "Section", note: "Header trays and groups" },
+  { cls: "bg-section", name: "Section", note: "Related settings and controls" },
   { cls: "bg-detail", name: "Detail", note: "Controls and nested content" },
   { cls: "bg-selection", name: "Selection", note: "Selected rows and tabs" },
 ];
@@ -119,40 +120,66 @@ const PanelBackdrop = ({
   </div>
 );
 
+const WorkspaceExample = () => {
+  const [query, setQuery] = useState("");
+  const [selected, setSelected] = useState("Weekly planning");
+  const matches = ["Weekly planning", "Design review", "Release notes"].filter(
+    (subject) => subject.toLowerCase().includes(query.trim().toLowerCase())
+  );
+
+  return (
+    <WorkspaceSection layout="surface">
+      <WorkspaceHeader>
+        <div className="flex items-center gap-2">
+          <Text size="body" weight="medium">
+            Inbox
+          </Text>
+          <Text as="span" size="caption" tone="muted">
+            {matches.length}
+          </Text>
+          <InputGroup chrome="toolbar" className="ms-auto max-w-48 min-w-0">
+            <Input
+              aria-label="Search sample messages"
+              chrome="attached"
+              onChange={(event) => {
+                setQuery(event.target.value);
+              }}
+              placeholder="Search"
+              value={query}
+            />
+          </InputGroup>
+        </div>
+      </WorkspaceHeader>
+      <div className="px-2 pb-2">
+        {matches.map((subject) => (
+          <Button
+            aria-current={selected === subject}
+            fullWidth
+            key={subject}
+            onClick={() => {
+              setSelected(subject);
+            }}
+            size="auto"
+            variant="ghost"
+          >
+            {subject}
+          </Button>
+        ))}
+        {matches.length === 0 && (
+          <Text className="m-2" size="sm" tone="muted">
+            No matching messages
+          </Text>
+        )}
+      </div>
+    </WorkspaceSection>
+  );
+};
+
 export const SurfaceCompositionShowcase = () => (
   <ShowcaseExampleGrid>
     <div className="@2xl:col-span-2">
-      <ShowcaseExample label="Workspace panel with header tray">
-        <WorkspaceSection layout="surface">
-          <WorkspaceHeader>
-            <div className="flex items-center gap-2">
-              <InputGroup chrome="toolbar" className="min-w-0 flex-1">
-                <Input
-                  aria-label="Sample panel search"
-                  chrome="attached"
-                  placeholder="Search"
-                />
-              </InputGroup>
-              <Button chrome="toolbar" variant="secondary">
-                <Icon aria-hidden icon={Refresh01Icon} />
-                Refresh
-              </Button>
-            </div>
-          </WorkspaceHeader>
-          <div className="px-2 pb-2">
-            <Surface padding="compact">
-              <div className="p-4">
-                <Text weight="medium">Section</Text>
-                <Text size="sm" tone="muted">
-                  Groups related content below the tray.
-                </Text>
-              </div>
-              <Surface chrome="inset" variant="detail">
-                <Text size="sm">Detail sits 8px inside its Section.</Text>
-              </Surface>
-            </Surface>
-          </div>
-        </WorkspaceSection>
+      <ShowcaseExample label="Workspace header and row selection">
+        <WorkspaceExample />
       </ShowcaseExample>
     </div>
     <ShowcaseExample label="Section with detail">
@@ -255,22 +282,20 @@ export const TypographyShowcase = () => (
       ))}
     </div>
     <ShowcaseRow label="Headings">
-      <Text as="h3" size="title" weight="medium">
-        Welcome back
+      <Text size="title" weight="medium">
+        Preferences
       </Text>
-      <Text as="h3" size="lg" weight="medium">
-        Workspace heading
+      <Text size="body" weight="medium">
+        Date and time
       </Text>
     </ShowcaseRow>
     <ShowcaseRow label="Dense text">
-      <Text size="sm" weight="medium">
-        Item title
-      </Text>
-      <Text size="sm" tone="muted">
+      <Text size="sm">Item title</Text>
+      <Text size="caption" tone="muted">
         Supporting text
       </Text>
-      <Text size="caption" tone="muted">
-        Metadata
+      <Text size="micro" tone="muted">
+        Sidebar count
       </Text>
     </ShowcaseRow>
     <ShowcaseRow label="Truncation">

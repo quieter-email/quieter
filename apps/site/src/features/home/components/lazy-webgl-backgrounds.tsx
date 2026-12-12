@@ -20,7 +20,7 @@ export const HomeAtmosphericBackground = (
   props: ComponentProps<typeof AtmosphericBackground>
 ) => (
   <Suspense fallback={<CanvasFallback />}>
-    <AtmosphericBackground {...props} />
+    <AtmosphericBackground dpr={1} maxFps={30} {...props} />
   </Suspense>
 );
 

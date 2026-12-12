@@ -9,8 +9,8 @@ The catalog below describes each family's design job. Variant names are examples
 | Family | Existing owner | Decision rule |
 | --- | --- | --- |
 | Actions and navigation-shaped actions | `Button`, `LinkButton`, `buttonVariants` | Use action semantics for mutation and link semantics for navigation |
-| Static shade groups | `Surface`, `surfaceVariants` | Use Panel, Section, or Detail by hierarchy |
-| Main app panel and header | `WorkspaceSection`, `WorkspaceHeader` | Own responsive gutters, panel clipping, and the header tray |
+| Static information group | `Surface`, `surfaceVariants` | Use Section or Detail where grouping needs a fill |
+| Main app panel and header | `WorkspaceSection`, `WorkspaceHeader` | Own responsive gutters, clipping, the open desktop header and mobile inset |
 | Side panel and sliding dock | `WorkspaceSidebar`, `WorkspaceDock` | Own sibling geometry and coordinated width motion |
 | Settings | Shared `settings-layout` exports and app anchor adapter | Own grouped rows, padding, label/action alignment, and settings search anchors |
 | Ordinary text | `Text` | Own repeated type, weight, color, and truncation |
@@ -64,7 +64,7 @@ The catalog below describes each family's design job. Variant names are examples
 | Settings or command result | Existing `result` recipe and active state |
 | Inline editable title | Existing `inline-edit` only for its actual inline-edit interaction |
 
-The default button is 32px high with 13px text. The default icon-button box is 32px, with a 16px icon. `sm`, `xs`, `field`, `text`, icon sizes, and `auto` exist for different density needs. Do not change a screen's density by selecting smaller controls just to solve a radius defect.
+The default button is 32px high with 13px text. Use `sm` or `icon-sm` for compact header actions, with a 28px target and 14px icon. Keep the default 32px target and 16px icon where the control needs the space. `sm`, `xs`, `field`, `text`, icon sizes, and `auto` exist for different density needs. Do not change a screen's density by selecting smaller controls just to solve a radius defect.
 
 Use `size="auto"` for multiline actions. `pending` on a normal button preserves its width while showing progress. It is useful for an actual action that must complete. It is not a reason to add a spinner to every boolean preference.
 
@@ -100,7 +100,7 @@ Follow the action's consequence, not whether its verb sounds negative. A destruc
 
 Inputs use the field and size APIs. They do not need an extra bordered wrapper unless the shared compound control owns it. Use `Input chrome="attached"` and an attached select inside `InputGroup` for one mailbox address control.
 
-The group owns the fill, outline, outer corners, and compound focus/error state. Children own editing. Avoid double outlines, tiny rounded seams, doubled padding, and two independently rounded halves. The control's painted focus follows the whole shape.
+The group owns the fill, outer corners and validation boundary. Focus on an attached text field outlines the group. Tab to a neighboring button and only that button should have a ring. Avoid small rounded seams and duplicated padding.
 
 Use `chrome="ghost"` for the established inline editor interaction, not to make an ordinary field disappear. Keep read-only and disabled behavior distinct. A field's disabled state must not look like a placeholder for missing data.
 
@@ -124,11 +124,9 @@ Read current foreground pairs in light themes. A shared category or theme correc
 
 ## Focus and overlay behavior
 
-Use discreet existing 1px keyboard indicators. Do not add 2px or 4px rings and offset halos everywhere. Do not globally remove outlines or focus visibility.
+Follow the guide's [keyboard focus contract](../../../../docs/design-system.md#keyboard-focus). The product root mounts `FocusIndicators` once. Let the shared control choose the 2px blue outline or the contrasting foreground on a filled primary toolbar button. Prefer the inset variant at a clipping boundary. Keep the visible edge complete in forced colors.
 
-Opening a dialog does not justify drawing an oversized ring around the default element. Preserve focus entry, focus containment, Escape, return focus, and a visible keyboard route. Shared editor frames may distinguish pointer entry from Tab navigation. Do not duplicate that tracking in every consumer.
-
-Inputs can match `:focus-visible` even after pointer interaction. Inspect the actual component behavior before declaring a dialog autofocus issue fixed by deleting its ring. A compound editor may signal focus at the container rather than every inner token.
+Test pointer entry, typing, Tab, Shift+Tab and arrow keys. Clicking an editable field should show a caret with no ring. Keyboard navigation should show exactly one indicator, including on a row action, menu item, toggle or compound field. Preserve dialog focus entry, containment, Escape and return to the opener. Keep the active item visible during scrolling and transitions.
 
 Use a concise accessible label and shared tooltip for every icon-only action. Decorative icons are hidden from assistive technology. Disabled tooltips may need the existing wrapper pattern. Tooltips and anchored popups use `popover` fill on current main, with shared elevation and subtle edge treatment.
 

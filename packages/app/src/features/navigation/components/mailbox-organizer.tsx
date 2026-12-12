@@ -15,8 +15,9 @@ export const MailboxOrganizer = (props: MailboxOrganizerProps) => {
           <MailSubviewHeader
             onOpenSidebar={props.onOpenSidebar}
             title="Organize mailbox"
+            titleSize="title"
           />
-          <Text className="mt-2" tone="muted">
+          <Text className="mt-2" size="sm" tone="muted">
             Automatically organize incoming mail with rules that run in order.
           </Text>
         </div>

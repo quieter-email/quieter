@@ -35,6 +35,7 @@ export const ReminderDetails = ({
           onCheckedChange={() => {
             change.mutate({ kind: "complete" });
           }}
+          variant="completion"
         >
           <CheckboxIndicator />
         </Checkbox>

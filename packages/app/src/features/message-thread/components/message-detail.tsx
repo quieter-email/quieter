@@ -14,6 +14,7 @@ import type { ReactNode } from "react";
 
 type MessageDetailProps = {
   activeMailbox: MailboxCategory;
+  reader?: MessageViewProps["reader"];
   detailOnly?: boolean;
   showDesktopBack?: boolean;
   composeDemoMode?: boolean;
@@ -39,6 +40,7 @@ type MessageDetailProps = {
 
 export const MessageDetail = ({
   activeMailbox,
+  reader,
   detailOnly,
   showDesktopBack,
   composeDemoMode,
@@ -88,6 +90,7 @@ export const MessageDetail = ({
     messageContent = (
       <MessageView
         activeMailbox={activeMailbox}
+        reader={reader}
         mixedScope={mixedScope}
         detailOnly={detailOnly}
         showDesktopBack={showDesktopBack}

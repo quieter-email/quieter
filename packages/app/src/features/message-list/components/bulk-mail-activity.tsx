@@ -501,9 +501,7 @@ const BulkMailActivityOverview = ({
           return (
             <li key={job.id}>
               <div
-                className={cn("rounded-md outline-hidden", {
-                  "ring-1 ring-ring": isFocused,
-                })}
+                className="rounded-md outline-hidden"
                 data-bulk-job-id={job.id}
                 tabIndex={isFocused ? -1 : undefined}
               >

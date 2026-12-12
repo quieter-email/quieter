@@ -35,33 +35,33 @@ export const MailListRowsShowcase = () => (
   <div className="@container space-y-px">
     <div
       className={mailListRowFrameVariants({
-        accent: "yellow",
         layout: "stacked",
       })}
     >
       <MailListRowDetails
-        inset="balanced"
+        important
+        inset="list"
         layout="stacked"
-        metadata={<MailListRowMetadata attachmentCount={2} messageCount={1} />}
-        sender="Nora Patel"
-        senderEmail="nora@example.test"
-        subject="The updated project files are ready for your review"
-        subjectTrailing={
-          <Pill chrome="outline" shape="round" size="xs" tone="blue">
+        labels={
+          <Pill chrome="dot" shape="round" size="xs" tone="blue">
             Work
           </Pill>
         }
+        messageCount={2}
+        sender="Nora Patel"
+        senderEmail="nora@example.test"
+        subject="The updated project files are ready for your review"
         timestamp="10:42"
         unread
       />
     </div>
     <div
       className={mailListRowFrameVariants({
-        accent: "yellow",
         layout: "adaptive",
       })}
     >
       <MailListRowDetails
+        important
         actions={
           <IconButtonTooltip label="Mark conversation Done">
             <Button
@@ -93,8 +93,14 @@ export const MailListRowsShowcase = () => (
             Team
           </Pill>
         }
-        inset="balanced"
+        inset="list"
         layout="adaptive"
+        preview="The draft and estimate are attached."
+        labels={
+          <Pill chrome="dot" shape="round" size="xs" tone="purple">
+            Projects
+          </Pill>
+        }
         metadata={
           <MailListRowMetadata
             attachmentCount={2}

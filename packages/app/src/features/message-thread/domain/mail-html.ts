@@ -143,7 +143,8 @@ const getPlainText = (root: Element): string | undefined => {
 };
 
 export const splitQuotedText = (
-  text: string
+  text: string,
+  { preserveQuoteOnly = true } = {}
 ): { body: string; quoted?: string } => {
   const lines = text.replaceAll("\r\n", "\n").split("\n");
   let quoteStart = lines.length;
@@ -182,7 +183,7 @@ export const splitQuotedText = (
       ? attributionStart
       : quoteStart;
   const body = lines.slice(0, splitAt).join("\n").trimEnd();
-  if (body === "") {
+  if (body === "" && preserveQuoteOnly) {
     return { body: text };
   }
 

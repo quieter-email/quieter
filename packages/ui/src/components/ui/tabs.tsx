@@ -31,17 +31,28 @@ export const TabsList = ({
 
 export const TabsTab = ({
   className,
+  variant = "default",
   ...props
-}: ComponentPropsWithoutRef<typeof TabsPrimitive.Tab>) => (
+}: ComponentPropsWithoutRef<typeof TabsPrimitive.Tab> & {
+  variant?: "default" | "compact" | "plain";
+}) => (
   <TabsPrimitive.Tab
     className={cn(
-      "relative isolate inline-flex min-h-8 min-w-0 items-center justify-center gap-2 rounded-md px-3 text-body-sm font-normal text-muted-fg focus-visible:ring-1 focus-visible:ring-ring focus-visible:outline-hidden data-active:font-medium data-active:text-fg data-disabled:pointer-events-none data-disabled:opacity-50",
+      "relative isolate inline-flex min-w-0 items-center justify-center gap-2 font-normal text-muted-fg focus-visible:ring-1 focus-visible:ring-ring focus-visible:outline-hidden data-active:font-medium data-active:text-fg data-disabled:pointer-events-none data-disabled:opacity-50",
+      {
+        "min-h-7 rounded-sm px-1.5 text-caption hover:text-fg":
+          variant === "plain",
+        "min-h-7 rounded-sm px-2.5 text-caption": variant === "compact",
+        "min-h-8 rounded-md px-3 text-body-sm": variant === "default",
+      },
       className
     )}
     {...props}
     render={(tabProps, state) => (
       <button {...tabProps} type="button">
-        {state.active && <SelectionIndicator layoutId="selection" />}
+        {state.active && variant !== "plain" && (
+          <SelectionIndicator layoutId="selection" />
+        )}
         {tabProps.children}
       </button>
     )}

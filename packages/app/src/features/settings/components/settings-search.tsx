@@ -232,7 +232,7 @@ export const SettingsSearch = ({
       </output>
       <div
         aria-label="Settings search results"
-        className="divide-y divide-border"
+        className="space-y-1"
         id={listId}
         ref={listRef}
         // oxlint-disable-next-line jsx-a11y/prefer-tag-over-role -- The search field retains focus while browsing results.
@@ -256,7 +256,9 @@ export const SettingsSearch = ({
             variant="result"
           >
             <span>
-              <span className="block text-body">{entry.title}</span>
+              <span className="block text-body-sm font-normal">
+                {entry.title}
+              </span>
               <span className="mt-1 block text-caption text-muted-fg">
                 {entry.scope === "personal" ? "Personal / " : ""}
                 {entry.description}

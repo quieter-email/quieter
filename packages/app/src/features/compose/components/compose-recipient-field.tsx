@@ -1,5 +1,6 @@
 "use client";
 
+import { ArrowDown01Icon } from "@hugeicons/core-free-icons";
 import type { ComposeDialogController } from "@quieter/app/features/compose/components/use-compose-dialog-controller";
 import {
   extractMailAddress,
@@ -8,11 +9,14 @@ import {
 } from "@quieter/mail/compose/schema";
 import { parseSender } from "@quieter/mail/thread-list";
 import { AutocompleteField } from "@quieter/ui/autocomplete";
+import { Button } from "@quieter/ui/button";
 import {
   ComposerContextChip,
   ComposerFieldRow,
   ComposerInputGroup,
 } from "@quieter/ui/composer-chrome";
+import { Icon } from "@quieter/ui/icon";
+import { Text } from "@quieter/ui/text";
 import type { ComponentProps, ReactNode } from "react";
 import { useRef, useState } from "react";
 
@@ -30,6 +34,7 @@ type RecipientFieldName = "bcc" | "cc" | "to";
 const recipientFieldNames = ["to", "cc", "bcc"] as const;
 
 const RecipientInput = ({
+  inline,
   onValueChange,
   otherFields,
   suggestionScope,
@@ -39,11 +44,13 @@ const RecipientInput = ({
   ComponentProps<typeof AutocompleteField>,
   "aria-invalid" | "disabled" | "onBlur" | "placeholder" | "value"
 > & {
+  inline?: boolean;
   onValueChange: (value: string) => void;
   otherFields: readonly string[];
   suggestionScope: RecipientSuggestionScope | null;
 }) => {
   const inputRef = useRef<HTMLInputElement>(null);
+  const [editingRecipients, setEditingRecipients] = useState(false);
   const [editing, setEditing] = useState<{
     input: string;
     value: string;
@@ -107,6 +114,47 @@ const RecipientInput = ({
     return true;
   };
 
+  const [onlyRecipient] = recipients;
+  if (
+    inline === true &&
+    !editingRecipients &&
+    !input &&
+    recipients.length === 1 &&
+    onlyRecipient &&
+    !findInvalidMailAddresses(onlyRecipient).length
+  ) {
+    const address = extractMailAddress(onlyRecipient);
+    const name =
+      address === onlyRecipient ? undefined : parseSender(onlyRecipient).name;
+    return (
+      <div className="flex min-w-0 flex-1 items-center gap-1">
+        <Button
+          aria-label={`Edit recipients, ${onlyRecipient}`}
+          className="-ms-2 min-w-0 shrink"
+          data-compose-recipient-field
+          disabled={props.disabled}
+          onClick={() => {
+            setEditingRecipients(true);
+          }}
+          size="xs"
+          title={onlyRecipient}
+          type="button"
+          variant="ghost"
+        >
+          <Text as="span" size="caption" truncate>
+            {name || address}
+          </Text>
+          <Icon aria-hidden icon={ArrowDown01Icon} />
+        </Button>
+        {name ? (
+          <Text as="span" size="micro" title={address} tone="muted" truncate>
+            {address}
+          </Text>
+        ) : null}
+      </div>
+    );
+  }
+
   return (
     <ComposerInputGroup>
       {recipients.map((recipient, index) => {
@@ -125,12 +173,13 @@ const RecipientInput = ({
             onRemove={() => {
               removeRecipient(index);
             }}
-            surface="field"
           />
         );
       })}
       <AutocompleteField
         {...props}
+        // oxlint-disable-next-line jsx-a11y/no-autofocus -- Focus the input when the recipient summary is opened.
+        autoFocus={editingRecipients}
         chrome="composer-token"
         inputRef={inputRef}
         onBlur={(event) => {
@@ -235,6 +284,7 @@ const RecipientInput = ({
           );
         }}
         open={completion !== null}
+        placeholder={recipients.length ? undefined : props.placeholder}
         spellCheck={false}
         suggestions={suggestions.map(({ email, name }) =>
           name?.trim()
@@ -251,6 +301,7 @@ export const ComposeRecipientField = ({
   disabled,
   form,
   handleUserDraftChange,
+  inline,
   label,
   name,
   placeholder,
@@ -260,6 +311,7 @@ export const ComposeRecipientField = ({
 }: Pick<ComposeDialogController, "form" | "handleUserDraftChange"> & {
   "data-compose-recipient-field"?: boolean;
   disabled?: boolean;
+  inline?: boolean;
   label: string;
   name: RecipientFieldName;
   placeholder?: string;
@@ -287,6 +339,7 @@ export const ComposeRecipientField = ({
                 {...inputProps}
                 aria-invalid={!!error}
                 disabled={disabled}
+                inline={inline}
                 onBlur={() => {
                   field.handleBlur();
                 }}

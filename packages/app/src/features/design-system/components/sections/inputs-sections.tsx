@@ -620,6 +620,9 @@ export const ChoiceControlsShowcase = () => {
         <Checkbox aria-label="Unavailable selection" disabled>
           <CheckboxIndicator />
         </Checkbox>
+        <Checkbox aria-label="Mark complete" variant="completion">
+          <CheckboxIndicator />
+        </Checkbox>
       </ShowcaseRow>
       <ShowcaseRow label="Radio cards">
         <div className="w-full max-w-md">
@@ -819,6 +822,7 @@ export const ComposerFieldsShowcase = () => {
               <ComposerContextChip
                 icon={<Icon aria-hidden icon={Mail01Icon} size={12} />}
                 label="Planning the autumn release"
+                surface="inline"
                 onRemove={() => {
                   setShowPromptContext(false);
                 }}

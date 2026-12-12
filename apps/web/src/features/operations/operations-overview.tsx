@@ -468,7 +468,7 @@ const CurrentTotals = ({
           {totals.map(({ caption, label, value }) => (
             <div className="min-w-0 space-y-1" key={label}>
               <dt className="text-caption text-muted-fg">{label}</dt>
-              <dd className="text-metric tabular-nums">
+              <dd className="text-title-sm tabular-nums">
                 {value === undefined && failed ? (
                   <Text as="span" size="caption" tone="muted">
                     Unavailable

@@ -2,17 +2,27 @@ import { isMessageUnread } from "./messages";
 import type { MessageListItem } from "./messages";
 import { extractSenderEmail } from "./sender-avatar";
 
-const compactMessageDateFormatter = new Intl.DateTimeFormat(undefined, {
-  dateStyle: "medium",
-  timeStyle: "short",
-});
-const fullMessageDateFormatter = new Intl.DateTimeFormat(undefined, {
-  dateStyle: "long",
-  timeStyle: "short",
-});
-const messageListTimeFormatter = new Intl.DateTimeFormat(undefined, {
-  timeStyle: "short",
-});
+type MessageTimeFormat = "12h" | "24h";
+const messageTimeFormatters = new Map<string, Intl.DateTimeFormat>();
+
+const getMessageTimeFormatter = (
+  timeFormat?: MessageTimeFormat,
+  dateStyle?: "medium" | "long"
+) => {
+  const key = `${timeFormat}:${dateStyle}`;
+  let formatter = messageTimeFormatters.get(key);
+  if (!formatter) {
+    formatter = new Intl.DateTimeFormat(undefined, {
+      dateStyle,
+      hour12: timeFormat === "12h" ? true : undefined,
+      hourCycle: timeFormat === "24h" ? "h23" : undefined,
+      timeStyle: "short",
+    });
+    messageTimeFormatters.set(key, formatter);
+  }
+  return formatter;
+};
+
 const messageListCurrentYearDateFormatter = new Intl.DateTimeFormat(undefined, {
   day: "numeric",
   month: "short",
@@ -48,23 +58,24 @@ export const getParsedMessageDate = (
 
 export const formatMessageDate = (
   message: MessageDateSource,
-  format: "compact" | "full"
+  format: "compact" | "full",
+  timeFormat?: MessageTimeFormat
 ): string => {
   const parsed = getParsedMessageDate(message);
   if (parsed === null) {
     return "";
   }
 
-  return (
-    format === "compact"
-      ? compactMessageDateFormatter
-      : fullMessageDateFormatter
+  return getMessageTimeFormatter(
+    timeFormat,
+    format === "compact" ? "medium" : "long"
   ).format(parsed);
 };
 
 export const formatMessageListDate = (
   message: MessageDateSource,
-  referenceDate = new Date()
+  referenceDate = new Date(),
+  timeFormat?: MessageTimeFormat
 ): string => {
   const parsed = getParsedMessageDate(message);
   if (!parsed) {
@@ -78,7 +89,7 @@ export const formatMessageListDate = (
     parsed.getDate() === referenceDate.getDate();
 
   if (isToday) {
-    return messageListTimeFormatter.format(parsed);
+    return getMessageTimeFormatter(timeFormat).format(parsed);
   }
 
   return (

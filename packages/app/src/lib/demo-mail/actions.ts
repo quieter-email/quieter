@@ -13,13 +13,8 @@ import type { MailCommand } from "@quieter/mail/data-plane";
 import { isMailSnoozeLiveStatus } from "@quieter/mail/snooze";
 import type { MailSnoozeCommand, MailSnoozeState } from "@quieter/mail/snooze";
 import { getUnsubscribeKey } from "@quieter/mail/unsubscribe";
-import type { QueryClient } from "@tanstack/react-query";
 
 import type { MailSnoozeAttempt } from "../../features/mailbox/domain/mail-snooze";
-import {
-  getCachedInboxContents,
-  notifyInboxCleared,
-} from "../mail/inbox-query/inbox-cleared";
 import { saveDemoComposeFiles } from "./compose-files";
 
 export type DemoMessageStore = {
@@ -90,8 +85,7 @@ export const reconcileDemoSnoozes = ({
 export const createDemoActions = (
   store: DemoSnoozeStore,
   invalidate: () => Promise<void>,
-  placementScope: MailboxActions["placementScope"] = "personal",
-  queryClient?: QueryClient
+  placementScope: MailboxActions["placementScope"] = "personal"
 ): MailboxActions => {
   const applySnooze = async (
     threadIds: string[],
@@ -258,9 +252,6 @@ export const createDemoActions = (
     const selected = new Set(ids);
     const update = getMailCommandUpdater(command);
     if (command.kind === "move" || command.kind === "set-placement") {
-      const hadInboxMail =
-        queryClient !== undefined &&
-        getCachedInboxContents(queryClient, store.mailboxId) === "has-mail";
       store.updateSnoozes(({ messages, snoozes }) => {
         const affectedThreads = new Set<string>();
         const nextMessages = messages.flatMap((message) => {
@@ -300,9 +291,6 @@ export const createDemoActions = (
         };
       });
       await invalidate();
-      if (queryClient !== undefined && hadInboxMail) {
-        notifyInboxCleared(queryClient, store.mailboxId);
-      }
       return;
     }
     store.updateMessages((messages) =>

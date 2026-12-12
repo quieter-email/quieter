@@ -653,8 +653,7 @@ export const createDemoMailboxActions = (
     async () => {
       await invalidateSandboxMail(queryClient, mailboxId);
     },
-    "personal",
-    queryClient
+    "personal"
   );
 
 const composeActions = createDemoComposeActions({

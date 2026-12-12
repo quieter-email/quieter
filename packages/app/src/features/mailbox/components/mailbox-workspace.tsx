@@ -606,6 +606,7 @@ const useMailboxWorkspaceActions = ({
     void setMailboxSearch({
       messageId: null,
       query: normalizedQuery === "" ? null : normalizedQuery,
+      view: view === "today" ? "inbox" : view,
     });
   };
 
@@ -638,6 +639,7 @@ const useMailboxWorkspaceActions = ({
     void setMailboxSearch({
       mailbox:
         resolvedView === "all-inboxes" ||
+        resolvedView === "today" ||
         resolvedView === "labels" ||
         resolvedView === "rules" ||
         resolvedView === "actions"

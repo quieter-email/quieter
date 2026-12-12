@@ -93,6 +93,7 @@ export const createHeldSendDatabase = async () => {
         "rawObjectBucket" text NOT NULL,
         "rawObjectKey" text NOT NULL,
         "rawObjectProvider" text NOT NULL,
+        "replySourceMessageId" text,
         "requestHash" text NOT NULL,
         "restoredDraftId" text,
         "sendAt" timestamptz NOT NULL,

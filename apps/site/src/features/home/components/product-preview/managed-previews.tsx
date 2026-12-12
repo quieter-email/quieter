@@ -45,29 +45,29 @@ const CodeToken = ({
 
 export const SendCodePreview = () => (
   <div className="flex min-w-0 flex-col">
-    <div className="flex gap-5 border-b border-border px-5 py-3 text-body-sm md:px-6 md:py-4">
+    <div className="px-5 pt-5 text-body-sm md:px-6 md:pt-6">
       <span className="text-fg">Send with JavaScript</span>
     </div>
-    <pre className="overflow-hidden p-5 font-mono text-body-sm/5 text-muted-fg md:p-6 md:text-body/6 lg:text-body-sm/5.5">
+    <pre className="p-5 font-mono text-caption/5 wrap-anywhere whitespace-pre-wrap text-muted-fg md:px-6 lg:text-body-sm/5.5">
       <code>
         <CodeToken tone="keyword">await</CodeToken>{" "}
-        <CodeToken tone="call">fetch</CodeToken>(
+        <CodeToken tone="call">fetch</CodeToken>({"\n  "}
         <CodeToken tone="string">
           &quot;https://quieter.email/api/send&quot;
         </CodeToken>
         {
-          ', {\n  method: "POST",\n  headers: {\n    Authorization: "Bearer " + apiKey,\n    "Quieter-Version": "2026-10",\n    "Content-Type": "application/json",\n    "Idempotency-Key": orderId,\n  },\n  body: JSON.stringify({\n    from: '
+          ',\n  {\n    method: "POST",\n    headers: {\n      Authorization: "Bearer " + apiKey,\n      "Quieter-Version": "2026-10",\n      "Content-Type": "application/json",\n      "Idempotency-Key": orderId,\n    },\n    body: JSON.stringify({\n      from: '
         }
         <CodeToken tone="string">
           &quot;Acme &lt;hello@acme.com&gt;&quot;
         </CodeToken>
-        {",\n    to: "}
+        {",\n      to: "}
         <CodeToken tone="string">&quot;maya@example.com&quot;</CodeToken>
-        {",\n    subject: "}
+        {",\n      subject: "}
         <CodeToken tone="string">&quot;Your receipt&quot;</CodeToken>
-        {",\n    text: "}
+        {",\n      text: "}
         <CodeToken tone="string">&quot;Your receipt is ready.&quot;</CodeToken>
-        {",\n  }),\n});"}
+        {",\n    }),\n  }\n);"}
       </code>
     </pre>
   </div>
@@ -84,6 +84,9 @@ const deliveryRecipients = [
   { address: "sam@northwind.io", status: "Images loaded", tone: "blue" },
   { address: "jo@old-domain.net", status: "Bounced, blocked", tone: "orange" },
   { address: "lee@studio.co", status: "Delivered", tone: "green" },
+  { address: "alex@example.com", status: "Delivered", tone: "green" },
+  { address: "jon@example.com", status: "Images loaded", tone: "blue" },
+  { address: "mara@example.com", status: "Delivered", tone: "green" },
 ] satisfies { address: string; status: string; tone: StatusTone }[];
 
 export const DeliveryPreview = () => (
@@ -92,16 +95,13 @@ export const DeliveryPreview = () => (
       <span className="text-fg">Delivery</span>
       <span className="text-muted-fg">Last 24 hours</span>
     </div>
-    <div className="grid grid-cols-3 gap-2 px-2 pb-2">
+    <div className="mx-2 grid grid-cols-3 gap-2 rounded-md bg-section px-3 py-3.5">
       {deliveryStats.map((stat) => (
-        <div
-          className="flex min-w-0 flex-col gap-1 rounded-lg bg-section px-4 py-3.5"
-          key={stat.value}
-        >
+        <div className="flex min-w-0 flex-col gap-1" key={stat.value}>
           <span className="truncate text-caption text-muted-fg">
             <ResponsiveCopy {...stat.label} />
           </span>
-          <span className="text-title-md text-fg tabular-nums lg:text-title-sm">
+          <span className="text-title-sm text-fg tabular-nums">
             {stat.value}
           </span>
         </div>
@@ -111,10 +111,9 @@ export const DeliveryPreview = () => (
       {deliveryRecipients.map((recipient, index) => (
         <li
           className={cn(
-            "flex min-w-0 items-center justify-between gap-3 rounded-md px-4 py-2.5",
+            "flex min-w-0 items-center justify-between gap-3 px-4 py-2.5",
             {
-              "bg-section": index === 1,
-              "home-wide": index === deliveryRecipients.length - 1,
+              "home-wide": index >= 3,
             }
           )}
           key={recipient.address}
@@ -142,12 +141,9 @@ export const KeyValueListPreview = ({
   }[];
 }) => (
   <ul className="flex flex-col gap-0.5">
-    {rows.map((row, index) => (
+    {rows.map((row) => (
       <li
-        className={cn(
-          "flex min-w-0 items-center justify-between gap-3 rounded-md px-3.5 py-2.5",
-          { "bg-section": index === 0 }
-        )}
+        className="flex min-w-0 items-center justify-between gap-3 py-2.5"
         key={row.key}
       >
         <span

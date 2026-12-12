@@ -36,7 +36,6 @@ import { useRef } from "react";
 import type { ReactNode } from "react";
 
 import {
-  SIDEBAR_MAIL,
   SIDEBAR_SECTIONS,
   groupSidebarEntries,
   orderSidebarEntries,
@@ -337,8 +336,7 @@ export const SidebarCustomizeDialog = ({
                               index={itemIndex}
                               nested={itemIndex > primary.length}
                               trailing={
-                                item !== null &&
-                                section.id === SIDEBAR_MAIL &&
+                                item?.countable === true &&
                                 onSetCounts !== undefined && (
                                   <SidebarCountSelect
                                     label={`Count for ${item.label}`}

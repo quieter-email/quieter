@@ -3,7 +3,7 @@
   "private": true,
   "type": "module",
   "sideEffects": [
-    "./src/product-radius.css",
+    "./src/product-theme.css",
     "./src/styles.css"
   ],
   "exports": {
@@ -162,6 +162,7 @@
     "./features/message-thread/components/use-message-view": "./src/features/message-thread/components/use-message-view.tsx",
     "./features/message-thread/domain/mail-html": "./src/features/message-thread/domain/mail-html.ts",
     "./features/motion/app-motion": "./src/features/motion/app-motion.ts",
+    "./features/motion/mail-layout-region": "./src/features/motion/mail-layout-region.tsx",
     "./features/navigation/components/mail-sidebar": "./src/features/navigation/components/mail-sidebar.tsx",
     "./features/navigation/components/mailbox-organizer": "./src/features/navigation/components/mailbox-organizer.tsx",
     "./features/navigation/components/mailbox-organizer-state": "./src/features/navigation/components/mailbox-organizer-state.tsx",
@@ -343,7 +344,7 @@
     "./route-search": "./src/route-search.ts",
     "./runtime": "./src/runtime.ts",
     "./session-user": "./src/session-user.ts",
-    "./product-radius.css": "./src/product-radius.css",
+    "./product-theme.css": "./src/product-theme.css",
     "./styles.css": "./src/styles.css",
     "./features/calendar/components/calendar-workspace": "./src/features/calendar/components/calendar-workspace.tsx",
     "./features/calendar/domain/calendar-preview": "./src/features/calendar/domain/calendar-preview.ts",

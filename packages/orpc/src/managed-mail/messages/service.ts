@@ -25,6 +25,7 @@ import type {
 } from "@quieter/mail/data-plane";
 import {
   MAILBOX_LABELS,
+  getLatestConversationMessageId,
   getMailConversationFolder,
 } from "@quieter/mail/messages";
 import type {
@@ -541,6 +542,13 @@ const projectManagedThreadAnchors = async (
           threadHasIncoming: members.some(
             (member) =>
               member.direction === "inbound" && member.mailboxState !== "draft"
+          ),
+          threadLatestMessageId: getLatestConversationMessageId(
+            members.map((member) => ({
+              id: member.id,
+              internalDate: String(member.sentAt.getTime()),
+              labelIds: getManagedSystemLabelIds(member),
+            }))
           ),
           threadUnreadMessageIds: members
             .filter(

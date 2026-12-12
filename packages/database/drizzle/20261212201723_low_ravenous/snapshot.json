@@ -1,0 +1,42 @@
+{
+  "type": "diff",
+  "version": "10",
+  "dialect": "postgres",
+  "id": "4b41e3f1-4af6-42a5-8f50-02e1e3d9842e",
+  "prevIds": ["4863e05b-26b0-4741-a67b-550dd88ab73d"],
+  "footprints": [
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "scheduledMailSend",
+        "replySourceMessageId"
+      ],
+      "writes": [
+        "s|col|public.scheduledMailSend.replySourceMessageId",
+        "n|col|public.scheduledMailSend.replySourceMessageId",
+        "e|col|public.scheduledMailSend.replySourceMessageId"
+      ],
+      "reads": ["n|tbl|public.scheduledMailSend", "n|sch|public"]
+    }
+  ],
+  "deltas": [
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "scheduledMailSend",
+        "name": "replySourceMessageId",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    }
+  ]
+}

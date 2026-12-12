@@ -1,4 +1,4 @@
-import { Attachment01Icon, Mail01Icon } from "@hugeicons/core-free-icons";
+import { Add01Icon, Mail01Icon } from "@hugeicons/core-free-icons";
 import { MAX_CHAT_CONTEXT_MESSAGES } from "@quieter/ai/chat-context";
 import type { ChatContextItem } from "@quieter/app/features/chat/components/chat-composer";
 import { parseSender } from "@quieter/app/lib/gmail/message-utils";
@@ -7,6 +7,7 @@ import { messagesQueryOptions } from "@quieter/app/lib/mail/inbox-query/index";
 import { ActionFooter } from "@quieter/ui/action-footer";
 import { Button } from "@quieter/ui/button";
 import { Icon } from "@quieter/ui/icon";
+import { IconButtonTooltip } from "@quieter/ui/icon-button-tooltip";
 import { Input } from "@quieter/ui/input";
 import {
   Popover,
@@ -74,13 +75,17 @@ export const ChatContextPicker = ({
   }
   return (
     <Popover open={open} onOpenChange={setOpen}>
-      <PopoverTrigger
-        disabled={disabled}
-        render={<Button className="-ms-2.25" size="sm" variant="ghost" />}
-      >
-        <Icon aria-hidden icon={Attachment01Icon} />
-        Attach mail
-      </PopoverTrigger>
+      <IconButtonTooltip label="Attach mail">
+        <PopoverTrigger
+          aria-label="Attach mail"
+          disabled={disabled}
+          render={
+            <Button className="-ms-1.75" size="icon-sm" variant="ghost" />
+          }
+        >
+          <Icon aria-hidden icon={Add01Icon} />
+        </PopoverTrigger>
+      </IconButtonTooltip>
       <PopoverContent align="start" data-assistant-panel side="top" size="sm">
         <PopoverTitle>Mail context</PopoverTitle>
         <div className="mt-2">

@@ -8,7 +8,10 @@ import {
   MoreHorizontalIcon,
 } from "@hugeicons/core-free-icons";
 import { SidebarFooterLinks } from "@quieter/app/features/navigation/components/sidebar-footer-links";
-import { SidebarNavItem } from "@quieter/app/features/navigation/components/sidebar-nav-item";
+import {
+  SidebarMode,
+  SidebarNavItem,
+} from "@quieter/app/features/navigation/components/sidebar-nav-item";
 import type { CalendarAccount, CalendarSummary } from "@quieter/calendar";
 import { ActionFooter } from "@quieter/ui/action-footer";
 import { Button } from "@quieter/ui/button";
@@ -31,7 +34,10 @@ import {
   PopoverTrigger,
 } from "@quieter/ui/popover";
 import { Skeleton } from "@quieter/ui/skeleton";
-import { WorkspaceSidebar } from "@quieter/ui/workspace-sidebar";
+import {
+  WorkspaceSidebar,
+  WorkspaceSidebarButton,
+} from "@quieter/ui/workspace-sidebar";
 import { Link, useLocation } from "@tanstack/react-router";
 import { useState } from "react";
 import type { ComponentProps, ReactNode } from "react";
@@ -229,15 +235,17 @@ const CalendarSidebarContent = ({
       }
     }
   }
+  const mode = close ? "standard" : "expanded";
   const colorPresets = [...calendarColorNames].map(([color, name]) => ({
     color,
     label: `Use ${name} color`,
     value: color,
   }));
   return (
-    <div className="flex min-h-0 flex-1 flex-col gap-5 px-4 py-6">
-      <div className="-my-px flex items-center justify-between px-1">
+    <div className="flex min-h-0 flex-1 flex-col gap-5 px-4 py-6 lg:px-3.5 lg:pt-7 lg:pb-4">
+      <div className="-my-px flex items-center justify-between px-1 lg:px-0">
         <SidebarNavItem
+          entry={{ icon: ArrowLeft01Icon, label: "Back to mail" }}
           nativeButton={false}
           onClick={close}
           render={
@@ -251,7 +259,6 @@ const CalendarSidebarContent = ({
           // oxlint-disable-next-line jsx-a11y/prefer-tag-over-role -- The shared Button renders a native anchor through its render slot.
           role="link"
         >
-          <Icon aria-hidden icon={ArrowLeft01Icon} />
           Back to mail
         </SidebarNavItem>
         {close ? (
@@ -267,10 +274,10 @@ const CalendarSidebarContent = ({
           </IconButtonTooltip>
         ) : null}
       </div>
-      <div className="px-1">
-        <Button
-          // oxlint-disable-next-line shadcn/no-restyle -- Matches the left-aligned Compose action in the mail sidebar.
-          className="w-full justify-start px-4"
+      <div className="px-1 lg:px-0">
+        <WorkspaceSidebarButton
+          mode={mode}
+          treatment="primary"
           disabled={!canCreate}
           onClick={() => {
             onCreate();
@@ -279,11 +286,12 @@ const CalendarSidebarContent = ({
         >
           <Icon aria-hidden icon={Add01Icon} />
           New event
-        </Button>
+        </WorkspaceSidebarButton>
       </div>
       <div className="-mx-2 min-h-0 flex-1 space-y-6 overflow-y-auto">
         <Calendar
           className="mx-auto"
+          density={close ? "default" : "compact"}
           formatters={{
             formatWeekdayName: (weekday) =>
               weekday
@@ -316,13 +324,11 @@ const CalendarSidebarContent = ({
           }}
           selected={selectedDate}
         />
-        <div className="space-y-2 px-3">
+        <div className="space-y-2 px-3 lg:px-2">
           <Popover>
-            <PopoverTrigger
-              render={<Button fullWidth size="sm" variant="secondary" />}
-            >
+            <SidebarNavItem render={<PopoverTrigger />}>
               Calendars
-              <span className="flex h-lh min-w-0 flex-1 items-center justify-end text-caption text-muted-fg tabular-nums">
+              <span className="flex h-lh min-w-0 flex-1 items-center justify-end text-micro text-muted-fg tabular-nums">
                 {isCalendarListPending ? (
                   <>
                     <Skeleton className="h-2.5 w-12" />
@@ -340,7 +346,7 @@ const CalendarSidebarContent = ({
                 )}
               </span>
               <Icon aria-hidden icon={ArrowDown01Icon} />
-            </PopoverTrigger>
+            </SidebarNavItem>
             <PopoverContent align="start" size="sm">
               <PopoverTitle>Calendars</PopoverTitle>
               <div className="mt-3 max-h-96 space-y-4 overflow-y-auto">
@@ -472,23 +478,17 @@ const CalendarSidebarContent = ({
           </Popover>
           {preview ? null : (
             <DropdownMenu>
-              <DropdownMenuTrigger
-                render={
-                  <Button
-                    disabled={pendingConnection !== null}
-                    fullWidth
-                    pending={
-                      pendingConnection?.kind === "add" &&
-                      pendingConnection.source === "sidebar"
-                    }
-                    size="sm"
-                    variant="ghost"
-                  />
+              <SidebarNavItem
+                entry={{ icon: Add01Icon, label: "Add account" }}
+                disabled={pendingConnection !== null}
+                pending={
+                  pendingConnection?.kind === "add" &&
+                  pendingConnection.source === "sidebar"
                 }
+                render={<DropdownMenuTrigger />}
               >
-                <Icon aria-hidden icon={Add01Icon} />
                 Add account
-              </DropdownMenuTrigger>
+              </SidebarNavItem>
               <DropdownMenuContent align="start" size="compact">
                 <DropdownMenuItem
                   disabled={!isConfigured || pendingConnection !== null}
@@ -519,7 +519,7 @@ const CalendarSidebarContent = ({
           )}
         </div>
       </div>
-      <div className="p-1">
+      <div className="p-1 lg:p-0">
         <SidebarFooterLinks onRequestClose={close} />
       </div>
     </div>
@@ -538,6 +538,12 @@ export const CalendarSidebar = ({
     label="Calendar sidebar"
     onMobileOpenChange={onMobileOpenChange}
   >
-    {(close) => <CalendarSidebarContent {...props} close={close} />}
+    {(close) => (
+      <SidebarMode value={close ? "standard" : "expanded"}>
+        <div className="@container flex min-h-0 flex-1 flex-col">
+          <CalendarSidebarContent {...props} close={close} />
+        </div>
+      </SidebarMode>
+    )}
   </WorkspaceSidebar>
 );

@@ -3,6 +3,7 @@
   "private": true,
   "type": "module",
   "sideEffects": [
+    "./src/fonts-swap.css",
     "./src/styles.css"
   ],
   "exports": {
@@ -60,6 +61,8 @@
     "./slider": "./src/components/ui/slider.tsx",
     "./spinner-icon": "./src/components/ui/spinner-icon.tsx",
     "./styles.css": "./src/styles.css",
+    "./focus-indicators": "./src/components/ui/focus-indicators.tsx",
+    "./fonts-swap.css": "./src/fonts-swap.css",
     "./surface": "./src/components/ui/surface.tsx",
     "./switch": "./src/components/ui/switch.tsx",
     "./tabs": "./src/components/ui/tabs.tsx",

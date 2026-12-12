@@ -14,9 +14,11 @@ import {
   useMailboxMessageId,
   useMailboxSearchActions,
   useMailboxThreadId,
+  useOpenMailboxMessage,
 } from "@quieter/app/features/mailbox/components/mailbox-workspace/use-mailbox-route-search";
 import { useRecordRecentConversation } from "@quieter/app/features/mailbox/components/recent-conversations-provider";
 import { MessageList } from "@quieter/app/features/message-list/components/message-list";
+import type { ReaderNavigation } from "@quieter/app/features/message-list/components/message-list-types";
 import { MessageDetail } from "@quieter/app/features/message-thread/components/message-detail";
 import type { MessageViewProps } from "@quieter/app/features/message-thread/components/message-view-types";
 import { ReminderDueStrip } from "@quieter/app/features/reminders/reminder-due-strip";
@@ -34,15 +36,25 @@ import {
   WorkspaceSection,
 } from "@quieter/ui/workspace-section";
 import { useRouter } from "@tanstack/react-router";
-import { useEffect, useLayoutEffect, useMemo, useState } from "react";
-import type { ReactNode } from "react";
+import {
+  useEffect,
+  useEffectEvent,
+  useLayoutEffect,
+  useMemo,
+  useState,
+} from "react";
+import type { ReactNode, RefObject } from "react";
+
+import type { MailReader } from "./use-mail-reading";
 
 export const messagePanelsClassName = cn(
   workspaceGutterClassName,
-  "absolute inset-0 flex min-h-0 min-w-0 flex-col overflow-hidden lg:grid lg:grid-cols-[minmax(20rem,max(34%,405px))_minmax(0,1fr)] lg:grid-rows-[minmax(0,1fr)] lg:pl-(--workspace-gutter)"
+  "absolute inset-0 flex min-h-0 min-w-0 flex-col overflow-hidden lg:grid lg:grid-cols-[min(23rem,44%)_minmax(0,1fr)] lg:grid-rows-[minmax(0,1fr)]"
 );
 
 type MailboxMessagesPanelProps = {
+  reader?: MailReader;
+  searchHandle?: RefObject<(() => void) | null>;
   detailOnly?: boolean;
   headerAddon?: ReactNode;
   mailLayout: MailLayout;
@@ -64,6 +76,8 @@ type MailboxMessagesPanelProps = {
 };
 
 export const MailboxMessagesPanel = ({
+  reader,
+  searchHandle,
   detailOnly = false,
   headerAddon,
   mailLayout,
@@ -84,12 +98,17 @@ export const MailboxMessagesPanel = ({
   senderMailbox,
 }: MailboxMessagesPanelProps) => {
   const recordOpened = useRecordRecentConversation();
-  const onePanelDesktop = mailLayout === "one-panel";
+  const onePanelDesktop =
+    mailLayout === "one-panel" ||
+    reader?.focused === true ||
+    reader?.replyQueue === true ||
+    reader?.proofOpen === true;
   const bulkJobId = useMailboxBulkJobId() ?? null;
   const messageId = useMailboxMessageId() ?? null;
   const threadId = useMailboxThreadId() ?? null;
   const setMailboxSearch = useMailboxSearchActions();
   const router = useRouter();
+  const openMailboxMessage = useOpenMailboxMessage();
   const normalizedSearchQuery = searchQuery.trim();
   const isMessageRouteOpen =
     activeMailbox !== "drafts" && (messageId?.trim() ?? "") !== "";
@@ -98,6 +117,7 @@ export const MailboxMessagesPanel = ({
     activateListMessage,
     flattenedMessages,
     hasMessagePages,
+    isPlaceholderData,
     mixedScope,
     listState,
     loadMoreMessages,
@@ -141,7 +161,10 @@ export const MailboxMessagesPanel = ({
   }, [isMessageRouteOpen, selectedMessage, selectedThreadError]);
 
   useEffect(() => {
+    // The reply queue advances past a missing source. Rewriting the route to
+    // a surviving message here would race that navigation.
     if (
+      reader?.replyQueue !== true &&
       messageId !== null &&
       selectedThreadError === null &&
       selectedMessage !== null &&
@@ -155,13 +178,74 @@ export const MailboxMessagesPanel = ({
         { replace: true }
       );
     }
-  }, [messageId, selectedMessage, selectedThreadError, setMailboxSearch]);
+  }, [
+    messageId,
+    reader?.replyQueue,
+    selectedMessage,
+    selectedThreadError,
+    setMailboxSearch,
+  ]);
+
+  const queue = reader?.queue;
+  const position =
+    queue?.findIndex((entry) => entry.threadId === threadId) ?? -1;
+  const currentEntry = queue?.[position];
+  const queueActionPending =
+    !!currentEntry &&
+    pendingActions.isThreadActionPending(currentEntry.threadId);
+  const finishQueueEntry = async (sent = false) => {
+    if (
+      !queue ||
+      !currentEntry ||
+      !messageId ||
+      reader?.isQueueCurrent?.() !== true
+    ) {
+      return;
+    }
+    const { search } = router.state.location;
+    if (search.mailboxId !== mailboxId || search.view !== "today") {
+      return;
+    }
+    if (
+      search.messageId !== messageId ||
+      search.threadId !== currentEntry.threadId
+    ) {
+      if (
+        sent &&
+        search.threadId !== currentEntry.threadId &&
+        queue.some((entry) => entry.threadId === search.threadId)
+      ) {
+        reader?.onQueueHandled?.(currentEntry.threadId);
+      }
+      return;
+    }
+    const target =
+      queue.at(position + 1) ?? (position > 0 ? queue.at(0) : undefined);
+    const opened = await openMailboxMessage({
+      mailboxId,
+      messageId: target?.anchorMessage.id ?? null,
+      threadId: target?.threadId ?? null,
+      view: "today",
+    });
+    if (!opened || !reader.isQueueCurrent()) {
+      return;
+    }
+    reader?.onQueueHandled?.(currentEntry.threadId);
+  };
+  const clearUnavailableMessage = useEffectEvent(() => {
+    if (reader?.queue) {
+      void finishQueueEntry();
+    } else {
+      void setMailboxSearch({ messageId: null, threadId: null });
+    }
+  });
 
   useLayoutEffect(() => {
     if (
       activeMailbox === "drafts" ||
       (messageId?.trim() ?? "") === "" ||
       messagesPending ||
+      queueActionPending ||
       !hasMessagePages ||
       selectedThreadError !== null ||
       selectedMessage
@@ -169,15 +253,15 @@ export const MailboxMessagesPanel = ({
       return;
     }
 
-    void setMailboxSearch({ messageId: null, threadId: null });
+    clearUnavailableMessage();
   }, [
     activeMailbox,
     hasMessagePages,
     messageId,
     messagesPending,
+    queueActionPending,
     selectedMessage,
     selectedThreadError,
-    setMailboxSearch,
   ]);
 
   const openDraft = (message: MessageListItem) => {
@@ -190,29 +274,32 @@ export const MailboxMessagesPanel = ({
     onComposeDraftRequested(buildComposeDraftFromSavedDraftMessage(message));
   };
 
-  const activateMessage = (
+  const activateMessage = async (
     nextMessageId: string,
-    nextThreadId?: string | null
+    nextThreadId: string
   ) => {
     const draftMessage = flattenedMessages.find(
       (message) => message.id === nextMessageId && message.draftId !== undefined
     );
     if (draftMessage !== undefined) {
       openDraft(draftMessage);
-      return;
+      return false;
     }
     if (activeMailbox === "drafts") {
-      return;
+      return false;
     }
 
     const shouldPushHistory =
       (messageId?.trim() ?? "") === "" &&
       (onePanelDesktop || window.matchMedia("(max-width: 1023.98px)").matches);
-    activateListMessage(nextMessageId);
-    void setMailboxSearch(
-      { messageId: nextMessageId, threadId: nextThreadId ?? null },
-      { replace: !shouldPushHistory }
+    const opened = await openMailboxMessage(
+      { mailboxId, messageId: nextMessageId, threadId: nextThreadId },
+      !shouldPushHistory
     );
+    if (opened) {
+      activateListMessage(nextMessageId);
+    }
+    return opened;
   };
 
   const openConversation: NonNullable<
@@ -314,141 +401,177 @@ export const MailboxMessagesPanel = ({
     );
   };
 
+  const renderDetail = (navigation: ReaderNavigation) => (
+    <WorkspaceSection
+      className={cn({
+        flex: isMessageRouteOpen,
+        hidden: !isMessageRouteOpen,
+        "lg:hidden": onePanelDesktop && !isMessageRouteOpen,
+      })}
+      layout="cell"
+    >
+      {isMessageRouteOpen && threadLoadFailed ? (
+        <EmptyMessageState
+          title="Couldn't open conversation"
+          description="Try again, or choose another conversation."
+          action={
+            <ActionFooter>
+              <Button onClick={backToList} variant="secondary">
+                Back
+              </Button>
+              <Button
+                onClick={() => {
+                  if (selectedThreadError === null) {
+                    void handleRefresh();
+                  } else {
+                    void refreshSelectedThread();
+                  }
+                }}
+              >
+                Try again
+              </Button>
+            </ActionFooter>
+          }
+        />
+      ) : null}
+      {isMessageRouteOpen && !threadLoadFailed ? (
+        <MessageDetail
+          onConversationOpened={recordOpened}
+          onOpenConversation={openConversation}
+          reader={
+            reader && {
+              ...reader,
+              onHandled: reader.queue
+                ? () => {
+                    void finishQueueEntry();
+                  }
+                : undefined,
+              onSent: reader.queue
+                ? () => {
+                    void finishQueueEntry(true);
+                  }
+                : undefined,
+              ...navigation,
+            }
+          }
+          showDesktopBack={
+            mailLayout === "one-panel" &&
+            reader?.focused !== true &&
+            reader?.replyQueue !== true &&
+            reader?.proofOpen !== true
+          }
+          activeMailbox={activeMailbox}
+          detailOnly={detailOnly}
+          composeDemoMode={isDemoMode}
+          composeManagedDemoMode={isManagedDemoMode}
+          composePersistDrafts={persistComposeDrafts}
+          composeSenderMailbox={senderMailbox}
+          currentUserEmail={currentUserEmail}
+          focusOnOpen={shouldFocusMessageView || focusOnOpen === true}
+          mixedScope={mixedScope}
+          mailboxId={mailboxId}
+          mailboxProvider={mailboxProvider}
+          mailboxActions={mailboxActions}
+          onManageSnippets={onManageSnippets}
+          pendingActions={pendingActions}
+          isPending={messagesPending}
+          onBackToList={backToList}
+          onFilterByLabel={filterByLabel}
+          onAutoFocusComplete={() => {
+            setShouldFocusMessageView(false);
+            onFocusRequestComplete?.();
+          }}
+          selectedMessage={
+            selectedMessage ??
+            (queueActionPending ? (currentEntry?.anchorMessage ?? null) : null)
+          }
+        />
+      ) : null}
+      {!isMessageRouteOpen && activeMailbox !== "drafts" ? (
+        <MailboxIdleState
+          mailboxIds={[mailboxId]}
+          onOpen={(entry) => {
+            void activateMessage(entry.message.id, entry.message.threadId);
+          }}
+          threads={threads}
+          scope={{ activeMailbox, mailboxId, mailboxProvider }}
+        />
+      ) : null}
+    </WorkspaceSection>
+  );
+  if (detailOnly) {
+    return renderDetail(reader ?? {});
+  }
+  const queueStep = (offset: 1 | -1) => {
+    const target = queue?.[position + offset];
+    return target && currentEntry
+      ? () => {
+          void activateMessage(target.anchorMessage.id, target.threadId);
+        }
+      : undefined;
+  };
   return (
-    <>
-      {!detailOnly && (
-        <WorkspaceSection
-          className={cn({
-            flex: !isMessageRouteOpen,
-            hidden: isMessageRouteOpen,
-            "lg:hidden": onePanelDesktop && isMessageRouteOpen,
-          })}
-          layout="cell"
-        >
-          <MessageList
-            focusedBulkJobId={bulkJobId}
-            headerAddon={headerAddon}
-            onClearFocusedBulkJob={() => {
-              void setMailboxSearch({ bulkJobId: null }, { replace: true });
-            }}
-            scheduledSentSources={
-              activeMailbox === "sent" && mailboxProvider !== "api"
-                ? [{ demo: isDemoMode || isManagedDemoMode, mailboxId }]
-                : undefined
+    <MessageList
+      renderDetail={renderDetail}
+      queueNavigation={
+        queue
+          ? {
+              onNext: queueStep(1),
+              onPrevious: queueStep(-1),
+              position: position < 0 ? undefined : position + 1,
+              total: queue.length,
             }
-            listNotices={
-              mailboxProvider === "api" ? null : (
-                <ReminderDueStrip
-                  mailboxId={mailboxId}
-                  demo={isDemoMode || isManagedDemoMode}
-                />
-              )
-            }
-            wideCompactRows={onePanelDesktop}
-            activeMailbox={activeMailbox}
-            activeMessageId={messageId}
-            activeThreadId={threadId}
+          : undefined
+      }
+      searchHandle={searchHandle}
+      focusedBulkJobId={bulkJobId}
+      headerAddon={headerAddon}
+      onClearFocusedBulkJob={() => {
+        void setMailboxSearch({ bulkJobId: null }, { replace: true });
+      }}
+      scheduledSentSources={
+        activeMailbox === "sent" && mailboxProvider !== "api"
+          ? [{ demo: isDemoMode || isManagedDemoMode, mailboxId }]
+          : undefined
+      }
+      listNotices={
+        mailboxProvider === "api" ? null : (
+          <ReminderDueStrip
             mailboxId={mailboxId}
-            mailboxProvider={mailboxProvider}
-            error={listState.error}
-            hasNextPage={listState.hasNextPage}
-            isError={listState.isError}
-            isFetchingNextPage={listState.isFetchingNextPage}
-            isPending={listState.isPending}
-            isRefreshing={listState.isRefreshing}
-            mailboxActions={mailboxActions}
-            messages={listState.messages}
-            onActivateMessage={activateMessage}
-            onDeactivateActiveMessage={backToList}
-            onFilterByLabel={filterByLabel}
-            onLoadMore={loadMoreMessages}
-            onKeyboardOpenMessage={() => {
-              setShouldFocusMessageView(true);
-            }}
-            onOpenDraft={openDraft}
-            onOpenSidebar={onOpenSidebar}
-            onRefresh={() => {
-              void handleRefresh();
-            }}
-            onSearch={applySearch}
-            pendingActions={pendingActions}
-            searchQuery={normalizedSearchQuery}
+            demo={isDemoMode || isManagedDemoMode}
           />
-        </WorkspaceSection>
-      )}
-
-      <WorkspaceSection
-        className={cn({
-          flex: isMessageRouteOpen,
-          hidden: !isMessageRouteOpen,
-          "lg:hidden": onePanelDesktop && !isMessageRouteOpen,
-        })}
-        layout="cell"
-      >
-        {isMessageRouteOpen && threadLoadFailed ? (
-          <EmptyMessageState
-            title="Couldn't open conversation"
-            description="Try again, or choose another conversation."
-            action={
-              <ActionFooter>
-                <Button onClick={backToList} variant="secondary">
-                  Back
-                </Button>
-                <Button
-                  onClick={() => {
-                    if (selectedThreadError === null) {
-                      void handleRefresh();
-                    } else {
-                      void refreshSelectedThread();
-                    }
-                  }}
-                >
-                  Try again
-                </Button>
-              </ActionFooter>
-            }
-          />
-        ) : null}
-        {isMessageRouteOpen && !threadLoadFailed ? (
-          <MessageDetail
-            onConversationOpened={recordOpened}
-            onOpenConversation={openConversation}
-            showDesktopBack={onePanelDesktop}
-            activeMailbox={activeMailbox}
-            detailOnly={detailOnly}
-            composeDemoMode={isDemoMode}
-            composeManagedDemoMode={isManagedDemoMode}
-            composePersistDrafts={persistComposeDrafts}
-            composeSenderMailbox={senderMailbox}
-            currentUserEmail={currentUserEmail}
-            focusOnOpen={shouldFocusMessageView || focusOnOpen === true}
-            mixedScope={mixedScope}
-            mailboxId={mailboxId}
-            mailboxProvider={mailboxProvider}
-            mailboxActions={mailboxActions}
-            onManageSnippets={onManageSnippets}
-            pendingActions={pendingActions}
-            isPending={messagesPending}
-            onBackToList={backToList}
-            onFilterByLabel={filterByLabel}
-            onAutoFocusComplete={() => {
-              setShouldFocusMessageView(false);
-              onFocusRequestComplete?.();
-            }}
-            selectedMessage={selectedMessage}
-          />
-        ) : null}
-        {!isMessageRouteOpen && activeMailbox !== "drafts" ? (
-          <MailboxIdleState
-            mailboxIds={[mailboxId]}
-            onOpen={(entry) => {
-              activateMessage(entry.message.id, entry.message.threadId);
-            }}
-            threads={threads}
-            scope={{ activeMailbox, mailboxId, mailboxProvider }}
-          />
-        ) : null}
-      </WorkspaceSection>
-    </>
+        )
+      }
+      wideCompactRows={onePanelDesktop}
+      activeMailbox={activeMailbox}
+      activeMessageId={messageId}
+      activeThreadId={threadId}
+      mailboxId={mailboxId}
+      mailboxProvider={mailboxProvider}
+      error={listState.error}
+      hasNextPage={listState.hasNextPage}
+      incompleteSources={isPlaceholderData}
+      isError={listState.isError}
+      isFetchingNextPage={listState.isFetchingNextPage}
+      isPending={listState.isPending}
+      isRefreshing={listState.isRefreshing}
+      mailboxActions={mailboxActions}
+      messages={listState.messages}
+      onActivateMessage={activateMessage}
+      onDeactivateActiveMessage={backToList}
+      onFilterByLabel={filterByLabel}
+      onLoadMore={loadMoreMessages}
+      onKeyboardOpenMessage={() => {
+        setShouldFocusMessageView(true);
+      }}
+      onOpenDraft={openDraft}
+      onOpenSidebar={onOpenSidebar}
+      onRefresh={() => {
+        void handleRefresh();
+      }}
+      onSearch={applySearch}
+      pendingActions={pendingActions}
+      searchQuery={normalizedSearchQuery}
+    />
   );
 };

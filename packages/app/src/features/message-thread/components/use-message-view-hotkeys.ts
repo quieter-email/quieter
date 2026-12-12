@@ -7,14 +7,13 @@ import {
   Delete02Icon,
   Mail01Icon,
   MailOpen02Icon,
-  MailReply02Icon,
-  MailReplyAll02Icon,
+  ReplyIcon,
+  ReplyAllIcon,
 } from "@hugeicons/core-free-icons";
 import type { IconSvgElement } from "@hugeicons/react";
 import {
   buildComposeDraftFromMessageAction,
   findLinkedDraftForMessage,
-  hasDistinctReplyAllRecipients,
 } from "@quieter/app/features/compose/domain/compose-actions";
 import type { ComposeDraftState } from "@quieter/app/features/compose/domain/draft";
 import {
@@ -36,7 +35,7 @@ import {
   KEYBOARD_SHORTCUTS,
 } from "../../hotkeys/domain/keyboard-shortcuts";
 import type { KeyboardShortcutId } from "../../hotkeys/domain/keyboard-shortcuts";
-import { runPlacementAction } from "./message-action-handlers";
+import type { ThreadActionHandlers } from "./message-action-handlers";
 
 const runThreadAction = async (
   action: () => Promise<void>,
@@ -68,12 +67,14 @@ export const useMessageViewHotkeys = ({
   mailboxActions,
   mailboxId,
   onBackToList,
+  threadActions,
   onComposeDraftRequested,
   onToggleImportance,
   onTogglePlacement,
   placementIcon,
   placementLabel,
   senderDomain,
+  showReplyAll,
   threadMessages,
 }: {
   activeMailbox: MailboxCategory;
@@ -90,12 +91,14 @@ export const useMessageViewHotkeys = ({
   mailboxActions: MailboxActions;
   mailboxId: string;
   onBackToList?: () => void;
+  threadActions: ThreadActionHandlers;
   onComposeDraftRequested?: (draft: ComposeDraftState) => void;
   onToggleImportance?: () => void;
   onTogglePlacement?: () => void;
   placementIcon?: IconSvgElement;
   placementLabel?: string;
   senderDomain: string | null;
+  showReplyAll: boolean;
   threadMessages: readonly MessageListItem[];
 }) => {
   const requestComposeAction = (action: "reply" | "reply-all" | "forward") => {
@@ -145,22 +148,16 @@ export const useMessageViewHotkeys = ({
       execute: () => {
         requestComposeAction("reply");
       },
-      icon: MailReply02Icon,
+      icon: ReplyIcon,
       reason: composeUnavailableReason,
       shortcutId: "detail-reply",
     },
     {
-      enabled:
-        canCompose &&
-        hasDistinctReplyAllRecipients(
-          hotkeyMessage,
-          currentUserEmail,
-          senderDomain
-        ),
+      enabled: canCompose && showReplyAll,
       execute: () => {
         requestComposeAction("reply-all");
       },
-      icon: MailReplyAll02Icon,
+      icon: ReplyAllIcon,
       reason: canCompose
         ? "There are no additional recipients to reply to."
         : composeUnavailableReason,
@@ -204,17 +201,7 @@ export const useMessageViewHotkeys = ({
         activeMailbox !== "drafts" &&
         !isInTrash,
       execute: async () => {
-        await runPlacementAction(
-          async (undo) => {
-            await mailboxActions.moveThreadToTrash(
-              hotkeyMessage.threadId,
-              conversationFolder,
-              undo
-            );
-          },
-          "trash",
-          onBackToList
-        );
+        await threadActions.onMoveToTrash?.(hotkeyMessage.threadId);
       },
       icon: Delete01Icon,
       reason: unavailableActionReason,
@@ -229,13 +216,7 @@ export const useMessageViewHotkeys = ({
         !isInSpam &&
         !isInTrash,
       execute: async () => {
-        await runPlacementAction(
-          async (undo) => {
-            await mailboxActions.markThreadAsSpam(hotkeyMessage.threadId, undo);
-          },
-          "mark-spam",
-          onBackToList
-        );
+        await threadActions.onMarkAsSpam?.(hotkeyMessage.threadId);
       },
       icon: Delete02Icon,
       reason: unavailableActionReason,

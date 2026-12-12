@@ -1,10 +1,6 @@
 "use client";
 
-import {
-  Add01Icon,
-  ArrowLeft01Icon,
-  Clock01Icon,
-} from "@hugeicons/core-free-icons";
+import { Add01Icon, ArrowLeft01Icon } from "@hugeicons/core-free-icons";
 import { ORPCError } from "@orpc/client";
 import { useMailboxSearchActions } from "@quieter/app/features/mailbox/components/mailbox-workspace/use-mailbox-route-search";
 import { toastError } from "@quieter/app/lib/error-toast";
@@ -14,6 +10,7 @@ import type { Reminder, ReminderTarget } from "@quieter/mail/reminders";
 import { Button } from "@quieter/ui/button";
 import { Checkbox, CheckboxIndicator } from "@quieter/ui/checkbox";
 import { Icon } from "@quieter/ui/icon";
+import { IconButtonTooltip } from "@quieter/ui/icon-button-tooltip";
 import { Tabs, TabsList, TabsTab } from "@quieter/ui/tabs";
 import { Text } from "@quieter/ui/text";
 import {
@@ -42,8 +39,15 @@ import {
 import { ReminderRowTime } from "./reminder-row-time";
 import { getReminderPresetTime } from "./reminder-time";
 
+export type NewReminderRequest = {
+  mailboxId: string;
+  title: string;
+  target: ReminderTarget;
+  schedule?: Pick<ReminderEditorValues, "dueAt" | "timeZone">;
+};
+
 export type ReminderOpenRequest =
-  | { id: string; mailboxId: string; title: string; target: ReminderTarget }
+  | (NewReminderRequest & { id: string })
   | { id: string; mailboxId: string; reminderId: string }
   | { id: string; mailboxId: string; reminder: Reminder };
 
@@ -66,14 +70,12 @@ const ReminderItem = ({
   now,
   demo,
   onOpen,
-  onDetails,
   onEdit,
 }: {
   reminder: Reminder;
   now: number;
   demo: boolean;
   onOpen: () => void;
-  onDetails: () => void;
   onEdit: () => void;
 }) => {
   const mutation = useReminderMutation({ demo, reminder });
@@ -91,35 +93,33 @@ const ReminderItem = ({
     status = "If no reply";
   }
   return (
-    <li className="flex items-start gap-2.5">
-      <div className="w-5 shrink-0 pt-0.5">
-        <Checkbox
-          aria-label={active ? `Complete ${reminder.title}` : reminder.status}
-          checked={reminder.status === "completed"}
-          disabled={!active || mutation.isPending}
-          onCheckedChange={() => {
-            mutation.mutate({ kind: "complete" });
-          }}
-        >
-          <CheckboxIndicator />
-        </Checkbox>
-      </div>
-      <div className="min-w-0 flex-1 space-y-1">
+    <li className="group/reminder flex min-h-15.5 items-center gap-1">
+      <Checkbox
+        aria-label={active ? `Complete ${reminder.title}` : reminder.status}
+        className="me-1.5"
+        checked={reminder.status === "completed"}
+        disabled={!active || mutation.isPending}
+        onCheckedChange={() => {
+          mutation.mutate({ kind: "complete" });
+        }}
+        variant="completion"
+      >
+        <CheckboxIndicator />
+      </Checkbox>
+      <div className="flex min-w-0 flex-1 flex-col items-start">
         <Button
           className="max-w-full"
           onClick={onOpen}
           size="text"
+          title={reminder.title}
           variant="ghost"
         >
           <Text as="span" size="sm" tone="default" truncate weight="normal">
             {reminder.title}
           </Text>
         </Button>
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="ms-px flex">
           <ReminderRowTime now={now} reminder={reminder} />
-          {status ? (
-            <span className="text-caption text-muted-fg">{status}</span>
-          ) : null}
         </div>
         {reminder.target.kind === "thread" ? (
           <ReminderMailContext
@@ -127,11 +127,14 @@ const ReminderItem = ({
             target={reminder.target}
           />
         ) : null}
+        {status ? (
+          <span className="text-micro text-muted-fg">{status}</span>
+        ) : null}
       </div>
-      <div className="shrink-0">
+      <div className="shrink-0 opacity-0 transition-opacity group-focus-within/reminder:opacity-100 group-hover/reminder:opacity-100 has-aria-expanded:opacity-100 [@media(pointer:coarse)]:opacity-100">
         <ReminderActions
           demo={demo}
-          onDetails={onDetails}
+          onDetails={onOpen}
           onEdit={onEdit}
           reminder={reminder}
         />
@@ -167,10 +170,14 @@ export const RemindersPanel = ({
     if ("reminderId" in request) {
       return { kind: "detail", reminderId: request.reminderId };
     }
-    const { timeZone } = Intl.DateTimeFormat().resolvedOptions();
+    const timeZone =
+      request.schedule?.timeZone ??
+      Intl.DateTimeFormat().resolvedOptions().timeZone;
     return {
       initial: {
-        dueAt: getReminderPresetTime({ days: 1, timeZone }),
+        dueAt:
+          request.schedule?.dueAt ??
+          getReminderPresetTime({ days: 1, timeZone }),
         target: request.target,
         timeZone,
         title: request.title,
@@ -368,7 +375,7 @@ export const RemindersPanel = ({
                     timeZone: item.timeZone,
                   }).date
             ),
-            title: "Coming up",
+            title: "After today",
           },
           {
             items: items.filter((item) => item.status === "suspended"),
@@ -418,7 +425,7 @@ export const RemindersPanel = ({
   }
   return (
     <section aria-label="Reminders" className="flex min-h-0 flex-1 flex-col">
-      <div className="flex items-center justify-between gap-2 px-4 py-3">
+      <div className="flex items-center justify-between gap-2 py-2.5 ps-4 pe-2.5">
         {screen.kind === "list" ? (
           <Tabs
             value={view}
@@ -429,8 +436,12 @@ export const RemindersPanel = ({
             }}
           >
             <TabsList aria-label="Reminder view">
-              <TabsTab value="active">Upcoming</TabsTab>
-              <TabsTab value="history">History</TabsTab>
+              <TabsTab value="active" variant="plain">
+                Upcoming
+              </TabsTab>
+              <TabsTab value="history" variant="plain">
+                History
+              </TabsTab>
             </TabsList>
           </Tabs>
         ) : (
@@ -462,33 +473,32 @@ export const RemindersPanel = ({
             />
           ) : null}
           {screen.kind === "list" ? (
-            <Button
-              onClick={() => {
-                const { timeZone } = Intl.DateTimeFormat().resolvedOptions();
-                setScreen({
-                  initial: {
-                    dueAt: getReminderPresetTime({ days: 1, timeZone }),
-                    target: { kind: "standalone" },
-                    timeZone,
-                    title: "",
-                  },
-                  kind: "new",
-                  requestId: crypto.randomUUID(),
-                });
-              }}
-            >
-              <Icon icon={Add01Icon} />
-              New
-            </Button>
+            <IconButtonTooltip label="New reminder">
+              <Button
+                aria-label="New reminder"
+                size="icon"
+                variant="ghost"
+                onClick={() => {
+                  const { timeZone } = Intl.DateTimeFormat().resolvedOptions();
+                  setScreen({
+                    initial: {
+                      dueAt: getReminderPresetTime({ days: 1, timeZone }),
+                      target: { kind: "standalone" },
+                      timeZone,
+                      title: "",
+                    },
+                    kind: "new",
+                    requestId: crypto.randomUUID(),
+                  });
+                }}
+              >
+                <Icon aria-hidden icon={Add01Icon} />
+              </Button>
+            </IconButtonTooltip>
           ) : null}
         </div>
       </div>
-      <div className="min-h-0 flex-1 overflow-y-auto px-4 pb-4">
-        {demo ? (
-          <p className="mb-3 text-caption text-muted-fg">
-            Demo reminders stay in this browser session.
-          </p>
-        ) : null}
+      <div className="min-h-0 flex-1 overflow-y-auto px-5.5 pt-2 pb-4">
         {screen.kind === "new" || screen.kind === "edit" ? (
           <div className="space-y-5">
             <Text as="h2" size="sm" weight="normal">
@@ -578,27 +588,23 @@ export const RemindersPanel = ({
               </div>
             ) : null}
             {!reminders.isPending && !listError && items.length === 0 ? (
-              <div className="space-y-2 py-8">
-                <Icon icon={Clock01Icon} tone="muted" />
-                <p className="text-body-sm">
-                  {view === "active"
-                    ? "Nothing to remember yet"
-                    : "No reminder history yet"}
-                </p>
-              </div>
+              <Text size="sm" tone="muted">
+                {view === "active"
+                  ? "No upcoming reminders."
+                  : "No past reminders."}
+              </Text>
             ) : null}
             {!reminders.isPending && !listError
               ? groups
                   .filter((group) => group.items.length > 0)
                   .map((group) => (
-                    <div
-                      className="mt-5 space-y-2.5 first:mt-0"
-                      key={group.title}
-                    >
-                      <h3 className="text-caption text-muted-fg">
-                        {group.title}
-                      </h3>
-                      <ul className="space-y-3">
+                    <div className="mt-6 first:mt-0" key={group.title}>
+                      {view === "active" && (
+                        <h3 className="text-micro text-muted-fg">
+                          {group.title}
+                        </h3>
+                      )}
+                      <ul>
                         {group.items
                           .toSorted(
                             (left, right) =>
@@ -609,9 +615,6 @@ export const RemindersPanel = ({
                               demo={demo}
                               key={reminder.id}
                               now={now}
-                              onDetails={() => {
-                                open(reminder);
-                              }}
                               onEdit={() => {
                                 handleEdit(reminder);
                               }}
@@ -641,6 +644,13 @@ export const RemindersPanel = ({
           </>
         ) : null}
       </div>
+      {demo ? (
+        <div className="px-5.5 pb-4">
+          <Text size="caption" tone="muted">
+            Demo reminders stay in this browser session.
+          </Text>
+        </div>
+      ) : null}
     </section>
   );
 };

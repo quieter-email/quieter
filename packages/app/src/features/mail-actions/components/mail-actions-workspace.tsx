@@ -9,7 +9,6 @@ import { MailSubviewHeader } from "@quieter/app/features/mailbox/components/mail
 import { toastError } from "@quieter/app/lib/error-toast";
 import { orpc } from "@quieter/app/lib/orpc";
 import { Button } from "@quieter/ui/button";
-import { Surface } from "@quieter/ui/surface";
 import { Text } from "@quieter/ui/text";
 import { WorkspaceHeader } from "@quieter/ui/workspace-section";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -84,7 +83,7 @@ export const MailActionsWorkspace = ({
     content = <LoadingState label="Loading actions" />;
   } else if (query.isError) {
     content = (
-      <div className="flex flex-col items-start gap-2 px-3.5 py-6">
+      <div className="flex flex-col items-start gap-2 px-2 py-4">
         <Text as="p" size="sm" tone="muted">
           Could not load actions.
         </Text>
@@ -92,6 +91,7 @@ export const MailActionsWorkspace = ({
           onClick={() => {
             void query.refetch();
           }}
+          pending={query.isFetching}
           size="sm"
           type="button"
           variant="secondary"
@@ -152,20 +152,18 @@ export const MailActionsWorkspace = ({
             </Text>
           </div>
         ) : (
-          <Surface padding="none">
-            <ul aria-label="Actions" className="py-1">
-              {actions.map((action) => (
-                <MailActionRow
-                  action={action}
-                  canDictate={canManage}
-                  canManage={canManage}
-                  key={action.id}
-                  mailboxId={mailboxId}
-                  onEdited={extendTitlePolling}
-                />
-              ))}
-            </ul>
-          </Surface>
+          <ul aria-label="Actions" className="space-y-1 py-1">
+            {actions.map((action) => (
+              <MailActionRow
+                action={action}
+                canDictate={canManage}
+                canManage={canManage}
+                key={action.id}
+                mailboxId={mailboxId}
+                onEdited={extendTitlePolling}
+              />
+            ))}
+          </ul>
         )}
       </div>
     );

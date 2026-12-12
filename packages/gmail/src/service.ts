@@ -19,6 +19,7 @@ import {
   isIncomingInboxMessage,
   MAILBOX_LABELS,
   MAIL_UNREAD_LABEL,
+  getLatestConversationMessageId,
   getMailConversationFolder,
   isIncomingConversationMessage,
 } from "@quieter/mail/messages";
@@ -338,6 +339,7 @@ export {
 } from "@quieter/mail/message-content";
 
 type ThreadListSummary = {
+  latestMessageId?: string;
   inboxIncomingMessageIds: string[];
   labelIds: string[];
   messageCount: number;
@@ -1130,6 +1132,7 @@ const toMessageListItem = async (
     threadInboxIncomingMessageIds:
       options.threadSummary?.inboxIncomingMessageIds,
     threadLabelIds: options.threadSummary?.labelIds,
+    threadLatestMessageId: options.threadSummary?.latestMessageId,
     threadMessageCount: options.threadSummary?.messageCount,
     to: getHeader(message, "To"),
     unsubscribeKey: getUnsubscribeKey(message.payload?.headers ?? []),
@@ -1932,6 +1935,7 @@ const getThreadListSummaries = async (
           )
         ),
       ],
+      latestMessageId: getLatestConversationMessageId(threadMessages),
       messageCount: messages.length,
     });
   }
@@ -2036,6 +2040,7 @@ const buildMailboxThreadRows = async (
               )
             ),
           ],
+          latestMessageId: getLatestConversationMessageId(messages),
           messageCount: summaryMessages.length,
         },
         threadHasIncoming: messages.some(isIncomingConversationMessage),
@@ -2972,6 +2977,7 @@ const buildMailboxSyncUpdatedMessages = async (
         threadAttachmentNames: threadSummary.attachmentNames,
         threadInboxIncomingMessageIds: threadSummary.inboxIncomingMessageIds,
         threadLabelIds: threadSummary.labelIds,
+        threadLatestMessageId: threadSummary.latestMessageId,
         threadMessageCount: threadSummary.messageCount,
       };
     }),

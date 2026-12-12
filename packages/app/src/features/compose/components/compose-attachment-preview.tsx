@@ -12,10 +12,10 @@ import {
 import { useQueryClient } from "@tanstack/react-query";
 import { useEffect, useEffectEvent, useRef } from "react";
 
-import { renderAttachmentPreview } from "../../../lib/mail/attachment-preview";
-
-const previewDocument =
-  "<!doctype html><meta charset=\"utf-8\"><meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; img-src blob:; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'\"><body>Loading attachment…</body>";
+import {
+  attachmentPreviewDocument,
+  renderAttachmentPreview,
+} from "../../../lib/mail/attachment-preview";
 
 export const ComposeAttachmentPreview = ({
   fileName,
@@ -91,7 +91,7 @@ export const ComposeAttachmentPreview = ({
               })();
             }}
             sandbox="allow-downloads allow-same-origin"
-            srcDoc={previewDocument}
+            srcDoc={attachmentPreviewDocument}
             title="Attachment preview"
           />
         </DialogBody>

@@ -1,9 +1,22 @@
 import type { MessageAttachment } from "@quieter/app/lib/mail";
 import { rpc } from "@quieter/app/lib/orpc";
 import { isSandboxMailboxId } from "@quieter/app/lib/sandbox-mailbox";
+import { queryOptions, skipToken } from "@tanstack/react-query";
 import type { QueryClient } from "@tanstack/react-query";
 
 export const MESSAGE_ATTACHMENT_DRAG_TYPE = "application/x-quieter-attachment";
+
+export const formatAttachmentSize = (size: number) => {
+  if (size < 1024) {
+    return `${size} B`;
+  }
+  if (size < 1024 * 1024) {
+    return `${Math.max(1, Math.round(size / 1024))} KB`;
+  }
+
+  const megabytes = size / (1024 * 1024);
+  return `${megabytes >= 10 ? Math.round(megabytes) : megabytes.toFixed(1)} MB`;
+};
 
 type DraggedMessageAttachment = {
   attachment: MessageAttachment;
@@ -51,6 +64,25 @@ const getMessageAttachmentKey = (
   messageId: string,
   attachmentId: string
 ) => ["message-attachment", mailboxId, messageId, attachmentId] as const;
+
+export const attachmentThumbnailOptions = (
+  {
+    mailboxId,
+    messageId,
+    attachmentId,
+  }: {
+    mailboxId: string;
+    messageId: string;
+    attachmentId: string;
+  },
+  page = 1
+) => {
+  const key = getMessageAttachmentKey(mailboxId, messageId, attachmentId);
+  return queryOptions<ImageData>({
+    queryFn: skipToken,
+    queryKey: [...key, "thumbnail", page],
+  });
+};
 
 export const loadInlineMessageAttachments = async ({
   attachments,

@@ -11,7 +11,12 @@ import type {
   ThreadMessagesResult,
 } from "@quieter/app/lib/mail";
 import type { MailCommand } from "@quieter/mail/data-plane";
-import { isInboxPlacementMessage } from "@quieter/mail/messages";
+import {
+  getMessageSortTimestamp,
+  isInboxPlacementMessage,
+} from "@quieter/mail/messages";
+
+export { getMessageSortTimestamp } from "@quieter/mail/messages";
 
 export type MessagesQueryData = {
   pages: (ListMessagesPageResult & { refreshing?: true })[];
@@ -92,6 +97,8 @@ export const mergeMessagePreservingLoadedDetails = (
     currentMessage.threadInboxIncomingMessageIds,
   threadIsImportant:
     syncedMessage.threadIsImportant ?? currentMessage.threadIsImportant,
+  threadLatestMessageId:
+    syncedMessage.threadLatestMessageId ?? currentMessage.threadLatestMessageId,
   threadMessageCount:
     syncedMessage.threadMessageCount ?? currentMessage.threadMessageCount,
   threadUnreadMessageIds:
@@ -483,23 +490,6 @@ export const applyThreadLabelChangesLocally = (
     labelIds,
     threadLabelIds,
   });
-};
-
-export const getMessageSortTimestamp = (
-  message: Pick<MessageListItem, "date" | "internalDate">
-): number => {
-  const source = message.internalDate ?? message.date;
-  if (source === null || source === undefined || source === "") {
-    return 0;
-  }
-
-  const numeric = Number(source);
-  const parsedDate = Number.isFinite(numeric)
-    ? new Date(numeric)
-    : new Date(source);
-  const timestamp = parsedDate.getTime();
-
-  return Number.isNaN(timestamp) ? 0 : timestamp;
 };
 
 const mergeSyncedMessages = (

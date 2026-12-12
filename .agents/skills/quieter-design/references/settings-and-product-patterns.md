@@ -4,15 +4,17 @@
 
 Account, preferences, teams, members, labels, snippets, connectors, keys, domains, billing, usage, and delivery must share the same grouping logic. A settings page should not look older because its data is different.
 
-Use the app's settings-layout adapter for anchored sections and searchable rows. It delegates visual appearance to the shared package. Use Section-filled `SettingsCard` or grouped rows for coherent form groups. Keep page title, description, section heading, card, and action hierarchy consistent.
+Use the app's `settings-layout` adapter for anchored sections and searchable rows. The desktop sidebar sits on Canvas with compact navigation, selection fill and a clear search field. Put the page title and actions on the panel without an extra header strip.
 
-Do not leave one ordinary settings group directly on Panel while its equivalent is lifted on Section elsewhere. Conversely, do not treat a mailbox-like list as a form group merely to put a background behind it. The labels manager keeps its established `SettingsCard` and shared inset rows. Transparent idle label rows do not mean removing that Section shell. Snippets follow their mailbox-like workspace list pattern. Determine whether the content is a grouped form, list, summary, or navigation before choosing the container.
+Use `SettingsPageHeader` for a 20px title and `SettingsSectionLayout` for 14px group headings. Use the regular 13px row title and 12px supporting text from shared settings components. Let headings and help wrap in narrow containers. Keep actions stable at the trailing edge.
+
+Use `SettingsCard` for a related form group, with transparent rows inside it. Avoid a separate card or line around each preference. Keep the labels manager's grouped rows, and give mailbox-like lists such as snippets an open panel with a selected state.
 
 ## Settings row spacing
 
-The row layout owns its padding through the guide's [settings spacing contract](../../../../docs/design-system.md#space-and-shape). Compare the active theme and container width before treating a difference as a defect.
+The row layout owns its padding through the guide's [settings spacing contract](../../../../docs/design-system.md#product-surfaces). Compare the active theme and container width before treating a difference as a defect.
 
-The intent is balanced clearance around text and actions. An action contributes height, so equal raw x/y padding is not always equal visual spacing. Compare the action's outer box to every card edge. Do not leave it cramped against the right edge while the same row has generous vertical clearance.
+Use the shared 16px vertical padding and 24px horizontal inset, shrinking to 16px horizontally in narrow containers. Use `SettingsInsetRows density="compact"` for short list rows with 6px vertical spacing. Preserve comfortable clearance around text and actions. An action contributes height, so equal raw x/y padding is not always equal visual spacing. Compare the action's outer box to every card edge. Do not leave it cramped against the right edge while the same row has generous vertical clearance.
 
 Use one padding owner. Do not put a padded `SettingsCard` wrapper around a row that already owns its inset. Do not turn small shade gaps into row content padding. A multi-row group should have predictable first/last clearance and consistent gaps between its actual row contents.
 
@@ -32,9 +34,7 @@ Include permission-limited, empty, pending, error, and success states when relev
 
 ## Tables and DNS
 
-Table body uses the established Section grouping. Column headers can use one inset Detail tray. Align the header tray and body width, including its right edge. Labels align with the actual content columns and sit vertically centered in the header.
-
-Use the existing compact Surface and inset Detail recipe for the table header. It uses the inset Detail radius (`rounded-section` minus 2px) inside the Section's 8px inset. Do not introduce a separate table radius scale or infer its geometry from a screenshot.
+Align column labels to the values beneath them, including the last status or action column. Reserve a quiet heading treatment for tables that need it. Keep the table in a single group. Avoid stacking a workspace header, table header and boxed rows on separate fills.
 
 Rows generally do not need decorative borders. Maintain readable column rhythm, row padding, status Pill placement, long value behavior, and copy actions. DNS host names, TXT values, TTL, priority, and verified state have different width needs. Keep the table usable at narrow widths through its established scroll or responsive treatment.
 
@@ -48,7 +48,7 @@ Account billing and organization usage have distinct scopes in current main. `ac
 
 Use the actual `ManagedUsageSummary` renderer with sample data in the gallery. It must show the same composition as the product. An unlimited development account is not a reason to omit the production usage UI from the component reference.
 
-Totals, balance, overage, and related numbers can share one Detail summary inside the Section. Avoid a separate card for each number. Keep labels close to values, use the established metric type, align numeric comparisons, and retain units and billing-period context.
+Totals, balance, overage, and related numbers can share one Detail summary inside the Section. Avoid a separate card for each number. Keep labels close to values. Use the shared 20px title treatment for totals, align comparable numbers and retain units and billing-period context.
 
 The segmented usage bar is a main information element. Give it room above and below. Align its allocated track width with the summary and legend structure. Use system-appropriate rounded ends, not an exaggerated capsule and not a square slab. Segments meet cleanly inside one clipped track. Do not round each segment or distort values to make zero usage visible.
 
@@ -62,7 +62,7 @@ Do not change billing math, prices, credits, or entitlement semantics while rest
 
 ## Delivery overview
 
-Place related headline counts together in one inset Detail group inside Section. Do not create a separate box per number. The activity heading can use the same Detail language. Keep a deliberate but modest gap between summary, heading, graph, and supporting counts.
+Group related headline counts in one summary. Keep the activity heading on the surrounding surface. Keep a deliberate but modest gap between summary, heading, graph, and supporting counts.
 
 Use real units, period, and time zone labels. Keep chart and legend colors semantically consistent. Do not label server acceptance as proof of inbox placement or tracking activity as proof a person read a message. Existing explanatory tooltips are part of the product behavior.
 
@@ -82,7 +82,7 @@ Onboarding setup options use existing selectable cards and progress where approp
 
 These patterns correspond to the [PR #389 compatibility snapshot](sources-and-decisions.md#compatibility-snapshots). Verify their availability in the target branch before using them. Do not add a missing feature as part of unrelated design work.
 
-Growth workspaces belong to the same product. They reuse Panel shells, inset Section headers, ordinary form controls, semantic status Pills, list behavior, and shared dialogs. They are not separate admin dashboards with a new density or palette.
+Growth workspaces reuse the workspace panel, open desktop header, ordinary form controls, semantic status Pills, list behavior and shared dialogs.
 
 Use the established shared app-domain wrappers for broadcast content instead of duplicating them in audiences, templates, and campaigns. Lists, detail pages, contact/import dialogs, segment choices, content editing, review, queueing, and delivery states retain their domain hierarchy.
 

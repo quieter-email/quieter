@@ -4,9 +4,9 @@
 
 Canvas holds navigation. Main workspaces use Panel. Desktop workspace geometry comes from `WorkspaceSection`. Below the desktop breakpoint, panels become edge to edge, with no outer border, radius, shadow, or gutter. Do not keep a desktop shell squeezed into a narrow viewport.
 
-Use `WorkspaceHeader` for the inset Section tray. Its controls use appropriate shared toolbar chrome. A transparent icon button that starts or ends a tray, card row, composer toolbar or sidebar heading takes a negative margin equal to its icon inset (for example `-me-2.25` on a 32px button, `-me-1.75` on a 28px one), so its icon, not its hit area, sits on the content edge. Keep its 8px margin distinct from 14px content padding and the panel's transparent structural border. Single-row trays share a 60px minimum height whatever control size they hold. Content below the tray starts on its 16px content edge, including the reading pane's message, body and inline reply.
+Use `WorkspaceHeader` for the floating desktop title and actions. Align leading and trailing controls with the content below. Keep its narrow-screen treatment in the shared component. A title, action group and count can share a baseline without a separate fill. Use `WorkspaceHeaderActionSlot` to remove both a hidden control and its reserved space.
 
-Stacked shade layers meet 8px apart. The first layer in a column keeps its 8px margin on every side; layers after it drop their top margin and keep their side and bottom margins only, as event-editor sections and footers do. Where a row of layers sits under a header tray, offset the row rather than each layer. A hidden header control must leave no flex gap: hide its wrapper, or cancel the gap on `WorkspaceHeaderActionSlot` as the assistant trigger does.
+Keep navigation on Canvas. Use shared compact sidebar buttons, group by spacing and keep count columns stable. Give the mailbox switcher and collapse control distinct hit areas. Keep Settings and Customize sidebar at the bottom of mail navigation. On a collapsed rail, reveal labels on hover without pushing the list. Keep the preview open while focus or the pointer is inside a related popup. Preserve drag resizing, keyboard resize, Escape and the user's saved width.
 
 Adjacent panels align along their actual outer edges. Layout wrappers and docked chat use the shared `workspaceGutterClassName` and `--workspace-gutter`. Do not add another gap after a panel's existing margin. A trailing sidebar must not gain a double gutter.
 
@@ -18,17 +18,13 @@ Workspace content uses `min-h-0` and `min-w-0` where flex or grid children must 
 
 Use the same system for mailbox lists, all inboxes, search results, and the one-panel route. Two panels is the default device preference. Narrow screens use one panel. Route state preserves message selection and the established back behavior.
 
-The list header is a Section tray with search and toolbar controls. Mail rows live on the Panel beneath it. Idle rows normally have no separate card fill. Hovered and selected rows gain the rounded state surface through the shared recipes. Do not paint every row Detail or restore decorative row separators.
+Keep header actions on the same panel as the rows. Opening Search or Filters should expose the editable field or dropdown immediately. Preserve applied filters, search scope, keyboard dismissal and visible result highlights. Keep the animated return-to-top action available in long lists.
 
-Use `MailListRowDetails`, `mailListRowFrameVariants`, and `mailListRowParts`. Preserve the distinction between the row's hit target, its inset highlight, its unread rail, and its metadata. Match state layers to the row outline. A transparent border can be structural without being a visible separator.
+Use `MailListRowDetails`, `mailListRowFrameVariants` and `mailListRowParts` across stacked and adaptive layouts. Reserve a column for the sender, readable subject, labels, attachments and time where they fit. In stacked rows, preserve the two-line rhythm and make additional metadata deliberate. A selected row can lift slightly. Unselected rows need no border or separate fill.
 
-Stacked rows and adaptive wide rows share presentation. Wide rows keep sender and address together, align subjects as one column, and place attachment filenames and thread counts before labels and date. Stacked rows retain compact count Pills. Product code supplies formatted content, metadata, user labels, and actions. It should not recreate the row's visual recipe.
+Use the primary unread marker, a small muted star for importance and a distinct selection state. Omit gold gradients and glows. Keep the first-line marker aligned with the avatar in longer search results. The `row-action` buttons replace the timestamp on hover or keyboard focus. Keep a touch alternative.
 
-Unread markers use primary. Important-mail gradient treatment is restrained and clipped to the approved footprint. Do not replace the important marker with a new icon or gold slab during unrelated polish. Inspect the combination of important, unread, selected, hovered, and last-row corners.
-
-Sender logos and fallbacks use `SenderAvatar`. Current mail row and message header sizes are distinct. Preserve fallback alignment when a brand image fails.
-
-Mail action buttons use the established backgrounded Detail/control treatment when they are part of the mail header or action bar. A primary completion action still uses primary. Do not make every text link a filled box.
+Use real sender logos where authorized and available. `SenderAvatar` falls back to initials. Keep the avatar size stable, use the sender's full name in accessible labels and retain external image preferences.
 
 ## Virtualization is a behavior contract
 
@@ -40,7 +36,9 @@ Absolute positioning inside a virtualizer is legitimate. It does not justify abs
 
 ## Reading pane and empty selection
 
-The reading pane is a Panel. Message metadata, attachments, action controls, and composers use their established layers. External email content has separate formatting needs. Do not invert or strip a sender's HTML solely to make a screenshot dark. Where content is normalized for dark mode, preserve links, images, tables, quoted content, contrast, and the ability to inspect the original rendering.
+Align subject, sender, body, attachment and reply along a common content edge. Put history and attachments in normal flow. Use a single strong subject and quiet metadata. Keep reader controls accessible in focus mode and preserve the original mailbox, search and selection when returning. Respect attachment access and the on-demand preview path. Keep file zoom, paging and the originating conversation available.
+
+External email content has its own formatting. Preserve links, images, tables, quoted content, contrast and the ability to inspect the original rendering.
 
 When no message is selected, provide a minimal useful home for that pane. Recent opened mail and recent verification codes are appropriate dynamic examples. Keep the presentation lighter than a complete mail row. Do not duplicate Compose, Search, or Unread actions already one click away.
 
@@ -50,19 +48,11 @@ Thread navigation uses the current shared `ThreadRail` where established. It sup
 
 ## Compose and inline reply
 
-The writing area must be differentiated from the reading Panel. Compose and inline reply use the shared Section editor shell. Recipient rows and message text align to the same 16px horizontal inset. The footer is a nested Detail toolbar with complete rounding on all four corners and a small uniform inset.
+A new message occupies a full workspace panel. Use a comfortable writing width, connected recipient and subject rows and an aligned action toolbar. Inline replies use the distinct, lightly raised shared editor inside the reading pane. Keep the send group, attachment controls and formatting controls visible as the available width changes.
 
-Use `ComposerFrame`, `ComposerFieldGroup`, `ComposerFieldRow`, `ComposerEditorFrame`, the editor body components, and `Toolbar chrome="inset"` for their actual roles. Inline layout uses the shared inline mode instead of a copied miniature composer. `ComposerActionBar` serves the established compact reply-action arrangement and is not interchangeable with every toolbar.
+Use `ComposerFrame`, `ComposerFieldGroup`, `ComposerFieldRow`, `ComposerEditorFrame` and `ComposeEditorToolbar chrome="message"` for mail. The message toolbar uses plain shared controls. Reserve `Toolbar chrome="inset"` for callers that actually use a nested footer. `ComposerActionBar` serves the compact reply actions.
 
-Avoid these recurring defects:
-
-- The reply body has the same fill as the reading Panel and disappears into it.
-- Only the toolbar's lower corners are rounded.
-- Header, body, and toolbar have different left or right edges.
-- A toolbar extends beyond the clipped editor shell.
-- The last attachment, microphone, delete, or close icon is cut off.
-- The text baseline moves because a local button height or line height overrides the shared size.
-- A short reply gains a large blank area from an unrelated fixed minimum height.
+With character shortcuts enabled, C enters recipients for a new message and R places the caret in the reply body. Keep a single visible outline around the active editor. Clicking and typing should keep the caret without a ring. Never take focus back after a later click or Tab. Keep typed or pasted text above collapsed history, preserve the draft on failure and show forwarded content.
 
 Fix the flex sizing, parent width, margin, and clipping owner. Do not hide the evidence with a negative right margin, overflow clipping on the icon, or per-button position tweaks. Test both inline and full compose because they share appearance but have different available space.
 
@@ -70,13 +60,13 @@ Preserve actual editing, attachments, recipients, quoted text, keyboard shortcut
 
 ## Snippets
 
-Snippets use the same header/list logic as mail. Keep the tray inset and row edge relation consistent with mail lists. Idle snippets normally sit directly on the Panel, with a rounded hover or selected background. Do not put the entire snippet collection in an unrelated thick-inset Section and then card every item.
+Snippets use the same header/list logic as mail. Align header actions with the list columns. Idle snippets normally sit directly on the Panel, with a rounded hover or selected background. Do not put the entire snippet collection in an unrelated thick-inset Section and then card every item.
 
 Use clear title and preview columns at wide widths and an intentional narrow arrangement. Editing uses actual fields and the shared editor. Selecting, inserting, or editing a snippet must remain a discoverable existing interaction without extra visual chrome.
 
 ## Calendar workspace and navigation
 
-The calendar is a Panel with the same inset Section header as other workspaces. The schedule itself is a rounded inset Section, not a raw grid attached to the panel edge. Its shared `Schedule` renderer owns day, week, month, and agenda treatment.
+Keep the desktop calendar header and schedule on one panel. The shared `Schedule` renderer owns the grid, sticky header, event geometry and day, week, month and agenda treatments.
 
 Keep the month label in a reserved, stable width or grid column so previous and next stay at fixed x coordinates. Consecutive clicks must not chase the arrows as month names change. Check a long month, a short month, year changes, and the localized date range. Do not solve this with a hardcoded English month label or clipping meaningful date text.
 
@@ -86,21 +76,27 @@ Calendar is provider-neutral. Preserve connection, reconnect, visibility, color,
 
 ## Calendar schedule layers
 
-The weekday row and all-day row form one nested header group. They use the appropriate Detail layer with an 8px inset and the inset Detail radius (`rounded-section` minus 2px). A full-width different-colored rectangle with only bottom rounding is not the approved treatment.
+Keep the weekday and all-day rows connected to the timed grid. Align the time gutter and every column across sticky headers and the scrolling body. Subtle date and time dividers, the current-time marker and restrained event washes carry the structure. Keep text readable on arbitrary calendar colors. Use the event color for a marker or tint, with semantic foreground for the label.
 
-The timed body remains visually connected to its header. Preserve column alignment, the time gutter, hour scale, all-day cells, scroll synchronization, sticky behavior, and current-time feedback. Calendar grid lines communicate time/date structure and can remain subtle. Border reduction does not remove all structure.
-
-Day, week, month, and agenda share the Section logic. Do not fix only week while leaving month or agenda square. Events retain their meaningful category color, content hierarchy, selection, drag, and resize behavior.
+In agenda view, scan by day and time. Keep idle rows quiet. Across views, preserve selection, drag, resize, keyboard focus, scroll synchronization and hour scale.
 
 Absolute event placement is appropriate because time determines position. Prevent clipped event labels and preserve minimum interaction size. Do not change hour heights as a shortcut for general app density. Current schedule time geometry is an implementation constraint, not a new global spacing token.
 
 ## Calendar sidebars and event editor
 
-Event-detail header and sibling editor groups use the same Section radius and edge relation. Their different content heights do not justify different corner rounding. Keep consistent title, all-day, date/time, time zone, recurrence, guests, location, description, calendar, color, reminders, availability, and visibility layout.
+Use the available workspace width after the sidebars open. Keep event details beside the schedule when its columns fit. Switch to the event dialog before the inspector would push days off screen.
+
+Align the event-detail header and editor groups to the same content edges. Use spacing for ordinary fields and distinct surfaces for actual groups. Keep consistent title, all-day, date/time, time zone, recurrence, guests, location, description, calendar, color, reminders, availability, and visibility layout.
 
 Use the shared date/time, selection, checkbox, and number controls. Align icons to the content row, not arbitrary absolute coordinates. Long descriptions wrap. Long time zones or calendar names have an intentional truncation or expansion path.
 
-The event sidebar keeps the shared panel gutter once. Section content padding follows the established row layout. The outer shade gap stays small where it is a nested layer. Inspect the top, sides, and bottom together, including the final action footer.
+Give the event sidebar one shared panel gutter. Keep internal row padding with the shared layout. Inspect the top, sides, and bottom together, including the final action footer.
+
+## Today and replies
+
+Keep Today's date, timeline, reply list and schedule on a common grid. Use muted tabular counts, aligned actions and a compact empty state. A timeline cluster shows its count and opens every represented message. Preserve the user's time format and time zone.
+
+In the reply queue, align the message and editor. Give earlier context a readable anchor beside the reply when width permits. Preserve the queue position, earlier messages and visible return path to Today. Confirm the recipient and keep unsent drafts recoverable.
 
 ## AI chat
 

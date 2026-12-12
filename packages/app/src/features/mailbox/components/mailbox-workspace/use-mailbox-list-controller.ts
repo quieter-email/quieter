@@ -29,6 +29,7 @@ type ListSelection = {
 
 export const useMailboxListController = ({
   activeMailbox,
+  inboxOnly = false,
   isDemoMode,
   isManagedDemoMode,
   mailboxId,
@@ -39,6 +40,7 @@ export const useMailboxListController = ({
   threadId,
 }: {
   activeMailbox: MailboxCategory;
+  inboxOnly?: boolean;
   isDemoMode: boolean;
   isManagedDemoMode: boolean;
   mailboxId: string;
@@ -51,11 +53,13 @@ export const useMailboxListController = ({
   const queryClient = useQueryClient();
   const router = useRouter();
   const normalizedSearchQuery = searchQuery.trim();
-  const { mixedScope, scope } = useMailListScope(
+  const routeScope = useMailListScope(
     activeMailbox,
     normalizedSearchQuery,
     mailboxProvider
   );
+  const scope = inboxOnly ? "inbox" : routeScope.scope;
+  const mixedScope = inboxOnly ? undefined : routeScope.mixedScope;
   const listCategory = scope === "inbox-and-sent" ? "inbox" : scope;
   const scopeKey = JSON.stringify([
     mailboxId,
@@ -217,7 +221,10 @@ export const useMailboxListController = ({
   const [refreshRevision, setRefreshRevision] = useState(0);
   const { filteredPages, retainsFilteredRows } = useFilteredListPages({
     isRefreshing: data.isRefreshing,
-    pages: data.hasMessagePages && !isPlaceholderData ? rawPages : undefined,
+    pages:
+      !inboxOnly && data.hasMessagePages && !isPlaceholderData
+        ? rawPages
+        : undefined,
     queryKey,
     scopeKey: JSON.stringify([scopeKey, refreshRevision]),
   });
@@ -299,6 +306,7 @@ export const useMailboxListController = ({
     ...data,
     activateListMessage,
     flattenedMessages,
+    isPlaceholderData,
     listState: { ...data.listState, messages: displayPages },
     mailboxActions,
     mixedScope,

@@ -16,6 +16,8 @@ import type { ThreadListEntry } from "@quieter/mail/thread-list";
 import type { RouterOutputs } from "@quieter/orpc";
 import { Button } from "@quieter/ui/button";
 import { cn } from "@quieter/ui/cn";
+import { useDateTimePreferences } from "@quieter/ui/date-time-preferences";
+import type { TimeFormat } from "@quieter/ui/date-time-preferences";
 import {
   Dialog,
   DialogContent,
@@ -101,15 +103,16 @@ const sectionOrder = [
   "commitments",
 ] satisfies HistorySection[];
 
-const todayTimeFormatter = new Intl.DateTimeFormat(undefined, {
-  timeStyle: "short",
-});
-
-const formatHistoryDate = (message: MessageListItem) => {
-  const date = getParsedMessageDate(message);
-  return date?.toDateString() === new Date().toDateString()
-    ? `Today, ${todayTimeFormatter.format(date)}`
-    : formatMessageListDate(message);
+const formatHistoryDate = (
+  message: MessageListItem,
+  timeFormat: TimeFormat
+) => {
+  const reference = new Date();
+  const label = formatMessageListDate(message, reference, timeFormat);
+  return getParsedMessageDate(message)?.toDateString() ===
+    reference.toDateString()
+    ? `Today, ${label}`
+    : label;
 };
 
 const getSourceStatus = (
@@ -168,9 +171,10 @@ const MailHistoryRow = ({
   sourceState: SelectedHistory["source"];
   thread: ThreadListEntry;
 }) => {
+  const { timeFormat } = useDateTimePreferences();
   const status = getSourceStatus(source, sourceState);
   const date = getParsedMessageDate(thread.anchorMessage);
-  const dateLabel = formatHistoryDate(thread.anchorMessage);
+  const dateLabel = formatHistoryDate(thread.anchorMessage, timeFormat);
   const [sender] = thread.participants;
   let author: string | undefined;
   if (mailboxEmail !== undefined && sender?.email === mailboxEmail) {
@@ -200,11 +204,7 @@ const MailHistoryRow = ({
     );
   }
   return (
-    <li
-      className={mailListRowFrameVariants({
-        accent: thread.isImportant ? "yellow" : undefined,
-      })}
-    >
+    <li className={mailListRowFrameVariants()}>
       {status === "unavailable" ? null : (
         <span
           aria-hidden
@@ -220,7 +220,7 @@ const MailHistoryRow = ({
       <button
         aria-busy={status === "opening" || undefined}
         aria-disabled={status === "opening" || undefined}
-        aria-label={`Open conversation, ${thread.subject}, ${dateLabel}`}
+        aria-label={`Open conversation, ${thread.subject}, ${dateLabel}${thread.isImportant ? ", Important" : ""}`}
         className={mailListRowParts.trigger}
         disabled={status === "unavailable" || status === "stale"}
         onClick={() => {
@@ -233,6 +233,7 @@ const MailHistoryRow = ({
       {/* The header already names the person, so rows lead with the subject. */}
       <div className="flex min-w-0 flex-1 pl-2">
         <MailListRowDetails
+          important={thread.isImportant}
           metadata={
             <MailListRowMetadata
               attachmentCount={thread.attachmentCount}
@@ -250,7 +251,11 @@ const MailHistoryRow = ({
           timestamp={
             <time
               dateTime={date?.toISOString()}
-              title={formatMessageDate(thread.anchorMessage, "full")}
+              title={formatMessageDate(
+                thread.anchorMessage,
+                "full",
+                timeFormat
+              )}
             >
               {dateLabel}
             </time>

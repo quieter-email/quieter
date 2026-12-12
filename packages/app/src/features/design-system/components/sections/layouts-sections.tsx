@@ -102,6 +102,7 @@ export const WorkspaceDockShowcase = () => {
                 />
                 <WorkspaceHeaderActionSlot
                   className="data-[visible=false]:-ms-2"
+                  size="icon-sm"
                   visible={!open}
                 >
                   <IconButtonTooltip label="Open side panel">
@@ -112,8 +113,8 @@ export const WorkspaceDockShowcase = () => {
                       onClick={() => {
                         setOpen(true);
                       }}
-                      size="icon"
-                      variant="secondary"
+                      size="icon-sm"
+                      variant="ghost"
                     >
                       <Icon aria-hidden icon={LayoutRightIcon} />
                     </Button>

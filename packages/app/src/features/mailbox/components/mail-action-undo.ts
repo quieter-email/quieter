@@ -37,6 +37,7 @@ const mailActionCopy = {
 export type MailActionKind = keyof typeof mailActionCopy;
 
 type MailActionResult = {
+  onUndone?: () => void;
   applied?: number;
   error?: { boundary: string; cause: unknown; fallback?: string };
   failed?: number;
@@ -50,6 +51,7 @@ type MailActionOffer =
   | { kind: "preview"; restore: () => Promise<void> };
 
 type MailActionGesture = {
+  onUndone?: () => void;
   applied: number | "unknown";
   offer?: MailActionOffer;
   pending: boolean;
@@ -183,8 +185,12 @@ const takeUndo = async (scope: MailUndoScope, gesture: MailActionGesture) => {
   try {
     if (offer.kind === "preview") {
       await offer.restore();
-    } else if (await runUndo(scope, offer.undo)) {
-      gesture.applied = 0;
+    } else if (!(await runUndo(scope, offer.undo))) {
+      return;
+    }
+    gesture.applied = 0;
+    if (activeScope === scope) {
+      gesture.onUndone?.();
     }
   } catch (error) {
     if (activeScope === scope) {
@@ -303,6 +309,7 @@ export const beginMailActionFeedback = ({
     applied = 0,
     error,
     failed = 0,
+    onUndone,
     restore,
     uncertain = 0,
     undo,
@@ -312,6 +319,7 @@ export const beginMailActionFeedback = ({
     }
     gesture.applied = applied === 0 && undo.length > 0 ? "unknown" : applied;
     gesture.pending = false;
+    gesture.onUndone = onUndone;
     const deadline = Math.min(
       ...undo.map(({ expiresAt }) => Date.parse(expiresAt))
     );
