@@ -263,7 +263,6 @@ const SearchDateCalendar = ({ filter, onChange }: FilterValueProps) => {
       <Calendar
         defaultMonth={selected}
         density="compact"
-        fixedWeeks={false}
         key={selected && `${selected.getFullYear()}-${selected.getMonth()}`}
         mode="single"
         navPlacement="end"
