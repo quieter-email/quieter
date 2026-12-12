@@ -1194,6 +1194,11 @@ const MessageViewContent = (props: MessageViewContentProps) => {
               verificationCodes={verificationCodes}
             />
 
+            {replyQueue && !inlineDraft && bodyLoadState.kind === "paused" ? (
+              <output className="block pt-6 text-body-sm text-muted-fg">
+                Waiting for a connection to check the latest reply…
+              </output>
+            ) : null}
             {replyStatus?.failed === true ? (
               <div className="pt-6">
                 <Button
@@ -1425,7 +1430,7 @@ const MessageViewContent = (props: MessageViewContentProps) => {
                     )}
                   </AnimatePresence>
                 </LazyMotion>
-                {replyQueue && canOpenQueuedReply && inlineDraft ? (
+                {replyQueue && inlineDraft ? (
                   <ReplySource
                     anchor={(actionDraft ?? inlineDraft).draftAnchor}
                     messages={visibleMessages}

@@ -3,11 +3,10 @@
 import {
   Cancel01Icon,
   FilterHorizontalIcon,
-  Refresh01Icon,
   Search01Icon,
   SparklesIcon,
 } from "@hugeicons/core-free-icons";
-import { SpinWhileActive } from "@quieter/app/components/spin-while-active";
+import { ArrowInteractionButton } from "@quieter/app/components/arrow-interaction-button";
 import { AssistantSidebarTrigger } from "@quieter/app/features/chat/components/assistant-sidebar-context";
 import { ShortcutHint } from "@quieter/app/features/hotkeys/components/shortcut-hint";
 import { MessageListSearchDropdown } from "@quieter/app/features/message-search/components/message-list-search-dropdown";
@@ -121,15 +120,23 @@ export const MessageListSearchView = ({
           <>
             <div className="flex min-w-0 flex-1 items-center gap-10">
               <div className="min-w-0 truncate">
-                <Button
-                  title="Scroll to top"
-                  variant="ghost"
-                  size="text"
-                  className="max-w-full"
-                  onClick={() => void onScrollToTop()}
+                <IconButtonTooltip
+                  label={isRefreshing ? "Refreshing…" : "Refresh list"}
                 >
-                  {heading}
-                </Button>
+                  <Button
+                    aria-busy={isRefreshing}
+                    variant="ghost"
+                    size="text"
+                    className="max-w-full"
+                    onClick={() => {
+                      if (!isRefreshing) {
+                        void onRefresh();
+                      }
+                    }}
+                  >
+                    {heading}
+                  </Button>
+                </IconButtonTooltip>
               </div>
               {quickFilters.length > 0 && (
                 <div className="hidden items-center gap-1 @4xl:flex">
@@ -358,20 +365,16 @@ export const MessageListSearchView = ({
           userLabels={userLabels}
         />
         {toolbarActions}
-        {!expanded && (
-          <IconButtonTooltip label="Refresh list">
-            <Button
-              aria-label="Refresh list"
+        {!isSearchOpen && (
+          <IconButtonTooltip label="Scroll to top">
+            <ArrowInteractionButton
+              aria-label="Scroll to top"
               chrome="toolbar"
-              disabled={isRefreshing}
-              onClick={() => void onRefresh()}
+              onClick={onScrollToTop}
               size="icon-sm"
+              type="button"
               variant="ghost"
-            >
-              <SpinWhileActive active={isRefreshing}>
-                <Icon icon={Refresh01Icon} />
-              </SpinWhileActive>
-            </Button>
+            />
           </IconButtonTooltip>
         )}
         {showAssistantTrigger && !isSearchOpen && (

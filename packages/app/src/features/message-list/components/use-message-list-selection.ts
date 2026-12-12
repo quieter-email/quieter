@@ -202,7 +202,12 @@ export const useMessageListSelection = ({
     isProgrammaticScrollToTopRef.current = true;
 
     const scrollElement = scrollRef.current;
-    scrollElement.scrollTo({ behavior: "smooth", top: 0 });
+    scrollElement.scrollTo({
+      behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches
+        ? "instant"
+        : "smooth",
+      top: 0,
+    });
 
     const finishScroll = async () => {
       try {

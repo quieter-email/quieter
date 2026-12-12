@@ -24,7 +24,7 @@ export type MessageListSearchProps = {
   resultCount?: number;
   searchFolder?: MailCategory;
   searchQuery: string;
-  /** Extra header controls rendered before Refresh. */
+  /** Extra header controls rendered before the scroll-to-top button. */
   toolbarActions?: ReactNode;
   unreadCount?: number;
   wide?: boolean;
