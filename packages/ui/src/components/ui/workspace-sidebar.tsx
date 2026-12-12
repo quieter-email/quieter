@@ -41,7 +41,7 @@ export const WorkspaceSidebarButton = ({
         {
           "aria-[current=page]:bg-panel aria-[current=page]:text-primary aria-[current=page]:shadow-surface":
             treatment === "navigation" && mode === "rail",
-          "gap-2.5 rounded-sm px-2.25 text-caption font-normal text-fg":
+          "gap-2.5 rounded-sm px-2.25 text-micro font-normal text-fg":
             treatment === "navigation" && compact,
           "gap-3 px-3": treatment === "navigation" && mode === "standard",
           "px-2.25 py-0 text-left":
@@ -54,7 +54,7 @@ export const WorkspaceSidebarButton = ({
             treatment === "switcher",
           "w-full justify-start px-4":
             treatment === "primary" && mode === "standard",
-          "w-full justify-start rounded-sm px-2.5 text-caption font-normal":
+          "w-full justify-start rounded-sm px-2.5 text-micro font-normal":
             treatment === "primary" && compact,
         },
         className

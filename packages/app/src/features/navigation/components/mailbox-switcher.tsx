@@ -1016,8 +1016,8 @@ export const MailboxSwitcherDropdown = ({
             <p
               className={cn("truncate font-medium text-fg", {
                 "text-body-sm/5": mode === "standard",
-                "text-caption/4": mode === "preview",
-                "text-caption/5": mode === "expanded",
+                "text-micro/4": mode === "preview",
+                "text-micro/5": mode === "expanded",
               })}
             >
               {currentLabel}
@@ -1026,6 +1026,7 @@ export const MailboxSwitcherDropdown = ({
           </div>
           <p
             className={cn("truncate text-muted-fg", {
+              "font-normal": mode !== "standard",
               "mt-1 text-caption": mode === "standard",
               "text-micro/3.5": mode === "preview",
               "text-micro/5": mode === "expanded",
