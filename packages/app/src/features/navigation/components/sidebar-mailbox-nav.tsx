@@ -9,14 +9,18 @@ import {
   InboxIcon,
   Mail01Icon,
   MailSend02Icon,
-  Flag01Icon,
+  StarIcon,
 } from "@hugeicons/core-free-icons";
 import type { IconSvgElement } from "@hugeicons/react";
 import { ShortcutHint } from "@quieter/app/features/hotkeys/components/shortcut-hint";
 import type { KeyboardShortcutId } from "@quieter/app/features/hotkeys/domain/keyboard-shortcuts";
-import { SidebarMailboxNavItem } from "@quieter/app/features/navigation/components/sidebar-nav-item";
+import {
+  SidebarMailboxNavItem,
+  SidebarMode,
+} from "@quieter/app/features/navigation/components/sidebar-nav-item";
 import type { MailboxCategory } from "@quieter/app/lib/mail";
-import { Icon } from "@quieter/ui/icon";
+import { use } from "react";
+import type { ReactElement } from "react";
 
 import { useSidebarMailCounts } from "../domain/sidebar-mail-counts";
 import type { SidebarItemLayout } from "../domain/sidebar-preferences";
@@ -30,7 +34,7 @@ const SIDEBAR_MAILBOX_ITEMS: readonly {
   shortcutId?: KeyboardShortcutId;
 }[] = [
   {
-    icon: Flag01Icon,
+    icon: StarIcon,
     id: "important",
     label: "Important",
     shortcutId: "go-important",
@@ -58,11 +62,16 @@ export const getSidebarMailItems = (
   mailboxProvider: "api" | "gmail" | "managed" | null,
   importantMailEnabled: boolean
 ) =>
-  mailboxProvider === "api"
+  (mailboxProvider === "api"
     ? SIDEBAR_MAILBOX_ITEMS.filter((item) => item.id === "sent")
     : SIDEBAR_MAILBOX_ITEMS.filter(
         (item) => importantMailEnabled || item.id !== "important"
-      );
+      )
+  ).map((item) => ({ ...item, countable: true as const }));
+
+export type MailNavigationEntry =
+  | ReturnType<typeof getSidebarMailItems>[number]
+  | { id: string; label: string; icon: IconSvgElement; content: ReactElement };
 
 type SidebarMailboxNavProps = {
   allInboxesActive: boolean;
@@ -74,7 +83,7 @@ type SidebarMailboxNavProps = {
 
   embedded: boolean;
   mailboxId: string | null;
-  mailboxItems: ReturnType<typeof getSidebarMailItems>;
+  mailboxItems: MailNavigationEntry[];
   onRequestClose?: () => void;
   selectedMailbox: MailboxCategory | null;
   onSelectMailbox: (mailbox: MailboxCategory) => void;
@@ -97,7 +106,7 @@ export const SidebarMailboxNav = ({
 }: SidebarMailboxNavProps) => {
   const countableIds =
     !embedded && (mailboxId !== null || allInboxesActive)
-      ? mailboxItems.map((item) => item.id)
+      ? mailboxItems.flatMap((item) => ("content" in item ? [] : [item.id]))
       : [];
   const enabledCounts = countableIds.filter((id) => countEntries.includes(id));
 
@@ -109,51 +118,51 @@ export const SidebarMailboxNav = ({
     userId,
   });
 
+  const mode = use(SidebarMode);
+  const countActions = [
+    ...(enabledCounts.length < countableIds.length
+      ? [
+          {
+            label: "Show all counts",
+            onSelect: () => {
+              onSetCounts(countableIds, true);
+            },
+          },
+        ]
+      : []),
+    ...(enabledCounts.length > 0
+      ? [
+          {
+            label: "Hide all counts",
+            onSelect: () => {
+              onSetCounts(countableIds, false);
+            },
+          },
+        ]
+      : []),
+  ];
   return (
     <nav aria-label="Mailboxes" className="flex flex-col">
-      <div className="mt-2 mb-1">
-        <SidebarContextMenu
-          actions={[
-            ...(enabledCounts.length < countableIds.length
-              ? [
-                  {
-                    label: "Show all counts",
-                    onSelect: () => {
-                      onSetCounts(countableIds, true);
-                    },
-                  },
-                ]
-              : []),
-            ...(enabledCounts.length > 0
-              ? [
-                  {
-                    label: "Hide all counts",
-                    onSelect: () => {
-                      onSetCounts(countableIds, false);
-                    },
-                  },
-                ]
-              : []),
-          ]}
-        >
+      {mode === "standard" && (
+        <SidebarContextMenu actions={countActions} className="mt-2 mb-1">
           <p className="px-3 text-caption font-medium text-muted-fg">Mail</p>
         </SidebarContextMenu>
-      </div>
+      )}
       <SidebarSectionItems
         items={mailboxItems}
         layout={layout}
         sectionLabel="Mail"
+        separateAfter={layout.order === undefined ? "calendar" : undefined}
         renderItem={(item) => {
+          if ("content" in item) {
+            return item.content;
+          }
           const showCount = enabledCounts.includes(item.id);
           const count = counts.get(item.id);
           const isActive = selectedMailbox === item.id;
 
           return (
-            <div
-              key={item.id}
-
-              className="w-full"
-            >
+            <div className="w-full" key={item.id}>
               <SidebarContextMenu
                 actions={
                   countableIds.includes(item.id)
@@ -165,12 +174,14 @@ export const SidebarMailboxNav = ({
                             onSetCounts([item.id], checked);
                           },
                         },
+                        ...countActions,
                       ]
                     : []
                 }
               >
                 <SidebarMailboxNavItem
                   active={isActive}
+                  entry={item}
                   aria-current={isActive ? "page" : undefined}
                   mailboxSearch={
                     embedded
@@ -194,7 +205,6 @@ export const SidebarMailboxNav = ({
                   type="button"
                   variant="ghost"
                 >
-                  <Icon tone="default" icon={item.icon} />
                   <span className="truncate">{item.label}</span>
                   <span className="ml-auto flex shrink-0 items-center gap-2 empty:hidden">
                     {showCount && count !== undefined && (
@@ -206,7 +216,14 @@ export const SidebarMailboxNav = ({
                       </span>
                     )}
                     {!embedded && mailboxId !== null && item.shortcutId && (
-                      <ShortcutHint shortcutId={item.shortcutId} />
+                      <ShortcutHint
+                        className={
+                          mode === "standard"
+                            ? undefined
+                            : "hidden group-focus-within:inline-flex group-hover:inline-flex"
+                        }
+                        shortcutId={item.shortcutId}
+                      />
                     )}
                   </span>
                 </SidebarMailboxNavItem>

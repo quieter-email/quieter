@@ -6,6 +6,27 @@ import type { FocusEvent, KeyboardEvent, MouseEvent } from "react";
 import type { MessageListProps } from "./message-list-types";
 import type { useMessageListSelection } from "./use-message-list-selection";
 
+export const markOpenedThreadRead = async (
+  thread: ThreadListEntry,
+  actions: MessageListProps["mailboxActions"]
+) => {
+  if (
+    !actions.canMarkRead ||
+    thread.anchorMessage.draftId !== undefined ||
+    thread.unreadCount === 0
+  ) {
+    return;
+  }
+  try {
+    await actions.markThreadAsRead(
+      thread.threadId,
+      getMailConversationFolder(thread.anchorMessage)
+    );
+  } catch (error) {
+    toastError(error, { boundary: "message-read-state" });
+  }
+};
+
 export const createMessageRowHandlers = ({
   isActive,
   mailboxActions,
@@ -16,7 +37,6 @@ export const createMessageRowHandlers = ({
   onThreadSelectionPress,
   showSelectionControl,
   thread,
-  unread,
 }: {
   isActionPending?: boolean;
   isActive: boolean;
@@ -32,7 +52,6 @@ export const createMessageRowHandlers = ({
     | null;
   showSelectionControl: boolean;
   thread: ThreadListEntry;
-  unread: boolean;
 }) => {
   const handleRowMouseDown = (event: MouseEvent<HTMLButtonElement>) => {
     if (event.button !== 0) {
@@ -51,10 +70,10 @@ export const createMessageRowHandlers = ({
       document.activeElement.blur();
     }
     if (gesture.additive || gesture.range) {
-      onThreadPress(thread, gesture);
+      void onThreadPress(thread, gesture);
     }
   };
-  const handleRowClick = (
+  const handleRowClick = async (
     event: Pick<
       MouseEvent<HTMLButtonElement>,
       "ctrlKey" | "metaKey" | "shiftKey" | "detail"
@@ -73,24 +92,8 @@ export const createMessageRowHandlers = ({
       onKeyboardOpen?.();
     }
 
-    onThreadPress(thread, gesture);
-
-    if (
-      !isActive &&
-      !showSelectionControl &&
-      unread &&
-      mailboxActions.canMarkRead
-    ) {
-      void (async () => {
-        try {
-          await mailboxActions.markThreadAsRead(
-            thread.threadId,
-            getMailConversationFolder(thread.anchorMessage)
-          );
-        } catch (error) {
-          toastError(error, { boundary: "message-read-state" });
-        }
-      })();
+    if (await onThreadPress(thread, gesture)) {
+      await markOpenedThreadRead(thread, mailboxActions);
     }
   };
   const handleRowKeyDown = (event: KeyboardEvent<HTMLButtonElement>) => {

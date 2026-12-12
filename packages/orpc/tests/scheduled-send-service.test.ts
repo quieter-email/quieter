@@ -111,6 +111,7 @@ describe("scheduled send execution", () => {
       rawObjectBucket: "fixture",
       rawObjectKey: "snapshot",
       rawObjectProvider: "r2",
+      replySourceMessageId: null,
       requestHash: "fixture-hash",
       restoredDraftId: null,
       sendAt: new Date(Date.now() + 86_400_000),

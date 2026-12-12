@@ -1,5 +1,43 @@
 import { toastError } from "@quieter/app/lib/error-toast";
 
+export const attachmentPreviewDocument =
+  "<!doctype html><meta charset=\"utf-8\"><meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; img-src blob:; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'\"><body>Loading attachment…</body>";
+
+export const openAttachmentPdf = async (
+  file: File,
+  ownerDocument: Document,
+  signal: AbortSignal
+) => {
+  const [pdfjs, worker, data] = await Promise.all([
+    import("pdfjs-dist"),
+    import("pdfjs-dist/build/pdf.worker.min.mjs?url"),
+    file.arrayBuffer(),
+  ]);
+  signal.throwIfAborted();
+  pdfjs.GlobalWorkerOptions.workerSrc = worker.default;
+  const loading = pdfjs.getDocument({
+    data: new Uint8Array(data),
+    disableFontFace: true,
+    maxImageSize: 16_000_000,
+    ownerDocument,
+    useWasm: false,
+  });
+  signal.addEventListener(
+    "abort",
+    () => {
+      void (async () => {
+        try {
+          await loading.destroy();
+        } catch {
+          // The PDF worker may already have stopped as the preview closed.
+        }
+      })();
+    },
+    { once: true }
+  );
+  return await loading.promise;
+};
+
 export const renderAttachmentPreview = async ({
   frame,
   fileName,
@@ -24,8 +62,6 @@ export const renderAttachmentPreview = async ({
   previewDocument.body.style.background = theme.getPropertyValue("--panel");
   previewDocument.body.style.color = theme.getPropertyValue("--fg");
   previewDocument.body.textContent = "Loading attachment…";
-  let destroyPdf: (() => Promise<void>) | undefined;
-
   try {
     const file = await loadFile();
     if (signal.aborted) {
@@ -37,13 +73,6 @@ export const renderAttachmentPreview = async ({
       "abort",
       () => {
         URL.revokeObjectURL(objectUrl);
-        void (async () => {
-          try {
-            await destroyPdf?.();
-          } catch {
-            // The PDF worker may already have stopped as the preview closed.
-          }
-        })();
       },
       { once: true }
     );
@@ -70,25 +99,7 @@ export const renderAttachmentPreview = async ({
       image.style.marginTop = "1rem";
       previewDocument.body.append(image);
     } else if (mime === "application/pdf") {
-      const [pdfjs, worker] = await Promise.all([
-        import("pdfjs-dist"),
-        import("pdfjs-dist/build/pdf.worker.min.mjs?url"),
-      ]);
-      const data = new Uint8Array(await file.arrayBuffer());
-      if (signal.aborted) {
-        return;
-      }
-      pdfjs.GlobalWorkerOptions.workerSrc = worker.default;
-      const loading = pdfjs.getDocument({
-        data,
-        maxImageSize: 16_000_000,
-        ownerDocument: previewDocument,
-        useWasm: false,
-      });
-      destroyPdf = async () => {
-        await loading.destroy();
-      };
-      const pdf = await loading.promise;
+      const pdf = await openAttachmentPdf(file, previewDocument, signal);
       if (signal.aborted) {
         return;
       }
@@ -195,7 +206,6 @@ export const renderAttachmentPreview = async ({
     if (signal.aborted) {
       return;
     }
-    await destroyPdf?.();
     if (previewDocument.querySelector("a[download]")) {
       const unavailable = previewDocument.createElement("p");
       unavailable.textContent =

@@ -3,6 +3,7 @@
 import type { MixedMailScope } from "@quieter/app/features/mailbox/domain/unified-inbox";
 import type { MessageListProps } from "@quieter/app/features/message-list/components/message-list-types";
 import {
+  getMessageDayLabel,
   getMessageRowContextMenuTarget,
   MessageRow,
   messageRowArrival,
@@ -26,6 +27,7 @@ import {
   getConversationPlacementCategory,
   isIncomingConversationMessage,
 } from "@quieter/mail/messages";
+import { getParsedMessageDate } from "@quieter/mail/thread-list";
 import { Button } from "@quieter/ui/button";
 import { cn } from "@quieter/ui/cn";
 import { mailListRowParts } from "@quieter/ui/mail-list-row";
@@ -56,9 +58,29 @@ import {
 import type { MessageListScrollAnchor } from "./use-message-list-delivery";
 
 const MESSAGE_ROW_HEIGHT_PX = 60;
+const DAY_HEADING_HEIGHT_PX = 44;
 const SELECTION_TRAY_CLEARANCE_PX = 72;
 const MESSAGE_LIST_OVERSCAN = 12;
 const NO_LABELS: MailboxLabel[] = [];
+
+const groupByDay = (threads: readonly ThreadListEntry[]) => {
+  const headings = new Map<number, { count: number; label: string }>();
+  const today = new Date();
+  let current: { count: number; label: string } | undefined;
+  for (const [index, thread] of threads.entries()) {
+    const date = getParsedMessageDate(thread.anchorMessage);
+    const label = date
+      ? (getMessageDayLabel(date, "long", today) ?? "Today")
+      : "Undated";
+    if (current?.label === label) {
+      current.count += 1;
+    } else {
+      current = { count: 1, label };
+      headings.set(index, current);
+    }
+  }
+  return headings;
+};
 
 type MessageListScrollPaneProps = {
   activeThreadId: string | null;
@@ -209,6 +231,11 @@ export const MessageListScrollPane = ({
     };
   }, [hasLeadingRows]);
   const rowHeightEstimateRef = useRef(MESSAGE_ROW_HEIGHT_PX);
+  const dayHeadings = useMemo(
+    () =>
+      list.wideCompactRows === true ? groupByDay(threadedMessages) : undefined,
+    [list.wideCompactRows, threadedMessages]
+  );
   const paddingTopRef = useRef(0);
   const measuredWidthRef = useRef(0);
   const pendingLayoutRef = useRef<{ animation: Animation | null } | null>(null);
@@ -255,7 +282,17 @@ export const MessageListScrollPane = ({
   // react-doctor-disable-next-line react-hooks-js/incompatible-library
   const messageVirtualizer = useVirtualizer<HTMLDivElement, HTMLLIElement>({
     count: threadedMessages.length,
-    estimateSize: () => rowHeightEstimateRef.current,
+    estimateSize: (index) => {
+      const height = rowHeightEstimateRef.current;
+      // Only single-line rows show day headings. Keep one virtual index per thread.
+      if (height < MESSAGE_ROW_HEIGHT_PX && dayHeadings?.has(index) === true) {
+        return height + DAY_HEADING_HEIGHT_PX;
+      }
+      if (height > MESSAGE_ROW_HEIGHT_PX) {
+        return threadedMessages[index]?.attachmentCount ? 128 : 88;
+      }
+      return height;
+    },
     gap: 2,
     getItemKey,
     getScrollElement: () => selection.scrollRef.current,
@@ -339,7 +376,11 @@ export const MessageListScrollPane = ({
     const nextTop =
       offset[0] +
       paddingTopRef.current +
-      Math.min(anchor.offsetWithinRow, rowHeightEstimateRef.current - 1);
+      Math.min(
+        anchor.offsetWithinRow,
+        (messageVirtualizer.measurementsCache[nextIndex]?.size ??
+          rowHeightEstimateRef.current) - 1
+      );
     if (Math.abs(element.scrollTop - nextTop) > 1) {
       element.scrollTop = nextTop;
     }
@@ -376,15 +417,16 @@ export const MessageListScrollPane = ({
         measuredWidthRef.current === element.clientWidth
       ) {
         const rowHeight =
-          element.querySelector<HTMLLIElement>("li[data-index]")
+          element.querySelector<HTMLElement>("[data-message-row-frame]")
             ?.offsetHeight ?? 0;
         if (rowHeight <= 0 || rowHeight === rowHeightEstimateRef.current) {
           return false;
         }
       }
       const layout = element.closest("[data-workspace-dock-main]");
-      const animation = layout
-        ?.getAnimations()
+      const rail = layout?.querySelector("[data-workspace-rail]");
+      const animation = [layout, rail]
+        .flatMap((node) => node?.getAnimations() ?? [])
         .find(
           (candidate) =>
             candidate instanceof CSSTransition &&
@@ -416,7 +458,9 @@ export const MessageListScrollPane = ({
       const width = element.clientWidth;
       const rows = element.querySelectorAll<HTMLLIElement>("li[data-index]");
       const firstRow = element.querySelector<HTMLLIElement>("li[data-index]");
-      const height = firstRow?.offsetHeight ?? 0;
+      const height =
+        firstRow?.querySelector<HTMLElement>("[data-message-row-frame]")
+          ?.offsetHeight ?? 0;
       if (
         !firstRow &&
         measuredWidthRef.current !== width &&
@@ -719,7 +763,11 @@ export const MessageListScrollPane = ({
           messageVirtualizer.scrollToOffset(
             offset[0] +
               paddingTopRef.current +
-              Math.min(anchor.offsetWithinRow, rowHeightEstimateRef.current - 1)
+              Math.min(
+                anchor.offsetWithinRow,
+                (messageVirtualizer.measurementsCache[anchor.index]?.size ??
+                  rowHeightEstimateRef.current) - 1
+              )
           );
         }
       }
@@ -781,6 +829,16 @@ export const MessageListScrollPane = ({
     }
 
     const focus = pendingFocusRef.current;
+    if (
+      focus &&
+      !focus.scrollIntoView &&
+      document.activeElement?.matches(
+        "input,textarea,[contenteditable=true]"
+      ) === true
+    ) {
+      pendingFocusRef.current = null;
+      return;
+    }
     if (
       !focus ||
       !hasVirtualRows ||
@@ -981,6 +1039,8 @@ export const MessageListScrollPane = ({
                   badge={context?.badge}
                   className="absolute top-0 left-0 w-full"
                   dataIndex={virtualItem.index}
+                  dayHeading={dayHeadings?.get(virtualItem.index)}
+                  searchQuery={list.searchQuery.trim()}
                   rowRef={messageVirtualizer.measureElement}
                   wideCompactRows={list.wideCompactRows}
                   deliveryStatus={

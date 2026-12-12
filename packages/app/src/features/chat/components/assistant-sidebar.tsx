@@ -6,6 +6,7 @@ import {
   Delete02Icon,
   Edit01Icon,
   LayoutRightIcon,
+  Search01Icon,
   Tick01Icon,
 } from "@hugeicons/core-free-icons";
 import { CHAT_RENAME_MAX_LENGTH } from "@quieter/ai/chat-context";
@@ -287,7 +288,7 @@ export const AssistantSidebar = ({
           tabIndex={-1}
         >
           <WorkspaceHeader>
-            <div className="flex items-center justify-between gap-2">
+            <div className="-ms-1 flex items-center justify-between gap-2">
               <Tabs
                 value={tab}
                 onValueChange={(value: unknown) => {
@@ -297,11 +298,13 @@ export const AssistantSidebar = ({
                 }}
               >
                 <TabsList aria-label="Assistant view">
-                  <TabsTab value="chat">Chat</TabsTab>
-                  <TabsTab value="reminders">
+                  <TabsTab value="chat" variant="compact">
+                    Chat
+                  </TabsTab>
+                  <TabsTab value="reminders" variant="compact">
                     Reminders
                     {reminderCount > 0 ? (
-                      <span className="text-caption text-muted-fg">
+                      <span className="text-micro text-muted-fg">
                         {reminderCount}
                       </span>
                     ) : null}
@@ -314,7 +317,7 @@ export const AssistantSidebar = ({
                   aria-controls={id}
                   aria-expanded={open}
                   aria-label="Collapse assistant sidebar"
-                  className="-me-1.75"
+                  className="-me-1"
                   onClick={onMinimize}
                   size="icon-sm"
                   type="button"
@@ -326,17 +329,22 @@ export const AssistantSidebar = ({
             </div>
           </WorkspaceHeader>
           <div hidden={tab !== "chat" || historySearchOpen}>
-            <WorkspaceHeader className="mt-0">
-              <div className="flex items-center gap-2">
+            <div className="flex min-h-8 items-center gap-2 px-3">
+              <div className="min-w-0 flex-1">
                 <DropdownMenu key={open ? "visible" : "hidden"}>
                   <DropdownMenuTrigger
-                    aria-label="Open conversation history"
                     render={
-                      <Button chrome="toolbar" size="sm" variant="ghost" />
+                      <Button
+                        chrome="toolbar"
+                        size="sm"
+                        variant="ghost"
+                        className="max-w-full"
+                      />
                     }
                     type="button"
                   >
-                    <Text as="span" className="max-w-40" size="sm" truncate>
+                    <span className="sr-only">Open conversation history, </span>
+                    <Text as="span" size="caption" truncate>
                       {activeChat
                         ? activeChat.title?.trim() || "New chat"
                         : "New chat"}
@@ -491,20 +499,33 @@ export const AssistantSidebar = ({
                     )}
                   </DropdownMenuContent>
                 </DropdownMenu>
-                <IconButtonTooltip label="New conversation">
-                  <Button
-                    chrome="toolbar"
-                    aria-label="New conversation"
-                    onClick={onNewChat}
-                    size="icon-sm"
-                    type="button"
-                    variant="ghost"
-                  >
-                    <Icon aria-hidden icon={Add01Icon} />
-                  </Button>
-                </IconButtonTooltip>
               </div>
-            </WorkspaceHeader>
+              <IconButtonTooltip label="Search conversations">
+                <Button
+                  chrome="toolbar"
+                  aria-label="Search conversations"
+                  onClick={() => {
+                    setHistorySearchOpen(true);
+                  }}
+                  size="icon-sm"
+                  variant="ghost"
+                >
+                  <Icon aria-hidden icon={Search01Icon} />
+                </Button>
+              </IconButtonTooltip>
+              <IconButtonTooltip label="New conversation">
+                <Button
+                  chrome="toolbar"
+                  aria-label="New conversation"
+                  onClick={onNewChat}
+                  size="icon-sm"
+                  type="button"
+                  variant="ghost"
+                >
+                  <Icon aria-hidden icon={Add01Icon} />
+                </Button>
+              </IconButtonTooltip>
+            </div>
           </div>
           {historySearchOpen ? (
             <div

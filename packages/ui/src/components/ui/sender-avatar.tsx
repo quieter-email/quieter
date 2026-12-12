@@ -15,11 +15,20 @@ const senderAvatarVariants = cva(
       size: {
         default: "size-9 text-body",
         sm: "size-8 text-body-sm",
-        xs: "size-7 text-caption",
+        xs: "size-6.5 rounded-sm text-micro",
       },
     },
   }
 );
+
+const fallbackTones = [
+  "bg-q-blue/30 text-q-blue-fg dark:bg-q-blue/15",
+  "bg-q-orange/30 text-q-orange-fg dark:bg-q-orange/15",
+  "bg-q-green/30 text-q-green-fg dark:bg-q-green/15",
+  "bg-q-purple/30 text-q-purple-fg dark:bg-q-purple/15",
+  "bg-q-pink/30 text-q-pink-fg dark:bg-q-pink/15",
+  "bg-q-gray/30 text-q-gray-fg dark:bg-q-gray/15",
+];
 
 type SenderAvatarProps = VariantProps<typeof senderAvatarVariants> & {
   allowExternalImages?: boolean;
@@ -64,6 +73,11 @@ export const SenderAvatar = ({
     : undefined;
   const canRenderAvatar = !!activeAvatarUrl && activeAvatarStatus !== "error";
   const showFallback = !activeAvatarUrl || activeAvatarStatus !== "loaded";
+  let toneIndex = 0;
+  for (const letter of fallbackLabel) {
+    toneIndex =
+      (toneIndex * 31 + (letter.codePointAt(0) ?? 0)) % fallbackTones.length;
+  }
 
   const updateAvatarStatus = (url: string, status: AvatarStatus) => {
     setAvatarStatusByUrl((current) =>
@@ -75,11 +89,11 @@ export const SenderAvatar = ({
     <div
       className={cn(
         senderAvatarVariants({ size }),
-        { "bg-muted": showFallback },
+        showFallback && fallbackTones[toneIndex],
         className
       )}
     >
-      {showFallback && <span>{fallbackLabel}</span>}
+      {showFallback && <span aria-hidden>{fallbackLabel}</span>}
 
       {canRenderAvatar && activeAvatarUrl ? (
         <img

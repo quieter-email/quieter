@@ -2,6 +2,7 @@
 
 import {
   Add01Icon,
+  ArrowDown01Icon,
   Cancel01Icon,
   MoreHorizontalIcon,
   Tag01Icon,
@@ -49,7 +50,7 @@ import {
 import type { ReactNode } from "react";
 
 /** Promoted actions that get their own button once the list is wide enough. */
-const INLINE_ACTION_LIMIT = 3;
+const INLINE_ACTION_LIMIT = 4;
 
 /**
  * Floats the selection tray over the bottom of the list panel. The search
@@ -64,7 +65,7 @@ export const MessageListSelectionTray = ({
   const presence = getAppPresenceMotion({ distance: 8, reducedMotion });
 
   return (
-    <div className="pointer-events-none absolute inset-x-0 bottom-3 z-20 flex justify-center px-2 @sm:px-4">
+    <div className="pointer-events-none absolute inset-x-0 bottom-2.5 z-20 flex justify-center px-2 @sm:px-4">
       <LazyMotion features={domAnimation}>
         <AnimatePresence>
           {children === null ? null : (
@@ -107,7 +108,7 @@ const MessageListBulkActionButton = ({
       onClick={() => {
         void action.onSelect?.();
       }}
-      size="icon"
+      size="icon-sm"
       type="button"
       variant={action.destructive === true ? "destructive" : "ghost"}
     >
@@ -129,7 +130,7 @@ const MessageListBulkLabelsTrigger = ({
   >
     <DropdownMenuTrigger
       aria-label="Modify labels"
-      render={<Button chrome="toolbar" size="icon" variant="ghost" />}
+      render={<Button chrome="toolbar" size="icon-sm" variant="ghost" />}
       disabled={disabled}
       type="button"
     >
@@ -241,23 +242,44 @@ const MessageListMatchingLabelsMenu = ({
 const MessageListBulkActionsMenu = ({
   actions,
   disabled,
+  scope,
 }: {
   actions: readonly MessageListBulkAction[];
   disabled: boolean;
+  scope: MessageListSelectionScope | null;
 }) => (
   <DropdownMenu>
     <DropdownMenuTrigger
       aria-label="Actions"
-      render={<Button chrome="toolbar" variant="outline" />}
+      render={<Button chrome="toolbar" size="sm" variant="ghost" />}
       disabled={disabled}
       type="button"
     >
-      <Icon aria-hidden icon={MoreHorizontalIcon} />
-      {/* The scope selector needs the room on a narrow list. */}
+      <span className="@md:hidden">
+        <Icon aria-hidden icon={MoreHorizontalIcon} />
+      </span>
       <span className="hidden @md:inline">Actions</span>
+      <span className="hidden @md:inline">
+        <Icon aria-hidden icon={ArrowDown01Icon} />
+      </span>
     </DropdownMenuTrigger>
 
     <DropdownMenuContent align="center" className="max-w-72" side="top">
+      {scope !== null && (
+        <DropdownMenuItem
+          disabled={scope.disabled || scope.unavailableReason !== null}
+          onSelect={() => {
+            scope.onSelectMatching();
+          }}
+        >
+          <span className="flex flex-col">
+            Select {scope.matchingLabel.toLowerCase()}
+            <span className="text-caption text-muted-fg">
+              {scope.unavailableReason ?? scope.matchingDescription}
+            </span>
+          </span>
+        </DropdownMenuItem>
+      )}
       {actions.map((action) => (
         <DropdownMenuItem
           disabled={disabled || action.disabled === true}
@@ -380,10 +402,17 @@ export const MessageListSelectionToolbar = ({
   unavailableReason?: string;
 }) => {
   const inlineActions = actions
-    .filter((action) => action.promoted === true)
+    .filter(
+      (action) =>
+        action.promoted === true &&
+        action.id !== "toggle-importance" &&
+        action.id !== "mark-threads-unread"
+    )
     .slice(0, INLINE_ACTION_LIMIT);
   const actionsDisabled = disabled || !areTargetsReady || selectedCount === 0;
   const hasEnabledActions = actions.some((action) => action.disabled !== true);
+  const showScope =
+    scope !== null && (allSelected || scope.allMatching || !hasEnabledActions);
   const detail =
     unavailableReason ??
     actions.find((action) => action.disabledReason !== undefined)
@@ -427,16 +456,33 @@ export const MessageListSelectionToolbar = ({
           </IconButtonTooltip>
 
           <div className="min-w-0">
-            {scope === null ? (
-              <p className="truncate text-body-sm font-medium text-fg tabular-nums">
-                {`${selectedCount} selected`}
-              </p>
-            ) : (
+            {showScope ? (
               <MessageListSelectionScopeToggle
                 disabled={disabled}
                 itemLabelPlural={itemLabelPlural}
                 scope={scope}
               />
+            ) : (
+              <div className="flex min-w-0 items-center gap-2.5">
+                <p className="truncate text-caption font-medium text-fg tabular-nums">
+                  {`${selectedCount} selected`}
+                </p>
+                {!allSelected && (
+                  <div className="hidden @xl:block">
+                    <Button
+                      aria-label={`Select all ${loadedCount} loaded ${itemLabelPlural}`}
+                      disabled={disabled}
+                      onClick={() => {
+                        onToggleAll(true);
+                      }}
+                      size="xs"
+                      variant="secondary"
+                    >
+                      Select all {loadedCount}
+                    </Button>
+                  </div>
+                )}
+              </div>
             )}
             {detail !== undefined && (
               <output className="block truncate text-caption text-muted-fg">
@@ -446,6 +492,10 @@ export const MessageListSelectionToolbar = ({
           </div>
         </div>
 
+        <div
+          aria-hidden
+          className="mx-1 hidden h-4 w-px shrink-0 bg-fg/10 @md:block"
+        />
         {inlineActions.map((action, index) => (
           <span
             className={cn("hidden", {
@@ -477,14 +527,14 @@ export const MessageListSelectionToolbar = ({
           />
         )}
 
+        <div aria-hidden className="mx-0.5 h-4 w-px shrink-0 bg-fg/10" />
         {actions.length > 0 && (
           <MessageListBulkActionsMenu
             actions={actions}
             disabled={actionsDisabled || !hasEnabledActions}
+            scope={showScope ? null : scope}
           />
         )}
-
-        <div aria-hidden className="mx-0.5 h-5 w-px shrink-0 bg-fg/10" />
 
         <IconButtonTooltip
           label="Clear selection"
@@ -497,7 +547,7 @@ export const MessageListSelectionToolbar = ({
             aria-label="Clear selection"
             disabled={disabled}
             onClick={onClearSelection}
-            size="icon"
+            size="icon-sm"
             type="button"
             variant="ghost"
           >

@@ -1,5 +1,6 @@
 export const MAILBOX_WORKSPACE_VIEWS = [
   "inbox",
+  "today",
   "labels",
   "rules",
   "actions",

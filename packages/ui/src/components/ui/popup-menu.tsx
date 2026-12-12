@@ -33,7 +33,7 @@ export const PopupMenuSearch = ({
   children: ReactNode;
   icon?: ComponentProps<typeof Icon>["icon"];
 }) => (
-  <div className="flex shrink-0 items-center gap-2 border-b border-fg/10 px-3.5">
+  <div className="focus-field focus-inset flex shrink-0 items-center gap-2 rounded-t-xl border-b border-fg/10 px-3.5">
     <Icon aria-hidden icon={icon} tone="muted" />
     {children}
   </div>

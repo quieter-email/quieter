@@ -280,7 +280,7 @@ export const buildComposeDraftFromSavedDraftMessage = (
   };
 };
 
-export const hasDistinctReplyAllRecipients = (
+export const getReplyOptions = (
   message: MessageListItem,
   currentUserEmail: string | null | undefined,
   senderDomain: string | null = null
@@ -293,14 +293,16 @@ export const hasDistinctReplyAllRecipients = (
   const replyRecipients = getReplyRecipients(message, ownedAddresses, false);
   const replyAllRecipients = getReplyRecipients(message, ownedAddresses, true);
 
-  return (
-    normalizeRecipientField(replyRecipients.to) !==
-      normalizeRecipientField(replyAllRecipients.to) ||
-    normalizeRecipientField(replyRecipients.cc) !==
-      normalizeRecipientField(replyAllRecipients.cc) ||
-    normalizeRecipientField(replyRecipients.bcc) !==
-      normalizeRecipientField(replyAllRecipients.bcc)
-  );
+  return {
+    showReplyAll:
+      normalizeRecipientField(replyRecipients.to) !==
+        normalizeRecipientField(replyAllRecipients.to) ||
+      normalizeRecipientField(replyRecipients.cc) !==
+        normalizeRecipientField(replyAllRecipients.cc) ||
+      normalizeRecipientField(replyRecipients.bcc) !==
+        normalizeRecipientField(replyAllRecipients.bcc),
+    to: replyRecipients.to,
+  };
 };
 
 export const buildComposeDraftFromMessageAction = ({
@@ -362,7 +364,7 @@ export const buildComposeDraftFromMessageAction = ({
     replyHtml,
   };
   const draft = createEmptyComposeDraft();
-  const authoredHtml = textToComposeBodyHtml(authoredBodyText) || "<p><br></p>";
+  const authoredHtml = textToComposeBodyHtml(authoredBodyText) || "<p></p>";
   const replyContext = buildReplyContext(message);
   const draftAnchor = buildDraftAnchor(message, action);
 

@@ -52,7 +52,7 @@ export const Route = createFileRoute("/home")({
       { title: "quieter | Email, without the noise." },
       {
         content:
-          "Your Gmail, managed transactional mail, and API & MCP, in one place.",
+          "Bring your Gmail or share an inbox on your own domain. Send mail from your product with the API, SDK or MCP.",
         name: "description",
       },
       {

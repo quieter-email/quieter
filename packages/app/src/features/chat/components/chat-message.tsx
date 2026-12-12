@@ -158,43 +158,45 @@ const UserMessage = ({
 
   return (
     <div className="group/message flex items-center justify-end gap-1">
-      {onQuote && !editing ? (
-        <QuoteMessage onQuote={onQuote} text={displayText} />
-      ) : null}
-      {edit !== undefined && !editing ? (
-        <div className="opacity-0 transition-opacity group-hover/message:opacity-100 focus-within:opacity-100 [@media(pointer:coarse)]:opacity-100">
-          <IconButtonTooltip label="Edit message">
-            <Button
-              aria-label="Edit message"
-              disabled={edit.disabled}
-              onClick={() => {
-                setDraft(text);
-              }}
-              ref={(button: HTMLButtonElement | null) => {
-                if (button !== null && restoreEditFocus.current) {
-                  restoreEditFocus.current = false;
-                  button.focus({ preventScroll: true });
-                }
-              }}
-              size="icon-sm"
-              type="button"
-              variant="ghost"
-            >
-              <Icon aria-hidden icon={Edit02Icon} size={14} />
-            </Button>
-          </IconButtonTooltip>
+      {!editing && (onQuote || edit) ? (
+        <div className="flex items-center gap-1 opacity-0 transition-opacity group-hover/message:opacity-100 focus-within:opacity-100 [@media(pointer:coarse)]:opacity-100">
+          {onQuote ? (
+            <QuoteMessage onQuote={onQuote} text={displayText} />
+          ) : null}
+          {edit ? (
+            <IconButtonTooltip label="Edit message">
+              <Button
+                aria-label="Edit message"
+                disabled={edit.disabled}
+                onClick={() => {
+                  setDraft(text);
+                }}
+                ref={(button: HTMLButtonElement | null) => {
+                  if (button !== null && restoreEditFocus.current) {
+                    restoreEditFocus.current = false;
+                    button.focus({ preventScroll: true });
+                  }
+                }}
+                size="icon-sm"
+                type="button"
+                variant="ghost"
+              >
+                <Icon aria-hidden icon={Edit02Icon} size={14} />
+              </Button>
+            </IconButtonTooltip>
+          ) : null}
         </div>
       ) : null}
       <Surface
         bubbleStack={bubbleStack}
         chrome="bubble"
         className={cn({
-          "max-w-2/3": !editing,
+          "max-w-4/5 min-w-0": !editing,
           "w-full max-w-sm": editing,
         })}
         data-conversation-item={messageId}
         padding="snug"
-        variant="section"
+        variant="detail"
       >
         {editing ? (
           <form
@@ -270,7 +272,7 @@ const UserMessage = ({
             </div>
           </form>
         ) : (
-          <Text className="wrap-anywhere whitespace-pre-wrap">
+          <Text className="wrap-anywhere whitespace-pre-wrap" size="sm">
             {displayText}
           </Text>
         )}
@@ -467,7 +469,7 @@ export const ChatMessage = ({
 
   return (
     <article
-      className="group/message w-full min-w-0 space-y-3 text-body text-fg"
+      className="group/message w-full min-w-0 space-y-3 text-body-sm text-fg"
       data-chat-message-id={message.id}
     >
       {segments.map((segment) => (
@@ -480,7 +482,7 @@ export const ChatMessage = ({
           {segment.kind === "text" ? (
             <Suspense
               fallback={
-                <Text className="wrap-anywhere whitespace-pre-wrap" size="body">
+                <Text className="wrap-anywhere whitespace-pre-wrap" size="sm">
                   {segment.text}
                 </Text>
               }
@@ -523,7 +525,7 @@ export const ChatMessage = ({
       suggestions.length > 0 ? (
         <div
           aria-label="Suggested replies"
-          className="flex animate-in flex-wrap gap-2 pt-3 duration-(--app-motion-duration-feedback) fade-in motion-reduce:animate-none"
+          className="flex animate-in flex-wrap gap-2 duration-(--app-motion-duration-feedback) fade-in motion-reduce:animate-none"
         >
           {suggestions.map((suggestion) => (
             <Button

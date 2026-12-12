@@ -5,6 +5,7 @@ import { useSyncExternalStore } from "react";
 import { z } from "zod";
 
 export type SidebarEntry = {
+  countable?: boolean;
   id: string;
   label: string;
   icon?: IconSvgElement;
@@ -22,9 +23,11 @@ export const SIDEBAR_TOOLS = "tools";
 const defaultMore = { [SIDEBAR_MAIL]: ["trash", "spam", "later"] };
 
 const sidebarPreferencesSchema = z.object({
+  collapsed: z.boolean().optional(),
   countEntries: z.array(z.string()),
   more: z.record(z.string(), z.array(z.string())).default(defaultMore),
   order: z.record(z.string(), z.array(z.string())),
+  width: z.number().optional(),
 });
 
 export type SidebarPreferences = z.infer<typeof sidebarPreferencesSchema>;

@@ -523,7 +523,7 @@ export const TokenField = ({
           "data-[empty=true]:before:pointer-events-none data-[empty=true]:before:text-muted-fg data-[empty=true]:before:content-[attr(data-placeholder)]",
           {
             "cursor-not-allowed opacity-50": disabled,
-            "max-h-40 min-h-16 overflow-y-auto py-2 text-body-sm":
+            "max-h-40 min-h-16 overflow-y-auto py-2 text-body-sm xl:min-h-8 xl:py-1":
               size === "composer",
             "max-h-72 min-h-32 overflow-y-auto": size === "prompt",
           },

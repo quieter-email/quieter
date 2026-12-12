@@ -24,7 +24,7 @@ export type CatalogSection = {
 export const CATALOG_SECTIONS = [
   {
     description:
-      "Canvas, Panel, Section and Detail build the hierarchy of every view. Action, state and edge colors keep their own roles.",
+      "Panels separate work areas from the canvas. Use spacing for ordinary rows and reserve extra surfaces for groups that need them.",
     group: "foundations",
     id: "surfaces",
     keywords: [
@@ -43,7 +43,7 @@ export const CATALOG_SECTIONS = [
   },
   {
     description:
-      "How the surfaces nest in real views. Each layer sits 8px inside its parent and keeps its own content padding.",
+      "Desktop headers share the panel background. Select a row, then press Tab to see how keyboard focus moves independently of selection.",
     group: "foundations",
     id: "surface-composition",
     keywords: [
@@ -51,14 +51,14 @@ export const CATALOG_SECTIONS = [
       "workspace header",
       "nesting",
       "inset",
-      "tray",
+      "keyboard focus",
       "chat bubble",
     ],
     title: "Surface composition",
   },
   {
     description:
-      "Every size in the product comes from this scale. When a design lands between two steps, take the smaller one.",
+      "Use 13px for most controls and rows, 12px for supporting text and 11px for compact navigation. Reserve 14px for section headings and 20px for page titles.",
     group: "foundations",
     id: "typography",
     keywords: [
@@ -304,7 +304,7 @@ export const CATALOG_SECTIONS = [
   },
   {
     description:
-      "Shared layouts own the spacing, type and row treatments of every settings page.",
+      "Group related preferences on a single surface. Align their controls and use spacing to separate rows.",
     group: "layouts",
     id: "settings-layouts",
     keywords: [
@@ -350,7 +350,7 @@ export const CATALOG_SECTIONS = [
   },
   {
     description:
-      "Overlapping events, all-day rows, keyboard navigation, drag and resize, on sample events.",
+      "Faint grid lines mark time. Color accents identify calendars. Try moving, resizing and navigating the sample events with the keyboard.",
     group: "data",
     id: "schedule",
     keywords: ["calendar", "agenda", "week", "month", "day", "events"],

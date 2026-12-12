@@ -3,23 +3,22 @@
 import {
   ArrowRight01Icon,
   ArrowTurnBackwardIcon,
-  Calendar01Icon,
   Cancel01Icon,
   FileAttachmentIcon,
-  FileEditIcon,
   Mail01Icon,
   MailSearch01Icon,
   MinusSignCircleIcon,
-  Tag01Icon,
-  UserGroupIcon,
+  Tick01Icon,
 } from "@hugeicons/core-free-icons";
 import { MailboxLabelSwatch } from "@quieter/app/features/message-labels/components/mailbox-label-swatch";
+import {
+  filterGroups,
+  filterRowNames,
+  formatFilterValue,
+} from "@quieter/app/features/message-search/components/message-list-search-filter-options";
 import type { searchFilterOptions } from "@quieter/app/features/message-search/components/message-list-search-filter-options";
 import type { SearchFilterRow } from "@quieter/app/features/message-search/components/message-list-search/message-list-search-types";
-import {
-  isSearchDateType,
-  searchDateOperatorLabels,
-} from "@quieter/app/features/message-search/components/message-list-search/message-list-search-utils";
+import { isSearchDateType } from "@quieter/app/features/message-search/components/message-list-search/message-list-search-utils";
 import type { DateSearchFilterType } from "@quieter/app/features/message-search/components/message-list-search/message-list-search-utils";
 import {
   normalizeLabelSelectionKey,
@@ -28,11 +27,11 @@ import {
 import type { SearchFilterChip } from "@quieter/app/features/message-search/state/message-list-search-state";
 import {
   appEaseOut,
-  appMotionDuration,
+  getAppPresenceMotion,
 } from "@quieter/app/features/motion/app-motion";
+import { MailLayoutRegion } from "@quieter/app/features/motion/mail-layout-region";
 import type { MailCategory } from "@quieter/mail/data-plane";
 import type { MailboxLabel } from "@quieter/mail/mailbox-organization";
-import { parseAbsoluteDate } from "@quieter/mail/search";
 import { ActionFooter } from "@quieter/ui/action-footer";
 import { Button } from "@quieter/ui/button";
 import { cn } from "@quieter/ui/cn";
@@ -59,26 +58,6 @@ import {
   MessageSearchFilterEditor,
 } from "./message-list-search/message-search-filter-editor";
 
-const filterGroups: readonly {
-  icon: typeof Mail01Icon;
-  label: string;
-  types: readonly SearchFilterChip["type"][];
-}[] = [
-  { icon: Mail01Icon, label: "Status", types: ["is"] },
-  {
-    icon: Calendar01Icon,
-    label: "Date",
-    types: ["before", "after", "older_than", "newer_than"],
-  },
-  { icon: UserGroupIcon, label: "People", types: ["from", "to", "cc", "bcc"] },
-  {
-    icon: FileEditIcon,
-    label: "Content",
-    types: ["subject", "content", "filename", "has", "header"],
-  },
-  { icon: Tag01Icon, label: "Labels", types: ["label"] },
-];
-
 const searchFolders: readonly {
   category?: MailCategory;
   label: string;
@@ -93,82 +72,7 @@ const searchFolders: readonly {
   { category: "drafts", label: "Drafts" },
 ];
 
-const filterRowNames = {
-  ...searchDateOperatorLabels,
-  bcc: "Bcc",
-  cc: "Cc",
-  content: "Content",
-  filename: "File",
-  from: "From",
-  has: "Has",
-  header: "Header",
-  is: "Status",
-  label: "Label",
-  subject: "Subject",
-  to: "To",
-} satisfies Record<SearchFilterChip["type"], string>;
-
-const durationUnits = { d: "day", m: "month", y: "year" } as const;
 const availableMenuItem = "[data-search-menu-item]:enabled:not([inert] *)";
-// Grid tracks follow content that changes mid-transition, such as labels arriving while their submenu opens.
-const collapsedRegion = { gridTemplateRows: "0fr", opacity: 0 };
-const expandedRegion = { gridTemplateRows: "1fr", opacity: 1 };
-const shortDate = new Intl.DateTimeFormat("en", {
-  day: "numeric",
-  month: "short",
-  year: "numeric",
-});
-
-const formatFilterValue = (filter: SearchFilterChip) => {
-  if (filter.type === "after" || filter.type === "before") {
-    const date = parseAbsoluteDate(filter.value);
-    if (date !== null) {
-      return shortDate.format(date);
-    }
-  }
-  if (filter.type === "older_than" || filter.type === "newer_than") {
-    const duration = /^(?<amount>\d+)(?<unit>[dmy])$/u.exec(
-      filter.value
-    )?.groups;
-    if (
-      duration?.unit === "d" ||
-      duration?.unit === "m" ||
-      duration?.unit === "y"
-    ) {
-      const unit = durationUnits[duration.unit];
-      return `${duration.amount} ${unit}${Number(duration.amount) === 1 ? "" : "s"}`;
-    }
-  }
-  if (filter.type === "is" || filter.type === "has") {
-    return filter.value.charAt(0).toUpperCase() + filter.value.slice(1);
-  }
-  return filter.value;
-};
-
-const FilterLayoutRegion = ({
-  children,
-  className,
-}: {
-  children: ReactNode;
-  className?: string;
-}) => {
-  const isPresent = useIsPresent();
-  const reducedMotion = useReducedMotion() === true;
-
-  return (
-    <m.div
-      animate={expandedRegion}
-      className={cn("grid grid-cols-1", className)}
-      exit={reducedMotion ? undefined : collapsedRegion}
-      inert={!isPresent}
-      initial={reducedMotion ? false : collapsedRegion}
-      transition={{ duration: appMotionDuration.enter, ease: appEaseOut }}
-    >
-      <div className="min-h-0 overflow-clip">{children}</div>
-    </m.div>
-  );
-};
-
 const FilterMenuRow = ({
   expanded,
   hint,
@@ -199,6 +103,7 @@ const FilterMenuRow = ({
           {hint}
         </span>
       )}
+      {pressed === true && <Icon aria-hidden icon={Tick01Icon} size={14} />}
       {expanded !== undefined && (
         <m.span
           animate={{ rotate: expanded ? 90 : 0 }}
@@ -231,6 +136,7 @@ type FilterRowProps = {
   onRemove?: () => void;
   onReset?: () => void;
   onUpdate?: (filter: SearchFilterChip) => void;
+  pending?: boolean;
   removed?: boolean;
 };
 
@@ -249,6 +155,7 @@ const FilterRow = ({
   onRemove,
   onReset,
   onUpdate,
+  pending = false,
   removed = false,
 }: FilterRowProps) => {
   const rowRef = useRef<HTMLDivElement>(null);
@@ -278,6 +185,11 @@ const FilterRow = ({
     editing && isSearchDateType(filter.type) && onUpdate !== undefined;
   const isRelativeDate =
     filter.type === "older_than" || filter.type === "newer_than";
+  const isAttachment =
+    filter.type === "has" &&
+    filter.value === "attachment" &&
+    !isNegated &&
+    !removed;
   const rowName = editingDate || isRelativeDate ? "Date" : title;
   const rowTitle = (
     <span
@@ -287,11 +199,13 @@ const FilterRow = ({
       })}
     >
       <span className="grid size-3.5 place-items-center">{icon}</span>
-      <span className="w-13 whitespace-nowrap text-muted-fg">{rowName}</span>
+      <span className="whitespace-nowrap text-muted-fg">
+        {isAttachment ? "Has attachment" : rowName}
+      </span>
     </span>
   );
-  const rowValue = (
-    <span className="min-w-0 flex-1 wrap-anywhere">
+  const rowValue = !isAttachment && (
+    <span className="min-w-0 flex-1 text-end wrap-anywhere">
       {removed && <span className="text-muted-fg">Remove </span>}
       {isNegated && <span className="text-muted-fg">Not </span>}
       {isRelativeDate && <span className="text-muted-fg">{title} </span>}
@@ -358,6 +272,7 @@ const FilterRow = ({
     <div
       className={cn("min-w-0 rounded-md", {
         "bg-popover-highlight": editing,
+        "bg-warning/5": pending && !editing,
       })}
       data-search-row-id={id}
       ref={rowRef}
@@ -414,31 +329,31 @@ const FilterRow = ({
       </div>
       <AnimatePresence initial={false}>
         {editing && onUpdate && (!isRelativeDate || applied) && (
-          <FilterLayoutRegion>
+          <MailLayoutRegion>
             <div className={cn("px-2 pt-1 pb-2", { "pt-2": editingDate })}>
               <AnimatePresence initial={false}>
                 {applied && (
-                  <FilterLayoutRegion key="applied-value">
+                  <MailLayoutRegion key="applied-value">
                     <p className="px-2 pb-1 text-caption wrap-anywhere text-muted-fg">
                       Applied: {applied.negated === true ? "Not " : ""}
                       {filterRowNames[applied.type]}{" "}
                       {formatFilterValue(applied)}
                     </p>
-                  </FilterLayoutRegion>
+                  </MailLayoutRegion>
                 )}
                 {!isRelativeDate && (
-                  <FilterLayoutRegion key="editor">
+                  <MailLayoutRegion key="editor">
                     <MessageSearchFilterEditor
                       filter={filter}
                       mailboxId={mailboxId}
                       onChange={onUpdate}
                       onFinish={onClose}
                     />
-                  </FilterLayoutRegion>
+                  </MailLayoutRegion>
                 )}
               </AnimatePresence>
             </div>
-          </FilterLayoutRegion>
+          </MailLayoutRegion>
         )}
       </AnimatePresence>
     </div>
@@ -501,6 +416,8 @@ const MessageListSearchDropdownContent = ({
   searchScopeLabel,
   userLabels,
 }: Omit<MessageListSearchDropdownProps, "isOpen">) => {
+  const isPresent = useIsPresent();
+  const reducedMotion = useReducedMotion();
   const hasFolderFilter =
     onSelectFolder !== undefined && searchFolder !== undefined;
   const [expandedGroup, setExpandedGroup] = useState<string | null>(null);
@@ -539,7 +456,7 @@ const MessageListSearchDropdownContent = ({
   const pendingRows = pendingFilters.filter(
     (row) => row.id !== editingFilterId || !appliedById.has(row.id)
   );
-  const hasChanges = pendingFilters.length + removedFilters.length > 0;
+  const pendingCount = pendingFilters.length + removedFilters.length;
 
   const restoreRowFocus = (rowId?: string) => {
     requestAnimationFrame(() => {
@@ -630,11 +547,12 @@ const MessageListSearchDropdownContent = ({
               }
             : undefined
         }
+        pending={state === "pending" || state === "removing"}
         removed={state === "removing"}
       />
     );
     return state === "pending" || state === "removing" ? (
-      <FilterLayoutRegion key={row.id}>{filterRow}</FilterLayoutRegion>
+      <MailLayoutRegion key={row.id}>{filterRow}</MailLayoutRegion>
     ) : (
       filterRow
     );
@@ -678,23 +596,21 @@ const MessageListSearchDropdownContent = ({
 
   return (
     <MotionPopupMenuSurface
-      animate={{ opacity: 1, y: 0 }}
+      {...getAppPresenceMotion({ reducedMotion })}
+      inert={!isPresent}
       aria-label="Search filters"
-      className="absolute start-0 top-full z-30 mt-2 flex max-h-[calc(100dvh-6rem-env(safe-area-inset-top)-env(safe-area-inset-bottom))] w-[100cqw] flex-col overflow-hidden @lg:start-auto @lg:end-0 @lg:w-90"
+      className="absolute inset-x-0 top-full z-30 mt-2 flex max-h-[calc(100dvh-6rem-env(safe-area-inset-top)-env(safe-area-inset-bottom))] flex-col overflow-hidden lg:@max-lg:-inset-x-2 lg:@lg:start-auto lg:@lg:w-90"
       data-blocking-overlay=""
       data-search-dropdown-content={id}
-      exit={{ opacity: 0, y: -4 }}
       id={id}
-      initial={{ opacity: 0, y: -4 }}
       onKeyDown={handleKeyDown}
       ref={popupRef}
       // oxlint-disable-next-line jsx-a11y/prefer-tag-over-role -- The shared popup stays nonmodal and anchored.
       role="dialog"
-      transition={{ duration: 0.1, ease: "easeOut" }}
     >
       <div className="min-h-0 flex-1 overflow-x-hidden overflow-y-auto overscroll-contain">
         {onSelectFolder !== undefined && (
-          <div>
+          <div className="mb-1.5 border-b border-fg/10 pb-1.5">
             <FilterMenuRow
               expanded={folderExpanded}
               hint={searchScopeLabel}
@@ -708,7 +624,7 @@ const MessageListSearchDropdownContent = ({
             />
             <AnimatePresence initial={false}>
               {folderExpanded && (
-                <FilterLayoutRegion className="ms-4">
+                <MailLayoutRegion className="ms-4">
                   {searchFolders
                     .filter(
                       ({ category }) =>
@@ -725,7 +641,7 @@ const MessageListSearchDropdownContent = ({
                         pressed={searchFolder === category}
                       />
                     ))}
-                </FilterLayoutRegion>
+                </MailLayoutRegion>
               )}
             </AnimatePresence>
           </div>
@@ -770,16 +686,21 @@ const MessageListSearchDropdownContent = ({
         )}
         <AnimatePresence initial={false}>
           {(pendingRows.length > 0 || removedFilters.length > 0) && (
-            <FilterLayoutRegion key="pending-heading">
+            <MailLayoutRegion key="pending-heading">
               <div
                 className={cn({
                   "mt-1.5 border-t border-fg/10 pt-1.5":
                     appliedFilters.length > 0,
                 })}
               >
-                <PopupMenuGroupLabel>Not applied yet</PopupMenuGroupLabel>
+                <PopupMenuGroupLabel>
+                  <span className="text-warning">
+                    {pendingCount} pending{" "}
+                    {pendingCount === 1 ? "filter" : "filters"}
+                  </span>
+                </PopupMenuGroupLabel>
               </div>
-            </FilterLayoutRegion>
+            </MailLayoutRegion>
           )}
           {pendingRows.map((row) => renderFilter({ row, state: "pending" }))}
           {removedFilters.map((row) =>
@@ -792,10 +713,12 @@ const MessageListSearchDropdownContent = ({
           labelsErrorMessage) && (
           <div>
             <AnimatePresence initial={false}>
-              {(appliedFilters.length > 0 || hasChanges) && (
-                <FilterLayoutRegion>
+              {(appliedFilters.length > 0 ||
+                hasFolderFilter ||
+                pendingCount > 0) && (
+                <MailLayoutRegion>
                   <div className="mt-1.5 border-t border-fg/10 pt-1.5" />
-                </FilterLayoutRegion>
+                </MailLayoutRegion>
               )}
             </AnimatePresence>
             <PopupMenuGroupLabel>Add filter</PopupMenuGroupLabel>
@@ -834,34 +757,34 @@ const MessageListSearchDropdownContent = ({
                   />
                   <AnimatePresence initial={false}>
                     {expanded && (
-                      <FilterLayoutRegion className="ms-4">
+                      <MailLayoutRegion className="ms-4">
                         {isLabels ? (
                           <AnimatePresence initial={false}>
                             {labelsErrorMessage && (
-                              <FilterLayoutRegion key="label-error">
+                              <MailLayoutRegion key="label-error">
                                 <p className="px-2.5 py-1.5 text-body-sm">
                                   {labelsErrorMessage}
                                 </p>
-                              </FilterLayoutRegion>
+                              </MailLayoutRegion>
                             )}
                             {isLoadingLabels && (
-                              <FilterLayoutRegion key="labels-loading">
+                              <MailLayoutRegion key="labels-loading">
                                 <PopupMenuGroupLabel>
                                   Loading labels…
                                 </PopupMenuGroupLabel>
-                              </FilterLayoutRegion>
+                              </MailLayoutRegion>
                             )}
                             {!labelsErrorMessage &&
                               !isLoadingLabels &&
                               userLabels.length === 0 && (
-                                <FilterLayoutRegion key="labels-empty">
+                                <MailLayoutRegion key="labels-empty">
                                   <PopupMenuGroupLabel>
                                     No custom labels
                                   </PopupMenuGroupLabel>
-                                </FilterLayoutRegion>
+                                </MailLayoutRegion>
                               )}
                             {userLabels.length > 0 && (
-                              <FilterLayoutRegion key="label-options">
+                              <MailLayoutRegion key="label-options">
                                 {userLabels.map((label) => {
                                   const selected = labelsByFilter.get(label.id);
                                   return (
@@ -884,7 +807,7 @@ const MessageListSearchDropdownContent = ({
                                     />
                                   );
                                 })}
-                              </FilterLayoutRegion>
+                              </MailLayoutRegion>
                             )}
                           </AnimatePresence>
                         ) : (
@@ -923,7 +846,7 @@ const MessageListSearchDropdownContent = ({
                             );
                           })
                         )}
-                      </FilterLayoutRegion>
+                      </MailLayoutRegion>
                     )}
                   </AnimatePresence>
                 </div>
@@ -949,19 +872,13 @@ const MessageListSearchDropdownContent = ({
           </div>
         )}
       </div>
-      <AnimatePresence initial={false}>
-        {hasChanges && (
-          <FilterLayoutRegion className="shrink-0">
-            <div className="mt-1.5 border-t border-fg/10 pt-1.5">
-              <ActionFooter>
-                <Button onClick={onRunSearch} size="sm">
-                  Search
-                </Button>
-              </ActionFooter>
-            </div>
-          </FilterLayoutRegion>
-        )}
-      </AnimatePresence>
+      <div className="mt-1.5 shrink-0">
+        <ActionFooter>
+          <Button onClick={onRunSearch} size="sm">
+            Search
+          </Button>
+        </ActionFooter>
+      </div>
     </MotionPopupMenuSurface>
   );
 };

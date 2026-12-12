@@ -45,11 +45,11 @@ type ComposeBridge = {
     baseRevision?: string;
     draftId: string;
     draftRevision: number;
-    status: "draft_saved" | "sent";
+    status: "draft_saved" | "sent" | "held";
     providerDraftId?: string;
     messageId?: string;
     inlineImages?: ComposeDraftState["inlineImages"];
-  }) => void;
+  }) => null | (() => void);
   read: () => {
     attachments: ComposeDraftState["attachments"];
     baseRevision?: string;

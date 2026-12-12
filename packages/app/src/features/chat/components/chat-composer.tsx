@@ -286,7 +286,7 @@ export const ChatComposer = ({
 
   return (
     <form
-      className="mt-auto w-full shrink-0 p-2"
+      className="mt-auto w-full shrink-0 p-3"
       onSubmit={(event) => {
         if (commandOpen) {
           event.preventDefault();
@@ -361,27 +361,28 @@ export const ChatComposer = ({
             </ol>
           </div>
         ) : null}
-        <div className="flex min-w-0 flex-wrap items-center gap-1.5">
-          {contextPicker}
-          {contextItems.map((item) => (
-            <ComposerContextChip
-              disabled={disabled}
-              icon={
-                <Icon
-                  aria-hidden
-                  size={12}
-
-                  icon={item.query === undefined ? Mail01Icon : Search01Icon}
-                />
-              }
-              key={item.id}
-              label={item.label}
-              onRemove={() => {
-                onRemoveContext(item.id);
-              }}
-            />
-          ))}
-        </div>
+        {contextItems.length > 0 && (
+          <div className="flex max-h-24 min-w-0 flex-col gap-1 overflow-y-auto">
+            {contextItems.map((item) => (
+              <ComposerContextChip
+                disabled={disabled}
+                icon={
+                  <Icon
+                    aria-hidden
+                    size={12}
+                    icon={item.query === undefined ? Mail01Icon : Search01Icon}
+                  />
+                }
+                key={item.id}
+                label={item.label}
+                surface="inline"
+                onRemove={() => {
+                  onRemoveContext(item.id);
+                }}
+              />
+            ))}
+          </div>
+        )}
         <div
           className="relative flex flex-col"
           data-assistant-composer
@@ -482,15 +483,16 @@ export const ChatComposer = ({
             </div>
           ) : null}
         </div>
-        <div className="flex min-w-0 items-center justify-between gap-2">
-          <div className="flex min-w-0 items-center gap-2">
+        <div className="flex min-w-0 flex-wrap items-center justify-between gap-2">
+          <div className="flex min-w-0 items-center">
+            {contextPicker}
             <ChatModelPicker
               disabled={disabled}
               model={model}
               onModelChange={onModelChange}
             />
           </div>
-          <div className="flex shrink-0 items-center gap-1">
+          <div className="ms-auto flex shrink-0 items-center gap-1">
             {recording || audioBusy ? (
               <ComposerDictationControl
                 onCancel={onCancelDictation}

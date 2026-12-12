@@ -1,6 +1,7 @@
 "use client";
 
 import { Menu01Icon } from "@hugeicons/core-free-icons";
+import { SidebarMode } from "@quieter/app/features/navigation/components/sidebar-nav-item";
 import { BillingCheckoutResult } from "@quieter/app/features/settings/components/billing-checkout-result";
 import { ConnectorConnectionResult } from "@quieter/app/features/settings/components/connector-connection-result";
 import { GmailConnectionResult } from "@quieter/app/features/settings/components/gmail-connection-result";
@@ -119,12 +120,14 @@ export const SettingsScreen = ({
             label="Settings sidebar"
           >
             {(close) => (
-              <SettingsSidebar
-                onRequestClose={close}
-                internalNavigation={renderInternalNavigation?.(close)}
-                searchInput={input}
-                searchResults={close ? results : null}
-              />
+              <SidebarMode value={close ? "standard" : "expanded"}>
+                <SettingsSidebar
+                  onRequestClose={close}
+                  internalNavigation={renderInternalNavigation?.(close)}
+                  searchInput={input}
+                  searchResults={close ? results : null}
+                />
+              </SidebarMode>
             )}
           </WorkspaceSidebar>
           <SettingsContentFrame

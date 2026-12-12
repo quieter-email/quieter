@@ -17,21 +17,25 @@ export const CollapsibleTrigger = ({
   variant = "default",
   ...props
 }: ComponentPropsWithoutRef<typeof CollapsiblePrimitive.Trigger> & {
-  variant?: "default" | "text";
+  variant?: "default" | "text" | "navigation";
 }) => (
   <CollapsiblePrimitive.Trigger
     className={cn(
-      variant === "text"
-        ? [
+      variant === "default"
+        ? overlayTriggerClassName
+        : [
             buttonVariants({ size: "text", variant: "link" }),
             "group/text-disclosure justify-start text-disclosure-fg no-underline hover:text-fg",
-          ]
-        : overlayTriggerClassName,
+            variant === "navigation" &&
+              "gap-1 text-micro font-normal text-muted-fg",
+          ],
       className
     )}
     {...props}
   >
-    {variant === "text" ? (
+    {variant === "default" ? (
+      children
+    ) : (
       <>
         {children}
         <Icon
@@ -40,8 +44,6 @@ export const CollapsibleTrigger = ({
           size={12}
         />
       </>
-    ) : (
-      children
     )}
   </CollapsiblePrimitive.Trigger>
 );

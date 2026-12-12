@@ -1,9 +1,11 @@
 "use client";
 
 import {
+  ArrowDown01Icon,
   Attachment01Icon,
   CheckmarkCircle02Icon,
   Delete01Icon,
+  Edit01Icon,
   InboxIcon,
   MailReply02Icon,
   MailSend02Icon,
@@ -42,6 +44,7 @@ import { Tabs, TabsList, TabsPanel, TabsTab } from "@quieter/ui/tabs";
 import { Text } from "@quieter/ui/text";
 import { toast } from "@quieter/ui/toast";
 import { Toolbar, ToolbarButton } from "@quieter/ui/toolbar";
+import { WorkspaceSidebarButton } from "@quieter/ui/workspace-sidebar";
 import { useState } from "react";
 
 import { ShowcaseRow } from "../showcase-layout";
@@ -54,8 +57,10 @@ export const TabsAndToolbarsShowcase = () => {
       <ShowcaseRow label="Tabs">
         <Tabs className="w-full" defaultValue="reminders">
           <TabsList aria-label="Sample assistant view">
-            <TabsTab value="chat">Chat</TabsTab>
-            <TabsTab value="reminders">
+            <TabsTab value="chat" variant="compact">
+              Chat
+            </TabsTab>
+            <TabsTab value="reminders" variant="compact">
               Reminders
               <span className="text-caption text-muted-fg">4</span>
             </TabsTab>
@@ -68,13 +73,67 @@ export const TabsAndToolbarsShowcase = () => {
             </div>
           </TabsPanel>
           <TabsPanel value="reminders">
-            <div className="pt-3">
-              <Text size="sm" tone="muted">
-                Four reminders are due today.
-              </Text>
-            </div>
+            <Tabs defaultValue="upcoming">
+              <TabsList aria-label="Sample reminder view">
+                <TabsTab value="upcoming" variant="plain">
+                  Upcoming
+                </TabsTab>
+                <TabsTab value="history" variant="plain">
+                  History
+                </TabsTab>
+              </TabsList>
+              <TabsPanel value="upcoming">
+                <Text size="sm" tone="muted">
+                  Four reminders are due today.
+                </Text>
+              </TabsPanel>
+              <TabsPanel value="history">
+                <Text size="sm" tone="muted">
+                  No reminder history yet.
+                </Text>
+              </TabsPanel>
+            </Tabs>
           </TabsPanel>
         </Tabs>
+      </ShowcaseRow>
+      <ShowcaseRow label="Workspace navigation">
+        <div className="flex items-start gap-4">
+          <div className="flex w-48 flex-col gap-1">
+            <WorkspaceSidebarButton mode="expanded" treatment="switcher">
+              Studio
+              <Icon icon={ArrowDown01Icon} />
+            </WorkspaceSidebarButton>
+            <WorkspaceSidebarButton mode="expanded" treatment="primary">
+              <Icon icon={Edit01Icon} />
+              Compose
+            </WorkspaceSidebarButton>
+            <WorkspaceSidebarButton mode="expanded" treatment="navigation">
+              <Icon icon={InboxIcon} />
+              Inbox
+            </WorkspaceSidebarButton>
+          </div>
+          <div className="flex flex-col gap-1">
+            <IconButtonTooltip label="Compose">
+              <WorkspaceSidebarButton
+                aria-label="Compose"
+                mode="rail"
+                treatment="primary"
+              >
+                <Icon icon={Edit01Icon} />
+              </WorkspaceSidebarButton>
+            </IconButtonTooltip>
+            <IconButtonTooltip label="Inbox">
+              <WorkspaceSidebarButton
+                aria-current="page"
+                aria-label="Inbox"
+                mode="rail"
+                treatment="navigation"
+              >
+                <Icon icon={InboxIcon} />
+              </WorkspaceSidebarButton>
+            </IconButtonTooltip>
+          </div>
+        </div>
       </ShowcaseRow>
       <ShowcaseRow label="Toolbar">
         <Toolbar aria-label="Sample formatting">
@@ -93,6 +152,28 @@ export const TabsAndToolbarsShowcase = () => {
             <Icon aria-hidden icon={TextItalicIcon} />
           </ToolbarButton>
           <ToolbarButton>Save draft</ToolbarButton>
+        </Toolbar>
+      </ShowcaseRow>
+      <ShowcaseRow label="Plain toolbar with split action">
+        <Toolbar aria-label="Sample message actions" chrome="plain">
+          <ToolbarButton aria-label="Attach files" size="icon">
+            <Icon aria-hidden icon={Attachment01Icon} />
+          </ToolbarButton>
+          <div className="ms-auto flex">
+            <ToolbarButton segment="start" variant="primary">
+              Send
+            </ToolbarButton>
+            <IconButtonTooltip label="Schedule send">
+              <ToolbarButton
+                aria-label="Schedule send"
+                segment="end"
+                size="icon"
+                variant="primary"
+              >
+                <Icon aria-hidden icon={ArrowDown01Icon} />
+              </ToolbarButton>
+            </IconButtonTooltip>
+          </div>
         </Toolbar>
       </ShowcaseRow>
       <ShowcaseRow label="Inset toolbar">

@@ -23,8 +23,11 @@ export const showHeldSendToast = ({
   canUndo,
   description,
   mailboxId,
+  notifyOnAccepted = true,
   onRestore,
   onReview,
+  onReverted,
+  reply,
   queryClient,
   remainingMs,
   sendOperationId,
@@ -33,18 +36,21 @@ export const showHeldSendToast = ({
   canUndo: boolean;
   description?: string;
   mailboxId: string;
+  notifyOnAccepted?: boolean;
   onRestore?: RestoreUndoneDraft;
   onReview: (id: string) => void;
+  onReverted?: (() => void) | null;
+  reply?: boolean;
   queryClient: QueryClient;
   remainingMs: number;
   sendOperationId: string;
   status: "accepted" | "held" | "dispatching";
 }) => {
   const id = `held-send:${sendOperationId}`;
-  if (status === "accepted" || !canUndo || remainingMs <= 0) {
-    toast.success("Message sent.", { description, id });
-  }
   if (status === "accepted") {
+    if (notifyOnAccepted) {
+      toast.success("Message sent.", { description, id });
+    }
     return;
   }
   const scheduledListKey = orpc.scheduledSends.list.queryOptions({
@@ -57,6 +63,9 @@ export const showHeldSendToast = ({
           ? null
           : refreshCachedMailboxQueries(queryClient, mailboxId, folder),
         queryClient.invalidateQueries({ queryKey: scheduledListKey }),
+        folder === "sent" &&
+          reply === true &&
+          refreshCachedMailboxQueries(queryClient, mailboxId, "inbox"),
       ]);
     } catch (error) {
       reportActionError(error, { boundary: "held-send-refresh" });
@@ -72,23 +81,23 @@ export const showHeldSendToast = ({
       .catch((error: unknown) => {
         reportActionError(error, { boundary: "held-send-status" });
       });
-    if (undoing || current === null || current?.status === "canceled") {
+    if (undoing) {
+      return;
+    }
+    if (current?.status === "canceled") {
+      onReverted?.();
+      await refresh("drafts");
       return;
     }
     if (current?.status === "accepted") {
-      // An open Sent list refreshes itself when the held row leaves it.
-      const scheduledList = queryClient
-        .getQueryCache()
-        .find({ exact: true, queryKey: scheduledListKey });
-      const listWillRefresh =
-        scheduledList?.isActive() === true &&
-        queryClient
-          .getQueryData(scheduledListKey)
-          ?.some((message) => message.id === current.id) === true;
-      await refresh(listWillRefresh ? null : "sent");
+      if (notifyOnAccepted) {
+        toast.success("Message sent.", { description, id });
+      }
+      await refresh("sent");
       return;
     }
     if (current?.status === "failed") {
+      onReverted?.();
       toast.error("Message could not be sent.", {
         action: {
           label: "Review message",
@@ -147,6 +156,7 @@ export const showHeldSendToast = ({
       void checkDelivery(0);
       return;
     }
+    onReverted?.();
     try {
       if (undone.draftId === null) {
         toast.dismiss(pendingId);
@@ -182,7 +192,7 @@ export const showHeldSendToast = ({
       await refresh("drafts");
     }
   };
-  toast.success("Message sent.", {
+  toast("Sending message…", {
     action: {
       label: "Undo",
       onClick: () => {

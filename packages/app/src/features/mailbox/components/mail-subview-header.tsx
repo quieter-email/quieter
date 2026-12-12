@@ -16,8 +16,9 @@ export const MailSubviewHeader = ({
   onOpenSidebar,
   title,
   titleAccessory,
+  titleAs = "h1",
   titleClassName,
-  titleSize = "lg",
+  titleSize = "body",
 }: {
   children?: ReactNode;
   className?: string;
@@ -29,6 +30,7 @@ export const MailSubviewHeader = ({
   onOpenSidebar?: () => void;
   title: string;
   titleAccessory?: ReactNode;
+  titleAs?: "span" | "h1";
   titleClassName?: string;
   titleSize?: ComponentProps<typeof Text>["size"];
 }) => {
@@ -42,9 +44,9 @@ export const MailSubviewHeader = ({
             disabled={closeAction.disabled}
             chrome="toolbar"
             onClick={handleClose}
-            size="icon"
+            size="icon-sm"
             type="button"
-            variant="secondary"
+            variant="ghost"
           >
             <Icon aria-hidden icon={Cancel01Icon} />
           </Button>
@@ -68,7 +70,7 @@ export const MailSubviewHeader = ({
       ) : null}
       <div className="flex min-w-0 flex-1 items-baseline gap-2">
         <Text
-          as="h1"
+          as={titleAs}
           className={titleClassName}
           size={titleSize}
           truncate
@@ -79,7 +81,11 @@ export const MailSubviewHeader = ({
         {titleAccessory}
       </div>
       {children}
-      <AssistantSidebarTrigger className="data-[sidebar-open=true]:-ms-2" />
+      <AssistantSidebarTrigger
+        size="icon-sm"
+        variant="ghost"
+        className="data-[sidebar-open=true]:-ms-2"
+      />
     </div>
   );
 };

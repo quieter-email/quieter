@@ -1,10 +1,6 @@
 "use client";
 
 import {
-  APP_SHORTCUT_EVENT_OPTIONS,
-  claimAppShortcut,
-} from "@quieter/app/features/hotkeys/domain/hotkey-guards";
-import {
   getConflictingSearchScope,
   searchFilterOptions,
 } from "@quieter/app/features/message-search/components/message-list-search-filter-options";
@@ -36,7 +32,6 @@ import { USER_BILLING_QUERY_KEY } from "@quieter/app/features/settings/domain/bi
 import { toastError } from "@quieter/app/lib/error-toast";
 import { labelsQueryOptions } from "@quieter/app/lib/mail/labels-query";
 import { orpc } from "@quieter/app/lib/orpc";
-import { useElementVisible } from "@quieter/app/lib/use-element-visible";
 import { parseNaturalLanguageMailSearch } from "@quieter/mail/natural-language-search";
 import {
   hasGroupedMailSearch,
@@ -44,9 +39,9 @@ import {
 } from "@quieter/mail/search";
 import { getMailSearchIssue } from "@quieter/mail/search-expression";
 import { toast } from "@quieter/ui/toast";
-import { useHotkey } from "@tanstack/react-hotkeys";
 import { useMutation, useQueries, useQueryClient } from "@tanstack/react-query";
 import {
+  useContext,
   useEffectEvent,
   useId,
   useLayoutEffect,
@@ -54,8 +49,12 @@ import {
   useState,
 } from "react";
 import type { KeyboardEvent as ReactKeyboardEvent } from "react";
+import { flushSync } from "react-dom";
+
+import { MailSearchFocusRequest } from "./mail-search-focus-request";
 
 type SearchDraft = {
+  folder: MessageListSearchProps["searchFolder"];
   scope: string;
   text: string;
   rows: SearchFilterRow[];
@@ -67,7 +66,9 @@ type SearchOverlay = {
 };
 
 export const useMessageListSearchController = ({
+  activeMailbox,
   activeMessageId,
+  attachmentCount,
   canSearchImportant,
   focusSearchRef,
   isRefreshing,
@@ -78,12 +79,14 @@ export const useMessageListSearchController = ({
   onScrollToTop,
   onSearch,
   onSearchScopeChange,
-  searchFolder,
+  searchFolder: committedFolder,
   searchQuery,
   searchMailboxes,
+  unreadCount,
+  wide = false,
 }: MessageListSearchProps) => {
+  const searchTriggerRef = useRef<HTMLButtonElement>(null);
   const fieldRef = useRef<HTMLDivElement>(null);
-  const isSearchVisible = useElementVisible(fieldRef);
   const textInputRef = useRef<HTMLInputElement>(null);
   const filterButtonRef = useRef<HTMLButtonElement>(null);
   const nextRowId = useRef(0);
@@ -95,12 +98,13 @@ export const useMessageListSearchController = ({
   const searchScope = JSON.stringify([
     mailboxId,
     mailboxProvider,
-    searchFolder,
+    activeMailbox,
+    committedFolder,
     searchMailboxes?.map((mailbox) => mailbox.mailboxId),
     committedSearchQuery,
   ]);
   const activeOverlay = overlay?.scope === searchScope ? overlay : null;
-  const isDropdownOpen = activeOverlay !== null;
+  const isSearchOpen = activeOverlay !== null;
   const editingFilterId = activeOverlay?.editingFilterId ?? null;
   const committedState =
     mailboxProvider === "api" && searchMailboxes === undefined
@@ -111,6 +115,7 @@ export const useMessageListSearchController = ({
     id: `applied-${index}`,
   }));
   const currentDraft = draft?.scope === searchScope ? draft : null;
+  const searchFolder = currentDraft ? currentDraft.folder : committedFolder;
   const draftFilters = currentDraft?.rows ?? appliedFilters;
   const currentState: StructuredSearchState = {
     filters: draftFilters.map(({ filter }) => filter),
@@ -147,9 +152,12 @@ export const useMessageListSearchController = ({
     )
     .map(([sourceMailboxId]) => sourceMailboxId)
     .toSorted();
+  const loadLabels =
+    isSearchOpen ||
+    committedState.filters.some((filter) => filter.type === "label");
   const labelQueries = useQueries({
     queries: labelSourceIds.map((sourceMailboxId) =>
-      labelsQueryOptions(sourceMailboxId, isDropdownOpen)
+      labelsQueryOptions(sourceMailboxId, loadLabels)
     ),
   });
   const labelsError = labelQueries.find((query) => query.isError)?.error;
@@ -193,9 +201,31 @@ export const useMessageListSearchController = ({
     labelSourceIds.length > 0 ||
     onFindRelated !== undefined;
 
+  const isDropdownOpen = isSearchOpen && canOpenFilters;
+  const quickFilters =
+    wide && activeMailbox === "inbox"
+      ? availableFilterOptions.flatMap(({ filter }) => {
+          if (filter.type === "is" && filter.value === "unread") {
+            return [{ count: unreadCount, filter, label: "Unread" }];
+          }
+          if (filter.type === "has" && filter.value === "attachment") {
+            return [{ count: attachmentCount, filter, label: "Attachments" }];
+          }
+          return [];
+        })
+      : [];
+  const activeQuickFilter =
+    committedFolder === activeMailbox
+      ? quickFilters.find(
+          ({ filter }) =>
+            serializeStructuredSearchFilterToken(filter) ===
+            committedSearchQuery
+        )
+      : undefined;
+
   const stageSearch = (rows: SearchFilterRow[], text = currentState.text) => {
     draftRevision.current += 1;
-    setDraft({ rows, scope: searchScope, text });
+    setDraft({ folder: searchFolder, rows, scope: searchScope, text });
   };
 
   const openDropdown = (filterId: string | null = null) => {
@@ -209,12 +239,18 @@ export const useMessageListSearchController = ({
 
   const dismissSearch = () => {
     closeDropdown();
-    filterButtonRef.current?.focus();
+    requestAnimationFrame(() => {
+      (
+        searchTriggerRef.current ??
+        filterButtonRef.current ??
+        textInputRef.current
+      )?.focus();
+    });
   };
 
   const toggleDropdown = (moveFocus: boolean) => {
     if (isDropdownOpen) {
-      closeDropdown();
+      dismissSearch();
       return;
     }
     openDropdown();
@@ -316,6 +352,7 @@ export const useMessageListSearchController = ({
 
   const clearFilters = () => {
     if (searchFolder !== undefined && mailboxProvider !== "api") {
+      setDraft(null);
       dismissSearch();
       onSearchScopeChange(
         undefined,
@@ -392,7 +429,10 @@ export const useMessageListSearchController = ({
 
     setDraft(null);
     closeDropdown();
-    if (query !== committedSearchQuery || refreshIfUnchanged) {
+    if (query !== "" && searchFolder !== committedFolder) {
+      void onScrollToTop();
+      onSearchScopeChange(searchFolder, query);
+    } else if (query !== committedSearchQuery || refreshIfUnchanged) {
       void onScrollToTop();
       onSearch(query);
     }
@@ -409,6 +449,18 @@ export const useMessageListSearchController = ({
       toast.message(issue);
       return;
     }
+    if (!query) {
+      draftRevision.current += 1;
+      setDraft({
+        folder,
+        rows: draftFilters,
+        scope: searchScope,
+        text: currentState.text,
+      });
+      textInputRef.current?.focus();
+      return;
+    }
+    setDraft(null);
     dismissSearch();
     onSearchScopeChange(folder, query);
   };
@@ -497,10 +549,10 @@ export const useMessageListSearchController = ({
       }
       return;
     }
-    if (event.key === "Escape" && isDropdownOpen) {
+    if (event.key === "Escape" && isSearchOpen) {
       event.preventDefault();
       event.stopPropagation();
-      closeDropdown();
+      dismissSearch();
     }
   };
 
@@ -614,6 +666,10 @@ export const useMessageListSearchController = ({
   };
 
   const focusSearch = () => {
+    // oxlint-disable-next-line node/no-sync -- Mobile keyboards need the input mounted and focused in the initiating click.
+    flushSync(() => {
+      openDropdown();
+    });
     const input = textInputRef.current;
     input?.focus();
     input?.setSelectionRange(input.value.length, input.value.length);
@@ -623,6 +679,20 @@ export const useMessageListSearchController = ({
   useLayoutEffect(() => {
     latestFocusSearchRef.current = focusSearch;
   });
+
+  const consumeSearchRequest = useContext(MailSearchFocusRequest);
+  useLayoutEffect((): (() => void) | undefined => {
+    if (!consumeSearchRequest) {
+      return undefined;
+    }
+    const frame = requestAnimationFrame(() => {
+      latestFocusSearchRef.current();
+      consumeSearchRequest();
+    });
+    return () => {
+      cancelAnimationFrame(frame);
+    };
+  }, [consumeSearchRequest]);
 
   useLayoutEffect((): (() => void) | undefined => {
     if (focusSearchRef === undefined) {
@@ -639,25 +709,6 @@ export const useMessageListSearchController = ({
     };
   }, [focusSearchRef]);
 
-  useHotkey(
-    "Mod+K",
-    (event) => {
-      if (
-        fieldRef.current === null ||
-        getComputedStyle(fieldRef.current).pointerEvents === "none" ||
-        !claimAppShortcut(event)
-      ) {
-        return;
-      }
-      focusSearch();
-    },
-    {
-      ...APP_SHORTCUT_EVENT_OPTIONS,
-      enabled: isSearchVisible,
-      ignoreInputs: true,
-    }
-  );
-
   const handleOutsideSearchEvent = useEffectEvent(
     (event: PointerEvent | FocusEvent) => {
       const { target } = event;
@@ -671,7 +722,7 @@ export const useMessageListSearchController = ({
         return;
       }
 
-      if (isDropdownOpen) {
+      if (isSearchOpen) {
         closeDropdown();
       } else {
         draftRevision.current += 1;
@@ -696,19 +747,38 @@ export const useMessageListSearchController = ({
     labelSourceIds.length === 1 ? (labelSourceIds[0] ?? null) : null;
 
   return {
+    activeQuickFilter,
     appliedFilters,
+    applyQuickFilter: (filter?: SearchFilterChip) => {
+      const query = filter ? serializeStructuredSearchFilterToken(filter) : "";
+      const folder = filter ? activeMailbox : undefined;
+      if (query !== committedSearchQuery || committedFolder !== folder) {
+        setDraft(null);
+        void onScrollToTop();
+        onSearchScopeChange(folder, query);
+      }
+    },
     availableFilterOptions,
     canInterpret:
       mailboxProvider !== "api" && !hasGroupedMailSearch(currentState.text),
     canOpenFilters,
     canSearchImportant,
-    canSelectSearchFolder:
-      mailboxProvider !== "api" && committedSearchQuery !== "",
+    canSelectSearchFolder: mailboxProvider !== "api",
+    clearAppliedFilters: () => {
+      if (committedFolder === undefined) {
+        commitState({ filters: [], text: committedState.text });
+      } else {
+        setDraft(null);
+        void onScrollToTop();
+        onSearchScopeChange(undefined, committedState.text);
+      }
+    },
     clearFilters,
     clearSearch,
     closeFilter: () => {
       openDropdown();
     },
+    committedSearchQuery,
     conflictingFolder: committedState.filters
       .map((filter) => getConflictingSearchScope(searchFolder, filter))
       .find((folder) => folder !== null),
@@ -720,12 +790,14 @@ export const useMessageListSearchController = ({
     fieldRef,
     filterButtonRef,
     findRelated: onFindRelated === undefined ? null : findRelated,
+    focusSearch,
     handleTextInputKeyDown,
     interpretNaturalLanguage,
     isDropdownOpen,
     isInterpretingSearch: interpretMutation.isPending,
     isLoadingLabels: isLabelsPending && userLabels.length === 0,
     isRefreshing,
+    isSearchOpen,
     labelsErrorMessage:
       isLabelsPending || userLabels.length > 0
         ? null
@@ -734,6 +806,15 @@ export const useMessageListSearchController = ({
     onScrollToTop,
     openFilter: openDropdown,
     pendingFilterCount,
+    quickFilters,
+    removeAppliedFilter: (id: string) => {
+      commitState({
+        filters: appliedFilters
+          .filter((row) => row.id !== id)
+          .map((row) => row.filter),
+        text: committedState.text,
+      });
+    },
     removeFilter,
     resetFilter,
     runSearch,
@@ -742,8 +823,10 @@ export const useMessageListSearchController = ({
       searchFolder === undefined
         ? "All mail"
         : searchFolder.charAt(0).toUpperCase() + searchFolder.slice(1),
+    searchTriggerRef,
     selectFilter,
     selectSearchFolder,
+    showAssistantTrigger: wide || !activeMessageId,
     sourceCount: searchMailboxes?.length,
     suggestionMailboxId,
     textInputRef,

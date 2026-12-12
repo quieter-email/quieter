@@ -1,6 +1,7 @@
 import { getZonedDateTimeFields } from "@quieter/calendar/time";
 import type { Reminder } from "@quieter/mail/reminders";
 import { useDateTimePreferences } from "@quieter/ui/date-time-preferences";
+import { Text } from "@quieter/ui/text";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@quieter/ui/tooltip";
 
 export const ReminderRowTime = ({
@@ -36,7 +37,9 @@ export const ReminderRowTime = ({
   return (
     <Tooltip>
       <TooltipTrigger render={<time dateTime={reminder.dueAt} />}>
-        <span className="text-caption text-muted-fg">{label}</span>
+        <Text as="span" size="caption" tone="muted">
+          {label}
+        </Text>
       </TooltipTrigger>
       <TooltipContent>
         {new Intl.DateTimeFormat(undefined, {

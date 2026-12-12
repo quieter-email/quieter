@@ -5,7 +5,7 @@ description: "Design, implement, or review Quieter interfaces and shared compone
 
 # Quieter design
 
-Preserve Quieter's calm, modern, dense interface. Build hierarchy with Canvas, Panel, Section, and Detail shades. Use restrained rounded corners, consistent alignment, and shared components. Avoid clay effects, decorative borders, oversized headings, and a card around every item.
+Use the approved desktop mail workspace as the product reference. Align headings, rows and actions before adding backgrounds or borders. Keep ordinary headers open, major panels lightly raised and controls compact. Preserve the working layout, navigation and density of each page.
 
 This skill records settled product decisions and the reasons behind them. It does not authorize unrelated redesigns, production writes, sending mail, deployment, or merging. A new user instruction can change the design direction. Apply that change to its actual shared owners and report its reach.
 
@@ -20,14 +20,14 @@ The working code, current theme definitions, latest approved design, and current
 
 ## Rules that shape every view
 
-- Keep semantic primary, secondary, foreground, muted, state, focus, and categorical roles. The four surfaces reduce duplicate grays, not the meaning of the palette.
-- Keep compact item titles at the surrounding control text size and normal weight. A semantic heading tag does not require larger type. Follow the guide's compact typography defaults; establish hierarchy with placement, spacing, and tone before increasing size or weight.
-- Separate **layer inset** from **content padding**. An 8px nested shade gap and a 16px or 24px text inset solve different problems. Do not replace one with the other.
-- Use the radius for the element's role. Inset layers sit 8px inside their parent and take their role radius (`rounded-section` for header trays, `rounded-section` minus 2px for inset Detail surfaces and inset toolbars). Rows and other inner elements keep their own radius. Trays, toolbars, and bordered tab rails apply the `tray-controls` utility, so inset controls share the theme's `rounded-sm` radius through `--tray-control-radius`.
-- Group related controls in a Section. Use Detail for controls, selected states, nested summaries, and a few substantial information groups. Lists normally leave unselected rows transparent.
+- Start with a clear reading order, stable columns and comfortable line spacing. Keep ordinary text regular. Use the guide's [type roles](../../../docs/design-system.md#type) across navigation, settings, calendar and mail.
+- Place navigation on Canvas and content in Panel. Use Section and Detail for meaningful groups or interaction states. Keep unselected list rows transparent. Reserve a fill, rule or shadow for a boundary people need to see.
+- Follow the [product surface rules](../../../docs/design-system.md#product-surfaces). Use the shared panel edge and subtle dark outer shadow, an open desktop header and the established mobile treatment. Choose corners by role. Keep full rounding selective.
+- Use semantic primary and secondary actions, state colors, selection and category treatments. Show important mail with a muted star. Keep unread, selected and focused states independently recognizable.
+- Coordinate in-place layout changes with [shared motion](../../../docs/design-system.md#motion). Preserve text shape, reduced motion, current focus, scroll anchors and direct pointer tracking during drag.
 - Shared props own appearance. App layout owns placement, available width, external gaps, and domain behavior. Do not override a component's padding, fill, type, radius, shadow, or interaction styling at a call site.
 - Keep real content in normal flow. Use measured positioning for calendars, virtualized rows, floating windows, and graphics where the interaction requires it. Never position ordinary text to fake centering.
-- Prefer subtle keyboard focus and ordinary optimistic toggles. Preserve keyboard visibility, focus management, error feedback, and accessible names.
+- Verify a [single 2px keyboard outline](../../../docs/design-system.md#keyboard-focus), pointer interaction without a ring, focus return and accessible names. Keep optimistic toggles reversible with visible error feedback.
 - Use `cursor: default` for controls and same-view navigation. Reserve `cursor: pointer` for unmistakable links to a different page. An anchor, changed search params, or support for opening a new tab does not by itself warrant a pointer.
 - Apply a shared change to all relevant consumers, examples, themes, and approved Paper views within the task's scope. Report what changed and where. Do not claim a global migration after editing one screen.
 - Preserve existing density, behavior, and information hierarchy during polish. Make the requested correction without restarting a visual experiment.

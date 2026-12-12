@@ -144,6 +144,7 @@ export const SettingsSidebar = ({
     return (
       <SidebarNavItem
         active={selected}
+        entry={{ icon: SETTINGS_ICONS[title] ?? Settings01Icon, label: title }}
         disabled={disabled}
         key={title}
         aria-current={selected ? "page" : undefined}
@@ -166,7 +167,6 @@ export const SettingsSidebar = ({
         }
         variant="ghost"
       >
-        <Icon icon={SETTINGS_ICONS[title] ?? Settings01Icon} tone="default" />
         {title}
       </SidebarNavItem>
     );
@@ -176,6 +176,7 @@ export const SettingsSidebar = ({
       header={
         <>
           <SidebarNavItem
+            entry={{ icon: ArrowLeft01Icon, label: "Back to mail" }}
             nativeButton={false}
             onFocus={warmBackToMail}
             onMouseEnter={warmBackToMail}
@@ -184,7 +185,6 @@ export const SettingsSidebar = ({
             role="link"
             render={<Link to={from} />}
           >
-            <Icon icon={ArrowLeft01Icon} />
             Back to mail
           </SidebarNavItem>
           {onRequestClose && (
@@ -226,19 +226,20 @@ export const SettingsSidebar = ({
           <SettingsSidebarGroup title="Team settings">
             <DropdownMenu>
               <DropdownMenuTrigger
-                aria-label="Team settings"
                 render={
-                  <Button className="mb-2 w-full" size="sm" variant="outline" />
+                  <SidebarNavItem
+                    entry={{ icon: UserGroupIcon, label: "Team settings" }}
+                  >
+                    <span className="sr-only">Team settings, </span>
+                    <span className="min-w-0 flex-1 truncate text-left">
+                      {isTeamPending
+                        ? "Loading teams"
+                        : (team?.name ?? "Choose a team")}
+                    </span>
+                    <Icon icon={ArrowDown01Icon} size={14} tone="muted" />
+                  </SidebarNavItem>
                 }
-              >
-                <Icon icon={UserGroupIcon} size={14} />
-                <span className="min-w-0 flex-1 truncate text-left">
-                  {isTeamPending
-                    ? "Loading teams"
-                    : (team?.name ?? "Choose a team")}
-                </span>
-                <Icon icon={ArrowDown01Icon} size={14} tone="muted" />
-              </DropdownMenuTrigger>
+              />
               <DropdownMenuContent align="start" size="compact">
                 {organizations.map((item) => (
                   <DropdownMenuCheckboxItem

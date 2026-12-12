@@ -2,23 +2,26 @@
 
 Use the relevant sections for a focused change. Use all sections and an explicit view/state ledger when the user asks for a full-system audit. This checklist does not require a full application audit for every prop edit.
 
-## Hierarchy and shade
+## Hierarchy, type and elevation
 
 - Does each painted area have a clear Canvas, Panel, Section, Detail, floating, or state role?
-- Are equivalent settings forms and workspace groups lifted in the same way?
+- Does the page read in order from headings, aligned columns and spacing alone?
+- Does the desktop header sit on the panel, with controls aligned to a useful edge?
+- Are ordinary rows and compact navigation regular weight, with a small set of text sizes and enough space for wrapping?
+- Are adjacent settings groups, reader panes and toolbars distinct without a fill or rule around every section?
 - Are idle list rows transparent unless there is a real reason for a fill?
 - Are Detail summaries grouped rather than split into a box per number?
 - Are primary, secondary, foreground, muted, and state roles preserved?
 - Does success read green and destructive read red?
 - Are category foregrounds readable in light and dark?
 - Are remaining borders meaningful rather than decorative?
-- Are shadows restrained, with no bevel or clay treatment?
+- Do large panels have a faint edge and subtle dark outer shadow? Are inner shadows and colored glows absent?
 
 ## Insets, corners, and alignment
 
 - Is the layer inset separate from internal content padding?
 - Do equivalent sibling Sections share edge alignment, inset, and radius?
-- Do inset layers use the 8px inset and their role radius rather than subtracting padding from the outer radius?
+- Do panels and sections use their responsive role radii? Are extra layer insets confined to real nested surfaces?
 - Do inset controls use their tray's `--tray-control-radius` so they share the active theme's small radius?
 - Do control-sized children retain their appropriate smaller shape?
 - Are top-left, top-right, bottom-left, and bottom-right painted consistently?
@@ -37,7 +40,10 @@ Use the relevant sections for a focused change. Use all sections and an explicit
 - Are native controls or direct underlying-library imports limited to justified exceptions?
 - Do icon-only controls have shared tooltips and concise accessible labels?
 - Do controls and same-view links use the default cursor, with the pointer reserved for clear different-page links rather than search-param changes or new-tab capability?
-- Is keyboard focus visible and discreet, with correct dialog focus return?
+- Does each keyboard target show one complete 2px outline with sufficient contrast, even at a clip boundary or in forced colors?
+- Does clicking and typing in a field leave only its caret? Do Tab, Shift+Tab and arrow keys restore keyboard focus styling?
+- Do Escape, menu dismissal and dialog closure return focus to the expected control?
+- Do same-view layout changes animate together, reverse cleanly and respect reduced motion without stretching text?
 - Are hover, pressed, selected, disabled, pending, read-only, invalid, and success states coherent where applicable?
 - Do pending buttons retain width and pending switches retain their thumb?
 - Do optimistic changes handle failure and avoid racing mutations?
@@ -48,15 +54,18 @@ Use the relevant sections for a focused change. Use all sections and an explicit
 
 ## Product-specific checks
 
-- Mail rows, metadata, unread rails, important gradients, and selected surfaces work together.
+- The unread marker, muted importance star, visible labels, hover actions and selection remain distinct.
+- Collapsing, resizing, hovering and pinning the sidebar preserve anchors, menus, focus and a clear way to expand it.
+- Opening Search or Filters exposes its controls immediately. Filter results retain their scope and highlights.
 - One-panel, two-panel, search, and all-inbox list paths preserve the same presentation contract.
 - Virtualized lists retain measurement, focus, and scroll anchors after width changes.
 - Empty reading panes show useful dynamic context without duplicating nearby navigation.
-- Inline/full composer has a Section body and fully rounded inset Detail toolbar with no clipped final icon.
+- New message has a full panel. Inline reply is visibly distinct. Both preserve editor alignment, recipients, shortcuts and all toolbar actions.
+- Today, reply queue, focus reader and file previews preserve context, return paths and accurate counts.
 - Snippets use list-style grouping rather than inconsistent row cards.
-- Calendar schedule has a rounded inset shell and a rounded nested weekday/all-day header group.
+- Calendar date headers, all-day cells, hour grid and events align. The grid remains readable while scrolling.
 - Calendar arrows remain stationary across changing date labels.
-- Calendar event-editor Sections share corners, padding logic, and edge alignment.
+- Calendar event details and editor groups share content edges. The date, time zone and event actions remain usable.
 - Chat dock/floating layouts preserve input, transcript height, scrolling, and token-editor growth.
 - Shortcut menu uses the shared row and keyboard-key treatment.
 - Settings groups, DNS/table headers, connectors, labels, keys, and teams follow their intended form/list distinction.

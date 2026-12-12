@@ -10,11 +10,15 @@ import {
 import { PublicSiteLink } from "@quieter/app/components/public-site-link";
 import { useKeyboardShortcuts } from "@quieter/app/features/hotkeys/components/keyboard-shortcuts-context";
 import { ShortcutHint } from "@quieter/app/features/hotkeys/components/shortcut-hint";
-import { SidebarNavItem } from "@quieter/app/features/navigation/components/sidebar-nav-item";
+import {
+  SidebarNavItem,
+  SidebarMode,
+} from "@quieter/app/features/navigation/components/sidebar-nav-item";
 import { warmSettingsDestination } from "@quieter/app/lib/background-prefetch";
 import { usePreviewPersona } from "@quieter/app/lib/preview-personas";
 import { appRuntime } from "@quieter/app/runtime";
 import { Button } from "@quieter/ui/button";
+import { cn } from "@quieter/ui/cn";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -24,9 +28,12 @@ import {
 } from "@quieter/ui/dropdown-menu";
 import { Icon } from "@quieter/ui/icon";
 import { IconButtonTooltip } from "@quieter/ui/icon-button-tooltip";
+import { reorderLayoutTransition } from "@quieter/ui/reorder-motion";
 import { useQueryClient } from "@tanstack/react-query";
 import { Link, useLocation, useRouter } from "@tanstack/react-router";
-import { useState } from "react";
+import { m } from "motion/react";
+import type { ReactElement } from "react";
+import { use, useState } from "react";
 
 import { SidebarContextMenu } from "./sidebar-context-menu";
 
@@ -54,6 +61,8 @@ const SidebarHelpMenu = ({
 }: {
   onRequestClose?: () => void;
 }) => {
+  const mode = use(SidebarMode);
+  const stacked = mode === "rail" || mode === "preview";
   const [isOpen, setIsOpen] = useState(false);
   const { openKeyboardShortcuts } = useKeyboardShortcuts();
 
@@ -74,7 +83,9 @@ const SidebarHelpMenu = ({
         <IconButtonTooltip label="Help and legal">
           <DropdownMenuTrigger
             aria-label="Help and legal"
-            render={<Button size="icon-sm" variant="ghost" />}
+            render={
+              <Button size={stacked ? "icon" : "icon-sm"} variant="ghost" />
+            }
           >
             <Icon aria-hidden icon={HelpCircleIcon} />
           </DropdownMenuTrigger>
@@ -136,12 +147,16 @@ const SidebarHelpMenu = ({
 };
 
 export const SidebarFooterLinks = ({
+  expand,
   onRequestClose,
   onCustomize,
 }: {
   onRequestClose?: () => void;
   onCustomize?: () => void;
+  expand?: ReactElement;
 }) => {
+  const mode = use(SidebarMode);
+  const stacked = mode === "rail" || mode === "preview";
   const queryClient = useQueryClient();
   const router = useRouter();
   const preview = usePreviewPersona();
@@ -153,36 +168,67 @@ export const SidebarFooterLinks = ({
       router,
     });
   };
+  const settings = (
+    <SidebarContextMenu>
+      <SidebarNavItem
+        entry={{ icon: Settings01Icon, label: "Settings" }}
+        onClick={onRequestClose}
+        onFocus={warmSettings}
+        onMouseEnter={warmSettings}
+        onPointerDown={warmSettings}
+        nativeButton={false}
+        render={<Link search={{ from: returnTo }} to="/settings" />}
+        // oxlint-disable-next-line jsx-a11y/prefer-tag-over-role -- The shared Button renders a native anchor through its render slot.
+        role="link"
+      >
+        Settings
+      </SidebarNavItem>
+    </SidebarContextMenu>
+  );
+  const customize = onCustomize && (
+    <IconButtonTooltip label="Customize sidebar">
+      <Button
+        aria-label="Customize sidebar"
+        onClick={onCustomize}
+        size={stacked ? "icon" : "icon-sm"}
+        variant="ghost"
+      >
+        <Icon aria-hidden icon={SlidersHorizontalIcon} />
+      </Button>
+    </IconButtonTooltip>
+  );
+  const help = <SidebarHelpMenu onRequestClose={onRequestClose} />;
+  const items = stacked
+    ? [
+        { id: "help", node: help },
+        { id: "expand", node: expand },
+        { id: "customize", node: customize },
+        { id: "settings", node: settings },
+      ]
+    : [
+        { id: "settings", node: settings },
+        { id: "customize", node: customize },
+        { id: "help", node: help },
+      ];
   return (
-    <div className="flex items-center gap-1">
-      <SidebarContextMenu className="min-w-0 flex-1">
-        <SidebarNavItem
-          onClick={onRequestClose}
-          onFocus={warmSettings}
-          onMouseEnter={warmSettings}
-          onPointerDown={warmSettings}
-          nativeButton={false}
-          render={<Link search={{ from: returnTo }} to="/settings" />}
-          // oxlint-disable-next-line jsx-a11y/prefer-tag-over-role -- The shared Button renders a native anchor through its render slot.
-          role="link"
-        >
-          <Icon icon={Settings01Icon} />
-          Settings
-        </SidebarNavItem>
-      </SidebarContextMenu>
-      {onCustomize && (
-        <IconButtonTooltip label="Customize sidebar">
-          <Button
-            aria-label="Customize sidebar"
-            onClick={onCustomize}
-            size="icon-sm"
-            variant="ghost"
+    <div
+      className={cn("flex gap-1", {
+        "flex-col items-start": stacked,
+        "items-center": !stacked,
+      })}
+    >
+      {items.map(({ id, node }) =>
+        node === undefined ? null : (
+          <m.div
+            className={cn({ "min-w-0 flex-1": id === "settings" })}
+            key={id}
+            layout="position"
+            transition={reorderLayoutTransition}
           >
-            <Icon aria-hidden icon={SlidersHorizontalIcon} />
-          </Button>
-        </IconButtonTooltip>
+            {node}
+          </m.div>
+        )
       )}
-      <SidebarHelpMenu onRequestClose={onRequestClose} />
     </div>
   );
 };

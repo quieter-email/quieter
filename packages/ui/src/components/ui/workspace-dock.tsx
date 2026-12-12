@@ -18,8 +18,8 @@ export const WorkspaceDock = ({
   const expanded = open && sidebar !== null;
 
   return (
-    // oxlint-disable-next-line shadcn/no-arbitrary-values -- The dock follows the available viewport while keeping one shared sidebar width.
-    <div className="relative flex min-h-0 min-w-0 flex-1 overflow-hidden [--workspace-dock-width:clamp(20rem,26vw,25rem)]">
+    // oxlint-disable-next-line shadcn/no-arbitrary-values -- Both sides of the dock move by the panel width plus its outer gutter.
+    <div className="relative flex min-h-0 min-w-0 flex-1 overflow-hidden [--workspace-dock-width:calc(var(--spacing)*85+var(--workspace-gap-wide))]">
       <div
         aria-hidden={expanded && contentInert}
         className={cn(

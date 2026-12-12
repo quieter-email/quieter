@@ -14,7 +14,7 @@ import type {
   MessageListItem,
 } from "@quieter/app/lib/mail";
 import type { MailboxLabel } from "@quieter/mail/mailbox-organization";
-import type { ReactNode } from "react";
+import type { ReactNode, RefObject } from "react";
 
 import type { ScheduledSentSource } from "../../scheduled-send/components/use-scheduled-sent-rows";
 
@@ -35,7 +35,17 @@ export type MessageListMailboxContext = {
   pendingActions: MailboxPendingActions;
 };
 
+export type ReaderNavigation = {
+  onNext?: () => void;
+  onPrevious?: () => void;
+  position?: number;
+  total?: number;
+};
+
 export type MessageListProps = {
+  queueNavigation?: ReaderNavigation;
+  renderDetail: (navigation: ReaderNavigation) => ReactNode;
+  searchHandle?: RefObject<(() => void) | null>;
   wideCompactRows?: boolean;
   activeMailbox: MailboxCategory;
   activeMessageId?: string | null;
@@ -47,6 +57,7 @@ export type MessageListProps = {
   focusedBulkJobId?: string | null;
   hasNextPage: boolean;
   hasPendingSources?: boolean;
+  incompleteSources?: boolean;
   headerAddon?: ReactNode;
   isError: boolean;
   isFetchingNextPage: boolean;
@@ -59,7 +70,7 @@ export type MessageListProps = {
   messages: ListMessagesPageResult[];
   listNotices?: ReactNode;
   scheduledSentSources?: readonly ScheduledSentSource[];
-  onActivateMessage: (messageId: string, threadId?: string | null) => void;
+  onActivateMessage: (messageId: string, threadId: string) => Promise<boolean>;
   onClearFocusedBulkJob?: () => void;
   /** Plain row click on the already-open thread closes the reading pane (same as back). */
   onDeactivateActiveMessage: () => void;

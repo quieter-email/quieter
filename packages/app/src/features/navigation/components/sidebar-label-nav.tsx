@@ -16,6 +16,11 @@ import { labelsQueryOptions } from "@quieter/app/lib/mail/labels-query";
 import { managedLabelCountsQueryOptions } from "@quieter/app/lib/managed-mailbox-organization-query";
 import { mailboxSearchSchema } from "@quieter/app/route-search";
 import { Button } from "@quieter/ui/button";
+import {
+  Collapsible,
+  CollapsiblePanel,
+  CollapsibleTrigger,
+} from "@quieter/ui/collapsible";
 import { Icon } from "@quieter/ui/icon";
 import { IconButtonTooltip } from "@quieter/ui/icon-button-tooltip";
 import { Skeleton } from "@quieter/ui/skeleton";
@@ -176,14 +181,14 @@ export const SidebarLabelNav = ({
     }
     if (labelsUnavailable) {
       return (
-        <div className="px-2 py-1 text-caption text-destructive">
+        <div className="px-2 py-1 text-micro text-destructive">
           Could not load {labelNounPlural}.
         </div>
       );
     }
     if (visibleUserLabels.length === 0) {
       return (
-        <div className="flex min-h-7.5 items-center px-2 text-caption text-muted-fg">
+        <div className="flex min-h-7.5 items-center px-2 text-micro text-muted-fg">
           No {labelNounPlural} shown.
         </div>
       );
@@ -269,7 +274,7 @@ export const SidebarLabelNav = ({
               variant="ghost"
             >
               <span className="flex size-3.5 shrink-0 items-center justify-center">
-                <MailboxLabelSwatch color={label.color} />
+                <MailboxLabelSwatch color={label.color} kind="dot" />
               </span>
               <span className="min-w-0 truncate">{label.name}</span>
               {filter.state === "excluded" && selectedMailbox !== null && (
@@ -298,8 +303,8 @@ export const SidebarLabelNav = ({
   };
 
   return (
-    <section className="mt-4">
-      <div className="mb-1">
+    <Collapsible className="mt-5" defaultOpen>
+      <div>
         <SidebarContextMenu
           actions={
             canManage
@@ -317,10 +322,10 @@ export const SidebarLabelNav = ({
               : []
           }
         >
-          <div className="flex items-center justify-between px-3">
-            <p className="text-caption font-medium text-muted-fg">
+          <div className="flex h-6 items-center justify-between px-2.5">
+            <CollapsibleTrigger variant="navigation">
               {labelTitle}
-            </p>
+            </CollapsibleTrigger>
             {canManage && (
               <IconButtonTooltip label={`Manage ${labelNounPlural}`}>
                 <Button
@@ -359,9 +364,15 @@ export const SidebarLabelNav = ({
         </SidebarContextMenu>
       </div>
 
-      <nav aria-label={labelTitle} className="flex flex-col" ref={labelNavRef}>
-        {renderLabelNavContent()}
-      </nav>
+      <CollapsiblePanel>
+        <nav
+          aria-label={labelTitle}
+          className="flex flex-col"
+          ref={labelNavRef}
+        >
+          {renderLabelNavContent()}
+        </nav>
+      </CollapsiblePanel>
       <SidebarLabelDialogs
         onDeleted={(request) => {
           if (selectedMailbox === null) {
@@ -389,6 +400,6 @@ export const SidebarLabelNav = ({
         }}
         state={labelDialog}
       />
-    </section>
+    </Collapsible>
   );
 };

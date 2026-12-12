@@ -55,7 +55,7 @@ export const useMessageListSelection = ({
   mailboxContextsByThreadId?: MessageListProps["mailboxContextsByThreadId"];
   mailboxId: string;
   mailboxProvider: MessageListProps["mailboxProvider"];
-  onActivateMessage: (messageId: string, threadId: string) => void;
+  onActivateMessage: MessageListProps["onActivateMessage"];
   onDeactivateActiveMessage: () => void;
   searchQuery: string;
   selectionScopeKey?: string;
@@ -202,7 +202,12 @@ export const useMessageListSelection = ({
     isProgrammaticScrollToTopRef.current = true;
 
     const scrollElement = scrollRef.current;
-    scrollElement.scrollTo({ behavior: "smooth", top: 0 });
+    scrollElement.scrollTo({
+      behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches
+        ? "instant"
+        : "smooth",
+      top: 0,
+    });
 
     const finishScroll = async () => {
       try {
@@ -507,7 +512,7 @@ export const useMessageListSelection = ({
   }, []);
 
   const handleThreadPress = useCallback(
-    (thread: ThreadListEntry, gesture: ThreadPressGesture) => {
+    async (thread: ThreadListEntry, gesture: ThreadPressGesture) => {
       focusRingRequestedRef.current = false;
       const selectable = selectableThreadIds.has(thread.threadId);
       if (
@@ -516,7 +521,7 @@ export const useMessageListSelection = ({
         (selectable && selectedThreadIdsRef.current.size > 0)
       ) {
         handleThreadSelectionPress(thread, gesture);
-        return;
+        return false;
       }
       setFocusedThreadId(thread.threadId);
       const currentActiveThreadId = activeThreadIdRef.current;
@@ -534,10 +539,13 @@ export const useMessageListSelection = ({
         currentActiveThreadId === thread.threadId
       ) {
         onDeactivateActiveMessageRef.current();
-        return;
+        return false;
       }
 
-      onActivateMessageRef.current(thread.anchorMessage.id, thread.threadId);
+      return await onActivateMessageRef.current(
+        thread.anchorMessage.id,
+        thread.threadId
+      );
     },
     [
       clearSelection,
@@ -588,29 +596,14 @@ export const useMessageListSelection = ({
     );
   }, []);
 
-  const openThread = useCallback((thread: ThreadListEntry) => {
+  const openThread = useCallback(async (thread: ThreadListEntry) => {
     focusRingRequestedRef.current = true;
     setFocusedThreadId(thread.threadId);
-    onActivateMessageRef.current(thread.anchorMessage.id, thread.threadId);
+    return await onActivateMessageRef.current(
+      thread.anchorMessage.id,
+      thread.threadId
+    );
   }, []);
-
-  const openFocusedThread = useCallback(() => {
-    const currentThreadedMessages = threadedMessagesRef.current;
-    const currentFocusedThreadId =
-      focusedThreadIdRef.current ?? activeThreadIdRef.current;
-    const threadByFocus =
-      (currentFocusedThreadId ?? "") === ""
-        ? undefined
-        : currentThreadedMessages.find(
-            (entry) => entry.threadId === currentFocusedThreadId
-          );
-    const thread = threadByFocus ?? currentThreadedMessages[0];
-
-    if (thread === undefined) {
-      return;
-    }
-    openThread(thread);
-  }, [openThread]);
 
   const toggleFocusedThreadSelection = useCallback(() => {
     const currentThreadedMessages = threadedMessagesRef.current;
@@ -685,7 +678,6 @@ export const useMessageListSelection = ({
     handleThreadSelectionPress,
     isProgrammaticScrollToTopRef,
     keyboardFocusedThreadId: focusedThreadId,
-    openFocusedThread,
     openThread,
     pickedCount: pickedThreadIds.size,
     requestFocusRing,

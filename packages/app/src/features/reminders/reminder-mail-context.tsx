@@ -57,10 +57,11 @@ export const ReminderMailContext = ({
     );
   }
   return (
-    <p className="truncate text-caption text-muted-fg">
-      {sender?.name || sender?.email}
-      {", "}
-      {anchor.subject || "No subject"}
+    <p
+      className="max-w-full truncate text-micro text-muted-fg"
+      title={anchor.subject || "No subject"}
+    >
+      {sender?.name || sender?.email || anchor.subject || "No subject"}
     </p>
   );
 };

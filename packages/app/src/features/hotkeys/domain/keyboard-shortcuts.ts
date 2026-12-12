@@ -58,7 +58,7 @@ export const KEYBOARD_SHORTCUTS = [
   {
     category: "Global",
     id: "focus-search",
-    keys: ["Mod+K"],
+    keys: [{ key: "/" }, "Mod+K"],
     label: "Focus search",
     scope: "mailbox",
   },

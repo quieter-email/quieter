@@ -264,7 +264,6 @@ export const useMailboxMessages = ({
   selectedMailboxId,
 }: UseMailboxMessagesOptions) => {
   const [isManualRefreshing, setIsManualRefreshing] = useState(false);
-  const isFetchingNextPageRef = useRef(false);
   const normalizedQuery = searchQuery.trim();
   const ownsLiveSync =
     !!selectedMailboxId &&
@@ -470,9 +469,12 @@ export const useMailboxMessages = ({
 
   const isLoadingEmptyMessages = !hasLoadedMessages && isPending;
 
+  // A fast page can render before the previous fetch promise settles. Only
+  // deduplicate requests for the same pages, not requests for the next page.
+  const loadingPages = useRef<typeof messages | null>(null);
   const loadMoreMessages = useCallback(() => {
     if (
-      isFetchingNextPageRef.current ||
+      loadingPages.current === messages ||
       !hasNextPage ||
       isFetchingNextPage ||
       isPending ||
@@ -481,15 +483,24 @@ export const useMailboxMessages = ({
       return;
     }
 
-    isFetchingNextPageRef.current = true;
+    loadingPages.current = messages;
     void (async () => {
       try {
         await fetchNextPage();
       } finally {
-        isFetchingNextPageRef.current = false;
+        if (loadingPages.current === messages) {
+          loadingPages.current = null;
+        }
       }
     })();
-  }, [fetchNextPage, hasNextPage, isError, isFetchingNextPage, isPending]);
+  }, [
+    fetchNextPage,
+    hasNextPage,
+    isError,
+    isFetchingNextPage,
+    isPending,
+    messages,
+  ]);
 
   const listState = useMemo(
     () => ({

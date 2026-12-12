@@ -410,8 +410,10 @@ export const ManagedUsageSummary = ({
       <Surface chrome="inset" variant="detail">
         <div className="flex flex-wrap items-end justify-between gap-4">
           <div>
-            <Text family="mono" size="metric" weight="medium">
-              {formatMoney(managedUsageCostCents)}
+            <Text size="title" weight="medium">
+              <span className="tabular-nums">
+                {formatMoney(managedUsageCostCents)}
+              </span>
             </Text>
             <p className="mt-1 text-caption text-muted-fg">
               measured cost this period

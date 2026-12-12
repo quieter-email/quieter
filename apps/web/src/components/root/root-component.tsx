@@ -1,5 +1,6 @@
 import { Providers } from "@quieter/app/components/providers";
 import { toastError } from "@quieter/app/lib/error-toast";
+import { FocusIndicators } from "@quieter/ui/focus-indicators";
 import { Outlet } from "@tanstack/react-router";
 import { useEffect, useRef } from "react";
 
@@ -40,6 +41,7 @@ const GmailSignInResult = () => {
 
 export const RootComponent = () => (
   <Providers>
+    <FocusIndicators />
     <GmailSignInResult />
     <Outlet />
   </Providers>

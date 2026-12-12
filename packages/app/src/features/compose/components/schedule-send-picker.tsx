@@ -236,13 +236,20 @@ export const ComposeScheduleSend = ({
         <PopoverTrigger
           aria-label="Schedule send"
           disabled={disabled}
-          render={<ToolbarButton size="icon-sm" type="button" />}
+          render={
+            <ToolbarButton
+              segment="end"
+              size="icon"
+              type="button"
+              variant="primary"
+            />
+          }
         >
           <Icon icon={ArrowDown01Icon} />
         </PopoverTrigger>
       </IconButtonTooltip>
       <PopoverContent
-        align="start"
+        align="end"
         aria-label="Schedule send"
         finalFocus={() => {
           const target = focusTargetRef.current;

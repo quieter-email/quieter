@@ -9,8 +9,15 @@ import type {
   ThreadMessagesResult,
 } from "@quieter/app/lib/mail";
 import type { MailListCategory } from "@quieter/mail/data-plane";
-import { isIncomingConversationMessage } from "@quieter/mail/messages";
-import { parseStructuredSearchQuery } from "@quieter/mail/search";
+import {
+  getLatestConversationMessageId,
+  getMessageSortTimestamp,
+  isIncomingConversationMessage,
+} from "@quieter/mail/messages";
+import {
+  parseAbsoluteDate,
+  parseStructuredSearchQuery,
+} from "@quieter/mail/search";
 
 export const listDemoMail = (
   messages: MessageListItem[],
@@ -97,18 +104,19 @@ export const listDemoMail = (
       }
       return search.filters.every((filter) => {
         const value = filter.value.toLowerCase();
-        const timestamp = new Date(
-          message.internalDate ?? message.date ?? 0
-        ).getTime();
+        const timestamp = getMessageSortTimestamp(message);
         let matched = false;
         // oxlint-disable-next-line default-case -- The typed filter union is exhaustively checked.
         switch (filter.type) {
           case "after":
           case "before": {
-            const boundary = new Date(filter.value).getTime();
+            const boundary = parseAbsoluteDate(filter.value)?.getTime();
+            if (boundary === undefined) {
+              break;
+            }
             matched =
               filter.type === "after"
-                ? timestamp > boundary
+                ? timestamp >= boundary
                 : timestamp < boundary;
             break;
           }
@@ -224,6 +232,7 @@ export const listDemoMail = (
       hasIncoming: boolean;
       labelIds: Set<string>;
       messageCount: number;
+      members: MessageListItem[];
     }
   >();
   for (const message of messages) {
@@ -231,8 +240,10 @@ export const listDemoMail = (
       attachmentNames: [],
       hasIncoming: false,
       labelIds: new Set<string>(),
+      members: [],
       messageCount: 0,
     };
+    summary.members.push(message);
     for (const id of message.labelIds ?? []) {
       summary.labelIds.add(id);
     }
@@ -260,6 +271,9 @@ export const listDemoMail = (
       threadAttachmentNames: summary?.attachmentNames,
       threadHasIncoming: summary?.hasIncoming,
       threadLabelIds: [...(summary?.labelIds ?? [])],
+      threadLatestMessageId: getLatestConversationMessageId(
+        summary?.members ?? []
+      ),
       threadMessageCount: summary?.messageCount,
     };
   });

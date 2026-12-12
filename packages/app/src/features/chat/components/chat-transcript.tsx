@@ -262,7 +262,10 @@ export const ChatTranscript = ({
         }}
         ref={viewportRef}
       >
-        <div className="flex w-full flex-col gap-4 p-4" ref={contentRef}>
+        <div
+          className="flex w-full flex-col gap-5 px-5.5 pt-7 pb-4"
+          ref={contentRef}
+        >
           {olderMessages === undefined ? null : (
             <div className="flex flex-col items-center gap-2">
               {olderMessages.status === "error" ? (

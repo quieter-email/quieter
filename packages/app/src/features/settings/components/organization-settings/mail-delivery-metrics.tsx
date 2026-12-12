@@ -99,7 +99,7 @@ const DeliveryDashboard = ({
             {stats.map((stat) => (
               <div className="flex min-w-0 flex-col gap-2" key={stat.label}>
                 <StatLabel stat={stat} />
-                <dd className="text-metric text-fg tabular-nums">
+                <dd className="text-title-sm text-fg tabular-nums">
                   {stat.value.toLocaleString()}
                 </dd>
               </div>

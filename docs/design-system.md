@@ -4,13 +4,29 @@ The product uses `@quieter/ui` for reusable appearance and app components for do
 
 To run the public catalog locally, use `vp run @quieter/ui-catalog#dev` and open the URL Vite prints. It requires no development secrets or connected mailbox. To build the static site locally, run `vp run @quieter/env#build`, `vp run @quieter/observability#build`, and `vp run @quieter/ui-catalog#build`.
 
-For design decisions, product patterns, implementation examples, and Paper review, use the [Quieter design skill](../.agents/skills/quieter-design/SKILL.md). This guide owns the maintained specifications; the skill explains their application and design rationale.
+For design decisions, product patterns, implementation examples, and Paper review, use the [Quieter design skill](../.agents/skills/quieter-design/SKILL.md). This guide owns the maintained specifications. The skill gives examples and review steps.
+
+## Design direction
+
+Use the desktop mail workspace as the reference for product screens. Keep each page's working layout, data and shortcuts. Start with a clear reading order and a common left edge for the title, content and actions. Put secondary actions at a stable trailing edge. Test with the longest useful label, an empty state and a narrow panel.
+
+| Design decision | Default | When to add structure |
+| --- | --- | --- |
+| Navigation | Place compact links directly on Canvas. Keep the sidebar free of a full-height rule. | Mark the current destination with selection fill. Reserve extra clearance around the mailbox switcher and collapse control. |
+| Workspace | Put heading and actions directly on Panel. Align them with the content below. | Give the large panel a faint edge and a soft dark outer shadow. Keep a divider where it clarifies a boundary, such as a calendar time grid. |
+| Lists and forms | Group with alignment, regular row spacing and concise headings. Leave idle rows transparent. | Use a shared group for related settings, a distinct editable field, or a selected row. Keep selected state readable independently of focus. |
+| Actions | Use quiet icon buttons for frequent header actions and text for recognizable destinations. | Use a filled button for the main action. A menu or popover can float above its trigger's surface, aligned to that trigger. |
+| Movement | Animate a change in place. Keep the user's position in the list or editor. | A new destination can appear directly. A drag follows the pointer immediately. |
+
+Check the result in grayscale. A reader should still be able to find the active item, understand section boundaries and tell which controls belong together.
 
 ## Where to look
 
 | Concern | Source |
 | --- | --- |
-| Colors, typography, radii, shadows | `packages/ui/src/styles.css` |
+| Colors, typography, radii, shadows | `packages/ui/src/styles.css`, `packages/app/src/product-theme.css` |
+| Keyboard focus | `packages/ui/src/components/ui/focus-indicators.tsx` and the focus rules in `styles.css` |
+| Workspace shell and sidebar | `packages/ui/src/components/ui/workspace-section.tsx`, `workspace-sidebar.tsx` and `workspace-dock.tsx` |
 | Named brand palettes | `packages/ui/src/lib/brand-themes.ts`, emitted to `brand-palettes.generated.css` |
 | Tailwind class merging | `packages/ui/src/lib/cn.ts` |
 | Component implementations | `packages/ui/src/components/ui/` |
@@ -28,7 +44,7 @@ Before changing a UI, read the relevant component and its closest existing calle
 | Action or button-shaped link | `Button`, `LinkButton` |
 | Selectable setup card | `Button variant="card"` |
 | Static content group | `Surface` with Section or Detail appearance |
-| Inset workspace header | `WorkspaceHeader` |
+| Open desktop header and responsive narrow header | `WorkspaceHeader` |
 | Shortcut key | `Kbd` |
 | Compact toggle or segmented option | `Button variant="option"` with `aria-pressed` |
 | Icon action | Icon-sized `Button`, concise `aria-label`, `IconButtonTooltip` |
@@ -43,7 +59,7 @@ Before changing a UI, read the relevant component and its closest existing calle
 | Modal, destructive confirmation, full-page editor | `Dialog`, `AlertDialog`, `FullPageDialog` |
 | Narrow-screen overview sheet | `Drawer` (bottom only; keep `Dialog` on wider screens and `AlertDialog` for confirmations) |
 | Overlay finishing actions | Shared overlay footer or `ActionFooter` |
-| Workspace panel | `WorkspaceSection`, `WorkspaceSidebar` |
+| Workspace panel and navigation | `WorkspaceSection`, `WorkspaceSidebar`, `WorkspaceSidebarButton` |
 | Sliding workspace sidebar | `WorkspaceDock` |
 | Settings | Shared `settings-layout` components; app wrappers add anchors |
 | Composer | `composer-chrome` components, including `ComposerActionBar` for reply actions |
@@ -54,11 +70,13 @@ Settings feature code imports its local `settings-layout` adapter when it needs 
 
 The reference renders the product's `ManagedUsageSummary` with sample data. Its filled groups, rates and usage bar share the actual billing renderer, including when the preview account itself has unlimited access. Prompt token fields use `PromptComposerFrame`, as they do in mailbox actions, so their intrinsic height remains visible.
 
-Mail layout is a device preference owned by `features/settings/domain/mail-layout-setting.ts`. Two panels is the default. One panel reuses the existing mailbox and All inboxes list/detail paths, with selection kept in the route. Narrow screens always show one panel. Shared `MailListRowDetails` owns the row's responsive arrangement, type, truncation, and hover actions. Wide rows keep the sender and address together, align subjects in one column, and place attachment filenames and thread counts before labels and the date. Stacked rows keep count pills. Rounded state surfaces distinguish message rows without separators. `mailListRowParts` owns the interactive row recipes. App code supplies formatted content and metadata slots. Row actions use the `row-action` button variant in the `actions` slot. They replace the timestamp while the row is hovered or holds keyboard focus, so revealing them never shifts the row. The virtualizer measures rendered row height and restores scroll and focus after a hidden list reappears at another width.
+Mail layout is a device preference in `features/settings/domain/mail-layout-setting.ts`. Split view is the desktop default. The one-panel layout and narrow screens reuse the same mailbox and All inboxes list and detail paths. Preserve the selected message in the route and keep Back, scroll restoration and keyboard focus working across widths.
+
+Use `MailListRowDetails` and `mailListRowParts` for responsive rows. Keep readable label names, attachment metadata, counts and timestamps in their own slots. Use the primary unread marker and a small muted star for importance. Keep the star out of the row background. The `row-action` buttons replace the timestamp on hover or keyboard focus without moving the text. Provide the established touch alternative. The virtualizer measures actual rows and keeps its anchor when the available width changes.
 
 ## Appearance and layout
 
-Use props to select component appearance. Existing examples include `Button size="sm"`, `Button variant="destructive"`, `Button chrome="toolbar"`, `Input size="lg"`, `Input chrome="ghost"`, `Pill tone="success"`, and `Text tone="muted"`. Toolbar chrome selects the 10px header-control shape independently of its fill. Use it on header buttons, input groups, select triggers and menu triggers; keep controls inside the resulting popups at their ordinary shape.
+Use props to select component appearance. Existing examples include `Button size="sm"`, `Button variant="destructive"`, `Button chrome="toolbar"`, `Input size="lg"`, `Input chrome="ghost"`, `Pill tone="success"`, and `Text tone="muted"`. Toolbar chrome selects the shared header-control shape independently of its fill. Use it for related header buttons, input groups and triggers. Keep popup items at their ordinary shape.
 
 `className` remains useful for placement, responsive width, truncation, and external spacing. It should not counteract the chosen component API. `Input size="sm" className="h-8"` is contradictory. Use the default input size instead. Do not fix a mismatched button with padding, font, border, and color overrides.
 
@@ -85,21 +103,22 @@ Use shared `Text` props for repeated product headings and text treatments. Speci
 | ----------------- | ---- | -------------------------------------- |
 | `text-display-lg` | 56px | Large display text                     |
 | `text-display-md` | 44px | Display text                           |
-| `text-title-lg`   | 32px | Large page headings                    |
-| `text-title-md`   | 24px | Page headings                          |
-| `text-metric`     | 28px | Usage totals and prominent metrics     |
-| `text-title-sm`   | 20px | Compact page headings                  |
+| `text-title-lg`   | 32px | Large display headings                 |
+| `text-title-md`   | 24px | Large introductory headings            |
+| `text-metric`     | 28px | Exceptional display metrics            |
+| `text-title-sm`   | 20px | Page titles, subjects and usage totals |
 | `text-body-lg`    | 16px | Prominent body text and large controls |
 | `text-body`       | 14px | Body copy                              |
 | `text-body-sm`    | 13px | Dense product UI and default controls  |
 | `text-caption`    | 12px | Metadata                               |
 | `text-micro`      | 11px | Small labels and pills                 |
 
-The type tokens include line heights and heading tracking. Prefer those defaults before adding leading or tracking. `font-sans` uses self-hosted Geist and `font-mono` uses self-hosted Geist Mono in web and desktop.
+Use the token's line height and tracking. `Text size="sm"` gives 13px, `body` gives 14px and `title` gives 20px. Choose the correct heading level independently of the size. Register new type steps in `lib/cn.ts` so text colors cannot evict font sizes during merging.
 
-Compact product UI defaults to 13px regular text and 12px metadata. Item titles, sidebar details, compact section headings, and row labels use the surrounding control text size, including when their semantic element is a heading. For example, a reminder title uses `Text size="sm" weight="normal"`, not `size="lg" weight="medium"`. Establish hierarchy with placement, spacing, and tone. Reserve larger or heavier text for an established page-heading treatment or an explicit design requirement; do not enlarge ordinary titles to make them feel important. Existing reading text and marketing display type keep their own roles.
-
-Truncate workspace and row titles to one line when space is limited. Help and instructions wrap normally, with 20px line height for settings descriptions. New scale steps must also be registered in `lib/cn.ts` so text colors do not evict font sizes during merging.
+- Use 13px regular text for rows and controls, 12px for supporting detail and 11px for compact sidebar labels, counts and badges. Use tabular numerals for comparable times and counts.
+- Reserve 14px for body copy and stronger group headings. Use medium weight sparingly. A 20px title can anchor a page or message. Let whitespace and tone carry the rest of the hierarchy.
+- Keep ordinary rows at their existing pitch when compacting a control. Give descriptions and errors space to wrap. Truncate short titles only where users can recover the full value.
+- Use self-hosted Geist for the interface and Geist Mono for code. Web, desktop, the public site and the component catalog import `@quieter/ui/fonts-swap.css` so text switches to Geist once it loads. Check the rendered face before judging width or density.
 
 ### Colors
 
@@ -117,12 +136,14 @@ Truncate workspace and row titles to one line when space is limited. Help and in
 | Secondary action | `secondary`, `secondary-hover`, `secondary-active`, `secondary-fg` |
 | Muted content and general accents | `muted`, `muted-fg`, `accent`, `accent-fg` |
 | State | `success`, `warning`, `destructive`, with their foreground pairs; destructive actions also use `destructive-hover` and `destructive-active` |
-| Edges and focus | `border`, `border-strong`, `ring` |
+| Edges and focus | `border`, `border-strong`, `ring`, `--focus-ring` |
 | Categorical colors | `q-gray`, `q-blue`, `q-cyan`, `q-green`, `q-yellow`, `q-orange`, `q-red`, `q-pink`, `q-purple` |
 
 Use state colors for state, and categorical colors for labels or categories. A role such as mailbox manager maps to a generic Pill tone in the app. It does not need a second identical style called `access-manager` in the shared package.
 
-The default dark surface ladder is Canvas `#0A0A0B`, Panel `#131315`, Section `#1B1B1E`, and Detail `#26262A`. Canvas holds the sidebar. Panel holds the workspace. Section groups content and header controls. Detail holds fields, secondary actions, and nested summaries. Selection uses its own semantic role: it preserves Detail in dark themes and strengthens the fill against Canvas in light themes. Hover and pressed states remain separate. Floating menus, selectors, searchable selects, time pickers, token suggestions, popovers, tooltips, and toasts use their own `popover` fill through the shared `popupSurfaceClassName`, which adds a subtle foreground border and shadow. Their lists share the item, group-label, and empty-state recipes in `menu-chrome.ts`, and anchored popups share `popupSideOffset`. Submenu flyouts and the thread rail preview keep their own offsets. Dividers inside a popup use a foreground tint because `border` matches the dark popover fill. Modal dialogs, alerts, and drawers use the standard Panel shade through `overlaySurfaceClassName`, Section for inset headers, and Detail for nested controls. Their border is transparent; a dimmed backdrop with a light 4px blur separates them from the page. Primary actions retain their theme's primary color. Other filled surfaces usually need no visible border. Outline variants, invalid fields, keyboard focus, and calendar grid lines retain meaningful edges.
+Canvas holds navigation. Panel holds the workspace. Section and Detail are available for deliberate groups, nested summaries and controls. A section heading can sit directly on Panel. Use spacing and alignment first. Apply `selection` to active destinations and rows, with separate hover, pressed and keyboard states. Preserve named theme colors and the active theme's primary action. Keep destructive actions red.
+
+Floating menus, selectors, tooltips and toasts use `popupSurfaceClassName` with the popover fill, faint edge and elevation. Their lists share `menu-chrome.ts`. Use `popupSideOffset` for anchored popups unless the shared component owns a distinct flyout or preview offset. Modal dialogs, alerts and drawers use `overlaySurfaceClassName`. Preserve the backdrop, focus containment and built-in responsive chrome.
 
 Semantic aliases such as `card` and `bg-surface` can share values while serving different roles. Preserve those roles. Unused speculative aliases can be removed after checking all consumers, including CSS, theme code, generated assets, and the landing page. There is no requirement to use every token or keep every possible component variant.
 
@@ -136,31 +157,53 @@ Floating lists use the same surface, row geometry, dividers, and focus treatment
 
 Spacing uses the existing Tailwind scale with a 4px base, including half steps. There is no separate named spacing scale to invent. Repeated settings and workspace spacing belongs in those shared layouts. Unique viewport constraints and measured positions may use layout values without becoming global tokens.
 
-The mail, settings, and calendar sidebars share one inset: 16px horizontal and 24px vertical shell padding plus 4px group padding, so rows sit 20px from the edge. `SidebarNavItem` owns the row size, gap, and padding, including label and Settings rows. Group headings use the rows' 12px content padding, so headings, nav icons and the mailbox name share one column. The calendar month grid keeps its wider breakout.
+### Product surfaces
 
-Workspace panels are edge to edge below the desktop breakpoint, with no outer gutter, border, rounding, or shadow. Desktop panels keep an 8px gutter and a transparent 1px structural border. Their corner radius is `rounded-panel`, 20px in the default app theme. `WorkspaceHeader` owns the Section tray, with an 8px margin (`m-2`) and `rounded-section`, 17px. The tray keeps the Section radius; it is not derived from the panel radius minus the margin. All workspace headers use 14px content padding and a 60px minimum height, so single-row trays match whatever control size they hold. Panel content below a tray starts on its 16px content edge; the reading pane's message, body and inline reply use it at every width. Stacked shade layers meet 8px apart: the first layer in a column keeps its 8px margin on every side, and later layers drop their top margin (`mt-0`) and keep their side and bottom margins. The prompt composer sits inside the same 8px inset (`p-2`) at the bottom of its panel. A transparent icon button at the start or end of a tray, card row, composer or sidebar heading pulls its hit area outward by its own inset, so the icon sits on the content edge like the text beside it; filled and outlined controls keep their box on the edge. The prompt composer uses the same 14px inset as a tray (1px border plus 13px padding) inside its 8px wrapper, so its text, leading controls and send button land on the tray's 22px edge from the panel. Themes can adjust desktop gutters and settings row padding through shared tokens. `WorkspaceSection` owns the gutter for both full-page panels and grid cells. A layout wrapper that positions adjacent panels, including docked chat, imports `workspaceGutterClassName` from the same module and uses `--workspace-gutter`. Do not add another gutter between a trailing sidebar and the preceding panel's existing margin.
+Web, desktop and the component catalog import `@quieter/app/product-theme.css` after the shared styles. It owns product geometry and the default light desktop treatment. A white panel sits on a soft gray canvas, with a lightly tinted selection and readable muted text. The public site keeps its own defaults. The values below describe the default product theme. Named themes can adjust radius, gutters and row padding.
 
-Ordinary settings rows use 16px vertical padding and 24px horizontal padding, reduced to 16px horizontally at narrow widths. The wider horizontal inset balances the action button's vertical clearance. Nested summaries use 16px content padding through `Surface`. Separate stacked shade layers with an 8px inset or gap. Use `Surface padding="compact"` (8px) on the containing Section and `chrome="inset"` on its nested Detail surface. The inset surface uses `rounded-section` minus 2px, 15px in the default app theme. Keep that layer inset separate from the padding around text and controls. Other rows in the same card, such as the delivery chart and its counts, use the summaries' 24px text edge (8px layer inset plus 16px summary padding).
+| Role | Desktop at 64rem and wider | Narrow screens |
+| --- | --- | --- |
+| `WorkspaceSection` | 8px gutter, 1px low-contrast edge, `rounded-panel` and `shadow-workspace` | Edge to edge without an outer gutter, border, rounding or shadow |
+| `WorkspaceHeader` | Transparent, 56px minimum height, 16px horizontal and 8px vertical padding | Inset Section, 8px margin, 14px padding and 60px minimum height |
+| `rounded-panel` / `rounded-section` | 13px / 10px | 20px / 17px where the shell uses a radius |
+| Settings form row | 16px vertical and 24px horizontal padding in a roomy container | 16px horizontal padding when the row's container narrows |
 
-`SettingsCard` and Section surfaces share `rounded-section`; ordinary Detail surfaces and controls use `rounded-md`, 10px. Menus and mail rows use `rounded-xl`, 14px, and a row's selection layer uses `rounded-lg`. Sender avatars, tab rails, and toggle-group rails use `rounded-lg`, 12px. Elements nested in a panel or Section take the radius of their own role. Inset layers follow the same rule: header trays use `rounded-section`, and inset Detail surfaces and inset toolbars use `rounded-section` minus 2px. Workspace headers, toolbars, floating Surface trays, and bordered tab rails apply the shared `tray-controls` utility, which sets `--tray-control-radius` to the theme's `rounded-sm` radius (8px in the default app theme) for every inset control. Do not compute control radii from the container's radius or padding. Controls outside these containers use their usual radius. Switches and circular elements retain round corners. Keyboard focus uses a discreet 1px indicator, and pending switches keep their thumb while disabled.
+`WorkspaceSection` owns the panel gutter. Wrappers that position adjacent panels use `workspaceGutterClassName` and `--workspace-gutter`. Keep one gap between the last panel and the dock. Separate a group's outer inset from the padding around its content. A nested summary can use an 8px outer gap and 16px text padding. Most headers need only their content padding. Match controls to nearby columns and keep hidden actions from reserving a gap.
 
-Dialog, alert, drawer, and full-page modal shells use `rounded-panel`, 20px in the default app theme. Plain dialog headers, bodies and footers use 16px padding. Inset drawer and full-page headers use an 8px tray margin, `rounded-section`, and 14px padding (a 22px content edge, distinct from the 16px body and footer padding). Composer headers and body content share a 16px horizontal inset. `Toolbar chrome="inset"` owns the composer footer's Detail fill, 8px margin, 48px minimum height, 14px horizontal padding and `rounded-section` minus 2px. Rounded paint, including state gradients and focus indicators on compound controls, follows the component that owns its outline.
+Use `WorkspaceSidebar` and its shared button recipes. Keep a little space above navigation and between the mailbox selector and collapse control. Align heading text, leading icons and count columns. Anchor Settings and Customize sidebar at the bottom of mail navigation. Preserve the icon rail, temporary hover preview and saved expanded width where supported.
 
-`WorkspaceDock` coordinates a fixed-width sidebar sliding from the right with the adjacent content's width transition. On narrow screens the sidebar covers the content. App code supplies the sidebar, open state and background inertness; the shared component owns geometry and motion, including reduced motion. Virtualized content keeps individual row measurements live and defers full-list measurement until the width transition settles, preserving its scroll anchor through reversals.
+Use the role's radius. The default `xs`, `sm`, `md`, `lg` and `xl` steps are 6, 8, 10, 12 and 14px. The panel and section roles have their own geometry. Related controls inside a `tray-controls` owner share `--tray-control-radius`, usually `rounded-sm`. This still works on a transparent header. Keep full rounding for shapes such as switch thumbs, dots and intentional pills. Use the existing shared shape for avatars, menus and list selection.
 
-Use `@quieter/ui/reorder-motion` for items that shift during a reorder or settle after a move. Keep the dragged item attached to the pointer, measure drop targets independently of the animation, and skip the transition when reduced motion is enabled.
+Reserve `shadow-workspace` for the large workspace surface, `shadow-surface` for a small lift and `shadow-elevation` for established elevated content. Let selected rows, raised controls and popups use the shadow their shared component supplies. Use subtle dark outer shadows in both themes. Avoid inset shadows, colored glows and stacked outlines. Calendar grids, field validation, popovers and a few form boundaries retain useful edges. Skip rules between ordinary sidebar items, message rows and reader headers.
 
-The default app radius ladder is `xs` 6px, `sm` 8px, `md` 10px, `lg` 12px, and `xl` 14px. The ladder follows the active theme's base radius and uses standard circular border radii; there is no superellipse corner shaping. The web and desktop apps use the approved Paper geometry. The default app theme has an 8px base radius, a 20px Panel radius, and a 17px Section radius. Trays and tab rails supply the radius for their inset controls. Use `rounded-full` for intentionally round elements such as avatars, switches, and circular markers.
+### Product patterns
 
-Use `shadow-surface` for the existing workspace treatment and `shadow-elevation` where that elevated treatment is established. Ordinary component shadows are selected inside their implementation.
+- **Settings** uses the anchored `settings-layout` adapter. Use a 20px page title, 14px group headings, regular 13px labels and 12px supporting text. Preserve 20px line spacing for descriptions where supplied. Keep one group for related preferences, let help wrap and align controls along the trailing edge. Compact lists can use the shared 6px vertical spacing.
+- **Calendar** keeps the month label and date controls stable across ranges. Align weekday headings, all-day cells, hour columns and the time gutter. Let grid lines communicate time. Keep event details beside the schedule only when the current view fits, otherwise open the event dialog. Retain event colors, readable event titles, selection feedback and usable drag and resize targets.
+- **Mail and related tools** use the same open desktop header. Search opens into an editable field with a dropdown. Use a full panel for a new message and a distinct, lightly raised inline reply. Align the subject, message body and reply. Keep empty states concise and anchor them to the same grid as populated content.
+- **Dialogs and drawers** use their own shared chrome. Keep the existing overlay padding, action order and full-width finishing actions. Preserve the mobile safe area and the established navigation pattern.
+
+### Keyboard focus
+
+Mount `FocusIndicators` once at the product root. It tracks input modality across portals. Native `:focus-visible` can match clicked text inputs. After clicking into a field, typing, moving the caret and adding a paragraph should leave the ring off. When Tab, Shift+Tab, arrow navigation or a shortcut moves focus to another control, show a single, complete 2px outline. The shared blue `--focus-ring` adapts to the theme. A filled primary toolbar button uses its contrasting foreground.
+
+Use `focusRing="inset"` on buttons against a clip boundary. Inside shared components, `focus-inset` keeps the outline inside the box. `focus-field` draws it around an attached input or editable area. A focused neighboring button owns its own outline. `focus-row` follows the visible row highlight. Avoid a second ring on the wrapper. Keep validation, selection and focus distinct. Preserve visible labels in accessible names and use the shared tooltip for icon-only actions.
+
+### Motion
+
+Use the shared CSS motion tokens for feedback and entry (150ms) and layout changes (250ms). For coordinated Motion components, use the app presets in `features/motion/app-motion.ts`. Keep text at its natural width while revealing labels. Resize the sidebar and adjacent content together. Hover preview overlays the list without resizing it. Dragging follows the pointer, and reduced motion skips the transition. Preserve focus and scroll anchors through reversals and when a popup opens over its trigger.
+
+`WorkspaceDock` coordinates a fixed-width right sidebar and the neighboring content. Narrow screens overlay the dock. App code supplies open state and makes covered content inert. Keep individual virtualized row measurements live and defer full-list measurement until width settles. Use `MailLayoutRegion` for changes in place and `@quieter/ui/reorder-motion` for reordering. Keep a change of destination direct.
 
 ## Review and manual verification
 
-Inspect the changed component in `/design-system` and its real product context. For visual API changes, check light and dark, a narrow viewport, keyboard focus, disabled and error states, and long content where relevant. Shared changes should be checked against representative existing consumers. Use screenshots with sample data for review. Do not write tests that freeze visual constants or copy.
+Inspect the changed component in `/design-system` and its real product context. For visual API changes, check light and dark, a narrow viewport, keyboard focus, disabled and error states, and long content where relevant. Shared changes should be checked against representative existing consumers. Use sample data for review. Check keyboard entry and return, mouse clicks, forced colors, long values, theme contrast and interrupted transitions when relevant. Capture at the intended viewport with Geist loaded. Prefer a 2× device scale for review and a short recording for motion. Do not write tests that freeze visual constants or copy.
 
-The landing page uses the shared color tokens, controls and surface ladder. Its dedicated CSS owns marketing layout, illustrations and atmospheric shader placement. Change that composition only when the task explicitly includes the landing page, and check its controls when shared defaults change.
+The landing page uses the shared color tokens, controls and keyboard focus indicators. Capture product previews at 2× with synthetic data. Frame desktop and phone examples separately and keep the intrinsic dimensions in `product-preview.tsx` in sync with each crop. Its dedicated CSS owns marketing layout, illustrations and atmospheric shader placement. Change that composition only when the task explicitly includes the landing page, and check its controls when shared defaults change.
 
 ## Audit on October 20, 2026
+
+This record describes the earlier implementation. Use the specifications above for current work.
 
 The initial inventory covered 188 app TSX files and the shared component and token sources. At the starting revision, 130 app files imported `@quieter/ui`; app JSX included 26 native buttons and six native inputs. There were no native selects or textareas, no direct Base UI/Vaul imports, and no raw palette or arbitrary literal color utilities in app TSX. These are inventory findings, not ongoing quotas.
 

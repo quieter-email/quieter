@@ -27,6 +27,7 @@ import {
 } from "@quieter/app/features/mailbox/components/mailbox-workspace/mailbox-messages-panel";
 import {
   useMailboxSearchActions,
+  useOpenMailboxMessage,
   useMailSearchFolder,
 } from "@quieter/app/features/mailbox/components/mailbox-workspace/use-mailbox-route-search";
 import {
@@ -39,6 +40,7 @@ import {
   loadMailActionsWorkspace,
   loadMailboxOrganizer,
   loadSnippetWorkspace,
+  loadTodayAgenda,
 } from "@quieter/app/features/mailbox/components/mailbox-workspace/workspace-component-loaders";
 import type { MailboxWorkspaceView } from "@quieter/app/features/mailbox/domain/mailbox-workspace-view";
 import { MessageListHeader } from "@quieter/app/features/message-list/components/message-list-header";
@@ -92,7 +94,17 @@ import {
 } from "react";
 import type { ComponentProps, ComponentType, ReactNode } from "react";
 
+import { isFilesQuery } from "../../../../lib/mail/files-query";
+import { useTodayReplies } from "../../../agenda/agenda-replies";
 import { useCommandPalette } from "../../../hotkeys/components/command-palette-context";
+import { MailSearchHighlightProvider } from "../../../message-list/components/mail-search-highlight";
+import { MailSearchFocusRequest } from "../../../message-search/components/message-list-search/mail-search-focus-request";
+import {
+  AttachmentProof,
+  AttachmentProofContext,
+  OpenInFilesContext,
+} from "../../../message-thread/components/attachment-proof";
+import { useMailReading } from "./use-mail-reading";
 
 type WorkspaceModuleResource<Module> = (() => Promise<Module>) & {
   getModule: () => Module | undefined;
@@ -111,6 +123,7 @@ const createWorkspaceComponent = <Props extends object>(
 };
 
 const AssistantSidebar = createWorkspaceComponent(loadAssistantSidebar);
+const TodayAgenda = createWorkspaceComponent(loadTodayAgenda);
 const CalendarWorkspace = createWorkspaceComponent(loadCalendarWorkspace);
 const CombinedMailPanels = createWorkspaceComponent(loadCombinedMailPanels);
 const LabelsWorkspacePanel = createWorkspaceComponent(loadLabelsWorkspacePanel);
@@ -617,15 +630,19 @@ const MailboxWorkspaceContentInner = ({
 }: MailboxWorkspaceContentProps) => {
   const returnTo = useLocation({ select: (location) => location.href });
   const mailLayout = useMailLayout();
-  const onePanelDesktop = mailLayout === "one-panel";
+
   const setMailboxSearch = useMailboxSearchActions();
   const searchFolder = useMailSearchFolder();
-  const activeMailbox =
+  const searchingMail =
     browsingMailbox !== null &&
-    searchQuery !== "" &&
-    selectedMailboxProvider !== "api"
-      ? (searchFolder ?? "inbox")
-      : browsingMailbox;
+    searchQuery.trim() !== "" &&
+    selectedMailboxProvider !== "api";
+  const activeMailbox = searchingMail
+    ? (searchFolder ?? "inbox")
+    : browsingMailbox;
+  const sidebarMailbox = searchingMail
+    ? (searchFolder ?? null)
+    : browsingMailbox;
   const workspace = inboxRouteApi.useSearch({
     select: (search) => search.workspace,
   });
@@ -665,6 +682,50 @@ const MailboxWorkspaceContentInner = ({
   const [reminderRequest, setReminderRequest] =
     useState<ReminderOpenRequest | null>(null);
   const [assistantOpen, setAssistantOpen] = useState(false);
+  const today =
+    selectedView === "today" &&
+    selectedMailboxProvider !== "api" &&
+    !isComposeMailbox &&
+    !isSnippetMailbox;
+  let listName = "Inbox";
+  if (searchQuery) {
+    listName = "Search results";
+  } else if (allInboxesActive) {
+    listName = "All inboxes";
+  } else if (activeMailbox) {
+    listName = activeMailbox.charAt(0).toUpperCase() + activeMailbox.slice(1);
+  }
+  const { todayCount, replyStatus } = useTodayReplies({
+    canReply:
+      composeMailbox?.capabilities.canSend === true &&
+      !selectedMailboxNeedsReconnect,
+    demo: isDemoMode || isManagedDemoMode,
+    mailboxId: selectedMailboxId,
+    today,
+  });
+  const reading = useMailReading({
+    active:
+      (mailViewActive || today) &&
+      !calendarActive &&
+      !selectedMailboxNeedsReconnect,
+    hideAssistant: () => {
+      setAssistantOpen(false);
+    },
+    listName,
+    mailboxId: selectedMailboxId,
+    mailboxName: composeMailbox?.displayName || currentUserEmail || "Mail",
+    replyStatus,
+    singlePanel: mailLayout === "one-panel",
+    today,
+  });
+  const openMailboxMessage = useOpenMailboxMessage();
+  const { reader, proof } = reading;
+  const singleReader =
+    reader?.focused === true || reader?.replyQueue === true || !!proof;
+  const onePanelDesktop = mailLayout === "one-panel" || singleReader;
+  const filesActive =
+    isFilesQuery(searchQuery) && mailViewActive && !searchFolder;
+  const searchDestination = filesActive ? "files" : undefined;
   const [assistantOpened, setAssistantOpened] = useState(false);
   const [assistantFocusRequest, setAssistantFocusRequest] = useState(0);
   const [chatMessageReveal, setChatMessageReveal] = useState<{
@@ -977,35 +1038,37 @@ const MailboxWorkspaceContentInner = ({
     );
   } else if (isComposeMailbox) {
     mailboxContent = (
-      <Suspense
-        fallback={
-          <ComposeWorkspaceLoading
-            onClose={onCloseSubview}
-            onOpenSidebar={onOpenSidebar}
-          />
-        }
-      >
-        <ComposeWorkspace
-          key={composeSession.key}
-          initialDraft={
-            composeSession.mailboxId === selectedMailboxId
-              ? composeSession.draft
-              : null
+      <WorkspaceSection aria-label="Compose mail" className="lg:left-0">
+        <Suspense
+          fallback={
+            <ComposeWorkspaceLoading
+              onClose={onCloseSubview}
+              onOpenSidebar={onOpenSidebar}
+            />
           }
-          demoMode={isDemoMode}
-          managedDemoMode={isManagedDemoMode}
-          mailboxId={composeMailbox?.id ?? null}
-          onClose={onCloseSubview}
-          onRestoreUndoneSend={onRestoreUndoneSend}
-          onSwitchSenderMailbox={onComposeSenderSwitch}
-          onManageSnippets={onManageSnippets}
-          onOpenSidebar={onOpenSidebar}
-          persistDrafts={persistComposeDrafts}
-          senderEmail={composeMailbox?.emailAddress ?? currentUserEmail}
-          senderMailbox={composeMailbox}
-          senderMailboxes={allInboxesActive ? senderMailboxes : undefined}
-        />
-      </Suspense>
+        >
+          <ComposeWorkspace
+            key={composeSession.key}
+            initialDraft={
+              composeSession.mailboxId === selectedMailboxId
+                ? composeSession.draft
+                : null
+            }
+            demoMode={isDemoMode}
+            managedDemoMode={isManagedDemoMode}
+            mailboxId={composeMailbox?.id ?? null}
+            onClose={onCloseSubview}
+            onRestoreUndoneSend={onRestoreUndoneSend}
+            onSwitchSenderMailbox={onComposeSenderSwitch}
+            onManageSnippets={onManageSnippets}
+            onOpenSidebar={onOpenSidebar}
+            persistDrafts={persistComposeDrafts}
+            senderEmail={composeMailbox?.emailAddress ?? currentUserEmail}
+            senderMailbox={composeMailbox}
+            senderMailboxes={allInboxesActive ? senderMailboxes : undefined}
+          />
+        </Suspense>
+      </WorkspaceSection>
     );
   } else if (activeMailbox === null) {
     mailboxContent = (
@@ -1027,6 +1090,75 @@ const MailboxWorkspaceContentInner = ({
         </Suspense>
       </div>
     );
+  } else if (today && !selectedMailboxNeedsReconnect && reading.showAgenda) {
+    mailboxContent = (
+      <WorkspaceSection>
+        <Suspense fallback={<PanelLoading label="Today" />}>
+          <TodayAgenda
+            replyStatus={replyStatus}
+            renderHeader={(search) => (
+              <WorkspaceHeader>
+                <MailSubviewHeader
+                  className="lg:mr-1 lg:ml-1 lg:@3xl:mr-6 lg:@3xl:ml-4"
+                  onOpenSidebar={onOpenSidebar}
+                  title={
+                    composeMailbox?.displayName || currentUserEmail || "Mail"
+                  }
+                  titleSize="sm"
+                  titleAs="span"
+                  titleAccessory={
+                    <Text as="span" size="sm" tone="muted">
+                      / Today
+                    </Text>
+                  }
+                >
+                  {search}
+                </MailSubviewHeader>
+              </WorkspaceHeader>
+            )}
+            searchHandle={reading.agendaSearch}
+            selectedDate={reading.agendaDate}
+            onSelectDate={reading.handleSelectDate}
+            onSearchMail={reading.handleSearchMail}
+            canReply={composeMailbox?.capabilities.canSend === true}
+            key={selectedMailboxId}
+            mailboxId={selectedMailboxId}
+            mailboxProvider={selectedMailboxProvider ?? "gmail"}
+            userId={userId}
+            demo={isDemoMode || isManagedDemoMode}
+            onOpenReplies={reading.handleOpenReplies}
+            onOpenThread={async (message) =>
+              await openMailboxMessage(
+                {
+                  mailbox: "inbox",
+                  mailboxId: selectedMailboxId,
+                  messageId: message.id,
+                  threadId: message.threadId,
+                  view: "inbox",
+                },
+                false
+              )
+            }
+            onSelectInbox={() => {
+              void reading.openInbox();
+            }}
+            onOpenCalendar={(date, event) => {
+              void setMailboxSearch(
+                {
+                  calendarConnectionId: event?.connectionId ?? null,
+                  calendarDate: date,
+                  calendarEventId: event?.eventId ?? null,
+                  calendarId: event?.calendarId ?? null,
+                  calendarView: "day",
+                  workspace: "calendar",
+                },
+                { replace: false }
+              );
+            }}
+          />
+        </Suspense>
+      </WorkspaceSection>
+    );
   } else if (allInboxesActive) {
     mailboxContent = (
       <Suspense
@@ -1039,6 +1171,8 @@ const MailboxWorkspaceContentInner = ({
         }
       >
         <CombinedMailPanels
+          searchHandle={reading.focusSearch}
+          reader={reader}
           activeMailbox={activeMailbox}
           composeMailbox={composeMailbox}
           currentUserEmail={currentUserEmail}
@@ -1202,6 +1336,8 @@ const MailboxWorkspaceContentInner = ({
         })}
       >
         <MailboxMessagesPanel
+          reader={reader}
+          searchHandle={reading.focusSearch}
           headerAddon={
             interruptedDrafts.length > 0 ? (
               <DropdownMenu>
@@ -1286,10 +1422,8 @@ const MailboxWorkspaceContentInner = ({
                 });
               }
               showReminders({
+                ...input,
                 id: crypto.randomUUID(),
-                mailboxId: input.mailboxId,
-                target: input.target,
-                title: input.title,
               });
             },
             onOpen: (trigger) => {
@@ -1362,7 +1496,7 @@ const MailboxWorkspaceContentInner = ({
   return (
     <LazyMotion features={domAnimation}>
       <AssistantSidebarContext value={assistantContext}>
-        <main className="pt-safe pr-safe pb-safe pl-safe relative isolate flex h-dvh min-h-0 flex-col overflow-hidden text-fg lg:p-0">
+        <main className="pt-safe pr-safe pb-safe pl-safe relative isolate flex h-dvh min-h-0 flex-col overflow-hidden bg-canvas text-fg lg:p-0">
           <div className="relative z-10 flex min-h-0 flex-1 overflow-hidden">
             <WorkspaceDock
               contentInert={assistantNarrow}
@@ -1475,79 +1609,149 @@ const MailboxWorkspaceContentInner = ({
                 ) : null}
               </Activity>
               <Activity mode={calendarActive ? "hidden" : "visible"}>
-                <div className="relative flex min-h-0 flex-1">
-                  {selectedMailboxId ||
-                  isMailboxesPending ||
-                  isMailboxesError ? (
-                    <MailSidebar
-                      accountLabel={accountLabel}
-                      userId={userId}
-                      allInboxesActive={allInboxesActive}
-                      groups={mailboxGroups}
-                      isLoadingMailboxes={isMailboxesPending}
-                      onComposeNewMail={onComposeNewMail}
-                      onMobileOpenChange={onMobileOpenChange}
-                      onReorderMailboxSwitcher={onReorderMailboxSwitcher}
-                      onReconnectMailbox={onReconnectMailbox}
-                      onSearch={onSearch}
-                      onManageLabels={(sourceMailboxId) => {
-                        if (sourceMailboxId) {
-                          void setMailboxSearch({
-                            chatId:
-                              sourceMailboxId === selectedMailboxId
-                                ? undefined
-                                : null,
-                            mailbox: "inbox",
-                            mailboxId: sourceMailboxId,
-                            messageId: null,
-                            query: null,
-                            threadId: null,
-                            view: "labels",
-                            workspace: null,
-                          });
-                        } else {
-                          onSelectView("labels");
-                        }
-                      }}
-                      onSelectMailbox={onSelectMailbox}
-                      onSelectMailboxId={onSelectMailboxId}
-                      onSelectView={onSelectView}
-                      reconnectingMailboxId={reconnectingMailboxId}
-                      searchQuery={searchQuery}
-                      selectedMailbox={mailViewActive ? browsingMailbox : null}
-                      isSnippetMailbox={isSnippetMailbox}
-                      selectedMailboxId={selectedMailboxId}
-                      selectedMailboxProvider={selectedMailboxProvider}
-                      selectedView={
-                        isComposeMailbox || isSnippetMailbox
-                          ? undefined
-                          : selectedView
+                <MailSearchHighlightProvider query={searchQuery}>
+                  <MailSearchFocusRequest value={reading.consumeSearchRequest}>
+                    <OpenInFilesContext
+                      value={
+                        selectedMailboxProvider === "api"
+                          ? null
+                          : reading.openInFiles
                       }
-                      isMobileOpen={layoutState.isMobileSidebarOpen}
-                    />
-                  ) : null}
-                  <div className="flex min-h-0 min-w-0 flex-1 flex-col">
-                    {pendingMailLink ? (
-                      <div className="mx-3 mt-3 flex flex-wrap items-center justify-between gap-2 rounded-section bg-section p-3">
-                        <output className="text-body text-muted-fg">
-                          Your draft is waiting. Connect a mailbox with send
-                          access to open it.
-                        </output>
-                        <LinkButton
-                          search={{ from: returnTo, tab: "mailboxes" }}
-                          size="sm"
-                          to="/settings"
-                          variant="secondary"
+                    >
+                      <div className="relative flex min-h-0 flex-1">
+                        {selectedMailboxId ||
+                        isMailboxesPending ||
+                        isMailboxesError ? (
+                          <div
+                            className={cn("contents", {
+                              "lg:hidden": reader?.focused === true || !!proof,
+                            })}
+                          >
+                            <MailSidebar
+                              todayCount={
+                                allInboxesActive ? undefined : todayCount
+                              }
+                              activeDestination={
+                                today ? "today" : searchDestination
+                              }
+                              onSelectToday={
+                                selectedMailboxProvider === "api"
+                                  ? undefined
+                                  : reading.openToday
+                              }
+                              onSelectFiles={
+                                selectedMailboxProvider === "api"
+                                  ? undefined
+                                  : () => {
+                                      void setMailboxSearch(
+                                        {
+                                          bulkJobId: null,
+                                          compose: null,
+                                          mailbox: "inbox",
+                                          mailto: null,
+                                          messageId: null,
+                                          query: "has:attachment",
+                                          searchFolder: null,
+                                          threadId: null,
+                                          view: allInboxesActive
+                                            ? "all-inboxes"
+                                            : "inbox",
+                                          workspace: null,
+                                        },
+                                        { replace: false }
+                                      );
+                                    }
+                              }
+                              accountLabel={accountLabel}
+                              userId={userId}
+                              allInboxesActive={allInboxesActive}
+                              groups={mailboxGroups}
+                              isLoadingMailboxes={isMailboxesPending}
+                              onComposeNewMail={onComposeNewMail}
+                              onMobileOpenChange={onMobileOpenChange}
+                              onReorderMailboxSwitcher={
+                                onReorderMailboxSwitcher
+                              }
+                              onReconnectMailbox={onReconnectMailbox}
+                              onSearch={onSearch}
+                              onManageLabels={(sourceMailboxId) => {
+                                if (sourceMailboxId) {
+                                  void setMailboxSearch({
+                                    chatId:
+                                      sourceMailboxId === selectedMailboxId
+                                        ? undefined
+                                        : null,
+                                    mailbox: "inbox",
+                                    mailboxId: sourceMailboxId,
+                                    messageId: null,
+                                    query: null,
+                                    threadId: null,
+                                    view: "labels",
+                                    workspace: null,
+                                  });
+                                } else {
+                                  onSelectView("labels");
+                                }
+                              }}
+                              onSelectMailbox={onSelectMailbox}
+                              onSelectMailboxId={onSelectMailboxId}
+                              onSelectView={onSelectView}
+                              reconnectingMailboxId={reconnectingMailboxId}
+                              searchQuery={searchQuery}
+                              selectedMailbox={
+                                mailViewActive ? sidebarMailbox : null
+                              }
+                              isSnippetMailbox={isSnippetMailbox}
+                              selectedMailboxId={selectedMailboxId}
+                              selectedMailboxProvider={selectedMailboxProvider}
+                              selectedView={
+                                isComposeMailbox || isSnippetMailbox
+                                  ? undefined
+                                  : selectedView
+                              }
+                              isMobileOpen={layoutState.isMobileSidebarOpen}
+                            />
+                          </div>
+                        ) : null}
+                        {proof && (
+                          <AttachmentProof
+                            attachment={proof}
+                            onClose={reading.handleCloseProof}
+                          />
+                        )}
+                        <div
+                          className={cn("flex min-h-0 min-w-0 flex-col", {
+                            "flex-1": !proof,
+                            "lg:ms-2": reader?.focused,
+                            "w-[min(45%,31rem)] shrink-0": !!proof,
+                          })}
                         >
-                          Mailbox settings
-                        </LinkButton>
+                          {pendingMailLink ? (
+                            <div className="mx-3 mt-3 flex flex-wrap items-center justify-between gap-2 rounded-section bg-section p-3">
+                              <output className="text-body text-muted-fg">
+                                Your draft is waiting. Connect a mailbox with
+                                send access to open it.
+                              </output>
+                              <LinkButton
+                                search={{ from: returnTo, tab: "mailboxes" }}
+                                size="sm"
+                                to="/settings"
+                                variant="secondary"
+                              >
+                                Mailbox settings
+                              </LinkButton>
+                            </div>
+                          ) : null}
+                          <div className="relative min-h-0 flex-1">
+                            <AttachmentProofContext value={reading.openProof}>
+                              {mailboxContent}
+                            </AttachmentProofContext>
+                          </div>
+                        </div>
                       </div>
-                    ) : null}
-                    <div className="relative min-h-0 flex-1">
-                      {mailboxContent}
-                    </div>
-                  </div>
-                </div>
+                    </OpenInFilesContext>
+                  </MailSearchFocusRequest>
+                </MailSearchHighlightProvider>
               </Activity>
             </WorkspaceDock>
           </div>

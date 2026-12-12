@@ -43,7 +43,10 @@ import {
 } from "@quieter/app/lib/chat-query";
 import { CONNECTORS_QUERY_KEY } from "@quieter/app/lib/connectors-query";
 import { toastError } from "@quieter/app/lib/error-toast";
-import { getMessagesQueryKey } from "@quieter/app/lib/mail/inbox-query/index";
+import {
+  getMessagesQueryKey,
+  refreshCachedMailboxQueries,
+} from "@quieter/app/lib/mail/inbox-query/index";
 import {
   getMailboxThreadQueriesKey,
   getThreadQueryKey,
@@ -67,7 +70,7 @@ import {
   useQuery,
   useQueryClient,
 } from "@tanstack/react-query";
-import { useRouter } from "@tanstack/react-router";
+import { Link, useLocation, useRouter } from "@tanstack/react-router";
 import { useCreateStore, useSelector } from "@tanstack/react-store";
 import { DefaultChatTransport, isToolUIPart } from "ai";
 import type { UIMessage } from "ai";
@@ -141,6 +144,7 @@ const ChatSession = ({
   }
   const queryClient = useQueryClient();
   const router = useRouter();
+  const returnTo = useLocation({ select: (location) => location.href });
   const billing = useQuery({
     queryFn: async ({ signal }) =>
       await rpc.billing.assistantAccess(
@@ -366,14 +370,23 @@ const ChatSession = ({
     }
   };
   const refreshMailQueries = async (
-    queryKeys: readonly (readonly unknown[])[]
+    queryKeys: readonly (readonly unknown[])[],
+    sent = false
   ) => {
     try {
-      await Promise.all(
-        queryKeys.map(async (queryKey) => {
+      await Promise.all([
+        ...queryKeys.map(async (queryKey) => {
           await queryClient.invalidateQueries({ queryKey });
-        })
-      );
+        }),
+        sent &&
+          refreshCachedMailboxQueries(queryClient, workspace.mailboxId, "sent"),
+        sent &&
+          refreshCachedMailboxQueries(
+            queryClient,
+            workspace.mailboxId,
+            "inbox"
+          ),
+      ]);
     } catch (error) {
       toastError(error, { boundary: "assistant-mail-refresh" });
     }
@@ -653,57 +666,59 @@ const ChatSession = ({
         if (receipt.success) {
           appliedReceipts.current.add(part.toolCallId);
           const held = receipt.data.status === "held" ? receipt.data : null;
-          if (currentRun) {
-            workspace
-              .getCompose()
-              ?.applyReceipt(
-                receipt.data.status === "held"
-                  ? { ...receipt.data, status: "sent" }
-                  : receipt.data
-              );
-          }
+          const draftInput = saveComposeDraftInputSchema.safeParse(part.input);
+          const draft = draftInput.data?.draft;
+          const replyThreadId =
+            draft?.draftAnchor?.seededBy === "forward"
+              ? undefined
+              : (draft?.replyContext?.threadId ??
+                draft?.draftAnchor?.sourceThreadId);
+          const onReverted = currentRun
+            ? workspace.getCompose()?.applyReceipt(receipt.data)
+            : undefined;
           if (held !== null) {
             // oxlint-disable-next-line react/purity -- The stream completion callback runs after render.
             const remainingMs = Date.parse(held.undoUntil) - Date.now();
-            if (remainingMs > 0) {
-              showHeldSendToast({
-                canUndo: true,
-                mailboxId: workspace.mailboxId,
-                onReview: (scheduledSendId) => {
-                  void router.navigate({
-                    search: {
-                      mailbox: "sent",
-                      mailboxId: workspace.mailboxId,
-                      query: "",
-                      scheduledSendId,
-                      view: "inbox",
-                    },
-                    to: "/",
-                  });
-                },
-                queryClient,
-                remainingMs,
-                sendOperationId: held.sendOperationId,
-                status: "held",
-              });
-            }
+            showHeldSendToast({
+              canUndo: remainingMs > 0,
+              mailboxId: workspace.mailboxId,
+              notifyOnAccepted: currentRun,
+              onReverted,
+              onReview: (scheduledSendId) => {
+                void router.navigate({
+                  search: {
+                    mailbox: "sent",
+                    mailboxId: workspace.mailboxId,
+                    query: "",
+                    scheduledSendId,
+                    view: "inbox",
+                  },
+                  to: "/",
+                });
+              },
+              queryClient,
+              remainingMs,
+              reply: !!replyThreadId,
+              sendOperationId: held.sendOperationId,
+              status: "held",
+            });
           }
-          const draftInput = saveComposeDraftInputSchema.safeParse(part.input);
           const affectedThreadId =
             "threadId" in receipt.data ? receipt.data.threadId : undefined;
-          const replyThreadId = draftInput.success
-            ? draftInput.data.draft.replyContext?.threadId
-            : undefined;
           const affectedKeys = [
             getMessagesQueryKey(workspace.mailboxId, "drafts").slice(0, 3),
-            ...(receipt.data.status === "sent"
-              ? [getMessagesQueryKey(workspace.mailboxId, "sent").slice(0, 3)]
+            ...(held
+              ? [
+                  orpc.scheduledSends.list.queryOptions({
+                    input: { mailboxId: workspace.mailboxId },
+                  }).queryKey,
+                ]
               : []),
             ...[...new Set([affectedThreadId, replyThreadId])].flatMap((id) =>
               id ? [getThreadQueryKey(workspace.mailboxId, id)] : []
             ),
           ];
-          void refreshMailQueries(affectedKeys);
+          void refreshMailQueries(affectedKeys, receipt.data.status === "sent");
         }
       }
       if (mailboxChanged) {
@@ -1749,9 +1764,24 @@ const ChatSession = ({
         />
       ) : null}
       {accessDenied ? (
-        <p className="px-4 py-4 text-body-sm text-muted-fg">
-          Choose a plan with AI credits in settings to use quieter.
-        </p>
+        <div className="flex flex-col items-start gap-1 px-5.5 py-4">
+          <p className="text-body-sm text-muted-fg">
+            Chat requires a plan with AI credits.
+          </p>
+          <Button
+            nativeButton={false}
+            render={
+              <Link
+                to="/settings"
+                search={{ from: returnTo, tab: "billing" }}
+              />
+            }
+            size="text"
+            variant="link"
+          >
+            View plans
+          </Button>
+        </div>
       ) : null}
       {retryReview === undefined ? null : (
         <div className="shrink-0 px-2 pt-2">

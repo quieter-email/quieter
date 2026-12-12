@@ -1,6 +1,7 @@
 "use client";
 
 import {
+  Attachment01Icon,
   CheckmarkCircle02Icon,
   Clock01Icon,
   InboxIcon,
@@ -30,14 +31,15 @@ import { splitMailAddressList } from "@quieter/mail/compose/schema";
 import type { MailboxLabel } from "@quieter/mail/mailbox-organization";
 import { getMailConversationFolder } from "@quieter/mail/messages";
 import { isMailSnoozeLiveStatus } from "@quieter/mail/snooze";
+import { getParsedMessageDate } from "@quieter/mail/thread-list";
 import type { RouterOutputs } from "@quieter/orpc";
 import { Button } from "@quieter/ui/button";
 import { cn } from "@quieter/ui/cn";
+import { useDateTimePreferences } from "@quieter/ui/date-time-preferences";
 import { Icon } from "@quieter/ui/icon";
 import { IconButtonTooltip } from "@quieter/ui/icon-button-tooltip";
 import {
   MailListRowDetails,
-  MailListRowMetadata,
   MailListRowSelectionMark,
   mailListRowFrameVariants,
   mailListRowParts,
@@ -48,12 +50,16 @@ import { Text } from "@quieter/ui/text";
 import type { KeyboardEvent, MouseEvent, ReactNode } from "react";
 import { memo, useState } from "react";
 
-import { MailSenderAvatar } from "../../../components/mail-sender-avatar";
+import {
+  getSenderInitials,
+  MailSenderAvatar,
+} from "../../../components/mail-sender-avatar";
 import { MailSnoozeRowStatus } from "../../mailbox/components/mail-snooze-popover";
 import {
   getMailSnoozeAction,
   getMailSnoozeStatusText,
 } from "../../mailbox/domain/mail-snooze";
+import { MailSearchHighlight } from "./mail-search-highlight";
 import { createMessageRowHandlers } from "./message-row-handlers";
 import { useMessageRowSwipe } from "./use-message-row-swipe";
 
@@ -93,7 +99,7 @@ const getMessageRowSender = (
 
   return {
     senderEmail: sender.name ? sender.email : "",
-    senderInitial: (senderLabel.trim().charAt(0) || "?").toUpperCase(),
+    senderInitial: getSenderInitials(senderLabel),
     senderLabel,
   };
 };
@@ -113,29 +119,48 @@ const getMessageRowOpenAriaLabel = (
   return `${isActive ? "Close" : "Open"} conversation: ${subject}${sourceLabel}`;
 };
 
-const getMessageRowCountsTitle = (thread: ThreadListEntry) => {
-  const parts: string[] = [];
-  if (thread.attachmentCount > 0) {
-    parts.push(
-      thread.attachmentCount === 1
-        ? "1 attachment"
-        : `${thread.attachmentCount} attachments`
-    );
+const rowTimes = {
+  "12h": new Intl.DateTimeFormat(undefined, {
+    hour12: true,
+    timeStyle: "short",
+  }),
+  "24h": new Intl.DateTimeFormat(undefined, {
+    hourCycle: "h23",
+    timeStyle: "short",
+  }),
+};
+const weekdays = {
+  long: new Intl.DateTimeFormat(undefined, { weekday: "long" }),
+  short: new Intl.DateTimeFormat(undefined, { weekday: "short" }),
+};
+
+export const getMessageDayLabel = (
+  date: Date,
+  style: "long" | "short",
+  reference = new Date()
+) => {
+  if (date.toDateString() === reference.toDateString()) {
+    return null;
   }
-  if (thread.messageCount > 1) {
-    parts.push(
-      thread.messageCount === 1
-        ? "1 message"
-        : `${thread.messageCount} messages`
-    );
+  const boundary = new Date(reference);
+  boundary.setHours(0, 0, 0, 0);
+  boundary.setDate(boundary.getDate() - 1);
+  if (date.toDateString() === boundary.toDateString()) {
+    return "Yesterday";
   }
-  const summary = `This thread has ${parts.join(" and ")}.`;
-  return thread.attachmentNames.length > 0
-    ? `${summary}\n${thread.attachmentNames.join(", ")}`
-    : summary;
+  boundary.setDate(boundary.getDate() - 5);
+  if (date >= boundary && date < reference) {
+    return weekdays[style].format(date);
+  }
+  return formatMessageListDate(
+    { internalDate: String(date.getTime()) },
+    reference
+  );
 };
 
 type MessageRowProps = {
+  dayHeading?: { count: number; label: string };
+  searchQuery: string;
   wideCompactRows?: boolean;
   activeMailbox: MessageListProps["activeMailbox"];
   badge?: ReactNode;
@@ -192,7 +217,7 @@ export const messageRowArrival = {
 
 type MessageRowContentProps = Omit<
   MessageRowProps,
-  "className" | "dataIndex" | "entrance" | "offsetY" | "rowRef"
+  "className" | "dataIndex" | "dayHeading" | "entrance" | "offsetY" | "rowRef"
 >;
 
 const createRowThreadActions = ({
@@ -383,7 +408,10 @@ const MessageRowAvatar = ({
         <span
           className={cn(
             "flex items-center justify-center transition duration-(--app-motion-duration-feedback) ease-(--app-motion-ease-out) group-data-hovered/selection:opacity-0 motion-safe:group-data-hovered/selection:scale-92",
-            { "opacity-0 motion-safe:scale-92": showCheckbox }
+            {
+              "max-lg:opacity-0": showCheckbox && !isSelected,
+              "opacity-0 motion-safe:scale-92": isSelected,
+            }
           )}
         >
           {avatar}
@@ -394,8 +422,10 @@ const MessageRowAvatar = ({
           className={cn(
             "absolute inset-0 flex items-center justify-center transition duration-(--app-motion-duration-feedback) ease-(--app-motion-ease-out)",
             {
+              "max-lg:scale-100 max-lg:opacity-100":
+                showCheckbox && !isSelected,
               "opacity-0 group-data-hovered/selection:opacity-100 motion-safe:scale-80 motion-safe:group-data-hovered/selection:scale-100":
-                !showCheckbox,
+                !isSelected,
             }
           )}
         >
@@ -410,11 +440,11 @@ const MessageRowDetails = ({
   wideCompactRows,
   actions,
   badge,
-  date,
   deliveryStatus,
   isActive,
   isDraftMailbox,
   labels,
+  searchQuery,
   senderEmail,
   senderLabel,
   subject,
@@ -426,11 +456,11 @@ const MessageRowDetails = ({
 }: {
   actions?: ReactNode;
   badge?: ReactNode;
-  date: string;
   deliveryStatus?: MessageDeliveryStatus | null;
   isActive: boolean;
   isDraftMailbox: boolean;
   labels?: ReactNode;
+  searchQuery: string;
   senderEmail: string;
   senderLabel: string;
   subject: string;
@@ -440,80 +470,135 @@ const MessageRowDetails = ({
   unread: boolean;
   verificationCode?: MessageRowProps["verificationCode"];
   wideCompactRows?: boolean;
-}) => (
-  <MailListRowDetails
-    inset="balanced"
-    actions={actions}
-    active={isActive}
-    badge={badge}
-    layout={wideCompactRows === true ? "adaptive" : "stacked"}
-    metadata={
-      <>
-        {deliveryStatus !== undefined && deliveryStatus !== null && (
-          <Pill
-            shape="round"
-            size="xs"
-            tone={DELIVERY_PILL_TONES[getDeliveryStatusTone(deliveryStatus)]}
-          >
-            {getDeliveryStatusLabel(deliveryStatus)}
-          </Pill>
-        )}
-        <MailListRowMetadata
-          attachmentCount={thread.attachmentCount}
-          messageCount={thread.messageCount}
-          title={getMessageRowCountsTitle(thread)}
-        />
-      </>
-    }
-    sender={senderLabel}
-    senderEmail={senderEmail}
-    senderPrefix={isDraftMailbox ? "To " : undefined}
-    subject={
-      isDraftMailbox ? (
+}) => {
+  const search = wideCompactRows !== true && searchQuery !== "";
+  const { timeFormat } = useDateTimePreferences();
+  const timestamp = getParsedMessageDate(thread.anchorMessage);
+  const time = timestamp ? rowTimes[timeFormat].format(timestamp) : "--";
+  const date = timestamp
+    ? (getMessageDayLabel(timestamp, "short") ?? time)
+    : "--";
+  const attachmentName =
+    thread.attachmentCount === 1
+      ? thread.attachmentNames[0] || "1 attachment"
+      : `${thread.attachmentCount} attachments`;
+  const attachment = thread.attachmentCount > 0 && (
+    <span
+      className="flex min-w-0 items-center gap-1.5 text-micro text-muted-fg"
+      title={thread.attachmentNames.join(", ") || attachmentName}
+    >
+      <Icon aria-hidden icon={Attachment01Icon} size={12} />
+      <span
+        className={cn("min-w-0 truncate", {
+          "hidden @3xl:inline": wideCompactRows,
+          "hidden lg:inline": search,
+          "sr-only": wideCompactRows !== true && !search,
+        })}
+      >
+        <MailSearchHighlight field="filename" text={attachmentName} />
+      </span>
+    </span>
+  );
+  const preview = <MailSearchHighlight field="content" text={thread.preview} />;
+  const title = <MailSearchHighlight field="subject" text={subject} />;
+  return (
+    <MailListRowDetails
+      important={thread.isImportant}
+      inset="list"
+      actions={actions}
+      active={isActive}
+      badge={badge}
+      layout={wideCompactRows === true ? "adaptive" : "stacked"}
+      labels={labels}
+      messageCount={thread.messageCount}
+      preview={preview}
+      footer={
+        search ? (
+          <div className="hidden min-w-0 flex-1 flex-col gap-3 lg:flex">
+            <span className="truncate text-caption/4.5">{preview}</span>
+            {attachment}
+          </div>
+        ) : undefined
+      }
+      metadata={
         <>
-          <Text
-            as="span"
-            className="mr-2"
-            size="sm"
-            tone="destructive"
-            weight="medium"
-          >
-            Draft
-          </Text>
-          {subject}
+          {deliveryStatus !== undefined && deliveryStatus !== null && (
+            <Pill
+              shape="round"
+              size="xs"
+              tone={DELIVERY_PILL_TONES[getDeliveryStatusTone(deliveryStatus)]}
+            >
+              {getDeliveryStatusLabel(deliveryStatus)}
+            </Pill>
+          )}
+          {search ? (
+            <span className="lg:hidden">{attachment}</span>
+          ) : (
+            attachment
+          )}
         </>
-      ) : (
-        subject
-      )
-    }
-    subjectTrailing={
-      <>
-        {thread.anchorMessage.scheduledSend !== undefined && (
-          <Icon icon={Clock01Icon} size={12} tone="muted" />
-        )}
-        {thread.anchorMessage.snooze !== undefined &&
-        isMailSnoozeLiveStatus(thread.anchorMessage.snooze.status) ? (
-          <MailSnoozeRowStatus snooze={thread.anchorMessage.snooze} />
-        ) : null}
-        {verificationCode && (
-          <CopyVerificationCode verificationCode={verificationCode} size="xs" />
-        )}
-        {labels}
-      </>
-    }
-    timestamp={date || "--"}
-    touchActions={touchActions}
-    trailing={trailing}
-    unread={unread}
-  />
-);
+      }
+      sender={senderLabel}
+      senderEmail={senderEmail}
+      senderPrefix={isDraftMailbox ? "To " : undefined}
+      subject={
+        isDraftMailbox ? (
+          <>
+            <Text
+              as="span"
+              className="mr-2"
+              size="sm"
+              tone="destructive"
+              weight="medium"
+            >
+              Draft
+            </Text>
+            {title}
+          </>
+        ) : (
+          title
+        )
+      }
+      subjectTrailing={
+        <>
+          {thread.anchorMessage.scheduledSend !== undefined && (
+            <Icon icon={Clock01Icon} size={12} tone="muted" />
+          )}
+          {thread.anchorMessage.snooze !== undefined &&
+          isMailSnoozeLiveStatus(thread.anchorMessage.snooze.status) ? (
+            <MailSnoozeRowStatus snooze={thread.anchorMessage.snooze} />
+          ) : null}
+          {verificationCode && (
+            <CopyVerificationCode
+              verificationCode={verificationCode}
+              size="xs"
+            />
+          )}
+        </>
+      }
+      timestamp={
+        wideCompactRows === true && timestamp ? (
+          <>
+            <span className="@3xl:hidden">{date}</span>
+            <span className="hidden @3xl:inline">{time}</span>
+          </>
+        ) : (
+          date
+        )
+      }
+      touchActions={touchActions}
+      trailing={trailing}
+      unread={unread}
+    />
+  );
+};
 
 type MessageRowSurfaceProps = {
+  searchQuery: string;
   wideCompactRows?: boolean;
   activeMailbox: MessageListProps["activeMailbox"];
   anchorMessage: ThreadListEntry["anchorMessage"];
   badge?: ReactNode;
-  date: string;
   deliveryStatus?: MessageDeliveryStatus | null;
   gmailLabels: MailboxLabel[];
   isActive: boolean;
@@ -547,11 +632,11 @@ type MessageRowSurfaceProps = {
 };
 
 const MessageRowSurface = ({
+  searchQuery,
   wideCompactRows,
   activeMailbox,
   anchorMessage,
   badge,
-  date,
   deliveryStatus,
   gmailLabels,
   isActive,
@@ -583,6 +668,11 @@ const MessageRowSurface = ({
   unread,
   verificationCode,
 }: MessageRowSurfaceProps) => {
+  const search = wideCompactRows !== true && searchQuery !== "";
+  let lines: "two" | "result" | "resultWithFile" = "two";
+  if (search) {
+    lines = thread.attachmentCount > 0 ? "resultWithFile" : "result";
+  }
   const { scheduledSend } = anchorMessage;
   let scheduledLabel: string | undefined;
   if (scheduledSend) {
@@ -613,7 +703,6 @@ const MessageRowSurface = ({
     onThreadSelectionPress,
     showSelectionControl,
     thread,
-    unread,
   });
   const { rowMailboxActions, threadActions } = createRowThreadActions({
     activeMailbox,
@@ -688,10 +777,11 @@ const MessageRowSurface = ({
 
   const frame = (
     <div
+      data-message-row-frame
       className={cn(
         mailListRowFrameVariants({
-          accent: thread.isImportant ? "yellow" : undefined,
           layout: wideCompactRows === true ? "adaptive" : "stacked",
+          lines,
         }),
         { [mailListRowParts.swipeFrame]: mobileDoneAction === "swipe" }
       )}
@@ -736,14 +826,14 @@ const MessageRowSurface = ({
       <span
         aria-hidden
         className={cn(
-          mailListRowParts.listOverlay,
+          isSelected
+            ? mailListRowParts.selectedOverlay
+            : mailListRowParts.listOverlay,
           "transition-opacity duration-(--app-motion-duration-feedback) ease-(--app-motion-ease-out) group-has-[[data-message-row-trigger][data-pressed]]/row:opacity-100",
           {
             "opacity-0 group-data-hovered/row:opacity-65":
               !isActive && !isSelected,
-            "opacity-100": isActive,
-            "opacity-75 group-data-hovered/row:opacity-90":
-              !isActive && isSelected,
+            "opacity-100": isActive || isSelected,
           }
         )}
       />
@@ -776,7 +866,9 @@ const MessageRowSurface = ({
             aria-current={isActive ? "true" : undefined}
             className={mailListRowParts.listTrigger}
             data-message-row-trigger
-            onClick={handleRowClick}
+            onClick={(event) => {
+              void handleRowClick(event);
+            }}
             onKeyDown={handleRowKeyDown}
             onMouseDown={handleRowMouseDown}
             // Pressed feedback is a DOM attribute so a press never re-renders the row.
@@ -795,6 +887,7 @@ const MessageRowSurface = ({
             type="button"
           />
           <MessageRowDetails
+            searchQuery={searchQuery}
             wideCompactRows={wideCompactRows}
             actions={
               showPlacement ? (
@@ -832,7 +925,6 @@ const MessageRowSurface = ({
                 badge
               )
             }
-            date={date}
             deliveryStatus={deliveryStatus}
             labels={
               gmailLabels.length === 0 ? null : (
@@ -942,14 +1034,11 @@ const MessageRowContent = ({
       key={props.mobileDoneAction}
       activeMailbox={isDraftMailbox ? "drafts" : activeMailbox}
       anchorMessage={anchorMessage}
-      date={formatMessageListDate(anchorMessage)}
       isActive={isActive}
       isDraftMailbox={isDraftMailbox}
       isSelected={isSelected}
       openAriaLabel={openAriaLabel}
-      selectionAriaLabel={
-        isDraftMailbox ? "Select draft" : "Select conversation"
-      }
+      selectionAriaLabel={`${isDraftMailbox ? "Select draft" : "Select conversation"}, ${senderLabel}, ${subject}`}
       senderEmail={senderEmail}
       senderInitial={senderInitial}
       senderLabel={senderLabel}
@@ -964,6 +1053,7 @@ const MessageRowContent = ({
 const MessageRowItem = ({
   className,
   dataIndex,
+  dayHeading,
   entrance,
   offsetY,
   rowRef,
@@ -985,6 +1075,8 @@ const MessageRowItem = ({
     <li
       className={cn("relative", className)}
       data-index={dataIndex}
+      data-selected={props.isSelected || undefined}
+      data-day-heading={dayHeading ? true : undefined}
       data-thread-id={props.thread.threadId}
       ref={rowRef}
       style={{
@@ -992,6 +1084,14 @@ const MessageRowItem = ({
         transform: `translateY(${offsetY}px)`,
       }}
     >
+      {dayHeading && (
+        <h3 className="hidden h-11 items-center gap-2 ps-11 text-caption font-normal text-fg @3xl:flex">
+          {dayHeading.label}
+          <span className="text-micro text-muted-fg tabular-nums">
+            {dayHeading.count}
+          </span>
+        </h3>
+      )}
       {entranceDelay === null ? (
         element
       ) : (
