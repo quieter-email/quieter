@@ -216,7 +216,7 @@
   transition: opacity 1500ms ease-out;
 }
 .home-dither canvas[data-ready] {
-  opacity: 0.15;
+  opacity: 0.035;
 }
 .home-feature {
   display: flex;
@@ -229,11 +229,10 @@
 .home-paths-section,
 .home-chapter,
 .home-api {
-  gap: 24px;
-  padding-block: 40px;
+  padding-block: 56px;
 }
 .home-paths-section {
-  padding-top: 64px;
+  padding-top: 80px;
 }
 .home-feature-heading h2,
 .home-chapter-title h2,
@@ -329,21 +328,22 @@
 .home-bento {
   display: flex;
   flex-direction: column;
-  gap: 16px;
+  gap: 20px;
 }
 .home-bento-row {
   display: grid;
   min-width: 0;
-  gap: 16px;
+  gap: 20px;
 }
 .home-bento-column {
   display: flex;
   min-width: 0;
   flex-direction: column;
-  gap: 16px;
+  gap: 20px;
 }
 .home-bento-small {
   grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
 }
 .home-tile-small {
   gap: 6px;
@@ -377,7 +377,7 @@
 /* Two ways in */
 .home-paths {
   display: grid;
-  gap: 16px;
+  gap: 20px;
 }
 .home-path {
   gap: 16px;
@@ -981,11 +981,17 @@
   .home-paths-section,
   .home-chapter,
   .home-api {
-    gap: 32px;
-    padding-block: 56px;
+    gap: 48px;
+    padding-block: 80px;
   }
   .home-paths-section {
-    padding-top: 80px;
+    padding-top: 112px;
+  }
+  .home-paths,
+  .home-bento,
+  .home-bento-row,
+  .home-bento-column {
+    gap: 24px;
   }
   .home-pricing {
     gap: 44px;
