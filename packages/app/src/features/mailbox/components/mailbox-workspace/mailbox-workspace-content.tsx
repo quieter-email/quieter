@@ -1019,35 +1019,37 @@ const MailboxWorkspaceContentInner = ({
     );
   } else if (isComposeMailbox) {
     mailboxContent = (
-      <Suspense
-        fallback={
-          <ComposeWorkspaceLoading
-            onClose={onCloseSubview}
-            onOpenSidebar={onOpenSidebar}
-          />
-        }
-      >
-        <ComposeWorkspace
-          key={composeSession.key}
-          initialDraft={
-            composeSession.mailboxId === selectedMailboxId
-              ? composeSession.draft
-              : null
+      <WorkspaceSection aria-label="Compose mail" className="lg:left-0">
+        <Suspense
+          fallback={
+            <ComposeWorkspaceLoading
+              onClose={onCloseSubview}
+              onOpenSidebar={onOpenSidebar}
+            />
           }
-          demoMode={isDemoMode}
-          managedDemoMode={isManagedDemoMode}
-          mailboxId={composeMailbox?.id ?? null}
-          onClose={onCloseSubview}
-          onRestoreUndoneSend={onRestoreUndoneSend}
-          onSwitchSenderMailbox={onComposeSenderSwitch}
-          onManageSnippets={onManageSnippets}
-          onOpenSidebar={onOpenSidebar}
-          persistDrafts={persistComposeDrafts}
-          senderEmail={composeMailbox?.emailAddress ?? currentUserEmail}
-          senderMailbox={composeMailbox}
-          senderMailboxes={allInboxesActive ? senderMailboxes : undefined}
-        />
-      </Suspense>
+        >
+          <ComposeWorkspace
+            key={composeSession.key}
+            initialDraft={
+              composeSession.mailboxId === selectedMailboxId
+                ? composeSession.draft
+                : null
+            }
+            demoMode={isDemoMode}
+            managedDemoMode={isManagedDemoMode}
+            mailboxId={composeMailbox?.id ?? null}
+            onClose={onCloseSubview}
+            onRestoreUndoneSend={onRestoreUndoneSend}
+            onSwitchSenderMailbox={onComposeSenderSwitch}
+            onManageSnippets={onManageSnippets}
+            onOpenSidebar={onOpenSidebar}
+            persistDrafts={persistComposeDrafts}
+            senderEmail={composeMailbox?.emailAddress ?? currentUserEmail}
+            senderMailbox={composeMailbox}
+            senderMailboxes={allInboxesActive ? senderMailboxes : undefined}
+          />
+        </Suspense>
+      </WorkspaceSection>
     );
   } else if (activeMailbox === null) {
     mailboxContent = (
