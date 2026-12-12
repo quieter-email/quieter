@@ -1,6 +1,7 @@
-/* Replaces the @fontsource-variable/geist and @fontsource-variable/geist-mono
-   CSS entrypoints so every face uses optional display instead of swap.
-   Relative URLs resolve through Tailwind's CSS URL rewriter for every app. */
+/* Marketing-site copy of the @fontsource-variable/geist and geist-mono faces
+   with optional display, so the landing page never swaps fonts after first
+   paint. Product apps import fonts-swap.css instead; import exactly one.
+   Relative URLs resolve through Tailwind's CSS URL rewriter. */
 
 @font-face {
   font-family: "Geist Variable";

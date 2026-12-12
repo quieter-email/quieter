@@ -24,6 +24,7 @@ import {
 } from "react";
 
 import { buildFilesQuery } from "../../../../lib/mail/files-query";
+import type { ReplyStatus } from "../../../agenda/agenda-replies";
 import type { ProofAttachment } from "../../../message-thread/components/attachment-proof";
 import {
   useMailboxMessageId,
@@ -51,6 +52,7 @@ export type MailReader = NonNullable<MessageViewProps["reader"]> & {
 export const useMailReading = ({
   mailboxId,
   mailboxName,
+  replyStatus,
   listName,
   singlePanel,
   today,
@@ -59,6 +61,7 @@ export const useMailReading = ({
 }: {
   mailboxId: string | null;
   mailboxName: string;
+  replyStatus: ReplyStatus;
   listName: string;
   singlePanel: boolean;
   today: boolean;
@@ -102,6 +105,7 @@ export const useMailReading = ({
     setSearchRequestedFor(null);
   }
   const focusSearch = useRef<(() => void) | null>(null);
+  const agendaSearch = useRef<(() => void) | null>(null);
   const thread = threadId ?? messageId;
   const reading = desktop && active && !!mailboxId && !!messageId;
   const proof =
@@ -260,7 +264,10 @@ export const useMailReading = ({
     if ((!searchHidden && !focusSearch.current) || !claimAppShortcut(event)) {
       return;
     }
-    if (searchHidden) {
+    const openAgendaSearch = today ? agendaSearch.current : null;
+    if (openAgendaSearch) {
+      openAgendaSearch();
+    } else if (searchHidden) {
       void searchMail();
     } else {
       focusSearch.current?.();
@@ -281,6 +288,7 @@ export const useMailReading = ({
         breadcrumb: (
           <div className="flex items-center gap-2">
             <Button
+              aria-label={queue ? "Back to Today" : `Back to ${listName}`}
               size="sm"
               variant="ghost"
               onClick={
@@ -292,14 +300,19 @@ export const useMailReading = ({
               }
             >
               <Icon icon={ArrowLeft01Icon} size={14} />
-              {queue ? "Today" : listName}
+              {queue ? "Today" : mailboxName}
             </Button>
             <Text as="span" tone="muted" size="caption">
               /
             </Text>
             <Text as="span" size="sm" truncate>
-              {queue ? "Replies" : mailboxName}
+              {queue ? "Replies" : listName}
             </Text>
+            {queue && (
+              <Text as="span" size="caption" tone="muted" truncate>
+                {queue.length} waiting on you
+              </Text>
+            )}
           </div>
         ),
         focused,
@@ -337,10 +350,12 @@ export const useMailReading = ({
         queueMessageId: queue?.find((entry) => entry.threadId === threadId)
           ?.anchorMessage.id,
         replyQueue: !!queue && !proof,
+        replyStatus: queue ? replyStatus : undefined,
       }
     : undefined;
   return {
     agendaDate: agendaSelection?.date ?? null,
+    agendaSearch,
     consumeSearchRequest: searchRequestedFor
       ? () => {
           setSearchRequestedFor(null);
@@ -358,7 +373,7 @@ export const useMailReading = ({
         handled: new Set(),
         mailboxId,
       });
-      return await openMailboxMessage(
+      const opened = await openMailboxMessage(
         {
           mailboxId,
           messageId: first.id,
@@ -367,6 +382,7 @@ export const useMailReading = ({
         },
         false
       );
+      return opened && desktop ? ("queue" as const) : opened;
     },
     handleSearchMail: searchMail,
     handleSelectDate: (date: string | null) => {

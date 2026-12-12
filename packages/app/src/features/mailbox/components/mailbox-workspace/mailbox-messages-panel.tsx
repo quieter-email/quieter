@@ -45,7 +45,6 @@ import {
 } from "react";
 import type { ReactNode, RefObject } from "react";
 
-import { markOpenedThreadRead } from "../../../message-list/components/message-row-handlers";
 import type { MailReader } from "./use-mail-reading";
 
 export const messagePanelsClassName = cn(
@@ -223,12 +222,6 @@ export const MailboxMessagesPanel = ({
       return;
     }
     reader?.onQueueHandled?.(currentEntry.threadId);
-    if (target) {
-      await markOpenedThreadRead(
-        threads.find((entry) => entry.threadId === target.threadId) ?? target,
-        mailboxActions
-      );
-    }
   };
   const clearUnavailableMessage = useEffectEvent(() => {
     if (reader?.queue) {
@@ -504,21 +497,7 @@ export const MailboxMessagesPanel = ({
     const target = queue?.[position + offset];
     return target && currentEntry
       ? () => {
-          void (async () => {
-            if (
-              (await activateMessage(
-                target.anchorMessage.id,
-                target.threadId
-              )) &&
-              reader?.isQueueCurrent?.() === true
-            ) {
-              await markOpenedThreadRead(
-                threads.find((entry) => entry.threadId === target.threadId) ??
-                  target,
-                mailboxActions
-              );
-            }
-          })();
+          void activateMessage(target.anchorMessage.id, target.threadId);
         }
       : undefined;
   };

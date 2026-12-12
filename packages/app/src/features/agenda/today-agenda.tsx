@@ -15,7 +15,7 @@ import { cn } from "@quieter/ui/cn";
 import { Icon } from "@quieter/ui/icon";
 import { IconButtonTooltip } from "@quieter/ui/icon-button-tooltip";
 import { Text } from "@quieter/ui/text";
-import type { CSSProperties, ReactNode } from "react";
+import type { CSSProperties, ReactNode, RefObject } from "react";
 
 import { addCalendarDays } from "../calendar/domain/calendar-event-form";
 import { markOpenedThreadRead } from "../message-list/components/message-row-handlers";
@@ -28,11 +28,12 @@ import type { AgendaDay, AgendaSource } from "./use-agenda-day";
 
 type TodayAgendaProps = AgendaSource & {
   onOpenCalendar: (date: string, event?: CalendarEventRef) => void;
-  onOpenReplies: (threads: ThreadListEntry[]) => Promise<boolean>;
+  onOpenReplies: (threads: ThreadListEntry[]) => Promise<boolean | "queue">;
   onOpenThread: (message: MessageListItem) => Promise<boolean>;
   onSearchMail: (query: string) => Promise<void>;
   onSelectInbox: () => void;
   renderHeader: (search: ReactNode) => ReactNode;
+  searchHandle?: RefObject<(() => void) | null>;
 };
 
 const formatDuration = (minutes: number) => {
@@ -57,7 +58,7 @@ const AgendaSchedule = ({
   return (
     <section>
       <div className="mb-1.5 flex min-h-8 items-center justify-between">
-        <Text as="h2" size="lg" weight="medium">
+        <Text as="h2" size="body" weight="medium">
           Schedule
         </Text>
         <IconButtonTooltip label="Open calendar">
@@ -129,12 +130,7 @@ const AgendaSchedule = ({
                 style={marker}
               />
               <span className="grid min-h-8 min-w-0 flex-1 content-center gap-0.5">
-                <Text
-                  as="span"
-                  size={upcoming ? "body" : "sm"}
-                  truncate
-                  weight="normal"
-                >
+                <Text as="span" size="sm" truncate weight="normal">
                   {item.title}
                 </Text>
                 {guests.length > 0 ? (
@@ -171,6 +167,7 @@ export const TodayAgenda = ({
   onSearchMail,
   onSelectInbox,
   renderHeader,
+  searchHandle,
   ...source
 }: TodayAgendaProps) => {
   const day = useAgendaDay(source);
@@ -210,7 +207,7 @@ export const TodayAgenda = ({
       const opened = queue
         ? await onOpenReplies(queue)
         : await onOpenThread(thread.anchorMessage);
-      if (opened) {
+      if (opened === true) {
         await markOpenedThreadRead(thread, day.mail.mailboxActions);
       }
     } catch (error) {
@@ -219,15 +216,16 @@ export const TodayAgenda = ({
   };
 
   return (
-    <>
+    <div className="@container flex min-h-0 flex-1 flex-col">
       {renderHeader(
         <AgendaSearch
           day={day}
           onOpenCalendar={onOpenCalendar}
           onSearchMail={onSearchMail}
+          searchHandle={searchHandle}
         />
       )}
-      <div className="@container min-h-0 flex-1 overflow-y-auto">
+      <div className="min-h-0 flex-1 overflow-y-auto">
         <div className="space-y-9 px-5 pt-8 pb-12 @3xl:pr-10 @3xl:pl-8">
           <div className="flex items-center justify-between gap-4">
             <div className="min-w-0 space-y-1.5">
@@ -236,7 +234,7 @@ export const TodayAgenda = ({
                   {clock.format(now)}
                 </Text>
               )}
-              <Text as="h1" size="metric" weight="medium">
+              <Text as="h1" size="title" weight="medium">
                 {dateLabel}
               </Text>
             </div>
@@ -287,14 +285,14 @@ export const TodayAgenda = ({
                   Today
                 </Button>
               )}
-              <div className="flex items-center">
+              <div className="-mr-1.5 flex items-center">
                 <IconButtonTooltip label="Previous day">
                   <Button
                     aria-label="Previous day"
                     onClick={() => {
                       setDate(addCalendarDays(date, -1));
                     }}
-                    size="icon"
+                    size="icon-sm"
                     variant="ghost"
                   >
                     <Icon icon={ArrowLeft01Icon} />
@@ -306,7 +304,7 @@ export const TodayAgenda = ({
                     onClick={() => {
                       setDate(addCalendarDays(date, 1));
                     }}
-                    size="icon"
+                    size="icon-sm"
                     variant="ghost"
                   >
                     <Icon icon={ArrowRight01Icon} />
@@ -346,6 +344,6 @@ export const TodayAgenda = ({
           </div>
         </div>
       </div>
-    </>
+    </div>
   );
 };

@@ -95,7 +95,7 @@ import {
 import type { ComponentProps, ComponentType, ReactNode } from "react";
 
 import { isFilesQuery } from "../../../../lib/mail/files-query";
-import { useTodayCount } from "../../../agenda/agenda-replies";
+import { useTodayReplies } from "../../../agenda/agenda-replies";
 import { useCommandPalette } from "../../../hotkeys/components/command-palette-context";
 import { MailSearchHighlightProvider } from "../../../message-list/components/mail-search-highlight";
 import { MailSearchFocusRequest } from "../../../message-search/components/message-list-search/mail-search-focus-request";
@@ -691,6 +691,14 @@ const MailboxWorkspaceContentInner = ({
   } else if (activeMailbox) {
     listName = activeMailbox.charAt(0).toUpperCase() + activeMailbox.slice(1);
   }
+  const { todayCount, replyStatus } = useTodayReplies({
+    canReply:
+      composeMailbox?.capabilities.canSend === true &&
+      !selectedMailboxNeedsReconnect,
+    demo: isDemoMode || isManagedDemoMode,
+    mailboxId: selectedMailboxId,
+    today,
+  });
   const reading = useMailReading({
     active:
       (mailViewActive || today) &&
@@ -702,14 +710,11 @@ const MailboxWorkspaceContentInner = ({
     listName,
     mailboxId: selectedMailboxId,
     mailboxName: composeMailbox?.displayName || currentUserEmail || "Mail",
+    replyStatus,
     singlePanel: mailLayout === "one-panel",
     today,
   });
   const openMailboxMessage = useOpenMailboxMessage();
-  const todayCount = useTodayCount(
-    selectedMailboxId,
-    composeMailbox?.capabilities.canSend === true
-  );
   const { reader, proof } = reading;
   const singleReader =
     reader?.focused === true || reader?.replyQueue === true || !!proof;
@@ -1086,9 +1091,11 @@ const MailboxWorkspaceContentInner = ({
       <WorkspaceSection>
         <Suspense fallback={<PanelLoading label="Today" />}>
           <TodayAgenda
+            replyStatus={replyStatus}
             renderHeader={(search) => (
               <WorkspaceHeader>
                 <MailSubviewHeader
+                  className="lg:mr-1 lg:ml-1 lg:@3xl:mr-6 lg:@3xl:ml-4"
                   onOpenSidebar={onOpenSidebar}
                   title={
                     composeMailbox?.displayName || currentUserEmail || "Mail"
@@ -1104,6 +1111,7 @@ const MailboxWorkspaceContentInner = ({
                 </MailSubviewHeader>
               </WorkspaceHeader>
             )}
+            searchHandle={reading.agendaSearch}
             selectedDate={reading.agendaDate}
             onSelectDate={reading.handleSelectDate}
             onSearchMail={reading.handleSearchMail}
@@ -1615,7 +1623,9 @@ const MailboxWorkspaceContentInner = ({
                             })}
                           >
                             <MailSidebar
-                              todayCount={todayCount}
+                              todayCount={
+                                allInboxesActive ? undefined : todayCount
+                              }
                               activeDestination={
                                 today ? "today" : searchDestination
                               }

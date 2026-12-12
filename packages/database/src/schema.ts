@@ -5112,6 +5112,7 @@ export const scheduledMailSend = pgTable(
     rawObjectBucket: text("rawObjectBucket").notNull(),
     rawObjectKey: text("rawObjectKey").notNull(),
     rawObjectProvider: text("rawObjectProvider").$type<"r2" | "s3">().notNull(),
+    replySourceMessageId: text("replySourceMessageId"),
     requestHash: text("requestHash").notNull(),
     restoredDraftId: text("restoredDraftId"),
     sendAt: timestamp("sendAt", { withTimezone: true }).notNull(),

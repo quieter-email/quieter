@@ -1,3 +1,4 @@
 @import "@quieter/app/styles.css";
 @import "@quieter/app/product-radius.css";
+@import "@quieter/ui/fonts-swap.css";
 @source "./**/*.{ts,tsx}";

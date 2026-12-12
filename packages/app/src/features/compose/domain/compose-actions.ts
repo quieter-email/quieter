@@ -364,7 +364,7 @@ export const buildComposeDraftFromMessageAction = ({
     replyHtml,
   };
   const draft = createEmptyComposeDraft();
-  const authoredHtml = textToComposeBodyHtml(authoredBodyText) || "<p><br></p>";
+  const authoredHtml = textToComposeBodyHtml(authoredBodyText) || "<p></p>";
   const replyContext = buildReplyContext(message);
   const draftAnchor = buildDraftAnchor(message, action);
 

@@ -69,8 +69,9 @@ const buildHighlights = (query: string): Highlights => {
 
   const highlights: Highlights = {};
   for (const field of ["content", "filename", "subject"] as const) {
-    if (terms[field].size > 0) {
-      const pattern = [...terms[field]]
+    const fieldTerms = [...terms[field]].filter((term) => term.trim() !== "");
+    if (fieldTerms.length > 0) {
+      const pattern = fieldTerms
         .toSorted((left, right) => right.length - left.length)
         .map((term) => term.replaceAll(/[.*+?^${}()|[\]\\]/gu, "\\$&"))
         .join("|");

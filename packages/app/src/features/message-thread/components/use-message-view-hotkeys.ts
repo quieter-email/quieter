@@ -35,7 +35,7 @@ import {
   KEYBOARD_SHORTCUTS,
 } from "../../hotkeys/domain/keyboard-shortcuts";
 import type { KeyboardShortcutId } from "../../hotkeys/domain/keyboard-shortcuts";
-import { runPlacementAction } from "./message-action-handlers";
+import type { ThreadActionHandlers } from "./message-action-handlers";
 
 const runThreadAction = async (
   action: () => Promise<void>,
@@ -67,8 +67,7 @@ export const useMessageViewHotkeys = ({
   mailboxActions,
   mailboxId,
   onBackToList,
-  onHandled = onBackToList,
-  onPlacementUndone,
+  threadActions,
   onComposeDraftRequested,
   onToggleImportance,
   onTogglePlacement,
@@ -92,8 +91,7 @@ export const useMessageViewHotkeys = ({
   mailboxActions: MailboxActions;
   mailboxId: string;
   onBackToList?: () => void;
-  onHandled?: () => void;
-  onPlacementUndone?: () => void;
+  threadActions: ThreadActionHandlers;
   onComposeDraftRequested?: (draft: ComposeDraftState) => void;
   onToggleImportance?: () => void;
   onTogglePlacement?: () => void;
@@ -203,19 +201,7 @@ export const useMessageViewHotkeys = ({
         activeMailbox !== "drafts" &&
         !isInTrash,
       execute: async () => {
-        await runPlacementAction(
-          async (undo) => {
-            await mailboxActions.moveThreadToTrash(
-              hotkeyMessage.threadId,
-              conversationFolder,
-              undo
-            );
-          },
-          "trash",
-          onHandled,
-          "message-actions",
-          onPlacementUndone
-        );
+        await threadActions.onMoveToTrash?.(hotkeyMessage.threadId);
       },
       icon: Delete01Icon,
       reason: unavailableActionReason,
@@ -230,15 +216,7 @@ export const useMessageViewHotkeys = ({
         !isInSpam &&
         !isInTrash,
       execute: async () => {
-        await runPlacementAction(
-          async (undo) => {
-            await mailboxActions.markThreadAsSpam(hotkeyMessage.threadId, undo);
-          },
-          "mark-spam",
-          onHandled,
-          "message-actions",
-          onPlacementUndone
-        );
+        await threadActions.onMarkAsSpam?.(hotkeyMessage.threadId);
       },
       icon: Delete02Icon,
       reason: unavailableActionReason,

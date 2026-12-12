@@ -273,7 +273,7 @@ export const UnifiedSidebarLabelNav = ({
       <CollapsiblePanel>
         <nav aria-label="Labels" className="flex flex-col" ref={labelNavRef}>
           {mailboxes.length === 0 && (
-            <p className="px-2 py-1 text-caption text-muted-fg">
+            <p className="px-2 py-1 text-micro text-muted-fg">
               Select an inbox to see labels.
             </p>
           )}
@@ -396,7 +396,7 @@ export const UnifiedSidebarLabelNav = ({
           />
           {loadingCount > 0 && <SidebarLabelLoading />}
           {errorCount > 0 && (
-            <div className="flex items-center justify-between gap-2 px-2 py-1 text-caption text-destructive">
+            <div className="flex items-center justify-between gap-2 px-2 py-1 text-micro text-destructive">
               <span>
                 {errorCount === mailboxes.length
                   ? "Could not load labels."
@@ -422,7 +422,7 @@ export const UnifiedSidebarLabelNav = ({
             labels.length === 0 &&
             loadingCount === 0 &&
             errorCount === 0 && (
-              <p className="flex min-h-7.5 items-center px-2 text-caption text-muted-fg">
+              <p className="flex min-h-7.5 items-center px-2 text-micro text-muted-fg">
                 No labels shown.
               </p>
             )}

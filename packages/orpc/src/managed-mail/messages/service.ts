@@ -544,12 +544,11 @@ const projectManagedThreadAnchors = async (
               member.direction === "inbound" && member.mailboxState !== "draft"
           ),
           threadLatestMessageId: getLatestConversationMessageId(
-            members
-              .filter((member) => member.mailboxState !== "draft")
-              .map((member) => ({
-                id: member.id,
-                internalDate: String(member.sentAt.getTime()),
-              }))
+            members.map((member) => ({
+              id: member.id,
+              internalDate: String(member.sentAt.getTime()),
+              labelIds: getManagedSystemLabelIds(member),
+            }))
           ),
           threadUnreadMessageIds: members
             .filter(

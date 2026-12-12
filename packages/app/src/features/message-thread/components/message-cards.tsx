@@ -47,6 +47,8 @@ import {
   CollapsiblePanel,
   CollapsibleTrigger,
 } from "@quieter/ui/collapsible";
+import { useDateTimePreferences } from "@quieter/ui/date-time-preferences";
+import type { TimeFormat } from "@quieter/ui/date-time-preferences";
 import { Icon } from "@quieter/ui/icon";
 import { IconButtonTooltip } from "@quieter/ui/icon-button-tooltip";
 import { TooltipGroup } from "@quieter/ui/tooltip";
@@ -106,16 +108,21 @@ const getMessageUnsubscribeAction = (
   };
 };
 
-const historyDate = (message: MessageListItem, focused = false) => {
+const historyDate = (
+  message: MessageListItem,
+  timeFormat: TimeFormat,
+  focused = false
+) => {
   const date = getParsedMessageDate(message);
   const reference = new Date();
+  const label = formatMessageListDate(message, reference, timeFormat);
   if (focused && date?.toDateString() === reference.toDateString()) {
-    return `Today, ${formatMessageListDate(message)}`;
+    return `Today, ${label}`;
   }
   reference.setDate(reference.getDate() - 1);
   return date?.toDateString() === reference.toDateString()
     ? "Yesterday"
-    : formatMessageListDate(message);
+    : label;
 };
 
 export const LetterTimeline = ({
@@ -128,59 +135,65 @@ export const LetterTimeline = ({
   selectedId: string;
   onSelect: (id: string) => void;
   summary: string;
-}) => (
-  <nav aria-label="Messages in this thread" className="min-w-0">
-    <p className="mb-3 text-caption text-muted-fg">{summary}</p>
-    {messages.map((entry, index) => {
-      const sender = parseSender(entry.from);
-      const selected = selectedId === entry.id;
-      return (
-        <Button
-          aria-current={selected}
-          key={entry.id}
-          onClick={() => {
-            onSelect(entry.id);
-          }}
-          size="auto"
-          variant="ghost"
-          className="relative w-full"
-        >
-          {index < messages.length - 1 && (
-            <span
-              aria-hidden
-              className="absolute start-4 top-6 -bottom-3.5 border-s border-border"
-            />
-          )}
-          <span
-            className={cn("mt-1.5 size-1.5 shrink-0 self-start rounded-full", {
-              "bg-muted-fg/60": !selected,
-              "bg-primary": selected,
-            })}
-          />
-          <span className="min-w-0 flex-1 text-caption font-normal">
-            <span className="flex items-center justify-between gap-2">
-              <span className="truncate text-fg">
-                {sender.name ||
-                  sender.email ||
-                  sender.display ||
-                  "Unknown sender"}
-              </span>
+}) => {
+  const { timeFormat } = useDateTimePreferences();
+  return (
+    <nav aria-label="Messages in this thread" className="min-w-0">
+      <p className="mb-3 text-caption text-muted-fg">{summary}</p>
+      {messages.map((entry, index) => {
+        const sender = parseSender(entry.from);
+        const selected = selectedId === entry.id;
+        return (
+          <Button
+            aria-current={selected}
+            key={entry.id}
+            onClick={() => {
+              onSelect(entry.id);
+            }}
+            size="auto"
+            variant="ghost"
+            className="relative w-full"
+          >
+            {index < messages.length - 1 && (
               <span
-                className="shrink-0 text-muted-fg"
-                title={formatMessageDate(entry, "full")}
-              >
-                {historyDate(entry)}
+                aria-hidden
+                className="absolute start-4 top-6 -bottom-3.5 border-s border-border"
+              />
+            )}
+            <span
+              className={cn(
+                "mt-1.5 size-1.5 shrink-0 self-start rounded-full",
+                {
+                  "bg-muted-fg/60": !selected,
+                  "bg-primary": selected,
+                }
+              )}
+            />
+            <span className="min-w-0 flex-1 text-caption font-normal">
+              <span className="flex items-center justify-between gap-2">
+                <span className="truncate text-fg">
+                  {sender.name ||
+                    sender.email ||
+                    sender.display ||
+                    "Unknown sender"}
+                </span>
+                <span
+                  className="shrink-0 text-muted-fg"
+                  title={formatMessageDate(entry, "full", timeFormat)}
+                >
+                  {historyDate(entry, timeFormat)}
+                </span>
+              </span>
+              <span className="mt-1 line-clamp-2 wrap-anywhere">
+                <MailSearchHighlight field="content" text={entry.snippet} />
               </span>
             </span>
-            <span className="mt-1 line-clamp-2 wrap-anywhere">
-              <MailSearchHighlight field="content" text={entry.snippet} />
-            </span>
-          </span>
-        </Button>
-      );
-    })}
-  </nav>
-);
+          </Button>
+        );
+      })}
+    </nav>
+  );
+};
 
 const MessageHeaderContent = ({
   deliveryStatus,
@@ -191,6 +204,7 @@ const MessageHeaderContent = ({
   focused,
   history,
 }: MessageHeaderContentProps) => {
+  const { timeFormat } = useDateTimePreferences();
   const refocusToggle = useRef(false);
   const handleToggleRef = (button: HTMLButtonElement | null) => {
     if (button && refocusToggle.current) {
@@ -205,7 +219,7 @@ const MessageHeaderContent = ({
     const recipient = parseSender(value);
     return recipient.name || recipient.email || recipient.display;
   });
-  const fullDate = formatMessageDate(message, "full");
+  const fullDate = formatMessageDate(message, "full", timeFormat);
   const avatar = (
     <MailSenderAvatar
       avatarUrlDark={message.senderAvatarUrls?.dark}
@@ -243,7 +257,9 @@ const MessageHeaderContent = ({
       >
         {avatar}
         {unread}
-        <span className="w-17 shrink-0 truncate @lg:w-20">{senderName}</span>
+        <span className="w-30 max-w-2/5 shrink-0 truncate" title={senderName}>
+          {senderName}
+        </span>
         <span className="min-w-0 flex-1 truncate text-muted-fg">
           <MailSearchHighlight field="content" text={message.snippet} />
         </span>
@@ -251,7 +267,7 @@ const MessageHeaderContent = ({
           <Icon aria-hidden icon={Attachment01Icon} size={12} />
         ) : null}
         <span className="shrink-0 text-muted-fg" title={fullDate}>
-          {historyDate(message)}
+          {historyDate(message, timeFormat)}
         </span>
       </button>
     );
@@ -315,7 +331,7 @@ const MessageHeaderContent = ({
         <div className="flex max-w-full flex-wrap items-center gap-x-2">
           {history}
           <span className="text-caption text-muted-fg" title={fullDate}>
-            {historyDate(message, focused)}
+            {historyDate(message, timeFormat, focused)}
           </span>
           {headerActions}
         </div>
@@ -478,7 +494,7 @@ const ThreadMessageBody = ({
           {hasExpanded && (
             <div
               className={cn("pt-5", {
-                "pt-2 @lg:ms-11": replyQueue,
+                "pt-2": replyQueue,
                 "pt-7": focused,
               })}
             >
@@ -681,6 +697,7 @@ export const ThreadMessageList = ({
   threadId: string;
   verificationCodes: RouterOutputs["mail"]["listVerificationCodes"]["items"];
 }) => {
+  const { timeFormat } = useDateTimePreferences();
   const [historyOpen, setHistoryOpen] = useState(false);
   const lastMessageId =
     proofMessageId ?? queuedMessageId ?? messages.at(-1)?.id;
@@ -734,10 +751,10 @@ export const ThreadMessageList = ({
             senderDisplayName === ""
               ? (sender.display ?? "Unknown sender")
               : (sender.name ?? senderDisplayName),
-          meta: formatMessageDate(message, "full") ?? "--",
+          meta: formatMessageDate(message, "full", timeFormat),
         };
       }),
-    [messages]
+    [messages, timeFormat]
   );
   const toggleMessageExpanded = useCallback(
     (messageId: string) => {

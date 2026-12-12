@@ -42,27 +42,40 @@ export type ThreadActionHandlers = {
   onUnmarkAsSpam?: (threadId: string) => void | Promise<void>;
 };
 
-export const runPlacementAction = async (
+type QueuePlacement = {
+  prepare: () => Promise<boolean>;
+  onUndone: () => void;
+};
+
+const runPlacementAction = async (
   action: (
     undo: MailUndoTicket[]
   ) => Promise<void> | Promise<(() => Promise<void>) | undefined>,
   kind: MailActionKind,
   close?: () => void,
   boundary = "message-actions",
-  onUndone?: () => void
+  queue?: QueuePlacement
 ) => {
+  if (queue && !(await queue.prepare())) {
+    return;
+  }
   const finish = beginMailActionFeedback({ count: 1, kind });
   const undo: MailUndoTicket[] = [];
   try {
     const pending = action(undo);
-    if (!onUndone) {
+    if (!queue) {
       close?.();
     }
     const restore = await pending;
-    if (onUndone) {
+    if (queue) {
       close?.();
     }
-    finish?.({ applied: 1, onUndone, restore: restore ?? undefined, undo });
+    finish?.({
+      applied: 1,
+      onUndone: queue?.onUndone,
+      restore: restore ?? undefined,
+      undo,
+    });
   } catch (error) {
     if (finish === null) {
       toastError(error, { boundary });
@@ -79,7 +92,7 @@ export const createMailboxThreadMessageActionHandlers = ({
   mailboxActions,
   onBackToList,
   onCloseExcluded,
-  onPlacementUndone,
+  queuePlacement,
   onOpenDraft,
   showDoneFeedback = false,
   supportsFolders = true,
@@ -94,7 +107,7 @@ export const createMailboxThreadMessageActionHandlers = ({
   mailboxActions: MailboxActions;
   onBackToList?: () => void;
   onCloseExcluded?: () => void;
-  onPlacementUndone?: () => void;
+  queuePlacement?: QueuePlacement;
   onOpenDraft?: (message: MessageListItem) => void | Promise<void>;
   showDoneFeedback?: boolean;
   supportsFolders?: boolean;
@@ -133,8 +146,7 @@ export const createMailboxThreadMessageActionHandlers = ({
                   threadId,
                   undo
                 );
-                return (showDoneFeedback || onPlacementUndone) &&
-                  undo.length === 0
+                return (showDoneFeedback || queuePlacement) && undo.length === 0
                   ? restore
                   : undefined;
               },
@@ -144,7 +156,7 @@ export const createMailboxThreadMessageActionHandlers = ({
                 : (onBackToList ??
                     (activeMailbox === "inbox" ? onCloseExcluded : undefined)),
               "mail-placement",
-              onPlacementUndone
+              queuePlacement
             );
           },
           onReturnToInbox: async (threadId: string) => {
@@ -158,7 +170,7 @@ export const createMailboxThreadMessageActionHandlers = ({
                 : (onBackToList ??
                     (activeMailbox === "done" ? onCloseExcluded : undefined)),
               "mail-placement",
-              onPlacementUndone
+              queuePlacement
             );
           },
         }
@@ -212,7 +224,7 @@ export const createMailboxThreadMessageActionHandlers = ({
               "mark-spam",
               activeMailbox === "spam" ? undefined : closeExcluded,
               "message-actions",
-              onPlacementUndone
+              queuePlacement
             );
           },
         }
@@ -231,7 +243,7 @@ export const createMailboxThreadMessageActionHandlers = ({
               "trash",
               activeMailbox === "trash" ? undefined : closeExcluded,
               "message-actions",
-              onPlacementUndone
+              queuePlacement
             );
           },
         }

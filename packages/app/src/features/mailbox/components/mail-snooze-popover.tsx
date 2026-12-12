@@ -79,6 +79,7 @@ type MailSnoozePopoverProps = {
     expectedVersion: number | null,
     attempt: MailSnoozeAttempt
   ) => Promise<void>;
+  beforeApply?: () => Promise<boolean>;
   onApplied?: (command: MailSnoozeCommand) => void;
   initial?: MailSnoozeState;
   reschedule?: boolean;
@@ -87,6 +88,7 @@ type MailSnoozePopoverProps = {
 };
 
 const MailSnoozeEditor = ({
+  beforeApply,
   onApply,
   onApplied,
   onOpenChange,
@@ -133,6 +135,9 @@ const MailSnoozeEditor = ({
       if (recovery?.kind === "retry") {
         await resumeMailSnoozeAttempt(attempt.current);
       } else {
+        if (beforeApply && !(await beforeApply())) {
+          return;
+        }
         await onApply(command, expectedVersion.current, attempt.current);
       }
       if (attempt.current.reopen) {

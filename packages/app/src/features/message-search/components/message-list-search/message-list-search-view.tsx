@@ -112,8 +112,11 @@ export const MessageListSearchView = ({
       : `Filters, ${filterCount} applied`;
 
   return (
-    <search className="@container block min-w-0">
-      <div className="relative flex min-w-0 items-center gap-1" ref={fieldRef}>
+    <search className="block min-w-0 lg:@container">
+      <div
+        className="flex min-w-0 items-center gap-1 lg:relative"
+        ref={fieldRef}
+      >
         {!expanded && (
           <>
             <div className="flex min-w-0 flex-1 items-center gap-10">
@@ -153,7 +156,7 @@ export const MessageListSearchView = ({
                       }}
                     >
                       {label}
-                      {count !== undefined && (
+                      {count !== undefined && count > 0 && (
                         <span className="text-caption text-muted-fg">
                           {count}
                         </span>
@@ -394,7 +397,7 @@ export const MessageListSearchView = ({
             />
           )}
           {resultCount !== undefined && (
-            <output className="px-1.5 text-caption text-muted-fg">
+            <output className="px-2 text-caption text-muted-fg">
               {resultCount}{" "}
               {resultCount === 1 ? "conversation" : "conversations"} in{" "}
               {searchScopeLabel}

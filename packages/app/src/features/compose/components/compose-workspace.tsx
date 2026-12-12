@@ -141,6 +141,7 @@ import {
   useCallback,
   useEffect,
   useEffectEvent,
+  useImperativeHandle,
   useLayoutEffect,
   useRef,
   useState,
@@ -183,6 +184,7 @@ export type ComposeSurfaceProps = {
   onOpenSidebar?: () => void;
   onRestoreUndoneSend?: RestoreUndoneDraft;
   onSendConfirmed?: ConfirmComposeSend;
+  placementGuard?: React.Ref<() => Promise<boolean>>;
   onSenderSwitch?: (
     mailboxId: string,
     currentDraft: ComposeDraftState,
@@ -203,7 +205,7 @@ export type ComposeSurfaceProps = {
 
 type ComposeWorkspaceProps = Omit<
   ComposeSurfaceProps,
-  "className" | "onSendConfirmed" | "variant"
+  "className" | "onSendConfirmed" | "placementGuard" | "variant"
 > & {
   onOpenSidebar: () => void;
   onSwitchSenderMailbox?: (mailboxId: string) => Promise<void>;
@@ -385,6 +387,7 @@ const ReadyComposeSurface = ({
   onOpenSidebar,
   onRestoreUndoneSend,
   onSendConfirmed,
+  placementGuard,
   onSenderSwitch,
   persistDrafts = true,
   senderEmail: fallbackSenderEmail,
@@ -504,6 +507,10 @@ const ReadyComposeSurface = ({
       senderDomain !== null && mailboxSenderEmail === undefined,
     senderDomain: currentSender === undefined ? undefined : senderDomain,
   });
+  useImperativeHandle(
+    placementGuard,
+    () => async () => await compose.prepareForDeparture("placement")
+  );
   const changeAction = useEffectEvent((next: ComposeDraftState) => {
     void compose.changeComposeAction(next);
   });
@@ -894,7 +901,7 @@ const ReadyComposeSurface = ({
         onClick={() => {
           void discardActiveDraft();
         }}
-        size={isInline ? "icon-sm" : "icon"}
+        size="icon-sm"
         type="button"
         variant="ghost"
       >
@@ -965,7 +972,7 @@ const ReadyComposeSurface = ({
             <IconButtonTooltip label="Message options">
               <DropdownMenuTrigger
                 aria-label="Message options"
-                render={<Button size="icon" type="button" variant="ghost" />}
+                render={<Button size="icon-sm" type="button" variant="ghost" />}
               >
                 <Icon icon={MoreHorizontalIcon} />
               </DropdownMenuTrigger>
@@ -1141,6 +1148,7 @@ const ReadyComposeSurface = ({
                     return values;
                   }}
                   html={field.state.value}
+                  quotedContentHidden={hasQuotedContent && !showQuotedContent}
                   onBlur={() => {
                     field.handleBlur();
                   }}

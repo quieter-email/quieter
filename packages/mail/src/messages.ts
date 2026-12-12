@@ -164,7 +164,7 @@ export const getLatestConversationMessageId = (
   let latestId: string | undefined;
   let latestTime = 0;
   for (const message of messages) {
-    if (getMailConversationFolder(message) === undefined) {
+    if (getMailConversationFolder(message) !== "active") {
       continue;
     }
     const timestamp = getMessageSortTimestamp(message);

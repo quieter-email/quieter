@@ -11,12 +11,15 @@ import type { MailboxCategory, MessageListItem } from "@quieter/app/lib/mail";
 import type { MailboxLabel } from "@quieter/mail/mailbox-organization";
 import type { ReactNode, RefObject } from "react";
 
+import type { ReplyStatus } from "../../agenda/agenda-replies";
+
 export type MessageViewProps = {
   activeMailbox: MailboxCategory;
   reader?: {
     focused: boolean;
     proofMessageId?: string;
     queueMessageId?: string;
+    replyStatus?: ReplyStatus;
     replyQueue?: boolean;
     onToggleFocus: () => void;
     position?: number;

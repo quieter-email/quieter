@@ -331,7 +331,6 @@ export const getMessageRowContextMenuTarget = ({
 };
 
 const MessageRowAvatar = ({
-  search,
   isSelected,
   layout,
   onThreadSelectionPress,
@@ -340,7 +339,6 @@ const MessageRowAvatar = ({
   showCheckbox,
   thread,
 }: {
-  search: boolean;
   isSelected: boolean;
   layout: "adaptive" | "stacked";
   onThreadSelectionPress: MessageRowProps["onThreadSelectionPress"];
@@ -362,7 +360,7 @@ const MessageRowAvatar = ({
       <div
         aria-hidden
         className={cn(
-          mailListRowSelectionCellVariants({ layout, search }),
+          mailListRowSelectionCellVariants({ layout }),
           "pointer-events-none"
         )}
       >
@@ -391,7 +389,7 @@ const MessageRowAvatar = ({
   };
 
   return (
-    <div className={mailListRowSelectionCellVariants({ layout, search })}>
+    <div className={mailListRowSelectionCellVariants({ layout })}>
       <button
         aria-label={selectionAriaLabel}
         aria-pressed={isSelected}
@@ -844,7 +842,6 @@ const MessageRowSurface = ({
         <span aria-hidden className={mailListRowParts.unreadIndicator} />
       )}
       <MessageRowAvatar
-        search={search}
         isSelected={isSelected}
         layout={wideCompactRows === true ? "adaptive" : "stacked"}
         onThreadSelectionPress={onThreadSelectionPress}

@@ -1,0 +1,5 @@
+/* Product apps (web, desktop and the component catalog) keep fontsource's swap
+   display so cold loads still settle on Geist. The marketing site uses
+   fonts.css instead. Import exactly one of the two per app. */
+@import "@fontsource-variable/geist";
+@import "@fontsource-variable/geist-mono";

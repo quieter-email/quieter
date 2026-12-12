@@ -84,6 +84,7 @@ import {
 } from "@quieter/ui/composer-chrome";
 import { Icon } from "@quieter/ui/icon";
 import { IconButtonTooltip } from "@quieter/ui/icon-button-tooltip";
+import { Separator } from "@quieter/ui/separator";
 import { Text } from "@quieter/ui/text";
 import { toast } from "@quieter/ui/toast";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
@@ -107,6 +108,7 @@ import type { MailSnoozeAction } from "../../mailbox/domain/mail-snooze";
 import { MailSearchHighlight } from "../../message-list/components/mail-search-highlight";
 import { ReplySource } from "./reply-source";
 import { useMessageViewHotkeys } from "./use-message-view-hotkeys";
+import { useQueuedReply } from "./use-queued-reply";
 
 const InlineComposeSurface = lazy(
   async () =>
@@ -196,6 +198,7 @@ const MessageViewContent = (props: MessageViewContentProps) => {
   const replyQueue = reader?.replyQueue === true && canComposeFromMailbox;
   const awaitingReply =
     queuedMessage !== undefined &&
+    reader?.replyStatus?.messageIds.has(queuedMessage.id) !== true &&
     isIncomingInboxMessage(queuedMessage) &&
     isIncomingConversationMessage(queuedMessage) &&
     getLatestConversationMessageId(visibleMessages) === queuedMessage.id;
@@ -254,6 +257,10 @@ const MessageViewContent = (props: MessageViewContentProps) => {
   const [actionDraft, setActionDraft] = useState<ComposeDraftState | null>(
     null
   );
+  const replyStatus =
+    replyQueue && !inlineDraft ? reader?.replyStatus : undefined;
+  const checkingReply =
+    replyStatus?.pending === true || replyStatus?.failed === true;
   const inlineComposerRef = useRef<HTMLDivElement | null>(null);
   const composeRevisionRef = useRef(0);
   if (threadScope.threadId !== message.threadId) {
@@ -266,7 +273,7 @@ const MessageViewContent = (props: MessageViewContentProps) => {
   const queryClient = useQueryClient();
   const agentWorkspace = useAgentWorkspace();
   const openInlineCompose = (draft: ComposeDraftState) => {
-    if (!draft.draftId && isBodyRefreshPending) {
+    if (checkingReply || (!draft.draftId && isBodyRefreshPending)) {
       return;
     }
     if (inlineDraft && draft.draftId) {
@@ -444,16 +451,41 @@ const MessageViewContent = (props: MessageViewContentProps) => {
     message.threadIsImportant ??
     threadMessages.some((item) => item.isImportant === true);
   const onHandled = reader?.onHandled ?? onBackToList;
-  const onPlacementUndone = reader?.onQueueRestored
-    ? () => reader.onQueueRestored?.(message.threadId)
-    : undefined;
+  const showInlineCompose =
+    canComposeFromMailbox &&
+    activeMailbox !== "drafts" &&
+    !missingProofSource &&
+    !checkingReply;
+  const replyToMessage = (source: MessageListItem) => {
+    const linked = findLinkedDraftForMessage(threadMessages, source);
+    openInlineCompose(
+      linked
+        ? buildComposeDraftFromSavedDraftMessage(linked)
+        : buildComposeDraftFromMessageAction({
+            action: "reply",
+            currentUserEmail,
+            message: source,
+            senderDomain,
+          })
+    );
+  };
+  const queue = useQueuedReply({
+    draft: inlineDraft,
+    mailboxActions,
+    mailboxId,
+    queuedMessage: awaitingReply ? queuedMessage : undefined,
+    reader,
+    ready: showInlineCompose && canOpenQueuedReply,
+    replyToMessage,
+    threadId: message.threadId,
+  });
   const threadActions = createMailboxThreadMessageActionHandlers({
     activeMailbox,
     conversationFolder: getMailConversationFolder(currentMessage),
     keepOpenOnPlacement: mixedScope === "all",
     mailboxActions,
     onBackToList: onHandled,
-    onPlacementUndone,
+    queuePlacement: queue.placement,
     restoreTrashLabel:
       mailboxProvider === "managed" ? "Restore from Trash" : undefined,
     showDoneFeedback: mobileDoneAction !== undefined,
@@ -544,49 +576,13 @@ const MessageViewContent = (props: MessageViewContentProps) => {
     hotkeyMessage,
     "forward"
   );
-  const showInlineCompose =
-    canComposeFromMailbox && activeMailbox !== "drafts" && !missingProofSource;
-  const replyToMessage = (source: MessageListItem) => {
-    const linked = findLinkedDraftForMessage(threadMessages, source);
-    openInlineCompose(
-      linked
-        ? buildComposeDraftFromSavedDraftMessage(linked)
-        : buildComposeDraftFromMessageAction({
-            action: "reply",
-            currentUserEmail,
-            message: source,
-            senderDomain,
-          })
-    );
-  };
-  const queueThread = useRef<string | null>(null);
-  const openQueuedReply = useEffectEvent(() => {
-    if (inlineDraft) {
-      return;
-    }
-    if (!awaitingReply) {
-      reader?.onHandled?.();
-      return;
-    }
-    replyToMessage(hotkeyMessage);
-  });
-  const queuedId = showInlineCompose ? reader?.queueMessageId : undefined;
-  useEffect(() => {
-    if (!queuedId) {
-      queueThread.current = null;
-    } else if (
-      replyQueue &&
-      canOpenQueuedReply &&
-      queueThread.current !== queuedId
-    ) {
-      queueThread.current = queuedId;
-      openQueuedReply();
-    }
-  }, [canOpenQueuedReply, queuedId, replyQueue]);
   useMessageViewHotkeys({
     activeMailbox,
     canComposeFromMailbox:
-      canComposeFromMailbox && !isBodyRefreshPending && !missingProofSource,
+      canComposeFromMailbox &&
+      !isBodyRefreshPending &&
+      !missingProofSource &&
+      !checkingReply,
     conversationFolder: getMailConversationFolder(currentMessage),
     currentUserEmail,
     forwardDraftMessage,
@@ -600,14 +596,13 @@ const MessageViewContent = (props: MessageViewContentProps) => {
     mailboxId,
     onBackToList,
     onComposeDraftRequested: openInlineCompose,
-    onHandled,
-    onPlacementUndone,
     onToggleImportance: toggleThreadImportance,
     onTogglePlacement: toggleThreadPlacement,
     placementIcon: returnThreadToInbox ? InboxIcon : CheckmarkCircle02Icon,
     placementLabel,
     senderDomain,
     showReplyAll,
+    threadActions,
     threadMessages,
   });
   const openSnooze = () => {
@@ -710,6 +705,45 @@ const MessageViewContent = (props: MessageViewContentProps) => {
     focusLabel = "Open conversation";
     focusIcon = SquareArrowOutUpRightIcon;
   }
+  const breadcrumbHeader = focused || replyQueue;
+  const stepControls =
+    reader?.position === undefined ? null : (
+      <>
+        <span className="mx-1 hidden text-caption text-muted-fg tabular-nums @md:inline">
+          {reader.total === undefined
+            ? `#${reader.position}`
+            : `${reader.position} of ${reader.total}`}
+        </span>
+        <IconButtonTooltip label="Previous conversation">
+          <Button
+            aria-label="Previous conversation"
+            chrome="toolbar"
+            disabled={!reader.onPrevious}
+            onClick={() => {
+              reader.onPrevious?.();
+            }}
+            size="icon-sm"
+            variant="ghost"
+          >
+            <Icon aria-hidden icon={ArrowUp01Icon} />
+          </Button>
+        </IconButtonTooltip>
+        <IconButtonTooltip label="Next conversation">
+          <Button
+            aria-label="Next conversation"
+            chrome="toolbar"
+            disabled={!reader.onNext}
+            onClick={() => {
+              reader.onNext?.();
+            }}
+            size="icon-sm"
+            variant="ghost"
+          >
+            <Icon aria-hidden icon={ArrowDown01Icon} />
+          </Button>
+        </IconButtonTooltip>
+      </>
+    );
   return (
     <article
       ref={viewRef}
@@ -739,6 +773,7 @@ const MessageViewContent = (props: MessageViewContentProps) => {
             onHandled?.();
           }
         }}
+        beforeApply={queue.placement?.prepare}
         onApply={async (command, expectedVersion, attempt) => {
           await mailboxActions.applyThreadSnooze(
             message.threadId,
@@ -758,13 +793,19 @@ const MessageViewContent = (props: MessageViewContentProps) => {
         shared={sharedPlacement}
       />
       <header className="flex min-h-14 shrink-0 flex-wrap items-center gap-1 px-3 @md:px-4">
-        {(focused || replyQueue) && reader?.breadcrumb !== undefined ? (
+        {breadcrumbHeader && reader?.breadcrumb !== undefined ? (
           <div className="min-w-0 flex-1 truncate">{reader.breadcrumb}</div>
+        ) : null}
+        {replyQueue && stepControls ? (
+          <div className="ms-auto hidden shrink-0 items-center gap-1 lg:flex">
+            {stepControls}
+            <Separator className="mx-2 h-4" orientation="vertical" />
+          </div>
         ) : null}
         {onBackToList ? (
           <div
             className={cn("shrink-0", {
-              "lg:hidden": !showDesktopBack || focused || replyQueue,
+              "lg:hidden": !showDesktopBack || breadcrumbHeader,
             })}
           >
             <IconButtonTooltip
@@ -786,8 +827,8 @@ const MessageViewContent = (props: MessageViewContentProps) => {
         ) : null}
         <div
           className={cn("flex shrink-0 items-center gap-1 empty:hidden", {
-            "me-auto": !focused && !replyQueue,
-            "ms-auto": focused || replyQueue,
+            "me-auto": !breadcrumbHeader,
+            "ms-auto": breadcrumbHeader,
           })}
           ref={headerActionsRef}
         >
@@ -838,7 +879,7 @@ const MessageViewContent = (props: MessageViewContentProps) => {
                   aria-hidden
                   fill={threadIsImportant ? "currentColor" : "none"}
                   icon={StarIcon}
-                  tone={threadIsImportant ? "default" : undefined}
+                  tone={threadIsImportant ? "muted" : undefined}
                 />
               </Button>
             </IconButtonTooltip>
@@ -895,46 +936,13 @@ const MessageViewContent = (props: MessageViewContentProps) => {
         {reader && (
           <div
             className={cn("hidden shrink-0 items-center gap-1 lg:flex", {
-              "ms-auto": !focused && !replyQueue,
+              "ms-auto": !breadcrumbHeader,
             })}
           >
-            {reader.position !== undefined && (
-              <>
-                <span className="mx-1 hidden text-caption text-muted-fg tabular-nums @md:inline">
-                  {reader.total === undefined
-                    ? `#${reader.position}`
-                    : `${reader.position} of ${reader.total}`}
-                </span>
-                <IconButtonTooltip label="Previous conversation">
-                  <Button
-                    aria-label="Previous conversation"
-                    chrome="toolbar"
-                    disabled={!reader.onPrevious}
-                    onClick={() => {
-                      reader.onPrevious?.();
-                    }}
-                    size="icon-sm"
-                    variant="ghost"
-                  >
-                    <Icon aria-hidden icon={ArrowUp01Icon} />
-                  </Button>
-                </IconButtonTooltip>
-                <IconButtonTooltip label="Next conversation">
-                  <Button
-                    aria-label="Next conversation"
-                    chrome="toolbar"
-                    disabled={!reader.onNext}
-                    onClick={() => {
-                      reader.onNext?.();
-                    }}
-                    size="icon-sm"
-                    variant="ghost"
-                  >
-                    <Icon aria-hidden icon={ArrowDown01Icon} />
-                  </Button>
-                </IconButtonTooltip>
-              </>
-            )}
+            {focused && !replyQueue && stepControls ? (
+              <Separator className="mx-2 h-4" orientation="vertical" />
+            ) : null}
+            {!replyQueue && stepControls}
             <IconButtonTooltip label={focusLabel}>
               <Button
                 aria-label={focusLabel}
@@ -1035,13 +1043,7 @@ const MessageViewContent = (props: MessageViewContentProps) => {
                 "mb-7 flex-col-reverse gap-3": focused,
               })}
             >
-              <h1
-                className={cn("font-medium wrap-anywhere text-fg", {
-                  "text-metric": focused,
-                  "text-title-sm": replyQueue,
-                  "text-title-sm @2xl:text-title": !focused && !replyQueue,
-                })}
-              >
+              <h1 className="text-title-sm font-medium wrap-anywhere text-fg">
                 <MailSearchHighlight field="subject" text={subject} />
               </h1>
               <div className="flex flex-wrap items-center gap-x-3 gap-y-1 empty:hidden">
@@ -1171,7 +1173,9 @@ const MessageViewContent = (props: MessageViewContentProps) => {
                     }
               }
               onComposeDraftRequested={
-                canComposeFromMailbox ? openInlineCompose : undefined
+                canComposeFromMailbox && !checkingReply
+                  ? openInlineCompose
+                  : undefined
               }
               onRetry={() => {
                 void refetchThread();
@@ -1184,6 +1188,24 @@ const MessageViewContent = (props: MessageViewContentProps) => {
               verificationCodes={verificationCodes}
             />
 
+            {replyStatus?.failed === true ? (
+              <div className="pt-6">
+                <Button
+                  size="text"
+                  variant="ghost"
+                  onClick={() => {
+                    void queue.retryReplyStatus();
+                  }}
+                >
+                  Couldn’t check for scheduled replies. Retry
+                </Button>
+              </div>
+            ) : null}
+            {replyStatus?.pending === true ? (
+              <output className="block pt-6 text-body-sm text-muted-fg">
+                Checking for scheduled replies…
+              </output>
+            ) : null}
             {showInlineCompose ? (
               <div
                 className={cn("pt-6", {
@@ -1235,23 +1257,9 @@ const MessageViewContent = (props: MessageViewContentProps) => {
                               setInlineDraft(null);
                               setActionDraft(null);
                             }}
-                            onSendConfirmed={
-                              reader?.onSent
-                                ? () => {
-                                    const activeDraft =
-                                      restoreTargetRef.current.inlineDraft;
-                                    if (
-                                      activeDraft &&
-                                      activeDraft.localId !==
-                                        inlineDraft.localId
-                                    ) {
-                                      return;
-                                    }
-                                    reader.onSent?.();
-                                  }
-                                : undefined
-                            }
+                            onSendConfirmed={queue.handleSendConfirmed}
                             onManageSnippets={onManageSnippets}
+                            placementGuard={queue.placementGuard}
                             onRestoreUndoneSend={restoreUndoneSend}
                             persistDrafts={composePersistDrafts}
                             senderEmail={currentUserEmail}

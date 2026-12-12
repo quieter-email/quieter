@@ -1,6 +1,12 @@
 import type { CalendarEventRef } from "@quieter/calendar";
 import { Button } from "@quieter/ui/button";
 import { cn } from "@quieter/ui/cn";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "@quieter/ui/dropdown-menu";
 import { IconButtonTooltip } from "@quieter/ui/icon-button-tooltip";
 import type { CSSProperties } from "react";
 
@@ -18,6 +24,7 @@ type TimelineStyle = CSSProperties & {
 };
 
 type AgendaEvent = AgendaDay["events"][number];
+type AgendaThread = AgendaDay["threads"][number]["thread"];
 
 export const AgendaTimeline = ({
   day,
@@ -79,18 +86,25 @@ export const AgendaTimeline = ({
     }
   }
 
-  const markers: {
+  // Markers 30 minutes apart stay clear of each other at the narrowest timeline width.
+  const groups: {
+    items: { minute: number; thread: AgendaThread; timestamp: number }[];
     minute: number;
-    thread: AgendaDay["threads"][number]["thread"];
   }[] = [];
-  let previous = last + 20;
-  for (const { thread, timestamp } of threads) {
-    const minute = (timestamp - start) / 60_000;
-    if (minute < first || minute > last || previous - minute < 20) {
-      continue;
+  for (const item of threads
+    .map(({ thread, timestamp }) => ({
+      minute: (timestamp - start) / 60_000,
+      thread,
+      timestamp,
+    }))
+    .filter(({ minute }) => minute >= first && minute <= last)
+    .toSorted((left, right) => right.minute - left.minute)) {
+    const group = groups.at(-1);
+    if (group && group.minute - item.minute < 30) {
+      group.items.push(item);
+    } else {
+      groups.push({ items: [item], minute: item.minute });
     }
-    previous = minute;
-    markers.push({ minute, thread });
   }
 
   const linked = day.due.find(({ target, dueAt }) => {
@@ -98,18 +112,22 @@ export const AgendaTimeline = ({
     return (
       target.kind === "thread" &&
       minute < last &&
-      markers.some(
-        ({ thread, minute: sent }) =>
-          thread.threadId === target.threadId &&
-          thread.anchorMessage.id === target.anchorMessageId &&
-          minute - sent > 90
+      groups.some(({ items }) =>
+        items.some(
+          ({ thread, minute: sent }) =>
+            thread.threadId === target.threadId &&
+            thread.anchorMessage.id === target.anchorMessageId &&
+            minute - sent > 90
+        )
       )
     );
   });
   const target = linked?.target;
   const origin =
     target?.kind === "thread"
-      ? markers.find(({ thread }) => thread.threadId === target.threadId)
+      ? groups.find(({ items }) =>
+          items.some(({ thread }) => thread.threadId === target.threadId)
+        )
       : undefined;
 
   const reminderStyle: TimelineStyle | undefined =
@@ -165,34 +183,104 @@ export const AgendaTimeline = ({
               <span className="size-2 shrink-0 rounded-full bg-q-cyan-fg" />
             </div>
           ) : null}
-          {markers.map(({ minute, thread }) => {
-            const { anchorMessage, participants, subject, threadId } = thread;
+          {groups.map(({ items, minute }) => {
+            const [latest] = items;
             const avatar: TimelineStyle = { "--agenda-left": position(minute) };
-            const sender = participants[0].label;
-            const label = `${sender}, ${subject}`;
+            const sender = latest.thread.participants[0].label;
+            const { anchorMessage } = latest.thread;
+            const face = (
+              <MailSenderAvatar
+                avatarUrlDark={anchorMessage.senderAvatarUrls?.dark}
+                avatarUrlLight={anchorMessage.senderAvatarUrls?.light}
+                fallbackLabel={getSenderInitials(sender)}
+                size="xs"
+              />
+            );
+            if (items.length === 1) {
+              const label = `${sender}, ${latest.thread.subject}`;
+              return (
+                <div
+                  className="absolute top-4 left-(--agenda-left) -translate-x-1/2"
+                  key={latest.thread.threadId}
+                  style={avatar}
+                >
+                  <IconButtonTooltip label={label}>
+                    <Button
+                      aria-label={label}
+                      onClick={() => {
+                        void onOpenThread(latest.thread);
+                      }}
+                      size="icon-sm"
+                      variant="ghost"
+                    >
+                      {face}
+                    </Button>
+                  </IconButtonTooltip>
+                </div>
+              );
+            }
+            const label =
+              items.length > 3
+                ? `${items.length} conversations near ${clock.format(latest.timestamp)}`
+                : `${items.length} conversations from ${new Intl.ListFormat(
+                    undefined
+                  ).format(
+                    new Set(
+                      items.map(({ thread }) => thread.participants[0].label)
+                    )
+                  )}`;
             return (
               <div
                 className="absolute top-4 left-(--agenda-left) -translate-x-1/2"
-                key={threadId}
+                key={latest.thread.threadId}
                 style={avatar}
               >
-                <IconButtonTooltip label={label}>
-                  <Button
-                    aria-label={label}
-                    onClick={() => {
-                      void onOpenThread(thread);
-                    }}
-                    size="icon-sm"
-                    variant="ghost"
-                  >
-                    <MailSenderAvatar
-                      avatarUrlDark={anchorMessage.senderAvatarUrls?.dark}
-                      avatarUrlLight={anchorMessage.senderAvatarUrls?.light}
-                      fallbackLabel={getSenderInitials(sender)}
-                      size="xs"
-                    />
-                  </Button>
-                </IconButtonTooltip>
+                <DropdownMenu>
+                  <IconButtonTooltip label={label}>
+                    <DropdownMenuTrigger
+                      aria-label={label}
+                      render={<Button size="icon-sm" variant="ghost" />}
+                    >
+                      {face}
+                      <span className="absolute -top-1 -right-1 flex h-3.5 min-w-3.5 items-center justify-center rounded-full bg-muted px-0.5 font-mono text-micro/none text-fg ring-2 ring-panel">
+                        {items.length}
+                      </span>
+                    </DropdownMenuTrigger>
+                  </IconButtonTooltip>
+                  <DropdownMenuContent className="max-w-80">
+                    {items.map(({ thread, timestamp }) => {
+                      const name = thread.participants[0].label;
+                      return (
+                        <DropdownMenuItem
+                          key={thread.threadId}
+                          onSelect={() => {
+                            void onOpenThread(thread);
+                          }}
+                        >
+                          <MailSenderAvatar
+                            avatarUrlDark={
+                              thread.anchorMessage.senderAvatarUrls?.dark
+                            }
+                            avatarUrlLight={
+                              thread.anchorMessage.senderAvatarUrls?.light
+                            }
+                            fallbackLabel={getSenderInitials(name)}
+                            size="xs"
+                          />
+                          <span className="grid min-w-0 flex-1">
+                            <span className="truncate">{name}</span>
+                            <span className="truncate text-caption text-muted-fg">
+                              {thread.subject}
+                            </span>
+                          </span>
+                          <span className="shrink-0 font-mono text-caption text-muted-fg">
+                            {clock.format(timestamp)}
+                          </span>
+                        </DropdownMenuItem>
+                      );
+                    })}
+                  </DropdownMenuContent>
+                </DropdownMenu>
               </div>
             );
           })}

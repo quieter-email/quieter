@@ -1,7 +1,6 @@
 @import "tailwindcss";
 @import "./typeset.css";
 @import "./brand-palettes.generated.css";
-@import "./fonts.css";
 @import "tw-animate-css";
 @plugin "@tailwindcss/typography";
 @source "./**/*.{ts,tsx}";

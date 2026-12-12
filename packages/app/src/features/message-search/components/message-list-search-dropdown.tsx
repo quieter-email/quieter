@@ -627,7 +627,7 @@ const MessageListSearchDropdownContent = ({
       {...getAppPresenceMotion({ reducedMotion })}
       inert={!isPresent}
       aria-label="Search filters"
-      className="absolute start-0 top-full z-30 mt-2 flex max-h-[calc(100dvh-6rem-env(safe-area-inset-top)-env(safe-area-inset-bottom))] w-full flex-col overflow-hidden @lg:start-auto @lg:end-0 @lg:w-90"
+      className="absolute inset-x-0 top-full z-30 mt-2 flex max-h-[calc(100dvh-6rem-env(safe-area-inset-top)-env(safe-area-inset-bottom))] flex-col overflow-hidden lg:@max-lg:-inset-x-2 lg:@lg:start-auto lg:@lg:w-90"
       data-blocking-overlay=""
       data-search-dropdown-content={id}
       id={id}

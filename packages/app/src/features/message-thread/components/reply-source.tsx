@@ -1,20 +1,20 @@
 "use client";
 
-import {
-  ArrowUpRight01Icon,
-  SquareLock01Icon,
-} from "@hugeicons/core-free-icons";
+import { ArrowUpRight01Icon } from "@hugeicons/core-free-icons";
 import { splitQuotedText } from "@quieter/app/features/message-thread/domain/mail-html";
 import type { MessageListItem } from "@quieter/app/lib/mail";
 import type { ComposeDraftAnchor } from "@quieter/mail/compose/schema";
-import { extractMessageIds } from "@quieter/mail/message-id";
-import { getMailConversationFolder } from "@quieter/mail/messages";
+import {
+  getLatestConversationMessageId,
+  isIncomingConversationMessage,
+} from "@quieter/mail/messages";
 import {
   formatMessageDate,
   formatMessageListDate,
   parseSender,
 } from "@quieter/mail/thread-list";
 import { Button } from "@quieter/ui/button";
+import { useDateTimePreferences } from "@quieter/ui/date-time-preferences";
 import { Icon } from "@quieter/ui/icon";
 import {
   Popover,
@@ -33,52 +33,61 @@ export const ReplySource = ({
   messages: readonly MessageListItem[];
   verificationCodes: readonly { messageId: string }[];
 }) => {
-  const target = messages.at(-1);
+  const { timeFormat } = useDateTimePreferences();
   if (
     !anchor ||
     anchor.seededBy === "forward" ||
-    target?.id !== anchor.sourceMessageId ||
-    target.threadId !== anchor.sourceThreadId
+    anchor.sourceMessageId !== getLatestConversationMessageId(messages)
   ) {
     return null;
   }
 
-  const parentId =
-    extractMessageIds(target.inReplyTo)[0] ??
-    extractMessageIds(target.references).at(-1);
-  const source = parentId
-    ? messages.findLast(
-        (message) => message.messageHeaderId?.trim() === parentId
-      )
-    : messages.at(-2);
-  if (
-    !source?.bodyText ||
-    source.threadId !== target.threadId ||
-    source.id === target.id ||
-    getMailConversationFolder(source) !== "active" ||
-    source.scheduledSend ||
-    source.otpToken ||
-    verificationCodes.some((code) => code.messageId === source.id)
-  ) {
+  const target = messages.find(
+    (message) =>
+      message.id === anchor.sourceMessageId &&
+      message.threadId === anchor.sourceThreadId
+  );
+  if (!target || !isIncomingConversationMessage(target)) {
+    return null;
+  }
+  const correspondent = parseSender(target.from).email;
+  if (!correspondent) {
+    return null;
+  }
+  const earlier = messages.flatMap((message) => {
+    if (
+      message.id === target.id ||
+      message.threadId !== target.threadId ||
+      !isIncomingConversationMessage(message) ||
+      message.scheduledSend ||
+      message.otpToken ||
+      verificationCodes.some((code) => code.messageId === message.id) ||
+      parseSender(message.from).email !== correspondent ||
+      !message.bodyText
+    ) {
+      return [];
+    }
+    const body = splitQuotedText(message.bodyText, {
+      preserveQuoteOnly: false,
+    }).body.trim();
+    return body && !body.startsWith(">") ? [{ ...message, body }] : [];
+  });
+  const sourceId = getLatestConversationMessageId(earlier);
+  const source = earlier.find((message) => message.id === sourceId);
+  if (!source) {
     return null;
   }
 
-  const body = splitQuotedText(source.bodyText).body.trim();
+  const { body } = source;
   const sender = parseSender(source.from);
-  if (!sender.display || !body || body.startsWith(">")) {
-    return null;
-  }
-  const date = formatMessageListDate(source);
+  const date = formatMessageListDate(source, undefined, timeFormat);
 
   return (
     <aside
       aria-label="Earlier in this conversation"
-      className="mt-4 flex min-w-0 flex-col items-start gap-2 border-s-2 border-q-cyan-fg ps-3.5 @6xl:absolute @6xl:start-full @6xl:top-1/2 @6xl:ms-8 @6xl:mt-0 @6xl:w-46 @7xl:ms-10 @7xl:w-58"
+      className="mt-4 flex min-w-0 flex-col items-start gap-2 border-s-2 border-q-cyan-fg ps-3.5 @6xl:absolute @6xl:start-full @6xl:top-6 @6xl:ms-6 @6xl:mt-0 @6xl:w-42 @7xl:ms-10 @7xl:w-58"
     >
-      <div className="flex items-center gap-1.5">
-        <Icon icon={SquareLock01Icon} size={12} />
-        <Text size="micro">Only you see this</Text>
-      </div>
+      <Text size="micro">Earlier in this conversation</Text>
       <blockquote
         className="line-clamp-4 text-body-sm wrap-anywhere"
         dir="auto"
@@ -90,9 +99,7 @@ export const ReplySource = ({
           render={<Button className="max-w-full" size="text" variant="ghost" />}
         >
           <span className="sr-only">View earlier message from </span>
-          <bdi className="truncate">
-            {sender.name || sender.email || sender.display}
-          </bdi>
+          <bdi className="truncate">{sender.name || sender.email}</bdi>
           {date && <span>{date}</span>}
           <Icon icon={ArrowUpRight01Icon} size={12} />
         </PopoverTrigger>
@@ -102,7 +109,7 @@ export const ReplySource = ({
           </PopoverTitle>
           {date && (
             <Text size="caption" tone="muted">
-              {formatMessageDate(source, "full")}
+              {formatMessageDate(source, "full", timeFormat)}
             </Text>
           )}
           <Text

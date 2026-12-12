@@ -132,7 +132,10 @@ export type ComposeHeldReceipt = Pick<
   restoredDraftId: string | null;
 };
 
-export type ConfirmComposeSend = (outcome: "scheduled" | "sent") => void;
+export type ConfirmComposeSend = (
+  outcome: "scheduled" | "sent" | "held",
+  anchor: ComposeDraftState["draftAnchor"]
+) => undefined | (() => void);
 
 type HeldTask = {
   mailboxId: string;
@@ -694,7 +697,7 @@ export const useComposeDialogController = ({
     scheduleSucceededRef.current = true;
     closeDialog();
     if (scheduled.status === "scheduled" || scheduled.status === "sent") {
-      onSendConfirmed?.(scheduled.status);
+      onSendConfirmed?.(scheduled.status, message.draftAnchor);
     }
     const action = {
       label: "Review message",
@@ -918,7 +921,7 @@ export const useComposeDialogController = ({
 
     if (isCurrentComposeAction(action)) {
       closeDialog();
-      onSendConfirmed?.("sent");
+      onSendConfirmed?.("sent", message.draftAnchor);
     }
 
     if (message.draftId !== undefined && message.draftId !== "") {
@@ -943,6 +946,8 @@ export const useComposeDialogController = ({
       await Promise.all([
         refreshCachedMailboxQueries(queryClient, mailboxId ?? "", "drafts"),
         refreshCachedMailboxQueries(queryClient, mailboxId ?? "", "sent"),
+        message.draftAnchor &&
+          refreshCachedMailboxQueries(queryClient, mailboxId ?? "", "inbox"),
         refreshThread(message),
       ]);
     } catch (error) {
@@ -1081,47 +1086,54 @@ export const useComposeDialogController = ({
         receipt.draftId !== activeDraftRef.current.localId ||
         receipt.draftRevision < restoredDraftRevisionRef.current
       ) {
-        return;
+        return null;
       }
-      if (receipt.status === "sent") {
+      if (receipt.status === "sent" || receipt.status === "held") {
         draftClosedRef.current = true;
         void recovery.complete(activeDraftRef.current);
         clearComposeDraftRuntimeFiles(runtimeDraftRef.current);
         setState((currentState) => ({ ...currentState, open: false }));
         onClose?.();
-      } else {
-        const draft = {
-          ...activeDraftRef.current,
-          assistantUnsaved: matchesRevision
-            ? false
-            : activeDraftRef.current.assistantUnsaved,
-          attachments: activeDraftRef.current.attachments.map((asset) => {
-            const saved = receipt.attachments?.find(
-              (candidate) => candidate.id === asset.id
-            );
-            return saved
-              ? { ...saved, name: matchesRevision ? saved.name : asset.name }
-              : asset;
-          }),
-          baseRevision: receipt.baseRevision,
-          draftId: receipt.providerDraftId,
-          inlineImages: activeDraftRef.current.inlineImages.map(
-            (asset) =>
-              receipt.inlineImages?.find((saved) => saved.id === asset.id) ??
-              asset
-          ),
-          lastSavedAt: Date.now(),
-          messageId: receipt.messageId,
-          saveStatus: matchesRevision ? ("saved" as const) : ("idle" as const),
-        };
-        setDraft(draft);
-        if (matchesRevision) {
-          lastSavedDraftRef.current = buildDraftFromForm(form.state.values);
-          needsSaveRef.current = false;
-          recoveredChangesRef.current = false;
-        }
-        recovery.checkpoint();
+        return (
+          onSendConfirmed?.(
+            receipt.status,
+            activeDraftRef.current.draftAnchor
+          ) ?? null
+        );
       }
+      const draft = {
+        ...activeDraftRef.current,
+        assistantUnsaved: matchesRevision
+          ? false
+          : activeDraftRef.current.assistantUnsaved,
+        attachments: activeDraftRef.current.attachments.map((asset) => {
+          const saved = receipt.attachments?.find(
+            (candidate) => candidate.id === asset.id
+          );
+          return saved
+            ? { ...saved, name: matchesRevision ? saved.name : asset.name }
+            : asset;
+        }),
+        baseRevision: receipt.baseRevision,
+        draftId: receipt.providerDraftId,
+        inlineImages: activeDraftRef.current.inlineImages.map(
+          (asset) =>
+            receipt.inlineImages?.find((saved) => saved.id === asset.id) ??
+            asset
+        ),
+        lastSavedAt: Date.now(),
+        messageId: receipt.messageId,
+        saveStatus: matchesRevision ? ("saved" as const) : ("idle" as const),
+      };
+      setDraft(draft);
+      if (matchesRevision) {
+        lastSavedDraftRef.current = buildDraftFromForm(form.state.values);
+        needsSaveRef.current = false;
+        recoveredChangesRef.current = false;
+      }
+      recovery.checkpoint();
+
+      return null;
     }
   );
 
@@ -1536,6 +1548,64 @@ export const useComposeDialogController = ({
     subscribe: (onChange) => form.store.subscribe(onChange),
   });
 
+  const prepareForDeparture = async (reason: "navigation" | "placement") => {
+    if (
+      reason === "placement" &&
+      !persistDrafts &&
+      userEditedDraftRef.current &&
+      hasComposeDraftContent(
+        buildDraftFromForm(form.state.values),
+        replyOrForwardSeed.current
+      )
+    ) {
+      return false;
+    }
+    if (
+      activeDraftRef.current.saveStatus === "sending" ||
+      finishingRef.current
+    ) {
+      return false;
+    }
+    const action = captureComposeAction();
+    finishingActionRef.current = action;
+    finishingRef.current = true;
+    setState((current) => ({ ...current, isFinishing: true }));
+    try {
+      if (
+        activeDraftRef.current.sendUncertain === true ||
+        activeDraftRef.current.assistantUnsaved === true
+      ) {
+        navigationCleanupRef.current = false;
+        if (!isServerOwnedHold()) {
+          recovery.checkpoint();
+        }
+        return reason === "navigation";
+      }
+      if (!(await prepareToLeaveDraft(action))) {
+        if (finishingActionRef.current === action) {
+          navigationCleanupRef.current = false;
+        }
+        if (
+          isCurrentComposeAction(action, {
+            allowNewerEdits: true,
+            allowUncertain: true,
+          })
+        ) {
+          recovery.checkpoint();
+        }
+        return false;
+      }
+      if (reason === "placement") {
+        closeDialog();
+      } else {
+        navigationCleanupRef.current = true;
+      }
+      return true;
+    } finally {
+      finishComposeAction(action);
+    }
+  };
+
   useMailboxNavigationBlocker({
     enableBeforeUnload: () => {
       if (
@@ -1593,46 +1663,7 @@ export const useComposeDialogController = ({
         navigationCleanupRef.current = false;
         return false;
       }
-      if (
-        activeDraftRef.current.saveStatus === "sending" ||
-        finishingRef.current
-      ) {
-        return true;
-      }
-      const action = captureComposeAction();
-      finishingActionRef.current = action;
-      finishingRef.current = true;
-      setState((current) => ({ ...current, isFinishing: true }));
-      try {
-        if (
-          activeDraftRef.current.sendUncertain === true ||
-          activeDraftRef.current.assistantUnsaved === true
-        ) {
-          navigationCleanupRef.current = false;
-          if (!isServerOwnedHold()) {
-            recovery.checkpoint();
-          }
-          return false;
-        }
-        if (!(await prepareToLeaveDraft(action))) {
-          if (finishingActionRef.current === action) {
-            navigationCleanupRef.current = false;
-          }
-          if (
-            isCurrentComposeAction(action, {
-              allowNewerEdits: true,
-              allowUncertain: true,
-            })
-          ) {
-            recovery.checkpoint();
-          }
-          return true;
-        }
-        navigationCleanupRef.current = true;
-        return false;
-      } finally {
-        finishComposeAction(action);
-      }
+      return !(await prepareForDeparture("navigation"));
     },
   });
 
@@ -1883,12 +1914,16 @@ export const useComposeDialogController = ({
                 : undefined,
             mailboxId: task.mailboxId,
             onRestore: onRestoreUndoneSend,
+            onReverted: onSendConfirmed?.(
+              terminal.kind === "held" ? "held" : "sent",
+              draft.draftAnchor
+            ),
             onReview: (id) => {
               onReviewScheduled?.(task.mailboxId, id);
             },
-            onSendConfirmed,
             queryClient,
             remainingMs: terminal.kind === "held" ? terminal.remainingMs : 0,
+            reply: !!draft.draftAnchor,
             sendOperationId: task.sendOperationId,
             status: terminal.kind === "held" ? terminal.status : "accepted",
           });
@@ -1897,6 +1932,9 @@ export const useComposeDialogController = ({
             terminal.kind === "accepted"
               ? refreshCachedMailboxQueries(queryClient, task.mailboxId, "sent")
               : undefined,
+            terminal.kind === "accepted" &&
+              draft.draftAnchor &&
+              refreshCachedMailboxQueries(queryClient, task.mailboxId, "inbox"),
             queryClient.invalidateQueries({
               queryKey: orpc.scheduledSends.list.queryOptions({
                 input: { mailboxId: task.mailboxId },
@@ -2184,12 +2222,14 @@ export const useComposeDialogController = ({
       }
       if (delivery.status === "sent") {
         closeDialog();
-        onSendConfirmed?.("sent");
+        onSendConfirmed?.("sent", draft.draftAnchor);
         toast.success("Message sent.");
         try {
           await Promise.all([
             refreshCachedMailboxQueries(queryClient, mailboxId, "drafts"),
             refreshCachedMailboxQueries(queryClient, mailboxId, "sent"),
+            draft.draftAnchor &&
+              refreshCachedMailboxQueries(queryClient, mailboxId, "inbox"),
             refreshThread(draft),
           ]);
         } catch (error) {
@@ -2370,8 +2410,9 @@ export const useComposeDialogController = ({
         const matchesRevision =
           receipt.draftRevision === draftRevisionRef.current;
         if (receipt.status === "draft_saved" || matchesRevision) {
-          applyAssistantReceipt(receipt, matchesRevision);
+          return applyAssistantReceipt(receipt, matchesRevision);
         }
+        return null;
       },
       edit: (values: Partial<ComposeFormValues>, expectedRevision: number) => {
         if (
@@ -2936,6 +2977,7 @@ export const useComposeDialogController = ({
     handleScheduleMessage,
     handleUserDraftChange,
     heldSendQuery,
+    prepareForDeparture,
     prepareSenderSwitch,
     removeAttachment,
     renameAttachment,

@@ -56,11 +56,7 @@ import {
   ToolbarGroup,
   ToolbarSeparator,
 } from "@quieter/ui/toolbar";
-import {
-  createNodeFromContent,
-  Extension,
-  getHTMLFromFragment,
-} from "@tiptap/core";
+import { createNodeFromContent, getHTMLFromFragment } from "@tiptap/core";
 import type { Editor, Range } from "@tiptap/core";
 import { FileHandler } from "@tiptap/extension-file-handler";
 import { Link } from "@tiptap/extension-link";
@@ -85,24 +81,14 @@ import type { ReactNode, Ref } from "react";
 
 import { ComposeImage } from "../domain/compose-image";
 import {
+  ComposeQuote,
+  hiddenQuoteKey,
+} from "../domain/compose-quote-extension";
+import {
   isSnippetFieldSelected,
   selectNextSnippetField,
   SnippetFields,
 } from "../domain/inline-snippet-fields";
-
-const ComposeQuote = Extension.create({
-  addGlobalAttributes() {
-    return [
-      {
-        attributes: {
-          "data-compose-quote": { default: null },
-        },
-        types: ["paragraph", "blockquote"],
-      },
-    ];
-  },
-  name: "composeQuote",
-});
 
 const EMPTY_SNIPPETS: NonNullable<ComposeEditorProps["snippets"]> = [];
 
@@ -116,6 +102,7 @@ type ComposeEditorProps = {
   onReadyChange?: (ready: boolean) => void;
   onInlineImageFiles?: (files: File[]) => void | Promise<void>;
   placeholder?: string;
+  quotedContentHidden?: boolean;
   snippets?: (ComposeSnippetContent & { id: string; name: string })[];
   snippetStatus?: string;
   onCreateSnippet?: (content: ComposeSnippetContent) => void;
@@ -185,6 +172,7 @@ export const ComposeEditor = ({
   onReadyChange,
   onInlineImageFiles,
   placeholder = "Write your message, or type / for commands…",
+  quotedContentHidden = false,
   snippets = EMPTY_SNIPPETS,
   snippetStatus,
   onCreateSnippet,
@@ -418,6 +406,20 @@ export const ComposeEditor = ({
       emitUpdate: false,
     });
   }, [editor, html]);
+
+  useEffect(() => {
+    if (
+      !editor ||
+      hiddenQuoteKey.getState(editor.state) === quotedContentHidden
+    ) {
+      return;
+    }
+    editor.view.dispatch(
+      editor.state.tr
+        .setMeta(hiddenQuoteKey, quotedContentHidden)
+        .setMeta("skipTrailingNode", true)
+    );
+  }, [editor, quotedContentHidden]);
 
   useEffect((): (() => void) | undefined => {
     if (!editor || !onReadyChange) {

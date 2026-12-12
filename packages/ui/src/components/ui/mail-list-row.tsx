@@ -25,8 +25,8 @@ export const mailListRowFrameVariants = cva(
         stacked: "",
       },
       lines: {
-        result: "lg:h-22",
-        resultWithFile: "lg:h-32",
+        result: "lg:h-22 lg:[--avatar-cell-height:--spacing(14)]",
+        resultWithFile: "lg:h-32 lg:[--avatar-cell-height:--spacing(14)]",
         three: "h-21",
         two: "",
       },
@@ -35,12 +35,11 @@ export const mailListRowFrameVariants = cva(
 );
 
 export const mailListRowSelectionCellVariants = cva(
-  "relative z-20 ms-4.75 flex h-full shrink-0 items-center justify-center lg:ms-6.75",
+  "relative z-20 ms-4.75 flex h-[var(--avatar-cell-height,100%)] shrink-0 items-center justify-center lg:ms-6.75",
   {
     defaultVariants: { layout: "stacked" },
     variants: {
       layout: { adaptive: "lg:@3xl:ms-9.5", stacked: "" },
-      search: { true: "lg:h-14" },
     },
   }
 );
@@ -72,7 +71,7 @@ export const mailListRowParts = {
     "group/swipe relative isolate touch-pan-y touch-pinch-zoom overflow-clip rounded-xl",
   trigger: `${rowTriggerClassName} before:inset-y-1`,
   unreadIndicator:
-    "pointer-events-none absolute top-1/2 left-0 z-20 h-6 w-1 -translate-y-1/2 rounded-r-full bg-primary lg:left-4 lg:size-1.5 lg:rounded-full lg:@3xl:left-7",
+    "pointer-events-none absolute top-[calc(var(--avatar-cell-height,100%)/2)] left-0 z-20 h-6 w-1 -translate-y-1/2 rounded-r-full bg-primary lg:left-4 lg:size-1.5 lg:rounded-full lg:@3xl:left-7",
   viewport:
     "min-h-0 flex-1 overflow-x-hidden overflow-y-auto pb-[max(1rem,env(safe-area-inset-bottom))] contain-strict outline-none focus-visible:outline-1 focus-visible:-outline-offset-1 focus-visible:outline-ring/40",
 } as const;

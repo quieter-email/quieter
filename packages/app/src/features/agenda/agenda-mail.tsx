@@ -29,7 +29,7 @@ export const AgendaMail = ({
   const complete = !more && !mailFailed && !loadingMail && !mail.isRefreshing;
   const refresh = async () => {
     try {
-      await mail.refreshMessages();
+      await day.refreshMail();
     } catch (error) {
       toastError(error, { boundary: "agenda-mail-refresh" });
     }
@@ -44,7 +44,7 @@ export const AgendaMail = ({
     <div className="min-w-0 space-y-7">
       <section>
         <div className="mb-2 flex min-h-8 items-center justify-between gap-3">
-          <Text as="h2" size="lg" weight="medium">
+          <Text as="h2" size="body" weight="medium">
             Needs a reply{" "}
             {replies.length > 0
               ? `(${replies.length}${more ? "+" : ""})`
@@ -109,7 +109,7 @@ export const AgendaMail = ({
                   size="sm"
                 />
                 <span className="grid min-w-0 flex-1 gap-0.5">
-                  <Text as="span" truncate weight="normal">
+                  <Text as="span" size="sm" truncate weight="normal">
                     {subject}
                   </Text>
                   <Text
@@ -154,7 +154,7 @@ export const AgendaMail = ({
       </section>
       <section>
         <div className="mb-1.5 flex min-h-8 items-center justify-between gap-3">
-          <Text as="h2" size="lg" weight="medium">
+          <Text as="h2" size="body" weight="medium">
             Other mail
           </Text>
           <Button onClick={onSelectInbox} size="text" variant="ghost">

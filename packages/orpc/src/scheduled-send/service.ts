@@ -539,6 +539,15 @@ const createScheduledSendWithinLock = async (
           rawObjectBucket: rawObject.bucket,
           rawObjectKey: rawObject.key,
           rawObjectProvider: rawObject.provider,
+          replySourceMessageId:
+            (payload.draftAnchor?.seededBy === "reply" ||
+              payload.draftAnchor?.seededBy === "reply-all") &&
+            payload.draftAnchor.sourceThreadId.trim() !== "" &&
+            (!payload.replyContext ||
+              payload.replyContext.threadId ===
+                payload.draftAnchor.sourceThreadId)
+              ? payload.draftAnchor.sourceMessageId.trim() || null
+              : null,
           requestHash,
           sendAt,
           sendOperationId,
@@ -702,7 +711,10 @@ export const listScheduledSends = async (scope: {
     .from(scheduledMailSend)
     .where(scheduledSendsFilter(scope))
     .orderBy(asc(scheduledMailSend.sendAt), asc(scheduledMailSend.id));
-  return rows.map(toSummary);
+  return rows.map((row) => ({
+    ...toSummary(row),
+    replySourceMessageId: row.replySourceMessageId,
+  }));
 };
 
 export const countScheduledSends = async (scope: {

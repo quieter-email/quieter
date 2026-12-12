@@ -13,6 +13,7 @@ import { createRoot } from "react-dom/client";
 
 import "@quieter/app/styles.css";
 import "@quieter/app/product-radius.css";
+import "@quieter/ui/fonts-swap.css";
 
 const rootRoute = createRootRoute();
 const catalogRoute = createRoute({

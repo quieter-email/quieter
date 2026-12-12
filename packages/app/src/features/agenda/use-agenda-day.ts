@@ -3,6 +3,7 @@ import {
   compareReminderDueOrder,
   reminderListOptions,
 } from "@quieter/app/features/reminders/reminder-query";
+import { refreshLoadedMessagesPages } from "@quieter/app/lib/mail/inbox-query/sync";
 import { usePreviewPersona } from "@quieter/app/lib/preview-personas";
 import { inboxRouteApi } from "@quieter/app/lib/route-apis";
 import {
@@ -10,7 +11,7 @@ import {
   getZonedDateTimeFields,
 } from "@quieter/calendar/time";
 import { useDateTimePreferences } from "@quieter/ui/date-time-preferences";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useMemo, useState } from "react";
 
 import { useCalendarData } from "../calendar/components/use-calendar-data";
@@ -21,9 +22,11 @@ import {
 } from "../calendar/domain/calendar-preferences";
 import { getCalendarSchedule } from "../calendar/domain/calendar-schedule";
 import { getAgendaThreads } from "./agenda-replies";
+import type { ReplyStatus } from "./agenda-replies";
 
 export type AgendaSource = {
   selectedDate: string | null;
+  replyStatus: ReplyStatus;
   onSelectDate: (date: string | null) => void;
   canReply: boolean;
   demo: boolean;
@@ -38,9 +41,11 @@ export const useAgendaDay = ({
   mailboxId,
   mailboxProvider,
   selectedDate,
+  replyStatus,
   onSelectDate,
   userId,
 }: AgendaSource) => {
+  const client = useQueryClient();
   const preview = usePreviewPersona();
   const { timeFormat } = useDateTimePreferences();
   const zone = inboxRouteApi.useSearch({
@@ -124,6 +129,8 @@ export const useAgendaDay = ({
       return item.status === "active" && dueAt >= start && dueAt < end;
     })
     .toSorted(compareReminderDueOrder);
+  const searchQuery =
+    date === today ? "" : `after:${start / 1000 - 1} before:${end / 1000}`;
   const mail = useMailboxListController({
     activeMailbox: "inbox",
     inboxOnly: true,
@@ -132,38 +139,67 @@ export const useAgendaDay = ({
     mailboxId,
     mailboxProvider,
     messageId: null,
-    searchQuery:
-      date === today ? "" : `after:${start / 1000 - 1} before:${end / 1000}`,
+    searchQuery,
     threadId: null,
   });
   const threads = useMemo(() => {
     if (mail.isPlaceholderData) {
       return [];
     }
-    return getAgendaThreads(mail.paginationMessages, canReply).flatMap(
-      (row) => {
-        const onDay = row.timestamp >= start && row.timestamp < end;
-        return onDay || date === today ? [{ ...row, onDay }] : [];
-      }
-    );
+    return getAgendaThreads(
+      mail.paginationMessages,
+      canReply,
+      replyStatus.messageIds
+    ).flatMap((row) => {
+      const onDay = row.timestamp >= start && row.timestamp < end;
+      return onDay || date === today ? [{ ...row, onDay }] : [];
+    });
   }, [
     canReply,
     date,
     end,
     mail.paginationMessages,
     mail.isPlaceholderData,
+    replyStatus.messageIds,
     start,
     today,
   ]);
+  const missingActivity =
+    canReply &&
+    threads.some(({ thread }) => !thread.anchorMessage.threadLatestMessageId);
+  const mailFailed =
+    mail.listState.isError ||
+    !!mail.syncError ||
+    replyStatus.failed ||
+    missingActivity;
+  const refreshMail = async () => {
+    if (replyStatus.failed) {
+      await replyStatus.retry();
+    }
+    if (missingActivity) {
+      await refreshLoadedMessagesPages(
+        client,
+        mailboxId,
+        "inbox",
+        searchQuery,
+        {
+          preserveUnrefreshedPages: false,
+          prioritizeOverLiveSync: true,
+        }
+      );
+    } else if (mail.listState.isError || mail.syncError) {
+      await mail.refreshMessages();
+    }
+  };
   const replies = threads
-    .filter((row) => row.priority)
+    .filter((row) => row.priority && !replyStatus.pending && !mailFailed)
     .toSorted(
       (left, right) =>
         Number(right.thread.isImportant) - Number(left.thread.isImportant)
     );
   const other = threads.filter((row) => !row.priority);
-  const mailFailed = mail.listState.isError || !!mail.syncError;
   const loadingMail =
+    replyStatus.pending ||
     mail.isLoadingEmptyMessages ||
     mail.isPlaceholderData ||
     mail.listState.isFetchingNextPage;
@@ -193,6 +229,7 @@ export const useAgendaDay = ({
     mailFailed,
     now,
     other,
+    refreshMail,
     reminders,
     replies,
     setDate: onSelectDate,

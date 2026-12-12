@@ -1,12 +1,15 @@
 import { Search01Icon } from "@hugeicons/core-free-icons";
+import { useCharacterShortcutsEnabled } from "@quieter/app/features/settings/domain/shortcut-hints-setting";
 import { toastError } from "@quieter/app/lib/error-toast";
 import type { CalendarEventRef } from "@quieter/calendar";
 import { Button } from "@quieter/ui/button";
 import { Icon } from "@quieter/ui/icon";
 import { Input } from "@quieter/ui/input";
+import { Kbd } from "@quieter/ui/kbd";
 import { Popover, PopoverContent, PopoverTrigger } from "@quieter/ui/popover";
 import { Text } from "@quieter/ui/text";
-import { useState } from "react";
+import { useImperativeHandle, useRef, useState } from "react";
+import type { RefObject } from "react";
 
 import { matchesCalendarEvent } from "../calendar/domain/calendar-schedule";
 import type { AgendaDay } from "./use-agenda-day";
@@ -15,12 +18,25 @@ export const AgendaSearch = ({
   day,
   onOpenCalendar,
   onSearchMail,
+  searchHandle,
 }: {
   day: AgendaDay;
+  searchHandle?: RefObject<(() => void) | null>;
   onOpenCalendar: (date: string, event?: CalendarEventRef) => void;
   onSearchMail: (query: string) => Promise<void>;
 }) => {
   const [query, setQuery] = useState("");
+  const [open, setOpen] = useState(false);
+  const inputRef = useRef<HTMLInputElement>(null);
+  const characterShortcuts = useCharacterShortcutsEnabled();
+  useImperativeHandle(
+    searchHandle,
+    () => () => {
+      setOpen(true);
+      inputRef.current?.focus();
+    },
+    []
+  );
   const term = query.trim();
   const searchMail = async () => {
     try {
@@ -33,13 +49,18 @@ export const AgendaSearch = ({
     ? day.events.filter(({ event }) => matchesCalendarEvent(event, term))
     : day.events;
   return (
-    <Popover>
+    <Popover onOpenChange={setOpen} open={open}>
       <PopoverTrigger
         render={<Button className="ms-auto" size="sm" variant="secondary" />}
       >
         <Icon icon={Search01Icon} /> Search mail and events
+        {characterShortcuts && searchHandle ? (
+          <Kbd aria-hidden className="ms-1" size="sm">
+            /
+          </Kbd>
+        ) : null}
       </PopoverTrigger>
-      <PopoverContent align="end" size="sm" scrollable>
+      <PopoverContent align="end" initialFocus={inputRef} size="sm" scrollable>
         <form
           className="space-y-2"
           onSubmit={(event) => {
@@ -53,6 +74,7 @@ export const AgendaSearch = ({
               setQuery(event.target.value);
             }}
             placeholder="Search mail and events"
+            ref={inputRef}
             size="sm"
             type="search"
             value={query}

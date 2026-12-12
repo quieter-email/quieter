@@ -48,7 +48,7 @@ export const ComposeWorkspaceHeader = ({
           onClick={() => {
             closeAction.onClick();
           }}
-          size="icon"
+          size="icon-sm"
           type="button"
           variant="ghost"
         >

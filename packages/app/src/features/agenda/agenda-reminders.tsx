@@ -136,7 +136,7 @@ export const AgendaReminders = ({
   return (
     <section>
       <div className="mb-1.5 flex min-h-8 items-center justify-between">
-        <Text as="h2" size="lg" weight="medium">
+        <Text as="h2" size="body" weight="medium">
           Reminders
         </Text>
         <IconButtonTooltip label="Add reminder">

@@ -5,11 +5,9 @@ import { Text } from "@quieter/ui/text";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@quieter/ui/tooltip";
 
 export const ReminderRowTime = ({
-  compact = false,
   reminder,
   now,
 }: {
-  compact?: boolean;
   reminder: Reminder;
   now: number;
 }) => {
@@ -31,14 +29,7 @@ export const ReminderRowTime = ({
     timeZone: reminder.timeZone,
   }).format(new Date(reminder.dueAt));
   let label = time;
-  if (compact && dueDay !== today) {
-    label = new Intl.DateTimeFormat(undefined, {
-      day: "numeric",
-      month: "short",
-      timeZone: reminder.timeZone,
-      weekday: "short",
-    }).format(new Date(reminder.dueAt));
-  } else if (dueDay === day.toISOString().slice(0, 10)) {
+  if (dueDay === day.toISOString().slice(0, 10)) {
     label = `Tomorrow ${time}`;
   } else if (dueDay !== today) {
     label = `${new Intl.DateTimeFormat(undefined, { day: "numeric", month: "short", timeZone: reminder.timeZone }).format(new Date(reminder.dueAt))}, ${time}`;
@@ -46,11 +37,8 @@ export const ReminderRowTime = ({
   return (
     <Tooltip>
       <TooltipTrigger render={<time dateTime={reminder.dueAt} />}>
-        <Text as="span" size={compact ? "micro" : "caption"} tone="muted">
+        <Text as="span" size="caption" tone="muted">
           {label}
-          {compact && dueDay !== today ? (
-            <span className="block text-end xl:sr-only"> {time}</span>
-          ) : null}
         </Text>
       </TooltipTrigger>
       <TooltipContent>

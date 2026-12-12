@@ -35,6 +35,8 @@ import * as Sentry from "@sentry/react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
 
+import { MailSearchHighlight } from "../../message-list/components/mail-search-highlight";
+
 export type MessageBodyLoadState =
   | { kind: "ready" }
   | { kind: "loading" }
@@ -560,10 +562,14 @@ const LinkifiedText = ({ segments }: { segments: LinkifiedTextSegment[] }) =>
         rel="noopener noreferrer"
         target={segment.href.startsWith("mailto:") ? undefined : "_blank"}
       >
-        {segment.value}
+        <MailSearchHighlight field="content" text={segment.value} />
       </a>
     ) : (
-      <span key={`text:${segment.value}`}>{segment.value}</span>
+      <MailSearchHighlight
+        field="content"
+        key={`text:${segment.value}`}
+        text={segment.value}
+      />
     )
   );
 
