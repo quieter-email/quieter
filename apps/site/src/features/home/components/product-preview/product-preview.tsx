@@ -20,7 +20,7 @@ const previews = {
   calendar: {
     alt: "A day in Calendar with a focus block and a catch-up with Maya.",
     desktop: { height: 418, src: calendarDesktop, width: 530 },
-    mobile: { height: 431, src: calendarMobile, width: 374 },
+    mobile: { height: 449, src: calendarMobile, width: 374 },
   },
   compose: {
     alt: "A draft to Mara confirming a print run of 1,200 copies.",

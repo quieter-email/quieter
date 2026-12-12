@@ -16,8 +16,7 @@
     --canvas: oklch(0.962 0.004 264);
     --panel: white;
     --section: oklch(0.973 0.003 264);
-    --selection: color-mix(in srgb, var(--panel), var(--primary) 9%);
+    --selection: color-mix(in srgb, var(--canvas), var(--primary) 12%);
     --muted-fg: oklch(0.48 0.01 264);
-    --secondary: var(--section);
   }
 }

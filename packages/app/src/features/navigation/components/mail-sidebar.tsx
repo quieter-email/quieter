@@ -279,6 +279,7 @@ const SidebarInboxSection = ({
         <SidebarMailboxNavItem
           active={isSnippetMailbox}
           aria-current={isSnippetMailbox ? "page" : undefined}
+          entry={{ icon: NoteEditIcon, label: "Snippets" }}
           mailboxSearch={{
             mailbox: "snippets",
             mailboxId: selectedMailboxId,
@@ -294,7 +295,6 @@ const SidebarInboxSection = ({
           type="button"
           variant="ghost"
         >
-          <Icon tone="default" icon={NoteEditIcon} />
           Snippets
         </SidebarMailboxNavItem>
       ),
@@ -309,6 +309,7 @@ const SidebarInboxSection = ({
               <SidebarMailboxNavItem
                 active={selectedView === "rules"}
                 aria-current={selectedView === "rules" ? "page" : undefined}
+                entry={{ icon: Sorting05Icon, label: "Organize mailbox" }}
                 mailboxSearch={{
                   mailbox: "inbox",
                   mailboxId: selectedMailboxId,
@@ -324,7 +325,6 @@ const SidebarInboxSection = ({
                 type="button"
                 variant="ghost"
               >
-                <Icon aria-hidden tone="default" icon={Sorting05Icon} />
                 Organize mailbox
               </SidebarMailboxNavItem>
             ),
@@ -347,6 +347,7 @@ const SidebarInboxSection = ({
                     ? "page"
                     : undefined
                 }
+                entry={{ icon: FlashIcon, label: "Actions" }}
                 mailboxSearch={{
                   mailbox: "inbox",
                   mailboxId: selectedMailboxId,
@@ -362,7 +363,6 @@ const SidebarInboxSection = ({
                 type="button"
                 variant="ghost"
               >
-                <Icon aria-hidden tone="default" icon={FlashIcon} />
                 Actions
               </SidebarMailboxNavItem>
             ),

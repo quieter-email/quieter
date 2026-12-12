@@ -33,7 +33,7 @@ const CalendarChevron = ({ className, orientation = "left" }: ChevronProps) => (
 );
 
 const calendarNavButtonVariants = cva(
-  "absolute top-0.5 inline-flex size-7 shrink-0 items-center justify-center rounded-md bg-transparent p-0 text-muted-fg transition-transform duration-100 ease-out select-none hover:bg-muted hover:text-fg focus-visible:ring-1 focus-visible:ring-ring focus-visible:outline-hidden active:scale-[0.97] active:bg-control-active disabled:pointer-events-none disabled:opacity-50 motion-reduce:transition-none motion-reduce:active:scale-100 [&_svg]:pointer-events-none [&_svg]:size-3.5 [&_svg]:shrink-0",
+  "focus-inset absolute top-0.5 inline-flex size-7 shrink-0 items-center justify-center rounded-md bg-transparent p-0 text-muted-fg transition-transform duration-100 ease-out select-none hover:bg-muted hover:text-fg focus-visible:ring-1 focus-visible:ring-ring focus-visible:outline-hidden active:scale-[0.97] active:bg-control-active disabled:pointer-events-none disabled:opacity-50 motion-reduce:transition-none motion-reduce:active:scale-100 [&_svg]:pointer-events-none [&_svg]:size-3.5 [&_svg]:shrink-0",
   {
     compoundVariants: [
       { button: "previous", className: "left-0", navPlacement: "around" },
@@ -164,7 +164,7 @@ export const Calendar = ({
       modifiersClassNames={{
         // The band bleeds into the grid gap so highlighted days read as one continuous row.
         highlightedRange:
-          "relative isolate before:absolute before:inset-y-0 before:-inset-x-px before:-z-10 before:bg-muted",
+          "relative isolate before:absolute before:inset-y-0 before:-inset-x-px before:-z-10 before:bg-selection",
         highlightedRangeEnd: "before:end-0 before:rounded-e-md",
         highlightedRangeStart: "before:start-0 before:rounded-s-md",
         ...modifiersClassNames,

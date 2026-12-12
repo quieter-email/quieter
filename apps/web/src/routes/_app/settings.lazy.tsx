@@ -2,7 +2,6 @@ import { DashboardSquare01Icon } from "@hugeicons/core-free-icons";
 import { SidebarNavItem } from "@quieter/app/features/navigation/components/sidebar-nav-item";
 import { SettingsScreen } from "@quieter/app/features/settings/components/settings-screen";
 import { orpc } from "@quieter/app/lib/orpc";
-import { Icon } from "@quieter/ui/icon";
 import { useQuery } from "@tanstack/react-query";
 import { createLazyFileRoute, Link } from "@tanstack/react-router";
 
@@ -17,16 +16,13 @@ const OperationsNavigation = ({
   }
   return (
     <SidebarNavItem
-      className="justify-start text-left"
+      entry={{ icon: DashboardSquare01Icon, label: "Operations" }}
       nativeButton={false}
       onClick={onRequestClose}
       render={<Link to="/operations" />}
       // oxlint-disable-next-line jsx-a11y/prefer-tag-over-role -- SidebarNavItem renders an anchor through its render slot.
       role="link"
-      size="sm"
-      variant="ghost"
     >
-      <Icon icon={DashboardSquare01Icon} tone="default" />
       Operations
     </SidebarNavItem>
   );
