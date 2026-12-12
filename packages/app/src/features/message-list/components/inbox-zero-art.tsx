@@ -74,9 +74,10 @@ const scenes = [
   {
     art: (
       <>
-        <path d="M15 97Q88 107 161 97" fill="none" />
+        <path data-tone="line" d="M15 97Q88 107 161 97" fill="none" />
         <g data-pigeon="">
           <path
+            data-tone="line"
             d="M74 88v12m14-11 2 11m-21 2q4-5 10 0m6 0q4-5 10 0"
             fill="none"
           />
@@ -96,7 +97,7 @@ const scenes = [
               d="M43 40c0-10 7-17 17-17 11 0 16 7 19 18 2 7 10 10 19 15"
               fill="none"
             />
-            <path d="M32 44 43 37l2 7Z" fill="currentColor" />
+            <path data-beak="" d="M32 44 43 37l2 7Z" fill="currentColor" />
             <path
               data-eye-closed=""
               d="M52 37q4 5 9 0"
@@ -152,7 +153,7 @@ const scenes = [
   {
     art: (
       <g data-hourglass="">
-        <path d="M56 27V101M120 27V101" strokeWidth="5" />
+        <path data-tone="line" d="M56 27V101M120 27V101" strokeWidth="5" />
         <path d="M64 26C63 49 73 52 84 62Q86 64 84 66C73 76 63 79 64 102H112C113 79 103 76 92 66Q90 64 92 62C103 52 113 49 112 26Z" />
         <path
           data-sand=""

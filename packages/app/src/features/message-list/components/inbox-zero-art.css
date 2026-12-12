@@ -14,14 +14,27 @@
 
 :where(.dark, [data-theme="dark"])
   [data-inbox-zero-art]:not(:where(.theme-light *)) {
+  color: color-mix(in oklab, var(--panel) 78%, var(--q-purple));
+  fill: color-mix(in oklab, var(--fg) 79%, var(--q-purple));
+
   [data-tone="shade"] {
-    fill: color-mix(in oklab, var(--q-blue) 20%, var(--panel));
+    fill: color-mix(in oklab, var(--muted-fg) 85%, var(--q-purple));
   }
   [data-tone="tint"] {
-    fill: color-mix(in oklab, var(--q-purple) 42%, var(--panel));
+    fill: color-mix(
+      in oklab,
+      color-mix(in oklab, var(--q-purple) 64%, var(--q-blue)) 78%,
+      var(--panel)
+    );
   }
   [data-tone="ink"] {
-    fill: color-mix(in oklab, var(--q-blue), var(--q-purple));
+    fill: color-mix(in oklab, var(--q-purple) 54%, var(--panel));
+  }
+  [data-tone="line"] {
+    stroke: color-mix(in oklab, var(--q-purple) 48%, var(--muted-fg));
+  }
+  [data-beak] {
+    fill: var(--muted-fg);
   }
 }
 
