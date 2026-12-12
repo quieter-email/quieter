@@ -947,6 +947,7 @@ export const useComposeDialogController = ({
         refreshCachedMailboxQueries(queryClient, mailboxId ?? "", "drafts"),
         refreshCachedMailboxQueries(queryClient, mailboxId ?? "", "sent"),
         message.draftAnchor &&
+          message.draftAnchor.seededBy !== "forward" &&
           refreshCachedMailboxQueries(queryClient, mailboxId ?? "", "inbox"),
         refreshThread(message),
       ]);
@@ -1906,6 +1907,8 @@ export const useComposeDialogController = ({
             return { kind: "complete" };
           }
           closeDialog(undefined, "completed");
+          const reply =
+            !!draft.draftAnchor && draft.draftAnchor.seededBy !== "forward";
           showHeldSendToast({
             canUndo: terminal.kind === "held" && terminal.canUndo,
             description:
@@ -1923,7 +1926,7 @@ export const useComposeDialogController = ({
             },
             queryClient,
             remainingMs: terminal.kind === "held" ? terminal.remainingMs : 0,
-            reply: !!draft.draftAnchor,
+            reply,
             sendOperationId: task.sendOperationId,
             status: terminal.kind === "held" ? terminal.status : "accepted",
           });
@@ -1933,7 +1936,7 @@ export const useComposeDialogController = ({
               ? refreshCachedMailboxQueries(queryClient, task.mailboxId, "sent")
               : undefined,
             terminal.kind === "accepted" &&
-              draft.draftAnchor &&
+              reply &&
               refreshCachedMailboxQueries(queryClient, task.mailboxId, "inbox"),
             queryClient.invalidateQueries({
               queryKey: orpc.scheduledSends.list.queryOptions({
@@ -2229,6 +2232,7 @@ export const useComposeDialogController = ({
             refreshCachedMailboxQueries(queryClient, mailboxId, "drafts"),
             refreshCachedMailboxQueries(queryClient, mailboxId, "sent"),
             draft.draftAnchor &&
+              draft.draftAnchor.seededBy !== "forward" &&
               refreshCachedMailboxQueries(queryClient, mailboxId, "inbox"),
             refreshThread(draft),
           ]);

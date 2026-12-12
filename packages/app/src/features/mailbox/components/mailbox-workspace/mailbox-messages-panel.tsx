@@ -161,7 +161,10 @@ export const MailboxMessagesPanel = ({
   }, [isMessageRouteOpen, selectedMessage, selectedThreadError]);
 
   useEffect(() => {
+    // The reply queue advances past a missing source. Rewriting the route to
+    // a surviving message here would race that navigation.
     if (
+      reader?.replyQueue !== true &&
       messageId !== null &&
       selectedThreadError === null &&
       selectedMessage !== null &&
@@ -175,7 +178,13 @@ export const MailboxMessagesPanel = ({
         { replace: true }
       );
     }
-  }, [messageId, selectedMessage, selectedThreadError, setMailboxSearch]);
+  }, [
+    messageId,
+    reader?.replyQueue,
+    selectedMessage,
+    selectedThreadError,
+    setMailboxSearch,
+  ]);
 
   const queue = reader?.queue;
   const position =

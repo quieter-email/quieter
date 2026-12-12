@@ -402,9 +402,13 @@ export const ComposeEditor = ({
     if (current === next) {
       return;
     }
-    editor.commands.setContent(next || "<p></p>", {
-      emitUpdate: false,
-    });
+    // The form can change the reply target. Undo must never restore its old quote
+    // independently of the recipients and attachments.
+    editor
+      .chain()
+      .setMeta("addToHistory", false)
+      .setContent(next || "<p></p>", { emitUpdate: false })
+      .run();
   }, [editor, html]);
 
   useEffect(() => {

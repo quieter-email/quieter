@@ -25,6 +25,7 @@ import { verificationCodesQueryOptions } from "@quieter/app/lib/mail/verificatio
 import { getMailboxesQueryKey } from "@quieter/app/lib/mailboxes-query";
 import { orpc } from "@quieter/app/lib/orpc";
 import { isSandboxMailboxId } from "@quieter/app/lib/sandbox-mailbox";
+import { getLatestConversationMessageId } from "@quieter/mail/messages";
 import { toast } from "@quieter/ui/toast";
 import {
   useMutation,
@@ -71,12 +72,14 @@ const resolveThreadSubject = (
 };
 
 export const useMessageViewData = ({
+  replyQueue,
   onConversationOpened,
   mailboxId,
   mailboxProvider,
   message,
   pendingActions,
 }: {
+  replyQueue: boolean;
   onConversationOpened?: MessageViewProps["onConversationOpened"];
   mailboxId: string;
   mailboxProvider: MessageViewProps["mailboxProvider"];
@@ -119,6 +122,12 @@ export const useMessageViewData = ({
       true,
       expectedMessage
     ),
+    // Auto-reply needs a current source even when a complete thread was prefetched.
+    ...(replyQueue && {
+      persister: undefined,
+      refetchOnMount: true,
+      staleTime: 0,
+    }),
     placeholderData: {
       messages: [message],
       snippet: message.snippet,
@@ -245,9 +254,13 @@ export const useMessageViewData = ({
   const isBodyRefreshPending =
     !hasReadyThreadContent && (isThreadPending || isThreadFetching);
   const isThreadLoadError =
-    !hasCompleteCachedThread && isThreadError && !isThreadFetching;
+    (replyQueue || !hasCompleteCachedThread) &&
+    isThreadError &&
+    !isThreadFetching;
   const isThreadLoadPaused =
-    !hasReadyThreadContent && isThreadPaused && !isThreadLoadError;
+    (replyQueue || !hasReadyThreadContent) &&
+    isThreadPaused &&
+    !isThreadLoadError;
   let bodyLoadState: MessageBodyLoadState = { kind: "ready" };
   if (isThreadLoadError) {
     bodyLoadState = { error: threadError, kind: "error" };
@@ -356,12 +369,19 @@ export const useMessageViewData = ({
     bodyLoadState,
     canComposeFromMailbox,
     canOpenQueuedReply:
-      isThreadSuccess && !isThreadPlaceholder && bodyLoadState.kind === "ready",
+      isThreadSuccess &&
+      !isThreadPlaceholder &&
+      !isThreadFetching &&
+      bodyLoadState.kind === "ready",
     currentMessage,
     gmailLabels,
     hotkeyMessage,
     isBodyRefreshPending,
     isThreadActionPending,
+    // The reader can retain a cached list row that no longer exists in the thread.
+    latestThreadMessageId: getLatestConversationMessageId(
+      threadData?.messages ?? []
+    ),
     refetchThread,
     subject,
     threadIsUnread,

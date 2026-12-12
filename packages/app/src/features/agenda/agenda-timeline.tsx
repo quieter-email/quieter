@@ -242,7 +242,7 @@ export const AgendaTimeline = ({
                       render={<Button size="icon-sm" variant="ghost" />}
                     >
                       {face}
-                      <span className="absolute -top-1 -right-1 flex h-3.5 min-w-3.5 items-center justify-center rounded-full bg-muted px-0.5 font-mono text-micro/none text-fg ring-2 ring-panel">
+                      <span className="absolute -top-1 -right-1 flex h-3.5 min-w-3.5 items-center justify-center rounded-full bg-muted px-0.5 text-micro/none text-fg tabular-nums ring-2 ring-panel">
                         {items.length}
                       </span>
                     </DropdownMenuTrigger>

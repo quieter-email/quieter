@@ -38,6 +38,7 @@ import {
 import { isMessageUnread } from "@quieter/app/lib/mail";
 import type { MessageListItem } from "@quieter/app/lib/mail";
 import { splitMailAddressList } from "@quieter/mail/compose/schema";
+import { isMessageInMailbox } from "@quieter/mail/messages";
 import { getParsedMessageDate } from "@quieter/mail/thread-list";
 import type { RouterOutputs } from "@quieter/orpc";
 import { Button } from "@quieter/ui/button";
@@ -63,7 +64,25 @@ import {
 import { MailSearchHighlight } from "../../message-list/components/mail-search-highlight";
 import { MessageAttachments } from "./message-attachments";
 
+const getThreadSender = (
+  message: MessageListItem,
+  mailboxEmail?: string | null
+) => {
+  const sender = parseSender(message.from);
+  const ownMessage =
+    !!sender.email &&
+    sender.email === mailboxEmail?.trim().toLowerCase() &&
+    (message.direction === "outbound" || isMessageInMailbox(message, "sent"));
+  return {
+    email: sender.email,
+    label: ownMessage
+      ? "You"
+      : sender.name || sender.email || sender.display || "Unknown sender",
+  };
+};
+
 type MessageHeaderContentProps = {
+  mailboxEmail?: string | null;
   message: MessageListItem;
   deliveryStatus?: ReactNode;
   headerActions: ReactNode;
@@ -126,11 +145,13 @@ const historyDate = (
 };
 
 export const LetterTimeline = ({
+  mailboxEmail,
   messages,
   selectedId,
   onSelect,
   summary,
 }: {
+  mailboxEmail?: string | null;
   messages: MessageListItem[];
   selectedId: string;
   onSelect: (id: string) => void;
@@ -141,7 +162,7 @@ export const LetterTimeline = ({
     <nav aria-label="Messages in this thread" className="min-w-0">
       <p className="mb-3 text-caption text-muted-fg">{summary}</p>
       {messages.map((entry, index) => {
-        const sender = parseSender(entry.from);
+        const sender = getThreadSender(entry, mailboxEmail);
         const selected = selectedId === entry.id;
         return (
           <Button
@@ -171,12 +192,7 @@ export const LetterTimeline = ({
             />
             <span className="min-w-0 flex-1 text-caption font-normal">
               <span className="flex items-center justify-between gap-2">
-                <span className="truncate text-fg">
-                  {sender.name ||
-                    sender.email ||
-                    sender.display ||
-                    "Unknown sender"}
-                </span>
+                <span className="truncate text-fg">{sender.label}</span>
                 <span
                   className="shrink-0 text-muted-fg"
                   title={formatMessageDate(entry, "full", timeFormat)}
@@ -196,6 +212,7 @@ export const LetterTimeline = ({
 };
 
 const MessageHeaderContent = ({
+  mailboxEmail,
   deliveryStatus,
   headerActions,
   isExpanded,
@@ -212,9 +229,7 @@ const MessageHeaderContent = ({
       button.focus({ preventScroll: true });
     }
   };
-  const sender = parseSender(message.from);
-  const senderName =
-    sender.name || sender.email || sender.display || "Unknown sender";
+  const { email, label: senderName } = getThreadSender(message, mailboxEmail);
   const recipientNames = splitMailAddressList(message.to).map((value) => {
     const recipient = parseSender(value);
     return recipient.name || recipient.email || recipient.display;
@@ -300,10 +315,8 @@ const MessageHeaderContent = ({
           <span className="truncate text-body-sm font-medium">
             {senderName}
           </span>
-          {sender.name && sender.email ? (
-            <span className="truncate text-caption text-muted-fg">
-              {sender.email}
-            </span>
+          {email && senderName !== email ? (
+            <span className="truncate text-caption text-muted-fg">{email}</span>
           ) : null}
           {deliveryStatus}
         </div>
@@ -527,6 +540,7 @@ const ThreadMessageBody = ({
 };
 
 const ThreadMessageCardItem = ({
+  mailboxEmail,
   focused,
   replyQueue,
   history,
@@ -548,6 +562,7 @@ const ThreadMessageCardItem = ({
   expanded: boolean;
   isActionPending?: boolean;
   linkedDraftMessage: MessageListItem | null;
+  mailboxEmail?: string | null;
   mailboxId: string;
   mailboxProvider: MessageViewProps["mailboxProvider"];
   message: MessageListItem;
@@ -586,6 +601,7 @@ const ThreadMessageCardItem = ({
       data-conversation-item={message.id}
     >
       <MessageHeaderContent
+        mailboxEmail={mailboxEmail}
         focused={focused}
         history={history}
         deliveryStatus={
@@ -661,6 +677,7 @@ const ThreadMessageCardItem = ({
 const ThreadMessageCard = memo(ThreadMessageCardItem);
 
 export const ThreadMessageList = ({
+  mailboxEmail,
   focused,
   proofMessageId,
   queuedMessageId,
@@ -680,6 +697,7 @@ export const ThreadMessageList = ({
   verificationCodes,
 }: {
   allThreadMessages: MessageListItem[];
+  mailboxEmail?: string | null;
   focused?: boolean;
   queuedMessageId?: string;
   proofMessageId?: string;
@@ -741,20 +759,13 @@ export const ThreadMessageList = ({
   );
   const navigationItems = useMemo(
     () =>
-      messages.map((message) => {
-        const sender = parseSender(message.from);
-        const senderDisplayName = sender.name?.trim() ?? "";
-        return {
-          description: message.snippet?.trim() ?? "",
-          id: message.id,
-          label:
-            senderDisplayName === ""
-              ? (sender.display ?? "Unknown sender")
-              : (sender.name ?? senderDisplayName),
-          meta: formatMessageDate(message, "full", timeFormat),
-        };
-      }),
-    [messages, timeFormat]
+      messages.map((message) => ({
+        description: message.snippet?.trim() ?? "",
+        id: message.id,
+        label: getThreadSender(message, mailboxEmail).label,
+        meta: formatMessageDate(message, "full", timeFormat),
+      })),
+    [mailboxEmail, messages, timeFormat]
   );
   const toggleMessageExpanded = useCallback(
     (messageId: string) => {
@@ -852,6 +863,7 @@ export const ThreadMessageList = ({
 
         return (
           <ThreadMessageCard
+            mailboxEmail={mailboxEmail}
             focused={focused}
             replyQueue={queueTarget}
             history={

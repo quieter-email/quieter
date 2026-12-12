@@ -43,7 +43,10 @@ import {
 } from "@quieter/app/lib/chat-query";
 import { CONNECTORS_QUERY_KEY } from "@quieter/app/lib/connectors-query";
 import { toastError } from "@quieter/app/lib/error-toast";
-import { getMessagesQueryKey } from "@quieter/app/lib/mail/inbox-query/index";
+import {
+  getMessagesQueryKey,
+  refreshCachedMailboxQueries,
+} from "@quieter/app/lib/mail/inbox-query/index";
 import {
   getMailboxThreadQueriesKey,
   getThreadQueryKey,
@@ -367,14 +370,23 @@ const ChatSession = ({
     }
   };
   const refreshMailQueries = async (
-    queryKeys: readonly (readonly unknown[])[]
+    queryKeys: readonly (readonly unknown[])[],
+    sent = false
   ) => {
     try {
-      await Promise.all(
-        queryKeys.map(async (queryKey) => {
+      await Promise.all([
+        ...queryKeys.map(async (queryKey) => {
           await queryClient.invalidateQueries({ queryKey });
-        })
-      );
+        }),
+        sent &&
+          refreshCachedMailboxQueries(queryClient, workspace.mailboxId, "sent"),
+        sent &&
+          refreshCachedMailboxQueries(
+            queryClient,
+            workspace.mailboxId,
+            "inbox"
+          ),
+      ]);
     } catch (error) {
       toastError(error, { boundary: "assistant-mail-refresh" });
     }
@@ -655,37 +667,41 @@ const ChatSession = ({
           appliedReceipts.current.add(part.toolCallId);
           const held = receipt.data.status === "held" ? receipt.data : null;
           const draftInput = saveComposeDraftInputSchema.safeParse(part.input);
-          const replyThreadId = draftInput.data?.draft.replyContext?.threadId;
+          const draft = draftInput.data?.draft;
+          const replyThreadId =
+            draft?.draftAnchor?.seededBy === "forward"
+              ? undefined
+              : (draft?.replyContext?.threadId ??
+                draft?.draftAnchor?.sourceThreadId);
           const onReverted = currentRun
             ? workspace.getCompose()?.applyReceipt(receipt.data)
             : undefined;
           if (held !== null) {
             // oxlint-disable-next-line react/purity -- The stream completion callback runs after render.
             const remainingMs = Date.parse(held.undoUntil) - Date.now();
-            if (remainingMs > 0 || currentRun) {
-              showHeldSendToast({
-                canUndo: remainingMs > 0,
-                mailboxId: workspace.mailboxId,
-                onReverted,
-                onReview: (scheduledSendId) => {
-                  void router.navigate({
-                    search: {
-                      mailbox: "sent",
-                      mailboxId: workspace.mailboxId,
-                      query: "",
-                      scheduledSendId,
-                      view: "inbox",
-                    },
-                    to: "/",
-                  });
-                },
-                queryClient,
-                remainingMs,
-                reply: !!replyThreadId,
-                sendOperationId: held.sendOperationId,
-                status: "held",
-              });
-            }
+            showHeldSendToast({
+              canUndo: remainingMs > 0,
+              mailboxId: workspace.mailboxId,
+              notifyOnAccepted: currentRun,
+              onReverted,
+              onReview: (scheduledSendId) => {
+                void router.navigate({
+                  search: {
+                    mailbox: "sent",
+                    mailboxId: workspace.mailboxId,
+                    query: "",
+                    scheduledSendId,
+                    view: "inbox",
+                  },
+                  to: "/",
+                });
+              },
+              queryClient,
+              remainingMs,
+              reply: !!replyThreadId,
+              sendOperationId: held.sendOperationId,
+              status: "held",
+            });
           }
           const affectedThreadId =
             "threadId" in receipt.data ? receipt.data.threadId : undefined;
@@ -698,17 +714,11 @@ const ChatSession = ({
                   }).queryKey,
                 ]
               : []),
-            ...(receipt.data.status === "sent"
-              ? [
-                  getMessagesQueryKey(workspace.mailboxId, "sent").slice(0, 3),
-                  getMessagesQueryKey(workspace.mailboxId, "inbox").slice(0, 3),
-                ]
-              : []),
             ...[...new Set([affectedThreadId, replyThreadId])].flatMap((id) =>
               id ? [getThreadQueryKey(workspace.mailboxId, id)] : []
             ),
           ];
-          void refreshMailQueries(affectedKeys);
+          void refreshMailQueries(affectedKeys, receipt.data.status === "sent");
         }
       }
       if (mailboxChanged) {

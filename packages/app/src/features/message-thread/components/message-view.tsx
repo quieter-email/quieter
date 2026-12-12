@@ -69,7 +69,6 @@ import {
 } from "@quieter/mail/compose/schema";
 import {
   getMailConversationFolder,
-  getLatestConversationMessageId,
   isIncomingInboxMessage,
   getConversationPlacementCategory,
   isIncomingConversationMessage,
@@ -163,6 +162,7 @@ const MessageViewContent = (props: MessageViewContentProps) => {
     showDesktopBack = false,
     gmailLabels,
     hotkeyMessage: latestMessage,
+    latestThreadMessageId,
     isBodyRefreshPending,
     mixedScope,
     isThreadActionPending,
@@ -201,7 +201,7 @@ const MessageViewContent = (props: MessageViewContentProps) => {
     reader?.replyStatus?.messageIds.has(queuedMessage.id) !== true &&
     isIncomingInboxMessage(queuedMessage) &&
     isIncomingConversationMessage(queuedMessage) &&
-    getLatestConversationMessageId(visibleMessages) === queuedMessage.id;
+    latestThreadMessageId === queuedMessage.id;
   const focused = reader?.focused === true && !replyQueue;
   const [letterId, setLetterId] = useState<string | null>(null);
   const hotkeyMessage =
@@ -260,7 +260,11 @@ const MessageViewContent = (props: MessageViewContentProps) => {
   const replyStatus =
     replyQueue && !inlineDraft ? reader?.replyStatus : undefined;
   const checkingReply =
-    replyStatus?.pending === true || replyStatus?.failed === true;
+    replyQueue &&
+    !inlineDraft &&
+    (!canOpenQueuedReply ||
+      replyStatus?.pending === true ||
+      replyStatus?.failed === true);
   const inlineComposerRef = useRef<HTMLDivElement | null>(null);
   const composeRevisionRef = useRef(0);
   if (threadScope.threadId !== message.threadId) {
@@ -797,7 +801,7 @@ const MessageViewContent = (props: MessageViewContentProps) => {
           <div className="min-w-0 flex-1 truncate">{reader.breadcrumb}</div>
         ) : null}
         {replyQueue && stepControls ? (
-          <div className="ms-auto hidden shrink-0 items-center gap-1 lg:flex">
+          <div className="hidden shrink-0 items-center gap-1 lg:flex">
             {stepControls}
             <Separator className="mx-2 h-4" orientation="vertical" />
           </div>
@@ -828,7 +832,7 @@ const MessageViewContent = (props: MessageViewContentProps) => {
         <div
           className={cn("flex shrink-0 items-center gap-1 empty:hidden", {
             "me-auto": !breadcrumbHeader,
-            "ms-auto": breadcrumbHeader,
+            "ms-auto": breadcrumbHeader && !(replyQueue && stepControls),
           })}
           ref={headerActionsRef}
         >
@@ -1009,6 +1013,7 @@ const MessageViewContent = (props: MessageViewContentProps) => {
               <div className="mb-5 shrink-0 @6xl:sticky @6xl:top-10 @6xl:mb-0 @6xl:h-0">
                 <div className="max-h-52 overflow-y-auto @6xl:absolute @6xl:end-full @6xl:me-10 @6xl:max-h-[75dvh] @6xl:w-52 @7xl:w-64">
                   <LetterTimeline
+                    mailboxEmail={currentUserEmail}
                     summary={summary}
                     messages={visibleMessages}
                     selectedId={hotkeyMessage.id}
@@ -1143,6 +1148,7 @@ const MessageViewContent = (props: MessageViewContentProps) => {
             ) : null}
 
             <ThreadMessageList
+              mailboxEmail={currentUserEmail}
               key={reader?.proofMessageId ?? message.threadId}
               proofMessageId={reader?.proofMessageId}
               focused={focused}
@@ -1442,6 +1448,7 @@ export const MessageView = (props: MessageViewProps) => {
     message: props.message,
     onConversationOpened: props.onConversationOpened,
     pendingActions: props.pendingActions,
+    replyQueue: props.reader?.replyQueue === true,
   });
   const viewRef = useMessageViewFocus({
     focusOnOpen: props.focusOnOpen,

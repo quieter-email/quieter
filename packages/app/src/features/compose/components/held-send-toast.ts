@@ -23,6 +23,7 @@ export const showHeldSendToast = ({
   canUndo,
   description,
   mailboxId,
+  notifyOnAccepted = true,
   onRestore,
   onReview,
   onReverted,
@@ -35,6 +36,7 @@ export const showHeldSendToast = ({
   canUndo: boolean;
   description?: string;
   mailboxId: string;
+  notifyOnAccepted?: boolean;
   onRestore?: RestoreUndoneDraft;
   onReview: (id: string) => void;
   onReverted?: (() => void) | null;
@@ -45,10 +47,10 @@ export const showHeldSendToast = ({
   status: "accepted" | "held" | "dispatching";
 }) => {
   const id = `held-send:${sendOperationId}`;
-  if (status === "accepted" || !canUndo || remainingMs <= 0) {
-    toast.success("Message sent.", { description, id });
-  }
   if (status === "accepted") {
+    if (notifyOnAccepted) {
+      toast.success("Message sent.", { description, id });
+    }
     return;
   }
   const scheduledListKey = orpc.scheduledSends.list.queryOptions({
@@ -88,6 +90,9 @@ export const showHeldSendToast = ({
       return;
     }
     if (current?.status === "accepted") {
+      if (notifyOnAccepted) {
+        toast.success("Message sent.", { description, id });
+      }
       await refresh("sent");
       return;
     }
@@ -187,7 +192,7 @@ export const showHeldSendToast = ({
       await refresh("drafts");
     }
   };
-  toast.success("Message sent.", {
+  toast("Sending message…", {
     action: {
       label: "Undo",
       onClick: () => {

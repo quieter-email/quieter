@@ -5,6 +5,7 @@ import { formatMessageListDate } from "@quieter/mail/thread-list";
 import { Button } from "@quieter/ui/button";
 import { Icon } from "@quieter/ui/icon";
 import { Text } from "@quieter/ui/text";
+import { useTransition } from "react";
 
 import {
   getSenderInitials,
@@ -27,6 +28,7 @@ export const AgendaMail = ({
   const { clock, due, loadingMail, mail, mailFailed, other, replies } = day;
   const more = mail.listState.hasNextPage;
   const complete = !more && !mailFailed && !loadingMail && !mail.isRefreshing;
+  const [retrying, startRetry] = useTransition();
   const refresh = async () => {
     try {
       await day.refreshMail();
@@ -46,9 +48,18 @@ export const AgendaMail = ({
         <div className="mb-2 flex min-h-8 items-center justify-between gap-3">
           <Text as="h2" size="body" weight="medium">
             Needs a reply{" "}
-            {replies.length > 0
-              ? `(${replies.length}${more ? "+" : ""})`
-              : null}
+            {replies.length > 0 ? (
+              <Text
+                as="span"
+                className="ms-1"
+                size="caption"
+                tone="muted"
+                weight="normal"
+              >
+                {replies.length}
+                {more ? "+" : null}
+              </Text>
+            ) : null}
           </Text>
           {replies.length > 0 ? (
             <Button
@@ -65,9 +76,9 @@ export const AgendaMail = ({
         {mailFailed ? (
           <Button
             onClick={() => {
-              void refresh();
+              startRetry(refresh);
             }}
-            pending={mail.isRefreshing}
+            pending={mail.isRefreshing || retrying}
             size="text"
             variant="ghost"
           >

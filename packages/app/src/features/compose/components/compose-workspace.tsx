@@ -1243,11 +1243,9 @@ const ReadyComposeSurface = ({
                                           }
                                           className="items-baseline"
                                           name={
-                                            isInline
-                                              ? undefined
-                                              : senderName ||
-                                                currentSender?.displayName ||
-                                                undefined
+                                            senderName ||
+                                            currentSender?.displayName ||
+                                            undefined
                                           }
                                         />
                                         <Icon
@@ -1499,11 +1497,7 @@ const ReadyComposeSurface = ({
                               <SenderIdentity
                                 address={senderEmail ?? "No sending address"}
                                 className="items-baseline"
-                                name={
-                                  isInline
-                                    ? undefined
-                                    : (currentSender?.displayName ?? undefined)
-                                }
+                                name={currentSender?.displayName ?? undefined}
                               />
                             </div>
                           </ComposerFieldRow>

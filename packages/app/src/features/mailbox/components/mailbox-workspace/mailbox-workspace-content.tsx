@@ -633,12 +633,16 @@ const MailboxWorkspaceContentInner = ({
 
   const setMailboxSearch = useMailboxSearchActions();
   const searchFolder = useMailSearchFolder();
-  const activeMailbox =
+  const searchingMail =
     browsingMailbox !== null &&
-    searchQuery !== "" &&
-    selectedMailboxProvider !== "api"
-      ? (searchFolder ?? "inbox")
-      : browsingMailbox;
+    searchQuery.trim() !== "" &&
+    selectedMailboxProvider !== "api";
+  const activeMailbox = searchingMail
+    ? (searchFolder ?? "inbox")
+    : browsingMailbox;
+  const sidebarMailbox = searchingMail
+    ? (searchFolder ?? null)
+    : browsingMailbox;
   const workspace = inboxRouteApi.useSearch({
     select: (search) => search.workspace,
   });
@@ -1101,6 +1105,7 @@ const MailboxWorkspaceContentInner = ({
                     composeMailbox?.displayName || currentUserEmail || "Mail"
                   }
                   titleSize="sm"
+                  titleAs="span"
                   titleAccessory={
                     <Text as="span" size="sm" tone="muted">
                       / Today
@@ -1694,7 +1699,7 @@ const MailboxWorkspaceContentInner = ({
                               reconnectingMailboxId={reconnectingMailboxId}
                               searchQuery={searchQuery}
                               selectedMailbox={
-                                mailViewActive ? browsingMailbox : null
+                                mailViewActive ? sidebarMailbox : null
                               }
                               isSnippetMailbox={isSnippetMailbox}
                               selectedMailboxId={selectedMailboxId}
