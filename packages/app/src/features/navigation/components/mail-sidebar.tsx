@@ -91,7 +91,7 @@ type MailDestinations = {
   onSelectToday?: () => void;
   onSelectFiles?: () => void;
   activeDestination?: "today" | "files";
-  todayCount?: number;
+  todayCount?: string;
 };
 
 type MailSidebarProps = MailDestinations & {
@@ -416,7 +416,7 @@ const SidebarInboxSection = ({
             }}
           >
             {entry.label}
-            {count !== undefined && count > 0 && (
+            {count !== undefined && (
               <span className="ml-auto text-micro text-muted-fg tabular-nums">
                 {count}
               </span>

@@ -15,6 +15,8 @@ export type MessageViewProps = {
   activeMailbox: MailboxCategory;
   reader?: {
     focused: boolean;
+    proofMessageId?: string;
+    queueMessageId?: string;
     replyQueue?: boolean;
     onToggleFocus: () => void;
     position?: number;
@@ -22,6 +24,8 @@ export type MessageViewProps = {
     onPrevious?: () => void;
     onNext?: () => void;
     onHandled?: () => void;
+    onSent?: () => void;
+    onQueueRestored?: (threadId: string) => void;
     breadcrumb?: ReactNode;
     onSearch?: () => void;
   };

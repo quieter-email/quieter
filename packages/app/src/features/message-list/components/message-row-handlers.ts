@@ -37,7 +37,6 @@ export const createMessageRowHandlers = ({
   onThreadSelectionPress,
   showSelectionControl,
   thread,
-  unread,
 }: {
   isActionPending?: boolean;
   isActive: boolean;
@@ -53,7 +52,6 @@ export const createMessageRowHandlers = ({
     | null;
   showSelectionControl: boolean;
   thread: ThreadListEntry;
-  unread: boolean;
 }) => {
   const handleRowMouseDown = (event: MouseEvent<HTMLButtonElement>) => {
     if (event.button !== 0) {
@@ -72,10 +70,10 @@ export const createMessageRowHandlers = ({
       document.activeElement.blur();
     }
     if (gesture.additive || gesture.range) {
-      onThreadPress(thread, gesture);
+      void onThreadPress(thread, gesture);
     }
   };
-  const handleRowClick = (
+  const handleRowClick = async (
     event: Pick<
       MouseEvent<HTMLButtonElement>,
       "ctrlKey" | "metaKey" | "shiftKey" | "detail"
@@ -94,10 +92,8 @@ export const createMessageRowHandlers = ({
       onKeyboardOpen?.();
     }
 
-    onThreadPress(thread, gesture);
-
-    if (!isActive && !showSelectionControl && unread) {
-      void markOpenedThreadRead(thread, mailboxActions);
+    if (await onThreadPress(thread, gesture)) {
+      await markOpenedThreadRead(thread, mailboxActions);
     }
   };
   const handleRowKeyDown = (event: KeyboardEvent<HTMLButtonElement>) => {

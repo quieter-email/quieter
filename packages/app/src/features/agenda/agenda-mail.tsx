@@ -1,7 +1,6 @@
 import { ArrowRight02Icon, MailReply02Icon } from "@hugeicons/core-free-icons";
 import { toastError } from "@quieter/app/lib/error-toast";
 import type { ThreadListEntry } from "@quieter/app/lib/gmail/thread-list";
-import type { MessageListItem } from "@quieter/app/lib/mail";
 import { formatMessageListDate } from "@quieter/mail/thread-list";
 import { Button } from "@quieter/ui/button";
 import { Icon } from "@quieter/ui/icon";
@@ -11,12 +10,11 @@ import {
   getSenderInitials,
   MailSenderAvatar,
 } from "../../components/mail-sender-avatar";
-import { markOpenedThreadRead } from "../message-list/components/message-row-handlers";
 import type { AgendaDay } from "./use-agenda-day";
 
 export type AgendaMailActions = {
   onOpenReplies: (threads: ThreadListEntry[]) => void;
-  onOpenThread: (message: MessageListItem) => void;
+  onOpenThread: (thread: ThreadListEntry) => Promise<void>;
   onSelectInbox: () => void;
 };
 
@@ -26,7 +24,9 @@ export const AgendaMail = ({
   onOpenThread,
   onSelectInbox,
 }: AgendaMailActions & { day: AgendaDay }) => {
-  const { clock, due, mail, other, replies } = day;
+  const { clock, due, loadingMail, mail, mailFailed, other, replies } = day;
+  const more = mail.listState.hasNextPage;
+  const complete = !more && !mailFailed && !loadingMail && !mail.isRefreshing;
   const refresh = async () => {
     try {
       await mail.refreshMessages();
@@ -37,7 +37,6 @@ export const AgendaMail = ({
   const openReplies = (offset: number) => {
     const queue = [...replies.slice(offset), ...replies.slice(0, offset)];
     if (queue.length > 0) {
-      void markOpenedThreadRead(queue[0].thread, mail.mailboxActions);
       onOpenReplies(queue.map((row) => row.thread));
     }
   };
@@ -46,7 +45,10 @@ export const AgendaMail = ({
       <section>
         <div className="mb-2 flex min-h-8 items-center justify-between gap-3">
           <Text as="h2" size="lg" weight="medium">
-            Needs a reply {replies.length > 0 ? `(${replies.length})` : null}
+            Needs a reply{" "}
+            {replies.length > 0
+              ? `(${replies.length}${more ? "+" : ""})`
+              : null}
           </Text>
           {replies.length > 0 ? (
             <Button
@@ -60,7 +62,7 @@ export const AgendaMail = ({
             </Button>
           ) : null}
         </div>
-        {mail.listState.isError || mail.syncError ? (
+        {mailFailed ? (
           <Button
             onClick={() => {
               void refresh();
@@ -72,14 +74,13 @@ export const AgendaMail = ({
             Couldn’t load mail. Retry
           </Button>
         ) : null}
-        {mail.isLoadingEmptyMessages ? (
+        {!mailFailed &&
+        (loadingMail || (mail.isRefreshing && replies.length === 0)) ? (
           <Text size="sm" tone="muted">
             Loading mail…
           </Text>
         ) : null}
-        {replies.length === 0 &&
-        !mail.listState.isError &&
-        !mail.isLoadingEmptyMessages ? (
+        {replies.length === 0 && complete ? (
           <Text size="sm" tone="muted">
             No replies waiting.
           </Text>
@@ -137,6 +138,19 @@ export const AgendaMail = ({
             </div>
           );
         })}
+        {more && !loadingMail && !mailFailed ? (
+          <Button
+            disabled={mail.isRefreshing}
+            onClick={() => {
+              mail.loadMoreMessages();
+            }}
+            size="text"
+            variant="ghost"
+          >
+            Check more mail for replies{" "}
+            <Icon icon={ArrowRight02Icon} size={14} />
+          </Button>
+        ) : null}
       </section>
       <section>
         <div className="mb-1.5 flex min-h-8 items-center justify-between gap-3">
@@ -147,9 +161,7 @@ export const AgendaMail = ({
             View inbox <Icon icon={ArrowRight02Icon} size={14} />
           </Button>
         </div>
-        {other.length === 0 &&
-        !mail.listState.isError &&
-        !mail.isLoadingEmptyMessages ? (
+        {other.length === 0 && complete ? (
           <Text size="sm" tone="muted">
             No other mail.
           </Text>
@@ -159,8 +171,7 @@ export const AgendaMail = ({
             <Button
               fullWidth
               onClick={() => {
-                void markOpenedThreadRead(thread, mail.mailboxActions);
-                onOpenThread(thread.anchorMessage);
+                void onOpenThread(thread);
               }}
               size="auto"
               variant="ghost"

@@ -6,6 +6,7 @@ import {
   Download01Icon,
   FileEditIcon,
   FileZipIcon,
+  Folder01Icon,
   Image01Icon,
   MusicNote01Icon,
   Pdf01Icon,
@@ -30,8 +31,11 @@ import { useQueryClient } from "@tanstack/react-query";
 import { Fragment, useContext, useId, useState } from "react";
 
 import { ComposeAttachmentPreview } from "../../compose/components/compose-attachment-preview";
+import { MailSearchHighlight } from "../../message-list/components/mail-search-highlight";
 import {
   AttachmentProofContext,
+  AttachmentThumbnail,
+  OpenInFilesContext,
   useAttachmentDownload,
 } from "./attachment-proof";
 import type { ProofAttachment } from "./attachment-proof";
@@ -210,6 +214,7 @@ const AttachmentCard = ({
 }) => {
   const { fileName, mailboxId, messageId, mimeType, size } = attachment;
   const openProof = useContext(AttachmentProofContext);
+  const openInFiles = useContext(OpenInFilesContext);
   const queryClient = useQueryClient();
   const [dialogOpen, setDialogOpen] = useState(false);
   const { download, status } = useAttachmentDownload();
@@ -264,7 +269,7 @@ const AttachmentCard = ({
         >
           <span
             className={cn(
-              "flex flex-col items-center justify-center gap-2 rounded-sm bg-section p-2 text-muted-fg shadow-surface",
+              "block overflow-hidden rounded-sm bg-section text-muted-fg shadow-surface",
               {
                 "h-24 w-19": !focused && !replyQueue,
                 "h-28 w-22": replyQueue,
@@ -272,53 +277,73 @@ const AttachmentCard = ({
               }
             )}
           >
-            <Icon aria-hidden icon={typeIcon} size={28} />
-            <span className="max-w-full truncate text-micro">{extension}</span>
+            <AttachmentThumbnail attachment={attachment}>
+              <span className="flex size-full flex-col items-center justify-center gap-2 p-2">
+                <Icon aria-hidden icon={typeIcon} size={28} />
+                <span className="max-w-full truncate text-micro">
+                  {extension}
+                </span>
+              </span>
+            </AttachmentThumbnail>
           </span>
         </Button>
       </IconButtonTooltip>
       <div className="max-w-full min-w-0 text-body-sm">
         <p className="truncate" title={fileName}>
-          {fileName}
+          <MailSearchHighlight field="filename" text={fileName} />
         </p>
         <p className="mt-1 truncate text-caption text-muted-fg">
           {[label, size > 0 ? formatAttachmentSize(size) : null]
             .filter(Boolean)
             .join(", ")}
         </p>
-        {unavailable ? (
+        {unavailable && (
           <p className="mt-1 text-caption text-muted-fg">
             File unavailable in this demo.
           </p>
-        ) : (
+        )}
+        {(!unavailable || openInFiles) && (
           <div
             className={cn("mt-2 flex flex-wrap items-center gap-x-4 gap-y-1", {
               "justify-center": replyQueue,
             })}
           >
-            {previewable && !replyQueue && (
+            {!unavailable && previewable && !replyQueue && (
               <Button onClick={preview} size="text" variant="ghost">
                 <Icon aria-hidden icon={ViewIcon} size={14} /> Preview
               </Button>
             )}
-            <Button
-              aria-busy={pending}
-              aria-describedby={status === "failed" ? errorId : undefined}
-              disabled={pending}
-              onClick={() => {
-                void download(attachment);
-              }}
-              size="text"
-              variant="ghost"
-            >
-              <Icon
-                aria-hidden
-                animation={pending ? "pulse" : undefined}
-                size={14}
-                icon={Download01Icon}
-              />
-              {pending ? "Downloading…" : "Download"}
-            </Button>
+            {!unavailable && (
+              <Button
+                aria-busy={pending}
+                aria-describedby={status === "failed" ? errorId : undefined}
+                disabled={pending}
+                onClick={() => {
+                  void download(attachment);
+                }}
+                size="text"
+                variant="ghost"
+              >
+                <Icon
+                  aria-hidden
+                  animation={pending ? "pulse" : undefined}
+                  size={14}
+                  icon={Download01Icon}
+                />
+                {pending ? "Downloading…" : "Download"}
+              </Button>
+            )}
+            {openInFiles && (
+              <Button
+                onClick={() => {
+                  openInFiles(attachment);
+                }}
+                size="text"
+                variant="ghost"
+              >
+                <Icon aria-hidden icon={Folder01Icon} size={14} /> Open in Files
+              </Button>
+            )}
           </div>
         )}
         {status === "failed" && (

@@ -1,4 +1,3 @@
-import type { MessageListItem } from "@quieter/app/lib/mail";
 import type { CalendarEventRef } from "@quieter/calendar";
 import { Button } from "@quieter/ui/button";
 import { cn } from "@quieter/ui/cn";
@@ -9,7 +8,7 @@ import {
   getSenderInitials,
   MailSenderAvatar,
 } from "../../components/mail-sender-avatar";
-import { markOpenedThreadRead } from "../message-list/components/message-row-handlers";
+import type { AgendaMailActions } from "./agenda-mail";
 import type { AgendaDay } from "./use-agenda-day";
 
 type TimelineStyle = CSSProperties & {
@@ -27,7 +26,7 @@ export const AgendaTimeline = ({
 }: {
   day: AgendaDay;
   onOpenEvent: (event: CalendarEventRef) => void;
-  onOpenThread: (message: MessageListItem) => void;
+  onOpenThread: AgendaMailActions["onOpenThread"];
 }) => {
   const {
     axis,
@@ -46,15 +45,25 @@ export const AgendaTimeline = ({
     hour12: timeFormat === "12h",
     timeZone,
   });
-  const first =
+  const workdayStart =
     axis.hourMarks.find((minute) => axis.clockTimeAt(minute).minute === 480) ??
     480;
-  const last = first + 600;
+  const nowMinute = (now - start) / 60_000;
+  const span = 10 * 60;
+  const currentHour = Math.floor(nowMinute / 60) * 60;
+  const first =
+    date === today
+      ? Math.min(
+          axis.length - span,
+          currentHour,
+          Math.max(workdayStart, currentHour + 60 - span)
+        )
+      : workdayStart;
+  const last = first + span;
   const position = (minute: number) => {
     const clipped = Math.min(last, Math.max(first, minute));
     return `${((clipped - first) * 100) / (last - first)}%`;
   };
-  const nowMinute = (now - start) / 60_000;
   const tracks: AgendaEvent[][] = [];
   for (const event of events) {
     if (event.allDay || event.startMinute >= last || event.endMinute <= first) {
@@ -91,7 +100,9 @@ export const AgendaTimeline = ({
       minute < last &&
       markers.some(
         ({ thread, minute: sent }) =>
-          thread.threadId === target.threadId && minute - sent > 90
+          thread.threadId === target.threadId &&
+          thread.anchorMessage.id === target.anchorMessageId &&
+          minute - sent > 90
       )
     );
   });
@@ -123,7 +134,9 @@ export const AgendaTimeline = ({
             const tick: TimelineStyle = { "--agenda-left": position(minute) };
             const label = hour.formatToParts(start + minute * 60_000);
             const showPeriod =
-              minute === first || minute === last || minute === first + 240;
+              minute === first ||
+              minute === last ||
+              axis.clockTimeAt(minute).minute === 720;
             return (
               <div
                 className="absolute inset-y-0 left-(--agenda-left) w-px bg-border"
@@ -167,11 +180,7 @@ export const AgendaTimeline = ({
                   <Button
                     aria-label={label}
                     onClick={() => {
-                      void markOpenedThreadRead(
-                        thread,
-                        day.mail.mailboxActions
-                      );
-                      onOpenThread(anchorMessage);
+                      void onOpenThread(thread);
                     }}
                     size="icon-sm"
                     variant="ghost"

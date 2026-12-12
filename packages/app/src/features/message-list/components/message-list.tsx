@@ -43,11 +43,13 @@ import type {
   MessageListBulkLabels,
   MessageListMatchingLabels,
   MessageListProps,
+  ReaderNavigation,
 } from "@quieter/app/features/message-list/components/message-list-types";
 import { useMessageListSelection } from "@quieter/app/features/message-list/components/use-message-list-selection";
 import { MessageListSearch } from "@quieter/app/features/message-search/components/message-list-search";
 import { RelatedEmails } from "@quieter/app/features/message-search/components/related-emails";
 import { isPlainTextMailSearch } from "@quieter/app/features/message-search/state/message-list-search-state";
+import { useSemanticSearch } from "@quieter/app/features/semantic-search/use-semantic-search";
 import { useCharacterShortcutsEnabled } from "@quieter/app/features/settings/domain/shortcut-hints-setting";
 import { toastError } from "@quieter/app/lib/error-toast";
 import { buildThreadListEntries } from "@quieter/app/lib/gmail/thread-list";
@@ -68,8 +70,10 @@ import {
 import { getMailSearchIssue } from "@quieter/mail/search-expression";
 import { isMailSnoozeLiveStatus } from "@quieter/mail/snooze";
 import { Button } from "@quieter/ui/button";
+import { cn } from "@quieter/ui/cn";
 import { Text } from "@quieter/ui/text";
 import { toast } from "@quieter/ui/toast";
+import { WorkspaceSection } from "@quieter/ui/workspace-section";
 import { useHotkey, useHotkeys } from "@tanstack/react-hotkeys";
 import type { HotkeyChord } from "@tanstack/react-hotkeys";
 import { useQueries, useQuery } from "@tanstack/react-query";
@@ -87,11 +91,12 @@ import {
   getBulkMailFolder,
 } from "../domain/bulk-mail-jobs";
 import type { BulkMailFolder } from "../domain/bulk-mail-jobs";
+import { getInboxQuickFilterCounts } from "../domain/inbox-quick-filters";
 import { BulkMailActivity, BulkMailActivityButton } from "./bulk-mail-activity";
-import { markOpenedThreadRead } from "./message-row-handlers";
 import { useBulkMailActivity } from "./use-bulk-mail-activity";
 import { useBulkMailJobs } from "./use-bulk-mail-jobs";
 import { useMessageListCommands } from "./use-message-list-commands";
+import { useReaderNavigation } from "./use-reader-navigation";
 
 const buildDraftListEntry = (
   message: MessageListItem,
@@ -139,14 +144,13 @@ const threadActionSuccessMessage = {
 } as const;
 
 type MessageListHotkeyContext = {
-  inQueue: boolean;
+  navigation: ReaderNavigation;
   actionHotkeysEnabled: boolean;
   bulkActions: MessageListBulkAction[];
   canOpenBulkLabels: boolean;
   activeMessageId: string | null | undefined;
   listNavigationHotkeysEnabled: boolean;
   onDeactivateActiveMessage: MessageListProps["onDeactivateActiveMessage"];
-  openAdjacentThread: (offset: 1 | -1) => void;
   openBulkLabels: () => void;
   openFocusedThread: () => void;
   selection: ReturnType<typeof useMessageListSelection>;
@@ -166,14 +170,16 @@ const buildMessageListHotkeys = (
         return;
       }
       if ((context.activeMessageId?.trim() ?? "") !== "") {
-        context.openAdjacentThread(1);
+        context.navigation.onNext?.();
         return;
       }
       context.selection.focusThreadByOffset(1);
     },
     hotkey: "J",
     options: {
-      enabled: context.inQueue || context.threadedMessages.length > 0,
+      enabled:
+        context.navigation.position !== undefined ||
+        context.threadedMessages.length > 0,
     },
   },
   {
@@ -182,14 +188,16 @@ const buildMessageListHotkeys = (
         return;
       }
       if ((context.activeMessageId?.trim() ?? "") !== "") {
-        context.openAdjacentThread(-1);
+        context.navigation.onPrevious?.();
         return;
       }
       context.selection.focusThreadByOffset(-1);
     },
     hotkey: "K",
     options: {
-      enabled: context.inQueue || context.threadedMessages.length > 0,
+      enabled:
+        context.navigation.position !== undefined ||
+        context.threadedMessages.length > 0,
     },
   },
   {
@@ -863,6 +871,8 @@ const useMessageListInteractions = ({
   labelMailboxId,
   listContainerRef,
   matchingScope,
+  navigation,
+  openFocusedThread,
   onFocusSearch,
   onOpenBulkActivity,
   onViewBulkJob,
@@ -883,6 +893,8 @@ const useMessageListInteractions = ({
   labelMailboxId: string | null;
   listContainerRef: RefObject<HTMLDivElement | null>;
   matchingScope: MessageListMatchingScope | null;
+  navigation: ReaderNavigation;
+  openFocusedThread: () => void;
   onFocusSearch: () => void;
   onOpenBulkActivity?: () => void;
   onViewBulkJob: (job: { id: string; mailboxId: string }) => Promise<void>;
@@ -1087,56 +1099,6 @@ const useMessageListInteractions = ({
 
     setIsBulkLabelsOpen(true);
   };
-  const markKeyboardOpenedThreadRead = (thread: ThreadListEntry) => {
-    const actions = props.mailboxContextsByThreadId
-      ? props.mailboxContextsByThreadId.get(thread.threadId)?.mailboxActions
-      : props.mailboxActions;
-    if (actions && selection.selectedThreadIds.size === 0) {
-      void markOpenedThreadRead(thread, actions);
-    }
-  };
-  const openFocusedThread = () => {
-    const thread = selection.focusedThread;
-    if (thread !== null) {
-      markKeyboardOpenedThreadRead(thread);
-      if (
-        props.activeMailbox !== "drafts" &&
-        thread.anchorMessage.draftId === undefined
-      ) {
-        props.onKeyboardOpenMessage?.();
-      }
-    }
-    selection.openFocusedThread();
-  };
-  const activeThreadIndex =
-    activeThreadId === null
-      ? -1
-      : threadedMessages.findIndex(
-          (thread) => thread.threadId === activeThreadId
-        );
-  const openAdjacentThread = (offset: 1 | -1) => {
-    if (props.queueNavigation) {
-      const open =
-        offset === 1
-          ? props.queueNavigation.next
-          : props.queueNavigation.previous;
-      open?.();
-      return;
-    }
-    const thread =
-      activeThreadIndex === -1
-        ? undefined
-        : threadedMessages[activeThreadIndex + offset];
-    if (thread === undefined) {
-      return;
-    }
-    markKeyboardOpenedThreadRead(thread);
-    if (thread.anchorMessage.draftId === undefined) {
-      props.onKeyboardOpenMessage?.();
-    }
-    selection.openThread(thread);
-  };
-
   const canMarkRead = actionThreads.every((thread) =>
     props.mailboxContextsByThreadId
       ? props.mailboxContextsByThreadId.get(thread.threadId)?.mailboxActions
@@ -1299,10 +1261,9 @@ const useMessageListInteractions = ({
         activeMessageId: props.activeMessageId,
         bulkActions,
         canOpenBulkLabels,
-        inQueue: !!props.queueNavigation,
         listNavigationHotkeysEnabled,
+        navigation,
         onDeactivateActiveMessage: props.onDeactivateActiveMessage,
-        openAdjacentThread,
         openBulkLabels,
         openFocusedThread,
         selection,
@@ -1397,13 +1358,8 @@ const useMessageListInteractions = ({
     hasActiveMessage,
     hasFocusedThread: selection.focusedThread !== null,
     hasLabelTarget: labelMailboxId !== null && labelMailboxActions !== null,
-    hasNextConversation: props.queueNavigation
-      ? !!props.queueNavigation.next
-      : activeThreadIndex !== -1 &&
-        activeThreadIndex < threadedMessages.length - 1,
-    hasPreviousConversation: props.queueNavigation
-      ? !!props.queueNavigation.previous
-      : activeThreadIndex > 0,
+    hasNextConversation: !!navigation.onNext,
+    hasPreviousConversation: !!navigation.onPrevious,
     hasUserLabels: userLabels.length > 0,
     isPending: isBulkActionPending || isMatchingPreparePending,
     isSelecting,
@@ -1419,10 +1375,10 @@ const useMessageListInteractions = ({
     onOpenFocusedThread: openFocusedThread,
     onOpenLabels: openBulkLabels,
     onOpenNextConversation: () => {
-      openAdjacentThread(1);
+      navigation.onNext?.();
     },
     onOpenPreviousConversation: () => {
-      openAdjacentThread(-1);
+      navigation.onPrevious?.();
     },
     onSelectAll: () => {
       selection.toggleAllLoadedThreads(true);
@@ -1648,6 +1604,7 @@ export const MessageList = (props: MessageListProps) => {
     !props.isError &&
     props.hasPendingSources !== true &&
     !props.hasNextPage &&
+    props.incompleteSources !== true &&
     activeRelatedSearch === null;
   const showAllInboxes = hasMailboxContexts && props.activeMailbox === "inbox";
   const selection = useMessageListSelection({
@@ -1716,6 +1673,21 @@ export const MessageList = (props: MessageListProps) => {
   const localSearchRef = useRef<(() => void) | null>(null);
   const focusSearchRef = props.searchHandle ?? localSearchRef;
   const isListVisible = useElementVisible(listContainerRef);
+  const related = useSemanticSearch({
+    active: activeRelatedSearch !== null && isListVisible,
+    kind: "mail",
+    mailboxId: props.mailboxId,
+    poll: false,
+    submitted: activeRelatedSearch?.query ? activeRelatedSearch : null,
+  });
+  const { navigation, openFocusedThread, openRelated } = useReaderNavigation({
+    activeThreadId,
+    countKnown,
+    props,
+    related: activeRelatedSearch ? related : null,
+    selection,
+    threadedMessages,
+  });
   const isSelecting =
     selection.selectedThreadIds.size > 0 && actionMailboxProvider !== "api";
   const bulkJobsProvider =
@@ -1812,6 +1784,7 @@ export const MessageList = (props: MessageListProps) => {
     listContainerRef,
     matchingScope,
     mixedScope,
+    navigation,
     onFocusSearch: () => {
       focusSearchRef.current?.();
     },
@@ -1852,6 +1825,7 @@ export const MessageList = (props: MessageListProps) => {
         toastError(error, { boundary: "bulk-mail-job-link" });
       }
     },
+    openFocusedThread,
     props,
     selection,
     suspendListHotkeys: activeRelatedSearch !== null,
@@ -1882,7 +1856,17 @@ export const MessageList = (props: MessageListProps) => {
     selectedItemLabel = "items";
   }
 
-  return (
+  const quickFilterCounts =
+    countKnown &&
+    props.activeMailbox === "inbox" &&
+    props.wideCompactRows === true &&
+    !props.searchQuery.trim()
+      ? getInboxQuickFilterCounts(
+          threadedMessages,
+          mixedScope === "inbox-and-sent"
+        )
+      : undefined;
+  const list = (
     <div
       className="@container relative flex min-h-0 flex-1 flex-col"
       ref={listContainerRef}
@@ -1895,23 +1879,8 @@ export const MessageList = (props: MessageListProps) => {
             activeMailbox={props.activeMailbox}
             wide={props.wideCompactRows}
             resultCount={countKnown ? threadedMessages.length : undefined}
-            unreadCount={
-              countKnown &&
-              props.wideCompactRows === true &&
-              !props.searchQuery.trim()
-                ? threadedMessages.filter((thread) => thread.unreadCount > 0)
-                    .length
-                : undefined
-            }
-            attachmentCount={
-              countKnown &&
-              props.wideCompactRows === true &&
-              !props.searchQuery.trim()
-                ? threadedMessages.filter(
-                    (thread) => thread.attachmentCount > 0
-                  ).length
-                : undefined
-            }
+            unreadCount={quickFilterCounts?.unreadCount}
+            attachmentCount={quickFilterCounts?.attachmentCount}
             heading={
               <>
                 <Text as="span" truncate weight="medium">
@@ -2057,14 +2026,15 @@ export const MessageList = (props: MessageListProps) => {
         </div>
       ) : (
         <RelatedEmails
-          active={isListVisible}
+          state={related}
           activeThreadId={rowActiveThreadId}
           key={activeRelatedSearch.scope}
-          mailboxId={props.mailboxId}
           onClose={() => {
             setRelatedSearch(null);
           }}
-          onOpen={props.onActivateMessage}
+          onOpen={(messageId, threadId) => {
+            void openRelated(messageId, threadId);
+          }}
           onRetry={() => {
             setRelatedSearch((previous) =>
               previous === null
@@ -2072,7 +2042,6 @@ export const MessageList = (props: MessageListProps) => {
                 : { ...previous, request: previous.request + 1 }
             );
           }}
-          submitted={activeRelatedSearch}
         />
       )}
 
@@ -2124,5 +2093,21 @@ export const MessageList = (props: MessageListProps) => {
         ) : null}
       </MessageListSelectionTray>
     </div>
+  );
+  const reading = props.activeMailbox !== "drafts" && !!props.activeMessageId;
+  return (
+    <>
+      <WorkspaceSection
+        className={cn({
+          flex: !reading,
+          hidden: reading,
+          "lg:hidden": props.wideCompactRows === true && reading,
+        })}
+        layout="cell"
+      >
+        {list}
+      </WorkspaceSection>
+      {props.renderDetail(navigation)}
+    </>
   );
 };

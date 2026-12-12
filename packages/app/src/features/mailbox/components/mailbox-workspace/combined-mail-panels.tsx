@@ -11,6 +11,7 @@ import {
   useMailboxMessageId,
   useMailboxSearchActions,
   useMailboxThreadId,
+  useOpenMailboxMessage,
 } from "@quieter/app/features/mailbox/components/mailbox-workspace/use-mailbox-route-search";
 import { UnifiedInboxPanel } from "@quieter/app/features/mailbox/components/unified-inbox-panel";
 import type { useMailLayout } from "@quieter/app/features/settings/domain/mail-layout-setting";
@@ -72,6 +73,7 @@ export const CombinedMailPanels = ({
   const messageId = useMailboxMessageId() ?? null;
   const threadId = useMailboxThreadId() ?? null;
   const setMailboxSearch = useMailboxSearchActions();
+  const openMailboxMessage = useOpenMailboxMessage();
   const [combinedFocusTarget, setCombinedFocusTarget] = useState<{
     mailboxId: string;
     messageId: string;
@@ -118,59 +120,65 @@ export const CombinedMailPanels = ({
             sourceMailboxId
           );
         }}
-        onSelectMessage={(sourceMailboxId, nextMessageId, nextThreadId) => {
-          setCombinedFocusTarget(
-            pendingKeyboardOpenRef.current
-              ? { mailboxId: sourceMailboxId, messageId: nextMessageId }
-              : null
-          );
+        onSelectMessage={async (
+          sourceMailboxId,
+          nextMessageId,
+          nextThreadId
+        ) => {
+          const focus = pendingKeyboardOpenRef.current;
           pendingKeyboardOpenRef.current = false;
-          void setMailboxSearch(
+          const opened = await openMailboxMessage(
             {
-              chatId: sourceMailboxId === selectedMailboxId ? undefined : null,
               mailboxId: sourceMailboxId,
               messageId: nextMessageId,
               threadId: nextThreadId,
             },
-            {
-              replace:
-                !!messageId ||
-                (!onePanelDesktop &&
-                  !window.matchMedia("(max-width: 1023.98px)").matches),
-            }
+            !!messageId ||
+              (!onePanelDesktop &&
+                !window.matchMedia("(max-width: 1023.98px)").matches)
           );
+          if (opened) {
+            setCombinedFocusTarget(
+              focus
+                ? { mailboxId: sourceMailboxId, messageId: nextMessageId }
+                : null
+            );
+          }
+          return opened;
         }}
+        renderDetail={(navigation) =>
+          messageId ? (
+            <MailboxMessagesPanel
+              mailLayout={mailLayout}
+              reader={reader && { ...reader, ...navigation }}
+              detailOnly
+              activeMailbox={activeMailbox}
+              senderMailbox={composeMailbox}
+              currentUserEmail={currentUserEmail}
+              focusOnOpen={
+                combinedFocusTarget?.mailboxId === selectedMailboxId &&
+                combinedFocusTarget.messageId === messageId
+              }
+              isDemoMode={isDemoMode}
+              isManagedDemoMode={isManagedDemoMode}
+              key={selectedMailboxId}
+              mailboxId={selectedMailboxId}
+              mailboxProvider={selectedMailboxProvider ?? "gmail"}
+              onComposeDraftRequested={onComposeDraftRequested}
+              onFocusRequestComplete={() => {
+                setCombinedFocusTarget(null);
+              }}
+              onManageSnippets={onManageSnippets}
+              onOpenSidebar={onOpenSidebar}
+              onSearchQueryChange={onSearch}
+              persistComposeDrafts={persistComposeDrafts}
+              searchQuery={searchQuery}
+            />
+          ) : null
+        }
         searchQuery={searchQuery}
         userId={userId}
       />
-      {messageId ? (
-        <MailboxMessagesPanel
-          mailLayout={mailLayout}
-          reader={reader}
-          detailOnly
-          activeMailbox={activeMailbox}
-          senderMailbox={composeMailbox}
-          currentUserEmail={currentUserEmail}
-          focusOnOpen={
-            combinedFocusTarget?.mailboxId === selectedMailboxId &&
-            combinedFocusTarget.messageId === messageId
-          }
-          isDemoMode={isDemoMode}
-          isManagedDemoMode={isManagedDemoMode}
-          key={selectedMailboxId}
-          mailboxId={selectedMailboxId}
-          mailboxProvider={selectedMailboxProvider ?? "gmail"}
-          onComposeDraftRequested={onComposeDraftRequested}
-          onFocusRequestComplete={() => {
-            setCombinedFocusTarget(null);
-          }}
-          onManageSnippets={onManageSnippets}
-          onOpenSidebar={onOpenSidebar}
-          onSearchQueryChange={onSearch}
-          persistComposeDrafts={persistComposeDrafts}
-          searchQuery={searchQuery}
-        />
-      ) : null}
     </div>
   );
 };

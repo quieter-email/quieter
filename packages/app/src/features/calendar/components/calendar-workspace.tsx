@@ -118,7 +118,10 @@ import {
 } from "../domain/calendar-preferences";
 import type { CalendarPreferences } from "../domain/calendar-preferences";
 import { prefetchAdjacentCalendarEvents } from "../domain/calendar-prefetch";
-import { getCalendarSchedule } from "../domain/calendar-schedule";
+import {
+  getCalendarSchedule,
+  matchesCalendarEvent,
+} from "../domain/calendar-schedule";
 import { getCalendarWorkspaceRange } from "../domain/calendar-workspace-range";
 import { CalendarEventDetails } from "./calendar-event-details";
 import { CalendarEventEditor } from "./calendar-event-editor";
@@ -843,16 +846,13 @@ const CalendarWorkspaceContent = ({
   const eventsByKey = new Map(
     data.events.map((event) => [getCalendarEventKey(event), event])
   );
-  const filteredEvents = useMemo(() => {
-    const search = ui.search.toLocaleLowerCase();
-    return search === ""
-      ? data.events
-      : data.events.filter((event) =>
-          `${event.title} ${event.location} ${event.description}`
-            .toLocaleLowerCase()
-            .includes(search)
-        );
-  }, [data.events, ui.search]);
+  const filteredEvents = useMemo(
+    () =>
+      ui.search === ""
+        ? data.events
+        : data.events.filter((event) => matchesCalendarEvent(event, ui.search)),
+    [data.events, ui.search]
+  );
   const selectedAccount = data.accounts.find(
     (account) => account.id === (selectedRef ?? requestedEventRef)?.connectionId
   );

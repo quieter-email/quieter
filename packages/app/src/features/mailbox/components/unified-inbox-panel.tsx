@@ -55,6 +55,7 @@ type SourceState = {
   resetSelection: () => void;
   hasNextPage: boolean;
   isPending: boolean;
+  isPlaceholderData: boolean;
   isFetchingNextPage: boolean;
   error: unknown;
   syncError: unknown;
@@ -70,6 +71,7 @@ type ConnectedMailbox = UnifiedInboxMailbox & { provider: "gmail" | "managed" };
 
 type UnifiedInboxPanelProps = {
   searchHandle?: MessageListProps["searchHandle"];
+  renderDetail: MessageListProps["renderDetail"];
   wideCompactRows: boolean;
   activeMailbox: MailboxCategory;
   mailboxes: UnifiedInboxMailbox[];
@@ -82,7 +84,7 @@ type UnifiedInboxPanelProps = {
     mailboxId: string,
     messageId: string,
     threadId: string
-  ) => void;
+  ) => Promise<boolean>;
   onDeactivateActiveMessage: () => void;
   onOpenDraft: (mailboxId: string, message: MessageListItem) => void;
   onKeyboardOpenMessage?: () => void;
@@ -115,6 +117,7 @@ const UnifiedInboxSource = ({
     activateListMessage,
     fetchNextPage,
     flattenedMessages,
+    isPlaceholderData,
     listState,
     mailboxActions,
     paginationMessages,
@@ -147,6 +150,7 @@ const UnifiedInboxSource = ({
       hasNextPage,
       isFetchingNextPage,
       isPending,
+      isPlaceholderData,
       mailboxActions,
       messages: flattenedMessages,
       paginationMessages,
@@ -166,6 +170,7 @@ const UnifiedInboxSource = ({
     hasNextPage,
     isFetchingNextPage,
     isPending,
+    isPlaceholderData,
     mailboxActions,
     flattenedMessages,
     paginationMessages,
@@ -185,6 +190,7 @@ const UnifiedInboxSource = ({
 
 export const UnifiedInboxPanel = ({
   searchHandle,
+  renderDetail,
   wideCompactRows,
   activeMailbox,
   activeMailboxId,
@@ -296,6 +302,7 @@ export const UnifiedInboxPanel = ({
           previous.syncError === state.syncError &&
           previous.hasNextPage === state.hasNextPage &&
           previous.isPending === state.isPending &&
+          previous.isPlaceholderData === state.isPlaceholderData &&
           previous.isFetchingNextPage === state.isFetchingNextPage &&
           previous.fetchNextPage === state.fetchNextPage &&
           previous.refetch === state.refetch &&
@@ -842,173 +849,172 @@ export const UnifiedInboxPanel = ({
 
   return (
     <>
-      <WorkspaceSection
-        className={cn({
-          flex: !activeMessageId,
-          hidden: !!activeMessageId,
-          "lg:hidden": wideCompactRows && !!activeMessageId,
-        })}
-        layout="cell"
-      >
-        <div className="flex h-full min-h-0 flex-col">
-          {queryMailboxes.map((mailbox) => {
+      {queryMailboxes.map((mailbox) => {
+        const sourceKey = JSON.stringify([
+          mailbox.id,
+          listCategory,
+          normalizedSearch,
+        ]);
+        return (
+          <UnifiedInboxSource
+            activeMailbox={activeMailbox}
+            activeMessageId={
+              mailbox.id === activeMailboxId ? activeMessageId : null
+            }
+            activeThreadId={
+              mailbox.id === activeMailboxId ? activeThreadId : null
+            }
+            key={mailbox.id}
+            mailbox={mailbox}
+            onChange={onSourceChange}
+            searchQuery={normalizedSearch}
+            sourceKey={sourceKey}
+            selectionScopeKey={selectionScopeKey}
+          />
+        );
+      })}
+      <MessageList
+        renderDetail={renderDetail}
+        searchHandle={searchHandle}
+        wideCompactRows={wideCompactRows}
+        activeMailbox={activeMailbox}
+        canSearchImportant={mailboxes.some(
+          (mailbox) =>
+            mailbox.connectionStatus === "connected" &&
+            isUnifiedMailboxIncluded(
+              mailbox,
+              preferences.excludedIds,
+              "important"
+            )
+        )}
+        activeMessageId={
+          activeMailboxId !== null && activeMessageId !== null
+            ? JSON.stringify([activeMailboxId, activeMessageId])
+            : null
+        }
+        activeThreadId={
+          activeMailboxId !== null && activeThreadId !== null
+            ? JSON.stringify([activeMailboxId, activeThreadId])
+            : null
+        }
+        error={listError}
+        hasNextPage={hasNextPage}
+        hasPendingSources={hasPendingSources}
+        incompleteSources={
+          failedSources.length > 0 ||
+          reconnectMailboxes.length > 0 ||
+          connectedStates.some(({ state }) => state?.isPlaceholderData)
+        }
+        headerAddon={headerAddon}
+        suppressInboxZero={
+          reconnectMailboxes.length > 0 || connectedMailboxes.length === 0
+        }
+        isError={listError !== null && listError !== undefined}
+        isFetchingNextPage={isFetchingMore}
+        isPending={hasPendingSources && syntheticMessages.length === 0}
+        isRefreshing={isRefreshing}
+        suppressEmptyState={
+          failedSources.length > 0 ||
+          selectedMailboxes.length === 0 ||
+          (reconnectMailboxes.length > 0 && connectedMailboxes.length === 0) ||
+          searchIssue !== null
+        }
+        scheduledSentSources={
+          activeMailbox === "sent" && searchIssue === null
+            ? connectedMailboxes.map((mailbox) => {
+                const color =
+                  preferences.colors[mailbox.id] ??
+                  defaultMailboxColor(mailbox.id);
+                return {
+                  badge: (
+                    <ColorSwatch
+                      color={
+                        color.startsWith("#") ? color : `var(--q-${color})`
+                      }
+                      shape="square"
+                      size="sm"
+                    />
+                  ),
+                  demo:
+                    isGmailSandboxMailboxId(mailbox.id) ||
+                    isManagedSandboxMailboxId(mailbox.id),
+                  emailAddress: mailbox.emailAddress,
+                  mailboxId: mailbox.id,
+                };
+              })
+            : undefined
+        }
+        listNotices={listNotices}
+        mailboxActions={adapter.mailboxActions}
+        mailboxContextsByThreadId={mailboxContextsByThreadId}
+        mailboxId={searchMailbox?.id ?? ""}
+        mailboxProvider={searchMailbox?.provider ?? "managed"}
+        messages={[{ messages: syntheticMessages }]}
+        onActivateMessage={async (uiMessageId) => {
+          const original = originalMessageById.get(uiMessageId);
+          const sourceId = sourceMailboxByMessageId.get(uiMessageId);
+          if (original !== undefined && sourceId !== undefined) {
+            if (activeMailbox === "drafts" || original.draftId !== undefined) {
+              onOpenDraft(sourceId, original);
+              return false;
+            }
             const sourceKey = JSON.stringify([
-              mailbox.id,
+              sourceId,
               listCategory,
               normalizedSearch,
             ]);
-            return (
-              <UnifiedInboxSource
-                activeMailbox={activeMailbox}
-                activeMessageId={
-                  mailbox.id === activeMailboxId ? activeMessageId : null
-                }
-                activeThreadId={
-                  mailbox.id === activeMailboxId ? activeThreadId : null
-                }
-                key={mailbox.id}
-                mailbox={mailbox}
-                onChange={onSourceChange}
-                searchQuery={normalizedSearch}
-                sourceKey={sourceKey}
-                selectionScopeKey={selectionScopeKey}
-              />
+            const opened = await onSelectMessage(
+              sourceId,
+              original.id,
+              original.threadId
             );
-          })}
-          <MessageList
-            searchHandle={searchHandle}
-            wideCompactRows={wideCompactRows}
-            activeMailbox={activeMailbox}
-            canSearchImportant={mailboxes.some(
-              (mailbox) =>
-                mailbox.connectionStatus === "connected" &&
-                isUnifiedMailboxIncluded(
-                  mailbox,
-                  preferences.excludedIds,
-                  "important"
-                )
-            )}
-            activeMessageId={
-              activeMailboxId !== null && activeMessageId !== null
-                ? JSON.stringify([activeMailboxId, activeMessageId])
-                : null
+            if (opened) {
+              sourceStates[sourceKey]?.activateMessage(original.id);
             }
-            activeThreadId={
-              activeMailboxId !== null && activeThreadId !== null
-                ? JSON.stringify([activeMailboxId, activeThreadId])
-                : null
-            }
-            error={listError}
-            hasNextPage={hasNextPage}
-            hasPendingSources={hasPendingSources}
-            headerAddon={headerAddon}
-            suppressInboxZero={
-              reconnectMailboxes.length > 0 || connectedMailboxes.length === 0
-            }
-            isError={listError !== null && listError !== undefined}
-            isFetchingNextPage={isFetchingMore}
-            isPending={hasPendingSources && syntheticMessages.length === 0}
-            isRefreshing={isRefreshing}
-            suppressEmptyState={
-              failedSources.length > 0 ||
-              selectedMailboxes.length === 0 ||
-              (reconnectMailboxes.length > 0 &&
-                connectedMailboxes.length === 0) ||
-              searchIssue !== null
-            }
-            scheduledSentSources={
-              activeMailbox === "sent" && searchIssue === null
-                ? connectedMailboxes.map((mailbox) => {
-                    const color =
-                      preferences.colors[mailbox.id] ??
-                      defaultMailboxColor(mailbox.id);
-                    return {
-                      badge: (
-                        <ColorSwatch
-                          color={
-                            color.startsWith("#") ? color : `var(--q-${color})`
-                          }
-                          shape="square"
-                          size="sm"
-                        />
-                      ),
-                      demo:
-                        isGmailSandboxMailboxId(mailbox.id) ||
-                        isManagedSandboxMailboxId(mailbox.id),
-                      emailAddress: mailbox.emailAddress,
-                      mailboxId: mailbox.id,
-                    };
-                  })
-                : undefined
-            }
-            listNotices={listNotices}
-            mailboxActions={adapter.mailboxActions}
-            mailboxContextsByThreadId={mailboxContextsByThreadId}
-            mailboxId={searchMailbox?.id ?? ""}
-            mailboxProvider={searchMailbox?.provider ?? "managed"}
-            messages={[{ messages: syntheticMessages }]}
-            onActivateMessage={(uiMessageId) => {
-              const original = originalMessageById.get(uiMessageId);
-              const sourceId = sourceMailboxByMessageId.get(uiMessageId);
-              if (original !== undefined && sourceId !== undefined) {
-                if (
-                  activeMailbox === "drafts" ||
-                  original.draftId !== undefined
-                ) {
-                  onOpenDraft(sourceId, original);
-                  return;
-                }
-                const sourceKey = JSON.stringify([
-                  sourceId,
-                  listCategory,
-                  normalizedSearch,
-                ]);
-                sourceStates[sourceKey]?.activateMessage(original.id);
-                onSelectMessage(sourceId, original.id, original.threadId);
-              }
-            }}
-            onDeactivateActiveMessage={() => {
-              for (const { state } of connectedStates) {
-                state?.resetSelection();
-              }
-              onDeactivateActiveMessage();
-            }}
-            onFilterByLabel={onFilterByLabel}
-            onKeyboardOpenMessage={onKeyboardOpenMessage}
-            onLoadMore={() => {
-              void loadMore();
-            }}
-            onOpenDraft={(uiMessage) => {
-              const original = originalMessageById.get(uiMessage.id);
-              const sourceId = sourceMailboxByMessageId.get(uiMessage.id);
-              if (original !== undefined && sourceId !== undefined) {
-                onOpenDraft(sourceId, original);
-              }
-            }}
-            onOpenSidebar={onOpenSidebar}
-            onRefresh={() => {
-              void refresh();
-            }}
-            onSearch={(nextQuery) => {
-              const normalizedQuery = nextQuery.trim();
-              for (const { state } of connectedStates) {
-                state?.resetSelection();
-              }
-              onSearch(normalizedQuery);
-              if (normalizedQuery === normalizedSearch) {
-                void refresh();
-              }
-            }}
-            pendingActions={adapter.pendingActions}
-            searchQuery={normalizedSearch}
-            searchMailboxes={connectedMailboxes.map((mailbox) => ({
-              mailboxId: mailbox.id,
-              mailboxProvider: mailbox.provider,
-            }))}
-            selectionScopeKey={selectionScopeKey}
-          />
-        </div>
-      </WorkspaceSection>
+            return opened;
+          }
+          return false;
+        }}
+        onDeactivateActiveMessage={() => {
+          for (const { state } of connectedStates) {
+            state?.resetSelection();
+          }
+          onDeactivateActiveMessage();
+        }}
+        onFilterByLabel={onFilterByLabel}
+        onKeyboardOpenMessage={onKeyboardOpenMessage}
+        onLoadMore={() => {
+          void loadMore();
+        }}
+        onOpenDraft={(uiMessage) => {
+          const original = originalMessageById.get(uiMessage.id);
+          const sourceId = sourceMailboxByMessageId.get(uiMessage.id);
+          if (original !== undefined && sourceId !== undefined) {
+            onOpenDraft(sourceId, original);
+          }
+        }}
+        onOpenSidebar={onOpenSidebar}
+        onRefresh={() => {
+          void refresh();
+        }}
+        onSearch={(nextQuery) => {
+          const normalizedQuery = nextQuery.trim();
+          for (const { state } of connectedStates) {
+            state?.resetSelection();
+          }
+          onSearch(normalizedQuery);
+          if (normalizedQuery === normalizedSearch) {
+            void refresh();
+          }
+        }}
+        pendingActions={adapter.pendingActions}
+        searchQuery={normalizedSearch}
+        searchMailboxes={connectedMailboxes.map((mailbox) => ({
+          mailboxId: mailbox.id,
+          mailboxProvider: mailbox.provider,
+        }))}
+        selectionScopeKey={selectionScopeKey}
+      />
       {activeMessageId ? null : (
         <WorkspaceSection
           className={cn("hidden", { "lg:hidden": wideCompactRows })}
@@ -1017,7 +1023,7 @@ export const UnifiedInboxPanel = ({
           <MailboxIdleState
             mailboxIds={connectedMailboxes.map((mailbox) => mailbox.id)}
             onOpen={(entry) => {
-              onSelectMessage(
+              void onSelectMessage(
                 entry.mailboxId,
                 entry.message.id,
                 entry.message.threadId

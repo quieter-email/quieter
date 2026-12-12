@@ -41,6 +41,7 @@ import { getMailSearchIssue } from "@quieter/mail/search-expression";
 import { toast } from "@quieter/ui/toast";
 import { useMutation, useQueries, useQueryClient } from "@tanstack/react-query";
 import {
+  useContext,
   useEffectEvent,
   useId,
   useLayoutEffect,
@@ -49,6 +50,8 @@ import {
 } from "react";
 import type { KeyboardEvent as ReactKeyboardEvent } from "react";
 import { flushSync } from "react-dom";
+
+import { MailSearchFocusRequest } from "./mail-search-focus-request";
 
 type SearchDraft = {
   folder: MessageListSearchProps["searchFolder"];
@@ -677,6 +680,20 @@ export const useMessageListSearchController = ({
     latestFocusSearchRef.current = focusSearch;
   });
 
+  const consumeSearchRequest = useContext(MailSearchFocusRequest);
+  useLayoutEffect((): (() => void) | undefined => {
+    if (!consumeSearchRequest) {
+      return undefined;
+    }
+    const frame = requestAnimationFrame(() => {
+      latestFocusSearchRef.current();
+      consumeSearchRequest();
+    });
+    return () => {
+      cancelAnimationFrame(frame);
+    };
+  }, [consumeSearchRequest]);
+
   useLayoutEffect((): (() => void) | undefined => {
     if (focusSearchRef === undefined) {
       return undefined;
@@ -734,10 +751,11 @@ export const useMessageListSearchController = ({
     appliedFilters,
     applyQuickFilter: (filter?: SearchFilterChip) => {
       const query = filter ? serializeStructuredSearchFilterToken(filter) : "";
-      if (query !== committedSearchQuery) {
+      const folder = filter ? activeMailbox : undefined;
+      if (query !== committedSearchQuery || committedFolder !== folder) {
         setDraft(null);
         void onScrollToTop();
-        onSearchScopeChange(filter ? activeMailbox : undefined, query);
+        onSearchScopeChange(folder, query);
       }
     },
     availableFilterOptions,

@@ -68,6 +68,7 @@ export const useMessageViewHotkeys = ({
   mailboxId,
   onBackToList,
   onHandled = onBackToList,
+  onPlacementUndone,
   onComposeDraftRequested,
   onToggleImportance,
   onTogglePlacement,
@@ -92,6 +93,7 @@ export const useMessageViewHotkeys = ({
   mailboxId: string;
   onBackToList?: () => void;
   onHandled?: () => void;
+  onPlacementUndone?: () => void;
   onComposeDraftRequested?: (draft: ComposeDraftState) => void;
   onToggleImportance?: () => void;
   onTogglePlacement?: () => void;
@@ -210,7 +212,9 @@ export const useMessageViewHotkeys = ({
             );
           },
           "trash",
-          onHandled
+          onHandled,
+          "message-actions",
+          onPlacementUndone
         );
       },
       icon: Delete01Icon,
@@ -231,7 +235,9 @@ export const useMessageViewHotkeys = ({
             await mailboxActions.markThreadAsSpam(hotkeyMessage.threadId, undo);
           },
           "mark-spam",
-          onHandled
+          onHandled,
+          "message-actions",
+          onPlacementUndone
         );
       },
       icon: Delete02Icon,

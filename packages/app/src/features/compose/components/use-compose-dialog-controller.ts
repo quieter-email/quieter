@@ -132,6 +132,8 @@ export type ComposeHeldReceipt = Pick<
   restoredDraftId: string | null;
 };
 
+export type ConfirmComposeSend = (outcome: "scheduled" | "sent") => void;
+
 type HeldTask = {
   mailboxId: string;
   localId: string;
@@ -248,6 +250,7 @@ export const useComposeDialogController = ({
   onRecipientProblem,
   onRestoreUndoneSend,
   onReviewScheduled,
+  onSendConfirmed,
   onSenderAddressMissing,
   onUnresolvedSnippetFields,
   persistDrafts = true,
@@ -270,6 +273,7 @@ export const useComposeDialogController = ({
   onSenderAddressMissing?: () => void;
   onRestoreUndoneSend?: RestoreUndoneDraft;
   onReviewScheduled?: (mailboxId: string, scheduledSendId: string) => void;
+  onSendConfirmed?: ConfirmComposeSend;
   onUnresolvedSnippetFields: (fields: string[]) => void;
   persistDrafts?: boolean;
   senderAddressRequired?: boolean;
@@ -689,6 +693,9 @@ export const useComposeDialogController = ({
   }) => {
     scheduleSucceededRef.current = true;
     closeDialog();
+    if (scheduled.status === "scheduled" || scheduled.status === "sent") {
+      onSendConfirmed?.(scheduled.status);
+    }
     const action = {
       label: "Review message",
       onClick: () => {
@@ -909,7 +916,10 @@ export const useComposeDialogController = ({
       return;
     }
 
-    closeDialog();
+    if (isCurrentComposeAction(action)) {
+      closeDialog();
+      onSendConfirmed?.("sent");
+    }
 
     if (message.draftId !== undefined && message.draftId !== "") {
       try {
@@ -1876,6 +1886,7 @@ export const useComposeDialogController = ({
             onReview: (id) => {
               onReviewScheduled?.(task.mailboxId, id);
             },
+            onSendConfirmed,
             queryClient,
             remainingMs: terminal.kind === "held" ? terminal.remainingMs : 0,
             sendOperationId: task.sendOperationId,
@@ -2173,6 +2184,7 @@ export const useComposeDialogController = ({
       }
       if (delivery.status === "sent") {
         closeDialog();
+        onSendConfirmed?.("sent");
         toast.success("Message sent.");
         try {
           await Promise.all([

@@ -497,14 +497,12 @@ const MessageRowDetails = ({
           "sr-only": wideCompactRows !== true && !search,
         })}
       >
-        <MailSearchHighlight query={searchQuery} text={attachmentName} />
+        <MailSearchHighlight field="filename" text={attachmentName} />
       </span>
     </span>
   );
-  const preview = (
-    <MailSearchHighlight query={searchQuery} text={thread.preview} />
-  );
-  const title = <MailSearchHighlight query={searchQuery} text={subject} />;
+  const preview = <MailSearchHighlight field="content" text={thread.preview} />;
+  const title = <MailSearchHighlight field="subject" text={subject} />;
   return (
     <MailListRowDetails
       important={thread.isImportant}
@@ -707,7 +705,6 @@ const MessageRowSurface = ({
     onThreadSelectionPress,
     showSelectionControl,
     thread,
-    unread,
   });
   const { rowMailboxActions, threadActions } = createRowThreadActions({
     activeMailbox,
@@ -872,7 +869,9 @@ const MessageRowSurface = ({
             aria-current={isActive ? "true" : undefined}
             className={mailListRowParts.listTrigger}
             data-message-row-trigger
-            onClick={handleRowClick}
+            onClick={(event) => {
+              void handleRowClick(event);
+            }}
             onKeyDown={handleRowKeyDown}
             onMouseDown={handleRowMouseDown}
             // Pressed feedback is a DOM attribute so a press never re-renders the row.

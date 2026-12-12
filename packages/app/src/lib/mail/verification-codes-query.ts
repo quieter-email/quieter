@@ -1,4 +1,5 @@
 import { rpc } from "@quieter/app/lib/orpc";
+import { isSandboxMailboxId } from "@quieter/app/lib/sandbox-mailbox";
 import type { RouterOutputs } from "@quieter/orpc";
 import { queryOptions } from "@tanstack/react-query";
 import type { QueryClient } from "@tanstack/react-query";
@@ -13,7 +14,7 @@ export const verificationCodesQueryOptions = (
 ) => {
   const ids = scope.mode === "threads" ? scope.threadIds : scope.messageIds;
   return queryOptions({
-    enabled: enabled && ids.length > 0,
+    enabled: enabled && ids.length > 0 && !isSandboxMailboxId(mailboxId),
     gcTime: 60_000,
     placeholderData: () => {
       const requestedIds = new Set(ids);

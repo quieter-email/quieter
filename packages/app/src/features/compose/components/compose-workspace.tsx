@@ -26,6 +26,7 @@ import {
 } from "@quieter/app/features/compose/components/use-compose-dialog-controller";
 import type {
   ComposeDialogController,
+  ConfirmComposeSend,
   PreparedComposeSenderSwitch,
 } from "@quieter/app/features/compose/components/use-compose-dialog-controller";
 import type { ComposeSnippetContent } from "@quieter/app/features/compose/domain/compose-commands";
@@ -181,6 +182,7 @@ export type ComposeSurfaceProps = {
   onManageSnippets?: () => void;
   onOpenSidebar?: () => void;
   onRestoreUndoneSend?: RestoreUndoneDraft;
+  onSendConfirmed?: ConfirmComposeSend;
   onSenderSwitch?: (
     mailboxId: string,
     currentDraft: ComposeDraftState,
@@ -201,7 +203,7 @@ export type ComposeSurfaceProps = {
 
 type ComposeWorkspaceProps = Omit<
   ComposeSurfaceProps,
-  "className" | "variant"
+  "className" | "onSendConfirmed" | "variant"
 > & {
   onOpenSidebar: () => void;
   onSwitchSenderMailbox?: (mailboxId: string) => Promise<void>;
@@ -382,6 +384,7 @@ const ReadyComposeSurface = ({
   onManageSnippets,
   onOpenSidebar,
   onRestoreUndoneSend,
+  onSendConfirmed,
   onSenderSwitch,
   persistDrafts = true,
   senderEmail: fallbackSenderEmail,
@@ -484,6 +487,7 @@ const ReadyComposeSurface = ({
         to: "/",
       });
     },
+    onSendConfirmed,
     onSenderAddressMissing: () => {
       setSenderDetailsOpen(true);
     },
@@ -639,7 +643,8 @@ const ReadyComposeSurface = ({
   const [showQuotedContent, setShowQuotedContent] = useState(false);
   const hasQuotedContent =
     isInline &&
-    state.draft.draftAnchor?.seededBy === "reply" &&
+    (state.draft.draftAnchor?.seededBy === "reply" ||
+      state.draft.draftAnchor?.seededBy === "reply-all") &&
     state.draft.bodyHtml.includes("data-compose-quote");
 
   const [attachmentPreview, setAttachmentPreview] = useState<{

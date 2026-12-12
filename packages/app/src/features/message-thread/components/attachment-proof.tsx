@@ -5,35 +5,55 @@ import {
   ArrowLeft01Icon,
   ArrowRight01Icon,
   Download01Icon,
+  File01Icon,
+  Folder01Icon,
   MinusSignIcon,
 } from "@hugeicons/core-free-icons";
 import { toastError } from "@quieter/app/lib/error-toast";
 import type { MessageAttachment } from "@quieter/app/lib/mail";
 import {
+  attachmentThumbnailOptions,
   downloadAttachmentFromServer,
   formatAttachmentSize,
   loadMessageAttachment,
 } from "@quieter/app/lib/mail/attachments";
-import { subscribeQuerySessionInvalidation } from "@quieter/app/lib/query-persister";
+import {
+  getMailboxCacheRevocations,
+  subscribeQuerySessionInvalidation,
+} from "@quieter/app/lib/query-persister";
 import { isSandboxMailboxId } from "@quieter/app/lib/sandbox-mailbox";
 import { Button } from "@quieter/ui/button";
+import { cn } from "@quieter/ui/cn";
 import { Icon } from "@quieter/ui/icon";
 import { IconButtonTooltip } from "@quieter/ui/icon-button-tooltip";
 import { Kbd } from "@quieter/ui/kbd";
 import { Surface } from "@quieter/ui/surface";
-import { useQueryClient } from "@tanstack/react-query";
-import { createContext, useEffect, useEffectEvent, useState } from "react";
+import { captureException } from "@sentry/react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import {
+  createContext,
+  useContext,
+  useEffect,
+  useEffectEvent,
+  useState,
+} from "react";
+import type { ReactElement } from "react";
 
 import {
   attachmentPreviewDocument,
   openAttachmentPdf,
 } from "../../../lib/mail/attachment-preview";
+import { MailSearchHighlight } from "../../message-list/components/mail-search-highlight";
 
 export type ProofAttachment = MessageAttachment & {
   mailboxId: string;
   messageId: string;
 };
 export const AttachmentProofContext = createContext<
+  ((file: ProofAttachment) => void) | null
+>(null);
+
+export const OpenInFilesContext = createContext<
   ((file: ProofAttachment) => void) | null
 >(null);
 
@@ -69,9 +89,40 @@ export const useAttachmentDownload = () => {
   return { download, status };
 };
 
+export const AttachmentThumbnail = ({
+  attachment,
+  page,
+  children,
+}: {
+  attachment: ProofAttachment;
+  page?: number;
+  children?: ReactElement;
+}) => {
+  const { data } = useQuery(attachmentThumbnailOptions(attachment, page));
+  if (!data) {
+    return children ?? <Icon aria-hidden icon={File01Icon} />;
+  }
+  return (
+    <canvas
+      aria-hidden
+      className={cn("object-contain", {
+        "size-4": page !== undefined,
+        "size-full": page === undefined,
+      })}
+      height={data.height}
+      ref={(canvas) => {
+        canvas?.getContext("2d")?.putImageData(data, 0, 0);
+      }}
+      width={data.width}
+    />
+  );
+};
+
+const maxPreviewSide = 3072;
+const maxPageButtons = 4;
 type ProofDocument = {
-  file: Awaited<ReturnType<typeof openAttachmentPdf>> | ImageBitmap;
-  lifetime: AbortController;
+  pdf: Awaited<ReturnType<typeof openAttachmentPdf>>;
+  signal: AbortSignal;
 };
 type Artwork = { page: number; ratio: number; dimensions: string };
 
@@ -97,6 +148,45 @@ const useArtwork = (
       fallback: "Could not preview this file. Download it to view it.",
     });
   });
+
+  const display = useEffectEvent(
+    (canvas: HTMLCanvasElement, details: Artwork) => {
+      canvas.style.cssText = "width:100%;height:auto;display:block";
+      canvas.ownerDocument.body.replaceChildren(canvas);
+      setArtwork(details);
+
+      const { queryKey } = attachmentThumbnailOptions(attachment, details.page);
+      if (
+        (details.page !== 1 && (source?.pdf.numPages ?? 0) > maxPageButtons) ||
+        queryClient.getQueryData(queryKey) !== undefined ||
+        getMailboxCacheRevocations(queryClient).has(mailboxId)
+      ) {
+        return;
+      }
+      // Copy only rendered pixels at twice the size of the card or page button.
+      const thumbnail = document.createElement("canvas");
+      const maxSide = details.page === 1 ? 256 : 32;
+      const scale = Math.min(
+        1,
+        maxSide / Math.max(canvas.width, canvas.height)
+      );
+      thumbnail.width = Math.ceil(canvas.width * scale);
+      thumbnail.height = Math.ceil(canvas.height * scale);
+      const context = thumbnail.getContext("2d");
+      if (!context) {
+        return;
+      }
+      try {
+        context.drawImage(canvas, 0, 0, thumbnail.width, thumbnail.height);
+        queryClient.setQueryData(
+          queryKey,
+          context.getImageData(0, 0, thumbnail.width, thumbnail.height)
+        );
+      } catch (error) {
+        captureException(error, { tags: { boundary: "attachment-thumbnail" } });
+      }
+    }
+  );
 
   useEffect((): (() => void) | undefined => {
     if (!frame) {
@@ -126,22 +216,30 @@ const useArtwork = (
         ) {
           const pdf = await openAttachmentPdf(file, frame, signal);
           if (!signal.aborted) {
-            setSource({ file: pdf, lifetime: controller });
+            setSource({ pdf, signal });
           }
-        } else {
-          const image = await createImageBitmap(file);
-          if (signal.aborted) {
-            image.close();
-            return;
+          return;
+        }
+        const image = await createImageBitmap(file);
+        try {
+          signal.throwIfAborted();
+          const { width, height } = image;
+          const scale = Math.min(1, maxPreviewSide / Math.max(width, height));
+          const canvas = frame.createElement("canvas");
+          canvas.width = Math.ceil(width * scale);
+          canvas.height = Math.ceil(height * scale);
+          const context = canvas.getContext("2d");
+          if (!context) {
+            throw new Error("Could not display this image.");
           }
-          signal.addEventListener(
-            "abort",
-            () => {
-              image.close();
-            },
-            { once: true }
-          );
-          setSource({ file: image, lifetime: controller });
+          context.drawImage(image, 0, 0, canvas.width, canvas.height);
+          display(canvas, {
+            dimensions: `${width} × ${height} px`,
+            page: 1,
+            ratio: width / height,
+          });
+        } finally {
+          image.close();
         }
       } catch (error) {
         if (!signal.aborted) {
@@ -165,67 +263,43 @@ const useArtwork = (
     queryClient,
   ]);
 
-  useEffect(() => {
+  useEffect((): (() => void) | undefined => {
+    if (!source || !frame || source.signal.aborted) {
+      return undefined;
+    }
     const controller = new AbortController();
+    const signal = AbortSignal.any([controller.signal, source.signal]);
     void (async () => {
-      if (!source || !frame || source.lifetime.signal.aborted) {
-        return;
-      }
-      const canvas = frame.createElement("canvas");
-      canvas.style.cssText = "width:100%;height:auto;display:block";
-      frame.body.replaceChildren(canvas);
-      const { file, lifetime } = source;
-      const signal = AbortSignal.any([controller.signal, lifetime.signal]);
       try {
-        const maxSide = 3072;
-        if ("getPage" in file) {
-          const pdfPage = await file.getPage(page);
-          signal.throwIfAborted();
-          const { width, height } = pdfPage.getViewport({ scale: 1 });
-          const viewport = pdfPage.getViewport({
-            scale: maxSide / Math.max(width, height),
-          });
-          canvas.width = Math.ceil(viewport.width);
-          canvas.height = Math.ceil(viewport.height);
-          const task = pdfPage.render({ canvas, intent: "print", viewport });
-          signal.addEventListener(
-            "abort",
-            () => {
-              task.cancel();
-            },
-            { once: true }
-          );
+        const pdfPage = await source.pdf.getPage(page);
+        signal.throwIfAborted();
+        const { width, height } = pdfPage.getViewport({ scale: 1 });
+        const viewport = pdfPage.getViewport({
+          scale: maxPreviewSide / Math.max(width, height),
+        });
+        const canvas = frame.createElement("canvas");
+        canvas.width = Math.ceil(viewport.width);
+        canvas.height = Math.ceil(viewport.height);
+        const task = pdfPage.render({ canvas, intent: "print", viewport });
+        const cancel = () => {
+          task.cancel();
+        };
+        signal.addEventListener("abort", cancel, { once: true });
+        try {
           await task.promise;
+        } finally {
+          signal.removeEventListener("abort", cancel);
           pdfPage.cleanup();
-          signal.throwIfAborted();
-          setArtwork({
-            dimensions: `${Math.round((width * 25.4) / 72)} × ${Math.round((height * 25.4) / 72)} mm`,
-            page,
-            ratio: width / height,
-          });
-        } else {
-          const { width, height } = file;
-          const scale = Math.min(1, maxSide / Math.max(width, height));
-          canvas.width = Math.ceil(width * scale);
-          canvas.height = Math.ceil(height * scale);
-          const context = canvas.getContext("2d");
-          if (!context) {
-            throw new Error("Could not display this image.");
-          }
-          context.drawImage(file, 0, 0, canvas.width, canvas.height);
-          setArtwork({
-            dimensions: `${width} × ${height} px`,
-            page,
-            ratio: width / height,
-          });
         }
+        signal.throwIfAborted();
+        display(canvas, {
+          dimensions: `${Math.round((width * 25.4) / 72)} × ${Math.round((height * 25.4) / 72)} mm`,
+          page,
+          ratio: width / height,
+        });
       } catch (error) {
         if (!signal.aborted) {
           fail(error);
-        }
-      } finally {
-        if (!("getPage" in file)) {
-          lifetime.abort();
         }
       }
     })();
@@ -236,7 +310,7 @@ const useArtwork = (
 
   return {
     artwork,
-    pageCount: source && "numPages" in source.file ? source.file.numPages : 0,
+    pageCount: source?.pdf.numPages ?? 0,
     setFrame,
   };
 };
@@ -247,6 +321,7 @@ type AttachmentProofProps = {
 };
 
 const ProofViewer = ({ attachment, onClose }: AttachmentProofProps) => {
+  const openInFiles = useContext(OpenInFilesContext);
   const [page, setPage] = useState(1);
   const [zoom, setZoom] = useState(100);
   const { download, status } = useAttachmentDownload();
@@ -277,7 +352,7 @@ const ProofViewer = ({ attachment, onClose }: AttachmentProofProps) => {
           /
         </span>
         <span className="min-w-0 truncate" title={attachment.fileName}>
-          {attachment.fileName}
+          <MailSearchHighlight field="filename" text={attachment.fileName} />
         </span>
         <span className="hidden shrink-0 text-muted-fg xl:inline">
           {metadata}
@@ -321,6 +396,20 @@ const ProofViewer = ({ attachment, onClose }: AttachmentProofProps) => {
             </Button>
           </IconButtonTooltip>
         </div>
+        {openInFiles && (
+          <IconButtonTooltip label="Open in Files">
+            <Button
+              aria-label="Open in Files"
+              onClick={() => {
+                openInFiles(attachment);
+              }}
+              size="icon-sm"
+              variant="ghost"
+            >
+              <Icon aria-hidden icon={Folder01Icon} />
+            </Button>
+          </IconButtonTooltip>
+        )}
         <Button
           disabled={
             status === "pending" || isSandboxMailboxId(attachment.mailboxId)
@@ -381,7 +470,28 @@ const ProofViewer = ({ attachment, onClose }: AttachmentProofProps) => {
         </figure>
       </div>
       <div className="flex h-24 shrink-0 items-center justify-center">
-        {pageCount > 1 && (
+        {pageCount > 1 && pageCount <= maxPageButtons && (
+          <Surface variant="floating">
+            {Array.from({ length: pageCount }, (_, index) => {
+              const number = index + 1;
+              return (
+                <Button
+                  aria-pressed={page === number}
+                  key={number}
+                  onClick={() => {
+                    setPage(number);
+                  }}
+                  size="sm"
+                  variant="option"
+                >
+                  <AttachmentThumbnail attachment={attachment} page={number} />
+                  Page {number}
+                </Button>
+              );
+            })}
+          </Surface>
+        )}
+        {pageCount > maxPageButtons && (
           <Surface variant="floating">
             <Button
               disabled={page === 1}

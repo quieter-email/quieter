@@ -13,12 +13,22 @@ import { Button } from "@quieter/ui/button";
 import { Icon } from "@quieter/ui/icon";
 import { Text } from "@quieter/ui/text";
 import { useHotkey } from "@tanstack/react-hotkeys";
-import { useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { useRouter } from "@tanstack/react-router";
+import {
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from "react";
 
+import { buildFilesQuery } from "../../../../lib/mail/files-query";
 import type { ProofAttachment } from "../../../message-thread/components/attachment-proof";
 import {
   useMailboxMessageId,
   useMailboxSearchActions,
+  useOpenMailboxMessage,
   useMailboxThreadId,
 } from "./use-mailbox-route-search";
 
@@ -33,6 +43,7 @@ const subscribeDesktop = (notify: () => void) => {
 
 export type MailReader = NonNullable<MessageViewProps["reader"]> & {
   queue?: ThreadListEntry[];
+  isQueueCurrent?: () => boolean;
   onQueueHandled?: (threadId: string) => void;
   proofOpen: boolean;
 };
@@ -54,9 +65,11 @@ export const useMailReading = ({
   active: boolean;
   hideAssistant: () => void;
 }) => {
+  const router = useRouter();
   const messageId = useMailboxMessageId();
   const threadId = useMailboxThreadId();
   const navigate = useMailboxSearchActions();
+  const openMailboxMessage = useOpenMailboxMessage();
   const desktop = useSyncExternalStore(
     subscribeDesktop,
     () => window.matchMedia(desktopQuery).matches,
@@ -70,7 +83,24 @@ export const useMailReading = ({
   const [replies, setReplies] = useState<{
     mailboxId: string;
     entries: ThreadListEntry[];
+    handled: ReadonlySet<string>;
   } | null>(null);
+  const [agendaSelection, setAgendaSelection] = useState<{
+    mailboxId: string;
+    date: string;
+  } | null>(null);
+  if (agendaSelection && (!today || agendaSelection.mailboxId !== mailboxId)) {
+    setAgendaSelection(null);
+  }
+  const [searchRequestedFor, setSearchRequestedFor] = useState<string | null>(
+    null
+  );
+  if (
+    searchRequestedFor &&
+    (!active || searchRequestedFor !== mailboxId || today || messageId)
+  ) {
+    setSearchRequestedFor(null);
+  }
   const focusSearch = useRef<(() => void) | null>(null);
   const thread = threadId ?? messageId;
   const reading = desktop && active && !!mailboxId && !!messageId;
@@ -89,16 +119,41 @@ export const useMailReading = ({
   if (replies && (replies.mailboxId !== mailboxId || !today)) {
     setReplies(null);
   }
-  const queue =
-    today &&
-    replies &&
-    replies.mailboxId === mailboxId &&
-    replies.entries.some(
-      (entry) =>
-        entry.anchorMessage.id === messageId && entry.threadId === threadId
-    )
-      ? replies.entries
+  const currentSession = useRef(replies?.entries);
+  useLayoutEffect(() => {
+    currentSession.current = replies?.entries;
+    return () => {
+      currentSession.current = undefined;
+    };
+  }, [replies?.entries]);
+  const queue = useMemo(() => {
+    const entries = replies?.entries.filter(
+      (entry) => !replies.handled.has(entry.threadId)
+    );
+    return today &&
+      replies?.mailboxId === mailboxId &&
+      entries?.some((entry) => entry.threadId === threadId) === true
+      ? entries
       : undefined;
+  }, [today, replies, mailboxId, threadId]);
+  const setHandled = (id: string, handled: boolean) => {
+    setReplies((current) => {
+      if (
+        !current ||
+        current.entries !== replies?.entries ||
+        current.handled.has(id) === handled
+      ) {
+        return current;
+      }
+      const next = new Set(current.handled);
+      if (handled) {
+        next.add(id);
+      } else {
+        next.delete(id);
+      }
+      return { ...current, handled: next };
+    });
+  };
   useEffect(() => {
     if (active && today && messageId && (!queue || !desktop)) {
       void navigate({ view: "inbox" });
@@ -157,6 +212,7 @@ export const useMailReading = ({
   const openInbox = async () => {
     await navigate({
       mailbox: "inbox",
+      mailboxId,
       messageId: null,
       query: null,
       threadId: null,
@@ -168,20 +224,40 @@ export const useMailReading = ({
     if (today) {
       await openInbox();
     } else {
-      await navigate({ messageId: null, threadId: null });
+      await navigate({ mailboxId, messageId: null, threadId: null });
     }
   };
-  const searchMail = async () => {
+  const searchMail = async (term = "") => {
+    if (term.trim()) {
+      await navigate(
+        {
+          mailbox: "inbox",
+          messageId: null,
+          query: term,
+          searchFolder: null,
+          threadId: null,
+          view: "inbox",
+          workspace: null,
+        },
+        { replace: false }
+      );
+      return;
+    }
     await returnToList();
-    requestAnimationFrame(() => {
-      focusSearch.current?.();
-    });
+    const location = router.state.location.search;
+    if (
+      location.mailboxId === mailboxId &&
+      !location.messageId &&
+      location.view !== "today"
+    ) {
+      setSearchRequestedFor(mailboxId);
+    }
   };
   const characterShortcuts = useCharacterShortcutsEnabled();
   const searchHidden =
     today || focused || !!proof || (!!messageId && (singlePanel || !desktop));
   const searchShortcut = (event: KeyboardEvent) => {
-    if ((!today && !focusSearch.current) || !claimAppShortcut(event)) {
+    if ((!searchHidden && !focusSearch.current) || !claimAppShortcut(event)) {
       return;
     }
     if (searchHidden) {
@@ -227,18 +303,15 @@ export const useMailReading = ({
           </div>
         ),
         focused,
+        isQueueCurrent: () => currentSession.current === replies?.entries,
         onQueueHandled: queue
-          ? (threadToRemove) => {
-              setReplies((current) =>
-                current && current.mailboxId === mailboxId
-                  ? {
-                      ...current,
-                      entries: current.entries.filter(
-                        (item) => item.threadId !== threadToRemove
-                      ),
-                    }
-                  : current
-              );
+          ? (id) => {
+              setHandled(id, true);
+            }
+          : undefined,
+        onQueueRestored: queue
+          ? (id) => {
+              setHandled(id, false);
             }
           : undefined,
         onSearch: () => {
@@ -258,28 +331,63 @@ export const useMailReading = ({
           }
           setFocusMailbox(focused ? null : mailboxId);
         },
+        proofMessageId: proof?.messageId,
         proofOpen: !!proof,
         queue,
+        queueMessageId: queue?.find((entry) => entry.threadId === threadId)
+          ?.anchorMessage.id,
         replyQueue: !!queue && !proof,
       }
     : undefined;
   return {
+    agendaDate: agendaSelection?.date ?? null,
+    consumeSearchRequest: searchRequestedFor
+      ? () => {
+          setSearchRequestedFor(null);
+        }
+      : null,
     focusSearch,
     handleCloseProof,
-    handleOpenReplies: (entries: ThreadListEntry[]) => {
+    handleOpenReplies: async (entries: ThreadListEntry[]) => {
       const first = entries[0]?.anchorMessage;
       if (!mailboxId || first === undefined) {
-        return;
+        return false;
       }
       setReplies({
         entries,
+        handled: new Set(),
         mailboxId,
       });
-      void navigate(
+      return await openMailboxMessage(
         {
+          mailboxId,
           messageId: first.id,
           threadId: first.threadId,
           view: desktop ? "today" : "inbox",
+        },
+        false
+      );
+    },
+    handleSearchMail: searchMail,
+    handleSelectDate: (date: string | null) => {
+      setAgendaSelection(mailboxId && date ? { date, mailboxId } : null);
+    },
+    openInFiles: (file: ProofAttachment) => {
+      if (!mailboxId || file.mailboxId !== mailboxId) {
+        return;
+      }
+      void navigate(
+        {
+          bulkJobId: null,
+          compose: null,
+          mailbox: "inbox",
+          mailto: null,
+          messageId: null,
+          query: buildFilesQuery(file.fileName),
+          searchFolder: null,
+          threadId: null,
+          view: "inbox",
+          workspace: null,
         },
         { replace: false }
       );
@@ -297,7 +405,6 @@ export const useMailReading = ({
     openToday,
     proof,
     reader,
-    searchMail,
     showAgenda: !messageId,
   };
 };

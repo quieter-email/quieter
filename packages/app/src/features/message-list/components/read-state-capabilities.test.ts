@@ -198,8 +198,8 @@ describe("read-state capability compatibility", () => {
       if (!actions) {
         throw new Error("Missing projected mailbox context");
       }
-      const open = vi.fn<() => void>();
-      createMessageRowHandlers({
+      const open = vi.fn<() => Promise<boolean>>().mockResolvedValue(true);
+      await createMessageRowHandlers({
         isActionPending: false,
         isActive: false,
         mailboxActions: actions,
@@ -209,7 +209,6 @@ describe("read-state capability compatibility", () => {
         onThreadSelectionPress: vi.fn<() => void>(),
         showSelectionControl: false,
         thread: selected,
-        unread: true,
       }).handleRowClick({
         ctrlKey: false,
         detail: 1,

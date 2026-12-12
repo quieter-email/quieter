@@ -437,6 +437,47 @@ export const useMailboxSearchActions = () => {
   );
 };
 
+export const useOpenMailboxMessage = () => {
+  const router = useRouter();
+  const navigate = useMailboxSearchActions();
+  return async (
+    target: {
+      mailboxId: string;
+      threadId: string | null;
+      messageId: string | null;
+      mailbox?: "inbox";
+      view?: "inbox" | "today";
+    },
+    replace = true
+  ) => {
+    const { pathname, search } = router.state.location;
+    try {
+      await navigate(
+        {
+          ...target,
+          chatId:
+            search.mailboxId && search.mailboxId !== target.mailboxId
+              ? null
+              : undefined,
+        },
+        { replace }
+      );
+    } catch (error) {
+      toastError(error, { boundary: "mailbox-navigation" });
+      return false;
+    }
+    const settled = router.state.location;
+    return (
+      settled.pathname === pathname &&
+      settled.search.mailboxId === target.mailboxId &&
+      (!target.view || settled.search.view === target.view) &&
+      (!target.mailbox || settled.search.mailbox === target.mailbox) &&
+      (settled.search.threadId ?? null) === target.threadId &&
+      (settled.search.messageId ?? null) === target.messageId
+    );
+  };
+};
+
 export const useMailSubviewNavigation = () => {
   const router = useRouter();
   const setMailboxSearch = useMailboxSearchActions();

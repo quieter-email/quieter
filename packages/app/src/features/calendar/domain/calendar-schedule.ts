@@ -15,6 +15,11 @@ import {
 } from "./calendar-event-form";
 import type { CalendarEventForm } from "./calendar-event-form";
 
+export const matchesCalendarEvent = (event: CalendarEvent, query: string) => {
+  const text = `${event.title} ${event.location ?? ""} ${event.description ?? ""}`;
+  return text.toLocaleLowerCase().includes(query.toLocaleLowerCase());
+};
+
 export const getCalendarSchedule = ({
   axes,
   calendars,

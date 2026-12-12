@@ -25,6 +25,7 @@ export const showHeldSendToast = ({
   mailboxId,
   onRestore,
   onReview,
+  onSendConfirmed,
   queryClient,
   remainingMs,
   sendOperationId,
@@ -35,6 +36,7 @@ export const showHeldSendToast = ({
   mailboxId: string;
   onRestore?: RestoreUndoneDraft;
   onReview: (id: string) => void;
+  onSendConfirmed?: (outcome: "sent") => void;
   queryClient: QueryClient;
   remainingMs: number;
   sendOperationId: string;
@@ -45,6 +47,7 @@ export const showHeldSendToast = ({
     toast.success("Message sent.", { description, id });
   }
   if (status === "accepted") {
+    onSendConfirmed?.("sent");
     return;
   }
   const scheduledListKey = orpc.scheduledSends.list.queryOptions({
@@ -76,6 +79,7 @@ export const showHeldSendToast = ({
       return;
     }
     if (current?.status === "accepted") {
+      onSendConfirmed?.("sent");
       // An open Sent list refreshes itself when the held row leaves it.
       const scheduledList = queryClient
         .getQueryCache()

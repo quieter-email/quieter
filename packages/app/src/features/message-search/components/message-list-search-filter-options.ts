@@ -10,10 +10,83 @@ import {
   MailAtSign02Icon,
   MailOpen02Icon,
   MailSend02Icon,
+  Tag01Icon,
+  UserGroupIcon,
 } from "@hugeicons/core-free-icons";
 import type { IconSvgElement } from "@hugeicons/react";
 import type { SearchFilterChip } from "@quieter/app/features/message-search/state/message-list-search-state";
 import type { MailCategory } from "@quieter/mail/data-plane";
+import { parseAbsoluteDate } from "@quieter/mail/search";
+
+import { searchDateOperatorLabels } from "./message-list-search/message-list-search-utils";
+
+export const filterGroups: readonly {
+  icon: typeof Mail01Icon;
+  label: string;
+  types: readonly SearchFilterChip["type"][];
+}[] = [
+  { icon: Mail01Icon, label: "Status", types: ["is"] },
+  {
+    icon: Calendar01Icon,
+    label: "Date",
+    types: ["before", "after", "older_than", "newer_than"],
+  },
+  { icon: UserGroupIcon, label: "People", types: ["from", "to", "cc", "bcc"] },
+  {
+    icon: FileEditIcon,
+    label: "Content",
+    types: ["subject", "content", "filename", "has", "header"],
+  },
+  { icon: Tag01Icon, label: "Labels", types: ["label"] },
+];
+
+export const filterRowNames = {
+  ...searchDateOperatorLabels,
+  bcc: "Bcc",
+  cc: "Cc",
+  content: "Content",
+  filename: "File",
+  from: "From",
+  has: "Has",
+  header: "Header",
+  is: "Status",
+  label: "Label",
+  subject: "Subject",
+  to: "To",
+} satisfies Record<SearchFilterChip["type"], string>;
+
+const durationUnits = { d: "day", m: "month", y: "year" } as const;
+const shortDate = new Intl.DateTimeFormat("en", {
+  day: "numeric",
+  month: "short",
+  year: "numeric",
+});
+
+export const formatFilterValue = (filter: SearchFilterChip) => {
+  if (filter.type === "after" || filter.type === "before") {
+    const date = parseAbsoluteDate(filter.value);
+    if (date !== null) {
+      return shortDate.format(date);
+    }
+  }
+  if (filter.type === "older_than" || filter.type === "newer_than") {
+    const duration = /^(?<amount>\d+)(?<unit>[dmy])$/u.exec(
+      filter.value
+    )?.groups;
+    if (
+      duration?.unit === "d" ||
+      duration?.unit === "m" ||
+      duration?.unit === "y"
+    ) {
+      const unit = durationUnits[duration.unit];
+      return `${duration.amount} ${unit}${Number(duration.amount) === 1 ? "" : "s"}`;
+    }
+  }
+  if (filter.type === "is" || filter.type === "has") {
+    return filter.value.charAt(0).toUpperCase() + filter.value.slice(1);
+  }
+  return filter.value;
+};
 
 export const searchFilterOptions: readonly {
   filter: SearchFilterChip;

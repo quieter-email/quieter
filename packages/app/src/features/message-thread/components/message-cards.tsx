@@ -58,6 +58,7 @@ import {
   getSenderInitials,
   MailSenderAvatar,
 } from "../../../components/mail-sender-avatar";
+import { MailSearchHighlight } from "../../message-list/components/mail-search-highlight";
 import { MessageAttachments } from "./message-attachments";
 
 type MessageHeaderContentProps = {
@@ -172,7 +173,7 @@ export const LetterTimeline = ({
               </span>
             </span>
             <span className="mt-1 line-clamp-2 wrap-anywhere">
-              {entry.snippet}
+              <MailSearchHighlight field="content" text={entry.snippet} />
             </span>
           </span>
         </Button>
@@ -244,7 +245,7 @@ const MessageHeaderContent = ({
         {unread}
         <span className="w-17 shrink-0 truncate @lg:w-20">{senderName}</span>
         <span className="min-w-0 flex-1 truncate text-muted-fg">
-          {message.snippet}
+          <MailSearchHighlight field="content" text={message.snippet} />
         </span>
         {message.attachments && message.attachments.length > 0 ? (
           <Icon aria-hidden icon={Attachment01Icon} size={12} />
@@ -645,6 +646,7 @@ const ThreadMessageCard = memo(ThreadMessageCardItem);
 
 export const ThreadMessageList = ({
   focused,
+  proofMessageId,
   queuedMessageId,
   onReply,
   allThreadMessages,
@@ -664,6 +666,7 @@ export const ThreadMessageList = ({
   allThreadMessages: MessageListItem[];
   focused?: boolean;
   queuedMessageId?: string;
+  proofMessageId?: string;
   onReply?: (message: MessageListItem) => void;
   bodyLoadState?: MessageBodyLoadState;
   isMessageActionPending?: (messageId: string) => boolean;
@@ -679,7 +682,8 @@ export const ThreadMessageList = ({
   verificationCodes: RouterOutputs["mail"]["listVerificationCodes"]["items"];
 }) => {
   const [historyOpen, setHistoryOpen] = useState(false);
-  const lastMessageId = queuedMessageId ?? messages.at(-1)?.id;
+  const lastMessageId =
+    proofMessageId ?? queuedMessageId ?? messages.at(-1)?.id;
   const [expansion, setExpansion] = useState<{
     threadId: string;
     overrides: Record<string, boolean>;

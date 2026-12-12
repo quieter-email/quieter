@@ -1,7 +1,8 @@
 "use client";
 
 import { LayoutRightIcon } from "@hugeicons/core-free-icons";
-import type { Reminder, ReminderTarget } from "@quieter/mail/reminders";
+import type { NewReminderRequest } from "@quieter/app/features/reminders/reminders-panel";
+import type { Reminder } from "@quieter/mail/reminders";
 import { Button } from "@quieter/ui/button";
 import { Icon } from "@quieter/ui/icon";
 import { IconButtonTooltip } from "@quieter/ui/icon-button-tooltip";
@@ -19,11 +20,7 @@ export const AssistantSidebarContext = createContext<{
       | { kind: "detail"; reminderId: string }
       | { kind: "edit"; reminder: Reminder }
   ) => Promise<void>;
-  onCreateReminder: (input: {
-    mailboxId: string;
-    title: string;
-    target: ReminderTarget;
-  }) => Promise<void>;
+  onCreateReminder: (input: NewReminderRequest) => Promise<void>;
   open: boolean;
   panelId: string;
 } | null>(null);

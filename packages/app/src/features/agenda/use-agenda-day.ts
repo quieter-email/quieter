@@ -3,16 +3,12 @@ import {
   compareReminderDueOrder,
   reminderListOptions,
 } from "@quieter/app/features/reminders/reminder-query";
-import { parseSender } from "@quieter/app/lib/gmail/message-utils";
-import { buildThreadListEntries } from "@quieter/app/lib/gmail/thread-list";
-import { getMessageSortTimestamp } from "@quieter/app/lib/mail/inbox-query/data";
 import { usePreviewPersona } from "@quieter/app/lib/preview-personas";
 import { inboxRouteApi } from "@quieter/app/lib/route-apis";
 import {
   createCalendarDayTimeAxis,
   getZonedDateTimeFields,
 } from "@quieter/calendar/time";
-import { isIncomingConversationMessage } from "@quieter/mail/messages";
 import { useDateTimePreferences } from "@quieter/ui/date-time-preferences";
 import { useQuery } from "@tanstack/react-query";
 import { useEffect, useMemo, useState } from "react";
@@ -24,8 +20,11 @@ import {
   readCalendarPreferences,
 } from "../calendar/domain/calendar-preferences";
 import { getCalendarSchedule } from "../calendar/domain/calendar-schedule";
+import { getAgendaThreads } from "./agenda-replies";
 
 export type AgendaSource = {
+  selectedDate: string | null;
+  onSelectDate: (date: string | null) => void;
   canReply: boolean;
   demo: boolean;
   mailboxId: string;
@@ -38,6 +37,8 @@ export const useAgendaDay = ({
   demo,
   mailboxId,
   mailboxProvider,
+  selectedDate,
+  onSelectDate,
   userId,
 }: AgendaSource) => {
   const preview = usePreviewPersona();
@@ -59,7 +60,6 @@ export const useAgendaDay = ({
     instant: new Date(now).toISOString(),
     timeZone,
   }).date;
-  const [selectedDate, setSelectedDate] = useState<string | null>(null);
   const date = selectedDate ?? today;
   const axis = useMemo(
     () => createCalendarDayTimeAxis(date, timeZone),
@@ -126,46 +126,35 @@ export const useAgendaDay = ({
     .toSorted(compareReminderDueOrder);
   const mail = useMailboxListController({
     activeMailbox: "inbox",
+    inboxOnly: true,
     isDemoMode: demo && mailboxProvider === "gmail",
     isManagedDemoMode: demo && mailboxProvider === "managed",
     mailboxId,
     mailboxProvider,
     messageId: null,
     searchQuery:
-      demo || date === today
-        ? ""
-        : `after:${start / 1000 - 1} before:${end / 1000}`,
+      date === today ? "" : `after:${start / 1000 - 1} before:${end / 1000}`,
     threadId: null,
   });
   const threads = useMemo(() => {
-    const conversations = buildThreadListEntries(mail.flattenedMessages);
-    return conversations.flatMap((thread) => {
-      const message = thread.anchorMessage;
-      const timestamp = getMessageSortTimestamp(message);
-      const onDay = timestamp >= start && timestamp < end;
-      if (
-        (!onDay && date !== today) ||
-        !isIncomingConversationMessage(message)
-      ) {
-        return [];
+    if (mail.isPlaceholderData) {
+      return [];
+    }
+    return getAgendaThreads(mail.paginationMessages, canReply).flatMap(
+      (row) => {
+        const onDay = row.timestamp >= start && row.timestamp < end;
+        return onDay || date === today ? [{ ...row, onDay }] : [];
       }
-      const recipient = message.replyTo
-        ? parseSender(message.replyTo).email
-        : thread.participants[0].email;
-      const priority =
-        canReply &&
-        !!recipient &&
-        !/^(?:(?:no|do[._-]?not)[._-]?reply|notifications?|alerts?)@/iu.test(
-          recipient
-        ) &&
-        (thread.isImportant || thread.unreadCount > 0) &&
-        !message.otpToken &&
-        message.unsubscribeKey?.startsWith("list:") !== true &&
-        !message.unsubscribeUrl &&
-        !message.unsubscribeMailto;
-      return [{ onDay, priority, thread, timestamp }];
-    });
-  }, [canReply, date, end, mail.flattenedMessages, start, today]);
+    );
+  }, [
+    canReply,
+    date,
+    end,
+    mail.paginationMessages,
+    mail.isPlaceholderData,
+    start,
+    today,
+  ]);
   const replies = threads
     .filter((row) => row.priority)
     .toSorted(
@@ -173,6 +162,24 @@ export const useAgendaDay = ({
         Number(right.thread.isImportant) - Number(left.thread.isImportant)
     );
   const other = threads.filter((row) => !row.priority);
+  const mailFailed = mail.listState.isError || !!mail.syncError;
+  const loadingMail =
+    mail.isLoadingEmptyMessages ||
+    mail.isPlaceholderData ||
+    mail.listState.isFetchingNextPage;
+  const checkMore =
+    mail.listState.hasNextPage &&
+    mail.rawPages.length < 3 &&
+    replies.length < 3 &&
+    !mailFailed &&
+    !loadingMail &&
+    !mail.isRefreshing;
+  const { loadMoreMessages } = mail;
+  useEffect(() => {
+    if (checkMore) {
+      loadMoreMessages();
+    }
+  }, [checkMore, loadMoreMessages]);
 
   return {
     axis,
@@ -181,12 +188,14 @@ export const useAgendaDay = ({
     date,
     due,
     events,
+    loadingMail: loadingMail || checkMore,
     mail,
+    mailFailed,
     now,
     other,
     reminders,
     replies,
-    setDate: setSelectedDate,
+    setDate: onSelectDate,
     start,
     threads,
     timeFormat,

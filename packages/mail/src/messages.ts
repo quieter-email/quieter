@@ -95,6 +95,7 @@ export type MessageListItem = {
   threadId: string;
   threadLabelIds?: string[];
   threadInboxIncomingMessageIds?: string[];
+  threadLatestMessageId?: string;
   threadMessageCount?: number;
   threadAttachmentCount?: number;
   threadAttachmentNames?: string[];
@@ -135,6 +136,48 @@ export type MessageListItem = {
   senderAvatarUrls?: { light: string; dark: string };
   labelIds?: string[];
   isUnread?: boolean;
+};
+
+export const getMessageSortTimestamp = (
+  message: Pick<MessageListItem, "date" | "internalDate">
+): number => {
+  const source = message.internalDate ?? message.date;
+  if (source === null || source === undefined || source === "") {
+    return 0;
+  }
+
+  const numeric = Number(source);
+  const parsedDate = Number.isFinite(numeric)
+    ? new Date(numeric)
+    : new Date(source);
+  const timestamp = parsedDate.getTime();
+
+  return Number.isNaN(timestamp) ? 0 : timestamp;
+};
+
+export const getLatestConversationMessageId = (
+  messages: readonly Pick<
+    MessageListItem,
+    "id" | "date" | "internalDate" | "draftId" | "labelIds"
+  >[]
+): string | undefined => {
+  let latestId: string | undefined;
+  let latestTime = 0;
+  for (const message of messages) {
+    if (getMailConversationFolder(message) === undefined) {
+      continue;
+    }
+    const timestamp = getMessageSortTimestamp(message);
+    if (
+      latestId === undefined ||
+      timestamp > latestTime ||
+      (timestamp === latestTime && message.id > latestId)
+    ) {
+      latestTime = timestamp;
+      latestId = message.id;
+    }
+  }
+  return latestId;
 };
 
 export type MessageAttachment = {

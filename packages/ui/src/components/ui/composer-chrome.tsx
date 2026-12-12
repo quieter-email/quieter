@@ -6,10 +6,12 @@ import {
   Tick02Icon,
 } from "@hugeicons/core-free-icons";
 import type { ComponentPropsWithoutRef, ReactNode } from "react";
-import { useEffect, useRef } from "react";
+import { use, useEffect, useRef } from "react";
 
 import { cn } from "../../lib/cn";
 import { Button } from "./button";
+import { ComposerLayoutContext } from "./composer-layout";
+import type { ComposerLayout } from "./composer-layout";
 import { Field, FieldError, FieldLabel } from "./field";
 import { Icon } from "./icon";
 import { IconButtonTooltip } from "./icon-button-tooltip";
@@ -113,20 +115,26 @@ export const ComposerInputGroup = ({
 }: ComponentPropsWithoutRef<"div"> & {
   /** `sm` matches a default field, e.g. inline action conditions. */
   size?: "default" | "sm";
-}) => (
-  <div
-    className={cn(
-      "flex min-w-0 flex-1 flex-wrap items-center gap-1 border border-transparent bg-detail focus-within:bg-control-hover has-aria-invalid:border-destructive",
-      {
-        "min-h-10 rounded-xl px-2 py-1 group-data-[layout]/composer:min-h-7 group-data-[layout]/composer:rounded-sm group-data-[layout]/composer:border-0 group-data-[layout]/composer:bg-transparent group-data-[layout]/composer:p-0 group-data-[layout]/composer:focus-within:bg-transparent":
-          size === "default",
-        "min-h-8 rounded-md px-1.5 py-px": size === "sm",
-      },
-      className
-    )}
-    {...props}
-  />
-);
+}) => {
+  const seamless = use(ComposerLayoutContext) !== null && size === "default";
+  return (
+    <div
+      className={cn(
+        "flex min-w-0 flex-1 flex-wrap items-center gap-1",
+        {
+          "border border-transparent bg-detail focus-within:bg-control-hover has-aria-invalid:border-destructive":
+            !seamless,
+          "min-h-10 rounded-xl px-2 py-1": !seamless && size === "default",
+          "min-h-7 rounded-sm has-aria-invalid:ring-1 has-aria-invalid:ring-destructive":
+            seamless,
+          "min-h-8 rounded-md px-1.5 py-px": size === "sm",
+        },
+        className
+      )}
+      {...props}
+    />
+  );
+};
 
 /** Shared chrome for the mail composer. */
 export const ComposerFrame = ({
@@ -135,11 +143,11 @@ export const ComposerFrame = ({
   layout = "default",
   ...props
 }: ComponentPropsWithoutRef<"div"> & {
-  layout?: "default" | "inline";
+  layout?: ComposerLayout;
 }) => (
   <div
     className={cn(
-      "group/composer mx-auto flex min-h-0 w-full flex-col gap-2",
+      "mx-auto flex min-h-0 w-full flex-col gap-2",
       {
         "flex-none": layout === "inline",
         "max-w-[46.5rem] flex-1 px-4 pt-2 pb-4 sm:px-6 sm:pb-8":
@@ -147,10 +155,9 @@ export const ComposerFrame = ({
       },
       className
     )}
-    data-layout={layout}
     {...props}
   >
-    {children}
+    <ComposerLayoutContext value={layout}>{children}</ComposerLayoutContext>
   </div>
 );
 
@@ -158,21 +165,25 @@ export const ComposerFieldGroup = ({
   children,
   className,
   ...props
-}: ComponentPropsWithoutRef<"div">) => (
-  <div
-    className={cn(
-      "flex w-full shrink-0 flex-col gap-2 px-4 pt-4",
-      "group-data-[layout]/composer:gap-0 group-data-[layout=default]/composer:border-b group-data-[layout=default]/composer:border-border group-data-[layout=default]/composer:px-0 group-data-[layout=default]/composer:pt-0 group-data-[layout=default]/composer:pb-2 group-data-[layout=inline]/composer:pt-2.5",
-      className
-    )}
-    {...props}
-  >
-    {children}
-  </div>
-);
-
-const composerFieldRowClassName =
-  "flex min-h-10 min-w-0 items-center gap-(--composer-field-gap) group-data-[layout=inline]/composer:min-h-7";
+}: ComponentPropsWithoutRef<"div">) => {
+  const layout = use(ComposerLayoutContext);
+  return (
+    <div
+      className={cn(
+        "flex w-full shrink-0 flex-col",
+        {
+          "border-b border-border pb-2": layout === "default",
+          "gap-2 px-4 pt-4": layout === null,
+          "px-4 pt-2.5": layout === "inline",
+        },
+        className
+      )}
+      {...props}
+    >
+      {children}
+    </div>
+  );
+};
 
 export const ComposerFieldRow = ({
   children,
@@ -186,47 +197,68 @@ export const ComposerFieldRow = ({
   error?: string;
   label: string;
   trailing?: ReactNode;
-}) => (
-  <Field
-    className={cn(
-      "min-w-0 gap-1 [--composer-field-gap:calc(var(--spacing)*2)] [--composer-field-inset:0px] [--composer-field-label-width:calc(var(--spacing)*12)]",
-      "group-data-[layout=inline]/composer:[--composer-field-label-width:calc(var(--spacing)*7.5)]",
-      className
-    )}
-    invalid={error !== undefined}
-  >
-    <div className={composerFieldRowClassName}>
-      <FieldLabel className="w-(--composer-field-label-width) shrink-0 text-caption font-normal text-muted-fg">
-        {label}
-      </FieldLabel>
-      {children}
-      {trailing}
-    </div>
-    {error === undefined ? null : (
-      <FieldError className="px-(--composer-field-inset) pb-2 pl-[calc(var(--composer-field-inset)+var(--composer-field-label-width)+var(--composer-field-gap))] text-caption">
-        {error}
-      </FieldError>
-    )}
-  </Field>
-);
+}) => {
+  const inline = use(ComposerLayoutContext) === "inline";
+  return (
+    <Field
+      className={cn(
+        "min-w-0 gap-1 [--composer-field-gap:calc(var(--spacing)*2)] [--composer-field-inset:0px]",
+        {
+          "[--composer-field-label-width:calc(var(--spacing)*12)]": !inline,
+          "[--composer-field-label-width:calc(var(--spacing)*7.5)]": inline,
+        },
+        className
+      )}
+      invalid={error !== undefined}
+    >
+      <div
+        className={cn("flex min-w-0 items-center gap-(--composer-field-gap)", {
+          "min-h-10": !inline,
+          "min-h-7": inline,
+        })}
+      >
+        <FieldLabel
+          className="w-(--composer-field-label-width) shrink-0"
+          size="caption"
+        >
+          {label}
+        </FieldLabel>
+        {children}
+        {trailing}
+      </div>
+      {error === undefined ? null : (
+        <FieldError className="px-(--composer-field-inset) pb-2 pl-[calc(var(--composer-field-inset)+var(--composer-field-label-width)+var(--composer-field-gap))] text-caption">
+          {error}
+        </FieldError>
+      )}
+    </Field>
+  );
+};
 
 /** Body, headers, and toolbar share one quiet writing surface. */
 export const ComposerEditorFrame = ({
   children,
   className,
   ...props
-}: ComponentPropsWithoutRef<"div">) => (
-  <div
-    className={cn(
-      "flex min-h-0 flex-1 flex-col overflow-hidden rounded-section bg-section",
-      "group-data-[layout=default]/composer:rounded-none group-data-[layout=default]/composer:bg-transparent group-data-[layout=inline]/composer:flex-none group-data-[layout=inline]/composer:rounded-lg group-data-[layout=inline]/composer:shadow-sm",
-      className
-    )}
-    {...props}
-  >
-    {children}
-  </div>
-);
+}: ComponentPropsWithoutRef<"div">) => {
+  const layout = use(ComposerLayoutContext);
+  return (
+    <div
+      className={cn(
+        "flex min-h-0 flex-col overflow-hidden",
+        {
+          "flex-1": layout !== "inline",
+          "flex-none rounded-lg bg-section shadow-sm": layout === "inline",
+          "rounded-section bg-section": layout === null,
+        },
+        className
+      )}
+      {...props}
+    >
+      {children}
+    </div>
+  );
+};
 
 export type ComposerDictationState =
   | { phase: "recording"; analyser: AnalyserNode | null }

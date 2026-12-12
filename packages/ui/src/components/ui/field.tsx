@@ -3,9 +3,11 @@
 import { Field as FieldPrimitive } from "@base-ui/react/field";
 import { cva } from "class-variance-authority";
 import type { VariantProps } from "class-variance-authority";
+import { use } from "react";
 import type { ComponentPropsWithoutRef } from "react";
 
 import { cn } from "../../lib/cn";
+import { ComposerLayoutContext } from "./composer-layout";
 import {
   ghostInputClassName,
   inputControlClassName,
@@ -19,13 +21,18 @@ const fieldControlVariants = cva(inputControlClassName, {
     {
       chrome: "composer",
       className:
-        "h-10 px-3 text-body-sm group-data-[layout]/composer:h-8 group-data-[layout]/composer:rounded-sm group-data-[layout]/composer:border-0 group-data-[layout]/composer:bg-transparent group-data-[layout]/composer:px-0 group-data-[layout]/composer:text-body group-data-[layout]/composer:font-medium group-data-[layout]/composer:focus-visible:bg-transparent",
+        "h-10 rounded-xl border border-transparent bg-detail px-3 text-body-sm read-only:bg-detail focus-visible:bg-control-hover focus-visible:ring-0",
+      inComposer: false,
     },
     {
-      chrome: "composer-token",
+      chrome: "composer",
       className:
-        "h-7 w-auto px-1 text-body-sm group-data-[layout]/composer:px-0",
+        "h-8 rounded-sm bg-transparent px-0 text-body font-medium aria-invalid:ring-1 aria-invalid:ring-destructive",
+      inComposer: true,
     },
+    { chrome: "composer-token", className: "h-7 w-auto text-body-sm" },
+    { chrome: "composer-token", className: "px-1", inComposer: false },
+    { chrome: "composer-token", className: "px-0", inComposer: true },
   ],
   defaultVariants: {
     chrome: "default",
@@ -34,13 +41,14 @@ const fieldControlVariants = cva(inputControlClassName, {
   variants: {
     chrome: {
       composer:
-        "min-w-0 flex-1 rounded-xl border border-transparent bg-detail text-ellipsis shadow-none read-only:bg-detail focus-visible:bg-control-hover focus-visible:ring-0 focus-visible:outline-none",
+        "min-w-0 flex-1 text-ellipsis shadow-none focus-visible:outline-none",
       "composer-token":
         "min-w-20 flex-1 bg-transparent shadow-none focus-visible:ring-0 aria-invalid:focus-visible:ring-0",
       default:
         "rounded-md border border-border bg-input shadow-sm read-only:cursor-default read-only:bg-input dark:border-transparent",
       ghost: ghostInputClassName,
     },
+    inComposer: { false: null, true: null },
     size: inputControlSizeVariants,
   },
 });
@@ -107,9 +115,16 @@ export const FieldControl = ({
   size,
   ...props
 }: Omit<ComponentPropsWithoutRef<typeof FieldPrimitive.Control>, "size"> &
-  VariantProps<typeof fieldControlVariants>) => (
+  Omit<VariantProps<typeof fieldControlVariants>, "inComposer">) => (
   <FieldPrimitive.Control
-    className={cn(fieldControlVariants({ chrome, size }), className)}
+    className={cn(
+      fieldControlVariants({
+        chrome,
+        inComposer: use(ComposerLayoutContext) !== null,
+        size,
+      }),
+      className
+    )}
     {...props}
   />
 );

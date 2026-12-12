@@ -43,8 +43,15 @@ import {
 import { ReminderRowTime } from "./reminder-row-time";
 import { getReminderPresetTime } from "./reminder-time";
 
+export type NewReminderRequest = {
+  mailboxId: string;
+  title: string;
+  target: ReminderTarget;
+  schedule?: Pick<ReminderEditorValues, "dueAt" | "timeZone">;
+};
+
 export type ReminderOpenRequest =
-  | { id: string; mailboxId: string; title: string; target: ReminderTarget }
+  | (NewReminderRequest & { id: string })
   | { id: string; mailboxId: string; reminderId: string }
   | { id: string; mailboxId: string; reminder: Reminder };
 
@@ -165,10 +172,14 @@ export const RemindersPanel = ({
     if ("reminderId" in request) {
       return { kind: "detail", reminderId: request.reminderId };
     }
-    const { timeZone } = Intl.DateTimeFormat().resolvedOptions();
+    const timeZone =
+      request.schedule?.timeZone ??
+      Intl.DateTimeFormat().resolvedOptions().timeZone;
     return {
       initial: {
-        dueAt: getReminderPresetTime({ days: 1, timeZone }),
+        dueAt:
+          request.schedule?.dueAt ??
+          getReminderPresetTime({ days: 1, timeZone }),
         target: request.target,
         timeZone,
         title: request.title,

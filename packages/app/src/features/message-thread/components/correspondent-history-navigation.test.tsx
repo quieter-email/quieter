@@ -219,6 +219,7 @@ const mount = async ({
       flattenedMessages: [],
       hasMessagePages: false,
       isLoadingEmptyMessages: false,
+      isPlaceholderData: false,
       isRefreshing: false,
       listState: {
         error: null,

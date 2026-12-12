@@ -10,10 +10,7 @@ import {
 import { SpinWhileActive } from "@quieter/app/components/spin-while-active";
 import { AssistantSidebarTrigger } from "@quieter/app/features/chat/components/assistant-sidebar-context";
 import { ShortcutHint } from "@quieter/app/features/hotkeys/components/shortcut-hint";
-import {
-  AppliedSearchFilters,
-  MessageListSearchDropdown,
-} from "@quieter/app/features/message-search/components/message-list-search-dropdown";
+import { MessageListSearchDropdown } from "@quieter/app/features/message-search/components/message-list-search-dropdown";
 import type { MessageListSearchController } from "@quieter/app/features/message-search/components/message-list-search/use-message-list-search-controller";
 import { Button } from "@quieter/ui/button";
 import { cn } from "@quieter/ui/cn";
@@ -22,6 +19,8 @@ import { IconButtonTooltip } from "@quieter/ui/icon-button-tooltip";
 import { Input } from "@quieter/ui/input";
 import { InputGroup } from "@quieter/ui/input-group";
 import type { ReactNode } from "react";
+
+import { AppliedSearchFilters } from "./applied-search-filters";
 
 export const MessageListSearchView = ({
   controller,

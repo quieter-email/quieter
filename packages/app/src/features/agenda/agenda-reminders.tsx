@@ -2,6 +2,7 @@ import { Add01Icon } from "@hugeicons/core-free-icons";
 import { AssistantSidebarContext } from "@quieter/app/features/chat/components/assistant-sidebar-context";
 import { useReminderMutation } from "@quieter/app/features/reminders/reminder-mutations";
 import { toastError } from "@quieter/app/lib/error-toast";
+import { calendarWallTimeToInstant } from "@quieter/calendar/time";
 import type { Reminder } from "@quieter/mail/reminders";
 import { Button } from "@quieter/ui/button";
 import { Checkbox, CheckboxIndicator } from "@quieter/ui/checkbox";
@@ -36,14 +37,18 @@ const AgendaReminder = ({
   const { target } = reminder;
   const sender =
     target.kind === "thread"
-      ? day.threads.find(({ thread }) => thread.threadId === target.threadId)
-          ?.thread.participants[0].label
+      ? day.threads.find(
+          ({ thread }) =>
+            thread.threadId === target.threadId &&
+            thread.anchorMessage.id === target.anchorMessageId
+        )?.thread.participants[0].label
       : null;
   return (
     <div className="flex items-center gap-3">
       <Checkbox
         aria-label={`Complete ${reminder.title}`}
         checked={false}
+        variant="completion"
         disabled={mutation.isPending}
         onCheckedChange={() => {
           mutation.mutate({ kind: "complete" });
@@ -103,8 +108,23 @@ export const AgendaReminders = ({
   }
   const createReminder = async () => {
     try {
+      const morning = calendarWallTimeToInstant({
+        date: day.date,
+        time: "09:00",
+        timeZone: day.timeZone,
+      });
+      const dueAt =
+        day.date === day.today && Date.parse(morning) <= day.now
+          ? new Date(
+              Math.min(
+                day.now + 3_600_000,
+                day.axis.end.epochMilliseconds - 60_000
+              )
+            ).toISOString()
+          : morning;
       await sidebar.onCreateReminder({
         mailboxId,
+        schedule: { dueAt, timeZone: day.timeZone },
         target: { kind: "standalone" },
         title: "",
       });

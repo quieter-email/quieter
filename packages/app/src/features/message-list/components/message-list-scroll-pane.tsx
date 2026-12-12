@@ -829,6 +829,16 @@ export const MessageListScrollPane = ({
 
     const focus = pendingFocusRef.current;
     if (
+      focus &&
+      !focus.scrollIntoView &&
+      document.activeElement?.matches(
+        "input,textarea,[contenteditable=true]"
+      ) === true
+    ) {
+      pendingFocusRef.current = null;
+      return;
+    }
+    if (
       !focus ||
       !hasVirtualRows ||
       element.clientWidth <= 0 ||
