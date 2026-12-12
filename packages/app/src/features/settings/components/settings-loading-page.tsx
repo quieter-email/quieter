@@ -19,7 +19,7 @@ export const SettingsContentFrame = ({
     <WorkspaceSection>
       <div className="px-4 pt-3 lg:hidden">{mobileMenu}</div>
       <div className="min-h-0 flex-1 overflow-y-auto" key={scrollKey}>
-        <div className="mx-auto w-full max-w-180 space-y-6 px-5 py-8 md:px-8 md:py-14">
+        <div className="mx-auto w-full max-w-180 space-y-6 px-5 py-8 md:px-8 md:py-10">
           {children}
         </div>
       </div>

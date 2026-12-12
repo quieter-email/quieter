@@ -18,11 +18,11 @@ export const SettingsSidebarLayout = ({
   header: ReactNode;
   search: ReactNode;
 }) => (
-  <div className="relative z-10 flex min-h-0 flex-1 flex-col overflow-y-auto px-4 py-6">
-    <div className="-mt-px mb-2.75 flex items-center justify-between px-1">
+  <div className="relative z-10 flex min-h-0 flex-1 flex-col overflow-y-auto px-4 py-6 lg:px-3.5 lg:pt-7 lg:pb-4">
+    <div className="mb-3 flex items-center justify-between px-1 lg:px-0">
       {header}
     </div>
-    <div className="mb-4 px-1">{search}</div>
+    <div className="mb-4 px-1 lg:px-0">{search}</div>
     {children}
   </div>
 );
@@ -32,7 +32,7 @@ export const SettingsSidebarNavigation = ({
 }: {
   children: ReactNode;
 }) => (
-  <nav aria-label="Settings" className="space-y-4 p-1">
+  <nav aria-label="Settings" className="space-y-5 p-1 lg:px-0">
     {children}
   </nav>
 );
@@ -44,8 +44,10 @@ export const SettingsSidebarGroup = ({
   children: ReactNode;
   title: string;
 }) => (
-  <div className="space-y-0">
-    <p className="mb-1 px-3 text-caption font-medium text-muted-fg">{title}</p>
+  <div className="flex flex-col">
+    <p className="mb-1 px-3 text-caption text-muted-fg lg:px-2.5 lg:text-micro">
+      {title}
+    </p>
     {children}
   </div>
 );

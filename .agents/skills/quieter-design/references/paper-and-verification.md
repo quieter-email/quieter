@@ -49,12 +49,12 @@ Show real compositions with ordinary-user sample data. Billing, usage, teams, ke
 Check these separately:
 
 - Panel edge and the adjacent panel gutter.
-- Section painted edge and its parent inset.
-- Full-width inner layer edge and its role radius.
+- Open desktop header, title baseline, action edge and first content column.
+- Any nested section, its gap from the parent and its role radius.
 - Text and control content alignment.
 - First and last item clearance.
 - Header/body/footer width.
-- Every painted corner, including gradient, focus, hover, and selection layers.
+- Every painted corner, including keyboard focus, hover, selection and the outer shadow.
 - Control label baseline, icon centering, and long-content behavior.
 
 Record the actual role and values when correcting a discrepancy. Do not eyeball every card independently. A consistent screenshot at one zoom is not proof that radii or insets match structurally.
@@ -65,7 +65,11 @@ Prefer the existing connected browser tools or the repository's agent-browser wo
 
 Use sample personas and permitted development data. Do not expose keys or private content in screenshots. A browser-only fixture can verify presentation when clearly labeled. It does not prove server persistence or actual sending. Real integration verification must follow its existing guarded setup.
 
-Exercise the changed view, not only its component gallery. Include relevant narrow width, light/dark, keyboard focus, disabled/error state, long text, and opened overlays. For shared changes, pick representative consumers that can reveal different constraints. Expand to every view only when the user requested a full audit or a failure demonstrates broader impact.
+Compare the product at the design's CSS viewport and zoom. Check the rendered Geist face before measuring line breaks. Review at normal size and use a 2× device scale for crisp captures. Compare the product's desktop panel and open header against the narrow layout separately. A phone-sized view retains its own spacing.
+
+Exercise the changed view and its component gallery. Include relevant narrow width, light/dark, keyboard focus, disabled/error state, long text, and opened overlays. For shared changes, pick representative consumers that can reveal different constraints. Expand to every view only when the user requested a full audit or a failure demonstrates broader impact.
+
+Tab through the updated controls, reverse direction and open a popup. Check the edges of clipped menus and editor frames, then dismiss the popup and verify focus return. Repeat with a pointer. Clicking Search should leave a caret without a ring. Tab to Filters and confirm only the button has an outline.
 
 Useful scenario checks include changing month labels repeatedly, toggling one/two mail panels, opening a dock beside a virtual list, growing a tokenized prompt, replying inline with all toolbar actions, and showing billing with zeros and overage. Select the scenario that tests the change rather than performing every scenario after a one-line edit.
 
@@ -73,7 +77,7 @@ If the user asks to inspect every view and component, keep a coverage ledger. Li
 
 ## Evidence and limitations
 
-Capture screenshots of the actual final changed state. Include before/after when it makes the difference legible. Prefer native artifact uploads or available service/CLI capabilities for PR images; do not assume browser-only upload is required. Verify that linked images load.
+Capture the final state with sample data. Include before and after when they clarify the change. Record motion, scrolling or drag behavior when a still misses the interaction. Follow the [PR evidence rules](../../../../AGENTS.md#finish). Verify that the uploaded images load and recordings play.
 
 Report what changed in Paper, what changed in code, and what inherited the shared update. State unresolved clipping, parity, runtime, access, or data limitations plainly. Do not call the result pixel-exact without comparing equivalent content, fonts, viewport, scale, theme, and state.
 

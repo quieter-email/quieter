@@ -11,7 +11,6 @@ import type { ComponentProps, ReactNode } from "react";
 
 export const MailSubviewHeader = ({
   children,
-  compactActions = false,
   className,
   closeAction,
   onOpenSidebar,
@@ -19,10 +18,9 @@ export const MailSubviewHeader = ({
   titleAccessory,
   titleAs = "h1",
   titleClassName,
-  titleSize = "lg",
+  titleSize = "body",
 }: {
   children?: ReactNode;
-  compactActions?: boolean;
   className?: string;
   closeAction?: {
     disabled?: boolean;
@@ -46,9 +44,9 @@ export const MailSubviewHeader = ({
             disabled={closeAction.disabled}
             chrome="toolbar"
             onClick={handleClose}
-            size="icon"
+            size="icon-sm"
             type="button"
-            variant="secondary"
+            variant="ghost"
           >
             <Icon aria-hidden icon={Cancel01Icon} />
           </Button>
@@ -84,8 +82,8 @@ export const MailSubviewHeader = ({
       </div>
       {children}
       <AssistantSidebarTrigger
-        size={compactActions ? "icon-sm" : "icon"}
-        variant={compactActions ? "ghost" : "secondary"}
+        size="icon-sm"
+        variant="ghost"
         className="data-[sidebar-open=true]:-ms-2"
       />
     </div>

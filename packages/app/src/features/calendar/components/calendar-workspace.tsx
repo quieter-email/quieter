@@ -73,7 +73,6 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@quieter/ui/select";
-import { Surface } from "@quieter/ui/surface";
 import { Text } from "@quieter/ui/text";
 import { toast } from "@quieter/ui/toast";
 import {
@@ -185,6 +184,12 @@ const CalendarWorkspaceContent = ({
     getServerOnlineSnapshot
   );
   const reducedMotion = useReducedMotion();
+  const view = route.calendarView ?? "week";
+  // Leave the 352px inspector beside the grid only when all columns fit.
+  // Week needs seven 104px days, up to 72px for time and 16px of gutters.
+  const inspectorBreakpoint = { agenda: 720, day: 720, month: 944, week: 1168 }[
+    view
+  ];
   const workspaceRef = useRef<HTMLDivElement>(null);
   const [wide, setWide] = useState(false);
   useLayoutEffect((): (() => void) | undefined => {
@@ -194,15 +199,15 @@ const CalendarWorkspaceContent = ({
     }
     // Measure before paint so the inspector and grid start at their final widths.
     // oxlint-disable-next-line react/set-state-in-effect -- The available width comes from the mounted workspace.
-    setWide(element.getBoundingClientRect().width >= 720);
+    setWide(element.getBoundingClientRect().width >= inspectorBreakpoint);
     const observer = new ResizeObserver(([entry]) => {
-      setWide((entry?.contentRect.width ?? 0) >= 720);
+      setWide((entry?.contentRect.width ?? 0) >= inspectorBreakpoint);
     });
     observer.observe(element);
     return () => {
       observer.disconnect();
     };
-  }, []);
+  }, [inspectorBreakpoint]);
   const timeZone =
     route.calendarTimeZone ?? Intl.DateTimeFormat().resolvedOptions().timeZone;
   const [currentInstant, setCurrentInstant] = useState(() =>
@@ -221,7 +226,6 @@ const CalendarWorkspaceContent = ({
     timeZone,
   });
   const date = route.calendarDate ?? now.date;
-  const view = route.calendarView ?? "week";
   const range = useMemo(
     () => getCalendarWorkspaceRange({ date, timeZone, view, weekStartsOn }),
     [date, timeZone, view, weekStartsOn]
@@ -1109,7 +1113,7 @@ const CalendarWorkspaceContent = ({
       <div className="flex min-h-0 flex-1 flex-col">
         <WorkspaceHeader>
           <div className="flex items-center gap-2">
-            <Text as="h2" className="flex-1" size="lg" truncate weight="medium">
+            <Text as="h2" className="flex-1" size="sm" truncate weight="medium">
               Event details
             </Text>
             <IconButtonTooltip label="Close event details">
@@ -1141,7 +1145,7 @@ const CalendarWorkspaceContent = ({
             {selectedDescription}
           </Text>
         </div>
-        <Surface className="mx-2 mb-2 shrink-0" variant="section">
+        <footer className="shrink-0 p-4">
           <ActionFooter>
             <Button
               onClick={closeEvent}
@@ -1171,7 +1175,7 @@ const CalendarWorkspaceContent = ({
               </Button>
             ) : null}
           </ActionFooter>
-        </Surface>
+        </footer>
       </div>
     );
   }
@@ -1354,7 +1358,7 @@ const CalendarWorkspaceContent = ({
               <Text
                 as="h2"
                 className="min-w-0"
-                size="lg"
+                size="body"
                 truncate
                 weight="medium"
               >
@@ -1374,7 +1378,7 @@ const CalendarWorkspaceContent = ({
               {view === "week" || view === "day" ? (
                 <span
                   aria-label={`Week ${weekNumber}`}
-                  className="w-8 shrink-0 text-body-sm text-muted-fg tabular-nums"
+                  className="w-8 shrink-0 text-caption text-muted-fg tabular-nums"
                 >
                   W{weekNumber}
                 </span>
@@ -1587,12 +1591,7 @@ const CalendarWorkspaceContent = ({
             </Button>
           </output>
         ) : null}
-        <div
-          className={cn("flex min-h-0 flex-1", {
-            "-mt-2": data.failures.length === 0,
-          })}
-          ref={workspaceRef}
-        >
+        <div className="flex min-h-0 flex-1" ref={workspaceRef}>
           {data.accounts.length === 0 && !requestedEventRef ? (
             <EmptyMessageState
               action={
@@ -1811,7 +1810,7 @@ const CalendarWorkspaceContent = ({
           {wide ? (
             <aside
               aria-label="Event details"
-              className="-ml-2 flex w-88 shrink-0 flex-col"
+              className="flex w-88 shrink-0 flex-col border-s border-border/60"
             >
               {details && activeEditor?.kind === "create" ? (
                 <div
@@ -1825,18 +1824,14 @@ const CalendarWorkspaceContent = ({
                 </div>
               ) : (
                 (details ?? (
-                  <Surface
-                    className="m-2 flex min-h-0 flex-1 flex-col"
-                    padding="none"
-                    variant="section"
-                  >
+                  <div className="flex min-h-0 flex-1 flex-col">
                     <LazyMotion features={domAnimation}>
                       <EmptyMessageState
                         title="No event selected"
                         description="Select an event to view its details. Click an empty time or drag across the calendar to create one."
                       />
                     </LazyMotion>
-                  </Surface>
+                  </div>
                 ))
               )}
             </aside>

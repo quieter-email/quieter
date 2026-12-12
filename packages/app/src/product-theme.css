@@ -1,0 +1,23 @@
+/* Shared by web, desktop and the component catalog. Public pages keep the
+   base theme. Named palettes still own their colors and base radius. */
+:root,
+.theme-light {
+  --default-radius: 0.5rem;
+  --panel-radius-offset: 12px;
+}
+
+@media (width >= 64rem) {
+  :root,
+  .theme-light {
+    --panel-radius-offset: 5px;
+  }
+
+  :root.light:not([data-color-theme]) {
+    --canvas: oklch(0.962 0.004 264);
+    --panel: white;
+    --section: oklch(0.973 0.003 264);
+    --selection: color-mix(in srgb, var(--panel), var(--primary) 9%);
+    --muted-fg: oklch(0.48 0.01 264);
+    --secondary: var(--section);
+  }
+}

@@ -16,7 +16,12 @@ Paths below are relative to the Quieter repository, not this skill directory. Lo
 | --- | --- |
 | Repository rules | [AGENTS.md](../../../../AGENTS.md) |
 | Design guide | [Design system](../../../../docs/design-system.md) |
-| Colors, type, radii, shadows, corner shaping | [styles.css](../../../../packages/ui/src/styles.css) |
+| Shared color, type, shape and motion tokens | [styles.css](../../../../packages/ui/src/styles.css) |
+| Product palette and desktop geometry | [product-theme.css](../../../../packages/app/src/product-theme.css) |
+| Product font loading | [fonts-swap.css](../../../../packages/ui/src/fonts-swap.css) |
+| Focus modality and keyboard outlines | [focus-indicators.tsx](../../../../packages/ui/src/components/ui/focus-indicators.tsx) and [styles.css](../../../../packages/ui/src/styles.css) |
+| Workspace panels, headers and navigation | Shared [workspace-section.tsx](../../../../packages/ui/src/components/ui/workspace-section.tsx), [workspace-sidebar.tsx](../../../../packages/ui/src/components/ui/workspace-sidebar.tsx) and `packages/app/src/features/navigation/` |
+| Today, reply queue and focus reading | `packages/app/src/features/agenda/`, `packages/app/src/features/mailbox/components/mailbox-workspace/` and `packages/app/src/features/message-thread/` |
 | Shared theme definitions and geometry | [brand-themes.ts](../../../../packages/ui/src/lib/brand-themes.ts), `brand-geometry.ts` |
 | Generated theme CSS | `packages/ui/src/brand-palettes.generated.css` |
 | Class merging and registered text scale | `packages/ui/src/lib/cn.ts` |
@@ -38,8 +43,8 @@ Paths below are relative to the Quieter repository, not this skill directory. Lo
 | Thread navigation | Shared `thread-rail.tsx` and product integration on current main |
 | Growth views in PR #389 | `packages/app/src/features/broadcasts/components/`; audience, template, campaign, and unsubscribe policy files share this directory |
 | Public unsubscribe in PR #389 | `apps/web/src/components/unsubscribe-document.tsx`, `apps/web/src/routes/unsubscribe.$token.ts`, `apps/web/src/lib/unsubscribe-request.server.ts` |
-| Landing and shaders | `apps/web/src/features/home/`, its `home.css`, and imported shader/artwork sources |
-| Public footer | `apps/web/src/components/site-footer.tsx` and `apps/web/src/routes/_public.tsx` |
+| Landing and shaders | `apps/site/src/features/home/`, its `home.css`, and imported shader/artwork sources |
+| Public footer | `apps/site/src/components/site-footer.tsx` and `apps/site/src/routes/` |
 | Auth and onboarding | `packages/app/src/components/auth-layout.tsx`, `apps/web/src/components/auth-screen.tsx`, `packages/app/src/features/onboarding/` |
 | Motion orchestration | `packages/app/src/features/motion/`, shared `motion.ts` |
 
@@ -47,9 +52,9 @@ Use `rg --files` and `rg` when a feature moved. A missing path is a prompt to fi
 
 ## Compatibility snapshots
 
-The shared API baseline is [main at f3e1f2d7](https://github.com/quieter-email/quieter/tree/f3e1f2d7160c36b0723cd8c88df7402f3d0ec2ad). That revision includes category foreground pairs, floating tooltip treatment, and `ThreadRail`. It excludes the old `content-section` and `email-editor` UI exports and obsolete settings variants. Check public exports rather than reviving a removed API to make an older example compile.
+Use the current branch's shared exports and the [design-system guide](../../../../docs/design-system.md). Historical screenshots can show a filled desktop header tray, gold important-mail gradient or 1px ring. The current product uses open desktop headers, muted stars and a 2px keyboard outline. Keep the responsive mobile treatment distinct.
 
-Growth and public campaign-unsubscribe patterns refer to [PR #389](https://github.com/quieter-email/quieter/pull/389), with a concrete source snapshot at [2e6b3cb7](https://github.com/quieter-email/quieter/tree/2e6b3cb715a58509d10d49c50ed9b5d57a508e43). Those feature paths are absent from the shared API baseline above. Check their availability in the target branch, and do not add an entire missing feature during unrelated design work.
+Growth and public campaign-unsubscribe patterns refer to [PR #389](https://github.com/quieter-email/quieter/pull/389), with a concrete source snapshot at [2e6b3cb7](https://github.com/quieter-email/quieter/tree/2e6b3cb715a58509d10d49c50ed9b5d57a508e43). These paths describe that snapshot. Check their availability in the target branch, and do not add an entire missing feature during unrelated design work.
 
 ## Keep this skill current
 

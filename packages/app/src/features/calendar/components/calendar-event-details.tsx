@@ -9,7 +9,6 @@ import { useDateTimePreferences } from "@quieter/ui/date-time-preferences";
 import { Icon } from "@quieter/ui/icon";
 import { IconButtonTooltip } from "@quieter/ui/icon-button-tooltip";
 import { Pill } from "@quieter/ui/pill";
-import { Surface } from "@quieter/ui/surface";
 import { Text } from "@quieter/ui/text";
 import { WorkspaceHeader } from "@quieter/ui/workspace-section";
 
@@ -83,8 +82,8 @@ export const CalendarEventDetails = ({
           </IconButtonTooltip>
         </div>
       </WorkspaceHeader>
-      <div className="mb-2 min-h-0 flex-1 scroll-fade-y space-y-2 overflow-y-auto px-2">
-        <Surface variant="section">
+      <div className="mb-2 min-h-0 flex-1 scroll-fade-y space-y-5 overflow-y-auto px-4 py-1">
+        <section aria-label="Event and time">
           <div className="flex flex-col gap-4">
             <div className="space-y-2">
               <Pill size="xs" tone="neutral">
@@ -152,12 +151,12 @@ export const CalendarEventDetails = ({
               ) : null}
             </div>
           </div>
-        </Surface>
+        </section>
         {event.location ||
         (event.permissions.respond && self) ||
         event.attendees.length > 0 ||
         event.description ? (
-          <Surface variant="section">
+          <section aria-label="Guests and location">
             <div className="flex flex-col gap-4">
               {event.location ? (
                 <div className="space-y-1">
@@ -237,9 +236,9 @@ export const CalendarEventDetails = ({
                 </div>
               ) : null}
             </div>
-          </Surface>
+          </section>
         ) : null}
-        <Surface variant="section">
+        <section aria-label="Calendar and notifications">
           <div className="space-y-2 text-caption text-muted-fg">
             <p>
               {event.availability === "busy" ? "Busy" : "Free"},{" "}
@@ -265,22 +264,16 @@ export const CalendarEventDetails = ({
                 ))
               : null}
           </div>
-        </Surface>
+        </section>
       </div>
       {event.permissions.delete ? (
-        <Surface className="mx-2 mb-2 shrink-0" variant="section">
+        <footer className="shrink-0 p-4">
           <ActionFooter>
-            {event.permissions.delete ? (
-              <Button
-                disabled={pending}
-                onClick={onDelete}
-                variant="destructive"
-              >
-                Delete
-              </Button>
-            ) : null}
+            <Button disabled={pending} onClick={onDelete} variant="destructive">
+              Delete
+            </Button>
           </ActionFooter>
-        </Surface>
+        </footer>
       ) : null}
     </div>
   );

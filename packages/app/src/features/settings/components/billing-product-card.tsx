@@ -114,21 +114,21 @@ export const BillingProductCard = ({
                 </Pill>
               )}
             </div>
-            <p className="mt-1.5 text-body/6 text-muted-fg">
+            <p className="mt-1.5 text-body-sm/5 text-muted-fg">
               {product.description}
             </p>
           </div>
           <div className="flex shrink-0 flex-col gap-3 sm:items-end">
-            <p className="text-title-md font-medium text-fg">
+            <p className="text-title-sm font-medium text-fg tabular-nums">
               {moneyFormatter.format(product.monthlyPriceCents / 100)}
-              <span className="ml-1 text-body font-normal text-muted-fg">
+              <span className="ml-1 text-body-sm font-normal text-muted-fg">
                 /mo
               </span>
             </p>
             {checkoutButton}
           </div>
         </div>
-        <ul className="mt-4 flex flex-col gap-2 text-body text-muted-fg">
+        <ul className="mt-4 flex flex-col gap-2 text-body-sm text-muted-fg">
           {product.features.map((feature) => (
             <li className="flex items-start gap-2" key={feature}>
               <Icon

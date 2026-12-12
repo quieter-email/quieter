@@ -21,8 +21,8 @@ export const settingsSurfaceVariants = cva("", {
         "flex w-full flex-col gap-3 px-4 py-(--settings-row-padding) @md:flex-row @md:items-center @md:px-6",
       padding: "px-4 py-(--settings-row-padding) @md:px-6",
       page: "@container space-y-6",
-      title: "truncate text-body-sm font-medium text-fg",
-      value: "text-body-sm/5 text-muted-fg",
+      title: "text-body-sm wrap-anywhere text-fg",
+      value: "text-caption/5 wrap-anywhere text-muted-fg",
     },
   },
 });
@@ -39,7 +39,7 @@ export const SettingsPageHeader = ({
   <div className="@container">
     <header className="flex flex-col gap-3 @md:flex-row @md:items-end @md:justify-between">
       <div className="min-w-0">
-        <Text as="h1" size="lg" truncate weight="medium">
+        <Text as="h1" className="wrap-anywhere" size="title" weight="medium">
           {title}
         </Text>
         {children !== undefined && children !== null ? (
@@ -66,17 +66,17 @@ export const SettingsSectionLayout = ({
   description?: ReactNode;
   title?: string;
 }) => (
-  <section ref={anchorRef} className="space-y-4">
+  <section ref={anchorRef} className="space-y-3">
     {((title ?? "") !== "" ||
       (description !== undefined && description !== null)) && (
       <div>
         {(title ?? "") === "" ? null : (
-          <Text as="h2" size="sm" truncate weight="medium">
+          <Text as="h2" size="body" weight="medium">
             {title}
           </Text>
         )}
         {description !== undefined && description !== null ? (
-          <div className="mt-1 max-w-3xl text-body-sm/5 text-muted-fg">
+          <div className="mt-1 max-w-3xl text-caption/5 text-muted-fg">
             {description}
           </div>
         ) : null}
@@ -218,11 +218,11 @@ export const SettingsRowLayout = ({
   <div
     ref={anchorRef}
     className={cn(settingsSurfaceVariants({ variant: "insetRow" }), {
-      "bg-selection": selected,
+      "bg-selection shadow-surface": selected,
     })}
   >
     {icon !== undefined && icon !== null ? (
-      <div className="flex size-8 shrink-0 items-center justify-center rounded-md bg-detail text-muted-fg [&_svg]:size-4">
+      <div className="flex size-5 shrink-0 items-center justify-center text-muted-fg [&_svg]:size-4">
         {icon}
       </div>
     ) : null}
@@ -257,7 +257,7 @@ export const SettingsNavigationRow = ({
   <button
     className={cn(
       settingsSurfaceVariants({ variant: "insetRow" }),
-      "group focus-inset border border-transparent text-left transition-colors first:rounded-t-section last:rounded-b-section hover:bg-detail focus-visible:outline-hidden",
+      "group focus-inset text-left transition-colors first:rounded-t-section last:rounded-b-section hover:bg-control-hover focus-visible:outline-hidden",
       { "pointer-events-none": disabled }
     )}
     disabled={disabled}
@@ -272,7 +272,7 @@ export const SettingsNavigationRow = ({
     type="button"
   >
     {icon !== undefined && icon !== null ? (
-      <div className="flex size-9 shrink-0 items-center justify-center rounded-md bg-detail text-muted-fg transition-colors group-hover:text-fg [&_svg]:size-4">
+      <div className="flex size-5 shrink-0 items-center justify-center text-muted-fg transition-colors group-hover:text-fg [&_svg]:size-4">
         {icon}
       </div>
     ) : null}
@@ -285,7 +285,7 @@ export const SettingsNavigationRow = ({
       </span>
       <span
         className={cn(
-          "mt-0.5 block truncate",
+          "mt-0.5 block",
           settingsSurfaceVariants({ variant: "value" })
         )}
       >

@@ -1496,7 +1496,7 @@ const MailboxWorkspaceContentInner = ({
   return (
     <LazyMotion features={domAnimation}>
       <AssistantSidebarContext value={assistantContext}>
-        <main className="mail-workspace pt-safe pr-safe pb-safe pl-safe relative isolate flex h-dvh min-h-0 flex-col overflow-hidden bg-canvas text-fg lg:p-0">
+        <main className="pt-safe pr-safe pb-safe pl-safe relative isolate flex h-dvh min-h-0 flex-col overflow-hidden bg-canvas text-fg lg:p-0">
           <div className="relative z-10 flex min-h-0 flex-1 overflow-hidden">
             <WorkspaceDock
               contentInert={assistantNarrow}

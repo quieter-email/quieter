@@ -85,17 +85,18 @@ export const Calendar = ({
           defaultClassNames.button_previous
         ),
         caption_label: cn(
-          "text-body font-medium text-fg",
+          "text-body-sm font-medium text-fg",
           defaultClassNames.caption_label
         ),
         chevron: cn("text-current", defaultClassNames.chevron),
         day: cn(
           "flex size-8 items-center justify-center p-0 text-body",
-          { "h-8 w-full": compact },
+          { "h-7 w-full": compact },
           defaultClassNames.day
         ),
         day_button: cn(
-          "inline-flex size-8 shrink-0 items-center justify-center rounded-md bg-transparent p-0 text-body-sm font-normal text-fg transition-transform duration-100 ease-out select-none hover:bg-muted hover:text-fg focus-visible:ring-1 focus-visible:ring-ring focus-visible:outline-hidden active:scale-[0.97] disabled:pointer-events-none disabled:opacity-50 motion-reduce:transition-none motion-reduce:active:scale-100 [&_svg]:pointer-events-none [&_svg]:shrink-0",
+          "inline-flex size-8 shrink-0 items-center justify-center rounded-md bg-transparent p-0 text-body-sm font-normal text-fg tabular-nums transition-transform duration-100 ease-out select-none hover:bg-muted hover:text-fg focus-visible:ring-1 focus-visible:ring-ring focus-visible:outline-hidden active:scale-[0.97] disabled:pointer-events-none disabled:opacity-50 motion-reduce:transition-none motion-reduce:active:scale-100 [&_svg]:pointer-events-none [&_svg]:shrink-0",
+          { "size-7 text-caption": compact },
           defaultClassNames.day_button
         ),
         disabled: cn(

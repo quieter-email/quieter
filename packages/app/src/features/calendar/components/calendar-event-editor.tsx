@@ -385,9 +385,9 @@ export const CalendarEventEditor = ({
         </div>
       </WorkspaceHeader>
       <div className="mb-2 min-h-0 flex-1 scroll-fade-y overflow-y-auto">
-        <fieldset className="min-w-0 space-y-2 px-2" disabled={pending}>
+        <fieldset className="min-w-0 space-y-5 px-4 py-1" disabled={pending}>
           {state.problem ? (
-            <p className="px-4 py-2 text-body-sm text-destructive" role="alert">
+            <p className="py-2 text-body-sm text-destructive" role="alert">
               {state.problem}
             </p>
           ) : null}
@@ -488,7 +488,7 @@ export const CalendarEventEditor = ({
               </div>
             </Surface>
           ) : null}
-          <Surface className="@container" variant="section">
+          <section aria-label="Event and time" className="@container">
             <div className="flex flex-col gap-4">
               <Field className="ml-6 w-auto">
                 <FieldLabel className="sr-only" htmlFor="calendar-event-title">
@@ -775,8 +775,8 @@ export const CalendarEventEditor = ({
                 </div>
               )}
             </div>
-          </Surface>
-          <Surface variant="section">
+          </section>
+          <section aria-label="Guests and location">
             <div className="flex flex-col gap-1">
               {proposedGuests ? (
                 <div className="ml-8.5 space-y-2">
@@ -925,8 +925,8 @@ export const CalendarEventEditor = ({
                 </Field>
               </div>
             </div>
-          </Surface>
-          <Surface variant="section">
+          </section>
+          <section aria-label="Calendar and notifications">
             <div className="flex flex-col gap-1">
               <Field>
                 <div className="grid min-h-8 grid-cols-[1rem_minmax(0,1fr)] items-center gap-x-2">
@@ -1223,11 +1223,11 @@ export const CalendarEventEditor = ({
                 </Field>
               </div>
             </div>
-          </Surface>
+          </section>
         </fieldset>
       </div>
       {dirty || editor.kind === "create" || onDelete ? (
-        <Surface className="mx-2 mb-2 shrink-0" variant="section">
+        <footer className="shrink-0 p-4">
           <ActionFooter>
             {dirty || editor.kind === "create" ? (
               <Button
@@ -1279,7 +1279,7 @@ export const CalendarEventEditor = ({
               </Button>
             ) : null}
           </ActionFooter>
-        </Surface>
+        </footer>
       ) : null}
     </form>
   );

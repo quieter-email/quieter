@@ -105,7 +105,7 @@ export const DesignSystemShowcase = ({
     <main className="@container min-h-dvh text-fg">
       <div className="mx-auto w-full max-w-4xl px-6 py-10">
         <header>
-          <Text as="h1" size="lg" truncate weight="medium">
+          <Text as="h1" size="title" truncate weight="medium">
             Design system
           </Text>
           <p className="mt-2 max-w-prose text-body-sm text-muted-fg">

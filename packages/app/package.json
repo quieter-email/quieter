@@ -3,7 +3,7 @@
   "private": true,
   "type": "module",
   "sideEffects": [
-    "./src/product-radius.css",
+    "./src/product-theme.css",
     "./src/styles.css"
   ],
   "exports": {
@@ -345,7 +345,7 @@
     "./route-search": "./src/route-search.ts",
     "./runtime": "./src/runtime.ts",
     "./session-user": "./src/session-user.ts",
-    "./product-radius.css": "./src/product-radius.css",
+    "./product-theme.css": "./src/product-theme.css",
     "./styles.css": "./src/styles.css",
     "./features/calendar/components/calendar-workspace": "./src/features/calendar/components/calendar-workspace.tsx",
     "./features/calendar/domain/calendar-preview": "./src/features/calendar/domain/calendar-preview.ts",

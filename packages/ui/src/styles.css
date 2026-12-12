@@ -144,20 +144,6 @@
   color-scheme: light;
 }
 
-@media (width >= 64rem) {
-  :root.light:not([data-color-theme]) .mail-workspace {
-    --canvas: oklch(0.962 0.004 264);
-    --panel: white;
-    --section: oklch(0.973 0.003 264);
-    --selection: color-mix(in srgb, var(--panel), var(--primary) 9%);
-    --muted-fg: oklch(0.48 0.01 264);
-    --bg: var(--canvas);
-    --bg-raised: var(--panel);
-    --bg-surface: var(--section);
-    --secondary: var(--section);
-  }
-}
-
 .dark,
 :root[data-theme="dark"],
 :root[data-kb-theme="dark"] {

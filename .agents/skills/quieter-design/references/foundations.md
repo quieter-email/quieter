@@ -1,18 +1,15 @@
 # Foundations
 
-Use the design-system guide for the maintained [color roles and values](../../../../docs/design-system.md#colors), [type scale](../../../../docs/design-system.md#type), and [space and shape specifications](../../../../docs/design-system.md#space-and-shape). The [token source](../../../../packages/ui/src/styles.css) and [theme definitions](../../../../packages/ui/src/lib/brand-themes.ts) own their implementation. This reference explains how to apply those specifications.
+Use the design-system guide for the maintained [color roles and values](../../../../docs/design-system.md#colors), [type scale](../../../../docs/design-system.md#type), and [space and shape specifications](../../../../docs/design-system.md#space-and-shape). The [shared tokens](../../../../packages/ui/src/styles.css), [product defaults](../../../../packages/app/src/product-theme.css) and [named themes](../../../../packages/ui/src/lib/brand-themes.ts) own their implementation. This reference explains how to apply those specifications.
 
-## The intended character
+## Establish hierarchy
 
-Quieter is a working mail and calendar product. It should look modern, calm, precise, and useful at everyday density. It should not become playful, puffy, toy-like, heavily embossed, or a collection of floating cards. Familiar restrained product styling is a better starting point than novelty.
+Read the page once without relying on color. The title, active selection, main action and related rows should be apparent from alignment, spacing, labels and icons. Align a floating action to a meaningful edge, such as a content column, image or trigger. Check the first and last controls as carefully as the middle rows.
 
-Shades establish hierarchy. Corners make grouping clear. Type and alignment make information readable. Shadows are secondary support. Add a boundary only when it communicates something the fill and spacing cannot.
-
-## Surface roles
-
-The surface ladder is not an instruction to stack all four backgrounds in every component. An ordinary paragraph does not need a Detail rectangle. A list does not need a separate Section behind each unselected row. Floating content follows its popup role even when it sits above Detail.
-
-Light themes retain the roles but do not follow a mechanical brighter-is-higher rule. They use separated light values that keep controls visible. The live `styles.css` and brand theme definitions own those values. Do not invert the dark hex values, copy an old light screenshot, or patch every caller with `dark:` utilities.
+- Canvas holds the navigation. Panel holds the workspace. The desktop header sits directly on Panel.
+- Use Section to group related fields or a distinct editor. Use Detail where a control or summary needs a separate surface. A heading and a gap often group a list sufficiently.
+- Keep idle rows flat. Use selection fill for the active destination, a primary marker for unread mail and a muted star for importance. Keep keyboard focus distinct from these states.
+- Let the product theme supply light and dark colors. Test the actual combinations against the surface behind them, including selected rows, muted metadata, shortcuts and disabled controls.
 
 ## Keep the full semantic palette
 
@@ -24,48 +21,25 @@ Equal values can serve different roles. Palette simplification removes unnecessa
 
 External logos, email HTML, data visualizations, user-chosen colors, and shaders have legitimate separate color needs. Keep the exception at that boundary. Do not use it to introduce feature-local copies of the neutral palette.
 
-## Borders, gradients, and shadows
+## Edges and elevation
 
-Ordinary filled panels, settings groups, inputs, and row groups normally use their shade without a visible outline. A border should justify itself through structure or state.
+A large desktop panel gets a faint edge and a soft dark outer shadow. Use the shared component's own elevation for selected controls, floating actions and popups. Keep the sidebar and ordinary list rows flat. Remove redundant rules between a reader header and its content. Preserve useful calendar grid lines, table boundaries, explicit outline variants and invalid-field edges.
 
-Keep these meaningful edges when their shared implementation uses them:
+Use the guide's [surface and shadow roles](../../../../docs/design-system.md#product-surfaces). Avoid inset shadows, colored glows and bright highlights. Never use a gradient to flag important mail. A theme's own background art stays with its theme.
 
-- Calendar time and date grid lines.
-- Outline component variants.
-- Invalid input edges and discreet keyboard focus.
-- Floating popup edges and elevation that distinguish the popup over any parent shade.
-- Transparent structural borders that preserve geometry.
-- Delimiters required for legibility in specialized editors or real external content.
+## Corners and spacing
 
-Use the established `shadow-surface` and `shadow-elevation` treatments where their owners already use them. Do not add thick drop shadows to every group. Do not use inset shadows, bevels, or a collection of highlights to create a clay effect.
+The panel, section, button, row and popup each have a role. A small control can be rounder than a large panel. Use the role token and check the shape of its painted hover, selection and focus layers. Reserve full rounding for intentional shapes such as switch thumbs, dots and compact indicators. Keep theme overrides intact.
 
-Do not delete semantic important-mail treatment while removing borders. Gradients must follow the complete row shape and state footprint. Clip painted layers to their actual owner, including pseudo-elements, so color does not leak into square corners or unrelated rows. A shader is artwork, not a replacement for clear UI contrast.
+The shared header, toolbar and bordered tab rail can set `--tray-control-radius` through `tray-controls`. This variable coordinates the controls even on a transparent header. Never infer a control radius by subtracting a margin from a parent radius.
 
-## Geometry has different jobs
-
-Use the guide's role-based radius ladder. Do not calculate from a screenshot that assumed a different border or inset. Consistency means the same role has the same contour, not that an input, Pill, and settings group share a number. Within an event editor, sibling Section cards share their shape while small header controls retain their control shape.
-
-Keep standard circular corner radii on every painted layer. A radio dot or switch thumb remains a circle inside its control.
-
-Inset layers sit 8px inside their parent and take the radius of their own role: header trays use `rounded-section` (17px in the default app theme), and inset Detail surfaces and inset toolbars use `rounded-section` minus 2px (15px). Do not derive them from the outer radius minus the edge distance. Controls inside workspace headers, toolbars, floating Surface trays, and bordered tab rails use one radius: the `tray-controls` utility sets `--tray-control-radius` to `rounded-sm` (8px in the default app theme); do not derive it from the container. Controls read the tray's `--tray-control-radius` and follow the active theme. Mail rows and menus use `rounded-xl` (14px) in the default app theme. Corners are standard circular radii; there is no superellipse corner shaping. Do not use a random `rounded-3xl`, `rounded-full`, or per-corner patch to approximate either relation.
-
-The current code includes larger radius steps for deliberate larger shells. Their availability does not justify using them on ordinary settings groups. Switch tracks, slider dots, avatars that are truly circular, and compact status dots retain their intended round shape.
-
-Some opt-in themes intentionally alter geometry and gutters. These are theme choices, not inconsistencies to override with default dark values. Inspect the theme definitions when comparing them.
-
-## Insets and padding are separate
-
-A small shade-to-shade gap does not mean text sits against the edge. The nested surface has its own content padding. Conversely, comfortable text padding does not mean every background layer needs a broad border-like frame. Use the guide's spacing specifications for the actual values.
-
-Prefer the small layer inset for full-width header trays, stacked summaries, calendar headers, and composer footers. Use ordinary content spacing for independent cards, pricing plans, reading content, and unrelated sections. The landing pricing layout is not an inset workspace toolbar.
-
-Sibling sections in one view share their background edge, layer inset, and radius. Compare the actual parent edges, not only the child text. Avoid accidental double padding from a wrapper plus `SettingsRow`. A control contributes height to a row, so identical x/y padding does not always produce balanced action-to-edge clearance.
+Distinguish a layer gap from content padding. An inset summary can have 8px of space around it and 16px around its text. A plain header needs only content padding. Keep one owner for each gap. Check the width available after accounting for a trailing action, icon or scrollbar.
 
 Large empty gaps need a reason. Check `justify-between`, automatic margins, `flex-1`, minimum heights, invisible children, retained loading shells, duplicated gutters, and wrapper padding before changing the spacing scale. Preserve intentional writing room, calendar time scale, and marketing section height.
 
 ## Type and alignment
 
-Apply the guide's type scale, line heights, tracking, and text components. Large bold type is not a default way to create hierarchy. Marketing can have a display headline while feature and pricing text stays restrained.
+Use Geist at its natural width. Start with 13px regular controls and rows, 12px supporting text and 11px compact metadata. Reserve 14px for body text or a group heading and 20px for a prominent title where established. Keep the number of sizes in one view small. Retain the guide's line heights and tracking. Marketing has its own display scale.
 
 The `Text` size prop names are not identical to utility names. Read the actual API when moving a treatment between semantic HTML and the shared component.
 

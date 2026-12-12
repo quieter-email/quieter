@@ -79,6 +79,8 @@ export const SnippetWorkspace = ({
   });
   const {
     data: snippetsData,
+    isFetching: isSnippetsFetching,
+    refetch: refetchSnippets,
     isError: isSnippetsError,
     isPending: isSnippetsPending,
   } = useQuery(queryOptions);
@@ -276,9 +278,22 @@ export const SnippetWorkspace = ({
     list = <LoadingState className="py-10" label="Loading snippets" />;
   } else if (isSnippetsError) {
     list = (
-      <p className="px-3 py-10 text-center text-caption/5 text-destructive">
-        Could not load snippets.
-      </p>
+      <div className="flex flex-col items-center gap-2 px-4 py-10">
+        <Text size="sm" tone="muted">
+          Could not load snippets.
+        </Text>
+        <Button
+          onClick={() => {
+            void refetchSnippets();
+          }}
+          pending={isSnippetsFetching}
+          size="sm"
+          type="button"
+          variant="secondary"
+        >
+          Try again
+        </Button>
+      </div>
     );
   } else if (filteredSnippets.length === 0) {
     list = (
@@ -336,7 +351,7 @@ export const SnippetWorkspace = ({
   let editorPane: ReactNode;
   if (draft === null) {
     editorPane = (
-      <div className="flex flex-1 flex-col items-center justify-center rounded-section bg-section px-6 text-center">
+      <div className="flex flex-1 flex-col items-center justify-center px-6 text-center">
         <Text as="p" size="sm">
           {snippetsData?.snippets.length === 0
             ? "Create your first snippet"
@@ -494,7 +509,7 @@ export const SnippetWorkspace = ({
             { "hidden @3xl:flex": draft !== null }
           )}
         >
-          <label className="block px-2 pb-2" htmlFor="snippet-workspace-search">
+          <label className="block px-4 pb-2" htmlFor="snippet-workspace-search">
             <span className="sr-only">Search snippets</span>
             <InputGroup>
               <InputAddon
@@ -524,10 +539,13 @@ export const SnippetWorkspace = ({
           <div className="min-h-0 flex-1 overflow-y-auto px-2 pb-2">{list}</div>
         </div>
         <div
-          className={cn("min-h-0 min-w-0 flex-1 flex-col px-2 pb-2 @3xl:ps-0", {
-            flex: draft !== null,
-            "hidden @3xl:flex": draft === null,
-          })}
+          className={cn(
+            "min-h-0 min-w-0 flex-1 flex-col px-2 pb-2 @3xl:border-s @3xl:border-border/60",
+            {
+              flex: draft !== null,
+              "hidden @3xl:flex": draft === null,
+            }
+          )}
         >
           {editorPane}
         </div>

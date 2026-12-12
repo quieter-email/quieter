@@ -33,11 +33,9 @@ export const ComposeWorkspaceHeader = ({
   saveStatus?: ComposeDraftState["saveStatus"];
 }) => (
   <MailSubviewHeader
-    compactActions
     className="min-h-14 ps-4 pe-3 sm:ps-5.5 sm:pe-5"
     title="New message"
     titleAccessory={<ComposeSaveStatus saveStatus={saveStatus} />}
-    titleSize="body"
     {...props}
   >
     {children}

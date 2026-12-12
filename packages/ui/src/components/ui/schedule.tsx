@@ -22,7 +22,6 @@ import {
   PopoverTitle,
   PopoverTrigger,
 } from "./popover";
-import { surfaceVariants } from "./surface";
 import { useScheduleEventDrag } from "./use-schedule-event-drag";
 
 export type ScheduleItem = {
@@ -99,7 +98,7 @@ export type ScheduleProps = {
 
 const hourHeight = 56;
 const scheduleFrameClassName =
-  "relative m-2 min-h-0 min-w-0 flex-1 overflow-auto overscroll-contain";
+  "relative mx-2 mb-2 min-h-0 min-w-0 flex-1 overflow-auto overscroll-contain";
 type ScheduleStyle = CSSProperties & {
   "--schedule-columns"?: string;
   "--schedule-event-color"?: string;
@@ -664,13 +663,17 @@ export const Schedule = ({
         aria-label={`${item.title}, ${timeLabel}. ${actionLabel}`}
         aria-pressed={item.preview ? undefined : selectedId === item.id}
         className={cn(
-          // Mixing the calendar color toward the theme foreground keeps tinted text readable in light and dark themes.
-          "group/event focus-inset @container/event-card relative z-10 flex w-full min-w-0 flex-col overflow-hidden rounded-sm bg-[color-mix(in_oklab,var(--schedule-event-color)_20%,var(--section))] px-2 py-1 text-left text-body-sm leading-4 text-[color-mix(in_oklab,var(--schedule-event-color)_62%,var(--fg))] transition-colors duration-150 ease-out focus-visible:ring-1 focus-visible:ring-ring focus-visible:outline-hidden focus-visible:ring-inset enabled:hover:bg-[color-mix(in_oklab,var(--schedule-event-color)_27%,var(--section))] data-dragging:opacity-35 data-selected:bg-[color-mix(in_oklab,var(--schedule-event-color)_38%,var(--section))] motion-reduce:transition-none",
+          // Keep calendar colors in the marker and wash. Arbitrary provider colors cannot guarantee readable text.
+          "group/event focus-inset @container/event-card relative z-10 flex w-full min-w-0 flex-col overflow-hidden rounded-sm px-2 py-1 text-left text-body-sm leading-4 text-fg transition-colors duration-150 ease-out before:absolute before:inset-y-1 before:start-0.5 before:w-0.5 before:rounded-full before:bg-(--schedule-event-color) focus-visible:ring-1 focus-visible:ring-ring focus-visible:outline-hidden focus-visible:ring-inset data-dragging:opacity-35 data-selected:bg-[color-mix(in_oklab,var(--schedule-event-color)_24%,var(--panel))] data-selected:shadow-surface motion-reduce:transition-none",
           !externalColor && toneClasses[item.tone ?? "primary"],
           {
+            "bg-[color-mix(in_oklab,var(--schedule-event-color)_13%,var(--panel))] enabled:hover:bg-[color-mix(in_oklab,var(--schedule-event-color)_19%,var(--panel))]":
+              presentation !== "agenda",
             "h-full": !compact,
+            "min-h-7 justify-center ps-3 hover:bg-control-hover":
+              presentation === "agenda",
             "py-0.5": !compact && !item.allDay && duration < 60,
-            "py-1 text-caption": compact,
+            "py-1 text-caption": presentation === "compact",
             "transition-[opacity,scale] duration-(--app-motion-duration-enter) ease-(--app-motion-ease-out) motion-reduce:transition-opacity starting:scale-[0.98] starting:opacity-0 motion-reduce:starting:scale-100":
               item.preview,
           }
@@ -722,12 +725,12 @@ export const Schedule = ({
           clocks?.startTime.offset ||
           clocks?.endTime.offset) &&
         !item.allDay ? (
-          <span className="mt-0.5 w-full shrink-0 truncate text-caption opacity-75">
+          <span className="mt-0.5 w-full shrink-0 truncate text-caption text-fg/80 tabular-nums">
             {timeLabel}
           </span>
         ) : null}
         {!compact && duration >= 90 && item.detail ? (
-          <span className="hidden w-full shrink-0 truncate text-micro opacity-75 @min-[8rem]/event-card:block">
+          <span className="hidden w-full shrink-0 truncate text-micro text-fg/80 @min-[8rem]/event-card:block">
             {item.detail}
           </span>
         ) : null}
@@ -766,10 +769,10 @@ export const Schedule = ({
             : axes?.get(item.date)?.clockTimeAt(item.startMinute);
           return (
             <div
-              className="grid grid-cols-[5rem_minmax(0,1fr)] items-start gap-3"
+              className="grid grid-cols-[5rem_minmax(0,1fr)] items-center gap-3"
               key={`${item.occurrenceId ?? item.id}:${date}`}
             >
-              <p className="pt-1 text-caption text-muted-fg">
+              <p className="text-caption text-muted-fg tabular-nums">
                 {item.allDay
                   ? "All day"
                   : formatTimeMinute(
@@ -793,7 +796,7 @@ export const Schedule = ({
     return (
       <div
         aria-label="Calendar agenda"
-        className={cn(surfaceVariants(), scheduleFrameClassName, "space-y-4")}
+        className={cn(scheduleFrameClassName, "space-y-6 px-2 py-3")}
       >
         {occupied.length === 0 ? (
           <div className="flex min-h-64 flex-col items-center justify-center gap-3 text-center">
@@ -827,19 +830,18 @@ export const Schedule = ({
       <div
         aria-label="Month calendar, scroll to browse months"
         className={cn(
-          surfaceVariants({ padding: "none" }),
           scheduleFrameClassName,
           "flex flex-col px-2 [overflow-anchor:none]"
         )}
         ref={scrollRef}
       >
         <div
-          className="sticky top-0 z-30 grid min-w-xl shrink-0 grid-cols-7 bg-section pt-2"
+          className="sticky top-0 z-30 grid min-w-xl shrink-0 grid-cols-7 bg-panel"
           data-schedule-weekdays=""
         >
           {dates.slice(0, 7).map((date) => (
             <div
-              className="px-3 py-3 text-center text-body-sm text-muted-fg"
+              className="px-3 py-3 text-center text-caption text-muted-fg"
               key={date}
             >
               {weekdayFormatter.format(new Date(`${date}T12:00:00Z`))}
@@ -894,8 +896,9 @@ export const Schedule = ({
                         variant={date === today ? "default" : dateVariant}
                       >
                         <span
-                          className={cn({
-                            "opacity-40": date.slice(0, 7) !== month,
+                          className={cn("tabular-nums", {
+                            "text-muted-fg":
+                              date !== today && date.slice(0, 7) !== month,
                           })}
                         >
                           {date.endsWith("-01")
@@ -996,10 +999,7 @@ export const Schedule = ({
   return (
     <div
       aria-label={`${view === "day" ? "Day" : "Week"} calendar`}
-      className={cn(
-        surfaceVariants({ padding: "none" }),
-        scheduleFrameClassName
-      )}
+      className={scheduleFrameClassName}
       ref={scrollRef}
     >
       <p className="sr-only" id={slotHelpId}>
@@ -1009,10 +1009,10 @@ export const Schedule = ({
         date and time.
       </p>
       <div
-        className="sticky top-0 z-30 w-full min-w-[var(--schedule-min-width)] bg-section"
+        className="sticky top-0 z-30 w-full min-w-[var(--schedule-min-width)] bg-panel"
         style={columnStyle}
       >
-        <div className="grid grid-cols-[var(--schedule-columns)] border-b border-border">
+        <div className="grid grid-cols-[var(--schedule-columns)] border-b border-border/60">
           <div className="flex items-center justify-end truncate pr-2 text-micro text-muted-fg">
             {sharedAxis?.hasClockChange === true || transitionDays.length > 0
               ? "Time"
@@ -1022,7 +1022,7 @@ export const Schedule = ({
             <div
               aria-current={date === today ? "date" : undefined}
               className={cn(
-                "flex h-12 min-w-0 items-center justify-center gap-1.5 px-2 text-body",
+                "flex h-10 min-w-0 items-center justify-center gap-1.5 px-2 text-body-sm",
                 {
                   "font-medium text-fg": date === today,
                   "text-muted-fg": date !== today,
@@ -1034,7 +1034,12 @@ export const Schedule = ({
               <span className="truncate">
                 {weekdayFormatter.format(new Date(`${date}T12:00:00Z`))}
               </span>
-              <span className="tabular-nums">
+              <span
+                className={cn("tabular-nums", {
+                  "inline-flex size-6 items-center justify-center rounded-full bg-primary text-primary-fg shadow-surface":
+                    date === today,
+                })}
+              >
                 {Number(date.slice(8))}
                 {date === selectedDate ? (
                   <span className="sr-only">, selected date</span>
@@ -1042,12 +1047,12 @@ export const Schedule = ({
               </span>
             </div>
           ))}
-          <div className="flex items-center justify-end border-t border-border pr-2 text-micro whitespace-nowrap text-muted-fg">
+          <div className="flex items-center justify-end border-t border-border/60 pr-2 text-micro whitespace-nowrap text-muted-fg">
             All day
           </div>
           {dates.map((date) => (
             <div
-              className="relative min-h-9 space-y-1 border-t border-l border-t-border border-l-border/60 px-0.5 py-1 data-schedule-drop-active:bg-primary/5"
+              className="relative min-h-9 space-y-1 border-t border-l border-border/60 px-0.5 py-1 data-schedule-drop-active:bg-primary/5"
               data-schedule-drop-date={date}
               data-schedule-drop-kind="all-day"
               data-selected-date={date === selectedDate || undefined}

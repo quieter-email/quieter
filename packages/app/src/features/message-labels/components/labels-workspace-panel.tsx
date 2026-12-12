@@ -1361,7 +1361,6 @@ export const LabelsWorkspacePanel = ({
             onOpenSidebar={onOpenSidebar}
             title="Labels"
             titleClassName="ms-1"
-            titleSize="body"
           >
             <Button
               chrome="toolbar"
