@@ -48,12 +48,12 @@ export type MessageListProps = {
   hasNextPage: boolean;
   hasPendingSources?: boolean;
   headerAddon?: ReactNode;
-  inboxZeroMailboxIds?: readonly string[];
   isError: boolean;
   isFetchingNextPage: boolean;
   isPending: boolean;
   isRefreshing: boolean;
   suppressEmptyState?: boolean;
+  suppressInboxZero?: boolean;
   mailboxActions: MailboxActions;
   mailboxContextsByThreadId?: ReadonlyMap<string, MessageListMailboxContext>;
   messages: ListMessagesPageResult[];
