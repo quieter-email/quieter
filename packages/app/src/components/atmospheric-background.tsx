@@ -24,6 +24,8 @@ const VISIBLE_ROOT_MARGIN = "120px 0px";
 
 type AtmosphericBackgroundProps = {
   interactive?: boolean;
+  dpr?: number;
+  maxFps?: number;
   className?: string;
   /** Texture in the light field. Default 1. */
   grain?: number;
@@ -180,11 +182,13 @@ const createAtmosphericSession = (): AtmosphericSession => ({
 export const AtmosphericBackground = ({
   animate = true,
   className,
+  dpr,
   fadeBottom,
   fadeTop,
   grain = 1,
   intensity = 1,
   interactive = false,
+  maxFps,
   danger,
   variant = "default",
 }: AtmosphericBackgroundProps) => {
@@ -206,6 +210,9 @@ export const AtmosphericBackground = ({
     let revealed = false;
     let visible = false;
     let raf = 0;
+    let lastDrawnAt = 0;
+    let pendingFrames = 0;
+    const frameInterval = maxFps === undefined ? 0 : 1000 / maxFps;
     let initializing = false;
     let resizeObserver: ResizeObserver | null = null;
     let gpuContext: Gpu | null = null;
@@ -294,14 +301,22 @@ export const AtmosphericBackground = ({
       const currentSurface = canvasSurface;
       const currentEffect = atmosphericEffect;
       currentEffect.set({ params: shaderParams });
-      frame(currentGpu, (currentFrame) => {
+      const submitted = frame(currentGpu, (currentFrame) => {
         currentFrame.pass(currentSurface, currentEffect);
       });
+      if (maxFps !== undefined) {
+        void (async () => {
+          pendingFrames += 1;
+          await submitted.done;
+          pendingFrames -= 1;
+        })();
+      }
     };
 
     const render = (now: number) => {
-      draw((now - session.startedAt) * 0.001 + session.timeOffset);
-      if (!revealed) {
+      if (pendingFrames === 0 && now - lastDrawnAt >= frameInterval - 2) {
+        lastDrawnAt = now;
+        draw((now - session.startedAt) * 0.001 + session.timeOffset);
         reveal();
       }
       raf = requestAnimationFrame(render);
@@ -359,7 +374,7 @@ export const AtmosphericBackground = ({
         gpuContext = nextGpu;
         const nextSurface = surface(nextGpu, canvas, {
           clearColor: [0, 0, 0, 0],
-          dpr: [1, 2],
+          dpr: dpr ?? [1, 2],
           label: "atmospheric-background",
         });
         canvasSurface = nextSurface;
@@ -467,11 +482,13 @@ export const AtmosphericBackground = ({
   }, [
     animate,
     danger,
+    dpr,
     fadeBottom,
     fadeTop,
     grain,
     intensity,
     interactive,
+    maxFps,
     session,
     variant,
   ]);

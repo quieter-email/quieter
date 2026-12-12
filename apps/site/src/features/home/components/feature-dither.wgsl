@@ -2,6 +2,7 @@ struct Params {
   grid: vec2f,
   area: vec2f,
   cell: f32,
+  time: f32,
 }
 
 @group(0) @binding(0) var<uniform> params: Params;
@@ -24,14 +25,15 @@ fn bayer8(cell: vec2f) -> f32 {
 }
 
 fn height(p: vec2f) -> f32 {
+  let t = params.time;
   var q = p / 780.0;
-  q += 0.34 * vec2f(sin(q.y * 1.55 + 0.6), sin(q.x * 1.25 + q.y * 0.45 + 2.1));
-  q += 0.13 * vec2f(sin(q.y * 3.1 + q.x * 1.2 + 1.3), cos(q.x * 2.4 - q.y * 1.1));
+  q += 0.34 * vec2f(sin(q.y * 1.55 + 0.6 + t * 0.11), sin(q.x * 1.25 + q.y * 0.45 + 2.1 - t * 0.09));
+  q += 0.13 * vec2f(sin(q.y * 3.1 + q.x * 1.2 + 1.3 - t * 0.17), cos(q.x * 2.4 - q.y * 1.1 + t * 0.13));
   let along = q.x * 0.86 - q.y * 0.62;
-  let broad = sin(along * 4.3 + 0.8 * sin(q.y * 1.3));
-  let pleat = 0.5 + 0.5 * sin(q.y * 1.7 + q.x * 0.8 + 0.4);
-  let fine = sin(along * 10.4 + 1.6 * sin(q.x * 1.1 + q.y * 0.8) + 1.0);
-  let crease = cos(along * 7.1 + 1.1 * sin(q.y * 1.1 + 2.0));
+  let broad = sin(along * 4.3 + 0.8 * sin(q.y * 1.3) - t * 0.2);
+  let pleat = 0.5 + 0.5 * sin(q.y * 1.7 + q.x * 0.8 + 0.4 + t * 0.07);
+  let fine = sin(along * 10.4 + 1.6 * sin(q.x * 1.1 + q.y * 0.8) + 1.0 - t * 0.31);
+  let crease = cos(along * 7.1 + 1.1 * sin(q.y * 1.1 + 2.0) - t * 0.24);
   return broad * 0.6 + fine * 0.2 * pleat + crease * crease * 0.16 * (1.0 - pleat);
 }
 
@@ -54,7 +56,7 @@ fn height(p: vec2f) -> f32 {
   let glint = pow(facing, 26.0);
   let back = pow(max(dot(normal, normalize(rim + view)), 0.0), 10.0);
 
-  let bandX = (0.5 + 0.34 * sin(p.y / 430.0)) * params.area.x;
+  let bandX = (0.5 + 0.34 * sin(p.y / 430.0 + params.time * 0.06)) * params.area.x;
   let bandOffset = (p.x - bandX) / (0.42 * max(params.area.x, 900.0));
   let band = mix(0.36, 1.0, exp(-bandOffset * bandOffset));
   let halfContent = CONTENT_WIDTH * 0.5;
