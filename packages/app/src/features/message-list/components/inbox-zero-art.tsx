@@ -1,231 +1,125 @@
-import type { InboxZeroVariant } from "./inbox-zero-state";
+import { useEffect, useState } from "react";
+import type { PointerEvent } from "react";
 
-// Sprites are drawn on a 32 x 22 cell grid. Each row is [y, x, run]; every
-// character in a run is one cell and maps to a tone in inbox-zero-art.css:
-// K outline, d interior, k s m b l h neutrals dark to light,
-// 4 3 1 2 paper outline, fold, body and flap, g G Done and pressed Done.
-type SpriteRow = readonly [y: number, x: number, run: string];
-type SpritePath = { d: string; tone: string };
+import "./inbox-zero-art.css";
 
-const toPaths = (rows: readonly SpriteRow[], dx = 0, dy = 0): SpritePath[] => {
-  const byTone = new Map<string, string>();
-  for (const [y, x, run] of rows) {
-    for (const { 0: cells, index } of run.matchAll(/(?<cell>.)\k<cell>*/gu)) {
-      const tone = cells.charAt(0);
-      if (tone !== ".") {
-        byTone.set(
-          tone,
-          `${byTone.get(tone) ?? ""}M${x + index + dx} ${y + dy}h${cells.length}v1h-${cells.length}z`
-        );
-      }
-    }
+// The center sheet has to paint last, even though it lifts third.
+const sheets = [
+  { center: 46, order: 0, transform: "translate(55 37) rotate(-12 0 42)" },
+  { center: 69, order: 1, transform: "translate(73 28) rotate(-5 0 42)" },
+  { center: 130, order: 4, transform: "translate(121 37) rotate(12 0 42)" },
+  { center: 107, order: 3, transform: "translate(103 28) rotate(5 0 42)" },
+  { center: 88, order: 2, transform: "translate(88 40)" },
+];
+
+const followPointer = (event: PointerEvent<SVGSVGElement>) => {
+  const box = event.currentTarget;
+  const bounds = box.getBoundingClientRect();
+  const x =
+    ((event.clientX - bounds.left) / bounds.width) * box.viewBox.baseVal.width;
+  for (const sheet of box.querySelectorAll<SVGGElement>("[data-sheet]")) {
+    const distance = (x - Number(sheet.dataset.sheet)) / 20;
+    const lift = 16 * Math.exp(-0.75 * distance ** 2);
+    sheet.style.setProperty("--lift", `-${lift}px`);
   }
-  return [...byTone].map(([tone, d]) => ({ d, tone }));
 };
 
-const ENVELOPE: SpriteRow[] = [
-  [0, 0, "4".repeat(18)],
-  [1, 0, `433${"2".repeat(12)}334`],
-  [2, 0, `4113${"2".repeat(10)}3114`],
-  [3, 0, `411133${"2".repeat(6)}331114`],
-  [4, 0, "411111322223111114"],
-  [5, 0, "411111133331111114"],
-  [6, 0, `4${"1".repeat(16)}4`],
-  [7, 0, `4${"1".repeat(16)}4`],
-  [8, 0, `4${"1".repeat(15)}34`],
-  [9, 0, `4${"1".repeat(15)}34`],
-  [10, 0, `4${"3".repeat(16)}4`],
-  [11, 0, "4".repeat(18)],
-];
-
-const TRAY_BACK: SpriteRow[] = [
-  [8, 5, `K${"l".repeat(20)}K`],
-  [9, 4, `Ks${"k".repeat(20)}bK`],
-  [10, 4, `Ks${"s".repeat(20)}bK`],
-  [11, 3, `Ks${"m".repeat(22)}bK`],
-  [12, 3, `Ks${"m".repeat(22)}bK`],
-  [13, 2, `Ks${"m".repeat(24)}bK`],
-  [14, 2, `Ks${"m".repeat(24)}bK`],
-  [15, 10, "m".repeat(12)],
-  [16, 11, "m".repeat(10)],
-];
-
-// The front wall has the scoop of a desk letter tray; the floor shows through it.
-const TRAY_FRONT: SpriteRow[] = [
-  [15, 1, `K${"h".repeat(7)}s${".".repeat(12)}b${"h".repeat(7)}K`],
-  [16, 1, `Kl${"b".repeat(6)}hh${".".repeat(10)}hh${"b".repeat(6)}sK`],
-  [17, 1, `Kl${"b".repeat(8)}${"h".repeat(10)}${"b".repeat(8)}sK`],
-  [18, 1, `Kl${"b".repeat(26)}sK`],
-  [19, 1, `K${"s".repeat(28)}K`],
-  [20, 2, "K".repeat(28)],
-];
-
-const GLINT: SpriteRow[] = [
-  [11, 22, "bb.b"],
-  [12, 21, "bb.b"],
-  [13, 20, "bb.b"],
-  [14, 19, "bb.b"],
-];
-
-const labelRows = (fill: string, ink: string, check: boolean): SpriteRow[] => {
-  const mark = check
-    ? ["11111g1", "1111g11", "1g1g111", "11g1111"]
-    : ["1111111", "1111111", "1111111", "1111111"];
-  return [
-    [13, 11, "4".repeat(9)],
-    ...mark.map((cells, row): SpriteRow => [
-      14 + row,
-      11,
-      `4${cells.replaceAll("1", fill).replaceAll("g", ink)}4`,
-    ]),
-    [18, 11, "4".repeat(9)],
-  ];
+const settleSheets = (event: PointerEvent<SVGSVGElement>) => {
+  for (const sheet of event.currentTarget.querySelectorAll<SVGGElement>(
+    "[data-sheet]"
+  )) {
+    sheet.style.removeProperty("--lift");
+  }
 };
 
-const BOX_FRONT: SpriteRow[] = [
-  [11, 4, `K${"h".repeat(22)}K`],
-  ...[12, 13, 14, 15, 16, 17, 18, 19].map((y): SpriteRow => [
-    y,
-    4,
-    `Kl${"b".repeat(20)}sK`,
-  ]),
-  [20, 4, `K${"s".repeat(22)}K`],
-  [21, 5, "K".repeat(22)],
-];
-
-const BOX_OPENING: SpriteRow[] = [
-  [7, 4, `Ks${"k".repeat(20)}bK`],
-  [8, 4, `Ks${"d".repeat(20)}bK`],
-  [9, 4, `Ks${"d".repeat(20)}bK`],
-  [10, 4, `Ks${"d".repeat(20)}bK`],
-];
-
-const LID_OPEN: SpriteRow[] = [
-  [0, 6, "K".repeat(20)],
-  [1, 5, `Km${"s".repeat(19)}K`],
-  [2, 5, `Km${"s".repeat(19)}K`],
-  [3, 5, `Km${"s".repeat(19)}K`],
-  [4, 5, `Km${"s".repeat(19)}K`],
-  [5, 5, `K${"k".repeat(20)}K`],
-  [6, 5, `K${"b".repeat(20)}K`],
-];
-
-const LID_MID: SpriteRow[] = [
-  [3, 6, "K".repeat(20)],
-  [4, 5, `K${"h".repeat(20)}K`],
-  [5, 4, `Kh${"l".repeat(21)}K`],
-  [6, 4, `K${"l".repeat(22)}K`],
-  [7, 4, `K${"b".repeat(22)}K`],
-];
-
-const LID_CLOSED: SpriteRow[] = [
-  [6, 5, `K${"l".repeat(20)}K`],
-  [7, 4, `Khhh${"l".repeat(19)}K`],
-  [8, 3, `Khh${"l".repeat(22)}K`],
-  [9, 3, `K${"h".repeat(24)}K`],
-  [10, 3, `Kl${"b".repeat(22)}sK`],
-  [11, 3, `K${"s".repeat(24)}K`],
-  [12, 4, `K${"k".repeat(22)}K`],
-];
-
-const TRAY_LAYERS = {
-  back: toPaths(TRAY_BACK),
-  envelope: toPaths(ENVELOPE, 7, 5),
-  front: toPaths(TRAY_FRONT),
-  glint: toPaths(GLINT),
-};
-
-const FILED_LAYERS = {
-  envelope: toPaths(ENVELOPE, 7, -4),
-  front: toPaths(BOX_FRONT),
-  labelBlank: toPaths(labelRows("1", "1", false)),
-  labelDone: toPaths(labelRows("1", "g", true)),
-  labelPressed: toPaths(labelRows("3", "G", true)),
-  lidClosed: toPaths(LID_CLOSED),
-  lidMid: toPaths(LID_MID),
-  lidOpen: toPaths(LID_OPEN),
-  opening: toPaths(BOX_OPENING),
-};
-
-const SpriteLayer = ({
-  hidden = false,
-  layer,
-  paths,
-}: {
-  hidden?: boolean;
-  layer?: string;
-  paths: readonly SpritePath[];
-}) => (
-  <g className={hidden ? "opacity-0" : undefined} data-layer={layer}>
-    {paths.map(({ d, tone }) => (
-      <path d={d} data-tone={tone} key={tone} />
-    ))}
-  </g>
-);
-
-export const InboxZeroArt = ({ variant }: { variant: InboxZeroVariant }) => (
-  // Pixel art: 32 x 22 cells at 4px each. Animated layers move in whole cells.
-  <svg
-    aria-hidden="true"
-    className="mb-5 block shrink-0 overflow-visible"
-    data-inbox-zero-art={variant}
-    focusable="false"
-    height={88}
-    shapeRendering="crispEdges"
-    viewBox="0 0 32 22"
-    width={128}
-  >
-    {variant === "tray" ? (
+const scenes = [
+  {
+    art: (
       <>
-        <SpriteLayer layer="tray-wall" paths={TRAY_LAYERS.back} />
-        <SpriteLayer layer="tray-glint" paths={TRAY_LAYERS.glint} />
-        <SpriteLayer
-          hidden
-          layer="tray-envelope"
-          paths={TRAY_LAYERS.envelope}
+        <path data-tone="ink" d="M32 65l7-21q1-3 5-3h88q4 0 5 3l7 21Z" />
+        {sheets.map(({ center, order, transform }) => (
+          <g
+            data-sheet={center}
+            key={center}
+            // oxlint-disable-next-line shadcn/no-inline-styles -- Stagger follows the horizontal position, independent of paint order.
+            style={{ animationDelay: `${order * 65}ms` }}
+          >
+            <g transform={transform}>
+              <path
+                data-tone={order === 0 || order === 4 ? "shade" : undefined}
+                d="M-19 62V4Q-19 0-15 0H9L19 10V62Z"
+              />
+              <path data-tone="tint" d="M9 0v7q0 3 3 3h7" />
+              <path d="M-11 11H2m-13 6h21" opacity=".48" />
+            </g>
+          </g>
+        ))}
+        <path
+          data-tone="tint"
+          d="M31 68Q30 62 37 62H62C70 62 66 71 75 71H101C110 71 106 62 114 62H139Q146 62 145 68L140 104Q139 111 132 111H44Q37 111 36 104Z"
         />
-        <SpriteLayer layer="tray-wall" paths={TRAY_LAYERS.front} />
+        <rect
+          x="73"
+          y="86"
+          width="30"
+          height="6"
+          rx="3"
+          fill="currentColor"
+          stroke="none"
+        />
       </>
-    ) : (
-      <>
-        <SpriteLayer
-          hidden
-          layer="filed-lid-open"
-          paths={FILED_LAYERS.lidOpen}
-        />
-        <SpriteLayer
-          hidden
-          layer="filed-opening"
-          paths={FILED_LAYERS.opening}
-        />
-        <SpriteLayer
-          hidden
-          layer="filed-envelope"
-          paths={FILED_LAYERS.envelope}
-        />
-        <g data-layer="filed-body">
-          <SpriteLayer paths={FILED_LAYERS.front} />
-          <SpriteLayer
-            hidden
-            layer="filed-label-blank"
-            paths={FILED_LAYERS.labelBlank}
-          />
-          <SpriteLayer
-            hidden
-            layer="filed-label-pressed"
-            paths={FILED_LAYERS.labelPressed}
-          />
-          <SpriteLayer
-            layer="filed-label-done"
-            paths={FILED_LAYERS.labelDone}
-          />
-          <SpriteLayer
-            layer="filed-lid-closed"
-            paths={FILED_LAYERS.lidClosed}
-          />
+    ),
+    name: "box",
+  },
+  {
+    art: (
+      <g data-crane="">
+        <path data-tone="tint" d="M68 81 114 23 103 85 86 103Z" />
+        <path data-tone="shade" d="M86 88 149 46 112 90 86 103Z" />
+        <path data-tone="tint" d="M149 46 86 103 112 90Z" />
+        <path data-tone="shade" d="M66 84 43 46 71 67 86 103Z" />
+        <path data-tone="ink" d="M43 46 27 67 49 56Z" />
+        <path data-tone="tint" d="M66 84 86 103 108 80 89 71Z" />
+        <path data-tone="shade" d="M66 84 86 103 89 71Z" />
+        <g data-wing="">
+          <path d="M66 84 64 19 108 80Z" />
+          <path data-tone="shade" d="M64 19 89 82 108 80Z" />
         </g>
-        <SpriteLayer hidden layer="filed-lid-mid" paths={FILED_LAYERS.lidMid} />
-      </>
-    )}
-  </svg>
-);
+      </g>
+    ),
+    name: "crane",
+  },
+] as const;
+
+let nextScene = 0;
+
+export const InboxZeroArt = () => {
+  // oxlint-disable-next-line react/hook-use-state -- Keep this scene through cache updates and advance only on a new mount.
+  const [index] = useState(nextScene);
+  useEffect(() => {
+    nextScene = (index + 1) % scenes.length;
+  }, [index]);
+  const scene = scenes[index];
+  return (
+    <svg
+      aria-hidden="true"
+      className="mb-3 block shrink-0 overflow-visible"
+      data-inbox-zero-art={scene.name}
+      focusable="false"
+      width={176}
+      height={128}
+      viewBox="0 0 176 128"
+      fill="var(--panel)"
+      stroke="currentColor"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      strokeWidth="1.7"
+      onPointerMove={scene.name === "box" ? followPointer : undefined}
+      onPointerDown={scene.name === "box" ? followPointer : undefined}
+      onPointerLeave={scene.name === "box" ? settleSheets : undefined}
+      onPointerCancel={scene.name === "box" ? settleSheets : undefined}
+    >
+      {scene.art}
+    </svg>
+  );
+};

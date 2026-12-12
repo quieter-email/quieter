@@ -46,7 +46,6 @@ import {
 } from "react";
 
 import { InboxZeroState } from "./inbox-zero-state";
-import { useInboxZero } from "./use-inbox-zero";
 import {
   getEmptyMessageLabel,
   getMessageListScrollAnchor as getScrollAnchor,
@@ -108,7 +107,6 @@ export const MessageListScrollPane = ({
   const queryClient = useQueryClient();
   const mobileDoneAction = useMobileDoneActionForViewport();
   const isLoadingEmptyMessages = threadedMessages.length === 0 && isPending;
-  const inboxZero = useInboxZero(list, threadedMessages.length > 0);
   const preloaderRef = useRef<ReturnType<typeof attachThreadPreloader> | null>(
     null
   );
@@ -838,16 +836,17 @@ export const MessageListScrollPane = ({
     list.suppressEmptyState !== true &&
     leadingRowsHeight === 0 &&
     threadedMessages.length === 0;
+  const showInboxZero =
+    showEmptyState &&
+    list.activeMailbox === "inbox" &&
+    list.searchQuery.trim() === "" &&
+    list.hasPendingSources !== true &&
+    list.suppressInboxZero !== true;
   let emptyState: ReactNode = null;
-  if (showEmptyState && inboxZero?.pending !== true) {
-    if (inboxZero !== null) {
-      emptyState = (
-        <InboxZeroState
-          animate={inboxZero.animate}
-          variant={inboxZero.variant}
-        />
-      );
-    } else if (emptyAction === undefined || emptyAction === null) {
+  if (showInboxZero) {
+    emptyState = <InboxZeroState />;
+  } else if (showEmptyState) {
+    if (emptyAction === undefined || emptyAction === null) {
       emptyState = (
         <p className="px-2 py-8 text-center text-body text-muted-fg">
           {emptyMessageLabel}
@@ -1094,9 +1093,7 @@ export const MessageListScrollPane = ({
 
       {emptyState}
       <output className="sr-only">
-        {showEmptyState && inboxZero?.animate === true && !inboxZero.pending
-          ? "Inbox Zero. Everything is handled."
-          : ""}
+        {showInboxZero ? "Inbox Zero. Everything is handled." : ""}
       </output>
 
       {!list.isError &&

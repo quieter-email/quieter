@@ -899,10 +899,8 @@ export const UnifiedInboxPanel = ({
             hasNextPage={hasNextPage}
             hasPendingSources={hasPendingSources}
             headerAddon={headerAddon}
-            inboxZeroMailboxIds={
-              reconnectMailboxes.length > 0
-                ? []
-                : connectedMailboxes.map(({ id }) => id)
+            suppressInboxZero={
+              reconnectMailboxes.length > 0 || connectedMailboxes.length === 0
             }
             isError={listError !== null && listError !== undefined}
             isFetchingNextPage={isFetchingMore}
