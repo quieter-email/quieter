@@ -2,13 +2,15 @@ const siteUrl = "https://quieter.email";
 
 export const homeMarkdown = `# quieter
 
-The full email stack for your every need.
+Email, without the noise.
 
-Your Gmail, your team's mailboxes and the mail your product sends, in one place.
+Bring your Gmail or share an inbox on your own domain. Send mail from your product with the API, SDK or MCP.
 
 ## Features
 
 - Connect Gmail: Two-way sync with the mailbox you already use.
+- Today: See mail, meetings and reminders on one timeline.
+- Files: Preview attachments alongside the conversation.
 - Team mailboxes: support@, billing@ and press@ on your own domain, with roles.
 - Sending: Send from verified domains over the API, MCP or SDK.
 - AI: Context and drafts inside one mailbox. Optional, and you send them.

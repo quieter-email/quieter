@@ -60,35 +60,24 @@ const Hero = ({ outcome }: { outcome?: WaitlistOutcome }) => (
               {link.label}
             </a>
           ))}
-          <Button
-            nativeButton={false}
-            render={<a href="/auth">Access</a>}
-            variant="secondary"
-          >
-            Access
-          </Button>
         </nav>
+        <Button
+          nativeButton={false}
+          render={<a href="/auth">Access</a>}
+          variant="secondary"
+        >
+          Access
+        </Button>
       </header>
       <div className="home-hero-content">
         <h1 className="home-hero-heading">
           <Reveal onMount as="span" className="block">
-            <span className="home-muted">The full</span>
-            {" email "}
-            <span className="home-muted">stack</span>
-          </Reveal>{" "}
-          <Reveal onMount as="span" className="block" delay={0.06}>
-            for your every need
+            Email, <span className="home-muted">without the noise.</span>
           </Reveal>
         </h1>
-        <Reveal onMount as="p" className="home-hero-description" delay={0.12}>
-          <span className="home-wide">
-            Bring your Gmail, or run mail on your own domain. Send with the REST
-            API and SDK, and connect your agents over MCP.
-          </span>
-          <span className="home-narrow">
-            Bring your Gmail, or run mail on your own domain. Send with the API
-            and SDK, or connect agents over MCP.
-          </span>
+        <Reveal onMount as="p" className="home-hero-description" delay={0.06}>
+          Bring your Gmail or share an inbox on your own domain. Send mail from
+          your product with the API, SDK or MCP.
         </Reveal>
         <Reveal
           onMount

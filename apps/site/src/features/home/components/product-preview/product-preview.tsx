@@ -12,19 +12,35 @@ import reminderDesktop from "./images/reminder-desktop.webp";
 import reminderMobile from "./images/reminder-mobile.webp";
 
 const previews = {
-  ask: { desktop: askDesktop, mobile: askMobile, size: [365, 666] },
-  calendar: {
-    desktop: calendarDesktop,
-    mobile: calendarMobile,
-    size: [341, 340],
+  ask: {
+    alt: "A chat about the print deadline and the email containing the research notes.",
+    desktop: { height: 637, src: askDesktop, width: 518 },
+    mobile: { height: 662, src: askMobile, width: 383 },
   },
-  compose: { desktop: composeDesktop, mobile: composeMobile, size: [341, 390] },
-  find: { desktop: findDesktop, mobile: findMobile, size: [365, 210] },
-  hero: { desktop: heroDesktop, mobile: heroMobile, size: [397, 600] },
+  calendar: {
+    alt: "A day in Calendar with a focus block and a catch-up with Maya.",
+    desktop: { height: 418, src: calendarDesktop, width: 530 },
+    mobile: { height: 431, src: calendarMobile, width: 374 },
+  },
+  compose: {
+    alt: "A draft to Mara confirming a print run of 1,200 copies.",
+    desktop: { height: 532, src: composeDesktop, width: 700 },
+    mobile: { height: 514, src: composeMobile, width: 390 },
+  },
+  find: {
+    alt: "A search for Fieldwork highlights two matching conversations.",
+    desktop: { height: 285, src: findDesktop, width: 358 },
+    mobile: { height: 224, src: findMobile, width: 397 },
+  },
+  hero: {
+    alt: "Quieter inbox with Mara Chen’s cover proof marked important and labeled Product.",
+    desktop: { height: 830, src: heroDesktop, width: 1328 },
+    mobile: { height: 631, src: heroMobile, width: 397 },
+  },
   reminder: {
-    desktop: reminderDesktop,
-    mobile: reminderMobile,
-    size: [365, 308],
+    alt: "A reminder to check the final print proof tomorrow at 9 am.",
+    desktop: { height: 286, src: reminderDesktop, width: 334 },
+    mobile: { height: 298, src: reminderMobile, width: 390 },
   },
 } as const;
 
@@ -35,24 +51,25 @@ export const ProductPreview = ({
   className?: string;
   name: keyof typeof previews;
 }) => {
-  const {
-    desktop,
-    mobile,
-    size: [width, height],
-  } = previews[name];
+  const { alt, desktop, mobile } = previews[name];
   const prioritized = name === "hero";
   return (
     <picture className={className}>
-      <source media="(min-width: 768px)" srcSet={desktop} />
+      <source
+        height={desktop.height}
+        media="(min-width: 768px)"
+        srcSet={desktop.src}
+        width={desktop.width}
+      />
       <img
-        alt=""
+        alt={alt}
         decoding="async"
         draggable={false}
         fetchPriority={prioritized ? "high" : undefined}
-        height={height}
+        height={mobile.height}
         loading={prioritized ? "eager" : "lazy"}
-        src={mobile}
-        width={width}
+        src={mobile.src}
+        width={mobile.width}
       />
     </picture>
   );

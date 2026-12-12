@@ -206,6 +206,20 @@ const apiCards = [
 const smallThingsRows = [
   [
     {
+      description: "See mail, meetings and reminders on one timeline.",
+      title: "Today",
+    },
+    {
+      description: "Work through conversations waiting for a reply.",
+      title: "Reply queue",
+    },
+    {
+      description: "Preview an attachment beside its conversation.",
+      title: "Files",
+    },
+  ],
+  [
+    {
       description: "Public downloads are unavailable during preview.",
       title: "Desktop app preview",
     },
@@ -223,7 +237,11 @@ const smallThingsRows = [
       description: "Light, Dark, Porcelain, Lilac haze, Sand, Sage, and more.",
       title: "Ten themes",
     },
-    { description: "One or two panels, your sidebar.", title: "Your layout" },
+    {
+      description:
+        "Read side by side or in full view. Collapse the sidebar to icons.",
+      title: "Your layout",
+    },
     { description: "Know who wrote before you read.", title: "Sender logos" },
   ],
   [
@@ -233,8 +251,9 @@ const smallThingsRows = [
     },
     { description: "Load them, or never.", title: "Remote images, your call" },
     {
-      description: "Draft recovery and undo send.",
-      title: "Nothing gets lost",
+      description:
+        "Recover a draft or take back a send during the undo window.",
+      title: "Drafts and undo send",
     },
   ],
 ] satisfies HomeFact[][];
@@ -256,7 +275,7 @@ const smallThingsNarrow = [
   },
   {
     description: "Undo send and drafts that survive a closed tab.",
-    title: "Nothing gets lost",
+    title: "Drafts and undo send",
   },
 ] satisfies HomeFact[];
 
@@ -430,39 +449,28 @@ const GmailChapter = () => (
     />
     <div className="home-bento">
       <Reveal className="home-bento-row home-bento-primary" stagger={0.08}>
-        <RevealChild className="home-tile home-ask-tile">
+        <RevealChild className="home-tile home-stage-tile">
           <TileHeading
             badge={<Pill tone="purple">Pro</Pill>}
-            description="A question in plain words, an answer from every account, and the exact emails it came from."
+            description="Ask what needs a reply, check a deadline or find an attachment in the mailbox you’re using."
             title="Ask your mailbox"
           />
-          <ProductPreview className="home-stage home-ask-stage" name="ask" />
+          <ProductPreview className="home-stage" name="ask" />
         </RevealChild>
         <div className="home-bento-column">
-          <RevealChild className="home-tile home-find-tile">
+          <RevealChild className="home-tile home-stage-tile">
             <TileHeading
-              description={
-                <ResponsiveCopy
-                  narrow="Plain words or precise filters for people, dates, labels, and attachments."
-                  wide="Type plain words or precise filters for people, dates, labels, and attachments."
-                />
-              }
-              title="Find it in seconds"
+              description="Search your mail and filter by sender, date, label or attachment."
+              title="Find the right thread"
             />
-            <ProductPreview
-              className="home-stage home-find-stage"
-              name="find"
-            />
+            <ProductPreview className="home-stage" name="find" />
           </RevealChild>
-          <RevealChild className="home-tile home-reminder-tile">
+          <RevealChild className="home-tile home-stage-tile">
             <TileHeading
-              description="Snooze mail, or get nudged when nobody replies."
+              description="Snooze a thread or set a reminder for tomorrow."
               title="Back when you need it"
             />
-            <ProductPreview
-              className="home-stage home-reminder-stage"
-              name="reminder"
-            />
+            <ProductPreview className="home-stage" name="reminder" />
           </RevealChild>
         </div>
       </Reveal>
@@ -477,28 +485,22 @@ const GmailChapter = () => (
       <Reveal className="home-bento-row home-bento-pair" stagger={0.08}>
         <RevealChild className="home-tile home-stage-tile">
           <TileHeading
-            description="Snippets behind a slash, dictation, signatures, and sending at the right time."
+            description="Type / to insert a snippet, dictate a reply or schedule it for later."
             title="Write it once"
           />
-          <ProductPreview
-            className="home-stage home-compose-stage"
-            name="compose"
-          />
+          <ProductPreview className="home-stage" name="compose" />
         </RevealChild>
         <RevealChild className="home-tile home-stage-tile">
           <TileHeading
-            description="Google and Outlook calendars. Add invitations straight from email."
+            description="See your Google and Outlook calendars together. Add invitations straight from email."
             title="Your calendar, beside your mail"
           />
-          <ProductPreview
-            className="home-stage home-calendar-stage"
-            name="calendar"
-          />
+          <ProductPreview className="home-stage" name="calendar" />
         </RevealChild>
       </Reveal>
       <Reveal className="home-tile home-assistant-strip">
         <div className="home-assistant-strip-heading">
-          <h3>An assistant that works while you don&apos;t</h3>
+          <h3>How Quieter helps with your mail</h3>
           <p className="text-q-purple-fg">Included in Pro</p>
         </div>
         <FactList className="home-assistant-facts" facts={assistantFacts} />
@@ -653,7 +655,7 @@ const SmallThings = () => (
   >
     <Reveal className="home-details-heading">
       <h2 id="home-details-title">The small things, done right.</h2>
-      <p>The details you notice on day thirty, not day one.</p>
+      <p>Choose how you read, what you see and when to follow up.</p>
     </Reveal>
     <Reveal className="home-details-list home-wide" stagger={0.05}>
       {smallThingsRows.map((row) => (

@@ -1,6 +1,7 @@
 import { Providers } from "@quieter/app/components/providers";
 import { getDocumentHead } from "@quieter/app/lib/document-head";
 import { ColorModeScript } from "@quieter/ui/color-mode";
+import { FocusIndicators } from "@quieter/ui/focus-indicators";
 import {
   createRootRoute,
   HeadContent,
@@ -35,6 +36,7 @@ const SiteDocument = ({ children }: Readonly<{ children: ReactNode }>) => {
 export const Route = createRootRoute({
   component: () => (
     <Providers>
+      <FocusIndicators />
       <Outlet />
       <SiteFooter />
     </Providers>

@@ -118,7 +118,7 @@ Use the token's line height and tracking. `Text size="sm"` gives 13px, `body` gi
 - Use 13px regular text for rows and controls, 12px for supporting detail and 11px for compact sidebar labels, counts and badges. Use tabular numerals for comparable times and counts.
 - Reserve 14px for body copy and stronger group headings. Use medium weight sparingly. A 20px title can anchor a page or message. Let whitespace and tone carry the rest of the hierarchy.
 - Keep ordinary rows at their existing pitch when compacting a control. Give descriptions and errors space to wrap. Truncate short titles only where users can recover the full value.
-- Use self-hosted Geist for the interface and Geist Mono for code. Product web, desktop and the component catalog import `@quieter/ui/fonts-swap.css`. The public site uses `@quieter/ui/fonts.css` with optional loading. Check the rendered face before judging width or density.
+- Use self-hosted Geist for the interface and Geist Mono for code. Web, desktop, the public site and the component catalog import `@quieter/ui/fonts-swap.css` so text switches to Geist once it loads. Check the rendered face before judging width or density.
 
 ### Colors
 
@@ -199,7 +199,7 @@ Use the shared CSS motion tokens for feedback and entry (150ms) and layout chang
 
 Inspect the changed component in `/design-system` and its real product context. For visual API changes, check light and dark, a narrow viewport, keyboard focus, disabled and error states, and long content where relevant. Shared changes should be checked against representative existing consumers. Use sample data for review. Check keyboard entry and return, mouse clicks, forced colors, long values, theme contrast and interrupted transitions when relevant. Capture at the intended viewport with Geist loaded. Prefer a 2× device scale for review and a short recording for motion. Do not write tests that freeze visual constants or copy.
 
-The landing page uses the shared color tokens, controls and surface ladder. Its dedicated CSS owns marketing layout, illustrations and atmospheric shader placement. Change that composition only when the task explicitly includes the landing page, and check its controls when shared defaults change.
+The landing page uses the shared color tokens, controls and keyboard focus indicators. Capture product previews at 2× with synthetic data. Frame desktop and phone examples separately and keep the intrinsic dimensions in `product-preview.tsx` in sync with each crop. Its dedicated CSS owns marketing layout, illustrations and atmospheric shader placement. Change that composition only when the task explicitly includes the landing page, and check its controls when shared defaults change.
 
 ## Audit on October 20, 2026
 
