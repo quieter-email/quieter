@@ -65,7 +65,7 @@ import { Input } from "@quieter/ui/input";
 import { entranceMotionVariants } from "@quieter/ui/motion";
 import { Pill } from "@quieter/ui/pill";
 import { Popover, PopoverContent, PopoverTrigger } from "@quieter/ui/popover";
-import { Schedule } from "@quieter/ui/schedule";
+import { getScheduleTimeGrid, Schedule } from "@quieter/ui/schedule";
 import {
   Select,
   SelectContent,
@@ -173,7 +173,7 @@ const CalendarWorkspaceContent = ({
   userId,
   preview,
 }: CalendarWorkspaceProps & { preview: string | null }) => {
-  const { weekStartsOn } = useDateTimePreferences();
+  const { timeFormat, weekStartsOn } = useDateTimePreferences();
   const route = useMailboxRouteSearch();
   const { setMailboxSearch } = route;
   const queryClient = useQueryClient();
@@ -185,29 +185,6 @@ const CalendarWorkspaceContent = ({
   );
   const reducedMotion = useReducedMotion();
   const view = route.calendarView ?? "week";
-  // Leave the 352px inspector beside the grid only when all columns fit.
-  // Week needs seven 104px days, up to 72px for time and 16px of gutters.
-  const inspectorBreakpoint = { agenda: 720, day: 720, month: 944, week: 1168 }[
-    view
-  ];
-  const workspaceRef = useRef<HTMLDivElement>(null);
-  const [wide, setWide] = useState(false);
-  useLayoutEffect((): (() => void) | undefined => {
-    const element = workspaceRef.current;
-    if (!element) {
-      return undefined;
-    }
-    // Measure before paint so the inspector and grid start at their final widths.
-    // oxlint-disable-next-line react/set-state-in-effect -- The available width comes from the mounted workspace.
-    setWide(element.getBoundingClientRect().width >= inspectorBreakpoint);
-    const observer = new ResizeObserver(([entry]) => {
-      setWide((entry?.contentRect.width ?? 0) >= inspectorBreakpoint);
-    });
-    observer.observe(element);
-    return () => {
-      observer.disconnect();
-    };
-  }, [inspectorBreakpoint]);
   const timeZone =
     route.calendarTimeZone ?? Intl.DateTimeFormat().resolvedOptions().timeZone;
   const [currentInstant, setCurrentInstant] = useState(() =>
@@ -240,6 +217,43 @@ const CalendarWorkspaceContent = ({
       ),
     [range.dates, timeZone]
   );
+  // Reserve 22rem for the inspector, 1rem for the frame and 1rem for
+  // non-overlay scrollbars. Month has a 36rem grid plus 1rem of padding.
+  let breakpointRem = 45;
+  if (view === "week") {
+    const grid = getScheduleTimeGrid({
+      axes: timeAxes,
+      dates: range.dates,
+      timeFormat,
+      view,
+    });
+    breakpointRem = 24 + grid.minWidthRem;
+  } else if (view === "month") {
+    breakpointRem = 24 + 37;
+  }
+  const workspaceRef = useRef<HTMLDivElement>(null);
+  const [wide, setWide] = useState(false);
+  useLayoutEffect((): (() => void) | undefined => {
+    const element = workspaceRef.current;
+    if (!element) {
+      return undefined;
+    }
+    const breakpoint =
+      breakpointRem *
+      Number(
+        getComputedStyle(document.documentElement).fontSize.replace("px", "")
+      );
+    // Measure before paint so the inspector and grid start at their final widths.
+    // oxlint-disable-next-line react/set-state-in-effect -- The available width comes from the mounted workspace.
+    setWide(element.getBoundingClientRect().width >= breakpoint);
+    const observer = new ResizeObserver(([entry]) => {
+      setWide((entry?.contentRect.width ?? 0) >= breakpoint);
+    });
+    observer.observe(element);
+    return () => {
+      observer.disconnect();
+    };
+  }, [breakpointRem]);
   const nowAxis = timeAxes.get(now.date);
   const currentMinute = nowAxis
     ? Math.floor(nowAxis.minuteAt(currentInstant))

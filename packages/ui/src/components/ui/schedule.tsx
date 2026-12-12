@@ -96,6 +96,38 @@ export type ScheduleProps = {
   view: "day" | "week" | "month" | "agenda";
 };
 
+const dayWidthRem = 6.5;
+
+export const getScheduleTimeGrid = ({
+  axes,
+  dates,
+  timeFormat,
+  view,
+}: Pick<ScheduleProps, "axes" | "dates" | "view"> & {
+  timeFormat: "12h" | "24h";
+}) => {
+  const rulerRem = timeFormat === "12h" ? 4.5 : 4;
+  const timeGridDays = dates.map((date) => {
+    const axis = axes?.get(date);
+    return {
+      axis,
+      date,
+      length: axis?.length ?? 1440,
+      showDayRuler: view === "week" && axis?.hasClockChange === true,
+    };
+  });
+  const transitionDays = timeGridDays.filter(
+    ({ showDayRuler }) => showDayRuler
+  );
+  return {
+    minWidthRem:
+      (1 + transitionDays.length) * rulerRem + dates.length * dayWidthRem,
+    rulerRem,
+    timeGridDays,
+    transitionDays,
+  };
+};
+
 const hourHeight = 56;
 const scheduleFrameClassName =
   "relative mx-2 mb-2 min-h-0 min-w-0 flex-1 overflow-auto overscroll-contain";
@@ -897,8 +929,8 @@ export const Schedule = ({
                       >
                         <span
                           className={cn("tabular-nums", {
-                            "text-muted-fg":
-                              date !== today && date.slice(0, 7) !== month,
+                            "text-fg":
+                              date !== today && date.slice(0, 7) === month,
                           })}
                         >
                           {date.endsWith("-01")
@@ -947,30 +979,20 @@ export const Schedule = ({
     );
   }
 
-  const rulerWidth = timeFormat === "12h" ? "4.5rem" : "4rem";
   const sharedAxis =
     view === "day" && dates[0] ? axes?.get(dates[0]) : undefined;
-  const timeGridDays = dates.map((date) => {
-    const axis = axes?.get(date);
-    return {
-      axis,
-      date,
-      length: axis?.length ?? 1440,
-      showDayRuler: view === "week" && axis?.hasClockChange === true,
-    };
-  });
-  const transitionDays = timeGridDays.filter(
-    ({ showDayRuler }) => showDayRuler
-  );
+  const { minWidthRem, rulerRem, timeGridDays, transitionDays } =
+    getScheduleTimeGrid({ axes, dates, timeFormat, view });
+  const rulerWidth = `${rulerRem}rem`;
   const columnStyle: ScheduleStyle = {
     "--schedule-columns": `${rulerWidth} ${timeGridDays
       .map(({ showDayRuler }) =>
         showDayRuler
-          ? `minmax(calc(6.5rem + ${rulerWidth}), 1fr)`
-          : "minmax(6.5rem, 1fr)"
+          ? `minmax(${dayWidthRem + rulerRem}rem, 1fr)`
+          : `minmax(${dayWidthRem}rem, 1fr)`
       )
       .join(" ")}`,
-    "--schedule-min-width": `calc((1 + ${transitionDays.length}) * ${rulerWidth} + ${dates.length} * 6.5rem)`,
+    "--schedule-min-width": `${minWidthRem}rem`,
     "--schedule-ruler-width": rulerWidth,
   };
   const todayAxis = axes?.get(today);

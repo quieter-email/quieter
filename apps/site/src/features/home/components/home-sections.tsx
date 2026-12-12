@@ -206,7 +206,7 @@ const apiCards = [
 const smallThingsRows = [
   [
     {
-      description: "See mail, meetings and reminders on one timeline.",
+      description: "See today’s mail, meetings and reminders together.",
       title: "Today",
     },
     {

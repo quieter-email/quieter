@@ -245,6 +245,7 @@ const CalendarSidebarContent = ({
     <div className="flex min-h-0 flex-1 flex-col gap-5 px-4 py-6 lg:px-3.5 lg:pt-7 lg:pb-4">
       <div className="-my-px flex items-center justify-between px-1 lg:px-0">
         <SidebarNavItem
+          entry={{ icon: ArrowLeft01Icon, label: "Back to mail" }}
           nativeButton={false}
           onClick={close}
           render={
@@ -258,7 +259,6 @@ const CalendarSidebarContent = ({
           // oxlint-disable-next-line jsx-a11y/prefer-tag-over-role -- The shared Button renders a native anchor through its render slot.
           role="link"
         >
-          <Icon aria-hidden icon={ArrowLeft01Icon} />
           Back to mail
         </SidebarNavItem>
         {close ? (
@@ -479,6 +479,7 @@ const CalendarSidebarContent = ({
           {preview ? null : (
             <DropdownMenu>
               <SidebarNavItem
+                entry={{ icon: Add01Icon, label: "Add account" }}
                 disabled={pendingConnection !== null}
                 pending={
                   pendingConnection?.kind === "add" &&
@@ -486,7 +487,6 @@ const CalendarSidebarContent = ({
                 }
                 render={<DropdownMenuTrigger />}
               >
-                <Icon aria-hidden icon={Add01Icon} />
                 Add account
               </SidebarNavItem>
               <DropdownMenuContent align="start" size="compact">

@@ -186,6 +186,9 @@
 }
 
 @media (max-width: 767.98px) {
+  .home-navigation {
+    reading-flow: flex-visual;
+  }
   .home-navigation-links {
     flex-basis: 100%;
     justify-content: space-between;

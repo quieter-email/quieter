@@ -488,7 +488,7 @@ export const CalendarEventEditor = ({
               </div>
             </Surface>
           ) : null}
-          <section aria-label="Event and time" className="@container">
+          <fieldset aria-label="Event and time" className="@container min-w-0">
             <div className="flex flex-col gap-4">
               <Field className="ml-6 w-auto">
                 <FieldLabel className="sr-only" htmlFor="calendar-event-title">
@@ -775,8 +775,8 @@ export const CalendarEventEditor = ({
                 </div>
               )}
             </div>
-          </section>
-          <section aria-label="Guests and location">
+          </fieldset>
+          <fieldset aria-label="Guests and location" className="min-w-0">
             <div className="flex flex-col gap-1">
               {proposedGuests ? (
                 <div className="ml-8.5 space-y-2">
@@ -925,8 +925,8 @@ export const CalendarEventEditor = ({
                 </Field>
               </div>
             </div>
-          </section>
-          <section aria-label="Calendar and notifications">
+          </fieldset>
+          <fieldset aria-label="Calendar and notifications" className="min-w-0">
             <div className="flex flex-col gap-1">
               <Field>
                 <div className="grid min-h-8 grid-cols-[1rem_minmax(0,1fr)] items-center gap-x-2">
@@ -1223,7 +1223,7 @@ export const CalendarEventEditor = ({
                 </Field>
               </div>
             </div>
-          </section>
+          </fieldset>
         </fieldset>
       </div>
       {dirty || editor.kind === "create" || onDelete ? (

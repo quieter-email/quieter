@@ -185,7 +185,7 @@ Reserve `shadow-workspace` for the large workspace surface, `shadow-surface` for
 
 ### Keyboard focus
 
-Mount `FocusIndicators` once at the product root. It tracks input modality across portals. Native `:focus-visible` can match clicked text inputs. A pointer click should leave a caret without a keyboard ring. Tab, Shift+Tab, arrow navigation and keyboard shortcuts should show a single, complete 2px outline. The shared blue `--focus-ring` adapts to the theme. A filled primary toolbar button uses its contrasting foreground.
+Mount `FocusIndicators` once at the product root. It tracks input modality across portals. Native `:focus-visible` can match clicked text inputs. After clicking into a field, typing, moving the caret and adding a paragraph should leave the ring off. When Tab, Shift+Tab, arrow navigation or a shortcut moves focus to another control, show a single, complete 2px outline. The shared blue `--focus-ring` adapts to the theme. A filled primary toolbar button uses its contrasting foreground.
 
 Use `focusRing="inset"` on buttons against a clip boundary. Inside shared components, `focus-inset` keeps the outline inside the box. `focus-field` draws it around an attached input or editable area. A focused neighboring button owns its own outline. `focus-row` follows the visible row highlight. Avoid a second ring on the wrapper. Keep validation, selection and focus distinct. Preserve visible labels in accessible names and use the shared tooltip for icon-only actions.
 

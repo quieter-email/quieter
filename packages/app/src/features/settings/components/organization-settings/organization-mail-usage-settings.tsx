@@ -411,7 +411,9 @@ export const ManagedUsageSummary = ({
         <div className="flex flex-wrap items-end justify-between gap-4">
           <div>
             <Text size="title" weight="medium">
-              {formatMoney(managedUsageCostCents)}
+              <span className="tabular-nums">
+                {formatMoney(managedUsageCostCents)}
+              </span>
             </Text>
             <p className="mt-1 text-caption text-muted-fg">
               measured cost this period
