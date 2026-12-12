@@ -15,6 +15,11 @@ import {
 import { LoadingState } from "@quieter/app/components/loading-page";
 import { ShortcutHint } from "@quieter/app/features/hotkeys/components/shortcut-hint";
 import {
+  APP_SHORTCUT_EVENT_OPTIONS,
+  claimAppShortcut,
+} from "@quieter/app/features/hotkeys/domain/hotkey-guards";
+import { KEYBOARD_SHORTCUTS } from "@quieter/app/features/hotkeys/domain/keyboard-shortcuts";
+import {
   loadMailActionsWorkspace,
   loadMailboxOrganizer,
   loadSnippetWorkspace,
@@ -35,6 +40,7 @@ import {
   SidebarMailboxNavItem,
   SidebarMode,
 } from "@quieter/app/features/navigation/components/sidebar-nav-item";
+import { useCharacterShortcutsEnabled } from "@quieter/app/features/settings/domain/shortcut-hints-setting";
 import {
   warmCalendarDestination,
   warmComposeDestination,
@@ -58,6 +64,8 @@ import {
   WorkspaceSidebar,
   WorkspaceSidebarButton,
 } from "@quieter/ui/workspace-sidebar";
+import type { SidebarSize } from "@quieter/ui/workspace-sidebar";
+import { useHotkey } from "@tanstack/react-hotkeys";
 import { useQueryClient } from "@tanstack/react-query";
 import { LayoutGroup, LazyMotion, domMax, m } from "motion/react";
 import { use, useCallback, useRef, useState } from "react";
@@ -692,6 +700,10 @@ const SidebarInboxSection = ({
   );
 };
 
+const sidebarShortcut = KEYBOARD_SHORTCUTS.find(
+  (shortcut) => shortcut.id === "toggle-sidebar"
+);
+
 const SidebarContent = ({
   accountLabel,
   activeDestination,
@@ -741,13 +753,35 @@ const SidebarContent = ({
   };
 
   const toggleRef = useRef<HTMLButtonElement>(null);
+  const characterShortcutsEnabled = useCharacterShortcutsEnabled();
+  const toggleKey =
+    characterShortcutsEnabled && onToggleSidebar
+      ? sidebarShortcut?.keys[0]
+      : undefined;
+  useHotkey(
+    toggleKey,
+    (event) => {
+      if (
+        !event.repeat &&
+        toggleRef.current?.checkVisibility() === true &&
+        claimAppShortcut(event)
+      ) {
+        onToggleSidebar?.();
+      }
+    },
+    { ...APP_SHORTCUT_EVENT_OPTIONS, ignoreInputs: true }
+  );
   const toggleLabel = collapsed ? "Expand sidebar" : "Collapse sidebar";
   const toggle = onToggleSidebar && (
     <div className="shrink-0 transition-opacity duration-(--app-motion-duration-feedback) motion-reduce:transition-none motion-safe:starting:opacity-0">
-      <IconButtonTooltip label={toggleLabel}>
+      <IconButtonTooltip
+        label={toggleLabel}
+        shortcut={<ShortcutHint shortcutId="toggle-sidebar" variant="keycap" />}
+      >
         <Button
           aria-label={toggleLabel}
           aria-expanded={!collapsed}
+          aria-keyshortcuts={toggleKey?.key}
           ref={toggleRef}
           onClick={(event) => {
             onToggleSidebar();
@@ -900,6 +934,19 @@ export const MailSidebar = ({
     setAgendaExpanded(false);
   }
   const collapsed = agenda ? !agendaExpanded : preferences.collapsed === true;
+  const resizeSidebar = (next: SidebarSize) => {
+    if (agenda) {
+      setAgendaExpanded(!next.collapsed);
+      if (next.width === undefined) {
+        return;
+      }
+    }
+    updatePreferences((current) => ({
+      ...current,
+      collapsed: agenda ? current.collapsed : next.collapsed,
+      width: next.width ?? current.width,
+    }));
+  };
   return (
     <WorkspaceSidebar
       isMobileOpen={isMobileOpen}
@@ -910,9 +957,10 @@ export const MailSidebar = ({
           ? undefined
           : {
               collapsed,
-              onResize: (width) => {
-                updatePreferences((current) => ({ ...current, width }));
-              },
+              onResize: resizeSidebar,
+              shortcut: (
+                <ShortcutHint shortcutId="toggle-sidebar" variant="keycap" />
+              ),
               width: preferences.width,
             }
       }
@@ -926,14 +974,7 @@ export const MailSidebar = ({
               mode === undefined
                 ? undefined
                 : () => {
-                    if (agenda) {
-                      setAgendaExpanded(collapsed);
-                      return;
-                    }
-                    updatePreferences((current) => ({
-                      ...current,
-                      collapsed: current.collapsed !== true,
-                    }));
+                    resizeSidebar({ collapsed: !collapsed });
                   }
             }
             onRequestClose={close}

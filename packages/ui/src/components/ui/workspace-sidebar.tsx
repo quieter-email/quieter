@@ -8,6 +8,7 @@ import type { ComponentPropsWithoutRef, CSSProperties, ReactNode } from "react";
 
 import { Button } from "./button";
 import type { ButtonProps } from "./button";
+import { Tooltip, TooltipContent, TooltipTrigger } from "./tooltip";
 
 export type DesktopSidebarMode = "expanded" | "preview" | "rail";
 
@@ -92,10 +93,22 @@ export const WorkspaceSidebarFrame = ({
   </aside>
 );
 
-type SidebarRail = {
+export type SidebarSize = {
   collapsed: boolean;
   width?: number;
-  onResize: (width: number) => void;
+};
+
+type SidebarRail = SidebarSize & {
+  onResize: (size: SidebarSize) => void;
+  shortcut?: ReactNode;
+};
+
+type SidebarDrag = {
+  pointerId: number;
+  startX: number;
+  startY: number;
+  startWidth: number;
+  size: Required<SidebarSize> | null;
 };
 
 const openSidebarPopup =
@@ -103,12 +116,69 @@ const openSidebarPopup =
 const defaultWidth = 222;
 const minWidth = 200;
 const maxWidth = 360;
+const railWidth = 64;
+const snapCenter = (minWidth + railWidth) / 2;
+const buffer = 16;
+
+const dragSize = (drag: SidebarDrag, x: number, y: number) => {
+  const dx = x - drag.startX;
+  if (!drag.size && Math.hypot(dx, y - drag.startY) < 4) {
+    return null;
+  }
+
+  // Separate snap points keep a small reversal from undoing the last snap.
+  const target = drag.startWidth + dx;
+  const wasCollapsed = drag.size?.collapsed ?? drag.startWidth === railWidth;
+  const collapsed = target < snapCenter + (wasCollapsed ? buffer : -buffer);
+  if (collapsed) {
+    const pull = Math.max(0, target - railWidth - buffer);
+    return { collapsed, width: railWidth + pull / 6 };
+  }
+  const push = Math.max(0, minWidth - target - buffer);
+  return {
+    collapsed,
+    width: Math.min(maxWidth, Math.max(minWidth, target)) - push / 6,
+  };
+};
+
+const keyboardSize = (
+  key: string,
+  collapsed: boolean,
+  width: number
+): SidebarSize | undefined => {
+  switch (key) {
+    case " ":
+    case "Enter": {
+      return { collapsed: !collapsed };
+    }
+    case "ArrowLeft": {
+      return collapsed || width === minWidth
+        ? { collapsed: true }
+        : { collapsed: false, width: Math.max(minWidth, width - 8) };
+    }
+    case "ArrowRight": {
+      return collapsed
+        ? { collapsed: false }
+        : { collapsed: false, width: Math.min(maxWidth, width + 8) };
+    }
+    case "Home": {
+      return { collapsed: false, width: minWidth };
+    }
+    case "End": {
+      return { collapsed: false, width: maxWidth };
+    }
+    default: {
+      return undefined;
+    }
+  }
+};
 
 const ResizableSidebar = ({
   children,
   collapsed,
   label,
   onResize,
+  shortcut,
   width = defaultWidth,
 }: SidebarRail & {
   children: (close?: () => void, mode?: DesktopSidebarMode) => ReactNode;
@@ -117,16 +187,16 @@ const ResizableSidebar = ({
   const [preview, setPreview] = useState(false);
   const timer = useRef<number | undefined>(undefined);
   const sidebar = useRef<HTMLElement>(null);
-  const [drag, setDrag] = useState<{ start: number; width: number } | null>(
-    null
-  );
+  const [drag, setDrag] = useState<SidebarDrag | null>(null);
+  const [tooltipOpen, setTooltipOpen] = useState(false);
   const panel = useRef<HTMLDivElement>(null);
   const expandedWidth = Math.max(minWidth, Math.min(maxWidth, width));
-  if (preview && !collapsed) {
+  const inRail = drag?.size?.collapsed ?? collapsed;
+  if (preview && (!collapsed || drag?.size)) {
     setPreview(false);
   }
   let mode: DesktopSidebarMode = "expanded";
-  if (collapsed) {
+  if (inRail) {
     mode = preview ? "preview" : "rail";
   }
   const [modeChange, setModeChange] = useState({ from: mode, to: mode });
@@ -137,8 +207,13 @@ const ResizableSidebar = ({
   const contentMode =
     mode === "rail" && modeChange.from !== "rail" ? "preview" : mode;
   const layered = mode === "preview" || modeChange.from === "preview";
-  const sidebarStyle: CSSProperties & { "--sidebar-width": string } = {
-    "--sidebar-width": `${drag?.width ?? expandedWidth}px`,
+  const displayWidth =
+    drag?.size?.width ?? (inRail ? railWidth : expandedWidth);
+  const tracking = drag !== null && modeChange.from === modeChange.to;
+  const sidebarStyle: CSSProperties &
+    Record<"--sidebar-width" | "--rail-width", string> = {
+    "--rail-width": `${inRail ? displayWidth : railWidth}px`,
+    "--sidebar-width": `${inRail ? expandedWidth : displayWidth}px`,
   };
   const cancelPreview = () => {
     window.clearTimeout(timer.current);
@@ -214,20 +289,13 @@ const ResizableSidebar = ({
       className={cn(
         "group/rail relative hidden h-full shrink-0 text-fg transition-[width] duration-(--app-motion-duration-layout) ease-(--app-motion-ease-out) motion-reduce:transition-none lg:flex",
         {
-          "transition-none": drag !== null,
-          "w-(--sidebar-width)": !collapsed,
-          "w-16": collapsed,
+          "transition-none": tracking,
+          "w-(--rail-width)": inRail,
+          "w-(--sidebar-width)": !inRail,
         }
       )}
       data-workspace-rail={mode}
       style={sidebarStyle}
-      onPointerEnter={(event) => {
-        if (collapsed && event.pointerType === "mouse") {
-          timer.current = window.setTimeout(() => {
-            setPreview(true);
-          }, 500);
-        }
-      }}
       onPointerDownCapture={() => {
         window.clearTimeout(timer.current);
       }}
@@ -243,9 +311,9 @@ const ResizableSidebar = ({
           "@container relative h-full shrink-0 overflow-hidden transition-[width,box-shadow] duration-(--app-motion-duration-layout) ease-(--app-motion-ease-out) motion-reduce:transition-none",
           {
             "shadow-elevation": mode === "preview",
-            "transition-none": drag !== null,
+            "transition-none": tracking,
+            "w-(--rail-width)": mode === "rail",
             "w-(--sidebar-width)": mode !== "rail",
-            "w-16": mode === "rail",
             "z-30 bg-canvas": layered,
           }
         )}
@@ -256,80 +324,128 @@ const ResizableSidebar = ({
             "w-(--sidebar-width)": contentMode !== "rail",
             "w-16": contentMode === "rail",
           })}
+          onPointerEnter={(event) => {
+            if (collapsed && !drag && event.pointerType === "mouse") {
+              timer.current = window.setTimeout(() => {
+                setPreview(true);
+              }, 500);
+            }
+          }}
         >
           {children(undefined, contentMode)}
         </div>
+        <Tooltip
+          disableHoverablePopup
+          open={tooltipOpen || drag !== null}
+          onOpenChange={setTooltipOpen}
+          trackCursorAxis="both"
+        >
+          <TooltipTrigger
+            closeOnClick={false}
+            delay={0}
+            render={
+              <div
+                aria-label={`Resize ${label}`}
+                aria-orientation="vertical"
+                aria-valuemax={maxWidth}
+                aria-valuemin={railWidth}
+                aria-valuenow={Math.round(displayWidth)}
+                aria-valuetext={inRail ? "Collapsed" : undefined}
+                className="focus-inset absolute inset-y-0 right-0 z-20 flex w-2 cursor-col-resize touch-none justify-end outline-none select-none after:w-px after:bg-fg/30 after:mask-y-from-90% after:mask-y-to-100% after:opacity-0 after:transition-opacity after:duration-(--app-motion-duration-feedback) hover:after:opacity-100 focus-visible:after:opacity-100 data-popup-open:after:opacity-100 motion-reduce:after:transition-none"
+                onPointerEnter={() => {
+                  window.clearTimeout(timer.current);
+                }}
+                onMouseDown={(event) => {
+                  // A moving edge can put a draggable navigation link under the initial press.
+                  event.preventDefault();
+                  event.currentTarget.focus({ preventScroll: true });
+                }}
+                onKeyDown={(event) => {
+                  if (drag) {
+                    if (event.key === "Escape") {
+                      event.preventDefault();
+                      event.currentTarget.releasePointerCapture(drag.pointerId);
+                      setDrag(null);
+                      setTooltipOpen(false);
+                    }
+                    return;
+                  }
+                  const next = keyboardSize(
+                    event.key,
+                    collapsed,
+                    expandedWidth
+                  );
+                  if (next) {
+                    event.preventDefault();
+                    onResize(next);
+                  }
+                }}
+                onClick={(event) => {
+                  if (event.detail === 0) {
+                    onResize({ collapsed: !collapsed });
+                  }
+                }}
+                onPointerDown={(event) => {
+                  if (event.button !== 0 || !event.isPrimary || drag) {
+                    return;
+                  }
+                  event.currentTarget.setPointerCapture(event.pointerId);
+                  setDrag({
+                    pointerId: event.pointerId,
+                    size: null,
+                    startWidth: mode === "rail" ? railWidth : expandedWidth,
+                    startX: event.clientX,
+                    startY: event.clientY,
+                  });
+                }}
+                onPointerMove={(event) => {
+                  if (drag?.pointerId !== event.pointerId) {
+                    return;
+                  }
+                  const size = dragSize(drag, event.clientX, event.clientY);
+                  if (size) {
+                    setDrag({ ...drag, size });
+                  }
+                }}
+                onPointerUp={(event) => {
+                  if (drag?.pointerId !== event.pointerId) {
+                    return;
+                  }
+                  const size = dragSize(drag, event.clientX, event.clientY);
+                  setDrag(null);
+                  setTooltipOpen(false);
+                  if (!size) {
+                    onResize({ collapsed: !collapsed });
+                  } else if (size.collapsed) {
+                    onResize({ collapsed: true });
+                  } else {
+                    onResize({
+                      collapsed: false,
+                      width: Math.max(minWidth, size.width),
+                    });
+                  }
+                }}
+                onLostPointerCapture={() => {
+                  setDrag(null);
+                  setTooltipOpen(false);
+                }}
+                // oxlint-disable-next-line jsx-a11y/prefer-tag-over-role -- An interactive splitter needs a focusable range and pointer capture.
+                role="separator"
+                tabIndex={0}
+              />
+            }
+          />
+          <TooltipContent side="right" sideOffset={12}>
+            <div className="flex flex-col gap-1">
+              <span>Drag to resize</span>
+              <span className="flex items-center gap-2">
+                {inRail ? "Click to expand" : "Click to collapse"}
+                {shortcut}
+              </span>
+            </div>
+          </TooltipContent>
+        </Tooltip>
       </div>
-      {!collapsed && (
-        <div
-          aria-label={`Resize ${label}`}
-          aria-orientation="vertical"
-          aria-valuemax={maxWidth}
-          aria-valuemin={minWidth}
-          aria-valuenow={drag?.width ?? expandedWidth}
-          className="focus-inset absolute inset-y-0 right-0 z-20 flex w-2 cursor-col-resize touch-none justify-center outline-none select-none after:my-4 after:w-px after:rounded-full hover:after:bg-border-strong active:after:bg-border-strong"
-          onDoubleClick={() => {
-            onResize(defaultWidth);
-          }}
-          onKeyDown={(event) => {
-            let next: number;
-            switch (event.key) {
-              case "ArrowLeft": {
-                next = Math.max(minWidth, expandedWidth - 8);
-                break;
-              }
-              case "ArrowRight": {
-                next = Math.min(maxWidth, expandedWidth + 8);
-                break;
-              }
-              case "Home": {
-                next = minWidth;
-                break;
-              }
-              case "End": {
-                next = maxWidth;
-                break;
-              }
-              default: {
-                return;
-              }
-            }
-            event.preventDefault();
-            onResize(next);
-          }}
-          onPointerDown={(event) => {
-            if (event.button !== 0 || !event.isPrimary) {
-              return;
-            }
-            event.currentTarget.setPointerCapture(event.pointerId);
-            setDrag({ start: event.clientX, width: expandedWidth });
-          }}
-          onPointerMove={(event) => {
-            if (
-              drag &&
-              event.currentTarget.hasPointerCapture(event.pointerId)
-            ) {
-              const next = expandedWidth + event.clientX - drag.start;
-              setDrag({
-                start: drag.start,
-                width: Math.max(minWidth, Math.min(maxWidth, next)),
-              });
-            }
-          }}
-          onPointerUp={() => {
-            if (drag) {
-              onResize(drag.width);
-              setDrag(null);
-            }
-          }}
-          onLostPointerCapture={() => {
-            setDrag(null);
-          }}
-          // oxlint-disable-next-line jsx-a11y/prefer-tag-over-role -- An interactive splitter needs a focusable range and pointer capture.
-          role="separator"
-          tabIndex={0}
-        />
-      )}
     </aside>
   );
 };
