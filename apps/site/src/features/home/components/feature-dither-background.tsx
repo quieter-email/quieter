@@ -9,6 +9,7 @@ import type { Effect, Gpu, Surface } from "vgpu";
 import ditherShaderSource from "./feature-dither.wgsl";
 
 const CELL_CSS_PX = 3;
+const FRAME_INTERVAL_MS = 1000 / 15;
 
 type DitherRenderer = {
   canvasSurface: Surface;
@@ -27,12 +28,22 @@ export const FeatureDitherBackground = () => {
       return undefined;
     }
 
+    const animate = !window.matchMedia("(prefers-reduced-motion: reduce)")
+      .matches;
     let cancelled = false;
+    let initializing = false;
     let renderer: DitherRenderer | null = null;
+    let raf = 0;
+    let pendingFrames = 0;
+    let lastDrawnAt = 0;
+    let visible = false;
+    let width = 0;
+    let height = 0;
+    let lastGridWidth = 0;
+    let lastGridHeight = 0;
+    let lastCell = 0;
 
-    const resizeObserver = new ResizeObserver(() => {
-      const width = container.clientWidth;
-      const height = container.clientHeight;
+    const draw = (now: number) => {
       if (!renderer || width === 0 || height === 0) {
         return;
       }
@@ -42,23 +53,74 @@ export const FeatureDitherBackground = () => {
       const gridWidth = Math.ceil(width / cell);
       const gridHeight = Math.ceil(height / cell);
       const { canvasSurface, ditherEffect, gpu } = renderer;
-      canvasSurface.resize([gridWidth, gridHeight]);
-      canvas.style.width = `${gridWidth * cell}px`;
-      canvas.style.height = `${gridHeight * cell}px`;
+      if (
+        gridWidth !== lastGridWidth ||
+        gridHeight !== lastGridHeight ||
+        cell !== lastCell
+      ) {
+        canvasSurface.resize([gridWidth, gridHeight]);
+        canvas.style.width = `${gridWidth * cell}px`;
+        canvas.style.height = `${gridHeight * cell}px`;
+        lastGridWidth = gridWidth;
+        lastGridHeight = gridHeight;
+        lastCell = cell;
+      }
       ditherEffect.set({
         params: {
           area: [width, height],
           cell,
           grid: [gridWidth, gridHeight],
+          time: now / 1000,
         },
       });
-      frame(gpu, (currentFrame) => {
+      const submitted = frame(gpu, (currentFrame) => {
         currentFrame.pass(canvasSurface, ditherEffect);
       });
-      canvas.dataset.ready = "";
+      lastDrawnAt = now;
+      void (async () => {
+        pendingFrames += 1;
+        await submitted.done;
+        pendingFrames -= 1;
+      })();
+    };
+
+    const render = (now: number) => {
+      if (pendingFrames === 0 && now - lastDrawnAt >= FRAME_INTERVAL_MS - 2) {
+        draw(now);
+      }
+      raf = requestAnimationFrame(render);
+    };
+
+    const startLoop = () => {
+      if (animate && visible && !document.hidden && renderer && raf === 0) {
+        raf = requestAnimationFrame(render);
+      }
+    };
+
+    const stopLoop = () => {
+      cancelAnimationFrame(raf);
+      raf = 0;
+    };
+
+    const handleVisibilityChange = () => {
+      if (document.hidden || !visible) {
+        stopLoop();
+        return;
+      }
+      startLoop();
+    };
+
+    const resizeObserver = new ResizeObserver(() => {
+      width = container.clientWidth;
+      height = container.clientHeight;
+      draw(animate ? performance.now() : 0);
     });
 
     const initGpu = async () => {
+      if (renderer || initializing) {
+        return;
+      }
+      initializing = true;
       let gpu: Gpu | null = null;
       let canvasSurface: Surface | null = null;
       try {
@@ -74,7 +136,7 @@ export const FeatureDitherBackground = () => {
         canvasSurface = nextSurface;
         const ditherEffect = effect(gpu, ditherShaderSource, {
           label: "feature-dither",
-          set: { params: { area: [1, 1], cell: 1, grid: [1, 1] } },
+          set: { params: { area: [1, 1], cell: 1, grid: [1, 1], time: 0 } },
         });
         let compilation: ReturnType<Effect["compile"]> | undefined;
         frame(gpu, () => {
@@ -88,17 +150,25 @@ export const FeatureDitherBackground = () => {
         }
         renderer = { canvasSurface: nextSurface, ditherEffect, gpu };
         resizeObserver.observe(container);
+        document.addEventListener("visibilitychange", handleVisibilityChange);
+        canvas.dataset.ready = "";
+        startLoop();
       } catch {
         canvasSurface?.dispose();
         gpu?.dispose();
+      } finally {
+        initializing = false;
       }
     };
 
     const intersectionObserver = new IntersectionObserver(
       ([entry]) => {
-        if (entry?.isIntersecting) {
-          intersectionObserver.disconnect();
+        visible = entry?.isIntersecting ?? false;
+        if (visible) {
           void initGpu();
+          startLoop();
+        } else {
+          stopLoop();
         }
       },
       { rootMargin: "120px 0px" }
@@ -107,11 +177,14 @@ export const FeatureDitherBackground = () => {
 
     return () => {
       cancelled = true;
+      stopLoop();
+      document.removeEventListener("visibilitychange", handleVisibilityChange);
       intersectionObserver.disconnect();
       resizeObserver.disconnect();
       delete canvas.dataset.ready;
       renderer?.canvasSurface.dispose();
       renderer?.gpu.dispose();
+      renderer = null;
     };
   }, []);
 

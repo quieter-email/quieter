@@ -216,7 +216,7 @@
   transition: opacity 1500ms ease-out;
 }
 .home-dither canvas[data-ready] {
-  opacity: 0.25;
+  opacity: 0.15;
 }
 .home-feature {
   display: flex;
