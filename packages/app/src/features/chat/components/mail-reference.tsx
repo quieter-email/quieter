@@ -1,16 +1,24 @@
+import { ArrowUpRight01Icon } from "@hugeicons/core-free-icons";
 import type { parseMailReference } from "@quieter/app/features/chat/domain/mail-reference";
 import { useAgentWorkspace } from "@quieter/app/features/chat/domain/workspace-context";
 import { useMailboxSearchActions } from "@quieter/app/features/mailbox/components/mailbox-workspace/use-mailbox-route-search";
 import { toastError } from "@quieter/app/lib/error-toast";
-import { parseSender } from "@quieter/app/lib/gmail/message-utils";
+import {
+  formatMessageListDate,
+  parseSender,
+} from "@quieter/app/lib/gmail/message-utils";
 import { getCachedMessagesQueries } from "@quieter/app/lib/mail/inbox-query/query-cache";
 import { getThreadWithDetailsOptions } from "@quieter/app/lib/mail/thread-query";
 import { Button } from "@quieter/ui/button";
+import { Icon } from "@quieter/ui/icon";
 import { Text } from "@quieter/ui/text";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import type { ReactNode } from "react";
 
-import { MailSenderAvatar } from "../../../components/mail-sender-avatar";
+import {
+  getSenderInitials,
+  MailSenderAvatar,
+} from "../../../components/mail-sender-avatar";
 
 export const MailReference = ({
   children,
@@ -49,6 +57,9 @@ export const MailReference = ({
     cachedMessage;
   const sender = parseSender(message?.from ?? reference.from);
   const senderLabel = sender.name || sender.email || sender.display;
+  const metadata = [senderLabel, message && formatMessageListDate(message)]
+    .filter(Boolean)
+    .join(", ");
   const subjectLabel = message
     ? message.subject?.trim() || "Untitled mail"
     : reference.subject;
@@ -77,7 +88,7 @@ export const MailReference = ({
 
   return (
     <Button
-      className="max-w-full align-middle"
+      className={inline ? "max-w-full align-middle" : "w-full align-middle"}
       onClick={() => {
         void openMessage();
       }}
@@ -94,19 +105,34 @@ export const MailReference = ({
         <MailSenderAvatar
           avatarUrlDark={message?.senderAvatarUrls?.dark}
           avatarUrlLight={message?.senderAvatarUrls?.light}
-          fallbackLabel={(senderLabel.trim().charAt(0) || "?").toUpperCase()}
+          fallbackLabel={getSenderInitials(senderLabel)}
+          size="xs"
         />
       )}
       <span className="flex min-w-0 flex-col">
-        <Text as="span" size="sm" tone={inline ? "muted" : "default"} truncate>
+        <Text
+          as="span"
+          size={inline ? "sm" : "caption"}
+          tone={inline ? "muted" : "default"}
+          weight="normal"
+          truncate
+        >
           {subject}
         </Text>
-        {!inline && senderLabel ? (
-          <span className="truncate text-caption text-muted-fg">
-            {senderLabel}
+        {!inline && metadata ? (
+          <span className="truncate text-micro font-normal text-muted-fg">
+            {metadata}
           </span>
         ) : null}
       </span>
+      {inline ? null : (
+        <Icon
+          aria-hidden
+          className="ms-auto"
+          icon={ArrowUpRight01Icon}
+          tone="muted"
+        />
+      )}
     </Button>
   );
 };

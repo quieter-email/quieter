@@ -13,6 +13,11 @@ export const pillVariants = cva(
     // the tone's fill. `outline` tints an inset ring from the text color and
     // keeps the soft size; `none` leaves only the colored text.
     compoundVariants: [
+      {
+        chrome: "dot",
+        className:
+          "gap-1.5 bg-transparent px-0 py-1 font-normal text-muted-fg before:size-1.5 before:shrink-0 before:rounded-full before:bg-(--selected-color) @3xl:px-0 dark:bg-transparent",
+      },
       { chrome: "none", className: "bg-transparent dark:bg-transparent" },
       {
         chrome: "outline",
@@ -27,7 +32,7 @@ export const pillVariants = cva(
       tone: "gray",
     },
     variants: {
-      chrome: { none: "", outline: "", soft: "" },
+      chrome: { dot: "", none: "", outline: "", soft: "" },
       shape: {
         round: "rounded-full",
         square: "rounded-sm",
@@ -61,6 +66,7 @@ export const pillVariants = cva(
 );
 
 const customColorClassName = {
+  dot: "",
   none: "text-fg",
   outline: "q-custom-color-outline",
   soft: "q-custom-color-surface text-fg",
@@ -74,6 +80,13 @@ export type PillChrome = NonNullable<
 type PillProps = ComponentPropsWithoutRef<"span"> &
   VariantProps<typeof pillVariants> & { customColor?: string };
 
+const pillDotColor = (tone: PillTone | null) => {
+  if (tone === "success" || tone === "destructive") {
+    return `var(--${tone})`;
+  }
+  return `var(--q-${tone && tone !== "neutral" ? tone : "gray"})`;
+};
+
 export const Pill = ({
   chrome = "soft",
   className,
@@ -85,7 +98,11 @@ export const Pill = ({
   ...props
 }: PillProps) => {
   const pillStyle: CSSProperties & { "--selected-color": string | undefined } =
-    { "--selected-color": customColor, ...style };
+    {
+      "--selected-color":
+        customColor ?? (chrome === "dot" ? pillDotColor(tone) : undefined),
+      ...style,
+    };
   return (
     <span
       className={cn(
@@ -119,7 +136,11 @@ export const PillButton = ({
     ref?: Ref<HTMLButtonElement>;
   }) => {
   const pillStyle: CSSProperties & { "--selected-color": string | undefined } =
-    { "--selected-color": customColor, ...style };
+    {
+      "--selected-color":
+        customColor ?? (chrome === "dot" ? pillDotColor(tone) : undefined),
+      ...style,
+    };
   return (
     <button
       className={cn(

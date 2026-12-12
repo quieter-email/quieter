@@ -69,6 +69,7 @@ const emptySeenThreads = new Set<string>();
 type ConnectedMailbox = UnifiedInboxMailbox & { provider: "gmail" | "managed" };
 
 type UnifiedInboxPanelProps = {
+  searchHandle?: MessageListProps["searchHandle"];
   wideCompactRows: boolean;
   activeMailbox: MailboxCategory;
   mailboxes: UnifiedInboxMailbox[];
@@ -183,6 +184,7 @@ const UnifiedInboxSource = ({
 };
 
 export const UnifiedInboxPanel = ({
+  searchHandle,
   wideCompactRows,
   activeMailbox,
   activeMailboxId,
@@ -874,6 +876,7 @@ export const UnifiedInboxPanel = ({
             );
           })}
           <MessageList
+            searchHandle={searchHandle}
             wideCompactRows={wideCompactRows}
             activeMailbox={activeMailbox}
             canSearchImportant={mailboxes.some(

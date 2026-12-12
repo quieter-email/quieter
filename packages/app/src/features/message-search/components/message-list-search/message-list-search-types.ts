@@ -3,9 +3,12 @@ import type { MailCategory } from "@quieter/mail/data-plane";
 import type { ReactNode, RefObject } from "react";
 
 export type MessageListSearchProps = {
+  activeMailbox: MailCategory;
   activeMessageId: string | null | undefined;
+  attachmentCount?: number;
   canSearchImportant: boolean;
   focusSearchRef?: RefObject<(() => void) | null>;
+  heading: ReactNode;
   isRefreshing: boolean;
   mailboxId: string;
   mailboxProvider: "api" | "gmail" | "managed";
@@ -18,10 +21,13 @@ export type MessageListSearchProps = {
     mailbox: MailCategory | undefined,
     query: string
   ) => void;
+  resultCount?: number;
   searchFolder?: MailCategory;
   searchQuery: string;
   /** Extra header controls rendered before Refresh. */
   toolbarActions?: ReactNode;
+  unreadCount?: number;
+  wide?: boolean;
   searchMailboxes?: readonly {
     mailboxId: string;
     mailboxProvider: "gmail" | "managed";

@@ -9,10 +9,22 @@ import type { MixedMailScope } from "@quieter/app/features/mailbox/domain/unifie
 import type { CorrespondentHistoryActionProps } from "@quieter/app/features/message-thread/components/correspondent-history-action";
 import type { MailboxCategory, MessageListItem } from "@quieter/app/lib/mail";
 import type { MailboxLabel } from "@quieter/mail/mailbox-organization";
-import type { RefObject } from "react";
+import type { ReactNode, RefObject } from "react";
 
 export type MessageViewProps = {
   activeMailbox: MailboxCategory;
+  reader?: {
+    focused: boolean;
+    replyQueue?: boolean;
+    onToggleFocus: () => void;
+    position?: number;
+    total?: number;
+    onPrevious?: () => void;
+    onNext?: () => void;
+    onHandled?: () => void;
+    breadcrumb?: ReactNode;
+    onSearch?: () => void;
+  };
   detailOnly?: boolean;
   showDesktopBack?: boolean;
   composeDemoMode?: boolean;

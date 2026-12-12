@@ -20,6 +20,8 @@ import { useRef, useState } from "react";
 import type { ComponentProps } from "react";
 
 export const CombinedMailPanels = ({
+  reader,
+  searchHandle,
   activeMailbox,
   composeMailbox,
   currentUserEmail,
@@ -38,6 +40,8 @@ export const CombinedMailPanels = ({
   selectedMailboxProvider,
   userId,
 }: {
+  searchHandle?: ComponentProps<typeof MailboxMessagesPanel>["searchHandle"];
+  reader?: ComponentProps<typeof MailboxMessagesPanel>["reader"];
   activeMailbox: MailboxCategory;
   composeMailbox: ComponentProps<typeof MailboxMessagesPanel>["senderMailbox"];
   currentUserEmail: string | null;
@@ -61,7 +65,10 @@ export const CombinedMailPanels = ({
   selectedMailboxProvider?: "api" | "gmail" | "managed" | null;
   userId: string;
 }) => {
-  const onePanelDesktop = mailLayout === "one-panel";
+  const onePanelDesktop =
+    mailLayout === "one-panel" ||
+    reader?.focused === true ||
+    reader?.proofOpen === true;
   const messageId = useMailboxMessageId() ?? null;
   const threadId = useMailboxThreadId() ?? null;
   const setMailboxSearch = useMailboxSearchActions();
@@ -77,6 +84,7 @@ export const CombinedMailPanels = ({
       })}
     >
       <UnifiedInboxPanel
+        searchHandle={searchHandle}
         wideCompactRows={onePanelDesktop}
         activeMailbox={activeMailbox}
         activeMailboxId={selectedMailboxId}
@@ -138,6 +146,7 @@ export const CombinedMailPanels = ({
       {messageId ? (
         <MailboxMessagesPanel
           mailLayout={mailLayout}
+          reader={reader}
           detailOnly
           activeMailbox={activeMailbox}
           senderMailbox={composeMailbox}

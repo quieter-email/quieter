@@ -16,8 +16,16 @@ import { entranceMotionVariants } from "./motion";
 const fieldControlVariants = cva(inputControlClassName, {
   compoundVariants: [
     { chrome: "ghost", className: "px-2.5" },
-    { chrome: "composer", className: "h-10 px-3 text-body-sm" },
-    { chrome: "composer-token", className: "h-7 w-auto px-1 text-body-sm" },
+    {
+      chrome: "composer",
+      className:
+        "h-10 px-3 text-body-sm group-data-[layout]/composer:h-8 group-data-[layout]/composer:rounded-sm group-data-[layout]/composer:border-0 group-data-[layout]/composer:bg-transparent group-data-[layout]/composer:px-0 group-data-[layout]/composer:text-body group-data-[layout]/composer:font-medium group-data-[layout]/composer:focus-visible:bg-transparent",
+    },
+    {
+      chrome: "composer-token",
+      className:
+        "h-7 w-auto px-1 text-body-sm group-data-[layout]/composer:px-0",
+    },
   ],
   defaultVariants: {
     chrome: "default",

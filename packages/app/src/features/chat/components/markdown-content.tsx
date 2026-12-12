@@ -41,7 +41,7 @@ type MarkdownContentProps = {
 };
 
 export const MarkdownContent = ({ markdown }: MarkdownContentProps) => (
-  <div className="typeset typeset-body [&_.katex-display]:overflow-x-auto [&_.katex-display>.katex]:min-w-max">
+  <div className="typeset typeset-body typeset-chat [&_.katex-display]:overflow-x-auto [&_.katex-display>.katex]:min-w-max">
     <Markdown
       components={{ a: markdownLink, img: markdownImage }}
       rehypePlugins={[[rehypeKatex, { maxSize: 20, trust: false }]]}

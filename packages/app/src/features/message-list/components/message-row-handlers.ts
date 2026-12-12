@@ -6,6 +6,27 @@ import type { FocusEvent, KeyboardEvent, MouseEvent } from "react";
 import type { MessageListProps } from "./message-list-types";
 import type { useMessageListSelection } from "./use-message-list-selection";
 
+export const markOpenedThreadRead = async (
+  thread: ThreadListEntry,
+  actions: MessageListProps["mailboxActions"]
+) => {
+  if (
+    !actions.canMarkRead ||
+    thread.anchorMessage.draftId !== undefined ||
+    thread.unreadCount === 0
+  ) {
+    return;
+  }
+  try {
+    await actions.markThreadAsRead(
+      thread.threadId,
+      getMailConversationFolder(thread.anchorMessage)
+    );
+  } catch (error) {
+    toastError(error, { boundary: "message-read-state" });
+  }
+};
+
 export const createMessageRowHandlers = ({
   isActive,
   mailboxActions,
@@ -75,22 +96,8 @@ export const createMessageRowHandlers = ({
 
     onThreadPress(thread, gesture);
 
-    if (
-      !isActive &&
-      !showSelectionControl &&
-      unread &&
-      mailboxActions.canMarkRead
-    ) {
-      void (async () => {
-        try {
-          await mailboxActions.markThreadAsRead(
-            thread.threadId,
-            getMailConversationFolder(thread.anchorMessage)
-          );
-        } catch (error) {
-          toastError(error, { boundary: "message-read-state" });
-        }
-      })();
+    if (!isActive && !showSelectionControl && unread) {
+      void markOpenedThreadRead(thread, mailboxActions);
     }
   };
   const handleRowKeyDown = (event: KeyboardEvent<HTMLButtonElement>) => {

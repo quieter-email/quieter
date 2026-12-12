@@ -245,7 +245,7 @@ const ConversationLabelsInner = ({
   if (appliedLabels.length === 0 && (!canEdit || (isRow && !open))) {
     return null;
   }
-  const visibleLabels = isRow ? appliedLabels.slice(0, 2) : appliedLabels;
+  const visibleLabels = isRow ? appliedLabels.slice(0, 1) : appliedLabels;
   const hiddenLabels = appliedLabels.slice(visibleLabels.length);
   const hiddenCount = hiddenLabels.length;
   const anchor = picker.anchorElement ?? addButtonElement ?? rowElement;
@@ -619,7 +619,7 @@ const ConversationLabelsInner = ({
       aria-label="Conversation labels"
       className={cn("min-w-0 items-center gap-1", {
         "flex flex-wrap": !isRow,
-        "hidden @sm:flex": isRow,
+        "hidden lg:flex @sm:flex": isRow,
       })}
       ref={setRowElement}
       // oxlint-disable-next-line jsx-a11y/prefer-tag-over-role -- A fieldset would imply form controls; this groups label chips.

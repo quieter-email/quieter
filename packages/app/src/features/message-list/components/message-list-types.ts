@@ -14,7 +14,7 @@ import type {
   MessageListItem,
 } from "@quieter/app/lib/mail";
 import type { MailboxLabel } from "@quieter/mail/mailbox-organization";
-import type { ReactNode } from "react";
+import type { ReactNode, RefObject } from "react";
 
 import type { ScheduledSentSource } from "../../scheduled-send/components/use-scheduled-sent-rows";
 
@@ -36,6 +36,8 @@ export type MessageListMailboxContext = {
 };
 
 export type MessageListProps = {
+  queueNavigation?: { next?: () => void; previous?: () => void };
+  searchHandle?: RefObject<(() => void) | null>;
   wideCompactRows?: boolean;
   activeMailbox: MailboxCategory;
   activeMessageId?: string | null;

@@ -21,7 +21,7 @@ export const PromptComposerFrame = ({
 }: ComponentPropsWithoutRef<"div">) => (
   <div
     className={cn(
-      "flex min-w-0 flex-col gap-1 rounded-section border border-transparent bg-section px-3.25 py-2 shadow-sm",
+      "flex min-w-0 flex-col gap-1 rounded-lg border border-transparent bg-section px-2.75 py-2 shadow-sm",
       className
     )}
     {...props}
@@ -34,7 +34,7 @@ export const ComposerActionBar = ({
 }: ComponentPropsWithoutRef<"div">) => (
   <div
     className={cn(
-      "flex min-w-0 flex-wrap items-center gap-1 rounded-xl border border-transparent bg-detail p-1.5",
+      "flex min-w-0 flex-wrap items-center gap-1 rounded-lg bg-section p-1 shadow-sm",
       className
     )}
     {...props}
@@ -56,7 +56,7 @@ export const ComposerContextChip = ({
   invalid?: boolean;
   label: string;
   onRemove: () => void;
-  surface?: "default" | "field";
+  surface?: "default" | "field" | "inline";
 }) => {
   const removeLabel = description
     ? `Remove ${label}, ${description}`
@@ -65,17 +65,20 @@ export const ComposerContextChip = ({
     <span
       aria-invalid={invalid}
       className={cn(
-        "inline-flex max-w-full min-w-0 items-center gap-1 rounded-sm border border-transparent pl-2 text-caption",
+        "inline-flex max-w-full min-w-0 items-center gap-1 rounded-sm border border-transparent",
         {
           "bg-detail text-muted-fg": surface === "default",
           "border-border bg-panel text-fg": surface === "field",
           "border-destructive bg-destructive/10 text-destructive": invalid,
+          "pl-2 text-caption": surface !== "inline",
+          "w-full gap-2 text-micro text-muted-fg": surface === "inline",
         }
       )}
     >
       {icon}
       <span
         className={cn("min-w-0 truncate", {
+          "flex-1": surface === "inline",
           "max-w-1/2 shrink-0": !!description,
         })}
         title={label}
@@ -115,7 +118,8 @@ export const ComposerInputGroup = ({
     className={cn(
       "flex min-w-0 flex-1 flex-wrap items-center gap-1 border border-transparent bg-detail focus-within:bg-control-hover has-aria-invalid:border-destructive",
       {
-        "min-h-10 rounded-xl px-2 py-1": size === "default",
+        "min-h-10 rounded-xl px-2 py-1 group-data-[layout]/composer:min-h-7 group-data-[layout]/composer:rounded-sm group-data-[layout]/composer:border-0 group-data-[layout]/composer:bg-transparent group-data-[layout]/composer:p-0 group-data-[layout]/composer:focus-within:bg-transparent":
+          size === "default",
         "min-h-8 rounded-md px-1.5 py-px": size === "sm",
       },
       className
@@ -135,13 +139,15 @@ export const ComposerFrame = ({
 }) => (
   <div
     className={cn(
-      "mx-auto my-auto flex min-h-0 w-full max-w-[58rem] flex-1 flex-col gap-2 p-4 sm:p-6 md:max-h-[28rem]",
+      "group/composer mx-auto flex min-h-0 w-full flex-col gap-2",
       {
-        "my-0 max-w-none flex-none p-0 sm:p-0 md:max-h-none":
-          layout === "inline",
+        "flex-none": layout === "inline",
+        "max-w-[46.5rem] flex-1 px-4 pt-2 pb-4 sm:px-6 sm:pb-8":
+          layout === "default",
       },
       className
     )}
+    data-layout={layout}
     {...props}
   >
     {children}
@@ -155,7 +161,8 @@ export const ComposerFieldGroup = ({
 }: ComponentPropsWithoutRef<"div">) => (
   <div
     className={cn(
-      "flex w-full shrink-0 flex-col gap-2 overflow-hidden px-4 pt-4",
+      "flex w-full shrink-0 flex-col gap-2 px-4 pt-4",
+      "group-data-[layout]/composer:gap-0 group-data-[layout=default]/composer:border-b group-data-[layout=default]/composer:border-border group-data-[layout=default]/composer:px-0 group-data-[layout=default]/composer:pt-0 group-data-[layout=default]/composer:pb-2 group-data-[layout=inline]/composer:pt-2.5",
       className
     )}
     {...props}
@@ -165,7 +172,7 @@ export const ComposerFieldGroup = ({
 );
 
 const composerFieldRowClassName =
-  "flex min-h-10 min-w-0 items-center gap-(--composer-field-gap)";
+  "flex min-h-10 min-w-0 items-center gap-(--composer-field-gap) group-data-[layout=inline]/composer:min-h-7";
 
 export const ComposerFieldRow = ({
   children,
@@ -182,13 +189,14 @@ export const ComposerFieldRow = ({
 }) => (
   <Field
     className={cn(
-      "gap-1 [--composer-field-gap:calc(var(--spacing)*2)] [--composer-field-inset:0px] [--composer-field-label-width:calc(var(--spacing)*12)]",
+      "min-w-0 gap-1 [--composer-field-gap:calc(var(--spacing)*2)] [--composer-field-inset:0px] [--composer-field-label-width:calc(var(--spacing)*12)]",
+      "group-data-[layout=inline]/composer:[--composer-field-label-width:calc(var(--spacing)*7.5)]",
       className
     )}
     invalid={error !== undefined}
   >
     <div className={composerFieldRowClassName}>
-      <FieldLabel className="w-(--composer-field-label-width) shrink-0 text-body-sm font-medium text-muted-fg">
+      <FieldLabel className="w-(--composer-field-label-width) shrink-0 text-caption font-normal text-muted-fg">
         {label}
       </FieldLabel>
       {children}
@@ -211,6 +219,7 @@ export const ComposerEditorFrame = ({
   <div
     className={cn(
       "flex min-h-0 flex-1 flex-col overflow-hidden rounded-section bg-section",
+      "group-data-[layout=default]/composer:rounded-none group-data-[layout=default]/composer:bg-transparent group-data-[layout=inline]/composer:flex-none group-data-[layout=inline]/composer:rounded-lg group-data-[layout=inline]/composer:shadow-sm",
       className
     )}
     {...props}

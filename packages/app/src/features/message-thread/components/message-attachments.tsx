@@ -10,23 +10,31 @@ import {
   MusicNote01Icon,
   Pdf01Icon,
   Video01Icon,
+  ViewIcon,
 } from "@hugeicons/core-free-icons";
 import type { IconSvgElement } from "@hugeicons/react";
 import { authClient } from "@quieter/app/lib/auth";
-import { toastError } from "@quieter/app/lib/error-toast";
 import type { MessageAttachment } from "@quieter/app/lib/mail";
 import {
   clearMessageAttachmentDrag,
-  downloadAttachmentFromServer,
+  formatAttachmentSize,
+  loadMessageAttachment,
   startMessageAttachmentDrag,
 } from "@quieter/app/lib/mail/attachments";
-import { subscribeQuerySessionInvalidation } from "@quieter/app/lib/query-persister";
+import { isSandboxMailboxId } from "@quieter/app/lib/sandbox-mailbox";
 import { Button } from "@quieter/ui/button";
 import { cn } from "@quieter/ui/cn";
 import { Icon } from "@quieter/ui/icon";
+import { IconButtonTooltip } from "@quieter/ui/icon-button-tooltip";
 import { useQueryClient } from "@tanstack/react-query";
-import { Fragment, useId, useState } from "react";
+import { Fragment, useContext, useId, useState } from "react";
 
+import { ComposeAttachmentPreview } from "../../compose/components/compose-attachment-preview";
+import {
+  AttachmentProofContext,
+  useAttachmentDownload,
+} from "./attachment-proof";
+import type { ProofAttachment } from "./attachment-proof";
 import { CalendarInvitationDialog } from "./calendar-invitation-dialog";
 
 type ThreadAttachment = MessageAttachment & {
@@ -37,18 +45,9 @@ type MessageAttachmentsProps = {
   attachments: ThreadAttachment[];
   mailboxId: string;
   className?: string;
-};
-
-const formatAttachmentSize = (size: number) => {
-  if (size < 1024) {
-    return `${size} B`;
-  }
-  if (size < 1024 * 1024) {
-    return `${Math.max(1, Math.round(size / 1024))} KB`;
-  }
-
-  const megabytes = size / (1024 * 1024);
-  return `${megabytes >= 10 ? Math.round(megabytes) : megabytes.toFixed(1)} MB`;
+  focused?: boolean;
+  replyQueue?: boolean;
+  senderName?: string;
 };
 
 const isCalendarAttachment = (attachment: MessageAttachment) => {
@@ -157,107 +156,220 @@ const isDocumentMime = (mime: string) =>
   mime.startsWith("application/vnd.openxmlformats-officedocument") ||
   mime.startsWith("text/");
 
-const getAttachmentTypeIcon = (
+const describeAttachment = (
   mimeType: string,
   fileName: string
-): IconSvgElement => {
+): {
+  icon: IconSvgElement;
+  preview?: "proof" | "dialog";
+  extension: string;
+} => {
   const mime = mimeType.split(";")[0]?.trim().toLowerCase() ?? "";
   const baseName = fileName.trim().split(/[/\\]/u).pop() ?? "";
   const dotIndex = baseName.lastIndexOf(".");
   const ext = dotIndex === -1 ? "" : baseName.slice(dotIndex + 1).toLowerCase();
 
   if (mime === "application/pdf" || ext === "pdf") {
-    return Pdf01Icon;
+    return { extension: "PDF", icon: Pdf01Icon, preview: "proof" };
   }
 
+  const extension = ext.toUpperCase();
   if (hasMimePrefixOrExtension(mime, ext, ["image/"], imageExtensions)) {
-    return Image01Icon;
+    if (mime === "image/svg+xml" || ext === "svg") {
+      return { extension, icon: Image01Icon, preview: "dialog" };
+    }
+    return { extension, icon: Image01Icon, preview: "proof" };
   }
 
   if (hasMimePrefixOrExtension(mime, ext, ["video/"], videoExtensions)) {
-    return Video01Icon;
+    return { extension, icon: Video01Icon };
   }
 
   if (hasMimePrefixOrExtension(mime, ext, ["audio/"], audioExtensions)) {
-    return MusicNote01Icon;
+    return { extension, icon: MusicNote01Icon };
   }
 
   if (isArchiveMime(mime) || archiveExtensions.has(ext)) {
-    return FileZipIcon;
+    return { extension, icon: FileZipIcon };
   }
 
   if (isDocumentMime(mime) || documentExtensions.has(ext)) {
-    return FileEditIcon;
+    return { extension, icon: FileEditIcon };
   }
 
-  return Attachment01Icon;
+  return { extension, icon: Attachment01Icon };
+};
+
+const AttachmentCard = ({
+  attachment,
+  focused = false,
+  replyQueue = false,
+  senderName,
+}: Pick<MessageAttachmentsProps, "focused" | "replyQueue" | "senderName"> & {
+  attachment: ProofAttachment;
+}) => {
+  const { fileName, mailboxId, messageId, mimeType, size } = attachment;
+  const openProof = useContext(AttachmentProofContext);
+  const queryClient = useQueryClient();
+  const [dialogOpen, setDialogOpen] = useState(false);
+  const { download, status } = useAttachmentDownload();
+  const errorId = useId();
+  const {
+    icon: typeIcon,
+    preview: mode,
+    extension,
+  } = describeAttachment(mimeType, fileName);
+  const unavailable = isSandboxMailboxId(mailboxId);
+  const previewable = mode !== undefined;
+  const actionLabel = `${previewable ? "Preview" : "Download"} ${fileName}`;
+  const pending = status === "pending";
+  const label = replyQueue && senderName ? `From ${senderName}` : extension;
+  const preview = () => {
+    if (openProof && mode === "proof") {
+      openProof(attachment);
+    } else {
+      setDialogOpen(true);
+    }
+  };
+
+  return (
+    <div
+      className={cn("flex max-w-full min-w-0 items-center gap-4", {
+        "flex-col gap-2 text-center": replyQueue,
+        "gap-5": focused && !replyQueue,
+      })}
+    >
+      <IconButtonTooltip label={unavailable ? fileName : actionLabel}>
+        <Button
+          aria-label={actionLabel}
+          disabled={unavailable || pending}
+          draggable={!unavailable && !pending}
+          onDragEnd={clearMessageAttachmentDrag}
+          onDragStart={(event) => {
+            startMessageAttachmentDrag(event.dataTransfer, {
+              attachment,
+              mailboxId,
+              messageId,
+            });
+          }}
+          onClick={() => {
+            if (previewable) {
+              preview();
+            } else {
+              void download(attachment);
+            }
+          }}
+          size="text"
+          variant="ghost"
+        >
+          <span
+            className={cn(
+              "flex flex-col items-center justify-center gap-2 rounded-sm bg-section p-2 text-muted-fg shadow-surface",
+              {
+                "h-24 w-19": !focused && !replyQueue,
+                "h-28 w-22": replyQueue,
+                "h-32 w-25": focused && !replyQueue,
+              }
+            )}
+          >
+            <Icon aria-hidden icon={typeIcon} size={28} />
+            <span className="max-w-full truncate text-micro">{extension}</span>
+          </span>
+        </Button>
+      </IconButtonTooltip>
+      <div className="max-w-full min-w-0 text-body-sm">
+        <p className="truncate" title={fileName}>
+          {fileName}
+        </p>
+        <p className="mt-1 truncate text-caption text-muted-fg">
+          {[label, size > 0 ? formatAttachmentSize(size) : null]
+            .filter(Boolean)
+            .join(", ")}
+        </p>
+        {unavailable ? (
+          <p className="mt-1 text-caption text-muted-fg">
+            File unavailable in this demo.
+          </p>
+        ) : (
+          <div
+            className={cn("mt-2 flex flex-wrap items-center gap-x-4 gap-y-1", {
+              "justify-center": replyQueue,
+            })}
+          >
+            {previewable && !replyQueue && (
+              <Button onClick={preview} size="text" variant="ghost">
+                <Icon aria-hidden icon={ViewIcon} size={14} /> Preview
+              </Button>
+            )}
+            <Button
+              aria-busy={pending}
+              aria-describedby={status === "failed" ? errorId : undefined}
+              disabled={pending}
+              onClick={() => {
+                void download(attachment);
+              }}
+              size="text"
+              variant="ghost"
+            >
+              <Icon
+                aria-hidden
+                animation={pending ? "pulse" : undefined}
+                size={14}
+                icon={Download01Icon}
+              />
+              {pending ? "Downloading…" : "Download"}
+            </Button>
+          </div>
+        )}
+        {status === "failed" && (
+          <p className="mt-1 text-caption text-destructive" id={errorId}>
+            Download failed. Try again.
+          </p>
+        )}
+      </div>
+      {dialogOpen && (
+        <ComposeAttachmentPreview
+          fileName={fileName}
+          loadFile={async (signal) =>
+            await loadMessageAttachment({
+              attachment,
+              mailboxId,
+              messageId,
+              queryClient,
+              signal,
+            })
+          }
+          onClose={() => {
+            setDialogOpen(false);
+          }}
+        />
+      )}
+    </div>
+  );
 };
 
 export const MessageAttachments = ({
   attachments,
   className,
+  focused,
   mailboxId,
+  replyQueue,
+  senderName,
 }: MessageAttachmentsProps) => {
   const userId = authClient.useSession().data?.user.id;
-  const queryClient = useQueryClient();
-  const errorIdPrefix = useId();
   const [calendarAttachment, setCalendarAttachment] =
     useState<ThreadAttachment | null>(null);
-  const [downloads, setDownloads] = useState<Map<string, "pending" | "failed">>(
-    () => new Map()
-  );
-
   if (attachments.length === 0) {
     return null;
   }
 
-  const handleDownload = async (
-    attachment: ThreadAttachment,
-    attachmentKey: string
-  ) => {
-    setDownloads((current) => new Map(current).set(attachmentKey, "pending"));
-    const controller = new AbortController();
-    const unsubscribe = subscribeQuerySessionInvalidation(queryClient, () => {
-      controller.abort();
-    });
-
-    let failed = false;
-    try {
-      await downloadAttachmentFromServer(
-        mailboxId,
-        attachment.messageId,
-        attachment.attachmentId,
-        attachment.fileName,
-        attachment.mimeType,
-        controller.signal,
-        queryClient
-      );
-    } catch (error) {
-      if (!controller.signal.aborted) {
-        failed = true;
-        toastError(error, {
-          boundary: "attachment-download",
-          fallback: `Could not download ${attachment.fileName}. Try again.`,
-        });
-      }
-    } finally {
-      unsubscribe();
-      setDownloads((current) => {
-        const next = new Map(current);
-        if (failed) {
-          next.set(attachmentKey, "failed");
-        } else {
-          next.delete(attachmentKey);
-        }
-        return next;
-      });
-    }
-  };
-
   return (
     <section
       aria-label="Attachments"
-      className={cn("w-full min-w-0", className)}
+      className={cn(
+        "flex w-full min-w-0 flex-wrap items-center gap-5",
+        className
+      )}
     >
       {calendarAttachment && userId ? (
         <CalendarInvitationDialog
@@ -269,118 +381,37 @@ export const MessageAttachments = ({
           userId={userId}
         />
       ) : null}
-      <div className="flex min-w-0 flex-wrap items-center gap-1">
-        {attachments.map((attachment, index) => {
-          const attachmentKey = JSON.stringify([
+      {attachments.map((attachment) => (
+        <Fragment
+          key={JSON.stringify([
             mailboxId,
             attachment.messageId,
             attachment.attachmentId,
-          ]);
-          const status = downloads.get(attachmentKey);
-          const isDownloadPending = status === "pending";
-          const errorId = `${errorIdPrefix}-${index}`;
-          const isCalendarInvite = isCalendarAttachment(attachment);
-          const sizeLabel =
-            attachment.size > 0 ? formatAttachmentSize(attachment.size) : null;
-          const typeIcon = getAttachmentTypeIcon(
-            attachment.mimeType,
-            attachment.fileName
-          );
-
-          return (
-            <Fragment key={attachmentKey}>
-              {isCalendarInvite ? (
-                <Button
-                  className="max-w-full min-w-0"
-                  disabled={!userId}
-                  onClick={() => {
-                    setCalendarAttachment(attachment);
-                  }}
-                  title={attachment.fileName}
-                  size="sm"
-                  type="button"
-                  variant="secondary"
-                >
-                  <span className="flex size-5 shrink-0 items-center justify-center text-muted-fg">
-                    <Icon
-                      aria-hidden="true"
-                      size={14}
-                      icon={CalendarAdd01Icon}
-                    />
-                  </span>
-                  <span className="min-w-0 truncate font-medium">
-                    Add to calendar
-                  </span>
-                </Button>
-              ) : null}
-
-              <div className="max-w-full min-w-0">
-                <Button
-                  aria-busy={isDownloadPending}
-                  aria-describedby={status === "failed" ? errorId : undefined}
-                  className="max-w-full min-w-0"
-                  disabled={isDownloadPending}
-                  draggable={!isDownloadPending}
-                  onDragEnd={clearMessageAttachmentDrag}
-                  onDragStart={(event) => {
-                    startMessageAttachmentDrag(event.dataTransfer, {
-                      attachment,
-                      mailboxId,
-                      messageId: attachment.messageId,
-                    });
-                  }}
-                  onClick={() => {
-                    void handleDownload(attachment, attachmentKey);
-                  }}
-                  title={
-                    isDownloadPending
-                      ? `Downloading ${attachment.fileName}`
-                      : attachment.fileName
-                  }
-                  size="sm"
-                  type="button"
-                  variant="secondary"
-                >
-                  <span className="flex size-5 shrink-0 items-center justify-center text-muted-fg">
-                    <Icon
-                      aria-hidden="true"
-                      animation={isDownloadPending ? "pulse" : undefined}
-                      size={14}
-                      tone={isDownloadPending ? "default" : undefined}
-                      icon={isDownloadPending ? Download01Icon : typeIcon}
-                    />
-                  </span>
-
-                  {sizeLabel !== null &&
-                  sizeLabel !== undefined &&
-                  sizeLabel !== "" ? (
-                    <span className="grid min-w-0 grid-cols-[minmax(0,1fr)_auto] items-center gap-1">
-                      <span className="truncate font-medium">
-                        {attachment.fileName}
-                      </span>
-                      <span className="shrink-0 whitespace-nowrap text-muted-fg tabular-nums">
-                        {sizeLabel}
-                      </span>
-                    </span>
-                  ) : (
-                    <span className="min-w-0 truncate font-medium">
-                      {attachment.fileName}
-                    </span>
-                  )}
-                </Button>
-                {status === "failed" && (
-                  <p
-                    className="mt-1 text-caption text-destructive"
-                    id={errorId}
-                  >
-                    Download failed. Select the file to try again.
-                  </p>
-                )}
-              </div>
-            </Fragment>
-          );
-        })}
-      </div>
+          ])}
+        >
+          <AttachmentCard
+            attachment={{ ...attachment, mailboxId }}
+            focused={focused}
+            replyQueue={replyQueue}
+            senderName={senderName}
+          />
+          {isCalendarAttachment(attachment) && (
+            <Button
+              disabled={!userId}
+              onClick={() => {
+                setCalendarAttachment(attachment);
+              }}
+              title={attachment.fileName}
+              size="sm"
+              type="button"
+              variant="secondary"
+            >
+              <Icon aria-hidden size={14} icon={CalendarAdd01Icon} />
+              Add to calendar
+            </Button>
+          )}
+        </Fragment>
+      ))}
     </section>
   );
 };

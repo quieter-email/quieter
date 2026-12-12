@@ -34,15 +34,26 @@ import {
   WorkspaceSection,
 } from "@quieter/ui/workspace-section";
 import { useRouter } from "@tanstack/react-router";
-import { useEffect, useLayoutEffect, useMemo, useState } from "react";
-import type { ReactNode } from "react";
+import {
+  useEffect,
+  useEffectEvent,
+  useLayoutEffect,
+  useMemo,
+  useState,
+} from "react";
+import type { ReactNode, RefObject } from "react";
+
+import { markOpenedThreadRead } from "../../../message-list/components/message-row-handlers";
+import type { MailReader } from "./use-mail-reading";
 
 export const messagePanelsClassName = cn(
   workspaceGutterClassName,
-  "absolute inset-0 flex min-h-0 min-w-0 flex-col overflow-hidden lg:grid lg:grid-cols-[minmax(20rem,max(34%,405px))_minmax(0,1fr)] lg:grid-rows-[minmax(0,1fr)] lg:pl-(--workspace-gutter)"
+  "absolute inset-0 flex min-h-0 min-w-0 flex-col overflow-hidden lg:grid lg:grid-cols-[min(23rem,44%)_minmax(0,1fr)] lg:grid-rows-[minmax(0,1fr)]"
 );
 
 type MailboxMessagesPanelProps = {
+  reader?: MailReader;
+  searchHandle?: RefObject<(() => void) | null>;
   detailOnly?: boolean;
   headerAddon?: ReactNode;
   mailLayout: MailLayout;
@@ -64,6 +75,8 @@ type MailboxMessagesPanelProps = {
 };
 
 export const MailboxMessagesPanel = ({
+  reader,
+  searchHandle,
   detailOnly = false,
   headerAddon,
   mailLayout,
@@ -84,7 +97,11 @@ export const MailboxMessagesPanel = ({
   senderMailbox,
 }: MailboxMessagesPanelProps) => {
   const recordOpened = useRecordRecentConversation();
-  const onePanelDesktop = mailLayout === "one-panel";
+  const onePanelDesktop =
+    mailLayout === "one-panel" ||
+    reader?.focused === true ||
+    reader?.replyQueue === true ||
+    reader?.proofOpen === true;
   const bulkJobId = useMailboxBulkJobId() ?? null;
   const messageId = useMailboxMessageId() ?? null;
   const threadId = useMailboxThreadId() ?? null;
@@ -157,6 +174,48 @@ export const MailboxMessagesPanel = ({
     }
   }, [messageId, selectedMessage, selectedThreadError, setMailboxSearch]);
 
+  const finishQueueEntry = async () => {
+    const queue = reader?.queue;
+    if (
+      !queue ||
+      !messageId ||
+      router.state.location.search.messageId !== messageId
+    ) {
+      return;
+    }
+    const position = queue.findIndex(
+      (entry) => entry.anchorMessage.id === messageId
+    );
+    const current = queue.at(position);
+    if (!current || position === -1) {
+      return;
+    }
+    const target =
+      queue.at(position + 1) ?? (position > 0 ? queue.at(0) : undefined);
+    const nextMessageId = target?.anchorMessage.id ?? null;
+    await setMailboxSearch({
+      messageId: nextMessageId,
+      threadId: target?.threadId ?? null,
+    });
+    if ((router.state.location.search.messageId ?? null) !== nextMessageId) {
+      return;
+    }
+    reader.onQueueHandled?.(current.threadId);
+    if (target) {
+      await markOpenedThreadRead(
+        threads.find((entry) => entry.threadId === target.threadId) ?? target,
+        mailboxActions
+      );
+    }
+  };
+  const clearUnavailableMessage = useEffectEvent(() => {
+    if (reader?.queue) {
+      void finishQueueEntry();
+    } else {
+      void setMailboxSearch({ messageId: null, threadId: null });
+    }
+  });
+
   useLayoutEffect(() => {
     if (
       activeMailbox === "drafts" ||
@@ -169,7 +228,7 @@ export const MailboxMessagesPanel = ({
       return;
     }
 
-    void setMailboxSearch({ messageId: null, threadId: null });
+    clearUnavailableMessage();
   }, [
     activeMailbox,
     hasMessagePages,
@@ -177,7 +236,6 @@ export const MailboxMessagesPanel = ({
     messagesPending,
     selectedMessage,
     selectedThreadError,
-    setMailboxSearch,
   ]);
 
   const openDraft = (message: MessageListItem) => {
@@ -314,6 +372,27 @@ export const MailboxMessagesPanel = ({
     );
   };
 
+  const entries = reader?.queue ?? threads;
+  const position = detailOnly
+    ? -1
+    : entries.findIndex(
+        (entry) =>
+          entry.anchorMessage.id === messageId ||
+          entry.threadId === (threadId ?? selectedMessage?.threadId)
+      );
+  const step = (index: number) => {
+    const target = entries[index];
+    return position >= 0 && target !== undefined
+      ? () => {
+          activateMessage(target.anchorMessage.id, target.threadId);
+          void markOpenedThreadRead(
+            threads.find((thread) => thread.threadId === target.threadId) ??
+              target,
+            mailboxActions
+          );
+        }
+      : undefined;
+  };
   return (
     <>
       {!detailOnly && (
@@ -326,6 +405,12 @@ export const MailboxMessagesPanel = ({
           layout="cell"
         >
           <MessageList
+            queueNavigation={
+              reader?.queue
+                ? { next: step(position + 1), previous: step(position - 1) }
+                : undefined
+            }
+            searchHandle={searchHandle}
             focusedBulkJobId={bulkJobId}
             headerAddon={headerAddon}
             onClearFocusedBulkJob={() => {
@@ -413,7 +498,26 @@ export const MailboxMessagesPanel = ({
           <MessageDetail
             onConversationOpened={recordOpened}
             onOpenConversation={openConversation}
-            showDesktopBack={onePanelDesktop}
+            reader={
+              reader && {
+                ...reader,
+                onHandled: reader.queue
+                  ? () => {
+                      void finishQueueEntry();
+                    }
+                  : undefined,
+                onNext: step(position + 1),
+                onPrevious: step(position - 1),
+                position: position < 0 ? undefined : position + 1,
+                total: entries.length,
+              }
+            }
+            showDesktopBack={
+              mailLayout === "one-panel" &&
+              reader?.focused !== true &&
+              reader?.replyQueue !== true &&
+              reader?.proofOpen !== true
+            }
             activeMailbox={activeMailbox}
             detailOnly={detailOnly}
             composeDemoMode={isDemoMode}

@@ -26,6 +26,11 @@
   font-size: var(--typeset-size);
 }
 
+.typeset-chat {
+  --typeset-size: var(--text-body-sm);
+  --typeset-flow: 1em;
+}
+
 :root,
 .theme-light {
   --brand-bg: rgb(238 238 240);
@@ -118,6 +123,8 @@
     0 20px 25px -5px oklch(0 0 0 / 0.07), 0 8px 10px -6px oklch(0 0 0 / 0.05);
   --shadow-2xl: 0 25px 50px -12px oklch(0 0 0 / 0.15);
   --shadow-elevation: 0 8px 24px -8px oklch(0 0 0 / 0.08);
+  --shadow-workspace:
+    0 1px 3px rgb(0 0 0 / 5%), 0 6px 16px -8px rgb(0 0 0 / 10%);
   --shadow-surface: 0 1px 3px oklch(0 0 0 / 0.04);
   --canvas-glow: none;
   --panel-gradient: none;
@@ -135,6 +142,20 @@
 
 .theme-light {
   color-scheme: light;
+}
+
+@media (width >= 64rem) {
+  :root.light:not([data-color-theme]) .mail-workspace {
+    --canvas: oklch(0.962 0.004 264);
+    --panel: white;
+    --section: oklch(0.973 0.003 264);
+    --selection: color-mix(in srgb, var(--panel), var(--primary) 9%);
+    --muted-fg: oklch(0.48 0.01 264);
+    --bg: var(--canvas);
+    --bg-raised: var(--panel);
+    --bg-surface: var(--section);
+    --secondary: var(--section);
+  }
 }
 
 .dark,
@@ -219,6 +240,8 @@
     0 20px 25px -5px oklch(0 0 0 / 0.25), 0 8px 10px -6px oklch(0 0 0 / 0.15);
   --shadow-2xl: 0 25px 50px -12px oklch(0 0 0 / 0.4);
   --shadow-elevation: 0 8px 24px -8px oklch(0 0 0 / 0.25);
+  --shadow-workspace:
+    0 1px 3px rgb(0 0 0 / 16%), 0 6px 16px -8px rgb(0 0 0 / 25%);
   --shadow-surface: 0 1px 3px oklch(0 0 0 / 0.12);
   --canvas-glow: none;
   --panel-gradient: none;
@@ -420,6 +443,9 @@
   --text-metric: 1.75rem;
   --text-metric--line-height: 2.125rem;
   --text-metric--letter-spacing: -0.04em;
+  --text-title: 1.375rem;
+  --text-title--line-height: 1.3;
+  --text-title--letter-spacing: -0.025em;
   --text-title-sm: 1.25rem;
   --text-title-sm--line-height: 1.3;
   --text-title-sm--letter-spacing: -0.015em;
@@ -456,6 +482,7 @@
   --shadow-2xl: var(--shadow-2xl);
   --shadow-elevation: var(--shadow-elevation);
   --shadow-surface: var(--shadow-surface);
+  --shadow-workspace: var(--shadow-workspace);
 }
 
 @layer base {

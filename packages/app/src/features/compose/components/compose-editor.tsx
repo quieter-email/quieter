@@ -7,6 +7,8 @@ import {
   CalendarAdd01Icon,
   LeftToRightListBulletIcon,
   LeftToRightListNumberIcon,
+  Link01Icon,
+  MoreHorizontalIcon,
   QuoteUpIcon,
   NoteIcon,
   TextBoldIcon,
@@ -31,6 +33,12 @@ import { ActionFooter } from "@quieter/ui/action-footer";
 import { Button } from "@quieter/ui/button";
 import { cn } from "@quieter/ui/cn";
 import { ComposerDictationControl } from "@quieter/ui/composer-chrome";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "@quieter/ui/dropdown-menu";
 import { Field, FieldError, FieldLabel } from "@quieter/ui/field";
 import { Icon } from "@quieter/ui/icon";
 import { IconButtonTooltip } from "@quieter/ui/icon-button-tooltip";
@@ -65,6 +73,7 @@ import { StarterKit } from "@tiptap/starter-kit";
 import {
   createContext,
   use,
+  useCallback,
   useEffect,
   useId,
   useImperativeHandle,
@@ -137,7 +146,11 @@ type ComposeEditorContextValue = {
   density: NonNullable<ComposeEditorProps["density"]>;
   disabled: boolean;
   editor: Editor | null;
-  openBookingLink: () => void;
+  openLink: (kind: "booking" | "web") => void;
+  insertSnippet: (source: ComposeSnippetContent) => void;
+  snippets: NonNullable<ComposeEditorProps["snippets"]>;
+  snippetStatus?: string;
+  onManageSnippets?: () => void;
   onCreateSnippet?: ComposeEditorProps["onCreateSnippet"];
   placeholder: string;
   onRecordingStart?: () => void;
@@ -221,6 +234,18 @@ export const ComposeEditor = ({
     onManageSnippets,
     onSlashMenuOpenChange,
   ]);
+  const insertSnippet = useCallback(
+    (target: Editor, range: Range, source: ComposeSnippetContent) => {
+      insertComposeSnippet(
+        target,
+        range,
+        source,
+        commandOptions.current.getSnippetContext?.() ?? {}
+      );
+      selectNextSnippetField(target, range.from, target.state.selection.from);
+    },
+    []
+  );
   const externalImages = useExternalImagesPreference();
   const editor = useEditor({
     autofocus: false,
@@ -255,19 +280,7 @@ export const ComposeEditor = ({
               setLinkError("");
               setLink({ kind: "web", range });
             },
-            onInsertSnippet: (targetEditor, range, source) => {
-              insertComposeSnippet(
-                targetEditor,
-                range,
-                source,
-                commandOptions.current.getSnippetContext?.() ?? {}
-              );
-              selectNextSnippetField(
-                targetEditor,
-                range.from,
-                targetEditor.state.selection.from
-              );
-            },
+            onInsertSnippet: insertSnippet,
             onManageSnippets: commandOptions.current.onManageSnippets,
             query,
             snippets: commandOptions.current.snippets,
@@ -428,16 +441,22 @@ export const ComposeEditor = ({
       density,
       disabled: disabled === true,
       editor,
+      insertSnippet: (source: ComposeSnippetContent) => {
+        if (editor?.isEditable === true) {
+          insertSnippet(editor, editor.state.selection, source);
+        }
+      },
       onCreateSnippet,
+      onManageSnippets,
       onRecordingCancel,
       onRecordingStart,
       onRecordingStop,
-      openBookingLink: () => {
+      openLink: (kind: "booking" | "web") => {
         if (editor?.isEditable === true) {
           const { from, to } = editor.state.selection;
           setLinkUrl("");
           setLinkError("");
-          setLink({ kind: "booking", range: { from, to } });
+          setLink({ kind, range: { from, to } });
         }
       },
       placeholder,
@@ -445,13 +464,19 @@ export const ComposeEditor = ({
       recordingAnalyser,
       recordingStarting,
       recordingSupported,
+      snippetStatus,
+      snippets,
       transcribing,
     }),
     [
       density,
       disabled,
       editor,
+      insertSnippet,
       onCreateSnippet,
+      onManageSnippets,
+      snippets,
+      snippetStatus,
       onRecordingStart,
       onRecordingStop,
       onRecordingCancel,
@@ -527,15 +552,15 @@ export const ComposeEditor = ({
     const chain = editor.chain().focus();
     const { from, to } = link.range;
     const inserted =
-      bookingLink && from !== to
-        ? chain.setTextSelection(link.range).setLink({ href: url.href }).run()
-        : chain
+      from === to
+        ? chain
             .insertContentAt(link.range, {
               marks: [{ attrs: { href: url.href }, type: "link" }],
               text: bookingLink ? "Book a time" : url.href,
               type: "text",
             })
-            .run();
+            .run()
+        : chain.setTextSelection(link.range).setLink({ href: url.href }).run();
     if (inserted) {
       setLink(null);
     }
@@ -687,7 +712,7 @@ export const ComposeEditorBody = ({
    * `seamless` drops the card and its focus ring so the body can sit inside the
    * composer sheet as one continuous surface.
    */
-  chrome?: "default" | "seamless";
+  chrome?: "default" | "seamless" | "message";
   className?: string;
   invalid?: boolean;
 }) => {
@@ -698,7 +723,13 @@ export const ComposeEditorBody = ({
     editorBody = (
       <EditorContent
         className={cn("overflow-y-auto p-4 [&>.ProseMirror]:min-h-full", {
-          "absolute inset-0": density === "comfortable",
+          "absolute inset-0": density === "comfortable" && chrome !== "message",
+          "flex grow flex-col overflow-visible [&>.ProseMirror]:grow":
+            chrome === "message",
+          "px-0 pt-6 pb-4 [&>.ProseMirror]:leading-6 [&>.ProseMirror_p+p]:mt-4":
+            chrome === "message" && density === "comfortable",
+          "py-3.5 [&>.ProseMirror]:leading-6 [&>.ProseMirror_p+p]:mt-3":
+            chrome === "message" && density === "compact",
         })}
         editor={editor}
       />
@@ -708,7 +739,7 @@ export const ComposeEditorBody = ({
       <div
         aria-hidden
         className={cn("h-full p-4 text-muted-fg", {
-          "min-h-28": density === "compact",
+          "min-h-28": chrome !== "message" && density === "compact",
           "min-h-48": density === "comfortable",
         })}
       >
@@ -723,12 +754,13 @@ export const ComposeEditorBody = ({
       className={cn(
         "relative min-h-20 w-full overflow-hidden rounded-md border border-transparent bg-control text-body text-fg transition-colors duration-150 ease-out",
         {
+          "flex min-h-0 flex-col": chrome === "message",
           "has-[.ProseMirror:focus-visible]:border-ring has-[.ProseMirror:focus-visible]:outline-hidden aria-invalid:border-destructive aria-invalid:focus-within:border-destructive":
             chrome === "default",
           "min-h-0": chrome === "seamless" && density === "comfortable",
-          "min-h-28": density === "compact",
+          "min-h-28": chrome !== "message" && density === "compact",
           "rounded-none border-0 bg-transparent shadow-none":
-            chrome === "seamless",
+            chrome !== "default",
         },
         className,
         {
@@ -741,20 +773,88 @@ export const ComposeEditorBody = ({
   );
 };
 
+const ComposeEditorDictationButton = () => {
+  const {
+    disabled,
+    onRecordingStart,
+    onRecordingStop,
+    onRecordingCancel,
+    recordingAnalyser,
+    recording,
+    recordingStarting,
+    recordingSupported,
+    transcribing,
+  } = useComposeEditor();
+  const label = recordingSupported
+    ? "Dictate (AI transcription and cleanup use credits)"
+    : "Recording unavailable";
+
+  if (
+    (recording || recordingStarting || transcribing) &&
+    onRecordingCancel &&
+    onRecordingStop
+  ) {
+    return (
+      <ComposerDictationControl
+        disabled={disabled}
+        onCancel={onRecordingCancel}
+        onFinish={onRecordingStop}
+        state={
+          recording
+            ? { analyser: recordingAnalyser, phase: "recording" }
+            : { phase: recordingStarting ? "starting" : "transcribing" }
+        }
+      />
+    );
+  }
+
+  return (
+    <IconButtonTooltip label={label}>
+      <ToolbarButton
+        aria-label={label}
+        disabled={
+          disabled || recordingStarting || transcribing || !recordingSupported
+        }
+        onClick={onRecordingStart}
+        onMouseDown={(event) => {
+          event.preventDefault();
+        }}
+        size="icon-sm"
+        type="button"
+      >
+        <Icon icon={AiMicIcon} />
+      </ToolbarButton>
+    </IconButtonTooltip>
+  );
+};
+
 export const ComposeEditorToolbar = ({
   chrome = "default",
   className,
   leading,
   trailing,
+  more,
 }: {
   /** `footer` seats the toolbar as the composer sheet's own band, not a floating bar. */
-  chrome?: "default" | "footer" | "selection";
+  chrome?: "default" | "footer" | "selection" | "message";
+  more?: ReactNode;
   className?: string;
   leading?: ReactNode;
   trailing?: ReactNode;
 }) => {
-  const { disabled, editor, onCreateSnippet, openBookingLink } =
-    useComposeEditor();
+  const {
+    density,
+    disabled,
+    editor,
+    insertSnippet,
+    onCreateSnippet,
+    onManageSnippets,
+    openLink,
+    snippets,
+    snippetStatus,
+  } = useComposeEditor();
+  const [formatting, setFormatting] = useState(density === "comfortable");
+  const [moreOpen, setMoreOpen] = useState(false);
   const toolbarState = useEditorState({
     editor,
     selector: ({ editor: currentEditor }) => ({
@@ -824,6 +924,16 @@ export const ComposeEditorToolbar = ({
       onClick: () => editor?.chain().focus().toggleStrike().run(),
     },
     {
+      active: false,
+      disabled: editor?.isEditable !== true,
+      icon: Link01Icon,
+      id: "link",
+      label: "Insert link",
+      onClick: () => {
+        openLink("web");
+      },
+    },
+    {
       active: toolbarState?.bulletListActive === true,
       disabled: toolbarState?.canBulletList !== true,
       icon: LeftToRightListBulletIcon,
@@ -849,14 +959,21 @@ export const ComposeEditorToolbar = ({
     },
   ] as const;
 
+  const extraFormats = new Set(["underline", "ordered-list", "quote"]);
   const formattingControls = (
     <ToolbarGroup>
       {formatActions
-        .filter(
-          (action) =>
-            chrome !== "selection" ||
-            ["bold", "italic", "underline", "bullet-list"].includes(action.id)
-        )
+        .filter((action) => {
+          if (chrome === "selection") {
+            return ["bold", "italic", "underline", "bullet-list"].includes(
+              action.id
+            );
+          }
+          if (chrome === "message") {
+            return !extraFormats.has(action.id);
+          }
+          return action.id !== "link";
+        })
         .map((action) => (
           <IconButtonTooltip key={action.id} label={action.label}>
             <ToolbarButton
@@ -869,7 +986,11 @@ export const ComposeEditorToolbar = ({
               onMouseDown={(event) => {
                 event.preventDefault();
               }}
-              size={chrome === "selection" ? "icon-sm" : "icon"}
+              size={
+                chrome === "selection" || chrome === "message"
+                  ? "icon-sm"
+                  : "icon"
+              }
               type="button"
               variant={action.active ? "selected" : undefined}
             >
@@ -892,7 +1013,7 @@ export const ComposeEditorToolbar = ({
           onMouseDown={(event) => {
             event.preventDefault();
           }}
-          size="icon"
+          size={chrome === "message" ? "icon-sm" : "icon"}
           type="button"
         >
           <Icon icon={ArrowTurnBackwardIcon} />
@@ -908,7 +1029,7 @@ export const ComposeEditorToolbar = ({
           onMouseDown={(event) => {
             event.preventDefault();
           }}
-          size="icon"
+          size={chrome === "message" ? "icon-sm" : "icon"}
           type="button"
         >
           <Icon icon={ArrowTurnForwardIcon} />
@@ -916,6 +1037,148 @@ export const ComposeEditorToolbar = ({
       </IconButtonTooltip>
     </ToolbarGroup>
   );
+
+  if (chrome === "message") {
+    return (
+      <div
+        className={cn("flex shrink-0 flex-col gap-3", {
+          "pt-4": density === "comfortable",
+          "px-4 pb-4": density === "compact",
+        })}
+      >
+        {formatting ? (
+          <Toolbar aria-label="Formatting" chrome="plain" className="flex-wrap">
+            {historyControls}
+            <ToolbarSeparator />
+            {formattingControls}
+            <DropdownMenu>
+              <IconButtonTooltip label="More formatting">
+                <DropdownMenuTrigger
+                  aria-label="More formatting"
+                  render={<ToolbarButton size="icon-sm" type="button" />}
+                >
+                  <Icon icon={MoreHorizontalIcon} />
+                </DropdownMenuTrigger>
+              </IconButtonTooltip>
+              <DropdownMenuContent align="start" side="top" size="compact">
+                {formatActions
+                  .filter(({ id }) => extraFormats.has(id))
+                  .map((action) => (
+                    <DropdownMenuItem
+                      disabled={disabled || action.disabled}
+                      key={action.id}
+                      onSelect={() => {
+                        action.onClick();
+                      }}
+                    >
+                      <Icon icon={action.icon} />
+                      {action.label}
+                    </DropdownMenuItem>
+                  ))}
+              </DropdownMenuContent>
+            </DropdownMenu>
+          </Toolbar>
+        ) : null}
+        <Toolbar
+          aria-label="Message actions"
+          chrome="plain"
+          className="flex-wrap"
+        >
+          <IconButtonTooltip label="Formatting">
+            <ToolbarButton
+              aria-label="Formatting"
+              aria-pressed={formatting}
+              onClick={() => {
+                setFormatting(!formatting);
+              }}
+              size="icon-sm"
+              type="button"
+              variant={formatting ? "selected" : "default"}
+            >
+              Aa
+            </ToolbarButton>
+          </IconButtonTooltip>
+          {leading}
+          <DropdownMenu>
+            <IconButtonTooltip label="Snippets">
+              <DropdownMenuTrigger
+                aria-label="Snippets"
+                disabled={disabled || editor?.isEditable !== true}
+                render={<ToolbarButton size="icon-sm" type="button" />}
+              >
+                <Icon icon={NoteIcon} />
+              </DropdownMenuTrigger>
+            </IconButtonTooltip>
+            <DropdownMenuContent align="start" side="top">
+              {snippets.length === 0 ? (
+                <DropdownMenuItem disabled>
+                  {snippetStatus ?? "No snippets yet"}
+                </DropdownMenuItem>
+              ) : null}
+              {snippets.map((snippet) => (
+                <DropdownMenuItem
+                  key={snippet.id}
+                  onSelect={() => {
+                    insertSnippet(snippet);
+                  }}
+                >
+                  <span className="truncate">{snippet.name}</span>
+                </DropdownMenuItem>
+              ))}
+              {onCreateSnippet ? (
+                <DropdownMenuItem
+                  onSelect={() => {
+                    onCreateSnippet({ bodyText: "" });
+                  }}
+                >
+                  New snippet
+                </DropdownMenuItem>
+              ) : null}
+              {onManageSnippets ? (
+                <DropdownMenuItem onSelect={onManageSnippets}>
+                  Manage snippets
+                </DropdownMenuItem>
+              ) : null}
+            </DropdownMenuContent>
+          </DropdownMenu>
+          <ComposeEditorDictationButton />
+          <IconButtonTooltip label="More actions">
+            <ToolbarButton
+              aria-label="More actions"
+              aria-expanded={moreOpen}
+              onClick={() => {
+                setMoreOpen(!moreOpen);
+              }}
+              size="icon-sm"
+              type="button"
+              variant={moreOpen ? "selected" : "default"}
+            >
+              <Icon icon={MoreHorizontalIcon} />
+            </ToolbarButton>
+          </IconButtonTooltip>
+          {moreOpen ? (
+            <div className="flex flex-wrap items-center gap-1">
+              <IconButtonTooltip label="Insert booking link">
+                <ToolbarButton
+                  aria-label="Insert booking link"
+                  disabled={disabled || editor === null}
+                  onClick={() => {
+                    openLink("booking");
+                  }}
+                  type="button"
+                  size="icon"
+                >
+                  <Icon icon={CalendarAdd01Icon} />
+                </ToolbarButton>
+              </IconButtonTooltip>
+              {more}
+            </div>
+          ) : null}
+          {trailing}
+        </Toolbar>
+      </div>
+    );
+  }
 
   return (
     <Toolbar
@@ -982,7 +1245,9 @@ export const ComposeEditorToolbar = ({
               <ToolbarButton
                 aria-label="Insert booking link"
                 disabled={disabled || editor === null}
-                onClick={openBookingLink}
+                onClick={() => {
+                  openLink("booking");
+                }}
                 type="button"
                 size="icon"
               >
@@ -994,60 +1259,5 @@ export const ComposeEditorToolbar = ({
         </div>
       )}
     </Toolbar>
-  );
-};
-
-export const ComposeEditorDictationButton = () => {
-  const {
-    disabled,
-    onRecordingStart,
-    onRecordingStop,
-    onRecordingCancel,
-    recordingAnalyser,
-    recording,
-    recordingStarting,
-    recordingSupported,
-    transcribing,
-  } = useComposeEditor();
-  const label = recordingSupported
-    ? "Dictate (AI transcription and cleanup use credits)"
-    : "Recording unavailable";
-
-  if (
-    (recording || recordingStarting || transcribing) &&
-    onRecordingCancel &&
-    onRecordingStop
-  ) {
-    return (
-      <ComposerDictationControl
-        disabled={disabled}
-        onCancel={onRecordingCancel}
-        onFinish={onRecordingStop}
-        state={
-          recording
-            ? { analyser: recordingAnalyser, phase: "recording" }
-            : { phase: recordingStarting ? "starting" : "transcribing" }
-        }
-      />
-    );
-  }
-
-  return (
-    <IconButtonTooltip label={label}>
-      <ToolbarButton
-        aria-label={label}
-        disabled={
-          disabled || recordingStarting || transcribing || !recordingSupported
-        }
-        onClick={onRecordingStart}
-        onMouseDown={(event) => {
-          event.preventDefault();
-        }}
-        size="icon"
-        type="button"
-      >
-        <Icon icon={AiMicIcon} />
-      </ToolbarButton>
-    </IconButtonTooltip>
   );
 };

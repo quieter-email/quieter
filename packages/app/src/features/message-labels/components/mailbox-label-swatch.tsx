@@ -8,12 +8,13 @@ export const MailboxLabelSwatch = ({
   kind = "label",
 }: {
   color: MailboxLabelColor | null;
-  kind?: "label" | "group";
+  kind?: "label" | "group" | "dot";
 }) => (
   <ColorSwatch
     color={
       color?.startsWith("#") === true ? color : `var(--q-${color ?? "gray"})`
     }
-    shape={kind === "group" ? "circle" : "square"}
+    shape={kind === "label" ? "square" : "circle"}
+    size={kind === "dot" ? "xs" : "md"}
   />
 );

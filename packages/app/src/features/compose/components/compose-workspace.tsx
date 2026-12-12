@@ -3,17 +3,18 @@
 import {
   AlertCircleIcon,
   ArrowDown01Icon,
+  ArrowExpandDiagonalIcon,
+  ArrowShrinkIcon,
   Attachment01Icon,
   Cancel01Icon,
   Delete02Icon,
   Loading03Icon,
-  MailSend02Icon,
+  File01Icon,
   MoreHorizontalIcon,
 } from "@hugeicons/core-free-icons";
 import {
   ComposeEditor,
   ComposeEditorBody,
-  ComposeEditorDictationButton,
   ComposeEditorToolbar,
 } from "@quieter/app/features/compose/components/compose-editor";
 import type { ComposeEditorHandle } from "@quieter/app/features/compose/components/compose-editor";
@@ -64,6 +65,7 @@ import { draftRecoveryJournal } from "@quieter/app/lib/draft-recovery-journal";
 import { toastError } from "@quieter/app/lib/error-toast";
 import { deleteDemoDraft } from "@quieter/app/lib/gmail/demo-mail";
 import {
+  formatAttachmentSize,
   MESSAGE_ATTACHMENT_DRAG_TYPE,
   readMessageAttachmentDrop,
 } from "@quieter/app/lib/mail/attachments";
@@ -92,7 +94,6 @@ import {
   ComposerFieldGroup,
   ComposerFieldRow,
   ComposerFrame,
-  ComposerInputGroup,
 } from "@quieter/ui/composer-chrome";
 import {
   DropdownMenu,
@@ -149,13 +150,16 @@ import type { MeetingReplyTarget } from "../../calendar/domain/meeting-proposals
 import { getSnippetFieldLabel } from "../domain/inline-snippet-fields";
 import { ComposeAttachmentPreview } from "./compose-attachment-preview";
 import { ComposeRecipientField } from "./compose-recipient-field";
-import { ComposeWorkspaceHeader } from "./compose-workspace-header";
+import {
+  ComposeSaveStatus,
+  ComposeWorkspaceHeader,
+} from "./compose-workspace-header";
 import { HeldSendNotice } from "./held-send-notice";
 import type { RestoreUndoneDraft } from "./held-send-toast";
 import { useRecipientSuggestionScope } from "./use-recipient-suggestions";
 
 export type ComposeSenderMailbox = {
-  capabilities: Pick<MailboxCapabilities, "canSetSenderName">;
+  capabilities: Pick<MailboxCapabilities, "canSetSenderName" | "canSend">;
   id: string;
   provider?: MailboxProvider;
   emailAddress: string;
@@ -284,7 +288,7 @@ const SenderIdentity = ({
     <Text
       as="span"
       className="max-w-full"
-      size="sm"
+      size="caption"
       title={address}
       tone={name ? "muted" : "default"}
       truncate
@@ -629,11 +633,14 @@ const ReadyComposeSurface = ({
     (currentSender === undefined
       ? senderUnavailable && senderMailboxes.length > 0
       : senderMailboxes.length > 1);
+  const [expanded, setExpanded] = useState(false);
   const showSubject =
-    !isInline || state.draft.draftAnchor?.seededBy === "forward";
+    !isInline || expanded || state.draft.draftAnchor?.seededBy === "forward";
   const [showQuotedContent, setShowQuotedContent] = useState(false);
   const hasQuotedContent =
-    isInline && state.draft.bodyHtml.includes("data-compose-quote");
+    isInline &&
+    state.draft.draftAnchor?.seededBy === "reply" &&
+    state.draft.bodyHtml.includes("data-compose-quote");
 
   const [attachmentPreview, setAttachmentPreview] = useState<{
     fileName: string;
@@ -864,6 +871,69 @@ const ReadyComposeSurface = ({
     }
   );
 
+  const saveStatus =
+    persistDrafts && state.draft.assistantUnsaved !== true
+      ? state.draft.saveStatus
+      : undefined;
+  const closeDisabled =
+    !state.open ||
+    state.isFinishing ||
+    state.draft.saveStatus === "sending" ||
+    switchingSender;
+  const discardLabel = state.draft.draftId ? "Discard draft" : "Discard";
+  const discardButton = (
+    <IconButtonTooltip label={discardLabel}>
+      <Button
+        aria-label={discardLabel}
+        disabled={closeDisabled || state.draft.sendUncertain === true}
+        onClick={() => {
+          void discardActiveDraft();
+        }}
+        size={isInline ? "icon-sm" : "icon"}
+        type="button"
+        variant="ghost"
+      >
+        <Icon icon={Delete02Icon} />
+      </Button>
+    </IconButtonTooltip>
+  );
+  const expandLabel = expanded ? "Collapse reply" : "Expand reply";
+  const replyActions = isInline ? (
+    <div className="flex items-center gap-0.5">
+      <div className="hidden @xs:block">
+        <ComposeSaveStatus saveStatus={saveStatus} />
+      </div>
+      <IconButtonTooltip label={expandLabel}>
+        <Button
+          aria-expanded={expanded}
+          aria-label={expandLabel}
+          onClick={() => {
+            setExpanded(!expanded);
+          }}
+          size="icon-sm"
+          type="button"
+          variant="ghost"
+        >
+          <Icon icon={expanded ? ArrowShrinkIcon : ArrowExpandDiagonalIcon} />
+        </Button>
+      </IconButtonTooltip>
+      {discardButton}
+    </div>
+  ) : null;
+  const followUp = (
+    <form.Subscribe selector={(formState) => formState.values.subject}>
+      {(subject) => (
+        <ComposeFollowUp
+          value={state.draft.followUpReminder}
+          subject={subject}
+          disabled={!canEditBody || demoMode || managedDemoMode}
+          onChange={compose.handleFollowUpReminderChange}
+        />
+      )}
+    </form.Subscribe>
+  );
+  const splitSend = showSendButton && state.draft.sendUncertain !== true;
+
   return (
     <>
       {attachmentPreview && (
@@ -877,23 +947,45 @@ const ReadyComposeSurface = ({
       {isInline ? null : (
         <ComposeWorkspaceHeader
           closeAction={{
-            disabled:
-              !state.open ||
-              state.isFinishing ||
-              state.draft.saveStatus === "sending" ||
-              switchingSender,
+            disabled: closeDisabled,
             label: "Close composer",
             onClick: () => {
               void closeComposeDialog();
             },
           }}
           onOpenSidebar={onOpenSidebar}
-          saveStatus={
-            persistDrafts && state.draft.assistantUnsaved !== true
-              ? state.draft.saveStatus
-              : undefined
-          }
-        />
+          saveStatus={saveStatus}
+        >
+          <DropdownMenu>
+            <IconButtonTooltip label="Message options">
+              <DropdownMenuTrigger
+                aria-label="Message options"
+                render={<Button size="icon" type="button" variant="ghost" />}
+              >
+                <Icon icon={MoreHorizontalIcon} />
+              </DropdownMenuTrigger>
+            </IconButtonTooltip>
+            <DropdownMenuContent align="end" size="compact">
+              {persistDrafts ? (
+                <DropdownMenuItem
+                  disabled={!canEditBody || senderUnavailable || audioBusy}
+                  onSelect={() => {
+                    void compose.saveDraft();
+                  }}
+                >
+                  Save draft
+                </DropdownMenuItem>
+              ) : null}
+              <DropdownMenuItem
+                disabled={!canEditBody}
+                onSelect={() => attachmentInputRef.current?.click()}
+              >
+                Attach files
+              </DropdownMenuItem>
+            </DropdownMenuContent>
+          </DropdownMenu>
+          {discardButton}
+        </ComposeWorkspaceHeader>
       )}
       {isInline && state.draft.assistantUnsaved === true ? (
         <p className="mb-3 text-caption text-muted-fg">
@@ -1085,47 +1177,49 @@ const ReadyComposeSurface = ({
                   ref={composeEditorRef}
                   transcribing={isTranscribingAudio}
                 >
-                  <ComposerEditorFrame
-                    className={cn("@container", {
-                      "min-h-64 flex-none": isInline,
-                    })}
-                  >
-                    <ComposerFieldGroup>
-                      {canSwitchSender || editableSender ? (
-                        <form.Field name="senderName">
-                          {(senderField) => {
-                            const [error] = senderField.state.meta.errors;
-                            const senderName = editableSender
-                              ? senderField.state.value.trim() ||
-                                editableSender.name
-                              : "";
-                            const senderDetailsDisabled =
-                              !canEditBody ||
-                              audioBusy ||
-                              state.draft.saveStatus === "saving";
-                            return (
-                              <ComposerFieldRow
-                                error={
-                                  senderDetailsOpen ? undefined : error?.message
-                                }
-                                label="From"
-                              >
-                                <div className="flex min-h-10 min-w-0 flex-1 items-center">
-                                  <Popover
-                                    onOpenChange={setSenderDetailsOpen}
-                                    open={senderDetailsOpen}
-                                  >
-                                    {canSwitchSender ||
-                                    senderDomain !== null ? (
+                  <ComposerEditorFrame className="@container">
+                    <div
+                      className={cn("min-h-0", {
+                        "flex flex-1 flex-col overflow-y-auto": !isInline,
+                      })}
+                    >
+                      <ComposerFieldGroup>
+                        {canSwitchSender || editableSender ? (
+                          <form.Field name="senderName">
+                            {(senderField) => {
+                              const [error] = senderField.state.meta.errors;
+                              const senderName = editableSender
+                                ? senderField.state.value.trim() ||
+                                  editableSender.name
+                                : "";
+                              const senderDetailsDisabled =
+                                !canEditBody ||
+                                audioBusy ||
+                                state.draft.saveStatus === "saving";
+                              return (
+                                <ComposerFieldRow
+                                  error={
+                                    senderDetailsOpen
+                                      ? undefined
+                                      : error?.message
+                                  }
+                                  label="From"
+                                  trailing={replyActions}
+                                >
+                                  <div className="flex min-w-0 flex-1 items-center">
+                                    <Popover
+                                      onOpenChange={setSenderDetailsOpen}
+                                      open={senderDetailsOpen}
+                                    >
                                       <PopoverTrigger
                                         aria-label={`Edit sender, ${senderName ? `${senderName}, ` : ""}${senderEmail ?? "choose an address"}`}
                                         disabled={senderDetailsDisabled}
                                         render={
                                           <Button
-                                            className="max-w-full min-w-0 shrink justify-start"
-                                            chrome="toolbar"
-                                            size="field"
-                                            variant="secondary"
+                                            className="-ms-2.5 max-w-full min-w-0 shrink justify-start"
+                                            chrome="inset"
+                                            size="sm"
+                                            variant="ghost"
                                           />
                                         }
                                       >
@@ -1134,617 +1228,545 @@ const ReadyComposeSurface = ({
                                             senderEmail ??
                                             "Choose a sending address"
                                           }
-                                          className="flex-wrap items-baseline"
-                                          name={senderName}
+                                          className="items-baseline"
+                                          name={
+                                            isInline
+                                              ? undefined
+                                              : senderName ||
+                                                currentSender?.displayName ||
+                                                undefined
+                                          }
                                         />
                                         <Icon
                                           aria-hidden
-                                          data-icon="inline-end"
                                           icon={ArrowDown01Icon}
                                         />
                                       </PopoverTrigger>
-                                    ) : (
-                                      <ComposerInputGroup>
-                                        <SenderIdentity
-                                          address={
-                                            senderEmail ?? "No sending address"
-                                          }
-                                          className="flex-1 flex-wrap items-baseline px-1"
-                                          name={senderName}
-                                        />
-                                        <PopoverTrigger
-                                          disabled={senderDetailsDisabled}
-                                          render={
-                                            <Button size="sm" variant="ghost" />
-                                          }
-                                        >
-                                          Edit name
-                                        </PopoverTrigger>
-                                      </ComposerInputGroup>
-                                    )}
-                                    <PopoverContent
-                                      align={
-                                        canSwitchSender || senderDomain !== null
-                                          ? "start"
-                                          : "end"
-                                      }
-                                      aria-label={
-                                        canSwitchSender || senderDomain !== null
-                                          ? "Edit sender"
-                                          : "Edit sender name"
-                                      }
-                                      initialFocus={
-                                        senderDomain === null
-                                          ? undefined
-                                          : senderAddressRef
-                                      }
-                                      size="sm"
-                                    >
-                                      <div className="flex flex-col gap-4">
-                                        {canSwitchSender ? (
-                                          <Field>
-                                            <FieldLabel>Mailbox</FieldLabel>
-                                            <Select
-                                              items={[
-                                                ...(senderMailboxes?.map(
-                                                  (sender) => ({
-                                                    label: sender.displayName
-                                                      ? `${sender.displayName}, ${sender.emailAddress}`
-                                                      : sender.emailAddress,
-                                                    value: sender.id,
-                                                  })
-                                                ) ?? []),
-                                                ...(currentSender ===
-                                                  undefined && mailboxId
-                                                  ? [
-                                                      {
-                                                        label: `${senderEmail ?? "Account"} (unavailable)`,
-                                                        value: mailboxId,
-                                                      },
-                                                    ]
-                                                  : []),
-                                              ]}
-                                              onValueChange={(
-                                                nextMailboxId
-                                              ) => {
-                                                void handleSenderChange(
+                                      <PopoverContent
+                                        align={
+                                          canSwitchSender ||
+                                          senderDomain !== null
+                                            ? "start"
+                                            : "end"
+                                        }
+                                        aria-label={
+                                          canSwitchSender ||
+                                          senderDomain !== null
+                                            ? "Edit sender"
+                                            : "Edit sender name"
+                                        }
+                                        initialFocus={
+                                          senderDomain === null
+                                            ? undefined
+                                            : senderAddressRef
+                                        }
+                                        size="sm"
+                                      >
+                                        <div className="flex flex-col gap-4">
+                                          {canSwitchSender ? (
+                                            <Field>
+                                              <FieldLabel>Mailbox</FieldLabel>
+                                              <Select
+                                                items={[
+                                                  ...(senderMailboxes?.map(
+                                                    (sender) => ({
+                                                      label: sender.displayName
+                                                        ? `${sender.displayName}, ${sender.emailAddress}`
+                                                        : sender.emailAddress,
+                                                      value: sender.id,
+                                                    })
+                                                  ) ?? []),
+                                                  ...(currentSender ===
+                                                    undefined && mailboxId
+                                                    ? [
+                                                        {
+                                                          label: `${senderEmail ?? "Account"} (unavailable)`,
+                                                          value: mailboxId,
+                                                        },
+                                                      ]
+                                                    : []),
+                                                ]}
+                                                onValueChange={(
                                                   nextMailboxId
-                                                );
-                                              }}
-                                              value={mailboxId}
-                                            >
-                                              <SelectTrigger
-                                                aria-label="Mailbox"
-                                                className="w-full"
-                                                disabled={senderDetailsDisabled}
-                                                pending={switchingSender}
+                                                ) => {
+                                                  void handleSenderChange(
+                                                    nextMailboxId
+                                                  );
+                                                }}
+                                                value={mailboxId}
                                               >
-                                                <SelectValue>
-                                                  {currentSender?.displayName ||
-                                                    currentSender?.emailAddress ||
-                                                    senderEmail ||
-                                                    "Choose a mailbox"}
-                                                </SelectValue>
-                                              </SelectTrigger>
-                                              <SelectContent
-                                                align="start"
-                                                className="max-w-(--available-width)"
-                                              >
-                                                <SelectGroup>
-                                                  {currentSender ===
-                                                    undefined && mailboxId ? (
-                                                    <SelectItem
-                                                      value={mailboxId}
-                                                    >
-                                                      {senderEmail ?? "Account"}{" "}
-                                                      (unavailable)
-                                                    </SelectItem>
-                                                  ) : null}
-                                                  {senderMailboxes?.map(
-                                                    (sender) => (
-                                                      <SelectItem
-                                                        key={sender.id}
-                                                        value={sender.id}
-                                                      >
-                                                        <SenderIdentity
-                                                          address={
-                                                            sender.emailAddress
-                                                          }
-                                                          className="flex-col gap-y-0.5 py-1"
-                                                          name={sender.displayName?.trim()}
-                                                        />
-                                                      </SelectItem>
-                                                    )
-                                                  )}
-                                                </SelectGroup>
-                                              </SelectContent>
-                                            </Select>
-                                          </Field>
-                                        ) : null}
-                                        {senderDomain === null ? null : (
-                                          <form.Field name="senderAddress">
-                                            {(addressField) => (
-                                              <Field
-                                                invalid={
-                                                  addressField.state.meta
-                                                    .isTouched &&
-                                                  invalidSenderAddress
-                                                }
-                                              >
-                                                <FieldLabel htmlFor="compose-sender-address">
-                                                  From address
-                                                </FieldLabel>
-                                                <InputGroup>
-                                                  <TextFieldInput
-                                                    chrome="attached"
-                                                    disabled={!canEditBody}
-                                                    id="compose-sender-address"
-                                                    onBlur={
-                                                      addressField.handleBlur
-                                                    }
-                                                    onChange={(event) => {
-                                                      const localPart =
-                                                        event.currentTarget.value
-                                                          .split("@")[0]
-                                                          ?.replaceAll(
-                                                            /[*\s]/gu,
-                                                            ""
-                                                          ) ?? "";
-                                                      handleUserDraftChange();
-                                                      addressField.handleChange(
-                                                        localPart === ""
-                                                          ? ""
-                                                          : `${localPart}@${senderDomain}`
-                                                      );
-                                                    }}
-                                                    onKeyDown={(event) => {
-                                                      if (
-                                                        event.key === "Enter"
-                                                      ) {
-                                                        event.preventDefault();
-                                                        addressField.handleBlur();
-                                                        if (
-                                                          !invalidSenderAddress
-                                                        ) {
-                                                          setSenderDetailsOpen(
-                                                            false
-                                                          );
-                                                        }
-                                                      }
-                                                    }}
-                                                    placeholder={
-                                                      mailboxSenderEmail?.split(
-                                                        "@"
-                                                      )[0] ?? "hello"
-                                                    }
-                                                    ref={senderAddressRef}
-                                                    value={addressField.state.value.replace(
-                                                      /@[^@]*$/u,
-                                                      ""
-                                                    )}
-                                                  />
-                                                  <InputAddon>
-                                                    @{senderDomain}
-                                                  </InputAddon>
-                                                </InputGroup>
-                                                <FieldError>
-                                                  Enter a valid From address.
-                                                </FieldError>
-                                              </Field>
-                                            )}
-                                          </form.Field>
-                                        )}
-                                        {editableSender ? (
-                                          <Field invalid={!!error}>
-                                            <FieldLabel>Sender name</FieldLabel>
-                                            <FieldControl
-                                              aria-invalid={!!error}
-                                              disabled={!canEditBody}
-                                              onBlur={senderField.handleBlur}
-                                              onChange={(event) => {
-                                                handleUserDraftChange();
-                                                senderField.handleChange(
-                                                  event.currentTarget.value
-                                                );
-                                              }}
-                                              onKeyDown={(event) => {
-                                                if (event.key === "Enter") {
-                                                  event.preventDefault();
-                                                  if (
-                                                    !error &&
-                                                    !invalidSenderAddress
-                                                  ) {
-                                                    setSenderDetailsOpen(false);
+                                                <SelectTrigger
+                                                  aria-label="Mailbox"
+                                                  className="w-full"
+                                                  disabled={
+                                                    senderDetailsDisabled
                                                   }
+                                                  pending={switchingSender}
+                                                >
+                                                  <SelectValue>
+                                                    {currentSender?.displayName ||
+                                                      currentSender?.emailAddress ||
+                                                      senderEmail ||
+                                                      "Choose a mailbox"}
+                                                  </SelectValue>
+                                                </SelectTrigger>
+                                                <SelectContent
+                                                  align="start"
+                                                  className="max-w-(--available-width)"
+                                                >
+                                                  <SelectGroup>
+                                                    {currentSender ===
+                                                      undefined && mailboxId ? (
+                                                      <SelectItem
+                                                        value={mailboxId}
+                                                      >
+                                                        {senderEmail ??
+                                                          "Account"}{" "}
+                                                        (unavailable)
+                                                      </SelectItem>
+                                                    ) : null}
+                                                    {senderMailboxes?.map(
+                                                      (sender) => (
+                                                        <SelectItem
+                                                          key={sender.id}
+                                                          value={sender.id}
+                                                        >
+                                                          <SenderIdentity
+                                                            address={
+                                                              sender.emailAddress
+                                                            }
+                                                            className="flex-col gap-y-0.5 py-1"
+                                                            name={sender.displayName?.trim()}
+                                                          />
+                                                        </SelectItem>
+                                                      )
+                                                    )}
+                                                  </SelectGroup>
+                                                </SelectContent>
+                                              </Select>
+                                            </Field>
+                                          ) : null}
+                                          {senderDomain === null ? null : (
+                                            <form.Field name="senderAddress">
+                                              {(addressField) => (
+                                                <Field
+                                                  invalid={
+                                                    addressField.state.meta
+                                                      .isTouched &&
+                                                    invalidSenderAddress
+                                                  }
+                                                >
+                                                  <FieldLabel htmlFor="compose-sender-address">
+                                                    From address
+                                                  </FieldLabel>
+                                                  <InputGroup>
+                                                    <TextFieldInput
+                                                      chrome="attached"
+                                                      disabled={!canEditBody}
+                                                      id="compose-sender-address"
+                                                      onBlur={
+                                                        addressField.handleBlur
+                                                      }
+                                                      onChange={(event) => {
+                                                        const localPart =
+                                                          event.currentTarget.value
+                                                            .split("@")[0]
+                                                            ?.replaceAll(
+                                                              /[*\s]/gu,
+                                                              ""
+                                                            ) ?? "";
+                                                        handleUserDraftChange();
+                                                        addressField.handleChange(
+                                                          localPart === ""
+                                                            ? ""
+                                                            : `${localPart}@${senderDomain}`
+                                                        );
+                                                      }}
+                                                      onKeyDown={(event) => {
+                                                        if (
+                                                          event.key === "Enter"
+                                                        ) {
+                                                          event.preventDefault();
+                                                          addressField.handleBlur();
+                                                          if (
+                                                            !invalidSenderAddress
+                                                          ) {
+                                                            setSenderDetailsOpen(
+                                                              false
+                                                            );
+                                                          }
+                                                        }
+                                                      }}
+                                                      placeholder={
+                                                        mailboxSenderEmail?.split(
+                                                          "@"
+                                                        )[0] ?? "hello"
+                                                      }
+                                                      ref={senderAddressRef}
+                                                      value={addressField.state.value.replace(
+                                                        /@[^@]*$/u,
+                                                        ""
+                                                      )}
+                                                    />
+                                                    <InputAddon>
+                                                      @{senderDomain}
+                                                    </InputAddon>
+                                                  </InputGroup>
+                                                  <FieldError>
+                                                    Enter a valid From address.
+                                                  </FieldError>
+                                                </Field>
+                                              )}
+                                            </form.Field>
+                                          )}
+                                          {editableSender ? (
+                                            <Field invalid={!!error}>
+                                              <FieldLabel>
+                                                Sender name
+                                              </FieldLabel>
+                                              <FieldControl
+                                                aria-invalid={!!error}
+                                                disabled={!canEditBody}
+                                                onBlur={senderField.handleBlur}
+                                                onChange={(event) => {
+                                                  handleUserDraftChange();
+                                                  senderField.handleChange(
+                                                    event.currentTarget.value
+                                                  );
+                                                }}
+                                                onKeyDown={(event) => {
+                                                  if (event.key === "Enter") {
+                                                    event.preventDefault();
+                                                    if (
+                                                      !error &&
+                                                      !invalidSenderAddress
+                                                    ) {
+                                                      setSenderDetailsOpen(
+                                                        false
+                                                      );
+                                                    }
+                                                  }
+                                                }}
+                                                placeholder={
+                                                  editableSender.name
                                                 }
-                                              }}
-                                              placeholder={editableSender.name}
-                                              value={senderField.state.value}
-                                            />
-                                            {error ? (
-                                              <FieldError>
-                                                {error.message}
-                                              </FieldError>
-                                            ) : null}
-                                          </Field>
-                                        ) : null}
-                                        <ActionFooter>
-                                          <PopoverClose
-                                            disabled={
-                                              !!error || invalidSenderAddress
-                                            }
-                                            render={<Button />}
-                                          >
-                                            Save
-                                          </PopoverClose>
-                                        </ActionFooter>
-                                      </div>
-                                    </PopoverContent>
-                                  </Popover>
+                                                value={senderField.state.value}
+                                              />
+                                              {error ? (
+                                                <FieldError>
+                                                  {error.message}
+                                                </FieldError>
+                                              ) : null}
+                                            </Field>
+                                          ) : null}
+                                          <ActionFooter>
+                                            <PopoverClose
+                                              disabled={
+                                                !!error || invalidSenderAddress
+                                              }
+                                              render={<Button />}
+                                            >
+                                              Save
+                                            </PopoverClose>
+                                          </ActionFooter>
+                                        </div>
+                                      </PopoverContent>
+                                    </Popover>
+                                  </div>
+                                </ComposerFieldRow>
+                              );
+                            }}
+                          </form.Field>
+                        ) : (
+                          <ComposerFieldRow
+                            label="From"
+                            trailing={replyActions}
+                          >
+                            <div className="min-w-0 flex-1">
+                              <SenderIdentity
+                                address={senderEmail ?? "No sending address"}
+                                className="items-baseline"
+                                name={
+                                  isInline
+                                    ? undefined
+                                    : (currentSender?.displayName ?? undefined)
+                                }
+                              />
+                            </div>
+                          </ComposerFieldRow>
+                        )}
+                        <ComposeRecipientField
+                          handleUserDraftChange={handleUserDraftChange}
+                          data-compose-recipient-field
+                          disabled={!canEditBody}
+                          form={form}
+                          inline={isInline}
+                          label="To"
+                          name="to"
+                          placeholder="Add recipients"
+                          suggestionScope={suggestionScope}
+                          trailing={
+                            <div className="-me-2 flex shrink-0 items-center">
+                              <Button
+                                chrome="toolbar"
+                                aria-controls="compose-cc-field"
+                                aria-expanded={state.showCc}
+                                aria-pressed={state.showCc}
+                                onClick={() => {
+                                  toggleRecipientVisibility("cc");
+                                }}
+                                type="button"
+                                size="xs"
+                                variant={state.showCc ? "secondary" : "ghost"}
+                              >
+                                Cc
+                              </Button>
+                              <Button
+                                chrome="toolbar"
+                                aria-controls="compose-bcc-field"
+                                aria-expanded={state.showBcc}
+                                aria-pressed={state.showBcc}
+                                onClick={() => {
+                                  toggleRecipientVisibility("bcc");
+                                }}
+                                type="button"
+                                size="xs"
+                                variant={state.showBcc ? "secondary" : "ghost"}
+                              >
+                                Bcc
+                              </Button>
+                            </div>
+                          }
+                        />
+                        <LazyMotion features={domAnimation} strict>
+                          <AnimatePresence initial={false}>
+                            {state.showCc ? (
+                              <m.div
+                                {...composeRecipientMotion}
+                                className="grid"
+                                id="compose-cc-field"
+                                key="compose-cc"
+                              >
+                                <div className="min-h-0 overflow-hidden">
+                                  <ComposeRecipientField
+                                    handleUserDraftChange={
+                                      handleUserDraftChange
+                                    }
+                                    disabled={!canEditBody}
+                                    form={form}
+                                    label="Cc"
+                                    name="cc"
+                                    suggestionScope={suggestionScope}
+                                  />
                                 </div>
-                              </ComposerFieldRow>
-                            );
-                          }}
-                        </form.Field>
-                      ) : (
-                        <ComposerFieldRow label="From">
-                          <FieldControl
-                            chrome="composer"
-                            readOnly
-                            tabIndex={-1}
-                            value={senderEmail ?? "No sending address"}
+                              </m.div>
+                            ) : null}
+                            {state.showBcc ? (
+                              <m.div
+                                {...composeRecipientMotion}
+                                className="grid"
+                                id="compose-bcc-field"
+                                key="compose-bcc"
+                              >
+                                <div className="min-h-0 overflow-hidden">
+                                  <ComposeRecipientField
+                                    handleUserDraftChange={
+                                      handleUserDraftChange
+                                    }
+                                    disabled={!canEditBody}
+                                    form={form}
+                                    label="Bcc"
+                                    name="bcc"
+                                    suggestionScope={suggestionScope}
+                                  />
+                                </div>
+                              </m.div>
+                            ) : null}
+                          </AnimatePresence>
+                        </LazyMotion>
+                        {showSubject ? (
+                          <ComposeFormField
+                            handleUserDraftChange={handleUserDraftChange}
+                            disabled={!canEditBody}
+                            form={form}
+                            label="Subject"
+                            name="subject"
+                            placeholder="Add a subject"
                           />
-                        </ComposerFieldRow>
-                      )}
-                      <ComposeRecipientField
-                        handleUserDraftChange={handleUserDraftChange}
-                        data-compose-recipient-field
-                        disabled={!canEditBody}
-                        form={form}
-                        label="To"
-                        name="to"
-                        placeholder="Add recipients"
-                        suggestionScope={suggestionScope}
-                        trailing={
-                          <div className="flex shrink-0 items-center gap-2">
-                            <Button
-                              chrome="toolbar"
-                              aria-controls="compose-cc-field"
-                              aria-expanded={state.showCc}
-                              aria-pressed={state.showCc}
-                              onClick={() => {
-                                toggleRecipientVisibility("cc");
-                              }}
-                              type="button"
-                              size="field"
-                              variant="secondary"
-                            >
-                              Cc
-                            </Button>
-                            <Button
-                              chrome="toolbar"
-                              aria-controls="compose-bcc-field"
-                              aria-expanded={state.showBcc}
-                              aria-pressed={state.showBcc}
-                              onClick={() => {
-                                toggleRecipientVisibility("bcc");
-                              }}
-                              type="button"
-                              size="field"
-                              variant="secondary"
-                            >
-                              Bcc
-                            </Button>
-                          </div>
-                        }
+                        ) : null}
+                      </ComposerFieldGroup>
+
+                      <ComposeEditorBody
+                        chrome="message"
+                        className={cn({
+                          "[&_.ProseMirror>[data-compose-quote]]:hidden":
+                            hasQuotedContent && !showQuotedContent,
+                          grow: !isInline && !state.draft.attachments.length,
+                          "min-h-64": expanded,
+                          "shrink-0": !isInline,
+                        })}
+                        invalid={field.state.meta.errors.length > 0}
                       />
+
                       <LazyMotion features={domAnimation} strict>
                         <AnimatePresence initial={false}>
-                          {state.showCc ? (
-                            <m.div
-                              {...composeRecipientMotion}
-                              className="grid"
-                              id="compose-cc-field"
-                              key="compose-cc"
+                          {isDraggingFiles ? (
+                            <m.output
+                              {...getAppPresenceMotion({
+                                distance: 4,
+                                reducedMotion,
+                              })}
+                              className="mx-4 rounded-lg border border-dashed border-primary bg-primary/5 p-3 text-body-sm text-fg"
+                              exit={
+                                reducedMotion === true
+                                  ? { opacity: 0 }
+                                  : {
+                                      opacity: 0,
+                                      transform: "translate3d(0, 4px, 0)",
+                                    }
+                              }
+                              key="attachment-drop-hint"
+                              transition={{
+                                duration: appMotionDuration.feedback,
+                                ease: appEaseOut,
+                              }}
                             >
-                              <div className="min-h-0 overflow-hidden">
-                                <ComposeRecipientField
-                                  handleUserDraftChange={handleUserDraftChange}
-                                  disabled={!canEditBody}
-                                  form={form}
-                                  label="Cc"
-                                  name="cc"
-                                  suggestionScope={suggestionScope}
-                                />
-                              </div>
-                            </m.div>
-                          ) : null}
-                          {state.showBcc ? (
-                            <m.div
-                              {...composeRecipientMotion}
-                              className="grid"
-                              id="compose-bcc-field"
-                              key="compose-bcc"
-                            >
-                              <div className="min-h-0 overflow-hidden">
-                                <ComposeRecipientField
-                                  handleUserDraftChange={handleUserDraftChange}
-                                  disabled={!canEditBody}
-                                  form={form}
-                                  label="Bcc"
-                                  name="bcc"
-                                  suggestionScope={suggestionScope}
-                                />
-                              </div>
-                            </m.div>
+                              {canEditBody
+                                ? "Drop files to attach"
+                                : "Wait for this message to finish"}
+                            </m.output>
                           ) : null}
                         </AnimatePresence>
                       </LazyMotion>
-                      {showSubject ? (
-                        <ComposeFormField
-                          handleUserDraftChange={handleUserDraftChange}
-                          disabled={!canEditBody}
-                          form={form}
-                          label="Subject"
-                          name="subject"
-                          placeholder="Add a subject"
-                        />
-                      ) : null}
-                    </ComposerFieldGroup>
-
-                    <ComposeEditorBody
-                      chrome="seamless"
-                      className={cn("flex-1", {
-                        "[&_.ProseMirror>[data-compose-quote]]:hidden":
-                          hasQuotedContent && !showQuotedContent,
-                      })}
-                      invalid={field.state.meta.errors.length > 0}
-                    />
-
-                    {hasQuotedContent ? (
-                      <div className="px-4 pb-1">
-                        <IconButtonTooltip
-                          label={
-                            showQuotedContent
-                              ? "Hide quoted message"
-                              : "Show quoted message"
-                          }
+                      {state.draft.attachments.length > 0 ? (
+                        <ul
+                          aria-label="Attachments"
+                          className={cn("flex shrink-0 flex-wrap gap-3 pb-2", {
+                            "px-4": isInline,
+                          })}
                         >
-                          <Button
-                            aria-expanded={showQuotedContent}
-                            aria-label={
-                              showQuotedContent
-                                ? "Hide quoted message"
-                                : "Show quoted message"
-                            }
-                            onClick={() => {
-                              setShowQuotedContent((current) => !current);
-                            }}
-                            size="xs"
-                            type="button"
-                            variant="secondary"
-                          >
-                            <Icon aria-hidden icon={MoreHorizontalIcon} />
-                          </Button>
-                        </IconButtonTooltip>
-                      </div>
-                    ) : null}
-
-                    <LazyMotion features={domAnimation} strict>
-                      <AnimatePresence initial={false}>
-                        {isDraggingFiles ? (
-                          <m.output
-                            {...getAppPresenceMotion({
-                              distance: 4,
-                              reducedMotion,
-                            })}
-                            className="mx-4 rounded-lg border border-dashed border-primary bg-primary/5 p-3 text-body-sm text-fg"
-                            exit={
-                              reducedMotion === true
-                                ? { opacity: 0 }
-                                : {
-                                    opacity: 0,
-                                    transform: "translate3d(0, 4px, 0)",
-                                  }
-                            }
-                            key="attachment-drop-hint"
-                            transition={{
-                              duration: appMotionDuration.feedback,
-                              ease: appEaseOut,
-                            }}
-                          >
-                            {canEditBody
-                              ? "Drop files to attach"
-                              : "Wait for this message to finish"}
-                          </m.output>
-                        ) : null}
-                      </AnimatePresence>
-                    </LazyMotion>
-                    {state.draft.attachments.length > 0 ? (
-                      <ul
-                        aria-label="Attachments"
-                        className="flex flex-wrap gap-2 px-4 pb-2"
-                      >
-                        {state.draft.attachments.map((attachment) => (
-                          <li
-                            className="max-w-full min-w-0"
-                            key={attachment.id}
-                          >
-                            {renamingAttachmentId === attachment.id &&
-                            canEditBody ? (
-                              <AttachmentNameField
-                                attachment={attachment}
-                                onFinish={(returnFocus) => {
-                                  attachmentFocusIdRef.current = returnFocus
-                                    ? attachment.id
-                                    : null;
-                                  setRenamingAttachmentId(null);
-                                }}
-                                onSave={renameAttachment}
-                              />
-                            ) : (
-                              <DropdownMenu>
-                                <DropdownMenuTrigger
-                                  ref={(trigger: HTMLElement | null) => {
-                                    if (
-                                      trigger &&
-                                      attachmentFocusIdRef.current ===
-                                        attachment.id
-                                    ) {
-                                      attachmentFocusIdRef.current = null;
-                                      trigger.focus({ preventScroll: true });
-                                    }
+                          {state.draft.attachments.map((attachment) => (
+                            <li
+                              className="max-w-full min-w-0"
+                              key={attachment.id}
+                            >
+                              {renamingAttachmentId === attachment.id &&
+                              canEditBody ? (
+                                <AttachmentNameField
+                                  attachment={attachment}
+                                  onFinish={(returnFocus) => {
+                                    attachmentFocusIdRef.current = returnFocus
+                                      ? attachment.id
+                                      : null;
+                                    setRenamingAttachmentId(null);
                                   }}
-                                  render={
-                                    <Button
-                                      className="max-w-full min-w-0"
-                                      size="sm"
-                                      type="button"
-                                      variant="secondary"
-                                    />
-                                  }
-                                >
-                                  <Icon aria-hidden icon={Attachment01Icon} />
-                                  <span className="truncate">
-                                    {attachment.name}
-                                  </span>
-                                  <span className="shrink-0 text-muted-fg">
-                                    {Math.ceil(
-                                      attachment.size / 1024
-                                    ).toLocaleString()}{" "}
-                                    KB
-                                  </span>
-                                  <Icon aria-hidden icon={ArrowDown01Icon} />
-                                </DropdownMenuTrigger>
-                                <DropdownMenuContent
-                                  align="start"
-                                  size="compact"
-                                >
-                                  <DropdownMenuItem
-                                    onSelect={() => {
-                                      openComposeAttachment(attachment);
-                                    }}
-                                  >
-                                    Preview attachment
-                                  </DropdownMenuItem>
-                                  <DropdownMenuItem
-                                    disabled={!canEditBody}
-                                    onSelect={() => {
-                                      setRenamingAttachmentId(attachment.id);
-                                    }}
-                                  >
-                                    Rename
-                                  </DropdownMenuItem>
-                                  <DropdownMenuItem
-                                    disabled={!canEditBody}
-                                    onSelect={() => {
-                                      removeAttachment(attachment.id);
-                                    }}
-                                    tone="destructive"
-                                  >
-                                    Remove
-                                  </DropdownMenuItem>
-                                </DropdownMenuContent>
-                              </DropdownMenu>
-                            )}
-                          </li>
-                        ))}
-                      </ul>
-                    ) : null}
-                    <ComposeEditorToolbar
-                      chrome="footer"
-                      leading={
-                        <div className="flex items-center gap-1">
-                          {holding && canRestoreHeld ? (
-                            <ToolbarButton
-                              disabled={state.isFinishing}
-                              onClick={() => {
-                                focusEditorAfterRestoreRef.current = true;
-                                void compose.restoreHeldMessage();
-                              }}
-                              type="button"
-                              variant="primary"
-                            >
-                              {heldStatus === "failed" ||
-                              heldStatus === "canceled"
-                                ? "Return to draft"
-                                : "Undo send"}
-                            </ToolbarButton>
-                          ) : null}
-                          {showSendButton ? (
-                            <ToolbarButton
-                              disabled={!canSubmitCompose}
-                              onClick={
-                                state.draft.sendUncertain === true
-                                  ? () => {
-                                      void compose.checkSendDelivery();
-                                    }
-                                  : undefined
-                              }
-                              type={
-                                state.draft.sendUncertain === true
-                                  ? "button"
-                                  : "submit"
-                              }
-                              variant={
-                                holding && canRestoreHeld
-                                  ? "default"
-                                  : "primary"
-                              }
-                            >
-                              {state.draft.saveStatus === "sending" ? (
-                                <Icon animation="spin" icon={Loading03Icon} />
+                                  onSave={renameAttachment}
+                                />
                               ) : (
-                                <Icon icon={MailSend02Icon} />
+                                <DropdownMenu>
+                                  <DropdownMenuTrigger
+                                    ref={(trigger: HTMLElement | null) => {
+                                      if (
+                                        trigger &&
+                                        attachmentFocusIdRef.current ===
+                                          attachment.id
+                                      ) {
+                                        attachmentFocusIdRef.current = null;
+                                        trigger.focus({ preventScroll: true });
+                                      }
+                                    }}
+                                    render={
+                                      <Button
+                                        className="max-w-full min-w-0"
+                                        size="text"
+                                        type="button"
+                                        variant="ghost"
+                                      />
+                                    }
+                                  >
+                                    <span className="grid h-10 w-8 shrink-0 place-items-center rounded-xs bg-detail">
+                                      <Icon aria-hidden icon={File01Icon} />
+                                    </span>
+                                    <span className="flex min-w-0 flex-col items-start">
+                                      <Text
+                                        as="span"
+                                        className="max-w-full"
+                                        size="caption"
+                                        truncate
+                                      >
+                                        {attachment.name}
+                                      </Text>
+                                      <Text as="span" size="micro" tone="muted">
+                                        {[
+                                          attachment.name.includes(".") &&
+                                            attachment.name
+                                              .split(".")
+                                              .at(-1)
+                                              ?.toUpperCase(),
+                                          formatAttachmentSize(attachment.size),
+                                        ]
+                                          .filter(Boolean)
+                                          .join(", ")}
+                                      </Text>
+                                    </span>
+                                    <Icon
+                                      aria-hidden
+                                      icon={MoreHorizontalIcon}
+                                    />
+                                  </DropdownMenuTrigger>
+                                  <DropdownMenuContent
+                                    align="start"
+                                    size="compact"
+                                  >
+                                    <DropdownMenuItem
+                                      onSelect={() => {
+                                        openComposeAttachment(attachment);
+                                      }}
+                                    >
+                                      Preview attachment
+                                    </DropdownMenuItem>
+                                    <DropdownMenuItem
+                                      disabled={!canEditBody}
+                                      onSelect={() => {
+                                        setRenamingAttachmentId(attachment.id);
+                                      }}
+                                    >
+                                      Rename
+                                    </DropdownMenuItem>
+                                    <DropdownMenuItem
+                                      disabled={!canEditBody}
+                                      onSelect={() => {
+                                        removeAttachment(attachment.id);
+                                      }}
+                                      tone="destructive"
+                                    >
+                                      Remove
+                                    </DropdownMenuItem>
+                                  </DropdownMenuContent>
+                                </DropdownMenu>
                               )}
-                              {sendButtonLabel}
-                              <ShortcutHint
-                                className="ml-2 hidden @sm:inline-flex"
-                                shortcutId="compose-send"
-                              />
-                            </ToolbarButton>
-                          ) : null}
-                          {state.draft.assistantUnsaved === true &&
-                          state.draft.sendUncertain !== true ? (
-                            <ToolbarButton
-                              disabled={
-                                !canEditBody || senderUnavailable || audioBusy
-                              }
-                              onClick={() => {
-                                void compose.saveDraft();
-                              }}
-                              type="button"
-                            >
-                              Save draft
-                            </ToolbarButton>
-                          ) : null}
-                          <ComposeScheduleSend
-                            disabled={
-                              !canEditBody ||
-                              (senderUnavailable ?? false) ||
-                              audioBusy
-                            }
-                            onSchedule={compose.handleScheduleMessage}
-                            pending={state.draft.saveStatus === "sending"}
-                            preview={demoMode || managedDemoMode}
-                          />
-                        </div>
+                            </li>
+                          ))}
+                        </ul>
+                      ) : null}
+                    </div>
+                    <ComposeEditorToolbar
+                      chrome="message"
+                      leading={
+                        <IconButtonTooltip label="Attach files">
+                          <ToolbarButton
+                            aria-label="Attach files"
+                            disabled={!canEditBody}
+                            onClick={() => attachmentInputRef.current?.click()}
+                            size="icon-sm"
+                            type="button"
+                          >
+                            <Icon icon={Attachment01Icon} />
+                          </ToolbarButton>
+                        </IconButtonTooltip>
                       }
-                      trailing={
+                      more={
                         <>
-                          <IconButtonTooltip label="Attach files">
-                            <ToolbarButton
-                              aria-label="Attach files"
-                              disabled={!canEditBody}
-                              onClick={() =>
-                                attachmentInputRef.current?.click()
-                              }
-                              size="icon"
-                              type="button"
-                            >
-                              <Icon icon={Attachment01Icon} />
-                            </ToolbarButton>
-                          </IconButtonTooltip>
                           <form.Subscribe
                             selector={(formState) => formState.values}
                           >
@@ -1816,58 +1838,41 @@ const ReadyComposeSurface = ({
                               );
                             }}
                           </form.Subscribe>
-                          <ComposeEditorDictationButton />
-                          <form.Subscribe
-                            selector={(formState) => formState.values.subject}
-                          >
-                            {(subject) => (
-                              <ComposeFollowUp
-                                value={state.draft.followUpReminder}
-                                subject={subject}
-                                disabled={
-                                  !canEditBody || demoMode || managedDemoMode
-                                }
-                                onChange={compose.handleFollowUpReminderChange}
-                              />
-                            )}
-                          </form.Subscribe>
-                          <IconButtonTooltip
-                            label={
-                              state.draft.draftId ? "Discard draft" : "Discard"
-                            }
-                          >
-                            <ToolbarButton
-                              aria-label={
-                                state.draft.draftId
-                                  ? "Discard draft"
-                                  : "Discard"
+                          {state.draft.followUpReminder ? null : followUp}
+                          {hasQuotedContent ? (
+                            <IconButtonTooltip
+                              label={
+                                showQuotedContent
+                                  ? "Hide quoted message"
+                                  : "Show quoted message"
                               }
-                              disabled={
-                                !state.open ||
-                                state.isFinishing ||
-                                state.draft.saveStatus === "sending" ||
-                                switchingSender ||
-                                state.draft.sendUncertain === true
-                              }
-                              onClick={() => {
-                                void discardActiveDraft();
-                              }}
-                              size="icon"
-                              type="button"
                             >
-                              <Icon icon={Delete02Icon} />
-                            </ToolbarButton>
-                          </IconButtonTooltip>
+                              <ToolbarButton
+                                aria-expanded={showQuotedContent}
+                                aria-label={
+                                  showQuotedContent
+                                    ? "Hide quoted message"
+                                    : "Show quoted message"
+                                }
+                                onClick={() => {
+                                  setShowQuotedContent((current) => !current);
+                                }}
+                                size="icon"
+                                type="button"
+                                variant={
+                                  showQuotedContent ? "selected" : "default"
+                                }
+                              >
+                                <Icon aria-hidden icon={MoreHorizontalIcon} />
+                              </ToolbarButton>
+                            </IconButtonTooltip>
+                          ) : null}
+
                           {isInline ? (
                             <IconButtonTooltip label="Close composer">
                               <ToolbarButton
                                 aria-label="Close composer"
-                                disabled={
-                                  !state.open ||
-                                  state.isFinishing ||
-                                  state.draft.saveStatus === "sending" ||
-                                  switchingSender
-                                }
+                                disabled={closeDisabled}
                                 onClick={() => {
                                   void closeComposeDialog();
                                 }}
@@ -1879,6 +1884,94 @@ const ReadyComposeSurface = ({
                             </IconButtonTooltip>
                           ) : null}
                         </>
+                      }
+                      trailing={
+                        <div className="ms-auto flex flex-wrap items-center justify-end gap-2">
+                          {state.draft.followUpReminder ? followUp : null}
+                          {state.draft.assistantUnsaved === true &&
+                          state.draft.sendUncertain !== true ? (
+                            <ToolbarButton
+                              disabled={
+                                !canEditBody || senderUnavailable || audioBusy
+                              }
+                              onClick={() => {
+                                void compose.saveDraft();
+                              }}
+                              type="button"
+                            >
+                              Save draft
+                            </ToolbarButton>
+                          ) : null}
+                          {holding && canRestoreHeld ? (
+                            <ToolbarButton
+                              disabled={state.isFinishing}
+                              onClick={() => {
+                                focusEditorAfterRestoreRef.current = true;
+                                void compose.restoreHeldMessage();
+                              }}
+                              type="button"
+                              variant="primary"
+                            >
+                              {heldStatus === "failed" ||
+                              heldStatus === "canceled"
+                                ? "Return to draft"
+                                : "Undo send"}
+                            </ToolbarButton>
+                          ) : null}
+                          {showSendButton ? (
+                            <>
+                              <ShortcutHint
+                                className="ms-2 me-1 hidden @sm:inline-flex"
+                                shortcutId="compose-send"
+                              />
+                              <div className="flex items-center">
+                                <ToolbarButton
+                                  segment={splitSend ? "start" : undefined}
+                                  disabled={!canSubmitCompose}
+                                  onClick={
+                                    state.draft.sendUncertain === true
+                                      ? () => {
+                                          void compose.checkSendDelivery();
+                                        }
+                                      : undefined
+                                  }
+                                  type={
+                                    state.draft.sendUncertain === true
+                                      ? "button"
+                                      : "submit"
+                                  }
+                                  variant={
+                                    holding && canRestoreHeld
+                                      ? "default"
+                                      : "primary"
+                                  }
+                                >
+                                  {state.draft.saveStatus === "sending" ? (
+                                    <Icon
+                                      animation="spin"
+                                      icon={Loading03Icon}
+                                    />
+                                  ) : null}
+                                  {sendButtonLabel}
+                                </ToolbarButton>
+                                {splitSend ? (
+                                  <ComposeScheduleSend
+                                    disabled={
+                                      !canEditBody ||
+                                      (senderUnavailable ?? false) ||
+                                      audioBusy
+                                    }
+                                    onSchedule={compose.handleScheduleMessage}
+                                    pending={
+                                      state.draft.saveStatus === "sending"
+                                    }
+                                    preview={demoMode || managedDemoMode}
+                                  />
+                                ) : null}
+                              </div>
+                            </>
+                          ) : null}
+                        </div>
                       }
                     />
                   </ComposerEditorFrame>

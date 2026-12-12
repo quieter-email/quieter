@@ -68,6 +68,7 @@ import {
 import { getMailSearchIssue } from "@quieter/mail/search-expression";
 import { isMailSnoozeLiveStatus } from "@quieter/mail/snooze";
 import { Button } from "@quieter/ui/button";
+import { Text } from "@quieter/ui/text";
 import { toast } from "@quieter/ui/toast";
 import { useHotkey, useHotkeys } from "@tanstack/react-hotkeys";
 import type { HotkeyChord } from "@tanstack/react-hotkeys";
@@ -87,6 +88,7 @@ import {
 } from "../domain/bulk-mail-jobs";
 import type { BulkMailFolder } from "../domain/bulk-mail-jobs";
 import { BulkMailActivity, BulkMailActivityButton } from "./bulk-mail-activity";
+import { markOpenedThreadRead } from "./message-row-handlers";
 import { useBulkMailActivity } from "./use-bulk-mail-activity";
 import { useBulkMailJobs } from "./use-bulk-mail-jobs";
 import { useMessageListCommands } from "./use-message-list-commands";
@@ -137,6 +139,7 @@ const threadActionSuccessMessage = {
 } as const;
 
 type MessageListHotkeyContext = {
+  inQueue: boolean;
   actionHotkeysEnabled: boolean;
   bulkActions: MessageListBulkAction[];
   canOpenBulkLabels: boolean;
@@ -169,7 +172,9 @@ const buildMessageListHotkeys = (
       context.selection.focusThreadByOffset(1);
     },
     hotkey: "J",
-    options: { enabled: context.threadedMessages.length > 0 },
+    options: {
+      enabled: context.inQueue || context.threadedMessages.length > 0,
+    },
   },
   {
     callback: (event: KeyboardEvent) => {
@@ -183,7 +188,9 @@ const buildMessageListHotkeys = (
       context.selection.focusThreadByOffset(-1);
     },
     hotkey: "K",
-    options: { enabled: context.threadedMessages.length > 0 },
+    options: {
+      enabled: context.inQueue || context.threadedMessages.length > 0,
+    },
   },
   {
     callback: (event: KeyboardEvent) => {
@@ -1081,27 +1088,11 @@ const useMessageListInteractions = ({
     setIsBulkLabelsOpen(true);
   };
   const markKeyboardOpenedThreadRead = (thread: ThreadListEntry) => {
-    const context = props.mailboxContextsByThreadId?.get(thread.threadId);
-    if (
-      selection.selectedThreadIds.size === 0 &&
-      thread.anchorMessage.draftId === undefined &&
-      thread.unreadCount > 0 &&
-      (props.mailboxContextsByThreadId
-        ? context?.mailboxActions.canMarkRead === true
-        : props.mailboxActions.canMarkRead)
-    ) {
-      void (async () => {
-        try {
-          await (
-            context?.mailboxActions ?? props.mailboxActions
-          ).markThreadAsRead(
-            thread.threadId,
-            getMailConversationFolder(thread.anchorMessage)
-          );
-        } catch (error) {
-          toastError(error, { boundary: "message-read-state" });
-        }
-      })();
+    const actions = props.mailboxContextsByThreadId
+      ? props.mailboxContextsByThreadId.get(thread.threadId)?.mailboxActions
+      : props.mailboxActions;
+    if (actions && selection.selectedThreadIds.size === 0) {
+      void markOpenedThreadRead(thread, actions);
     }
   };
   const openFocusedThread = () => {
@@ -1124,6 +1115,14 @@ const useMessageListInteractions = ({
           (thread) => thread.threadId === activeThreadId
         );
   const openAdjacentThread = (offset: 1 | -1) => {
+    if (props.queueNavigation) {
+      const open =
+        offset === 1
+          ? props.queueNavigation.next
+          : props.queueNavigation.previous;
+      open?.();
+      return;
+    }
     const thread =
       activeThreadIndex === -1
         ? undefined
@@ -1300,6 +1299,7 @@ const useMessageListInteractions = ({
         activeMessageId: props.activeMessageId,
         bulkActions,
         canOpenBulkLabels,
+        inQueue: !!props.queueNavigation,
         listNavigationHotkeysEnabled,
         onDeactivateActiveMessage: props.onDeactivateActiveMessage,
         openAdjacentThread,
@@ -1397,10 +1397,13 @@ const useMessageListInteractions = ({
     hasActiveMessage,
     hasFocusedThread: selection.focusedThread !== null,
     hasLabelTarget: labelMailboxId !== null && labelMailboxActions !== null,
-    hasNextConversation:
-      activeThreadIndex !== -1 &&
-      activeThreadIndex < threadedMessages.length - 1,
-    hasPreviousConversation: activeThreadIndex > 0,
+    hasNextConversation: props.queueNavigation
+      ? !!props.queueNavigation.next
+      : activeThreadIndex !== -1 &&
+        activeThreadIndex < threadedMessages.length - 1,
+    hasPreviousConversation: props.queueNavigation
+      ? !!props.queueNavigation.previous
+      : activeThreadIndex > 0,
     hasUserLabels: userLabels.length > 0,
     isPending: isBulkActionPending || isMatchingPreparePending,
     isSelecting,
@@ -1640,6 +1643,13 @@ export const MessageList = (props: MessageListProps) => {
     hasMailboxContexts,
     props.activeMailbox,
   ]);
+  const countKnown =
+    !isPending &&
+    !props.isError &&
+    props.hasPendingSources !== true &&
+    !props.hasNextPage &&
+    activeRelatedSearch === null;
+  const showAllInboxes = hasMailboxContexts && props.activeMailbox === "inbox";
   const selection = useMessageListSelection({
     activeMailbox: props.activeMailbox,
     activeThreadId,
@@ -1703,7 +1713,8 @@ export const MessageList = (props: MessageListProps) => {
     (label) => label.type === "user"
   );
   const listContainerRef = useRef<HTMLDivElement>(null);
-  const focusSearchRef = useRef<(() => void) | null>(null);
+  const localSearchRef = useRef<(() => void) | null>(null);
+  const focusSearchRef = props.searchHandle ?? localSearchRef;
   const isListVisible = useElementVisible(listContainerRef);
   const isSelecting =
     selection.selectedThreadIds.size > 0 && actionMailboxProvider !== "api";
@@ -1881,6 +1892,41 @@ export const MessageList = (props: MessageListProps) => {
         onOpenSidebar={props.onOpenSidebar}
         search={
           <MessageListSearch
+            activeMailbox={props.activeMailbox}
+            wide={props.wideCompactRows}
+            resultCount={countKnown ? threadedMessages.length : undefined}
+            unreadCount={
+              countKnown &&
+              props.wideCompactRows === true &&
+              !props.searchQuery.trim()
+                ? threadedMessages.filter((thread) => thread.unreadCount > 0)
+                    .length
+                : undefined
+            }
+            attachmentCount={
+              countKnown &&
+              props.wideCompactRows === true &&
+              !props.searchQuery.trim()
+                ? threadedMessages.filter(
+                    (thread) => thread.attachmentCount > 0
+                  ).length
+                : undefined
+            }
+            heading={
+              <>
+                <Text as="span" truncate weight="medium">
+                  {showAllInboxes
+                    ? "All inboxes"
+                    : props.activeMailbox.charAt(0).toUpperCase() +
+                      props.activeMailbox.slice(1)}
+                </Text>
+                {countKnown && (
+                  <Text as="span" size="caption" tone="muted">
+                    {threadedMessages.length}
+                  </Text>
+                )}
+              </>
+            }
             activeMessageId={props.activeMessageId}
             canSearchImportant={
               props.canSearchImportant ??
@@ -1898,6 +1944,7 @@ export const MessageList = (props: MessageListProps) => {
               props.onSearch(query);
             }}
             onSearchScopeChange={(folder, query) => {
+              setRelatedSearch(null);
               void (async () => {
                 try {
                   await setMailboxSearch(

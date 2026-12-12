@@ -21,10 +21,12 @@ export const mailListRowFrameVariants = cva(
           "after:pointer-events-none after:absolute after:inset-y-0 after:left-2 after:z-0 after:w-1/3 after:rounded-l-lg after:bg-linear-to-r after:from-q-yellow/8 after:via-q-yellow/4 after:to-transparent after:content-['']",
       },
       layout: {
-        adaptive: "@3xl:h-11",
+        adaptive: "@3xl:h-12.75",
         stacked: "",
       },
       lines: {
+        result: "lg:h-22",
+        resultWithFile: "lg:h-32",
         three: "h-21",
         two: "",
       },
@@ -32,15 +34,13 @@ export const mailListRowFrameVariants = cva(
   }
 );
 
-// Centers the avatar or checkbox so its gap to the row highlight (inset-x-2)
-// matches the gap above and below it: 60px stacked rows, 44px adaptive rows.
-// Sits above the row trigger, which spans the whole frame.
 export const mailListRowSelectionCellVariants = cva(
-  "relative z-20 ms-4.75 flex h-full shrink-0 items-center justify-center",
+  "relative z-20 ms-4.75 flex h-full shrink-0 items-center justify-center lg:ms-6.75",
   {
     defaultVariants: { layout: "stacked" },
     variants: {
-      layout: { adaptive: "@3xl:ms-2.75", stacked: "" },
+      layout: { adaptive: "lg:@3xl:ms-9.5", stacked: "" },
+      search: { true: "lg:h-14" },
     },
   }
 );
@@ -53,9 +53,11 @@ const rowTriggerClassName =
   "absolute inset-0 z-10 rounded-xl text-left outline-none before:pointer-events-none before:absolute before:inset-x-2 before:rounded-lg focus-visible:before:outline-1 focus-visible:before:-outline-offset-1 focus-visible:before:outline-ring";
 
 export const mailListRowParts = {
-  listOverlay: `${rowOverlayClassName} inset-y-0`,
+  listOverlay: `${rowOverlayClassName} inset-y-0 lg:rounded-sm lg:bg-primary/10 lg:shadow-surface lg:dark:bg-selection @3xl:inset-x-3`,
   listTrigger: `${rowTriggerClassName} before:inset-y-0`,
   overlay: `${rowOverlayClassName} inset-y-1`,
+  selectedOverlay:
+    "pointer-events-none absolute inset-x-2 inset-y-0 z-0 rounded-sm bg-primary/10 dark:bg-q-purple/15 @3xl:inset-x-3 @3xl:[li[data-selected]+li:not([data-day-heading])_&]:-top-0.5 @3xl:[li[data-selected]+li:not([data-day-heading])_&]:rounded-t-none @3xl:[li:has(+li[data-selected]:not([data-day-heading]))_&]:rounded-b-none",
   selectionButton:
     "relative size-9.5 rounded-lg border border-transparent focus-visible:z-20 focus-visible:ring-1 focus-visible:ring-ring focus-visible:outline-hidden disabled:pointer-events-none",
   // Revealed behind a row frame that slides left by --row-swipe-offset. The
@@ -70,9 +72,9 @@ export const mailListRowParts = {
     "group/swipe relative isolate touch-pan-y touch-pinch-zoom overflow-clip rounded-xl",
   trigger: `${rowTriggerClassName} before:inset-y-1`,
   unreadIndicator:
-    "pointer-events-none absolute top-1/2 left-0 z-20 h-6 w-1 -translate-y-1/2 rounded-r-full bg-primary",
+    "pointer-events-none absolute top-1/2 left-0 z-20 h-6 w-1 -translate-y-1/2 rounded-r-full bg-primary lg:left-4 lg:size-1.5 lg:rounded-full lg:@3xl:left-7",
   viewport:
-    "min-h-0 flex-1 overflow-x-hidden overflow-y-auto pb-[max(1rem,env(safe-area-inset-bottom))] contain-strict",
+    "min-h-0 flex-1 overflow-x-hidden overflow-y-auto pb-[max(1rem,env(safe-area-inset-bottom))] contain-strict outline-none focus-visible:outline-1 focus-visible:-outline-offset-1 focus-visible:outline-ring/40",
 } as const;
 
 export const MailListRowSelectionMark = ({
@@ -82,7 +84,7 @@ export const MailListRowSelectionMark = ({
 }) => (
   <span
     className={cn(
-      "flex size-4.5 items-center justify-center rounded-xs border bg-section text-transparent shadow-xs transition-[background-color,border-color,color] duration-(--app-motion-duration-feedback) ease-(--app-motion-ease-out)",
+      "flex size-4 items-center justify-center rounded-xs border bg-section text-transparent shadow-xs transition-[background-color,border-color,color] duration-(--app-motion-duration-feedback) ease-(--app-motion-ease-out)",
       {
         "border-border": !selected,
         "border-primary bg-primary text-primary-fg": selected,
@@ -146,8 +148,11 @@ type MailListRowDetailsProps = Pick<
   badge?: ReactNode;
   /** A compact third line; pair it with a `lines: "three"` stacked frame. */
   footer?: ReactNode;
-  inset?: "default" | "balanced";
+  inset?: "default" | "balanced" | "list";
+  labels?: ReactNode;
+  messageCount?: number;
   metadata?: ReactNode;
+  preview?: ReactNode;
   sender: string;
   senderEmail?: string;
   senderPrefix?: ReactNode;
@@ -171,8 +176,11 @@ export const MailListRowDetails = ({
   badge,
   footer,
   inset = "default",
+  labels,
   layout = "stacked",
+  messageCount,
   metadata,
+  preview,
   sender,
   senderEmail,
   senderPrefix,
@@ -189,6 +197,8 @@ export const MailListRowDetails = ({
       {
         "ps-3 pe-5 @sm:ps-4 @sm:pe-6": inset === "default",
         "py-2 ps-2 pe-4": inset === "balanced",
+        "py-2 ps-2 pe-4 lg:ps-1 lg:pe-5 lg:@3xl:ps-2 lg:@3xl:pe-6":
+          inset === "list",
       }
     )}
   >
@@ -196,8 +206,9 @@ export const MailListRowDetails = ({
       className={cn(
         "flex min-w-0 flex-1 flex-col justify-center gap-0.5 overflow-x-clip",
         {
-          "@3xl:grid @3xl:grid-cols-[clamp(calc(var(--spacing)*40),25%,calc(var(--spacing)*72))_minmax(calc(var(--spacing)*24),1fr)_minmax(0,max-content)_minmax(0,max-content)_calc(var(--spacing)*16)] @3xl:items-center @3xl:gap-3":
+          "@3xl:grid @3xl:grid-cols-[clamp(calc(var(--spacing)*32),17%,calc(var(--spacing)*46))_minmax(0,1fr)_minmax(0,14%)_minmax(0,11%)_calc(var(--spacing)*14)] @3xl:items-center @3xl:gap-3":
             layout === "adaptive",
+          "lg:gap-1": inset === "list",
         }
       )}
     >
@@ -212,13 +223,16 @@ export const MailListRowDetails = ({
             "@3xl:contents": layout === "adaptive",
           })}
         >
-          <div className="flex min-w-0 flex-1 items-center gap-1.5">
+          <div className="flex min-w-0 flex-1 items-center gap-2">
             {badge !== undefined && badge !== null && (
               <span className="inline-flex shrink-0 items-center justify-center">
                 {badge}
               </span>
             )}
-            <p className="min-w-0 truncate text-left text-body-sm/4.5 text-fg">
+            <p
+              className="min-w-0 truncate text-left text-body-sm/4.5 text-fg"
+              title={senderEmail}
+            >
               {senderPrefix !== undefined && senderPrefix !== null && (
                 <span className="font-medium text-muted-fg">
                   {senderPrefix}
@@ -226,26 +240,40 @@ export const MailListRowDetails = ({
               )}
               <span
                 className={cn({
-                  "font-medium": !unread,
-                  "font-semibold": unread,
+                  "font-medium": unread || active,
                 })}
               >
                 {sender}
               </span>
-              {senderEmail && (
+              {senderEmail && inset !== "list" && (
                 <span className="ml-2 hidden text-micro text-muted-fg @xl:inline">
                   {senderEmail}
                 </span>
               )}
             </p>
+            {messageCount !== undefined && messageCount > 1 && (
+              <span className="shrink-0 text-micro text-muted-fg tabular-nums">
+                {messageCount}
+              </span>
+            )}
           </div>
         </div>
 
         <div
-          className={cn("flex shrink-0 items-center gap-2", {
+          className={cn("flex min-w-0 items-center gap-2", {
             "@3xl:contents": layout === "adaptive",
+            "max-w-3/5": inset === "list",
           })}
         >
+          {labels !== undefined && labels !== null && (
+            <div
+              className={cn("min-w-0 empty:hidden", {
+                "@3xl:col-start-4 @3xl:row-start-1": layout === "adaptive",
+              })}
+            >
+              {labels}
+            </div>
+          )}
           <div
             className={cn("contents min-w-0 items-center gap-2", {
               "@3xl:col-start-3 @3xl:row-start-1 @3xl:flex":
@@ -264,19 +292,18 @@ export const MailListRowDetails = ({
           >
             <span
               className={cn(
-                "col-start-1 row-start-1 text-caption tabular-nums",
+                "col-start-1 row-start-1 text-caption text-muted-fg tabular-nums",
                 {
-                  "font-semibold text-fg/90": unread,
+                  "@3xl:text-fg": unread && layout === "adaptive",
                   "group-hover/row:opacity-0 group-has-focus-visible/row:opacity-0":
                     actions !== undefined &&
                     actions !== null &&
                     touchActions === undefined,
+                  "lg:text-micro @3xl:text-caption": inset === "list",
                   "not-pointer-coarse:group-has-focus-visible/row:opacity-0 motion-reduce:duration-0! pointer-fine:group-hover/row:opacity-0":
                     actions !== undefined &&
                     actions !== null &&
                     touchActions !== undefined,
-                  "text-fg/75": active && !unread,
-                  "text-muted-fg": !unread,
                   "transition-opacity duration-(--app-motion-duration-feedback) ease-(--app-motion-ease-out)":
                     touchActions === undefined,
                 }
@@ -305,38 +332,38 @@ export const MailListRowDetails = ({
 
       <div
         className={cn("flex w-full min-w-0 items-center gap-1.5", {
-          "@3xl:contents": layout === "adaptive",
+          "@3xl:col-start-2 @3xl:row-start-1": layout === "adaptive",
         })}
       >
         <p
           className={cn(
             "min-w-0 flex-1 truncate text-left text-body-sm/4.5 @sm:min-w-24",
             {
-              "@3xl:col-start-2 @3xl:row-start-1": layout === "adaptive",
-              "font-medium text-fg": unread,
-              "text-muted-fg": !unread,
+              "@3xl:text-body-sm/4.5 @3xl:text-fg": layout === "adaptive",
+              "lg:text-caption/4.5": inset === "list",
+              "text-fg": unread || active,
+              "text-muted-fg": !unread && !active,
             }
           )}
         >
           {subject}
+          {layout === "adaptive" &&
+            preview !== null &&
+            preview !== undefined && (
+              <span className="ms-3 hidden text-muted-fg/85 @3xl:inline">
+                {preview}
+              </span>
+            )}
         </p>
         <div
           className={cn("contents min-w-0 items-center gap-1.5", {
-            "@3xl:col-start-4 @3xl:row-start-1 @3xl:flex @3xl:flex-wrap @3xl:gap-y-1":
-              layout === "adaptive",
+            "@3xl:flex": layout === "adaptive",
           })}
         >
           {subjectTrailing}
         </div>
         {touchActions !== undefined && touchActions !== null && (
-          <div
-            className={cn(
-              "pointer-events-auto -my-2.75 -me-2 hidden shrink-0 items-center pointer-coarse:flex",
-              {
-                "@3xl:col-start-6 @3xl:row-start-1": layout === "adaptive",
-              }
-            )}
-          >
+          <div className="pointer-events-auto -my-2.75 -me-2 hidden shrink-0 items-center pointer-coarse:flex">
             {touchActions}
           </div>
         )}

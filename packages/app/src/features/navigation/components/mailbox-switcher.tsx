@@ -48,10 +48,11 @@ import {
   reorderAnimation,
   reorderTransition,
 } from "@quieter/ui/reorder-motion";
+import { WorkspaceSidebarButton } from "@quieter/ui/workspace-sidebar";
 import { useQueryClient } from "@tanstack/react-query";
 import { Link, useRouter } from "@tanstack/react-router";
 import { animate, m, useMotionValue, useReducedMotion } from "motion/react";
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { use, useEffect, useLayoutEffect, useRef, useState } from "react";
 import type {
   KeyboardEvent as ReactKeyboardEvent,
   ReactNode,
@@ -59,6 +60,8 @@ import type {
   RefObject,
 } from "react";
 import { createPortal } from "react-dom";
+
+import { SidebarMode } from "./sidebar-nav-item";
 
 type MailboxSwitcherMailbox = {
   connectionStatus: "connected" | "needs_reconnect";
@@ -668,6 +671,8 @@ export const MailboxSwitcherDropdown = ({
   side = "right",
   unifiedInboxExcludedIds,
 }: MailboxSwitcherDropdownProps) => {
+  const mode = use(SidebarMode);
+  const rail = mode === "rail";
   const queryClient = useQueryClient();
   const router = useRouter();
   const mailboxes = groups.flatMap((group) => group.mailboxes);
@@ -990,6 +995,56 @@ export const MailboxSwitcherDropdown = ({
     setOrderAnnouncement(`${from.label} moved to position ${to.index + 1}.`);
   };
 
+  const trigger = (
+    <DropdownMenuTrigger
+      disabled={loadingEmpty}
+      onKeyDownCapture={handleEscapeCapture}
+      aria-label={`Switch mailbox, ${currentLabel}${hasOtherUnread ? ", unread mail in other mailboxes" : ""}`}
+      render={<WorkspaceSidebarButton mode={mode} treatment="switcher" />}
+      nativeButton
+    >
+      {rail ? (
+        <span className="flex size-7.5 items-center justify-center rounded-md bg-fg text-body-lg font-semibold text-bg">
+          {new Intl.Segmenter()
+            .segment(currentLabel)
+            .containing(0)
+            ?.segment.toUpperCase()}
+        </span>
+      ) : (
+        <div className="min-w-0 flex-1">
+          <div className="flex items-center gap-1.5">
+            <p
+              className={cn("truncate font-medium text-fg", {
+                "text-body-sm/5": mode === "standard",
+                "text-caption/4": mode === "preview",
+                "text-caption/5": mode === "expanded",
+              })}
+            >
+              {currentLabel}
+            </p>
+            <Icon aria-hidden icon={ArrowDown01Icon} tone="muted" />
+          </div>
+          <p
+            className={cn("truncate text-muted-fg", {
+              "mt-1 text-caption": mode === "standard",
+              "text-micro/3.5": mode === "preview",
+              "text-micro/5": mode === "expanded",
+            })}
+          >
+            {currentSecondaryLabel}
+          </p>
+        </div>
+      )}
+      {hasOtherUnread && (
+        <span
+          aria-hidden
+          className={cn("size-1.5 shrink-0 rounded-full bg-primary", {
+            "absolute top-0 right-0 ring-2 ring-canvas": rail,
+          })}
+        />
+      )}
+    </DropdownMenuTrigger>
+  );
   return (
     <DropdownMenu
       modal={false}
@@ -1010,31 +1065,11 @@ export const MailboxSwitcherDropdown = ({
       open={isOpen}
     >
       <div className="relative min-w-0 flex-1 rounded-md hover:bg-control-hover">
-        <DropdownMenuTrigger
-          disabled={loadingEmpty}
-          onKeyDownCapture={handleEscapeCapture}
-          aria-label={`Switch mailbox, ${currentLabel}${hasOtherUnread ? ", unread mail in other mailboxes" : ""}`}
-          render={<Button size="auto" variant="ghost" />}
-          nativeButton
-          // oxlint-disable-next-line shadcn/no-restyle -- Switcher trigger keeps its nav metrics.
-          className="relative z-10 w-full min-w-0 rounded-md px-3 py-2 text-left hover:bg-transparent hover:text-fg active:scale-100"
-        >
-          <div className="min-w-0 flex-1">
-            <p className="truncate text-body-sm/5 font-medium text-fg">
-              {currentLabel}
-            </p>
-            <p className="mt-1 truncate text-caption text-muted-fg">
-              {currentSecondaryLabel}
-            </p>
-          </div>
-          {hasOtherUnread && (
-            <span
-              aria-hidden
-              className="size-1.5 shrink-0 rounded-full bg-primary"
-            />
-          )}
-          <Icon aria-hidden icon={ArrowDown01Icon} tone="muted" />
-        </DropdownMenuTrigger>
+        {rail ? (
+          <IconButtonTooltip label={currentLabel}>{trigger}</IconButtonTooltip>
+        ) : (
+          trigger
+        )}
       </div>
 
       <DropdownMenuContent

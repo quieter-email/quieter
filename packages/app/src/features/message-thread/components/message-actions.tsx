@@ -10,7 +10,7 @@ import {
   InboxIcon,
   Mail01Icon,
   MailOpen02Icon,
-  MoreVerticalIcon,
+  MoreHorizontalIcon,
   StarIcon,
   NotificationOff01Icon,
 } from "@hugeicons/core-free-icons";
@@ -604,7 +604,7 @@ export const MessageActionsDropdown = ({
           render={<Button chrome="toolbar" size="icon" variant="ghost" />}
           type="button"
         >
-          <Icon aria-hidden icon={MoreVerticalIcon} />
+          <Icon aria-hidden icon={MoreHorizontalIcon} />
         </DropdownMenuTrigger>
       </IconButtonTooltip>
 

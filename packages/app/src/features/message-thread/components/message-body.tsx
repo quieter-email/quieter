@@ -42,6 +42,7 @@ export type MessageBodyLoadState =
   | { kind: "error"; error: unknown };
 
 type MessageBodyProps = {
+  focused?: boolean;
   bodyLoadState?: MessageBodyLoadState;
   loadExternalImages?: boolean;
   mailboxId: string;
@@ -566,7 +567,13 @@ const LinkifiedText = ({ segments }: { segments: LinkifiedTextSegment[] }) =>
     )
   );
 
-const PlainTextMessageBody = ({ text }: { text: string }) => {
+const PlainTextMessageBody = ({
+  focused,
+  text,
+}: {
+  focused?: boolean;
+  text: string;
+}) => {
   const { body, calendarLinks, quoted } = useMemo(() => {
     const split = splitQuotedText(text);
     const bodySegments = linkifyText(split.body);
@@ -586,7 +593,12 @@ const PlainTextMessageBody = ({ text }: { text: string }) => {
   return (
     <>
       <CalendarLinkActions links={calendarLinks} />
-      <div className="py-4 font-sans text-body wrap-break-word whitespace-pre-wrap text-fg">
+      <div
+        className={cn("font-sans wrap-break-word whitespace-pre-wrap text-fg", {
+          "max-w-132 text-body leading-6": focused !== true,
+          "text-body-lg leading-relaxed": focused,
+        })}
+      >
         <p>
           <LinkifiedText segments={body} />
         </p>
@@ -608,6 +620,7 @@ const PlainTextMessageBody = ({ text }: { text: string }) => {
 };
 
 const EmailMessageBody = ({
+  focused,
   html,
   text,
   inlineImages,
@@ -615,6 +628,7 @@ const EmailMessageBody = ({
   mailboxId,
   messageId,
 }: {
+  focused?: boolean;
   html: string;
   text?: string;
   inlineImages: MessageListItem["inlineImages"];
@@ -631,7 +645,9 @@ const EmailMessageBody = ({
     [html, text, shouldLoadImages]
   );
   if (rendered.kind === "text") {
-    return <PlainTextMessageBody text={text || "No content."} />;
+    return (
+      <PlainTextMessageBody focused={focused} text={text || "No content."} />
+    );
   }
   return (
     <HtmlMessageBodyContent
@@ -649,6 +665,7 @@ const EmailMessageBody = ({
 };
 
 export const MessageBody = ({
+  focused,
   bodyLoadState,
   loadExternalImages,
   mailboxId,
@@ -699,11 +716,17 @@ export const MessageBody = ({
   }
 
   if (!htmlBody) {
-    return <PlainTextMessageBody text={fallbackText || "No content."} />;
+    return (
+      <PlainTextMessageBody
+        focused={focused}
+        text={fallbackText || "No content."}
+      />
+    );
   }
 
   return (
     <EmailMessageBody
+      focused={focused}
       html={htmlBody}
       inlineImages={message.inlineImages}
       key={`${mailboxId}:${message.id}`}

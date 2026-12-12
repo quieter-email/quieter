@@ -1,6 +1,9 @@
 "use client";
 
-import { ArrowRight01Icon } from "@hugeicons/core-free-icons";
+import {
+  ArrowDown01Icon,
+  MoreHorizontalIcon,
+} from "@hugeicons/core-free-icons";
 import { Icon } from "@quieter/ui/icon";
 import { Popover, PopoverContent, PopoverTrigger } from "@quieter/ui/popover";
 import {
@@ -13,7 +16,7 @@ import type { ReactNode } from "react";
 
 import { groupSidebarEntries } from "../domain/sidebar-preferences";
 import type { SidebarItemLayout } from "../domain/sidebar-preferences";
-import { SidebarNavItem } from "./sidebar-nav-item";
+import { SidebarMode, SidebarNavItem } from "./sidebar-nav-item";
 
 export const SidebarCustomizeMotionContext = createContext(false);
 
@@ -26,22 +29,26 @@ export const SidebarSectionItems = <T extends { id: string }>({
   layout,
   renderItem,
   sectionLabel,
+  separateAfter,
 }: {
   items: readonly T[];
   layout: SidebarItemLayout;
   renderItem: (item: T) => ReactNode;
   sectionLabel: string;
+  separateAfter?: string;
 }) => {
   const [moreOpen, setMoreOpen] = useState(false);
   const customizing = use(SidebarCustomizeMotionContext);
   const reducedMotion = useReducedMotion() === true;
   const animateVisibility = customizing && !reducedMotion;
   const { primary, secondary } = groupSidebarEntries(items, layout);
+  const mode = use(SidebarMode);
 
   return (
     <AnimatePresence initial={false} mode="popLayout">
       {primary.map((item) => (
         <m.div
+          className="flow-root"
           animate={visibleRow}
           exit={animateVisibility ? hiddenRow : undefined}
           initial={animateVisibility ? hiddenRow : false}
@@ -50,10 +57,17 @@ export const SidebarSectionItems = <T extends { id: string }>({
           transition={rowTransition}
         >
           {renderItem(item)}
+          {item.id === separateAfter &&
+            (mode === "rail" || mode === "preview" ? (
+              <div className="mx-auto my-3 h-px w-5 bg-fg/10" />
+            ) : (
+              <div className="h-3.5" />
+            ))}
         </m.div>
       ))}
       {secondary.length > 0 && (
         <m.div
+          className="flow-root"
           animate={visibleRow}
           exit={animateVisibility ? hiddenRow : undefined}
           initial={animateVisibility ? hiddenRow : false}
@@ -66,15 +80,19 @@ export const SidebarSectionItems = <T extends { id: string }>({
               aria-label={`More in ${sectionLabel}`}
               className="group/sidebar-more"
               data-sidebar-more=""
+              entry={{
+                icon: MoreHorizontalIcon,
+                label: `More in ${sectionLabel}`,
+              }}
               render={<PopoverTrigger />}
             >
+              More
               <Icon
                 aria-hidden
-                className="group-data-popup-open/sidebar-more:rotate-90"
-                icon={ArrowRight01Icon}
-                tone="default"
+                className="group-data-popup-open/sidebar-more:rotate-180"
+                icon={ArrowDown01Icon}
+                tone="muted"
               />
-              More
             </SidebarNavItem>
             <PopoverContent
               align="start"
@@ -102,9 +120,11 @@ export const SidebarSectionItems = <T extends { id: string }>({
               scrollable
               size="compact"
             >
-              {secondary.map((item) => (
-                <Fragment key={item.id}>{renderItem(item)}</Fragment>
-              ))}
+              <SidebarMode value="standard">
+                {secondary.map((item) => (
+                  <Fragment key={item.id}>{renderItem(item)}</Fragment>
+                ))}
+              </SidebarMode>
             </PopoverContent>
           </Popover>
         </m.div>

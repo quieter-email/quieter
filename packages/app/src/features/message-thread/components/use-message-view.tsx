@@ -1,6 +1,5 @@
 "use client";
 
-import { findLinkedDraftForMessage } from "@quieter/app/features/compose/domain/compose-actions";
 import type { MailboxPendingActions } from "@quieter/app/features/mailbox/components/mailbox-action-handlers";
 import type { MessageBodyLoadState } from "@quieter/app/features/message-thread/components/message-body";
 import { ApiSourceAction } from "@quieter/app/features/message-thread/components/message-inspector-panel";
@@ -329,22 +328,12 @@ export const useMessageViewData = ({
   const threadIsUnread = visibleMessages.some((entry) =>
     isMessageUnread(entry)
   );
-  const isSingleMessageThread = visibleMessages.length === 1;
   const canComposeFromMailbox = mailboxProvider !== "api";
   const { apiSource } = message;
-  const threadAttachments = visibleMessages.flatMap((threadMessage) =>
-    (threadMessage.attachments ?? []).map((attachment) => ({
-      ...attachment,
-      messageId: threadMessage.id,
-    }))
-  );
   const isThreadActionPending = pendingActions.isThreadActionPending(
     message.threadId
   );
   const hotkeyMessage = visibleMessages.at(-1) ?? message;
-  const hotkeyLinkedDraftMessage =
-    findLinkedDraftForMessage(threadMessages, hotkeyMessage) ?? undefined;
-
   const apiSourceAction = (
     <ApiSourceAction
       apiSource={apiSource}
@@ -366,16 +355,15 @@ export const useMessageViewData = ({
     areLabelsPending,
     bodyLoadState,
     canComposeFromMailbox,
+    canOpenQueuedReply:
+      isThreadSuccess && !isThreadPlaceholder && bodyLoadState.kind === "ready",
     currentMessage,
     gmailLabels,
-    hotkeyLinkedDraftMessage,
     hotkeyMessage,
     isBodyRefreshPending,
-    isSingleMessageThread,
     isThreadActionPending,
     refetchThread,
     subject,
-    threadAttachments,
     threadIsUnread,
     threadLabelIds,
     threadMessages,

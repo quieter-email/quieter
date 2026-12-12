@@ -11,10 +11,11 @@ import {
   MailSearch01Icon,
   MinusSignCircleIcon,
   Tag01Icon,
+  Tick01Icon,
   UserGroupIcon,
 } from "@hugeicons/core-free-icons";
 import { MailboxLabelSwatch } from "@quieter/app/features/message-labels/components/mailbox-label-swatch";
-import type { searchFilterOptions } from "@quieter/app/features/message-search/components/message-list-search-filter-options";
+import { searchFilterOptions } from "@quieter/app/features/message-search/components/message-list-search-filter-options";
 import type { SearchFilterRow } from "@quieter/app/features/message-search/components/message-list-search/message-list-search-types";
 import {
   isSearchDateType,
@@ -29,6 +30,7 @@ import type { SearchFilterChip } from "@quieter/app/features/message-search/stat
 import {
   appEaseOut,
   appMotionDuration,
+  getAppPresenceMotion,
 } from "@quieter/app/features/motion/app-motion";
 import type { MailCategory } from "@quieter/mail/data-plane";
 import type { MailboxLabel } from "@quieter/mail/mailbox-organization";
@@ -145,6 +147,65 @@ const formatFilterValue = (filter: SearchFilterChip) => {
   return filter.value;
 };
 
+export const AppliedSearchFilters = ({
+  appliedFilters,
+  onClear,
+  onRemove,
+  userLabels,
+}: {
+  appliedFilters: readonly SearchFilterRow[];
+  onClear: () => void;
+  onRemove: (id: string) => void;
+  userLabels: readonly MailboxLabel[];
+}) => (
+  <div className="flex min-w-0 items-center gap-2">
+    <div className="flex min-w-0 flex-1 items-center overflow-x-auto">
+      {appliedFilters.map(({ filter, id }) => {
+        const option = searchFilterOptions.find(
+          (item) =>
+            item.filter.type === filter.type &&
+            item.filter.value === filter.value
+        );
+        const group = filterGroups.find(({ types }) =>
+          types.includes(filter.type)
+        );
+        const label =
+          filter.type === "label"
+            ? userLabels.find((item) => item.id === filter.value)
+            : undefined;
+        const value = label?.name ?? formatFilterValue(filter);
+        const title = filterRowNames[filter.type];
+        const description =
+          option?.label ??
+          (filter.type === "from" || filter.type === "label"
+            ? value
+            : `${title} ${value}`);
+        const text =
+          filter.negated === true ? `Not ${description}` : description;
+        return (
+          <Button
+            aria-label={`Remove ${title} filter, ${text}`}
+            className="max-w-full"
+            key={id}
+            onClick={() => {
+              onRemove(id);
+            }}
+            size="xs"
+            variant="ghost"
+          >
+            <Icon icon={option?.icon ?? group?.icon ?? FileAttachmentIcon} />
+            <span className="truncate">{text}</span>
+            <Icon icon={Cancel01Icon} />
+          </Button>
+        );
+      })}
+    </div>
+    <Button onClick={onClear} size="xs" variant="ghost">
+      Clear all
+    </Button>
+  </div>
+);
+
 const FilterLayoutRegion = ({
   children,
   className,
@@ -199,6 +260,7 @@ const FilterMenuRow = ({
           {hint}
         </span>
       )}
+      {pressed === true && <Icon aria-hidden icon={Tick01Icon} size={14} />}
       {expanded !== undefined && (
         <m.span
           animate={{ rotate: expanded ? 90 : 0 }}
@@ -231,6 +293,7 @@ type FilterRowProps = {
   onRemove?: () => void;
   onReset?: () => void;
   onUpdate?: (filter: SearchFilterChip) => void;
+  pending?: boolean;
   removed?: boolean;
 };
 
@@ -249,6 +312,7 @@ const FilterRow = ({
   onRemove,
   onReset,
   onUpdate,
+  pending = false,
   removed = false,
 }: FilterRowProps) => {
   const rowRef = useRef<HTMLDivElement>(null);
@@ -278,6 +342,11 @@ const FilterRow = ({
     editing && isSearchDateType(filter.type) && onUpdate !== undefined;
   const isRelativeDate =
     filter.type === "older_than" || filter.type === "newer_than";
+  const isAttachment =
+    filter.type === "has" &&
+    filter.value === "attachment" &&
+    !isNegated &&
+    !removed;
   const rowName = editingDate || isRelativeDate ? "Date" : title;
   const rowTitle = (
     <span
@@ -287,11 +356,13 @@ const FilterRow = ({
       })}
     >
       <span className="grid size-3.5 place-items-center">{icon}</span>
-      <span className="w-13 whitespace-nowrap text-muted-fg">{rowName}</span>
+      <span className="whitespace-nowrap text-muted-fg">
+        {isAttachment ? "Has attachment" : rowName}
+      </span>
     </span>
   );
-  const rowValue = (
-    <span className="min-w-0 flex-1 wrap-anywhere">
+  const rowValue = !isAttachment && (
+    <span className="min-w-0 flex-1 text-end wrap-anywhere">
       {removed && <span className="text-muted-fg">Remove </span>}
       {isNegated && <span className="text-muted-fg">Not </span>}
       {isRelativeDate && <span className="text-muted-fg">{title} </span>}
@@ -358,6 +429,7 @@ const FilterRow = ({
     <div
       className={cn("min-w-0 rounded-md", {
         "bg-popover-highlight": editing,
+        "bg-warning/5": pending && !editing,
       })}
       data-search-row-id={id}
       ref={rowRef}
@@ -501,6 +573,8 @@ const MessageListSearchDropdownContent = ({
   searchScopeLabel,
   userLabels,
 }: Omit<MessageListSearchDropdownProps, "isOpen">) => {
+  const isPresent = useIsPresent();
+  const reducedMotion = useReducedMotion();
   const hasFolderFilter =
     onSelectFolder !== undefined && searchFolder !== undefined;
   const [expandedGroup, setExpandedGroup] = useState<string | null>(null);
@@ -539,7 +613,7 @@ const MessageListSearchDropdownContent = ({
   const pendingRows = pendingFilters.filter(
     (row) => row.id !== editingFilterId || !appliedById.has(row.id)
   );
-  const hasChanges = pendingFilters.length + removedFilters.length > 0;
+  const pendingCount = pendingFilters.length + removedFilters.length;
 
   const restoreRowFocus = (rowId?: string) => {
     requestAnimationFrame(() => {
@@ -630,6 +704,7 @@ const MessageListSearchDropdownContent = ({
               }
             : undefined
         }
+        pending={state === "pending" || state === "removing"}
         removed={state === "removing"}
       />
     );
@@ -678,23 +753,21 @@ const MessageListSearchDropdownContent = ({
 
   return (
     <MotionPopupMenuSurface
-      animate={{ opacity: 1, y: 0 }}
+      {...getAppPresenceMotion({ reducedMotion })}
+      inert={!isPresent}
       aria-label="Search filters"
-      className="absolute start-0 top-full z-30 mt-2 flex max-h-[calc(100dvh-6rem-env(safe-area-inset-top)-env(safe-area-inset-bottom))] w-[100cqw] flex-col overflow-hidden @lg:start-auto @lg:end-0 @lg:w-90"
+      className="absolute start-0 top-full z-30 mt-2 flex max-h-[calc(100dvh-6rem-env(safe-area-inset-top)-env(safe-area-inset-bottom))] w-full flex-col overflow-hidden @lg:start-auto @lg:end-0 @lg:w-90"
       data-blocking-overlay=""
       data-search-dropdown-content={id}
-      exit={{ opacity: 0, y: -4 }}
       id={id}
-      initial={{ opacity: 0, y: -4 }}
       onKeyDown={handleKeyDown}
       ref={popupRef}
       // oxlint-disable-next-line jsx-a11y/prefer-tag-over-role -- The shared popup stays nonmodal and anchored.
       role="dialog"
-      transition={{ duration: 0.1, ease: "easeOut" }}
     >
       <div className="min-h-0 flex-1 overflow-x-hidden overflow-y-auto overscroll-contain">
         {onSelectFolder !== undefined && (
-          <div>
+          <div className="mb-1.5 border-b border-fg/10 pb-1.5">
             <FilterMenuRow
               expanded={folderExpanded}
               hint={searchScopeLabel}
@@ -777,7 +850,12 @@ const MessageListSearchDropdownContent = ({
                     appliedFilters.length > 0,
                 })}
               >
-                <PopupMenuGroupLabel>Not applied yet</PopupMenuGroupLabel>
+                <PopupMenuGroupLabel>
+                  <span className="text-warning">
+                    {pendingCount} pending{" "}
+                    {pendingCount === 1 ? "filter" : "filters"}
+                  </span>
+                </PopupMenuGroupLabel>
               </div>
             </FilterLayoutRegion>
           )}
@@ -792,7 +870,9 @@ const MessageListSearchDropdownContent = ({
           labelsErrorMessage) && (
           <div>
             <AnimatePresence initial={false}>
-              {(appliedFilters.length > 0 || hasChanges) && (
+              {(appliedFilters.length > 0 ||
+                hasFolderFilter ||
+                pendingCount > 0) && (
                 <FilterLayoutRegion>
                   <div className="mt-1.5 border-t border-fg/10 pt-1.5" />
                 </FilterLayoutRegion>
@@ -949,19 +1029,13 @@ const MessageListSearchDropdownContent = ({
           </div>
         )}
       </div>
-      <AnimatePresence initial={false}>
-        {hasChanges && (
-          <FilterLayoutRegion className="shrink-0">
-            <div className="mt-1.5 border-t border-fg/10 pt-1.5">
-              <ActionFooter>
-                <Button onClick={onRunSearch} size="sm">
-                  Search
-                </Button>
-              </ActionFooter>
-            </div>
-          </FilterLayoutRegion>
-        )}
-      </AnimatePresence>
+      <div className="mt-1.5 shrink-0">
+        <ActionFooter>
+          <Button onClick={onRunSearch} size="sm">
+            Search
+          </Button>
+        </ActionFooter>
+      </div>
     </MotionPopupMenuSurface>
   );
 };

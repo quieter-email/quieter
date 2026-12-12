@@ -7,6 +7,9 @@ import { useMessageListSearchController } from "@quieter/app/features/message-se
 export const MessageListSearch = (props: MessageListSearchProps) => (
   <MessageListSearchView
     controller={useMessageListSearchController(props)}
+    heading={props.heading}
+    resultCount={props.resultCount}
     toolbarActions={props.toolbarActions}
+    wide={props.wide}
   />
 );
