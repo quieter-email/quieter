@@ -54,12 +54,13 @@ import { Icon } from "@quieter/ui/icon";
 import { IconButtonTooltip } from "@quieter/ui/icon-button-tooltip";
 import { reorderLayoutTransition } from "@quieter/ui/reorder-motion";
 import {
+  sidebarLabelMotionClassName,
   WorkspaceSidebar,
   WorkspaceSidebarButton,
 } from "@quieter/ui/workspace-sidebar";
 import { useQueryClient } from "@tanstack/react-query";
 import { LayoutGroup, LazyMotion, domMax, m } from "motion/react";
-import { use, useCallback, useState } from "react";
+import { use, useCallback, useRef, useState } from "react";
 import type { ReactNode } from "react";
 
 import {
@@ -590,7 +591,7 @@ const SidebarInboxSection = ({
       type="button"
     >
       <Icon icon={Edit01Icon} />
-      {!rail && "Compose"}
+      {!rail && <span className={sidebarLabelMotionClassName}>Compose</span>}
       {!rail &&
       embedded !== true &&
       selectedMailboxProvider !== "api" &&
@@ -601,21 +602,24 @@ const SidebarInboxSection = ({
   );
   return (
     <>
-      <div
-        className={cn({
-          "mt-2": mode === "expanded",
-          "mt-3 p-1": mode === "standard",
-          "mt-4 flex justify-center": rail || mode === "preview",
-        })}
-      >
-        {rail ? (
-          <IconButtonTooltip label="Compose">{compose}</IconButtonTooltip>
-        ) : (
-          compose
-        )}
-      </div>
       <LazyMotion features={domMax}>
         <LayoutGroup>
+          <m.div
+            className={cn({
+              "justify-center": rail,
+              "mt-2": mode === "expanded",
+              "mt-3 p-1": mode === "standard",
+              "mt-4 flex": rail || mode === "preview",
+            })}
+            layout="position"
+            transition={reorderLayoutTransition}
+          >
+            {rail ? (
+              <IconButtonTooltip label="Compose">{compose}</IconButtonTooltip>
+            ) : (
+              compose
+            )}
+          </m.div>
           <SidebarCustomizeMotionContext value={customizing}>
             <m.div
               className={cn("relative min-h-0 flex-1 overflow-y-auto", {
@@ -631,6 +635,11 @@ const SidebarInboxSection = ({
               ).map((section) => (
                 <m.div
                   key={section.id}
+                  className={cn({
+                    [sidebarLabelMotionClassName]:
+                      section.orderKey !== SIDEBAR_MAIL &&
+                      section.id !== "calendar",
+                  })}
                   hidden={
                     rail &&
                     section.orderKey !== SIDEBAR_MAIL &&
@@ -731,19 +740,30 @@ const SidebarContent = ({
     onRequestClose?.();
   };
 
+  const toggleRef = useRef<HTMLButtonElement>(null);
   const toggleLabel = collapsed ? "Expand sidebar" : "Collapse sidebar";
   const toggle = onToggleSidebar && (
-    <IconButtonTooltip label={toggleLabel}>
-      <Button
-        aria-label={toggleLabel}
-        aria-expanded={!collapsed}
-        onClick={onToggleSidebar}
-        size={stacked ? "icon" : "icon-sm"}
-        variant="ghost"
-      >
-        <Icon aria-hidden icon={SidebarLeftIcon} />
-      </Button>
-    </IconButtonTooltip>
+    <div className="shrink-0 transition-opacity duration-(--app-motion-duration-feedback) motion-reduce:transition-none motion-safe:starting:opacity-0">
+      <IconButtonTooltip label={toggleLabel}>
+        <Button
+          aria-label={toggleLabel}
+          aria-expanded={!collapsed}
+          ref={toggleRef}
+          onClick={(event) => {
+            onToggleSidebar();
+            if (event.detail === 0) {
+              requestAnimationFrame(() =>
+                toggleRef.current?.focus({ preventScroll: true })
+              );
+            }
+          }}
+          size={stacked ? "icon" : "icon-sm"}
+          variant="ghost"
+        >
+          <Icon aria-hidden icon={SidebarLeftIcon} />
+        </Button>
+      </IconButtonTooltip>
+    </div>
   );
   return (
     <SidebarContextActions.Provider value={handleCustomize}>

@@ -48,7 +48,10 @@ import {
   reorderAnimation,
   reorderTransition,
 } from "@quieter/ui/reorder-motion";
-import { WorkspaceSidebarButton } from "@quieter/ui/workspace-sidebar";
+import {
+  sidebarLabelMotionClassName,
+  WorkspaceSidebarButton,
+} from "@quieter/ui/workspace-sidebar";
 import { useQueryClient } from "@tanstack/react-query";
 import { Link, useRouter } from "@tanstack/react-router";
 import { animate, m, useMotionValue, useReducedMotion } from "motion/react";
@@ -1011,7 +1014,7 @@ export const MailboxSwitcherDropdown = ({
             ?.segment.toUpperCase()}
         </span>
       ) : (
-        <div className="min-w-0 flex-1">
+        <div className={cn("min-w-0 flex-1", sidebarLabelMotionClassName)}>
           <div className="flex items-center gap-1.5">
             <p
               className={cn("truncate font-medium text-fg", {

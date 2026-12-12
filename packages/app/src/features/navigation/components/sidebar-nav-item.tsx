@@ -10,7 +10,10 @@ import { Icon } from "@quieter/ui/icon";
 import type { IconProps } from "@quieter/ui/icon";
 import { IconButtonTooltip } from "@quieter/ui/icon-button-tooltip";
 import type { DesktopSidebarMode } from "@quieter/ui/workspace-sidebar";
-import { WorkspaceSidebarButton } from "@quieter/ui/workspace-sidebar";
+import {
+  sidebarLabelMotionClassName,
+  WorkspaceSidebarButton,
+} from "@quieter/ui/workspace-sidebar";
 import { Link } from "@tanstack/react-router";
 import { createContext, use } from "react";
 import type { MouseEventHandler, ReactNode } from "react";
@@ -106,7 +109,18 @@ export const SidebarNavItem = ({
             tone={mode === "standard" ? "default" : "muted"}
           />
         )}
-        {children}
+        {entry && mode !== "standard" ? (
+          <span
+            className={cn(
+              "flex min-w-0 flex-1 items-center gap-2.5",
+              sidebarLabelMotionClassName
+            )}
+          >
+            {children}
+          </span>
+        ) : (
+          children
+        )}
       </WorkspaceSidebarButton>
       {trailing}
     </div>

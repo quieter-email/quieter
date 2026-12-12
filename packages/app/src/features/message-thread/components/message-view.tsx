@@ -87,7 +87,13 @@ import { Separator } from "@quieter/ui/separator";
 import { Text } from "@quieter/ui/text";
 import { toast } from "@quieter/ui/toast";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { AnimatePresence, LazyMotion, domMax, m } from "motion/react";
+import {
+  AnimatePresence,
+  LazyMotion,
+  domMax,
+  m,
+  useReducedMotion,
+} from "motion/react";
 import {
   lazy,
   Suspense,
@@ -137,6 +143,7 @@ type MessageViewContentProps = MessageViewProps &
 
 const MessageViewContent = (props: MessageViewContentProps) => {
   const mobileDoneAction = useMobileDoneActionForViewport();
+  const reducedMotion = useReducedMotion() === true;
   // Frozen when opened, because the cache can gain the schedule mid-attempt.
   const [snoozeDialog, setSnoozeDialog] = useState<{
     action: MailSnoozeAction;
@@ -1217,11 +1224,20 @@ const MessageViewContent = (props: MessageViewContentProps) => {
                 Checking for scheduled replies…
               </output>
             ) : null}
+            {showInlineCompose && !focused && !replyQueue && (
+              <div
+                aria-hidden
+                className={cn(
+                  // oxlint-disable-next-line shadcn/no-arbitrary-values -- Only the unused space above the composer should animate.
+                  "shrink-0 basis-0 duration-(--app-motion-duration-layout) ease-(--app-motion-ease-out) motion-safe:transition-[flex-grow]",
+                  { grow: !inlineDraft }
+                )}
+              />
+            )}
             {showInlineCompose ? (
               <div
                 className={cn("pt-6", {
-                  "-mx-1 mt-auto @2xl:-mx-2":
-                    !inlineDraft && !focused && !replyQueue,
+                  "-mx-1 @2xl:-mx-2": !inlineDraft && !focused && !replyQueue,
                   "pt-9": focused,
                   relative: replyQueue,
                 })}
@@ -1233,11 +1249,17 @@ const MessageViewContent = (props: MessageViewContentProps) => {
                         animate={{ height: "auto", opacity: 1 }}
                         className="overflow-hidden"
                         data-inline-compose-host
-                        exit={{ height: 0, opacity: 0 }}
-                        initial={{
-                          height: INLINE_REPLY_BAR_HEIGHT,
-                          opacity: 0,
-                        }}
+                        exit={
+                          reducedMotion ? undefined : { height: 0, opacity: 0 }
+                        }
+                        initial={
+                          reducedMotion
+                            ? false
+                            : {
+                                height: INLINE_REPLY_BAR_HEIGHT,
+                                opacity: 0,
+                              }
+                        }
                         key="inline-compose"
                         ref={inlineComposerRef}
                         transition={{
@@ -1247,7 +1269,7 @@ const MessageViewContent = (props: MessageViewContentProps) => {
                       >
                         <Suspense
                           fallback={
-                            <ComposerEditorFrame className="min-h-64">
+                            <ComposerEditorFrame className="min-h-42">
                               <output
                                 aria-live="polite"
                                 className="grid flex-1 place-items-center text-body-sm text-muted-fg"
@@ -1285,7 +1307,11 @@ const MessageViewContent = (props: MessageViewContentProps) => {
                         exit={{ opacity: 0 }}
                         initial={{ opacity: 0 }}
                         key="inline-reply-bar"
-                        transition={inlineComposeFadeTransition}
+                        transition={
+                          reducedMotion
+                            ? { duration: 0 }
+                            : inlineComposeFadeTransition
+                        }
                       >
                         <ComposerActionBar>
                           <Button

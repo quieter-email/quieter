@@ -28,9 +28,11 @@ import {
 } from "@quieter/ui/dropdown-menu";
 import { Icon } from "@quieter/ui/icon";
 import { IconButtonTooltip } from "@quieter/ui/icon-button-tooltip";
+import { reorderLayoutTransition } from "@quieter/ui/reorder-motion";
 import { useQueryClient } from "@tanstack/react-query";
 import { Link, useLocation, useRouter } from "@tanstack/react-router";
-import type { ReactNode } from "react";
+import { m } from "motion/react";
+import type { ReactElement } from "react";
 import { use, useState } from "react";
 
 import { SidebarContextMenu } from "./sidebar-context-menu";
@@ -151,7 +153,7 @@ export const SidebarFooterLinks = ({
 }: {
   onRequestClose?: () => void;
   onCustomize?: () => void;
-  expand?: ReactNode;
+  expand?: ReactElement;
 }) => {
   const mode = use(SidebarMode);
   const stacked = mode === "rail" || mode === "preview";
@@ -167,7 +169,7 @@ export const SidebarFooterLinks = ({
     });
   };
   const settings = (
-    <SidebarContextMenu className="min-w-0 flex-1">
+    <SidebarContextMenu>
       <SidebarNavItem
         entry={{ icon: Settings01Icon, label: "Settings" }}
         onClick={onRequestClose}
@@ -196,6 +198,18 @@ export const SidebarFooterLinks = ({
     </IconButtonTooltip>
   );
   const help = <SidebarHelpMenu onRequestClose={onRequestClose} />;
+  const items = stacked
+    ? [
+        { id: "help", node: help },
+        { id: "expand", node: expand },
+        { id: "customize", node: customize },
+        { id: "settings", node: settings },
+      ]
+    : [
+        { id: "settings", node: settings },
+        { id: "customize", node: customize },
+        { id: "help", node: help },
+      ];
   return (
     <div
       className={cn("flex gap-1", {
@@ -203,19 +217,17 @@ export const SidebarFooterLinks = ({
         "items-center": !stacked,
       })}
     >
-      {stacked ? (
-        <>
-          {help}
-          {expand}
-          {customize}
-          {settings}
-        </>
-      ) : (
-        <>
-          {settings}
-          {customize}
-          {help}
-        </>
+      {items.map(({ id, node }) =>
+        node === undefined ? null : (
+          <m.div
+            className={cn({ "min-w-0 flex-1": id === "settings" })}
+            key={id}
+            layout="position"
+            transition={reorderLayoutTransition}
+          >
+            {node}
+          </m.div>
+        )
       )}
     </div>
   );

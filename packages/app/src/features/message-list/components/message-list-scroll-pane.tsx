@@ -424,8 +424,9 @@ export const MessageListScrollPane = ({
         }
       }
       const layout = element.closest("[data-workspace-dock-main]");
-      const animation = layout
-        ?.getAnimations()
+      const rail = layout?.querySelector("[data-workspace-rail]");
+      const animation = [layout, rail]
+        .flatMap((node) => node?.getAnimations() ?? [])
         .find(
           (candidate) =>
             candidate instanceof CSSTransition &&

@@ -11,6 +11,9 @@ import type { ButtonProps } from "./button";
 
 export type DesktopSidebarMode = "expanded" | "preview" | "rail";
 
+export const sidebarLabelMotionClassName =
+  "transition-opacity duration-(--app-motion-duration-feedback) ease-(--app-motion-ease-out) group-data-[workspace-rail=rail]/rail:opacity-0 motion-reduce:transition-none motion-safe:starting:opacity-0";
+
 const primarySizes = {
   expanded: "sm",
   preview: "default",
@@ -44,6 +47,12 @@ export const WorkspaceSidebarButton = ({
           "gap-2.5 rounded-sm px-2.25 text-micro font-normal text-fg":
             treatment === "navigation" && compact,
           "gap-3 px-3": treatment === "navigation" && mode === "standard",
+          // oxlint-disable-next-line shadcn/no-arbitrary-values -- Keep both ends of the button inset while the panel reveals its full-width content.
+          "max-w-[calc(100cqi-7*var(--spacing))]":
+            treatment === "primary" && mode === "expanded",
+          // oxlint-disable-next-line shadcn/no-arbitrary-values -- The rail has one extra spacing unit of combined horizontal padding.
+          "max-w-[calc(100cqi-8*var(--spacing))]":
+            treatment === "primary" && mode === "preview",
           "px-2.25 py-0 text-left":
             treatment === "switcher" && mode === "preview",
           "px-2.25 py-1.5 text-left":
@@ -52,10 +61,10 @@ export const WorkspaceSidebarButton = ({
             treatment === "navigation" && mode !== "rail",
           "relative z-10 w-full min-w-0 rounded-md hover:bg-transparent hover:text-fg active:scale-100":
             treatment === "switcher",
+          "w-full justify-start overflow-clip rounded-sm px-2.5 text-micro font-normal":
+            treatment === "primary" && compact,
           "w-full justify-start px-4":
             treatment === "primary" && mode === "standard",
-          "w-full justify-start rounded-sm px-2.5 text-micro font-normal":
-            treatment === "primary" && compact,
         },
         className
       )}
@@ -96,6 +105,8 @@ type SidebarRail = {
   onResize: (width: number) => void;
 };
 
+const openSidebarPopup =
+  "[data-popup-open], [aria-haspopup][aria-expanded=true]";
 const defaultWidth = 222;
 const minWidth = 200;
 const maxWidth = 360;
@@ -116,12 +127,23 @@ const ResizableSidebar = ({
   const [drag, setDrag] = useState<{ start: number; width: number } | null>(
     null
   );
+  const panel = useRef<HTMLDivElement>(null);
   const expandedWidth = Math.max(minWidth, Math.min(maxWidth, width));
   if (preview && !collapsed) {
     setPreview(false);
   }
-  const rail = collapsed && !preview;
-  const expandedMode = preview ? "preview" : "expanded";
+  let mode: DesktopSidebarMode = "expanded";
+  if (collapsed) {
+    mode = preview ? "preview" : "rail";
+  }
+  const [modeChange, setModeChange] = useState({ from: mode, to: mode });
+  if (modeChange.to !== mode) {
+    setModeChange({ from: modeChange.to, to: mode });
+  }
+  // Preview keeps the icons aligned with the rail while the labels fade out.
+  const contentMode =
+    mode === "rail" && modeChange.from !== "rail" ? "preview" : mode;
+  const layered = mode === "preview" || modeChange.from === "preview";
   const sidebarStyle: CSSProperties & { "--sidebar-width": string } = {
     "--sidebar-width": `${drag?.width ?? expandedWidth}px`,
   };
@@ -137,38 +159,74 @@ const ResizableSidebar = ({
   );
 
   useEffect((): (() => void) | undefined => {
+    if (modeChange.from === modeChange.to) {
+      return undefined;
+    }
+    let active = true;
+    const settle = async () => {
+      const transitions = [sidebar.current, panel.current].flatMap(
+        (node) => node?.getAnimations() ?? []
+      );
+      await Promise.allSettled(
+        transitions.map(async (animation) => await animation.finished)
+      );
+      if (active) {
+        setModeChange({ from: modeChange.to, to: modeChange.to });
+      }
+    };
+    void settle();
+    return () => {
+      active = false;
+    };
+  }, [modeChange]);
+
+  useEffect((): (() => void) | undefined => {
     const node = sidebar.current;
     if (!node || !preview) {
       return undefined;
     }
     const settle = () => {
-      if (
-        !node.matches(":hover") &&
-        !node.querySelector(
-          "[data-popup-open], [aria-haspopup][aria-expanded=true]"
-        )
-      ) {
+      if (!node.matches(":hover") && !node.querySelector(openSidebarPopup)) {
         setPreview(false);
       }
     };
+    const dismiss = (event: KeyboardEvent) => {
+      if (
+        event.key === "Escape" &&
+        !event.defaultPrevented &&
+        !event.isComposing &&
+        (event.target === document.body ||
+          (event.target instanceof Node && node.contains(event.target))) &&
+        !node.querySelector(openSidebarPopup)
+      ) {
+        event.preventDefault();
+        setPreview(false);
+      }
+    };
+    document.addEventListener("keydown", dismiss);
     const observer = new MutationObserver(settle);
     observer.observe(node, {
       attributeFilter: ["data-popup-open", "aria-expanded"],
       subtree: true,
     });
     return () => {
+      document.removeEventListener("keydown", dismiss);
       observer.disconnect();
     };
   }, [preview]);
 
   return (
-    // oxlint-disable-next-line jsx-a11y/no-noninteractive-element-interactions -- Escape dismisses the rail preview from any focused descendant.
     <aside
       aria-label={label}
-      className={cn("relative hidden h-full shrink-0 text-fg lg:flex", {
-        "w-(--sidebar-width)": !collapsed,
-        "w-16": collapsed,
-      })}
+      className={cn(
+        "group/rail relative hidden h-full shrink-0 text-fg transition-[width] duration-(--app-motion-duration-layout) ease-(--app-motion-ease-out) motion-reduce:transition-none lg:flex",
+        {
+          "transition-none": drag !== null,
+          "w-(--sidebar-width)": !collapsed,
+          "w-16": collapsed,
+        }
+      )}
+      data-workspace-rail={mode}
       style={sidebarStyle}
       onPointerEnter={(event) => {
         if (collapsed && event.pointerType === "mouse") {
@@ -182,28 +240,32 @@ const ResizableSidebar = ({
       }}
       ref={sidebar}
       onPointerLeave={(event) => {
-        if (
-          !event.currentTarget.querySelector(
-            "[data-popup-open], [aria-haspopup][aria-expanded=true]"
-          )
-        ) {
-          cancelPreview();
-        }
-      }}
-      onKeyDown={(event) => {
-        if (event.key === "Escape" && !event.defaultPrevented) {
+        if (!event.currentTarget.querySelector(openSidebarPopup)) {
           cancelPreview();
         }
       }}
     >
       <div
-        className={cn("relative flex h-full shrink-0 flex-col", {
-          "w-(--sidebar-width)": !rail,
-          "w-full": rail,
-          "z-30 bg-canvas shadow-elevation": collapsed && preview,
-        })}
+        className={cn(
+          "@container relative h-full shrink-0 overflow-hidden transition-[width,box-shadow] duration-(--app-motion-duration-layout) ease-(--app-motion-ease-out) motion-reduce:transition-none",
+          {
+            "shadow-elevation": mode === "preview",
+            "transition-none": drag !== null,
+            "w-(--sidebar-width)": mode !== "rail",
+            "w-16": mode === "rail",
+            "z-30 bg-canvas": layered,
+          }
+        )}
+        ref={panel}
       >
-        {children(undefined, rail ? "rail" : expandedMode)}
+        <div
+          className={cn("flex h-full flex-col", {
+            "w-(--sidebar-width)": contentMode !== "rail",
+            "w-16": contentMode === "rail",
+          })}
+        >
+          {children(undefined, contentMode)}
+        </div>
       </div>
       {!collapsed && (
         <div

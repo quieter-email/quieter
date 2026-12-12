@@ -162,6 +162,7 @@
     "./features/message-thread/components/use-message-view": "./src/features/message-thread/components/use-message-view.tsx",
     "./features/message-thread/domain/mail-html": "./src/features/message-thread/domain/mail-html.ts",
     "./features/motion/app-motion": "./src/features/motion/app-motion.ts",
+    "./features/motion/mail-layout-region": "./src/features/motion/mail-layout-region.tsx",
     "./features/navigation/components/mail-sidebar": "./src/features/navigation/components/mail-sidebar.tsx",
     "./features/navigation/components/mailbox-organizer": "./src/features/navigation/components/mailbox-organizer.tsx",
     "./features/navigation/components/mailbox-organizer-state": "./src/features/navigation/components/mailbox-organizer-state.tsx",

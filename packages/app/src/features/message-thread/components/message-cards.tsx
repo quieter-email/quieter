@@ -28,6 +28,7 @@ import {
 } from "@quieter/app/features/message-thread/components/message-unsubscribe";
 import type { MessageUnsubscribeTarget } from "@quieter/app/features/message-thread/components/message-unsubscribe";
 import type { MessageViewProps } from "@quieter/app/features/message-thread/components/message-view-types";
+import { MailLayoutRegion } from "@quieter/app/features/motion/mail-layout-region";
 import { CopyVerificationCode } from "@quieter/app/features/verification-codes/components/copy-verification-code";
 import { toastError } from "@quieter/app/lib/error-toast";
 import {
@@ -53,6 +54,7 @@ import type { TimeFormat } from "@quieter/ui/date-time-preferences";
 import { Icon } from "@quieter/ui/icon";
 import { IconButtonTooltip } from "@quieter/ui/icon-button-tooltip";
 import { TooltipGroup } from "@quieter/ui/tooltip";
+import { AnimatePresence } from "motion/react";
 import { memo, useCallback, useMemo, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import { flushSync } from "react-dom";
@@ -484,7 +486,7 @@ const ThreadMessageBody = ({
       aria-hidden={!expanded}
       inert={!expanded}
       // oxlint-disable-next-line shadcn/no-arbitrary-values -- Grid-rows collapse animation needs the exact property.
-      className="grid overflow-hidden transition-[grid-template-rows] duration-(--app-motion-duration-layout) ease-(--app-motion-ease-in-out) motion-reduce:transition-none"
+      className="grid overflow-hidden transition-[grid-template-rows] duration-(--app-motion-duration-layout) ease-(--app-motion-ease-out) motion-reduce:transition-none"
       data-conversation-expansion
       style={{
         // oxlint-disable-next-line shadcn/no-inline-styles -- Collapse animation is driven by measured state.
@@ -595,9 +597,13 @@ const ThreadMessageCardItem = ({
   };
   return (
     <section
-      className={cn("group/message transition-colors duration-200", {
-        "mt-6 mb-6 first:mt-0 last:mb-0": expanded,
-      })}
+      className={cn(
+        // oxlint-disable-next-line shadcn/no-arbitrary-values -- Move the margins with the body disclosure.
+        "group/message transition-[margin,background-color] duration-(--app-motion-duration-layout) ease-(--app-motion-ease-out) motion-reduce:transition-none",
+        {
+          "mt-6 mb-6 first:mt-0 last:mb-0": expanded,
+        }
+      )}
       data-conversation-item={message.id}
     >
       <MessageHeaderContent
@@ -847,78 +853,87 @@ export const ThreadMessageList = ({
           scope={navigationScope}
         />
       )}
-      {messages.map((threadMessage) => {
-        const queueTarget = threadMessage.id === queuedMessageId;
-        if (queuedMessageId && !queueTarget && !historyOpen) {
-          return null;
-        }
-        const isExpanded =
-          messages.length === 1 ||
-          queueTarget ||
-          expandedMessageIdSet.has(threadMessage.id);
-        const linkedDraftMessage = findLinkedDraftForMessage(
-          allThreadMessages,
-          threadMessage
-        );
+      <AnimatePresence initial={false}>
+        {messages.map((threadMessage) => {
+          const queueTarget = threadMessage.id === queuedMessageId;
+          if (queuedMessageId && !queueTarget && !historyOpen) {
+            return null;
+          }
+          const isExpanded =
+            messages.length === 1 ||
+            queueTarget ||
+            expandedMessageIdSet.has(threadMessage.id);
+          const linkedDraftMessage = findLinkedDraftForMessage(
+            allThreadMessages,
+            threadMessage
+          );
 
-        return (
-          <ThreadMessageCard
-            mailboxEmail={mailboxEmail}
-            focused={focused}
-            replyQueue={queueTarget}
-            history={
-              queueTarget && messages.length > 1 ? (
-                <Button
-                  aria-expanded={historyOpen}
-                  onClick={() => {
-                    setHistoryOpen(!historyOpen);
-                  }}
-                  size="xs"
-                  variant="ghost"
-                >
-                  {historyOpen ? "Hide" : messages.length - 1}{" "}
-                  {messages.at(-1)?.id === queuedMessageId
-                    ? "earlier"
-                    : "other"}{" "}
-                  {messages.length === 2 ? "message" : "messages"}
-                  <Icon
-                    aria-hidden
-                    icon={ArrowDown01Icon}
-                    className={cn({ "rotate-180": historyOpen })}
-                  />
-                </Button>
-              ) : null
-            }
-            onReply={
-              onReply &&
-              (() => {
-                onReply(threadMessage);
-              })
-            }
-            bodyLoadState={bodyLoadState}
-            expanded={isExpanded}
-            isActionPending={
-              isMessageActionPending
-                ? isMessageActionPending(threadMessage.id)
-                : isActionPending
-            }
-            key={threadMessage.id}
-            linkedDraftMessage={linkedDraftMessage}
-            mailboxId={mailboxId}
-            mailboxProvider={mailboxProvider}
-            message={threadMessage}
-            onComposeDraftRequested={onComposeDraftRequested}
-            onRetry={onRetry}
-            onUnsubscribe={onUnsubscribe}
-            onToggleExpanded={
-              messages.length === 1 || queueTarget
-                ? undefined
-                : toggleMessageExpanded
-            }
-            verificationCode={verificationCodeByMessageId.get(threadMessage.id)}
-          />
-        );
-      })}
+          const card = (
+            <ThreadMessageCard
+              mailboxEmail={mailboxEmail}
+              focused={focused}
+              replyQueue={queueTarget}
+              history={
+                queueTarget && messages.length > 1 ? (
+                  <Button
+                    aria-expanded={historyOpen}
+                    onClick={() => {
+                      setHistoryOpen(!historyOpen);
+                    }}
+                    size="xs"
+                    variant="ghost"
+                  >
+                    {historyOpen ? "Hide" : messages.length - 1}{" "}
+                    {messages.at(-1)?.id === queuedMessageId
+                      ? "earlier"
+                      : "other"}{" "}
+                    {messages.length === 2 ? "message" : "messages"}
+                    <Icon
+                      aria-hidden
+                      icon={ArrowDown01Icon}
+                      className={cn({ "rotate-180": historyOpen })}
+                    />
+                  </Button>
+                ) : null
+              }
+              onReply={
+                onReply &&
+                (() => {
+                  onReply(threadMessage);
+                })
+              }
+              bodyLoadState={bodyLoadState}
+              expanded={isExpanded}
+              isActionPending={
+                isMessageActionPending
+                  ? isMessageActionPending(threadMessage.id)
+                  : isActionPending
+              }
+              key={threadMessage.id}
+              linkedDraftMessage={linkedDraftMessage}
+              mailboxId={mailboxId}
+              mailboxProvider={mailboxProvider}
+              message={threadMessage}
+              onComposeDraftRequested={onComposeDraftRequested}
+              onRetry={onRetry}
+              onUnsubscribe={onUnsubscribe}
+              onToggleExpanded={
+                messages.length === 1 || queueTarget
+                  ? undefined
+                  : toggleMessageExpanded
+              }
+              verificationCode={verificationCodeByMessageId.get(
+                threadMessage.id
+              )}
+            />
+          );
+          return queuedMessageId && !queueTarget ? (
+            <MailLayoutRegion key={threadMessage.id}>{card}</MailLayoutRegion>
+          ) : (
+            card
+          );
+        })}
+      </AnimatePresence>
     </div>
   );
 };

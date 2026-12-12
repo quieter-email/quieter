@@ -11,12 +11,18 @@ import { AssistantSidebarTrigger } from "@quieter/app/features/chat/components/a
 import { ShortcutHint } from "@quieter/app/features/hotkeys/components/shortcut-hint";
 import { MessageListSearchDropdown } from "@quieter/app/features/message-search/components/message-list-search-dropdown";
 import type { MessageListSearchController } from "@quieter/app/features/message-search/components/message-list-search/use-message-list-search-controller";
+import {
+  appMotionDuration,
+  appEaseOut,
+} from "@quieter/app/features/motion/app-motion";
+import { MailLayoutRegion } from "@quieter/app/features/motion/mail-layout-region";
 import { Button } from "@quieter/ui/button";
 import { cn } from "@quieter/ui/cn";
 import { Icon } from "@quieter/ui/icon";
 import { IconButtonTooltip } from "@quieter/ui/icon-button-tooltip";
 import { Input } from "@quieter/ui/input";
 import { InputGroup } from "@quieter/ui/input-group";
+import { AnimatePresence, m, useReducedMotion } from "motion/react";
 import type { ReactNode } from "react";
 
 import { AppliedSearchFilters } from "./applied-search-filters";
@@ -99,6 +105,7 @@ export const MessageListSearchView = ({
     currentState.text.length > 0 ||
     filterCount > 0 ||
     draftFilters.length > 0;
+  const reducedMotion = useReducedMotion() === true;
   const expanded =
     isSearchOpen ||
     (hasSearch &&
@@ -116,225 +123,240 @@ export const MessageListSearchView = ({
         className="flex min-w-0 items-center gap-1 lg:relative"
         ref={fieldRef}
       >
-        {!expanded && (
-          <>
-            <div className="flex min-w-0 flex-1 items-center gap-10">
-              <div className="min-w-0 truncate">
-                <IconButtonTooltip
-                  label={isRefreshing ? "Refreshing…" : "Refresh list"}
-                >
-                  <Button
-                    aria-busy={isRefreshing}
-                    variant="ghost"
-                    size="text"
-                    className="max-w-full"
-                    onClick={() => {
-                      if (!isRefreshing) {
-                        void onRefresh();
-                      }
-                    }}
-                  >
-                    {heading}
-                  </Button>
-                </IconButtonTooltip>
-              </div>
-              {quickFilters.length > 0 && (
-                <div className="hidden items-center gap-1 @4xl:flex">
-                  <Button
-                    chrome="inset"
-                    variant="option"
-                    size="sm"
-                    aria-pressed={!activeQuickFilter}
-                    onClick={() => {
-                      applyQuickFilter();
-                    }}
-                  >
-                    All
-                  </Button>
-                  {quickFilters.map(({ count, filter, label }) => (
-                    <Button
-                      chrome="inset"
-                      variant="option"
-                      size="sm"
-                      aria-pressed={activeQuickFilter?.filter === filter}
-                      key={label}
-                      onClick={() => {
-                        applyQuickFilter(filter);
-                      }}
+        <AnimatePresence initial={false}>
+          <m.div
+            key={expanded ? "field" : "heading"}
+            className="flex min-w-0 flex-1 items-center gap-1"
+            initial={
+              reducedMotion ? false : { opacity: 0, x: expanded ? 8 : -8 }
+            }
+            animate={{ opacity: 1, x: 0 }}
+            transition={{
+              duration: appMotionDuration.feedback,
+              ease: appEaseOut,
+            }}
+          >
+            {!expanded && (
+              <>
+                <div className="flex min-w-0 flex-1 items-center gap-10">
+                  <div className="min-w-0 truncate">
+                    <IconButtonTooltip
+                      label={isRefreshing ? "Refreshing…" : "Refresh list"}
                     >
-                      {label}
-                      {count !== undefined && count > 0 && (
-                        <span className="text-caption text-muted-fg">
-                          {count}
-                        </span>
-                      )}
-                    </Button>
-                  ))}
+                      <Button
+                        aria-busy={isRefreshing}
+                        variant="ghost"
+                        size="text"
+                        className="max-w-full"
+                        onClick={() => {
+                          if (!isRefreshing) {
+                            void onRefresh();
+                          }
+                        }}
+                      >
+                        {heading}
+                      </Button>
+                    </IconButtonTooltip>
+                  </div>
+                  {quickFilters.length > 0 && (
+                    <div className="hidden items-center gap-1 @4xl:flex">
+                      <Button
+                        chrome="inset"
+                        variant="option"
+                        size="sm"
+                        aria-pressed={!activeQuickFilter}
+                        onClick={() => {
+                          applyQuickFilter();
+                        }}
+                      >
+                        All
+                      </Button>
+                      {quickFilters.map(({ count, filter, label }) => (
+                        <Button
+                          chrome="inset"
+                          variant="option"
+                          size="sm"
+                          aria-pressed={activeQuickFilter?.filter === filter}
+                          key={label}
+                          onClick={() => {
+                            applyQuickFilter(filter);
+                          }}
+                        >
+                          {label}
+                          {count !== undefined && count > 0 && (
+                            <span className="text-caption text-muted-fg">
+                              {count}
+                            </span>
+                          )}
+                        </Button>
+                      ))}
+                    </div>
+                  )}
                 </div>
-              )}
-            </div>
-            <Button
-              aria-label="Search mail"
-              aria-haspopup={canOpenFilters ? "dialog" : undefined}
-              chrome="toolbar"
-              className={cn({ "@4xl:w-65": wide })}
-              onClick={focusSearch}
-              ref={searchTriggerRef}
-              size={wide ? "default" : "sm"}
-              variant={wide ? "secondary" : "ghost"}
-            >
-              <Icon aria-hidden icon={Search01Icon} />
-              <span className="hidden flex-1 text-start @3xs:inline">
-                Search
-                {wide && <span className="hidden @4xl:inline"> mail</span>}
-              </span>
-              {wide && (
-                <ShortcutHint
-                  className="hidden @4xl:inline-flex"
-                  shortcutId="focus-search"
-                />
-              )}
-            </Button>
-            {canOpenFilters && (
-              <IconButtonTooltip label="Search filters">
                 <Button
-                  aria-haspopup="dialog"
-                  aria-label="Search filters"
+                  aria-label="Search mail"
+                  aria-haspopup={canOpenFilters ? "dialog" : undefined}
                   chrome="toolbar"
+                  className={cn({ "@4xl:w-65": wide })}
                   onClick={focusSearch}
-                  size="icon-sm"
-                  variant="ghost"
+                  ref={searchTriggerRef}
+                  size={wide ? "default" : "sm"}
+                  variant={wide ? "secondary" : "ghost"}
                 >
-                  <Icon aria-hidden icon={FilterHorizontalIcon} />
+                  <Icon aria-hidden icon={Search01Icon} />
+                  <span className="hidden flex-1 text-start @3xs:inline">
+                    Search
+                    {wide && <span className="hidden @4xl:inline"> mail</span>}
+                  </span>
+                  {wide && (
+                    <ShortcutHint
+                      className="hidden @4xl:inline-flex"
+                      shortcutId="focus-search"
+                    />
+                  )}
                 </Button>
-              </IconButtonTooltip>
+                {canOpenFilters && (
+                  <IconButtonTooltip label="Search filters">
+                    <Button
+                      aria-haspopup="dialog"
+                      aria-label="Search filters"
+                      chrome="toolbar"
+                      onClick={focusSearch}
+                      size="icon-sm"
+                      variant="ghost"
+                    >
+                      <Icon aria-hidden icon={FilterHorizontalIcon} />
+                    </Button>
+                  </IconButtonTooltip>
+                )}
+              </>
             )}
-          </>
-        )}
-        {expanded && (
-          <InputGroup chrome="toolbar" className="min-w-0 flex-1">
-            <Input
-              aria-label={`Search ${searchFolder === undefined ? "all mail" : searchScopeLabel}`}
-              aria-controls={isDropdownOpen ? dropdownId : undefined}
-              aria-haspopup={canOpenFilters ? "dialog" : undefined}
-              autoCapitalize="off"
-              autoComplete="off"
-              autoCorrect="off"
-              chrome="attached"
-              className="min-w-0 flex-1"
-              onChange={(event) => {
-                updateSearchText(event.currentTarget.value);
-              }}
-              onClick={() => {
-                if (!isDropdownOpen) {
-                  openFilter();
-                }
-              }}
-              onKeyDown={handleTextInputKeyDown}
-              placeholder={`Search ${searchFolder === undefined ? "all mail" : searchScopeLabel}`}
-              ref={textInputRef}
-              spellCheck={false}
-              type="text"
-              value={currentState.text}
-            />
-            <div className="me-0.5 flex shrink-0 items-center gap-1">
-              {canOpenFilters && (
-                <IconButtonTooltip label="Search filters">
-                  <Button
-                    aria-controls={isDropdownOpen ? dropdownId : undefined}
-                    aria-expanded={isDropdownOpen}
-                    aria-haspopup="dialog"
-                    aria-label={filterButtonLabel}
-                    chrome="inset"
-                    onClick={(event) => {
-                      toggleDropdown(event.detail === 0);
-                    }}
-                    onKeyDown={(event) => {
-                      if (event.key === "Escape" && isDropdownOpen) {
-                        event.preventDefault();
-                        event.stopPropagation();
-                        dismissSearch();
-                      }
-                    }}
-                    ref={filterButtonRef}
-                    size={
-                      filterCount === 0 &&
-                      (pendingFilterCount === 0 || isDropdownOpen)
-                        ? "icon-xs"
-                        : "xs"
+            {expanded && (
+              <InputGroup chrome="toolbar" className="min-w-0 flex-1">
+                <Input
+                  aria-label={`Search ${searchFolder === undefined ? "all mail" : searchScopeLabel}`}
+                  aria-controls={isDropdownOpen ? dropdownId : undefined}
+                  aria-haspopup={canOpenFilters ? "dialog" : undefined}
+                  autoCapitalize="off"
+                  autoComplete="off"
+                  autoCorrect="off"
+                  chrome="attached"
+                  className="min-w-0 flex-1"
+                  onChange={(event) => {
+                    updateSearchText(event.currentTarget.value);
+                  }}
+                  onClick={() => {
+                    if (!isDropdownOpen) {
+                      openFilter();
                     }
-                    variant="secondary"
-                  >
-                    <Icon aria-hidden icon={FilterHorizontalIcon} />
-                    {(filterCount > 0 ||
-                      (pendingFilterCount > 0 && !isDropdownOpen)) && (
-                      <span className="flex items-center gap-1">
-                        {filterCount}
-                        <span className="hidden @xs:inline">
-                          {filterCount === 1 ? "filter" : "filters"}
-                        </span>
-                        {pendingFilterCount > 0 && !isDropdownOpen && (
-                          <span className="text-muted-fg">
-                            +{pendingFilterCount}
+                  }}
+                  onKeyDown={handleTextInputKeyDown}
+                  placeholder={`Search ${searchFolder === undefined ? "all mail" : searchScopeLabel}`}
+                  ref={textInputRef}
+                  spellCheck={false}
+                  type="text"
+                  value={currentState.text}
+                />
+                <div className="me-0.5 flex shrink-0 items-center gap-1">
+                  {canOpenFilters && (
+                    <IconButtonTooltip label="Search filters">
+                      <Button
+                        aria-controls={isDropdownOpen ? dropdownId : undefined}
+                        aria-expanded={isDropdownOpen}
+                        aria-haspopup="dialog"
+                        aria-label={filterButtonLabel}
+                        chrome="inset"
+                        onClick={(event) => {
+                          toggleDropdown(event.detail === 0);
+                        }}
+                        onKeyDown={(event) => {
+                          if (event.key === "Escape" && isDropdownOpen) {
+                            event.preventDefault();
+                            event.stopPropagation();
+                            dismissSearch();
+                          }
+                        }}
+                        ref={filterButtonRef}
+                        size={
+                          filterCount === 0 &&
+                          (pendingFilterCount === 0 || isDropdownOpen)
+                            ? "icon-xs"
+                            : "xs"
+                        }
+                        variant="secondary"
+                      >
+                        <Icon aria-hidden icon={FilterHorizontalIcon} />
+                        {(filterCount > 0 ||
+                          (pendingFilterCount > 0 && !isDropdownOpen)) && (
+                          <span className="flex items-center gap-1">
+                            {filterCount}
+                            <span className="hidden @xs:inline">
+                              {filterCount === 1 ? "filter" : "filters"}
+                            </span>
+                            {pendingFilterCount > 0 && !isDropdownOpen && (
+                              <span className="text-muted-fg">
+                                +{pendingFilterCount}
+                              </span>
+                            )}
                           </span>
                         )}
-                      </span>
-                    )}
-                  </Button>
-                </IconButtonTooltip>
-              )}
-              {canInterpret && currentState.text.trim().length > 0 && (
-                <IconButtonTooltip label="Convert to filters">
-                  <Button
-                    aria-label="Convert to filters"
-                    chrome="toolbar"
-                    onClick={interpretNaturalLanguage}
-                    onMouseDown={(event) => {
-                      event.preventDefault();
-                    }}
-                    pending={isInterpretingSearch}
-                    size="icon-xs"
-                    variant="ghost"
+                      </Button>
+                    </IconButtonTooltip>
+                  )}
+                  {canInterpret && currentState.text.trim().length > 0 && (
+                    <IconButtonTooltip label="Convert to filters">
+                      <Button
+                        aria-label="Convert to filters"
+                        chrome="toolbar"
+                        onClick={interpretNaturalLanguage}
+                        onMouseDown={(event) => {
+                          event.preventDefault();
+                        }}
+                        pending={isInterpretingSearch}
+                        size="icon-xs"
+                        variant="ghost"
+                      >
+                        <Icon icon={SparklesIcon} />
+                      </Button>
+                    </IconButtonTooltip>
+                  )}
+                  <IconButtonTooltip
+                    label={hasSearch ? "Clear search" : "Close search"}
                   >
-                    <Icon icon={SparklesIcon} />
-                  </Button>
-                </IconButtonTooltip>
-              )}
-              <IconButtonTooltip
-                label={hasSearch ? "Clear search" : "Close search"}
-              >
-                <Button
-                  aria-label={hasSearch ? "Clear search" : "Close search"}
-                  chrome="toolbar"
-                  onClick={hasSearch ? clearSearch : dismissSearch}
-                  onMouseDown={(event) => {
-                    event.preventDefault();
-                  }}
-                  size="icon-xs"
-                  variant="ghost"
-                >
-                  <Icon icon={Cancel01Icon} />
-                </Button>
-              </IconButtonTooltip>
-              {!isDropdownOpen && (
-                <IconButtonTooltip label="Run search">
-                  <Button
-                    aria-label="Run search"
-                    chrome="toolbar"
-                    onClick={runSearch}
-                    onMouseDown={(event) => {
-                      event.preventDefault();
-                    }}
-                    size="icon-xs"
-                    variant="ghost"
-                  >
-                    <Icon icon={Search01Icon} />
-                  </Button>
-                </IconButtonTooltip>
-              )}
-            </div>
-          </InputGroup>
-        )}
+                    <Button
+                      aria-label={hasSearch ? "Clear search" : "Close search"}
+                      chrome="toolbar"
+                      onClick={hasSearch ? clearSearch : dismissSearch}
+                      onMouseDown={(event) => {
+                        event.preventDefault();
+                      }}
+                      size="icon-xs"
+                      variant="ghost"
+                    >
+                      <Icon icon={Cancel01Icon} />
+                    </Button>
+                  </IconButtonTooltip>
+                  {!isDropdownOpen && (
+                    <IconButtonTooltip label="Run search">
+                      <Button
+                        aria-label="Run search"
+                        chrome="toolbar"
+                        onClick={runSearch}
+                        onMouseDown={(event) => {
+                          event.preventDefault();
+                        }}
+                        size="icon-xs"
+                        variant="ghost"
+                      >
+                        <Icon icon={Search01Icon} />
+                      </Button>
+                    </IconButtonTooltip>
+                  )}
+                </div>
+              </InputGroup>
+            )}
+          </m.div>
+        </AnimatePresence>
         <MessageListSearchDropdown
           appliedFilters={appliedFilters}
           canSearchImportant={canSearchImportant}
@@ -385,29 +407,34 @@ export const MessageListSearchView = ({
           />
         )}
       </div>
-      {!isDropdownOpen && committedSearchQuery !== "" && (
-        <div
-          className={cn("mt-2 flex min-w-0 flex-col gap-2", {
-            "@4xl:hidden": !expanded && activeQuickFilter !== undefined,
-          })}
-        >
-          {appliedFilters.length > 0 && (
-            <AppliedSearchFilters
-              appliedFilters={appliedFilters}
-              onClear={clearAppliedFilters}
-              onRemove={removeAppliedFilter}
-              userLabels={userLabels}
-            />
-          )}
-          {resultCount !== undefined && (
-            <output className="px-2 text-caption text-muted-fg">
-              {resultCount}{" "}
-              {resultCount === 1 ? "conversation" : "conversations"} in{" "}
-              {searchScopeLabel}
-            </output>
-          )}
-        </div>
-      )}
+      <AnimatePresence initial={false}>
+        {!isDropdownOpen && committedSearchQuery !== "" && (
+          <MailLayoutRegion
+            key="applied"
+            className={cn({
+              "@4xl:hidden": !expanded && activeQuickFilter !== undefined,
+            })}
+          >
+            <div className="flex min-w-0 flex-col gap-2 pt-2">
+              {appliedFilters.length > 0 && (
+                <AppliedSearchFilters
+                  appliedFilters={appliedFilters}
+                  onClear={clearAppliedFilters}
+                  onRemove={removeAppliedFilter}
+                  userLabels={userLabels}
+                />
+              )}
+              {resultCount !== undefined && (
+                <output className="px-2 text-caption text-muted-fg">
+                  {resultCount}{" "}
+                  {resultCount === 1 ? "conversation" : "conversations"} in{" "}
+                  {searchScopeLabel}
+                </output>
+              )}
+            </div>
+          </MailLayoutRegion>
+        )}
+      </AnimatePresence>
       {(conflictingFolder !== undefined ||
         (sourceCount !== undefined && hasSearch)) && (
         <div className="flex flex-wrap items-center gap-1 px-2 text-caption text-muted-fg">

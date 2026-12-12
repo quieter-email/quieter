@@ -54,6 +54,7 @@ import {
   appMotionDuration,
   getAppPresenceMotion,
 } from "@quieter/app/features/motion/app-motion";
+import { MailLayoutRegion } from "@quieter/app/features/motion/mail-layout-region";
 import { ComposeFollowUp } from "@quieter/app/features/reminders/compose-follow-up";
 import { USER_BILLING_QUERY_KEY } from "@quieter/app/features/settings/domain/billing";
 import { useAudioRecorder } from "@quieter/app/lib/audio-recorder";
@@ -230,13 +231,6 @@ const focusComposeRecipientField = () => {
     .querySelector<HTMLElement>("[data-compose-recipient-field]")
     ?.focus({ preventScroll: false });
 };
-
-const composeRecipientMotion = {
-  animate: { filter: "blur(0px)", gridTemplateRows: "1fr", opacity: 1 },
-  exit: { filter: "blur(2px)", gridTemplateRows: "0fr", opacity: 0 },
-  initial: { filter: "blur(2px)", gridTemplateRows: "0fr", opacity: 0 },
-  transition: { duration: 0.16, ease: "easeOut" },
-} as const;
 
 const ComposeFormField = ({
   handleUserDraftChange,
@@ -1557,59 +1551,49 @@ const ReadyComposeSurface = ({
                         <LazyMotion features={domAnimation} strict>
                           <AnimatePresence initial={false}>
                             {state.showCc ? (
-                              <m.div
-                                {...composeRecipientMotion}
-                                className="grid"
+                              <MailLayoutRegion
                                 id="compose-cc-field"
                                 key="compose-cc"
                               >
-                                <div className="min-h-0 overflow-hidden">
-                                  <ComposeRecipientField
-                                    handleUserDraftChange={
-                                      handleUserDraftChange
-                                    }
-                                    disabled={!canEditBody}
-                                    form={form}
-                                    label="Cc"
-                                    name="cc"
-                                    suggestionScope={suggestionScope}
-                                  />
-                                </div>
-                              </m.div>
+                                <ComposeRecipientField
+                                  handleUserDraftChange={handleUserDraftChange}
+                                  disabled={!canEditBody}
+                                  form={form}
+                                  label="Cc"
+                                  name="cc"
+                                  suggestionScope={suggestionScope}
+                                />
+                              </MailLayoutRegion>
                             ) : null}
                             {state.showBcc ? (
-                              <m.div
-                                {...composeRecipientMotion}
-                                className="grid"
+                              <MailLayoutRegion
                                 id="compose-bcc-field"
                                 key="compose-bcc"
                               >
-                                <div className="min-h-0 overflow-hidden">
-                                  <ComposeRecipientField
-                                    handleUserDraftChange={
-                                      handleUserDraftChange
-                                    }
-                                    disabled={!canEditBody}
-                                    form={form}
-                                    label="Bcc"
-                                    name="bcc"
-                                    suggestionScope={suggestionScope}
-                                  />
-                                </div>
-                              </m.div>
+                                <ComposeRecipientField
+                                  handleUserDraftChange={handleUserDraftChange}
+                                  disabled={!canEditBody}
+                                  form={form}
+                                  label="Bcc"
+                                  name="bcc"
+                                  suggestionScope={suggestionScope}
+                                />
+                              </MailLayoutRegion>
+                            ) : null}
+                            {showSubject ? (
+                              <MailLayoutRegion key="compose-subject">
+                                <ComposeFormField
+                                  handleUserDraftChange={handleUserDraftChange}
+                                  disabled={!canEditBody}
+                                  form={form}
+                                  label="Subject"
+                                  name="subject"
+                                  placeholder="Add a subject"
+                                />
+                              </MailLayoutRegion>
                             ) : null}
                           </AnimatePresence>
                         </LazyMotion>
-                        {showSubject ? (
-                          <ComposeFormField
-                            handleUserDraftChange={handleUserDraftChange}
-                            disabled={!canEditBody}
-                            form={form}
-                            label="Subject"
-                            name="subject"
-                            placeholder="Add a subject"
-                          />
-                        ) : null}
                       </ComposerFieldGroup>
 
                       <ComposeEditorBody
@@ -1654,117 +1638,142 @@ const ReadyComposeSurface = ({
                           ) : null}
                         </AnimatePresence>
                       </LazyMotion>
-                      {state.draft.attachments.length > 0 ? (
-                        <ul
-                          aria-label="Attachments"
-                          className={cn("flex shrink-0 flex-wrap gap-3 pb-2", {
-                            "px-4": isInline,
-                          })}
-                        >
-                          {state.draft.attachments.map((attachment) => (
-                            <li
-                              className="max-w-full min-w-0"
-                              key={attachment.id}
-                            >
-                              {renamingAttachmentId === attachment.id &&
-                              canEditBody ? (
-                                <AttachmentNameField
-                                  attachment={attachment}
-                                  onFinish={(returnFocus) => {
-                                    attachmentFocusIdRef.current = returnFocus
-                                      ? attachment.id
-                                      : null;
-                                    setRenamingAttachmentId(null);
-                                  }}
-                                  onSave={renameAttachment}
-                                />
-                              ) : (
-                                <DropdownMenu>
-                                  <DropdownMenuTrigger
-                                    ref={(trigger: HTMLElement | null) => {
-                                      if (
-                                        trigger &&
-                                        attachmentFocusIdRef.current ===
-                                          attachment.id
-                                      ) {
-                                        attachmentFocusIdRef.current = null;
-                                        trigger.focus({ preventScroll: true });
-                                      }
-                                    }}
-                                    render={
-                                      <Button
-                                        className="max-w-full min-w-0"
-                                        size="text"
-                                        type="button"
-                                        variant="ghost"
+                      <LazyMotion features={domAnimation} strict>
+                        <AnimatePresence initial={false}>
+                          {state.draft.attachments.length > 0 ? (
+                            <MailLayoutRegion key="attachments">
+                              {" "}
+                              <ul
+                                aria-label="Attachments"
+                                className={cn(
+                                  "flex shrink-0 flex-wrap gap-3 pb-2",
+                                  {
+                                    "px-4": isInline,
+                                  }
+                                )}
+                              >
+                                {state.draft.attachments.map((attachment) => (
+                                  <li
+                                    className="max-w-full min-w-0"
+                                    key={attachment.id}
+                                  >
+                                    {renamingAttachmentId === attachment.id &&
+                                    canEditBody ? (
+                                      <AttachmentNameField
+                                        attachment={attachment}
+                                        onFinish={(returnFocus) => {
+                                          attachmentFocusIdRef.current =
+                                            returnFocus ? attachment.id : null;
+                                          setRenamingAttachmentId(null);
+                                        }}
+                                        onSave={renameAttachment}
                                       />
-                                    }
-                                  >
-                                    <span className="grid h-10 w-8 shrink-0 place-items-center rounded-xs bg-detail">
-                                      <Icon aria-hidden icon={File01Icon} />
-                                    </span>
-                                    <span className="flex min-w-0 flex-col items-start">
-                                      <Text
-                                        as="span"
-                                        className="max-w-full"
-                                        size="caption"
-                                        truncate
-                                      >
-                                        {attachment.name}
-                                      </Text>
-                                      <Text as="span" size="micro" tone="muted">
-                                        {[
-                                          attachment.name.includes(".") &&
-                                            attachment.name
-                                              .split(".")
-                                              .at(-1)
-                                              ?.toUpperCase(),
-                                          formatAttachmentSize(attachment.size),
-                                        ]
-                                          .filter(Boolean)
-                                          .join(", ")}
-                                      </Text>
-                                    </span>
-                                    <Icon
-                                      aria-hidden
-                                      icon={MoreHorizontalIcon}
-                                    />
-                                  </DropdownMenuTrigger>
-                                  <DropdownMenuContent
-                                    align="start"
-                                    size="compact"
-                                  >
-                                    <DropdownMenuItem
-                                      onSelect={() => {
-                                        openComposeAttachment(attachment);
-                                      }}
-                                    >
-                                      Preview attachment
-                                    </DropdownMenuItem>
-                                    <DropdownMenuItem
-                                      disabled={!canEditBody}
-                                      onSelect={() => {
-                                        setRenamingAttachmentId(attachment.id);
-                                      }}
-                                    >
-                                      Rename
-                                    </DropdownMenuItem>
-                                    <DropdownMenuItem
-                                      disabled={!canEditBody}
-                                      onSelect={() => {
-                                        removeAttachment(attachment.id);
-                                      }}
-                                      tone="destructive"
-                                    >
-                                      Remove
-                                    </DropdownMenuItem>
-                                  </DropdownMenuContent>
-                                </DropdownMenu>
-                              )}
-                            </li>
-                          ))}
-                        </ul>
-                      ) : null}
+                                    ) : (
+                                      <DropdownMenu>
+                                        <DropdownMenuTrigger
+                                          ref={(
+                                            trigger: HTMLElement | null
+                                          ) => {
+                                            if (
+                                              trigger &&
+                                              attachmentFocusIdRef.current ===
+                                                attachment.id
+                                            ) {
+                                              attachmentFocusIdRef.current =
+                                                null;
+                                              trigger.focus({
+                                                preventScroll: true,
+                                              });
+                                            }
+                                          }}
+                                          render={
+                                            <Button
+                                              className="max-w-full min-w-0"
+                                              size="text"
+                                              type="button"
+                                              variant="ghost"
+                                            />
+                                          }
+                                        >
+                                          <span className="grid h-10 w-8 shrink-0 place-items-center rounded-xs bg-detail">
+                                            <Icon
+                                              aria-hidden
+                                              icon={File01Icon}
+                                            />
+                                          </span>
+                                          <span className="flex min-w-0 flex-col items-start">
+                                            <Text
+                                              as="span"
+                                              className="max-w-full"
+                                              size="caption"
+                                              truncate
+                                            >
+                                              {attachment.name}
+                                            </Text>
+                                            <Text
+                                              as="span"
+                                              size="micro"
+                                              tone="muted"
+                                            >
+                                              {[
+                                                attachment.name.includes(".") &&
+                                                  attachment.name
+                                                    .split(".")
+                                                    .at(-1)
+                                                    ?.toUpperCase(),
+                                                formatAttachmentSize(
+                                                  attachment.size
+                                                ),
+                                              ]
+                                                .filter(Boolean)
+                                                .join(", ")}
+                                            </Text>
+                                          </span>
+                                          <Icon
+                                            aria-hidden
+                                            icon={MoreHorizontalIcon}
+                                          />
+                                        </DropdownMenuTrigger>
+                                        <DropdownMenuContent
+                                          align="start"
+                                          size="compact"
+                                        >
+                                          <DropdownMenuItem
+                                            onSelect={() => {
+                                              openComposeAttachment(attachment);
+                                            }}
+                                          >
+                                            Preview attachment
+                                          </DropdownMenuItem>
+                                          <DropdownMenuItem
+                                            disabled={!canEditBody}
+                                            onSelect={() => {
+                                              setRenamingAttachmentId(
+                                                attachment.id
+                                              );
+                                            }}
+                                          >
+                                            Rename
+                                          </DropdownMenuItem>
+                                          <DropdownMenuItem
+                                            disabled={!canEditBody}
+                                            onSelect={() => {
+                                              removeAttachment(attachment.id);
+                                            }}
+                                            tone="destructive"
+                                          >
+                                            Remove
+                                          </DropdownMenuItem>
+                                        </DropdownMenuContent>
+                                      </DropdownMenu>
+                                    )}
+                                  </li>
+                                ))}
+                              </ul>
+                            </MailLayoutRegion>
+                          ) : null}
+                        </AnimatePresence>
+                      </LazyMotion>
                     </div>
                     <ComposeEditorToolbar
                       chrome="message"

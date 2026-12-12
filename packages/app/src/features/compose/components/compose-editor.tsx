@@ -27,6 +27,7 @@ import {
 import type { ComposeSnippetContent } from "@quieter/app/features/compose/domain/compose-commands";
 import { normalizeComposeBodyHtml } from "@quieter/app/features/compose/domain/draft";
 import { SlashCommands } from "@quieter/app/features/compose/domain/slash-commands";
+import { MailLayoutRegion } from "@quieter/app/features/motion/mail-layout-region";
 import { useExternalImagesPreference } from "@quieter/app/features/settings/domain/external-images-setting";
 import type { SnippetContextValues } from "@quieter/mail/compose/schema";
 import { ActionFooter } from "@quieter/ui/action-footer";
@@ -66,6 +67,7 @@ import { TextSelection } from "@tiptap/pm/state";
 import { EditorContent, useEditor, useEditorState } from "@tiptap/react";
 import { BubbleMenu } from "@tiptap/react/menus";
 import { StarterKit } from "@tiptap/starter-kit";
+import { AnimatePresence, LazyMotion, domAnimation } from "motion/react";
 import {
   createContext,
   use,
@@ -768,7 +770,9 @@ export const ComposeEditorBody = ({
       className={cn(
         "relative min-h-20 w-full overflow-hidden rounded-md border border-transparent bg-control text-body text-fg transition-colors duration-150 ease-out",
         {
-          "flex min-h-0 flex-col": chrome === "message",
+          // oxlint-disable-next-line shadcn/no-arbitrary-values -- Only explicit expansion sets a new minimum height. Typing still reflows immediately.
+          "flex min-h-0 flex-col duration-(--app-motion-duration-layout) ease-(--app-motion-ease-out) motion-safe:transition-[min-height]":
+            chrome === "message",
           "has-[.ProseMirror:focus-visible]:border-ring has-[.ProseMirror:focus-visible]:outline-hidden aria-invalid:border-destructive aria-invalid:focus-within:border-destructive":
             chrome === "default",
           "min-h-0": chrome === "seamless" && density === "comfortable",
@@ -1055,44 +1059,62 @@ export const ComposeEditorToolbar = ({
   if (chrome === "message") {
     return (
       <div
-        className={cn("flex shrink-0 flex-col gap-3", {
+        className={cn("flex shrink-0 flex-col", {
           "pt-4": density === "comfortable",
           "px-4 pb-4": density === "compact",
         })}
       >
-        {formatting ? (
-          <Toolbar aria-label="Formatting" chrome="plain" className="flex-wrap">
-            {historyControls}
-            <ToolbarSeparator />
-            {formattingControls}
-            <DropdownMenu>
-              <IconButtonTooltip label="More formatting">
-                <DropdownMenuTrigger
-                  aria-label="More formatting"
-                  render={<ToolbarButton size="icon-sm" type="button" />}
-                >
-                  <Icon icon={MoreHorizontalIcon} />
-                </DropdownMenuTrigger>
-              </IconButtonTooltip>
-              <DropdownMenuContent align="start" side="top" size="compact">
-                {formatActions
-                  .filter(({ id }) => extraFormats.has(id))
-                  .map((action) => (
-                    <DropdownMenuItem
-                      disabled={disabled || action.disabled}
-                      key={action.id}
-                      onSelect={() => {
-                        action.onClick();
-                      }}
-                    >
-                      <Icon icon={action.icon} />
-                      {action.label}
-                    </DropdownMenuItem>
-                  ))}
-              </DropdownMenuContent>
-            </DropdownMenu>
-          </Toolbar>
-        ) : null}
+        <LazyMotion features={domAnimation} strict>
+          <AnimatePresence initial={false}>
+            {formatting ? (
+              <MailLayoutRegion key="formatting">
+                <div className="pb-3">
+                  <Toolbar
+                    aria-label="Formatting"
+                    chrome="plain"
+                    className="flex-wrap"
+                  >
+                    {historyControls}
+                    <ToolbarSeparator />
+                    {formattingControls}
+                    <DropdownMenu>
+                      <IconButtonTooltip label="More formatting">
+                        <DropdownMenuTrigger
+                          aria-label="More formatting"
+                          render={
+                            <ToolbarButton size="icon-sm" type="button" />
+                          }
+                        >
+                          <Icon icon={MoreHorizontalIcon} />
+                        </DropdownMenuTrigger>
+                      </IconButtonTooltip>
+                      <DropdownMenuContent
+                        align="start"
+                        side="top"
+                        size="compact"
+                      >
+                        {formatActions
+                          .filter(({ id }) => extraFormats.has(id))
+                          .map((action) => (
+                            <DropdownMenuItem
+                              disabled={disabled || action.disabled}
+                              key={action.id}
+                              onSelect={() => {
+                                action.onClick();
+                              }}
+                            >
+                              <Icon icon={action.icon} />
+                              {action.label}
+                            </DropdownMenuItem>
+                          ))}
+                      </DropdownMenuContent>
+                    </DropdownMenu>
+                  </Toolbar>
+                </div>
+              </MailLayoutRegion>
+            ) : null}
+          </AnimatePresence>
+        </LazyMotion>
         <Toolbar
           aria-label="Message actions"
           chrome="plain"
@@ -1170,24 +1192,30 @@ export const ComposeEditorToolbar = ({
               <Icon icon={MoreHorizontalIcon} />
             </ToolbarButton>
           </IconButtonTooltip>
-          {moreOpen ? (
-            <div className="flex flex-wrap items-center gap-1">
-              <IconButtonTooltip label="Insert booking link">
-                <ToolbarButton
-                  aria-label="Insert booking link"
-                  disabled={disabled || editor === null}
-                  onClick={() => {
-                    openLink("booking");
-                  }}
-                  type="button"
-                  size="icon"
-                >
-                  <Icon icon={CalendarAdd01Icon} />
-                </ToolbarButton>
-              </IconButtonTooltip>
-              {more}
-            </div>
-          ) : null}
+          <LazyMotion features={domAnimation} strict>
+            <AnimatePresence initial={false}>
+              {moreOpen ? (
+                <MailLayoutRegion key="actions" axis="inline">
+                  <div className="flex w-max items-center gap-1">
+                    <IconButtonTooltip label="Insert booking link">
+                      <ToolbarButton
+                        aria-label="Insert booking link"
+                        disabled={disabled || editor === null}
+                        onClick={() => {
+                          openLink("booking");
+                        }}
+                        type="button"
+                        size="icon"
+                      >
+                        <Icon icon={CalendarAdd01Icon} />
+                      </ToolbarButton>
+                    </IconButtonTooltip>
+                    {more}
+                  </div>
+                </MailLayoutRegion>
+              ) : null}
+            </AnimatePresence>
+          </LazyMotion>
           {trailing}
         </Toolbar>
       </div>
