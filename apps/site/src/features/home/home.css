@@ -249,11 +249,13 @@
   flex-direction: column;
   gap: 10px;
 }
-.home-heading {
-  font-size: var(--text-title-lg);
+.home-heading,
+.home-api-title,
+.home-details-heading h2 {
+  font-size: var(--text-title-md);
   font-weight: 400;
-  line-height: 38px;
-  letter-spacing: -0.03em;
+  line-height: var(--text-title-md--line-height);
+  letter-spacing: var(--text-title-md--letter-spacing);
 }
 .home-description,
 .home-chapter-description {
@@ -315,10 +317,14 @@
   display: flex;
   align-items: center;
   gap: 10px;
-  font-size: 22px;
+}
+.home-tile-heading h3,
+.home-list-heading h3,
+.home-path-heading h3 {
+  font-size: var(--text-title-sm);
   font-weight: 400;
-  line-height: 30px;
-  letter-spacing: -0.015em;
+  line-height: var(--text-title-sm--line-height);
+  letter-spacing: var(--text-title-sm--letter-spacing);
 }
 .home-tile-heading p {
   color: var(--muted-fg);
@@ -396,12 +402,6 @@
   display: flex;
   flex-direction: column;
   gap: 8px;
-}
-.home-path-heading h3 {
-  font-size: 26px;
-  font-weight: 400;
-  line-height: 32px;
-  letter-spacing: -0.02em;
 }
 .home-path-heading p {
   max-width: 440px;
@@ -512,12 +512,6 @@
   flex-direction: column;
   gap: 8px;
 }
-.home-list-heading h3 {
-  font-size: 22px;
-  font-weight: 400;
-  line-height: 30px;
-  letter-spacing: -0.015em;
-}
 .home-list-heading p {
   color: var(--muted-fg);
   font-size: 15px;
@@ -534,12 +528,6 @@
   display: flex;
   flex-direction: column;
   gap: 12px;
-}
-.home-api-title {
-  font-size: var(--text-title-lg);
-  font-weight: 400;
-  line-height: 38px;
-  letter-spacing: -0.035em;
 }
 .home-api-description {
   color: var(--muted-fg);
@@ -581,12 +569,6 @@
   flex-direction: column;
   gap: 8px;
 }
-.home-details-heading h2 {
-  font-size: var(--text-metric);
-  font-weight: 400;
-  line-height: 34px;
-  letter-spacing: -0.025em;
-}
 .home-details-heading p {
   color: var(--muted-fg);
   font-size: var(--text-body-lg);
@@ -620,6 +602,11 @@
   display: flex;
   flex-direction: column;
   gap: 8px;
+}
+.home-pricing-heading h2 {
+  font-size: var(--text-title-lg);
+  line-height: 38px;
+  letter-spacing: -0.03em;
 }
 .home-pricing-heading p {
   color: var(--muted-fg);
@@ -1000,7 +987,14 @@
   .home-feature-heading {
     gap: 12px;
   }
-  .home-heading {
+  .home-heading,
+  .home-api-title,
+  .home-details-heading h2 {
+    font-size: var(--text-title-lg);
+    line-height: var(--text-title-lg--line-height);
+    letter-spacing: var(--text-title-lg--letter-spacing);
+  }
+  .home-pricing-heading h2 {
     font-size: 42px;
     line-height: 50px;
   }
@@ -1029,11 +1023,6 @@
   .home-tile-heading {
     gap: 8px;
   }
-  .home-tile-heading h3,
-  .home-list-heading h3 {
-    font-size: var(--text-title-sm);
-    line-height: 28px;
-  }
   .home-tile-heading p {
     font-size: var(--text-body);
     line-height: 22px;
@@ -1045,9 +1034,9 @@
     gap: 10px;
   }
   .home-path-heading h3 {
-    font-size: 30px;
-    line-height: 38px;
-    letter-spacing: -0.025em;
+    font-size: var(--text-title-md);
+    line-height: var(--text-title-md--line-height);
+    letter-spacing: var(--text-title-md--letter-spacing);
   }
   .home-ask-tile {
     gap: 24px;
@@ -1122,8 +1111,6 @@
   }
   .home-api-title {
     max-width: 720px;
-    font-size: 48px;
-    line-height: 56px;
   }
   .home-api-description {
     max-width: 560px;
@@ -1151,10 +1138,6 @@
     width: 256px;
     flex-shrink: 0;
     gap: 12px;
-  }
-  .home-details-heading h2 {
-    font-size: 34px;
-    line-height: 42px;
   }
   .home-details-heading p {
     font-size: 15px;
