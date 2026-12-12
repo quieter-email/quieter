@@ -1,6 +1,10 @@
 "use client";
 
-import { Attachment01Icon, Message01Icon } from "@hugeicons/core-free-icons";
+import {
+  Attachment01Icon,
+  Message01Icon,
+  StarIcon,
+} from "@hugeicons/core-free-icons";
 import { cva } from "class-variance-authority";
 import type { VariantProps } from "class-variance-authority";
 import type { ReactNode } from "react";
@@ -16,10 +20,6 @@ export const mailListRowFrameVariants = cva(
       lines: "two",
     },
     variants: {
-      accent: {
-        yellow:
-          "after:pointer-events-none after:absolute after:inset-y-0 after:left-2 after:z-0 after:w-1/3 after:rounded-l-lg after:bg-linear-to-r after:from-q-yellow/8 after:via-q-yellow/4 after:to-transparent after:content-['']",
-      },
       layout: {
         adaptive: "@3xl:h-12.75",
         stacked: "",
@@ -139,6 +139,16 @@ export const MailListRowMetadata = ({
   );
 };
 
+const importanceStar = (
+  <Icon
+    aria-hidden
+    fill="currentColor"
+    icon={StarIcon}
+    size={12}
+    tone="muted"
+  />
+);
+
 type MailListRowDetailsProps = Pick<
   VariantProps<typeof mailListRowFrameVariants>,
   "layout"
@@ -148,6 +158,7 @@ type MailListRowDetailsProps = Pick<
   badge?: ReactNode;
   /** A compact third line; pair it with a `lines: "three"` stacked frame. */
   footer?: ReactNode;
+  important?: boolean;
   inset?: "default" | "balanced" | "list";
   labels?: ReactNode;
   messageCount?: number;
@@ -175,6 +186,7 @@ export const MailListRowDetails = ({
   active = false,
   badge,
   footer,
+  important = false,
   inset = "default",
   labels,
   layout = "stacked",
@@ -310,6 +322,11 @@ export const MailListRowDetails = ({
               )}
               suppressHydrationWarning
             >
+              {important && layout === "adaptive" && (
+                <span className="me-2 hidden align-middle @3xl:inline-flex">
+                  {importanceStar}
+                </span>
+              )}
               {timestamp}
             </span>
             {actions !== undefined &&
@@ -361,6 +378,15 @@ export const MailListRowDetails = ({
           })}
         >
           {subjectTrailing}
+          {important && (
+            <span
+              className={cn("inline-flex shrink-0", {
+                "@3xl:hidden": layout === "adaptive",
+              })}
+            >
+              {importanceStar}
+            </span>
+          )}
         </div>
         {touchActions !== undefined && touchActions !== null && (
           <div className="pointer-events-auto -my-2.75 -me-2 hidden shrink-0 items-center pointer-coarse:flex">

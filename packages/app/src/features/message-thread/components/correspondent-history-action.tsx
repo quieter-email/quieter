@@ -200,11 +200,7 @@ const MailHistoryRow = ({
     );
   }
   return (
-    <li
-      className={mailListRowFrameVariants({
-        accent: thread.isImportant ? "yellow" : undefined,
-      })}
-    >
+    <li className={mailListRowFrameVariants()}>
       {status === "unavailable" ? null : (
         <span
           aria-hidden
@@ -220,7 +216,7 @@ const MailHistoryRow = ({
       <button
         aria-busy={status === "opening" || undefined}
         aria-disabled={status === "opening" || undefined}
-        aria-label={`Open conversation, ${thread.subject}, ${dateLabel}`}
+        aria-label={`Open conversation, ${thread.subject}, ${dateLabel}${thread.isImportant ? ", Important" : ""}`}
         className={mailListRowParts.trigger}
         disabled={status === "unavailable" || status === "stale"}
         onClick={() => {
@@ -233,6 +229,7 @@ const MailHistoryRow = ({
       {/* The header already names the person, so rows lead with the subject. */}
       <div className="flex min-w-0 flex-1 pl-2">
         <MailListRowDetails
+          important={thread.isImportant}
           metadata={
             <MailListRowMetadata
               attachmentCount={thread.attachmentCount}

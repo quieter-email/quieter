@@ -35,11 +35,11 @@ export const MailListRowsShowcase = () => (
   <div className="@container space-y-px">
     <div
       className={mailListRowFrameVariants({
-        accent: "yellow",
         layout: "stacked",
       })}
     >
       <MailListRowDetails
+        important
         inset="list"
         layout="stacked"
         labels={
@@ -57,11 +57,11 @@ export const MailListRowsShowcase = () => (
     </div>
     <div
       className={mailListRowFrameVariants({
-        accent: "yellow",
         layout: "adaptive",
       })}
     >
       <MailListRowDetails
+        important
         actions={
           <IconButtonTooltip label="Mark conversation Done">
             <Button

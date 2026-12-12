@@ -507,6 +507,7 @@ const MessageRowDetails = ({
   const title = <MailSearchHighlight query={searchQuery} text={subject} />;
   return (
     <MailListRowDetails
+      important={thread.isImportant}
       inset="list"
       actions={actions}
       active={isActive}
@@ -784,7 +785,6 @@ const MessageRowSurface = ({
       data-message-row-frame
       className={cn(
         mailListRowFrameVariants({
-          accent: thread.isImportant ? "yellow" : undefined,
           layout: wideCompactRows === true ? "adaptive" : "stacked",
           lines,
         }),
