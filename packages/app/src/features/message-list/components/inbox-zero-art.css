@@ -30,12 +30,6 @@
   [data-tone="ink"] {
     fill: color-mix(in oklab, var(--q-purple) 54%, var(--panel));
   }
-  [data-tone="line"] {
-    stroke: color-mix(in oklab, var(--q-purple) 48%, var(--muted-fg));
-  }
-  [data-beak] {
-    fill: var(--muted-fg);
-  }
 }
 
 @media (prefers-reduced-motion: no-preference) {
@@ -49,15 +43,8 @@
       animation: inbox-zero-wave 760ms cubic-bezier(0.37, 0, 0.25, 1);
     }
 
-    [data-pigeon],
     [data-crane] {
       animation: inbox-zero-land 800ms var(--app-motion-ease-out);
-    }
-
-    [data-plumage] {
-      transform-origin: 81px 89px;
-      transition: rotate var(--app-motion-duration-layout)
-        var(--app-motion-ease-out);
     }
 
     [data-wing] {
@@ -66,37 +53,8 @@
       animation: inbox-zero-fold 860ms var(--app-motion-ease-out);
     }
 
-    [data-hourglass] {
-      transform-origin: center;
-      transition: rotate 400ms var(--app-motion-ease-out);
-    }
-    [data-sand] {
-      transform-origin: 88px 98px;
-      animation: inbox-zero-sand 760ms ease-out;
-    }
-    [data-grains] {
-      transform-origin: 88px 61px;
-      animation: inbox-zero-drain 580ms ease-in;
-    }
-    [data-stream] {
-      animation: inbox-zero-stream 760ms ease-out;
-    }
-    &:is(:hover, :active) {
-      [data-plumage] {
-        rotate: 4deg;
-      }
-      [data-eye-closed] {
-        opacity: 0;
-      }
-      [data-eye-open] {
-        opacity: 1;
-      }
-      [data-wing] {
-        transform: skewX(15deg) scaleY(0.86);
-      }
-      [data-hourglass] {
-        rotate: 12deg;
-      }
+    &:is(:hover, :active) [data-wing] {
+      transform: skewX(15deg) scaleY(0.86);
     }
   }
 }
@@ -129,31 +87,5 @@
 @keyframes inbox-zero-fold {
   from {
     transform: skewX(28deg) scaleY(0.55);
-  }
-}
-
-@keyframes inbox-zero-sand {
-  from {
-    transform: scale(0.64, 0.22);
-  }
-}
-
-@keyframes inbox-zero-drain {
-  from {
-    opacity: 1;
-  }
-  to {
-    opacity: 1;
-    transform: scale(0);
-  }
-}
-
-@keyframes inbox-zero-stream {
-  0%,
-  65% {
-    opacity: 1;
-  }
-  100% {
-    opacity: 0;
   }
 }
