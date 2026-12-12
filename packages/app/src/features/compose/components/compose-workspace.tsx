@@ -276,16 +276,27 @@ const ComposeFormField = ({
 
 const SenderIdentity = ({
   address,
-  className,
+  stacked = false,
   name,
 }: {
   address: string;
-  className?: string;
+  stacked?: boolean;
   name?: string;
 }) => (
-  <span className={cn("flex min-w-0 gap-x-2 text-left", className)}>
+  <span
+    className={cn("flex min-w-0 gap-x-2 text-left", {
+      "flex-col gap-y-0.5 py-1": stacked,
+      "items-baseline": !stacked,
+    })}
+  >
     {name ? (
-      <Text as="span" className="max-w-full" size="sm" title={name} truncate>
+      <Text
+        as="span"
+        className={cn("max-w-full", { "hidden @md:inline": !stacked })}
+        size="sm"
+        title={name}
+        truncate
+      >
         {name}
       </Text>
     ) : null}
@@ -777,18 +788,13 @@ const ReadyComposeSurface = ({
         if (!mountedRef.current || session.signal.aborted) {
           return;
         }
-        const currentHtml = normalizeComposeBodyHtml(
-          form.state.values.bodyHtml
-        );
-        const currentText = form.state.values.bodyText.trim();
-        const nextText = currentText
-          ? `${currentText}\n\n${result.text}`
-          : result.text;
-        const nextHtml = `${currentHtml}${textToComposeBodyHtml(result.text)}`;
-
-        handleUserDraftChange();
-        form.setFieldValue("bodyHtml", nextHtml);
-        form.setFieldValue("bodyText", nextText);
+        if (
+          composeEditorRef.current?.insertAuthoredHtml(
+            textToComposeBodyHtml(result.text)
+          ) !== true
+        ) {
+          throw new Error("The composer could not insert the transcription.");
+        }
       } catch (error) {
         if (!mountedRef.current || session.signal.aborted) {
           return;
@@ -1112,7 +1118,12 @@ const ReadyComposeSurface = ({
           <form.Field name="bodyHtml">
             {(field) => (
               <div className="flex min-h-0 flex-1 flex-col gap-2">
+                {/* Keep Undo within the same quoted message and reply/forward mode. */}
                 <ComposeEditor
+                  key={JSON.stringify([
+                    state.draft.draftAnchor?.sourceMessageId,
+                    state.draft.draftAnchor?.seededBy === "forward",
+                  ])}
                   density={isInline ? "compact" : "comfortable"}
                   disabled={!canEditBody}
                   getSnippetContext={() => {
@@ -1241,7 +1252,6 @@ const ReadyComposeSurface = ({
                                             senderEmail ??
                                             "Choose a sending address"
                                           }
-                                          className="items-baseline"
                                           name={
                                             senderName ||
                                             currentSender?.displayName ||
@@ -1346,7 +1356,7 @@ const ReadyComposeSurface = ({
                                                             address={
                                                               sender.emailAddress
                                                             }
-                                                            className="flex-col gap-y-0.5 py-1"
+                                                            stacked
                                                             name={sender.displayName?.trim()}
                                                           />
                                                         </SelectItem>
@@ -1496,7 +1506,6 @@ const ReadyComposeSurface = ({
                             <div className="min-w-0 flex-1">
                               <SenderIdentity
                                 address={senderEmail ?? "No sending address"}
-                                className="items-baseline"
                                 name={currentSender?.displayName ?? undefined}
                               />
                             </div>

@@ -342,11 +342,16 @@ export const ComposeEditor = ({
       return getComposeTextFromHtml(value, editor.schema);
     },
     insertAuthoredHtml: (nextHtml) => {
-      if (editor?.isEditable !== true) {
+      if (
+        !editor ||
+        editor.isDestroyed ||
+        (!editor.isEditable && (!transcribing || disabled === true))
+      ) {
         return false;
       }
-      let position = editor.state.doc.content.size;
-      editor.state.doc.descendants((node, offset) => {
+      const { doc } = editor.state;
+      let position = doc.content.size;
+      doc.descendants((node, offset) => {
         if (
           node.type.name === "blockquote" ||
           typeof node.attrs["data-compose-quote"] === "string"
@@ -356,6 +361,15 @@ export const ComposeEditor = ({
         }
         return true;
       });
+      const first = doc.firstChild;
+      if (
+        first?.type.name === "paragraph" &&
+        first.content.size === 0 &&
+        position === first.nodeSize
+      ) {
+        // Inserting inside the empty seed lets Tiptap replace it instead of leaving a blank line.
+        position = 1;
+      }
       return editor.chain().focus().insertContentAt(position, nextHtml).run();
     },
     insertHtml: (nextHtml) => {
@@ -402,13 +416,7 @@ export const ComposeEditor = ({
     if (current === next) {
       return;
     }
-    // The form can change the reply target. Undo must never restore its old quote
-    // independently of the recipients and attachments.
-    editor
-      .chain()
-      .setMeta("addToHistory", false)
-      .setContent(next || "<p></p>", { emitUpdate: false })
-      .run();
+    editor.commands.setContent(next || "<p></p>", { emitUpdate: false });
   }, [editor, html]);
 
   useEffect(() => {

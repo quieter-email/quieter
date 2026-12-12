@@ -273,7 +273,7 @@ export const AgendaTimeline = ({
                               {thread.subject}
                             </span>
                           </span>
-                          <span className="shrink-0 font-mono text-caption text-muted-fg">
+                          <span className="shrink-0 text-caption text-muted-fg tabular-nums">
                             {clock.format(timestamp)}
                           </span>
                         </DropdownMenuItem>

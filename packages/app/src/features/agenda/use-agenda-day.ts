@@ -203,19 +203,22 @@ export const useAgendaDay = ({
     mail.isLoadingEmptyMessages ||
     mail.isPlaceholderData ||
     mail.listState.isFetchingNextPage;
-  const checkMore =
+  // Cached pages can settle between renders without a visible fetching state.
+  const nextAutoPage =
     mail.listState.hasNextPage &&
     mail.rawPages.length < 3 &&
     replies.length < 3 &&
     !mailFailed &&
     !loadingMail &&
-    !mail.isRefreshing;
+    !mail.isRefreshing
+      ? mail.rawPages.length + 1
+      : null;
   const { loadMoreMessages } = mail;
   useEffect(() => {
-    if (checkMore) {
+    if (nextAutoPage !== null) {
       loadMoreMessages();
     }
-  }, [checkMore, loadMoreMessages]);
+  }, [nextAutoPage, loadMoreMessages]);
 
   return {
     axis,
@@ -224,7 +227,7 @@ export const useAgendaDay = ({
     date,
     due,
     events,
-    loadingMail: loadingMail || checkMore,
+    loadingMail: loadingMail || nextAutoPage !== null,
     mail,
     mailFailed,
     now,
