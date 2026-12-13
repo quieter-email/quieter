@@ -2,6 +2,7 @@
 
 import { Cancel01Icon, UserGroupIcon } from "@hugeicons/core-free-icons";
 import { authClient } from "@quieter/app/lib/auth";
+import { describeMailAttachments } from "@quieter/app/lib/mail/attachments";
 import { isSandboxMailboxId } from "@quieter/app/lib/sandbox-mailbox";
 import { getHistoryCorrespondents } from "@quieter/mail/correspondent-history";
 import type { MessageListItem } from "@quieter/mail/messages";
@@ -252,7 +253,9 @@ const MailHistoryRow = ({
             <MailListRowMetadata
               attachmentCount={thread.attachmentCount}
               messageCount={thread.messageCount}
-              title={thread.attachmentNames.join(", ")}
+              title={describeMailAttachments(thread.attachmentNames)
+                .map((item) => item.title)
+                .join(", ")}
             />
           }
           sender={thread.subject}
