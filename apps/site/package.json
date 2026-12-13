@@ -15,6 +15,7 @@
     "dev": "vp dev --host 127.0.0.1 --port 3001 --strictPort --configLoader native"
   },
   "dependencies": {
+    "@fontsource-variable/geist": "catalog:",
     "@hugeicons/core-free-icons": "catalog:",
     "@hugeicons/react": "catalog:",
     "@quieter/app": "workspace:*",

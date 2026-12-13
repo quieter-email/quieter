@@ -1,3 +1,11 @@
+@font-face {
+  font-family: "Geist Landing";
+  font-weight: 100 900;
+  font-display: optional;
+  src: url("@fontsource-variable/geist/files/geist-latin-wght-normal.woff2")
+    format("woff2");
+}
+
 @media (prefers-reduced-motion: no-preference) {
   html:has(.home-page) {
     scroll-behavior: smooth;
@@ -8,7 +16,7 @@
 .home-footer {
   background: var(--canvas);
   color: var(--fg);
-  font-family: var(--font-sans);
+  font-family: "Geist Landing", sans-serif;
   font-weight: 400;
 }
 .home-page {
@@ -65,13 +73,6 @@
 @media (min-width: 768px) {
   .home-narrow {
     display: none !important;
-  }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .home-shader canvas,
-  .home-dither canvas {
-    transition-duration: 0s !important;
   }
 }
 
@@ -261,10 +262,14 @@
   display: block;
   opacity: 0;
   image-rendering: pixelated;
-  transition: opacity 1500ms ease-out;
 }
 .home-dither canvas[data-ready] {
   opacity: 0.25;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .home-dither canvas[data-ready] {
+    animation: shader-fade-in 1.5s ease-in-out backwards;
+  }
 }
 .home-feature {
   display: flex;

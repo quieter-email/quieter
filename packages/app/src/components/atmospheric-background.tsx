@@ -1,7 +1,7 @@
 "use client";
 
 import { cn } from "@quieter/ui/cn";
-import { useEffect, useReducer, useRef, useState } from "react";
+import { useEffect, useReducer, useRef } from "react";
 import { effect, frame, init, surface } from "vgpu";
 import type { Effect, Gpu, Surface } from "vgpu";
 
@@ -18,7 +18,6 @@ import atmosphericShaderSource from "./atmospheric-background.wgsl";
  * WebGPU init + RAF only while near the viewport.
  */
 
-const REVEAL_MS = 3000;
 /** Start compiling slightly before scroll-in so below-fold sections are ready. */
 const VISIBLE_ROOT_MARGIN = "120px 0px";
 
@@ -196,7 +195,6 @@ export const AtmosphericBackground = ({
   vignette = true,
 }: AtmosphericBackgroundProps) => {
   const canvasRef = useRef<HTMLCanvasElement>(null);
-  const [ready, setReady] = useState(false);
   const [session] = useReducer(
     (current: AtmosphericSession) => current,
     undefined,
@@ -210,7 +208,7 @@ export const AtmosphericBackground = ({
     }
 
     let cancelled = false;
-    let revealed = false;
+    let firstFrameReady = false;
     let visible = false;
     let raf = 0;
     let lastDrawnAt = 0;
@@ -262,6 +260,14 @@ export const AtmosphericBackground = ({
     const cosB: [number, number] = [f32(Math.cos(angB)), f32(Math.sin(angB))];
     const cosC: [number, number] = [f32(Math.cos(angC)), f32(Math.sin(angC))];
 
+    // Compilation starts below the fold. Don't spend the fade while the canvas is offscreen.
+    const reveal = new IntersectionObserver(([entry]) => {
+      if (entry?.isIntersecting && !cancelled) {
+        canvas.dataset.ready = "";
+        reveal.disconnect();
+      }
+    });
+
     const stopLoop = () => {
       cancelAnimationFrame(raf);
       raf = 0;
@@ -291,14 +297,14 @@ export const AtmosphericBackground = ({
       const submitted = frame(currentGpu, (currentFrame) => {
         currentFrame.pass(currentSurface, currentEffect);
       });
-      if (maxFps !== undefined || !revealed) {
+      if (maxFps !== undefined || !firstFrameReady) {
         void (async () => {
           pendingFrames += 1;
           await submitted.done;
           pendingFrames -= 1;
-          if (!cancelled && !revealed) {
-            revealed = true;
-            setReady(true);
+          if (!cancelled && !firstFrameReady) {
+            firstFrameReady = true;
+            reveal.observe(canvas);
           }
         })();
       }
@@ -458,6 +464,8 @@ export const AtmosphericBackground = ({
     return () => {
       cancelled = true;
       intersection.disconnect();
+      reveal.disconnect();
+      delete canvas.dataset.ready;
       window.removeEventListener("pointermove", handlePointerMove);
       window.removeEventListener("blur", handlePointerBlur);
       teardownGpu();
@@ -486,17 +494,8 @@ export const AtmosphericBackground = ({
       )}
     >
       <canvas
-        className={cn("absolute inset-0 size-full ease-out", {
-          "opacity-0": !ready,
-          "opacity-100": ready,
-        })}
+        className="atmospheric-background absolute inset-0 size-full"
         ref={canvasRef}
-        style={{
-          // oxlint-disable-next-line shadcn/no-inline-styles -- Reveal timing is computed from constants.
-          transitionDuration: `${REVEAL_MS}ms`,
-          // oxlint-disable-next-line shadcn/no-inline-styles -- Reveal timing is computed from constants.
-          transitionProperty: "opacity",
-        }}
       />
     </div>
   );
