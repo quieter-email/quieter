@@ -10,6 +10,7 @@ import {
   Mail01Icon,
   UserGroupIcon,
   Key01Icon,
+  InboxIcon,
   GlobeIcon,
   CreditCardIcon,
   AiChat01Icon,
@@ -69,6 +70,7 @@ import {
 const SETTINGS_ICONS: Record<string, typeof Settings01Icon> = {
   "API keys": Key01Icon,
   Account: UserIcon,
+  "Agent inboxes": InboxIcon,
   Appearance: PaintBoardIcon,
   Billing: CreditCardIcon,
   "Blocked recipients": MailSend02Icon,
@@ -252,6 +254,7 @@ export const SettingsSidebar = ({
                       <Link
                         search={(previous) => ({
                           ...previous,
+                          agentKeyId: "",
                           domainId: "",
                           mailboxId: "",
                           mailboxView: "list",

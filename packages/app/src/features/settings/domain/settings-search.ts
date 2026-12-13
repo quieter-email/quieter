@@ -292,6 +292,15 @@ export const SETTINGS_SEARCH_ENTRIES: readonly SettingsSearchEntry[] = [
     title: "API keys",
   },
   {
+    description: "Agent inboxes",
+    id: "agent-inboxes",
+    keywords: "agents ai inboxes addresses keys automation",
+    organizationView: "agent-inboxes",
+    scope: "team",
+    tab: "organization",
+    title: "Agent inboxes",
+  },
+  {
     description: "Mailboxes / Connections and access",
     id: "mailboxes",
     keywords: "gmail mailbox inbox add connect",
