@@ -185,7 +185,11 @@ export const MailRow = ({
               style={styles.swipeAction}
             >
               <Icon color={colors.onPrimary} name={action.icon} size={18} />
-              <Text style={[styles.swipeLabel, { color: colors.onPrimary }]}>
+              <Text
+                maxFontSizeMultiplier={1.3}
+                numberOfLines={2}
+                style={[styles.swipeLabel, { color: colors.onPrimary }]}
+              >
                 {action.label}
               </Text>
             </Pressable>
@@ -436,6 +440,7 @@ const styles = StyleSheet.create({
     flex: 1,
     gap: 4,
     justifyContent: "center",
+    paddingHorizontal: 8,
     width: revealWidth,
   },
   swipeLabel: {

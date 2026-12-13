@@ -1,7 +1,7 @@
-import { useColors } from "@quieter/ui-native";
+import { Switch } from "@quieter/ui-native";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { useState } from "react";
-import { Alert, Switch, useColorScheme } from "react-native";
+import { Alert, useColorScheme } from "react-native";
 
 import type { MobileClient } from "./data";
 import {
@@ -72,7 +72,6 @@ const preferenceTitles = {
 };
 
 export const PreferredSettings = ({ client }: { client: MobileClient }) => {
-  const colors = useColors();
   const [sheet, setSheet] = useState<PreferenceSheet>();
   const options = client.orpc.accountPreferences.get.queryOptions();
   const mailboxOptions = client.orpc.mail.listMailboxes.queryOptions();
@@ -165,7 +164,6 @@ export const PreferredSettings = ({ client }: { client: MobileClient }) => {
                   onValueChange={(undoSendEnabled) => {
                     update.mutate({ undoSendEnabled });
                   }}
-                  trackColor={{ false: colors.active, true: colors.primary }}
                   value={data.undoSendEnabled}
                 />
               }

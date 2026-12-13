@@ -350,7 +350,7 @@ const CalendarWorkspace = ({
               }}
               hitSlop={8}
             >
-              <Text style={[styles.buttonText, { color: colors.primary }]}>
+              <Text style={[styles.buttonText, { color: colors.accent }]}>
                 {notice.action}
               </Text>
             </Pressable>

@@ -849,9 +849,6 @@ const Editor = ({
           ))}
           <TextInput
             accessibilityLabel="Subject"
-            onFocus={() => {
-              expand(true);
-            }}
             placeholder="Subject"
             editable={editable}
             placeholderTextColor={colors.muted}
@@ -863,9 +860,6 @@ const Editor = ({
           />
           <TextInput
             accessibilityLabel="Message"
-            onFocus={() => {
-              expand(true);
-            }}
             multiline
             editable={editable}
             placeholder="Write a message"

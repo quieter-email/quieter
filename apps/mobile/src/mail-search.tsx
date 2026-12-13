@@ -5,6 +5,7 @@ import type {
   StructuredMailSearch,
 } from "@quieter/mail/search";
 import {
+  Switch,
   Text,
   TextInput,
   Action,
@@ -15,6 +16,7 @@ import {
 import { useMutation } from "@tanstack/react-query";
 import { useState } from "react";
 import {
+  ActivityIndicator,
   Keyboard,
   KeyboardAvoidingView,
   Modal,
@@ -22,7 +24,6 @@ import {
   Pressable,
   ScrollView,
   StyleSheet,
-  Switch,
   View,
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
@@ -410,9 +411,25 @@ export const SearchControls = ({
       { onSuccess: apply }
     );
   };
+  const close = () => {
+    interpret.reset();
+    setFeedback("");
+    setDraft(undefined);
+  };
+  const submit = () => {
+    if (draft) {
+      setState({
+        ...draft,
+        filters: draft.filters.filter((filter) => filter.value.trim()),
+      });
+      close();
+    }
+  };
   const queryField = (
     <View style={[styles.field, { backgroundColor: colors.section }]}>
-      <Icon name="Search" size={16} color={colors.muted} />
+      {!queryState.text && (
+        <Icon name="Search" size={16} color={colors.muted} />
+      )}
       <TextInput
         accessibilityLabel="Search mail"
         // oxlint-disable-next-line jsx-a11y/no-autofocus -- The user explicitly opened mobile search to type.
@@ -425,22 +442,31 @@ export const SearchControls = ({
         placeholder="Search mail"
         placeholderTextColor={colors.muted}
         returnKeyType="search"
+        onSubmitEditing={submit}
         value={queryState.text}
-        style={[styles.input, { color: colors.text }]}
+        style={[
+          styles.input,
+          queryState.text.length > 0 && styles.typing,
+          { color: colors.text },
+        ]}
       />
-      {provider !== "api" && (
-        <IconButton
-          name="Sparkles"
-          label={
-            interpret.isPending
-              ? "Finding filters"
-              : "Turn my words into filters"
-          }
+      {interpret.isPending && (
+        <ActivityIndicator
+          style={styles.progress}
+          accessibilityLabel="Finding filters"
           color={colors.muted}
-          disabled={!queryState.text.trim() || interpret.isPending}
-          onPress={convert}
         />
       )}
+      {!interpret.isPending &&
+        provider !== "api" &&
+        queryState.text.trim().length > 0 && (
+          <IconButton
+            name="Sparkles"
+            label="Turn my words into filters"
+            color={colors.muted}
+            onPress={convert}
+          />
+        )}
       {queryState.text.length > 0 && (
         <IconButton
           name="X"
@@ -467,11 +493,6 @@ export const SearchControls = ({
           : feedback}
       </Text>
     ) : null;
-  const close = () => {
-    interpret.reset();
-    setFeedback("");
-    setDraft(undefined);
-  };
   return (
     <>
       <View style={styles.toolbar}>
@@ -538,13 +559,7 @@ export const SearchControls = ({
           folders={folders}
           close={close}
           setState={change}
-          submit={() => {
-            setState({
-              ...draft,
-              filters: draft.filters.filter((filter) => filter.value.trim()),
-            });
-            close();
-          }}
+          submit={submit}
         >
           {queryField}
           {message}
@@ -584,6 +599,7 @@ const styles = StyleSheet.create({
   input: { flex: 1, fontSize: 15, minHeight: 44, minWidth: 0, paddingLeft: 10 },
   line: { alignItems: "center", flexDirection: "row", gap: 14, minHeight: 50 },
   message: { paddingHorizontal: 20, paddingVertical: 10 },
+  progress: { width: 48 },
   section: { fontSize: 13, fontWeight: "500", marginBottom: 8, marginTop: 22 },
   title: { fontSize: 19, fontWeight: "500", letterSpacing: -0.55 },
   toolbar: {
@@ -592,5 +608,6 @@ const styles = StyleSheet.create({
     minHeight: 56,
     paddingLeft: 4,
   },
+  typing: { paddingLeft: 0 },
   value: { paddingLeft: 0, textAlign: "right" },
 });

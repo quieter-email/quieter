@@ -210,13 +210,20 @@ const ReaderMessage = ({
                 {detail}
               </Text>
             ) : null}
+            {earlier && (
+              <Text style={[styles.caption, { color: colors.muted }]}>
+                {date}
+              </Text>
+            )}
           </View>
-          <Text
-            numberOfLines={1}
-            style={[styles.stamp, { color: colors.muted }]}
-          >
-            {date}
-          </Text>
+          {!earlier && (
+            <Text
+              numberOfLines={1}
+              style={[styles.stamp, { color: colors.muted }]}
+            >
+              {date}
+            </Text>
+          )}
         </Pressable>
         {onReply ? (
           <IconButton
@@ -629,13 +636,20 @@ const Conversation = ({
       ]}
     >
       <View style={styles.top}>
-        <IconButton label="Go back" name="ChevronLeft" onPress={onBack} />
-        <Text
-          numberOfLines={1}
-          style={[styles.navTitle, { color: colors.muted }]}
+        <Pressable
+          onPress={onBack}
+          accessibilityRole="button"
+          accessibilityLabel={`Back to ${backLabel}`}
+          style={({ pressed }) => [styles.back, pressed && { opacity: 0.6 }]}
         >
-          {backLabel}
-        </Text>
+          <Icon name="ChevronLeft" />
+          <Text
+            numberOfLines={1}
+            style={[styles.navTitle, { color: colors.muted }]}
+          >
+            {backLabel}
+          </Text>
+        </Pressable>
         {navigation ? (
           <>
             <Text style={[styles.caption, { color: colors.muted }]}>
@@ -899,6 +913,14 @@ const Conversation = ({
 };
 
 const styles = StyleSheet.create({
+  back: {
+    alignItems: "center",
+    flex: 1,
+    flexDirection: "row",
+    gap: 16,
+    minHeight: 48,
+    paddingLeft: 15,
+  },
   bar: { left: 20, position: "absolute", right: 20 },
   barLabel: {
     alignItems: "center",
@@ -954,7 +976,7 @@ const styles = StyleSheet.create({
     gap: 10,
     rowGap: 4,
   },
-  navTitle: { flex: 1, fontSize: 14, lineHeight: 20 },
+  navTitle: { flexShrink: 1, fontSize: 14, lineHeight: 20 },
   previewSender: { maxWidth: "35%" },
   screen: { flex: 1 },
   sender: {

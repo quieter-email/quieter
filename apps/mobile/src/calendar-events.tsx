@@ -1,4 +1,11 @@
-import { Text, TextInput, Action, Icon, useColors } from "@quieter/ui-native";
+import {
+  Switch,
+  Text,
+  TextInput,
+  Action,
+  Icon,
+  useColors,
+} from "@quieter/ui-native";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { randomUUID } from "expo-crypto";
 import { useContext, useRef, useState } from "react";
@@ -8,7 +15,6 @@ import {
   Pressable,
   ScrollView,
   StyleSheet,
-  Switch,
   View,
 } from "react-native";
 

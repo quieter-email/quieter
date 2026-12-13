@@ -5,6 +5,9 @@
   "exports": {
     ".": "./index.tsx"
   },
+  "scripts": {
+    "typecheck": "tsc --noEmit"
+  },
   "dependencies": {
     "@expo-google-fonts/geist": "0.4.2",
     "expo": "~58.1.3",

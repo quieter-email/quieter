@@ -57,7 +57,7 @@ const Row = ({
       ]}
     >
       {icon ? (
-        <Icon name={icon} color={selected ? colors.text : colors.muted} />
+        <Icon name={icon} color={selected ? colors.primary : colors.muted} />
       ) : (
         <View style={styles.marker}>
           <View style={[styles.dot, { backgroundColor: dot }]} />
@@ -69,6 +69,7 @@ const Row = ({
           styles.name,
           { color: colors.text },
           selected && styles.selected,
+          selected && { color: colors.accent },
         ]}
       >
         {label}

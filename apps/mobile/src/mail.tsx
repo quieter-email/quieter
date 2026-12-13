@@ -383,7 +383,11 @@ export const Mail = ({
           accessibilityLiveRegion="polite"
           style={[
             styles.notice,
-            { backgroundColor: colors.active, bottom: bottomInset + 8 },
+            {
+              backgroundColor: colors.floating,
+              borderColor: colors.border,
+              bottom: bottomInset + 8,
+            },
           ]}
         >
           <Text style={[styles.noticeText, { color: colors.text }]}>
@@ -396,7 +400,7 @@ export const Mail = ({
               disabled={undoPending}
               style={styles.undo}
             >
-              <Text style={[styles.undoText, { color: colors.primary }]}>
+              <Text style={[styles.undoText, { color: colors.accent }]}>
                 Undo
               </Text>
             </Pressable>
@@ -466,12 +470,15 @@ const styles = StyleSheet.create({
   menu: { height: 50, width: 50 },
   notice: {
     alignItems: "center",
-    borderRadius: 18,
+    borderRadius: 13,
+    borderWidth: StyleSheet.hairlineWidth,
+    boxShadow: "0 5px 16px rgba(0,0,0,0.10)",
     flexDirection: "row",
-    left: 16,
-    paddingLeft: 16,
+    left: 20,
+    minHeight: 52,
+    paddingLeft: 18,
     position: "absolute",
-    right: 16,
+    right: 20,
   },
   noticeText: { flex: 1, fontSize: 15, paddingVertical: 14 },
   root: { flex: 1 },

@@ -68,12 +68,13 @@ import {
   X,
 } from "lucide-react-native";
 import { useState } from "react";
-import type { ReactNode } from "react";
+import type { ComponentProps, ReactNode } from "react";
 import {
   Image,
   Platform,
   Pressable,
   StyleSheet,
+  Switch as NativeSwitch,
   useColorScheme,
   View,
 } from "react-native";
@@ -282,6 +283,7 @@ export const Avatar = ({
       ) : (
         <Text
           adjustsFontSizeToFit
+          maxFontSizeMultiplier={1.15}
           numberOfLines={1}
           style={[
             styles.initial,
@@ -295,6 +297,18 @@ export const Avatar = ({
         </Text>
       )}
     </View>
+  );
+};
+
+export const Switch = (props: ComponentProps<typeof NativeSwitch>) => {
+  const colors = useColors();
+  return (
+    <NativeSwitch
+      {...props}
+      thumbColor={props.value === true ? colors.onPrimary : colors.muted}
+      trackColor={{ false: colors.active, true: colors.primary }}
+      ios_backgroundColor={colors.active}
+    />
   );
 };
 

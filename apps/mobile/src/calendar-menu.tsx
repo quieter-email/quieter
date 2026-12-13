@@ -1,6 +1,14 @@
 import { Text, Icon, useColors } from "@quieter/ui-native";
-import { useState } from "react";
-import { Modal, Pressable, StyleSheet, View } from "react-native";
+import { useRef, useState } from "react";
+import type { ComponentRef } from "react";
+import {
+  Modal,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  useWindowDimensions,
+  View,
+} from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { viewLabels, viewOptions } from "./calendar-data";
@@ -41,16 +49,21 @@ const styles = StyleSheet.create({
 export const ViewMenu = ({ view, onPick }: ViewMenuProps) => {
   const colors = useColors();
   const insets = useSafeAreaInsets();
-  const [menuOpen, setMenuOpen] = useState(false);
+  const trigger = useRef<ComponentRef<typeof Pressable>>(null);
+  const { height } = useWindowDimensions();
+  const [menuTop, setMenuTop] = useState<number>();
   return (
     <>
       <Pressable
+        ref={trigger}
         onPress={() => {
-          setMenuOpen(true);
+          trigger.current?.measureInWindow((_, y, __, buttonHeight) => {
+            setMenuTop(y + buttonHeight);
+          });
         }}
         accessibilityRole="button"
         accessibilityLabel={`Calendar view, ${viewLabels[view]}`}
-        accessibilityState={{ expanded: menuOpen }}
+        accessibilityState={{ expanded: menuTop !== undefined }}
         style={({ pressed }) => [
           styles.viewButton,
           pressed && { opacity: 0.5 },
@@ -63,17 +76,19 @@ export const ViewMenu = ({ view, onPick }: ViewMenuProps) => {
       </Pressable>
       <Modal
         transparent
-        visible={menuOpen}
+        statusBarTranslucent
+        navigationBarTranslucent
+        visible={menuTop !== undefined}
         animationType="fade"
         onRequestClose={() => {
-          setMenuOpen(false);
+          setMenuTop(undefined);
         }}
       >
         <Pressable
           style={StyleSheet.absoluteFill}
           accessibilityLabel="Close view menu"
           onPress={() => {
-            setMenuOpen(false);
+            setMenuTop(undefined);
           }}
         />
         <View
@@ -81,33 +96,42 @@ export const ViewMenu = ({ view, onPick }: ViewMenuProps) => {
           style={[
             styles.menu,
             {
-              backgroundColor: colors.background,
+              backgroundColor: colors.floating,
               borderColor: colors.border,
-              top: insets.top + 102,
+              maxHeight: Math.max(
+                100,
+                height - (menuTop ?? 0) - insets.bottom - 8
+              ),
+              top: menuTop,
             },
           ]}
         >
-          {viewOptions.map((value) => (
-            <Pressable
-              key={value}
-              accessibilityRole="menuitem"
-              accessibilityState={{ selected: view === value }}
-              style={styles.menuItem}
-              onPress={() => {
-                setMenuOpen(false);
-                onPick(value);
-              }}
-            >
-              <View style={styles.menuIcon}>
-                {view === value && (
-                  <Icon name="Check" size={16} color={colors.text} />
-                )}
-              </View>
-              <Text style={[styles.buttonText, { color: colors.text }]}>
-                {viewLabels[value]}
-              </Text>
-            </Pressable>
-          ))}
+          <ScrollView bounces={false}>
+            {viewOptions.map((value) => (
+              <Pressable
+                key={value}
+                accessibilityRole="menuitem"
+                accessibilityState={{ selected: view === value }}
+                style={({ pressed }) => [
+                  styles.menuItem,
+                  pressed && { backgroundColor: colors.active },
+                ]}
+                onPress={() => {
+                  setMenuTop(undefined);
+                  onPick(value);
+                }}
+              >
+                <View style={styles.menuIcon}>
+                  {view === value && (
+                    <Icon name="Check" size={16} color={colors.text} />
+                  )}
+                </View>
+                <Text style={[styles.buttonText, { color: colors.text }]}>
+                  {viewLabels[value]}
+                </Text>
+              </Pressable>
+            ))}
+          </ScrollView>
         </View>
       </Modal>
     </>

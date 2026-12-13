@@ -198,7 +198,7 @@ export const CalendarMonth = ({
   return (
     <>
       <View style={styles.monthGrid}>
-        <View style={styles.dateRow}>
+        <View style={styles.monthWeekdays}>
           {days.slice(0, 7).map(({ date, key }) => (
             <Text key={key} style={[styles.weekday, { color: colors.muted }]}>
               {weekday.format(date)}
@@ -206,7 +206,7 @@ export const CalendarMonth = ({
           ))}
         </View>
         {Array.from({ length: 6 }, (_, index) => (
-          <View key={index} style={styles.dateRow}>
+          <View key={index} style={styles.monthWeek}>
             {days
               .slice(index * 7, index * 7 + 7)
               .map(({ date, events, key }) => {
@@ -231,6 +231,7 @@ export const CalendarMonth = ({
                       ]}
                     >
                       <Text
+                        maxFontSizeMultiplier={1.6}
                         style={{
                           color: chosen ? colors.onPrimary : baseColor,
                           fontSize: 14,
@@ -240,19 +241,15 @@ export const CalendarMonth = ({
                       >
                         {dayOfMonth.format(date)}
                       </Text>
-                      {events.length > 0 && (
-                        <View
-                          style={[
-                            styles.monthMark,
-                            {
-                              backgroundColor: chosen
-                                ? colors.onPrimary
-                                : (events[0]?.color ?? colors.primary),
-                            },
-                          ]}
-                        />
-                      )}
                     </View>
+                    <View
+                      style={[
+                        styles.monthMark,
+                        events.length > 0 && {
+                          backgroundColor: events[0]?.color ?? colors.primary,
+                        },
+                      ]}
+                    />
                   </Pressable>
                 );
               })}
@@ -699,13 +696,7 @@ const styles = StyleSheet.create({
     minHeight: 48,
   },
   monthGrid: { paddingBottom: 10, paddingHorizontal: 10 },
-  monthMark: {
-    borderRadius: 2,
-    bottom: 4,
-    height: 3,
-    position: "absolute",
-    width: 14,
-  },
+  monthMark: { borderRadius: 2, height: 3, marginTop: 2, width: 14 },
   monthSelection: {
     alignItems: "center",
     borderRadius: 18,
@@ -714,6 +705,8 @@ const styles = StyleSheet.create({
     maxWidth: "100%",
     width: 36,
   },
+  monthWeek: { flexDirection: "row" },
+  monthWeekdays: { alignItems: "center", flexDirection: "row", minHeight: 32 },
   schedule: { flexDirection: "row", height: hours.length * hourHeight },
   shortEvent: { lineHeight: 14 },
   tileDetail: { fontSize: 11, lineHeight: 14, marginTop: 2 },

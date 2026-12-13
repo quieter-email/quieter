@@ -19,20 +19,12 @@ export const ViewMenu = ({ view, onPick }: ViewMenuProps) => {
   const colors = useColors();
   const scheme = useColorScheme();
   return (
-    <Host
-      colorScheme={scheme ?? undefined}
-      style={{
-        height: 44,
-        width: 110,
-      }}
-    >
+    <Host colorScheme={scheme ?? undefined} matchContents>
       <Menu
         label={
           <HStack
             spacing={10}
-            modifiers={[
-              frame({ alignment: "leading", height: 44, width: 110 }),
-            ]}
+            modifiers={[frame({ alignment: "leading", height: 44 })]}
           >
             <Text modifiers={[font({ size: 15, weight: "medium" })]}>
               {viewLabels[view]}
