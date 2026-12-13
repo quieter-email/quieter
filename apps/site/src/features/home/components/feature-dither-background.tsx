@@ -9,7 +9,7 @@ import type { Effect, Gpu, Surface } from "vgpu";
 import ditherShaderSource from "./feature-dither.wgsl";
 
 const CELL_CSS_PX = 3;
-const FRAME_INTERVAL_MS = 1000 / 15;
+const FRAME_INTERVAL_MS = 1000 / 30;
 
 type DitherRenderer = {
   canvasSurface: Surface;
@@ -73,14 +73,34 @@ export const FeatureDitherBackground = () => {
           time: now / 1000,
         },
       });
+      // Keep a screen of overscan on each side for scrolling. A static frame must cover the whole page.
+      const { top } = container.getBoundingClientRect();
+      const start = animate
+        ? Math.max(0, Math.floor((-top - window.innerHeight) / cell))
+        : 0;
+      const end = animate
+        ? Math.min(gridHeight, Math.ceil((2 * window.innerHeight - top) / cell))
+        : gridHeight;
+      if (end <= start) {
+        return;
+      }
       const submitted = frame(gpu, (currentFrame) => {
-        currentFrame.pass(canvasSurface, ditherEffect);
+        currentFrame.pass(
+          {
+            scissor: [0, start, gridWidth, end - start],
+            target: canvasSurface,
+          },
+          ditherEffect
+        );
       });
       lastDrawnAt = now;
       void (async () => {
         pendingFrames += 1;
         await submitted.done;
         pendingFrames -= 1;
+        if (!cancelled && canvas.dataset.ready === undefined) {
+          canvas.dataset.ready = "";
+        }
       })();
     };
 
@@ -130,6 +150,7 @@ export const FeatureDitherBackground = () => {
           return;
         }
         const nextSurface = surface(gpu, canvas, {
+          clearColor: [0, 0, 0, 0],
           label: "feature-dither",
           size: [1, 1],
         });
@@ -151,7 +172,6 @@ export const FeatureDitherBackground = () => {
         renderer = { canvasSurface: nextSurface, ditherEffect, gpu };
         resizeObserver.observe(container);
         document.addEventListener("visibilitychange", handleVisibilityChange);
-        canvas.dataset.ready = "";
         startLoop();
       } catch {
         canvasSurface?.dispose();

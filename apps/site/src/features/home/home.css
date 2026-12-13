@@ -25,13 +25,11 @@
 }
 .home-reveal:focus-within,
 .home-reveal:focus-within .home-reveal {
-  filter: none !important;
   opacity: 1 !important;
   transform: none !important;
 }
 @media (prefers-reduced-motion: reduce), (scripting: none) {
   .home-reveal {
-    filter: none !important;
     opacity: 1 !important;
     transform: none !important;
   }
@@ -43,23 +41,18 @@
   inset: 0;
   overflow: hidden;
   border-radius: inherit;
-  background: radial-gradient(
-    ellipse 90% 55% at 50% 62%,
-    color-mix(in oklab, var(--q-blue) 18%, var(--canvas)),
-    var(--canvas)
-  );
+  background: color-mix(in oklab, var(--q-blue) 14%, var(--canvas));
   pointer-events: none;
 }
-/* Keep navigation legible as the light moves behind it. */
 .home-hero .home-shader {
-  mask-image: linear-gradient(
-    rgb(0 0 0 / 36%),
-    rgb(0 0 0 / 60%) 320px,
-    black 560px
+  background: radial-gradient(
+    ellipse 95% 100% at 50% 0%,
+    color-mix(in oklab, var(--q-blue) 18%, var(--canvas)),
+    transparent
   );
 }
 /* The call to action asks for a brighter, crisper light band than the shader's default exposure. */
-.home-shader-contrast {
+.home-shader-contrast canvas {
   filter: contrast(1.35) brightness(1.55);
 }
 
@@ -75,7 +68,40 @@
   }
 }
 
+@media (prefers-reduced-motion: reduce) {
+  .home-shader canvas,
+  .home-dither canvas {
+    transition-duration: 0s !important;
+  }
+}
+
 /* Hero */
+@keyframes home-enter {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .home-hero-heading,
+  .home-hero-description,
+  .home-hero .home-waitlist-wrap,
+  .home-hero-preview {
+    animation: home-enter 650ms cubic-bezier(0.215, 0.61, 0.355, 1) backwards;
+  }
+  .home-hero-description {
+    animation-delay: 50ms;
+  }
+  .home-hero .home-waitlist-wrap {
+    animation-delay: 100ms;
+  }
+  .home-hero .home-waitlist-wrap:focus-within {
+    animation: none;
+  }
+  .home-hero-preview {
+    animation-delay: 150ms;
+  }
+}
 .home-hero {
   padding: 8px;
 }
@@ -238,7 +264,7 @@
   transition: opacity 1500ms ease-out;
 }
 .home-dither canvas[data-ready] {
-  opacity: 0.035;
+  opacity: 0.25;
 }
 .home-feature {
   display: flex;

@@ -737,7 +737,7 @@ const Closing = ({ outcome }: { outcome?: WaitlistOutcome }) => (
   <section className="home-closing">
     <div className="home-closing-card">
       <div aria-hidden className="home-shader home-shader-contrast">
-        <HomeAtmosphericBackground fadeBottom />
+        <HomeAtmosphericBackground />
       </div>
       <div className="home-closing-content">
         <Reveal as="h2" className="home-closing-heading">

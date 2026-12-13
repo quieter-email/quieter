@@ -12,15 +12,11 @@ const AtmosphericBackground = lazy(
     )
 );
 
-const CanvasFallback = () => (
-  <div aria-hidden className="pointer-events-none absolute inset-0 bg-canvas" />
-);
-
 export const HomeAtmosphericBackground = (
   props: ComponentProps<typeof AtmosphericBackground>
 ) => (
-  <Suspense fallback={<CanvasFallback />}>
-    <AtmosphericBackground dpr={1} maxFps={30} {...props} />
+  <Suspense fallback={null}>
+    <AtmosphericBackground dpr={1} maxFps={30} vignette={false} {...props} />
   </Suspense>
 );
 
