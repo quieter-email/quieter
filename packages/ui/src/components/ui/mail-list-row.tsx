@@ -293,17 +293,22 @@ export const MailListRowDetails = ({
           >
             {metadata}
           </div>
+          {/* Keep the timestamp at the end and animate only the action's extra width. */}
           <div
             className={cn(
-              "grid shrink-0 grid-cols-1 items-center justify-items-end",
+              "grid shrink-0 grid-cols-1 items-center justify-end justify-items-end",
               {
                 "@3xl:col-start-5 @3xl:row-start-1": layout === "adaptive",
+                "grid-cols-[0fr_max-content] transition-[grid-template-columns] duration-(--app-motion-duration-layout) ease-(--app-motion-ease-out) group-has-focus-visible/row:grid-cols-[1fr_max-content] group-has-focus-visible/row:duration-(--app-motion-duration-feedback) motion-reduce:duration-0! pointer-fine:group-hover/row:grid-cols-[1fr_max-content] pointer-fine:group-hover/row:duration-(--app-motion-duration-feedback)":
+                  actions !== undefined &&
+                  actions !== null &&
+                  touchActions !== undefined,
               }
             )}
           >
             <span
               className={cn(
-                "col-start-1 row-start-1 text-caption text-muted-fg tabular-nums",
+                "-col-end-1 row-start-1 text-caption text-muted-fg tabular-nums",
                 {
                   "@3xl:text-fg": unread && layout === "adaptive",
                   "group-hover/row:opacity-0 group-has-focus-visible/row:opacity-0":
@@ -335,11 +340,8 @@ export const MailListRowDetails = ({
                   {actions}
                 </div>
               ) : (
-                // Grow only the space for the action. Its whole button stays anchored at the row end.
-                <div className="pointer-events-none col-start-1 row-start-1 grid grid-cols-[0fr] justify-end justify-self-end opacity-0 transition-[grid-template-columns] duration-100 ease-(--app-motion-ease-out) group-has-focus-visible/row:pointer-events-auto group-has-focus-visible/row:grid-cols-[1fr] group-has-focus-visible/row:opacity-100 motion-reduce:duration-0! pointer-coarse:hidden pointer-fine:group-hover/row:pointer-events-auto pointer-fine:group-hover/row:grid-cols-[1fr] pointer-fine:group-hover/row:opacity-100">
-                  <div className="flex min-w-0 items-center justify-end *:shrink-0">
-                    {actions}
-                  </div>
+                <div className="pointer-events-none col-span-2 col-start-1 row-start-1 flex min-w-0 items-center justify-end opacity-0 *:shrink-0 group-has-focus-visible/row:pointer-events-auto group-has-focus-visible/row:opacity-100 group-has-focus-visible/row:backdrop-blur-sm motion-reduce:duration-0! pointer-coarse:hidden pointer-fine:group-hover/row:pointer-events-auto pointer-fine:group-hover/row:opacity-100 pointer-fine:group-hover/row:backdrop-blur-sm">
+                  {actions}
                 </div>
               ))}
           </div>
