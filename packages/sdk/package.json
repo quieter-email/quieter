@@ -1,7 +1,7 @@
 {
   "name": "quieter",
   "version": "0.0.3",
-  "description": "TypeScript SDK for the quieter send API.",
+  "description": "TypeScript SDK for Quieter transactional mail and agent inboxes.",
   "license": "MIT",
   "repository": {
     "type": "git",

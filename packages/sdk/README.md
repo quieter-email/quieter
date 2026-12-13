@@ -1,6 +1,6 @@
 # quieter
 
-TypeScript SDK for the Quieter transactional mail API. Use version 0.0.3 or later with the current API. The client defaults to `https://quieter.email`. Set `baseUrl` explicitly for development, staging, or a gateway. A path prefix in `baseUrl` is preserved.
+TypeScript SDK for Quieter transactional mail and agent inboxes. The client defaults to `https://quieter.email`. Set `baseUrl` explicitly for development, staging, or a gateway. A path prefix in `baseUrl` is preserved.
 
 ```ts
 import { Quieter } from "quieter";
@@ -29,7 +29,80 @@ const blocked = await quieter.listSuppressionsPage({
 });
 ```
 
-## Recover a send
+## Give an agent an inbox
+
+Create an agent key in your team settings. Keep the key on your server and use it with a separate client. An agent key can only access the inboxes created for that agent. Your admin must grant sending and access to each custom domain.
+
+```ts
+import { Quieter } from "quieter";
+
+const agent = new Quieter({ apiKey: process.env.QUIETER_AGENT_KEY! });
+const inbox = await agent.inboxes.create({
+  name: "research",
+  expiresIn: "24h",
+});
+
+const message = await inbox.waitForMessage({ timeout: "5m" });
+const file = message.attachments[0];
+if (file) {
+  const attachment = await agent.inboxes.attachment({
+    mailboxId: inbox.mailboxId,
+    messageId: message.id,
+    attachmentId: file.attachmentId,
+  });
+  // Decode attachment.base64 only after checking its type and size.
+}
+```
+
+Use `inbox.emailAddress` to receive mail. By default, Quieter generates a unique address like `research-x7k2pa@agents.quieter.dev`. Add `domain: "example.com"` to request `research@example.com` on an authorized domain. If that address is taken, choose another name.
+
+Omit `expiresIn` for a permanent inbox. For a temporary inbox, use whole hours or days from `1h` to `30d`. Call `agent.inboxes.update({ mailboxId, expiresIn: "7d" })` to extend its life or pass `expiresIn: null` to keep it. Use `agent.inboxes.retire({ mailboxId })` to stop delivery and agent access. The human owner keeps the mail history.
+
+### Read mail and reply
+
+Use `agent.inboxes.list()` to retrieve your inboxes. Call `agent.inboxes.search({ mailboxId, query })` to find conversations. Pass `nextPageToken` as `pageToken` with the same search terms for another page. Use `agent.inboxes.thread({ mailboxId, threadId })` for message bodies, attachments and available verification codes.
+
+`waitForMessage` polls the first page of matching incoming mail and returns the full message. Existing mail can match. To wait for new mail in an existing inbox, capture `after` before triggering the expected message.
+
+```ts
+const { mailboxId } = inbox;
+const after = new Date();
+await agent.inboxes.send({
+  mailboxId,
+  to: ["venue@example.com"],
+  subject: "Availability",
+  text: "Is the hall available on May 12?",
+});
+
+const reply = await agent.inboxes.waitForMessage({
+  mailboxId,
+  after,
+  query: "from:venue@example.com",
+  timeout: "5m",
+});
+
+await agent.inboxes.send({
+  mailboxId,
+  to: ["venue@example.com"],
+  replyToMessageId: reply.id,
+  subject: "Re: Availability",
+  text: "Thank you for the information.",
+});
+```
+
+Pass a `signal` to cancel the wait. The default timeout is one minute. Use whole seconds or minutes up to 24 hours. A timeout raises `TimeoutError`. Polling honors HTTP 429 responses and counts against your agent's request limit.
+
+Before creating an inbox or sending mail, save a UUID as `operationId` for the job. The SDK generates one if omitted. A successful response includes `operationId`. On an HTTP or transport error, read `error.idempotencyKey` and retry with that same `operationId` and unchanged input. The SDK never retries writes automatically.
+
+### Subscribe to incoming mail
+
+Call `agent.inboxes.subscribe({ mailboxId, url })` with a public HTTPS endpoint on port 443. Save the returned `secret` securely. Subscribing again replaces the endpoint, rotates the secret and discards pending deliveries. Call `agent.inboxes.unsubscribe({ mailboxId })` to stop notifications.
+
+For each POST, reject timestamps more than five minutes from the current time. Compute HMAC-SHA256 with the UTF-8 secret over the exact `X-Quieter-Timestamp` value, a period and the raw body bytes. Compare the lowercase hex digest with `X-Quieter-Signature` in constant time before parsing the JSON. The timestamp is in Unix seconds.
+
+A `message.received` event contains `id`, `mailboxId`, `messageId` and `threadId`. Deduplicate events by `id`. Return a 2xx response after recording the event. Use `agent.inboxes.thread` to retrieve the message.
+
+## Recover a transactional send
 
 For automation, persist a unique idempotency key before the first attempt. Send the same payload and key whenever you retry. If you omit the key, the SDK creates one before dispatch. The result, HTTP errors, and transport errors expose that key for recovery.
 
@@ -45,7 +118,7 @@ A newly accepted send returns HTTP 201. An accepted receipt replay returns HTTP 
 
 `QuieterApiError` exposes the HTTP status, server reason code, response body, headers, and `retryAfterSeconds` when supplied. A suppressed send includes the attempted address in `recipient`. Use `listSuppressionsPage` with that exact address or pass a returned `nextCursor` as `cursor`. `listSuppressions` returns the first page as an array.
 
-Every request sends `Quieter-Version: 2026-10`. A key admits up to 120 requests in a one-minute window shared by sends, reads, and team-key MCP. Sends and team-key MCP also share a 60-request source-address limit. For HTTP 429, wait for `retryAfterSeconds` before retrying.
+Every request sends `Quieter-Version: 2026-10`. A transactional key admits up to 120 requests in a one-minute window shared by sends, reads, and team-key MCP. Sends and team-key MCP also share a 60-request source-address limit. For HTTP 429, wait for `retryAfterSeconds` before retrying.
 
 ## React Email
 
