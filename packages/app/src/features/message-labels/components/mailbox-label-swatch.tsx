@@ -15,6 +15,5 @@ export const MailboxLabelSwatch = ({
       color?.startsWith("#") === true ? color : `var(--q-${color ?? "gray"})`
     }
     shape={kind === "label" ? "square" : "circle"}
-    size={kind === "dot" ? "xs" : "md"}
   />
 );

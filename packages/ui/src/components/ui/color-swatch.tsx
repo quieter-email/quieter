@@ -17,7 +17,7 @@ const colorSwatchVariants = cva("inline-flex shrink-0 bg-(--swatch-color)", {
       circle: "rounded-full",
       square: "rounded-[min(var(--radius-sm),30%)]",
     },
-    size: { lg: "size-6", md: "size-3", sm: "size-2.5", xs: "size-1.75" },
+    size: { lg: "size-6", md: "size-3", sm: "size-2.5" },
   },
 });
 

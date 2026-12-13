@@ -181,14 +181,14 @@ export const SidebarLabelNav = ({
     }
     if (labelsUnavailable) {
       return (
-        <div className="px-2 py-1 text-micro text-destructive">
+        <div className="px-2 py-1 text-caption text-destructive">
           Could not load {labelNounPlural}.
         </div>
       );
     }
     if (visibleUserLabels.length === 0) {
       return (
-        <div className="flex min-h-7.5 items-center px-2 text-micro text-muted-fg">
+        <div className="flex min-h-7.5 items-center px-2 text-caption text-muted-fg">
           No {labelNounPlural} shown.
         </div>
       );

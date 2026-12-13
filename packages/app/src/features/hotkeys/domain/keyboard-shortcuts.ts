@@ -72,6 +72,13 @@ export const KEYBOARD_SHORTCUTS = [
   },
   {
     category: "Navigation",
+    id: "toggle-sidebar",
+    keys: [{ key: "[" }],
+    label: "Collapse or expand the mail sidebar",
+    scope: "mailbox",
+  },
+  {
+    category: "Navigation",
     id: "go-inbox",
     label: "Go to Inbox",
     scope: "mailbox",
