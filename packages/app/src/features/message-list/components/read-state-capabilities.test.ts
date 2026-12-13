@@ -87,7 +87,6 @@ describe("unified Snooze source snapshots", () => {
         [
           selected[0].threadId,
           {
-            badge: null,
             emailAddress: "demo@example.test",
             mailboxActions: actions,
             mailboxId: "demo-test",
@@ -152,7 +151,6 @@ describe("read-state capability compatibility", () => {
       [
         thread.threadId,
         {
-          badge: null,
           emailAddress: "writer@example.test",
           mailboxActions: writer,
           mailboxId: "writer",
@@ -168,7 +166,6 @@ describe("read-state capability compatibility", () => {
       [
         readerThread.threadId,
         {
-          badge: null,
           emailAddress: "reader@example.test",
           mailboxActions: reader,
           mailboxId: "reader",

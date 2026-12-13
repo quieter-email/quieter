@@ -3,13 +3,12 @@
 import { orpc } from "@quieter/app/lib/orpc";
 import { useQueries } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
-import type { ReactNode } from "react";
 
 import type { ScheduledMessage } from "../domain/demo-scheduled-messages";
 import type { ScheduledSentRows as ScheduledSentRowsView } from "./scheduled-sent-rows";
 
 export type ScheduledSentSource = {
-  badge?: ReactNode;
+  mailboxName?: string;
   demo: boolean;
   emailAddress?: string;
   mailboxId: string;

@@ -13,19 +13,17 @@ import {
   buildUnifiedInboxEntries,
   getMailPageBoundary,
   isUnifiedMailboxIncluded,
-  defaultMailboxColor,
+  assignMailboxColors,
   useUnifiedInboxPreferences,
   writeUnifiedInboxPreferences,
 } from "@quieter/app/features/mailbox/domain/unified-inbox";
-import type {
-  UnifiedInboxMailbox,
-  UnifiedInboxPreferences,
-} from "@quieter/app/features/mailbox/domain/unified-inbox";
+import type { UnifiedInboxMailbox } from "@quieter/app/features/mailbox/domain/unified-inbox";
 import { MessageList } from "@quieter/app/features/message-list/components/message-list";
 import type {
   MessageListMailboxContext,
   MessageListProps,
 } from "@quieter/app/features/message-list/components/message-list-types";
+import { MailLayoutRegion } from "@quieter/app/features/motion/mail-layout-region";
 import { ReminderDueStrip } from "@quieter/app/features/reminders/reminder-due-strip";
 import { toastError } from "@quieter/app/lib/error-toast";
 import { buildThreadListEntries } from "@quieter/app/lib/gmail/thread-list";
@@ -35,13 +33,12 @@ import {
   isGmailSandboxMailboxId,
   isManagedSandboxMailboxId,
 } from "@quieter/app/lib/sandbox-mailbox";
-import type { MailboxLabelColor } from "@quieter/mail/mailbox-organization";
 import { getMailSearchIssue } from "@quieter/mail/search-expression";
 import { Button } from "@quieter/ui/button";
 import { cn } from "@quieter/ui/cn";
-import { ColorSwatch } from "@quieter/ui/color-swatch";
 import { toast } from "@quieter/ui/toast";
 import { WorkspaceSection } from "@quieter/ui/workspace-section";
+import { AnimatePresence } from "motion/react";
 import { useCallback, useEffect, useMemo, useState } from "react";
 
 type SourceState = {
@@ -407,16 +404,7 @@ export const UnifiedInboxPanel = ({
             message.id
           );
         }
-        const color =
-          preferences.colors[mailbox.id] ?? defaultMailboxColor(mailbox.id);
         nextRealContexts.set(uiThreadId, {
-          badge: (
-            <ColorSwatch
-              color={color.startsWith("#") ? color : `var(--q-${color})`}
-              shape="square"
-              size="sm"
-            />
-          ),
           displayName: mailbox.displayName,
           emailAddress: mailbox.emailAddress,
           mailboxActions: state.mailboxActions,
@@ -494,7 +482,6 @@ export const UnifiedInboxPanel = ({
     activeMailbox,
     listCategory,
     normalizedSearch,
-    preferences.colors,
     queryMailboxes,
     seenThreads,
     sourceStates,
@@ -510,9 +497,6 @@ export const UnifiedInboxPanel = ({
   }
   const { mailboxContextsByThreadId } = adapter;
 
-  const updatePreferences = (next: UnifiedInboxPreferences) => {
-    writeUnifiedInboxPreferences(userId, next, accessibleIds);
-  };
   const changeSelection = (excludedIds: string[]) => {
     for (const { state } of connectedStates) {
       state?.resetSelection();
@@ -524,14 +508,16 @@ export const UnifiedInboxPanel = ({
     ) {
       onDeactivateActiveMessage();
     }
-    updatePreferences({ ...preferences, excludedIds });
+    writeUnifiedInboxPreferences(
+      userId,
+      { ...preferences, excludedIds },
+      accessibleIds
+    );
   };
-  const setColor = (mailboxId: string, color: MailboxLabelColor) => {
-    updatePreferences({
-      ...preferences,
-      colors: { ...preferences.colors, [mailboxId]: color },
-    });
-  };
+  const colors = useMemo(
+    () => assignMailboxColors(accessibleIds, preferences.colors),
+    [accessibleIds, preferences.colors]
+  );
   const refresh = async () => {
     if (isRefreshing || refreshableSources.length === 0) {
       return;
@@ -663,11 +649,15 @@ export const UnifiedInboxPanel = ({
           </Button>
         </div>
       )}
-      {selectedMailboxes.length === 0 && (
-        <p className="rounded-md bg-muted px-3 py-3 text-body-sm text-muted-fg">
-          Choose an inbox to show its messages.
-        </p>
-      )}
+      <AnimatePresence initial={false}>
+        {selectedMailboxes.length === 0 && (
+          <MailLayoutRegion>
+            <p className="rounded-md bg-muted px-3 py-3 text-body-sm text-muted-fg">
+              Choose an inbox to show its messages.
+            </p>
+          </MailLayoutRegion>
+        )}
+      </AnimatePresence>
       {reconnectMailboxes.map((mailbox) => (
         <div
           className="flex items-center justify-between gap-3 rounded-md bg-muted px-3 py-2 text-body-sm"
@@ -690,16 +680,20 @@ export const UnifiedInboxPanel = ({
           )}
         </div>
       ))}
-      {pendingSources.length > 0 && syntheticMessages.length > 0 && (
-        <p
-          aria-live="polite"
-          className="rounded-md bg-muted px-3 py-2 text-caption text-muted-fg"
-        >
-          {pendingSources.length === 1
-            ? `Loading ${pendingSources[0]?.mailbox.displayName?.trim() || pendingSources[0]?.mailbox.emailAddress}…`
-            : `Loading ${pendingSources.length} more inboxes…`}
-        </p>
-      )}
+      <AnimatePresence initial={false}>
+        {pendingSources.length > 0 && syntheticMessages.length > 0 && (
+          <MailLayoutRegion>
+            <p
+              aria-live="polite"
+              className="rounded-md bg-muted px-3 py-2 text-caption text-muted-fg"
+            >
+              {pendingSources.length === 1
+                ? `Loading ${pendingSources[0]?.mailbox.displayName?.trim() || pendingSources[0]?.mailbox.emailAddress}…`
+                : `Loading ${pendingSources.length} more inboxes…`}
+            </p>
+          </MailLayoutRegion>
+        )}
+      </AnimatePresence>
       {failedSources.map(({ mailbox }) => (
         <div
           className="flex items-center justify-between gap-3 rounded-md bg-muted px-3 py-2 text-body-sm"
@@ -804,9 +798,9 @@ export const UnifiedInboxPanel = ({
           <UnifiedInboxHeader
             mailboxes={availableMailboxes}
             onChangeSelection={changeSelection}
-            onSetColor={setColor}
-            preferences={preferences}
-            selectedMailboxes={selectedMailboxes}
+            colors={colors}
+            excludedIds={preferences.excludedIds}
+            selectedCount={selectedMailboxes.length}
           />
         }
         suppressInboxZero={
@@ -824,27 +818,15 @@ export const UnifiedInboxPanel = ({
         }
         scheduledSentSources={
           activeMailbox === "sent" && searchIssue === null
-            ? connectedMailboxes.map((mailbox) => {
-                const color =
-                  preferences.colors[mailbox.id] ??
-                  defaultMailboxColor(mailbox.id);
-                return {
-                  badge: (
-                    <ColorSwatch
-                      color={
-                        color.startsWith("#") ? color : `var(--q-${color})`
-                      }
-                      shape="square"
-                      size="sm"
-                    />
-                  ),
-                  demo:
-                    isGmailSandboxMailboxId(mailbox.id) ||
-                    isManagedSandboxMailboxId(mailbox.id),
-                  emailAddress: mailbox.emailAddress,
-                  mailboxId: mailbox.id,
-                };
-              })
+            ? connectedMailboxes.map((mailbox) => ({
+                demo:
+                  isGmailSandboxMailboxId(mailbox.id) ||
+                  isManagedSandboxMailboxId(mailbox.id),
+                emailAddress: mailbox.emailAddress,
+                mailboxId: mailbox.id,
+                mailboxName:
+                  mailbox.displayName?.trim() || mailbox.emailAddress,
+              }))
             : undefined
         }
         listNotices={listNotices}

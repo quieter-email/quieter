@@ -166,6 +166,7 @@ type MailListRowDetailsProps = Pick<
   sender: string;
   senderEmail?: string;
   senderPrefix?: ReactNode;
+  senderSuffix?: string;
   subject: ReactNode;
   subjectTrailing?: ReactNode;
   timestamp: ReactNode;
@@ -195,6 +196,7 @@ export const MailListRowDetails = ({
   sender,
   senderEmail,
   senderPrefix,
+  senderSuffix,
   subject,
   subjectTrailing,
   timestamp,
@@ -262,6 +264,11 @@ export const MailListRowDetails = ({
                 </span>
               )}
             </p>
+            {senderSuffix && (
+              <span className="max-w-2/5 min-w-0 shrink-0 truncate text-caption text-muted-fg">
+                {senderSuffix}
+              </span>
+            )}
             {messageCount !== undefined && messageCount > 1 && (
               <span className="shrink-0 text-micro text-muted-fg tabular-nums">
                 {messageCount}
