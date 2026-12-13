@@ -31,7 +31,7 @@ export const personalSections = [
     icon: "Palette",
     id: "appearance",
     label: "Appearance",
-    terms: "theme light dark",
+    terms: "theme light dark labels label style dot outline filled",
   },
   {
     icon: "Sparkles",

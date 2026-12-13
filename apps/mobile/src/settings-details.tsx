@@ -1,9 +1,10 @@
-import { Switch } from "@quieter/ui-native";
+import { Avatar, Switch, Text, useColors } from "@quieter/ui-native";
 import { useMutation, useQuery } from "@tanstack/react-query";
-import { useState } from "react";
-import { Alert, useColorScheme } from "react-native";
+import { useContext, useState } from "react";
+import { Alert, StyleSheet, useColorScheme, View } from "react-native";
 
 import type { MobileClient } from "./data";
+import { labelStyles, MailLabel, MailLabelPreference } from "./mail-label";
 import {
   SettingsGroup,
   SettingsRow,
@@ -364,23 +365,70 @@ export const AppearanceSettings = ({
   openWeb: OpenWebSettings;
 }) => {
   const scheme = useColorScheme();
+  const colors = useColors();
+  const preference = useContext(MailLabelPreference);
   return (
-    <SettingsGroup>
-      <SettingsRow
-        label="Theme"
-        subtitle="Follows this device’s appearance."
-        value={scheme === "dark" ? "Dark" : "Light"}
-      />
-      <SettingsRow
-        external
-        label="Appearance on the web"
-        onPress={() => {
-          openWeb({ tab: "appearance" });
-        }}
-      />
-    </SettingsGroup>
+    <>
+      {preference && (
+        <SettingsGroup title="Label style" navigation>
+          {labelStyles.map(({ label, value }) => (
+            <SettingsRow
+              checked={preference.style === value}
+              icon={value === "dot" ? "Circle" : "Tag"}
+              key={value}
+              label={label}
+              onPress={() => {
+                preference.select(value);
+              }}
+            />
+          ))}
+        </SettingsGroup>
+      )}
+      <SettingsGroup title="Preview" navigation>
+        <View style={previewStyles.message}>
+          <Avatar label="Mara Chen" muted={false} />
+          <View style={previewStyles.details}>
+            <View style={previewStyles.heading}>
+              <Text style={[previewStyles.sender, { color: colors.text }]}>
+                Mara Chen
+              </Text>
+              <Text style={[previewStyles.time, { color: colors.muted }]}>
+                9:18
+              </Text>
+            </View>
+            <Text style={[previewStyles.subject, { color: colors.text }]}>
+              Final cover and print run
+            </Text>
+            <MailLabel name="Print" color="cyan" />
+          </View>
+        </View>
+      </SettingsGroup>
+      <SettingsGroup>
+        <SettingsRow
+          label="Theme"
+          subtitle="Follows this device’s appearance."
+          value={scheme === "dark" ? "Dark" : "Light"}
+        />
+        <SettingsRow
+          external
+          label="Appearance on the web"
+          onPress={() => {
+            openWeb({ tab: "appearance" });
+          }}
+        />
+      </SettingsGroup>
+    </>
   );
 };
+
+const previewStyles = StyleSheet.create({
+  details: { flex: 1, gap: 4 },
+  heading: { alignItems: "center", flexDirection: "row", gap: 8 },
+  message: { flexDirection: "row", gap: 12, paddingVertical: 12 },
+  sender: { flex: 1, fontSize: 15, fontWeight: "600", lineHeight: 21 },
+  subject: { fontSize: 14, lineHeight: 19 },
+  time: { fontSize: 12, lineHeight: 17 },
+});
 
 export const MemorySettings = ({
   client,

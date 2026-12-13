@@ -19,7 +19,7 @@ export const SendNotice = ({
   delivery: ComposeDelivery;
   visible: boolean;
   bottom: number;
-  close: () => void;
+  close: (accepted: boolean) => void;
   restore: (draftId: string) => void;
 }) => {
   const colors = useColors();
@@ -30,9 +30,18 @@ export const SendNotice = ({
   const canUndo = expiresAt !== null;
   const undoStarted = useRef(false);
   const refresh = async () => {
-    await client.queryClient.invalidateQueries({
-      queryKey: ["mail", mailboxId],
-    });
+    await Promise.all([
+      client.queryClient.invalidateQueries({ queryKey: ["mail", mailboxId] }),
+      client.queryClient.invalidateQueries({
+        queryKey: ["reminders", mailboxId],
+      }),
+      client.queryClient.invalidateQueries(
+        client.orpc.reminders.dueSummary.queryOptions({ input: { mailboxId } })
+      ),
+      client.queryClient.invalidateQueries(
+        client.orpc.scheduledSends.list.queryOptions({ input: { mailboxId } })
+      ),
+    ]);
   };
   const undo = useMutation({
     mutationFn: async () =>
@@ -69,7 +78,7 @@ export const SendNotice = ({
               : "Your message hasn’t returned to Drafts yet."
           );
         }
-        close();
+        close(false);
       },
     });
   };
@@ -115,7 +124,7 @@ export const SendNotice = ({
       );
     }
     void refresh();
-    close();
+    close(status === "accepted");
   });
   const missing = held.isError || held.data === null;
   useEffect(() => {

@@ -58,6 +58,7 @@ type SettingsProps = {
   organizationId: string;
   onBack: () => void;
   signOut: () => Promise<void>;
+  initialBilling?: boolean;
 };
 
 export const Settings = ({
@@ -66,10 +67,13 @@ export const Settings = ({
   organizationId,
   onBack,
   signOut,
+  initialBilling = false,
 }: SettingsProps) => {
   const colors = useColors();
   const scroll = useRef<ComponentRef<typeof ScrollView>>(null);
-  const [page, setPage] = useState<SettingsPage>();
+  const [page, setPage] = useState<SettingsPage | undefined>(
+    initialBilling ? { id: "billing", kind: "personal" } : undefined
+  );
   const [search, setSearch] = useState("");
   const [switching, setSwitching] = useState(false);
   const [teamId, setTeamId] = useState(organizationId);
@@ -109,12 +113,12 @@ export const Settings = ({
   const back = useCallback(() => {
     if (page?.kind === "mailbox") {
       setPage({ id: "mailboxes", kind: "team", teamId: page.teamId });
-    } else if (page) {
+    } else if (page && !initialBilling) {
       setPage(undefined);
     } else {
       onBack();
     }
-  }, [onBack, page]);
+  }, [initialBilling, onBack, page]);
   useEffect(() => {
     const subscription = BackHandler.addEventListener(
       "hardwareBackPress",

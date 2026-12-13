@@ -4,7 +4,10 @@ import type {
 } from "@quieter/mail/data-plane";
 import { getMailConversationFolder } from "@quieter/mail/messages";
 import type { MailConversationFolder } from "@quieter/mail/messages";
-import { serializeStructuredSearchState } from "@quieter/mail/search";
+import {
+  isMailSearchFilterSupported,
+  serializeStructuredSearchState,
+} from "@quieter/mail/search";
 import type { MailboxProvider } from "@quieter/mail/search";
 import { buildThreadListEntries } from "@quieter/mail/thread-list";
 import { Text, Action, Icon, IconButton, useColors } from "@quieter/ui-native";
@@ -29,16 +32,24 @@ import {
   useMailList,
 } from "./mail-data";
 import { MailRow } from "./mail-row";
-import { emptySearch, SearchControls } from "./mail-search";
+import { emptySearch, FilterChips, SearchControls } from "./mail-search";
 import type { SearchState } from "./mail-search";
 import { mailErrorMessage } from "./reader-error";
 import { ReaderMenu } from "./reader-menu";
+import { useThreadVerificationCodes } from "./verification-codes";
+
+const inboxFilters = [
+  { filters: [], label: "All" },
+  { filters: [{ type: "is", value: "unread" }], label: "Unread" },
+  { filters: [{ type: "has", value: "attachment" }], label: "Attachments" },
+] satisfies { label: string; filters: SearchState["filters"] }[];
 
 type MailProps = {
   bottomInset: number;
   capabilities: MailboxCapabilities;
   client: MobileClient;
   folder: MailListCategory;
+  initialSearch?: SearchState;
   labelId?: string;
   labelName?: string;
   mailboxId: string;
@@ -60,6 +71,7 @@ export const Mail = ({
   capabilities,
   client,
   folder,
+  initialSearch = emptySearch,
   labelId,
   labelName,
   mailboxId,
@@ -72,9 +84,19 @@ export const Mail = ({
   searching,
 }: MailProps) => {
   const colors = useColors();
-  const [search, setSearch] = useState<SearchState>(emptySearch);
+  const [search, setSearch] = useState<SearchState>(initialSearch);
+  const [selected, setSelected] = useState(inboxFilters[0]);
+  const quickFilters =
+    folder === "inbox" && !labelId && !labelName
+      ? inboxFilters.filter(({ filters }) =>
+          filters.every((filter) =>
+            isMailSearchFilterSupported(provider, filter, "inbox")
+          )
+        )
+      : [];
+  const quick = quickFilters.length > 1 ? selected : undefined;
   const [revealed, setRevealed] = useState<string>();
-  const [debouncedText, setDebouncedText] = useState("");
+  const [debouncedText, setDebouncedText] = useState(initialSearch.text);
   const { notice, pendingIds, undoPending, act, undo, dismiss } =
     useMailActions(client, mailboxId);
   const labels = useQuery(
@@ -102,7 +124,9 @@ export const Mail = ({
     searching
       ? { filters: search.filters, text: debouncedText }
       : {
-          filters: currentLabel ? [{ type: "label", value: currentLabel }] : [],
+          filters: currentLabel
+            ? [{ type: "label", value: currentLabel }]
+            : (quick?.filters ?? []),
           text: "",
         }
   );
@@ -118,6 +142,18 @@ export const Mail = ({
         : messages
     );
   }, [list.data, category]);
+  const codes = useThreadVerificationCodes(
+    client,
+    mailboxId,
+    provider === "api" ||
+      category === "drafts" ||
+      category === "sent" ||
+      category === "spam" ||
+      category === "trash" ||
+      waiting
+      ? []
+      : threads
+  );
   const rows = threads.filter((item) => !pendingIds.has(item.threadId));
   const unread = rows.filter((thread) => thread.unreadCount > 0).length;
   const count = String(rows.length) + (list.hasNextPage ? "+" : "");
@@ -165,7 +201,10 @@ export const Mail = ({
   }
   const emptyLabel =
     category === "inbox" ? "You’re all caught up" : "No conversations here";
-  const emptyMessage = searching ? "No conversations found" : emptyLabel;
+  const emptyMessage =
+    searching || (quick?.filters.length ?? 0) > 0
+      ? "No conversations found"
+      : emptyLabel;
   return (
     <SafeAreaView
       edges={["top", "left", "right"]}
@@ -209,6 +248,14 @@ export const Mail = ({
               name="Search"
               label="Search mail"
               onPress={() => {
+                if (quick && quick.filters.length > 0) {
+                  enterSearch({
+                    filters: quick.filters,
+                    folder: "inbox",
+                    text: "",
+                  });
+                  return;
+                }
                 enterSearch(
                   currentLabel
                     ? {
@@ -232,7 +279,7 @@ export const Mail = ({
                       nativeIcon: "tray",
                       onPress: refresh,
                     },
-                    ...(capabilities.categories.includes("unread")
+                    ...(!quick && capabilities.categories.includes("unread")
                       ? [
                           {
                             icon: "Mail" as const,
@@ -273,17 +320,35 @@ export const Mail = ({
             <Text
               accessibilityRole="header"
               numberOfLines={1}
-              style={[styles.title, { color: colors.text }]}
+              style={[
+                quick ? styles.inbox : styles.title,
+                { color: colors.text },
+              ]}
             >
               {currentLabel ?? mailFolders[folder]}
             </Text>
-            {unread > 0 && category !== "sent" && category !== "drafts" && (
-              <Text style={[styles.subtitle, { color: colors.muted }]}>
-                {unread}
-                {list.hasNextPage ? "+" : ""} unread
-              </Text>
-            )}
+            {!quick &&
+              unread > 0 &&
+              category !== "sent" &&
+              category !== "drafts" && (
+                <Text style={[styles.subtitle, { color: colors.muted }]}>
+                  {unread}
+                  {list.hasNextPage ? "+" : ""} unread
+                </Text>
+              )}
           </Pressable>
+          {quick && (
+            <View style={styles.quick}>
+              <FilterChips
+                options={quickFilters}
+                selected={(option) => option === quick}
+                onPick={(option) => {
+                  setRevealed(undefined);
+                  setSelected(option);
+                }}
+              />
+            </View>
+          )}
         </>
       )}
       <FlatList
@@ -336,6 +401,7 @@ export const Mail = ({
               action={action}
               category={category}
               thread={item}
+              verification={codes.get(item.threadId)}
               label={visibleLabels.find((label) =>
                 item.threadLabelIds.includes(label.id)
               )}
@@ -467,6 +533,7 @@ const styles = StyleSheet.create({
     minHeight: 48,
     paddingHorizontal: 20,
   },
+  inbox: { fontSize: 14, fontWeight: "500" },
   menu: { height: 50, width: 50 },
   notice: {
     alignItems: "center",
@@ -481,6 +548,7 @@ const styles = StyleSheet.create({
     right: 20,
   },
   noticeText: { flex: 1, fontSize: 15, paddingVertical: 14 },
+  quick: { marginBottom: 10, paddingHorizontal: 20 },
   root: { flex: 1 },
   subtitle: { fontSize: 13, lineHeight: 18 },
   summary: { fontSize: 13, paddingHorizontal: 20, paddingVertical: 12 },

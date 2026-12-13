@@ -1,5 +1,5 @@
 import { useColors } from "@quieter/ui-native";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useEffectEvent, useRef, useState } from "react";
 import {
   BackHandler,
   Keyboard,
@@ -16,28 +16,73 @@ import type { DrawerLayoutMethods } from "react-native-gesture-handler/Reanimate
 import Animated, { FadeInRight, ReduceMotion } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
+import { Agenda } from "./agenda";
+import { AllInboxes } from "./all-inboxes";
 import { Assistant } from "./assistant";
 import { Calendar } from "./calendar";
 import { Composer } from "./compose";
 import type { ComposeDelivery, ComposeTarget } from "./compose-model";
 import type { MobileClient } from "./data";
+import { Files } from "./files";
 import { Mail } from "./mail";
 import { mailFolders } from "./mail-data";
+import { MailLabelProvider } from "./mail-label";
+import { emptySearch } from "./mail-search";
+import type { SearchState } from "./mail-search";
+import { MailTools } from "./mail-tools";
 import { ConversationReader } from "./reader";
 import { Reminders } from "./reminders";
 import { SendNotice } from "./send-notice";
 import { Settings } from "./settings";
-import { Sidebar } from "./sidebar";
+import { destinations, Sidebar } from "./sidebar";
 import type { Location, Mailbox } from "./sidebar";
 import { AppTabs } from "./tabs";
 import type { Tab } from "./tabs";
 
 type Reading = {
+  mailboxId: string;
   threadId: string;
   queue: string[];
+  replies?: ReadonlyMap<string, string>;
   folder: "active" | "spam" | "trash";
 };
+
+type Lookup = { mailboxId: string } & (
+  | { kind: "search"; query: SearchState }
+  | { kind: "files"; filename: string }
+);
+type Delivery = {
+  delivery: ComposeDelivery;
+  sourceMessageId?: string;
+  reading?: Reading;
+};
+
 const enter = FadeInRight.duration(180).reduceMotion(ReduceMotion.System);
+
+const finishReply = (
+  current: Reading | undefined,
+  source: Reading | undefined,
+  messageId: string | undefined
+) => {
+  if (
+    !messageId ||
+    !current?.replies ||
+    current.replies !== source?.replies ||
+    source.replies.get(source.threadId) !== messageId
+  ) {
+    return current;
+  }
+  const position = current.queue.indexOf(source.threadId);
+  if (position === -1) {
+    return current;
+  }
+  const queue = current.queue.filter((id) => id !== source.threadId);
+  const threadId =
+    source.threadId === current.threadId
+      ? (queue[position] ?? queue[0])
+      : current.threadId;
+  return threadId ? { ...current, queue, threadId } : undefined;
+};
 
 export const Workspace = ({
   client,
@@ -65,22 +110,43 @@ export const Workspace = ({
     folder: mailbox.capabilities.categories.includes("inbox")
       ? "inbox"
       : (mailbox.capabilities.categories[0] ?? "all"),
+    view: "mail",
   });
-  const [page, setPage] = useState<"settings" | "reminders">();
+  const [page, setPage] = useState<
+    "settings" | "billing" | "reminders" | "tools"
+  >();
+  const [focusDay, setFocusDay] = useState<{ date: Date }>();
+  const [visibility, setVisibility] = useState<ReadonlyMap<string, boolean>>(
+    () => new Map()
+  );
   const [searching, setSearching] = useState(false);
+  const [lookup, setLookup] = useState<Lookup>();
   const [reading, setReading] = useState<Reading>();
-  const [target, setTarget] = useState<ComposeTarget>();
-  const [deliveries, setDeliveries] = useState<ComposeDelivery[]>([]);
+  const [compose, setCompose] = useState<{
+    mailboxId: string;
+    target: ComposeTarget;
+  }>();
+  const [deliveries, setDeliveries] = useState<Delivery[]>([]);
   const [keyboard, setKeyboard] = useState(false);
   const mailboxId = mailbox.id;
   const mailboxName = mailbox.displayName || mailbox.emailAddress;
-  const mailProps = {
-    client,
-    mailboxAddress: mailbox.emailAddress,
-    mailboxId,
-    senderDomain: mailbox.senderDomain,
-  };
-  const blocked = !!page || !!reading || !!target || searching;
+  const owner = (id?: string) =>
+    mailboxes.find(
+      (item) => item.id === id && item.connectionStatus === "connected"
+    );
+  const readerMailbox = owner(reading?.mailboxId);
+  const composeMailbox = owner(compose?.mailboxId);
+  const lookupMailbox = owner(lookup?.mailboxId);
+  if (reading && !readerMailbox) {
+    setReading(undefined);
+  }
+  if (compose && !composeMailbox) {
+    setCompose(undefined);
+  }
+  if (lookup && !lookupMailbox) {
+    setLookup(undefined);
+  }
+  const blocked = !!page || !!reading || !!compose || !!lookup || searching;
   const bottomInset =
     keyboard || searching
       ? 0
@@ -93,6 +159,9 @@ export const Workspace = ({
   const select = (next: Tab) => {
     if (next !== tab) {
       Keyboard.dismiss();
+      if (next !== "Calendar") {
+        setFocusDay(undefined);
+      }
     }
     setTab(next);
     if (!visited.has(next)) {
@@ -100,8 +169,16 @@ export const Workspace = ({
     }
   };
   const shared = { bottomInset, client, mailboxId, openDrawer };
+  const openThread = (
+    threadId: string,
+    queue: string[],
+    folder: Reading["folder"] = "active",
+    source = mailboxId
+  ) => {
+    setReading({ folder, mailboxId: source, queue, threadId });
+  };
   const openMessage = (threadId: string) => {
-    setReading({ folder: "active", queue: [threadId], threadId });
+    openThread(threadId, [threadId]);
   };
   const closePage = () => {
     setPage(undefined);
@@ -109,7 +186,48 @@ export const Workspace = ({
   const closeReader = () => {
     setReading(undefined);
   };
-
+  const navigate = (next: Location) => {
+    closePage();
+    setSearching(false);
+    setLocation(next);
+    select("Mail");
+    closeDrawer();
+  };
+  const closeLookup = () => {
+    setLookup(undefined);
+  };
+  const openLookup = (next: Lookup) => {
+    Keyboard.dismiss();
+    closeReader();
+    setLookup(next);
+  };
+  const openReminders = () => {
+    closeDrawer();
+    setPage("reminders");
+  };
+  const goBack = useEffectEvent(() => {
+    if (drawerOpen) {
+      closeDrawer();
+    } else if (reading) {
+      closeReader();
+    } else if (lookup) {
+      closeLookup();
+    } else if (page) {
+      closePage();
+    } else if (searching) {
+      setSearching(false);
+    } else if (tab !== "Mail") {
+      select("Mail");
+    } else if (
+      location.view !== "mail" &&
+      mailbox.capabilities.categories.includes("inbox")
+    ) {
+      setLocation({ folder: "inbox", view: "mail" });
+    } else {
+      return false;
+    }
+    return true;
+  });
   useEffect(() => {
     const show = Keyboard.addListener("keyboardDidShow", () => {
       setKeyboard(true);
@@ -117,40 +235,32 @@ export const Workspace = ({
     const hide = Keyboard.addListener("keyboardDidHide", () => {
       setKeyboard(false);
     });
+    const sub = BackHandler.addEventListener("hardwareBackPress", () =>
+      goBack()
+    );
     return () => {
       show.remove();
       hide.remove();
-    };
-  }, []);
-  useEffect(() => {
-    const sub = BackHandler.addEventListener("hardwareBackPress", () => {
-      if (drawerOpen) {
-        closeDrawer();
-      } else if (reading) {
-        closeReader();
-      } else if (page) {
-        closePage();
-      } else if (searching) {
-        setSearching(false);
-      } else if (tab === "Mail") {
-        return false;
-      } else {
-        setTab("Mail");
-      }
-      return true;
-    });
-    return () => {
       sub.remove();
     };
-  }, [drawerOpen, reading, page, searching, tab]);
+  }, []);
 
-  let backLabel = location.label?.name ?? mailFolders[location.folder];
-  if (page === "reminders") {
+  let backLabel =
+    location.view === "mail"
+      ? (location.label?.name ?? mailFolders[location.folder])
+      : destinations[location.view].title;
+  if (lookup) {
+    backLabel = lookup.kind === "files" ? "Files" : "Search";
+  } else if (page === "tools") {
+    backLabel = "Mail tools";
+  } else if (page === "reminders") {
     backLabel = "Reminders";
   } else if (tab === "Assistant") {
     backLabel = "Assistant";
   } else if (searching) {
     backLabel = "Search";
+  } else if (reading?.replies) {
+    backLabel = "Reply First";
   }
   const index = reading?.queue.indexOf(reading.threadId) ?? -1;
   const step = (delta: number) => {
@@ -165,179 +275,397 @@ export const Workspace = ({
     StyleSheet.absoluteFill,
     { backgroundColor: colors.background },
   ];
-
-  return (
-    <DrawerLayout
-      ref={drawer}
-      drawerWidth={Math.min(354, width * 0.81)}
-      drawerBackgroundColor={colors.canvas}
-      overlayColor="rgba(0,0,0,0.54)"
-      drawerLockMode={
-        blocked ? DrawerLockMode.LOCKED_CLOSED : DrawerLockMode.UNLOCKED
+  const renderList = (
+    source: Mailbox,
+    list: Extract<Location, { view: "mail" }>,
+    query?: SearchState
+  ) => (
+    <Mail
+      key={JSON.stringify([source.id, list.folder, list.label?.id, query])}
+      client={client}
+      openDrawer={openDrawer}
+      bottomInset={query ? 0 : bottomInset}
+      mailboxId={source.id}
+      provider={source.provider}
+      mailboxName={source.displayName || source.emailAddress}
+      capabilities={source.capabilities}
+      folder={list.folder}
+      labelId={list.label?.id}
+      labelName={list.label?.name}
+      initialSearch={query}
+      searching={!!query || searching}
+      onSearchingChange={query ? closeLookup : setSearching}
+      onOpenThread={(id, queue, folder) => {
+        openThread(id, queue, folder, source.id);
+      }}
+      onCompose={(draftId) => {
+        setCompose({
+          mailboxId: source.id,
+          target: draftId ? { draftId, kind: "draft" } : { kind: "new" },
+        });
+      }}
+    />
+  );
+  const renderMail = () => {
+    switch (location.view) {
+      case "mail": {
+        return renderList(mailbox, location);
       }
-      edgeWidth={Platform.OS === "android" ? 54 : 32}
-      keyboardDismissMode={DrawerKeyboardDismissMode.ON_DRAG}
-      onDrawerOpen={() => {
-        setDrawerOpen(true);
-      }}
-      onDrawerClose={() => {
-        setDrawerOpen(false);
-      }}
-      renderNavigationView={() => (
-        <Sidebar
-          client={client}
-          mailbox={mailbox}
-          mailboxes={mailboxes}
-          location={location}
-          visible={drawerOpen}
-          navigate={(next) => {
-            setLocation(next);
-            select("Mail");
-            closeDrawer();
-          }}
-          selectMailbox={(id) => {
-            closeDrawer();
-            selectMailbox(id);
-          }}
-          compose={() => {
-            closeDrawer();
-            setTarget({ kind: "new" });
-          }}
-          openSettings={() => {
-            closeDrawer();
-            setPage("settings");
-          }}
-          openReminders={() => {
-            closeDrawer();
-            setPage("reminders");
-          }}
-        />
-      )}
-    >
-      <View
-        className="flex-1"
-        accessibilityElementsHidden={!!page || !!reading || drawerOpen}
-        importantForAccessibility={
-          page || reading || drawerOpen ? "no-hide-descendants" : "auto"
+      case "files": {
+        return (
+          <Files
+            {...shared}
+            mailbox={mailbox}
+            filename=""
+            openThread={openThread}
+          />
+        );
+      }
+      case "unified": {
+        return (
+          <AllInboxes
+            {...shared}
+            mailboxes={mailboxes}
+            openThread={(source, id) => {
+              openThread(id, [id], "active", source);
+            }}
+          />
+        );
+      }
+      case "replies":
+      case "today": {
+        return (
+          <Agenda
+            key={location.view}
+            {...shared}
+            mailbox={mailbox}
+            visibility={visibility}
+            repliesOnly={location.view === "replies"}
+            openCalendar={(date) => {
+              setFocusDay({ date });
+              select("Calendar");
+            }}
+            openInbox={() => {
+              navigate({ folder: "inbox", view: "mail" });
+            }}
+            openReminders={openReminders}
+            openSearch={(text) => {
+              openLookup({
+                kind: "search",
+                mailboxId,
+                query: { ...emptySearch, text },
+              });
+            }}
+            openThread={openThread}
+            openReplies={(entries) => {
+              const first = entries.at(0);
+              if (!first) {
+                return;
+              }
+              setReading({
+                folder: "active",
+                mailboxId,
+                queue: entries.map((entry) => entry.threadId),
+                replies: new Map(
+                  entries.map((entry) => [entry.threadId, entry.messageId])
+                ),
+                threadId: first.threadId,
+              });
+            }}
+          />
+        );
+      }
+      default: {
+        return null;
+      }
+    }
+  };
+  const replyId = reading?.replies?.get(reading.threadId);
+  const hidden = !!page || !!reading || !!lookup || drawerOpen;
+  return (
+    <MailLabelProvider>
+      <DrawerLayout
+        ref={drawer}
+        drawerWidth={Math.min(354, width * 0.81)}
+        drawerBackgroundColor={colors.canvas}
+        overlayColor="rgba(0,0,0,0.54)"
+        drawerLockMode={
+          blocked ? DrawerLockMode.LOCKED_CLOSED : DrawerLockMode.UNLOCKED
         }
+        edgeWidth={Platform.OS === "android" ? 54 : 32}
+        keyboardDismissMode={DrawerKeyboardDismissMode.ON_DRAG}
+        onDrawerOpen={() => {
+          setDrawerOpen(true);
+        }}
+        onDrawerClose={() => {
+          setDrawerOpen(false);
+        }}
+        renderNavigationView={() => (
+          <Sidebar
+            client={client}
+            mailbox={mailbox}
+            mailboxes={mailboxes}
+            location={location}
+            visible={drawerOpen}
+            navigate={navigate}
+            selectMailbox={(id) => {
+              closeDrawer();
+              selectMailbox(id);
+            }}
+            compose={() => {
+              closeDrawer();
+              setCompose({ mailboxId, target: { kind: "new" } });
+            }}
+            openSettings={() => {
+              closeDrawer();
+              setPage("settings");
+            }}
+            openTools={() => {
+              closeDrawer();
+              setPage("tools");
+            }}
+            openReminders={openReminders}
+          />
+        )}
       >
-        <AppTabs tab={tab} select={select} hidden={blocked || keyboard}>
-          {{
-            Assistant: visited.has("Assistant") ? (
-              <Assistant
-                {...shared}
-                mailboxLabel={mailboxName}
+        <View
+          className="flex-1"
+          accessibilityElementsHidden={hidden}
+          importantForAccessibility={hidden ? "no-hide-descendants" : "auto"}
+        >
+          <AppTabs tab={tab} select={select} hidden={blocked || keyboard}>
+            {{
+              Assistant: visited.has("Assistant") ? (
+                <Assistant
+                  {...shared}
+                  organizationId={mailbox.organizationId}
+                  mailboxLabel={mailboxName}
+                  openMessage={openMessage}
+                  openPlans={() => {
+                    setPage("billing");
+                  }}
+                />
+              ) : null,
+              Calendar: visited.has("Calendar") ? (
+                <Calendar
+                  {...shared}
+                  focusDay={focusDay}
+                  visibility={visibility}
+                  setVisibility={setVisibility}
+                />
+              ) : null,
+              Mail: renderMail(),
+            }}
+          </AppTabs>
+        </View>
+        {page && (
+          <Animated.View
+            entering={enter}
+            style={overlayStyle}
+            accessibilityViewIsModal
+            accessibilityElementsHidden={!!reading || !!lookup}
+            importantForAccessibility={
+              reading || lookup ? "no-hide-descendants" : "auto"
+            }
+          >
+            {(page === "settings" || page === "billing") && (
+              <Settings
+                client={client}
+                mailboxId={mailboxId}
+                organizationId={mailbox.organizationId}
+                initialBilling={page === "billing"}
+                onBack={closePage}
+                signOut={signOut}
+              />
+            )}
+            {page === "reminders" && (
+              <Reminders
+                client={client}
+                mailboxId={mailboxId}
+                onBack={closePage}
                 openMessage={openMessage}
               />
-            ) : null,
-            Calendar: visited.has("Calendar") ? <Calendar {...shared} /> : null,
-            Mail: (
-              <Mail
-                {...shared}
-                provider={mailbox.provider}
-                mailboxName={mailboxName}
-                capabilities={mailbox.capabilities}
-                folder={location.folder}
-                labelId={location.label?.id}
-                labelName={location.label?.name}
-                searching={searching}
-                onSearchingChange={setSearching}
-                onOpenThread={(threadId, queue, folder = "active") => {
-                  setReading({ folder, queue, threadId });
+            )}
+            {page === "tools" && (
+              <MailTools
+                client={client}
+                mailbox={mailbox}
+                active={!reading && !lookup}
+                onBack={closePage}
+                openLabel={(label) => {
+                  navigate({ folder: "all", label, view: "mail" });
                 }}
-                onCompose={(draftId) => {
-                  setTarget(
-                    draftId ? { draftId, kind: "draft" } : { kind: "new" }
-                  );
-                }}
+                openThread={openMessage}
               />
-            ),
-          }}
-        </AppTabs>
-      </View>
-      {page && (
-        <Animated.View
-          entering={enter}
-          style={overlayStyle}
-          accessibilityViewIsModal
-        >
-          {page === "settings" ? (
-            <Settings
-              client={client}
-              mailboxId={mailboxId}
-              organizationId={mailbox.organizationId}
-              onBack={closePage}
-              signOut={signOut}
-            />
-          ) : (
-            <Reminders
-              client={client}
-              mailboxId={mailboxId}
-              onBack={closePage}
-              openMessage={openMessage}
-            />
-          )}
-        </Animated.View>
-      )}
-      {reading && (
-        <Animated.View
-          entering={enter}
-          style={overlayStyle}
-          accessibilityViewIsModal
-        >
-          <ConversationReader
-            backLabel={backLabel}
-            provider={mailbox.provider}
-            {...mailProps}
-            capabilities={mailbox.capabilities}
-            folder={reading.folder}
-            threadId={reading.threadId}
-            onBack={closeReader}
-            onDone={step(1) ?? closeReader}
-            onCompose={setTarget}
-            navigation={
-              index >= 0 && reading.queue.length > 1
-                ? {
-                    label: `${String(index + 1)} of ${String(reading.queue.length)}`,
-                    onNext: step(1),
-                    onPrevious: step(-1),
-                  }
-                : undefined
-            }
-          />
-        </Animated.View>
-      )}
-      {target && (
-        <Composer
-          {...mailProps}
-          target={target}
-          onClose={() => {
-            setTarget(undefined);
-          }}
-          onSent={(delivery) => {
-            setDeliveries((current) => [...current, delivery]);
-          }}
-        />
-      )}
-      {deliveries.map((delivery, position) => (
-        <SendNotice
-          key={delivery.sendOperationId}
-          client={client}
-          delivery={delivery}
-          visible={position === deliveries.length - 1}
-          bottom={Math.max(insets.bottom, 12) + 76}
-          restore={(draftId) => {
-            setTarget((current) => current ?? { draftId, kind: "draft" });
-          }}
-          close={() => {
-            setDeliveries((current) =>
-              current.filter(
-                (entry) => entry.sendOperationId !== delivery.sendOperationId
+            )}
+          </Animated.View>
+        )}
+        {lookup && lookupMailbox && (
+          <Animated.View
+            entering={enter}
+            style={overlayStyle}
+            accessibilityViewIsModal
+            accessibilityElementsHidden={!!reading}
+            importantForAccessibility={reading ? "no-hide-descendants" : "auto"}
+          >
+            {lookup.kind === "files" ? (
+              <Files
+                key={JSON.stringify([lookup.mailboxId, lookup.filename])}
+                mailbox={lookupMailbox}
+                client={client}
+                bottomInset={insets.bottom}
+                openDrawer={openDrawer}
+                openThread={(id, queue) => {
+                  openThread(id, queue, "active", lookup.mailboxId);
+                }}
+                filename={lookup.filename}
+                onBack={closeLookup}
+              />
+            ) : (
+              renderList(
+                lookupMailbox,
+                { folder: "all", view: "mail" },
+                lookup.query
               )
-            );
-          }}
-        />
-      ))}
-    </DrawerLayout>
+            )}
+          </Animated.View>
+        )}
+        {reading && readerMailbox && (
+          <Animated.View
+            entering={enter}
+            style={overlayStyle}
+            accessibilityViewIsModal
+          >
+            <ConversationReader
+              backLabel={backLabel}
+              provider={readerMailbox.provider}
+              client={client}
+              mailboxId={readerMailbox.id}
+              mailboxAddress={readerMailbox.emailAddress}
+              senderDomain={readerMailbox.senderDomain}
+              capabilities={readerMailbox.capabilities}
+              folder={reading.folder}
+              threadId={reading.threadId}
+              onBack={closeReader}
+              replyMessageId={replyId}
+              replyPending={
+                !!replyId &&
+                deliveries.some(
+                  (item) =>
+                    item.delivery.mailboxId === reading.mailboxId &&
+                    item.sourceMessageId === replyId
+                )
+              }
+              onDone={
+                reading.replies
+                  ? () => {
+                      setReading((current) =>
+                        finishReply(current, reading, replyId)
+                      );
+                    }
+                  : (step(1) ?? closeReader)
+              }
+              onCompose={(target) => {
+                setCompose({ mailboxId: readerMailbox.id, target });
+              }}
+              onSearch={(query) => {
+                openLookup({
+                  kind: "search",
+                  mailboxId: readerMailbox.id,
+                  query,
+                });
+              }}
+              onFiles={(filename) => {
+                openLookup({
+                  filename,
+                  kind: "files",
+                  mailboxId: readerMailbox.id,
+                });
+              }}
+              navigation={
+                index >= 0 && reading.queue.length > 1
+                  ? {
+                      label: `${String(index + 1)} of ${String(reading.queue.length)}`,
+                      onNext: step(1),
+                      onPrevious: step(-1),
+                    }
+                  : undefined
+              }
+            />
+          </Animated.View>
+        )}
+        {compose && composeMailbox && (
+          <Composer
+            key={composeMailbox.id}
+            client={client}
+            mailbox={composeMailbox}
+            target={compose.target}
+            onClose={() => {
+              setCompose(undefined);
+            }}
+            onConfirmed={(id) => {
+              setReading((current) => finishReply(current, reading, id));
+            }}
+            onSent={(delivery, sourceMessageId) => {
+              if (delivery.status === "accepted") {
+                setReading((current) =>
+                  finishReply(current, reading, sourceMessageId)
+                );
+              }
+              setDeliveries((current) => [
+                ...current,
+                { delivery, reading, sourceMessageId },
+              ]);
+            }}
+          />
+        )}
+        {deliveries.map(
+          ({ delivery, sourceMessageId, reading: source }, position) => (
+            <SendNotice
+              key={delivery.sendOperationId}
+              client={client}
+              delivery={delivery}
+              visible={position === deliveries.length - 1}
+              bottom={Math.max(insets.bottom, 12) + 76}
+              restore={(draftId) => {
+                if (
+                  source?.replies &&
+                  sourceMessageId === source.replies.get(source.threadId)
+                ) {
+                  setReading((current) =>
+                    current &&
+                    current.replies === source.replies &&
+                    current.queue.includes(source.threadId)
+                      ? { ...current, threadId: source.threadId }
+                      : current
+                  );
+                }
+                setCompose(
+                  (current) =>
+                    current ?? {
+                      mailboxId: delivery.mailboxId,
+                      target: { draftId, kind: "draft" },
+                    }
+                );
+              }}
+              close={(accepted) => {
+                if (accepted && delivery.status !== "accepted") {
+                  setReading((current) =>
+                    finishReply(current, source, sourceMessageId)
+                  );
+                }
+                setDeliveries((current) =>
+                  current.filter(
+                    (entry) =>
+                      entry.delivery.sendOperationId !==
+                      delivery.sendOperationId
+                  )
+                );
+              }}
+            />
+          )
+        )}
+      </DrawerLayout>
+    </MailLabelProvider>
   );
 };

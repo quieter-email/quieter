@@ -1,5 +1,10 @@
-import { composeMessageInputSchema } from "@quieter/mail/compose/schema";
+import {
+  composeMessageInputSchema,
+  getUnresolvedSnippetFields,
+} from "@quieter/mail/compose/schema";
 import { composeSenderAddressSchema } from "@quieter/mail/compose/sender";
+import type { ScheduledSendTime } from "@quieter/mail/scheduled-send";
+import type { RouterOutputs } from "@quieter/orpc-client";
 import {
   Text,
   TextInput,
@@ -55,17 +60,18 @@ import {
   restoreComposeModel,
   composePayload,
 } from "./compose-model";
+import { ComposeOptions } from "./compose-options";
 import type { MobileClient } from "./data";
 import { mailErrorMessage } from "./reader-error";
+import type { Mailbox } from "./sidebar";
 
 type Props = {
   client: MobileClient;
-  mailboxId: string;
-  mailboxAddress: string;
-  senderDomain?: string | null;
+  mailbox: Mailbox;
   target: ComposeTarget;
   onClose: () => void;
-  onSent: (delivery: ComposeDelivery) => void;
+  onSent: (delivery: ComposeDelivery, sourceMessageId?: string) => void;
+  onConfirmed?: (sourceMessageId?: string) => void;
 };
 
 const titles = {
@@ -77,7 +83,8 @@ const titles = {
 };
 
 export const Composer = (props: Props) => {
-  const { client, mailboxId, target, onClose } = props;
+  const { client, mailbox, target, onClose } = props;
+  const mailboxId = mailbox.id;
   const colors = useColors();
   const close = useRef(onClose);
   const draftId = target.kind === "draft" ? target.draftId : null;
@@ -134,12 +141,11 @@ export const Composer = (props: Props) => {
 
 const Editor = ({
   client,
-  mailboxId,
-  mailboxAddress,
-  senderDomain,
+  mailbox,
   target,
   onClose,
   onSent,
+  onConfirmed,
   close,
   initial,
 }: Props & {
@@ -149,6 +155,10 @@ const Editor = ({
   const colors = useColors();
   const insets = useSafeAreaInsets();
   const { height } = useWindowDimensions();
+  const { id: mailboxId, emailAddress: mailboxAddress } = mailbox;
+  const senderDomain = mailbox.capabilities.canSetSenderName
+    ? mailbox.senderDomain
+    : null;
   const [original, setOriginal] = useState(() => {
     if (initial) {
       return restoreComposeModel(initial);
@@ -165,7 +175,14 @@ const Editor = ({
   const [quoted, setQuoted] = useState(false);
   const [expanded, setExpanded] = useState(target.kind === "new");
   const [error, setError] = useState("");
-  const [uncertain, setUncertain] = useState(false);
+  const [uncertain, setUncertain] = useState<"send" | "schedule">();
+  const selection = useRef<{ start: number; end: number } | null>(null);
+  const anchor = draft.draftAnchor;
+  const sourceMessageId =
+    anchor?.seededBy === "reply" || anchor?.seededBy === "reply-all"
+      ? anchor.sourceMessageId
+      : undefined;
+  const { canSend } = mailbox.capabilities;
   const [picking, setPicking] = useState(false);
   const locked = useRef(false);
   const dirty = draft.saveStatus === "dirty";
@@ -253,7 +270,7 @@ const Editor = ({
       sendOperationId,
       sendUncertain: false,
     }));
-    setUncertain(false);
+    setUncertain(undefined);
     setError(message);
   };
   const recover = useMutation({
@@ -293,7 +310,7 @@ const Editor = ({
   });
   const receiveDelivery = (result: ComposeDelivery) => {
     if (result.status === "preparing" || result.status === "uncertain") {
-      setUncertain(true);
+      setUncertain("send");
       setError(
         result.errorMessage ||
           "Delivery is still unconfirmed. Tap Check to get the latest status."
@@ -301,7 +318,7 @@ const Editor = ({
       return;
     }
     if (result.status === "failed" || result.status === "canceled") {
-      setUncertain(true);
+      setUncertain("send");
       recover.mutate({
         draftId: result.draftId,
         message:
@@ -313,45 +330,142 @@ const Editor = ({
       return;
     }
     void refresh();
-    onSent(result);
+    onSent(result, sourceMessageId);
     onClose();
   };
-  const send = useMutation({
-    mutationFn: async (message: ComposeDraft) =>
-      await client.rpc.mail.sendMessage({
-        mailboxId,
-        message: await loadComposeAssets(client, mailboxId, message),
+  const receiveSchedule = (
+    result: RouterOutputs["scheduledSends"]["create"]
+  ) => {
+    void refresh();
+    void client.queryClient.invalidateQueries({
+      queryKey: client.orpc.scheduledSends.list.queryOptions({
+        input: { mailboxId },
+      }).queryKey,
+    });
+    if (
+      result.status === "scheduled" ||
+      result.status === "sending" ||
+      result.status === "sent"
+    ) {
+      onConfirmed?.(sourceMessageId);
+    }
+    const time = new Date(result.sendAt).toLocaleString(undefined, {
+      dateStyle: "medium",
+      timeStyle: "short",
+      timeZone: result.timeZone,
+    });
+    const notices = {
+      cancelled: "Schedule canceled. Check Drafts for your message.",
+      failed: "Couldn’t schedule this message. Review it in Scheduled.",
+      preparing: "Scheduling is being confirmed. Check Scheduled for updates.",
+      scheduled: `Scheduled for ${time}. You can change or cancel it in Scheduled.`,
+      sending: "Your message is sending.",
+      sent: "Message sent.",
+      uncertain:
+        "Delivery hasn’t been confirmed. Check Scheduled before sending another copy.",
+    };
+    onClose();
+    Alert.alert(notices[result.status], result.errorMessage ?? undefined);
+  };
+  const recoverSchedule = useMutation({
+    mutationFn: async () =>
+      await client.rpc.scheduledSends.recoverAttempt(attempt, {
+        signal: AbortSignal.timeout(30_000),
       }),
     networkMode: "always",
     onError: (cause) => {
-      if (cause instanceof ComposeAssetError) {
-        setError(cause.message);
-        return;
-      }
-      const ambiguous =
-        !(
-          "status" in cause &&
-          typeof cause.status === "number" &&
-          cause.status >= 400 &&
-          cause.status < 500
-        ) ||
-        ("data" in cause &&
-          typeof cause.data === "object" &&
-          cause.data !== null &&
-          "deliveryUncertain" in cause.data &&
-          cause.data.deliveryUncertain === true);
-      setUncertain(ambiguous);
       setError(
         mailErrorMessage(
           cause,
-          "Couldn’t confirm delivery. Tap Check to get the latest status."
+          "Couldn’t check the schedule. Reconnect and try again."
         )
       );
     },
     onSettled: () => {
       locked.current = false;
     },
-    onSuccess: receiveDelivery,
+    onSuccess: (result) => {
+      if (result.status === "scheduled") {
+        receiveSchedule(result.scheduled);
+      } else {
+        resumeEditing(
+          "Message wasn’t scheduled. Choose a new time or send it now."
+        );
+      }
+    },
+  });
+  const send = useMutation({
+    mutationFn: async ({
+      snapshot,
+      schedule,
+    }: {
+      snapshot: ComposeDraft;
+      schedule?: ScheduledSendTime;
+    }) => {
+      const message = await loadComposeAssets(client, mailboxId, snapshot);
+      if (schedule) {
+        return {
+          scheduled: await client.rpc.scheduledSends.create({
+            mailboxId,
+            message,
+            ...schedule,
+          }),
+        };
+      }
+      return {
+        delivery: await client.rpc.mail.sendMessage({ mailboxId, message }),
+      };
+    },
+    networkMode: "always",
+    onError: (cause, { schedule }) => {
+      if (cause instanceof ComposeAssetError) {
+        setError(cause.message);
+        return;
+      }
+      const data =
+        "data" in cause && typeof cause.data === "object" && cause.data !== null
+          ? cause.data
+          : undefined;
+      const rejected =
+        (data !== undefined &&
+          "sendNotStarted" in data &&
+          data.sendNotStarted === true) ||
+        ("status" in cause &&
+          typeof cause.status === "number" &&
+          cause.status >= 400 &&
+          cause.status < 500 &&
+          cause.status !== 408 &&
+          !(
+            data &&
+            "deliveryUncertain" in data &&
+            data.deliveryUncertain === true
+          ));
+      if (rejected) {
+        setError(
+          mailErrorMessage(
+            cause,
+            "Couldn’t submit this message. Please try again."
+          )
+        );
+        return;
+      }
+      setUncertain(schedule ? "schedule" : "send");
+      setError(
+        schedule
+          ? "Couldn’t confirm the schedule. Tap Check before sending another copy."
+          : "Couldn’t confirm delivery. Tap Check to get the latest status."
+      );
+    },
+    onSettled: () => {
+      locked.current = false;
+    },
+    onSuccess: (result) => {
+      if (result.scheduled) {
+        receiveSchedule(result.scheduled);
+      } else {
+        receiveDelivery(result.delivery);
+      }
+    },
   });
   const delivery = useQuery(
     client.orpc.mail.getComposeDelivery.queryOptions({
@@ -366,6 +480,10 @@ const Editor = ({
       return;
     }
     locked.current = true;
+    if (uncertain === "schedule") {
+      recoverSchedule.mutate();
+      return;
+    }
     const result = await delivery.refetch();
     locked.current = false;
     if (!result.isSuccess) {
@@ -382,6 +500,7 @@ const Editor = ({
       receiveDelivery(data.held);
     } else if (data.status === "sent") {
       void refresh();
+      onConfirmed?.(sourceMessageId);
       onClose();
       Alert.alert("Message sent");
     } else if (data.status === "rejected") {
@@ -427,8 +546,10 @@ const Editor = ({
     picking ||
     discard.isPending ||
     recover.isPending ||
+    recoverSchedule.isPending ||
     delivery.isFetching;
   const editable =
+    canSend &&
     !send.isPending &&
     !discard.isPending &&
     !uncertain &&
@@ -442,16 +563,30 @@ const Editor = ({
       updatedAt: Date.now(),
     }));
   };
-  const submit = () => {
-    if (locked.current || busy || uncertain) {
+  const submit = (schedule?: ScheduledSendTime) => {
+    if (locked.current || busy || uncertain || !canSend) {
       return;
     }
     if (!onlineManager.isOnline()) {
-      setError("You’re offline. Reconnect and tap Send to send this message.");
+      setError("You’re offline. Reconnect and try again.");
       return;
     }
     if (invalidSender || (!sender && mailboxAddress.startsWith("*@"))) {
       setError("Choose a valid From address before sending.");
+      return;
+    }
+    if (
+      draft.followUpReminder &&
+      Date.parse(draft.followUpReminder.dueAt) <= Date.now()
+    ) {
+      setError("Choose a future follow-up time or remove the reminder.");
+      return;
+    }
+    if (
+      (!draft.draftAnchor || original.quote) &&
+      getUnresolvedSnippetFields({ bodyText: draft.bodyText }).length
+    ) {
+      setError("Fill in the marked snippet fields before sending.");
       return;
     }
     const message = composePayload(draft, original);
@@ -465,7 +600,7 @@ const Editor = ({
     }
     locked.current = true;
     setError("");
-    send.mutate(parsed.data);
+    send.mutate({ schedule, snapshot: parsed.data });
   };
   const persist = save.mutate;
   useEffect(() => {
@@ -678,7 +813,7 @@ const Editor = ({
     status = "Saving…";
   }
   if (send.isPending) {
-    status = "Sending…";
+    status = send.variables.schedule ? "Scheduling…" : "Sending…";
   }
   const recipientFields = copy
     ? (["to", "cc", "bcc"] as const)
@@ -734,15 +869,21 @@ const Editor = ({
           <Pressable
             accessibilityRole="button"
             accessibilityLabel={uncertain ? "Check delivery" : "Send"}
-            disabled={busy}
+            disabled={busy || (!canSend && !uncertain)}
             style={styles.sendTarget}
-            onPress={uncertain ? () => void checkDelivery() : submit}
+            onPress={
+              uncertain
+                ? () => void checkDelivery()
+                : () => {
+                    submit();
+                  }
+            }
           >
             <View
               style={[
                 styles.send,
                 { backgroundColor: colors.primary },
-                busy && styles.dim,
+                (busy || (!canSend && !uncertain)) && styles.dim,
               ]}
             >
               <Icon
@@ -768,27 +909,32 @@ const Editor = ({
               From
             </Text>
             {senderDomain ? (
-              <TextInput
-                accessibilityLabel="From address"
-                autoCapitalize="none"
-                autoCorrect={false}
-                editable={editable}
-                keyboardType="email-address"
-                placeholder={
-                  mailboxAddress.startsWith("*@")
-                    ? `Address at ${senderDomain}`
-                    : mailboxAddress
-                }
-                placeholderTextColor={colors.muted}
-                style={[styles.fill, styles.input, { color: colors.text }]}
-                value={draft.senderAddress ?? ""}
-                onFocus={() => {
-                  expand(true);
-                }}
-                onChangeText={(senderAddress) => {
-                  edit({ senderAddress });
-                }}
-              />
+              <View style={styles.fill}>
+                {draft.senderName ? (
+                  <Text style={{ color: colors.text }}>{draft.senderName}</Text>
+                ) : null}
+                <TextInput
+                  accessibilityLabel="From address"
+                  autoCapitalize="none"
+                  autoCorrect={false}
+                  editable={editable}
+                  keyboardType="email-address"
+                  placeholder={
+                    mailboxAddress.startsWith("*@")
+                      ? `Address at ${senderDomain}`
+                      : mailboxAddress
+                  }
+                  placeholderTextColor={colors.muted}
+                  style={[styles.input, { color: colors.text }]}
+                  value={draft.senderAddress ?? ""}
+                  onFocus={() => {
+                    expand(true);
+                  }}
+                  onChangeText={(senderAddress) => {
+                    edit({ senderAddress });
+                  }}
+                />
+              </View>
             ) : (
               <Text
                 selectable
@@ -798,7 +944,9 @@ const Editor = ({
                   { color: colors.text },
                 ]}
               >
-                {draft.senderAddress || mailboxAddress}
+                {draft.senderName && mailbox.capabilities.canSetSenderName
+                  ? `${draft.senderName} <${draft.senderAddress || mailboxAddress}>`
+                  : draft.senderAddress || mailboxAddress}
               </Text>
             )}
           </View>
@@ -867,6 +1015,9 @@ const Editor = ({
             scrollEnabled={false}
             style={[styles.input, styles.body, { color: colors.text }]}
             value={draft.bodyText}
+            onSelectionChange={({ nativeEvent }) => {
+              selection.current = nativeEvent.selection;
+            }}
             onChangeText={(bodyText) => {
               edit({ bodyText });
             }}
@@ -926,7 +1077,7 @@ const Editor = ({
           </Text>
         ) : null}
         <View style={[styles.bottom, { paddingBottom: insets.bottom }]}>
-          {uncertain ? (
+          {uncertain === "send" && (
             <View style={styles.fill}>
               <Action
                 label="Cancel send and edit"
@@ -939,20 +1090,53 @@ const Editor = ({
                 }}
               />
             </View>
-          ) : (
+          )}
+          {uncertain === "schedule" && (
+            <View style={styles.fill}>
+              <Text style={{ color: colors.muted }}>
+                Check Scheduled before retrying.
+              </Text>
+            </View>
+          )}
+          {!uncertain && (
             <>
               <IconButton
                 label="Attach a file"
                 name="Paperclip"
                 onPress={() => void attach()}
-                disabled={busy}
+                disabled={busy || !canSend}
               />
+              {canSend && (
+                <ComposeOptions
+                  client={client}
+                  mailbox={mailbox}
+                  draft={draft}
+                  disabled={busy}
+                  edit={edit}
+                  schedule={submit}
+                  insert={(text) => {
+                    const { bodyText } = draft;
+                    const { start: from, end: to } = selection.current ?? {
+                      end: bodyText.length,
+                      start: bodyText.length,
+                    };
+                    edit({
+                      bodyText:
+                        bodyText.slice(0, from) + text + bodyText.slice(to),
+                    });
+                    selection.current = {
+                      end: from + text.length,
+                      start: from + text.length,
+                    };
+                  }}
+                />
+              )}
               <View style={styles.fill} />
               <IconButton
                 label="Discard draft"
                 name="Trash2"
-                disabled={busy}
-                color={colors.muted}
+                disabled={busy || !canSend}
+                color={colors.danger}
                 onPress={remove}
               />
             </>

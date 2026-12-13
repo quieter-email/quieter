@@ -1,4 +1,8 @@
-import type { ChangeReminder, Reminder } from "@quieter/mail/reminders";
+import type {
+  ChangeReminder,
+  Reminder,
+  ReminderTarget,
+} from "@quieter/mail/reminders";
 import type { RouterOutputs } from "@quieter/orpc-client";
 import {
   Text,
@@ -35,6 +39,7 @@ const quickDate = (days: number) => {
 };
 
 type Editor = {
+  target: ReminderTarget;
   title: string;
   date: Date;
   requestId: string;
@@ -54,32 +59,12 @@ const dayLabel = (time: Date, now: number) => {
   return time < addDays(today, 2) ? "Tomorrow" : weekday.format(time);
 };
 
-export const Reminders = ({
-  client,
-  mailboxId,
-  onBack,
-  openMessage,
-}: {
-  client: MobileClient;
-  mailboxId: string;
-  onBack: () => void;
-  openMessage: (threadId: string) => void;
-}) => {
-  const colors = useColors();
-  const [view, setView] = useState<"active" | "history">("active");
-  const [editor, setEditor] = useState<Editor>();
-  const preferences = useQuery(
-    client.orpc.accountPreferences.get.queryOptions()
-  );
-  const { clock } = useMemo(
-    () =>
-      calendarFormat(
-        preferences.data?.weekStartsOn ?? 1,
-        preferences.data ? preferences.data.timeFormat === "12h" : undefined
-      ),
-    [preferences.data]
-  );
-  const list = useInfiniteQuery({
+export const useReminderList = (
+  client: MobileClient,
+  mailboxId: string,
+  view: "active" | "history" = "active"
+) =>
+  useInfiniteQuery({
     getNextPageParam: (page: RouterOutputs["reminders"]["list"]) =>
       page.nextCursor,
     initialPageParam: undefined as string | undefined,
@@ -90,16 +75,22 @@ export const Reminders = ({
       ),
     queryKey: ["reminders", mailboxId, "remote", view],
   });
-  const save = useMutation({
+
+export const useReminderSave = (
+  client: MobileClient,
+  mailboxId: string,
+  close?: () => void
+) =>
+  useMutation({
     mutationFn: async (input: Editor | ChangeReminder) => {
       if ("command" in input) {
-        return await client.rpc.reminders.change(input);
+        return await client.rpc.reminders.change({ ...input, mailboxId });
       }
       const { date, reminder, requestId, title } = input;
       const fields = {
         dueAt: date.toISOString(),
-        target: reminder?.target ?? { kind: "standalone" as const },
-        timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+        target: input.target,
+        timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC",
         title: title.trim(),
       };
       if (reminder) {
@@ -112,10 +103,13 @@ export const Reminders = ({
       }
       return await client.rpc.reminders.create({
         ...fields,
+        ifNoActiveThreadReminder: fields.target.kind === "thread",
         mailboxId,
         requestId,
       });
     },
+    mutationKey: ["reminders", mailboxId, "save"],
+    networkMode: "always",
     onError: (error) => {
       Alert.alert("Couldn’t update reminder", mailErrorMessage(error));
     },
@@ -132,9 +126,181 @@ export const Reminders = ({
       ]);
     },
     onSuccess: () => {
-      setEditor(undefined);
+      close?.();
     },
   });
+
+export const ReminderEditor = ({
+  client,
+  mailboxId,
+  close,
+  reminder,
+  openMessage,
+  date: initialDate,
+  title: initialTitle,
+  target,
+}: {
+  client: MobileClient;
+  mailboxId: string;
+  close: () => void;
+  reminder?: Reminder;
+  openMessage?: (threadId: string) => void;
+  date?: Date;
+  title?: string;
+  target?: ReminderTarget;
+}) => {
+  const colors = useColors();
+  const [editor, setEditor] = useState<Editor>(() => ({
+    date: reminder ? new Date(reminder.dueAt) : (initialDate ?? quickDate(1)),
+    reminder,
+    requestId: randomUUID(),
+    target: reminder?.target ?? target ?? { kind: "standalone" },
+    title: reminder?.title ?? initialTitle ?? "",
+  }));
+  const save = useReminderSave(client, mailboxId, close);
+  const linked = editor.target;
+  const linkedId = linked.kind === "thread" ? linked.threadId : undefined;
+  return (
+    <Sheet
+      title={editor.reminder ? "Reminder" : "New reminder"}
+      close={close}
+      busy={save.isPending}
+    >
+      <ScrollView
+        keyboardShouldPersistTaps="handled"
+        contentContainerStyle={styles.editor}
+      >
+        <TextInput
+          editable={!save.isPending}
+          accessibilityLabel="Reminder"
+          placeholder="What should I remind you about?"
+          placeholderTextColor={colors.muted}
+          style={[
+            styles.input,
+            { backgroundColor: colors.section, color: colors.text },
+          ]}
+          value={editor.title}
+          onChangeText={(title) => {
+            setEditor({ ...editor, title });
+          }}
+          maxLength={240}
+        />
+        <View style={styles.row}>
+          {[1, 7].map((days) => (
+            <View key={days} className="flex-1">
+              <Action
+                disabled={save.isPending}
+                label={days === 1 ? "Tomorrow" : "Next week"}
+                secondary
+                onPress={() => {
+                  setEditor({ ...editor, date: quickDate(days) });
+                }}
+              />
+            </View>
+          ))}
+        </View>
+        <DateField
+          disabled={save.isPending}
+          label="When"
+          allDay={false}
+          date={editor.date}
+          onChange={(date) => {
+            setEditor({ ...editor, date });
+          }}
+        />
+        {linked.kind === "thread" && (
+          <TextInput
+            accessibilityLabel="Reminder condition"
+            placeholder="Condition, if any"
+            placeholderTextColor={colors.muted}
+            style={[
+              styles.input,
+              { backgroundColor: colors.section, color: colors.text },
+            ]}
+            editable={!save.isPending}
+            value={linked.condition ?? ""}
+            onChangeText={(condition) => {
+              setEditor({
+                ...editor,
+                target: {
+                  ...linked,
+                  condition: condition.trim() ? condition : null,
+                },
+              });
+            }}
+            maxLength={2000}
+            multiline
+          />
+        )}
+        {linkedId && openMessage ? (
+          <Action
+            secondary
+            disabled={save.isPending}
+            label="Open linked mail"
+            onPress={() => {
+              close();
+              openMessage(linkedId);
+            }}
+          />
+        ) : null}
+        {editor.reminder?.status === "active" && (
+          <Pressable
+            accessibilityRole="button"
+            style={styles.cancel}
+            onPress={() => {
+              if (editor.reminder) {
+                save.mutate({
+                  command: { kind: "cancel" },
+                  expectedVersion: editor.reminder.version,
+                  mailboxId,
+                  reminderId: editor.reminder.id,
+                });
+              }
+            }}
+            disabled={save.isPending}
+          >
+            <Text style={{ color: colors.danger }}>Cancel reminder</Text>
+          </Pressable>
+        )}
+        <Action
+          label={editor.reminder ? "Save changes" : "Set reminder"}
+          disabled={save.isPending || !editor.title.trim()}
+          onPress={() => {
+            save.mutate(editor);
+          }}
+        />
+      </ScrollView>
+    </Sheet>
+  );
+};
+
+export const Reminders = ({
+  client,
+  mailboxId,
+  onBack,
+  openMessage,
+}: {
+  client: MobileClient;
+  mailboxId: string;
+  onBack: () => void;
+  openMessage: (threadId: string) => void;
+}) => {
+  const colors = useColors();
+  const [view, setView] = useState<"active" | "history">("active");
+  const [editor, setEditor] = useState<Reminder | "new">();
+  const preferences = useQuery(
+    client.orpc.accountPreferences.get.queryOptions()
+  );
+  const { clock } = useMemo(
+    () =>
+      calendarFormat(
+        preferences.data?.weekStartsOn ?? 1,
+        preferences.data ? preferences.data.timeFormat === "12h" : undefined
+      ),
+    [preferences.data]
+  );
+  const list = useReminderList(client, mailboxId, view);
+  const save = useReminderSave(client, mailboxId);
   const change = (
     reminder: Reminder,
     kind: "complete" | "reactivate" | "cancel"
@@ -148,8 +314,6 @@ export const Reminders = ({
   };
   const history = view === "history";
   const reminders = list.data?.pages.flatMap((page) => page.items) ?? [];
-  const linked = editor?.reminder?.target;
-  const linkedId = linked?.kind === "thread" ? linked.threadId : undefined;
   const close = () => {
     setEditor(undefined);
   };
@@ -241,12 +405,7 @@ export const Reminders = ({
               <Pressable
                 accessibilityRole="button"
                 onPress={() => {
-                  setEditor({
-                    date,
-                    reminder: item,
-                    requestId: randomUUID(),
-                    title: item.title,
-                  });
+                  setEditor(item);
                 }}
                 style={({ pressed }) => [
                   styles.item,
@@ -283,92 +442,18 @@ export const Reminders = ({
           label="New reminder"
           icon="Plus"
           onPress={() => {
-            setEditor({
-              date: quickDate(1),
-              requestId: randomUUID(),
-              title: "",
-            });
+            setEditor("new");
           }}
         />
       </View>
-      {editor && (
-        <Sheet
-          title={editor.reminder ? "Reminder" : "New reminder"}
+      {editor !== undefined && (
+        <ReminderEditor
+          client={client}
+          mailboxId={mailboxId}
+          reminder={editor === "new" ? undefined : editor}
+          openMessage={openMessage}
           close={close}
-          busy={save.isPending}
-        >
-          <ScrollView
-            keyboardShouldPersistTaps="handled"
-            contentContainerStyle={styles.editor}
-          >
-            <TextInput
-              accessibilityLabel="Reminder"
-              placeholder="What should I remind you about?"
-              placeholderTextColor={colors.muted}
-              style={[
-                styles.input,
-                { backgroundColor: colors.section, color: colors.text },
-              ]}
-              value={editor.title}
-              onChangeText={(title) => {
-                setEditor({ ...editor, title });
-              }}
-              maxLength={240}
-            />
-            <View style={styles.row}>
-              {[1, 7].map((days) => (
-                <View key={days} className="flex-1">
-                  <Action
-                    label={days === 1 ? "Tomorrow" : "Next week"}
-                    secondary
-                    onPress={() => {
-                      setEditor({ ...editor, date: quickDate(days) });
-                    }}
-                  />
-                </View>
-              ))}
-            </View>
-            <DateField
-              label="When"
-              allDay={false}
-              date={editor.date}
-              onChange={(date) => {
-                setEditor({ ...editor, date });
-              }}
-            />
-            {linkedId ? (
-              <Action
-                secondary
-                label="Open linked mail"
-                onPress={() => {
-                  close();
-                  openMessage(linkedId);
-                }}
-              />
-            ) : null}
-            {editor.reminder && !history && (
-              <Pressable
-                accessibilityRole="button"
-                style={styles.cancel}
-                onPress={() => {
-                  if (editor.reminder) {
-                    change(editor.reminder, "cancel");
-                  }
-                }}
-                disabled={save.isPending}
-              >
-                <Text style={{ color: colors.danger }}>Cancel reminder</Text>
-              </Pressable>
-            )}
-            <Action
-              label={editor.reminder ? "Save changes" : "Set reminder"}
-              disabled={save.isPending || !editor.title.trim()}
-              onPress={() => {
-                save.mutate(editor);
-              }}
-            />
-          </ScrollView>
-        </Sheet>
+        />
       )}
     </SafeAreaView>
   );

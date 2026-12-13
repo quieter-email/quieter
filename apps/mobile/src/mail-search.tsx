@@ -1,11 +1,18 @@
 import { parseNaturalLanguageMailSearch } from "@quieter/mail/natural-language-search";
+import {
+  getConflictingSearchScope,
+  hasGroupedMailSearch,
+  isMailSearchFilterSupported,
+  isRepeatableMailSearchFilter,
+  serializeStructuredSearchState,
+} from "@quieter/mail/search";
 import type {
   MailboxProvider,
   MailSearchFilter,
   StructuredMailSearch,
 } from "@quieter/mail/search";
+import { getMailSearchIssue } from "@quieter/mail/search-expression";
 import {
-  Switch,
   Text,
   TextInput,
   Action,
@@ -39,45 +46,131 @@ export const emptySearch: SearchState = {
   folder: "all",
   text: "",
 };
-const fields = [
-  { icon: "UserRound", name: "From", type: "from" },
-  { icon: "AtSign", name: "To", type: "to" },
-  { icon: "Mail", name: "Subject", type: "subject" },
-  { icon: "Folder", name: "Label", type: "label" },
-  { icon: "Calendar", name: "After", type: "after" },
-  { icon: "Calendar", name: "Before", type: "before" },
-] as const;
-const switches = [
+const groups = [
   {
-    filter: { type: "has", value: "attachment" },
-    icon: "Paperclip",
-    name: "With files",
+    fields: [
+      { icon: "AtSign", name: "From", type: "from" },
+      { icon: "AtSign", name: "To", type: "to" },
+      { icon: "AtSign", name: "Cc", type: "cc" },
+      { icon: "AtSign", name: "Bcc", type: "bcc" },
+    ],
+    title: "People",
   },
   {
-    filter: { type: "is", value: "unread" },
-    icon: "MailOpen",
-    name: "Unread only",
+    fields: [
+      { icon: "Mail", name: "Subject", type: "subject" },
+      { icon: "FileText", name: "Filename", type: "filename" },
+      { icon: "FileText", name: "Content", type: "content" },
+    ],
+    title: "Content",
+  },
+  {
+    fields: [
+      { icon: "CalendarDays", name: "After", type: "after" },
+      { icon: "CalendarDays", name: "Before", type: "before" },
+      { icon: "Calendar", name: "Older than", type: "older_than" },
+      { icon: "Calendar", name: "Newer than", type: "newer_than" },
+    ],
+    title: "Dates",
+  },
+  {
+    fields: [{ icon: "Tag", name: "Label", type: "label" }],
+    title: "Labels",
   },
 ] as const;
-
-const chipTitle = (filter: MailSearchFilter) => {
-  const choice = switches.find(
+const fields = groups.flatMap(({ fields: entries }) => [...entries]);
+const statuses = [
+  { filter: { type: "is", value: "unread" }, label: "Unread" },
+  { filter: { type: "is", value: "read" }, label: "Read" },
+  { filter: { type: "has", value: "attachment" }, label: "With files" },
+] as const;
+const directions = [
+  { filter: { type: "is", value: "inbound" }, label: "Inbound" },
+  { filter: { type: "is", value: "outbound" }, label: "Outbound" },
+  { filter: { type: "is", value: "spam" }, label: "Spam" },
+  { filter: { type: "is", value: "trash" }, label: "Trash" },
+] as const;
+const switches = [...statuses, ...directions];
+type Choice = (typeof switches)[number];
+const choiceFor = (filter: MailSearchFilter): Choice | undefined => {
+  if (filter.type !== "is" && filter.type !== "has") {
+    return undefined;
+  }
+  return switches.find(
     (item) =>
       item.filter.type === filter.type && item.filter.value === filter.value
   );
+};
+const chipTitle = (filter: MailSearchFilter) => {
   const name =
     fields.find((field) => field.type === filter.type)?.name ?? filter.type;
   return (
     (filter.negated === true ? "Not " : "") +
-    (choice?.name ?? `${name} ${filter.value}`)
+    (choiceFor(filter)?.label ?? `${name} ${filter.value}`)
   );
+};
+
+export const FilterChips = <T extends { label: string }>({
+  options,
+  selected,
+  onPick,
+}: {
+  options: readonly T[];
+  selected: (option: T) => boolean;
+  onPick: (option: T) => void;
+}) => {
+  const colors = useColors();
+  return (
+    <View style={styles.options}>
+      {options.map((option) => {
+        const active = selected(option);
+        return (
+          <Pressable
+            key={option.label}
+            accessibilityRole="button"
+            accessibilityState={{ selected: active }}
+            style={({ pressed }) => [styles.optionTouch, pressed && styles.dim]}
+            onPress={() => {
+              onPick(option);
+            }}
+          >
+            <View
+              style={[
+                styles.option,
+                active && { backgroundColor: colors.active },
+              ]}
+            >
+              <Text
+                style={[
+                  styles.optionText,
+                  { color: active ? colors.text : colors.muted },
+                ]}
+              >
+                {option.label}
+              </Text>
+            </View>
+          </Pressable>
+        );
+      })}
+    </View>
+  );
+};
+
+const fieldPlaceholder = (type: MailSearchFilter["type"]) => {
+  if (type === "before" || type === "after") {
+    return "YYYY-MM-DD";
+  }
+  if (type === "older_than" || type === "newer_than") {
+    return "7d, 1m, 1y";
+  }
+  return "Any";
 };
 
 type SearchProps = {
   state: SearchState;
   setState: (next: SearchState) => void;
   folders: MailFolder[];
-  provider?: MailboxProvider;
+  provider: MailboxProvider;
 };
 const Filters = ({
   state,
@@ -86,14 +179,57 @@ const Filters = ({
   provider,
   close,
   submit,
+  message,
   children,
 }: SearchProps & {
   close: () => void;
+  message: React.ReactNode;
   submit: () => void;
   children: React.ReactNode;
 }) => {
   const colors = useColors();
   const [choosingFolder, setChoosingFolder] = useState(false);
+  const [copies, setCopies] = useState(false);
+  const scope = state.folder === "all" ? undefined : state.folder;
+  const allowed = (filter: MailSearchFilter) =>
+    isMailSearchFilterSupported(provider, filter, scope) &&
+    getConflictingSearchScope(scope, filter) === null;
+  const availableStatus = statuses.filter(({ filter }) => allowed(filter));
+  const availableDirections = directions.filter(({ filter }) =>
+    allowed(filter)
+  );
+  const selected = (choice: Choice) =>
+    state.filters.some(
+      (item) => item.negated !== true && choiceFor(item) === choice
+    );
+  const toggle = (choice: Choice) => {
+    const remaining = state.filters.filter((filter) => {
+      if (choiceFor(filter) === choice) {
+        return false;
+      }
+      if (filter.type !== "is" || choice.filter.type !== "is") {
+        return true;
+      }
+      return ![
+        ["unread", "read"],
+        ["inbound", "outbound"],
+      ].some(
+        (pair) =>
+          pair.includes(choice.filter.value) && pair.includes(filter.value)
+      );
+    });
+    setState({
+      ...state,
+      filters: selected(choice) ? remaining : [...remaining, choice.filter],
+    });
+  };
+  const applied = state.filters.flatMap((filter, index) => {
+    const choice = choiceFor(filter);
+    if (choice && allowed(filter) && filter.negated !== true) {
+      return [];
+    }
+    return [{ filter, index }];
+  });
   const replace = (index: number, next: MailSearchFilter) => {
     setState({
       ...state,
@@ -121,16 +257,15 @@ const Filters = ({
             >
               Search
             </Text>
-            <Pressable
-              accessibilityRole="button"
+            <IconButton
+              label="Clear filters"
+              name="X"
               onPress={() => {
                 setChoosingFolder(false);
+                setCopies(false);
                 setState(emptySearch);
               }}
-              style={styles.clear}
-            >
-              <Text style={{ color: colors.muted }}>Clear</Text>
-            </Pressable>
+            />
           </View>
           <ScrollView
             contentContainerStyle={styles.content}
@@ -144,7 +279,7 @@ const Filters = ({
                 Keyboard.dismiss();
                 setChoosingFolder(!choosingFolder);
               }}
-              style={[styles.line, styles.folder]}
+              style={styles.line}
             >
               <Icon name="Folder" color={colors.muted} />
               <Text style={[styles.grow, styles.body, { color: colors.text }]}>
@@ -181,25 +316,20 @@ const Filters = ({
                   )}
                 </Pressable>
               ))}
-            {state.filters.length > 0 && (
+            {applied.length > 0 && (
               <Text style={[styles.section, { color: colors.muted }]}>
                 Applied
               </Text>
             )}
-            {state.filters.map((filter, index) => {
+            {applied.map(({ filter, index }) => {
               const field = fields.find((item) => item.type === filter.type);
-              const choice = switches.find(
-                (item) =>
-                  item.filter.type === filter.type &&
-                  item.filter.value === filter.value
-              );
               return (
                 <View
                   key={filter.type + String(index)}
                   style={[styles.line, styles.applied]}
                 >
                   <Icon
-                    name={field?.icon ?? choice?.icon ?? "SlidersHorizontal"}
+                    name={field?.icon ?? "SlidersHorizontal"}
                     color={colors.muted}
                     size={17}
                   />
@@ -220,11 +350,7 @@ const Filters = ({
                         }}
                         autoCapitalize="none"
                         autoCorrect={false}
-                        placeholder={
-                          field.type === "after" || field.type === "before"
-                            ? "YYYY-MM-DD"
-                            : "Any"
-                        }
+                        placeholder={fieldPlaceholder(filter.type)}
                         placeholderTextColor={colors.muted}
                         style={[
                           styles.input,
@@ -274,72 +400,104 @@ const Filters = ({
                 </View>
               );
             })}
-            {provider !== "api" && (
+            {availableStatus.length > 0 && (
               <>
-                <Text style={[styles.section, { color: colors.muted }]}>
-                  Add filter
+                <Text style={[styles.section, { color: colors.text }]}>
+                  Status
                 </Text>
-                {fields.map(({ type, icon, name }) =>
-                  state.filters.some((item) => item.type === type) ? null : (
-                    <Pressable
-                      key={type}
-                      accessibilityRole="button"
-                      style={styles.line}
-                      onPress={() => {
-                        setState({
-                          ...state,
-                          filters: [...state.filters, { type, value: "" }],
-                        });
-                      }}
-                    >
-                      <Icon name={icon} size={17} color={colors.muted} />
-                      <Text
-                        style={[
-                          styles.grow,
-                          styles.body,
-                          { color: colors.text },
-                        ]}
-                      >
-                        {name}
-                      </Text>
-                      <Icon name="Plus" size={15} color={colors.muted} />
-                    </Pressable>
-                  )
-                )}
-                {switches.map(({ filter, name, icon }) =>
-                  state.filters.some(
+                <FilterChips
+                  options={availableStatus}
+                  selected={selected}
+                  onPick={toggle}
+                />
+              </>
+            )}
+            {groups.map(({ title, fields: entries }) => {
+              const available = entries.filter(
+                ({ type }) =>
+                  allowed({ type, value: "" }) &&
+                  !state.filters.some(
                     (item) =>
-                      item.type === filter.type &&
-                      item.value === filter.value &&
-                      item.negated !== true
-                  ) ? null : (
-                    <View key={name} style={styles.line}>
-                      <Icon name={icon} size={17} color={colors.muted} />
-                      <Text
-                        style={[
-                          styles.grow,
-                          styles.body,
-                          { color: colors.text },
+                      item.type === type &&
+                      (!isRepeatableMailSearchFilter(type) ||
+                        !item.value.trim())
+                  )
+              );
+              if (!available.length) {
+                return null;
+              }
+              return (
+                <View key={title}>
+                  <Text style={[styles.section, { color: colors.text }]}>
+                    {title}
+                  </Text>
+                  {available.map(({ icon, type, name }) => {
+                    if (
+                      !copies &&
+                      type === "bcc" &&
+                      available.some((item) => item.type === "cc")
+                    ) {
+                      return null;
+                    }
+                    const expand = !copies && type === "cc";
+                    return (
+                      <Pressable
+                        key={type}
+                        accessibilityRole="button"
+                        style={({ pressed }) => [
+                          styles.line,
+                          pressed && styles.dim,
                         ]}
-                      >
-                        {name}
-                      </Text>
-                      <Switch
-                        accessibilityLabel={name}
-                        value={false}
-                        onValueChange={() => {
+                        onPress={() => {
+                          if (expand) {
+                            setCopies(true);
+                            return;
+                          }
                           setState({
                             ...state,
-                            filters: [...state.filters, filter],
+                            filters: [...state.filters, { type, value: "" }],
                           });
                         }}
-                      />
-                    </View>
-                  )
-                )}
+                      >
+                        <Icon
+                          name={expand ? "Plus" : icon}
+                          color={colors.muted}
+                          size={16}
+                        />
+                        <Text
+                          style={[
+                            styles.grow,
+                            styles.body,
+                            { color: colors.text },
+                          ]}
+                        >
+                          {expand ? "Cc or Bcc" : name}
+                        </Text>
+                        <Icon
+                          name="ChevronRight"
+                          color={colors.muted}
+                          size={14}
+                        />
+                      </Pressable>
+                    );
+                  })}
+                </View>
+              );
+            })}
+            {availableDirections.length > 0 && (
+              <>
+                <Text style={[styles.section, { color: colors.text }]}>
+                  Direction and placement
+                </Text>
+                <FilterChips
+                  options={availableDirections}
+                  selected={selected}
+                  onPick={toggle}
+                />
               </>
             )}
           </ScrollView>
+          {message}
           <View style={styles.footer}>
             <Action label="Search" onPress={submit} />
           </View>
@@ -380,16 +538,46 @@ export const SearchControls = ({
       setState(next);
     }
   };
+  const validate = (next: SearchState, strict: boolean) => {
+    if (next.filters.some((filter) => !filter.value.trim())) {
+      setFeedback("Enter a value for each filter or remove unused filters.");
+      return false;
+    }
+    const scope = next.folder === "all" ? undefined : next.folder;
+    const conflict = next.filters
+      .map((filter) => getConflictingSearchScope(scope, filter))
+      .find(Boolean);
+    if (conflict) {
+      setFeedback(
+        `Choose ${mailFolders[conflict]} or remove the conflicting filter.`
+      );
+      return false;
+    }
+    const issue = getMailSearchIssue(
+      serializeStructuredSearchState(next),
+      [provider],
+      scope,
+      { strict }
+    );
+    if (issue) {
+      setFeedback(issue);
+      return false;
+    }
+    return true;
+  };
   const apply = ({ text, filters }: StructuredMailSearch) => {
     if (filters.length === 0) {
       setFeedback("No filters recognized. Try adding them manually.");
       return;
     }
-    change({
+    const next = {
       ...queryState,
       filters: [...queryState.filters, ...filters],
       text,
-    });
+    };
+    if (validate(next, true)) {
+      change(next);
+    }
   };
   const convert = () => {
     Keyboard.dismiss();
@@ -417,11 +605,8 @@ export const SearchControls = ({
     setDraft(undefined);
   };
   const submit = () => {
-    if (draft) {
-      setState({
-        ...draft,
-        filters: draft.filters.filter((filter) => filter.value.trim()),
-      });
+    if (draft && validate(draft, false)) {
+      setState(draft);
       close();
     }
   };
@@ -459,6 +644,7 @@ export const SearchControls = ({
       )}
       {!interpret.isPending &&
         provider !== "api" &&
+        !hasGroupedMailSearch(queryState.text) &&
         queryState.text.trim().length > 0 && (
           <IconButton
             name="Sparkles"
@@ -560,9 +746,9 @@ export const SearchControls = ({
           close={close}
           setState={change}
           submit={submit}
+          message={message}
         >
           {queryField}
-          {message}
         </Filters>
       )}
     </>
@@ -571,7 +757,7 @@ export const SearchControls = ({
 
 const styles = StyleSheet.create({
   applied: { marginRight: -14 },
-  body: { fontSize: 15 },
+  body: { fontSize: 14 },
   chip: {
     alignItems: "center",
     borderRadius: 10,
@@ -582,8 +768,8 @@ const styles = StyleSheet.create({
     paddingHorizontal: 12,
   },
   chips: { flexGrow: 0, flexShrink: 0 },
-  clear: { justifyContent: "center", minHeight: 50, paddingHorizontal: 20 },
-  content: { paddingBottom: 20, paddingHorizontal: 20, paddingTop: 12 },
+  content: { paddingBottom: 20, paddingHorizontal: 20 },
+  dim: { opacity: 0.6 },
   exclude: { justifyContent: "center", minHeight: 48 },
   field: {
     alignItems: "center",
@@ -592,15 +778,23 @@ const styles = StyleSheet.create({
     paddingLeft: 13,
   },
   filters: { gap: 8, paddingHorizontal: 20, paddingTop: 8 },
-  folder: { marginTop: 18 },
   folderOption: { paddingLeft: 31 },
   footer: { padding: 20 },
   grow: { flex: 1, minWidth: 0 },
   input: { flex: 1, fontSize: 15, minHeight: 44, minWidth: 0, paddingLeft: 10 },
   line: { alignItems: "center", flexDirection: "row", gap: 14, minHeight: 50 },
   message: { paddingHorizontal: 20, paddingVertical: 10 },
+  option: {
+    borderRadius: 10,
+    justifyContent: "center",
+    minHeight: 34,
+    paddingHorizontal: 12,
+  },
+  optionText: { fontSize: 14 },
+  optionTouch: { justifyContent: "center", minHeight: 48 },
+  options: { columnGap: 12, flexDirection: "row", flexWrap: "wrap" },
   progress: { width: 48 },
-  section: { fontSize: 13, fontWeight: "500", marginBottom: 8, marginTop: 22 },
+  section: { fontSize: 14, fontWeight: "500", marginBottom: 8, marginTop: 16 },
   title: { fontSize: 19, fontWeight: "500", letterSpacing: -0.55 },
   toolbar: {
     alignItems: "center",

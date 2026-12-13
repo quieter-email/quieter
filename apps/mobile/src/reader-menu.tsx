@@ -22,7 +22,14 @@ export type ReaderMenuItem = {
     | "envelope"
     | "tray"
     | "trash"
-    | "clock";
+    | "clock"
+    | "doc.text"
+    | "bell"
+    | "person"
+    | "tag"
+    | "magnifyingglass"
+    | "calendar"
+    | "exclamationmark.shield";
   onPress: () => void;
   detail?: string;
   destructive?: boolean;

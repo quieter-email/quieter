@@ -1,6 +1,10 @@
+import type { ListMessagesPageResult } from "@quieter/mail/messages";
+import { formatMessageListDate, parseSender } from "@quieter/mail/thread-list";
 import type { RouterOutputs } from "@quieter/orpc-client";
-import { Text, Icon, useColors } from "@quieter/ui-native";
-import { Pressable, StyleSheet, View } from "react-native";
+import { Avatar, Text, Icon, useColors } from "@quieter/ui-native";
+import { useQueryClient } from "@tanstack/react-query";
+import type { InfiniteData } from "@tanstack/react-query";
+import { Pressable, StyleSheet, useColorScheme, View } from "react-native";
 
 type SavedMessage = RouterOutputs["chat"]["get"]["messages"][number];
 type Reply = NonNullable<RouterOutputs["chat"]["reply"]["reply"]>;
@@ -110,13 +114,17 @@ const formatReply = (text: string) => {
 };
 
 export const Message = ({
+  mailboxId,
   message,
   openMessage,
 }: {
+  mailboxId: string;
   message: AssistantMessage;
   openMessage?: (threadId: string) => void;
 }) => {
   const colors = useColors();
+  const scheme = useColorScheme() ?? "light";
+  const cache = useQueryClient();
   const text = messageText(message);
   if (message.role === "system") {
     return null;
@@ -131,6 +139,15 @@ export const Message = ({
     ) : null;
   }
   const { body, sources } = formatReply(text);
+  const cachedMessages =
+    sources.size > 0
+      ? cache
+          .getQueriesData<InfiniteData<ListMessagesPageResult>>({
+            queryKey: ["mail", mailboxId, "list"],
+          })
+          .flatMap(([, data]) => data?.pages ?? [])
+          .flatMap((page) => page.messages)
+      : [];
   const mailReads = message.parts.filter(
     (part) =>
       ["tool-read_gmail_thread", "tool-read_mail_thread"].includes(part.type) &&
@@ -188,11 +205,27 @@ export const Message = ({
         </Text>
       ) : null}
       {[...sources].map(([id, source]) => {
-        const { threadId } = source;
+        const row = cachedMessages.find((item) => item.id === id);
+        const threadId = row?.threadId ?? source.threadId;
+        const thread = threadId
+          ? cache.getQueryData<RouterOutputs["mail"]["getThread"]>([
+              "mail",
+              mailboxId,
+              "thread",
+              threadId,
+            ])
+          : undefined;
+        const mail = thread?.messages.find((item) => item.id === id) ?? row;
+        const sender = parseSender(mail?.from ?? source.from);
+        const senderName = sender.name || sender.email || sender.display;
+        const title = mail?.subject?.trim() || source.title;
         const canOpen = threadId !== null && openMessage !== undefined;
         return (
           <Pressable
             accessibilityRole={canOpen ? "button" : undefined}
+            accessibilityLabel={
+              canOpen ? `Open conversation, ${title}, ${senderName}` : undefined
+            }
             disabled={!canOpen}
             key={id}
             onPress={
@@ -207,23 +240,36 @@ export const Message = ({
               pressed && { backgroundColor: colors.active },
             ]}
           >
-            <Icon name="Mail" color={colors.muted} size={17} />
+            {senderName ? (
+              <Avatar
+                label={senderName}
+                muted={false}
+                uri={mail?.senderAvatarUrls?.[scheme]}
+              />
+            ) : (
+              <Icon name="Mail" color={colors.muted} size={17} />
+            )}
             <View style={styles.sourceLabel}>
+              {senderName ? (
+                <Text
+                  numberOfLines={1}
+                  style={[styles.sender, { color: colors.text }]}
+                >
+                  {senderName}
+                </Text>
+              ) : null}
               <Text
                 numberOfLines={2}
                 style={[styles.sourceTitle, { color: colors.text }]}
               >
-                {source.title}
+                {title}
               </Text>
-              {source.from ? (
-                <Text
-                  numberOfLines={1}
-                  style={[styles.metadata, { color: colors.muted }]}
-                >
-                  {source.from}
-                </Text>
-              ) : null}
             </View>
+            {mail && (
+              <Text style={[styles.metadata, { color: colors.muted }]}>
+                {formatMessageListDate(mail)}
+              </Text>
+            )}
             {canOpen ? (
               <Icon color={colors.muted} name="ChevronRight" size={15} />
             ) : null}
@@ -267,6 +313,7 @@ const styles = StyleSheet.create({
   notice: { borderRadius: 12, fontSize: 14, lineHeight: 20, padding: 16 },
   question: { fontSize: 15, lineHeight: 21 },
   reply: { gap: 14 },
+  sender: { fontSize: 15, fontWeight: "500", lineHeight: 21 },
   source: {
     alignItems: "center",
     borderRadius: 10,
@@ -276,6 +323,6 @@ const styles = StyleSheet.create({
     paddingVertical: 8,
   },
   sourceLabel: { flex: 1, gap: 3 },
-  sourceTitle: { fontSize: 15, lineHeight: 21 },
+  sourceTitle: { fontSize: 14, lineHeight: 19 },
   strong: { fontWeight: "600" },
 });

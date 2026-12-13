@@ -13,8 +13,9 @@ import Animated, {
 } from "react-native-reanimated";
 import { scheduleOnRN } from "react-native-worklets";
 
-import { labelColor } from "./label-color";
 import type { MailAction, MailFolder } from "./mail-data";
+import { MailLabel } from "./mail-label";
+import type { VerificationCode } from "./verification-codes";
 
 const acknowledge = async () => {
   try {
@@ -56,6 +57,7 @@ export const MailRow = ({
   onReveal,
   searchResult,
   thread,
+  verification,
 }: {
   action?: MailAction;
   active: boolean;
@@ -68,6 +70,7 @@ export const MailRow = ({
   onReveal: (open: boolean) => void;
   searchResult: boolean;
   thread: ThreadListEntry;
+  verification?: VerificationCode;
 }) => {
   const colors = useColors();
   const scheme = useColorScheme() ?? "light";
@@ -88,7 +91,7 @@ export const MailRow = ({
   const code =
     outgoing || category === "spam" || category === "trash"
       ? undefined
-      : message.otpToken?.code;
+      : verification?.code;
   const scheduledAt = message.scheduledSend?.sendAt;
   const snoozedUntil =
     category === "later" ? message.snooze?.returnAt : undefined;
@@ -118,10 +121,13 @@ export const MailRow = ({
     }
   }, [active, offset]);
 
-  const copyCode = async (value: string) => {
+  const copyCode = async (item: VerificationCode) => {
+    if (new Date(item.expiresAt).getTime() <= Date.now()) {
+      return;
+    }
     try {
-      if (await Clipboard.setStringAsync(value)) {
-        setCopied(value);
+      if (await Clipboard.setStringAsync(item.code)) {
+        setCopied(item.messageId);
       } else {
         onCopyError();
       }
@@ -325,38 +331,19 @@ export const MailRow = ({
                     <Highlighted match={match} value={preview} />
                   </Text>
                 ) : null}
-                {label && (
-                  <View style={styles.inline}>
-                    <View
-                      style={[
-                        styles.dot,
-                        { backgroundColor: labelColor(label.color) },
-                      ]}
-                    />
-                    <Text
-                      numberOfLines={1}
-                      style={[
-                        styles.meta,
-                        styles.grow,
-                        { color: colors.muted },
-                      ]}
-                    >
-                      {label.name}
-                    </Text>
-                  </View>
-                )}
+                {label && <MailLabel name={label.name} color={label.color} />}
               </View>
             </Pressable>
-            {code !== undefined && (
+            {verification && code !== undefined && (
               <Pressable
                 accessibilityLabel={
-                  copied === code
+                  copied === verification.messageId
                     ? "Verification code copied"
                     : "Copy verification code"
                 }
                 accessibilityRole="button"
                 onPress={() => {
-                  void copyCode(code);
+                  void copyCode(verification);
                 }}
                 style={styles.copyTouch}
               >
@@ -373,7 +360,7 @@ export const MailRow = ({
                   </Text>
                   <Icon
                     color={colors.muted}
-                    name={copied === code ? "Check" : "Copy"}
+                    name={copied === verification.messageId ? "Check" : "Copy"}
                     size={14}
                   />
                 </View>
@@ -409,7 +396,6 @@ const styles = StyleSheet.create({
   },
   copyTouch: { justifyContent: "center", maxWidth: "42%", minHeight: 44 },
   date: { fontVariant: ["tabular-nums"], maxWidth: "45%" },
-  dot: { borderRadius: 3, height: 6, width: 6 },
   grow: { flex: 1, minWidth: 0 },
   highlight: { fontWeight: "600" },
   inline: { alignItems: "center", flexDirection: "row", gap: 6 },

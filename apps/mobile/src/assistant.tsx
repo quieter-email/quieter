@@ -6,7 +6,7 @@ import {
   IconButton,
   useColors,
 } from "@quieter/ui-native";
-import { useInfiniteQuery, useMutation } from "@tanstack/react-query";
+import { useInfiniteQuery, useMutation, useQuery } from "@tanstack/react-query";
 import { randomUUID } from "expo-crypto";
 import { useRef, useState } from "react";
 import {
@@ -30,6 +30,8 @@ type AssistantProps = {
   client: MobileClient;
   mailboxId: string;
   mailboxLabel?: string;
+  organizationId: string;
+  openPlans?: () => void;
   openDrawer: () => void;
   openMessage?: (threadId: string) => void;
 };
@@ -208,6 +210,8 @@ const MailboxAssistant = ({
   client,
   mailboxId,
   mailboxLabel,
+  organizationId,
+  openPlans,
   openDrawer,
   openMessage,
 }: AssistantProps) => {
@@ -223,6 +227,14 @@ const MailboxAssistant = ({
   const scroll = useRef<React.ComponentRef<typeof ScrollView>>(null);
   const lastScrolledTo = useRef<string | undefined>(undefined);
 
+  const accessKey = ["assistant", mailboxId, "access", organizationId];
+  const access = useQuery({
+    queryFn: async ({ signal }) =>
+      await client.rpc.billing.assistantAccess({ organizationId }, { signal }),
+    queryKey: accessKey,
+    staleTime: 30_000,
+  });
+  const allowed = access.data?.hasAccess === true;
   const queryKey = ["assistant", mailboxId, "conversation", chat.id];
   const transcript = useInfiniteQuery({
     enabled: chat.saved,
@@ -253,6 +265,10 @@ const MailboxAssistant = ({
     onSettled: async () => {
       request.current = null;
       await Promise.all([
+        client.queryClient.invalidateQueries({
+          queryKey: client.orpc.billing.overview.queryOptions().queryKey,
+        }),
+        client.queryClient.invalidateQueries({ queryKey: accessKey }),
         client.queryClient.invalidateQueries({ queryKey }),
         client.queryClient.invalidateQueries({
           queryKey: ["assistant", mailboxId, "history"],
@@ -318,6 +334,7 @@ const MailboxAssistant = ({
   const loadingConversation =
     chat.saved && transcript.isPending && messages.length === 0;
   const canSend =
+    allowed &&
     !ask.isPending &&
     !loadingConversation &&
     !needsRetry &&
@@ -334,7 +351,7 @@ const MailboxAssistant = ({
     error.status < 500;
 
   const submit = (prompt: string, messageId: string = randomUUID()) => {
-    if (!prompt.trim() || request.current || ask.isPending) {
+    if (!allowed || !prompt.trim() || request.current || ask.isPending) {
       return;
     }
     const controller = new AbortController();
@@ -410,7 +427,9 @@ const MailboxAssistant = ({
       <ScrollView
         contentContainerStyle={[
           styles.transcript,
-          showStarterPrompts ? styles.emptyTranscript : null,
+          showStarterPrompts || !messages.length
+            ? styles.emptyTranscript
+            : null,
         ]}
         keyboardDismissMode={Platform.OS === "ios" ? "interactive" : "on-drag"}
         keyboardShouldPersistTaps="handled"
@@ -460,6 +479,7 @@ const MailboxAssistant = ({
         {messages.map((message) => (
           <Message
             key={message.id}
+            mailboxId={mailboxId}
             message={message}
             openMessage={openMessage}
           />
@@ -485,7 +505,44 @@ const MailboxAssistant = ({
             </Text>
           </Pressable>
         ) : null}
-        {!ask.isPending && needsRetry && !awaitingReply ? (
+        {access.isPending && (
+          <ActivityIndicator
+            accessibilityLabel="Checking assistant access"
+            color={colors.muted}
+          />
+        )}
+        {access.isError && !access.data && (
+          <Pressable
+            accessibilityRole="button"
+            onPress={() => {
+              void access.refetch();
+            }}
+            style={styles.centeredAction}
+          >
+            <Text style={{ color: colors.text }}>
+              Couldn’t check assistant access. Try again
+            </Text>
+          </Pressable>
+        )}
+        {access.data?.hasAccess === false && (
+          <View style={styles.access}>
+            <Text style={[styles.promptText, { color: colors.muted }]}>
+              Chat requires a plan with AI credits.
+            </Text>
+            {openPlans && (
+              <Pressable
+                accessibilityRole="button"
+                onPress={openPlans}
+                style={styles.plans}
+              >
+                <Text style={[styles.actionText, { color: colors.accent }]}>
+                  View plans
+                </Text>
+              </Pressable>
+            )}
+          </View>
+        )}
+        {allowed && !ask.isPending && needsRetry && !awaitingReply ? (
           <View style={[styles.retry, { backgroundColor: colors.section }]}>
             <Text
               accessibilityLiveRegion="polite"
@@ -650,6 +707,7 @@ export const Assistant = (props: AssistantProps) => (
 );
 
 const styles = StyleSheet.create({
+  access: { alignItems: "flex-start", gap: 4 },
   actionText: { fontSize: 14, fontWeight: "600" },
   backdrop: { backgroundColor: "#0006", ...StyleSheet.absoluteFill },
   centeredAction: {
@@ -739,6 +797,7 @@ const styles = StyleSheet.create({
     minHeight: 48,
     width: 48,
   },
+  plans: { justifyContent: "center", minHeight: 48 },
   promptText: { fontSize: 15, lineHeight: 21 },
   retry: {
     alignItems: "center",

@@ -8,6 +8,7 @@ import {
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { useNetInfo } from "@react-native-community/netinfo";
 import { useQuery } from "@tanstack/react-query";
+import type { Dispatch, SetStateAction } from "react";
 import { useContext, useEffect, useMemo, useRef, useState } from "react";
 import {
   ActivityIndicator,
@@ -52,6 +53,9 @@ type CalendarProps = {
   mailboxId: string;
   openDrawer: () => void;
   bottomInset: number;
+  focusDay?: { date: Date };
+  visibility: ReadonlyMap<string, boolean>;
+  setVisibility: Dispatch<SetStateAction<ReadonlyMap<string, boolean>>>;
 };
 
 type CalendarScreen =
@@ -66,21 +70,23 @@ const CalendarWorkspace = ({
   mailboxId,
   openDrawer,
   bottomInset,
+  focusDay,
+  visibility,
+  setVisibility,
 }: CalendarProps) => {
   const colors = useColors();
   const insets = useSafeAreaInsets();
   const netInfo = useNetInfo();
   const { width } = useWindowDimensions();
   const [now, setNow] = useState(() => new Date());
-  const [date, setDate] = useState(() => dateAtMidnight(new Date()));
-  const [view, setView] = useState<CalendarView>("three");
+  const [date, setDate] = useState(() =>
+    dateAtMidnight(focusDay?.date ?? new Date())
+  );
+  const [view, setView] = useState<CalendarView>(focusDay ? "day" : "three");
   const [sheet, setSheet] = useState<CalendarScreen>();
   const [searchOpen, setSearchOpen] = useState(false);
   const [searchDraft, setSearchDraft] = useState("");
   const [search, setSearch] = useState("");
-  const [visibility, setVisibility] = useState<ReadonlyMap<string, boolean>>(
-    () => new Map()
-  );
   const viewPicked = useRef(false);
   const viewKey = `quieter:calendar-view:${mailboxId}`;
 
@@ -97,11 +103,13 @@ const CalendarWorkspace = ({
         // Storage may be unavailable. Keep the current view for this session.
       }
     };
-    void restore();
+    if (!focusDay) {
+      void restore();
+    }
     return () => {
       current = false;
     };
-  }, [viewKey]);
+  }, [focusDay, viewKey]);
 
   useEffect(() => {
     const interval = setInterval(() => {
@@ -635,7 +643,14 @@ export const Calendar = (props: CalendarProps) => {
   );
   return (
     <CalendarFormat value={format}>
-      <CalendarWorkspace key={props.mailboxId} {...props} />
+      <CalendarWorkspace
+        key={
+          props.focusDay
+            ? `${props.mailboxId}:day:${calendarDateKey(props.focusDay.date)}`
+            : props.mailboxId
+        }
+        {...props}
+      />
     </CalendarFormat>
   );
 };

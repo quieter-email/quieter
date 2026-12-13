@@ -12,10 +12,19 @@ import { labelColor } from "./label-color";
 
 export type Mailbox =
   RouterOutputs["mail"]["listMailboxes"]["groups"][number]["mailboxes"][number];
-export type Location = {
-  folder: MailListCategory;
-  label?: { id: string; name: string };
-};
+export const destinations = {
+  files: { icon: "FileText", title: "Files" },
+  replies: { icon: "Reply", title: "Reply First" },
+  today: { icon: "CalendarCheck", title: "Today" },
+  unified: { icon: "Mails", title: "All inboxes" },
+} as const;
+export type Location =
+  | { view: keyof typeof destinations }
+  | {
+      view: "mail";
+      folder: MailListCategory;
+      label?: { id: string; name: string };
+    };
 
 const folders: { id: MailListCategory; title: string; icon: IconName }[] = [
   { icon: "Inbox", id: "inbox", title: "Inbox" },
@@ -87,6 +96,7 @@ export const Sidebar = ({
   location,
   navigate,
   compose,
+  openTools,
   openSettings,
   openReminders,
   visible,
@@ -98,6 +108,7 @@ export const Sidebar = ({
   location: Location;
   navigate: (location: Location) => void;
   compose: () => void;
+  openTools: () => void;
   openSettings: () => void;
   openReminders: () => void;
   visible: boolean;
@@ -117,6 +128,22 @@ export const Sidebar = ({
   );
   const customLabels = labels.data?.filter(
     (label) => label.visible && label.type === "user"
+  );
+  const current = location.view === "mail" ? location : undefined;
+  const supportsMail = mailbox.provider !== "api";
+  const combined =
+    mailboxes.filter(
+      (item) => item.provider !== "api" && item.connectionStatus === "connected"
+    ).length > 1;
+  const destination = (view: keyof typeof destinations) => (
+    <Row
+      icon={destinations[view].icon}
+      label={destinations[view].title}
+      selected={location.view === view}
+      onPress={() => {
+        navigate({ view });
+      }}
+    />
   );
   const name = mailbox.displayName || mailbox.emailAddress;
   const section = (heading: string) => (
@@ -177,23 +204,30 @@ export const Sidebar = ({
                 <Action label="Compose" icon="SquarePen" onPress={compose} />
               </View>
             )}
+            {supportsMail && destination("today")}
+            {supportsMail &&
+              mailbox.capabilities.canSend &&
+              destination("replies")}
+            {combined && destination("unified")}
             {folders.map(({ id, title, icon }, index) => {
               if (
-                (index >= 5 && !expanded && id !== location.folder) ||
+                (index >= 5 && !expanded && id !== current?.folder) ||
                 (id !== "all" && !mailbox.capabilities.categories.includes(id))
               ) {
                 return null;
               }
               return (
-                <Row
-                  key={id}
-                  icon={icon}
-                  label={title}
-                  selected={location.folder === id && !location.label}
-                  onPress={() => {
-                    navigate({ folder: id });
-                  }}
-                />
+                <View key={id}>
+                  <Row
+                    icon={icon}
+                    label={title}
+                    selected={current?.folder === id && !current.label}
+                    onPress={() => {
+                      navigate({ folder: id, view: "mail" });
+                    }}
+                  />
+                  {id === "done" && supportsMail && destination("files")}
+                </View>
               );
             })}
             <Row
@@ -203,17 +237,21 @@ export const Sidebar = ({
                 setExpanded(!expanded);
               }}
             />
+            {supportsMail && (
+              <Row icon="Tags" label="Mail tools" onPress={openTools} />
+            )}
             {(customLabels?.length ?? 0) > 0 ? section("Labels") : null}
             {customLabels?.map((label) => (
               <Row
                 key={label.id}
                 dot={labelColor(label.color)}
                 label={label.name}
-                selected={location.label?.id === label.id}
+                selected={current?.label?.id === label.id}
                 onPress={() => {
                   navigate({
                     folder: "all",
                     label: { id: label.id, name: label.name },
+                    view: "mail",
                   });
                 }}
               />

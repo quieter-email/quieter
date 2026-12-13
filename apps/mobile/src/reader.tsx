@@ -7,6 +7,9 @@ import type {
   MailCommand,
 } from "@quieter/mail/data-plane";
 import {
+  getLatestConversationMessageId,
+  getMessageSortTimestamp,
+  isIncomingInboxMessage,
   isIncomingConversationMessage,
   isMessageUnread,
   getMailConversationFolder,
@@ -20,7 +23,6 @@ import type { MailSnoozeCommand } from "@quieter/mail/snooze";
 import { isMailSnoozeLiveStatus } from "@quieter/mail/snooze";
 import {
   formatMessageListDate,
-  getParsedMessageDate,
   getThreadLabelIds,
   parseSender,
 } from "@quieter/mail/thread-list";
@@ -48,15 +50,18 @@ import {
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
+import { useScheduledReplies } from "./agenda-mail";
 import type { ComposeAction, ComposeTarget } from "./compose-model";
 import { getReplyEnvelope } from "./compose-model";
 import type { MobileClient } from "./data";
-import { labelColor } from "./label-color";
+import { MailLabel } from "./mail-label";
+import type { SearchState } from "./mail-search";
 import { AttachmentRow } from "./reader-attachment";
 import { readBodyText } from "./reader-content";
 import { mailErrorMessage } from "./reader-error";
 import { ReaderMenu } from "./reader-menu";
 import type { ReaderMenuItem } from "./reader-menu";
+import { ReaderLabels, ReaderReminder, ReaderSnooze } from "./reader-tools";
 
 type ReaderProps = {
   backLabel: string;
@@ -74,6 +79,10 @@ type ReaderProps = {
   onBack: () => void;
   onDone?: () => void;
   onCompose: (target: ComposeTarget) => void;
+  onFiles: (filename: string) => void;
+  onSearch: (query: SearchState) => void;
+  replyMessageId?: string;
+  replyPending?: boolean;
   senderDomain?: string | null;
   threadId: string;
 };
@@ -100,9 +109,14 @@ const nativeActionIcons: Record<ComposeAction, ReaderMenuItem["nativeIcon"]> = {
   "reply-all": "arrowshape.turn.up.left.2",
 };
 
-const latestFirst = (left: MessageListItem, right: MessageListItem) =>
-  (getParsedMessageDate(right)?.getTime() ?? 0) -
-  (getParsedMessageDate(left)?.getTime() ?? 0);
+const latestFirst = (left: MessageListItem, right: MessageListItem) => {
+  const difference =
+    getMessageSortTimestamp(right) - getMessageSortTimestamp(left);
+  if (difference !== 0 || left.id === right.id) {
+    return difference;
+  }
+  return right.id > left.id ? 1 : -1;
+};
 
 const ReaderMessage = ({
   client,
@@ -316,7 +330,7 @@ const ReaderMessage = ({
 
 export const ConversationReader = (props: ReaderProps) => (
   <Conversation
-    key={`${props.mailboxId}:${props.threadId}:${props.folder ?? "active"}`}
+    key={`${props.mailboxId}:${props.threadId}:${props.folder ?? "active"}:${props.replyMessageId ?? ""}`}
     {...props}
   />
 );
@@ -333,26 +347,67 @@ const Conversation = ({
   onBack,
   onDone,
   onCompose,
+  onFiles,
+  onSearch,
+  replyMessageId,
+  replyPending = false,
   senderDomain,
   threadId,
 }: ReaderProps) => {
   const colors = useColors();
   const insets = useSafeAreaInsets();
+  const [tool, setTool] = useState<
+    "labels" | "snooze" | { messageId: string; subject: string }
+  >();
   const [showAllEarlier, setShowAllEarlier] = useState(false);
   const [error, setError] = useState("");
   const hasMarkedRead = useRef(false);
-  const { canSend } = capabilities;
+  const canSend = capabilities.canSend && !replyPending;
   const { canMarkRead } = capabilities;
   const { canSetPlacement } = capabilities;
+  const queued = replyMessageId !== undefined;
+  const scheduled = useScheduledReplies(
+    client,
+    mailboxId,
+    queued && capabilities.canSend && provider !== "api",
+    true
+  );
   const thread = useQuery({
     queryFn: async ({ signal }) =>
       await client.rpc.mail.getThread({ mailboxId, threadId }, { signal }),
     queryKey: ["mail", mailboxId, "thread", threadId],
+    refetchOnMount: queued ? "always" : true,
   });
   const messages = (thread.data?.messages ?? [])
     .filter((message) => getMailConversationFolder(message) === folder)
     .toSorted(latestFirst);
-  const latest = messages.at(0);
+  const source = messages.at(0);
+  const failed = thread.isError || thread.isPaused || scheduled.failed;
+  const waiting =
+    !failed &&
+    (thread.isPending ||
+      (queued &&
+        (!thread.isFetchedAfterMount ||
+          thread.isFetching ||
+          scheduled.pending)));
+  const changed =
+    queued &&
+    !replyPending &&
+    !failed &&
+    !waiting &&
+    (!canSend ||
+      provider === "api" ||
+      !source ||
+      source.id !== replyMessageId ||
+      source.threadId !== threadId ||
+      getLatestConversationMessageId(messages) !== replyMessageId ||
+      !isIncomingInboxMessage(source) ||
+      !isIncomingConversationMessage(source) ||
+      scheduled.messageIds.has(replyMessageId));
+  const latest =
+    changed || (queued && (replyPending || failed || waiting))
+      ? undefined
+      : source;
   const earlier = messages.slice(1).toReversed();
   const participants = new Set(
     messages.flatMap((message) =>
@@ -378,7 +433,9 @@ const Conversation = ({
         threadLabelIds.includes(label.id)
     ) ?? [];
   const incoming = messages.filter(isIncomingConversationMessage);
-  const unread = messages.some(isMessageUnread);
+  const unread = queued
+    ? latest !== undefined && isMessageUnread(latest)
+    : messages.some(isMessageUnread);
   const important = messages.some(
     (message) =>
       message.isImportant === true || message.threadIsImportant === true
@@ -391,6 +448,19 @@ const Conversation = ({
     snoozeState !== null &&
     snoozeState !== undefined &&
     isMailSnoozeLiveStatus(snoozeState.status);
+  const markSource = useMutation({
+    mutationFn: async (messageId: string) =>
+      await client.rpc.mail.markMessageAsRead({ mailboxId, messageId }),
+    mutationKey: ["mail", mailboxId, "read", threadId, replyMessageId],
+    onError: (cause) => {
+      setError(mailErrorMessage(cause));
+    },
+    onSuccess: () => {
+      void client.queryClient.invalidateQueries({
+        queryKey: ["mail", mailboxId, "list"],
+      });
+    },
+  });
   const action = useMutation({
     mutationFn: async (operation: ReaderOperation) => {
       const requestId = randomUUID();
@@ -431,13 +501,14 @@ const Conversation = ({
       });
       return response.targets[0];
     },
+    mutationKey: ["mail", mailboxId, "update", threadId],
     onError: (cause) => {
       setError(mailErrorMessage(cause));
     },
     onMutate: () => {
       setError("");
     },
-    onSuccess: (result, operation) => {
+    onSuccess: (result) => {
       void client.queryClient.invalidateQueries({
         queryKey: ["mail", mailboxId],
       });
@@ -446,27 +517,47 @@ const Conversation = ({
           result?.message ||
             "Could not update this conversation. Please try again."
         );
-        return;
-      }
-      if (
-        operation.kind === "mail" &&
-        operation.command.kind === "set-placement" &&
-        operation.command.placement === "done" &&
-        onDone
-      ) {
-        onDone();
-      } else if (operation.leave === true) {
-        onBack();
       }
     },
   });
-  const { mutate } = action;
+  const { mutate: apply } = action;
+  const mutate = (operation: ReaderOperation) => {
+    apply(operation, {
+      onSuccess: (result) => {
+        if (result?.status !== "applied" || operation.leave !== true) {
+          return;
+        }
+        const handled =
+          operation.kind === "mail"
+            ? operation.command.kind === "set-placement" &&
+              operation.command.placement === "done"
+            : queued && operation.command.kind !== "return-now";
+        if (handled && onDone) {
+          onDone();
+        } else {
+          onBack();
+        }
+      },
+    });
+  };
+  const { mutate: markQueuedRead } = markSource;
   useEffect(() => {
     if (canMarkRead && unread && !hasMarkedRead.current) {
       hasMarkedRead.current = true;
-      mutate({ command: { kind: "set-read", read: true }, kind: "mail" });
+      if (replyMessageId === undefined) {
+        apply({ command: { kind: "set-read", read: true }, kind: "mail" });
+      } else {
+        markQueuedRead(replyMessageId);
+      }
     }
-  }, [canMarkRead, mutate, unread]);
+  }, [canMarkRead, apply, unread, markQueuedRead, replyMessageId]);
+  useEffect(() => {
+    if (changed) {
+      void client.queryClient.invalidateQueries({
+        queryKey: ["mail", mailboxId, "list", "inbox"],
+      });
+    }
+  }, [changed, client, mailboxId]);
 
   const openCompose = (kind: ComposeAction, message: MessageListItem) => {
     const draftId = (thread.data?.messages ?? [])
@@ -511,6 +602,69 @@ const Conversation = ({
           },
         }))
       : [];
+  const tools: ReaderMenuItem[] = [];
+  if (latest && provider !== "api") {
+    const sender = parseSender(latest.from);
+    if (sender.email) {
+      const address = sender.email;
+      tools.push({
+        icon: "UserRound",
+        label: `More from ${sender.name || address}`,
+        nativeIcon: "person",
+        onPress: () => {
+          onSearch({
+            filters: [{ type: "from", value: address }],
+            folder: "all",
+            text: "",
+          });
+        },
+      });
+    }
+    if (canSetPlacement) {
+      tools.push({
+        icon: "Tags",
+        label: "Edit labels",
+        nativeIcon: "tag",
+        onPress: () => {
+          setTool("labels");
+        },
+      });
+    }
+    tools.push({
+      icon: "Bell",
+      label: "Remind me",
+      nativeIcon: "bell",
+      onPress: () => {
+        setTool({
+          messageId: latest.id,
+          subject: thread.data?.subject || latest.subject || "",
+        });
+      },
+    });
+    const files = messages.flatMap((message) => message.attachments ?? []);
+    if (files.length > 0) {
+      tools.push({
+        icon: "FileText",
+        label: "Open in Files",
+        nativeIcon: "doc.text",
+        onPress: () => {
+          onFiles(files.length === 1 ? files[0].fileName : "");
+        },
+      });
+    }
+  }
+  tools.push({
+    icon: "Search",
+    label: "Search mail",
+    nativeIcon: "magnifyingglass",
+    onPress: () => {
+      onSearch({
+        filters: [],
+        folder: provider === "api" ? "sent" : "all",
+        text: "",
+      });
+    },
+  });
   const threadMenu: ReaderMenuItem[] = [
     ...(canMarkRead
       ? [
@@ -560,24 +714,52 @@ const Conversation = ({
         ]
       : []),
   ];
-  const trashMenu: ReaderMenuItem[] =
-    folder !== "trash" && capabilities.canMoveToTrash
-      ? [
-          {
-            destructive: true,
-            icon: "Trash2",
-            label: "Move to trash",
-            nativeIcon: "trash",
-            onPress: () => {
-              mutate({
-                command: { destination: "trash", kind: "move" },
-                kind: "mail",
-                leave: true,
-              });
-            },
-          },
-        ]
-      : [];
+  const moveMenu: ReaderMenuItem[] = [];
+  if (
+    folder === "active" &&
+    capabilities.canMoveToSpam &&
+    incoming.some(isIncomingInboxMessage)
+  ) {
+    moveMenu.push({
+      destructive: true,
+      icon: "ShieldBan",
+      label: "Mark as Spam",
+      nativeIcon: "exclamationmark.shield",
+      onPress: () => {
+        mutate({
+          command: { destination: "spam", kind: "move" },
+          kind: "mail",
+          leave: true,
+        });
+      },
+    });
+  }
+  if (folder !== "trash" && capabilities.canMoveToTrash) {
+    moveMenu.push({
+      destructive: true,
+      icon: "Trash2",
+      label: "Move to trash",
+      nativeIcon: "trash",
+      onPress: () => {
+        mutate({
+          command: { destination: "trash", kind: "move" },
+          kind: "mail",
+          leave: true,
+        });
+      },
+    });
+  }
+  const snoozeUntil = (date: Date) => {
+    mutate({
+      command: {
+        kind: snoozed ? "reschedule" : "snooze",
+        returnAt: date.toISOString(),
+        timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC",
+      },
+      kind: "snooze",
+      leave: true,
+    });
+  };
   const snoozeMenu: ReaderMenuItem[] = [
     ...[
       { days: 1, label: "Tomorrow morning" },
@@ -590,17 +772,17 @@ const Conversation = ({
         const date = new Date();
         date.setDate(date.getDate() + days);
         date.setHours(9, 0, 0, 0);
-        mutate({
-          command: {
-            kind: snoozed ? "reschedule" : "snooze",
-            returnAt: date.toISOString(),
-            timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC",
-          },
-          kind: "snooze",
-          leave: true,
-        });
+        snoozeUntil(date);
       },
     })),
+    {
+      icon: "CalendarDays",
+      label: "Choose date and time",
+      nativeIcon: "calendar",
+      onPress: () => {
+        setTool("snooze");
+      },
+    },
     ...(snoozed
       ? [
           {
@@ -618,14 +800,16 @@ const Conversation = ({
         ]
       : []),
   ];
-  const hasMenu = composeMenu.length + threadMenu.length + trashMenu.length > 0;
+  const closeTool = () => {
+    setTool(undefined);
+  };
   const canPlace =
     canSetPlacement && folder === "active" && incoming.length > 0;
   const canSnooze =
     canPlace &&
     (snoozed ||
       incoming.some((message) => message.labelIds?.includes("INBOX") === true));
-  const showBar = latest !== undefined && (canSend || canPlace || hasMenu);
+  const showBar = latest !== undefined;
   const subject = thread.data?.subject || latest?.subject || "(No subject)";
 
   return (
@@ -670,7 +854,7 @@ const Conversation = ({
           </>
         ) : null}
       </View>
-      {thread.isPending ? (
+      {waiting ? (
         <View style={styles.empty}>
           <ActivityIndicator
             accessibilityLabel="Loading conversation"
@@ -682,7 +866,7 @@ const Conversation = ({
         <ScrollView
           contentContainerStyle={[
             styles.content,
-            { paddingBottom: insets.bottom + (showBar ? 96 : 20) },
+            { paddingBottom: insets.bottom + 96 },
           ]}
         >
           <View style={styles.subjectSection}>
@@ -699,23 +883,22 @@ const Conversation = ({
                   <Icon name="Star" size={14} color={colors.star} filled />
                 )}
                 {visibleLabels.map((label) => (
-                  <View key={label.id} style={styles.label}>
-                    <View
-                      style={[
-                        styles.dot,
-                        { backgroundColor: labelColor(label.color) },
-                      ]}
-                    />
-                    <Text
-                      numberOfLines={1}
-                      style={[
-                        styles.caption,
-                        { color: colors.muted, flexShrink: 1 },
-                      ]}
-                    >
-                      {label.name}
-                    </Text>
-                  </View>
+                  <Pressable
+                    key={label.id}
+                    accessibilityRole="button"
+                    accessibilityLabel={`Search ${label.name}`}
+                    hitSlop={8}
+                    style={styles.label}
+                    onPress={() => {
+                      onSearch({
+                        filters: [{ type: "label", value: label.name }],
+                        folder: "all",
+                        text: "",
+                      });
+                    }}
+                  >
+                    <MailLabel name={label.name} color={label.color} />
+                  </Pressable>
                 ))}
                 {earlier.length > 0 && (
                   <Text style={[styles.caption, { color: colors.muted }]}>
@@ -763,7 +946,7 @@ const Conversation = ({
                   mailboxId={mailboxId}
                   message={message}
                   onReply={
-                    canSend
+                    canSend && !queued
                       ? () => {
                           openCompose("reply", message);
                         }
@@ -789,10 +972,32 @@ const Conversation = ({
           />
         </ScrollView>
       ) : null}
-      {!thread.isPending && !latest ? (
+      {changed && (
+        <View style={styles.empty}>
+          <Text
+            style={{ color: colors.text, textAlign: "center" }}
+            accessibilityRole="alert"
+          >
+            This conversation has changed or already has a reply scheduled.
+          </Text>
+          <Action
+            label={navigation?.onNext ? "Next conversation" : "Go back"}
+            onPress={navigation?.onNext ?? onBack}
+          />
+        </View>
+      )}
+      {replyPending && !waiting && (
+        <View style={styles.empty}>
+          <ActivityIndicator color={colors.muted} />
+          <Text style={{ color: colors.text }} accessibilityLiveRegion="polite">
+            Checking delivery…
+          </Text>
+        </View>
+      )}
+      {!replyPending && !changed && !waiting && !latest ? (
         <View style={styles.empty}>
           <Text style={{ color: colors.text, textAlign: "center" }}>
-            {thread.isError
+            {failed
               ? mailErrorMessage(
                   thread.error,
                   "Could not open this conversation. Please try again."
@@ -800,10 +1005,11 @@ const Conversation = ({
               : "This conversation has no messages in this folder."}
           </Text>
           <Action
-            label={thread.isError ? "Try again" : "Go back"}
+            label={failed ? "Try again" : "Go back"}
             onPress={
-              thread.isError
+              failed
                 ? () => {
+                    scheduled.retry();
                     void thread.refetch();
                   }
                 : onBack
@@ -837,6 +1043,28 @@ const Conversation = ({
           />
         </View>
       ) : null}
+      {tool === "labels" && (
+        <ReaderLabels
+          client={client}
+          mailboxId={mailboxId}
+          threadId={threadId}
+          labelIds={threadLabelIds}
+          close={closeTool}
+        />
+      )}
+      {tool === "snooze" && (
+        <ReaderSnooze close={closeTool} onConfirm={snoozeUntil} />
+      )}
+      {typeof tool === "object" && (
+        <ReaderReminder
+          client={client}
+          mailboxId={mailboxId}
+          threadId={threadId}
+          messageId={tool.messageId}
+          subject={tool.subject}
+          close={closeTool}
+        />
+      )}
       {showBar ? (
         <View style={[styles.bar, { bottom: insets.bottom + 12 }]}>
           <FloatingBar>
@@ -868,14 +1096,12 @@ const Conversation = ({
                 trigger="AlarmClock"
               />
             ) : null}
-            {hasMenu ? (
-              <ReaderMenu
-                disabled={action.isPending}
-                groups={[composeMenu, threadMenu, trashMenu]}
-                label="More conversation actions"
-                trigger="Ellipsis"
-              />
-            ) : null}
+            <ReaderMenu
+              disabled={action.isPending || markSource.isPending}
+              groups={[tools, composeMenu, threadMenu, moveMenu]}
+              label="More conversation actions"
+              trigger="Ellipsis"
+            />
             {canPlace ? (
               <Pressable
                 accessibilityRole="button"
@@ -936,7 +1162,6 @@ const styles = StyleSheet.create({
   content: { gap: 18, paddingHorizontal: 20, paddingTop: 14 },
   details: { borderRadius: 12, gap: 4, padding: 12 },
   dim: { opacity: 0.45 },
-  dot: { borderRadius: 3, height: 6, width: 6 },
   earlier: {
     alignItems: "center",
     alignSelf: "flex-start",

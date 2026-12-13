@@ -1,19 +1,25 @@
+import { formatAttachmentSize } from "@quieter/mail/messages";
 import type {
   MessageAttachment,
   MessageListItem,
 } from "@quieter/mail/messages";
-import { Text, Icon, useColors } from "@quieter/ui-native";
+import { parseSender } from "@quieter/mail/thread-list";
+import { Text, Icon, IconButton, useColors } from "@quieter/ui-native";
 import { useMutation } from "@tanstack/react-query";
 import { randomUUID } from "expo-crypto";
 import { Directory, File, Paths } from "expo-file-system";
 import * as Sharing from "expo-sharing";
+import { useEffect, useRef, useState } from "react";
 import {
   ActivityIndicator,
+  Image,
+  Modal,
   Platform,
   Pressable,
   StyleSheet,
   View,
 } from "react-native";
+import { SafeAreaView } from "react-native-safe-area-context";
 
 import type { MobileClient } from "./data";
 import { mailErrorMessage } from "./reader-error";
@@ -21,9 +27,6 @@ import { readBlobBytes } from "./reader-response";
 
 // On Android the chooser can finish before the receiving app opens the URI.
 export const clearExpiredAttachments = () => {
-  if (Platform.OS !== "android") {
-    return;
-  }
   const cutoff = Date.now() - 24 * 60 * 60 * 1000;
   try {
     for (const entry of Paths.cache.list()) {
@@ -45,26 +48,59 @@ export const AttachmentRow = ({
   client,
   mailboxId,
   message,
+  openThread,
 }: {
   attachment: MessageAttachment;
   client: MobileClient;
   mailboxId: string;
-  message: MessageListItem;
+  message: Pick<MessageListItem, "id" | "threadId" | "from">;
+  openThread?: () => void;
 }) => {
   const colors = useColors();
+  const controller = useRef<AbortController | null>(null);
+  const [preview, setPreview] = useState<{
+    directory: Directory;
+    uri: string;
+  }>();
+  const [unreadable, setUnreadable] = useState(false);
+  useEffect(
+    () => () => {
+      controller.current?.abort();
+    },
+    []
+  );
+  useEffect(
+    () => () => {
+      if (preview?.directory.exists === true) {
+        preview.directory.delete();
+      }
+    },
+    [preview]
+  );
   const download = useMutation({
-    mutationFn: async () => {
-      if (!(await Sharing.isAvailableAsync())) {
+    mutationFn: async ({
+      signal,
+      show,
+    }: {
+      signal: AbortSignal;
+      show: boolean;
+    }) => {
+      if (!show && !(await Sharing.isAvailableAsync())) {
         throw new Error("Sharing is unavailable.");
       }
-      const result = await client.rpc.mail.getAttachment({
-        attachmentId: attachment.attachmentId,
-        fileName: attachment.fileName,
-        mailboxId,
-        messageId: message.id,
-        mimeType: attachment.mimeType,
-        threadId: message.threadId,
-      });
+      const result = await client.rpc.mail.getAttachment(
+        {
+          attachmentId: attachment.attachmentId,
+          fileName: attachment.fileName,
+          mailboxId,
+          messageId: message.id,
+          mimeType: attachment.mimeType,
+          threadId: message.threadId,
+        },
+        { signal }
+      );
+      const data = await readBlobBytes(result.file);
+      signal.throwIfAborted();
       const safeName = attachment.fileName
         .replaceAll(/[^\p{L}\p{N}\s._-]/gu, "_")
         .trim();
@@ -74,75 +110,141 @@ export const AttachmentRow = ({
       );
       clearExpiredAttachments();
       directory.create();
-      let shared = false;
+      let keep = false;
       try {
         const file = new File(
           directory,
-          safeName === "." || safeName === ".."
+          !safeName || safeName === "." || safeName === ".."
             ? "attachment"
-            : safeName || "attachment"
+            : safeName
         );
-        await file.write(await readBlobBytes(result.file));
-        await Sharing.shareAsync(file.uri, { mimeType: attachment.mimeType });
-        shared = true;
+        await file.write(data);
+        signal.throwIfAborted();
+        if (show) {
+          setUnreadable(false);
+          setPreview({ directory, uri: file.uri });
+          keep = true;
+        } else {
+          await Sharing.shareAsync(file.uri, { mimeType: attachment.mimeType });
+          keep = Platform.OS === "android";
+        }
       } finally {
-        if ((!shared || Platform.OS !== "android") && directory.exists) {
+        if (!keep && directory.exists) {
           directory.delete();
         }
       }
     },
+    mutationKey: [
+      "mail",
+      mailboxId,
+      "attachment",
+      message.id,
+      attachment.attachmentId,
+    ],
+    networkMode: "always",
   });
+  const load = (show: boolean) => {
+    if (download.isPending) {
+      return;
+    }
+    const next = new AbortController();
+    controller.current = next;
+    download.mutate({ show, signal: next.signal });
+  };
+  const mime = attachment.mimeType.split(";")[0]?.trim().toLowerCase() ?? "";
+  const canPreview = /^image\/(?:png|jpeg|gif|webp)$/u.test(mime);
   const extension =
-    attachment.mimeType.split(";")[0]?.trim().toLowerCase() ===
-    "application/pdf"
+    mime === "application/pdf"
       ? "PDF"
       : /\.(?<ext>[a-z0-9]{1,10})$/iu
           .exec(attachment.fileName.trim())
           ?.groups?.ext?.toUpperCase();
-  const size =
-    attachment.size >= 1_000_000
-      ? `${(attachment.size / 1_000_000).toFixed(1)} MB`
-      : `${Math.max(1, Math.round(attachment.size / 1000))} KB`;
-
+  const sender = parseSender(message.from);
+  const source = openThread
+    ? sender.name || sender.email || sender.display
+    : extension;
+  const size = formatAttachmentSize(attachment.size);
+  const detail = source ? `${source}, ${size}` : size;
+  let action = "Download";
+  if (openThread) {
+    action = "Open conversation for";
+  } else if (canPreview) {
+    action = "Preview";
+  }
+  const glyph = (
+    <Icon
+      name="FileText"
+      size={21}
+      color={extension === "PDF" ? colors.star : colors.accent}
+    />
+  );
   return (
     <View style={styles.group}>
-      <Pressable
-        accessibilityLabel={`Download ${attachment.fileName}, ${size}`}
-        accessibilityRole="button"
-        accessibilityState={{
-          busy: download.isPending,
-          disabled: download.isPending,
-        }}
-        disabled={download.isPending}
-        onPress={() => {
-          download.mutate();
-        }}
-        style={({ pressed }) => [
-          styles.row,
-          pressed && { backgroundColor: colors.section },
-        ]}
-      >
-        <View style={[styles.tile, { backgroundColor: colors.section }]}>
-          <Icon
-            name="FileText"
-            size={21}
-            color={extension === "PDF" ? colors.star : colors.muted}
-          />
-        </View>
-        <View style={styles.file}>
-          <Text numberOfLines={1} style={[styles.name, { color: colors.text }]}>
-            {attachment.fileName}
-          </Text>
-          <Text style={{ color: colors.muted, fontSize: 13, lineHeight: 18 }}>
-            {extension ? `${extension}, ${size}` : size}
-          </Text>
-        </View>
-        {download.isPending ? (
-          <ActivityIndicator color={colors.muted} />
-        ) : (
-          <Icon name="Download" size={17} color={colors.muted} />
+      <View style={styles.row}>
+        {canPreview && openThread && (
+          <Pressable
+            accessibilityLabel={`Preview ${attachment.fileName}`}
+            accessibilityRole="button"
+            disabled={download.isPending}
+            onPress={() => {
+              load(true);
+            }}
+            style={styles.imageButton}
+          >
+            {glyph}
+          </Pressable>
         )}
-      </Pressable>
+        <Pressable
+          accessibilityLabel={`${action} ${attachment.fileName}, ${detail}`}
+          accessibilityRole="button"
+          disabled={!openThread && download.isPending}
+          onPress={
+            openThread ??
+            (() => {
+              load(canPreview);
+            })
+          }
+          style={({ pressed }) => [
+            styles.body,
+            openThread && styles.list,
+            pressed && { backgroundColor: colors.section },
+          ]}
+        >
+          {!openThread && (
+            <View style={[styles.tile, { backgroundColor: colors.section }]}>
+              {glyph}
+            </View>
+          )}
+          {openThread && !canPreview && glyph}
+          <View style={styles.file}>
+            <Text
+              numberOfLines={1}
+              ellipsizeMode="middle"
+              style={[styles.name, { color: colors.text }]}
+            >
+              {attachment.fileName}
+            </Text>
+            <Text
+              numberOfLines={1}
+              style={{ color: colors.muted, fontSize: 13, lineHeight: 18 }}
+            >
+              {detail}
+            </Text>
+          </View>
+        </Pressable>
+        {download.isPending ? (
+          <ActivityIndicator style={styles.progress} color={colors.muted} />
+        ) : (
+          <IconButton
+            name="Download"
+            label={`Save or share ${attachment.fileName}`}
+            color={colors.muted}
+            onPress={() => {
+              load(false);
+            }}
+          />
+        )}
+      </View>
       {download.isError ? (
         <Text accessibilityLiveRegion="polite" style={{ color: colors.danger }}>
           {mailErrorMessage(
@@ -151,21 +253,90 @@ export const AttachmentRow = ({
           )}
         </Text>
       ) : null}
+      {preview && (
+        <Modal
+          animationType="fade"
+          onRequestClose={() => {
+            setPreview(undefined);
+          }}
+        >
+          <SafeAreaView
+            style={[styles.preview, { backgroundColor: colors.background }]}
+          >
+            <View style={styles.header}>
+              <IconButton
+                name="X"
+                label="Close preview"
+                onPress={() => {
+                  setPreview(undefined);
+                }}
+              />
+              <Text
+                numberOfLines={1}
+                style={[styles.file, styles.name, { color: colors.text }]}
+              >
+                {attachment.fileName}
+              </Text>
+              <IconButton
+                name="Download"
+                label="Save or share"
+                disabled={download.isPending}
+                onPress={() => {
+                  load(false);
+                }}
+              />
+            </View>
+            {unreadable ? (
+              <Text style={{ color: colors.muted }}>
+                Couldn’t preview this image. Save it to open it in another app.
+              </Text>
+            ) : (
+              <Image
+                accessibilityLabel={attachment.fileName}
+                resizeMode="contain"
+                source={{ uri: preview.uri }}
+                style={styles.preview}
+                onError={() => {
+                  setUnreadable(true);
+                }}
+              />
+            )}
+            {download.isError && (
+              <Text accessibilityRole="alert" style={{ color: colors.danger }}>
+                Couldn’t share this image. Please try again.
+              </Text>
+            )}
+          </SafeAreaView>
+        </Modal>
+      )}
     </View>
   );
 };
 
 const styles = StyleSheet.create({
-  file: { flex: 1, minWidth: 0 },
-  group: { gap: 6 },
-  name: { fontSize: 14, fontWeight: "500", lineHeight: 20 },
-  row: {
+  body: {
     alignItems: "center",
     borderRadius: 8,
+    flex: 1,
     flexDirection: "row",
     gap: 12,
     minHeight: 48,
   },
+  file: { flex: 1, gap: 3, minWidth: 0 },
+  group: { gap: 6 },
+  header: { alignItems: "center", flexDirection: "row", minHeight: 56 },
+  imageButton: {
+    justifyContent: "center",
+    marginLeft: -15,
+    minHeight: 48,
+    paddingLeft: 15,
+    width: 48,
+  },
+  list: { minHeight: 74 },
+  name: { fontSize: 15, fontWeight: "500", lineHeight: 20 },
+  preview: { flex: 1 },
+  progress: { width: 48 },
+  row: { alignItems: "center", flexDirection: "row", marginRight: -14 },
   tile: {
     alignItems: "center",
     borderRadius: 8,
